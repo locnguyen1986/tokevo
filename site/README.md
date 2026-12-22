@@ -8,6 +8,6 @@ npx wrangler deploy                                # build and publish tokevo.de
 npx wrangler deploy --config www/wrangler.jsonc    # the www redirect; only when it changes
 ```
 
-Run these from `site/`. The build needs Node 24 and pnpm. Deploying needs `npx wrangler login` with access to the `tokevo.dev` zone.
+Run these from `site/`. The build needs Node 22 or newer and pnpm. Deploying needs `npx wrangler login` with access to the `tokevo.dev` zone.
 
 Product screens on the page are redrawn in HTML with invented data. Do not publish screenshots of a real deployment. The typeface is [Archivo](https://github.com/Omnibus-Type/Archivo), under the [Open Font License](public/fonts/OFL.txt).
