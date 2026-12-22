@@ -151,13 +151,14 @@ func ProvideOrgProvisioningBootstrap(
 	cfg *config.Config,
 	client *auth.OrgProvisioningClient,
 	orgSvc *organization.Service,
+	recorder *authsync.Recorder,
 	log zerolog.Logger,
 ) *orgprovisioning.BootstrapService {
 	enabled := false
 	if cfg != nil {
 		enabled = cfg.OrgProvisioningEnabled
 	}
-	return orgprovisioning.NewBootstrapService(enabled, orgSvc, client, log)
+	return orgprovisioning.NewBootstrapService(enabled, orgSvc, client, log).WithSyncDispatch(recorder.RequestDispatch)
 }
 
 // ProvideUsageBillingStatusWiring attaches the billing-status resolver to the
@@ -175,13 +176,13 @@ func ProvideUsageBillingStatusWiring(svc *tokenusage.Service, repo *billinggener
 
 // ProvideOrgProvisioningDriverJob builds the driver's poll loop. Gated by
 // ORG_PROVISIONING_ENABLED (default false).
-func ProvideOrgProvisioningDriverJob(driver *orgprovisioning.Driver, cfg *config.Config, log zerolog.Logger) *jobs.OrgProvisioningDriverJob {
+func ProvideOrgProvisioningDriverJob(driver *orgprovisioning.Driver, bootstrap *orgprovisioning.BootstrapService, cfg *config.Config, log zerolog.Logger) *jobs.OrgProvisioningDriverJob {
 	enabled, interval := false, time.Duration(0)
 	if cfg != nil {
 		enabled = cfg.OrgProvisioningEnabled
 		interval = cfg.OrgProvisioningInterval
 	}
-	return jobs.NewOrgProvisioningDriverJob(driver, enabled, interval, log)
+	return jobs.NewOrgProvisioningDriverJob(driver, enabled, interval, log).WithWake(bootstrap.Waiting())
 }
 
 // ProvideAccessReader builds the auth-backed access reader the RBAC
