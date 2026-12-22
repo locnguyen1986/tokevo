@@ -75,7 +75,7 @@ Both are MIT licensed. A hosted version is planned at [tokevo.dev](https://tokev
 | [`tokevo-web/`](tokevo-web) | Customer app (React) |
 | [`tokevo-admin/`](tokevo-admin) | Platform console (React) |
 | [`tokevo-docs/`](tokevo-docs) | Documentation site (Next.js) |
-| [`site/`](site) | The [tokevo.dev](https://tokevo.dev) front page (static HTML) |
+| [`site/`](site) | The [tokevo.dev](https://tokevo.dev) front page, and the build that adds the docs at `/docs` |
 | [`tokevo-cli/`](tokevo-cli) | The `tokevo` command (Rust) |
 | [`packages/`](packages) | Shared design system and analytics UI |
 | [`ee/`](ee) | The full version: billing and the multi-service stack |
