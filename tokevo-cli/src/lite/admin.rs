@@ -591,16 +591,26 @@ impl Client {
         }))
     }
 
+    /// Every offering. The list answers 20 rows unless asked for more, so it is
+    /// read page by page, in an order that adding rows keeps.
     fn provider_rows(&self) -> Result<Vec<Value>, Failure> {
-        Ok(items(
-            &self.call(
-                "list provider models",
-                "GET",
-                "/v1/admin/models/provider-models",
-                None,
-            )?,
-            "data",
-        ))
+        const PAGE: usize = 100;
+        let mut rows = Vec::new();
+        loop {
+            let path = format!(
+                "/v1/admin/models/provider-models?order=asc&limit={PAGE}&offset={}",
+                rows.len(),
+            );
+            let page = items(
+                &self.call("list provider models", "GET", &path, None)?,
+                "data",
+            );
+            let last = page.len() < PAGE;
+            rows.extend(page);
+            if last {
+                return Ok(rows);
+            }
+        }
     }
 
     /// An install that syncs into the Discovery inbox serves nothing new until
@@ -1199,6 +1209,27 @@ mod tests {
         assert_eq!(added["models"][0]["price_source"], "provider");
         assert_eq!(added["models"][0]["price_in_per_million"], "0.3");
         assert!(!added.to_string().contains("sk-provider"));
+    }
+
+    #[test]
+    fn every_page_of_the_model_list_is_read() {
+        let server = serve(|r| {
+            assert_eq!(r.path, "/v1/admin/models/provider-models");
+            let value = |name: &str| {
+                url::form_urlencoded::parse(r.query.as_bytes())
+                    .find(|(k, _)| k == name)
+                    .and_then(|(_, v)| v.parse::<usize>().ok())
+            };
+            // Like the server: 20 rows unless asked for more.
+            let (limit, offset) = (value("limit").unwrap_or(20), value("offset").unwrap_or(0));
+            let rows: Vec<_> = (offset..230.min(offset + limit))
+                .map(|n| json!({"id": n}))
+                .collect();
+            reply(200, json!({"data": rows}))
+        });
+        let rows = client(&server.url).provider_rows().unwrap();
+        assert_eq!(rows.len(), 230);
+        assert_eq!(rows[229]["id"], 229);
     }
 
     #[test]
