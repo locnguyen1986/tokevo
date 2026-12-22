@@ -30,6 +30,8 @@ fn root_after_help() -> String {
     };
     format!(
         "
+No Tokevo yet? `{name} up` runs one on this machine and prints a working key.
+
 Typical workflow:
   1. {name} auth                        {pad}# Authenticate (creates ~/{dir}/config.json)
   2. {name} status                      {pad}# Verify API URL, auth, and connectivity
@@ -496,6 +498,13 @@ Settings:
                         .help("Install what the manifest serves even if it is not newer"),
                 ),
         )
+        .subcommand(up_command())
+        .subcommand(
+            Command::new("down")
+                .about("Stop the Tokevo Lite that `tokevo up` started (its data is kept)")
+                .arg(flag("json", "Print JSON")),
+        )
+        .subcommand(admin_command())
         .subcommand(
             Command::new("disable-log")
                 .about("Disable API request logging for privacy (requests still work, just not logged)")
@@ -545,6 +554,195 @@ Setup (add to your shell profile):
                     "Also remove all data, sessions, and config (full ~/.tokevo removal)",
                 )),
         )
+}
+
+fn provider_args(command: Command) -> Command {
+    command
+        .arg(value_arg(
+            "preset",
+            "name",
+            "Provider: demo, openai, anthropic, openrouter or compatible (any OpenAI-compatible endpoint)",
+        ))
+        .arg(value_arg("base-url", "url", "Provider base URL, for example http://localhost:11434/v1"))
+        .arg(value_arg("name", "name", "Name for the provider in the console"))
+        .arg(value_arg(
+            "api-key-env",
+            "var",
+            "Environment variable that holds the provider key (default: the preset's own, such as OPENAI_API_KEY)",
+        ))
+        .arg(
+            value_arg("models", "ids", "Model ids to expose, as the provider lists them")
+                .value_delimiter(',')
+                .action(ArgAction::Append),
+        )
+        .arg(value_arg("price-in", "usd", "Input price, USD per 1M tokens (0 for a self-hosted model)"))
+        .arg(value_arg("price-out", "usd", "Output price, USD per 1M tokens"))
+}
+
+fn provider_options(matches: &clap::ArgMatches) -> crate::lite::admin::ProviderOptions {
+    let text = |name: &str| matches.get_one::<String>(name).cloned();
+    crate::lite::admin::ProviderOptions {
+        preset: text("preset"),
+        base_url: text("base-url"),
+        name: text("name"),
+        api_key_env: text("api-key-env"),
+        models: matches
+            .get_many::<String>("models")
+            .into_iter()
+            .flatten()
+            .map(|m| m.trim().to_string())
+            .filter(|m| !m.is_empty())
+            .collect(),
+        price_in: text("price-in"),
+        price_out: text("price-out"),
+    }
+}
+
+fn up_command() -> Command {
+    provider_args(
+        Command::new("up")
+            .about("Run Tokevo Lite on this machine, no Docker needed, and print a working API key")
+            .after_help(
+                "
+Downloads Tokevo Lite once (with its own PostgreSQL), starts it in the
+background on localhost and sets up a provider, prices and an API key. Without
+options it uses a bundled demo provider with synthetic replies. Running it
+again is safe: it starts what is stopped and keeps what exists.
+
+Examples:
+  tokevo up                                # Demo provider, ready to call
+  tokevo up --json                         # The same, for scripts and agents
+  OPENAI_API_KEY=... tokevo up --preset openai --models <id> --price-in 2.5 --price-out 10
+  tokevo up --base-url http://localhost:11434/v1 --models <id> --price-in 0 --price-out 0
+  tokevo up --upgrade                      # Move to the latest release
+  tokevo down                              # Stop it; data is kept
+
+Data lives in ~/.tokevo/lite (/var/lib/tokevo for root); TOKEVO_LITE_HOME moves
+it. TOKEVO_LITE_WEB_PORT and TOKEVO_LITE_ADMIN_PORT change ports 8080 and 8081.",
+            ),
+    )
+    .arg(value_arg(
+        "bundle",
+        "path",
+        "Run this bundle (a directory or .tar.gz) instead of a release",
+    ))
+    .arg(flag(
+        "upgrade",
+        "Install the latest release before starting",
+    ))
+    .arg(flag(
+        "json",
+        "Print one JSON object; progress goes to stderr",
+    ))
+}
+
+fn admin_command() -> Command {
+    Command::new("admin")
+        .about(
+            "Administer a Tokevo install: providers, models, API keys, any endpoint (JSON output)",
+        )
+        .after_help(
+            "
+Signs in with TOKEVO_ADMIN_TOKEN, else TOKEVO_LITE_ADMIN_EMAIL and
+TOKEVO_LITE_ADMIN_PASSWORD, else the administrator `tokevo up` created.
+
+Examples:
+  tokevo admin provider list
+  tokevo admin provider add --preset anthropic --models <id> --price-in 3 --price-out 15
+  tokevo admin key create ci
+  tokevo admin api GET /v1/admin/status
+  tokevo admin api POST /v1/organizations --data '{\"name\":\"Acme\",\"template\":\"api_only\"}'
+
+Every endpoint is described at <url>/openapi.json.",
+        )
+        .arg_required_else_help(true)
+        .subcommand_required(true)
+        .arg(
+            value_arg(
+                "url",
+                "url",
+                "The install to administer (default: the one `tokevo up` runs)",
+            )
+            .global(true),
+        )
+        .subcommand(
+            Command::new("provider")
+                .about("Model providers")
+                .subcommand_required(true)
+                .arg_required_else_help(true)
+                .subcommand(Command::new("list").about("List providers"))
+                .subcommand(provider_args(Command::new("add").about(
+                    "Register a provider (or update it), price its models and switch them on",
+                ))),
+        )
+        .subcommand(
+            Command::new("model")
+                .about("Models")
+                .subcommand_required(true)
+                .arg_required_else_help(true)
+                .subcommand(
+                    Command::new("list").about("List every provider's models with their prices"),
+                ),
+        )
+        .subcommand(
+            Command::new("key")
+                .about("API keys")
+                .subcommand_required(true)
+                .arg_required_else_help(true)
+                .subcommand(Command::new("list").about("List API keys (never their secrets)"))
+                .subcommand(
+                    Command::new("create")
+                        .about("Create an API key and print it once")
+                        .arg(
+                            Arg::new("name")
+                                .value_name("name")
+                                .required(true)
+                                .help("Name for the key"),
+                        ),
+                ),
+        )
+        .subcommand(
+            Command::new("api")
+                .about("Call any API endpoint as the administrator")
+                .arg(
+                    Arg::new("method")
+                        .value_name("method")
+                        .required(true)
+                        .help("GET, POST, PUT, PATCH or DELETE"),
+                )
+                .arg(
+                    Arg::new("path")
+                        .value_name("path")
+                        .required(true)
+                        .help("Path, such as /v1/admin/status"),
+                )
+                .arg(value_arg("data", "json", "JSON request body")),
+        )
+}
+
+fn run_admin(matches: &clap::ArgMatches) -> ! {
+    use crate::lite::admin::AdminCommand;
+    let text = |m: &clap::ArgMatches, name: &str| m.get_one::<String>(name).cloned();
+    let command = match matches.subcommand() {
+        Some(("provider", sub)) => match sub.subcommand() {
+            Some(("add", add)) => AdminCommand::ProviderAdd(provider_options(add)),
+            _ => AdminCommand::ProviderList,
+        },
+        Some(("model", _)) => AdminCommand::ModelList,
+        Some(("key", sub)) => match sub.subcommand() {
+            Some(("create", create)) => {
+                AdminCommand::KeyCreate(text(create, "name").unwrap_or_default())
+            }
+            _ => AdminCommand::KeyList,
+        },
+        Some(("api", sub)) => AdminCommand::Api {
+            method: text(sub, "method").unwrap_or_default(),
+            path: text(sub, "path").unwrap_or_default(),
+            data: text(sub, "data"),
+        },
+        _ => unreachable!("clap requires a subcommand"),
+    };
+    crate::lite::admin::run(text(matches, "url").as_deref(), &command)
 }
 
 pub fn render_launch_help() -> String {
@@ -713,6 +911,14 @@ pub fn run(argv: Vec<String>) -> ! {
             }
         },
         Some(("update", sub)) => crate::commands::update::run_update(sub.get_flag("force")),
+        Some(("up", sub)) => crate::lite::run_up(&crate::lite::UpOptions {
+            bundle: sub.get_one::<String>("bundle").cloned(),
+            upgrade: sub.get_flag("upgrade"),
+            json: sub.get_flag("json"),
+            provider: provider_options(sub),
+        }),
+        Some(("down", sub)) => crate::lite::run_down(sub.get_flag("json")),
+        Some(("admin", sub)) => run_admin(sub),
         Some(("disable-log", sub)) => {
             crate::commands::log_toggle::run_disable_log(sub.get_flag("session"))
         }
@@ -758,6 +964,9 @@ mod tests {
             "enable-log",
             "completion",
             "uninstall",
+            "up",
+            "down",
+            "admin",
         ] {
             assert!(
                 command.find_subcommand(name).is_some(),

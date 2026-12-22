@@ -114,7 +114,7 @@ describe("customer navigation authority", () => {
     expect(orgPermissionOf(state, "org.admin", 7)).toBe(true);
     expect(orgPermissionOf(state, "org.admin", null)).toBe(false);
   });
-  it("has one analytics destination and no primary placeholders", () => {
+  it("has one analytics destination and no placeholders", () => {
     const nav = items(["org.admin", "org.billing.view", "org.usage_limits.manage", "org.members.view"]);
     expect(nav.filter((i) => i.href === "/analytics")).toHaveLength(1);
     expect(nav.some((i) => /sessions|access-control/.test(i.href))).toBe(false);
@@ -132,7 +132,6 @@ describe("customer navigation authority", () => {
       expect(isNavActive(BILLING_HREF, limits.href, undefined, {}, limits.aliases)).toBe(false);
     }
     const settings = items(["org.admin"]).find((i) => i.id === "organization-settings")!;
-    expect(isNavActive("/admin/organization/access-control", settings.href, undefined, {}, settings.aliases)).toBe(true);
     expect(isNavActive("/admin/organization/data-capture", settings.href, undefined, {}, settings.aliases)).toBe(true);
     expect(isNavActive(BILLING_HREF, "/")).toBe(false);
     expect(isNavActive("/agents/claude_code", AGENTS_HREF)).toBe(true);
@@ -147,9 +146,6 @@ describe("customer navigation authority", () => {
     ]);
     expect(breadcrumbsFor("/account/", "Acme", all)).toEqual([
       { label: "Account", href: ACCOUNT_HREF }, { label: "Profile" },
-    ]);
-    expect(breadcrumbsFor("/account/sessions", "Acme", all)).toEqual([
-      { label: "Account", href: ACCOUNT_HREF }, { label: "Sessions" },
     ]);
     expect(breadcrumbsFor("/settings/runs/r-1", "Acme", all)).toEqual([
       { label: "Acme", href: "/" }, { label: "Budgets & limits", href: "/settings/usage" },

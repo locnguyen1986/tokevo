@@ -62,7 +62,7 @@ See [docs/architecture/microservices.md](./docs/architecture/microservices.md) f
 From the repository root:
 
 ```bash
-make ee-quickstart          # setup + start the stack
+make ee-start               # setup, build and start the stack
 # or, on a fresh database:
 make ee-setup && make ee-up-dev
 ```

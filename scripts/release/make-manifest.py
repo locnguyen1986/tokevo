@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate manifest.json and SHA256SUMS for a Tokevo CLI release.
+"""Generate manifest.json and SHA256SUMS for a Tokevo release.
 
 The release workflow (.github/workflows/release.yml) and local installer tests
 share this script. Given a directory holding the release binaries it writes
@@ -9,7 +9,7 @@ share this script. Given a directory holding the release binaries it writes
 
 manifest.json is the flat shape that `tokevo update` (src/commands/update.rs),
 `tokevo status` and install.sh / install.ps1 read: `version`, one
-`sha256_<asset>` key per published binary, and optionally
+`sha256_<asset>` key per published binary or Lite bundle, and optionally
 `claude_code_version` (the Claude Code pin, tokevo-cli/src/claude/pin.rs).
 The binaries themselves are served next to it under their asset names.
 
@@ -30,6 +30,15 @@ ASSET_NAMES = (
     "tokevo-darwin-arm64",
     "tokevo-darwin-x64",
     "tokevo-windows-x64.exe",
+)
+
+# What `tokevo up` downloads (scripts/release/lite-bundle.py). The deployment
+# bands publish a CLI only.
+LITE_ASSET_NAMES = (
+    "tokevo-lite-linux-x64.tar.gz",
+    "tokevo-lite-linux-arm64.tar.gz",
+    "tokevo-lite-darwin-arm64.tar.gz",
+    "tokevo-lite-darwin-x64.tar.gz",
 )
 
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:[.+-][0-9A-Za-z.+-]+)?$")
@@ -56,7 +65,7 @@ def sha256_of(path: Path) -> str:
 def build(directory: Path, version: str, claude_code_version=None, allow_partial=False, band="prod"):
     """Return (manifest dict, SHA256SUMS text) for the binaries in `directory`."""
     version = normalize_version(version)
-    assets = ASSET_NAMES if band == "prod" else tuple(
+    assets = ASSET_NAMES + LITE_ASSET_NAMES if band == "prod" else tuple(
         name.replace("tokevo-", f"tokevo-{band}-", 1) for name in ASSET_NAMES
     )
     found = [name for name in assets if (directory / name).is_file()]
@@ -87,7 +96,7 @@ def main(argv=None) -> int:
     parser.add_argument("--claude-code-version", help="optional Claude Code pin to publish in the manifest")
     parser.add_argument("--band", choices=("prod", "dev", "stag"), default="prod")
     parser.add_argument("--allow-partial", action="store_true",
-                        help="publish only the binaries present (local testing); a release needs all five")
+                        help="publish only the files present (local testing); a release needs all of them")
     args = parser.parse_args(argv)
     try:
         manifest, sums = build(args.directory, args.version, args.claude_code_version, args.allow_partial, args.band)

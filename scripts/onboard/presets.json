@@ -29,6 +29,14 @@
     "key_required": true,
     "price_help": "https://www.anthropic.com/pricing"
   },
+  "openrouter": {
+    "label": "OpenRouter",
+    "vendor": "openrouter",
+    "base_url": "https://openrouter.ai/api/v1",
+    "key_env": "OPENROUTER_API_KEY",
+    "key_required": true,
+    "price_help": "https://openrouter.ai/models"
+  },
   "compatible": {
     "label": "Any OpenAI-compatible endpoint (vLLM, Ollama, LiteLLM, another gateway)",
     "vendor": "custom",

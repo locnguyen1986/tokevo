@@ -12756,6 +12756,10 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "internal_id": {
+                    "description": "InternalID is the provider_id the model catalog routes\n(/v1/admin/models/manage) take and return.",
+                    "type": "integer"
+                },
                 "metadata": {
                     "type": "object",
                     "additionalProperties": {

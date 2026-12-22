@@ -84,7 +84,10 @@ type ProviderResponse struct {
 }
 
 type ProviderWithModelCountResponse struct {
-	ID               string             `json:"id"`
+	ID string `json:"id"`
+	// InternalID is the provider_id the model catalog routes
+	// (/v1/admin/models/manage) take and return.
+	InternalID       uint               `json:"internal_id"`
 	Name             string             `json:"name"`
 	Vendor           string             `json:"vendor"`
 	BaseURL          string             `json:"base_url"`
@@ -341,6 +344,7 @@ func BuildProviderWithModelCountResponse(
 ) ProviderWithModelCountResponse {
 	return ProviderWithModelCountResponse{
 		ID:               provider.PublicID,
+		InternalID:       provider.ID,
 		Name:             provider.DisplayName,
 		Vendor:           strings.ToLower(string(provider.Kind)),
 		BaseURL:          provider.BaseURL,

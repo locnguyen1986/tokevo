@@ -12,10 +12,15 @@ Response = onboard.Response
 
 class FakeGateway:
     def __init__(self, *, platform_admin=True, preview=True, upstream_ok=True, chat_status=200,
-                 usage_visible=True, per_request=(10, 3, 7, "0.024"), upstream_models=("usagestub-mini", "other-model")):
+                 usage_visible=True, inbox=False, per_request=(10, 3, 7, "0.024"), upstream_models=("usagestub-mini", "other-model")):
         self.platform_admin, self.preview, self.upstream_ok = platform_admin, preview, upstream_ok
         self.chat_status, self.usage_visible, self.per_request = chat_status, usage_visible, per_request
         self.upstream_models = list(upstream_models)
+        self.inbox = inbox                  # an install on versioned prices: sync only fills Discovery
+        self.discovered: list[dict] = []
+        self.lifecycle: dict[int, str] = {}
+        self.drafts: dict[int, str] = {}    # model id -> public id, before it has an offering
+        self.costs: dict[int, dict] = {}
         self.log: list[str] = []
         self.bodies: list[tuple[str, str, object]] = []
         self.orgs: list[dict] = []
@@ -52,6 +57,9 @@ class FakeGateway:
             return 200, {"status": "ok"}
         if p == "/auth/preview-login":
             return (200, {"access_token": "jwt-preview-token-value"}) if self.preview else (404, "not enabled")
+        if p == "/auth/password/login":
+            ok = body.get("email") == "admin@tokevo.local" and body.get("password") == "lite-admin-password"
+            return (200, {"access_token": "jwt-lite-token-value"}) if ok else (401, "invalid credentials")
         if token in self.valid_keys:
             return self.key_route(m, p, body)
         if token is None:
@@ -78,7 +86,8 @@ class FakeGateway:
             if any(x["vendor"] == body["vendor"] and body["vendor"] != "custom" for x in self.providers):
                 return 400, "provider with vendor already exists"
             pid = f"prov_{len(self.providers) + 1}"
-            self.providers.append({"id": pid, "name": body["name"], "vendor": body["vendor"], "base_url": body["base_url"]})
+            self.providers.append({"id": pid, "name": body["name"], "vendor": body["vendor"], "base_url": body["base_url"],
+                                   "internal_id": len(self.providers) + 1})
             self.sync(pid, body["selected_model_ids"])
             return 200, {"id": pid}
         mt = re.fullmatch(r"/v1/admin/providers/(\w+)/sync", p)
@@ -87,13 +96,42 @@ class FakeGateway:
             return 200, {}
         if p == "/v1/admin/models/provider-models":
             return 200, {"data": [dict(r, pricing=self.prices.get(r["offering_id"])) for r in self.rows]}
+        if p == "/v1/admin/models/manage/discovery":
+            return 200, {"data": [d for d in self.discovered if q == f"view=new&provider_id={d['provider_id']}"]}
+        if p == "/v1/admin/models/manage/models" and m == "POST":
+            mid = len(self.rows) + 1
+            self.drafts[mid], self.lifecycle[mid] = body["public_id"], "draft"
+            return 201, {"id": mid, "public_id": body["public_id"]}
+        mt = re.fullmatch(r"/v1/admin/models/manage/models/(\d+)/offerings", p)
+        if mt:
+            d = next(d for d in self.discovered if d["id"] == body["discovered_model_id"])
+            self.discovered.remove(d)
+            n = int(mt.group(1))
+            self.rows.append({"id": f"pmdl_{n}", "offering_id": n, "provider_id": f"prov_{d['provider_id']}",
+                              "model_public_id": self.drafts[n], "provider_original_model_id": d["upstream_model_id"]})
+            return 201, {}
+        mt = re.fullmatch(r"/v1/admin/models/manage/models/(\d+)/lifecycle", p)
+        if mt:
+            n = int(mt.group(1))
+            if not (self.active.get(n) and self.prices.get(n) and self.costs.get(n)):
+                return 409, {"error": "The model cannot go live"}
+            self.lifecycle[n] = body["to"]
+            return 200, {}
+        mt = re.fullmatch(r"/v1/admin/models/manage/offerings/(\d+)/costs", p)
+        if mt:
+            if not self.inbox:
+                return 409, {"error": "Failed to set the cost"}
+            self.costs[int(mt.group(1))] = body["price"]
+            return 201, {}
         if p == "/v1/admin/models/manage/models":
             return 200, {"data": [{"id": r["offering_id"], "public_id": r["model_public_id"]} for r in self.rows]}
         mt = re.fullmatch(r"/v1/admin/models/manage/models/(\d+)", p)
         if mt:
             r = next(r for r in self.rows if r["offering_id"] == int(mt.group(1)))
-            return 200, {"model": {"id": r["offering_id"], "public_id": r["model_public_id"]},
-                         "offerings": [{"id": r["offering_id"], "public_id": r["id"], "active": self.active.get(r["offering_id"], False)}]}
+            return 200, {"model": {"id": r["offering_id"], "public_id": r["model_public_id"],
+                                   "lifecycle": self.lifecycle.get(r["offering_id"], "live")},
+                         "offerings": [{"id": r["offering_id"], "public_id": r["id"], "active": self.active.get(r["offering_id"], False),
+                                        "cost": self.cost(r["offering_id"])}]}
         mt = re.fullmatch(r"/v1/admin/models/manage/models/(\d+)/prices", p)
         if mt:
             oid = int(mt.group(1))
@@ -133,7 +171,19 @@ class FakeGateway:
             return 200, {"usage": {"total_tokens": 20}}
         return 404, "nf"
 
+    def cost(self, oid):
+        if self.inbox:
+            return {"price": self.costs.get(oid), "source": "manual" if oid in self.costs else "none"}
+        return {"price": self.prices.get(oid), "source": "legacy" if oid in self.prices else "none"}
+
     def sync(self, pid, ids):
+        if self.inbox:
+            number = int(pid.removeprefix("prov_"))
+            for orig in ids:
+                if not any(r["provider_id"] == pid and r["provider_original_model_id"] == orig for r in self.rows):
+                    self.discovered.append({"id": len(self.discovered) + 1, "provider_id": number, "upstream_model_id": orig,
+                                            "suggested_model_public_id": orig})
+            return
         for orig in ids:
             if not any(r["provider_id"] == pid and r["provider_original_model_id"] == orig for r in self.rows):
                 n = len(self.rows) + 1

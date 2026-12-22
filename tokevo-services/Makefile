@@ -35,7 +35,7 @@ GOEXE           ?= $(shell go env GOEXE 2>/dev/null)
 # SETUP & ENVIRONMENT
 # ============================================================================
 
-.PHONY: setup check-deps install-deps
+.PHONY: setup
 
 setup:
 	@echo "Setting up tokevo service environment..."
@@ -89,20 +89,11 @@ else
 endif
 	@echo "  Service environment ready"
 
-check-deps:
-	@echo "Checking dependencies..."
-	@go version >/dev/null 2>&1 || echo "Go not found"
-	@docker --version >/dev/null 2>&1 || echo "Docker not found (needed for compose targets in ee/infra/docker)"
-	@echo "Dependency check complete"
-
-install-deps: swagger-install
-	@echo "  Development dependencies installed"
-
 # ============================================================================
 # BUILD
 # ============================================================================
 
-.PHONY: build build-workspace build-gateway build-core build-auth build-billing clean-build prepare-bin
+.PHONY: build build-workspace build-gateway build-core build-auth build-billing prepare-bin
 
 build: build-workspace build-gateway build-core build-auth build-billing
 
@@ -137,13 +128,6 @@ build-billing: prepare-bin
 	@echo "Building tokevo-billing..."
 	@cd $(BILLING_DIR) && go build -o ../../../tokevo-services/$(BIN_DIR)/billing$(GOEXE) ./cmd/billing
 	@echo "  Built: $(BIN_DIR)/billing$(GOEXE)"
-
-clean-build:
-ifeq ($(OS),Windows_NT)
-	@powershell -NoProfile -Command "Remove-Item -LiteralPath '$(BIN_DIR)' -Recurse -Force -ErrorAction SilentlyContinue"
-else
-	@rm -rf $(BIN_DIR)
-endif
 
 # ============================================================================
 # SWAGGER / CODEGEN
@@ -426,7 +410,6 @@ test-e2e-byok:
 
 test-e2e-all: test-e2e-auth test-e2e-delegation test-e2e-boundary test-e2e-usage
 
-
 # ============================================================================
 # golangci-lint, race detector and the one-command check
 # ============================================================================
@@ -469,7 +452,6 @@ race: ## go test -race on every module (the unit tier)
 
 verify: lint golangci race ## Everything CI checks, offline
 	@echo "verify: ok"
-
 
 # ============================================================================
 # Help

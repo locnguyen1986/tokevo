@@ -7,6 +7,12 @@ router configuration, and launchers that point local coding agents (Claude Code,
 Codex CLI/App, OpenCode, DeepSeek Harness, Copilot CLI, Droid,
 Oh My Pi, Jan Agent, Claude Cowork and legacy Pi) at your Tokevo endpoint.
 
+## Run Tokevo locally
+
+`tokevo up` runs Tokevo Lite on Linux or macOS without Docker and prints a working API key;
+`tokevo down` stops it and `tokevo admin` configures it. `tokevo up --help` has the options and
+[the deployment guide](../docs/deployment.md#without-docker) says what it installs where.
+
 ## Organizations and credentials
 
 `tokevo auth` asks for the paying organization when you have more than one.
@@ -131,7 +137,7 @@ source into the served installers with `TOKEVO_INSTALLER_RELEASES_URL`.
 
 Releases are cut from tags: bump `version` in `Cargo.toml`, merge, then push a tag
 `v<version>` (for example `v2.6.0`). `.github/workflows/release.yml` builds the five
-binaries, writes `manifest.json` (the `version` and one `sha256_<binary>` key per
+binaries and the four Lite bundles, runs `tokevo up` from each bundle, writes `manifest.json` (the `version` and one `sha256_<binary>` key per
 asset, see `scripts/release/make-manifest.py`) and `SHA256SUMS`, and publishes a GitHub
 Release with them. A tag with a suffix (`v2.7.0-rc.1`) is a prerelease, which
 `releases/latest` never serves.
@@ -190,6 +196,7 @@ That file is the authoritative reference and is kept in sync with [src/cli.rs](s
 | Section | Covers |
 |---------|--------|
 | Authentication & Setup | `tokevo auth`, `tokevo auth-token`, `tokevo status`, `tokevo version`, `tokevo update`, `tokevo uninstall` |
+| Authentication & Setup (local install) | `tokevo up`, `tokevo down`, `tokevo admin` |
 | Launch AI Agents | `tokevo launch claude / codex / opencode / pi / …` with `--model <id>` for a catalog model (routed through Tokevo; `--native` for local Claude auth) |
 | Usage & Logging | `tokevo usage`, `tokevo usage limits`, `tokevo enable-log`, `tokevo disable-log` |
 | Configuration | `tokevo config show / set / set-tag / clear-tag / claude / vscode` |

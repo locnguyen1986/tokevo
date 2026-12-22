@@ -13,7 +13,7 @@ services:
   usagestub:
     build:
       context: ../../../
-      dockerfile: ee/infra/docker/devtools-usagestub.Dockerfile
+      dockerfile: infra/docker/usagestub.Dockerfile
     restart: unless-stopped
     command: ["-addr", ":9876"]
     healthcheck:
