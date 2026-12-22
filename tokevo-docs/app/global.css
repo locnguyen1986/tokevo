@@ -11,7 +11,7 @@ article[class*="grid-area:main"] {
 }
 
 /* Hide built-in fumadocs LayoutTabs (replaced by custom TopTabs) */
-#nd-docs-layout > [class*="grid-area:main"]:not(#nd-page):not(article) {
+#nd-docs-layout > [class*="grid-area:tabs"] {
   display: none;
 }
 
@@ -101,4 +101,24 @@ article[class*="grid-area:main"] {
   .guide-arrow-down { display: block; }
   .guide-checks, .guide-checks.guide-checks-3 { grid-template-columns: 1fr; }
   .guide-checks .guide-plus { justify-self: center; }
+}
+
+/* The dark theme shares its colors with the tokevo.dev front page. */
+.dark {
+  --color-fd-background: #080d1c;
+  --color-fd-foreground: #eef2fc;
+  --color-fd-muted: #0f172d;
+  --color-fd-muted-foreground: #a3aeca;
+  --color-fd-popover: #0f172d;
+  --color-fd-popover-foreground: #eef2fc;
+  --color-fd-card: #0f172d;
+  --color-fd-card-foreground: #eef2fc;
+  --color-fd-border: #253153;
+  --color-fd-primary: #9db0ff;
+  --color-fd-primary-foreground: #080d1c;
+  --color-fd-secondary: #141f3d;
+  --color-fd-secondary-foreground: #eef2fc;
+  --color-fd-accent: #1c2b63;
+  --color-fd-accent-foreground: #eef2fc;
+  --color-fd-ring: #ffb03c;
 }

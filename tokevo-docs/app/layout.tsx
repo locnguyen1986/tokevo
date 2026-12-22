@@ -90,8 +90,8 @@ export const metadata: Metadata = {
   },
   description: 'Tokevo AI API router: connect applications, organize teams, understand usage and manage budgets and credit.',
   icons: {
-    icon: '/favicon/favicon.ico',
-    apple: '/favicon/apple-touch-icon.png',
+    icon: '/docs/favicon/favicon.ico',
+    apple: '/docs/favicon/apple-touch-icon.png',
   },
 };
 
