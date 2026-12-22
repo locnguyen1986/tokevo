@@ -2,7 +2,7 @@ module github.com/locnguyen1986/tokevo/tests
 
 go 1.24.0
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	github.com/lib/pq v1.12.3

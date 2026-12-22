@@ -171,7 +171,6 @@ jobs:
           - { image: billing, file: ee/infra/docker/services-billing.Dockerfile }
           - { image: web, file: ee/infra/docker/apps-web.Dockerfile }
           - { image: admin, file: ee/infra/docker/apps-admin.Dockerfile }
-          - { image: lite, file: infra/docker/lite.Dockerfile }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -185,3 +184,22 @@ jobs:
           --build-arg ENVIRONMENT=dev
           -t tokevo-ci/${{ matrix.image }}:${{ github.sha }}
           .
+
+  lite:
+    name: Tokevo Lite quickstart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash .github/scripts/lite-smoke.sh
+
+
+  lite:
+    name: Tokevo Lite quickstart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash .github/scripts/lite-smoke.sh

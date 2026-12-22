@@ -2,7 +2,7 @@ module tokevo/core
 
 go 1.26.0
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require tokevo/contract v0.0.0-00010101000000-000000000000
 
@@ -37,8 +37,8 @@ require (
 	github.com/swaggo/swag v1.16.6
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0
 	go.opentelemetry.io/otel v1.47.0
-	golang.org/x/crypto v0.59.0
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/crypto v0.60.0
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 	gorm.io/datatypes v1.2.7

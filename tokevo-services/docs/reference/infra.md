@@ -134,8 +134,8 @@ is set); `web` `wget --spider /health`; `docs` a `node -e fetch(...)` probe.
 | observability | `prom/prometheus`, `grafana/pyroscope`, `jaegertracing/all-in-one`, `otel/opentelemetry-collector-contrib`, `grafana/grafana` — all `:latest` |
 
 The Go service Dockerfiles (core, auth, gateway, billing) and the dev-only stub
-images share one builder, `golang:1.26.11-bookworm` pinned by its multi-arch index
-digest, matching the `toolchain go1.26.11` line of the service modules' `go.mod`
+images share one builder, `golang:1.26.12-bookworm` pinned by its multi-arch index
+digest, matching the `toolchain go1.26.12` line of the service modules' `go.mod`
 files; move the two together. The runtime is `debian:bookworm-slim`, running as
 `USER appuser` with entrypoints `/app/core`, `/app/auth`, `/app/gateway`,
 `/app/billing`. None declares `EXPOSE`.

@@ -12,16 +12,11 @@ Use the full deployment instead when you need prepaid credit, single sign-on thr
 From a checkout of the repository:
 
 ```bash
-IFS= read -rs -p 'PostgreSQL superuser password: ' LITE_POSTGRES_SUPERUSER_PASSWORD; echo
-IFS= read -rs -p 'Auth database password: ' LITE_POSTGRES_AUTH_PASSWORD; echo
-IFS= read -rs -p 'Core database password: ' LITE_POSTGRES_CORE_PASSWORD; echo
-IFS= read -rs -p 'Administrator password: ' TOKEVO_LITE_ADMIN_PASSWORD; echo
-export LITE_POSTGRES_SUPERUSER_PASSWORD LITE_POSTGRES_AUTH_PASSWORD LITE_POSTGRES_CORE_PASSWORD TOKEVO_LITE_ADMIN_PASSWORD
-TOKEVO_LITE_ADMIN_EMAIL=you@example.com \
-  docker compose -f compose.yml up -d --build
+make setup ADMIN_EMAIL=you@example.com
+make up
 ```
 
-The passwords are read without echo, so they never land in your shell history. All three database passwords are required by every `docker compose` command for this file; keep them in a secret manager or a `.env` file only you can read.
+`make setup` writes a `.env` file only you can read, with generated database passwords and an administrator password, which it prints once. It never overwrites an existing file. Keep the three database passwords: every `docker compose` command for this deployment needs them.
 
 On a newly initialized database, Lite does not connect as a database superuser, and its two services cannot read or change each other's data. On the database's first start, the PostgreSQL superuser (password `LITE_POSTGRES_SUPERUSER_PASSWORD`) creates one role for the auth service (`LITE_POSTGRES_AUTH_USER`, default `lite_auth`) and one for the core service (`LITE_POSTGRES_CORE_USER`, default `lite_core`). Each role owns only its own part of the database and cannot create roles or databases. Lite never receives the superuser password. This applies only to a database volume created with the current Compose file: an older volume keeps the roles it was created with. The [deployment guide](https://github.com/locnguyen1986/tokevo/blob/main/docs/deployment.md#tokevo-lite) explains the roles and this existing-volume limitation.
 
@@ -35,9 +30,8 @@ Sign in with the administrator email and password. The account is a platform own
 Docker keeps the administrator password in the container's configuration. Running `unset` in your shell, restarting the container or rebooting the host does not remove it from there. Once you have signed in, drop the password from your Compose inputs and recreate the Lite container without it. Your data volumes are kept:
 
 ```bash
-unset TOKEVO_LITE_ADMIN_PASSWORD   # also remove it from any .env file Compose reads
-TOKEVO_LITE_ADMIN_EMAIL=you@example.com \
-  docker compose -f compose.yml up -d --force-recreate tokevo-lite
+# first delete the TOKEVO_LITE_ADMIN_PASSWORD line from .env
+docker compose up -d --force-recreate tokevo-lite
 ```
 
 Do not run `docker compose down -v`: it deletes the volumes. Create a shared organization from the web app, then turn on its features (data capture, guardrails, insights) under **Organizations** in the console. People you add get a personal organization at their first sign-in.
@@ -53,7 +47,7 @@ To reset a password, name the existing account. If no account uses the address, 
 ```bash
 IFS= read -rs -p 'New password: ' TOKEVO_LOCAL_USER_PASSWORD; echo
 printf '%s\n' "$TOKEVO_LOCAL_USER_PASSWORD" | \
-  docker compose -f compose.yml exec -T tokevo-lite tokevo-lite user set-password --email person@example.com
+  docker compose exec -T tokevo-lite tokevo-lite user set-password --email person@example.com
 unset TOKEVO_LOCAL_USER_PASSWORD
 ```
 
@@ -62,7 +56,7 @@ To add a person, add `--create`. Use it only when you mean to create an account.
 ```bash
 IFS= read -rs -p 'New password: ' TOKEVO_LOCAL_USER_PASSWORD; echo
 printf '%s\n' "$TOKEVO_LOCAL_USER_PASSWORD" | \
-  docker compose -f compose.yml exec -T tokevo-lite tokevo-lite user set-password --email person@example.com --create
+  docker compose exec -T tokevo-lite tokevo-lite user set-password --email person@example.com --create
 unset TOKEVO_LOCAL_USER_PASSWORD
 ```
 
@@ -75,7 +69,7 @@ To add an owner, for example to replace the first administrator, add `--platform
 ```bash
 IFS= read -rs -p 'New owner password: ' TOKEVO_LOCAL_USER_PASSWORD; echo
 printf '%s\n' "$TOKEVO_LOCAL_USER_PASSWORD" | \
-  docker compose -f compose.yml exec -T tokevo-lite tokevo-lite user set-password --email owner@example.com --create --platform-owner
+  docker compose exec -T tokevo-lite tokevo-lite user set-password --email owner@example.com --create --platform-owner
 unset TOKEVO_LOCAL_USER_PASSWORD
 ```
 

@@ -9,4 +9,4 @@ module tokevo/devtools/fakeairwallex
 
 go 1.25
 
-toolchain go1.26.11
+toolchain go1.26.12

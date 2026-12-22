@@ -46,7 +46,7 @@ export function addedViolations(diff) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const base = process.env.PALETTE_BASE_SHA || 'HEAD^';
-  if (!/^(?:[a-f0-9]{40}|HEAD\^)$/.test(base)) throw new Error('PALETTE_BASE_SHA must be a full commit SHA');
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64}|HEAD\^)$/.test(base)) throw new Error('PALETTE_BASE_SHA must be a full commit SHA');
   const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
   const diff = execFileSync('git', ['diff', '--no-ext-diff', '--no-color', '--no-renames', '--text', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', '--unified=0', base, '--', 'tokevo-web/src', 'tokevo-admin/src', 'packages/ui/src', 'packages/analytics/src'], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   const violations = addedViolations(diff);

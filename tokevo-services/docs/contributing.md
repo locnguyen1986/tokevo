@@ -31,7 +31,7 @@ Thanks for taking the time to improve Tokevo! This guide explains how to propose
 
 ## Coding Standards
 
-- **Language**: Go 1.26 across the service modules (`go 1.26.0`, `toolchain go1.26.11`; the Dockerfile builders pin the same release). Run `make fmt` before committing.
+- **Language**: Go 1.26 across the service modules (`go 1.26.0`, `toolchain go1.26.12`; the Dockerfile builders pin the same release). Run `make fmt` before committing.
 - **Static analysis**: `make lint` runs `go vet`, the Go lints (route manifest, forbidden headers, depguard, billing class, merged swagger) and five shell lints under `scripts/ci/`.
 - **Swagger/OpenAPI**: run `make swagger` after changing core HTTP handlers, or `make swagger-all` when auth is also touched.
 - **Configuration**: add new env vars to the service's config reader (for core, `services/core/internal/config/config.go`), regenerate the catalog with `python3 scripts/configuration/catalog.py` from the repo root (see [configuration contract](reference/configuration-contract.md)), update `config/env.dev.example` / `config/env.prod.example`, and `docs/reference/env.md`.
