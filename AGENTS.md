@@ -12,7 +12,7 @@ This file governs the whole `locnguyen1986/tokevo` repository and is the only ag
 
 ## Product scope
 
-Tokevo is an AI model API router with account/organization management, API keys, provider/model/pricing administration, usage limits/analytics and prepaid billing. Customer/org administration belongs in `tokevo-web`; cross-tenant operations belong in `tokevo-admin`. `tokevo-cli` is Rust: it handles authentication, agent launch, usage, configuration, updates and local orchestration.
+Tokevo is an AI model API router with account/organization management, API keys, provider/model/pricing administration, usage limits/analytics and prepaid billing. Customer/org administration belongs in `tokevo-web`; cross-tenant operations belong in `tokevo-admin`. The one exception is the setup page (`/setup` in `tokevo-web`), where a platform administrator adds the first model provider; it needs `admin.models.manage` in the platform scope, never an organization role. `tokevo-cli` is Rust: it handles authentication, agent launch, usage, configuration, updates and local orchestration.
 
 Keep these distinctions explicit:
 

@@ -15,7 +15,7 @@ On Linux or macOS, [install the CLI](/getting-started/coding-agents/setup), then
 tokevo up
 ```
 
-It downloads Tokevo Lite with its own PostgreSQL (about 100 MB, once), starts it on this machine only and prints a working API key. It begins with a demo provider that returns fixed text. Add a real provider with its key in the environment:
+It downloads Tokevo Lite with its own PostgreSQL (about 100 MB, once), starts it on this machine only and prints a working API key. It begins with a demo provider that returns fixed text. Sign in to the web app and add a real provider on the [setup page](/getting-started/quick-start#start-on-the-setup-page), or from the terminal with its key in the environment:
 
 ```bash
 export OPENAI_API_KEY=...
@@ -45,7 +45,7 @@ On a newly initialized database, Lite does not connect as a database superuser, 
 - Web app and API: `http://localhost:8080`
 - Platform console: `http://localhost:8081`
 
-Sign in with the administrator email and password. The account is a platform owner. It is created once: later starts never recreate it, even if accounts are deleted.
+Sign in with the administrator email and password. The [setup page](/getting-started/quick-start#start-on-the-setup-page) then adds a model provider, connects a tool and invites people. The account is a platform owner. It is created once: later starts never recreate it, even if accounts are deleted.
 
 ### Remove the administrator password
 
