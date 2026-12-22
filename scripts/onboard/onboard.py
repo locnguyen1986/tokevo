@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
 """Tokevo first-run onboarding and doctor (stdlib only, Python 3.10+).
 
-After `make ee-start` the stack is up but empty: no organization, no
-provider, no priced model, no API key. This script closes that gap over the
-public HTTP API, idempotently, and proves one metered request:
+A fresh stack is up but empty: no organization, no provider, no priced model,
+no API key. This script closes that gap over the public HTTP API, idempotently,
+and proves one metered request:
 
     sign in -> organization -> provider (tested before saving) -> models and
     prices -> API key -> chat + stream smoke test -> usage assertion -> summary
 
-    make ee-onboard                         # interactive
-    make ee-onboard ARGS="--preset demo --yes"
-    make ee-doctor                          # read-only diagnosis
+    make onboard                            # Tokevo Lite (--lite)
+    make onboard ARGS="--preset demo --json"
+    make doctor                             # read-only diagnosis
+    make ee-onboard, make ee-doctor         # the same for the full version
 
-The preview sign-in and the dev service token it relies on are for a
-development machine only. Secrets never reach argv or logs: provider keys come
+Lite signs in as the administrator in the root .env. The full version uses the
+preview sign-in and the dev service token, which are for a development machine
+only. Secrets never reach argv or logs: provider keys come
 from an environment variable, stdin or a no-echo prompt, and every printed line
-passes through a redactor. Docs: docs/onboarding.md.
+passes through a redactor. Docs: ee/docs/onboarding.md.
 """
 from __future__ import annotations
 
@@ -40,8 +42,10 @@ from typing import Any, Callable
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
-COMPOSE_DIR = REPO / "infra" / "docker" / "tokevo"
+COMPOSE_DIR = REPO / "ee" / "infra" / "docker"
 DEFAULT_ENV_FILE = REPO / "tokevo-services" / ".env"
+LITE_COMPOSE_DIR = REPO  # compose.yml
+LITE_ENV_FILE = REPO / ".env"
 PRESETS_FILE = HERE / "presets.json"
 DEFAULT_ORG = "Tokevo Local"
 KEY_NAME = "onboard"
@@ -72,6 +76,7 @@ class Out:
         self.stream = stream or sys.stdout
         self.quiet = quiet
         self.secrets: set[str] = set()
+        self.lite = False
         self.color = bool(getattr(self.stream, "isatty", lambda: False)()) and "NO_COLOR" not in os.environ
 
     def register(self, secret: str | None) -> None:
@@ -79,6 +84,8 @@ class Out:
             self.secrets.add(secret)
 
     def redact(self, text: str) -> str:
+        if self.lite:  # the hints name the full version's targets; Lite's drop the prefix
+            text = re.sub(r"\bmake ee-(start|onboard|doctor|logs|setup)\b", r"make \1", text)
         return redact(text, self.secrets)
 
     def _paint(self, code: str, text: str) -> str:
@@ -136,6 +143,8 @@ ENV_OVERLAY_KEYS = (
     "WEB_PORT", "ADMIN_PORT", "DOCS_PORT", "POSTGRES_PORT", "POSTGRES_HOST_PORT", "REDIS_PORT",
     "API_PUBLIC_URL", "TOKEVO_DELEGATION_JWKS_URL", "ADMIN_BACKEND_URL", "CORS_ALLOWED_ORIGINS",
     "TOKEVO_AUTH_BROWSER_ORIGINS", "PREVIEW_AUTH_MODE",
+    "TOKEVO_LITE_WEB_HOST_PORT", "TOKEVO_LITE_ADMIN_HOST_PORT", "TOKEVO_LITE_PUBLIC_URL", "TOKEVO_LITE_ADMIN_PUBLIC_URL",
+    "TOKEVO_LITE_ADMIN_EMAIL", "TOKEVO_LITE_ADMIN_PASSWORD",
 )
 
 
@@ -196,6 +205,10 @@ def gateway_port(env: dict[str, str]) -> int:
     return int(env.get("TOKEVO_GATEWAY_HTTP_PORT") or env.get("GATEWAY_HTTP_PORT") or 8080)
 
 
+def lite_port(env: dict[str, str]) -> int:
+    return int(env.get("TOKEVO_LITE_WEB_HOST_PORT") or 8080)
+
+
 def published_ports(env: dict[str, str]) -> list[tuple[int, str, str]]:
     """(host port, what, variable that moves it) for every port the stack publishes."""
     gw = gateway_port(env)
@@ -234,7 +247,7 @@ def check_env_consistency(env: dict[str, str]) -> list[Finding]:
             out.append((
                 "FAIL",
                 f"API_PUBLIC_URL={api} but the gateway is published on {gw}; the web bundle bakes this at build time",
-                f"set API_PUBLIC_URL=http://localhost:{gw}/ and rebuild the web image (make ee-reload-web)",
+                f"set API_PUBLIC_URL=http://localhost:{gw}/ and rebuild the web image (make ee-reload S=web)",
             ))
         elif host.lower() not in LOOPBACK:
             out.append((
@@ -280,14 +293,14 @@ def check_env_consistency(env: dict[str, str]) -> list[Finding]:
 ERROR_HINTS: dict[int, tuple[str, str]] = {
     401: ("the gateway rejected the credentials (401)", "the token expired or belongs to another stack; rerun without --token for preview sign-in"),
     402: ("the request needs credit (402): billing is enforced for this organization",
-          "billing is not disabled here. Top up the organization's wallet (customer app > Billing), or run with TOKEVO_BILLING_MODE=DISABLED; see docs/onboarding.md"),
-    403: ("permission denied (403)", "the signed-in user needs platform admin; see docs/onboarding.md (preview sign-in) or pass an admin --token"),
+          "billing is not disabled here. Top up the organization's wallet (customer app > Billing), or run with TOKEVO_BILLING_MODE=DISABLED; see ee/docs/onboarding.md"),
+    403: ("permission denied (403)", "the signed-in user needs platform admin; see ee/docs/onboarding.md (preview sign-in) or pass an admin --token"),
     404: ("not found (404)", "the model is unpriced, its offering is inactive, or the route is missing; run: make ee-doctor"),
     409: ("conflict (409)", "the object exists already; rerun to reuse it"),
     429: ("the upstream rate-limited the request (429)",
           "the provider is reachable but refused. A probe can arm a per-model cooldown for minutes: wait, do not loop"),
     503: ("service unavailable (503)",
-          "if the body says billing_unavailable, billing is enforced and the organization has no wallet yet: see docs/onboarding.md; otherwise run: make ee-doctor"),
+          "if the body says billing_unavailable, billing is enforced and the organization has no wallet yet: see ee/docs/onboarding.md; otherwise run: make ee-doctor"),
 }
 
 
@@ -408,13 +421,22 @@ class Settings:
     state_dir: Path = REPO / ".tokevo-onboard"
     interactive: bool = False
     env: dict[str, str] = field(default_factory=dict)
+    lite: bool = False
+
+    @property
+    def compose_dir(self) -> Path:
+        return LITE_COMPOSE_DIR if self.lite else COMPOSE_DIR
 
     @property
     def web_url(self) -> str:
+        if self.lite:
+            return (self.env.get("TOKEVO_LITE_PUBLIC_URL") or f"http://localhost:{lite_port(self.env)}").rstrip("/")
         return f"http://localhost:{int(self.env.get('WEB_PORT') or 3001)}"
 
     @property
     def admin_url(self) -> str:
+        if self.lite:
+            return (self.env.get("TOKEVO_LITE_ADMIN_PUBLIC_URL") or f"http://localhost:{int(self.env.get('TOKEVO_LITE_ADMIN_HOST_PORT') or 8081)}").rstrip("/")
         return f"http://localhost:{int(self.env.get('ADMIN_PORT') or 3003)}"
 
     @property
@@ -426,8 +448,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="onboard.py",
         description="Register a provider, price its models, mint an API key and prove one metered request.",
-        epilog="Every flag has an environment variable (see docs/onboarding.md). Flags win over the environment.",
+        epilog="Every flag has an environment variable (see ee/docs/onboarding.md). Flags win over the environment.",
     )
+    p.add_argument("--lite", action="store_true", help="target Tokevo Lite (the root compose.yml and .env) instead of the full version")
     p.add_argument("--preset", choices=["demo", "openai", "anthropic", "compatible"], help="provider preset [env ONBOARD_PRESET]")
     p.add_argument("--base-url", help="provider base URL, required for 'compatible' [env ONBOARD_BASE_URL]")
     p.add_argument("--api-key-env", metavar="NAME", help="name of the environment variable that holds the provider key (default: the preset's, then ONBOARD_PROVIDER_KEY)")
@@ -448,16 +471,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--prepare", action="store_true", help="sign in once and make sure the preview user holds platform admin (used by make ee-start)")
     p.add_argument("--only", help="with --doctor: comma-separated checks to run")
     p.add_argument("--insecure-preview", dest="insecure", action="store_true", help="allow preview sign-in against a non-loopback gateway")
-    p.add_argument("--env-file", help="the stack .env [env COMPOSE_ENV_FILE; default tokevo-services/.env]")
-    p.add_argument("--project", help="compose project name [env COMPOSE_PROJECT_NAME; default tokevo]")
+    p.add_argument("--env-file", help="the stack .env [env COMPOSE_ENV_FILE; default tokevo-services/.env, or the root .env with --lite]")
+    p.add_argument("--project", help="compose project name [env COMPOSE_PROJECT_NAME; default tokevo, or tokevo-lite with --lite]")
     return p
 
 
 def resolve_settings(argv: list[str], environ: dict[str, str], is_tty: bool = False) -> Settings:
     a = build_parser().parse_args(argv)
-    env_file = Path(a.env_file or environ.get("COMPOSE_ENV_FILE") or DEFAULT_ENV_FILE)
+    env_file = Path(a.env_file or environ.get("COMPOSE_ENV_FILE") or (LITE_ENV_FILE if a.lite else DEFAULT_ENV_FILE))
     env = effective_env(parse_env_file(env_file), environ)
-    gateway = a.gateway or environ.get("GATEWAY_URL") or f"http://localhost:{gateway_port(env)}"
+    gateway = a.gateway or environ.get("GATEWAY_URL") or f"http://localhost:{lite_port(env) if a.lite else gateway_port(env)}"
     models_raw = a.models if a.models is not None else environ.get("ONBOARD_MODELS", "")
     yes = bool(a.yes or environ.get("CI") in ("1", "true", "yes"))
     state_dir = Path(environ.get("TOKEVO_ONBOARD_DIR") or REPO / ".tokevo-onboard")
@@ -485,10 +508,11 @@ def resolve_settings(argv: list[str], environ: dict[str, str], is_tty: bool = Fa
         provider_name=a.provider_name or environ.get("ONBOARD_PROVIDER_NAME") or None,
         insecure=a.insecure,
         env_file=env_file,
-        project=a.project or environ.get("COMPOSE_PROJECT_NAME") or "tokevo",
+        project=a.project or environ.get("COMPOSE_PROJECT_NAME") or ("tokevo-lite" if a.lite else "tokevo"),
         state_dir=state_dir,
         interactive=bool(is_tty and not yes and not a.json_out),
         env=env,
+        lite=a.lite,
     )
 
 
@@ -564,7 +588,7 @@ class Onboarder:
             if time.monotonic() > deadline:
                 raise OnboardError(f"the gateway did not become healthy in {int(timeout)}s ({last})",
                                    "make ee-doctor names the container that is down; start the stack with make ee-start")
-            self.sleep(2)
+            self.sleep(0.5)
 
     def sign_in(self) -> None:
         if self.token:
@@ -574,6 +598,10 @@ class Onboarder:
                 raise explain_http(401, r.text, "the supplied token")
             self.record("ok", "sign in", "using the supplied admin token")
             return
+        if self.cfg.lite:
+            self.token = self.password_login()
+            self.record("ok", "sign in", f"as the Lite administrator {self.cfg.env.get('TOKEVO_LITE_ADMIN_EMAIL')}")
+            return
         if not is_loopback(self.cfg.gateway) and not self.cfg.insecure:
             raise OnboardError(
                 f"refusing preview sign-in against a non-local gateway ({self.cfg.gateway})",
@@ -581,6 +609,24 @@ class Onboarder:
             )
         self.token = self.preview_login()
         self.record("ok", "sign in", "preview sign-in as the local platform admin (development only)")
+
+    def password_login(self) -> str:
+        email, password = self.cfg.env.get("TOKEVO_LITE_ADMIN_EMAIL", ""), self.cfg.env.get("TOKEVO_LITE_ADMIN_PASSWORD", "")
+        self.out.register(password)
+        if not email or not password:
+            raise OnboardError(f"no administrator sign-in in {self.cfg.env_file}",
+                               "run make ee-setup on a new checkout; if you removed the password after the first start, export "
+                               "TOKEVO_LITE_ADMIN_EMAIL and TOKEVO_LITE_ADMIN_PASSWORD, or pass an administrator's token in TOKEVO_ADMIN_TOKEN")
+        if not is_loopback(self.cfg.gateway) and not self.cfg.gateway.startswith("https://"):
+            raise OnboardError(f"refusing to send the administrator password to {self.cfg.gateway} without TLS", "use an https:// gateway")
+        r = self.http.request("POST", "/auth/password/login", {"email": email, "password": password}, headers={"Origin": self.cfg.web_url})
+        tok = r.json.get("access_token") if r.ok and isinstance(r.json, dict) else None
+        if not tok:
+            raise OnboardError(f"the administrator sign-in was refused ({r.status})",
+                               "the password in .env is only used on the first start; if it changed since, export TOKEVO_LITE_ADMIN_PASSWORD "
+                               "or reset it with `tokevo-lite user set-password` (docs/deployment.md)")
+        self.out.register(tok)
+        return tok
 
     def preview_login(self) -> str:
         r = self.http.request("POST", "/auth/preview-login")
@@ -598,7 +644,7 @@ class Onboarder:
 
     def compose(self, *args: str) -> tuple[int, str]:
         cmd = ["docker", "compose", "--env-file", str(self.cfg.env_file), "-p", self.cfg.project, "-f", "compose.yml", *args]
-        return self.run(cmd, cwd=COMPOSE_DIR)
+        return self.run(cmd, cwd=self.cfg.compose_dir)
 
     def ensure_platform_admin(self) -> None:
         """A fresh database grants platform standing only to users that already
@@ -610,8 +656,8 @@ class Onboarder:
                 raise explain_http(r.status, r.text, "platform status")
             self.record("ok", "platform admin", "the signed-in user holds platform standing")
             return
-        if self.cfg.token or not is_loopback(self.cfg.gateway):
-            raise OnboardError("the token's user is not a platform admin (403 on /v1/admin/status)",
+        if self.cfg.token or self.cfg.lite or not is_loopback(self.cfg.gateway):
+            raise OnboardError("the signed-in user is not a platform admin (403 on /v1/admin/status)",
                                "use an admin account's token; provider and pricing calls need platform standing")
         self.out.say("        a fresh database grants platform admin at auth startup: restarting tokevo-auth once...")
         rc, text = self.compose("restart", "tokevo-auth")
@@ -656,11 +702,11 @@ class Onboarder:
             created = self.need(self.call("POST", "/v1/organizations", {"name": self.cfg.org, "template": "api_only"}), "create organization")
             public_id = ((created.json or {}).get("data") or {}).get("public_id")
             # The auth-side directory is filled asynchronously from core.
-            for _ in range(30):
+            for _ in range(120):
                 chosen = next((o for o in listing() if o.get("public_id") == public_id or o.get("name") == self.cfg.org), None)
                 if chosen:
                     break
-                self.sleep(1)
+                self.sleep(0.25)
             if not chosen:
                 raise OnboardError("the new organization did not appear in the auth directory within 30s",
                                    "rerun in a minute; if it persists: make ee-doctor")
@@ -825,7 +871,31 @@ class Onboarder:
     def manage(self, method: str, path: str, body: Any = None) -> Response:
         return self.need(self.call(method, "/v1/admin/models/manage" + path, body), f"catalog {method} {path}")
 
+    def publish_discovered(self, provider_id: str, wanted: list[str], prices: dict[str, tuple[str, str]], reason: str) -> None:
+        """An install that syncs into the Discovery inbox serves nothing new until it is published:
+        put each chosen model with no offering yet into the catalog, unpublished.
+        price_and_activate then prices it and makes it live."""
+        rows = self.items(self.need(self.call("GET", "/v1/admin/models/provider-models"), "provider model list"))
+        offered = {r.get("provider_original_model_id") for r in rows if r.get("provider_id") == provider_id}
+        new = [m for m in wanted if m not in offered]
+        if not new:
+            return
+        providers = self.items(self.need(self.call("GET", "/v1/admin/providers"), "provider list"), "providers")
+        internal = next((p.get("internal_id") for p in providers if p.get("id") == provider_id), None)
+        inbox = {d["upstream_model_id"]: d for d in self.items(self.manage("GET", f"/discovery?view=new&provider_id={internal}"))}
+        for model in [m for m in new if m in inbox]:
+            found = inbox[model]
+            public = found.get("suggested_model_public_id") or model
+            listing = self.items(self.manage("GET", "/models?" + urllib.parse.urlencode({"q": public})))
+            entry = next((m for m in listing if m.get("public_id") == public), None)
+            if entry is None:
+                entry = self.manage("POST", "/models", {"public_id": public, "discovered_model_id": found["id"],
+                                                        "default_price": price_lines(*prices[model]), "reason": reason}).json
+            self.manage("POST", f"/models/{entry['id']}/offerings",
+                        {"discovered_model_id": found["id"], "active": False, "reason": reason})
+
     def price_and_activate(self, provider_id: str, wanted: list[str], prices: dict[str, tuple[str, str]], reason: str) -> list[dict]:
+        self.publish_discovered(provider_id, wanted, prices, reason)
         rows_resp = self.need(self.call("GET", "/v1/admin/models/provider-models"), "provider model list")
         rows = [r for r in self.items(rows_resp) if r.get("provider_id") == provider_id and r.get("provider_original_model_id") in wanted]
         by_orig = {r["provider_original_model_id"]: r for r in rows}
@@ -864,8 +934,21 @@ class Onboarder:
             else:
                 self.manage("POST", f"/models/{mdl['id']}/prices", {"offering_id": off["id"], "price": target, "reason": reason})
                 state = "ok"
+            # What the provider charges: the given price, unless the provider
+            # reported its own or an administrator set one. Read after pricing: on
+            # an install without versioned prices the cost follows the price.
+            fresh = (self.manage("GET", f"/models/{mdl['id']}").json) or {}
+            cost = next((o.get("cost") for o in fresh.get("offerings", []) if o.get("id") == off["id"]), None) or {}
+            before = price_units(row.get("pricing"))
+            uncosted = not cost.get("price") and not off.get("active")
+            follows = cost.get("source") != "synced" and before and price_units(cost.get("price")) == before != price_units(target)
+            if uncosted or follows:
+                self.manage("POST", f"/offerings/{off['id']}/costs", {"price": target, "reason": reason})
             if not off.get("active"):
                 self.manage("PATCH", f"/offerings/{off['id']}", {"active": True, "reason": reason})
+                state = "ok"
+            if mdl.get("lifecycle", "live") != "live":
+                self.manage("POST", f"/models/{mdl['id']}/lifecycle", {"to": "live", "reason": reason})
                 state = "ok"
             if price_units(billing_price()) != price_units(target):
                 raise OnboardError(f"{public} has no billing price after pricing it",
@@ -949,11 +1032,11 @@ class Onboarder:
             raise OnboardError("the streamed reply did not end with [DONE]", "run: make ee-doctor")
         self.record("ok", "stream", f"{len(data) - 1} chunk(s) then [DONE]")
         expect = 2
-        for _ in range(20):
+        for _ in range(80):
             now = self.usage_total()
             if int(now.get("request_count", 0)) - int(before.get("request_count", 0)) >= expect:
                 break
-            self.sleep(2)
+            self.sleep(0.5)
         else:
             self.record("warn", "metering", "both requests succeeded but usage is not visible yet (it is ingested asynchronously)")
             return {"requests": None}
@@ -1003,6 +1086,9 @@ class Onboarder:
         return 0
 
     def warn_banner(self) -> None:
+        if self.cfg.lite:
+            self.out.say("Tokevo Lite onboarding.")
+            return
         self.out.say("Tokevo onboarding. Preview sign-in and the dev service token are for a development machine only.")
 
     def summary(self, key: str, fresh: bool, model: str, pname: str, preset: dict, delta: dict) -> None:
@@ -1011,9 +1097,10 @@ class Onboarder:
         masked = (shown or (key[:8] + "..." + key[-4:] if len(key) > 12 else "sk_live_..."))
         note = "shown once, here" if shown else "saved in the credentials file"
         org = self.result["organization"]["name"]
+        signin = f"sign in as {cfg.env.get('TOKEVO_LITE_ADMIN_EMAIL', 'the administrator')}" if cfg.lite else "sign in is automatic in preview mode"
         lines = [
             "", "Tokevo is ready",
-            f"  Customer app   {cfg.web_url}   (sign in is automatic in preview mode; organization \"{org}\")",
+            f"  Customer app   {cfg.web_url}   ({signin}; organization \"{org}\")",
             f"  Admin console  {cfg.admin_url}   (Models > Providers, Status)",
             f"  API            {cfg.gateway}/v1",
             f"  API key        {masked}   {note}: {cfg.credentials_file} (0600)",
@@ -1030,8 +1117,6 @@ class Onboarder:
         if delta.get("requests"):
             lines.append(f"  Usage        {cfg.web_url}/analytics   {delta['requests']} request(s), ${delta['cost_usd']} from the smoke test")
         lines += ["", "  Next: a real provider:  make ee-onboard ARGS=\"--preset openai --models <id> --price-in <usd> --price-out <usd>\"", "  Trouble: make ee-doctor"]
-        if cfg.json_out:
-            lines = [self.out.redact(l) for l in lines]
         for line in ([] if cfg.json_out else lines):
             if shown and shown in line:
                 print(line, flush=True)  # the one place the new key is printed
@@ -1048,6 +1133,8 @@ class Doctor:
     ORDER = ["python", "docker", "containers", "env", "ports", "gateway", "login", "status", "catalog", "provider", "billing", "credentials"]
     CORE_SERVICES = ("api-db", "redis", "tokevo-auth", "tokevo-core", "tokevo-gateway")
     OPTIONAL_SERVICES = ("tokevo-billing", "web", "admin", "usagestub")
+    LITE_ORDER = ["python", "docker", "containers", "gateway", "login", "status", "catalog", "provider", "credentials"]
+    LITE_SERVICES = ("lite-db", "tokevo-lite")
 
     def __init__(self, cfg: Settings, out: Out, http: Http | None = None, runner: Callable[..., tuple[int, str]] = run_cmd,
                  port_probe: Callable[[int], bool] | None = None, environ: dict[str, str] | None = None):
@@ -1078,7 +1165,7 @@ class Doctor:
             self.out.say(f"      fix: {fix}")
 
     def compose_json(self, *args: str) -> tuple[int, list[dict]]:
-        rc, text = self.run(["docker", "compose", "--env-file", str(self.cfg.env_file), "-p", self.cfg.project, "-f", "compose.yml", *args], cwd=COMPOSE_DIR)
+        rc, text = self.run(["docker", "compose", "--env-file", str(self.cfg.env_file), "-p", self.cfg.project, "-f", "compose.yml", *args], cwd=self.cfg.compose_dir)
         rows = []
         for line in text.splitlines():
             try:
@@ -1106,9 +1193,12 @@ class Doctor:
             self.report("FAIL", "containers", "docker compose ps failed", f"is the Docker daemon running? project '{self.cfg.project}'")
             return
         by = {r.get("Service"): r for r in rows}
-        for svc in self.CORE_SERVICES + self.OPTIONAL_SERVICES:
+        needed, optional = (self.LITE_SERVICES, ("usagestub",)) if self.cfg.lite else (self.CORE_SERVICES, self.OPTIONAL_SERVICES)
+        for svc in needed + optional:
             row = by.get(svc)
-            required = svc in self.CORE_SERVICES
+            required = svc in needed
+            if row is None and self.cfg.lite and not required:
+                continue  # the demo upstream runs only after `--preset demo`
             if row is None:
                 self.report("FAIL" if required else "WARN", svc, "no container", "run: make ee-start" if required else "not started (its profile is off); make ee-start starts it")
                 continue
@@ -1141,7 +1231,7 @@ class Doctor:
             _, ss = self.run(["ss", "-ltnp", f"sport = :{port}"])
             m = re.search(r'users:\(\("([^"]+)"', ss)
             owner = f" (held by {m.group(1)})" if m else ""
-            self.report("FAIL", "ports", f"host port {port} ({what}) is already in use{owner}", f"set {var} in {self.cfg.env_file.name} to a free port (see docs/onboarding.md, 'Moving a port')")
+            self.report("FAIL", "ports", f"host port {port} ({what}) is already in use{owner}", f"set {var} in {self.cfg.env_file.name} to a free port (see ee/docs/onboarding.md, 'Moving a port')")
         if not bad:
             self.report("PASS", "ports", "no host port collisions")
 
@@ -1159,6 +1249,8 @@ class Doctor:
         mode = (cfg.json or {}).get("auth_mode") if cfg.ok else None
         if not cfg.ok:
             self.report("WARN", "auth", f"/v1/auth-config answered {cfg.status}: core is not serving", "make ee-doctor --only containers; docker compose logs tokevo-core")
+        elif self.cfg.lite:
+            self.report("PASS", "auth", f"auth_mode {mode}")
         elif mode == "preview_local":
             self.report("PASS", "auth", "auth_mode preview_local (development sign-in)")
         else:
@@ -1169,8 +1261,12 @@ class Doctor:
             return self.token
         try:
             origin = self.cfg.web_url
+            if self.cfg.lite:
+                self.token = Onboarder(self.cfg, self.out, http=self.http, runner=self.run).password_login()
+                return self.token
             r = self.http.request("POST", "/auth/preview-login", headers={"Origin": origin})
-        except OnboardError:
+        except OnboardError as e:
+            self._login_error = e
             return None
         if r.ok and isinstance(r.json, dict) and r.json.get("access_token"):
             self.token = r.json["access_token"]
@@ -1183,10 +1279,13 @@ class Doctor:
     def check_login(self):
         tok = self.login()
         if tok:
-            self.report("PASS", "login", "preview sign-in issues a token" if not self.cfg.token else "the supplied token is set")
+            self.report("PASS", "login", "the supplied token is set" if self.cfg.token else "the administrator can sign in" if self.cfg.lite else "preview sign-in issues a token")
             allow, origin = getattr(self, "_cors", ("", ""))
             if allow and allow != origin:
                 self.report("WARN", "cors", f"the gateway did not reflect {origin} (got {allow})", "add the origin to CORS_ALLOWED_ORIGINS and TOKEVO_AUTH_BROWSER_ORIGINS")
+            return
+        if self.cfg.lite:
+            self.report("FAIL", "login", self._login_error.message, self._login_error.hint)
             return
         status = getattr(self, "_login_status", None)
         fixes = {404: "preview sign-in is off: PREVIEW_AUTH_MODE=local on core and auth, or pass --token", 403: "INTERNAL_EMAIL=tokevo.local must reach core and auth"}
@@ -1269,7 +1368,7 @@ class Doctor:
         for f in self.status_doc.get("features", []):
             if "billing" in str(f.get("id", "")).lower() or f.get("id") in ("wallet", "credits"):
                 self.report("PASS" if f.get("status") in ("operational", "disabled") else "WARN", "billing", f"{f.get('name')}: {f.get('status')}",
-                            "if billing is enforced for the organization, top up its wallet (customer app > Billing); see docs/onboarding.md")
+                            "if billing is enforced for the organization, top up its wallet (customer app > Billing); see ee/docs/onboarding.md")
                 return
         self.report("PASS", "billing", "no billing enforcement reported (default: DISABLED)")
 
@@ -1291,7 +1390,7 @@ class Doctor:
             self.report("FAIL", "credentials", "the saved key no longer works", "run: make ee-onboard ARGS=\"--reset-key\"")
 
     def run_checks(self) -> int:
-        wanted = [c for c in self.ORDER if not self.cfg.only or c in self.cfg.only]
+        wanted = [c for c in (self.LITE_ORDER if self.cfg.lite else self.ORDER) if not self.cfg.only or c in self.cfg.only]
         for name in wanted:
             getattr(self, f"check_{name}")()
         self.out.say("")
@@ -1304,6 +1403,7 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     cfg = resolve_settings(argv, dict(os.environ), sys.stdin.isatty() and sys.stdout.isatty())
     out = Out(quiet=cfg.json_out)
+    out.lite = cfg.lite
     try:
         if cfg.doctor:
             return Doctor(cfg, out).run_checks()
@@ -1319,7 +1419,7 @@ def main(argv: list[str] | None = None) -> int:
         if e.hint:
             out.say(f"        fix: {e.hint}")
         if cfg.json_out:
-            print(json.dumps({"ok": False, "error": out.redact(e.message), "fix": e.hint}))
+            print(json.dumps({"ok": False, "error": out.redact(e.message), "fix": out.redact(e.hint)}))
         return e.code
     except KeyboardInterrupt:
         print("\ninterrupted; rerun is safe (every step is idempotent)", file=sys.stderr)

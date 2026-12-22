@@ -19,11 +19,18 @@ billing service, Keycloak, SMTP, Redis, S3 or monitoring stack.
 ```bash
 make setup ADMIN_EMAIL=you@example.com   # writes .env (mode 0600) with generated passwords
 make up                                  # docker compose up -d --build
+make onboard                             # provider, prices, API key and one proven request
 ```
 
-`make setup` never overwrites an existing `.env`. To manage the values yourself, set the variables
-listed at the top of [`compose.yml`](../compose.yml) instead.
+`make start` runs all three, by default with a demo provider that returns fixed text; do not use that
+default for a real deployment. `make doctor` diagnoses the result. `make setup` never overwrites an
+existing `.env`. To manage the values yourself, set the variables listed at the top of
+[`compose.yml`](../compose.yml) instead.
 
+`make onboard` signs in with the administrator email and password from `.env`. After you remove the
+password (below), export `TOKEVO_LITE_ADMIN_PASSWORD` for the command, or pass an administrator's token
+in `TOKEVO_ADMIN_TOKEN`. Both commands take flags in `ARGS`; `python3 scripts/onboard/onboard.py --help`
+lists them.
 
 Compose records the administrator password in the container's configuration, where `unset` in your
 shell, `docker compose restart` or a reboot does not remove it; the one-time bootstrap stops it from
@@ -95,7 +102,32 @@ The customer app and API are on `http://localhost:8080` and the console on `http
 Compose publishes both on loopback only; set `TOKEVO_LITE_WEB_BIND` / `TOKEVO_LITE_ADMIN_BIND`
 to widen that behind a firewall or proxy.
 
-What differs from the full stack:
+### Without Docker
+
+`tokevo up` runs the same Lite on Linux or macOS, on one machine and for one operator: evaluation,
+development and coding agents. Use the Compose file for a shared server. It downloads
+`tokevo-lite-<os>-<arch>.tar.gz` from the release source, checks it against the release manifest's
+SHA-256 and starts it in the background:
+
+| What | Where |
+|---|---|
+| Home | `~/.tokevo/lite`; `/var/lib/tokevo` for root; `TOKEVO_LITE_HOME` moves it |
+| Services and apps | `bundles/<version>/app`, run by the same launcher as the container |
+| PostgreSQL | `bundles/<version>/postgres`, data in `pg/data`, port 18432 on loopback, with the same two unprivileged roles as Compose; as root it runs as the `postgres` or `nobody` user |
+| Administrator sign-in | `state.json` (0600) |
+| Database passwords, install keyring | `local.env` (0600), `data/` |
+| First API key | `credentials.env` (0600), and the CLI's own configuration when it had none |
+| Log | `lite.log` |
+
+Every listener is bound to loopback. `tokevo down` stops the services, then the database. `tokevo up
+--upgrade` moves to the latest release, whose migrations run at start; back up the home directory while
+Lite is stopped before you do. Nothing starts it after a reboot: run `tokevo up` again.
+
+To run a build of your own, build the web apps and the bundle as `.github/workflows/lite-bundle.yml`
+does, then `tokevo up --bundle dist/tokevo-lite-linux-x64.tar.gz`.
+
+### What differs from the full stack
+
 
 | Area | Lite behaviour |
 |---|---|
@@ -214,6 +246,16 @@ mode, and every setting that must agree between services or with bootstrap: the 
 `TOKEVO_CORE_GUARDRAILS_CLOAK_SECRET`), core's service token, the delegation key id and audience,
 and the gateway's trusted proxies. Operator values for these are ignored with a warning; supply the
 secrets through their `TOKEVO_LITE_*` names instead.
+
+A new install runs on versioned prices: core's `TOKEVO_CORE_PRICE_SOURCE=offerings` with
+`TOKEVO_CORE_CATALOG_SYNC_MODE=inbox`, described in the
+[model reference](../tokevo-services/docs/reference/models.md#price-source-price_source). The first
+boot records this in `lite.env` as `TOKEVO_LITE_VERSIONED_PRICES=true`. A provider added in the
+console then lists its models under Models > Discovery, and serves one once you give it a price and
+publish it; `tokevo admin provider add` and `make onboard` do that for the models you name. An
+install without that line, because it is older or was started with every secret supplied externally,
+stays on `legacy` for both. To switch it, price every model it serves, set both variables and
+restart; core refuses to start and names the models if one has no price. Remove both to go back.
 
 First boot generates the signing and encryption secrets into `/data/secrets/lite.env` (mode
 0600), holding a kernel lock on `lite.env.lock` so concurrent starts agree on one set. The secrets

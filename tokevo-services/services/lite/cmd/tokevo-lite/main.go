@@ -3,6 +3,7 @@
 // platform console on TOKEVO_LITE_ADMIN_PORT, against one PostgreSQL.
 //
 //	tokevo-lite                       run everything (the container default)
+//	tokevo-lite local --home DIR      run everything without Docker, from a release bundle
 //	tokevo-lite user set-password --email a@b.c [--name N] [--create] [--platform-owner]
 //
 // The user command sets a local password (read from stdin, or from
@@ -13,6 +14,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"net/http"
@@ -33,14 +35,50 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "local" {
+		if err := local(logger, os.Args[2:]); err != nil {
+			logger.Printf("fatal: %v", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] != "run" {
-		fmt.Fprintln(os.Stderr, "usage: tokevo-lite [run] | tokevo-lite user set-password --email EMAIL [--name NAME] [--create] [--platform-owner]")
+		fmt.Fprintln(os.Stderr, "usage: tokevo-lite [run] | tokevo-lite local --home DIR | tokevo-lite user set-password --email EMAIL [--name NAME] [--create] [--platform-owner]")
 		os.Exit(2)
 	}
-	if err := run(logger); err != nil {
+	if err := run(logger, launcher.Getenv, nil); err != nil {
 		logger.Printf("fatal: %v", err)
 		os.Exit(1)
 	}
+}
+
+// local runs everything on this machine from a release bundle, with the
+// bundled PostgreSQL. `tokevo up` starts it.
+func local(logger *log.Logger, args []string) error {
+	fs := flag.NewFlagSet("local", flag.ContinueOnError)
+	home := fs.String("home", "", "directory for the database and generated secrets")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	l, err := launcher.OpenLocal(*home, logger, os.Stdout)
+	if err != nil {
+		return err
+	}
+	defer l.Stop()
+	cfg, err := launcher.LoadConfig(l.Getenv)
+	if err != nil {
+		return err
+	}
+	if err := launcher.CheckPorts(cfg); err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	if err := l.StartDatabase(ctx); err != nil {
+		return err
+	}
+	l.StartDemo()
+	return run(logger, l.Getenv, l.Exited())
 }
 
 // Shutdown budget. Everything fits in shutdownBudget, which is below the
@@ -76,8 +114,10 @@ func user(args []string) error {
 	return launcher.RunUserCommand(ctx, cfg, sec, args, os.Getenv("TOKEVO_LOCAL_USER_PASSWORD"), os.Stdin, os.Stdout, os.Stderr)
 }
 
-func run(logger *log.Logger) error {
-	cfg, err := launcher.LoadConfig(launcher.Getenv)
+// run starts everything and blocks until a signal or a failure. database, when
+// set, reports a database this process also owns stopping.
+func run(logger *log.Logger, getenv func(string) string, database <-chan error) error {
+	cfg, err := launcher.LoadConfig(getenv)
 	if err != nil {
 		return err
 	}
@@ -90,7 +130,7 @@ func run(logger *log.Logger) error {
 	// Keys are generated only for a database that is confirmed new: a lost
 	// lite.env in front of an existing database must not get fresh keys.
 	// LoadSecrets asks under its lock, only when it would generate.
-	sec, err := launcher.LoadSecrets(cfg.SecretsPath(), launcher.Getenv, func() error {
+	sec, err := launcher.LoadSecrets(cfg.SecretsPath(), getenv, func() error {
 		return launcher.RequireFreshInstall(ctx, cfg, logger)
 	})
 	if err != nil {
@@ -118,8 +158,8 @@ func run(logger *log.Logger) error {
 		return err
 	}
 	servers := []*http.Server{
-		launcher.NewServer(cfg.WebPort, web),
-		launcher.NewServer(cfg.AdminPort, admin),
+		launcher.NewServer(cfg.ListenHost, cfg.WebPort, web),
+		launcher.NewServer(cfg.ListenHost, cfg.AdminPort, admin),
 	}
 	serveErr := make(chan error, len(servers))
 	for _, srv := range servers {
@@ -154,6 +194,8 @@ func run(logger *log.Logger) error {
 		return nil
 	case err := <-serveErr:
 		return err
+	case err := <-database:
+		return fmt.Errorf("the database stopped: %w", err)
 	case err := <-waitErr:
 		if err == nil {
 			return nil

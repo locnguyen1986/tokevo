@@ -56,6 +56,7 @@ func TestCoreCatalogClassificationIsPinned(t *testing.T) {
 		"ENABLE_PREVIEW_BYPASS":                                    "hidden",
 		"ENVIRONMENT":                                              "readonly",
 		"GIT_SHA":                                                  "readonly",
+		"HTTP_HOST":                                                "readonly",
 		"HTTP_PORT":                                                "readonly",
 		"INFERENCE_COOLDOWN_MAX":                                   "editable-hot",
 		"INFERENCE_DIALECT_REFUSALS":                               "readonly",

@@ -208,7 +208,7 @@ and the services read each other by Compose name, so:
 | `chat completion: the request was refused (403)` with an HTML or Cloudflare body | the upstream (often behind a WAF) refuses core's non-browser client | register an endpoint it accepts, or a pass-through you control |
 | `429` from the smoke test | the upstream rate-limited; a probe can arm a per-model cooldown for minutes | wait; onboarding never retries |
 | the customer app shows "Personal account setup is unavailable. Please retry account setup." | personal-organization provisioning is off on the base stack (`ORG_PROVISIONING_ENABLED`); onboarding creates the organization explicitly, so the app works | ignore it, or enable provisioning on core and auth (the billing override does) |
-| the customer app calls a remote API host | `API_PUBLIC_URL` in an old `.env` is baked into the web image | set it to your gateway origin and `make ee-reload-web` |
+| the customer app calls a remote API host | `API_PUBLIC_URL` in an old `.env` is baked into the web image | set it to your gateway origin and `make ee-reload S=web` |
 | `metering mismatch` (demo) or usage not visible | ingestion is asynchronous; a mismatch means the price or the ingest path is wrong | `make ee-doctor`; a timeout alone is only a warning |
 | `make ee-down` left containers running (older checkouts) | `down` only handled the active profiles | fixed: it now uses every profile |
 

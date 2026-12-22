@@ -88,8 +88,8 @@ COMPOSE_PROFILES=full docker compose -f ee/infra/docker/compose.yml up -d
 Or use the Makefile (targets live in `ee/infra/docker/Makefile`):
 
 ```bash
-make -C ee/infra/docker up-infra       # infra only
-make -C ee/infra/docker up-api         # + API services
+COMPOSE_PROFILES=infra make ee-up      # infra only
+COMPOSE_PROFILES=infra,api make ee-up  # + API services
 make ee-up                             # COMPOSE_PROFILES from .env
 make ee-monitoring                     # observability stack
 make ee-down                           # stop and remove containers, keep volumes
@@ -275,8 +275,8 @@ make ee-down          # remove containers, keep volumes
 make ee-down-clean    # remove containers AND volumes
 make ee-logs          # tail all logs
 make ee-reload        # rebuild images and recreate containers
-make ee-reload-api    # rebuild just the Go services
-make ee-reload-web
+make ee-reload S="tokevo-gateway tokevo-core tokevo-auth tokevo-billing"  # rebuild just the Go services
+make ee-reload S=web
 
 docker compose -f ee/infra/docker/compose.yml build --pull tokevo-core
 docker compose -f ee/infra/docker/compose.yml up -d tokevo-core

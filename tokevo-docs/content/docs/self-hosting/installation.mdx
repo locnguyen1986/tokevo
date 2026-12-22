@@ -48,12 +48,12 @@ make ee-up-dev
 make ee-up
 ```
 
-You can also start groups individually from the Compose directory:
+You can also start groups individually:
 
 ```bash
-make -C ee/infra/docker up-infra     # Postgres + Redis
-make -C ee/infra/docker up-api       # gateway + core + auth + billing
-make -C ee/infra/docker up-web       # Postgres + Redis + web app + docs
+COMPOSE_PROFILES=infra make ee-up      # Postgres + Redis
+COMPOSE_PROFILES=infra,api make ee-up  # gateway + core + auth + billing
+COMPOSE_PROFILES=infra,web make ee-up  # Postgres + Redis + web app + docs
 ```
 
 ## 4. Verify
@@ -77,7 +77,7 @@ Core, auth and billing migrate their own schemas on boot — core when `AUTO_MIG
 To re-run core's migrations, restart it:
 
 ```bash
-make -C ee/infra/docker db-migrate
+make ee-restart S=tokevo-core
 ```
 
 ---
@@ -88,12 +88,12 @@ make -C ee/infra/docker db-migrate
 |---------|-----|
 | Nothing starts | Check `COMPOSE_PROFILES` is set in `tokevo-services/.env` |
 | Service won't start | Run `make ee-health`; verify the `.env` file exists and has required values |
-| Database errors | Check `DB_POSTGRESQL_WRITE_DSN`, then `make -C ee/infra/docker db-migrate` |
+| Database errors | Check `DB_POSTGRESQL_WRITE_DSN`, then `make ee-restart S=tokevo-core` |
 | Port conflicts | Check `docker ps` for containers already bound to 8080, 5432, 6379, 3000 or 3001 |
 
 ```bash
 make ee-logs                                    # All service logs
-make -C ee/infra/docker logs-api                # gateway, core, auth
+make ee-logs S="tokevo-gateway tokevo-core tokevo-auth"  # gateway, core, auth
 ```
 
 See [Troubleshooting](/self-hosting/troubleshooting) for more.

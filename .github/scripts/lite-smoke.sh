@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# The README quickstart, checked: `make setup && make up`, then the app, the
-# console and the administrator sign-in must answer.
+# The README quickstart, checked: `make start` must set up, start and onboard Lite
+# with no input, then the app, the console and the administrator sign-in must answer.
 set -euo pipefail
+RUNNER_TEMP=${RUNNER_TEMP:-$(mktemp -d)}
 trap 'docker compose ps; docker compose logs --tail 100' ERR
 
-make setup ADMIN_EMAIL=owner@example.com >/dev/null
-make up
+# stdout carries only the JSON document; the generated password goes to stderr.
+make -s start ADMIN_EMAIL=owner@example.com ARGS="--preset demo --json" >"$RUNNER_TEMP/onboard.json" 2> >(grep -v 'with password:' >&2)
+jq -e '.ok and .metering.requests == 2' "$RUNNER_TEMP/onboard.json" >/dev/null
+make -s doctor
 
 for _ in $(seq 1 60); do
   id=$(docker compose ps -q tokevo-lite)

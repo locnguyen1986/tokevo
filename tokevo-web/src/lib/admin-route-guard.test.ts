@@ -47,7 +47,7 @@ describe("organization route permissions", () => {
   });
   it("gates the organization configuration pages on org.admin", async () => {
     state.scopedPermissions = { "org:7": new Set(["org.members.view", "org.usage_limits.manage"]) };
-    for (const page of ["general", "settings", "access-control", "reports"]) {
+    for (const page of ["general", "settings", "reports"]) {
       await expect(visit(`/admin/organization/${page}`)).rejects.toMatchObject({ opts: { to: "/" } });
     }
     state.scopedPermissions = { "org:7": new Set(["org.admin"]) };

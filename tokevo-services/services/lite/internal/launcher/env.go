@@ -91,6 +91,7 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 	switch svc {
 	case Gateway:
 		return map[string]string{
+			"TOKEVO_GATEWAY_HTTP_HOST":                    "127.0.0.1",
 			"TOKEVO_GATEWAY_HTTP_PORT":                    fmt.Sprint(GatewayPort),
 			"TOKEVO_GATEWAY_METRICS_PORT":                 fmt.Sprint(GatewayMetricsPort),
 			"TOKEVO_GATEWAY_CORE_URL":                     local(CorePort),
@@ -106,7 +107,16 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 			"TOKEVO_GATEWAY_MCP_PUBLIC_URL":       cfg.PublicURL,
 		}
 	case Core:
+		// Versioned prices need the Discovery inbox: core refuses the other
+		// combination. An operator may set both to switch either way.
+		priceSource, syncMode := "legacy", "legacy"
+		if sec.VersionedPrices {
+			priceSource, syncMode = "offerings", "inbox"
+		}
 		return map[string]string{
+			"TOKEVO_CORE_PRICE_SOURCE":                        priceSource,
+			"TOKEVO_CORE_CATALOG_SYNC_MODE":                   syncMode,
+			"TOKEVO_CORE_HTTP_HOST":                           "127.0.0.1",
 			"TOKEVO_CORE_HTTP_PORT":                           fmt.Sprint(CorePort),
 			"TOKEVO_CORE_METRICS_PORT":                        fmt.Sprint(CoreMetricsPort),
 			"TOKEVO_CORE_DB_DSN":                              cfg.CoreDatabaseURL,
@@ -151,6 +161,7 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 		// email allowlist would keep granting platform standing to that
 		// address after the owner is retired.
 		return map[string]string{
+			"TOKEVO_AUTH_HTTP_HOST":                "127.0.0.1",
 			"TOKEVO_AUTH_HTTP_PORT":                fmt.Sprint(AuthPort),
 			"TOKEVO_AUTH_METRICS_PORT":             fmt.Sprint(AuthMetricsPort),
 			"TOKEVO_AUTH_DB_DSN":                   cfg.AuthDatabaseURL,
