@@ -19,11 +19,18 @@ billing service, Keycloak, SMTP, Redis, S3 or monitoring stack.
 ```bash
 make setup ADMIN_EMAIL=you@example.com   # writes .env (mode 0600) with generated passwords
 make up                                  # docker compose up -d --build
+make onboard                             # provider, prices, API key and one proven request
 ```
 
-`make setup` never overwrites an existing `.env`. To manage the values yourself, set the variables
-listed at the top of [`compose.yml`](../compose.yml) instead.
+`make start` runs all three, by default with a demo provider that returns fixed text; do not use that
+default for a real deployment. `make doctor` diagnoses the result. `make setup` never overwrites an
+existing `.env`. To manage the values yourself, set the variables listed at the top of
+[`compose.yml`](../compose.yml) instead.
 
+`make onboard` signs in with the administrator email and password from `.env`. After you remove the
+password (below), export `TOKEVO_LITE_ADMIN_PASSWORD` for the command, or pass an administrator's token
+in `TOKEVO_ADMIN_TOKEN`. Both commands take flags in `ARGS`; `python3 scripts/onboard/onboard.py --help`
+lists them.
 
 Compose records the administrator password in the container's configuration, where `unset` in your
 shell, `docker compose restart` or a reboot does not remove it; the one-time bootstrap stops it from

@@ -7,7 +7,8 @@ This file governs the whole `locnguyen1986/tokevo` repository and is the only ag
 1. [README.md](README.md): what Tokevo is, the two editions and the repository layout.
 2. [Architecture overview](tokevo-services/docs/architecture/overview.md): services, request path and boundaries.
 3. [ee/README.md](ee/README.md): what belongs to the full version. The root is Tokevo Lite; nothing outside `ee/` may import from `ee/`.
-4. For backend work, [the service contract](tokevo-services/AGENTS.md) and [backend documentation](tokevo-services/docs/README.md).
+4. To run it: `make -s start ARGS="--preset demo --json"` sets up, starts and proves Tokevo Lite with no input ([details](README.md#for-ai-agents)); `make doctor` diagnoses it.
+5. For backend work, [the service contract](tokevo-services/AGENTS.md) and [backend documentation](tokevo-services/docs/README.md).
 
 ## Product scope
 
@@ -64,7 +65,7 @@ Run commands from the repository root unless a command explicitly changes the di
 | Go backend | `make -C tokevo-services fmt lint test`; targeted module tests and required migration/DB checks from nested AGENTS |
 | Rust CLI | `cargo fmt --manifest-path tokevo-cli/Cargo.toml --check`; `cargo test --manifest-path tokevo-cli/Cargo.toml` |
 | Browser QA | Follow [qa/README.md](qa/README.md); tests can create/revoke keys or alter fixtures, so use the intended test environment |
-| Onboarding script | `python3 -m unittest discover -s scripts/onboard/tests -p 'test_*.py'`; `bash -n` and `shellcheck -S warning scripts/onboard/e2e.sh`; the real check is `bash scripts/onboard/e2e.sh` on a fresh isolated stack |
+| Onboarding script | `python3 -m unittest discover -s scripts/onboard/tests -p 'test_*.py'`; `bash -n` and `shellcheck -S warning scripts/onboard/e2e.sh`; the real checks are `bash .github/scripts/lite-smoke.sh` (Lite, fresh checkout with no `.env`) and `bash scripts/onboard/e2e.sh` (full version) on a fresh isolated stack |
 | Markdown | Verify relative links/anchors and commands against source; run `git diff --check`; distinguish code-verified from deployment-verified claims |
 
 For every handoff, report what changed, how it was checked and any remaining verification limitation.

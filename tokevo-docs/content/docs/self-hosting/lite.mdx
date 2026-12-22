@@ -14,7 +14,10 @@ From a checkout of the repository:
 ```bash
 make setup ADMIN_EMAIL=you@example.com
 make up
+make onboard
 ```
+
+`make onboard` registers a model provider, sets its prices, creates an API key and proves one request. It needs Python 3.10 or newer. To try Lite without a provider account, run `make start ADMIN_EMAIL=you@example.com` instead: it does all three steps with a demo provider that returns fixed text.
 
 `make setup` writes a `.env` file only you can read, with generated database passwords and an administrator password, which it prints once. It never overwrites an existing file. Keep the three database passwords: every `docker compose` command for this deployment needs them.
 

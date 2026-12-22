@@ -1,6 +1,6 @@
 # Tokevo root Makefile.
 #
-#   make setup && make up     Tokevo Lite: one container plus PostgreSQL (compose.yml)
+#   make start                Tokevo Lite: one container plus PostgreSQL (compose.yml)
 #   make ee-start             Tokevo full version: every service (ee/infra/docker)
 #
 # Per-area targets: make -C tokevo-services help, make -C ee/infra/docker help,
@@ -17,7 +17,22 @@ help: ## Show this help
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-22s %s\n", $$1, $$2}'
 
 # ── Tokevo Lite ─────────────────────────────────────────────────────────────
-.PHONY: setup up down logs
+.PHONY: start setup up onboard doctor down logs
+
+ONBOARD_LITE := python3 scripts/onboard/onboard.py --lite
+
+# Progress goes to stderr, so `make -s start ARGS="--preset demo --json"` prints
+# only onboarding's JSON document. Every step is safe to repeat.
+start: ## Set up, start and onboard Tokevo Lite in one step (ARGS="--preset openai ..."; default: demo)
+	@[ -e .env ] || ADMIN_EMAIL="$(or $(ADMIN_EMAIL),admin@tokevo.local)" bash scripts/setup.sh >&2
+	@docker compose up -d --build >&2
+	@$(ONBOARD_LITE) $(or $(ARGS),--preset demo --yes)
+
+onboard: ## Register a provider, price its models, create an API key and prove one request
+	@$(ONBOARD_LITE) $(ARGS)
+
+doctor: ## Diagnose Tokevo Lite (read-only)
+	@$(ONBOARD_LITE) --doctor $(ARGS)
 
 setup: ## Write .env with generated passwords (ADMIN_EMAIL=you@example.com)
 	@ADMIN_EMAIL="$(ADMIN_EMAIL)" bash scripts/setup.sh
@@ -26,10 +41,10 @@ up: ## Build and start Tokevo Lite (app :8080, console :8081)
 	docker compose up -d --build
 
 down: ## Stop Tokevo Lite (volumes are kept)
-	docker compose down
+	docker compose --profile demo down
 
 logs: ## Follow Tokevo Lite logs
-	docker compose logs -f
+	docker compose --profile demo logs -f
 
 # ── Tokevo full version ─────────────────────────────────────────────────────
 # ee-<target> runs <target> in ee/infra/docker; the common ones are listed here.

@@ -21,26 +21,45 @@ requests at the limits you set. You host it yourself.
 
 ## Quickstart
 
-You need Docker with the Compose plugin, `make` and `openssl`.
+You need Docker with the Compose plugin, `make`, `openssl` and Python 3.10+.
 
 ```bash
 git clone https://github.com/locnguyen1986/tokevo.git && cd tokevo
-make setup ADMIN_EMAIL=you@example.com   # writes .env and prints your password
-make up                                  # the first build takes several minutes
+make start ADMIN_EMAIL=you@example.com   # the first build takes several minutes
 ```
 
-1. Open the platform console at `http://localhost:8081`, sign in, add a model provider and activate a model.
-2. Open the customer app at `http://localhost:8080` and create an API key.
-3. Send a request:
+`make start` writes `.env` and prints your password, starts Tokevo, registers a demo provider, creates an API
+key and proves one metered request. The demo provider returns fixed text. Add a real one with your key in the
+environment:
 
 ```bash
+export OPENAI_API_KEY=...
+make onboard ARGS="--preset openai --models MODEL_ID --price-in USD_PER_1M --price-out USD_PER_1M"
+```
+
+The API key is in `.tokevo-onboard/credentials.env`:
+
+```bash
+. .tokevo-onboard/credentials.env
 curl http://localhost:8080/v1/chat/completions \
   -H "Authorization: Bearer $TOKEVO_API_KEY" -H "Content-Type: application/json" \
   -d '{"model":"YOUR_MODEL_ID","messages":[{"role":"user","content":"Hello!"}]}'
 ```
 
-Once you have signed in, remove `TOKEVO_LITE_ADMIN_PASSWORD` from `.env` and run `make up` again.
+The customer app is at `http://localhost:8080` and the platform console at `http://localhost:8081`. If something
+fails, run `make doctor`. Once you have signed in, remove `TOKEVO_LITE_ADMIN_PASSWORD` from `.env` and run `make up` again.
 Read the [deployment guide](docs/deployment.md#tokevo-lite) before exposing Tokevo beyond your machine.
+
+### For AI agents
+
+Setup needs no input and no provider account, and is safe to repeat:
+
+```bash
+make -s start ARGS="--preset demo --json"   # stdout: one JSON document; progress goes to stderr
+```
+
+`ok` is `true` when a request was routed. On failure, `error` says what went wrong and `fix` says what to do. The
+API key is never in the JSON: read `credentials_file`. stderr shows the generated administrator password once.
 
 ## What it does
 
@@ -58,7 +77,7 @@ Read the [deployment guide](docs/deployment.md#tokevo-lite) before exposing Toke
 | | Tokevo Lite (default) | Tokevo full version ([`/ee`](ee)) |
 |---|---|---|
 | Runs as | One container plus PostgreSQL | Separate services, scaled independently |
-| Start it | `make up` | `make ee-start` |
+| Start it | `make start` | `make ee-start` |
 | Routing, metering, budgets, analytics, guardrails | Yes | Yes |
 | Prepaid credit, payments and ledger | No | Yes |
 | Sign-in | Password, Google Workspace | Also Keycloak and enterprise single sign-on |

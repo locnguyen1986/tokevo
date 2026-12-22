@@ -23,7 +23,7 @@ toolchain for the CLI.
 ```bash
 git clone https://github.com/locnguyen1986/tokevo.git && cd tokevo
 pnpm install
-make setup ADMIN_EMAIL=you@example.com && make up   # Tokevo Lite
+make start ADMIN_EMAIL=you@example.com   # Tokevo Lite
 ```
 
 Work on billing or the multi-service stack starts with `make ee-start`; see [ee/README.md](ee/README.md).
