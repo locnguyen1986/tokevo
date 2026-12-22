@@ -1,0 +1,32 @@
+# Docker Compose override for preview-mode login (local sandbox auth).
+#
+# Forces PREVIEW_AUTH_MODE=local on the two services that read it, so the
+# local stack runs the preview-login flow regardless of what the gitignored
+# tokevo-services/.env happens to set:
+#
+#   - tokevo-core: /v1/auth-config then reports auth_mode "preview_local",
+#     which makes the web SPA auto-bootstrap a session.
+#   - tokevo-auth: /auth/preview-login mints a token for the preview user
+#     (otherwise it 404s with "preview login is not enabled").
+#
+# environment: takes precedence over env_file:, so this wins over .env.
+# The auth encryption secret and the gateway CORS allow-list already have
+# working local-dev defaults (services-auth.yml / gateway server.go), so no
+# other overrides are needed for the browser flow.
+#
+# Usage (prefer the Makefile target which also builds + verifies):
+#   docker compose -f compose.yml -f compose.preview.yml \
+#     --profile infra --profile api --profile web up -d
+#   make -C ee/infra/docker start-preview     # or: make ee-start-preview
+
+services:
+  tokevo-core:
+    environment:
+      TOKEVO_ENVIRONMENT: ${TOKEVO_ENVIRONMENT:-dev}
+      TOKEVO_CORE_PREVIEW_AUTH_MODE: local
+
+  tokevo-auth:
+    environment:
+      TOKEVO_ENVIRONMENT: ${TOKEVO_ENVIRONMENT:-dev}
+      TOKEVO_AUTH_PREVIEW_AUTH_MODE: local
+      TOKEVO_AUTH_SYSTEM_ADMIN_EMAIL: "${SYSTEM_ADMIN_EMAIL:-},preview@tokevo.local"

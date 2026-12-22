@@ -1,0 +1,25 @@
+name: Tokevo backend lint
+description: >-
+  The holistic Go lint gate (`make lint` in tokevo-services: vet across all
+  modules, route/header/depguard manifests, the split shell lints).
+  Expects the repository checked out with fetch-depth 0.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+      with:
+        go-version-file: tokevo-services/services/core/go.mod
+        cache-dependency-path: |
+          tokevo-services/services/contract/go.sum
+          tokevo-services/services/tools/go.sum
+          tokevo-services/services/gateway/go.sum
+          tokevo-services/services/auth/go.sum
+          ee/services/billing/go.sum
+          tokevo-services/services/core/go.sum
+    - name: make lint
+      shell: bash
+      working-directory: tokevo-services
+      env:
+        BASE_REF: ${{ github.base_ref || 'main' }}
+        GITHUB_BASE_REF: ${{ github.base_ref }}
+      run: make lint

@@ -1,0 +1,23 @@
+.git
+.git/
+
+**/node_modules
+**/.pnpm-store
+**/.tanstack
+**/dist
+**/build
+**/.next
+**/coverage
+**/playwright-report
+**/test-results
+**/*.tsbuildinfo
+
+**/.env
+**/.env.*
+tokevo-services/.gomodcache
+tokevo-services/services/bin
+tokevo-services/services/**/*.exe
+tokevo-web/public/cli/*.exe
+
+# Agent tooling — never part of an image build.
+.claude

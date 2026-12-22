@@ -1,0 +1,5 @@
+{
+  "TOKEVO_BILLING_DB_SCHEMA": "tokevo_billing",
+  "TOKEVO_BILLING_DELEGATION_JWKS_URL": "http://tokevo-gateway:80/.well-known/tokevo-authz-jwks.json",
+  "TOKEVO_BILLING_DEPLOYMENT_BAND": "test"
+}

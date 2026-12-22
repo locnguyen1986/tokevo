@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/locnguyen1986/tokevo/security/advisories/new
+    about: Private reporting. Please do not open a public issue for security problems.
+  - name: Documentation
+    url: https://github.com/locnguyen1986/tokevo/tree/main/tokevo-docs/content/docs
+    about: Guides and API reference live in the repository.
+  - name: Question or idea
+    url: https://github.com/locnguyen1986/tokevo/discussions
+    about: Ask in Discussions instead of opening an issue.

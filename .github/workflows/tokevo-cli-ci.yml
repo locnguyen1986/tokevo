@@ -1,0 +1,78 @@
+# CI for the Rust CLI: fmt, clippy, unit/integration tests, a release build,
+# and the black-box e2e command suites against that binary. (Before the Rust
+# rewrite nothing exercised the CLI in CI — it was compile-only on release
+# tags.)
+
+name: tokevo-cli-ci
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tokevo-cli/**"
+      - "tokevo-services/tests/e2e/cli/**"
+      - "scripts/release/**"
+      - "tokevo-web/public/install.sh"
+      - ".github/workflows/tokevo-cli-ci.yml"
+  pull_request:
+    paths:
+      - "tokevo-cli/**"
+      - "tokevo-services/tests/e2e/cli/**"
+      - "scripts/release/**"
+      - "tokevo-web/public/install.sh"
+      - ".github/workflows/tokevo-cli-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os == 'ubuntu-latest' && 'test' || 'test-windows' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: tokevo-cli
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache cargo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            tokevo-cli/target
+          key: cli-cargo-${{ runner.os }}-${{ hashFiles('tokevo-cli/Cargo.lock', 'tokevo-cli/rust-toolchain.toml') }}
+
+      - name: rustfmt
+        run: cargo fmt --check
+
+      - name: clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: cargo test
+        run: cargo test --locked
+
+      - name: Release build
+        run: cargo build --locked --release
+
+      - name: Release manifest script tests
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: python3 -m unittest discover -s scripts/release/tests -p 'test_*.py' -v
+
+      - name: E2E command suites (black-box)
+        if: runner.os == 'Linux'
+        working-directory: tokevo-services/tests/e2e/cli
+        env:
+          TOKEVO_E2E_BINARY: ${{ github.workspace }}/tokevo-cli/target/release/tokevo
+          TOKEVO_E2E_SKIP_LIVE: "1"
+        run: |
+          export TOKEVO_E2E_CONFIG_DIR="$RUNNER_TEMP/tokevo-e2e-config"
+          bash run-tests.sh

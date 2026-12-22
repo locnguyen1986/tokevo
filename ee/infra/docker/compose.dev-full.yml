@@ -1,0 +1,24 @@
+# Docker Compose override for dev-full mode
+# Allows running services natively on host for debugging
+# Usage: docker compose -f ee/infra/docker/compose.yml -f ee/infra/docker/compose.dev-full.yml up -d
+
+services:
+  tokevo-gateway:
+    environment:
+      TOKEVO_ENVIRONMENT: ${TOKEVO_ENVIRONMENT:-dev}
+
+  tokevo-core:
+    environment:
+      TOKEVO_ENVIRONMENT: ${TOKEVO_ENVIRONMENT:-dev}
+      TOKEVO_CORE_LOG_LEVEL: ${TOKEVO_CORE_LOG_LEVEL:-${LOG_LEVEL:-debug}}
+      TOKEVO_CORE_LOG_FORMAT: ${TOKEVO_CORE_LOG_FORMAT:-${LOG_FORMAT:-console}}
+
+  tokevo-auth:
+    environment:
+      TOKEVO_ENVIRONMENT: ${TOKEVO_ENVIRONMENT:-dev}
+
+  web:
+    build:
+      args:
+        # Use public host for browser access in dev mode
+        TOKEVO_API_BASE_URL: ${API_PUBLIC_URL:-http://localhost:8080/}

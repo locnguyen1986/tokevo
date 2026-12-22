@@ -1,0 +1,59 @@
+name: Configuration contract
+on:
+  pull_request:
+    paths:
+      - 'scripts/configuration/**'
+      - 'tokevo-services/**'
+      - 'ee/services/billing/**'
+      - 'ee/infra/docker/**'
+      - 'infra/docker/**'
+      - 'compose.yml'
+      - '.github/workflows/configuration-contract.yml'
+permissions:
+  contents: read
+jobs:
+  configuration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: configuration_test
+          POSTGRES_DB: configuration_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tokevo-services/services/core/go.mod
+          cache-dependency-path: tokevo-services/services/*/go.sum
+      - name: Generated catalog and safe mapping tests
+        run: |
+          python3 -m pip install -r scripts/configuration/requirements.txt
+          python3 scripts/configuration/catalog.py --check --base-ref origin/main
+          python3 -m unittest discover -s scripts/configuration -p 'test_*.py'
+      - name: Render local Compose with synthetic settings
+        run: |
+          go -C tokevo-services/services/contract build -o "$RUNNER_TEMP/configcheck" ./cmd/configcheck
+          python3 scripts/configuration/check_compose.py --validator "$RUNNER_TEMP/configcheck"
+      - name: Startup and encryption compatibility
+        run: go -C tokevo-services/services/contract test ./configenv ./utils/crypto
+      - name: Isolated configuration retirement and rekey transactions
+        env:
+          CONFIGURATION_TEST_DATABASE_URL: postgres://configuration_test@localhost:5432/configuration_test?sslmode=disable
+        run: >-
+          go -C tokevo-services/services/core test -count=1
+          ./cmd/provider-rekey
+          ./internal/domain/adminconfig
+          ./internal/infra/providerrekey
+          ./internal/infra/database/repository/adminconfigrepo

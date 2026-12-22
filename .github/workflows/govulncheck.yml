@@ -1,0 +1,69 @@
+name: govulncheck
+
+# Reachability-aware Go vulnerability scan: fails only when OUR code calls a
+# vulnerable function (stdlib or module), so it can gate where trivy.yml's
+# lockfile scan can only see versions. Covers every Go module in the repo,
+# each with the toolchain its go.mod names.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "**/*.go"
+      - "**/go.mod"
+      - "**/go.sum"
+      - ".github/workflows/govulncheck.yml"
+  push:
+    branches: [main]
+    paths:
+      - "**/*.go"
+      - "**/go.mod"
+      - "**/go.sum"
+      - ".github/workflows/govulncheck.yml"
+  # Daily re-scan against a fresh vuln DB surfaces newly disclosed CVEs.
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: govulncheck-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: ${{ matrix.module }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        module:
+          - tokevo-services/services/auth
+          - ee/services/billing
+          - tokevo-services/services/contract
+          - tokevo-services/services/core
+          - tokevo-services/services/gateway
+          - tokevo-services/services/lite
+          - tokevo-services/services/tools
+          - tokevo-services/tests
+          - ee/devtools/fakeairwallex
+          - ee/devtools/fakestripe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          # go.mod, not go.sum: the stdlib-only modules (tools, the dev fakes) have no go.sum.
+          cache-dependency-path: ${{ matrix.module }}/go.mod
+
+      - name: govulncheck
+        working-directory: ${{ matrix.module }}
+        env:
+          GOWORK: "off"
+          GOFLAGS: -buildvcs=false
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
