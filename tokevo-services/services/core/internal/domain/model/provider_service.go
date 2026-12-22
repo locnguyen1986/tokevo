@@ -1021,6 +1021,12 @@ func (s *ProviderService) PreviewProviderModels(ctx context.Context, provider *P
 			SupportsBrowser:         catalog.SupportsBrowser,
 		}
 
+		if len(preview.Pricing.Lines) == 0 {
+			if listed := listedUSDPerToken(rawModel.Raw); listed != nil {
+				preview.ReferencePricing, preview.ReferencePricingSource = listed, ReferencePricingFromProvider
+			}
+		}
+
 		if existing := existingByModelPublicID[providerModel.ModelPublicID]; existing != nil {
 			preview.AlreadySynced = true
 			preview.Active = existing.Active

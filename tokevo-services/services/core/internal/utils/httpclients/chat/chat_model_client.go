@@ -1,10 +1,13 @@
 package chat
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"time"
 
@@ -25,7 +28,8 @@ type ModelsResponse struct {
 }
 
 // UnmarshalJSON accepts the OpenAI list shape, {"object":"list","data":[…]},
-// and the TypeSafe (Jev) shape, {"models":[{"name","description","release_date"}]}.
+// the same rows as a bare array (Together AI), and the TypeSafe (Jev) shape,
+// {"models":[{"name","description","release_date"}]}.
 //
 // Every provider is probed at GET {base_url}/models and decoded into the same
 // Model rows, so a listing that names its array differently and its ids
@@ -34,6 +38,10 @@ type ModelsResponse struct {
 // gains an "id" so downstream readers that key on it see the same thing the
 // OpenAI shape gives them.
 func (r *ModelsResponse) UnmarshalJSON(data []byte) error {
+	if trimmed := bytes.TrimSpace(data); len(trimmed) > 0 && trimmed[0] == '[' {
+		r.Object = "list"
+		return json.Unmarshal(trimmed, &r.Data)
+	}
 	type alias ModelsResponse
 	var aux alias
 	if err := json.Unmarshal(data, &aux); err != nil {
@@ -149,6 +157,11 @@ func NewChatModelClient(client *resty.Client, name, baseURL string) *ChatModelCl
 	}
 }
 
+// ErrModelListUnsupported marks a listing the upstream answered with 404, 405
+// or 501: it has no model list at this address, as opposed to refusing the key
+// or failing.
+var ErrModelListUnsupported = errors.New("the upstream has no model list at this address")
+
 func (c *ChatModelClient) ListModels(ctx context.Context) (*ModelsResponse, error) {
 	var respBody ModelsResponse
 	resp, err := c.client.R().
@@ -160,7 +173,12 @@ func (c *ChatModelClient) ListModels(ctx context.Context) (*ModelsResponse, erro
 	}
 	// A stopped redirect is not an empty catalog: sync would deactivate models.
 	if resp.IsStatusFailure() || (resp.StatusCode() >= 300 && resp.StatusCode() < 400) {
-		return nil, c.errorFromResponse(ctx, resp, "list models request failed")
+		err := c.errorFromResponse(ctx, resp, "list models request failed")
+		switch resp.StatusCode() {
+		case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented:
+			return nil, errors.Join(err, ErrModelListUnsupported)
+		}
+		return nil, err
 	}
 	return &respBody, nil
 }

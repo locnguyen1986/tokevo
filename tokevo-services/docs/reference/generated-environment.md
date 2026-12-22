@@ -403,6 +403,7 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_REDIS_SENTINEL_MASTER_NAME` | `REDIS_SENTINEL_MASTER_NAME` | string | no | service default / unset | no |
 | `TOKEVO_CORE_REDIS_SENTINEL_PASSWORD` | `REDIS_SENTINEL_PASSWORD` | string | yes | service default / unset | no |
 | `TOKEVO_CORE_REDIS_URL` | `REDIS_URL` | string | no | service default / unset | no |
+| `TOKEVO_CORE_REFERENCE_PRICES_URL` | `REFERENCE_PRICES_URL` | string | no | https://openrouter.ai/api/v1/models | no |
 | `TOKEVO_CORE_REMOTE_API_KEY` | `REMOTE_API_KEY` | string | yes | service default / unset | no |
 | `TOKEVO_CORE_REMOTE_LLM_ENABLED` | `REMOTE_LLM_ENABLED` | bool | no | false | no |
 | `TOKEVO_CORE_REMOTE_LLM_PROVIDER_URL` | `REMOTE_LLM_PROVIDER_URL` | string | no | service default / unset | no |

@@ -98,6 +98,10 @@ const (
 	// provider's listing. For an upstream that serves models it does not list
 	// (a gateway's subscription accounts serving a newer model id).
 	MetadataKeySyncKeepUnlistedPattern = "sync_keep_unlisted_pattern"
+	// MetadataKeyManualModelIDs names upstream model ids, separated by commas
+	// or line breaks, that count as listed by the provider even when its model
+	// list leaves them out or it has no model list at all. See ManualModelIDs.
+	MetadataKeyManualModelIDs = "manual_model_ids"
 )
 
 // ProviderTier classifies a provider's pricing tier as descriptive metadata.

@@ -1300,6 +1300,23 @@ public id where applicable, so the operator sees exactly what a sync would do.
 The first form builds a transient in-memory provider from the request body
 (including the API key), so a provider can be validated before it is created.
 
+A model whose provider reports no price sync can read may carry a suggestion:
+`reference_pricing`, with `reference_pricing_source` set to `provider`
+(per-token prices in the provider's own list, in OpenRouter's format) or
+`public_list` (the list at `TOKEVO_CORE_REFERENCE_PRICES_URL`, read at most once
+an hour, for OpenAI, Anthropic, Google, Mistral, Cohere and Perplexity). Only
+the model list is requested; no key or model id is sent. A suggestion is never
+saved and never bills: an administrator confirms it as a price. When the list
+cannot be read, the preview answers without suggestions.
+
+The provider metadata key `manual_model_ids` (comma or line separated, at most
+100) names models the provider serves but does not list. Preview and sync add
+them to the list, and they replace it when the provider answers its list
+request with `404`, `405` or `501`; any other error is still an error.
+
+The customer app's setup page (`/setup`) adds a provider with these calls, for
+callers with `admin.models.manage` in the platform scope.
+
 ## API dialects
 
 Three inbound dialects, all frozen (see [api.md](./api.md)), all forwarded to

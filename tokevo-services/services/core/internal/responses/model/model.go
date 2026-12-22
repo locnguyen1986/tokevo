@@ -114,26 +114,32 @@ type ProviderWithModelsResponse struct {
 }
 
 type ProviderModelPreviewResponse struct {
-	ModelPublicID           string                   `json:"model_public_id"`
-	ProviderOriginalModelID string                   `json:"provider_original_model_id"`
-	ModelDisplayName        string                   `json:"model_display_name"`
-	Category                string                   `json:"category"`
-	CategoryOrderNumber     int                      `json:"category_order_number"`
-	ModelOrderNumber        int                      `json:"model_order_number"`
-	Pricing                 domainmodel.Pricing      `json:"pricing"`
-	TokenLimits             *domainmodel.TokenLimits `json:"token_limits,omitempty"`
-	Family                  *string                  `json:"family,omitempty"`
-	SupportsImages          bool                     `json:"supports_images"`
-	SupportsEmbeddings      bool                     `json:"supports_embeddings"`
-	SupportsReasoning       bool                     `json:"supports_reasoning"`
-	SupportsInstruct        bool                     `json:"supports_instruct"`
-	SupportsAudio           bool                     `json:"supports_audio"`
-	SupportsVideo           bool                     `json:"supports_video"`
-	SupportsTools           bool                     `json:"supports_tools"`
-	SupportsBrowser         bool                     `json:"supports_browser"`
-	AlreadySynced           bool                     `json:"already_synced"`
-	Active                  bool                     `json:"active"`
-	ProviderModelPublicID   *string                  `json:"provider_model_public_id,omitempty"`
+	ModelPublicID           string              `json:"model_public_id"`
+	ProviderOriginalModelID string              `json:"provider_original_model_id"`
+	ModelDisplayName        string              `json:"model_display_name"`
+	Category                string              `json:"category"`
+	CategoryOrderNumber     int                 `json:"category_order_number"`
+	ModelOrderNumber        int                 `json:"model_order_number"`
+	Pricing                 domainmodel.Pricing `json:"pricing"`
+	// ReferencePricing is a suggestion for a model whose provider gives no
+	// price Tokevo syncs. It is never saved by itself.
+	ReferencePricing *domainmodel.Pricing `json:"reference_pricing,omitempty"`
+	// ReferencePricingSource is "provider" (the provider's own list, in USD per
+	// token) or "public_list" (the configured public price list).
+	ReferencePricingSource string                   `json:"reference_pricing_source,omitempty"`
+	TokenLimits            *domainmodel.TokenLimits `json:"token_limits,omitempty"`
+	Family                 *string                  `json:"family,omitempty"`
+	SupportsImages         bool                     `json:"supports_images"`
+	SupportsEmbeddings     bool                     `json:"supports_embeddings"`
+	SupportsReasoning      bool                     `json:"supports_reasoning"`
+	SupportsInstruct       bool                     `json:"supports_instruct"`
+	SupportsAudio          bool                     `json:"supports_audio"`
+	SupportsVideo          bool                     `json:"supports_video"`
+	SupportsTools          bool                     `json:"supports_tools"`
+	SupportsBrowser        bool                     `json:"supports_browser"`
+	AlreadySynced          bool                     `json:"already_synced"`
+	Active                 bool                     `json:"active"`
+	ProviderModelPublicID  *string                  `json:"provider_model_public_id,omitempty"`
 }
 
 type ProviderModelPreviewListResponse struct {
@@ -428,6 +434,8 @@ func BuildProviderModelPreviewListResponse(previews []domainmodel.ProviderModelP
 			CategoryOrderNumber:     preview.CategoryOrderNumber,
 			ModelOrderNumber:        preview.ModelOrderNumber,
 			Pricing:                 preview.Pricing,
+			ReferencePricing:        preview.ReferencePricing,
+			ReferencePricingSource:  preview.ReferencePricingSource,
 			TokenLimits:             preview.TokenLimits,
 			Family:                  preview.Family,
 			SupportsImages:          preview.SupportsImages,

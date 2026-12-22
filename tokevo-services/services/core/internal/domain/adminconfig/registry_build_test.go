@@ -129,6 +129,7 @@ func TestCoreCatalogClassificationIsPinned(t *testing.T) {
 		"REDIS_POOL_SIZE":                                          "readonly",
 		"REDIS_SENTINEL_MASTER_NAME":                               "readonly",
 		"REDIS_URL":                                                "readonly",
+		"REFERENCE_PRICES_URL":                                     "readonly",
 		"RESPONSE_ROUTE_RETENTION_DAYS":                            "editable-restart",
 		"SERVICE_NAME":                                             "readonly",
 		"STREAM_EARLY_COMMIT_AFTER":                                "editable-hot",

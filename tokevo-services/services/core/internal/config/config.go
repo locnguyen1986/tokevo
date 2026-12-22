@@ -549,6 +549,12 @@ type Config struct {
 	// Model Sync
 	ModelSyncIntervalMinutes int  `env:"MODEL_SYNC_INTERVAL_MINUTES" envDefault:"60"`
 	ModelSyncEnabled         bool `env:"MODEL_SYNC_ENABLED" envDefault:"true"`
+	// ReferencePricesURL is a public price list in OpenRouter's /models format.
+	// Previewing a first-party provider that lists no prices suggests this
+	// list's price for each model it names exactly; an administrator confirms
+	// before anything is saved. "off" makes no request. Requests carry no key
+	// and no customer data.
+	ReferencePricesURL string `env:"REFERENCE_PRICES_URL" envDefault:"https://openrouter.ai/api/v1/models"`
 	// CatalogSyncMode is what a provider sync writes. "legacy" (the
 	// default) creates models and offerings as before; "inbox" only records
 	// what the provider listed in the Discovery inbox, links rows to existing

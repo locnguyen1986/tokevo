@@ -1802,6 +1802,17 @@ definitions:
         type: string
       provider_original_model_id:
         type: string
+      reference_pricing:
+        allOf:
+        - $ref: '#/definitions/model.Pricing'
+        description: |-
+          ReferencePricing is a suggestion for a model whose provider gives no
+          price Tokevo syncs. It is never saved by itself.
+      reference_pricing_source:
+        description: |-
+          ReferencePricingSource is "provider" (the provider's own list, in USD per
+          token) or "public_list" (the configured public price list).
+        type: string
       supports_audio:
         type: boolean
       supports_browser:

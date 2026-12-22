@@ -175,6 +175,7 @@ func (providerHandler *ProviderHandler) PreviewProviderModels(addProviderRequest
 		return nil, platformerrors.AsError(ctx, platformerrors.LayerHandler, err, "preview provider models failed")
 	}
 
+	providerHandler.inferenceProvider.SuggestReferencePrices(ctx, provider, previews)
 	response := modelresponses.BuildProviderModelPreviewListResponse(previews)
 	return &response, nil
 }
@@ -207,6 +208,7 @@ func (providerHandler *ProviderHandler) PreviewProviderModelsForProvider(ctx con
 		return nil, platformerrors.AsError(ctx, platformerrors.LayerHandler, err, "preview provider models failed")
 	}
 
+	providerHandler.inferenceProvider.SuggestReferencePrices(ctx, provider, previews)
 	response := modelresponses.BuildProviderModelPreviewListResponse(previews)
 	return &response, nil
 }

@@ -108,6 +108,9 @@ var readonlyNames = map[string]bool{
 	// Insights prompt summaries call one OpenAI-compatible endpoint; where it lives
 	// is deployment topology, while the model and cadence beside it stay editable.
 	"TOKEVO_INSIGHTS_SUMMARY_BASE_URL": true,
+
+	// An address core itself fetches: deployment configuration.
+	"REFERENCE_PRICES_URL": true,
 	// Notification email transport and the link base in alerts are topology:
 	// changing them from a console would reroute customer email.
 	"TOKEVO_NOTIFICATION_APP_URL":          true,
