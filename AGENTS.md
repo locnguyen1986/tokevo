@@ -24,7 +24,7 @@ Keep these distinctions explicit:
 - Data capture records are never billing evidence and never grant scope; cost stays on `token_usage`. Request tags (`X-Tokevo-Tag`) are caller-declared labels, never authorization, routing or pricing inputs. Their one admission role is an agent's own tag budgets: only a request on that agent's key, only narrowing what the agent may already spend, never raising it.
 - Guardrail events are never billing evidence and never authorization. A policy is chosen by the API key and its bound organization only; no header or tag selects, skips or weakens it. Mask/cloak is the one organization-configured body edit beyond the model id and stream usage.
 - Billing deposits, saved cards, receipts, auto top-up, disputes and operator refunds are implemented but configuration-dependent. Do not describe them all as roadmap items or assume they are enabled in every deployment.
-- `/admin/organization/access-control` and `/account/sessions` are placeholders. Model/provider access-policy evaluation is not wired into direct inference; only the `tokevo/auto` router filters its candidates through it. Legacy redirects are not separate working features.
+- Model/provider access-policy evaluation is not wired into direct inference; only the `tokevo/auto` router filters its candidates through it. Legacy redirects are not separate working features.
 - FOCUS export is deferred from the verified product scope; do not describe it as a verified shipped capability. Analytics shows usage costs and settlement status, which must not be equated with wallet debits.
 
 ## Working rules

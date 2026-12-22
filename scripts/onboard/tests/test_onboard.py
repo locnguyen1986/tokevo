@@ -50,7 +50,7 @@ class HelpersTest(unittest.TestCase):
 
     def test_presets_load(self):
         p = onboard.load_presets()
-        self.assertEqual(set(p), {"demo", "openai", "anthropic", "compatible"})
+        self.assertEqual(set(p), {"demo", "openai", "anthropic", "openrouter", "compatible"})
         self.assertEqual(p["demo"]["vendor"], "custom")  # `openai` would block a later real OpenAI provider
         self.assertTrue(p["demo"]["synthetic"])
         self.assertNotIn("models", p["openai"])  # no hardcoded model ids or prices for real providers

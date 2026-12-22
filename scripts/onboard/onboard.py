@@ -247,7 +247,7 @@ def check_env_consistency(env: dict[str, str]) -> list[Finding]:
             out.append((
                 "FAIL",
                 f"API_PUBLIC_URL={api} but the gateway is published on {gw}; the web bundle bakes this at build time",
-                f"set API_PUBLIC_URL=http://localhost:{gw}/ and rebuild the web image (make ee-reload-web)",
+                f"set API_PUBLIC_URL=http://localhost:{gw}/ and rebuild the web image (make ee-reload S=web)",
             ))
         elif host.lower() not in LOOPBACK:
             out.append((

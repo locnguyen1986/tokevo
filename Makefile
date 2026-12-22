@@ -48,15 +48,16 @@ logs: ## Follow Tokevo Lite logs
 
 # ── Tokevo full version ─────────────────────────────────────────────────────
 # ee-<target> runs <target> in ee/infra/docker; the common ones are listed here.
-EE_ALIASES := ee-start ee-onboard ee-doctor ee-down ee-down-clean ee-stop ee-reload ee-reload-api \
-	ee-reload-web ee-logs ee-dev-service-token ee-up-dev ee-start-preview ee-logs-preview \
-	ee-stop-preview ee-down-preview ee-build-all
+EE_ALIASES := ee-start ee-onboard ee-doctor ee-down ee-down-clean ee-stop ee-reload ee-restart \
+	ee-logs ee-dev-service-token ee-up-dev ee-start-preview ee-build-all
 
-.PHONY: $(EE_ALIASES) ee-setup ee-up ee-up-full ee-health ee-monitoring ee-quickstart
+.PHONY: $(EE_ALIASES) ee-setup ee-up ee-health ee-monitoring
 
 ee-start: ## Full version, first run: setup, build, migrate, seed, start everything
 ee-onboard: ## Full version: provider, pricing, API key and a smoke test (ARGS="--preset demo --yes")
 ee-doctor: ## Full version: diagnose the stack
+ee-reload: ## Full version: rebuild and recreate containers (S="web" for one service)
+ee-logs: ## Full version: follow logs (S="tokevo-core" for one service)
 ee-down: ## Full version: stop and remove containers (volumes are kept)
 $(EE_ALIASES):
 	@$(MAKE) --no-print-directory -C $(EE_DIR) $(patsubst ee-%,%,$@)
@@ -64,34 +65,20 @@ $(EE_ALIASES):
 ee-setup: ## Full version: generate tokevo-services/.env
 	$(MAKE) -C $(SERVICES_DIR) setup
 
-ee-up ee-up-full: ## Full version: start the services in COMPOSE_PROFILES
+ee-up: ## Full version: start the services in COMPOSE_PROFILES
 	$(MAKE) -C $(EE_DIR) up-full
 
-ee-health:
+ee-health: ## Full version: check that the containers and the gateway answer
 	$(MAKE) -C $(EE_DIR) health-check
 
 ee-monitoring: ## Full version: Grafana, Prometheus, Pyroscope, Jaeger and the OTel collector
 	$(MAKE) -C $(EE_DIR) up-monitoring
 
-ee-quickstart: ee-setup ee-up
-
 # ── Development ─────────────────────────────────────────────────────────────
-.PHONY: install web-dev web-build docs-dev docs-build build test lint swagger cli-build cli-build-all
-
-install: ## Install the JavaScript workspace
-	pnpm install
+.PHONY: web-dev build test lint swagger cli-build
 
 web-dev: ## Run the customer app in dev mode
 	pnpm --filter @tokevo/web dev
-
-web-build:
-	pnpm --filter @tokevo/web build
-
-docs-dev: ## Run the docs site in dev mode
-	pnpm --filter @tokevo/docs dev
-
-docs-build:
-	BUILD_MODE=export pnpm --filter @tokevo/docs build
 
 build: ## Build the Go services
 	$(MAKE) -C $(SERVICES_DIR) build
@@ -107,6 +94,3 @@ swagger: ## Regenerate the OpenAPI documents
 
 cli-build: ## Build the CLI for this machine
 	$(MAKE) -C $(CLI_DIR) build
-
-cli-build-all:
-	$(MAKE) -C $(CLI_DIR) build-all

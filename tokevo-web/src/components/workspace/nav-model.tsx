@@ -124,7 +124,7 @@ export const navSections: NavSection[] = [{
     // models its keys serve; the page itself degrades to that read-only view
     // without org.providers.manage.
     { id: "providers", title: "Providers", href: PROVIDERS_HREF, icon: KeyRound, hint: "Your own provider keys, their models and internal prices", keywords: ["byok", "bring your own key", "anthropic", "openai", "provider key", "internal price"], feature: "byok" },
-    { id: "organization-settings", title: "Settings", href: ORGANIZATION_SETTINGS_HREF, icon: Settings, hint: "Enrollment domains, MCP connections, GitHub delivery evidence, data capture, monthly reports and guardrails", keywords: ["organization", "mcp", "applications", "example-app", "directory token", "delegation", "integrations", "oauth", "service token", "domain", "enrollment", "github", "data capture", "recording", "s3", "bucket", "retention", "report", "monthly report", "usage report", "export", "pdf", "csv", "guardrails", "pii", "secrets", "redact", "mask", "cloak", "block"], permissions: [PlatformPermissions.OrgAdmin], aliases: ["/admin/organization/access-control", PEOPLE_SETTINGS_HREF, MCP_SETTINGS_HREF, APPLICATIONS_HREF, DATA_CAPTURE_SETTINGS_HREF, USAGE_REPORTS_HREF, GUARDRAILS_HREF] },
+    { id: "organization-settings", title: "Settings", href: ORGANIZATION_SETTINGS_HREF, icon: Settings, hint: "Enrollment domains, MCP connections, GitHub delivery evidence, data capture, monthly reports and guardrails", keywords: ["organization", "mcp", "applications", "example-app", "directory token", "delegation", "integrations", "oauth", "service token", "domain", "enrollment", "github", "data capture", "recording", "s3", "bucket", "retention", "report", "monthly report", "usage report", "export", "pdf", "csv", "guardrails", "pii", "secrets", "redact", "mask", "cloak", "block"], permissions: [PlatformPermissions.OrgAdmin], aliases: [PEOPLE_SETTINGS_HREF, MCP_SETTINGS_HREF, APPLICATIONS_HREF, DATA_CAPTURE_SETTINGS_HREF, USAGE_REPORTS_HREF, GUARDRAILS_HREF] },
   ],
 }, {
   id: "help", label: "Help", items: [
@@ -203,7 +203,7 @@ const ANALYTICS_TABS: Record<string, string> = { overview: "Overview", costs: "C
 export function breadcrumbsFor(pathname: string, orgName: string | null | undefined, sections: NavSection[], locationSearch: Record<string, unknown> = {}): WorkspaceBreadcrumb[] {
   if (pathMatches(pathname, ACCOUNT_HREF, false)) {
     const section = accountSections.find((s) => pathMatches(pathname, s.href, s.href === ACCOUNT_HREF));
-    const label = section?.title ?? (pathMatches(pathname, "/account/sessions", false) ? "Sessions" : "Profile");
+    const label = section?.title ?? "Profile";
     return [{ label: "Account", href: ACCOUNT_HREF }, { label }];
   }
   const root = { label: orgName ?? "Workspace", href: "/" };
@@ -213,8 +213,6 @@ export function breadcrumbsFor(pathname: string, orgName: string | null | undefi
   if (item.id === "limits") {
     if (pathMatches(pathname, "/settings/economics", false)) crumbs.push({ label: "Workload efficiency" });
     else if (pathMatches(pathname, "/settings/runs", false)) crumbs.push({ label: "Workload efficiency", href: "/settings/economics" }, { label: "Run" });
-  } else if (item.id === "organization-settings" && pathMatches(pathname, "/admin/organization/access-control", false)) {
-    crumbs.push({ label: "Access control" });
   } else if (item.id === "organization-settings" && pathMatches(pathname, PEOPLE_SETTINGS_HREF, false)) {
     crumbs.push({ label: "People" });
   } else if (item.id === "organization-settings" && pathMatches(pathname, MCP_SETTINGS_HREF, false)) {
