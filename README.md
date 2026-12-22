@@ -21,7 +21,29 @@ requests at the limits you set. You host it yourself.
 
 ## Quickstart
 
-You need Docker with the Compose plugin, `make`, `openssl` and Python 3.10+.
+On Linux or macOS, with nothing else installed:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/locnguyen1986/tokevo/main/tokevo-web/public/install.sh | TOKEVO_SKIP_AUTH=1 bash
+tokevo up
+```
+
+`tokevo up` downloads Tokevo Lite with its own PostgreSQL from the
+[latest release](https://github.com/locnguyen1986/tokevo/releases) (about 100 MB, once), starts it on localhost and
+prints a working API key. After the download that takes about a second. It starts with a demo provider that returns
+fixed text; add a real one with your key in the environment:
+
+```bash
+export OPENAI_API_KEY=...
+tokevo admin provider add --preset openai --models MODEL_ID --price-in USD_PER_1M --price-out USD_PER_1M
+```
+
+The customer app is at `http://localhost:8080` and the platform console at `http://localhost:8081`.
+`tokevo down` stops everything and keeps the data.
+
+### With Docker
+
+For a server, or to run a checkout. You need Docker with the Compose plugin, `make`, `openssl` and Python 3.10+.
 
 ```bash
 git clone https://github.com/locnguyen1986/tokevo.git && cd tokevo
@@ -29,8 +51,7 @@ make start ADMIN_EMAIL=you@example.com   # the first build takes several minutes
 ```
 
 `make start` writes `.env` and prints your password, starts Tokevo, registers a demo provider, creates an API
-key and proves one metered request. The demo provider returns fixed text. Add a real one with your key in the
-environment:
+key and proves one metered request. Add a real provider with your key in the environment:
 
 ```bash
 export OPENAI_API_KEY=...
@@ -46,8 +67,7 @@ curl http://localhost:8080/v1/chat/completions \
   -d '{"model":"YOUR_MODEL_ID","messages":[{"role":"user","content":"Hello!"}]}'
 ```
 
-The customer app is at `http://localhost:8080` and the platform console at `http://localhost:8081`. If something
-fails, run `make doctor`. Once you have signed in, remove `TOKEVO_LITE_ADMIN_PASSWORD` from `.env` and run `make up` again.
+If something fails, run `make doctor`. Once you have signed in, remove `TOKEVO_LITE_ADMIN_PASSWORD` from `.env` and run `make up` again.
 Read the [deployment guide](docs/deployment.md#tokevo-lite) before exposing Tokevo beyond your machine.
 
 ### For AI agents
@@ -55,11 +75,15 @@ Read the [deployment guide](docs/deployment.md#tokevo-lite) before exposing Toke
 Setup needs no input and no provider account, and is safe to repeat:
 
 ```bash
-make -s start ARGS="--preset demo --json"   # stdout: one JSON document; progress goes to stderr
+tokevo up --json                            # no Docker; the JSON holds the API key and every URL
+make -s start ARGS="--preset demo --json"   # from a checkout, with Docker
 ```
 
-`ok` is `true` when a request was routed. On failure, `error` says what went wrong and `fix` says what to do. The
-API key is never in the JSON: read `credentials_file`. stderr shows the generated administrator password once.
+Both print one JSON document on stdout and progress on stderr. `ok` is `true` when Tokevo is ready; on failure,
+`error` says what went wrong and `hint` (`fix` from `make`) says what to do. `make` never puts the API key in the
+JSON: read `credentials_file`. `tokevo admin` manages providers, models and keys and calls any endpoint. A running
+install describes itself at `/llms.txt` and `/openapi.json`. The [setup skill](.agents/skills/tokevo-setup/SKILL.md)
+has the whole procedure.
 
 ## What it does
 
@@ -76,8 +100,8 @@ API key is never in the JSON: read `credentials_file`. stderr shows the generate
 
 | | Tokevo Lite (default) | Tokevo full version ([`/ee`](ee)) |
 |---|---|---|
-| Runs as | One container plus PostgreSQL | Separate services, scaled independently |
-| Start it | `make start` | `make ee-start` |
+| Runs as | One background process or container, plus PostgreSQL | Separate services, scaled independently |
+| Start it | `tokevo up` or `make start` | `make ee-start` |
 | Routing, metering, budgets, analytics, guardrails | Yes | Yes |
 | Prepaid credit, payments and ledger | No | Yes |
 | Sign-in | Password, Google Workspace | Also Keycloak and enterprise single sign-on |

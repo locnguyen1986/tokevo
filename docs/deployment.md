@@ -102,7 +102,32 @@ The customer app and API are on `http://localhost:8080` and the console on `http
 Compose publishes both on loopback only; set `TOKEVO_LITE_WEB_BIND` / `TOKEVO_LITE_ADMIN_BIND`
 to widen that behind a firewall or proxy.
 
-What differs from the full stack:
+### Without Docker
+
+`tokevo up` runs the same Lite on Linux or macOS, on one machine and for one operator: evaluation,
+development and coding agents. Use the Compose file for a shared server. It downloads
+`tokevo-lite-<os>-<arch>.tar.gz` from the release source, checks it against the release manifest's
+SHA-256 and starts it in the background:
+
+| What | Where |
+|---|---|
+| Home | `~/.tokevo/lite`; `/var/lib/tokevo` for root; `TOKEVO_LITE_HOME` moves it |
+| Services and apps | `bundles/<version>/app`, run by the same launcher as the container |
+| PostgreSQL | `bundles/<version>/postgres`, data in `pg/data`, port 18432 on loopback, with the same two unprivileged roles as Compose; as root it runs as the `postgres` or `nobody` user |
+| Administrator sign-in | `state.json` (0600) |
+| Database passwords, install keyring | `local.env` (0600), `data/` |
+| First API key | `credentials.env` (0600), and the CLI's own configuration when it had none |
+| Log | `lite.log` |
+
+Every listener is bound to loopback. `tokevo down` stops the services, then the database. `tokevo up
+--upgrade` moves to the latest release, whose migrations run at start; back up the home directory while
+Lite is stopped before you do. Nothing starts it after a reboot: run `tokevo up` again.
+
+To run a build of your own, build the web apps and the bundle as `.github/workflows/lite-bundle.yml`
+does, then `tokevo up --bundle dist/tokevo-lite-linux-x64.tar.gz`.
+
+### What differs from the full stack
+
 
 | Area | Lite behaviour |
 |---|---|

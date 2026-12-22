@@ -1,0 +1,45 @@
+---
+name: tokevo-setup
+description: Install, start, configure and check Tokevo on this machine without questions. Use when asked to set up, run, try or reset Tokevo, add a model provider or API key to it, or when Tokevo work needs a running install to test against.
+---
+
+# Set up Tokevo
+
+Every command prints JSON with `--json` (or always, for `tokevo admin`), needs no input and is safe to repeat.
+
+## Choose one way
+
+1. `tokevo` is installed, or a release exists: `tokevo up --json`. No Docker, about a second after the first download. Linux and macOS.
+2. A checkout with Docker: `make -s start ARGS="--preset demo --json"`. The first build takes minutes. Use it to run your own changes.
+3. The full version with billing: `make ee-start`; see `ee/README.md`.
+
+To install the command without its browser sign-in:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/locnguyen1986/tokevo/main/tokevo-web/public/install.sh | TOKEVO_SKIP_AUTH=1 bash
+```
+
+## After `tokevo up --json`
+
+`ok` is `true` when Tokevo is running and has a key. Read `api_base_url`, `api_key`, `model`, `console_url` and `credentials_file` (also usable as `. <file>`, which sets `TOKEVO_API_KEY` and `TOKEVO_BASE_URL`). `verified` is `false`, with a `warning`, when the model's provider refused the test request. `next` lists what is left to do. On failure read `error` and `hint`; the log is `log_file`.
+
+Without options the provider is a demo that returns synthetic text. Say so when you report results.
+
+## Add a real provider
+
+Keys come from the environment, never from an argument:
+
+```bash
+tokevo admin provider add --preset openai --models <id> --price-in <usd per 1M> --price-out <usd per 1M>
+tokevo admin provider add --base-url http://localhost:11434/v1 --models <id> --price-in 0 --price-out 0
+```
+
+Presets: `openai`, `anthropic`, `openrouter`, `compatible`. Leave the prices out when the provider lists its own (OpenRouter does); otherwise take them from the provider's pricing page. Never guess a price: it becomes the cost the user sees.
+
+## Anything else
+
+- Another key: `tokevo admin key create <name>`
+- Any endpoint: `tokevo admin api <METHOD> <path> --data '<json>'`, with paths from `<base_url>/openapi.json`
+- Stop: `tokevo down`. Data stays in `home`.
+- Start over: `tokevo down`, then delete `home`. That destroys the install's data, so ask first unless you created it for this task.
+- Other ports: `TOKEVO_LITE_WEB_PORT` and `TOKEVO_LITE_ADMIN_PORT`; another home: `TOKEVO_LITE_HOME`. The internal ports are fixed, so one install runs at a time.
