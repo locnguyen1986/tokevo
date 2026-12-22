@@ -10,8 +10,10 @@ SPEC = importlib.util.spec_from_file_location(
 make_manifest = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(make_manifest)
 
+ALL_ASSETS = make_manifest.ASSET_NAMES + make_manifest.LITE_ASSET_NAMES
 
-def populate(directory: Path, names=make_manifest.ASSET_NAMES):
+
+def populate(directory: Path, names=ALL_ASSETS):
     for name in names:
         (directory / name).write_bytes(f"binary:{name}".encode())
 
@@ -36,11 +38,11 @@ class BuildTest(unittest.TestCase):
             manifest, sums = make_manifest.build(directory, "v2.6.0", "2.1.321")
         self.assertEqual("2.6.0", manifest["version"])
         self.assertEqual("2.1.321", manifest["claude_code_version"])
-        for name in make_manifest.ASSET_NAMES:
+        for name in ALL_ASSETS:
             expected = hashlib.sha256(f"binary:{name}".encode()).hexdigest()
             self.assertEqual(expected, manifest[f"sha256_{name}"])
             self.assertIn(f"{expected}  {name}\n", sums)
-        self.assertEqual(len(make_manifest.ASSET_NAMES), len(sums.splitlines()))
+        self.assertEqual(len(ALL_ASSETS), len(sums.splitlines()))
 
     def test_a_release_needs_every_binary(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -51,6 +53,16 @@ class BuildTest(unittest.TestCase):
             manifest, _ = make_manifest.build(directory, "2.6.0", allow_partial=True)
         self.assertNotIn("sha256_tokevo-darwin-x64", manifest)
         self.assertIn("sha256_tokevo-linux-x64", manifest)
+
+    def test_a_release_needs_the_lite_bundles_and_a_band_does_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            populate(directory, make_manifest.ASSET_NAMES)
+            with self.assertRaisesRegex(ValueError, "tokevo-lite-linux-x64.tar.gz"):
+                make_manifest.build(directory, "2.6.0")
+            populate(directory, [n.replace("tokevo-", "tokevo-dev-", 1) for n in make_manifest.ASSET_NAMES])
+            manifest, _ = make_manifest.build(directory, "2.6.0", band="dev")
+        self.assertEqual([], [key for key in manifest if "lite" in key])
 
     def test_rejects_empty_directories_and_empty_binaries(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -73,7 +85,7 @@ class CommandLineTest(unittest.TestCase):
             sums = (directory / "SHA256SUMS").read_text()
         self.assertEqual("2.6.0", manifest["version"])
         self.assertNotIn("claude_code_version", manifest)
-        self.assertEqual(len(make_manifest.ASSET_NAMES), len(sums.splitlines()))
+        self.assertEqual(len(ALL_ASSETS), len(sums.splitlines()))
 
     def test_fails_without_writing_on_bad_input(self):
         with tempfile.TemporaryDirectory() as tmp:

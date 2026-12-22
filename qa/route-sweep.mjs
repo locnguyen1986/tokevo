@@ -41,15 +41,15 @@ fs.mkdirSync(OUT, { recursive: true });
 const WEB_ROUTES = [
   '/', '/login', '/cli', '/profile', '/leaderboard', '/analytics',
   '/organization-usage', '/organizations/create', '/design-system',
-  '/account', '/account/api-keys', '/account/preferences', '/account/sessions',
+  '/account', '/account/api-keys', '/account/preferences',
   '/settings', '/settings/api-keys', '/settings/billing', '/settings/usage', '/settings/economics',
-  '/settings/activity', '/settings/preferences', '/settings/privacy', '/settings/sessions',
+  '/settings/activity', '/settings/preferences', '/settings/privacy',
   '/dashboard', '/dashboard/api-keys', '/dashboard/usage',
   '/usage', '/usage/cost', '/usage/models', '/usage/users', '/usage/limits', '/usage/leaderboard',
   '/admin', '/admin/organization', '/admin/organization/overview', '/admin/organization/general',
   '/admin/organization/members', '/admin/organization/teams', '/admin/organization/api-keys',
   '/admin/organization/limits', '/admin/organization/usage', '/admin/organization/analytics',
-  '/admin/organization/activity', '/admin/organization/access-control', '/admin/organization/settings',
+  '/admin/organization/activity', '/admin/organization/settings',
 ];
 const ADMIN_ROUTES = [
   '/', '/organizations', '/people', '/invites', '/access-control', '/feature-flags',

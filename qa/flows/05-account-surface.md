@@ -5,9 +5,7 @@ Preferences. It opens from the account menu at the foot of the rail, its
 breadcrumb starts at "Account" rather than the organization's name, and the
 account row is highlighted while one of its pages is open. Budgets & limits is
 the member's view of the organization's limits (rail: Organization) and every
-signed-in person has it. Billing has its own permission gate. Sessions
-(`/account/sessions`) remains a placeholder, not an implemented
-sessions-management capability.
+signed-in person has it. Billing has its own permission gate.
 
 ## Seed
 
@@ -25,7 +23,6 @@ sessions-management capability.
 | Profile | `/account` | "Profile" |
 | Preferences | `/account/preferences` | any heading |
 | Budgets & limits | `/settings/usage` | "Budgets & limits" |
-| Sessions placeholder | `/account/sessions` | any heading |
 
 **Expected results:**
 - The URL stays on the page.
@@ -40,7 +37,6 @@ sessions-management capability.
 | --- | --- |
 | `/settings` | `/account` |
 | `/settings/preferences`, `/settings/privacy` | `/account/preferences` |
-| `/settings/sessions` | `/account/sessions` |
 | `/profile` | `/account` |
 | `/settings/api-keys?status=revoked#create-key` | `/account/api-keys?status=revoked#create-key` (query and hash kept) |
 

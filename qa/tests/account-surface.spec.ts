@@ -9,7 +9,6 @@ const PAGES: { name: string; path: string; heading?: string }[] = [
   { name: 'Profile', path: '/account', heading: 'Profile' },
   { name: 'Preferences', path: '/account/preferences' },
   { name: 'Budgets & limits', path: '/settings/usage', heading: 'Your budgets' },
-  { name: 'Sessions placeholder', path: '/account/sessions' },
 ];
 
 // Old personal addresses land on their Account page; the API keys query and
@@ -18,7 +17,6 @@ const LEGACY: [from: string, to: RegExp][] = [
   ['/settings', /\/account\/?$/],
   ['/settings/preferences', /\/account\/preferences$/],
   ['/settings/privacy', /\/account\/preferences$/],
-  ['/settings/sessions', /\/account\/sessions$/],
   ['/profile', /\/account\/?$/],
   ['/settings/api-keys?status=revoked#create-key', /\/account\/api-keys\?status=revoked#create-key$/],
 ];

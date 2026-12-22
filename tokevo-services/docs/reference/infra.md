@@ -249,41 +249,26 @@ notification is routed. Neither Grafana nor Prometheus has a persistent volume, 
 
 ## Make targets
 
-Compose lifecycle lives in `ee/infra/docker/Makefile`. The repo-root
-`Makefile` is a thin delegator (`make tokevo-*`), and
-`tokevo-services/Makefile` owns builds, codegen, lint and tests — it has no
-compose targets at all.
-
-| Root target | Delegates to |
-|---|---|
-| `tokevo-quickstart` | `tokevo-setup` then `tokevo-up` |
-| `tokevo-setup` | `make -C tokevo-services setup` |
-| `tokevo-up`, `tokevo-up-full` | `up-full` |
-| `tokevo-up-dev` | `up-dev` |
-| `tokevo-dev-service-token` | `dev-service-token` |
-| `tokevo-start-preview` / `-logs-preview` / `-stop-preview` / `-down-preview` | matching preview targets |
-| `tokevo-down`, `tokevo-down-clean`, `tokevo-stop` | `down`, `down -v`, `stop` |
-| `tokevo-reload{,-api,-web}` | `reload{,-api,-web}` |
-| `tokevo-health` | `health-check` |
-| `tokevo-logs` | `logs` |
-| `tokevo-monitoring` | `up-monitoring` |
-| `tokevo-build-all` | `build-all` |
-
-Key infra targets:
+Compose lifecycle lives in `ee/infra/docker/Makefile`; `make -C ee/infra/docker help` lists it all.
+The repo-root `Makefile` delegates the common ones as `make ee-<target>` (`make help`), and
+`tokevo-services/Makefile` owns builds, codegen, lint and tests: it has no compose targets.
 
 | Target | Runs |
 |---|---|
-| `up-full` | `docker compose up -d --remove-orphans` (profiles come from `COMPOSE_PROFILES`) |
+| `start` | First run: setup, preflight, build, `up-dev`, then every service |
+| `up-full` (`make ee-up`) | `docker compose up -d --remove-orphans`; `COMPOSE_PROFILES` picks the services |
 | `up-dev` | Fresh-DB-safe five-phase bring-up (below) |
-| `up-infra` / `up-api` / `up-web` / `up-monitoring` | Per-profile bring-up |
-| `reload` / `reload-api` / `reload-web` | `up -d --build` |
+| `up-monitoring` | The observability stack |
+| `reload` / `restart` / `logs` | `up -d --build` / `restart` / `logs -f`, for every service or the ones in `S="web docs"` |
+| `stop` / `down` / `down-clean` | Stop, remove containers, remove volumes too |
 | `db-reset` | Stop + remove `api-db`, then `docker volume rm tokevo_api-db-data` |
-| `db-migrate` | `restart tokevo-core` (relies on core's boot `AUTO_MIGRATE`) |
-| `db-console` / `db-backup` / `db-restore FILE=…` / `db-dump` | psql / pg_dump helpers |
+| `db-console` / `db-backup` / `db-restore FILE=…` | psql / pg_dump helpers |
 | `wait-migrations` | `tokevo-services/scripts/wait-for-migrations.sh` |
 | `dev-service-token` | `tokevo-services/scripts/seed-dev-service-token.sh` |
 | `start-preview` / `verify-preview` | Bring up with `compose.preview.yml`, then assert `/v1/auth-config` reports `preview_local`, `POST /auth/preview-login` mints a token, and CORS echoes credentials |
-| `health-check` / `wait-api` | `pg_isready` + `curl /healthz` on 8080 |
+| `health-check` / `wait-api` | Containers and gateway answer / wait for the gateway |
+
+To re-run core's migrations, restart it: `make ee-restart S=tokevo-core`.
 
 Every Windows-sensitive target is dual-implemented behind
 `ifeq ($(OS),Windows_NT)` with a PowerShell branch.
@@ -301,7 +286,7 @@ therefore runs:
 5. `--profile api up -d --force-recreate tokevo-auth tokevo-core`
 
 It starts nothing else: bring the rest of a profile up afterwards with `up-full`
-or `up-api` (for example `COMPOSE_PROFILES=infra,api make ee-up`).
+(for example `COMPOSE_PROFILES=infra,api make ee-up`).
 
 ## Kubernetes
 

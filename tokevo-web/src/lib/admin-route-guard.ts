@@ -60,7 +60,7 @@ export async function requireCustomerRouteBeforeLoad({ location }: { location: G
   if (["limits", "analytics", "usage", "activity"].some((name) => path === `/admin/organization/${name}`)) {
     return requireOrgPermissionBeforeLoad(PlatformPermissions.OrgUsageLimits, location);
   }
-  if (["general", "settings", "access-control", "reports"].some((name) => path === `/admin/organization/${name}`)) {
+  if (["general", "settings", "reports"].some((name) => path === `/admin/organization/${name}`)) {
     return requireOrgAdminBeforeLoad({ location });
   }
   // Guardrails (/admin/organization/guardrails and its policy editor) gate in

@@ -1,0 +1,1316 @@
+// The platform-administrator side of a Lite install, over the public API:
+// what `tokevo up` does to reach a working key, and `tokevo admin`, which
+// exposes the same steps and any other documented endpoint. Every command
+// prints JSON.
+//
+// The provider, price and key flow is the one scripts/onboard/onboard.py runs
+// for the Docker install; both read scripts/onboard/presets.json.
+
+use std::time::Duration;
+
+use serde_json::{json, Map, Value};
+
+use super::{Failure, Install};
+use crate::http::{http_request, HttpResponse};
+
+const PRESETS: &str = include_str!("../../../scripts/onboard/presets.json");
+/// The bundled synthetic upstream (launcher.DemoPort).
+const DEMO_URL: &str = "http://127.0.0.1:18876/v1";
+const TIMEOUT: Duration = Duration::from_secs(90);
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Preset {
+    pub name: String,
+    pub label: String,
+    pub vendor: String,
+    pub base_url: Option<String>,
+    pub key_env: Option<String>,
+    pub key_required: bool,
+    pub fixed_key: Option<String>,
+    pub price_help: String,
+    /// (model, USD in, USD out) per 1M tokens; only the demo has them.
+    pub models: Vec<(String, String, String)>,
+}
+
+pub fn presets() -> Vec<Preset> {
+    let all: Map<String, Value> = serde_json::from_str(PRESETS).expect("presets.json parses");
+    let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_string);
+    all.iter()
+        .filter(|(name, _)| !name.starts_with('_'))
+        .map(|(name, v)| Preset {
+            name: name.clone(),
+            label: text(v, "label").unwrap_or_default(),
+            vendor: text(v, "vendor").unwrap_or_default(),
+            base_url: if name == "demo" {
+                Some(DEMO_URL.to_string())
+            } else {
+                text(v, "base_url")
+            },
+            key_env: text(v, "key_env"),
+            key_required: v["key_required"].as_bool().unwrap_or(false),
+            fixed_key: text(v, "api_key"),
+            price_help: text(v, "price_help").unwrap_or_default(),
+            models: v["models"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|m| {
+                    Some((
+                        text(m, "id")?,
+                        text(m, "price_in_per_million")?,
+                        text(m, "price_out_per_million")?,
+                    ))
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct ProviderOptions {
+    pub preset: Option<String>,
+    pub base_url: Option<String>,
+    pub name: Option<String>,
+    pub api_key_env: Option<String>,
+    pub models: Vec<String>,
+    pub price_in: Option<String>,
+    pub price_out: Option<String>,
+}
+
+impl ProviderOptions {
+    fn any(&self) -> bool {
+        self.preset.is_some()
+            || self.base_url.is_some()
+            || self.name.is_some()
+            || self.api_key_env.is_some()
+            || !self.models.is_empty()
+            || self.price_in.is_some()
+            || self.price_out.is_some()
+    }
+}
+
+/// A checked provider choice: everything known before the server is asked.
+#[derive(Debug)]
+pub struct Plan {
+    preset: Preset,
+    base_url: String,
+    name: String,
+    api_key: String,
+    models: Vec<String>,
+    price: Option<(u64, u64)>,
+    /// The caller asked for this provider, rather than getting the default.
+    explicit: bool,
+    /// Presets whose key is set in the environment but were not chosen.
+    detected: Vec<String>,
+}
+
+/// Decide the provider from the options and the environment.
+///
+/// Without options: exactly one provider key in the environment together with
+/// models means that provider; otherwise the demo, so a first start always
+/// ends with a key that works. Keys found and not used are reported, never
+/// silently ignored.
+pub fn plan(
+    options: &ProviderOptions,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<Plan, Failure> {
+    let env = |name: &str| env(name).filter(|v| !v.trim().is_empty());
+    let all = presets();
+    let detected: Vec<&Preset> = all
+        .iter()
+        .filter(|p| p.key_env.as_deref().is_some_and(|name| env(name).is_some()))
+        .collect();
+    let names = || all.iter().map(|p| p.name.as_str()).collect::<Vec<_>>();
+    let preset = match &options.preset {
+        Some(name) => all.iter().find(|p| &p.name == name).ok_or_else(|| {
+            Failure::new(
+                format!("unknown preset '{name}'"),
+                format!("Choose one of: {}", names().join(", ")),
+            )
+        })?,
+        None if options.base_url.is_some() => {
+            all.iter().find(|p| p.name == "compatible").expect("preset")
+        }
+        None if options.any() => match detected.as_slice() {
+            [one] => one,
+            [] => {
+                return Err(Failure::new(
+                    "no provider to use those options with",
+                    format!(
+                        "Pass --preset ({}), or export one provider key",
+                        names().join(", ")
+                    ),
+                ))
+            }
+            many => {
+                return Err(Failure::new(
+                    "several provider keys are set",
+                    format!(
+                        "Pass --preset with one of: {}",
+                        many.iter()
+                            .map(|p| p.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                ))
+            }
+        },
+        None => all.iter().find(|p| p.name == "demo").expect("preset"),
+    }
+    .clone();
+
+    let base_url = options
+        .base_url
+        .clone()
+        .or_else(|| preset.base_url.clone())
+        .ok_or_else(|| {
+            Failure::new(
+                format!("the '{}' preset needs a base URL", preset.name),
+                "Pass --base-url https://host/v1",
+            )
+        })?
+        .trim_end_matches('/')
+        .to_string();
+    let key_var = options.api_key_env.clone().or(preset.key_env.clone());
+    let api_key = preset
+        .fixed_key
+        .clone()
+        .or_else(|| key_var.as_deref().and_then(env))
+        .unwrap_or_default();
+    if api_key.is_empty() && (preset.key_required || options.api_key_env.is_some()) {
+        let var = key_var.unwrap_or_default();
+        return Err(Failure::new(
+            format!("{var} is not set, so there is no {} key", preset.label),
+            format!("export {var}=..., or name another variable with --api-key-env"),
+        ));
+    }
+    let price = match (&options.price_in, &options.price_out) {
+        (Some(input), Some(output)) => Some((micro_per_1k(input)?, micro_per_1k(output)?)),
+        (None, None) => None,
+        _ => {
+            return Err(Failure::new(
+                "a price needs both directions",
+                "Pass --price-in and --price-out (USD per 1M tokens; 0 is allowed)",
+            ))
+        }
+    };
+    let models = if options.models.is_empty() {
+        preset.models.iter().map(|m| m.0.clone()).collect()
+    } else {
+        options.models.clone()
+    };
+    Ok(Plan {
+        base_url,
+        name: options
+            .name
+            .clone()
+            .unwrap_or_else(|| format!("Tokevo onboarding - {}", preset.name)),
+        api_key: api_key.trim().to_string(),
+        models,
+        price,
+        explicit: options.any(),
+        detected: detected
+            .iter()
+            .filter(|p| p.name != preset.name)
+            .map(|p| p.name.clone())
+            .collect(),
+        preset,
+    })
+}
+
+/// USD per 1M tokens to the catalog's unit, micro-USD per 1K tokens, exactly:
+/// the catalog stores whole micro-USD, so at most three decimals.
+pub fn micro_per_1k(usd: &str) -> Result<u64, Failure> {
+    let bad = || {
+        Failure::new(
+            format!("'{usd}' is not a price"),
+            "Prices are USD per 1M tokens with at most three decimals, like 2.5",
+        )
+    };
+    let text = usd.trim();
+    let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    let fraction = fraction.trim_end_matches('0');
+    if whole.is_empty() || !digits(whole) || !digits(fraction) || fraction.len() > 3 {
+        return Err(bad());
+    }
+    format!("{whole}{fraction:0<3}").parse().map_err(|_| bad())
+}
+
+fn usd_per_million(micro: u64) -> String {
+    let text = format!("{}.{:03}", micro / 1000, micro % 1000);
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn price_body(price: (u64, u64)) -> Value {
+    json!({"lines": [
+        {"unit": "per_1k_prompt_tokens", "amount_micro_usd": price.0, "currency": "USD"},
+        {"unit": "per_1k_completion_tokens", "amount_micro_usd": price.1, "currency": "USD"},
+    ]})
+}
+
+/// The prompt and completion price of a price object, when it has both.
+fn read_price(price: &Value) -> Option<(u64, u64)> {
+    let line = |unit: &str| {
+        price["lines"]
+            .as_array()?
+            .iter()
+            .find(|l| l["unit"] == unit)?["amount_micro_usd"]
+            .as_u64()
+    };
+    Some((
+        line("per_1k_prompt_tokens")?,
+        line("per_1k_completion_tokens")?,
+    ))
+}
+
+/// The reason recorded with every catalog change made here.
+const REASON: &str = "tokevo CLI";
+
+// ── The API client ─────────────────────────────────────────────────
+
+pub struct Client {
+    base: String,
+    token: String,
+}
+
+/// Every list endpoint answers `{data: [...]}`, `{<key>: [...]}` or `[...]`.
+fn items(value: &Value, key: &str) -> Vec<Value> {
+    value
+        .as_array()
+        .or_else(|| value[key].as_array())
+        .or_else(|| value["data"].as_array())
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn send(
+    base: &str,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    body: Option<&Value>,
+) -> Result<HttpResponse, Failure> {
+    let mut headers = vec![("Accept".to_string(), "application/json".to_string())];
+    if let Some(token) = token {
+        headers.push(("Authorization".into(), format!("Bearer {token}")));
+    }
+    if body.is_some() {
+        headers.push(("Content-Type".into(), "application/json".into()));
+        headers.push(("Origin".into(), base.to_string()));
+    }
+    http_request(
+        method,
+        &format!("{base}{path}"),
+        headers,
+        body.map(Value::to_string).as_deref(),
+        Some(TIMEOUT),
+    )
+    .map_err(|err| {
+        Failure::new(
+            format!("cannot reach {base}: {err}"),
+            "Start it with `tokevo up`, or pass --url",
+        )
+    })
+}
+
+fn refused(what: &str, response: &HttpResponse) -> Failure {
+    let detail: String = response
+        .text()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(300)
+        .collect();
+    Failure::new(format!("{what}: HTTP {} {detail}", response.status), "")
+}
+
+fn is_loopback(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|u| match u.host() {
+        Some(url::Host::Domain(name)) => name == "localhost",
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    })
+}
+
+impl Client {
+    fn sign_in(base: &str, email: &str, password: &str) -> Result<Self, Failure> {
+        if !is_loopback(base) && !base.starts_with("https://") {
+            return Err(Failure::new(
+                format!("refusing to send the administrator password to {base} without TLS"),
+                "Use an https:// address",
+            ));
+        }
+        let body = json!({"email": email, "password": password});
+        let response = send(base, "POST", "/auth/password/login", None, Some(&body))?;
+        match response.json_or_empty()["access_token"].as_str() {
+            Some(token) if response.ok() => Ok(Self {
+                base: base.to_string(),
+                token: token.to_string(),
+            }),
+            _ => Err(Failure::new(
+                format!("the administrator sign-in was refused ({})", response.status),
+                "If the password was changed, set TOKEVO_LITE_ADMIN_EMAIL and TOKEVO_LITE_ADMIN_PASSWORD, \
+                 or an administrator's token in TOKEVO_ADMIN_TOKEN",
+            )),
+        }
+    }
+
+    /// The administrator: TOKEVO_ADMIN_TOKEN, the TOKEVO_LITE_ADMIN_* pair,
+    /// or the sign-in `tokevo up` created. That last one is only ever sent to
+    /// the install it belongs to.
+    pub fn connect(url: Option<&str>, install: &Install) -> Result<Self, Failure> {
+        let env = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
+        let own = install.web_url();
+        let base = url.unwrap_or(&own).trim_end_matches('/').to_string();
+        if let Some(token) = env("TOKEVO_ADMIN_TOKEN") {
+            return Ok(Self {
+                base,
+                token: token.trim().to_string(),
+            });
+        }
+        if let (Some(email), Some(password)) = (
+            env("TOKEVO_LITE_ADMIN_EMAIL"),
+            env("TOKEVO_LITE_ADMIN_PASSWORD"),
+        ) {
+            return Self::sign_in(&base, &email, &password);
+        }
+        match install.admin_login() {
+            Some((email, password)) if base == own => Self::sign_in(&base, &email, &password),
+            _ => Err(Failure::new(
+                format!("no administrator sign-in for {base}"),
+                "Run `tokevo up`, or set TOKEVO_ADMIN_TOKEN, or TOKEVO_LITE_ADMIN_EMAIL and TOKEVO_LITE_ADMIN_PASSWORD",
+            )),
+        }
+    }
+
+    fn raw(&self, method: &str, path: &str, body: Option<&Value>) -> Result<HttpResponse, Failure> {
+        send(&self.base, method, path, Some(&self.token), body)
+    }
+
+    fn call(
+        &self,
+        what: &str,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, Failure> {
+        let response = self.raw(method, path, body)?;
+        if !response.ok() {
+            return Err(refused(what, &response));
+        }
+        Ok(response.json_or_empty())
+    }
+
+    /// The acting organization: the only one, or the first the user belongs to.
+    fn organization(&self) -> Result<Value, Failure> {
+        self.call(
+            "create your account in core",
+            "POST",
+            "/v1/me/bootstrap",
+            Some(&json!({})),
+        )?;
+        let list = || -> Result<Vec<Value>, Failure> {
+            Ok(items(
+                &self.call("list organizations", "GET", "/v1/me/organizations", None)?,
+                "organizations",
+            ))
+        };
+        let mut found = list()?.into_iter().next();
+        if found.is_none() {
+            self.call(
+                "create organization",
+                "POST",
+                "/v1/organizations",
+                Some(&json!({"name": "Tokevo", "template": "api_only"})),
+            )?;
+            // The directory is filled from core a moment later.
+            for _ in 0..300 {
+                found = list()?.into_iter().next();
+                if found.is_some() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+        let organization = found.ok_or_else(|| {
+            Failure::new("the new organization did not appear within 30s", "Rerun it")
+        })?;
+        self.call(
+            "select organization",
+            "PUT",
+            "/v1/me/active-organization",
+            Some(&json!({"organization_id": organization["id"]})),
+        )?;
+        Ok(organization)
+    }
+
+    /// Register the provider (or re-sync it), price the models and switch
+    /// them on. Returns the provider and its models. Safe to repeat.
+    fn add_provider(&self, plan: &Plan) -> Result<Value, Failure> {
+        let mut body = json!({
+            "name": plan.name, "vendor": plan.preset.vendor, "base_url": plan.base_url,
+            "api_key": plan.api_key, "active": true, "category": "llm",
+            "auto_enable_new_models": true, "selected_model_ids": plan.models,
+        });
+        let existing = items(
+            &self.call("list providers", "GET", "/v1/admin/providers", None)?,
+            "providers",
+        );
+        let found = existing.iter().find(|p| p["name"] == plan.name.as_str());
+        if let Some(url) = found.and_then(|p| p["base_url"].as_str()) {
+            if url.trim_end_matches('/') != plan.base_url {
+                return Err(Failure::new(
+                    format!("provider \"{}\" already points at {url}", plan.name),
+                    "Pass --name to register this endpoint as another provider",
+                ));
+            }
+        }
+
+        // Ask the provider what it serves before anything is saved.
+        let offered = items(
+            &self
+                .call(
+                    "the provider did not answer",
+                    "POST",
+                    "/v1/admin/providers/preview-models",
+                    Some(&body),
+                )
+                .map_err(|err| {
+                    Failure::new(
+                        err.message,
+                        "Check the key and the base URL (it must serve GET /models). Nothing was saved.",
+                    )
+                })?,
+            "data",
+        );
+        let id_of = |m: &Value| {
+            m["provider_original_model_id"]
+                .as_str()
+                .or_else(|| m["model_public_id"].as_str())
+                .unwrap_or("")
+                .to_string()
+        };
+        let ids: Vec<String> = offered.iter().map(id_of).collect();
+        let some = |list: &[String]| {
+            let more = if list.len() > 30 { ", ..." } else { "" };
+            format!("{}{more}", list[..list.len().min(30)].join(", "))
+        };
+        if plan.models.is_empty() {
+            return Err(Failure::new(
+                format!(
+                    "{} serves {} models; say which to expose",
+                    plan.preset.label,
+                    ids.len()
+                ),
+                format!("Pass --models id1,id2. It offers: {}", some(&ids)),
+            ));
+        }
+        let missing: Vec<&String> = plan.models.iter().filter(|m| !ids.contains(m)).collect();
+        if !missing.is_empty() {
+            return Err(Failure::new(
+                format!("the provider does not list {missing:?}"),
+                format!("It offers: {}", some(&ids)),
+            ));
+        }
+        let mut prices = Vec::new();
+        for model in &plan.models {
+            let listed = offered.iter().find(|m| &id_of(m) == model);
+            let preset = plan.preset.models.iter().find(|m| &m.0 == model);
+            let price = match (plan.price, preset) {
+                (Some(price), _) => Some((price, "given")),
+                (None, Some(m)) => Some(((micro_per_1k(&m.1)?, micro_per_1k(&m.2)?), "demo")),
+                (None, None) => listed
+                    .and_then(|m| read_price(&m["pricing"]))
+                    // A listing of zero for both is as often "unknown" as "free".
+                    .filter(|p| *p != (0, 0))
+                    .map(|p| (p, "provider")),
+            };
+            prices.push(price.ok_or_else(|| {
+                Failure::new(
+                    format!("no price for {model}"),
+                    format!(
+                        "Pass --price-in and --price-out (USD per 1M tokens; 0 for a self-hosted model). Prices: {}. \
+                         An unpriced model would be reported at an invented rate, so none is left unpriced.",
+                        plan.preset.price_help
+                    ),
+                )
+            })?);
+        }
+
+        let provider_id = match found {
+            Some(provider) => {
+                let id = provider["id"].as_str().unwrap_or("").to_string();
+                self.call(
+                    "update provider key",
+                    "PATCH",
+                    &format!("/v1/admin/providers/{id}"),
+                    Some(&json!({"api_key": plan.api_key})),
+                )?;
+                self.call(
+                    "sync provider models",
+                    "POST",
+                    &format!("/v1/admin/providers/{id}/sync"),
+                    Some(
+                        &json!({"auto_enable_new_models": true, "selected_model_ids": plan.models}),
+                    ),
+                )?;
+                id
+            }
+            None => {
+                body["selected_model_ids"] = json!(plan.models);
+                let created = self.call(
+                    "register provider",
+                    "POST",
+                    "/v1/admin/providers",
+                    Some(&body),
+                )?;
+                created["id"]
+                    .as_str()
+                    .or_else(|| created["data"]["id"].as_str())
+                    .ok_or_else(|| Failure::new("the new provider has no id", ""))?
+                    .to_string()
+            }
+        };
+
+        let mut models = Vec::new();
+        self.publish_discovered(&provider_id, &plan.models, &prices)?;
+        for (model, (price, source)) in plan.models.iter().zip(prices) {
+            let public = self.price_model(&provider_id, model, price)?;
+            models.push(json!({
+                "model": public, "upstream_id": model, "price_source": source,
+                "price_in_per_million": usd_per_million(price.0),
+                "price_out_per_million": usd_per_million(price.1),
+            }));
+        }
+        Ok(json!({
+            "provider": {"id": provider_id, "name": plan.name, "preset": plan.preset.name, "base_url": plan.base_url},
+            "models": models,
+        }))
+    }
+
+    fn provider_rows(&self) -> Result<Vec<Value>, Failure> {
+        Ok(items(
+            &self.call(
+                "list provider models",
+                "GET",
+                "/v1/admin/models/provider-models",
+                None,
+            )?,
+            "data",
+        ))
+    }
+
+    /// An install that syncs into the Discovery inbox serves nothing new until
+    /// it is published: put each chosen model that has no offering yet into the
+    /// catalog, unpublished. `price_model` then prices it and makes it live.
+    fn publish_discovered(
+        &self,
+        provider_id: &str,
+        models: &[String],
+        prices: &[((u64, u64), &str)],
+    ) -> Result<(), Failure> {
+        let rows = self.provider_rows()?;
+        let offered = |model: &str| {
+            rows.iter().any(|r| {
+                r["provider_id"] == provider_id && r["provider_original_model_id"] == model
+            })
+        };
+        let new: Vec<_> = models
+            .iter()
+            .zip(prices)
+            .filter(|(m, _)| !offered(m))
+            .collect();
+        if new.is_empty() {
+            return Ok(());
+        }
+        let provider = items(
+            &self.call("list providers", "GET", "/v1/admin/providers", None)?,
+            "providers",
+        )
+        .into_iter()
+        .find(|p| p["id"] == provider_id)
+        .map(|p| plain(&p["internal_id"]))
+        .unwrap_or_default();
+        let manage = "/v1/admin/models/manage";
+        let inbox = items(
+            &self.call(
+                "read the discovery inbox",
+                "GET",
+                &format!("{manage}/discovery?view=new&provider_id={provider}"),
+                None,
+            )?,
+            "data",
+        );
+        for (model, (price, _)) in new {
+            let found = inbox
+                .iter()
+                .find(|d| d["upstream_model_id"] == model.as_str())
+                .ok_or_else(|| {
+                    Failure::new(
+                        format!("the catalog has no row for {model} after the sync"),
+                        "",
+                    )
+                })?;
+            let public = found["suggested_model_public_id"]
+                .as_str()
+                .unwrap_or(model)
+                .to_string();
+            let query: String = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("q", &public)
+                .finish();
+            let known = items(
+                &self.call(
+                    "find model",
+                    "GET",
+                    &format!("{manage}/models?{query}"),
+                    None,
+                )?,
+                "data",
+            )
+            .into_iter()
+            .find(|m| m["public_id"] == public.as_str());
+            let entry = match known {
+                Some(entry) => entry,
+                None => self.call(
+                    "create model",
+                    "POST",
+                    &format!("{manage}/models"),
+                    Some(&json!({
+                        "public_id": public, "discovered_model_id": found["id"],
+                        "default_price": price_body(*price), "reason": REASON,
+                    })),
+                )?,
+            };
+            self.call(
+                "add the provider's offering",
+                "POST",
+                &format!("{manage}/models/{}/offerings", plain(&entry["id"])),
+                Some(
+                    &json!({"discovered_model_id": found["id"], "active": false, "reason": REASON}),
+                ),
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Price one provider's offering of a model and switch it on; returns the
+    /// model's public id. The price goes on the offering itself, which is
+    /// what usage is costed from.
+    fn price_model(
+        &self,
+        provider_id: &str,
+        model: &str,
+        price: (u64, u64),
+    ) -> Result<String, Failure> {
+        let mine = |row: &Value| {
+            row["provider_id"] == provider_id && row["provider_original_model_id"] == model
+        };
+        let row = self
+            .provider_rows()?
+            .into_iter()
+            .find(|r| mine(r))
+            .ok_or_else(|| {
+                Failure::new(
+                    format!("the catalog has no row for {model} after the sync"),
+                    "",
+                )
+            })?;
+        let public = row["model_public_id"].as_str().unwrap_or("").to_string();
+        let manage = "/v1/admin/models/manage";
+        let query: String = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("q", &public)
+            .finish();
+        let mut target = None;
+        for candidate in items(
+            &self.call(
+                "find model",
+                "GET",
+                &format!("{manage}/models?{query}"),
+                None,
+            )?,
+            "data",
+        ) {
+            let detail = self.call(
+                "read model",
+                "GET",
+                &format!("{manage}/models/{}", plain(&candidate["id"])),
+                None,
+            )?;
+            let offering = detail["offerings"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|o| o["public_id"] == row["id"])
+                .cloned();
+            if let Some(offering) = offering {
+                target = Some((detail["model"].clone(), offering));
+                break;
+            }
+        }
+        let (entry, offering) = target
+            .ok_or_else(|| Failure::new(format!("{public} is not in the model catalog"), ""))?;
+        let model_id = plain(&entry["id"]);
+        let reason = REASON;
+        let before = read_price(&row["pricing"]);
+        if before != Some(price) {
+            self.call(
+                "price model",
+                "POST",
+                &format!("{manage}/models/{model_id}/prices"),
+                Some(&json!({"offering_id": offering["id"], "price": price_body(price), "reason": reason})),
+            )?;
+        }
+        // What the provider charges: the given price, unless the provider
+        // reported its own or an administrator set one. Read after pricing: on
+        // an install without versioned prices the cost follows the price.
+        let detail = self.call(
+            "read model",
+            "GET",
+            &format!("{manage}/models/{model_id}"),
+            None,
+        )?;
+        let cost = detail["offerings"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|o| o["id"] == offering["id"])
+            .map(|o| o["cost"].clone())
+            .unwrap_or_default();
+        let uncosted = cost["price"].is_null() && offering["active"] != json!(true);
+        let follows = cost["source"] != "synced"
+            && before.is_some()
+            && read_price(&cost["price"]) == before
+            && before != Some(price);
+        if uncosted || follows {
+            self.call(
+                "set model cost",
+                "POST",
+                &format!("{manage}/offerings/{}/costs", plain(&offering["id"])),
+                Some(&json!({"price": price_body(price), "reason": reason})),
+            )?;
+        }
+        if offering["active"] != json!(true) {
+            self.call(
+                "switch model on",
+                "PATCH",
+                &format!("{manage}/offerings/{}", plain(&offering["id"])),
+                Some(&json!({"active": true, "reason": reason})),
+            )?;
+        }
+        if entry["lifecycle"].as_str().is_some_and(|l| l != "live") {
+            self.call(
+                "publish model",
+                "POST",
+                &format!("{manage}/models/{model_id}/lifecycle"),
+                Some(&json!({"to": "live", "reason": reason})),
+            )?;
+        }
+        let priced = self
+            .provider_rows()?
+            .into_iter()
+            .find(|r| mine(r))
+            .and_then(|r| read_price(&r["pricing"]));
+        if priced != Some(price) {
+            return Err(Failure::new(
+                format!("{public} did not take its price"),
+                "Set it in the console under Models",
+            ));
+        }
+        Ok(public)
+    }
+
+    fn create_key(&self, organization: &Value, name: &str) -> Result<Value, Failure> {
+        let created = self.call(
+            "create API key",
+            "POST",
+            "/auth/api-keys",
+            Some(
+                &json!({"name": name, "organization_id": organization["id"], "kind": "inference"}),
+            ),
+        )?;
+        if created["key"].as_str().is_none_or(str::is_empty) {
+            return Err(Failure::new("the new API key came without its secret", ""));
+        }
+        Ok(created)
+    }
+}
+
+/// An id as it appears in a path, whether the API sends it as text or number.
+fn plain(value: &Value) -> String {
+    value
+        .as_str()
+        .map(str::to_string)
+        .unwrap_or_else(|| value.to_string())
+}
+
+fn key_models(base: &str, key: &str) -> Option<Vec<String>> {
+    let response = send(base, "GET", "/v1/models", Some(key), None).ok()?;
+    response.ok().then(|| {
+        items(&response.json_or_empty(), "data")
+            .iter()
+            .filter_map(|m| m["id"].as_str().map(str::to_string))
+            .collect()
+    })
+}
+
+/// Bring a running install to a working API key: `{api_key, model, ...}`.
+/// An install that already has one, asked for nothing new, is left as it is.
+pub fn onboard(
+    install: &Install,
+    plan: &Plan,
+    say: &dyn Fn(&str),
+) -> Result<Map<String, Value>, Failure> {
+    let base = install.web_url();
+    let mut result = Map::new();
+    let saved = install.saved_key();
+    let serving = saved.as_deref().and_then(|key| key_models(&base, key));
+    let mut key = saved.filter(|_| serving.is_some());
+    let mut model = serving.and_then(|models| models.into_iter().next());
+    if key.is_none() || model.is_none() || plan.explicit {
+        say(&format!("Setting up {}", plan.preset.label));
+        let client = Client::connect(None, install)?;
+        let organization = client.organization()?;
+        let added = client.add_provider(plan)?;
+        model = added["models"][0]["model"].as_str().map(str::to_string);
+        result.extend(added.as_object().cloned().unwrap_or_default());
+        if key.is_none() {
+            let created = client.create_key(&organization, "tokevo-up")?;
+            let secret = plain(&created["key"]);
+            install.save_key(&secret)?;
+            key = Some(secret);
+        }
+        let probe = json!({"model": model, "messages": [{"role": "user", "content": "Say hello in five words."}], "max_tokens": 16});
+        let reply = send(
+            &base,
+            "POST",
+            "/v1/chat/completions",
+            key.as_deref(),
+            Some(&probe),
+        )?;
+        result.insert("verified".into(), json!(reply.ok()));
+        if !reply.ok() {
+            // The install works; the provider's own answer says what to change.
+            result.insert(
+                "warning".into(),
+                json!(refused("a test request to the model was refused", &reply).message),
+            );
+        }
+    }
+    let mut next = Vec::new();
+    if !plan.explicit {
+        for name in &plan.detected {
+            next.push(format!(
+                "A key for '{name}' is set. Add it: tokevo admin provider add --preset {name} --models <id>"
+            ));
+        }
+        if next.is_empty() && plan.preset.name == "demo" && result.contains_key("provider") {
+            next.push(
+                "Replies are synthetic until you add a provider: export OPENAI_API_KEY=... && tokevo admin provider add --preset openai --models <id> --price-in <usd> --price-out <usd>"
+                    .to_string(),
+            );
+        }
+    }
+    result.insert("api_key".into(), json!(key));
+    result.insert("model".into(), json!(model));
+    result.insert("next".into(), json!(next));
+    Ok(result)
+}
+
+// ── `tokevo admin` ─────────────────────────────────────────────────
+
+pub enum AdminCommand {
+    ProviderList,
+    ProviderAdd(ProviderOptions),
+    ModelList,
+    KeyList,
+    KeyCreate(String),
+    Api {
+        method: String,
+        path: String,
+        data: Option<String>,
+    },
+}
+
+pub fn run(url: Option<&str>, command: &AdminCommand) -> ! {
+    let result =
+        Install::open(super::default_home()).and_then(|install| execute(url, &install, command));
+    match result {
+        Ok(value) => {
+            println!("{}", serde_json::to_string_pretty(&value).expect("json"));
+            std::process::exit(0);
+        }
+        Err(err) => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&super::failure_json(&err)).expect("json")
+            );
+            std::process::exit(1);
+        }
+    }
+}
+
+fn execute(url: Option<&str>, install: &Install, command: &AdminCommand) -> Result<Value, Failure> {
+    // Checked before signing in: a wrong flag needs no server.
+    let planned = match command {
+        AdminCommand::ProviderAdd(options) => {
+            if !options.any() {
+                return Err(Failure::new(
+                    "say which provider to add",
+                    "Pass --preset, for example --preset openai --models <id>",
+                ));
+            }
+            Some(plan(options, &|name| std::env::var(name).ok())?)
+        }
+        AdminCommand::Api { path, data, .. } => {
+            if !path.starts_with('/') || path.starts_with("//") {
+                return Err(Failure::new(
+                    format!("'{path}' is not an API path"),
+                    "Start it with /, as in /v1/admin/status. All paths: /openapi.json",
+                ));
+            }
+            if let Some(data) = data {
+                serde_json::from_str::<Value>(data)
+                    .map_err(|err| Failure::new(format!("--data is not JSON: {err}"), ""))?;
+            }
+            None
+        }
+        _ => None,
+    };
+    let client = Client::connect(url, install)?;
+    match command {
+        AdminCommand::ProviderList => {
+            client.call("list providers", "GET", "/v1/admin/providers", None)
+        }
+        AdminCommand::ProviderAdd(_) => client.add_provider(planned.as_ref().expect("planned")),
+        AdminCommand::ModelList => Ok(json!({"data": client.provider_rows()?})),
+        AdminCommand::KeyList => client.call("list API keys", "GET", "/auth/api-keys", None),
+        AdminCommand::KeyCreate(name) => {
+            let organization = client.organization()?;
+            client.create_key(&organization, name)
+        }
+        AdminCommand::Api { method, path, data } => {
+            let body = data
+                .as_deref()
+                .map(|d| serde_json::from_str::<Value>(d).expect("checked"));
+            let response = client.raw(&method.to_ascii_uppercase(), path, body.as_ref())?;
+            if !response.ok() {
+                return Err(refused(&format!("{method} {path}"), &response));
+            }
+            if response.body.is_empty() {
+                return Ok(json!({"ok": true, "status": response.status}));
+            }
+            serde_json::from_slice(&response.body)
+                .map_err(|_| Failure::new(format!("{path} did not answer JSON"), ""))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::{json as reply, serve};
+    use std::sync::{Arc, Mutex};
+
+    fn no_env(_: &str) -> Option<String> {
+        None
+    }
+
+    fn openai_env(name: &str) -> Option<String> {
+        (name == "OPENAI_API_KEY").then(|| "sk-provider".to_string())
+    }
+
+    #[test]
+    fn prices_convert_exactly() {
+        for (usd, micro) in [
+            ("2.5", 2500),
+            ("0", 0),
+            ("0.075", 75),
+            ("10.000", 10_000),
+            ("1000", 1_000_000),
+        ] {
+            assert_eq!(micro_per_1k(usd).unwrap(), micro, "{usd}");
+        }
+        for bad in ["", "-1", "1e3", "0.0001", "free", ".5", "1.2.3"] {
+            assert!(micro_per_1k(bad).is_err(), "{bad}");
+        }
+        assert_eq!(usd_per_million(2500), "2.5");
+        assert_eq!(usd_per_million(10_000), "10");
+        assert_eq!(usd_per_million(0), "0");
+    }
+
+    #[test]
+    fn defaults_to_the_demo_and_reports_the_keys_it_found() {
+        let plan = plan(&ProviderOptions::default(), &openai_env).unwrap();
+        assert_eq!(plan.preset.name, "demo");
+        assert_eq!(plan.base_url, DEMO_URL);
+        assert_eq!(plan.detected, ["openai"]);
+        assert!(!plan.explicit);
+    }
+
+    #[test]
+    fn one_key_in_the_environment_with_a_model_picks_that_provider() {
+        let options = ProviderOptions {
+            models: vec!["m".into()],
+            price_in: Some("1".into()),
+            price_out: Some("2".into()),
+            ..Default::default()
+        };
+        let chosen = plan(&options, &openai_env).unwrap();
+        assert_eq!(chosen.preset.name, "openai");
+        assert_eq!(chosen.api_key, "sk-provider");
+        assert_eq!(chosen.price, Some((1000, 2000)));
+        assert!(plan(&options, &no_env).is_err());
+        let both = |name: &str| {
+            ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"]
+                .contains(&name)
+                .then(|| "k".to_string())
+        };
+        assert!(plan(&options, &both)
+            .unwrap_err()
+            .hint
+            .contains("anthropic"));
+    }
+
+    #[test]
+    fn refuses_a_missing_key_an_unknown_preset_and_half_a_price() {
+        let preset = |name: &str| ProviderOptions {
+            preset: Some(name.into()),
+            ..Default::default()
+        };
+        assert!(plan(&preset("openai"), &no_env)
+            .unwrap_err()
+            .message
+            .contains("OPENAI_API_KEY"));
+        assert!(plan(&preset("nope"), &no_env)
+            .unwrap_err()
+            .hint
+            .contains("demo"));
+        assert!(plan(&preset("compatible"), &no_env)
+            .unwrap_err()
+            .hint
+            .contains("--base-url"));
+        let half = ProviderOptions {
+            price_in: Some("1".into()),
+            ..preset("demo")
+        };
+        assert!(plan(&half, &no_env).is_err());
+    }
+
+    #[test]
+    fn the_password_goes_only_to_loopback_or_tls() {
+        for url in [
+            "http://10.0.0.5:8080",
+            "http://localhost.evil.example",
+            "http://127.0.0.1.evil.example",
+        ] {
+            let err = Client::sign_in(url, "a", "b").err().unwrap();
+            assert!(
+                err.message.contains("without TLS"),
+                "{url}: {}",
+                err.message
+            );
+        }
+        assert!(
+            is_loopback("http://localhost:8080")
+                && is_loopback("http://127.0.0.1")
+                && is_loopback("http://[::1]:1")
+        );
+    }
+
+    fn client(url: &str) -> Client {
+        Client {
+            base: url.to_string(),
+            token: "t".into(),
+        }
+    }
+
+    #[test]
+    fn an_unpriced_model_is_refused_before_the_provider_is_saved() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        let server = serve(move |r| {
+            log.lock().unwrap().push(format!("{} {}", r.method, r.path));
+            match r.path.as_str() {
+                "/v1/admin/providers" => reply(200, json!({"data": []})),
+                _ => reply(
+                    200,
+                    json!({"data": [{"provider_original_model_id": "m", "pricing": {"lines": []}}]}),
+                ),
+            }
+        });
+        let options = ProviderOptions {
+            preset: Some("openai".into()),
+            models: vec!["m".into()],
+            ..Default::default()
+        };
+        let err = client(&server.url)
+            .add_provider(&plan(&options, &openai_env).unwrap())
+            .unwrap_err();
+        assert!(err.message.contains("no price for m"), "{}", err.message);
+        assert!(!seen
+            .lock()
+            .unwrap()
+            .contains(&"POST /v1/admin/providers".to_string()));
+    }
+
+    #[test]
+    fn a_price_the_provider_lists_is_used() {
+        let price = Arc::new(Mutex::new(json!({"lines": []})));
+        let stored = price.clone();
+        let server = serve(move |r| match (r.method.as_str(), r.path.as_str()) {
+            ("GET", "/v1/admin/providers") => reply(200, json!({"data": []})),
+            ("POST", "/v1/admin/providers") => reply(200, json!({"id": "prov_1"})),
+            ("POST", "/v1/admin/providers/preview-models") => reply(
+                200,
+                json!({"data": [{"provider_original_model_id": "m", "pricing": price_body((300, 700))}]}),
+            ),
+            ("GET", "/v1/admin/models/provider-models") => reply(
+                200,
+                json!({"data": [{"id": "pm_1", "provider_id": "prov_1", "provider_original_model_id": "m",
+                    "model_public_id": "openai/m", "pricing": *stored.lock().unwrap()}]}),
+            ),
+            ("GET", "/v1/admin/models/manage/models") => reply(200, json!({"data": [{"id": 7}]})),
+            ("GET", "/v1/admin/models/manage/models/7") => reply(
+                200,
+                json!({"model": {"id": 7}, "offerings": [{"id": 9, "public_id": "pm_1", "active": false,
+                    "cost": {"price": *stored.lock().unwrap(), "source": "legacy"}}]}),
+            ),
+            ("POST", "/v1/admin/models/manage/models/7/prices") => {
+                let body: Value = serde_json::from_str(&r.body).unwrap();
+                assert_eq!(body["offering_id"], 9);
+                *stored.lock().unwrap() = body["price"].clone();
+                reply(200, json!({}))
+            }
+            ("PATCH", "/v1/admin/models/manage/offerings/9") => reply(200, json!({})),
+            other => panic!("unexpected {other:?}"),
+        });
+        let options = ProviderOptions {
+            preset: Some("openai".into()),
+            models: vec!["m".into()],
+            ..Default::default()
+        };
+        let added = client(&server.url)
+            .add_provider(&plan(&options, &openai_env).unwrap())
+            .unwrap();
+        assert_eq!(added["models"][0]["model"], "openai/m");
+        assert_eq!(added["models"][0]["price_source"], "provider");
+        assert_eq!(added["models"][0]["price_in_per_million"], "0.3");
+        assert!(!added.to_string().contains("sk-provider"));
+    }
+
+    #[test]
+    fn a_model_waiting_in_discovery_is_published() {
+        #[derive(Default)]
+        struct Catalog {
+            offering: bool,
+            active: bool,
+            live: bool,
+            price: Value,
+            cost: Value,
+        }
+        let state = Arc::new(Mutex::new(Catalog::default()));
+        let shared = state.clone();
+        let server = serve(move |r| {
+            let mut s = shared.lock().unwrap();
+            let body: Value = serde_json::from_str(&r.body).unwrap_or_default();
+            match (r.method.as_str(), r.path.as_str()) {
+                ("GET", "/v1/admin/providers") => reply(
+                    200,
+                    json!({"data": [{"id": "prov_1", "name": "other", "internal_id": 3}]}),
+                ),
+                ("POST", "/v1/admin/providers") => reply(200, json!({"id": "prov_1"})),
+                ("POST", "/v1/admin/providers/preview-models") => {
+                    reply(200, json!({"data": [{"provider_original_model_id": "m"}]}))
+                }
+                ("GET", "/v1/admin/models/provider-models") if !s.offering => {
+                    reply(200, json!({"data": []}))
+                }
+                ("GET", "/v1/admin/models/provider-models") => reply(
+                    200,
+                    json!({"data": [{"id": "pm_1", "provider_id": "prov_1", "provider_original_model_id": "m",
+                        "model_public_id": "openai/m", "pricing": s.price}]}),
+                ),
+                ("GET", "/v1/admin/models/manage/discovery") => reply(
+                    200,
+                    json!({"data": [{"id": 5, "upstream_model_id": "m", "suggested_model_public_id": "openai/m"}]}),
+                ),
+                ("GET", "/v1/admin/models/manage/models") if !s.offering => reply(
+                    200,
+                    json!({"data": [{"id": 1, "public_id": "openai/m-large"}]}),
+                ),
+                ("GET", "/v1/admin/models/manage/models") => {
+                    reply(200, json!({"data": [{"id": 7, "public_id": "openai/m"}]}))
+                }
+                ("POST", "/v1/admin/models/manage/models") => {
+                    assert_eq!(body["discovered_model_id"], 5);
+                    reply(201, json!({"id": 7, "public_id": body["public_id"]}))
+                }
+                ("POST", "/v1/admin/models/manage/models/7/offerings") => {
+                    assert_eq!(body["active"], false);
+                    s.offering = true;
+                    reply(201, json!({}))
+                }
+                ("GET", "/v1/admin/models/manage/models/7") => reply(
+                    200,
+                    json!({"model": {"id": 7, "lifecycle": if s.live { "live" } else { "draft" }},
+                        "offerings": [{"id": 9, "public_id": "pm_1", "active": s.active, "cost": {"price": s.cost}}]}),
+                ),
+                ("POST", "/v1/admin/models/manage/models/7/prices") => {
+                    s.price = body["price"].clone();
+                    reply(201, json!({}))
+                }
+                ("POST", "/v1/admin/models/manage/offerings/9/costs") => {
+                    s.cost = body["price"].clone();
+                    reply(201, json!({}))
+                }
+                ("PATCH", "/v1/admin/models/manage/offerings/9") => {
+                    assert!(!s.cost.is_null(), "activated before it had a cost");
+                    s.active = true;
+                    reply(200, json!({}))
+                }
+                ("POST", "/v1/admin/models/manage/models/7/lifecycle") => {
+                    assert!(s.active, "published with no active offering");
+                    s.live = true;
+                    reply(200, json!({}))
+                }
+                other => panic!("unexpected {other:?}"),
+            }
+        });
+        let options = ProviderOptions {
+            preset: Some("openai".into()),
+            models: vec!["m".into()],
+            price_in: Some("1".into()),
+            price_out: Some("2".into()),
+            ..Default::default()
+        };
+        let added = client(&server.url)
+            .add_provider(&plan(&options, &openai_env).unwrap())
+            .unwrap();
+        assert_eq!(added["models"][0]["model"], "openai/m");
+        let state = state.lock().unwrap();
+        assert!(state.live);
+        assert_eq!(state.cost, state.price);
+    }
+
+    #[test]
+    fn api_paths_and_data_are_checked_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let install = Install::open(dir.path().to_path_buf()).unwrap();
+        for (path, data) in [
+            ("v1/me", None),
+            ("//evil.example/x", None),
+            ("/v1/me", Some("{")),
+        ] {
+            let command = AdminCommand::Api {
+                method: "GET".into(),
+                path: path.into(),
+                data: data.map(str::to_string),
+            };
+            let err = execute(None, &install, &command).unwrap_err();
+            assert!(!err.message.contains("sign-in"), "{path}: {}", err.message);
+        }
+    }
+}

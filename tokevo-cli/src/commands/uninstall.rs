@@ -59,6 +59,21 @@ pub fn run_uninstall_with(
         }
     }
 
+    if purge {
+        // `tokevo up` keeps its data in here: deleting a database under a
+        // running server leaves that server broken and unreachable.
+        let stopped = crate::lite::Install::open(paths.config_dir.join("lite"))
+            .and_then(|install| install.stop());
+        match stopped {
+            Ok(true) => log_success("Stopped Tokevo Lite"),
+            Ok(false) => {}
+            Err(err) => {
+                log_error(&err.message);
+                return 1;
+            }
+        }
+    }
+
     if binary_exists {
         match std::fs::remove_file(&paths.binary_path) {
             Ok(()) => log_success(&format!("Removed binary: {}", paths.binary_path.display())),
@@ -107,6 +122,13 @@ pub fn run_uninstall(force: bool, purge: bool) {
     let mut confirm =
         || ask("Proceed? [y/N]: ", PromptInput::Stdin).unwrap_or_else(|_| "n".to_string());
     let code = run_uninstall_with(force, purge, &paths, &mut confirm);
+    let lite = crate::lite::default_home();
+    if purge && code == 0 && lite.exists() && !lite.starts_with(&paths.config_dir) {
+        log_info(&format!(
+            "Tokevo Lite's data in {} was kept; stop it with `tokevo down` before deleting it.",
+            lite.display()
+        ));
+    }
     std::process::exit(code);
 }
 

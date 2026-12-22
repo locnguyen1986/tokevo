@@ -3,7 +3,6 @@ package serviceruntime
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	goruntime "runtime"
 	"strings"
@@ -88,7 +87,7 @@ func StartMetricsListener(ctx context.Context, serviceName string, port int) {
 		Registry:          registry,
 		EnableOpenMetrics: true,
 	}))
-	srv := &http.Server{Addr: fmt.Sprintf(":%d", port), Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: ListenAddr(port), Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		log.Info().Str("service", serviceName).Int("port", port).Msg("metrics listener starting")
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
