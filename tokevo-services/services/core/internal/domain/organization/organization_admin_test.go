@@ -411,6 +411,32 @@ func TestCreateOrganizationForUser(t *testing.T) {
 	}
 }
 
+// wakingSync is an OrgSync that also accepts the deliver-now hint, as the live
+// outbox adapter does.
+type wakingSync struct {
+	OrgSync
+	onWake func()
+}
+
+func (w wakingSync) RequestDispatch() { w.onWake() }
+
+func TestCreateOrganizationForUserDeliversAtOnce(t *testing.T) {
+	svc, _, sync := newTestService()
+	woken := 0
+	svc.SetOrgSync(wakingSync{OrgSync: sync, onWake: func() {
+		woken++
+		if len(sync.roles) == 0 {
+			t.Error("delivery requested before the owner fact was recorded")
+		}
+	}})
+	if _, err := svc.CreateOrganizationForUser(context.Background(), "Acme Corp", "", 42); err != nil {
+		t.Fatalf("CreateOrganizationForUser: %v", err)
+	}
+	if woken != 1 {
+		t.Fatalf("deliveries requested = %d, want 1", woken)
+	}
+}
+
 func TestCreateOrganizationForUser_RequiresUserID(t *testing.T) {
 	svc, _, _ := newTestService()
 	if _, err := svc.CreateOrganizationForUser(context.Background(), "Acme Corp", "", 0); err == nil {

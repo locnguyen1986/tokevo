@@ -36,7 +36,7 @@ Core exits at startup if `JWT_SIGNING_SECRET` or `KEYCLOAK_BASE_URL` is set on i
 **Re-run core's migrations:**
 
 ```bash
-make -C ee/infra/docker db-migrate
+make ee-restart S=tokevo-core
 ```
 
 **Reset the database** (destroys all data):
@@ -90,9 +90,9 @@ Or change the port in `.env` and restart. Note that the docs site and Grafana bo
 
 ```bash
 make ee-logs                              # All services
-make -C ee/infra/docker logs-api          # gateway, core, auth
-make -C ee/infra/docker logs-infra        # Postgres, Redis
-make -C ee/infra/docker logs-web          # web app, docs
+make ee-logs S="tokevo-gateway tokevo-core tokevo-auth"  # gateway, core, auth
+make ee-logs S="api-db redis"  # Postgres, Redis
+make ee-logs S="web docs"  # web app, docs
 ```
 
 For a single container:

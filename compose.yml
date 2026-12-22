@@ -2,6 +2,7 @@
 #
 #   make setup ADMIN_EMAIL=you@example.com   writes .env with generated passwords
 #   make up                                  docker compose up -d --build
+#   make start                               both, then onboarding (scripts/onboard)
 #
 # TOKEVO_LITE_ADMIN_PASSWORD stays in the container's configuration until the
 # container is recreated (a restart does not remove it). After the first start
@@ -108,6 +109,23 @@ services:
       - lite-data:/data
     # The launcher drains HTTP and stops its services within 40 seconds.
     stop_grace_period: 60s
+
+  # A deterministic OpenAI-shaped stub, so `make start` can prove a routed and
+  # metered request with no provider account. Replies are synthetic, not a
+  # model. Off unless onboarding picks the `demo` preset; no published port.
+  usagestub:
+    build:
+      context: .
+      dockerfile: infra/docker/usagestub.Dockerfile
+    image: tokevo-usagestub:local
+    restart: unless-stopped
+    command: ["-addr", ":9876"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9876/v1/models"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    profiles: ["demo"]
 
 volumes:
   lite-db:

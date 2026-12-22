@@ -50,7 +50,7 @@ class HelpersTest(unittest.TestCase):
 
     def test_presets_load(self):
         p = onboard.load_presets()
-        self.assertEqual(set(p), {"demo", "openai", "anthropic", "compatible"})
+        self.assertEqual(set(p), {"demo", "openai", "anthropic", "openrouter", "compatible"})
         self.assertEqual(p["demo"]["vendor"], "custom")  # `openai` would block a later real OpenAI provider
         self.assertTrue(p["demo"]["synthetic"])
         self.assertNotIn("models", p["openai"])  # no hardcoded model ids or prices for real providers
@@ -194,6 +194,19 @@ class OnboardFlowTest(unittest.TestCase):
         self.assertIn("[skip]  api key", text2)
         self.assertIn("[skip]  provider", text2)
         self.assertEqual(len(gw.keys), 1)
+
+    def test_versioned_prices_publish_from_the_discovery_inbox(self):
+        gw = FakeGateway(inbox=True)
+        tmp = Path(tempfile.mkdtemp())
+        rc, _, _, _ = self.run_flow(["--preset", "demo", "--yes"], gw, tmp=tmp)
+        self.assertEqual(rc, 0)
+        self.assertEqual(gw.lifecycle[1], "live")
+        self.assertTrue(gw.active[1])
+        self.assertEqual(gw.costs[1], gw.prices[1])
+        self.assertEqual(gw.discovered, [])
+        gw.log.clear()
+        rc, _, _, _ = self.run_flow(["--preset", "demo", "--yes"], gw, tmp=tmp)
+        self.assertEqual((rc, gw.posts()), (0, []))
 
     def test_credentials_file_permissions(self):
         gw = FakeGateway()
@@ -347,6 +360,76 @@ class OnboardFlowTest(unittest.TestCase):
         with self.assertRaises(onboard.OnboardError) as cm, Quiet():
             ob.run_onboarding()
         self.assertIn("--provider-name", cm.exception.hint)
+
+
+class ComposePathTest(unittest.TestCase):
+    def test_compose_directories_exist(self):
+        # A missing cwd makes every docker call fail as "docker: not found".
+        for directory in (onboard.COMPOSE_DIR, onboard.LITE_COMPOSE_DIR):
+            self.assertTrue((directory / "compose.yml").is_file(), directory)
+
+
+class LiteTest(unittest.TestCase):
+    ENV = "TOKEVO_LITE_ADMIN_EMAIL=admin@tokevo.local\nTOKEVO_LITE_ADMIN_PASSWORD=lite-admin-password\n"
+
+    def lite(self, argv, gw, env_text=ENV, **kw):
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "env").write_text(env_text)
+        return make(["--lite", *argv], gw, tmp=tmp, **kw)
+
+    def test_defaults(self):
+        cfg = onboard.resolve_settings(["--lite"], {})
+        self.assertEqual((cfg.env_file, cfg.compose_dir, cfg.project), (onboard.REPO / ".env", onboard.REPO, "tokevo-lite"))
+        self.assertEqual((cfg.gateway, cfg.web_url, cfg.admin_url), ("http://localhost:8080", "http://localhost:8080", "http://localhost:8081"))
+        moved = onboard.resolve_settings(["--lite"], {"TOKEVO_LITE_WEB_HOST_PORT": "9000", "TOKEVO_LITE_ADMIN_HOST_PORT": "9001"})
+        self.assertEqual((moved.gateway, moved.web_url, moved.admin_url), ("http://localhost:9000", "http://localhost:9000", "http://localhost:9001"))
+
+    def test_demo_run_uses_the_lite_stack(self):
+        gw, calls = FakeGateway(), []
+
+        def runner(cmd, cwd=None, timeout=0):
+            calls.append((cmd, cwd))
+            return 0, ""
+        ob, stream, tmp = self.lite(["--preset", "demo", "--yes"], gw, runner=runner)
+        with Quiet():
+            self.assertEqual(ob.run_onboarding(), 0)
+        self.assertNotIn("POST /auth/preview-login", gw.log)
+        self.assertTrue(calls and all(cwd == onboard.REPO and "tokevo-lite" in cmd for cmd, cwd in calls))
+        self.assertIn("http://localhost:8081", stream.getvalue())
+        self.assertNotIn("preview", stream.getvalue())
+        self.assertNotIn("lite-admin-password", stream.getvalue() + json.dumps(ob.result) + (tmp / "state" / "summary.txt").read_text())
+
+    def test_missing_or_wrong_password(self):
+        ob, _, _ = self.lite(["--yes"], FakeGateway(), env_text="TOKEVO_LITE_ADMIN_EMAIL=admin@tokevo.local\n")
+        with self.assertRaises(onboard.OnboardError) as cm:
+            ob.sign_in()
+        self.assertIn("TOKEVO_LITE_ADMIN_PASSWORD", cm.exception.hint)
+        ob, _, _ = self.lite(["--yes"], FakeGateway(), env_text=self.ENV.replace("lite-admin-password", "another-password"))
+        with self.assertRaises(onboard.OnboardError) as cm:
+            ob.sign_in()
+        self.assertIn("401", cm.exception.message)
+
+    def test_password_is_never_sent_in_clear_to_a_remote_host(self):
+        gw = FakeGateway()
+        ob, _, _ = self.lite(["--yes", "--gateway", "http://tokevo.example.com"], gw)
+        with self.assertRaises(onboard.OnboardError):
+            ob.sign_in()
+        self.assertEqual(gw.log, [])
+
+    def test_hints_name_the_lite_targets(self):
+        out = onboard.Out(io.StringIO())
+        out.lite = True
+        self.assertEqual(out.redact("run: make ee-doctor, then make ee-onboard"), "run: make doctor, then make onboard")
+
+    def test_doctor(self):
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "env").write_text(self.ENV)
+        cfg = onboard.resolve_settings(["--lite", "--doctor", "--only", "containers,login,status"], {"COMPOSE_ENV_FILE": str(tmp / "env")})
+        rows = [{"Service": s, "State": "running", "Health": "healthy"} for s in onboard.Doctor.LITE_SERVICES]
+        for present, rc in ((rows, 0), (rows[:1], 1)):
+            stream = io.StringIO()
+            d = onboard.Doctor(cfg, onboard.Out(stream), http=FakeGateway(), runner=lambda *a, **k: (0, "\n".join(map(json.dumps, present))))
+            self.assertEqual(d.run_checks(), rc, stream.getvalue())
 
 
 class DoctorTest(unittest.TestCase):

@@ -27,7 +27,7 @@
   "TOKEVO_CORE_OAUTH_REDIRECT_URIS_EXTRA": "https://admin-stag.example.com/auth/callback",
   "TOKEVO_CORE_OIDC_CLIENT_ID": "tokevo-stag-client",
   "TOKEVO_CORE_ORG_PROVISIONING_ENABLED": "true",
-  "TOKEVO_CORE_PRICE_SOURCE": "legacy",
+  "TOKEVO_CORE_PRICE_SOURCE": "shadow",
   "TOKEVO_CORE_REMOTE_LLM_ENABLED": "true",
   "TOKEVO_CORE_RUN_MODE": "core",
   "TOKEVO_CORE_URL": "http://tokevo-core:8090"

@@ -605,7 +605,7 @@ func Run() {
 		Dur("activation_ttl", cfg.Status.ActivationTTL).
 		Dur("status_lease_ttl", cfg.Status.LeaseTTL).
 		Msg("tokevo-billing starting")
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", fmt.Sprintf(":%d", cfg.HTTPPort))
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", serviceruntime.ListenAddr(cfg.HTTPPort))
 	if err != nil {
 		log.Fatal().Err(err).Int("http_port", cfg.HTTPPort).Msg("tokevo-billing listen")
 	}

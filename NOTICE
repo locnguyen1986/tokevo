@@ -18,6 +18,11 @@ Distributed builds bundle or load these components, used unmodified:
   (https://www.eclipse.org/legal/epl-2.0/), chosen from its
   "EPL-2.0 OR GPL-3.0-or-later" dual licence. Its source is available at the
   URL above.
+- PostgreSQL (https://www.postgresql.org), bundled into the Tokevo Lite
+  archives `tokevo up` downloads, is used under the PostgreSQL License. The
+  binaries are the zonky.io embedded-postgres builds
+  (https://github.com/zonkyio/embedded-postgres-binaries, Apache License 2.0);
+  the archive's THIRD_PARTY.txt carries the licence text.
 - libvips, shipped as the @img/sharp-libvips-* native packages that Next.js's
   sharp dependency loads in the tokevo-docs build, is licensed under the GNU
   Lesser General Public License 3.0 or later
