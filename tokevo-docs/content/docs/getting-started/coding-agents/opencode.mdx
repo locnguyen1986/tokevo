@@ -1,0 +1,32 @@
+---
+title: OpenCode
+description: Launch OpenCode with a Tokevo provider overlay while preserving project configuration
+---
+
+Complete [Install and connect](/getting-started/coding-agents/setup). After authentication, run:
+
+```bash
+tokevo launch opencode --model <catalog-id>
+```
+
+Tokevo installs `opencode-ai@1.19.5` if missing. It merges a provider overlay into the child process's `OPENCODE_CONFIG_CONTENT`; it does not write or delete project `opencode.json` or `opencode.jsonc` files. Existing inline JSON/JSONC settings, plugins, permissions and other providers are retained. Invalid inline configuration is rejected before installation.
+
+The `tokevo` provider uses `@ai-sdk/openai-compatible`, the configured Tokevo `/v1` endpoint and `{env:TOKEVO_API_KEY}`. The secret is supplied in the child environment. Both the main model and `small_model` are selected as `tokevo/<catalog-id>`. The chosen model must support Chat Completions and your required tools, images or reasoning; native plugins and explicit client routing retain their own behavior.
+
+## Models and native options
+
+```bash
+tokevo launch opencode --model              # Interactive catalog picker
+tokevo launch opencode --model <catalog-id>
+tokevo launch opencode -- --help
+```
+
+With no saved default, the first interactive `tokevo launch opencode` asks you to choose a model and saves it. `--model-selection` is a Claude-only option. Additional OpenCode arguments belong after `--`.
+
+## Metering and troubleshooting
+
+Server API metering records routed inference, with `X-Client-Name=opencode` supplied through the provider's custom-header settings. With a resolved Tokevo identity the launcher turns on OpenCode's experimental OpenTelemetry and exports its traces (API calls and tool runs) to your Insights endpoint; that activity is supplemental and never an extra charge. Setting generic OTEL variables yourself does not add an exporter.
+
+Use `tokevo launch opencode --check` for offline inspection and `tokevo usage` for recorded usage. If settings conflict, inspect your existing inline and native configuration; do not delete project files to regenerate a Tokevo overlay. Re-authenticate with `tokevo auth` if the API key was rejected.
+
+The recorded Windows run reached Tokevo but encountered a credit reservation refusal; OpenCode returned zero despite the failed API request. Inspect the actual response and server usage. See [Troubleshooting agents](/getting-started/coding-agents/troubleshooting) and [Usage and spending](/getting-started/usage-and-spending).

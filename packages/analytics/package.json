@@ -1,0 +1,52 @@
+{
+  "name": "@tokevo/analytics",
+  "version": "0.0.0",
+  "license": "MIT",
+  "private": true,
+  "description": "Shared usage-analytics kit: the multi-level (API key / user / team / organization / platform) usage dashboard the customer app and the admin console both render.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src/"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "biome lint",
+    "lint:fix": "biome lint --write",
+    "format": "biome format --write",
+    "format:check": "biome format",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "peerDependencies": {
+    "@tokevo/ui": "workspace:*",
+    "lucide-react": ">=0.500.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "recharts": "^2.15.4"
+  },
+  "dependencies": {
+    "clsx": "catalog:",
+    "tailwind-merge": "catalog:"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@tokevo/ui": "workspace:*",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "jsdom": "^31.0.1",
+    "lucide-react": "^1.81.0",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "recharts": "^2.15.4",
+    "typescript": "catalog:",
+    "vite": "^7.3.7",
+    "vitest": "^4.1.12"
+  }
+}

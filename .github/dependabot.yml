@@ -1,0 +1,89 @@
+version: 2
+
+# The golang and node build images are pinned by tag + digest (reproducible
+# builds), so something has to move the digests when upstream ships OS/toolchain
+# security patches. One grouped weekly PR keeps that from rotting. Scoped to
+# Docker only — the language ecosystems are covered by trivy.yml + govulncheck.yml.
+updates:
+  - package-ecosystem: docker
+    directories:
+      - "/infra/docker"
+      - "/ee/infra/docker"
+    schedule:
+      interval: weekly
+    # Let a fresh upstream image age a week before adopting it (supply-chain guard).
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    # Patch/digest refreshes only; a Go/Node/Keycloak minor or major bump is a
+    # deliberate change, not a bot PR. This has to be an ignore rule: a group's
+    # update-types only decides what joins the grouped PR, and anything outside
+    # it would still open as its own PR.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+    groups:
+      base-images:
+        patterns: ["*"]
+    commit-message:
+      prefix: "chore(docker)"
+
+  # Application dependencies: grouped weekly PRs, patch and minor only. A major
+  # version is a deliberate change with code and test work, so it is never a bot PR;
+  # a new release ages a week before it is proposed.
+  - package-ecosystem: gomod
+    directories:
+      - "/tokevo-services/services/*"
+      - "/ee/services/*"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      go-minor-and-patch:
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "chore(deps)"
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-and-patch:
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: "chore(deps)"
+  - package-ecosystem: cargo
+    directory: "/tokevo-cli"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      cargo-minor-and-patch:
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "chore(deps)"
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "chore(ci)"

@@ -1,0 +1,40 @@
+Tokevo
+Copyright (c) 2026 Loc Nguyen and Tokevo contributors
+https://tokevo.dev
+
+Tokevo is released under the MIT License; see LICENSE.
+
+Portions derive from the Tokamak project, Copyright (c) 2026 Tokamak
+contributors, and are used with permission.
+
+Third-party components keep their own licences. The gitleaks rule set vendored
+under scripts/security and tokevo-services/services/core (guardrail rules) is
+MIT licensed; see the GITLEAKS_LICENSE files next to it.
+
+Distributed builds bundle or load these components, used unmodified:
+
+- elkjs (https://github.com/kieler/elkjs), bundled into the tokevo-admin web
+  app, is used under the Eclipse Public License 2.0
+  (https://www.eclipse.org/legal/epl-2.0/), chosen from its
+  "EPL-2.0 OR GPL-3.0-or-later" dual licence. Its source is available at the
+  URL above.
+- libvips, shipped as the @img/sharp-libvips-* native packages that Next.js's
+  sharp dependency loads in the tokevo-docs build, is licensed under the GNU
+  Lesser General Public License 3.0 or later
+  (https://www.gnu.org/licenses/lgpl-3.0.html). Its source is available at
+  https://github.com/libvips/libvips.
+
+Third-party marks and artwork
+
+Product and brand names and logos shown in the documentation and the apps
+(for example Claude, OpenAI, opencode, Pi, OpenClaw and Amp) are trademarks of
+their respective owners. They are used only to identify the integrations
+Tokevo supports and do not imply endorsement.
+
+The Tokevo wordmark is drawn from Liberation Mono Bold, licensed under the SIL
+Open Font License 1.1 (https://openfontlicense.org).
+
+The four icons in tokevo-docs/public/images named "*--Streamline-Pixel.svg"
+are from the Streamline "Pixel" free icon set by Streamline
+(https://www.streamlinehq.com), licensed under Creative Commons Attribution 4.0
+International (https://creativecommons.org/licenses/by/4.0/).

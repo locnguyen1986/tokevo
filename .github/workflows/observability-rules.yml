@@ -1,0 +1,35 @@
+name: Observability rules
+
+on:
+  pull_request:
+    paths:
+      - ee/infra/docker/observability.yml
+      - ee/infra/docker/observability/**
+      - .github/workflows/observability-rules.yml
+  push:
+    branches: [main]
+    paths:
+      - ee/infra/docker/observability.yml
+      - ee/infra/docker/observability/**
+      - .github/workflows/observability-rules.yml
+
+permissions:
+  contents: read
+
+jobs:
+  prometheus-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate alert rules and scenarios
+        run: |
+          docker run --rm --entrypoint /bin/promtool \
+            --mount type=bind,src="$PWD/ee/infra/docker/observability",dst=/etc/prometheus,readonly \
+            prom/prometheus:v3.13.2 check config /etc/prometheus/prometheus.yml
+          docker run --rm --entrypoint /bin/promtool \
+            --mount type=bind,src="$PWD/ee/infra/docker/observability",dst=/work,readonly \
+            --workdir /work/tests prom/prometheus:v3.13.2 \
+            test rules billing-margin.test.yml

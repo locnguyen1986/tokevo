@@ -1,0 +1,21 @@
+{
+  "services": {
+    "tokevo-auth": {
+      "environment": {
+        "TOKEVO_AUTH_MCP_PUBLIC_URL": "http://localhost:8080",
+        "TOKEVO_AUTH_MCP_APP_URL": "http://localhost:3001",
+        "TOKEVO_AUTH_MCP_CLIENTS": "[]"
+      }
+    },
+    "tokevo-gateway": {
+      "environment": {
+        "TOKEVO_GATEWAY_MCP_PUBLIC_URL": "http://localhost:8080"
+      }
+    },
+    "tokevo-core": {
+      "environment": {
+        "TOKEVO_CORE_MCP_ALLOWED_ORIGINS": "http://localhost:3001"
+      }
+    }
+  }
+}

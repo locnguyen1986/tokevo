@@ -1,0 +1,23 @@
+{
+  "name": "tokevo",
+  "version": "1.0.0",
+  "license": "MIT",
+  "description": "Tokevo — services, web, docs, and CLI",
+  "private": true,
+  "packageManager": "pnpm@10.30.2",
+  "scripts": {
+    "storybook": "pnpm --filter @tokevo/ui run storybook",
+    "build-storybook": "pnpm --filter @tokevo/ui run build-storybook"
+  },
+  "engines": {
+    "node": ">=22",
+    "pnpm": ">=10"
+  },
+  "workspaces": {
+    "packages": [
+      "tokevo-web",
+      "tokevo-docs",
+      "packages/*"
+    ]
+  }
+}
