@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tokevo: the open source AI router that accounts for every token</title>
+<meta name="description" content="Route requests across AI providers, meter every token, cap spend and screen what you send. Open source under MIT and hosted by you.">
+<link rel="canonical" href="https://tokevo.dev/">
+<meta property="og:type" content="website"><meta property="og:url" content="https://tokevo.dev/">
+<meta property="og:title" content="Tokevo: every token, accounted for"><meta property="og:description" content="The open source AI router that meters, caps and explains your AI use.">
+<meta property="og:image" content="https://tokevo.dev/og.png"><meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0014e1">
+<link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" href="/favicon.png" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/styles.css"><script src="/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="top">
+<header class="wrap nav"><a class="logo" href="/"><svg viewBox="0 0 98 22" fill="currentColor" role="img" aria-label="Tokevo"><path d="M2.44 8.66H0V5.88H2.65L3.93 1.76H6.51V5.88H12.14V8.66H6.51V16.41Q6.51 17.7 6.75 18.15Q6.99 18.59 7.53 18.85Q8.07 19.1 9.05 19.1Q10.87 19.1 12.78 18.71V21.43Q10.71 21.77 9.84 21.83Q8.98 21.9 8.05 21.9Q6.19 21.9 4.94 21.39Q3.69 20.89 3.05 19.81Q2.41 18.74 2.41 16.79Z"/><path d="M29.67 13.78Q29.67 17.71 27.68 19.86Q25.69 22 21.96 22Q18.36 22 16.37 19.86Q14.38 17.71 14.38 13.78Q14.38 9.86 16.36 7.72Q18.33 5.59 22.05 5.59Q29.67 5.59 29.67 13.78ZM25.37 13.78Q25.37 10.97 24.62 9.69Q23.88 8.41 22.11 8.41Q20.29 8.41 19.5 9.7Q18.7 10.99 18.7 13.78Q18.7 16.6 19.51 17.9Q20.32 19.19 21.92 19.19Q23.73 19.19 24.55 17.91Q25.37 16.63 25.37 13.78Z"/><path d="M41.38 21.71 37.15 14.54 35.38 15.77V21.71H31.27V0H35.38V12.43L41.03 5.88H45.44L39.89 12.05L45.87 21.71Z"/><path d="M55.16 22Q51.48 22 49.47 19.83Q47.47 17.66 47.47 13.72Q47.47 11.09 48.41 9.27Q49.36 7.46 51.1 6.52Q52.84 5.59 55.22 5.59Q58.69 5.59 60.6 7.9Q62.52 10.21 62.52 14.47V14.58H51.78Q51.78 16.73 52.74 17.99Q53.7 19.25 55.37 19.25Q56.45 19.25 57.28 18.79Q58.12 18.33 58.41 17.36L62.29 17.7Q61.48 19.76 59.61 20.88Q57.74 22 55.16 22ZM55.16 8.18Q53.66 8.18 52.76 9.19Q51.87 10.21 51.81 12.01H58.54Q58.44 10.25 57.54 9.22Q56.64 8.18 55.16 8.18Z"/><path d="M74.99 21.71H70.07L64.12 5.88H68.47L71.52 14.98Q71.74 15.71 72.56 18.64Q72.65 18.28 73.09 16.77Q73.54 15.26 76.82 5.88H81.12Z"/><path d="M98 13.78Q98 17.71 96.01 19.86Q94.03 22 90.3 22Q86.7 22 84.71 19.86Q82.72 17.71 82.72 13.78Q82.72 9.86 84.69 7.72Q86.67 5.59 90.38 5.59Q98 5.59 98 13.78ZM93.7 13.78Q93.7 10.97 92.96 9.69Q92.21 8.41 90.44 8.41Q88.63 8.41 87.83 9.7Q87.03 10.99 87.03 13.78Q87.03 16.6 87.85 17.9Q88.66 19.19 90.25 19.19Q92.07 19.19 92.88 17.91Q93.7 16.63 93.7 13.78Z"/></svg></a><nav aria-label="Main"><a href="#answers">Product</a><a href="#features">Features</a><a href="#tools">Coding tools</a><a href="#run">Run it</a><a href="https://github.com/locnguyen1986/tokevo/tree/main/tokevo-docs/content/docs">Docs</a></nav><a class="gh" href="https://github.com/locnguyen1986/tokevo">GitHub</a></header>
+<main id="main" class="wrap hero"><div><h1>Every token, accounted for.</h1><p class="lede">Tokevo is an open source AI router. It sends each request to the right model, screens it, prices it, and stops it when the budget runs out. You host it.</p><div class="cta"><a class="btn" href="#run">Run Tokevo</a><a class="btn ghost" href="https://github.com/locnguyen1986/tokevo">View the source</a></div></div>
+<div class="demo"><p class="hint">Send a request and read its receipt</p><div class="tabs" role="tablist" aria-label="Example requests"><button type="button" role="tab" id="t-simple" aria-controls="r-simple" aria-selected="true">A quick edit</button><button type="button" role="tab" id="t-hard" aria-controls="r-hard" aria-selected="false" tabindex=-1>A hard bug</button><button type="button" role="tab" id="t-secret" aria-controls="r-secret" aria-selected="false" tabindex=-1>A leaked key</button><button type="button" role="tab" id="t-limit" aria-controls="r-limit" aria-selected="false" tabindex=-1>Out of budget</button></div>
+<div class="receipt" role="tabpanel" id="r-simple" aria-labelledby="t-simple"><dl><div><dt>Request</dt><dd>Rename this variable</dd></div>
+<div><dt>Sent by</dt><dd>checkout-bot, Payments team</dd></div>
+<div><dt>Guardrails</dt><dd>Nothing found</dd></div>
+<div><dt>Routing</dt><dd>Fast tier</dd></div>
+<div><dt>Tokens</dt><dd>1,240 in, 86 out</dd></div>
+<div><dt>Cost</dt><dd>$0.0014</dd></div>
+<div><dt>Budget</dt><dd>$412 of $500 used</dd></div></dl><p class="result r200"><strong>200</strong> Served</p></div>
+<div class="receipt" role="tabpanel" id="r-hard" aria-labelledby="t-hard" hidden><dl><div><dt>Request</dt><dd>Find why this leaks goroutines</dd></div>
+<div><dt>Sent by</dt><dd>Mara, Platform team</dd></div>
+<div><dt>Guardrails</dt><dd>Nothing found</dd></div>
+<div class=hit><dt>Routing</dt><dd>Frontier tier</dd></div>
+<div><dt>Tokens</dt><dd>38,400 in, 2,910 out</dd></div>
+<div><dt>Cost</dt><dd>$0.2648</dd></div>
+<div><dt>Budget</dt><dd>$131 of $400 used</dd></div></dl><p class="result r200"><strong>200</strong> Served</p></div>
+<div class="receipt" role="tabpanel" id="r-secret" aria-labelledby="t-secret" hidden><dl><div><dt>Request</dt><dd>Deploy using this .env file</dd></div>
+<div><dt>Sent by</dt><dd>Theo, Platform team</dd></div>
+<div class=hit><dt>Guardrails</dt><dd>1 AWS key masked</dd></div>
+<div><dt>Routing</dt><dd>Balanced tier</dd></div>
+<div><dt>Tokens</dt><dd>2,105 in, 640 out</dd></div>
+<div><dt>Cost</dt><dd>$0.0159</dd></div>
+<div><dt>Budget</dt><dd>$58 of $400 used</dd></div></dl><p class="result r200"><strong>200</strong> Served, key removed</p></div>
+<div class="receipt" role="tabpanel" id="r-limit" aria-labelledby="t-limit" hidden><dl><div><dt>Request</dt><dd>Summarize 400 tickets</dd></div>
+<div><dt>Sent by</dt><dd>support-agent, Support team</dd></div>
+<div><dt>Guardrails</dt><dd>Nothing found</dd></div>
+<div class=hit><dt>Routing</dt><dd>Not sent</dd></div>
+<div><dt>Tokens</dt><dd>0</dd></div>
+<div><dt>Cost</dt><dd>$0.0000</dd></div>
+<div class=hit><dt>Budget</dt><dd>$250 of $250 used</dd></div></dl><p class="result r429"><strong>429</strong> Stopped at the limit</p></div><p class="note">Example figures</p></div></main>
+</div>
+<section class="wrap" id="answers"><h2>One gateway answers the questions your company is already asking</h2><article class="who"><div class="ask"><p class="role">Leadership</p><h3>How are we using AI?</h3><p>See adoption, a written summary of the week, and what each team shipped. When summaries are on, prompts are summarized, then discarded.</p></div>
+<div class="screen"><h4>Insights, last 7 days</h4><div class="stats"><div><span>Live now</span><b>12</b></div>
+<div><span>Active members</span><b>18 of 24</b></div>
+<div><span>Active time</span><b>214 h</b></div>
+<div><span>Shipped</span><b>386 commits</b></div></div>
+<div class="split"><div><h5>This week at Northwind</h5><p>Work centred on the checkout rewrite and the move to a new search index.</p><ul><li><b>Checkout rewrite.</b> Payments replaced the retry logic and added tests for partial refunds.</li>
+<li><b>Search.</b> Platform moved indexing to a queue and cut rebuild time.</li>
+<li><b>Support tools.</b> The support agent now drafts replies from past tickets.</li></ul></div>
+<div><h5>When Northwind works</h5><div class="heat" role="img" aria-label="Heat map by weekday and hour, busiest on weekdays from 9 to 17"><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h2"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i><i class="h4"></i><i class="h3"></i><i class="h4"></i><i class="h4"></i><i class="h3"></i><i class="h4"></i><i class="h4"></i><i class="h1"></i><i class="h2"></i><i class="h2"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h2"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i><i class="h4"></i><i class="h3"></i><i class="h4"></i><i class="h4"></i><i class="h3"></i><i class="h4"></i><i class="h4"></i><i class="h1"></i><i class="h2"></i><i class="h2"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h1"></i><i class="h1"></i><i class="h3"></i><i class="h3"></i><i class="h3"></i><i class="h3"></i><i class="h3"></i><i class="h3"></i><i class="h3"></i><i class="h3"></i><i class="h3"></i><i class="h1"></i><i class="h1"></i><i class="h1"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h2"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i><i class="h4"></i><i class="h3"></i><i class="h4"></i><i class="h4"></i><i class="h3"></i><i class="h4"></i><i class="h4"></i><i class="h1"></i><i class="h2"></i><i class="h2"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h2"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i><i class="h4"></i><i class="h3"></i><i class="h4"></i><i class="h4"></i><i class="h3"></i><i class="h4"></i><i class="h4"></i><i class="h1"></i><i class="h2"></i><i class="h2"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h1"></i><i class="h1"></i><i class="h0"></i><i class="h1"></i><i class="h1"></i><i class="h0"></i><i class="h1"></i><i class="h1"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i><i class="h0"></i></div></div></div></div></article>
+<article class="who"><div class="ask"><p class="role">Finance</p><h3>What does it cost, and can we cap it?</h3><p>Attribute spend to a team, member, agent or model. Give everyone an allowance that stops requests when it runs out.</p></div>
+<div class="screen"><h4>Member allowance, $250 every 5 hours</h4><p>Each member and agent has their own window. Requests stop at the limit.</p><table><thead><tr><th>Member</th><th>Usage</th><th>Used</th></tr></thead><tbody><tr><th scope="row">review-agent</th><td class="meter"><i class="w60"></i></td><td>$150.20</td></tr>
+<tr><th scope="row">Mara Lind</th><td class="meter"><i class="w40"></i></td><td>$98.75</td></tr>
+<tr><th scope="row">Theo Park</th><td class="meter"><i class="w25"></i></td><td>$61.40</td></tr>
+<tr><th scope="row">Ines Costa</th><td class="meter"><i class="w20"></i></td><td>$48.10</td></tr>
+<tr><th scope="row">support-agent</th><td class="meter"><i class="w100"></i></td><td>$250.00</td></tr></tbody></table></div></article>
+<article class="who"><div class="ask"><p class="role">Security</p><h3>What are we sending out?</h3><p>Catch secrets and personal data before a request reaches a provider, with no change to the tools people use.</p></div>
+<div class="screen"><h4>New guardrail</h4><p>Start from a preset. Every rule can be edited before you save.</p><div class="presets"><div><b>Coding-agent secrets</b><p>Masks API keys, tokens and passwords in prompts, tool results and answers.</p><em class="m">Mask</em></div>
+<div><b>Customer data</b><p>Swaps emails, phones and IBANs for stand-ins and restores them in answers.</p><em class="c">Cloak</em></div>
+<div><b>Card data</b><p>Blocks requests and answers that contain a valid card number.</p><em class="b">Block</em></div>
+<div><b>Prompt injection</b><p>Flags instructions planted in tool output and hidden Unicode.</p><em class="f">Flag</em></div></div></div></article>
+<article class="who"><div class="ask"><p class="role">AI teams</p><h3>Can we train on our own data?</h3><p>Keep full conversations, tool calls included, in your own bucket. Label them and export a dataset.</p></div>
+<div class="screen"><h4>Data capture</h4><div class="stats"><div><span>Mode</span><b>Full</b></div>
+<div><span>Destination</span><b>Your S3</b></div>
+<div><span>Retention</span><b>270 days</b></div></div><ul class="sw"><li><span><b>Redact secrets before storage</b>Keys, tokens and certificates are replaced before anything is written.</span><i class="on"></i></li>
+<li><span><b>Members may opt out</b>One flag keeps a session out, or keeps metadata only.</span><i class="on"></i></li>
+<li><span><b>Only capture tagged requests</b>Record a request only when it carries a tag.</span><i></i></li></ul></div></article><p class="note">Screens redrawn from the product with sample data.</p></section>
+<section class="code-band"><div class="wrap code"><div><h2>Change one line</h2><p>Keep your SDK. Point it at your Tokevo address, use a Tokevo key, and choose a model from your catalog.</p></div>
+<div><div class="tabs" role="tablist" aria-label="SDK examples"><button type="button" role="tab" id="t-openai" aria-controls="r-openai" aria-selected="true">OpenAI SDK</button><button type="button" role="tab" id="t-anthropic" aria-controls="r-anthropic" aria-selected="false" tabindex="-1">Anthropic SDK</button><button type="button" role="tab" id="t-curl" aria-controls="r-curl" aria-selected="false" tabindex="-1">curl</button></div>
+<pre role="tabpanel" id="r-openai" aria-labelledby="t-openai" tabindex="0"><code>from openai import OpenAI
+
+client = OpenAI(
+<mark>    base_url="https://tokevo.example.com/v1",</mark>
+    api_key=TOKEVO_API_KEY,
+)
+client.chat.completions.create(
+    model="tokevo/auto",
+    messages=[{"role": "user", "content": "Hello"}],
+)</code></pre>
+<pre role="tabpanel" id="r-anthropic" aria-labelledby="t-anthropic" tabindex="0" hidden><code>from anthropic import Anthropic
+
+client = Anthropic(
+<mark>    base_url="https://tokevo.example.com",</mark>
+    auth_token=TOKEVO_API_KEY,
+)
+client.messages.create(
+    model="tokevo/auto",
+    max_tokens=512,
+    messages=[{"role": "user", "content": "Hello"}],
+)</code></pre>
+<pre role="tabpanel" id="r-curl" aria-labelledby="t-curl" tabindex="0" hidden><code><mark>curl https://tokevo.example.com/v1/chat/completions \</mark>
+  -H "Authorization: Bearer $TOKEVO_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model": "tokevo/auto",
+       "messages": [{"role": "user", "content": "Hello"}]}'</code></pre></div></div></section>
+<section class="wrap" id="features"><h2>Everything it does</h2><p class="intro">All 40 features are in the repository today. Each one links to its documentation. Those marked “Full version” need the multi-service setup; some of the rest are off until an administrator turns them on.</p><section class="group" id="route"><div class="group-head"><h3>Route</h3><p>Pick the model for each request, and keep serving when a provider fails.</p></div><ul><li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/getting-started/auto-routing/index.mdx">Automatic model choice</a><p>Name <code>tokevo/auto</code>. A small classifier sends each request to the cheapest tier that can answer it well.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/getting-started/auto-routing/report.mdx">Routing report</a><p>See where traffic went, what routing saved against your strongest tier, and how often a follow-up corrected an answer.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-services/docs/adr/0005-virtual-models-fallback.md">Virtual models with fallback</a><p>One name for an ordered chain of models. On the Messages API, a failed model falls through to the next within the same request.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/getting-started/bring-your-own-key/index.mdx">Your own provider keys</a><p>Run Anthropic and OpenAI traffic on your organization’s own accounts, metered at a price you set.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-services/docs/reference/models.md">Many providers, one catalog</a><p>Anthropic, OpenAI, Azure, Google, Mistral, Groq, Bedrock, OpenRouter, Ollama and any OpenAI-compatible endpoint.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-services/docs/reference/remote-llm-provider.md">Your own models</a><p>Put models you host behind the same address, keys and budgets, through Ollama or an OpenAI-compatible server.</p></li></ul></section>
+<section class="group" id="build"><div class="group-head"><h3>Build</h3><p>Use the API you already use. Tokevo forwards each request in its provider’s own format.</p></div><ul><li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/developers/api-reference/messages.mdx">Chat, Messages and Responses</a><p>OpenAI Chat Completions, OpenAI Responses and Anthropic Messages, with streaming and tool calls.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/developers/api-reference/images.mdx">Images</a><p>Generate and edit images with the OpenAI Images API shape.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/developers/api-reference/audio.mdx">Transcription and speech</a><p>Speech to text billed per second, and text to speech billed per sentence.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/developers/api-reference/realtime.mdx">Realtime voice</a><p>Speech-to-speech sessions over WebSocket and WebRTC, metered per turn.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/developers/api-reference/web-search.mdx">Web search and fetch</a><p>Search the web and read pages through one API, answered by Serper, Exa or DeepSeek.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/developers/api-reference/systemone.mdx">Structured evaluation</a><p>Ask typed questions about a state and get calibrated answers from TypeSafe’s Jev model.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/developers/api-reference/usage.mdx">Usage API</a><p>Check usage and the cost of a single request from your own code.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-cli/docs/orchestrate-command.md">Plan orchestration</a><p>Turn a written plan into tasks and run Claude Code agents through them in parallel, with checks on the results.</p></li></ul></section>
+<section class="group" id="meter"><div class="group-head"><h3>Meter and cap</h3><p>Know what every token cost, who spent it, and stop it at the number you chose.</p></div><ul><li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/getting-started/usage-and-spending.mdx">Usage analytics</a><p>Cost, tokens, latency and errors by team, member, key, agent, tag, model and provider.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/getting-started/budgets-and-limits.mdx">Budgets that stop requests</a><p>Cap an organization, team, member or agent by month, week, rolling days or a fixed window. Limit it to certain models.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-services/docs/reference/budget-webhooks.md">Alerts and webhooks</a><p>Alerts at 50%, 80% and 100% by default, by email or signed webhook.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/getting-started/tags.mdx">Tags</a><p>Label requests with a header, then report on the labels or give each tagged user their own allowance.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/getting-started/monthly-reports.mdx">Monthly reports</a><p>A month of usage in one printable page or a set of CSV files, generated on the 1st if you like.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-services/docs/reference/value-outcomes.md">Spend linked to outcomes</a><p>Report merged pull requests or closed tickets and see what each one cost.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/getting-started/credits-and-billing.mdx">Prepaid credit and payments</a><span class=full>Full version</span><p>Wallets, cards, automatic top-up, refunds and an append-only ledger, with Stripe or Airwallex.</p></li></ul></section>
+<section class="group" id="protect"><div class="group-head"><h3>Protect</h3><p>Screen what leaves, keep what you record, and store it where you choose.</p></div><ul><li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/getting-started/guardrails.mdx">Guardrails</a><p>Find secrets, personal data, keywords and prompt injection. Flag, mask, cloak or block them, in prompts and answers.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/getting-started/guardrails.mdx">223 secret formats</a><p>Built-in detection for cloud, source control, payment and AI provider keys. Screening runs inside Tokevo.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/getting-started/data-capture.mdx">Data capture</a><p>Record full requests and responses, or only metadata, in your own S3-compatible bucket.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/getting-started/data-capture.mdx">Retention and purge</a><p>Set how long records live, redact secrets before storage, and purge a date range with an audit entry.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/getting-started/data-capture.mdx">Dataset export</a><p>Search, label and export captured conversations as a training dataset.</p></li></ul></section>
+<section class="group" id="understand"><div class="group-head"><h3>Understand</h3><p>See how your teams work with AI from the signals their tools already send.</p></div><ul><li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/getting-started/insights.mdx">Live sessions</a><p>Who is coding through Tokevo now, with which tool and model, and for how long.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/getting-started/insights.mdx">Work summaries</a><p>A written digest of what each team worked on. Prompt summaries are optional.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/getting-started/insights.mdx">Working hours and output</a><p>Active time, prompts, commits and pull requests by team and person.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/getting-started/insights-mcp.mdx">Ask from your AI client</a><p>Read insights and usage over MCP from Claude, Cursor and others, read-only and limited to your permissions.</p></li></ul></section>
+<section class="group" id="govern"><div class="group-head"><h3>Govern</h3><p>Give people and agents exactly the access they need.</p></div><ul><li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/getting-started/organizations-and-teams.mdx">Organizations and teams</a><p>Separate workspaces with their own members, keys, budgets and settings.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/admin/rbac.mdx">Roles</a><p>Fixed roles for platform, organization and team, with a floor that keeps at least one owner.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/getting-started/agents.mdx">Agents with their own keys</a><p>Give a bot or CI job an identity your organization owns, with its own keys and limits.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/getting-started/single-sign-on.mdx">Single sign-on</a><span class=full>Full version</span><p>Verify your domain and sign people in with your own OIDC or SAML provider.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/admin/directory-lifecycle-sync.mdx">Directory sync</a><span class=full>Full version</span><p>Suspend access and API keys when an account is disabled in Keycloak.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/admin/connected-applications.mdx">Connected applications</a><p>Let your own apps sign people in with their Tokevo account.</p></li></ul></section>
+<section class="group" id="operate"><div class="group-head"><h3>Operate</h3><p>Run it yourself, and see that it is healthy.</p></div><ul><li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-docs/content/docs/self-hosting/lite.mdx">One container</a><p>Tokevo Lite is a single application container plus PostgreSQL.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-services/docs/reference/operator-incident-controls.md">Platform console</a><p>Manage providers, models, prices, organizations and incident controls in one place.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-services/docs/reference/platform-status.md">Status page</a><p>See whether each feature is enabled, configured and working, with a public summary endpoint.</p></li>
+<li><a href="https://github.com/locnguyen1986/tokevo/blob/main/ee/README.md">Traces and metrics</a><span class=full>Full version</span><p>OpenTelemetry traces and Prometheus metrics, with a Grafana, Jaeger and Pyroscope stack.</p></li></ul></section></section>
+<section class="tools" id="tools"><div class="wrap"><h2>Works with the coding tools your team has</h2><p class="intro">The Tokevo command line starts each tool with routing, metering and team attribution already set up.</p><div class="scroll" tabindex="0" role="region" aria-label="Supported coding tools"><table><thead><tr><th>Tool</th><th>Command</th><th>Sends activity</th><th>Work summaries</th></tr></thead><tbody><tr><th scope="row">Claude Code</th><td><code>tokevo launch claude</code></td><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Codex CLI</th><td><code>tokevo launch codex</code></td><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Codex App</th><td><code>tokevo launch codex-app</code></td><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Claude Desktop</th><td><code>tokevo launch claude-desktop</code></td><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">GitHub Copilot CLI</th><td><code>tokevo launch copilot</code></td><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Jan Agent</th><td><code>tokevo launch jan-agent</code></td><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">OpenCode</th><td><code>tokevo launch opencode</code></td><td>Yes</td><td><span class="no">No</span></td></tr>
+<tr><th scope="row">Oh My Pi</th><td><code>tokevo launch oh-my-pi</code></td><td>Yes</td><td><span class="no">No</span></td></tr>
+<tr><th scope="row">Pi</th><td><code>tokevo launch pi</code></td><td>Yes</td><td><span class="no">No</span></td></tr>
+<tr><th scope="row">Droid</th><td><code>tokevo launch droid</code></td><td><span class="no">No</span></td><td><span class="no">No</span></td></tr>
+<tr><th scope="row">DeepSeek Harness</th><td><code>tokevo launch deepseek-harness</code></td><td><span class="no">No</span></td><td><span class="no">No</span></td></tr></tbody></table></div><p class="intro">Any other OpenAI- or Anthropic-compatible client works with a base URL and a key. <a href="https://github.com/locnguyen1986/tokevo/blob/main/tokevo-cli/README.md">Read the command line guide</a></p></div></section>
+<section class="wrap run" id="run"><div><h2>Run it on your own machine</h2><p>You need Docker with Compose, make and openssl. The first build takes several minutes.</p><p>Then open the console at <code>localhost:8081</code>, add a provider, and create a key in the app at <code>localhost:8080</code>.</p></div>
+<div class="term"><button type="button" class="copy" data-copy="cmd">Copy commands</button><pre id="cmd" tabindex="0"><code>git clone https://github.com/locnguyen1986/tokevo.git
+cd tokevo
+make setup ADMIN_EMAIL=you@example.com
+make up</code></pre></div></section>
+<section class="wrap" id="editions"><h2>One license, two ways to run it</h2><div class="scroll" tabindex="0" role="region" aria-label="Edition comparison"><table class="ed"><thead><tr><td></td><th>Tokevo Lite</th><th>Full version</th></tr></thead><tbody><tr><th scope="row">Runs as</th><td>One container plus PostgreSQL</td><td>Separate services you can scale</td></tr>
+<tr><th scope="row">Start it</th><td><code>make up</code></td><td><code>make ee-start</code></td></tr>
+<tr><th scope="row">Routing, metering, budgets, analytics</th><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Guardrails, capture, insights</th><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Sign-in</th><td>Password, Google Workspace</td><td>Also your OIDC or SAML provider</td></tr>
+<tr><th scope="row">Prepaid credit, payments, ledger</th><td>No</td><td>Yes</td></tr>
+<tr><th scope="row">Observability stack</th><td>Bring your own</td><td>Grafana, Prometheus, Jaeger, Pyroscope</td></tr>
+<tr><th scope="row">License</th><td>MIT</td><td>MIT</td></tr></tbody></table></div></section>
+<section class="wrap faq" id="faq"><h2>Questions</h2><div><details><summary>Is there a hosted version?</summary><p>Not yet. A hosted Tokevo is planned. Today you run it on your own infrastructure.</p></details>
+<details><summary>Do you change my requests?</summary><p>Tokevo swaps in the provider’s model name and asks for usage figures on streamed Chat Completions. The rest passes through unchanged unless you turn on masking.</p></details>
+<details><summary>Where do prompts go?</summary><p>To the provider you configured. Tokevo stores prompts only if you turn on data capture, in the storage you choose. Automatic routing sends a request to the classifier model you configure.</p></details>
+<details><summary>Is everything on by default?</summary><p>No. Insights, guardrails, data capture and your own provider keys are off until an administrator turns them on for an organization.</p></details>
+<details><summary>What does it cost?</summary><p>The software is free under the MIT license. You pay your model providers and your own hosting.</p></details></div></section>
+<footer><div class="wrap"><a class="logo" href="/"><svg viewBox="0 0 98 22" fill="currentColor" role="img" aria-label="Tokevo"><path d="M2.44 8.66H0V5.88H2.65L3.93 1.76H6.51V5.88H12.14V8.66H6.51V16.41Q6.51 17.7 6.75 18.15Q6.99 18.59 7.53 18.85Q8.07 19.1 9.05 19.1Q10.87 19.1 12.78 18.71V21.43Q10.71 21.77 9.84 21.83Q8.98 21.9 8.05 21.9Q6.19 21.9 4.94 21.39Q3.69 20.89 3.05 19.81Q2.41 18.74 2.41 16.79Z"/><path d="M29.67 13.78Q29.67 17.71 27.68 19.86Q25.69 22 21.96 22Q18.36 22 16.37 19.86Q14.38 17.71 14.38 13.78Q14.38 9.86 16.36 7.72Q18.33 5.59 22.05 5.59Q29.67 5.59 29.67 13.78ZM25.37 13.78Q25.37 10.97 24.62 9.69Q23.88 8.41 22.11 8.41Q20.29 8.41 19.5 9.7Q18.7 10.99 18.7 13.78Q18.7 16.6 19.51 17.9Q20.32 19.19 21.92 19.19Q23.73 19.19 24.55 17.91Q25.37 16.63 25.37 13.78Z"/><path d="M41.38 21.71 37.15 14.54 35.38 15.77V21.71H31.27V0H35.38V12.43L41.03 5.88H45.44L39.89 12.05L45.87 21.71Z"/><path d="M55.16 22Q51.48 22 49.47 19.83Q47.47 17.66 47.47 13.72Q47.47 11.09 48.41 9.27Q49.36 7.46 51.1 6.52Q52.84 5.59 55.22 5.59Q58.69 5.59 60.6 7.9Q62.52 10.21 62.52 14.47V14.58H51.78Q51.78 16.73 52.74 17.99Q53.7 19.25 55.37 19.25Q56.45 19.25 57.28 18.79Q58.12 18.33 58.41 17.36L62.29 17.7Q61.48 19.76 59.61 20.88Q57.74 22 55.16 22ZM55.16 8.18Q53.66 8.18 52.76 9.19Q51.87 10.21 51.81 12.01H58.54Q58.44 10.25 57.54 9.22Q56.64 8.18 55.16 8.18Z"/><path d="M74.99 21.71H70.07L64.12 5.88H68.47L71.52 14.98Q71.74 15.71 72.56 18.64Q72.65 18.28 73.09 16.77Q73.54 15.26 76.82 5.88H81.12Z"/><path d="M98 13.78Q98 17.71 96.01 19.86Q94.03 22 90.3 22Q86.7 22 84.71 19.86Q82.72 17.71 82.72 13.78Q82.72 9.86 84.69 7.72Q86.67 5.59 90.38 5.59Q98 5.59 98 13.78ZM93.7 13.78Q93.7 10.97 92.96 9.69Q92.21 8.41 90.44 8.41Q88.63 8.41 87.83 9.7Q87.03 10.99 87.03 13.78Q87.03 16.6 87.85 17.9Q88.66 19.19 90.25 19.19Q92.07 19.19 92.88 17.91Q93.7 16.63 93.7 13.78Z"/></svg></a><nav aria-label="Footer"><a href="https://github.com/locnguyen1986/tokevo">GitHub</a><a href="https://github.com/locnguyen1986/tokevo/tree/main/tokevo-docs/content/docs">Docs</a><a href="https://github.com/locnguyen1986/tokevo/issues">Issues</a><a href="https://github.com/locnguyen1986/tokevo/blob/main/SECURITY.md">Security</a><a href="https://github.com/locnguyen1986/tokevo/blob/main/LICENSE">MIT License</a></nav><p>Product names belong to their owners and are used only to show compatibility.</p></div></footer>
+</body></html>
