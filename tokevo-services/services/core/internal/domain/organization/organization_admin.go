@@ -187,6 +187,7 @@ func (s *Service) CreateOrganizationForUser(ctx context.Context, name, template 
 		return nil, err
 	}
 	org.OwnerID = &userID
+	s.deliverSyncNow()
 	return org, nil
 }
 

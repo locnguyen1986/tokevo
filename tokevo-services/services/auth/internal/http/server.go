@@ -274,7 +274,7 @@ func Run() {
 		Bool("core_compat", cfg.CoreCompat).
 		Str("db_schema", cfg.DBSchema).
 		Msg("tokevo-auth starting")
-	if err := router.Run(fmt.Sprintf(":%d", cfg.HTTPPort)); err != nil {
+	if err := router.Run(serviceruntime.ListenAddr(cfg.HTTPPort)); err != nil {
 		log.Fatal().Err(err).Msg("tokevo-auth stopped")
 	}
 }

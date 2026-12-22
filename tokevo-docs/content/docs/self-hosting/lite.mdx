@@ -1,20 +1,42 @@
 ---
 title: Tokevo Lite
-description: One container plus PostgreSQL, for self-hosting, evaluation and usage tracking
+description: One process or container plus PostgreSQL, for self-hosting, evaluation and usage tracking
 ---
 
-Tokevo Lite runs the gateway, core and auth services, the web app and the platform console in a single container. Its only dependency is PostgreSQL. It has routing, usage tracking, analytics, insights, data capture, guardrails, API keys and roles, but no billing: nothing is charged, and usage costs are still recorded and shown.
+Tokevo Lite runs the gateway, core and auth services, the web app and the platform console together, in one container or directly on your machine. Its only dependency is PostgreSQL. It has routing, usage tracking, analytics, insights, data capture, guardrails, API keys and roles, but no billing: nothing is charged, and usage costs are still recorded and shown.
 
 Use the full deployment instead when you need prepaid credit, single sign-on through an identity provider, or more than one core instance.
 
-## Start it
+## Start it without Docker
+
+On Linux or macOS, [install the CLI](/getting-started/coding-agents/setup), then:
+
+```bash
+tokevo up
+```
+
+It downloads Tokevo Lite with its own PostgreSQL (about 100 MB, once), starts it on this machine only and prints a working API key. It begins with a demo provider that returns fixed text. Add a real provider with its key in the environment:
+
+```bash
+export OPENAI_API_KEY=...
+tokevo admin provider add --preset openai --models MODEL_ID --price-in USD_PER_1M --price-out USD_PER_1M
+```
+
+A provider you add in the console instead lists its models under **Models > Discovery**. Give a model a price and publish it there before anyone can use it.
+
+`tokevo down` stops it and keeps the data in `~/.tokevo/lite`. `tokevo up --upgrade` moves to the latest release. The administrator's email and password are in `state.json` in that directory. Use this for evaluation, development and coding agents; for a server other people use, run it with Docker.
+
+## Start it with Docker
 
 From a checkout of the repository:
 
 ```bash
 make setup ADMIN_EMAIL=you@example.com
 make up
+make onboard
 ```
+
+`make onboard` registers a model provider, sets its prices, creates an API key and proves one request. It needs Python 3.10 or newer. To try Lite without a provider account, run `make start ADMIN_EMAIL=you@example.com` instead: it does all three steps with a demo provider that returns fixed text.
 
 `make setup` writes a `.env` file only you can read, with generated database passwords and an administrator password, which it prints once. It never overwrites an existing file. Keep the three database passwords: every `docker compose` command for this deployment needs them.
 

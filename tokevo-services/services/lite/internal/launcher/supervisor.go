@@ -462,6 +462,10 @@ func (w *LineWriter) emit(b []byte) {
 	w.outMu.Unlock()
 }
 
+// healthInterval is how often a starting service is asked. Loopback probes
+// are cheap, and the wait is most of a restart's time.
+const healthInterval = 25 * time.Millisecond
+
 func (s *Supervisor) waitHealthy(ctx context.Context, name, url string) error {
 	client := &http.Client{Timeout: 2 * time.Second}
 	deadline := time.Now().Add(s.cfg.StartTimeout)
@@ -483,7 +487,7 @@ func (s *Supervisor) waitHealthy(ctx context.Context, name, url string) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(500 * time.Millisecond):
+		case <-time.After(healthInterval):
 		}
 	}
 }

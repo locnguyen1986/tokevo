@@ -270,7 +270,7 @@ pub fn save_tokevo_config(config: &TokevoConfig) -> Result<(), String> {
 /// Write via a private temp file and rename into place, so an ENOSPC or a kill
 /// mid-write leaves the previous credentials intact instead of a truncated
 /// file with the old key gone and the new one absent.
-fn write_private_file(path: &std::path::Path, contents: &[u8]) -> std::io::Result<()> {
+pub fn write_private_file(path: &std::path::Path, contents: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let parent = path
         .parent()

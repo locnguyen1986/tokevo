@@ -11,14 +11,17 @@
 #   make start             - First run: setup, build, infra, migrate, seed, then every service
 #   make onboard / doctor  - Provider, pricing, key and smoke test / diagnose (scripts/onboard)
 #   make build-all         - Build all images (full + web profiles)
-#   make up-full           - Start services (uses COMPOSE_PROFILES from .env)
-#   make reload            - Rebuild and recreate all containers
-#   make reload-{api,web}
-#   make up-{infra,api,web}
+#   make up-full           - Start services (COMPOSE_PROFILES, from .env or the command line)
+#   make reload            - Rebuild and recreate containers
+#   make restart / logs    - Restart containers / follow their logs
 #   make down / down-clean - Stop containers (optionally remove volumes)
 #   make health-check
 #   make dev-full          - Start full stack with host.docker.internal support
-#   make db-{reset,migrate,console,backup,restore,dump}
+#   make db-{reset,console,backup,restore}
+#
+# reload, restart and logs act on every service, or on the ones named in S:
+#   make reload S=web
+#   make logs S="tokevo-gateway tokevo-core tokevo-auth"
 #
 # The docs site is built from tokevo-docs (see apps-docs.yml / apps-docs.Dockerfile).
 
@@ -92,43 +95,18 @@ doctor: ## Diagnose the stack: containers, .env, ports, login, status, catalog, 
 
 .PHONY: dev-service-token up-dev wait-migrations
 
-.PHONY: build-all build-web build-api
+.PHONY: build-all
 
 build-all:
 	@echo "Building all Docker images..."
 	$(COMPOSE) --profile full --profile web build
 	@echo "  All images built"
 
-build-web:
-	@echo "Building Web Docker image..."
-	$(COMPOSE) --profile web build web
-	@echo "  Web image built"
-
-build-api:
-	@echo "Building API Docker images (gateway + core + auth)..."
-	$(COMPOSE) --profile api build $(TOKEVO_API_SERVICES)
-	@echo "  API images built"
-
 # ============================================================================
-# LIFECYCLE — INFRASTRUCTURE
+# LIFECYCLE — MONITORING
 # ============================================================================
 
-.PHONY: up-infra down-infra restart-infra logs-infra up-monitoring logs-monitoring
-
-up-infra:
-	@echo "Starting infrastructure services..."
-	$(COMPOSE) --profile infra up -d
-	@echo "  Infra services started"
-	@echo "    PostgreSQL: localhost:5432"
-
-down-infra:
-	$(COMPOSE) --profile infra down
-
-restart-infra:
-	$(COMPOSE) --profile infra restart
-
-logs-infra:
-	$(COMPOSE) --profile infra logs -f
+.PHONY: up-monitoring
 
 up-monitoring:
 	@echo "Starting observability stack..."
@@ -138,55 +116,11 @@ up-monitoring:
 	@echo "  Pyroscope:  http://localhost:4040"
 	@echo "  Jaeger:     http://localhost:16686"
 
-logs-monitoring:
-	$(COMPOSE) --profile monitoring logs -f prometheus pyroscope grafana jaeger otel-collector
-
-# ============================================================================
-# LIFECYCLE — TOKEVO API
-# ============================================================================
-
-.PHONY: up-api down-api logs-api
-
-up-api:
-	@echo "Starting Tokevo API (gateway + core + auth)..."
-	$(COMPOSE) --profile api up -d
-	@echo "  Gateway: http://localhost:8080"
-	@echo "  Core:    tokevo-core:8090"
-	@echo "  Auth:    tokevo-auth:8092"
-
-down-api:
-	$(COMPOSE) --profile api down
-
-logs-api:
-	$(COMPOSE) --profile api logs -f $(TOKEVO_API_SERVICES)
-
-# ============================================================================
-# LIFECYCLE — WEB
-# ============================================================================
-
-.PHONY: up-web down-web restart-web logs-web
-
-up-web:
-	@echo "Starting Web app (infra + web)..."
-	$(COMPOSE) --profile infra --profile web up -d
-	@echo "  Web: http://localhost:3001"
-	@echo "  API: http://localhost:8080"
-
-down-web:
-	$(COMPOSE) --profile web down
-
-restart-web:
-	$(COMPOSE) --profile web restart
-
-logs-web:
-	$(COMPOSE) --profile web logs -f web
-
 # ============================================================================
 # LIFECYCLE — FULL STACK
 # ============================================================================
 
-.PHONY: up-full down-full restart-full reload reload-api reload-web \
-        stop down down-clean logs
+.PHONY: up-full restart reload stop down down-clean logs
 
 dev-service-token: ## Seed the local dev service token (needs api-db up) so provider bootstrap can store keys
 	@bash ../../../tokevo-services/scripts/seed-dev-service-token.sh
@@ -210,7 +144,7 @@ wait-migrations: ## Block until core's AUTO_MIGRATE has created the schema the s
 #
 # Hence: infra -> auth+core (migrate) -> wait -> seed -> recreate auth+core so
 # they pick up the seeded organization and service token. The rest of a profile
-# (gateway, billing, web) comes from up-full / up-api afterwards.
+# (gateway, billing, web) comes from up-full afterwards.
 up-dev: ## Fresh-DB-safe bring-up: infra -> migrate -> seed -> restart auth + core
 	@echo "Starting infrastructure (api-db, redis)..."
 	$(COMPOSE) up -d --wait api-db redis
@@ -341,27 +275,17 @@ up-full:
 	@echo "  Tokevo API: http://localhost:8080"
 	@echo "  Web App:   http://localhost:3001"
 
-reload:
-	@echo "Rebuilding and restarting all services..."
-	$(COMPOSE) up -d --build --remove-orphans
+# Every profile is on for a named service, so S works whatever COMPOSE_PROFILES says.
+ONLY = $(if $(S),COMPOSE_PROFILES='*')
+
+restart: ## Restart containers (S="service ...")
+	$(ONLY) $(COMPOSE) restart $(S)
+
+reload: ## Rebuild and recreate containers (S="service ...")
+	@echo "Rebuilding and restarting $(or $(S),all services)..."
+	$(ONLY) $(COMPOSE) up -d --build $(if $(S),,--remove-orphans) $(S)
 	@echo "  Services rebuilt and restarted"
 	@$(COMPOSE) ps --status running --format "table {{.Name}}\t{{.State}}\t{{.Ports}}"
-
-reload-api:
-	@echo "Rebuilding API (gateway + core + auth)..."
-	$(COMPOSE) --profile api up -d --build $(TOKEVO_API_SERVICES)
-	@echo "  API reloaded: http://localhost:8080"
-
-reload-web:
-	@echo "Rebuilding web..."
-	$(COMPOSE) --profile web up -d --build web
-	@echo "  Web reloaded: http://localhost:3001"
-
-down-full:
-	COMPOSE_PROFILES='*' $(COMPOSE) down
-
-restart-full:
-	$(COMPOSE) restart
 
 stop:
 	@echo "Stopping services (containers preserved)..."
@@ -378,33 +302,14 @@ down-clean:
 	COMPOSE_PROFILES='*' $(COMPOSE) down -v --remove-orphans
 	@echo "  Full cleanup done"
 
-logs:
-	$(COMPOSE) logs -f
-
-# ============================================================================
-# INDIVIDUAL SERVICE CONTROL
-# ============================================================================
-
-.PHONY: restart-api restart-postgres
-
-restart-api:
-	@echo "Restarting API (gateway + core + auth)..."
-	$(COMPOSE) restart $(TOKEVO_API_SERVICES)
-ifeq ($(OS),Windows_NT)
-	@powershell -Command "Start-Sleep -Seconds 3"
-else
-	@sleep 3
-endif
-	@echo "  API restarted"
-
-restart-postgres:
-	$(COMPOSE) restart api-db
+logs: ## Follow logs (S="service ...")
+	COMPOSE_PROFILES='*' $(COMPOSE) logs -f $(S)
 
 # ============================================================================
 # DATABASE (via compose exec)
 # ============================================================================
 
-.PHONY: db-reset db-migrate db-console db-backup db-restore db-dump
+.PHONY: db-reset db-console db-backup db-restore
 
 db-reset:
 	@echo "WARNING: This deletes all database data!"
@@ -415,12 +320,7 @@ ifeq ($(OS),Windows_NT)
 else
 	@docker volume rm $(COMPOSE_PROJECT_NAME)_api-db-data 2>/dev/null || echo "Volume removed or didn't exist"
 endif
-	@echo "  DB reset complete. Run 'make up-api' to restart."
-
-db-migrate:
-	@echo "Running database migrations (core owns schema; AUTO_MIGRATE runs on boot)..."
-	$(COMPOSE) restart tokevo-core
-	@echo "  Migrations complete (core restarted; check make logs-api)"
+	@echo "  DB reset complete. Run 'make up-full' to restart."
 
 db-console:
 	@echo "Opening database console..."
@@ -441,14 +341,11 @@ db-restore:
 	@cat $(FILE) | $(COMPOSE) exec -T api-db sh -lc 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
 	@echo "  Restored"
 
-db-dump:
-	@$(COMPOSE) exec api-db sh -lc 'pg_dump -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" --schema-only'
-
 # ============================================================================
 # DEV-FULL (host.docker.internal overlay)
 # ============================================================================
 
-.PHONY: dev-full dev-full-stop dev-full-down
+.PHONY: dev-full
 
 dev-full:
 	@echo "Starting dev-full stack (host.docker.internal support)..."
@@ -465,12 +362,6 @@ dev-full:
 	@echo "    cd tokevo-services/services/gateway && go run ./cmd/gateway"
 	@echo "    cd tokevo-services/services/auth && go run ./cmd/auth"
 
-dev-full-stop:
-	$(COMPOSE_DEV_FULL) --profile full stop
-
-dev-full-down:
-	$(COMPOSE_DEV_FULL) --profile full down
-
 # ============================================================================
 # PREVIEW MODE (local sandbox login — no Keycloak/OAuth)
 # ============================================================================
@@ -481,7 +372,7 @@ dev-full-down:
 # images first so the latest gateway/auth fixes are present, then verifies
 # the flow end-to-end.
 
-.PHONY: start-preview verify-preview logs-preview stop-preview down-preview
+.PHONY: start-preview verify-preview
 
 start-preview:
 	@echo "Starting Tokevo in PREVIEW mode (local sandbox login)..."
@@ -493,7 +384,7 @@ start-preview:
 	@echo "  Preview mode ready:"
 	@echo "    Web:     http://localhost:3001   (auto-logs-in as preview@tokevo.local)"
 	@echo "    Gateway: http://localhost:8080"
-	@echo "  Tail logs: make logs-preview   Stop: make down-preview"
+	@echo "  Tail logs: make logs   Stop: make down"
 
 # Verify the preview-login flow the browser actually exercises:
 #   1. core advertises auth_mode "preview_local" on /v1/auth-config
@@ -518,20 +409,11 @@ else
 		echo "  Preview-mode login verified."'
 endif
 
-logs-preview:
-	$(COMPOSE_PREVIEW) logs -f $(TOKEVO_API_SERVICES) web
-
-stop-preview:
-	$(COMPOSE_PREVIEW) --profile infra --profile api --profile web stop
-
-down-preview:
-	$(COMPOSE_PREVIEW) --profile infra --profile api --profile web down
-
 # ============================================================================
 # HEALTH CHECKS
 # ============================================================================
 
-.PHONY: health-check health-api health-infra wait-api
+.PHONY: health-check wait-api
 
 wait-api:
 ifeq ($(OS),Windows_NT)
@@ -556,21 +438,6 @@ else
 	@echo "Checking services (containers and gateway; make doctor for the full diagnosis)..."
 	@$(ONBOARD) --doctor --only containers,gateway
 endif
-
-health-infra:
-ifeq ($(OS),Windows_NT)
-	@powershell -Command "try { $$null = docker compose -p $(COMPOSE_PROJECT_NAME) -f compose.yml exec -T api-db pg_isready -U tokevo -d tokevo 2>&1 | Out-Null; if ($$LASTEXITCODE -eq 0) { Write-Host '  PostgreSQL: healthy' } else { Write-Host '  PostgreSQL: unhealthy' } } catch { Write-Host '  PostgreSQL: unhealthy' }"
-else
-	@$(COMPOSE) exec -T api-db sh -lc 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"' >/dev/null 2>&1 && echo "  PostgreSQL: healthy" || echo "  PostgreSQL: unhealthy"
-endif
-
-health-api:
-ifeq ($(OS),Windows_NT)
-	@powershell -Command "try { Invoke-WebRequest -Uri http://localhost:8080/healthz -UseBasicParsing | Select-Object -ExpandProperty Content | ConvertFrom-Json | ConvertTo-Json } catch { Write-Host 'ERROR Tokevo gateway not responding' }"
-else
-	@curl -sf http://localhost:$${GATEWAY_HTTP_PORT:-8080}/healthz | jq || echo "Tokevo gateway not responding"
-endif
-
 
 # ============================================================================
 # Help

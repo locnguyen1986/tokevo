@@ -7,7 +7,8 @@ This file governs the whole `locnguyen1986/tokevo` repository and is the only ag
 1. [README.md](README.md): what Tokevo is, the two editions and the repository layout.
 2. [Architecture overview](tokevo-services/docs/architecture/overview.md): services, request path and boundaries.
 3. [ee/README.md](ee/README.md): what belongs to the full version. The root is Tokevo Lite; nothing outside `ee/` may import from `ee/`.
-4. For backend work, [the service contract](tokevo-services/AGENTS.md) and [backend documentation](tokevo-services/docs/README.md).
+4. To run it: `make -s start ARGS="--preset demo --json"` builds, starts and proves this checkout with no input; `make doctor` diagnoses it. `tokevo up --json` runs the released Tokevo Lite without Docker. The [setup skill](.agents/skills/tokevo-setup/SKILL.md) covers both.
+5. For backend work, [the service contract](tokevo-services/AGENTS.md) and [backend documentation](tokevo-services/docs/README.md).
 
 ## Product scope
 
@@ -23,7 +24,7 @@ Keep these distinctions explicit:
 - Data capture records are never billing evidence and never grant scope; cost stays on `token_usage`. Request tags (`X-Tokevo-Tag`) are caller-declared labels, never authorization, routing or pricing inputs. Their one admission role is an agent's own tag budgets: only a request on that agent's key, only narrowing what the agent may already spend, never raising it.
 - Guardrail events are never billing evidence and never authorization. A policy is chosen by the API key and its bound organization only; no header or tag selects, skips or weakens it. Mask/cloak is the one organization-configured body edit beyond the model id and stream usage.
 - Billing deposits, saved cards, receipts, auto top-up, disputes and operator refunds are implemented but configuration-dependent. Do not describe them all as roadmap items or assume they are enabled in every deployment.
-- `/admin/organization/access-control` and `/account/sessions` are placeholders. Model/provider access-policy evaluation is not wired into direct inference; only the `tokevo/auto` router filters its candidates through it. Legacy redirects are not separate working features.
+- Model/provider access-policy evaluation is not wired into direct inference; only the `tokevo/auto` router filters its candidates through it. Legacy redirects are not separate working features.
 - FOCUS export is deferred from the verified product scope; do not describe it as a verified shipped capability. Analytics shows usage costs and settlement status, which must not be equated with wallet debits.
 
 ## Working rules
@@ -64,7 +65,8 @@ Run commands from the repository root unless a command explicitly changes the di
 | Go backend | `make -C tokevo-services fmt lint test`; targeted module tests and required migration/DB checks from nested AGENTS |
 | Rust CLI | `cargo fmt --manifest-path tokevo-cli/Cargo.toml --check`; `cargo test --manifest-path tokevo-cli/Cargo.toml` |
 | Browser QA | Follow [qa/README.md](qa/README.md); tests can create/revoke keys or alter fixtures, so use the intended test environment |
-| Onboarding script | `python3 -m unittest discover -s scripts/onboard/tests -p 'test_*.py'`; `bash -n` and `shellcheck -S warning scripts/onboard/e2e.sh`; the real check is `bash scripts/onboard/e2e.sh` on a fresh isolated stack |
+| Onboarding script | `python3 -m unittest discover -s scripts/onboard/tests -p 'test_*.py'`; `bash -n` and `shellcheck -S warning scripts/onboard/e2e.sh`; the real checks are `bash .github/scripts/lite-smoke.sh` (Lite, fresh checkout with no `.env`) and `bash scripts/onboard/e2e.sh` (full version) on a fresh isolated stack |
+| Lite bundle and `tokevo up` | `python3 -m unittest discover -s scripts/release/tests -p 'test_*.py'`; `python3 scripts/release/lite-bundle.py <target> --version 0.0.0-dev --out dist` after the web and docs builds in `.github/workflows/lite-bundle.yml`; `bash .github/scripts/up-smoke.sh <tokevo binary> dist` |
 | Markdown | Verify relative links/anchors and commands against source; run `git diff --check`; distinguish code-verified from deployment-verified claims |
 
 For every handoff, report what changed, how it was checked and any remaining verification limitation.

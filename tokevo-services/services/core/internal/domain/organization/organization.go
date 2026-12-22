@@ -1102,6 +1102,16 @@ func (s *Service) syncOrganization(ctx context.Context, org *Organization) error
 	return s.orgSync.SyncOrganization(ctx, org)
 }
 
+// deliverSyncNow asks for the recorded facts to reach auth at once instead of
+// at the dispatcher's next tick, so a new org is switchable right after its
+// creation. Only a latency hint: the tick still delivers. Call it after the
+// facts are committed.
+func (s *Service) deliverSyncNow() {
+	if d, ok := s.orgSync.(interface{ RequestDispatch() }); ok {
+		d.RequestDispatch()
+	}
+}
+
 // IsPublicID reports whether raw carries the organization public-id prefix.
 // It is a shape test, not a validity test: a caller that passes "org_x" gets a
 // lookup that finds nothing, which is the honest answer.

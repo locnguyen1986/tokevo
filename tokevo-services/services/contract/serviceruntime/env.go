@@ -1,6 +1,7 @@
 package serviceruntime
 
 import (
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -23,6 +24,13 @@ func IntEnv(key string, fallback int) int {
 		return fallback
 	}
 	return v
+}
+
+// ListenAddr is the address a service listens on for a port. HTTP_HOST empty
+// (the default) means every interface, which containers need; Tokevo Lite
+// sets 127.0.0.1 so its internal services are never reachable from outside.
+func ListenAddr(port int) string {
+	return net.JoinHostPort(Env("HTTP_HOST", ""), strconv.Itoa(port))
 }
 
 func BoolEnv(key string) bool {

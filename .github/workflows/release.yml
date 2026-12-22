@@ -1,13 +1,14 @@
-# Publishes the Tokevo CLI as a GitHub Release.
+# Publishes the Tokevo CLI and Tokevo Lite as a GitHub Release.
 #
 # Push a tag `v<version>` (for example `v2.6.0`) that matches the version in
-# tokevo-cli/Cargo.toml. The workflow builds the CLI for five platforms,
+# tokevo-cli/Cargo.toml. The workflow builds the CLI for five platforms and the
+# Lite bundles `tokevo up` runs for four (lite-bundle.yml, which also runs them),
 # generates manifest.json and SHA256SUMS (scripts/release/make-manifest.py) and
 # creates the release with the preinstalled `gh` CLI and the workflow's own
 # GITHUB_TOKEN. Nothing else is trusted: no third-party actions, no secrets.
 #
-# Consumers: tokevo-web/public/install.sh and install.ps1, and `tokevo update`,
-# all read https://github.com/locnguyen1986/tokevo/releases/latest/download/
+# Consumers: tokevo-web/public/install.sh and install.ps1, `tokevo update` and
+# `tokevo up` all read https://github.com/locnguyen1986/tokevo/releases/latest/download/
 # (override: TOKEVO_RELEASES_URL). A tag with a suffix (v2.7.0-rc.1) is
 # published as a prerelease, which `latest` never points at.
 
@@ -129,9 +130,15 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  lite:
+    name: Lite
+    uses: ./.github/workflows/lite-bundle.yml
+    with:
+      version: ${{ github.ref_name }}
+
   release:
     name: create the release
-    needs: build
+    needs: [build, lite]
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the release and upload its assets
@@ -163,7 +170,7 @@ jobs:
           if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
           gh release create "$TAG" \
             --verify-tag \
-            --title "Tokevo CLI $TAG" \
+            --title "Tokevo $TAG" \
             --generate-notes \
             "${flags[@]}" \
             dist/tokevo-linux-x64 \
@@ -171,5 +178,9 @@ jobs:
             dist/tokevo-darwin-arm64 \
             dist/tokevo-darwin-x64 \
             dist/tokevo-windows-x64.exe \
+            dist/tokevo-lite-linux-x64.tar.gz \
+            dist/tokevo-lite-linux-arm64.tar.gz \
+            dist/tokevo-lite-darwin-arm64.tar.gz \
+            dist/tokevo-lite-darwin-x64.tar.gz \
             dist/manifest.json \
             dist/SHA256SUMS

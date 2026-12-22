@@ -3,7 +3,6 @@ package httpserver
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 
 	"tokevo/contract"
+	"tokevo/contract/serviceruntime"
 	v1 "tokevo/core/internal/bootstrap/httpserver/routes/v1"
 	"tokevo/core/internal/config"
 	"tokevo/core/internal/domain/apikey"
@@ -391,7 +391,7 @@ func (httpServer *HTTPServer) Run(ctx context.Context) error {
 	fallbackReg.RegisterFallback(dispatcher.Handler())
 
 	srv := &http.Server{
-		Addr:              fmt.Sprintf(":%d", httpServer.config.HTTPPort),
+		Addr:              serviceruntime.ListenAddr(httpServer.config.HTTPPort),
 		Handler:           httpServer.gw,
 		ReadHeaderTimeout: 30 * time.Second,
 	}

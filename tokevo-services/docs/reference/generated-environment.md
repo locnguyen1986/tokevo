@@ -25,6 +25,7 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_GATEWAY_CORS_STRICT` | `GATEWAY_CORS_STRICT` | bool | no | service default / unset | no |
 | `TOKEVO_GATEWAY_GIT_SHA` | `GIT_SHA` | string | no | service default / unset | no |
 | `TOKEVO_GATEWAY_HSTS_MAX_AGE` | `GATEWAY_HSTS_MAX_AGE` | int | no | 0 | no |
+| `TOKEVO_GATEWAY_HTTP_HOST` | `HTTP_HOST` | string | no |  | no |
 | `TOKEVO_GATEWAY_HTTP_PORT` | `HTTP_PORT` | int | no | 8080 | no |
 | `TOKEVO_GATEWAY_IP_ALLOW` | `GATEWAY_IP_ALLOW` | string | no |  | no |
 | `TOKEVO_GATEWAY_IP_DENY` | `GATEWAY_IP_DENY` | string | no |  | no |
@@ -111,6 +112,7 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_AUTH_GOOGLE_CLIENT_ID` | `GOOGLE_CLIENT_ID` | string | no |  | no |
 | `TOKEVO_AUTH_GOOGLE_CLIENT_SECRET` | `GOOGLE_CLIENT_SECRET` | string | yes | service default / unset | no |
 | `TOKEVO_AUTH_GOOGLE_WORKSPACE_DOMAIN` | `GOOGLE_WORKSPACE_DOMAIN` | string | no |  | no |
+| `TOKEVO_AUTH_HTTP_HOST` | `HTTP_HOST` | string | no |  | no |
 | `TOKEVO_AUTH_HTTP_PORT` | `HTTP_PORT` | int | no | 8092 | no |
 | `TOKEVO_AUTH_IDENTITY_EVENT_RETENTION` | `TOKEVO_AUTH_IDENTITY_EVENT_RETENTION` | duration | no | service default / unset | no |
 | `TOKEVO_AUTH_IDP_SYNC_BATCH_SIZE` | `IDP_SYNC_BATCH_SIZE` | int | no | 100 | no |
@@ -291,6 +293,7 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_GITHUB_WEBHOOK_SECRET` | `TOKEVO_GITHUB_WEBHOOK_SECRET` | string | yes | service default / unset | no |
 | `TOKEVO_CORE_GIT_SHA` | `GIT_SHA` | string | no | service default / unset | no |
 | `TOKEVO_CORE_GUARDRAILS_CLOAK_SECRET` | `TOKEVO_GUARDRAILS_CLOAK_SECRET` | string | yes | service default / unset | no |
+| `TOKEVO_CORE_HTTP_HOST` | `HTTP_HOST` | string | no |  | no |
 | `TOKEVO_CORE_HTTP_PORT` | `HTTP_PORT` | int | no | 8080 | no |
 | `TOKEVO_CORE_IMAGE_GENERATION_TIMEOUT` | `IMAGE_GENERATION_TIMEOUT` | duration | no | 120s | no |
 | `TOKEVO_CORE_IMPERSONATION_SIGNING_SECRET` | `TOKEVO_CORE_IMPERSONATION_SIGNING_SECRET` | string | yes | service default / unset | [{"key": "ADMIN_IMPERSONATION_ENABLED", "equals": "true"}] |
@@ -465,6 +468,7 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_BILLING_DEPOSIT_BINDING_SECRETS` | `TOKEVO_BILLING_DEPOSIT_BINDING_SECRETS` | string | yes | service default / unset | no |
 | `TOKEVO_BILLING_GIT_SHA` | `GIT_SHA` | string | no | service default / unset | no |
 | `TOKEVO_BILLING_HOSTNAME` | `HOSTNAME` | string | no |  | no |
+| `TOKEVO_BILLING_HTTP_HOST` | `HTTP_HOST` | string | no |  | no |
 | `TOKEVO_BILLING_HTTP_PORT` | `HTTP_PORT` | int | no | 8093 | no |
 | `TOKEVO_BILLING_INBOX_DRAIN_LIMIT` | `TOKEVO_BILLING_INBOX_DRAIN_LIMIT` | int | no | 50 | no |
 | `TOKEVO_BILLING_INBOX_DRAIN_SECONDS` | `TOKEVO_BILLING_INBOX_DRAIN_SECONDS` | int | no | 10 | no |

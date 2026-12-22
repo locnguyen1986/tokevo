@@ -73,6 +73,7 @@ var hiddenPrefixes = []string{
 // topology, not financial policy) because readonlyNames is checked first.
 var readonlyNames = map[string]bool{
 	"HTTP_PORT":             true,
+	"HTTP_HOST":             true,
 	"METRICS_PORT":          true,
 	"PPROF_ADDR":            true,
 	"PPROF_ENABLED":         true,
