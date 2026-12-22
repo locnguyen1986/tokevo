@@ -264,6 +264,9 @@ fn read_price(price: &Value) -> Option<(u64, u64)> {
     ))
 }
 
+/// The reason recorded with every catalog change made here.
+const REASON: &str = "tokevo CLI";
+
 // ── The API client ─────────────────────────────────────────────────
 
 pub struct Client {
@@ -573,6 +576,7 @@ impl Client {
         };
 
         let mut models = Vec::new();
+        self.publish_discovered(&provider_id, &plan.models, &prices)?;
         for (model, (price, source)) in plan.models.iter().zip(prices) {
             let public = self.price_model(&provider_id, model, price)?;
             models.push(json!({
@@ -597,6 +601,99 @@ impl Client {
             )?,
             "data",
         ))
+    }
+
+    /// An install that syncs into the Discovery inbox serves nothing new until
+    /// it is published: put each chosen model that has no offering yet into the
+    /// catalog, unpublished. `price_model` then prices it and makes it live.
+    fn publish_discovered(
+        &self,
+        provider_id: &str,
+        models: &[String],
+        prices: &[((u64, u64), &str)],
+    ) -> Result<(), Failure> {
+        let rows = self.provider_rows()?;
+        let offered = |model: &str| {
+            rows.iter().any(|r| {
+                r["provider_id"] == provider_id && r["provider_original_model_id"] == model
+            })
+        };
+        let new: Vec<_> = models
+            .iter()
+            .zip(prices)
+            .filter(|(m, _)| !offered(m))
+            .collect();
+        if new.is_empty() {
+            return Ok(());
+        }
+        let provider = items(
+            &self.call("list providers", "GET", "/v1/admin/providers", None)?,
+            "providers",
+        )
+        .into_iter()
+        .find(|p| p["id"] == provider_id)
+        .map(|p| plain(&p["internal_id"]))
+        .unwrap_or_default();
+        let manage = "/v1/admin/models/manage";
+        let inbox = items(
+            &self.call(
+                "read the discovery inbox",
+                "GET",
+                &format!("{manage}/discovery?view=new&provider_id={provider}"),
+                None,
+            )?,
+            "data",
+        );
+        for (model, (price, _)) in new {
+            let found = inbox
+                .iter()
+                .find(|d| d["upstream_model_id"] == model.as_str())
+                .ok_or_else(|| {
+                    Failure::new(
+                        format!("the catalog has no row for {model} after the sync"),
+                        "",
+                    )
+                })?;
+            let public = found["suggested_model_public_id"]
+                .as_str()
+                .unwrap_or(model)
+                .to_string();
+            let query: String = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("q", &public)
+                .finish();
+            let known = items(
+                &self.call(
+                    "find model",
+                    "GET",
+                    &format!("{manage}/models?{query}"),
+                    None,
+                )?,
+                "data",
+            )
+            .into_iter()
+            .find(|m| m["public_id"] == public.as_str());
+            let entry = match known {
+                Some(entry) => entry,
+                None => self.call(
+                    "create model",
+                    "POST",
+                    &format!("{manage}/models"),
+                    Some(&json!({
+                        "public_id": public, "discovered_model_id": found["id"],
+                        "default_price": price_body(*price), "reason": REASON,
+                    })),
+                )?,
+            };
+            self.call(
+                "add the provider's offering",
+                "POST",
+                &format!("{manage}/models/{}/offerings", plain(&entry["id"])),
+                Some(
+                    &json!({"discovered_model_id": found["id"], "active": false, "reason": REASON}),
+                ),
+            )?;
+        }
+        Ok(())
     }
 
     /// Price one provider's offering of a model and switch it on; returns the
@@ -649,19 +746,50 @@ impl Client {
                 .find(|o| o["public_id"] == row["id"])
                 .cloned();
             if let Some(offering) = offering {
-                target = Some((plain(&detail["model"]["id"]), offering));
+                target = Some((detail["model"].clone(), offering));
                 break;
             }
         }
-        let (model_id, offering) = target
+        let (entry, offering) = target
             .ok_or_else(|| Failure::new(format!("{public} is not in the model catalog"), ""))?;
-        let reason = "tokevo CLI";
-        if read_price(&row["pricing"]) != Some(price) {
+        let model_id = plain(&entry["id"]);
+        let reason = REASON;
+        let before = read_price(&row["pricing"]);
+        if before != Some(price) {
             self.call(
                 "price model",
                 "POST",
                 &format!("{manage}/models/{model_id}/prices"),
                 Some(&json!({"offering_id": offering["id"], "price": price_body(price), "reason": reason})),
+            )?;
+        }
+        // What the provider charges: the given price, unless the provider
+        // reported its own or an administrator set one. Read after pricing: on
+        // an install without versioned prices the cost follows the price.
+        let detail = self.call(
+            "read model",
+            "GET",
+            &format!("{manage}/models/{model_id}"),
+            None,
+        )?;
+        let cost = detail["offerings"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|o| o["id"] == offering["id"])
+            .map(|o| o["cost"].clone())
+            .unwrap_or_default();
+        let uncosted = cost["price"].is_null() && offering["active"] != json!(true);
+        let follows = cost["source"] != "synced"
+            && before.is_some()
+            && read_price(&cost["price"]) == before
+            && before != Some(price);
+        if uncosted || follows {
+            self.call(
+                "set model cost",
+                "POST",
+                &format!("{manage}/offerings/{}/costs", plain(&offering["id"])),
+                Some(&json!({"price": price_body(price), "reason": reason})),
             )?;
         }
         if offering["active"] != json!(true) {
@@ -670,6 +798,14 @@ impl Client {
                 "PATCH",
                 &format!("{manage}/offerings/{}", plain(&offering["id"])),
                 Some(&json!({"active": true, "reason": reason})),
+            )?;
+        }
+        if entry["lifecycle"].as_str().is_some_and(|l| l != "live") {
+            self.call(
+                "publish model",
+                "POST",
+                &format!("{manage}/models/{model_id}/lifecycle"),
+                Some(&json!({"to": "live", "reason": reason})),
             )?;
         }
         let priced = self
@@ -1039,7 +1175,8 @@ mod tests {
             ("GET", "/v1/admin/models/manage/models") => reply(200, json!({"data": [{"id": 7}]})),
             ("GET", "/v1/admin/models/manage/models/7") => reply(
                 200,
-                json!({"model": {"id": 7}, "offerings": [{"id": 9, "public_id": "pm_1", "active": false}]}),
+                json!({"model": {"id": 7}, "offerings": [{"id": 9, "public_id": "pm_1", "active": false,
+                    "cost": {"price": *stored.lock().unwrap(), "source": "legacy"}}]}),
             ),
             ("POST", "/v1/admin/models/manage/models/7/prices") => {
                 let body: Value = serde_json::from_str(&r.body).unwrap();
@@ -1062,6 +1199,100 @@ mod tests {
         assert_eq!(added["models"][0]["price_source"], "provider");
         assert_eq!(added["models"][0]["price_in_per_million"], "0.3");
         assert!(!added.to_string().contains("sk-provider"));
+    }
+
+    #[test]
+    fn a_model_waiting_in_discovery_is_published() {
+        #[derive(Default)]
+        struct Catalog {
+            offering: bool,
+            active: bool,
+            live: bool,
+            price: Value,
+            cost: Value,
+        }
+        let state = Arc::new(Mutex::new(Catalog::default()));
+        let shared = state.clone();
+        let server = serve(move |r| {
+            let mut s = shared.lock().unwrap();
+            let body: Value = serde_json::from_str(&r.body).unwrap_or_default();
+            match (r.method.as_str(), r.path.as_str()) {
+                ("GET", "/v1/admin/providers") => reply(
+                    200,
+                    json!({"data": [{"id": "prov_1", "name": "other", "internal_id": 3}]}),
+                ),
+                ("POST", "/v1/admin/providers") => reply(200, json!({"id": "prov_1"})),
+                ("POST", "/v1/admin/providers/preview-models") => {
+                    reply(200, json!({"data": [{"provider_original_model_id": "m"}]}))
+                }
+                ("GET", "/v1/admin/models/provider-models") if !s.offering => {
+                    reply(200, json!({"data": []}))
+                }
+                ("GET", "/v1/admin/models/provider-models") => reply(
+                    200,
+                    json!({"data": [{"id": "pm_1", "provider_id": "prov_1", "provider_original_model_id": "m",
+                        "model_public_id": "openai/m", "pricing": s.price}]}),
+                ),
+                ("GET", "/v1/admin/models/manage/discovery") => reply(
+                    200,
+                    json!({"data": [{"id": 5, "upstream_model_id": "m", "suggested_model_public_id": "openai/m"}]}),
+                ),
+                ("GET", "/v1/admin/models/manage/models") if !s.offering => reply(
+                    200,
+                    json!({"data": [{"id": 1, "public_id": "openai/m-large"}]}),
+                ),
+                ("GET", "/v1/admin/models/manage/models") => {
+                    reply(200, json!({"data": [{"id": 7, "public_id": "openai/m"}]}))
+                }
+                ("POST", "/v1/admin/models/manage/models") => {
+                    assert_eq!(body["discovered_model_id"], 5);
+                    reply(201, json!({"id": 7, "public_id": body["public_id"]}))
+                }
+                ("POST", "/v1/admin/models/manage/models/7/offerings") => {
+                    assert_eq!(body["active"], false);
+                    s.offering = true;
+                    reply(201, json!({}))
+                }
+                ("GET", "/v1/admin/models/manage/models/7") => reply(
+                    200,
+                    json!({"model": {"id": 7, "lifecycle": if s.live { "live" } else { "draft" }},
+                        "offerings": [{"id": 9, "public_id": "pm_1", "active": s.active, "cost": {"price": s.cost}}]}),
+                ),
+                ("POST", "/v1/admin/models/manage/models/7/prices") => {
+                    s.price = body["price"].clone();
+                    reply(201, json!({}))
+                }
+                ("POST", "/v1/admin/models/manage/offerings/9/costs") => {
+                    s.cost = body["price"].clone();
+                    reply(201, json!({}))
+                }
+                ("PATCH", "/v1/admin/models/manage/offerings/9") => {
+                    assert!(!s.cost.is_null(), "activated before it had a cost");
+                    s.active = true;
+                    reply(200, json!({}))
+                }
+                ("POST", "/v1/admin/models/manage/models/7/lifecycle") => {
+                    assert!(s.active, "published with no active offering");
+                    s.live = true;
+                    reply(200, json!({}))
+                }
+                other => panic!("unexpected {other:?}"),
+            }
+        });
+        let options = ProviderOptions {
+            preset: Some("openai".into()),
+            models: vec!["m".into()],
+            price_in: Some("1".into()),
+            price_out: Some("2".into()),
+            ..Default::default()
+        };
+        let added = client(&server.url)
+            .add_provider(&plan(&options, &openai_env).unwrap())
+            .unwrap();
+        assert_eq!(added["models"][0]["model"], "openai/m");
+        let state = state.lock().unwrap();
+        assert!(state.live);
+        assert_eq!(state.cost, state.price);
     }
 
     #[test]

@@ -107,7 +107,15 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 			"TOKEVO_GATEWAY_MCP_PUBLIC_URL":       cfg.PublicURL,
 		}
 	case Core:
+		// Versioned prices need the Discovery inbox: core refuses the other
+		// combination. An operator may set both to switch either way.
+		priceSource, syncMode := "legacy", "legacy"
+		if sec.VersionedPrices {
+			priceSource, syncMode = "offerings", "inbox"
+		}
 		return map[string]string{
+			"TOKEVO_CORE_PRICE_SOURCE":                        priceSource,
+			"TOKEVO_CORE_CATALOG_SYNC_MODE":                   syncMode,
 			"TOKEVO_CORE_HTTP_HOST":                           "127.0.0.1",
 			"TOKEVO_CORE_HTTP_PORT":                           fmt.Sprint(CorePort),
 			"TOKEVO_CORE_METRICS_PORT":                        fmt.Sprint(CoreMetricsPort),

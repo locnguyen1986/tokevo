@@ -1016,6 +1016,55 @@ func TestTheDatabaseCheckRunsUnderTheLockOnlyBeforeGenerating(t *testing.T) {
 	}
 }
 
+// A new install begins on versioned prices and stays there. One whose lite.env
+// predates them keeps the legacy source, unless its operator sets both.
+func TestOnlyANewInstallBeginsOnVersionedPrices(t *testing.T) {
+	cfg := testConfig(t, nil)
+	core := func(sec Secrets, parent ...string) [2]string {
+		vars, _ := Environ(Core, cfg, sec, parent)
+		var got [2]string
+		for _, kv := range vars {
+			if v, ok := strings.CutPrefix(kv, "TOKEVO_CORE_PRICE_SOURCE="); ok {
+				got[0] = v
+			}
+			if v, ok := strings.CutPrefix(kv, "TOKEVO_CORE_CATALOG_SYNC_MODE="); ok {
+				got[1] = v
+			}
+		}
+		return got
+	}
+	path := filepath.Join(t.TempDir(), "secrets", "lite.env")
+	for _, start := range []string{"first", "second"} {
+		sec, err := loadSecretsFresh(path, env(nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := core(sec); got != [2]string{"offerings", "inbox"} {
+			t.Errorf("%s start of a new install: %v", start, got)
+		}
+	}
+
+	stored, err := readEnvFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(stored, versionedPricesKey)
+	if err := writeEnvFile(path, stored); err != nil {
+		t.Fatal(err)
+	}
+	sec, err := loadSecretsFresh(path, env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := core(sec); got != [2]string{"legacy", "legacy"} {
+		t.Errorf("an older install: %v", got)
+	}
+	got := core(sec, "TOKEVO_CORE_PRICE_SOURCE=offerings", "TOKEVO_CORE_CATALOG_SYNC_MODE=inbox")
+	if got != [2]string{"offerings", "inbox"} {
+		t.Errorf("an older install its operator switched: %v", got)
+	}
+}
+
 func TestStaticFilesCannotEscapeThroughSymlinks(t *testing.T) {
 	outside := t.TempDir()
 	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("SECRET"), 0o600); err != nil {

@@ -1938,6 +1938,11 @@ definitions:
         type: array
       id:
         type: string
+      internal_id:
+        description: |-
+          InternalID is the provider_id the model catalog routes
+          (/v1/admin/models/manage) take and return.
+        type: integer
       metadata:
         additionalProperties:
           type: string

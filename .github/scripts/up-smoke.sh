@@ -44,6 +44,9 @@ curl -fsS "$base/llms.txt" | grep -q '^# Tokevo'
 curl -fsS "$base/" | grep -qi '<title>[^<]*tokevo'
 curl -fsS "$(jq -r .console_url "$work/first.json")/" | grep -qi '<title>[^<]*tokevo'
 "$cli" admin provider list | jq -e 'length > 0' >/dev/null
+grep -q '^TOKEVO_LITE_VERSIONED_PRICES=true$' "$TOKEVO_LITE_HOME/data/secrets/lite.env"
+"$cli" admin api GET /v1/admin/models/manage/models |
+  jq -e '.data | length > 0 and all(.lifecycle == "live" and .default_sell_price != null)' >/dev/null
 
 "$cli" up --json >"$work/again.json"
 jq -e --arg key "$key" '.ok and (.started | not) and .api_key == $key' "$work/again.json" >/dev/null

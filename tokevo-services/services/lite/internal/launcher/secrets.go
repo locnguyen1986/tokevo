@@ -31,7 +31,19 @@ type Secrets struct {
 	DelegationPrivateKey string // gateway: Ed25519, base64 of 64 bytes
 	PoolEncryptionKey    string // core: Claude Pool / capture destinations
 	GuardrailsCloak      string // core: guardrail cloak keys
+
+	// VersionedPrices reports that this install charges and routes from the
+	// versioned offering prices. It is no secret, but it is decided with them
+	// (see versionedPricesKey).
+	VersionedPrices bool
 }
+
+// versionedPricesKey marks, in lite.env, an install that began on versioned
+// prices. It is written only with keys generated for a database confirmed new:
+// an older install may serve models with no price version, and core refuses to
+// start on versioned prices then, so it stays as it is until its operator
+// switches.
+const versionedPricesKey = "TOKEVO_LITE_VERSIONED_PRICES"
 
 // secretSpec ties each field to its file/env name and generator.
 type secretSpec struct {
@@ -225,6 +237,7 @@ func loadSecrets(path string, getenv func(string) string, generate bool, freshDa
 		if err := freshDatabase(); err != nil {
 			return Secrets{}, false, err
 		}
+		stored[versionedPricesKey] = "true"
 	}
 	var s Secrets
 	changed := false
@@ -250,6 +263,7 @@ func loadSecrets(path string, getenv func(string) string, generate bool, freshDa
 	if err := s.validate(); err != nil {
 		return Secrets{}, false, err
 	}
+	s.VersionedPrices = stored[versionedPricesKey] == "true"
 	// A fresh install always publishes the file, even with every secret
 	// supplied externally and nothing generated (only the header is
 	// written): its existence is what marks the install as initialized, so

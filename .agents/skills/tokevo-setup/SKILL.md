@@ -34,7 +34,7 @@ tokevo admin provider add --preset openai --models <id> --price-in <usd per 1M> 
 tokevo admin provider add --base-url http://localhost:11434/v1 --models <id> --price-in 0 --price-out 0
 ```
 
-Presets: `openai`, `anthropic`, `openrouter`, `compatible`. Leave the prices out when the provider lists its own (OpenRouter does); otherwise take them from the provider's pricing page. Never guess a price: it becomes the cost the user sees.
+Presets: `openai`, `anthropic`, `openrouter`, `compatible`. Leave the prices out when the provider lists its own (OpenRouter does); otherwise take them from the provider's pricing page. Never guess a price: it becomes the cost the user sees. The command also publishes the models; a provider added in the console leaves them in Models > Discovery until someone does.
 
 ## Anything else
 

@@ -44,6 +44,9 @@ dialect. An unknown value runs as `legacy` and is logged. It is read at
 startup, so a change needs a restart; the console's settings show it
 read-only. See [the price source](models.md#price-source-price_source).
 
+A new Tokevo Lite install starts on `inbox` and `offerings`; see
+[Launcher configuration](../../../docs/deployment.md#launcher-configuration).
+
 Related references:
 
 - [Docker Compose and infrastructure](infra.md)

@@ -871,7 +871,31 @@ class Onboarder:
     def manage(self, method: str, path: str, body: Any = None) -> Response:
         return self.need(self.call(method, "/v1/admin/models/manage" + path, body), f"catalog {method} {path}")
 
+    def publish_discovered(self, provider_id: str, wanted: list[str], prices: dict[str, tuple[str, str]], reason: str) -> None:
+        """An install that syncs into the Discovery inbox serves nothing new until it is published:
+        put each chosen model with no offering yet into the catalog, unpublished.
+        price_and_activate then prices it and makes it live."""
+        rows = self.items(self.need(self.call("GET", "/v1/admin/models/provider-models"), "provider model list"))
+        offered = {r.get("provider_original_model_id") for r in rows if r.get("provider_id") == provider_id}
+        new = [m for m in wanted if m not in offered]
+        if not new:
+            return
+        providers = self.items(self.need(self.call("GET", "/v1/admin/providers"), "provider list"), "providers")
+        internal = next((p.get("internal_id") for p in providers if p.get("id") == provider_id), None)
+        inbox = {d["upstream_model_id"]: d for d in self.items(self.manage("GET", f"/discovery?view=new&provider_id={internal}"))}
+        for model in [m for m in new if m in inbox]:
+            found = inbox[model]
+            public = found.get("suggested_model_public_id") or model
+            listing = self.items(self.manage("GET", "/models?" + urllib.parse.urlencode({"q": public})))
+            entry = next((m for m in listing if m.get("public_id") == public), None)
+            if entry is None:
+                entry = self.manage("POST", "/models", {"public_id": public, "discovered_model_id": found["id"],
+                                                        "default_price": price_lines(*prices[model]), "reason": reason}).json
+            self.manage("POST", f"/models/{entry['id']}/offerings",
+                        {"discovered_model_id": found["id"], "active": False, "reason": reason})
+
     def price_and_activate(self, provider_id: str, wanted: list[str], prices: dict[str, tuple[str, str]], reason: str) -> list[dict]:
+        self.publish_discovered(provider_id, wanted, prices, reason)
         rows_resp = self.need(self.call("GET", "/v1/admin/models/provider-models"), "provider model list")
         rows = [r for r in self.items(rows_resp) if r.get("provider_id") == provider_id and r.get("provider_original_model_id") in wanted]
         by_orig = {r["provider_original_model_id"]: r for r in rows}
@@ -910,8 +934,21 @@ class Onboarder:
             else:
                 self.manage("POST", f"/models/{mdl['id']}/prices", {"offering_id": off["id"], "price": target, "reason": reason})
                 state = "ok"
+            # What the provider charges: the given price, unless the provider
+            # reported its own or an administrator set one. Read after pricing: on
+            # an install without versioned prices the cost follows the price.
+            fresh = (self.manage("GET", f"/models/{mdl['id']}").json) or {}
+            cost = next((o.get("cost") for o in fresh.get("offerings", []) if o.get("id") == off["id"]), None) or {}
+            before = price_units(row.get("pricing"))
+            uncosted = not cost.get("price") and not off.get("active")
+            follows = cost.get("source") != "synced" and before and price_units(cost.get("price")) == before != price_units(target)
+            if uncosted or follows:
+                self.manage("POST", f"/offerings/{off['id']}/costs", {"price": target, "reason": reason})
             if not off.get("active"):
                 self.manage("PATCH", f"/offerings/{off['id']}", {"active": True, "reason": reason})
+                state = "ok"
+            if mdl.get("lifecycle", "live") != "live":
+                self.manage("POST", f"/models/{mdl['id']}/lifecycle", {"to": "live", "reason": reason})
                 state = "ok"
             if price_units(billing_price()) != price_units(target):
                 raise OnboardError(f"{public} has no billing price after pricing it",

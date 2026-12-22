@@ -195,6 +195,19 @@ class OnboardFlowTest(unittest.TestCase):
         self.assertIn("[skip]  provider", text2)
         self.assertEqual(len(gw.keys), 1)
 
+    def test_versioned_prices_publish_from_the_discovery_inbox(self):
+        gw = FakeGateway(inbox=True)
+        tmp = Path(tempfile.mkdtemp())
+        rc, _, _, _ = self.run_flow(["--preset", "demo", "--yes"], gw, tmp=tmp)
+        self.assertEqual(rc, 0)
+        self.assertEqual(gw.lifecycle[1], "live")
+        self.assertTrue(gw.active[1])
+        self.assertEqual(gw.costs[1], gw.prices[1])
+        self.assertEqual(gw.discovered, [])
+        gw.log.clear()
+        rc, _, _, _ = self.run_flow(["--preset", "demo", "--yes"], gw, tmp=tmp)
+        self.assertEqual((rc, gw.posts()), (0, []))
+
     def test_credentials_file_permissions(self):
         gw = FakeGateway()
         rc, ob, _, tmp = self.run_flow(["--preset", "demo", "--yes"], gw)

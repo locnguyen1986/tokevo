@@ -247,6 +247,16 @@ mode, and every setting that must agree between services or with bootstrap: the 
 and the gateway's trusted proxies. Operator values for these are ignored with a warning; supply the
 secrets through their `TOKEVO_LITE_*` names instead.
 
+A new install runs on versioned prices: core's `TOKEVO_CORE_PRICE_SOURCE=offerings` with
+`TOKEVO_CORE_CATALOG_SYNC_MODE=inbox`, described in the
+[model reference](../tokevo-services/docs/reference/models.md#price-source-price_source). The first
+boot records this in `lite.env` as `TOKEVO_LITE_VERSIONED_PRICES=true`. A provider added in the
+console then lists its models under Models > Discovery, and serves one once you give it a price and
+publish it; `tokevo admin provider add` and `make onboard` do that for the models you name. An
+install without that line, because it is older or was started with every secret supplied externally,
+stays on `legacy` for both. To switch it, price every model it serves, set both variables and
+restart; core refuses to start and names the models if one has no price. Remove both to go back.
+
 First boot generates the signing and encryption secrets into `/data/secrets/lite.env` (mode
 0600), holding a kernel lock on `lite.env.lock` so concurrent starts agree on one set. The secrets
 directory must resolve inside the data directory, and `lite.env` and its lock must be regular files,
