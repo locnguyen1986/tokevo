@@ -26,6 +26,19 @@ for (const list of document.querySelectorAll('[role="tablist"]')) {
   });
 }
 
+// People: selecting one opens their week and closes the others.
+const people = [...document.querySelectorAll(".who-btn")];
+for (const button of people) {
+  button.addEventListener("click", () => {
+    const open = button.getAttribute("aria-expanded") !== "true";
+    for (const b of people) {
+      const on = open && b === button;
+      b.setAttribute("aria-expanded", String(on));
+      document.getElementById(b.getAttribute("aria-controls")).hidden = !on;
+    }
+  });
+}
+
 // Requests: the selection moves by itself until someone picks a row or pauses motion.
 const rows = [...document.querySelectorAll("[data-i]")];
 const pause = document.getElementById("pause");
