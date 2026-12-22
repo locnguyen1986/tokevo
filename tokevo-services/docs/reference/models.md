@@ -1283,7 +1283,9 @@ transcription and realtime) for 7 days, reading every stage and result:
 - the preflight log clean.
 
 Then set `CATALOG_SYNC_MODE=inbox` → `offerings` on staging → the same on
-production. Rollback is `PRICE_SOURCE=legacy` and a restart. This applies to an
+production. Rollback is `PRICE_SOURCE=legacy` and a restart. The staging profile
+(`configenv/environments/stag/core.json`) is set to `shadow`; development and
+production are on `legacy`. This applies to an
 install that charges money. Tokevo Lite never does, so a new Lite install starts
 on `offerings` with `inbox`.
 
