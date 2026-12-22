@@ -33,15 +33,15 @@
     "tailwind-merge": "catalog:"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
+    "@biomejs/biome": "^2.6.11",
     "@tokevo/ui": "workspace:*",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
-    "jsdom": "^31.0.1",
-    "lucide-react": "^1.81.0",
+    "jsdom": "^31.3.0",
+    "lucide-react": "^1.92.0",
     "react": "catalog:",
     "react-dom": "catalog:",
     "recharts": "^2.15.4",
