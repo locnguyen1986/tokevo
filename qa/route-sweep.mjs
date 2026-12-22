@@ -39,7 +39,7 @@ fs.mkdirSync(OUT, { recursive: true });
 // Kept by hand: mirror tokevo-web/src/routes (TanStack file routes) and
 // tokevo-admin/src/routes when a page is added, or the sweep silently skips it.
 const WEB_ROUTES = [
-  '/', '/login', '/cli', '/profile', '/leaderboard', '/analytics',
+  '/', '/login', '/setup', '/cli', '/profile', '/leaderboard', '/analytics',
   '/organization-usage', '/organizations/create', '/design-system',
   '/account', '/account/api-keys', '/account/preferences',
   '/settings', '/settings/api-keys', '/settings/billing', '/settings/usage', '/settings/economics',

@@ -94,7 +94,7 @@ test('failed switching preserves ownership and retries the existing organization
   await expect(retry).toHaveAccessibleDescription(/Organization created; switching is still pending/);
   state.switchError = false;
   await retry.click();
-  await expect(page).toHaveURL('http://127.0.0.1:3127/');
+  await expect(page).toHaveURL('http://127.0.0.1:3127/setup');
   expect(state.creations).toEqual([{ name: 'New Studio' }]);
   expect(state.switches).toEqual([99, 99]);
 });

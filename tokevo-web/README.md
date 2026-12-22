@@ -1,6 +1,6 @@
 # tokevo-web
 
-The customer web app (`@tokevo/web`): React 19, TypeScript, Vite, TanStack Router, Zustand and Tailwind CSS 4, built on the shared `@tokevo/ui` and `@tokevo/analytics` packages. It covers sign-in, organizations and teams, API keys, budgets and limits, usage analytics, Insights, providers, guardrails, billing and credits, and the CLI setup guide.
+The customer web app (`@tokevo/web`): React 19, TypeScript, Vite, TanStack Router, Zustand and Tailwind CSS 4, built on the shared `@tokevo/ui` and `@tokevo/analytics` packages. It covers sign-in, the setup page (`/setup`), organizations and teams, API keys, budgets and limits, usage analytics, Insights, providers, guardrails, billing and credits, and the CLI setup guide.
 
 ## Run it
 
