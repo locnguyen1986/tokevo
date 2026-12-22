@@ -27,7 +27,7 @@ Without options the provider is a demo that returns synthetic text. Say so when 
 
 ## Add a real provider
 
-Keys come from the environment, never from an argument:
+People can do this on the setup page, `<base_url>/setup`. From a terminal, keys come from the environment, never from an argument:
 
 ```bash
 tokevo admin provider add --preset openai --models <id> --price-in <usd per 1M> --price-out <usd per 1M>

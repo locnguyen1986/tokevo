@@ -34,7 +34,7 @@ function CreateOrganizationPage() {
       }
       // The server asserts the new context before a full reload invalidates
       // every scoped cache. Retrying this step never creates another org.
-      await switchOrganization(id, { retryOnPendingMembership: true });
+      await switchOrganization(id, { retryOnPendingMembership: true, returnTo: "/setup" });
     } catch (err) {
       setError(id !== null ? "Organization created; switching is still pending. Retry switching to continue." : err instanceof Error ? err.message : "Could not create organization. Try again.");
     } finally { setPending(false); }
@@ -64,7 +64,7 @@ function CreateOrganizationPage() {
               </h1>
               <CardDescription className="text-sm leading-relaxed sm:text-base">
                 {createdId !== null
-                  ? "Once switching succeeds, you’ll land on your new organization’s Home page."
+                  ? "Once switching succeeds, you’ll continue with models, tools and invitations."
                   : "Bring your team, API access, and shared credit together in one place."}
               </CardDescription>
             </div>

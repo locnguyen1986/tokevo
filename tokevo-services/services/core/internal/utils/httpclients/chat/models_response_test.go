@@ -52,3 +52,13 @@ func TestModelsResponse_EmptyAndUnknownShapesStayEmpty(t *testing.T) {
 		}
 	}
 }
+
+func TestModelsResponseAcceptsABareArray(t *testing.T) {
+	var got ModelsResponse
+	if err := json.Unmarshal([]byte(` [{"id":"a/b","display_name":"B"},{"id":"c"}]`), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Object != "list" || len(got.Data) != 2 || got.Data[0].ID != "a/b" || got.Data[0].DisplayName != "B" || got.Data[1].ID != "c" {
+		t.Fatalf("got %+v", got)
+	}
+}

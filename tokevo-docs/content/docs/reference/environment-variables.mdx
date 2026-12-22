@@ -187,6 +187,7 @@ Core refuses to start if `JWT_SIGNING_SECRET` or `KEYCLOAK_BASE_URL` is set, sin
 |----------|---------|-------------|
 | `MODEL_SYNC_ENABLED` | `true` | Periodically sync provider model lists |
 | `MODEL_SYNC_INTERVAL_MINUTES` | `60` | Sync interval |
+| `REFERENCE_PRICES_URL` | `https://openrouter.ai/api/v1/models` | Public price list used to suggest prices while an administrator adds a provider that reports none. HTTPS, or HTTP on loopback. `off` turns suggestions off |
 | `MODEL_PROVIDER_SECRET` | `dev-only-model-provider-secret` | Encryption secret for stored provider credentials. Change this in production. |
 | `REMOTE_LLM_ENABLED` | `false` | Register a provider from environment variables at boot |
 | `REMOTE_LLM_PROVIDER_URL` | — | Base URL for that provider |

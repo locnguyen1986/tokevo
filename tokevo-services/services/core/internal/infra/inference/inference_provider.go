@@ -40,6 +40,7 @@ type InferenceProvider struct {
 	streamTimeout        time.Duration
 	router               domainmodel.EndpointRouter
 	providerAPIKeyClient *auth.ProviderAPIKeyClient
+	referencePrices      *referencePriceList
 }
 
 func NewInferenceProvider(cfg *config.Config) *InferenceProvider {
@@ -67,6 +68,7 @@ func NewInferenceProvider(cfg *config.Config) *InferenceProvider {
 		earlyCommit:          runtimeStreamEarlyCommit,
 		router:               router.NewRoundRobinRouter(),
 		providerAPIKeyClient: auth.NewProviderAPIKeyClient(cfg),
+		referencePrices:      newReferencePriceList(cfg),
 	}
 }
 
@@ -89,12 +91,7 @@ func (ip *InferenceProvider) ListModels(ctx context.Context, provider *domainmod
 		return nil, err
 	}
 
-	resp, err := modelClient.ListModels(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	return resp.Data, nil
+	return listWithManualModels(ctx, modelClient, provider)
 }
 
 func (ip *InferenceProvider) ListModelsWithAPIKey(ctx context.Context, provider *domainmodel.Provider, apiKey string) ([]chatclient.Model, error) {
@@ -104,12 +101,23 @@ func (ip *InferenceProvider) ListModelsWithAPIKey(ctx context.Context, provider 
 	}
 
 	modelClient := chatclient.NewChatModelClient(client, provider.DisplayName, selectedURL)
-	resp, err := modelClient.ListModels(ctx)
-	if err != nil {
-		return nil, err
-	}
+	return listWithManualModels(ctx, modelClient, provider)
+}
 
-	return resp.Data, nil
+// listWithManualModels is the provider's own model list plus the ids an
+// administrator typed for it (domainmodel.ManualModelIDs). Typed ids replace
+// the list only when the provider answers that it has none; a refused key or a
+// failed call stays an error, so it can never read as a shorter list.
+func listWithManualModels(ctx context.Context, client *chatclient.ChatModelClient, provider *domainmodel.Provider) ([]chatclient.Model, error) {
+	manual := domainmodel.ManualModelIDs(provider)
+	resp, err := client.ListModels(ctx)
+	if err != nil {
+		if len(manual) == 0 || !errors.Is(err, chatclient.ErrModelListUnsupported) {
+			return nil, err
+		}
+		return domainmodel.WithManualModels(nil, manual), nil
+	}
+	return domainmodel.WithManualModels(resp.Data, manual), nil
 }
 
 func (ip *InferenceProvider) createRestyClient(ctx context.Context, provider *domainmodel.Provider) (*resty.Client, string, error) {

@@ -5,11 +5,11 @@ const items = (permissions: string[]) => visibleSections({ permissions: new Set(
 const group = (permissions: string[], id: string) => visibleSections({ permissions: new Set(permissions) }).find((s) => s.id === id)?.items ?? [];
 describe("customer navigation authority", () => {
   it("keeps personal work available while permissions load", () => {
-    expect(items([]).map((i) => i.title)).toEqual(["Home", "Analytics", "Agents", "Budgets & limits", "Setup guide", "Documentation"]);
+    expect(items([]).map((i) => i.title)).toEqual(["Home", "Analytics", "Agents", "Budgets & limits", "Set up your team", "Setup guide", "Documentation"]);
   });
   it("puts Documentation under the Setup guide, as a link out of the app", () => {
     const help = group([], "help");
-    expect(help.map((i) => i.title)).toEqual(["Setup guide", "Documentation"]);
+    expect(help.map((i) => i.title)).toEqual(["Set up your team", "Setup guide", "Documentation"]);
     expect(help.find((i) => i.id === "docs")).toMatchObject({ href: "/docs", external: true });
     expect(help.find((i) => i.id === "setup")?.external).toBeUndefined();
   });
@@ -25,7 +25,7 @@ describe("customer navigation authority", () => {
   it("shows Insights and Activities only to an organization administrator of an organization that switched it on", () => {
     const perms = new Set(["org.admin", "org.usage_limits.manage"]);
     const on = visibleSections({ permissions: perms, features: { insights: true } }).flatMap((s) => s.items);
-    expect(on.map((i) => i.title)).toEqual(["Home", "Analytics", "Insights", "Activities", "Agents", "Budgets & limits", "Settings", "Setup guide", "Documentation"]);
+    expect(on.map((i) => i.title)).toEqual(["Home", "Analytics", "Insights", "Activities", "Agents", "Budgets & limits", "Settings", "Set up your team", "Setup guide", "Documentation"]);
     expect(on.find((i) => i.id === "insights")?.href).toBe("/insights");
     // Activities is the sessions list of the same surface, behind the same gate.
     expect(on.find((i) => i.id === "activities")?.href).toBe("/activities");

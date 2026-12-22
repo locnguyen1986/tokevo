@@ -353,9 +353,12 @@ function SetupCard({ steps, onDismiss }: { steps: ReturnType<typeof setupSteps>;
             {steps.length - done} step{steps.length - done === 1 ? "" : "s"} left. This card goes away once they are done, or when you dismiss it.
           </p>
         </div>
-        <Button size="sm" variant="ghost" onClick={onDismiss}>
-          Dismiss
-        </Button>
+        <div className="flex gap-1">
+          <Button size="sm" variant="outline" asChild><Link to="/setup">Open setup</Link></Button>
+          <Button size="sm" variant="ghost" onClick={onDismiss}>
+            Dismiss
+          </Button>
+        </div>
       </div></CardHeader>
       <CardContent className="space-y-3">
         <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">

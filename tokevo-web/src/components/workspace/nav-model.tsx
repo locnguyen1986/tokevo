@@ -16,6 +16,7 @@ import {
   UserCircle,
   Users,
   type LucideIcon,
+  Rocket,
 } from "lucide-react";
 import type { WorkspaceBreadcrumb } from "@tokevo/ui";
 import { PlatformPermissions } from "@/stores/platform-rbac-store";
@@ -128,6 +129,7 @@ export const navSections: NavSection[] = [{
   ],
 }, {
   id: "help", label: "Help", items: [
+    { id: "team-setup", title: "Set up your team", href: "/setup", icon: Rocket, hint: "Models, tools and invitations on one page", keywords: ["onboarding", "start", "provider", "invite", "connect"] },
     { id: "setup", title: "Setup guide", href: "/cli", icon: Terminal, hint: "Connect an application or coding tool", keywords: ["install", "sdk", "curl", "cli"] },
     { id: "docs", title: "Documentation", href: "/docs", icon: BookOpen, hint: "Guides and reference, in a new tab", keywords: ["docs", "help", "guide", "reference"], external: true },
   ],

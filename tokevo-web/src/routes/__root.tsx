@@ -159,6 +159,7 @@ function RootLayout() {
       "/mcp",
       "/people",
       "/settings",
+      "/setup",
       "/usage",
       "/organizations",
     ];
@@ -370,7 +371,7 @@ function RootLayout() {
           </div>
         )}
 
-        {isAuthenticated && hasAccess === true && !setupBypass && !location.pathname.startsWith("/auth") && location.pathname !== "/login" && <OrganizationWelcome key={accessIdentity} />}
+        {isAuthenticated && hasAccess === true && !setupBypass && location.pathname !== "/setup" && !location.pathname.startsWith("/auth") && location.pathname !== "/login" && <OrganizationWelcome key={accessIdentity} />}
 
         {/* Login Modal */}
         <Dialog

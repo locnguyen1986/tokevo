@@ -123,3 +123,33 @@ func TestBootstrapReportsOldAuthRefusalAsUnavailable(t *testing.T) {
 		t.Fatal("a transport failure must surface so the handler can report unavailable")
 	}
 }
+
+// A pending setup hurries both loops it waits for; a finished one hurries nobody.
+func TestBootstrapHurriesAPendingSetup(t *testing.T) {
+	synced := 0
+	requester := &fakeRequester{}
+	svc := NewBootstrapService(true, &fakeLister{}, requester, testLogger()).WithSyncDispatch(func() { synced++ })
+	hinted := func() bool {
+		select {
+		case <-svc.Waiting():
+			return true
+		default:
+			return false
+		}
+	}
+	for range 3 { // unread hints merge and never block the request
+		if _, err := svc.EnsurePersonalOrg(context.Background(), 7); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !hinted() || hinted() || synced != 3 {
+		t.Fatalf("a pending setup must leave exactly one hint and ask for a sync each time (synced %d)", synced)
+	}
+	requester.byUser[7] = Intent{ID: "x", OwnerUserID: 7, State: StateFailed}
+	if _, err := svc.EnsurePersonalOrg(context.Background(), 7); err != nil {
+		t.Fatal(err)
+	}
+	if hinted() || synced != 3 {
+		t.Fatal("a setup that is not pending must not wake the driver")
+	}
+}

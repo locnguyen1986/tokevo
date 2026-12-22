@@ -165,3 +165,41 @@ func TestJobIntervalFallsBackToADefault(t *testing.T) {
 		t.Errorf("interval = %s, too coarse for a 15-minute provisioning deadline", job.interval)
 	}
 }
+
+// listCounter reports every cycle: the driver lists intents first.
+type listCounter struct{ cycles chan struct{} }
+
+func (l listCounter) EnsureIntentForUser(context.Context, uint) (orgprovisioning.Intent, error) {
+	return orgprovisioning.Intent{}, nil
+}
+
+func (l listCounter) List(_ context.Context, state orgprovisioning.State, _ int) ([]orgprovisioning.Intent, error) {
+	if state == orgprovisioning.StateRequested {
+		l.cycles <- struct{}{}
+	}
+	return nil, nil
+}
+
+func (l listCounter) Transition(context.Context, string, orgprovisioning.TransitionRequest) (orgprovisioning.Intent, error) {
+	return orgprovisioning.Intent{}, nil
+}
+
+// With an hour-long tick, only the wake can run a second cycle in the bound.
+func TestOrgProvisioningDriverJobRunsWhenSomeoneWaits(t *testing.T) {
+	client := listCounter{cycles: make(chan struct{}, 8)}
+	wake := make(chan struct{}, 1)
+	job := NewOrgProvisioningDriverJob(orgprovisioning.NewDriver(client, stubProvisioner{}, nil, nil, 1, testJobLogger()), true, time.Hour, testJobLogger()).WithWake(wake)
+	job.Start()
+	defer job.Stop()
+
+	for _, when := range []string{"at startup", "after the wake"} {
+		select {
+		case <-client.cycles:
+		case <-time.After(30 * time.Second):
+			t.Fatalf("no cycle %s within 30s", when)
+		}
+		if when == "at startup" {
+			wake <- struct{}{}
+		}
+	}
+}

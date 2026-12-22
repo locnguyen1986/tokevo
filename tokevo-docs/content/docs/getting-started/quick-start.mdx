@@ -5,6 +5,49 @@ description: Choose an organization, create a key, connect your application and 
 
 Use your operator's customer-app URL. For a local installation, first follow [Installation](/self-hosting/installation). The app's **Setup guide** supplies the API endpoint for that deployment; the customer-app URL and API URL are different.
 
+## Start on the setup page
+
+After your first sign-in, Tokevo opens **Set up your team**. Everything needed to start is on that one page, and it stays available under **Help > Set up your team**:
+
+| Step | Who sees it |
+|---|---|
+| **Name your team.** Skip it if you work alone. | Personal accounts |
+| **Add your models.** Choose a provider, paste its key, tick models and check their prices. | Platform administrators |
+| **Connect a tool.** One command installs the CLI, signs you in and opens Claude Code, Codex or OpenCode. **Your own code** creates a key; **Let an agent do it** gives you a prompt to paste. | Everyone |
+| **Invite your people.** Paste email addresses and choose a monthly limit for each person. | Organization administrators |
+
+<DocScreenshot
+  src="/docs/images/guides/set-up-team.jpg"
+  alt="The setup page with two models found, their input and output prices filled in, and a panel waiting for the first request."
+  width={1280}
+  height={860}
+  caption="Checking prices before saving. The team, models and prices are examples."
+/>
+
+The panel beside the steps waits for your first request and then shows its model, tokens and cost. If a request arrives but fails, the panel says so. An invited colleague sees the ready models and the tool to connect, nothing else.
+
+### Models and prices
+
+Tokevo counts spending and limits with the prices saved here, so a model needs one before it can be used. Prices are US dollars per 1 million tokens, with at most three decimals. Enter `0` for a model on your own hardware.
+
+- **Provider's price** came from the provider itself, as with OpenRouter.
+- **Public list price** is a suggestion for providers that do not report prices, such as OpenAI and Anthropic. Compare it with what you pay.
+- **Current price** is what a model you already use costs now. Saving again does not change it unless you edit it.
+
+When no price for cached input is known, cached input counts at the input price rather than as free.
+
+### Advanced
+
+Turn on **Advanced** for a provider that is not on the first screen:
+
+- **Provider** and **API address**: Google Gemini, Mistral, Groq, DeepSeek, xAI, Together AI, DeepInfra, Perplexity, or **Something else** for any OpenAI-compatible or Anthropic-compatible address the Tokevo server can reach.
+- **Upstream headers** the provider asks for, such as a workspace ID.
+- **Model IDs** for a provider that cannot list its models. Tokevo then cannot check the key until the first request.
+
+If you are not a platform administrator and no model is ready, ask the person who runs your Tokevo server. An organization that uses [its own provider keys](/getting-started/bring-your-own-key) adds them under **Providers**.
+
+The rest of this page does the same by hand, for any client.
+
 <QuickStartPath />
 
 ## 1. Sign in and choose an organization

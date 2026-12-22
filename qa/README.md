@@ -101,6 +101,8 @@ lifecycle coverage is `TestAgentsOverHTTP` with `TOKEVO_AUTH_TEST_DB_DSN` pointi
 only to a disposable Postgres database.
 Creation checks cover the customer journey heading, accessible validation and service
 errors, and retrying a failed switch without creating a duplicate organization.
+`insights/setup.spec.ts` covers the setup page: priced and unpriced models, advanced
+providers, invitations with a monthly limit, the member view and the first sign-in.
 `insights/budgets-acceptance.spec.ts` checks rolling team-budget remaining/exhausted
 states and refuses mismatched-organization or failed-refresh data.
 

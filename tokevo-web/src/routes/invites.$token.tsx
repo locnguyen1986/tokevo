@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@tokevo/ui";
 import { useAuth } from "@/stores/auth-store";
 import { inviteService, type InvitePreview, type InviteAcceptance } from "@/services/invite-service";
-import { organizationService } from "@/services/organization-service";
+import { useOrganizationStore } from "@/stores/organization-store";
 import { organizationRoleHelp, organizationRoleLabels } from "@/components/admin/people-model";
 
 export const Route = createFileRoute("/invites/$token")({ component: AcceptInvitePage });
@@ -50,8 +50,10 @@ function Invitation({ token }: { token: string }) {
     if (!preview) return;
     setBusy(true); setError(null);
     try {
-      await organizationService.setActive(preview.organization_id);
-      if (alive.current) window.location.assign("/");
+      const { activeOrganizationId, switchOrganization } = useOrganizationStore.getState();
+      if (activeOrganizationId === preview.organization_id) window.location.assign("/setup");
+      // A membership accepted a moment ago takes a few seconds to arrive everywhere.
+      else await switchOrganization(preview.organization_id, { retryOnPendingMembership: true, returnTo: "/setup" });
     } catch (error) {
       if (alive.current) setError(`Could not switch organizations. New memberships may take a few seconds to become available. Retry Open organization. ${error instanceof Error ? error.message : ""}`);
     } finally { if (alive.current) setBusy(false); }

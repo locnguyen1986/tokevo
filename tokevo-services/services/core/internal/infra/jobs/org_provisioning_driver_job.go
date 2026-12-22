@@ -30,6 +30,9 @@ type OrgProvisioningDriverJob struct {
 	log      zerolog.Logger
 	stop     chan struct{}
 	stopOnce sync.Once
+	// wake drives a cycle between ticks while a user waits for one; nil
+	// never fires.
+	wake <-chan struct{}
 	// panics counts recovered cycle panics for the lifetime of the process.
 	// See drive/recoverCycle: a recovered panic must be COUNTED as well as
 	// logged, so "this loop is crash-looping on one poisoned intent" is a
@@ -52,6 +55,15 @@ func NewOrgProvisioningDriverJob(driver *orgprovisioning.Driver, enabled bool, i
 		log:      log.With().Str("component", "org-provisioning-driver-job").Logger(),
 		stop:     make(chan struct{}),
 	}
+}
+
+// WithWake makes the loop also run a cycle whenever wake fires, so a person
+// signing in for the first time does not wait out several ticks.
+func (j *OrgProvisioningDriverJob) WithWake(wake <-chan struct{}) *OrgProvisioningDriverJob {
+	if j != nil {
+		j.wake = wake
+	}
+	return j
 }
 
 // Start kicks off the drive loop, unless the feature is off or the driver is
@@ -101,6 +113,8 @@ func (j *OrgProvisioningDriverJob) run() {
 	for {
 		select {
 		case <-ticker.C:
+			j.drive()
+		case <-j.wake:
 			j.drive()
 		case <-j.stop:
 			return

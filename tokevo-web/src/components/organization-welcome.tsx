@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@tokevo/ui";
 import { useAuth } from "@/stores/auth-store";
 import { useOrganizationStore } from "@/stores/organization-store";
 import { useBillingEnabled } from "@/stores/deployment-store";
+import { hasStarted } from "@/components/setup/use-latest-request";
 
 export function OrganizationWelcome() {
   const { organizations, activeOrganizationId, switchOrganization, isSwitching } = useOrganizationStore();
@@ -12,6 +14,15 @@ export function OrganizationWelcome() {
   const sharedCount = organizations.filter((organization) => !organization.is_personal).length;
   const personalOnly = organizations.length === 1 && organizations[0].is_personal;
   const billingEnabled = useBillingEnabled();
+  const navigate = useNavigate();
+  const onHome = useLocation({ select: (location) => location.pathname === "/" });
+
+  // Someone who has not used Tokevo yet continues from Home on the setup page.
+  // Whoever followed a link to another page stays there.
+  async function start() {
+    dismiss();
+    if (onHome && !(await hasStarted().catch(() => true))) void navigate({ to: "/setup" });
+  }
 
   async function select(organizationId: number) {
     setError(null);
@@ -39,7 +50,7 @@ export function OrganizationWelcome() {
         </Button>)}
       </div>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <Button disabled={isSwitching} onClick={dismiss}>{personalOnly ? "Get started" : "Continue with current organization"}</Button>
+      <Button disabled={isSwitching} onClick={() => void start()}>{personalOnly ? "Get started" : "Continue with current organization"}</Button>
     </DialogContent>
   </Dialog>;
 }

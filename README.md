@@ -30,8 +30,23 @@ tokevo up
 
 `tokevo up` downloads Tokevo Lite with its own PostgreSQL from the
 [latest release](https://github.com/locnguyen1986/tokevo/releases) (about 100 MB, once), starts it on localhost and
-prints a working API key. After the download that takes about a second. It starts with a demo provider that returns
-fixed text; add a real one with your key in the environment:
+prints a working API key. After the download that takes about a second.
+
+Then open `http://localhost:8080` and sign in with `admin_email` and `admin_password` from
+`~/.tokevo/lite/state.json`. The **setup page** takes you from there to a working team:
+
+1. **Name your team**, or skip it if you are alone.
+2. **Add your models.** Paste an OpenRouter, OpenAI or Anthropic key, or the address of your own server. Tokevo checks
+   it, lists the models and fills in the prices it can find, for you to confirm. **Advanced** takes any other provider,
+   a custom address, extra headers and model IDs typed by hand.
+3. **Connect a tool.** Copy one command for Claude Code, Codex or OpenCode. Your first request appears on the page with
+   its cost.
+4. **Invite people**, with a monthly limit for each.
+
+![The setup page: choosing models, checking their prices and waiting for the first request](tokevo-docs/public/images/guides/set-up-team.jpg)
+
+The page is at `/setup` and stays under **Help > Set up your team**. The same from a terminal, with your key in the
+environment:
 
 ```bash
 export OPENAI_API_KEY=...
@@ -51,7 +66,8 @@ make start ADMIN_EMAIL=you@example.com   # the first build takes several minutes
 ```
 
 `make start` writes `.env` and prints your password, starts Tokevo, registers a demo provider, creates an API
-key and proves one metered request. Add a real provider with your key in the environment:
+key and proves one metered request. Sign in at `http://localhost:8080` and continue on the setup page as above, or add a
+real provider from the terminal:
 
 ```bash
 export OPENAI_API_KEY=...

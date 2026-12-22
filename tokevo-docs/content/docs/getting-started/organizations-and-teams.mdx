@@ -9,18 +9,18 @@ An organization owns a membership directory, governance settings and a prepaid w
 
 1. Open the organization selector and choose **Create organization**. It is also available from **Ctrl+K** or **Command+K**.
 2. Enter an **Organization name** your team will recognize, then select **Create organization**.
-3. The page creates the organization and opens its Home page. You become its owner; invite members, create API keys, and configure credit and usage limits after creation.
+3. The page creates the organization and opens [Set up your team](/getting-started/quick-start#start-on-the-setup-page). You become its owner; add models, connect a tool and invite members there, or skip it and do so later.
 4. If the organization is created but opening it fails, select **Retry switch**. This opens the existing organization without creating another one.
 
 A personal account uses the same organization billing machinery. A shared organization's settings and credit are separate from a person's other workspaces.
 
 ## Invite people
 
-As an organization administrator, open **People** and choose **Invitations**. Enter the recipient's email, choose an available fixed role and optionally select teams. Review the organization and team names before sending.
+The setup page invites several people at once as members and can set a monthly limit for each. For another role or a team, open **People** as an organization administrator and choose **Invitations**. Enter the recipient's email, choose an available fixed role and optionally select teams. Review the organization and team names before sending.
 
 Email delivery requires the deployment's SMTP configuration. A failed email does not delete the invitation: inspect its delivery status and use **Retry delivery** when available. Pending invitations can have their team selection updated before acceptance. Delivery retry uses the existing invitation rather than granting access twice.
 
-The recipient signs in using the invited email, reviews the organization and teams, accepts, then opens the organization. If membership synchronization is still finishing, retry opening it. Expired, revoked or wrong-recipient links do not grant access; ask an administrator for a replacement when needed. A completed invitation does not restore memberships that were subsequently removed.
+The recipient signs in using the invited email, reviews the organization and teams, accepts, then opens the organization, which leads to the setup page. Opening it can take a few seconds while the membership is synchronized. Expired, revoked or wrong-recipient links do not grant access; ask an administrator for a replacement when needed. A completed invitation does not restore memberships that were subsequently removed.
 
 Instead of inviting everyone, you can [verify your company's email domain](/getting-started/single-sign-on) and turn on auto-join: people who sign in with a confirmed address on it join as members. You can also connect your own identity provider for that domain and require it.
 
