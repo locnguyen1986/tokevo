@@ -49,25 +49,25 @@ export function ConnectStep({ modelIds, connected, organizationId }: { modelIds:
         {TOOLS.map((option) => <Choice key={option.id} on={option.id === tool} title={option.label} onClick={() => setPicked(option.id)} />)}
       </div>
       {warning ? <p role="status" className="max-w-prose rounded-md border border-warning/50 bg-warning/10 p-3 text-sm leading-relaxed">{warning}</p> : null}
-      <div className="space-y-4 rounded-xl bg-zinc-900 p-5 text-zinc-100">
+      <div className="space-y-4 dark rounded-xl border bg-card p-5 text-card-foreground">
         {launches ? (
           <div role="group" aria-label="Operating system" className="flex gap-4 text-sm">
             {[{ on: !windows, label: "macOS or Linux", set: false }, { on: windows, label: "Windows", set: true }].map((os) => (
               <button key={os.label} type="button" aria-pressed={os.on} onClick={() => setWindows(os.set)}
-                className={`min-h-8 cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-zinc-100 ${os.on ? "font-semibold underline underline-offset-4" : "text-zinc-300 hover:text-zinc-100"}`}>
+                className={`min-h-8 cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring ${os.on ? "font-semibold underline underline-offset-4" : "text-muted-foreground hover:text-foreground"}`}>
                 {os.label}
               </button>
             ))}
           </div>
         ) : null}
-        <pre tabIndex={0} aria-label="What to paste" data-testid="setup-command" className="whitespace-pre-wrap break-words font-mono text-sm leading-relaxed outline-none [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-zinc-100">{text}</pre>
+        <pre tabIndex={0} aria-label="What to paste" data-testid="setup-command" className="whitespace-pre-wrap break-words font-mono text-sm leading-relaxed outline-none [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-ring">{text}</pre>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
           {tool === "code" && !key ? (
             <Button size="lg" disabled={!ready || creating} onClick={() => void createKey()}>
               {creating ? <Loader2 className="animate-spin" aria-hidden /> : null}Create a key
             </Button>
           ) : <CopyText key={text} text={text} disabled={!ready} />}
-          <p className="min-w-0 flex-1 basis-60 text-sm leading-relaxed text-zinc-300">{ready ? hint : "This works as soon as there is a model."}</p>
+          <p className="min-w-0 flex-1 basis-60 text-sm leading-relaxed text-muted-foreground">{ready ? hint : "This works as soon as there is a model."}</p>
         </div>
       </div>
       {problem ? <Problem>{problem}</Problem> : null}
