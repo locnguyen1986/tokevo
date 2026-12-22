@@ -44,18 +44,21 @@ type Config struct {
 	CoreDatabaseURL string
 	PublicURL       string // customer app and API, e.g. https://tokevo.example.com
 	AdminPublicURL  string // platform console, e.g. https://admin.tokevo.example.com
-	WebPort         int
-	AdminPort       int
-	DataDir         string
-	BinDir          string
-	WebRoot         string
-	AdminRoot       string
-	DocsRoot        string
-	Environment     string // dev or prod, handed to every service
-	AdminEmail      string
-	AdminPassword   string
-	AdminName       string
-	StartTimeout    time.Duration
+	// ListenHost is the address both front doors bind. Empty is every
+	// interface, which a container needs; local mode uses loopback.
+	ListenHost    string
+	WebPort       int
+	AdminPort     int
+	DataDir       string
+	BinDir        string
+	WebRoot       string
+	AdminRoot     string
+	DocsRoot      string
+	Environment   string // dev or prod, handed to every service
+	AdminEmail    string
+	AdminPassword string
+	AdminName     string
+	StartTimeout  time.Duration
 	// TrustedProxies are the peers (a TLS terminator in front of Lite) whose
 	// X-Forwarded-* headers the front door passes on. Empty by default:
 	// forwarding metadata from anyone else is replaced by what the
@@ -77,6 +80,12 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		AdminEmail:    strings.ToLower(get("TOKEVO_LITE_ADMIN_EMAIL", "")),
 		AdminPassword: getenv("TOKEVO_LITE_ADMIN_PASSWORD"),
 		AdminName:     get("TOKEVO_LITE_ADMIN_NAME", "Administrator"),
+		ListenHost:    get("TOKEVO_LITE_LISTEN_HOST", ""),
+	}
+	if cfg.ListenHost != "" {
+		if _, err := netip.ParseAddr(cfg.ListenHost); err != nil {
+			return Config{}, errors.New("TOKEVO_LITE_LISTEN_HOST must be an IP address, like 127.0.0.1 or 0.0.0.0")
+		}
 	}
 	// Paths are made absolute before anything is derived from them: the
 	// children run with BinDir as their working directory, so a relative
@@ -324,7 +333,7 @@ func port(raw string) (int, error) {
 		return 0, errors.New("must be a TCP port")
 	}
 	switch p {
-	case GatewayPort, CorePort, AuthPort, GatewayMetricsPort, CoreMetricsPort, AuthMetricsPort:
+	case GatewayPort, CorePort, AuthPort, GatewayMetricsPort, CoreMetricsPort, AuthMetricsPort, DemoPort:
 		return 0, fmt.Errorf("%d is reserved for an internal service", p)
 	}
 	return p, nil

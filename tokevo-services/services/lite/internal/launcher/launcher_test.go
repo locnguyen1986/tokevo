@@ -314,3 +314,26 @@ func TestProxyKeepsThePublicHostAndStreams(t *testing.T) {
 		t.Fatalf("host %q fwd %q body %q", gotHost, gotFwd, rec.Body.String())
 	}
 }
+
+func TestOpenAPIDocumentComesFromTheGateway(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "index.html"), []byte("app"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "llms.txt"), []byte("# Tokevo"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h, err := WebSite(root, "").Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "gateway "+r.URL.Path)
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{"/openapi.json": "gateway /swagger/doc.json", "/llms.txt": "# Tokevo"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Body.String() != want {
+			t.Errorf("%s: got %q", path, rec.Body.String())
+		}
+	}
+}

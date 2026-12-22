@@ -6,6 +6,7 @@ mod config;
 mod fmt;
 mod http;
 mod launch;
+mod lite;
 mod login;
 mod mcp;
 mod orchestrator;

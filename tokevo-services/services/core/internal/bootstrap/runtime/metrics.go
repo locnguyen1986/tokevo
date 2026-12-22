@@ -10,7 +10,6 @@ package runtime
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"sync"
 	"time"
@@ -20,6 +19,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/rs/zerolog/log"
 
+	"tokevo/contract/serviceruntime"
 	"tokevo/core/internal/domain/authsync"
 	"tokevo/core/internal/domain/inferencemetrics"
 	"tokevo/core/internal/domain/jobmetrics"
@@ -153,7 +153,7 @@ func startMetricsListener(ctx context.Context, port int) {
 		EnableOpenMetrics: true,
 	})
 	mux.HandleFunc("/metrics", promHandler.ServeHTTP)
-	addr := fmt.Sprintf(":%d", port)
+	addr := serviceruntime.ListenAddr(port)
 	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		log.Info().Int("port", port).Msg("metrics: listener starting")

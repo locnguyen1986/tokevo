@@ -203,6 +203,13 @@ func (h *siteHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/healthz" || p == "/readyz":
 		api.ServeHTTP(w, r)
 		return
+	case p == "/openapi.json":
+		// The machine-readable API description, at the address tools try
+		// first. Core serves it, merged with auth's, as /swagger/doc.json.
+		doc := r.Clone(r.Context())
+		doc.URL.Path, doc.URL.RawPath = "/swagger/doc.json", ""
+		api.ServeHTTP(w, doc)
+		return
 	case isAPI(p) && !s.isSPAAuth(p):
 		api.ServeHTTP(w, r)
 		return
@@ -460,9 +467,9 @@ func ShutdownServers(ctx context.Context, servers []*http.Server) {
 
 // NewServer wraps a handler with the timeouts a public listener needs.
 // There is no write timeout: inference streams for minutes.
-func NewServer(port int, h http.Handler) *http.Server {
+func NewServer(host string, port int, h http.Handler) *http.Server {
 	return &http.Server{
-		Addr:              net.JoinHostPort("", strconv.Itoa(port)),
+		Addr:              net.JoinHostPort(host, strconv.Itoa(port)),
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,

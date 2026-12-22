@@ -112,7 +112,7 @@ func Run() {
 // size instead — see limitRequestBody.
 func serve(ctx context.Context, cfg Config, handler http.Handler) error {
 	srv := &http.Server{
-		Addr:              fmt.Sprintf(":%d", cfg.HTTPPort),
+		Addr:              serviceruntime.ListenAddr(cfg.HTTPPort),
 		Handler:           handler,
 		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
 		ReadTimeout:       cfg.ReadTimeout,

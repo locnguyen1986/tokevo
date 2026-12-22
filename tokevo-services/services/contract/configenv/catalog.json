@@ -354,6 +354,21 @@
     },
     {
       "service": "auth",
+      "key": "HTTP_HOST",
+      "type": "string",
+      "default": "",
+      "required": false,
+      "sources": [
+        "tokevo-services/services/contract/serviceruntime/env.go"
+      ],
+      "runtime": "TOKEVO_AUTH_HTTP_HOST",
+      "sensitive": false,
+      "lifecycle": "startup",
+      "required_when": [],
+      "diagnostic": "{ENV}_AUTH_HTTP_HOST"
+    },
+    {
+      "service": "auth",
       "key": "HTTP_PORT",
       "type": "int",
       "default": "8092",
@@ -1896,6 +1911,21 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_BILLING_HOSTNAME"
+    },
+    {
+      "service": "billing",
+      "key": "HTTP_HOST",
+      "type": "string",
+      "default": "",
+      "required": false,
+      "sources": [
+        "tokevo-services/services/contract/serviceruntime/env.go"
+      ],
+      "runtime": "TOKEVO_BILLING_HTTP_HOST",
+      "sensitive": false,
+      "lifecycle": "startup",
+      "required_when": [],
+      "diagnostic": "{ENV}_BILLING_HTTP_HOST"
     },
     {
       "service": "billing",
@@ -4177,6 +4207,21 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_CORE_GUARDRAILS_CLOAK_SECRET"
+    },
+    {
+      "service": "core",
+      "key": "HTTP_HOST",
+      "type": "string",
+      "default": "",
+      "required": false,
+      "sources": [
+        "tokevo-services/services/contract/serviceruntime/env.go"
+      ],
+      "runtime": "TOKEVO_CORE_HTTP_HOST",
+      "sensitive": false,
+      "lifecycle": "startup",
+      "required_when": [],
+      "diagnostic": "{ENV}_CORE_HTTP_HOST"
     },
     {
       "service": "core",
@@ -6536,6 +6581,21 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_GATEWAY_HSTS_MAX_AGE"
+    },
+    {
+      "service": "gateway",
+      "key": "HTTP_HOST",
+      "type": "string",
+      "default": "",
+      "required": false,
+      "sources": [
+        "tokevo-services/services/contract/serviceruntime/env.go"
+      ],
+      "runtime": "TOKEVO_GATEWAY_HTTP_HOST",
+      "sensitive": false,
+      "lifecycle": "startup",
+      "required_when": [],
+      "diagnostic": "{ENV}_GATEWAY_HTTP_HOST"
     },
     {
       "service": "gateway",
