@@ -528,6 +528,9 @@ fn codex_app_unknown_model_has_one_strict_error_before_settings_writes() {
         loop {
             match listener.accept() {
                 Ok((mut stream, _)) => {
+                    // Windows hands the listener's non-blocking mode on to the
+                    // accepted socket, where a read before the bytes fails.
+                    stream.set_nonblocking(false).unwrap();
                     stream
                         .set_read_timeout(Some(std::time::Duration::from_secs(5)))
                         .unwrap();
