@@ -154,9 +154,9 @@ func scanCallSites(root string, constants map[string]string) ([]callSite, error)
 func permissionArgIndexes(call *ast.CallExpr) []int {
 	name := callName(call.Fun)
 	switch name {
-	case "RequirePermission", "RequireOrgPermission", "RequireTeamPermission", "chainTeamHandler", "rbacTeamChain", "requirePlatformPermission", "teamMW":
+	case "RequirePermission", "RequireOrgPermission":
 		return []int{0}
-	case "RequireScopePermission", "SnapshotCanTeamPermission", "SnapshotCanTeamPermissionOrOrgAdmin":
+	case "RequireScopePermission", "SnapshotCanOrgPermission":
 		return []int{2}
 	case "SnapshotCanAnyOrgPermission", "Can":
 		return []int{1}

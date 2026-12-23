@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Verifies that internal/gateway/* does not import any database client.
-# Plan §6.1 / §6.2 — gateway is the public-facing slice; DB access lives
+# Gateway is the public-facing slice; DB access lives
 # in core. The depguard fence catches the structural couplings but this
 # script makes the rule visible at the import-level in plain shell.
 #

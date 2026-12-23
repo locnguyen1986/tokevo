@@ -1,23 +1,13 @@
-// Command routemanifest scans the production Go tree for direct gin
-// route-registration call sites that bypass internal/contract.Registrar.
-//
-// Every production gin route registration must live in
-// internal/contract/registry.go. This tool walks the tree and reports
-// (audit) — or fails (-check after Phase 1) — any other call site invoking
-// gin's HTTP-verb / Handle / NoRoute / NoMethod / Static* helpers.
+// Command routemanifest finds routes that core and the gateway register on gin
+// directly instead of through contract.Registrar, which is what gives a route
+// its RoutePolicy.
 //
 // Usage:
 //
-//	go run ./cmd/routemanifest [-root <dir>] [-check] [-emit]
+//	go run ./routemanifest [-root <dir>] [-check]
 //
 //	-root   path to services/ (default: ".")
-//	-check  exit non-zero on findings (Phase 1 graduation gate)
-//	-emit   write internal/contract/route_policies_gen.go from registrar
-//	        call-site annotations (placeholder until per-feature work
-//	        seeds the manifest)
-//
-// The audit phase tolerates findings; CI invokes the same binary with
-// -check once the registrar migration is complete (plan Phase 1, step 8).
+//	-check  exit non-zero on findings
 package main
 
 import (
@@ -29,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -41,31 +32,30 @@ var forbiddenMethods = map[string]struct{}{
 	"Static": {}, "StaticFS": {}, "StaticFile": {}, "StaticFileFS": {},
 }
 
-// allowedFiles lists the internal/contract/ files where direct gin
-// registrations are legitimate (the registrar wraps gin's Handle).
-// All path components use forward slashes; we normalize on read.
-var allowedFiles = []string{
-	"internal/contract/registry.go",
-}
+// scannedDirs are the services whose routes need a RoutePolicy. Auth and
+// billing do not use the registrar.
+var scannedDirs = []string{"core/internal", "gateway/internal"}
 
-// allowedDirs is empty: every direct gin call site under
-// internal/interfaces/httpserver/ has been migrated to contract.Registrar.
-// Phase 1 graduation is complete.
-var allowedDirs = []string{}
+// allowedRoutes are the gateway's own direct registrations: two documents it
+// answers itself, for anyone, and the fallback that applies its route table to
+// everything it forwards.
+var allowedRoutes = map[string]bool{
+	"gateway/internal/server/server.go GET /healthcheck":                        true,
+	"gateway/internal/server/server.go GET /.well-known/tokevo-authz-jwks.json": true,
+	"gateway/internal/server/server.go NoRoute ":                                true,
+}
 
 type finding struct {
 	File   string
 	Line   int
 	Method string
+	Route  string // the path, when it is a literal
 	Snip   string
 }
 
 func main() {
-	var (
-		root  = flag.String("root", ".", "services/ root")
-		check = flag.Bool("check", false, "exit non-zero on findings outside the registrar package")
-		emit  = flag.Bool("emit", false, "emit internal/contract/route_policies_gen.go")
-	)
+	root := flag.String("root", ".", "services/ root")
+	check := flag.Bool("check", false, "exit non-zero on findings")
 	flag.Parse()
 
 	findings, err := scan(*root)
@@ -73,59 +63,40 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
+	fmt.Printf("routemanifest: %d direct gin registration(s) in %s\n", len(findings), strings.Join(scannedDirs, " and "))
+	for _, f := range findings {
+		fmt.Printf("  %s:%d  %s  %s\n", f.File, f.Line, f.Snip, f.Route)
+	}
+	if *check && len(findings) > 0 {
+		os.Exit(1)
+	}
+}
 
+// scan returns every direct registration that is not in allowedRoutes, ordered
+// by file and line.
+func scan(root string) ([]finding, error) {
+	var findings []finding
+	for _, dir := range scannedDirs {
+		found, err := scanDir(root, dir)
+		if err != nil {
+			return nil, err
+		}
+		findings = append(findings, found...)
+	}
 	sort.Slice(findings, func(i, j int) bool {
 		if findings[i].File != findings[j].File {
 			return findings[i].File < findings[j].File
 		}
 		return findings[i].Line < findings[j].Line
 	})
-
-	registrarOnly := make([]finding, 0, len(findings))
-	tolerated := make([]finding, 0, len(findings))
-	for _, f := range findings {
-		if isAllowedFile(f.File) {
-			continue
-		}
-		if isAllowedDir(f.File) {
-			tolerated = append(tolerated, f)
-			continue
-		}
-		registrarOnly = append(registrarOnly, f)
-	}
-
-	fmt.Printf("routemanifest: %d total finding(s)\n", len(findings))
-	fmt.Printf("  - %d in tolerated dirs (pre-migration handlers under interfaces/httpserver/)\n", len(tolerated))
-	fmt.Printf("  - %d outside the registrar package (must be zero before Phase 1 graduation)\n", len(registrarOnly))
-
-	if len(registrarOnly) > 0 {
-		fmt.Println("\nDirect gin registrations outside internal/contract/registry.go:")
-		for _, f := range registrarOnly {
-			fmt.Printf("  %s:%d  %s  %s\n", f.File, f.Line, f.Method, f.Snip)
-		}
-	}
-
-	if *emit {
-		// Per-feature work will populate the manifest via Registrar.Register.
-		// For now we emit a deterministic stub so downstream tooling
-		// (e.g. the future /v1/me/route-policies endpoint) has something
-		// to import even before any routes are migrated.
-		if err := writeStub(*root); err != nil {
-			fmt.Fprintln(os.Stderr, "routemanifest: emit failed:", err)
-			os.Exit(2)
-		}
-	}
-
-	if *check && len(registrarOnly) > 0 {
-		os.Exit(1)
-	}
+	return findings, nil
 }
 
-func scan(root string) ([]finding, error) {
+func scanDir(root, dir string) ([]finding, error) {
 	var findings []finding
 	fset := token.NewFileSet()
 
-	walkRoot := filepath.Join(root, "core", "internal")
+	walkRoot := filepath.Join(root, filepath.FromSlash(dir))
 	err := filepath.WalkDir(walkRoot, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -159,11 +130,16 @@ func scan(root string) ([]finding, error) {
 			if _, hit := forbiddenMethods[method]; !hit {
 				return true
 			}
+			route := literalRoute(call)
+			if allowedRoutes[rel+" "+method+" "+route] {
+				return true
+			}
 			pos := fset.Position(call.Pos())
 			findings = append(findings, finding{
 				File:   rel,
 				Line:   pos.Line,
 				Method: method,
+				Route:  route,
 				Snip:   shortReceiver(sel),
 			})
 			return true
@@ -171,6 +147,18 @@ func scan(root string) ([]finding, error) {
 		return nil
 	})
 	return findings, err
+}
+
+func literalRoute(call *ast.CallExpr) string {
+	if len(call.Args) == 0 {
+		return ""
+	}
+	lit, ok := call.Args[0].(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return ""
+	}
+	route, _ := strconv.Unquote(lit.Value)
+	return route
 }
 
 func shortReceiver(sel *ast.SelectorExpr) string {
@@ -183,41 +171,4 @@ func shortReceiver(sel *ast.SelectorExpr) string {
 		return "<call>." + sel.Sel.Name
 	}
 	return "<expr>." + sel.Sel.Name
-}
-
-func isAllowedFile(rel string) bool {
-	for _, a := range allowedFiles {
-		if rel == a {
-			return true
-		}
-	}
-	return false
-}
-
-func isAllowedDir(rel string) bool {
-	for _, a := range allowedDirs {
-		if strings.HasPrefix(rel, a) {
-			return true
-		}
-	}
-	return false
-}
-
-func writeStub(root string) error {
-	dst := filepath.Join(root, "internal", "contract", "route_policies_gen.go")
-	body := `// Code generated by cmd/routemanifest. DO NOT EDIT.
-
-package contract
-
-// GeneratedRoutePolicies returns the manifest entries captured at
-// init-time by Registrar.Register.
-//
-// TODO: the codegen is a stub during the URL-pattern
-// migration — it always returns nil. Boot code MUST NOT rely on this
-// for invariant checks until cmd/routemanifest is taught to populate
-// it from the call sites. Today's invariants run against the in-memory
-// process manifest (manifest_collector.go) instead.
-func GeneratedRoutePolicies() []RoutePolicy { return nil }
-`
-	return os.WriteFile(dst, []byte(body), 0o644) //nolint:gosec // G306: generated manifest is a committed, world-readable artifact
 }

@@ -1,5 +1,4 @@
-// Command depguard enforces the gateway/core import fences from plan
-// §6.2 and the billing provider fences from
+// Command depguard enforces the gateway/core import fences and the billing provider fences from
 // ee/docs/adr/0006-multi-provider-billing.md.
 //
 // Rules (matching .golangci.yml's depguard config):
@@ -8,7 +7,7 @@
 //   - core/internal/handlers/... must NOT import core/internal/gateway/...
 //   - core/internal/handlers/... must NOT import core/internal/infra/auth/...
 //
-// Plus a domain-purity rule that comes first:
+// Plus a domain-purity rule:
 //
 //   - core/internal/domain/...   must NOT import core/internal/handlers/...,
 //     core/internal/gateway/..., core/internal/bootstrap/...,

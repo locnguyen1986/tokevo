@@ -12,7 +12,7 @@ name="verify-frozen-api-handlers"
 # Pre-flight: does the Frozen field exist in RoutePolicy at all?
 if ! grep -q 'Frozen\s*bool' services/contract/registry.go 2>/dev/null \
   && ! grep -q 'Frozen\s*bool' services/contract/*.go 2>/dev/null; then
-  echo "⚠ ${name}: contract.RoutePolicy.Frozen field not present — soft warning only (the design expects this field)"
+  echo "⚠ ${name}: contract.RoutePolicy.Frozen field not present — soft warning only"
   echo "✓ ${name} clean"
   exit 0
 fi

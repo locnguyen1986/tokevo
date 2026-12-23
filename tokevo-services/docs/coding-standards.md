@@ -45,7 +45,7 @@ What `make lint` enforces beyond `go vet`:
 
 | Check | Rule |
 |---|---|
-| `routemanifest` | Every core and gateway route registers through `contract.Registrar` |
+| `routemanifest` | Every core and gateway route registers through `contract.Registrar`, except the gateway's own three listed in the check |
 | `forbiddenheaderlint` | Handlers do not read raw identity headers |
 | `depguard` | The import rules below |
 | `billingclass` | Billing route classification |

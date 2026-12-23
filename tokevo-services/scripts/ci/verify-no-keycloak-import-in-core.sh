@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Verifies that internal/core/* contains no Keycloak references in code
-# (comments are fine). Plan §4.6 — core's only inbound auth is
+# (comments are fine). Core's only inbound auth is
 # AcceptGatewayJWT verifying a gateway-minted delegation token. If
 # Keycloak code lands in core, the gateway/core auth boundary has been
 # violated.
