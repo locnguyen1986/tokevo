@@ -15,15 +15,12 @@ import (
 	"tokevo/core/internal/domain/tokenusage"
 	"tokevo/core/internal/domain/usagelimits"
 	"tokevo/core/internal/domain/user"
+	"tokevo/core/internal/responses"
 
 	"github.com/gin-gonic/gin"
 	"github.com/shopspring/decimal"
 )
 
-// OrgDirectory is the organization read side the usage handlers need: the
-// per-organization feature switch that opens the member-facing active-org
-// usage routes (organization.FeatureMemberUsageTransparency), the default
-// organization, and lookups by id for the per-organization routes and exports.
 // AgentDirectory answers which organization an agent's backing principal
 // belongs to (auth's service-principal directory). Agents have no membership
 // row in core, so an agent budget's target is checked here instead.
@@ -31,6 +28,10 @@ type AgentDirectory interface {
 	AgentOrganization(ctx context.Context, principalUserID uint) (orgID uint, found bool, err error)
 }
 
+// OrgDirectory is the organization read side the usage handlers need: the
+// per-organization feature switch that opens the member-facing active-org
+// usage routes (organization.FeatureMemberUsageTransparency), the default
+// organization, and lookups by id for the per-organization routes and exports.
 type OrgDirectory interface {
 	// FeatureEnabled reports whether the organization has the feature on
 	// (orgID == 0 resolves to the default organization).
@@ -75,7 +76,6 @@ type UsageHandler struct {
 	agentDirectory AgentDirectory
 }
 
-// NewUsageHandler creates a new UsageHandler
 // ProvideUsageHandler is the Wire provider: NewUsageHandler plus the budget
 // alert service, which only the budget event reads need.
 func ProvideUsageHandler(usageService *tokenusage.Service, limitService *usagelimits.Service, userService *user.Service, orgDirectory OrgDirectory, teamService *team.Service, valueReader ValueReader, toolReader ToolReader, sessionReader SessionReader, summaryReader SummaryReader, routingReader RoutingReader, budgetAlerts *budgetalerts.Service, agentDirectory AgentDirectory) *UsageHandler {
@@ -85,6 +85,7 @@ func ProvideUsageHandler(usageService *tokenusage.Service, limitService *usageli
 	return h
 }
 
+// NewUsageHandler creates a new UsageHandler
 func NewUsageHandler(usageService *tokenusage.Service, limitService *usagelimits.Service, userService *user.Service, orgDirectory OrgDirectory, teamService *team.Service, valueReader ValueReader, toolReader ToolReader, sessionReader SessionReader, summaryReader SummaryReader, routingReader RoutingReader) *UsageHandler {
 	return &UsageHandler{
 		usageService:  usageService,
@@ -124,7 +125,7 @@ func (h *UsageHandler) GetMyUsage(c *gin.Context) {
 
 	usage, err := h.usageService.GetMyUsage(c.Request.Context(), userID, startDate, endDate)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get usage"})
+		responses.HandleInternalError(c, err, "failed to get usage")
 		return
 	}
 
@@ -155,7 +156,7 @@ func (h *UsageHandler) GetMyDailyUsage(c *gin.Context) {
 
 	dailyUsage, err := h.usageService.GetMyDailyUsage(c.Request.Context(), userID, startDate, endDate)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get daily usage"})
+		responses.HandleInternalError(c, err, "failed to get daily usage")
 		return
 	}
 
@@ -181,7 +182,7 @@ func (h *UsageHandler) GetPlatformUsage(c *gin.Context) {
 
 	usage, err := h.usageService.GetPlatformUsage(c.Request.Context(), startDate, endDate, source)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get platform usage"})
+		responses.HandleInternalError(c, err, "failed to get platform usage")
 		return
 	}
 
@@ -208,7 +209,7 @@ func (h *UsageHandler) GetPlatformUsageByOrganization(c *gin.Context) {
 
 	organizations, err := h.usageService.GetUsageByOrganization(c.Request.Context(), startDate, endDate)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get usage by organization"})
+		responses.HandleInternalError(c, err, "failed to get usage by organization")
 		return
 	}
 	if organizations == nil {
@@ -258,7 +259,7 @@ func (h *UsageHandler) GetAllUsersUsage(c *gin.Context) {
 
 	usage, err := h.usageService.GetAllUsersUsage(c.Request.Context(), startDate, endDate, limit, offset)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get users usage"})
+		responses.HandleInternalError(c, err, "failed to get users usage")
 		return
 	}
 
@@ -287,7 +288,7 @@ func (h *UsageHandler) GetPlatformStatistics(c *gin.Context) {
 
 	stats, err := h.usageService.GetPlatformStatisticsWithGranularity(c.Request.Context(), startDate, endDate, granularity)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get platform statistics"})
+		responses.HandleInternalError(c, err, "failed to get platform statistics")
 		return
 	}
 
@@ -326,7 +327,7 @@ func (h *UsageHandler) GetPlatformDailyTrends(c *gin.Context) {
 
 	trends, err := h.usageService.GetPlatformTrendsWithGranularity(c.Request.Context(), startDate, endDate, granularity, providerFilter)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get daily trends"})
+		responses.HandleInternalError(c, err, "failed to get daily trends")
 		return
 	}
 
@@ -399,7 +400,7 @@ func (h *UsageHandler) GetLeaderboard(c *gin.Context) {
 
 	leaderboard, err := h.usageService.GetLeaderboard(c.Request.Context(), filter)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get leaderboard"})
+		responses.HandleInternalError(c, err, "failed to get leaderboard")
 		return
 	}
 
@@ -429,7 +430,7 @@ func (h *UsageHandler) GetPlatformStats(c *gin.Context) {
 
 	stats, err := h.usageService.GetPlatformStats(c.Request.Context(), startDate, endDate, internalOnly)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get platform stats"})
+		responses.HandleInternalError(c, err, "failed to get platform stats")
 		return
 	}
 
@@ -467,7 +468,7 @@ func (h *UsageHandler) GetAdminUserUsageEnhanced(c *gin.Context) {
 
 	usage, err := h.usageService.GetUserEnhancedDetails(c.Request.Context(), userID, startDate, endDate, internalOnly)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get user usage"})
+		responses.HandleInternalError(c, err, "failed to get user usage")
 		return
 	}
 
@@ -502,7 +503,7 @@ func (h *UsageHandler) GetAdminUserUsage(c *gin.Context) {
 
 	usage, err := h.usageService.GetAdminUserUsage(c.Request.Context(), userID, startDate, endDate)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get user usage"})
+		responses.HandleInternalError(c, err, "failed to get user usage")
 		return
 	}
 
@@ -761,12 +762,6 @@ func toAdminUserUsageDetail(detail *tokenusage.UserUsageDetail) *AdminUserUsageD
 	return &adminDetail
 }
 
-// ToAdminPlatformUsageResponse converts a domain platform usage response to the admin DTO.
-// Exported so other analytics endpoints can reuse the same wire format.
-func ToAdminPlatformUsageResponse(usage *tokenusage.PlatformUsageResponse) *AdminPlatformUsageResponse {
-	return toAdminPlatformUsageResponse(usage)
-}
-
 func toAdminPlatformUsageResponse(usage *tokenusage.PlatformUsageResponse) *AdminPlatformUsageResponse {
 	if usage == nil {
 		return nil
@@ -798,12 +793,6 @@ func toAdminAllUsersUsageResponse(usage *tokenusage.AllUsersUsageResponse) *Admi
 		Users:  users,
 		Total:  usage.Total,
 	}
-}
-
-// ToAdminUsageStatistics converts domain statistics to the admin DTO.
-// Exported for reuse by other analytics endpoints.
-func ToAdminUsageStatistics(stats *tokenusage.UsageStatistics) *AdminUsageStatistics {
-	return toAdminUsageStatistics(stats)
 }
 
 func toAdminUsageStatistics(stats *tokenusage.UsageStatistics) *AdminUsageStatistics {
@@ -855,12 +844,6 @@ func toAdminPlatformDailyTrends(trends []tokenusage.PlatformDailyTrend) []AdminP
 		})
 	}
 	return result
-}
-
-// ToAdminPlatformDailyTrendsWithGranularity converts domain trends to the admin DTO.
-// Exported for reuse by other analytics endpoints.
-func ToAdminPlatformDailyTrendsWithGranularity(trends []tokenusage.PlatformDailyTrend, granularity tokenusage.Granularity) []AdminPlatformDailyTrend {
-	return toAdminPlatformDailyTrendsWithGranularity(trends, granularity)
 }
 
 func toAdminPlatformDailyTrendsWithGranularity(trends []tokenusage.PlatformDailyTrend, granularity tokenusage.Granularity) []AdminPlatformDailyTrend {
@@ -1252,36 +1235,6 @@ func parseDateRange(c *gin.Context) (time.Time, time.Time) {
 	// Limit maximum range to prevent performance issues
 	if endDate.Sub(startDate) > maxDateRange {
 		startDate = endDate.Add(-maxDateRange)
-	}
-
-	return startDate, endDate
-}
-
-// parseActivityDateRange extracts start and end dates for activity queries (default 7 days)
-// Supports both ISO datetime and date-only formats
-func parseActivityDateRange(c *gin.Context) (time.Time, time.Time) {
-	now := time.Now()
-	endDate := now
-	startDate := now.AddDate(0, 0, -7) // Default to last 7 days
-
-	if startStr := c.Query("start_date"); startStr != "" {
-		if parsed, isDateOnly, err := parseDateTime(startStr); err == nil {
-			if isDateOnly {
-				startDate = parsed
-			} else {
-				startDate = parsed
-			}
-		}
-	}
-
-	if endStr := c.Query("end_date"); endStr != "" {
-		if parsed, isDateOnly, err := parseDateTime(endStr); err == nil {
-			if isDateOnly {
-				endDate = parsed.Add(24 * time.Hour)
-			} else {
-				endDate = parsed
-			}
-		}
 	}
 
 	return startDate, endDate

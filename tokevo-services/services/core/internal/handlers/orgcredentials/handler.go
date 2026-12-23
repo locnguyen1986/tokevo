@@ -18,8 +18,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/rs/zerolog/log"
+
 	"github.com/shopspring/decimal"
+	"tokevo/core/internal/responses"
 
 	"tokevo/contract"
 	"tokevo/core/internal/application/audit"
@@ -88,8 +89,7 @@ func fail(c *gin.Context, err error) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"code": "byok_encryption_unconfigured",
 			"error": "Provider keys cannot be stored: no encryption key is configured for this deployment."})
 	default:
-		log.Error().Err(err).Str("path", c.FullPath()).Msg("[byok] request failed")
-		c.JSON(http.StatusInternalServerError, gin.H{"code": "internal_error", "error": "The request could not be completed."})
+		responses.HandleInternalError(c, err, "The request could not be completed.")
 	}
 }
 

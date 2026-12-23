@@ -15,6 +15,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"tokevo/core/internal/responses"
+
 	"tokevo/contract"
 	"tokevo/core/internal/application/audit"
 	"tokevo/core/internal/domain/orgdomain"
@@ -109,7 +111,7 @@ func (h *Handler) forward(c *gin.Context, method string, orgID uint, payload any
 func (h *Handler) requireEligible(c *gin.Context, orgID uint) bool {
 	ok, err := h.eligible.DomainClaimEligible(c.Request.Context(), orgID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not read the organization"})
+		responses.HandleInternalError(c, err, "could not read the organization")
 		return false
 	}
 	if !ok {
@@ -180,7 +182,7 @@ func (h *Handler) Put(c *gin.Context) {
 		return nil
 	})
 	if err != nil && status == 0 {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not read the organization's domains"})
+		responses.HandleInternalError(c, err, "could not read the organization's domains")
 	}
 }
 
@@ -195,7 +197,7 @@ func (h *Handler) Delete(c *gin.Context) {
 		return nil
 	})
 	if err != nil && status == 0 {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not lock the organization's single sign-on"})
+		responses.HandleInternalError(c, err, "could not lock the organization's single sign-on")
 		return
 	}
 	h.log(c, "organization_sso.delete", orgID, nil, status)

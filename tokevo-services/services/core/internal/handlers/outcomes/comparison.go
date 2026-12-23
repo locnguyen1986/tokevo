@@ -15,7 +15,7 @@ import (
 // @Produce json
 // @Accept json
 // @Param body body outcome.Experiment true "Request"
-// @Success 200 {object} outcome.Experiment
+// @Success 201 {object} outcome.Experiment
 // @Failure 400 {object} responses.ErrorResponse
 // @Failure 403 {object} responses.ErrorResponse
 // @Router /v1/workload-experiments [post]
@@ -27,7 +27,7 @@ func (h *Handler) CreateExperiment(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
 	var e outcome.Experiment
 	if err := c.ShouldBindJSON(&e); err != nil {
-		c.Status(400)
+		c.JSON(400, gin.H{"error": "invalid experiment body"})
 		return
 	}
 	out, err := h.svc.CreateExperiment(c.Request.Context(), a, e)

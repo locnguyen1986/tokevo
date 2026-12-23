@@ -52,7 +52,7 @@ func (h *Handler) MapGitHub(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
 	var m outcome.GitHubMapping
 	if err := c.ShouldBindJSON(&m); err != nil {
-		c.Status(400)
+		c.JSON(400, gin.H{"error": "invalid GitHub mapping body"})
 		return
 	}
 	if err := h.svc.GitHub.Map(c.Request.Context(), a, m); err != nil {

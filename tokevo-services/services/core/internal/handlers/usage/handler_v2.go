@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+
 	"github.com/google/uuid"
+	"tokevo/core/internal/responses"
 
 	"tokevo/contract"
 	"tokevo/core/internal/domain/tokenusage"
@@ -27,42 +29,6 @@ const (
 	// demand an unbounded scan (R3: validate before the service call).
 	maxRangeDays = 366
 )
-
-// GetGeneration godoc
-// @Summary Get one generation by request id
-// @Description Returns the caller's own generation (request-grade usage detail) for a request id
-// @Tags Usage
-// @Produce json
-// @Security BearerAuth
-// @Param id query string true "Request id of the generation"
-// @Success 200 {object} tokenusage.Generation
-// @Failure 400 {object} map[string]string
-// @Failure 401 {object} map[string]string
-// @Failure 404 {object} map[string]string
-// @Router /v1/generation [get]
-func (h *UsageHandler) GetGeneration(c *gin.Context) {
-	user, ok := contract.AppUserFromContext(c)
-	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
-		return
-	}
-	requestID := strings.TrimSpace(c.Query("id"))
-	if requestID == "" || len(requestID) > 255 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "id query parameter is required"})
-		return
-	}
-
-	gen, err := h.usageService.GetMyGeneration(c.Request.Context(), fmt.Sprintf("%d", user.ID), requestID)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get generation"})
-		return
-	}
-	if gen == nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "generation not found"})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": gen})
-}
 
 // GetMyActivityV2 godoc
 // @Summary Get the caller's activity time-series
@@ -87,8 +53,8 @@ func (h *UsageHandler) GetMyActivityV2(c *gin.Context) {
 		return
 	}
 
-	startDate, endDate := parseActivityDateRange(c)
-	if !validateRange(c, startDate, endDate) {
+	startDate, endDate, ok := parseCallerWindow(c, 7)
+	if !ok {
 		return
 	}
 
@@ -119,7 +85,7 @@ func (h *UsageHandler) GetMyActivityV2(c *gin.Context) {
 		APIKeyID:    apiKeyID,
 	})
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get activity"})
+		responses.HandleInternalError(c, err, "failed to get activity")
 		return
 	}
 	c.JSON(http.StatusOK, points)
@@ -150,8 +116,8 @@ func (h *UsageHandler) ListMyRequests(c *gin.Context) {
 		return
 	}
 
-	startDate, endDate := parseDateRange(c)
-	if !validateRange(c, startDate, endDate) {
+	startDate, endDate, ok := parseCallerWindow(c, 30)
+	if !ok {
 		return
 	}
 
@@ -202,7 +168,7 @@ func (h *UsageHandler) ListMyRequests(c *gin.Context) {
 		BeforeID:        beforeID,
 	})
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to list requests"})
+		responses.HandleInternalError(c, err, "failed to list requests")
 		return
 	}
 
@@ -223,6 +189,7 @@ func (h *UsageHandler) ListMyRequests(c *gin.Context) {
 // @Param start_date query string false "Start date (YYYY-MM-DD), defaults to 30 days ago"
 // @Param end_date query string false "End date (YYYY-MM-DD), defaults to today"
 // @Success 200 {array} tokenusage.KeyUsageSummary
+// @Failure 400 {object} map[string]string
 // @Failure 401 {object} map[string]string
 // @Router /v1/usage/me/keys [get]
 func (h *UsageHandler) GetMyKeyUsage(c *gin.Context) {
@@ -231,14 +198,14 @@ func (h *UsageHandler) GetMyKeyUsage(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
-	startDate, endDate := parseDateRange(c)
-	if !validateRange(c, startDate, endDate) {
+	startDate, endDate, ok := parseCallerWindow(c, 30)
+	if !ok {
 		return
 	}
 
 	summaries, err := h.usageService.GetMyKeyUsage(c.Request.Context(), fmt.Sprintf("%d", user.ID), startDate, endDate)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get key usage"})
+		responses.HandleInternalError(c, err, "failed to get key usage")
 		return
 	}
 	c.JSON(http.StatusOK, summaries)
@@ -267,17 +234,29 @@ func (h *UsageHandler) GetMyKeyDetail(c *gin.Context) {
 	if !ok {
 		return
 	}
-	startDate, endDate := parseDateRange(c)
-	if !validateRange(c, startDate, endDate) {
+	startDate, endDate, ok := parseCallerWindow(c, 30)
+	if !ok {
 		return
 	}
 
 	detail, err := h.usageService.GetMyKeyDetail(c.Request.Context(), fmt.Sprintf("%d", user.ID), apiKeyID, startDate, endDate)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get key usage detail"})
+		responses.HandleInternalError(c, err, "failed to get key usage detail")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"data": detail})
+}
+
+// parseCallerWindow reads the caller routes' window, defaulting to the last
+// defaultDays. A date that does not parse, a reversed window and one longer than
+// maxRangeDays are 400s: answering for another period would report it as the one
+// asked for. Writes the 400 itself.
+func parseCallerWindow(c *gin.Context, defaultDays int) (time.Time, time.Time, bool) {
+	start, end, ok := parseWindow(c, defaultDays)
+	if !ok || !validateRange(c, start, end) {
+		return time.Time{}, time.Time{}, false
+	}
+	return start, end, true
 }
 
 // parseKeyFilter reads the optional api_key_id query filter. Empty means

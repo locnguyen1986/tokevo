@@ -17,7 +17,7 @@ import (
 // @Produce json
 // @Accept json
 // @Param body body outcome.RunInput true "Request"
-// @Success 200 {object} outcome.Run
+// @Success 201 {object} outcome.Run
 // @Failure 400 {object} responses.ErrorResponse
 // @Failure 403 {object} responses.ErrorResponse
 // @Router /v1/workload-runs [post]
