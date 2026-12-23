@@ -54,7 +54,7 @@ tokevo admin provider add --preset openai --models MODEL_ID --price-in USD_PER_1
 ```
 
 The customer app is at `http://localhost:8080` and the platform console at `http://localhost:8081`.
-`tokevo down` stops everything and keeps the data.
+`tokevo doctor --fix` finds and repairs what is wrong. `tokevo down` stops everything and keeps the data.
 
 ### With Docker
 

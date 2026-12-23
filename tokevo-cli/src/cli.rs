@@ -505,6 +505,22 @@ Settings:
                 .about("Stop the Tokevo Lite that `tokevo up` started (its data is kept)")
                 .arg(flag("json", "Print JSON")),
         )
+        .subcommand(
+            Command::new("doctor")
+                .about("Find what is wrong with Tokevo on this machine, and repair it with --fix")
+                .after_help(
+                    "
+Checks the install `tokevo up` made: its files, server, ports, API key,
+administrator, prices and providers, and the sign-in this command uses.
+
+--fix does only what loses nothing: it starts or restarts the server, creates a
+new API key when the saved one is missing or refused, sets up a first model when
+there is none, saves that key for this command and makes secret files private.
+For everything else it prints what to do. Exits with 1 while something fails.",
+                )
+                .arg(flag("fix", "Repair what can be repaired safely"))
+                .arg(flag("json", "Print one JSON object; progress goes to stderr")),
+        )
         .subcommand(admin_command())
         .subcommand(
             Command::new("disable-log")
@@ -933,6 +949,9 @@ pub fn run(argv: Vec<String>) -> ! {
             provider: provider_options(sub),
         }),
         Some(("down", sub)) => crate::lite::run_down(sub.get_flag("json")),
+        Some(("doctor", sub)) => {
+            crate::lite::doctor::run(sub.get_flag("fix"), sub.get_flag("json"))
+        }
         Some(("admin", sub)) => run_admin(sub),
         Some(("disable-log", sub)) => {
             crate::commands::log_toggle::run_disable_log(sub.get_flag("session"))
@@ -981,6 +1000,7 @@ mod tests {
             "uninstall",
             "up",
             "down",
+            "doctor",
             "admin",
         ] {
             assert!(

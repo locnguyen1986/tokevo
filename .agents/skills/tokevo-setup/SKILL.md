@@ -23,6 +23,8 @@ curl -fsSL https://raw.githubusercontent.com/locnguyen1986/tokevo/main/tokevo-we
 
 `ok` is `true` when Tokevo is running and has a key. Read `api_base_url`, `api_key`, `model`, `console_url` and `credentials_file` (also usable as `. <file>`, which sets `TOKEVO_API_KEY` and `TOKEVO_BASE_URL`). `verified` is `false`, with a `warning`, when the model's provider refused the test request. `next` lists what is left to do. On failure read `error` and `hint`, which `make -s start ARGS="... --json"` prints too; the log is `log_file`.
 
+If anything fails later, run `tokevo doctor --fix --json`. Each entry in `checks` has a `status`, a `detail` and a `hint`; act on what still says `fail`. For the Docker install use `make doctor`.
+
 Without options the provider is a demo that returns synthetic text. Say so when you report results.
 
 ## Add a real provider

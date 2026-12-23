@@ -295,7 +295,6 @@ pub struct SaveFullConfigParams {
     pub email: String,
 }
 
-#[cfg(test)]
 pub fn save_full_config(params: SaveFullConfigParams) -> Result<TokevoConfig, String> {
     let config = build_full_config(params);
     save_tokevo_config(&config)?;
