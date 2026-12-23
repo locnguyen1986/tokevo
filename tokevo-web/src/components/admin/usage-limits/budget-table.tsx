@@ -29,7 +29,7 @@ const groups: { kind: UsageLimitScopeKind; title: string }[] = [
 
 export function UsageBar({ ratio, showOver = true }: { ratio: number; showOver?: boolean }) {
   const pct = Math.round(ratio * 100);
-  const tone = ratio >= 1 ? "bg-destructive" : ratio >= 0.8 ? "bg-amber-500" : "bg-primary";
+  const tone = ratio >= 1 ? "bg-destructive" : ratio >= 0.8 ? "bg-warning" : "bg-primary";
   return (
     <div className="flex items-center gap-2">
       <div className="h-1.5 w-28 overflow-hidden rounded-full bg-muted" aria-hidden="true">

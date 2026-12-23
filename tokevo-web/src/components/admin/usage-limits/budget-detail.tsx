@@ -43,7 +43,7 @@ function Stat({ label, value, note }: { label: string; value: string; note?: str
 }
 
 const statusTone: Record<string, string> = {
-  sent: "bg-emerald-100 text-emerald-800",
+  sent: "bg-success/10 text-success",
   failed: "bg-destructive/10 text-destructive",
   skipped: "bg-muted text-muted-foreground",
 };

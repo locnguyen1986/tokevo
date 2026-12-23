@@ -27,6 +27,8 @@ export function useEffectiveLimits(
     async function loadEffective() {
       if (scopeKind !== "platform" && !numericScopeId) {
         setResult(null);
+        setError(false);
+        setIsLoading(false);
         return;
       }
       setIsLoading(true);

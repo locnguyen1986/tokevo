@@ -46,7 +46,7 @@ function BudgetCard({ b, organizationName }: { b: MyBudget; organizationName?: s
           {title(b, organizationName)}{" "}
           <span className="ml-1 rounded-full border px-2 py-0.5 align-middle text-xs font-normal text-muted-foreground">{badge}</span>
         </h3>
-        <span className={`rounded-full px-2 py-0.5 text-xs ${ratio >= 1 ? "bg-destructive text-destructive-foreground" : ratio >= 0.8 ? "bg-amber-100 text-amber-900" : "bg-muted"}`}>
+        <span className={`rounded-full px-2 py-0.5 text-xs ${ratio >= 1 ? "bg-destructive text-destructive-foreground" : ratio >= 0.8 ? "bg-warning/10 text-warning" : "bg-muted"}`}>
           {ratio >= 1 ? "Over" : `${Math.round(ratio * 100)}% used`}
         </span>
       </div>

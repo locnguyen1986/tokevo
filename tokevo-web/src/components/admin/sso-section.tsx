@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Badge, Button, Checkbox, Input, Label, RadioGroup, RadioGroupItem, Switch } from "@tokevo/ui";
 import { Check, Copy, KeyRound, Loader2, Trash2 } from "lucide-react";
 import { ErrorBanner, Panel } from "@tokevo/analytics";
 
 import { organizationActiveService, type SSOState } from "@/services/admin-service";
-import { draftFrom, toInput, validateDraft, verifiedDomainNames, type SSODraft } from "./sso-model";
+import { draftAfterReload, draftFrom, toInput, validateDraft, verifiedDomainNames, type SSODraft } from "./sso-model";
 
 // SSOSection connects the organization's own identity provider (OIDC or SAML)
 // for its verified domains. People on those domains choose "Continue with
@@ -25,6 +25,9 @@ export function SSOSection({ domainsVersion }: { domainsVersion: number }) {
   // the panel above or after a removal; a response that lands after unmount or
   // a newer reload is ignored.
   const [reloads, setReloads] = useState(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // The server's values the draft started from, to tell an edited draft.
+  const loadedDraft = useRef<SSODraft | null>(null);
   useEffect(() => {
     let live = true;
     Promise.all([organizationActiveService.getSSO(), organizationActiveService.listDomains()])
@@ -33,10 +36,14 @@ export function SSOSection({ domainsVersion }: { domainsVersion: number }) {
         const names = verifiedDomainNames(domains);
         setState(sso);
         setVerified(names);
-        setDraft(draftFrom(sso.connection, names));
+        setLoadError(null);
+        const next = draftFrom(sso.connection, names);
+        const previous = loadedDraft.current;
+        loadedDraft.current = next;
+        setDraft((d) => draftAfterReload(d, previous, next, names));
       })
       .catch((err: unknown) => {
-        if (live) setError(err instanceof Error ? err.message : "Could not load single sign-on.");
+        if (live) setLoadError(err instanceof Error ? err.message : "Could not load single sign-on.");
       });
     return () => {
       live = false;
@@ -59,7 +66,8 @@ export function SSOSection({ domainsVersion }: { domainsVersion: number }) {
     try {
       const next = await organizationActiveService.saveSSO(toInput(draft));
       setState(next);
-      setDraft(draftFrom(next.connection, verified));
+      loadedDraft.current = draftFrom(next.connection, verified);
+      setDraft(loadedDraft.current);
       setNotice(draft.enabled ? "Single sign-on is saved. People on these domains can now choose “Continue with single sign-on”." : "Single sign-on is saved and switched off.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save single sign-on.");
@@ -75,6 +83,7 @@ export function SSOSection({ domainsVersion }: { domainsVersion: number }) {
     try {
       await organizationActiveService.deleteSSO();
       setNotice("Single sign-on was removed.");
+      setDraft(null);
       setReloads((n) => n + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not remove single sign-on.");
@@ -101,13 +110,14 @@ export function SSOSection({ domainsVersion }: { domainsVersion: number }) {
       description="Let people on your verified domains sign in with your organization's own identity provider (OIDC or SAML), and optionally require it."
     >
       {error && <ErrorBanner message={error} />}
+      {loadError && <ErrorBanner message={loadError} onRetry={() => setReloads((n) => n + 1)} />}
       {notice && (
         <p role="status" className="mb-3 rounded-md border border-success/30 bg-success/10 p-2 text-xs text-success">
           {notice}
         </p>
       )}
       {!state || !draft ? (
-        <p role="status" className="text-sm text-muted-foreground">Loading single sign-on…</p>
+        loadError ? null : <p role="status" className="text-sm text-muted-foreground">Loading single sign-on…</p>
       ) : verified.length === 0 && !connection ? (
         <p className="text-sm text-muted-foreground">Verify a domain under Verified domains first. Single sign-on only covers verified domains.</p>
       ) : (

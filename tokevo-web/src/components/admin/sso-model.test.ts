@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OrganizationDomain, SSOConnection } from "@/services/admin-service";
-import { draftFrom, toInput, validateDraft, verifiedDomainNames } from "./sso-model";
+import { draftAfterReload, draftFrom, toInput, validateDraft, verifiedDomainNames } from "./sso-model";
 
 const domain = (name: string, status: "pending" | "verified"): OrganizationDomain => ({
   id: name, domain: name, status, verification_method: "dns_txt", auto_join: false,
@@ -15,6 +15,15 @@ const oidc: SSOConnection = {
 describe("sso model", () => {
   it("offers only verified domains", () => {
     expect(verifiedDomainNames([domain("b.test", "verified"), domain("p.test", "pending"), domain("a.test", "verified")])).toEqual(["a.test", "b.test"]);
+  });
+
+  it("keeps an edited draft on reload, without domains that are no longer verified", () => {
+    const loaded = draftFrom(oidc, ["acme.test"]);
+    const next = { ...draftFrom(oidc, ["acme.test"]), displayName: "Renamed elsewhere" };
+    expect(draftAfterReload(null, null, next, ["acme.test"])).toBe(next);
+    expect(draftAfterReload({ ...loaded }, loaded, next, ["acme.test"])).toBe(next);
+    const edited = { ...loaded, clientId: "typed", domains: ["acme.test", "gone.test"] };
+    expect(draftAfterReload(edited, loaded, next, ["acme.test"])).toEqual({ ...edited, domains: ["acme.test"] });
   });
 
   it("requires a secret for a new OIDC connection but not for an edit", () => {

@@ -62,8 +62,8 @@ const statusLabel: Record<Status, string> = {
 
 const statusTone: Record<Status, string> = {
   over: "bg-destructive/10 text-destructive",
-  near: "bg-amber-100 text-amber-900",
-  open: "bg-emerald-100 text-emerald-800",
+  near: "bg-warning/10 text-warning",
+  open: "bg-success/10 text-success",
   idle: "bg-muted text-muted-foreground",
 };
 
@@ -198,7 +198,7 @@ export function MemberAllowances({
                   </td>
                   <td className="px-4 py-2 text-right tabular-nums">
                     {usd ? formatCurrency(periodLimitUSD(policy, p), 2) : policy.limit_requests != null ? `${formatCount(policy.limit_requests)} req` : "—"}
-                    {extra > 0 && <span className="block text-xs text-emerald-700">incl. +{formatCurrency(extra, 2)} extended</span>}
+                    {extra > 0 && <span className="block text-xs text-success">incl. +{formatCurrency(extra, 2)} extended</span>}
                   </td>
                   <td className="px-4 py-2 text-right tabular-nums">
                     {usd ? formatCurrency(periodRemainingUSD(policy, p), 2) : "—"}
@@ -412,7 +412,7 @@ export function AdjustmentLog({
               <p>
                 {a.kind === "extend" ? (
                   <>
-                    <span className="font-medium text-emerald-700">+{formatCurrency(a.amount_usd, 2)}</span> for{" "}
+                    <span className="font-medium text-success">+{formatCurrency(a.amount_usd, 2)}</span> for{" "}
                   </>
                 ) : (
                   <span className="font-medium">Reset · </span>
