@@ -494,10 +494,12 @@ fn is_transient_error(stderr: &str) -> bool {
     if PATTERNS.iter().any(|p| text.contains(p)) || text.contains("gateway timeout") {
         return true;
     }
-    // 5xx status codes anywhere in the message.
-    text.as_bytes()
-        .windows(3)
-        .any(|w| w[0] == b'5' && w[1].is_ascii_digit() && w[2].is_ascii_digit())
+    // A 5xx status code anywhere in the message, as a number of its own: the
+    // text can be the tail of the agent's JSON, full of longer numbers.
+    text.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| {
+            word.len() == 3 && word.starts_with('5') && word.bytes().all(|b| b.is_ascii_digit())
+        })
 }
 
 pub fn is_auth_error(text: &str) -> bool {
@@ -655,7 +657,9 @@ fn run_claude_with(
         if result.status == RunStatus::Success {
             return result;
         }
-        let transient = is_transient_error(&raw.stderr);
+        // The composed error: with JSON output the agent reports an overload
+        // on stdout and leaves stderr empty.
+        let transient = is_transient_error(&result.error);
         last = Some(result);
         if attempt < attempts && transient {
             let backoff = BASE_BACKOFF * 2u32.pow(attempt - 1);
@@ -795,6 +799,7 @@ mod tests {
         assert!(is_transient_error("ECONNRESET while reading"));
         assert!(is_transient_error("rate limit exceeded"));
         assert!(!is_transient_error("SyntaxError: unexpected token"));
+        assert!(!is_transient_error(r#"{"input_tokens":15230}"#));
 
         assert!(is_auth_error("401 Unauthorized"));
         assert!(is_auth_error("invalid api key provided"));

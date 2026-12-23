@@ -73,12 +73,6 @@ impl Checklist {
         self.data.phases.iter_mut().find(|p| p.id == phase_id)
     }
 
-    pub fn is_phase_complete(&self, phase_id: &str) -> bool {
-        self.phase(phase_id)
-            .map(|p| p.tasks.iter().all(|t| t.status == TaskStatus::Verified))
-            .unwrap_or(false)
-    }
-
     pub fn mark_phase_completed(&mut self, phase_id: &str) {
         if let Some(phase) = self.phase_mut(phase_id) {
             phase.status = PhaseStatus::Completed;
@@ -154,6 +148,22 @@ impl Checklist {
         for id in task_ids {
             if let Some(task) = self.task_mut(id) {
                 task.status = TaskStatus::Verified;
+                task.fail_reason = None;
+            }
+        }
+    }
+
+    /// Verify every fix task created for `target`, and their own fixes: its
+    /// checks pass now, so whichever attempt got there, the rest are settled.
+    pub fn mark_fixes_verified(&mut self, target: &str) {
+        let mut settled = vec![target.to_string()];
+        while let Some(target) = settled.pop() {
+            for task in self.data.phases.iter_mut().flat_map(|p| &mut p.tasks) {
+                if task.fix_for.as_deref() == Some(&target) {
+                    task.status = TaskStatus::Verified;
+                    task.fail_reason = None;
+                    settled.push(task.id.clone());
+                }
             }
         }
     }
@@ -169,6 +179,22 @@ impl Checklist {
     pub fn reset_for_retry(&mut self, task_id: &str) {
         if let Some(task) = self.task_mut(task_id) {
             task.status = TaskStatus::Pending;
+        }
+    }
+
+    /// Prepare a saved checklist for another run: a task that was running
+    /// when the last one ended runs again, and fix tasks that never settled
+    /// go, because the check they were for creates new ones if it still fails.
+    pub fn prepare_resume(&mut self) {
+        for phase in &mut self.data.phases {
+            phase
+                .tasks
+                .retain(|t| t.fix_for.is_none() || t.status == TaskStatus::Verified);
+            for task in &mut phase.tasks {
+                if task.status == TaskStatus::InProgress {
+                    task.status = TaskStatus::Pending;
+                }
+            }
         }
     }
 
@@ -672,12 +698,44 @@ mod tests {
         checklist.mark_implemented("1.1");
         checklist.mark_verified(&["1.1".to_string()]);
         assert_eq!(checklist.task("1.1").unwrap().status, TaskStatus::Verified);
-        assert!(!checklist.is_phase_complete("phase-1"));
+        assert_eq!(checklist.progress().verified, 1);
         checklist.mark_verified(&["1.2".to_string()]);
-        assert!(checklist.is_phase_complete("phase-1"));
 
         let progress = checklist.progress();
         assert_eq!((progress.verified, progress.total), (2, 2));
+    }
+
+    #[test]
+    fn a_resume_reruns_interrupted_tasks_and_drops_unsettled_fixes() {
+        let mut checklist = Checklist::from_value(&sample()).unwrap();
+        let fixes =
+            [("1.1.1", "1.1"), ("1.1.1.1", "1.1.1"), ("1.2.1", "1.2")].map(|(id, target)| {
+                TaskItem {
+                    id: id.into(),
+                    fix_for: Some(target.into()),
+                    ..checklist.task("1.1").unwrap().clone()
+                }
+            });
+        for fix in fixes {
+            checklist.add_fix_task("phase-1", fix);
+        }
+        checklist.mark_fixes_verified("1.1");
+        checklist.mark_in_progress("1.2");
+        checklist.prepare_resume();
+        let state: Vec<_> = checklist.data.phases[0]
+            .tasks
+            .iter()
+            .map(|t| (t.id.as_str(), t.status))
+            .collect();
+        assert_eq!(
+            state,
+            [
+                ("1.1", TaskStatus::Pending),
+                ("1.2", TaskStatus::Pending),
+                ("1.1.1", TaskStatus::Verified),
+                ("1.1.1.1", TaskStatus::Verified),
+            ]
+        );
     }
 
     #[test]

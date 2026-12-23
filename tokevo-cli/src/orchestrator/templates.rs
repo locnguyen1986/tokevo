@@ -96,11 +96,6 @@ pub struct TemplateSettings {
     pub can_run_commands: bool,
     pub can_install_tools: bool,
     pub tools_to_run: Vec<String>,
-    /// Declared by validator templates (config.yaml `expects_verdict`). The
-    /// engine extracts a verdict from every validator run regardless, so this
-    /// is contract documentation — the embedded-template test asserts it.
-    #[allow(dead_code)]
-    pub expects_verdict: bool,
 }
 
 fn parse_template_config(raw: &str) -> TemplateSettings {
@@ -133,10 +128,6 @@ fn parse_template_config(raw: &str) -> TemplateSettings {
                     .collect()
             })
             .unwrap_or_default(),
-        expects_verdict: data
-            .get("expects_verdict")
-            .and_then(Yaml::as_bool)
-            .unwrap_or(false),
     }
 }
 
@@ -292,9 +283,9 @@ mod tests {
             );
         }
         // Validators must carry their verdict contract.
-        let settings =
-            parse_template_config(embedded_template_file("reviewer", CONFIG_FILENAME).unwrap());
-        assert!(settings.expects_verdict);
+        assert!(embedded_template_file("reviewer", PROMPT_FILENAME)
+            .unwrap()
+            .contains("{verdict_format}"));
     }
 
     #[test]
