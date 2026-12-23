@@ -228,8 +228,10 @@ The launcher variables are:
 - `TOKEVO_LITE_TRUSTED_PROXIES`: comma-separated CIDRs or addresses of a proxy in front of Lite. Empty by
   default, and then Lite drops every client-supplied `X-Forwarded-*` and `Forwarded` header and
   rebuilds them from the connection before forwarding to the gateway. From a listed peer it keeps
-  `X-Forwarded-Proto`, `-Host` and `-For` and appends the peer to the `-For` chain. Set it to your
-  TLS proxy's address so the gateway sees `https`.
+  `X-Forwarded-Proto`, `-Host` and `-For` and appends the peer to the `-For` chain, and
+  the gateway skips the listed addresses in that chain to find the caller. Set it to your TLS
+  proxy's address: the gateway then sees `https`, and per-address limits and audit records use
+  each person's own address instead of the proxy's.
 - `TOKEVO_LITE_WEB_PORT` (default `8080`), `TOKEVO_LITE_ADMIN_PORT` (default `8081`),
   `TOKEVO_LITE_DATA_DIR` (default `/data`) and `TOKEVO_LITE_START_TIMEOUT` (default `180s`;
   bounds the whole bootstrap, migrations included, and each service's start). The data directory

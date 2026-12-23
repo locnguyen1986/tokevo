@@ -60,7 +60,8 @@ type Config struct {
 	AdminName     string
 	StartTimeout  time.Duration
 	// TrustedProxies are the peers (a TLS terminator in front of Lite) whose
-	// X-Forwarded-* headers the front door passes on. Empty by default:
+	// X-Forwarded-* headers the front door passes on and the gateway looks
+	// behind for the caller's address. Empty by default:
 	// forwarding metadata from anyone else is replaced by what the
 	// connection itself shows.
 	TrustedProxies []netip.Prefix

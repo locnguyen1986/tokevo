@@ -34,6 +34,9 @@ type Supervisor struct {
 	logger *log.Logger
 	out    io.Writer
 
+	// OnStart, when set before Start, is told of each service process.
+	OnStart func(path string, pid int)
+
 	mu       sync.Mutex
 	children []*child
 	outMu    sync.Mutex
@@ -356,6 +359,9 @@ func (s *Supervisor) spawn(svc Service) error {
 	s.mu.Lock()
 	s.children = append(s.children, c)
 	s.mu.Unlock()
+	if s.OnStart != nil {
+		s.OnStart(cmd.Path, cmd.Process.Pid)
+	}
 	s.logger.Printf("started %s (pid %d)", svc, cmd.Process.Pid)
 	return nil
 }
@@ -500,7 +506,7 @@ func (s *Supervisor) exited() error {
 		select {
 		case err := <-c.done:
 			c.done <- err // keep it observable for Wait
-			return fmt.Errorf("%s exited during start-up: %w", c.name, err)
+			return fmt.Errorf("%s exited during start-up: %w", c.name, errOrExited(err))
 		default:
 		}
 	}
@@ -517,7 +523,7 @@ func (s *Supervisor) Wait(ctx context.Context) error {
 		go func(c *child) {
 			err := <-c.done
 			c.done <- err
-			exited <- fmt.Errorf("%s exited: %w", c.name, err)
+			exited <- fmt.Errorf("%s exited: %w", c.name, errOrExited(err))
 		}(c)
 	}
 	select {

@@ -121,7 +121,7 @@ The Compose file publishes both ports on `127.0.0.1` only. Before others can rea
 
 1. Put a TLS-terminating reverse proxy in front of ports 8080 and 8081.
 2. Set `TOKEVO_LITE_PUBLIC_URL` and `TOKEVO_LITE_ADMIN_PUBLIC_URL` to the proxy's `https://` addresses. Lite then applies its production checks.
-3. Set `TOKEVO_LITE_TRUSTED_PROXIES` to the proxy's address, so Lite believes the proxy when it says the request arrived over HTTPS.
+3. Set `TOKEVO_LITE_TRUSTED_PROXIES` to the proxy's address, so Lite believes the proxy when it says the request arrived over HTTPS and which address it came from. Without it, everyone shares the proxy's address in sign-in limits and audit records. The proxy must send `X-Forwarded-Proto` and `X-Forwarded-For`. List only addresses you control: whoever connects from them can claim any address.
 4. Use a strong PostgreSQL password.
 
 ## Back up
