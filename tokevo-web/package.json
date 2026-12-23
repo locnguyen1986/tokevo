@@ -10,7 +10,6 @@
   },
   "scripts": {
     "dev": "vite --port 3001",
-    "dev-local": "vite --port 3001 --mode docker",
     "build": "vite build && tsc -b",
     "lint": "eslint .",
     "preview": "vite preview",
