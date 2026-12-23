@@ -152,8 +152,8 @@ Redis is optional. Core uses it only to share Claude Pool credential affinity ac
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `REDIS_URL` | — | Comma-separated `host:port` list — not a `redis://` URL |
-| `REDIS_MODE` | `single` | `single`, `sentinel`, or `cluster` |
+| `REDIS_URL` | — | Comma-separated `host:port` list, or one `redis://` or `rediss://` URL. Sentinel mode needs the list |
+| `REDIS_MODE` | `single` | `single`, `sentinel`, or `cluster`. A cluster needs only one address |
 | `REDIS_PASSWORD` | — | Password |
 | `REDIS_DB` | `0` | Database index |
 | `REDIS_SENTINEL_MASTER_NAME` | — | Required when `REDIS_MODE=sentinel` |
