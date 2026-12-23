@@ -1,3 +1,4 @@
+import { amountNumber, formatCount, formatCurrency } from "@tokevo/analytics/limits";
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button, Skeleton } from "@tokevo/ui";
@@ -6,14 +7,7 @@ import { useOrganizationStore } from "@/stores/organization-store";
 import { useAuth } from "@/stores/auth-store";
 import { UsageBar } from "@/components/admin/usage-limits/budget-table";
 import { periodRatio } from "@/components/admin/usage-limits/budget-math";
-import {
-  amountNumber,
-  formatCount,
-  formatCurrency,
-  formatInZone,
-  formatPeriod,
-  modelSetLabel,
-} from "@/components/admin/usage-limits/shared";
+import { formatInZone, formatPeriod, modelSetLabel } from "@/components/admin/usage-limits/shared";
 
 // Your budgets: every budget that can apply to your requests, what it has left and
 // when it frees up, and your own share of it — never another member's.

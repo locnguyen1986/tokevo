@@ -1,3 +1,4 @@
+import { formatCurrency } from "@tokevo/analytics/limits";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
@@ -20,7 +21,6 @@ import {
   explainBindingFailure,
 } from "./api-key-binding";
 import { formatCount } from "@tokevo/analytics";
-import { formatCurrency } from "@/components/admin/usage-limits/shared";
 import { getDateRange } from "@/lib/usage-utils";
 import { CreateKeyDialog } from "./create-key-dialog";
 import {

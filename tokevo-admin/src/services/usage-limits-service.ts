@@ -1,3 +1,4 @@
+import type { PolicyScopeKind } from "@/components/admin/usage-limits/shared";
 import { fetchJsonWithAuth, fetchWithAuth } from "@tokevo/session/api-client";
 import { notifyAdminWriteOccurred } from "@/stores/admin-store";
 
@@ -52,7 +53,7 @@ async function writePolicy(
 
 export interface UsageLimitScopedService {
   /** Scopes this surface may create policies for. */
-  allowedScopes: UsageLimitScopeKind[];
+  allowedScopes: PolicyScopeKind[];
   listPolicies(): Promise<UsageLimitPolicy[]>;
   createPolicy(data: UsageLimitPolicyPayload): Promise<UsageLimitWriteResult>;
   updatePolicy(
@@ -69,7 +70,7 @@ export interface UsageLimitScopedService {
 
 function makeScopedService(
   base: string,
-  allowedScopes: UsageLimitScopeKind[],
+  allowedScopes: PolicyScopeKind[],
 ): UsageLimitScopedService {
   return {
     allowedScopes,

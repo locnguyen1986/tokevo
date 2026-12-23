@@ -1,3 +1,4 @@
+import { EffectiveLimitsPreview, formatCount, formatDimensionLimit, formatWindow, matchEffectiveGroup, useEffectiveLimits } from "@tokevo/analytics/limits";
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -27,29 +28,8 @@ import {
   policyFormSchema,
   type PolicyFormValues,
 } from "./policy-form-schema";
-import { EffectiveLimitsPreview } from "./effective-limits-preview";
-import {
-  matchEffectiveGroup,
-  useEffectiveLimits,
-} from "./use-effective-limits";
 import { ScopeTargetPicker } from "./scope-target-picker";
-import {
-  defaultFormValues,
-  filterLabel,
-  formatCount,
-  formatDimensionLimit,
-  formatWindow,
-  formPreviewPolicy,
-  limitLabel,
-  policyScope,
-  scopeKindLabels,
-  templatesForScopes,
-  toPayload,
-  type ScopeLabelMap,
-  type ScopeTargetLoader,
-  type ScopeTargetOption,
-  type UsageLimitTemplate,
-} from "./shared";
+import { defaultFormValues, filterLabel, formPreviewPolicy, limitLabel, policyScope, scopeKindLabels, templatesForScopes, toPayload, type PolicyScopeKind, type ScopeLabelMap, type ScopeTargetLoader, type ScopeTargetOption, type UsageLimitTemplate } from "./shared";
 
 type CreateMode = "simple" | "advanced";
 
@@ -59,7 +39,7 @@ type PolicyFormProps = {
   scopeLabels: ScopeLabelMap;
   onSaved: () => Promise<void> | void;
   /** Locks scope_kind/scope_id when a surface pre-selects its scope. */
-  initialScope?: { kind: UsageLimitScopeKind; id?: string };
+  initialScope?: { kind: PolicyScopeKind; id?: string };
 };
 
 function FieldError({ message }: { message?: string }) {
@@ -139,6 +119,7 @@ export function PolicyForm({
       if (!inherited) return fallback;
       return `≤ ${formatDimensionLimit(dimension, inherited.limit)} / ${formatWindow(
         inherited.window_seconds,
+        inherited.window_kind,
       )} (${scopeKindLabels[inherited.source_scope_kind]})`;
     };
   }, [effectiveGroup]);
@@ -183,7 +164,7 @@ export function PolicyForm({
     setScopeSearch("");
     setScopeOptions([]);
     const templateScope =
-      (template.values.scope_kind ?? defaultScopeKind) as UsageLimitScopeKind;
+      template.values.scope_kind ?? defaultScopeKind;
     const scopeKind = service.allowedScopes.includes(templateScope)
       ? templateScope
       : defaultScopeKind;
@@ -378,7 +359,7 @@ export function PolicyForm({
         </div>
       </div>
 
-      <EffectiveLimitsPreview
+      <EffectiveLimitsPreview scopeLabels={scopeKindLabels}
         result={effective}
         isLoading={isEffectiveLoading}
         scopeKind={values.scope_kind}
@@ -415,7 +396,7 @@ export function PolicyForm({
               <Select
                 value={values.allocation}
                 onValueChange={(value: string) =>
-                  form.setValue("allocation", value as UsageLimitAllocation)
+                  form.setValue("allocation", value as PolicyFormValues["allocation"])
                 }
               >
                 <SelectTrigger
@@ -490,7 +471,7 @@ export function PolicyForm({
               <Select
                 value={values.allocation}
                 onValueChange={(value: string) =>
-                  form.setValue("allocation", value as UsageLimitAllocation)
+                  form.setValue("allocation", value as PolicyFormValues["allocation"])
                 }
               >
                 <SelectTrigger

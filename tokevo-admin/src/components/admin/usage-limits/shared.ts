@@ -1,3 +1,4 @@
+import { amountNumber, formatCount, formatCurrency, parseOptionalInteger, positiveIntegerString } from "@tokevo/analytics/limits";
 import type { ComponentType } from "react";
 import { Bot, Building2, User } from "lucide-react";
 import { userManagementService } from "@/services/admin-service";
@@ -26,89 +27,8 @@ export const scopeKindLabels: Record<UsageLimitScopeKind, string> = {
   organization: "Organization",
   user: "User",
   team: "Team",
+  agent: "Agent",
 };
-
-export function parseOptionalNumber(raw: string): number | undefined {
-  const trimmed = raw.trim();
-  if (trimmed === "") return undefined;
-  const value = Number(trimmed);
-  return Number.isFinite(value) ? value : undefined;
-}
-
-export function parseOptionalInteger(raw: string): number | undefined {
-  const value = parseOptionalNumber(raw);
-  if (value === undefined) return undefined;
-  return Math.trunc(value);
-}
-
-export function positiveIntegerString(
-  value: string | number | null | undefined,
-): string | null {
-  if (value === null || value === undefined) return null;
-  const raw = String(value).trim();
-  if (!/^\d+$/.test(raw)) return null;
-  const parsed = Number(raw);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? String(parsed) : null;
-}
-
-export function amountNumber(
-  value: string | number | undefined | null,
-): number {
-  if (value === undefined || value === null) return 0;
-  const parsed = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-export function formatCurrency(
-  value: string | number | undefined | null,
-): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 4,
-  }).format(amountNumber(value));
-}
-
-export function formatCount(value: number | undefined | null): string {
-  return new Intl.NumberFormat("en-US").format(value ?? 0);
-}
-
-export function formatReset(value?: string): string {
-  if (!value) return "No active window";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "No active window";
-  return new Intl.DateTimeFormat("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    month: "short",
-    day: "numeric",
-  }).format(date);
-}
-
-/** Humanizes a rolling-window length: 18000 -> "5h", 90 -> "90s". */
-export function formatWindow(
-  seconds: number,
-  kind?: "fixed" | "calendar_month",
-): string {
-  if (kind === "calendar_month") return "calendar month (UTC)";
-  if (seconds % 3600 === 0) return `${seconds / 3600}h`;
-  if (seconds % 60 === 0) return `${seconds / 60}m`;
-  return `${seconds}s`;
-}
-
-export function formatDimensionLimit(
-  dimension: UsageLimitDimension,
-  limit: string | number,
-): string {
-  switch (dimension) {
-    case "usd":
-      return formatCurrency(limit);
-    case "requests":
-      return `${formatCount(amountNumber(limit))} req`;
-    default:
-      return `${formatCount(amountNumber(limit))} tok`;
-  }
-}
 
 export function scopeLabelKey(
   scopeKind: UsageLimitScopeKind,
@@ -126,10 +46,7 @@ export function policyScope(
   const key = scopeLabelKey(policy.scope_kind, policy.scope_id);
   const label = key ? scopeLabels?.get(key) : undefined;
   if (label) return label;
-  // The platform list also carries scopes this console does not edit (an
-  // organization's agent budgets); name them by their kind.
-  const kind = (scopeKindLabels as Record<string, string>)[policy.scope_kind] ?? policy.scope_kind;
-  return `${kind} ${policy.scope_id ?? ""}`.trim();
+  return `${scopeKindLabels[policy.scope_kind]} ${policy.scope_id ?? ""}`.trim();
 }
 
 export function filterLabel(policy: UsageLimitPolicy): string {
@@ -362,16 +279,19 @@ export type UsageLimitTemplate = {
   label: string;
   badge: string;
   icon: ComponentType<{ className?: string }>;
-  scopeKinds: UsageLimitScopeKind[];
+  scopeKinds: PolicyScopeKind[];
   values: Partial<PolicyFormValuesShape>;
 };
+
+/** The scopes this console creates policies for; agents belong to an organization's own budgets. */
+export type PolicyScopeKind = Exclude<UsageLimitScopeKind, "agent">;
 
 /** Mirror of the zod form values; declared here to avoid a cycle with
  * policy-form-schema.ts. */
 export type PolicyFormValuesShape = {
-  scope_kind: UsageLimitScopeKind;
+  scope_kind: PolicyScopeKind;
   scope_id: string;
-  allocation: UsageLimitAllocation;
+  allocation: Exclude<UsageLimitAllocation, "per_tag">;
   window_seconds: string;
   limit_usd: string;
   limit_requests: string;
@@ -446,11 +366,11 @@ export const usageLimitTemplates: UsageLimitTemplate[] = [
 
 /** Templates whose target scope a surface may create policies for. */
 export function templatesForScopes(
-  allowedScopes: UsageLimitScopeKind[],
+  allowedScopes: PolicyScopeKind[],
 ): UsageLimitTemplate[] {
   return usageLimitTemplates.filter((template) =>
     allowedScopes.includes(
-      (template.values.scope_kind ?? "platform") as UsageLimitScopeKind,
+      template.values.scope_kind ?? "platform",
     ),
   );
 }

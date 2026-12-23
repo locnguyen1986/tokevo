@@ -1,3 +1,4 @@
+import { formatReset, formatWindow } from "@tokevo/analytics/limits";
 import { RefreshCw, Trash2 } from "lucide-react";
 import {
   Button,
@@ -17,15 +18,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@tokevo/ui";
-import {
-  decisionProgress,
-  filterLabel,
-  formatWindow,
-  formatReset,
-  limitLabel,
-  policyScope,
-  type ScopeLabelMap,
-} from "./shared";
+import { decisionProgress, filterLabel, limitLabel, policyScope, type ScopeLabelMap } from "./shared";
 
 type PolicyTableProps = {
   policies: UsageLimitPolicy[];

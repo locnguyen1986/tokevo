@@ -1,5 +1,5 @@
+import { amountNumber } from "@tokevo/analytics/limits";
 import type { BudgetPeriod, BudgetWorkspace } from "@/services/usage-limits-service";
-import { amountNumber } from "./shared";
 
 // Period arithmetic shared by the budget table, detail page, member cards and
 // team panel.

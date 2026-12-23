@@ -1,3 +1,4 @@
+import { EffectiveLimitsPreview, useEffectiveLimits } from "@tokevo/analytics/limits";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch, type FieldErrors } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -16,8 +17,6 @@ import {
   type PolicyFormValues,
 } from "./policy-form-schema";
 import { useByokAccess } from "@/components/providers/byok-hooks";
-import { EffectiveLimitsPreview } from "./effective-limits-preview";
-import { useEffectiveLimits } from "./use-effective-limits";
 import {
   commonTimeZones,
   defaultFormValues,
@@ -863,7 +862,7 @@ export function PolicyForm({
           them when saving.
         </p>
       ) : (
-        <EffectiveLimitsPreview
+        <EffectiveLimitsPreview scopeLabels={scopeKindLabels}
           result={effective}
           isLoading={effectiveLoading}
           scopeKind={values.scope_kind}
