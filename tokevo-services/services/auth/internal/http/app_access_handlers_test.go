@@ -142,7 +142,7 @@ func TestApplicationAccessHTTP(t *testing.T) {
 		return id, public
 	}
 	alice, alicePublic := userID("alice")
-	bob, _ := userID("bob")
+	bob, bobPublicID := userID("bob")
 	for _, m := range []struct {
 		org  int64
 		user int64
@@ -290,15 +290,20 @@ func TestApplicationAccessHTTP(t *testing.T) {
 	// database has finished, so another test package's open transaction on
 	// the same server delays it (never reorders it): wait for the removal.
 	// An earlier change held back when the cursor was read (the token's
-	// credential.issued) may arrive with it, never after it.
+	// credential.issued, or the membership of an account deleted above) may
+	// arrive with it, never after it.
 	removedOnce := func(events []any) bool {
+		bobRemoved := func(e any) bool {
+			event := e.(map[string]any)
+			return event["kind"] == "membership.removed" && event["user_id"] == bobPublicID
+		}
 		n := 0
 		for _, e := range events {
-			if e.(map[string]any)["kind"] == "membership.removed" {
+			if bobRemoved(e) {
 				n++
 			}
 		}
-		return n == 1 && events[len(events)-1].(map[string]any)["kind"] == "membership.removed"
+		return n == 1 && bobRemoved(events[len(events)-1])
 	}
 	var changes map[string]any
 	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(100 * time.Millisecond) {
