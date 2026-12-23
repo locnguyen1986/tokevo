@@ -154,6 +154,8 @@ Billing runs privately on port `8093`, owns the `tokevo_billing` schema and runs
 | `TOKEVO_BILLING_STRIPE_PUBLISHABLE_KEY` | billing | Enables in-page card confirmation; must match the deployment's test/live band |
 | `TOKEVO_BILLING_CARD_ENTRY` | billing | `elements` or `checkout`; unset chooses from configured capabilities. Stripe Elements requires a publishable key; Airwallex uses per-intent client secrets |
 | `TOKEVO_BILLING_RECEIPT_MODE` | billing | `both` (default), `stripe`, or `tokevo` |
+| `TOKEVO_BILLING_CREDIT_LIFETIME_HOURS` | billing | How long purchased credit lasts; default `8760` (365 days), `0` never expires |
+| `TOKEVO_BILLING_CREDIT_EXPIRY_WRITEOFF` | billing | Off by default. `1` removes expired credit from the ledger, which cannot be undone. Expired credit is not spendable either way |
 | `TOKEVO_BILLING_CHECKOUT_RETURN_BASE_URL` | billing | Public gateway base for the hosted checkout callback |
 | `TOKEVO_BILLING_CHECKOUT_APP_RETURN_URL` | billing | Customer app destination after the callback |
 | `TOKEVO_BILLING_OPS_TOKENS` | billing | Server-held credentials for internal operations; never expose to browsers |

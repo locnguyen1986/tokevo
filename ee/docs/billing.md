@@ -200,7 +200,23 @@ These bound the [internal status read](billing-internal-status-contract.md). The
 | `TOKEVO_BILLING_TOMBSTONE_RETENTION_HOURS` | `9600` (400d) | **Must be ≥ the replay horizon or billing refuses to boot** (AZ-I10): a tombstone that expires inside the replay window turns a replayed cancel into a new authorization. |
 | `TOKEVO_BILLING_CLOCK_SKEW_SECONDS` | `120` | Future-epoch allowance (AZ-20). |
 | `TOKEVO_BILLING_CREDIT_LIFETIME_HOURS` | `8760` (365d) | Purchased-lot lifetime. `0` = never expires. |
+| `TOKEVO_BILLING_CREDIT_EXPIRY_WRITEOFF` | *(off)* | Writes lapsed credit off the ledger; see below. |
 | `TOKEVO_BILLING_REFUND_WINDOW_HOURS` | `24` | LG-22 R1's unused-refund window. |
+
+**Expired credit.** When a lot reaches its expiry it can no longer be spent, and it
+leaves `available` at the same moment, so a customer sees the balance drop and auto
+top-up treats the wallet as having only its live credit. The ledger balance still
+includes the lot. With `TOKEVO_BILLING_CREDIT_EXPIRY_WRITEOFF=1` a background job writes
+such lots off as `expiry_debit` effects, up to 500 every 15 minutes. **This cannot be
+undone**, and it removes credit customers paid for. After a write-off, a chargeback on
+that deposit finds no credit to revoke and becomes customer debt. Lots with a live hold,
+lots reserved for a refund and lots of a frozen wallet wait. While the setting is off the
+job writes nothing and publishes only the amount.
+
+| Metric | Meaning |
+|---|---|
+| `tokevo_billing_lapsed_credit_usd` · `tokevo_billing_lapsed_credit_lots` | Lapsed credit still in the ledger, and its number of lots. |
+| `tokevo_billing_credit_expiries_total{outcome}` | Write-offs: `written`, `deferred` or `error`. |
 
 ### 2.7 Billing service — payment providers and the deposit flow
 
@@ -244,7 +260,7 @@ callback in practice; the fallback is added when Q3 is answered.
 | `TOKEVO_BILLING_AIRWALLEX_ENV` | *(none — required with a credential)* | `demo` or `prod`. Airwallex has no `livemode`, so this declares the band and is checked against `TOKEVO_BILLING_DEPLOYMENT_BAND` at boot: `prod` ⇔ `live`, otherwise boot is refused (MP-8). Every intent and consent we create carries `tokevo_livemode` in its metadata and every event is checked against it before storage. Published as `providers.airwallex.env` — the only thing the drop-in needs. |
 | `TOKEVO_BILLING_AIRWALLEX_WEBHOOK_SECRET` | *(empty)* | HMAC secret. Presence gates mounting `POST /v1/billing/webhooks/airwallex` (signature over `x-timestamp` ‖ body, 5-minute tolerance). |
 | `TOKEVO_BILLING_AIRWALLEX_BASE_URL` | *(empty = the env's API base)* | Redirects the adapter to `ee/devtools/fakeairwallex`. Refused on the `live` band. |
-| `TOKEVO_BILLING_AIRWALLEX_IDEMPOTENCY_WINDOW_HOURS` | `0` = **unknown** | The `request_id` retention this deployment asserts. Airwallex does not document one (ADR-0006 Q1); unknown means a crashed create is **parked**, never re-driven (MP-10). |
+| `TOKEVO_BILLING_AIRWALLEX_IDEMPOTENCY_WINDOW_HOURS` | `0` = **unknown** | The `request_id` retention this deployment asserts. Airwallex does not document one (ADR-0006 Q1); unknown means a crashed create is **parked**, never re-driven (MP-10). For the first five minutes the create may still be running: a repeated request answers `409 purchase_in_progress` (retry with the same key) and nothing is parked. |
 
 What differs between the two adapters, and why it is not a code path in the
 service but a **capability** the adapter declares (MP-13):
@@ -304,10 +320,11 @@ a **closed window** of the provider's disputes by update time — from the
 watermark minus a 24 h overlap to `min(now, watermark + window)`, 200 per page,
 ten pages per pass — and settles every item through the ordinary idempotent
 dispute settlement. Progress is guaranteed by **shrinking**: a pass that spends
-its page budget advances nothing and halves the window (floor 1 h); a pass that
+its page or 60 s time budget advances nothing and halves the window (floor 1 h); a pass that
 completes a window advances the watermark and doubles the window back toward
-7 days. A 1 h window that still exceeds ten pages is an incident, not a loop. A
-settlement error stops the pass with the watermark unmoved; a dispute that
+7 days. A 1 h window that still exceeds the budget is an incident, not a loop. An item
+that cannot be read or settled leaves the watermark unmoved while the other items
+are still settled; a dispute that
 resolves to no deposit is recorded as a failed, replayable inbox event
 (`<provider>:discovery:<id>:<ms>`, reason `dispute_unattributable`). The
 watermark's first value is the adapter's boot time. Signals:
@@ -585,7 +602,7 @@ Every body, flat and dialect, is pinned as a golden file under
 
 | Code | HTTP | Retryable | What actually happened | What support tells the customer |
 |---|---|---|---|---|
-| `insufficient_credit` | **402** | no | Confirmed insufficient available credit **or** `outstanding_debt > 0`. Debt is not a separate code: a wallet in debt refuses free models too. | "Add funds." If they insist they have a balance, check `reserved` — `available = ledger_balance − reserved`, and a large in-flight hold can make a funded wallet refuse. |
+| `insufficient_credit` | **402** | no | Confirmed insufficient available credit **or** `outstanding_debt > 0`. Debt is not a separate code: a wallet in debt refuses free models too. | "Add funds." If they insist they have a balance, check `reserved` and expired credit: `available = ledger_balance − reserved − expired`, so a large in-flight hold or a lapsed lot can make a funded wallet refuse. |
 | `billing_frozen` | **403** | no | The wallet is frozen pending review of a payment dispute. | "A payment on this account is disputed; inference is refused until it is resolved. Your balance is still visible and you can still deposit — deposits repay debt first." |
 | `billing_unavailable` | **503** | **yes** | Billing is unreachable, the activation state is unknown, a status lease expired, an authorize hit a cancellation tombstone (AZ-8), **or the AZ-29 overage breaker is tripped for this route/provider/pricing-version.** | "This is **not** a statement about your balance. Retry shortly." Never suggest topping up. |
 | `not_safely_billable` | **422** | no | The request shape cannot be given a bounded charged ceiling — an unclampable `n` on passthrough, an unbounded image count, a model with no usable price line. | The **one** code whose `Detail` is shown to the caller, because it describes the caller's fixable request rather than our infrastructure. Read the message; it names the parameter. |
@@ -644,7 +661,7 @@ GET /v1/generation?id={exec_id}  # one generation's charge and its settlement
 GET /v1/generations?client_request_id=...   # correlation search (returns a list)
 ```
 
-`available = max(0, ledger_balance − reserved)` and is **computed on read**, never
+`available = max(0, ledger_balance − reserved − expired)` and is **computed on read**, never
 stored — a stored `available` is two writers on one number.
 
 A deposit row publishes four **orthogonal** aggregates side by side rather than

@@ -455,6 +455,7 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_BILLING_CHECKOUT_RETURN_BASE_URL` | `TOKEVO_BILLING_CHECKOUT_RETURN_BASE_URL` | string | no |  | no |
 | `TOKEVO_BILLING_CHECKOUT_SESSION_TTL_SECONDS` | `TOKEVO_BILLING_CHECKOUT_SESSION_TTL_SECONDS` | int | no | 3600 | no |
 | `TOKEVO_BILLING_CLOCK_SKEW_SECONDS` | `TOKEVO_BILLING_CLOCK_SKEW_SECONDS` | int | no | service default / unset | no |
+| `TOKEVO_BILLING_CREDIT_EXPIRY_WRITEOFF` | `TOKEVO_BILLING_CREDIT_EXPIRY_WRITEOFF` | bool | no | service default / unset | no |
 | `TOKEVO_BILLING_CREDIT_LIFETIME_HOURS` | `TOKEVO_BILLING_CREDIT_LIFETIME_HOURS` | int | no | service default / unset | no |
 | `TOKEVO_BILLING_CURRENCY` | `TOKEVO_BILLING_CURRENCY` | string | no | USD | no |
 | `TOKEVO_BILLING_DB_DSN` | `TOKEVO_BILLING_DB_DSN` | string | yes | service default / unset | yes |

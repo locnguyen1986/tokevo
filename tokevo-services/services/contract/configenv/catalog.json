@@ -1703,6 +1703,21 @@
     },
     {
       "service": "billing",
+      "key": "TOKEVO_BILLING_CREDIT_EXPIRY_WRITEOFF",
+      "type": "bool",
+      "default": null,
+      "required": false,
+      "sources": [
+        "ee/services/billing/internal/http/server.go"
+      ],
+      "runtime": "TOKEVO_BILLING_CREDIT_EXPIRY_WRITEOFF",
+      "sensitive": false,
+      "lifecycle": "startup",
+      "required_when": [],
+      "diagnostic": "{ENV}_BILLING_CREDIT_EXPIRY_WRITEOFF"
+    },
+    {
+      "service": "billing",
       "key": "TOKEVO_BILLING_CREDIT_LIFETIME_HOURS",
       "type": "int",
       "default": null,

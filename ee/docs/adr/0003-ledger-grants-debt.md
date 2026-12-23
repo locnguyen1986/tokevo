@@ -66,8 +66,12 @@ with `reserved ≤ Σ grant_remaining` enforced under the wallet lock. Reservati
 **LG-4 — available.**
 
 ```
-available = max(0, ledger_balance − reserved)
+available = max(0, ledger_balance − reserved − lapsed)
+
+lapsed = Σ (grant_remaining − its live holds)  over lots with expires_at ≤ now and no refund reservation
 ```
+`lapsed` is credit whose term has ended and that no `ExpireGrant` has written off yet. LG-10 no longer allocates from those lots, so `available` leaves them out as well: display, admission and auto top-up use one figure. The part a hold or a refund reservation already covers is in `reserved` and is not subtracted twice. `ledger_balance` and LG-1 still include lapsed credit until the `expiry_debit` is written.
+
 `available` is computed on read. It **MUST NOT** exist as a stored, independently-mutated column. A cached copy **MAY** exist for display with an `as_of` and a `version`, and **MUST NOT** be the value admission decides on.
 
 **LG-5 — debt.** `outstanding_debt` is an explicit per-wallet account:
@@ -200,7 +204,7 @@ Reverse order means the last lot consumed is the first refilled, which is the mi
 | 7 | `ReserveRefund(refund_order_id, grant_id)` | none (refund reservation) | `refund_order_id` |
 | 8 | `SettleRefund(refund_order_id)` | `refund_debit` | `refund_order_id` |
 | 9 | `CancelRefundReservation(refund_order_id)` | none | `refund_order_id` |
-| 10 | `ExpireGrant(grant_id)` | `expiry_debit` | `grant_id` |
+| 10 | `ExpireGrant(grant_id)` — refused before the lot's `expires_at` | `expiry_debit` | `grant_id` |
 | 11 | `ApplyChargeCorrection(correction_id, charge_event_id, amount)` | `charge_correction_credit` | `correction_id` |
 | 12 | `Freeze(reason)` / `Unfreeze()` | none; bumps `freeze_epoch` | `(wallet_id, epoch)` |
 | 13 | `TransferOnMerge(merge_id, from, into)` | up to four effects — see LG-28 | `merge_id` |
@@ -463,7 +467,7 @@ Zero ledger movement. The 7 is platform loss (LG-17), recorded on the attempt, n
 
 **LG-I3.** `reserved ≤ Σ grant_remaining`.
 
-**LG-I4.** `available = max(0, ledger_balance − reserved)` — computed, never stored as authoritative.
+**LG-I4.** `available = max(0, ledger_balance − reserved − lapsed)` — computed, never stored as authoritative.
 
 **LG-I5.** `ledger_effects` is append-only. No `UPDATE`, no `DELETE`, ever. `(effect_type, source_id)` is unique.
 

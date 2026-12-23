@@ -37,10 +37,10 @@ func (s *Store) ReadSubjectStatus(ctx context.Context, subjectID string) (billin
 SELECT `+walletStatusColumns+`
 FROM wallets w
 JOIN billing_subjects s ON s.billing_subject_id = w.org_public_id
-WHERE w.org_public_id = $1`, subjectID)
+WHERE w.org_public_id = $1`, subjectID, s.now())
 
 	var out billing.SubjectStatusSnapshot
-	wallet, err := scanWalletWithExtra(row, &out.SubjectState)
+	wallet, err := scanWalletWithLapsed(row, &out.SubjectState)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The same refusal ReadWallet gives, for the same reason: a zero-valued
 		// wallet reads as "funded with nothing", which is a different and
@@ -58,10 +58,11 @@ WHERE w.org_public_id = $1`, subjectID)
 }
 
 // walletStatusColumns is walletRowColumns qualified to the wallet alias, plus the
-// subject's lifecycle state.
+// lapsed credit at $2 and the subject's lifecycle state.
 //
 // It is derived from the shared projection rather than re-listed, so a column
 // added to the wallet scan cannot be forgotten here — the two would stop lining
 // up and the scan would fail loudly at the first test rather than quietly return
 // a wrong field.
-var walletStatusColumns = qualifyWalletColumns("w") + `, s.state`
+var walletStatusColumns = qualifyWalletColumns("w") + `, ` +
+	lapsedCreditSQL("w.wallet_id", "$2") + `::text, s.state`

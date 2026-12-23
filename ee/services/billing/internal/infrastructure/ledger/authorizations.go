@@ -454,6 +454,9 @@ func (s *Store) insertAuthorization(ctx context.Context, t *txn, cmd billing.Aut
 	}
 	plan, err := billing.PlanAllocation(lots, holds, cmd.MaxAmount)
 	if errors.Is(err, billing.ErrInsufficientCredit) {
+		if lerr := t.loadLapsed(ctx, cmd.Now); lerr != nil {
+			return lerr
+		}
 		available, aerr := t.wallet.Available()
 		if aerr != nil {
 			return billing.ErrInternal("compute available", aerr)

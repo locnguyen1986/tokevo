@@ -255,6 +255,10 @@ type WalletSnapshot struct {
 	ReservedAuthorizations Amount
 	// ReservedRefunds is the sum of active refund reservations (LG-3).
 	ReservedRefunds Amount
+	// LapsedCredit is the un-held value in lots whose term has elapsed and whose
+	// expiry_debit is not written yet (LG-4). It is still part of the balance and
+	// admission does not spend it.
+	LapsedCredit Amount
 	// FrozenAtUnix of 0 means not frozen.
 	FrozenAtUnix int64
 	// FreezeEpoch is bumped by every freeze, unfreeze and debt-crossing
@@ -375,6 +379,9 @@ func (w WalletSnapshot) Available() (Amount, error) {
 	}
 	v, err := SubAmount(balance, reserved)
 	if err != nil {
+		return 0, err
+	}
+	if v, err = SubAmount(v, w.LapsedCredit); err != nil {
 		return 0, err
 	}
 	if v < 0 {

@@ -33,6 +33,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"tokevo/billing/internal/app/deposits"
+	"tokevo/billing/internal/app/ledgerjobs"
 	"tokevo/billing/internal/domain/billing"
 	"tokevo/billing/internal/infrastructure/airwallexgw"
 	billingdatabase "tokevo/billing/internal/infrastructure/database"
@@ -74,9 +75,8 @@ type Config struct {
 	// (fail closed).
 	//
 	// It is a LIST so a rotation can hold the old and the new secret at once,
-	// and it is a variable of its OWN so that core's future token
-	// (TOKEVO_BILLING_CORE_TOKENS, C0/C1) is a different secret that can be
-	// rotated and revoked independently. See ServiceTokenAuth.
+	// and it is separate from the operator surface's variable so either can be
+	// rotated or revoked alone. See ServiceTokenAuth.
 	InternalServiceTokens string
 
 	// Status is the pair of authority-issued bounds the core-facing status route
@@ -84,6 +84,12 @@ type Config struct {
 	// status lease lives. Validated at boot for the same reason Retention is —
 	// see billing.StatusPolicy.Validate.
 	Status billing.StatusPolicy
+
+	// CreditExpiryWriteOff lets the background sweep write lapsed credit off the
+	// ledger. OFF unless the operator turns it on: the write cannot be undone, and
+	// it takes away credit a customer paid for. Lapsed credit is unspendable and
+	// absent from `available` either way.
+	CreditExpiryWriteOff bool
 
 	// Retention is ADR-0001 AZ-11's replay-horizon / tombstone-retention pair.
 	// Validated at boot: AZ-I10 requires a tombstone_retention below the
@@ -270,6 +276,7 @@ func LoadConfig() Config {
 		OpsServiceTokens:      serviceruntime.Env("TOKEVO_BILLING_OPS_TOKENS", ""),
 		Retention:             loadRetention(),
 		Status:                loadStatusPolicy(),
+		CreditExpiryWriteOff:  serviceruntime.BoolEnv("TOKEVO_BILLING_CREDIT_EXPIRY_WRITEOFF"),
 		Stripe:                loadStripeConfig(),
 		Airwallex:             loadAirwallexConfig(),
 	}.applyPaymentsSwitch()
@@ -552,21 +559,10 @@ func Run() {
 	}
 	defer store.Close()
 
-	// The org-lifecycle consumer, wired with a stub source. A0 Q5/Q13 are
-	// unratified and BS-18 records that core emits no org.deleted / org.merged
-	// facts today, so the handler exists and is exercised while the source
-	// produces nothing — and says so, loudly, once, because a silent stub is
-	// indistinguishable from a working outbox with no traffic. Swapping the stub
-	// for the real outbox reader is the only change this needs when Q5 lands.
-	// The org-lifecycle consumer. The source is the PUSH route — core's
-	// billing_lifecycle_outbox dispatcher POSTs to
-	// /internal/v1/subjects/lifecycle, which this service now answers.
-	//
+	// The org-lifecycle consumer. The source is the PUSH route: core's
+	// billing_lifecycle_outbox dispatcher posts to /internal/v1/subjects/lifecycle.
 	// This call drains nothing (there is nothing to poll) and exists for its log
-	// line: "the outbox is quiet" and "billing is not wired to an outbox at all"
-	// look identical in a metric and are not the same incident. It was
-	// NoopLifecycleSource until the ingest route landed, and leaving that stub
-	// wired would now warn that subject states cannot advance while they can.
+	// line.
 	if _, err := billing.DrainLifecycle(ctx, billing.PushLifecycleSource{},
 		billing.StoreLifecycleHandler{Store: store}); err != nil {
 		log.Error().Err(err).Msg("drain billing org-lifecycle events")
@@ -587,6 +583,12 @@ func Run() {
 		// self-heal from quickly.
 		dep.worker.Run(ctx)
 	}
+
+	jobLock, err := shedlock.New(store.CoordinationPool(), serviceruntime.Env("HOSTNAME", ""))
+	if err != nil {
+		log.Fatal().Err(err).Msg("build billing wallet jobs")
+	}
+	ledgerjobs.New(store, jobLock, cfg.CreditExpiryWriteOff, store.Now).Start(ctx)
 
 	router, err := NewRouterWithDeposits(ctx, cfg, store, dep)
 	if err != nil {

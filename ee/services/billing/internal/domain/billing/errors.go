@@ -94,7 +94,12 @@ const (
 	CodeSubjectNotAdmissible  = "subject_not_admissible"
 	CodePrincipalProvisioning = "principal_provisioning"
 	CodeWalletNotFound        = "wallet_not_found"
-	CodeInternal              = "internal_error"
+	// Refusals of an expiry (LG-20 op 10). None of them writes anything.
+	CodeGrantNotLapsed            = "grant_not_lapsed"
+	CodeGrantHasActiveHolds       = "grant_has_active_holds"
+	CodeGrantHasRefundReservation = "grant_has_refund_reservation"
+	CodeGrantWalletFrozen         = "grant_wallet_frozen"
+	CodeInternal                  = "internal_error"
 )
 
 // Constructors for the refusals AZ-30 tabulates. Each one fixes the status, the

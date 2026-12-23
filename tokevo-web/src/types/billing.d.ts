@@ -13,8 +13,8 @@
 // ── GET /v1/billing/credits ─────────────────────────────────────────────────
 
 interface BillingCredits {
-  // The plan §4.6 field list. `available` is COMPUTED on read
-  // (available = max(0, ledger_balance - reserved)) and has no column — a
+  // `available` is COMPUTED on read (the ledger balance minus reserved and
+  // expired credit, never below zero) and has no column — a
   // stored copy would be two writers on one number.
   ledger_balance: string;
   available: string;

@@ -143,6 +143,10 @@ type ExpireGrantCommand struct {
 	SubjectID string
 	GrantID   string
 	Now       time.Time
+	// DeferIfFrozen refuses to expire a lot on a frozen wallet. The unattended
+	// sweep sets it: a dispute's withdrawal can still be waiting to revoke this
+	// lot, and expiring it first would turn that revocation into customer debt.
+	DeferIfFrozen bool
 }
 
 // AuthorizeCommand is ADR-0001's Authorize. Billing never mints

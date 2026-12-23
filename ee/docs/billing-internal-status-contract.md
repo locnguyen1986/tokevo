@@ -61,6 +61,8 @@ one schema change away from building a URL out of arbitrary bytes.
   inside the activation entry. Core then refuses free models 503; the status read itself
   succeeds. A `FROZEN` or `IN_DEBT` subject still gets a lease, which is what makes the
   refusal a specific 403 or 402.
+- `credits.available` excludes `reserved` and credit whose term has ended (ADR-0003 LG-4), so
+  it can be lower than `ledger_balance − reserved`.
 - Every amount is a **decimal string**, never a JSON number: a JSON number is a
   float64 in most decoders, and a float money value is a rounding error waiting
   for a large enough figure.

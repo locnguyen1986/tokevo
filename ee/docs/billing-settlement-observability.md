@@ -438,7 +438,24 @@ absent(tokevo_billing_job_last_success_timestamp_seconds{job="deposit-sweep"})
 
 # A RECOVERED PANIC. Any increment is a bug in this service.
 increase(tokevo_billing_job_panics_total[15m]) > 0
+
+# THE LEDGER JOBS (15 minutes each): `credit-expiry` and `wallet-reconcile`.
+(time() - max by (job) (tokevo_billing_ledger_job_last_success_timestamp_seconds)) > 3600
+  for: 10m
+increase(tokevo_billing_ledger_job_panics_total[15m]) > 0
+
+# A WALLET BROKE AN ACCOUNTING RULE. `rule` is the ADR-0003 or ADR-0001 rule id.
+increase(tokevo_billing_wallet_invariant_failures_total[1h]) > 0
 ```
+
+`credit-expiry` and `wallet-reconcile` run whether or not a payment provider is
+configured, each under its own lease. `wallet-reconcile` is read-only: it checks 200
+wallets per pass against the ledger rules, each wallet in one repeatable-read
+transaction, and starts again from the first after the last. It keeps its place in
+memory, so a restart begins a new rotation. The log line names the wallet; stop money
+operations on that wallet and compare its `ledger_effects` with the rule before
+changing anything. What `credit-expiry` does is in
+[billing.md §2.6](billing.md#26-billing-service--money-and-the-replay-horizon).
 
 The thresholds are deliberately many multiples of each job's interval: a lease
 lost to a peer, a slow provider and a rolling restart all skip ticks legitimately.

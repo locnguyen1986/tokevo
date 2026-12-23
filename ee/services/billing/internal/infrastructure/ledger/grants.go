@@ -328,6 +328,8 @@ func orNone(s string) string {
 // LG-15: expiry MUST NOT reduce outstanding_debt. Expiring credit does not
 // forgive debt — a later deposit still repays the debt first — and the opposite
 // rule would turn "let the credit lapse" into a debt-avoidance strategy.
+//
+// A lot that has not lapsed is refused.
 func (s *Store) ExpireGrant(ctx context.Context, cmd billing.ExpireGrantCommand) (billing.EffectResult, error) {
 	if err := billing.ValidateSubjectID(cmd.SubjectID); err != nil {
 		return billing.EffectResult{}, err
@@ -357,7 +359,7 @@ func (s *Store) ExpireGrant(ctx context.Context, cmd billing.ExpireGrantCommand)
 			return herr
 		}
 		if h := holds[lot.GrantID]; h.IsPositive() {
-			return billing.ErrConflict("grant_has_active_holds",
+			return billing.ErrConflict(billing.CodeGrantHasActiveHolds,
 				"lot "+lot.GrantID+" still holds "+h.String()+" against active authorizations",
 				"LG-3", billingcontract.AlertWarn)
 		}
@@ -376,9 +378,22 @@ func (s *Store) ExpireGrant(ctx context.Context, cmd billing.ExpireGrantCommand)
 		// with LG-1 holding throughout and nothing downstream to notice. Leaving
 		// the operation unrecorded is what lets the next sweep simply retry it.
 		if lot.RefundReservation == billing.RefundReservationPending {
-			return billing.ErrConflict("grant_has_refund_reservation",
+			return billing.ErrConflict(billing.CodeGrantHasRefundReservation,
 				"lot "+lot.GrantID+" is REFUND_PENDING; reserved value is neither revocable nor expirable",
 				"LG-25", billingcontract.AlertWarn)
+		}
+
+		// The write is irreversible, so the term is checked here rather than trusted
+		// from the caller, against the clock read under the wallet lock.
+		if !lot.Expired(t.now) {
+			return billing.ErrConflict(billing.CodeGrantNotLapsed,
+				"lot "+lot.GrantID+" expires at "+renderTerm(lot.ExpiresAt)+" and has not lapsed",
+				"LG-20", billingcontract.AlertWarn)
+		}
+		if cmd.DeferIfFrozen && t.wallet.Frozen() {
+			return billing.ErrConflict(billing.CodeGrantWalletFrozen,
+				"lot "+lot.GrantID+" is on a frozen wallet; its expiry waits for the freeze to be lifted",
+				"LG-12", billingcontract.AlertWarn)
 		}
 
 		amount := lot.Remaining

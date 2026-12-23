@@ -152,10 +152,6 @@ func opsReportToDTO(r billing.OpsReport) opsReportResponse {
 	return out
 }
 
-// stateCountsToDTO passes amounts through as the store reports them: a money
-// state carries its sum (a genuine zero included), a state with no money — the
-// inbox — carries an empty string. Nothing is blanked here; the distinction is
-// the store's, made where the query knows which table it read.
 // boolQuery reads a flag: 1, true, yes (any case) are true; 0, false, no and
 // absent are false; anything else is false too rather than a surprise inverse.
 func boolQuery(c *gin.Context, name string) bool {
@@ -166,6 +162,10 @@ func boolQuery(c *gin.Context, name string) bool {
 	return false
 }
 
+// stateCountsToDTO passes amounts through as the store reports them: a money
+// state carries its sum (a genuine zero included), a state with no money — the
+// inbox — carries an empty string. Nothing is blanked here; the distinction is
+// the store's, made where the query knows which table it read.
 func stateCountsToDTO(in []billing.OpsStateCount) []opsStateCountResponse {
 	out := make([]opsStateCountResponse, 0, len(in))
 	for _, c := range in {
