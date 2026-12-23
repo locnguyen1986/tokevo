@@ -66,7 +66,7 @@ import {
 export const PEOPLE_ADMIN_ONLY = "Only the owner or an admin can manage people";
 
 /** How often the roster is re-read while a row's change is pending in auth. */
-export const PENDING_POLL_MS = 2_000;
+const PENDING_POLL_MS = 2_000;
 
 const QUICK_FILTERS: { id: PeopleQuickFilter; label: string }[] = [
   { id: "no_team", label: "No team" },

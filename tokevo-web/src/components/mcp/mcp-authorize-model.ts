@@ -36,7 +36,7 @@ export function toggleMcpConsent(consent: readonly McpScope[], scope: McpScope, 
   return consent.filter((entry) => entry !== scope && !(scope === "tokevo.insights.read" && entry === "tokevo.insights.summaries.read"));
 }
 
-export interface McpRedirectTarget {
+interface McpRedirectTarget {
   /** host[:port] the browser returns to after the decision. */
   host: string;
   /** An app on this computer (http loopback), not a website. */
@@ -48,7 +48,7 @@ export function mcpRedirectTarget(redirectUri: string): McpRedirectTarget {
   return { host: url.host, loopback: url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) };
 }
 
-export interface McpApproveInput {
+interface McpApproveInput {
   organizationName: string | null;
   configuration: McpConfiguration | null;
   configurationLoading: boolean;

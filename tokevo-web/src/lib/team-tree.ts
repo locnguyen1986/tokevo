@@ -20,7 +20,7 @@ export interface TeamTree {
 const byName = (a: OrgTeam, b: OrgTeam) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.internal_id - b.internal_id;
 
 /** Sort siblings by name, case-insensitively, stable on id. */
-export function sortSiblings(teams: OrgTeam[]): OrgTeam[] {
+function sortSiblings(teams: OrgTeam[]): OrgTeam[] {
   return [...teams].sort(byName);
 }
 
@@ -65,7 +65,7 @@ export function subtreeIds(tree: TeamTree, teamId: number): number[] {
 }
 
 /** Root-first chain of ancestors, computed from the tree (not the stored path). */
-export function ancestorsOf(tree: TeamTree, teamId: number): OrgTeam[] {
+function ancestorsOf(tree: TeamTree, teamId: number): OrgTeam[] {
   const chain: OrgTeam[] = [];
   let cur = tree.byId.get(teamId);
   const seen = new Set<number>();

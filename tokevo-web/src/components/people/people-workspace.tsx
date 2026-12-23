@@ -642,7 +642,7 @@ function SelectionPanel({ selected, teams, members, usageByTeam, usageByUser, or
         <div><dt className="text-xs text-muted-foreground">Reporting coverage</dt><dd className="font-medium">No source connected</dd></div>
         <div><dt className="text-xs text-muted-foreground">Blockers</dt><dd className="font-medium">No source reports</dd></div>
       </dl>
-      <p className="text-xs text-muted-foreground">Work reports are Release B: nothing here is inferred from API traffic.</p>
+      <p className="text-xs text-muted-foreground">Work progress is not reported. Nothing here is guessed from API traffic.</p>
       {team ? (
         <Button variant="outline" size="sm" asChild><Link to="/people/teams/$teamId" params={{ teamId: String(team.internal_id) }} search={linkSearch}>Open team</Link></Button>
       ) : member ? (

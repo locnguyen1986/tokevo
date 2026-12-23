@@ -31,7 +31,7 @@ const CACHE_TTL_MS = 15_000;
 
 // ── The account's history, and this browser's note of it ────────────────────
 //
-// THE SERVER LIST IS THE SOURCE OF TRUTH. `GET /v1/billing/deposits` (D2) is
+// THE SERVER LIST IS THE SOURCE OF TRUTH. `GET /v1/billing/deposits` is
 // scoped to the caller's billing subject and returns every purchase the account
 // made, keyset-paginated, newest first. Before it existed this store kept a
 // localStorage list of deposit ids and read them back one at a time, and the
@@ -92,7 +92,7 @@ function intentKey(orgId: number, amount: string, currency: string): string {
  * replay. Making the card part of the key would let "try my other card" mint a
  * second payable intent for the same money.
  */
-export interface DepositOptions {
+interface DepositOptions {
   reviewedQuoteId?: string;
   /** Which leg the client intends; absent means the deployment's default. */
   mode?: BillingCardEntry;

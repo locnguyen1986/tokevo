@@ -148,8 +148,7 @@ export function InsightsPage({ rawSearch, view = "overview" }: { rawSearch: Anal
   const orgMembers = useOrgMembers(authority.canViewDirectory ? activeOrg?.id : null, authority.canViewDirectory);
   const roster = useMemo(() => {
     if (!authority.canViewDirectory || !orgMembers.data) return undefined;
-    const teamOf = new Map<number, string>();
-    return orgMembers.data.map((m) => ({ user_id: m.user_id, name: m.name ?? "", email: m.email ?? "", team_name: teamOf.get(m.user_id) }));
+    return orgMembers.data.map((m) => ({ user_id: m.user_id, name: m.name ?? "", email: m.email ?? "" }));
   }, [authority.canViewDirectory, orgMembers.data]);
 
   const scope: Scope = SCOPES.includes(search.scope as Scope) ? (search.scope as Scope) : "org";

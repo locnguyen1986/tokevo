@@ -1,10 +1,8 @@
 import { fetchJsonWithAuth, fetchJsonWithAuthShared, fetchWithAuth } from "@/lib/api-client";
 import { notifyAdminWriteOccurred } from "@/stores/admin-store";
 
-// Usage-limit policy services for the two management surfaces: platform
-// admins (/v1/admin/usage-limits) and org admins
-// (/v1/admin/active-org/usage-limits). Both speak the same policy shapes, so
-// UI components take a UsageLimitScopedService and stay surface-agnostic.
+// Budgets of one organization (/v1/admin/active-org/usage-limits,
+// org.usage_limits.manage).
 
 declare const TOKEVO_API_BASE_URL: string;
 
@@ -76,7 +74,7 @@ async function writePolicy(
 export interface UsageLimitScopedService {
   /** Scopes this surface may create policies for. */
   allowedScopes: UsageLimitScopeKind[];
-  getWorkspace?(): Promise<BudgetWorkspace>;
+  getWorkspace(): Promise<BudgetWorkspace>;
   listPolicies(): Promise<UsageLimitPolicy[]>;
   createPolicy(data: UsageLimitPolicyPayload): Promise<UsageLimitWriteResult>;
   updatePolicy(
@@ -90,13 +88,13 @@ export interface UsageLimitScopedService {
     scopeId?: number,
     excludePolicyId?: number,
   ): Promise<EffectiveLimitsResult>;
-  /** Organization surfaces only: alert log, spend breakdown, default zone. */
-  getEvents?(policyId: number): Promise<BudgetEventsResponse>;
-  getBreakdown?(policyId: number): Promise<BudgetBreakdown>;
-  setBudgetTimeZone?(zone: string): Promise<string>;
-  /** Organization surfaces only: add USD to one open window, and the log. */
-  extendWindow?(id: number, amountUsd: string, note?: string): Promise<UsageLimitWindow>;
-  getAdjustments?(policyId: number): Promise<BudgetAdjustment[]>;
+  /** Alert log, spend breakdown, default zone. */
+  getEvents(policyId: number): Promise<BudgetEventsResponse>;
+  getBreakdown(policyId: number): Promise<BudgetBreakdown>;
+  setBudgetTimeZone(zone: string): Promise<string>;
+  /** Add USD to one open window, and the log. */
+  extendWindow(id: number, amountUsd: string, note?: string): Promise<UsageLimitWindow>;
+  getAdjustments(policyId: number): Promise<BudgetAdjustment[]>;
 }
 
 async function postWindowAction(url: string, body: Record<string, unknown>, fallback: string): Promise<UsageLimitWindow> {
@@ -105,165 +103,6 @@ async function postWindowAction(url: string, body: Record<string, unknown>, fall
   if (!response.ok) throw new Error(parsed.message || parsed.error || fallback);
   notifyAdminWriteOccurred();
   return parsed;
-}
-
-function makeScopedService(
-  base: string,
-  allowedScopes: UsageLimitScopeKind[],
-  organizationId?: number,
-): UsageLimitScopedService {
-  const scopedUrl = (path: string) => {
-    const url = new URL(`${base}${path}`, window.location.origin);
-    if (organizationId)
-      url.searchParams.set("expected_organization_id", String(organizationId));
-    return url.toString();
-  };
-  return {
-    ...(organizationId
-      ? {
-          getWorkspace: async () => {
-            // Shared: the analytics budget strip and the limits panel ask
-            // for the same workspace when a page mounts both.
-            const workspace = await fetchJsonWithAuthShared<BudgetWorkspace>(
-              scopedUrl("/workspace"),
-            );
-            if (workspace.organization_id !== organizationId)
-              throw new Error("Organization changed. Reload budgets.");
-            return workspace;
-          },
-          getEvents: (policyId: number) =>
-            fetchJsonWithAuth<BudgetEventsResponse>(
-              scopedUrl(`/policies/${policyId}/events`),
-            ),
-          getBreakdown: (policyId: number) =>
-            fetchJsonWithAuth<BudgetBreakdown>(
-              scopedUrl(`/policies/${policyId}/breakdown`),
-            ),
-          setBudgetTimeZone: async (zone: string) => {
-            const response = await fetchWithAuth(scopedUrl("/settings"), {
-              method: "PUT",
-              body: JSON.stringify({ budget_time_zone: zone }),
-            });
-            const parsed = (await response.json().catch(() => ({}))) as {
-              budget_time_zone?: string;
-              error?: string;
-              message?: string;
-            };
-            if (!response.ok)
-              throw new Error(parsed.message || parsed.error || "Time zone could not be saved");
-            notifyAdminWriteOccurred();
-            return parsed.budget_time_zone ?? zone;
-          },
-          extendWindow: (id: number, amountUsd: string, note?: string) =>
-            postWindowAction(
-              scopedUrl(`/windows/${id}/extend`),
-              note ? { amount_usd: amountUsd, note } : { amount_usd: amountUsd },
-              "The window could not be extended",
-            ),
-          getAdjustments: async (policyId: number) => {
-            const response = await fetchJsonWithAuth<{ adjustments?: BudgetAdjustment[] }>(
-              scopedUrl(`/policies/${policyId}/adjustments`),
-            );
-            return response.adjustments ?? [];
-          },
-        }
-      : {}),
-    allowedScopes,
-    listPolicies: async () => {
-      const response = await fetchJsonWithAuth<{
-        policies: UsageLimitPolicy[];
-      }>(scopedUrl("/policies"));
-      return response.policies ?? [];
-    },
-    createPolicy: (data) => writePolicy(scopedUrl("/policies"), "POST", data),
-    updatePolicy: (id, data) =>
-      writePolicy(scopedUrl(`/policies/${id}`), "PATCH", data),
-    deletePolicy: async (id) => {
-      await fetchJsonWithAuth<void>(scopedUrl(`/policies/${id}`), {
-        method: "DELETE",
-      });
-      notifyAdminWriteOccurred();
-    },
-    resetWindow: (id, note) =>
-      postWindowAction(scopedUrl(`/windows/${id}/reset`), note ? { note } : {}, "The window could not be reset"),
-    getEffective: (scopeKind, scopeId, excludePolicyId) => {
-      const params = new URLSearchParams({ scope_kind: scopeKind });
-      if (scopeId) params.set("scope_id", String(scopeId));
-      if (excludePolicyId)
-        params.set("exclude_policy_id", String(excludePolicyId));
-      return fetchJsonWithAuth<EffectiveLimitsResult>(
-        scopedUrl(`/effective?${params.toString()}`),
-      );
-    },
-  };
-}
-
-/** Platform admins: every scope, gated by admin.workspace.manage. */
-export const platformUsageLimitService = makeScopedService(
-  `${API}v1/admin/usage-limits`,
-  ["platform", "organization", "user"],
-);
-
-/** Org admins: the active org and its members (org.usage_limits.manage). */
-export const orgUsageLimitService = makeScopedService(
-  `${API}v1/admin/active-org/usage-limits`,
-  ["organization", "user", "team"],
-);
-
-// ---------------------------------------------------------------------------
-// Scoped usage analytics (org dashboards)
-// ---------------------------------------------------------------------------
-
-export interface ScopedUsageService {
-  getUsage(startDate: string, endDate: string): Promise<PlatformUsageResponse>;
-  getTrends(
-    startDate: string,
-    endDate: string,
-    granularity?: "minutes" | "hours" | "days",
-  ): Promise<PlatformDailyTrend[]>;
-  getMembers(
-    startDate: string,
-    endDate: string,
-    limit?: number,
-    offset?: number,
-  ): Promise<AllUsersUsageResponse>;
-}
-
-function makeScopedUsageService(base: string): ScopedUsageService {
-  return {
-    getUsage: (startDate, endDate) =>
-      fetchJsonWithAuth<PlatformUsageResponse>(
-        `${base}?start_date=${startDate}&end_date=${endDate}`,
-      ),
-    getTrends: (startDate, endDate, granularity = "days") =>
-      fetchJsonWithAuth<PlatformDailyTrend[]>(
-        `${base}/trends/daily?start_date=${startDate}&end_date=${endDate}&granularity=${granularity}`,
-      ),
-    getMembers: (startDate, endDate, limit = 50, offset = 0) =>
-      fetchJsonWithAuth<AllUsersUsageResponse>(
-        `${base}/members?start_date=${startDate}&end_date=${endDate}&limit=${limit}&offset=${offset}`,
-      ),
-  };
-}
-
-export const orgUsageService = makeScopedUsageService(
-  `${API}v1/admin/active-org/usage`,
-);
-
-// Member-facing active-org usage — readable by any member when the active org
-// is the platform default (home) org. Other orgs return 403; callers should
-// fall back to the org-admin orgUsageService for those.
-export const activeOrgMemberUsageService = makeScopedUsageService(
-  `${API}v1/usage/active-org`,
-);
-
-// Platform-admin view of a specific organization (no active-org switch
-// needed) — backed by /v1/usage/organizations/:orgId on the internal-email
-// platform usage surface.
-export function platformOrgUsageService(
-  orgId: number | string,
-): ScopedUsageService {
-  return makeScopedUsageService(`${API}v1/usage/organizations/${orgId}`);
 }
 
 export interface BudgetTarget {
@@ -309,7 +148,7 @@ export interface BudgetWorkspace {
   periods?: BudgetPeriod[];
   inherited: UsageLimitPolicy[];
 }
-export interface BudgetDelivery {
+interface BudgetDelivery {
   channel: "email" | "webhook";
   recipient: string;
   status: "sent" | "failed" | "skipped";
@@ -374,9 +213,83 @@ export async function getMyBudgets(
 export function organizationBudgetService(
   organizationId: number,
 ): UsageLimitScopedService {
-  return makeScopedService(
-    `${API}v1/admin/active-org/usage-limits`,
-    ["organization", "team", "user", "agent"],
-    organizationId,
-  );
+  const scopedUrl = (path: string) => {
+    const url = new URL(`${API}v1/admin/active-org/usage-limits${path}`, window.location.origin);
+    url.searchParams.set("expected_organization_id", String(organizationId));
+    return url.toString();
+  };
+  return {
+    getWorkspace: async () => {
+      // Shared: the analytics budget strip and the limits panel ask
+      // for the same workspace when a page mounts both.
+      const workspace = await fetchJsonWithAuthShared<BudgetWorkspace>(
+        scopedUrl("/workspace"),
+      );
+      if (workspace.organization_id !== organizationId)
+        throw new Error("Organization changed. Reload budgets.");
+      return workspace;
+    },
+    getEvents: (policyId: number) =>
+      fetchJsonWithAuth<BudgetEventsResponse>(
+        scopedUrl(`/policies/${policyId}/events`),
+      ),
+    getBreakdown: (policyId: number) =>
+      fetchJsonWithAuth<BudgetBreakdown>(
+        scopedUrl(`/policies/${policyId}/breakdown`),
+      ),
+    setBudgetTimeZone: async (zone: string) => {
+      const response = await fetchWithAuth(scopedUrl("/settings"), {
+        method: "PUT",
+        body: JSON.stringify({ budget_time_zone: zone }),
+      });
+      const parsed = (await response.json().catch(() => ({}))) as {
+        budget_time_zone?: string;
+        error?: string;
+        message?: string;
+      };
+      if (!response.ok)
+        throw new Error(parsed.message || parsed.error || "Time zone could not be saved");
+      notifyAdminWriteOccurred();
+      return parsed.budget_time_zone ?? zone;
+    },
+    extendWindow: (id: number, amountUsd: string, note?: string) =>
+      postWindowAction(
+        scopedUrl(`/windows/${id}/extend`),
+        note ? { amount_usd: amountUsd, note } : { amount_usd: amountUsd },
+        "The window could not be extended",
+      ),
+    getAdjustments: async (policyId: number) => {
+      const response = await fetchJsonWithAuth<{ adjustments?: BudgetAdjustment[] }>(
+        scopedUrl(`/policies/${policyId}/adjustments`),
+      );
+      return response.adjustments ?? [];
+    },
+    allowedScopes: ["organization", "team", "user", "agent"],
+    listPolicies: async () => {
+      const response = await fetchJsonWithAuth<{
+        policies: UsageLimitPolicy[];
+      }>(scopedUrl("/policies"));
+      return response.policies ?? [];
+    },
+    createPolicy: (data) => writePolicy(scopedUrl("/policies"), "POST", data),
+    updatePolicy: (id, data) =>
+      writePolicy(scopedUrl(`/policies/${id}`), "PATCH", data),
+    deletePolicy: async (id) => {
+      await fetchJsonWithAuth<void>(scopedUrl(`/policies/${id}`), {
+        method: "DELETE",
+      });
+      notifyAdminWriteOccurred();
+    },
+    resetWindow: (id, note) =>
+      postWindowAction(scopedUrl(`/windows/${id}/reset`), note ? { note } : {}, "The window could not be reset"),
+    getEffective: (scopeKind, scopeId, excludePolicyId) => {
+      const params = new URLSearchParams({ scope_kind: scopeKind });
+      if (scopeId) params.set("scope_id", String(scopeId));
+      if (excludePolicyId)
+        params.set("exclude_policy_id", String(excludePolicyId));
+      return fetchJsonWithAuth<EffectiveLimitsResult>(
+        scopedUrl(`/effective?${params.toString()}`),
+      );
+    },
+  };
 }

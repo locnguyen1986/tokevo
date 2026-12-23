@@ -49,7 +49,7 @@ export function useByokAccess() {
   };
 }
 
-export interface LoadState<T> {
+interface LoadState<T> {
   data: T | undefined;
   error: unknown;
   loading: boolean;

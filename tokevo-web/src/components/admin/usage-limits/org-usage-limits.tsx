@@ -46,7 +46,7 @@ function OrganizationBudgets({
             return option ? [option] : [];
           });
       }
-      const data = await service.getWorkspace!();
+      const data = await service.getWorkspace();
       return data.targets
         .filter(
           (t) =>

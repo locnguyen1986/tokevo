@@ -15,7 +15,7 @@ import {
   type ScopeLabelMap,
 } from "./shared";
 
-// Settings › Budgets as one table grouped by owner (mockup 01): period, limit,
+// Settings › Budgets as one table grouped by owner: period, limit,
 // used this period, remaining, models, what happens at the limit. The period
 // figures come from the workspace's server-summed `periods`, so a rolling
 // budget shows its whole trailing range, not today's bucket.

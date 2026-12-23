@@ -14,7 +14,7 @@ import { AdvancedUsageCells, HEADER_CELL, InsightCell, ProgressCell, TableShell,
 // ranking metric and an explicit Other row, and cost is descriptive: nobody is
 // ranked by inferred productivity.
 
-export interface MembersTableProps {
+interface MembersTableProps {
   members: OrganizationMember[];
   canViewUsage: boolean;
   usageByUser: Map<string, BreakdownRow>;

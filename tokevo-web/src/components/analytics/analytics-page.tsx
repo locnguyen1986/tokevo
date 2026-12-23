@@ -225,7 +225,7 @@ export function AnalyticsPage({ rawSearch, memberId }: { rawSearch: AnalyticsSea
     let cancelled = false;
     const forIdentity = identity;
     const load = isOrgAdmin
-      ? organizationBudgetService(activeOrg!.id).getWorkspace!().then((r) => ({
+      ? organizationBudgetService(activeOrg!.id).getWorkspace().then((r) => ({
           teams: r.targets
             .filter((t) => t.scope_kind === "team")
             .map((t) => ({ id: t.id, name: t.name })),

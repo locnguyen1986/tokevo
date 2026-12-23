@@ -235,7 +235,7 @@ export function createStubPaymentAdapter(
         const query = new URLSearchParams({ consent: ref.intentId, card: cardNumber(form.card()) });
         const done = await control(`/_control/verify?${query.toString()}`, `The fake provider could not verify ${ref.intentId}`);
         if ("error" in done) return done;
-        // The consent id IS the saved card's provider id (plan §5.8).
+        // The consent id IS the saved card's provider id.
         return { payment_method_id: ref.intentId };
       },
 

@@ -1,8 +1,7 @@
 // Billing Types
 //
-// The gateway-facing money surface: the wallet read (plan §5 row B2), the
-// deposit flow (B3) and the refusal envelope core writes when it will not admit
-// a request (C1).
+// The gateway-facing money surface: the wallet read, the deposit flow and the
+// refusal envelope core writes when it will not admit a request.
 //
 // EVERY AMOUNT IS A DECIMAL STRING, never a number. The backend stores money as
 // `numeric(24,12)` and renders it as a string for exactly one reason: a JSON
@@ -30,20 +29,15 @@ interface BillingCredits {
   // different answers with different remedies.
   activation_state?: string;
   frozen?: boolean;
-  // B4a: why, and since when. A frozen wallet keeps its balance visible and
-  // still accepts deposits (plan §4.7), which only makes sense if the customer
+  // Why, and since when. A frozen wallet keeps its balance visible and
+  // still accepts deposits, which only makes sense if the customer
   // can be told the reason.
   frozen_at?: string;
   frozen_reason?: string;
 
-  // D2: the unit every amount above is denominated in.
-  //
-  // It used to be absent, and its absence was the whole of stack note 7: the
-  // figures are all in the deployment's single configured currency IMPLICITLY,
-  // so this app had to take the unit from its own build-time configuration. A
-  // build made for one currency pointed at a deployment selling in another
-  // rendered the right digits under the wrong symbol — not a rendering bug but
-  // a false statement about money.
+  // The unit every amount above is denominated in. The app takes it from here,
+  // never from its own build: the right digits under the wrong symbol are a
+  // false statement about money.
   //
   // It is OPTIONAL here rather than required because a gateway that predates
   // D2 will not send it, and this app has to keep working against one. What it
@@ -131,7 +125,7 @@ type BillingCardEntry = "elements" | "checkout";
 /**
  * BillingReceiptMode says whose receipt the purchase history links to.
  * `provider` is the current spelling; `stripe` is the alias the service still
- * answers with until the contract release (multi-provider plan §7).
+ * answers with until the contract release.
  */
 type BillingReceiptMode = "provider" | "stripe" | "tokevo" | "both";
 
@@ -191,10 +185,6 @@ interface BillingPaymentMethod {
   exp_year: number;
   is_default: boolean;
   attached_at: string;
-}
-
-interface BillingPaymentMethodList {
-  payment_methods: BillingPaymentMethod[];
 }
 
 /** POST /v1/billing/payment-methods/setup-intents */
@@ -419,12 +409,6 @@ interface BillingRefusalDetail {
   // link form.
   balance_url?: string;
   top_up_url?: string;
-}
-
-interface BillingRefusalEnvelope {
-  error: string;
-  message: string;
-  billing?: BillingRefusalDetail;
 }
 
 // ── API keys: the A2b org binding ───────────────────────────────────────────

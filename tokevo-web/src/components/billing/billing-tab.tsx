@@ -94,7 +94,7 @@ export function BillingTab() {
   const loadMoreDeposits = useBillingStore((s) => s.loadMoreDeposits);
   const adoptDeposit = useBillingStore((s) => s.adoptDeposit);
 
-  // D2 / MP-11: how this deployment takes a card and which providers it has.
+  // How this deployment takes a card and which providers it has (MP-11).
   // Deployment-wide, read once; each provider's adapter is loaded from the
   // client configuration the service published for it — never one baked into
   // this build — and the adapter a purchase drives is the one the deposit
@@ -240,7 +240,7 @@ export function BillingTab() {
     };
   }, [adapters, config]);
 
-  // The return leg from checkout. B3 redirects the browser back with
+  // The return leg from checkout: the browser comes back with
   // `?deposit=<id>` (success leg) or `?checkout=cancelled`. The id is a POINTER,
   // not a payment outcome: the outcome is read from the deposit itself, which is
   // scoped and cannot be forged by editing the address bar.

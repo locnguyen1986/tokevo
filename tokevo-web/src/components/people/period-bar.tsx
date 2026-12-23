@@ -17,7 +17,7 @@ import {
 // ranges are refused before they reach the URL. Current snapshots (roster
 // membership, linked keys) do not change with the period — only usage does.
 
-export interface PeriodState {
+interface PeriodState {
   range: RangePreset;
   start?: string;
   end?: string;

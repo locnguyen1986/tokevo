@@ -85,19 +85,13 @@ const toneBadge: Record<WalletTone, string> = {
 /**
  * DepositHistory lists the purchases this ACCOUNT made.
  *
- * It used to list the purchases this BROWSER started, out of a local record,
- * and said so — because the billing service published a create and a by-id read
- * and no caller-facing list, so a complete history was not something this screen
- * could honestly render. `GET /v1/billing/deposits` (D2) is that list, scoped
- * server-side to the caller's billing subject, so the disclaimer is gone: a
- * purchase made on another device, by a colleague, or before a cache clear is
- * here now.
+ * `GET /v1/billing/deposits` scopes the list server-side to the caller's billing
+ * subject, so a purchase made on another device, by a colleague, or before a
+ * cache clear is here.
  *
- * WHAT SURVIVED THE CHANGE is the distinction between a purchase that could not
- * be READ and one that does not EXIST. It matters more with a real list, not
- * less: an outage on the list endpoint must never render as an empty table,
- * because "no purchases" is precisely the claim a customer hunting a missing
- * payment would act on.
+ * A purchase that could not be READ is not one that does not EXIST: an outage
+ * on the list endpoint must never render as an empty table, because "no
+ * purchases" is the claim a customer hunting a missing payment would act on.
  */
 export function DepositHistory({
   orgId,

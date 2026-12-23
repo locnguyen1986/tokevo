@@ -28,7 +28,7 @@ export const GUARDRAIL_TAB_LABEL: Record<GuardrailTab, string> = {
 };
 
 export const ACTIONS: GuardrailAction[] = ["flag", "mask", "cloak", "block"];
-export const STAGES: GuardrailStage[] = ["input", "output", "both"];
+const STAGES: GuardrailStage[] = ["input", "output", "both"];
 
 export const ACTION_LABEL: Record<GuardrailAction, string> = { flag: "Flag", mask: "Mask", cloak: "Cloak", block: "Block" };
 /** One hue per action: block red, mask amber, cloak teal, flag blue. */
@@ -320,7 +320,7 @@ export function prettyJson(text: string): string {
 }
 
 export const RETENTION_DAYS = [7, 30, 90, 180, 365];
-export const MIB = 1024 * 1024;
+const MIB = 1024 * 1024;
 export const SCAN_BUDGETS = [1, 4, 8, 16].map((n) => n * MIB);
 
 /** A scan budget in bytes as "4 MiB". */

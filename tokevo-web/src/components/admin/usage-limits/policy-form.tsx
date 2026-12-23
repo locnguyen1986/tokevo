@@ -115,11 +115,9 @@ export function PolicyForm({
           }
         : {
             ...defaultFormValues,
-            // Organization budgets default to a calendar month in the
-            // organization's zone; platform policies keep the legacy default.
-            ...(service.getWorkspace
-              ? { window_kind: "calendar_month" as const, time_zone: defaultTimeZone || "UTC" }
-              : {}),
+            // A calendar month in the organization's zone.
+            window_kind: "calendar_month" as const,
+            time_zone: defaultTimeZone || "UTC",
             scope_kind: initialScope?.kind ?? service.allowedScopes[0],
             scope_id: initialScope?.id ?? "",
           },

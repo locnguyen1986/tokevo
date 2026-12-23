@@ -9,7 +9,7 @@ import { normalizeTag, statusTone, type Tone } from "./capture-model";
 // pill, link tabs, a tag editor and a key/value list. Kept apart from the
 // pages so each page file stays about its data.
 
-export function TagChip({ tag, tone = "muted", onRemove }: { tag: string; tone?: "muted" | "info"; onRemove?: () => void }) {
+function TagChip({ tag, tone = "muted", onRemove }: { tag: string; tone?: "muted" | "info"; onRemove?: () => void }) {
   return (
     <span
       className={cn(

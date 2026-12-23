@@ -5,8 +5,8 @@ import { type UsageFigures, formatUnitCost } from "./people-data";
 
 // Cells shared by the People tables. Every state is spelled out: a usage cell
 // is loading, restricted, failed, empty or a figure — never a blank that reads
-// as zero — and work progress is an explicit Not reported until a reporting
-// source exists (Release B).
+// as zero — and work progress is an explicit Not reported because no
+// reporting source exists.
 
 export function ProgressCell({ compact }: { compact?: boolean }) {
   return (
@@ -17,7 +17,7 @@ export function ProgressCell({ compact }: { compact?: boolean }) {
   );
 }
 
-export function Sparkline({ values, className, label }: { values: number[]; className?: string; label?: string }) {
+function Sparkline({ values, className, label }: { values: number[]; className?: string; label?: string }) {
   if (values.length < 2 || values.every((v) => v === 0)) return null;
   const width = 96;
   const height = 24;

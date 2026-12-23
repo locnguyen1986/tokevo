@@ -29,7 +29,7 @@ export interface DirectoryToken {
   status: "active" | "expired" | "revoked";
 }
 
-export interface OrganizationApplications {
+interface OrganizationApplications {
   organization_id: number;
   applications: OrganizationApplication[];
   directory_tokens: DirectoryToken[];
@@ -52,14 +52,14 @@ export interface Delegation {
   status: "active" | "expired" | "revoked";
 }
 
-export interface AvailableApplication {
+interface AvailableApplication {
   organization_id: string;
   organization_name: string;
   application_id: string;
   application_name: string;
 }
 
-export interface Delegations {
+interface Delegations {
   delegations: Delegation[];
   available: AvailableApplication[];
   scopes: DelegationScope[];

@@ -154,7 +154,7 @@ export interface ModelMapping {
   enabled: boolean;
 }
 
-export interface CreateCredentialInput {
+interface CreateCredentialInput {
   kind: ProviderKind;
   alias: string;
   api_key: string;
@@ -165,7 +165,7 @@ export interface CreateCredentialInput {
   upstream_headers?: Record<string, string>;
 }
 
-export interface UpdateCredentialInput {
+interface UpdateCredentialInput {
   alias?: string;
   status?: "active" | "disabled";
   pinned?: boolean;
@@ -174,7 +174,7 @@ export interface UpdateCredentialInput {
   upstream_headers?: Record<string, string>;
 }
 
-export interface TestResult {
+interface TestResult {
   ok: boolean;
   latency_ms: number;
   reason: string | null;
@@ -211,7 +211,7 @@ export interface ModelPriceRow {
   updated_by_email: string | null;
 }
 
-export interface ModelPriceKpis {
+interface ModelPriceKpis {
   models: number;
   custom: number;
   discounted: number;
@@ -219,7 +219,7 @@ export interface ModelPriceKpis {
   list_value_usd: string;
 }
 
-export interface ModelPriceList {
+interface ModelPriceList {
   models: ModelPriceRow[];
   kpis: ModelPriceKpis;
 }
@@ -234,14 +234,14 @@ export interface PricePreviewQuery {
   cache_read_per_m?: string;
 }
 
-export interface PricePreview {
+interface PricePreview {
   requests_7d: number;
   list_value_usd: string;
   at_price_usd: string;
   price: ByokPrice;
 }
 
-export type SetPriceInput =
+type SetPriceInput =
   | { model_public_id: string; source: "discount"; discount_bps: number }
   | ({ model_public_id: string; source: "custom" } & ByokPrice);
 
@@ -302,7 +302,7 @@ export interface BudgetSplit {
   tokevo_cost_usd: string;
 }
 
-export interface MemberProviderModels {
+interface MemberProviderModels {
   byok_enabled: boolean;
   precedence: Precedence;
   models: MemberProviderModel[];
@@ -376,7 +376,7 @@ async function errorFrom(response: Response): Promise<ByokError> {
  * A bare body is tolerated too: none of the contract's shapes has a top-level
  * `data` field, so its presence identifies the envelope.
  */
-export function unwrapData<T>(body: unknown): T {
+function unwrapData<T>(body: unknown): T {
   if (body && typeof body === "object" && !Array.isArray(body) && "data" in body) {
     return (body as { data: T }).data;
   }

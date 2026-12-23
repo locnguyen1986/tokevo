@@ -50,7 +50,7 @@ export const useDeploymentStore = create<DeploymentState>()((set, get) => ({
 }));
 
 /** Delay before re-reading the config after a failed read. */
-export const BILLING_PROBE_RETRY_MS = 5_000;
+const BILLING_PROBE_RETRY_MS = 5_000;
 
 /** True only once the server has said this deployment has no billing. */
 export function billingKnownDisabled(): boolean {

@@ -38,7 +38,7 @@ import { useCursorList } from "./use-cursor-list";
 // Search is Postgres full-text over the first user turn and the last assistant
 // text. Opening a record is audit-logged by the server.
 
-export type CapturesSearch = Record<string, string>;
+type CapturesSearch = Record<string, string>;
 
 const ANY = "__any";
 
@@ -192,7 +192,7 @@ function SearchBox({ value, onCommit }: { value: string; onCommit: (q: string) =
   );
 }
 
-export function CapturesTable({ rows, loading, onOpen, timeFormat = clockTime }: { rows: CaptureRow[]; loading: boolean; onOpen: (executionId: string) => void; timeFormat?: (iso: string) => string }) {
+function CapturesTable({ rows, loading, onOpen, timeFormat = clockTime }: { rows: CaptureRow[]; loading: boolean; onOpen: (executionId: string) => void; timeFormat?: (iso: string) => string }) {
   if (!rows.length) {
     return loading ? <p role="status" className="text-sm text-muted-foreground">Loading captured records…</p> : <EmptyState title="No captured records match" description="Widen the time range or clear a filter. Records appear within a minute of the request." />;
   }

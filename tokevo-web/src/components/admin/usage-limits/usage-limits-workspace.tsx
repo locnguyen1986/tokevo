@@ -16,7 +16,6 @@ import {
   type BudgetWorkspace,
   type UsageLimitScopedService,
 } from "@/services/usage-limits-service";
-import { usageLimitService } from "@/services/admin-service";
 import { useByokAccess } from "@/components/providers/byok-hooks";
 import { byokService, type BudgetSplit } from "@/services/byok-service";
 import { PolicyForm } from "./policy-form";
@@ -61,7 +60,7 @@ export function UsageLimitsWorkspace({
   const editor = localEditor ?? (location.hash === "set-budget" ? "new" : null);
   const [action, setAction] = useState<Action | null>(null);
   // Bring your own key: how much of each shared budget's usage the
-  // organization's own keys served (mock 11). Only for an organization's budgets.
+  // organization's own keys served. Only for an organization's budgets.
   const byok = useByokAccess();
   const [splits, setSplits] = useState<Map<number, BudgetSplit>>(new Map());
   const [pending, setPending] = useState(false);
@@ -90,23 +89,7 @@ export function UsageLimitsWorkspace({
       setLoading(true);
       setError(null);
       try {
-        let workspace: BudgetWorkspace;
-        if (service.getWorkspace) workspace = await service.getWorkspace();
-        else {
-          const [policies, status] = await Promise.all([
-            service.listPolicies(),
-            usageLimitService.getCurrentStatus(),
-          ]);
-          workspace = {
-            organization_id: 0,
-            policies,
-            targets: [],
-            windows: (status.decisions ?? [])
-              .filter((d) => d.window.id > 0)
-              .map((d) => d.window),
-            inherited: [],
-          };
-        }
+        const workspace = await service.getWorkspace();
         if (!cancelled) setData(workspace);
       } catch (e) {
         if (!cancelled)
@@ -188,7 +171,7 @@ export function UsageLimitsWorkspace({
           <p className="text-sm text-muted-foreground">
             {orgName ? `Budgets in ${orgName}` : "Usage budgets"}
           </p>
-          {data && service.setBudgetTimeZone && (
+          {data && (
             <BudgetTimeZoneControl
               zone={data.budget_time_zone || "UTC"}
               save={service.setBudgetTimeZone}

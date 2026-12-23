@@ -81,7 +81,7 @@ export interface GuardrailPolicySummary extends GuardrailPolicy {
   rules_count: number;
 }
 
-export interface GuardrailDayCount {
+interface GuardrailDayCount {
   day: string;
   block: number;
   mask: number;
@@ -89,7 +89,7 @@ export interface GuardrailDayCount {
   flag: number;
 }
 
-export interface GuardrailRuleCount {
+interface GuardrailRuleCount {
   policy: string;
   rule_id: string;
   entity: string;
@@ -166,7 +166,7 @@ export interface GuardrailPolicyUpdate extends GuardrailPolicyInput {
   note?: string;
 }
 
-export interface GuardrailPolicyVersion {
+interface GuardrailPolicyVersion {
   version: number;
   name: string;
   enabled: boolean;
@@ -201,7 +201,7 @@ export interface GuardrailTestResult {
   elapsed_us: number;
 }
 
-export interface GuardrailTestRequest {
+interface GuardrailTestRequest {
   policy_id?: string;
   policy?: Partial<GuardrailPolicyInput> & { rules: GuardrailRule[] };
   format: GuardrailTestFormat;
@@ -243,7 +243,7 @@ export interface GuardrailEvent {
   created_at: string;
 }
 
-export interface GuardrailEventQuery {
+interface GuardrailEventQuery {
   days?: number;
   policy_id?: string;
   action?: GuardrailAction | "";
@@ -255,7 +255,7 @@ export interface GuardrailEventQuery {
   limit?: number;
 }
 
-export interface GuardrailEventPage {
+interface GuardrailEventPage {
   events: GuardrailEvent[];
   nextCursor: string | null;
 }

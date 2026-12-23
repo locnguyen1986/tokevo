@@ -12,9 +12,9 @@
 // org is mid-provisioning to go and bind a key that the system is about to bind
 // itself.
 
-export type BindingTone = "ok" | "pending" | "action-needed" | "unknown";
+type BindingTone = "ok" | "pending" | "action-needed" | "unknown";
 
-export interface BindingPresentation {
+interface BindingPresentation {
   /** A stable id, so a test names the state rather than matching prose. */
   state: ApiKeyBindingState | "unknown";
   tone: BindingTone;

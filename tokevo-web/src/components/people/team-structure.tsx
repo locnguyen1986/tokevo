@@ -85,20 +85,19 @@ export function teamCountsLine(team: OrgTeam): string {
   return parts.join(" · ");
 }
 
-export interface ParentPickerProps {
+interface ParentPickerProps {
   tree: TeamTree;
   kinds: OrgTeamKind[];
   value: number | null;
   onChange: (parentId: number | null) => void;
-  /** Ids that may be chosen; anything else is shown disabled. Root is always allowed unless rootAllowed is false. */
+  /** Ids that may be chosen; anything else is shown disabled. The top level is always allowed. */
   allowed: Set<number>;
-  rootAllowed?: boolean;
   rootLabel: string;
   disabledReason?: (teamId: number) => string | undefined;
 }
 
 /** A searchable, indented list of the organization's teams with the root on top. */
-export function ParentPicker({ tree, kinds, value, onChange, allowed, rootAllowed = true, rootLabel, disabledReason }: ParentPickerProps) {
+function ParentPicker({ tree, kinds, value, onChange, allowed, rootLabel, disabledReason }: ParentPickerProps) {
   const [q, setQ] = useState("");
   const rows = useMemo(() => flattenTree(tree, () => true), [tree]);
   const needle = q.trim().toLowerCase();
@@ -115,9 +114,8 @@ export function ParentPicker({ tree, kinds, value, onChange, allowed, rootAllowe
           type="button"
           role="option"
           aria-selected={value === null}
-          disabled={!rootAllowed}
           onClick={() => onChange(null)}
-          className={`flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 ${value === null ? "bg-primary/5 shadow-[inset_3px_0_0_var(--color-primary)]" : ""}`}
+          className={`flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-muted ${value === null ? "bg-primary/5 shadow-[inset_3px_0_0_var(--color-primary)]" : ""}`}
         >
           <span className="font-medium">{rootLabel}</span>
           <span className="ml-auto text-xs text-muted-foreground">top level</span>
@@ -174,7 +172,7 @@ export function KindCards({ kinds, value, onChange, name }: { kinds: OrgTeamKind
   );
 }
 
-export interface NewTeamDialogProps {
+interface NewTeamDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   tree: TeamTree;
@@ -327,7 +325,7 @@ export function NewTeamDialog({ open, onOpenChange, tree, kinds, orgName, initia
   );
 }
 
-export interface MoveTeamDialogProps {
+interface MoveTeamDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   tree: TeamTree;

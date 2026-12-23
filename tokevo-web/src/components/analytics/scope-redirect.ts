@@ -4,7 +4,7 @@
 // OUT of member usage transparency. The page lands them on their own usage
 // instead of a notice. Pure, so the wiring is testable without the route.
 
-export interface ScopeRedirectInput {
+interface ScopeRedirectInput {
   /** The URL names the active organization (or none), so the page's answer applies to it. */
   contextMatches: boolean;
   /** The scope the URL asked for, if it named one. */

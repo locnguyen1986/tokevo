@@ -303,7 +303,6 @@ export function WindowActionDialog({
     try {
       const trimmed = note.trim() || undefined;
       if (action.kind === "extend") {
-        if (!service.extendWindow) throw new Error("Extending is not available here.");
         await service.extendWindow(action.windowId, amount.trim(), trimmed);
         toast.success(`Added ${formatCurrency(parsed, 2)} to ${action.subject}'s window`);
       } else {

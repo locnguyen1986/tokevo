@@ -7,8 +7,7 @@ import { apiOrigin } from "@/lib/api-origin";
 // org-admin surface (`/v1/admin/active-org/…`, gated org.admin) and answers
 // `{ "data": … }`; a few carry siblings next to `data` (a cursor, a summary,
 // a verify verdict), so each call unwraps exactly what it reads.
-// Contract: todos/data-capture-impl/api-contract.md (PR C) and
-// tokevo-services/docs/reference/data-capture.md.
+// Contract: tokevo-services/docs/reference/data-capture.md.
 //
 // Secrets are WRITE-ONLY: a destination's secret access key leaves this module
 // only in a PUT body; responses carry `secret_set` and a masked key id.
@@ -142,7 +141,7 @@ export interface CaptureSummary {
   failed: number;
 }
 
-export interface CapturePage {
+interface CapturePage {
   rows: CaptureRow[];
   nextCursor: string | null;
   summary: CaptureSummary | null;
@@ -207,7 +206,7 @@ export interface SessionDetail {
   telemetry: SessionTelemetry | null;
 }
 
-export interface SessionLabelsInput {
+interface SessionLabelsInput {
   labels: string[];
   resolved: boolean | null;
   reward: number | null;
@@ -317,7 +316,7 @@ export interface CaptureListQuery {
   limit?: number;
 }
 
-export interface SessionListQuery {
+interface SessionListQuery {
   q?: string;
   tags?: string[];
   user_id?: string;
@@ -386,7 +385,7 @@ const SERVED_ROUTES: Record<ServedLinkKind, RegExp> = {
   record_raw: new RegExp(`^v1/admin/active-org/captures/records/${SEG}/raw$`),
 };
 
-export type ServedLinkKind = "admin_export_file" | "self_export_file" | "record_raw";
+type ServedLinkKind = "admin_export_file" | "self_export_file" | "record_raw";
 
 /**
  * Which served capture route a link is, or null. A served link is a path
@@ -429,7 +428,7 @@ export function isServedLink(url: string | undefined | null): url is string {
   return servedLinkKind(url) !== null;
 }
 
-export type DownloadLinkKind = "served" | "presigned" | "unavailable";
+type DownloadLinkKind = "served" | "presigned" | "unavailable";
 
 /**
  * How a capture download link may be offered. "served": one of core's served
@@ -499,7 +498,7 @@ function unwrap<T>(res: unknown): T {
   return res as T;
 }
 
-export interface CaptureFacets {
+interface CaptureFacets {
   users: { id: string; email: string; name: string }[];
   models: string[];
   clients: string[];
@@ -579,7 +578,7 @@ export const selfCaptureService = {
 };
 
 /** A member's request: no person filter and no annotations (the server refuses both). */
-export function selfExportRequest(req: ExportRequest): ExportRequest {
+function selfExportRequest(req: ExportRequest): ExportRequest {
   return { ...req, user_ids: [], annotations: false };
 }
 

@@ -11,8 +11,7 @@ import type {
   PaymentAdapter,
 } from "./payment-adapter";
 
-// The Airwallex adapter: @airwallex/components-sdk and its drop-in element
-// (multi-provider plan §8).
+// The Airwallex adapter: @airwallex/components-sdk and its drop-in element.
 //
 // Everything Airwallex-specific lives here. The SDK is initialised ONCE per
 // environment with `init({ env, enabledElements: ['payments'] })`; the `env` is
@@ -129,7 +128,7 @@ function parseEnv(clientConfig: Record<string, unknown>): AirwallexEnv | null {
  * reports issuer declines and validation failures through it. Rejections carry
  * the SDK's message so the screen can show the provider's words.
  */
-export class CancelledError extends Error {
+class CancelledError extends Error {
   constructor(message = "The payment was cancelled before it was confirmed.") {
     super(message);
     this.name = "CancelledError";
@@ -424,7 +423,7 @@ export function createAirwallexPaymentAdapter(
         // VALIDATED like every other hosted URL this app opens (the Stripe and
         // stub adapters route through the same check): parsed, https or a
         // configured loopback, origin on the allow-list. Airwallex's default
-        // origins are deliberately empty pending plan §10 Q3, so this fails
+        // origins are deliberately empty, so this fails
         // closed until TOKEVO_CHECKOUT_ORIGINS names the origin.
         const target = redirectTarget(handed);
         if (!target) {

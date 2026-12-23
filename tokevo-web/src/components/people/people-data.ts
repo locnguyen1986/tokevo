@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { BreakdownPage, BreakdownRow, Totals } from "@tokevo/analytics";
+import type { BreakdownPage, BreakdownRow } from "@tokevo/analytics";
 import { isAgentRow, parseNumber } from "@tokevo/analytics";
 import {
   organizationActiveService,
@@ -94,7 +94,7 @@ export function useTeamRoster(teamId: number | null, orgId: number | null | unde
   return useLoaded(() => organizationTeamsService.listMembers(teamId as number, { includeDescendants }).then((r) => r.data ?? []), [teamId, orgId, includeDescendants], teamId !== null && Boolean(orgId));
 }
 
-export interface TeamRosters {
+interface TeamRosters {
   /** One entry per currently expanded team. Rebuilt each render; do not use as a dependency. */
   byTeam: Record<number, Loaded<OrgTeamMember[]>>;
   /**
@@ -234,11 +234,6 @@ export interface UsageFigures {
 export function figuresFrom(row: BreakdownRow | undefined): UsageFigures | null {
   if (!row) return null;
   return { requests: row.request_count, tokens: row.total_tokens, cost: parseNumber(row.estimated_cost_usd), lastActiveAt: row.last_active_at };
-}
-
-export function totalsFigures(totals: Totals | undefined): UsageFigures | null {
-  if (!totals) return null;
-  return { requests: totals.request_count, tokens: totals.total_tokens, cost: parseNumber(totals.estimated_cost_usd) };
 }
 
 /** Index a breakdown page by row key. */

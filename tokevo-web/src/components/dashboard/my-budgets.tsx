@@ -15,8 +15,7 @@ import {
   modelSetLabel,
 } from "@/components/admin/usage-limits/shared";
 
-// Your budgets (mockup 05, without the picker that arrives with spend
-// accounts): every budget that can apply to your requests, what it has left and
+// Your budgets: every budget that can apply to your requests, what it has left and
 // when it frees up, and your own share of it — never another member's.
 
 function title(b: MyBudget, organizationName?: string): string {

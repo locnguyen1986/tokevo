@@ -15,7 +15,7 @@ import { Callout, Cell, DataTable, ModelCell, Pill, Row, SOURCE_COLOR, ShareBar 
 // `byok` on and the caller may read what it shows, so the host page is
 // unchanged for everybody else.
 
-/** Billing & credits (mock 10): where key-served traffic is billed, and what reached the credit. */
+/** Billing & credits: where key-served traffic is billed, and what reached the credit. */
 export function ByokBillingSection() {
   const access = useByokAccess();
   const show = access.enabled && access.canViewUsage;
@@ -108,7 +108,7 @@ export function ByokBillingSection() {
   );
 }
 
-/** Budgets & limits (mock 11): budgets see key-served traffic at the internal price. */
+/** Budgets & limits: budgets see key-served traffic at the internal price. */
 export function ByokBudgetsCallout() {
   const access = useByokAccess();
   if (!access.enabled) return null;
@@ -125,7 +125,7 @@ function servedPill(model: MemberProviderModel, precedence: Precedence) {
 }
 
 /**
- * Setup guide (mock 12): the models the organization's keys serve, and the
+ * Setup guide: the models the organization's keys serve, and the
  * template's Claude Code tier defaults. Model ids stay Tokevo ids, so a tool
  * needs no change; the lines are for configuring Claude Code by hand.
  */
@@ -187,7 +187,7 @@ export function ByokSetupCards({ cli }: { cli: string }) {
 }
 
 /**
- * Insights (mock 13): the share of metered requests the organization's keys
+ * Insights: the share of metered requests the organization's keys
  * served. One strip above the workspace; cost there already uses the
  * internal price for key-served requests.
  */

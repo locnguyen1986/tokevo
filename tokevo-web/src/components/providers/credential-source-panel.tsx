@@ -14,7 +14,7 @@ const SERIES = [
 ] as const;
 
 /**
- * Who served the organization's requests (mock 09): usage cost at the
+ * Who served the organization's requests: usage cost at the
  * internal price for key-served requests and list price for the rest, next to
  * the one wallet figure — "Charged by Tokevo".
  */

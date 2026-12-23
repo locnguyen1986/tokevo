@@ -168,7 +168,7 @@ const dimensionField: Record<
   total_tokens: "limit_total_tokens",
 };
 
-export function clampViolationMessage(
+function clampViolationMessage(
   violation: UsageLimitClampViolation,
 ): string {
   const parentLimit = formatDimensionLimit(

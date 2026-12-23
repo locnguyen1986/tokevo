@@ -37,7 +37,7 @@ import {
 import { explainRefusal } from "./billing-presenters";
 
 /** The anchor the auto top-up card deep-links to when there is no card. */
-export const CARDS_SECTION_ID = "saved-cards";
+const CARDS_SECTION_ID = "saved-cards";
 
 interface CardsCardProps {
   expanded: boolean;

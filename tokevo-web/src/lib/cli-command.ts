@@ -16,7 +16,7 @@ const BAND_HOSTS: ReadonlyArray<readonly [hosts: readonly string[], command: str
   [["api-dev.example.com", "dev.example.com"], "tokevo-dev"],
 ];
 
-export const DEFAULT_CLI_COMMAND = "tokevo";
+const DEFAULT_CLI_COMMAND = "tokevo";
 
 /** The CLI binary name for a deployment, from its API origin (defaults to this page's). */
 export function cliCommandName(origin: string = apiOrigin()): string {

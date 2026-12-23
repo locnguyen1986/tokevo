@@ -20,4 +20,3 @@ export function ThemeProvider({ children, forcedTheme }: { children: ReactNode; 
 }
 
 export { useTheme };
-export type { Theme } from "@tokevo/ui";

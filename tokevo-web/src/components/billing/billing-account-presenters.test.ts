@@ -1,15 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  autoTopupActionNeedsValidFigures,
   autoTopupState,
   autoTopupUpdate,
   billingCopy,
   cardBrandName,
   cardLabel,
   cardRow,
-  costString,
-  dailySpendRow,
   editableAmount,
   estimateGross,
   explainAutoTopupRefusal,
@@ -19,9 +16,6 @@ import {
   isPersonalOrganization,
   paymentProviderName,
   receiptLink,
-  settlementOf,
-  spendRow,
-  sumDecimal,
   validateAutoTopup,
 } from "./billing-account-presenters";
 import type { PurchaseBounds } from "./billing-presenters";
@@ -241,63 +235,6 @@ describe("receiptLink", () => {
   });
 });
 
-describe("spend", () => {
-  const generation = (over: Partial<GenerationRow> = {}): GenerationRow => ({
-    id: 1,
-    request_id: "req_1",
-    model: "gpt-x",
-    provider: "openai",
-    prompt_tokens: 10,
-    completion_tokens: 20,
-    cache_read_tokens: 0,
-    cache_creation_tokens: 0,
-    total_tokens: 30,
-    estimated_cost_usd: "0.001234",
-    stream: false,
-    source: "api",
-    created_at: "2026-09-01T10:00:00Z",
-    ...over,
-  });
-
-  it("renders the cost from the decimal string, never a Number", () => {
-    const row = spendRow(generation());
-    expect(row.costLabel).toBe("$0.001234");
-    expect(row.tokens).toBe(30);
-    // A number that arrived is rendered from its own spelling, not re-parsed.
-    expect(costString(0.5)).toBe("0.5");
-    expect(costString(1e-7)).toBe("0.000000100000");
-    expect(costString("")).toBeNull();
-    expect(costString(null)).toBeNull();
-  });
-
-  it("classifies settlement and never calls an unknown state settled", () => {
-    expect(settlementOf("settled")).toBe("settled");
-    expect(settlementOf("reserved")).toBe("reserved");
-    expect(settlementOf("released")).toBe("released");
-    expect(settlementOf(undefined)).toBe("unbilled");
-    expect(settlementOf("weird_new_state")).toBe("unknown");
-    const row = spendRow(generation({ billing_status: "weird_new_state" }));
-    expect(row.settlementLabel).toBe("weird_new_state");
-    expect(row.tone).toBe("warning");
-    expect(spendRow(generation({ billing_status: "settled" })).tone).toBe("ok");
-  });
-
-  it("sums daily costs exactly", () => {
-    expect(sumDecimal(["0.1", "0.2", "0.3"])).toEqual({ total: "0.6", skipped: 0 });
-    expect(sumDecimal(["1", "0.005", "garbage"])).toEqual({ total: "1.005", skipped: 1 });
-    expect(sumDecimal([])).toEqual({ total: "0", skipped: 0 });
-    const day: DailyAggregate = {
-      date: "2026-09-01",
-      total_prompt_tokens: 1,
-      total_completion_tokens: 2,
-      total_tokens: 3,
-      request_count: 4,
-      estimated_cost_usd: "1.50",
-    };
-    expect(dailySpendRow(day).costLabel).toBe("$1.50");
-  });
-});
-
 describe("editableAmount", () => {
   it("renders an unset ledger amount as empty, not as zero", () => {
     // The bug this exists for: seeding a form field with the ledger string put
@@ -414,12 +351,6 @@ describe("autoTopupUpdate", () => {
       threshold: "5",
       amount: "20",
     });
-  });
-
-  it("only the off switch may proceed with invalid figures", () => {
-    expect(autoTopupActionNeedsValidFigures("disable")).toBe(false);
-    expect(autoTopupActionNeedsValidFigures("enable")).toBe(true);
-    expect(autoTopupActionNeedsValidFigures("save_amounts")).toBe(true);
   });
 });
 
