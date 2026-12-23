@@ -55,7 +55,7 @@ Two agent skills are compiled into the binary, so changing either changes the pr
 
 ## Login and organizations
 
-`tokevo auth` asks for the paying organization when you have more than one; `--org <id>` chooses it, also for `auth-token --stdin`. It does not ask for a default model and never launches an agent. After approval it checks models, spendable credits and the installed Claude Code, then prints the commands to start an agent.
+`tokevo auth` asks for the paying organization when you have more than one; `--org <id>` chooses it, also for `auth-token --stdin`. `--team <id>` puts the key in a team; a key's team is fixed, so this makes a new key even when a saved one is valid. Logging in again keeps the saved preferences. It does not ask for a default model and never launches an agent. After approval it checks models, spendable credits and the installed Claude Code, then prints the commands to start an agent.
 
 `tokevo org switch <name-or-id>` (or `tokevo switch`) reuses a valid saved key and affects new launches; running clients keep their original payer. `auth logout` removes the current profile only. See the [credential and capacity contract](../tokevo-services/docs/architecture/cli-credentials-and-capacity.md).
 
@@ -83,7 +83,11 @@ One binary serves three deployments (`src/band.rs`):
 
 Each band keeps its own config, orchestrator state and, on Windows, its own `bin/`, so a staging launch cannot pick up a production key. The first match wins: `TOKEVO_BAND`, an explicit `tokevo-dev` or `tokevo-stag` binary name, the band compiled in (`TOKEVO_CLI_BAND`, `make build-band BAND=stag`), then prod.
 
-The URLs are defaults. Choose another deployment with the environment pair or `tokevo auth --api-url <gateway>`; an unrecognised host is used as given, with a leading `api.` dropped to find the web app. The dev and stag hosts are placeholders: set your own in `src/band.rs` if you operate such environments.
+The URLs are defaults. Choose another deployment with the environment pair or `tokevo auth --api-url <gateway>`; an unrecognised host is used as given, with a leading `api.` dropped to find the web app. On `localhost` the port you give is the API's, and the login page is looked up: Tokevo Lite serves the web app on the API's own port, the full stack on 3001. When neither answers, the command says so. The dev and stag hosts are placeholders: set your own in `src/band.rs` if you operate such environments.
+
+### Proxies and certificates
+
+Requests use `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`; requests to `localhost` never go through a proxy. HTTPS trusts the operating system's certificate store plus the built-in Mozilla roots. `SSL_CERT_FILE` or `SSL_CERT_DIR` replaces the system store, for example with a company's own authority.
 
 ## Install and update
 

@@ -162,6 +162,8 @@ pub enum CliLoginPollResult {
     Pending {
         interval: f64,
     },
+    /// The server did not answer, or not now: ask again.
+    Retry,
     Denied,
     Expired,
     Approved {
@@ -190,13 +192,20 @@ pub fn poll_cli_login_session(
         vec![("Content-Type".to_string(), "application/json".to_string())],
         Some(&body.to_string()),
         None,
-    )?;
+    );
+    // The session outlives one lost request.
+    let Ok(response) = response else {
+        return Ok(CliLoginPollResult::Retry);
+    };
     let data = response.json_or_empty();
     if !response.ok() {
         let error = data
             .get("error")
             .and_then(Value::as_str)
             .unwrap_or("unexpected response");
+        if response.status >= 500 || matches!(response.status, 408 | 429) {
+            return Ok(CliLoginPollResult::Retry);
+        }
         return Err(format!("Login poll failed ({}): {error}", response.status));
     }
     match data.get("status").and_then(Value::as_str) {
@@ -473,6 +482,8 @@ pub fn poll_until_settled(
             CliLoginPollResult::Pending { interval: next } => {
                 interval = next;
             }
+            // Keep the interval and ask again until the deadline.
+            CliLoginPollResult::Retry => {}
         }
     }
     Err("Timed out waiting for browser approval. Run `tokevo auth` again.".to_string())
@@ -731,6 +742,28 @@ mod tests {
         let outcome = poll_until_settled(&server.url, &session, &"v".repeat(43), None).unwrap();
         assert_eq!(outcome.api_key.key, "sk_live_abc");
         assert_eq!(outcome.user.email.as_deref(), Some("dev@tokevo.local"));
+    }
+
+    #[test]
+    fn a_failed_poll_does_not_end_the_login() {
+        let session = CliLoginSession {
+            session_id: "s".to_string(),
+            user_code: "ABCD-2345".to_string(),
+            expires_in: 5.0,
+            interval: 0.02,
+        };
+        let call = AtomicUsize::new(0);
+        let server = serve(move |_| match call.fetch_add(1, Ordering::SeqCst) {
+            0 => json(502, "{}"),
+            1 => json(429, "{}"),
+            _ => json(200, r#"{"status":"approved","api_key":{"key":"fixture"}}"#),
+        });
+        let outcome = poll_until_settled(&server.url, &session, &"v".repeat(43), None).unwrap();
+        assert_eq!(outcome.api_key.key, "fixture");
+        assert_eq!(
+            poll_cli_login_session("http://127.0.0.1:1", "s", "v").unwrap(),
+            CliLoginPollResult::Retry
+        );
     }
 
     #[test]

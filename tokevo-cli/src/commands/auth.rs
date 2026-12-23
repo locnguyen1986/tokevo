@@ -86,8 +86,14 @@ pub fn acquire_api_credentials(
     base_url: Option<&str>,
     options: AcquireOptions,
 ) -> Result<AcquiredCredentials, String> {
-    let urls = resolve_urls(base_url);
+    let mut urls = resolve_urls(base_url);
     log_info(&format!("API URL: {}", urls.api_url));
+    if let Err(warning) = crate::urls::locate_local_web_app(&mut urls) {
+        // A supplied token never opens a page.
+        if options.token.is_none() {
+            log_warning(&warning);
+        }
+    }
     println!();
 
     if !options.paste_token && options.token.is_none() {
@@ -362,6 +368,8 @@ fn exchange_access_token(
     if let Ok(mut saved) = load_saved_tokevo_config() {
         if saved.api_endpoint == urls.api_url
             && saved.user_id == user_id
+            // A key's team is fixed when it is made, so naming one needs a new key.
+            && team.is_none()
             && crate::organizations::activate_cached(&mut saved, org)?
         {
             return Ok(AcquiredCredentials {
@@ -489,8 +497,7 @@ fn read_token_from_stdin() -> Option<String> {
 struct PreviousLogin {
     config: Option<TokevoConfig>,
     migration: Option<MigrationResult>,
-    /// The migration rewrote a deprecated endpoint (a leaked web URL)
-    /// or a leaked web URL). The migrated copy then pairs the old host's key
+    /// The migration rewrote the endpoint (a leaked web URL). The migrated copy then pairs the old host's key
     /// with the new endpoint.
     endpoint_moved: bool,
 }
@@ -532,9 +539,10 @@ fn load_previous_for_login() -> Result<PreviousLogin, String> {
     })
 }
 
-/// A fresh credential keeps the Claude runtime preferences the user saved:
-/// the timeout, the nonessential-traffic and experimental-beta switches and
-/// the compact percentage. The seed from `build_full_config` fills only a
+/// A fresh credential keeps the preferences the user saved: the timeout, the
+/// nonessential-traffic and experimental-beta switches, the compact
+/// percentage, the cache opt-ins, the model of each Claude tier and the
+/// `disable-log` choice. The seed from `build_full_config` fills only a
 /// field the saved file lacks, which after the migration happens only when
 /// there is no saved file or the migration could not save.
 fn carry_claude_preferences(target: &mut TokevoConfig, previous: &TokevoConfig) {
@@ -546,6 +554,22 @@ fn carry_claude_preferences(target: &mut TokevoConfig, previous: &TokevoConfig) 
         .claude_disable_experimental_betas
         .or(target.claude_disable_experimental_betas);
     target.auto_compact_pct = previous.auto_compact_pct.or(target.auto_compact_pct);
+    target.claude_prompt_cache_1h = previous.claude_prompt_cache_1h;
+    target.omp_cache_retention_long = previous.omp_cache_retention_long;
+    target.logging_enabled = previous.logging_enabled;
+    for (tier, saved) in [
+        (&mut target.opus_model, &previous.opus_model),
+        (&mut target.sonnet_model, &previous.sonnet_model),
+        (&mut target.haiku_model, &previous.haiku_model),
+        (
+            &mut target.claude_subagent_model,
+            &previous.claude_subagent_model,
+        ),
+    ] {
+        if saved.as_deref().is_some_and(|model| !model.is_empty()) {
+            tier.clone_from(saved);
+        }
+    }
 }
 
 type AcquireFn<'a> =
@@ -613,7 +637,7 @@ fn login_locked(
         },
         None => None,
     };
-    if token.is_none() && !paste_token && !endpoint_moved {
+    if token.is_none() && !paste_token && !endpoint_moved && team.is_none() {
         if let Some(saved) = previous.as_mut() {
             if base_url.as_deref() == Some(saved.api_endpoint.as_str())
                 && saved.extra.contains_key("organization_id")
@@ -891,9 +915,7 @@ pub fn run_auth_status() {
             }
         }
         Err(err) if err.starts_with("HTTP ") => {
-            log_warning(&format!(
-                "API key was rejected ({err}) — run `tokevo auth` to sign in again."
-            ));
+            log_warning(&key_check_failure(&err));
             std::process::exit(1);
         }
         Err(_) => {
@@ -902,6 +924,16 @@ pub fn run_auth_status() {
                 config.api_endpoint
             ));
         }
+    }
+}
+
+/// What a refused identity request says about the saved key: only 401 and 403
+/// are about the key itself.
+fn key_check_failure(err: &str) -> String {
+    if err.starts_with("HTTP 401") || err.starts_with("HTTP 403") {
+        format!("API key was rejected ({err}) — run `tokevo auth` to sign in again.")
+    } else {
+        format!("The server could not verify the API key ({err}). Try again later.")
     }
 }
 
@@ -1077,8 +1109,13 @@ mod relogin_tests {
             "claude_disable_nonessential_traffic": true,
             "claude_disable_experimental_betas": true,
             "auto_compact_pct": 55,
+            "claude_prompt_cache_1h": true,
+            "omp_cache_retention_long": true,
+            "opus_model": "fixture/opus",
+            "sonnet_model": "fixture/sonnet",
+            "haiku_model": "fixture/haiku",
             "email": "fixture@example.invalid",
-            "logging_enabled": true,
+            "logging_enabled": false,
             "created_at": "2026-01-01T00:00:00.000Z"
         }));
         let acquire = |base: Option<&str>, _: AcquireOptions| {
@@ -1093,6 +1130,12 @@ mod relogin_tests {
         assert_eq!(saved.claude_timeout_ms, Some(1234));
         assert_eq!(saved.auto_compact_pct, Some(55));
         assert_eq!(saved.default_model, "fixture/model");
+        assert_eq!(saved.claude_prompt_cache_1h, Some(true));
+        assert_eq!(saved.omp_cache_retention_long, Some(true));
+        assert_eq!(saved.opus_model.as_deref(), Some("fixture/opus"));
+        assert_eq!(saved.sonnet_model.as_deref(), Some("fixture/sonnet"));
+        assert_eq!(saved.haiku_model.as_deref(), Some("fixture/haiku"));
+        assert!(!saved.logging_enabled);
         // And the value survives a plain reload.
         assert_eq!(
             load_tokevo_config()
@@ -1100,6 +1143,54 @@ mod relogin_tests {
                 .claude_disable_nonessential_traffic,
             Some(true)
         );
+    }
+
+    #[test]
+    fn naming_a_team_asks_for_a_new_key_instead_of_the_saved_one() {
+        use crate::testutil::{json as reply, serve};
+        let _home = isolated_home();
+        let server = serve(|request| {
+            if request.path == "/v1/me/identity" {
+                reply(200, r#"{"id":"7","organization_id":2}"#)
+            } else {
+                reply(200, r#"{"data":[{"id":2,"name":"Two"}]}"#)
+            }
+        });
+        let url = server.url.clone();
+        write_saved(&json!({
+            "config_version": 5,
+            "api_endpoint": url,
+            "api_key": "old-fixture",
+            "user_id": "7",
+            "organization_id": 2,
+            "default_model": "fixture/model",
+            "email": "fixture@example.invalid",
+            "created_at": "2026-01-01T00:00:00.000Z"
+        }));
+        let acquire = |_: Option<&str>, options: AcquireOptions| {
+            assert_eq!(options.team.as_deref(), Some("5"));
+            Ok(fresh_creds(&url, 2))
+        };
+        let login = |team: Option<&str>| {
+            let deps = LoginDeps {
+                acquire: &acquire,
+                organizations: &|_, _| Err("offline".into()),
+            };
+            login_locked(None, false, None, None, team, &deps)
+        };
+        assert!(matches!(login(None), Ok(LoginOutcome::Cached(_))));
+        assert!(matches!(login(Some("5")), Ok(LoginOutcome::Fresh { .. })));
+    }
+
+    #[test]
+    fn only_401_and_403_mean_the_key_was_rejected() {
+        assert!(key_check_failure("HTTP 401: invalid key").contains("rejected"));
+        assert!(key_check_failure("HTTP 403: Forbidden").contains("rejected"));
+        for err in ["HTTP 500: Internal Server Error", "HTTP 429: slow down"] {
+            let message = key_check_failure(err);
+            assert!(!message.contains("rejected"), "{message}");
+            assert!(message.contains(err), "{message}");
+        }
     }
 
     #[test]

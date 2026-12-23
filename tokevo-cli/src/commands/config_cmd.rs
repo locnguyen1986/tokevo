@@ -112,9 +112,9 @@ pub fn run_config_show() {
         }
     };
     let logging_status = if cfg.logging_enabled {
-        style::green("enabled")
+        "not sent"
     } else {
-        style::red("disabled")
+        "sent with the CLI's own calls (the server records them anyway)"
     };
 
     println!();
@@ -132,7 +132,7 @@ pub fn run_config_show() {
         "{}",
         panel::row("Config File", &config_file().display().to_string(), W)
     );
-    println!("{}", panel::row("Logging", &logging_status, W));
+    println!("{}", panel::row("No-log header", logging_status, W));
 
     // The model tiers are the config most worth seeing; the old screen
     // omitted them entirely.
@@ -338,18 +338,9 @@ pub fn run_config_clear_tag() {
 }
 
 fn update_saved_config(change: impl FnOnce(&mut TokevoConfig)) {
-    match load_saved_tokevo_config() {
-        Ok(mut config) => {
-            change(&mut config);
-            if let Err(err) = save_tokevo_config(&config) {
-                log_error(&err);
-                std::process::exit(1);
-            }
-        }
-        Err(err) => {
-            log_error(&err);
-            std::process::exit(1);
-        }
+    if let Err(err) = crate::config::update_saved(change) {
+        log_error(&err);
+        std::process::exit(1);
     }
 }
 

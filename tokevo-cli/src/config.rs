@@ -442,6 +442,18 @@ pub fn saved_config_for_update() -> Option<TokevoConfig> {
     load_saved_tokevo_config().ok()
 }
 
+/// Change the saved file under the credentials lock, so a login that finishes
+/// meanwhile is not written over. The saved file only: the env-aware loader
+/// can hand back a synthetic config (the TOKEVO_API_KEY/TOKEVO_BASE_URL
+/// bypass), and writing that back would destroy the real credentials.
+/// Callers must not hold the lock already.
+pub fn update_saved(change: impl FnOnce(&mut TokevoConfig)) -> Result<(), String> {
+    let _lock = crate::organizations::lock()?;
+    let mut config = load_saved_tokevo_config()?;
+    change(&mut config);
+    save_tokevo_config(&config)
+}
+
 /// Human warning when the saved API key is expired or expiring within a week.
 /// Returns None when no expiry is recorded (pre-v5 configs) or the key has
 /// plenty of runway.
@@ -712,6 +724,25 @@ pub mod tests {
         assert_eq!(target.key_id.as_deref(), Some("key_real"));
         assert_eq!(target.default_model, "saved/model");
         assert_eq!(target.email, "real@example.com");
+    }
+
+    #[test]
+    fn a_saved_change_waits_for_no_one_holding_the_credentials_lock() {
+        let _home = isolated_home();
+        save_tokevo_config(&TokevoConfig {
+            api_endpoint: "https://api.example.com".into(),
+            api_key: "sk_saved".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        let set = |model: &str| update_saved(|config| config.default_model = model.into());
+        let held = crate::organizations::lock().unwrap();
+        assert!(set("m/one").is_err());
+        drop(held);
+        set("m/two").unwrap();
+        let saved = load_saved_tokevo_config().unwrap();
+        assert_eq!(saved.default_model, "m/two");
+        assert_eq!(saved.api_key, "sk_saved");
     }
 
     #[test]
