@@ -165,6 +165,7 @@ func (rt *Runtime) outputPlan(dialect Dialect, restore map[string]string, meta E
 		p.compiled = rt.Policy
 	}
 	p.onMatches = func(ms []Match) { rt.emit(ms, StageOutput, meta, false) }
+	p.onUnscreenable = func() { rt.emitUnscreened(entityUnscreenable, StageOutput, meta) }
 	return p
 }
 

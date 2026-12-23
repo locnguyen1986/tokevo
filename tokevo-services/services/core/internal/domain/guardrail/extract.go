@@ -43,6 +43,8 @@ type Span struct {
 	Trust  string
 	Latest bool
 	node   *node
+	// cutStart: Text begins in the middle of the answer
+	cutStart bool
 }
 
 // Keys whose string values are identifiers, enums or opaque payloads — never

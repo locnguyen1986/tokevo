@@ -64,7 +64,12 @@ bound organization, never a header.
 - **block** refuses the request. `block_scope: latest_turn` only blocks a match
   in the newest message (older matches are flagged) — a usability trade-off for
   long agent sessions; the default `whole_request` blocks anywhere.
-- Overlapping matches: mask wins over cloak, then the longer match.
+- Overlapping matches: the whole stretch they cover is replaced once. Mask wins
+  over cloak, then the longer match.
+- A number is also found beside other numbers (a card before its expiry date, an
+  address before a port). A card inside a longer row of numbers must be written
+  the way its network prints it, and a local Singapore number there must be
+  written without a space. An email address inside a URL is not reported.
 - Scores follow Presidio's model (context words add 0.35); `threshold`
   defaults to 0.5, so a bare 9- or 12-digit run needs a context word.
 
@@ -74,12 +79,16 @@ Every string under `messages`, `system`, `input`, `instructions` and `prompt`,
 in every turn and role (tool results, `function_call_output`, Anthropic
 `system` and `tool_result` included), except identifiers and opaque payloads
 (`model`, `id`, `name`, `signature`, `data`, URLs, …). `thinking`,
-`redacted_thinking`, `reasoning` and media blocks are never scanned or
-rewritten. A rewrite replaces whole JSON string tokens; every other byte
+`redacted_thinking`, `reasoning`, media blocks and base64 data URLs are never
+scanned or rewritten. A rewrite replaces whole JSON string tokens; every other byte
 (key order, whitespace, unknown fields) is forwarded unchanged. The scan budget
 (`max_scan_bytes`, newest content first) is 4 MiB by default; past it the
 request is forwarded and marked `scan_truncated`, or blocked
 (`on_truncate: block`).
+
+A JSON body nested more than 512 levels deep cannot be screened. It follows the
+fail mode below; when it is forwarded, `X-Tokevo-Guardrail` is `flagged` and an
+`unscreenable_body` event is recorded.
 
 ## Voice
 
@@ -123,7 +132,7 @@ rewrite, capacity reservation and admission:
   on a stream they report the request stage only; an output mask or block shows
   in the stream itself.
 - **Fail mode.** If the policy cannot be resolved (or loading or screening
-  panics), the request is forwarded unscreened and counted — unless the
+  panics), or the body cannot be screened, the request is forwarded unscreened and counted — unless the
   organization chose `fail_mode: closed`, which answers `503
   guardrail_unavailable` (an outage, not a content refusal). A replica keeps
   serving the last policy it loaded while a reload fails (retrying every 5 s,
@@ -140,8 +149,8 @@ answer stays byte-for-byte. The forward then asks the provider for an unencoded
 answer (`Accept-Encoding: identity`); a provider that encodes anyway (gzip,
 br, deflate) is decoded and the client gets the plain answer.
 
-- **An answer that cannot be screened** — over 32 MiB, or in an encoding core
-  cannot decode — is relayed as is (logged) for an organization that fails
+- **An answer that cannot be screened** — over 32 MiB, nested more than 512
+  levels deep, or in an encoding core cannot decode — is relayed as is (logged) for an organization that fails
   open, and replaced by `503 guardrail_unavailable` for one that fails closed.
 
 - **Non-streaming 2xx** answers are held (≤ 32 MiB), restored and masked, and
@@ -149,12 +158,34 @@ br, deflate) is decoded and the client gets the plain answer.
   refusal. A stream core had already started (early commit) that the provider
   answered with a whole body is screened the same way before it is re-sent as
   the dialect's stream; a block there ends it with the dialect's error event.
-- **Streams** pass through an SSE rewriter for all three dialects: each text
-  channel holds back 256 bytes so a match split across chunks is caught before
-  any of it leaves; a tool-call block (Anthropic `tool_use`, Chat
-  `tool_calls`, Responses `function_call`) is held until it closes and released
-  whole; summary events (`*.done`, `response.completed`) are rewritten to match,
-  and text that first appears in one and matches a block rule ends the stream.
+- **Streams** pass through an SSE rewriter for all three dialects. It masks what
+  the same non-streaming answer would have masked, wherever the provider cuts
+  the text:
+  - Each text channel (a content block, or a field such as `content`, `refusal`
+    or a provider's reasoning field) holds back 256 bytes, and is screened again
+    after every 48 new bytes. An email address with a very long domain can hold
+    320 bytes.
+  - Text already sent stays available as context (1 KiB, more while a rule such
+    as the `curl` one still needs it), so a value is recognized by the words
+    before it.
+  - A match that has begun and can still grow — a long token, a private key, a
+    customer pattern such as `<a>.*</a>` — is held until it is decided, for at
+    most 16 KiB (screened in steps of a sixteenth, so 17 KiB). Built-in rules
+    anchored to a keyword look no further than 8 KiB. Beyond the limit, the held
+    text counts as matched: it is masked (or the stream blocked), and the rest
+    of it is left out until the pattern can no longer continue. A pattern
+    that begins with `.*` can reach the limit on a very long line.
+  - A flag rule changes nothing, so it holds nothing back. A flagged match longer
+    than 16 KiB may not be recorded on a stream.
+  - A tool call (Anthropic `*tool_use`, Chat `tool_calls` and `function_call`,
+    Responses function, MCP and custom tool calls) is held until it closes and
+    released whole. Its arguments are screened as JSON text and then value by
+    value.
+  - Summary events (`*.done`, `response.completed`) are rewritten to match. Text
+    that first appears in one and matches a block rule ends the stream.
+  - Nested values that a provider adds to a Chat delta, such as
+    `reasoning_details`, are screened chunk by chunk only.
+
   An output block ends the stream the way the dialect already does —
   `stop_reason: "refusal"` + `message_stop`, `finish_reason: "content_filter"`
   + `[DONE]`, or `response.incomplete` with `content_filter`. Text already sent
@@ -204,6 +235,7 @@ disables cloak).
   4-vCPU core: about 0.8–1 ms for 4 KiB (`BenchmarkInput4K`) and 35–40 ms for
   256 KiB (`BenchmarkInput256K`);
   the generic API-key rule over code is the main cost.
-- Streamed output can only be cut, not recalled; PEM blocks longer than the
-  256-byte holdback are caught on input but not reliably in streamed output.
+- `BenchmarkStream4K` measures a 4 KiB answer streamed in 4-byte deltas: about
+  25 ms of CPU over the whole stream.
+- Streamed output can only be cut, not recalled.
 - There is no team scope and no platform baseline policy.
