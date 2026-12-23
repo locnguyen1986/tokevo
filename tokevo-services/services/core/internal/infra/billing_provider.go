@@ -108,11 +108,9 @@ var BillingProvider = wire.NewSet(
 	wire.Bind(new(billingcharge.DeliveryGate), new(*billing.AuthorizationClient)),
 	// ExposureReader and OrgReader are bound in repository_provider.go, next to
 	// the providers of the concrete repositories they name: wire requires the
-	// bind and the provider to live in one set, and splitting them was how the
-	// first attempt at this wiring failed.
+	// bind and the provider to live in one set.
 )
 
-// ProvideBillingClientConfig builds the shared transport configuration.
 // ProvideBillingOpsClient builds the relay to billing's operator surface. It
 // is built unconditionally, like the settlement ops handler and for the same
 // reason: an admin route that answers 503 "not configured" is a state an
@@ -185,7 +183,7 @@ func ProvideBillingActivationSource(
 	return out, nil
 }
 
-// ProvideBillingSubjectResolver builds the numeric-org to A0 BS-1 translator.
+// ProvideBillingSubjectResolver builds the numeric-org to billing-subject translator.
 func ProvideBillingSubjectResolver(orgs billing.OrgReader) *billing.SubjectResolver {
 	return billing.NewSubjectResolver(orgs)
 }

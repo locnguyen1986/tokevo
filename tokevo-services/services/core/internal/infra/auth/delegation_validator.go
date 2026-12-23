@@ -9,8 +9,8 @@ import (
 )
 
 // DelegationValidator verifies gateway-minted delegated tokens (Ed25519 JWS,
-// alg=EdDSA) for inbound calls that target this binary. Plan §5.4: the
-// minter side runs at internal/gateway/delegation/; this is the matching
+// alg=EdDSA) for inbound calls that target this binary. The
+// gateway holds the minter; this is the matching
 // verifier in the auth chain so /v1/mcp (and any other route a delegated
 // token targets) can authenticate the caller.
 //

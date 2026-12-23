@@ -1,8 +1,7 @@
 // Package auth — adapter from infrastructure CompositeValidator onto
 // the contract.TokenValidator interface that core/* depends on.
 //
-// Plan §5.7: core never imports internal/infrastructure/auth directly.
-// Routes inside internal/core that need to validate a JWT depend on
+// Handlers that need to validate a JWT depend on
 // the contract.TokenValidator interface; this adapter is wired by
 // Wire DI so the concrete CompositeValidator can satisfy that
 // interface without leaking PrincipalClaims into core.

@@ -103,7 +103,11 @@ func TestBoundedLoadSpillsAHotSession(t *testing.T) {
 	r := NewRoundRobinRouter()
 	eps := replicas(4)
 	hot := sessionKey(1)
-	preferred := RankEndpoints(hot, []string{eps[0].URL, eps[1].URL, eps[2].URL, eps[3].URL})[0]
+	preferred, release, err := NewRoundRobinRouter().Pick("prov", eps, hot) // an idle router spills nothing
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
 	var releases []func()
 	for i := 0; i < 40; i++ {
 		_, release, err := r.Pick("prov", eps, hot)

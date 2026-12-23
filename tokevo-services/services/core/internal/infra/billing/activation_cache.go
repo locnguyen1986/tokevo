@@ -14,7 +14,7 @@ import (
 )
 
 // SubjectSnapshotSource is the read the cache is built on. It is an interface so
-// the r4-1 rules can be tested without an HTTP server.
+// the cache rules can be tested without an HTTP server.
 type SubjectSnapshotSource interface {
 	Snapshot(ctx context.Context, billingSubjectID string) (SubjectSnapshot, error)
 }
@@ -38,7 +38,7 @@ const (
 	// CeilingShadow consults billing per subject and then CAPS the result at
 	// SHADOW: an org billing reports as ENFORCED is observed rather than charged.
 	//
-	// This is the soak gate ("staging SHADOW >= 1wk drift 0") expressed as
+	// This is the soak gate (run SHADOW until it shows no drift) expressed as
 	// a configuration rather than as a promise. Without it, the only way to soak is
 	// to have billing itself lie about every org's state, which would make the
 	// soak's own data untrustworthy.
@@ -251,7 +251,7 @@ func (s *CachedActivationSource) Resolve(ctx context.Context, billingSubjectID s
 
 // Status answers the free-admission question from the same cache entry.
 //
-// Sharing the entry is what keeps the "one billing RTT" true for the free
+// Sharing the entry is what keeps the pre-flight at one billing call for the free
 // path as well as the paid one: a separate lease fetch would double the pre-flight
 // cost of exactly the requests the lease mechanism exists to make cheap.
 func (s *CachedActivationSource) Status(ctx context.Context, billingSubjectID string) (billingadmission.StatusLease, error) {

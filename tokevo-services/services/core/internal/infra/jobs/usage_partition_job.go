@@ -21,9 +21,9 @@ type UsagePartitionJob struct {
 	stop          chan struct{}
 }
 
-// NewUsagePartitionJob constructs the maintainer: daily sweep, one month of
-// partitions created ahead. Nothing is dropped: retentionDays > 0 only logs that
-// the setting is blocked.
+// NewUsagePartitionJob constructs the maintainer: daily sweep, partitions
+// created ahead. No partition is ever dropped: a
+// positive retentionDays only logs that retention needs archival first.
 func NewUsagePartitionJob(db *gorm.DB, schema string, retentionDays int, log zerolog.Logger) *UsagePartitionJob {
 	return &UsagePartitionJob{
 		db:            db,

@@ -26,7 +26,7 @@ func NewOrgLifecycleAdapter(outbox *billingoutbox.Service) *OrgLifecycleAdapter 
 	return &OrgLifecycleAdapter{outbox: outbox}
 }
 
-// OrgCreated emits A0 BS-16's org.created.
+// OrgCreated emits org.created.
 func (a *OrgLifecycleAdapter) OrgCreated(ctx context.Context, publicID string, createdAt time.Time, createdBy string, isPersonal bool) error {
 	return a.emit(ctx, billingoutbox.OrgCreated(publicID, createdAt, createdBy, isPersonal))
 }

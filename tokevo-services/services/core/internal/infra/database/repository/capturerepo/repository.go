@@ -619,6 +619,3 @@ func cursorTime(c capture.RecordCursor) time.Time {
 	}
 	return c.At
 }
-
-// ErrNoRows is returned by read helpers when nothing matched.
-var ErrNoRows = errors.New("capturerepo: no rows")

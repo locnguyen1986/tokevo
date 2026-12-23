@@ -36,7 +36,7 @@ type ClientConfig struct {
 
 	// ServiceToken is the scoped service token core presents. Core→billing is a
 	// service-to-service call with no end-user identity: the subject travels in
-	// the payload as billing_subject_id (A0 BS-1), never as an ambient identity,
+	// the payload as billing_subject_id, never as an ambient identity,
 	// so the token authorises the CALLER and the payload names the customer.
 	ServiceToken string
 
@@ -47,7 +47,7 @@ type ClientConfig struct {
 	TokenScope string
 
 	// Timeout bounds one call. It is on the request path, so it is also the worst
-	// case this adds to admission latency (one billing RTT).
+	// case this adds to admission latency (one call per admission).
 	Timeout time.Duration
 }
 
@@ -181,7 +181,7 @@ type protocolResponse struct {
 	// request payload of every operation and the status/code it must be answered
 	// with, but it does not enumerate the RESPONSE body — so this field is core
 	// declaring what it needs rather than reading something the ADR already said.
-	// The billing service (PR B2) must include `currency` on every grant, and until
+	// The billing service must include `currency` on every grant, and until
 	// it does, an ENFORCED admission will be refused 503 with "does not bound this
 	// request".
 	//
@@ -195,11 +195,11 @@ type protocolResponse struct {
 
 	// ── The two shapes the peer may actually send ────────────────────────────
 	//
-	// The fields below exist because the billing service (PR B2) renders the same
+	// The fields below exist because the billing service renders the same
 	// protocol facts under different names, and reading only one spelling silently
 	// destroys the differentiated refusals of AZ-30.
 	//
-	// Reserved is the grant-allocated total. B2's authorization-operation response
+	// Reserved is the grant-allocated total. Billing's authorization response
 	// has NO top-level `authorized_amount`: the ceiling it reserved appears as
 	// `reserved`, the sum of its grant allocations. Reading only
 	// `authorized_amount` would leave the parse failing on an empty string, so
@@ -207,7 +207,7 @@ type protocolResponse struct {
 	// would 503 with a paged protocol mismatch.
 	Reserved string `json:"reserved"`
 
-	// Error is the nested refusal envelope. B2 puts `code`, `message` and
+	// Error is the nested refusal envelope. Billing puts `code`, `message` and
 	// `retry_after_seconds` under `"error"` on every 4xx/5xx. Reading only the top
 	// level leaves Code empty on every refusal, so differentiatedRefusal never
 	// matches: a confirmed 402 insufficient_credit, a 403 billing_frozen and a 422
@@ -226,7 +226,7 @@ type protocolResponse struct {
 		RetryAfter int    `json:"retry_after_seconds"`
 	} `json:"error"`
 
-	// State is B2's echo of the authorization's resulting state. Carried so the
+	// State is billing's echo of the authorization's resulting state. Carried so the
 	// mismatch alert can report it; no decision is taken from it, because the
 	// protocol's decisions key on (status, code).
 	State string `json:"state"`

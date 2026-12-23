@@ -139,12 +139,12 @@ func TestRepositoryRoundTripsPostgres(t *testing.T) {
 		got.Alias != "renamed" || len(got.UpstreamHeaders) != 0 {
 		t.Fatalf("after disabling: %+v", got)
 	}
-	// Re-sealing a secret that was rotated meanwhile changes nothing.
-	if err := repo.UpdateCiphertext(ctx, c.ID, "ct", "stale", "v2"); err != nil {
+	rotated, err := repo.GetCredential(ctx, orgID, "opc_test1")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.UpdateCiphertext(ctx, c.ID, "ct2", "resealed", "v2"); err != nil {
-		t.Fatal(err)
+	if changed, err := repo.UpdateCiphertext(ctx, *rotated, "resealed", "v2"); !changed || err != nil {
+		t.Fatalf("re-sealing the current secret: %v %v", changed, err)
 	}
 	if got, _ := repo.GetCredential(ctx, orgID, "opc_test1"); got.Ciphertext != "resealed" || got.KeyID != "v2" {
 		t.Fatalf("after re-sealing: %+v", got)

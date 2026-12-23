@@ -155,20 +155,3 @@ func (r *RoundRobinRouter) track(providerID, url string) func() {
 func (r *RoundRobinRouter) InFlight(providerID, url string) int64 {
 	return atomic.LoadInt64(r.load.counter(providerID, url))
 }
-
-// RankEndpoints is the order a key gives the endpoints, most preferred
-// first, ignoring load (placement tests, debugging).
-func RankEndpoints(key sessionrouting.Key, urls []string) []string {
-	out := append([]string(nil), urls...)
-	for i := 1; i < len(out); i++ {
-		for j := i; j > 0; j-- {
-			a, b := score(key, out[j]), score(key, out[j-1])
-			if a > b || (a == b && out[j] < out[j-1]) {
-				out[j], out[j-1] = out[j-1], out[j]
-				continue
-			}
-			break
-		}
-	}
-	return out
-}
