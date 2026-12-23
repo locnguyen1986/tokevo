@@ -905,6 +905,8 @@ Every read writes an audit row naming the operator. `start_date` and `end_date` 
 ## Billing operations (platform, `admin.workspace.manage`)
 
 `GET /v1/admin/billing/settlements/:execution_id` and `POST …/repair` read and repair one settlement.
+`GET /v1/admin/billing/pricing-breakers` lists the tripped overage breakers, and `POST …/clear` with `producer`,
+`provider`, `pricing_version` and `reason` clears one and writes an audit row (`404` when it is not tripped).
 `/v1/admin/billing/ops/*` covers wallets, deposits, refund orders, disputes, fee schedules, the webhook inbox and
 the report. See [the billing documentation](../../../ee/docs/billing.md).
 

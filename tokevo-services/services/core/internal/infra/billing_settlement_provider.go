@@ -6,6 +6,7 @@ import (
 	"github.com/google/wire"
 	"github.com/rs/zerolog"
 
+	"tokevo/core/internal/application/audit"
 	"tokevo/core/internal/config"
 	"tokevo/core/internal/domain/billingattempt"
 	"tokevo/core/internal/domain/billingbreaker"
@@ -29,6 +30,7 @@ import (
 // gated off, which is the default.
 var BillingSettlementProvider = wire.NewSet(
 	ProvideBillingOpsHandler,
+	ProvidePricingBreakerHandler,
 	ProvideSettlementResolutions,
 	ProvideChargeOutboxRepository,
 	ProvideSettlementUsageWriter,
@@ -260,4 +262,14 @@ func ProvideBillingOpsHandler(
 	log zerolog.Logger,
 ) *billingops.Handler {
 	return billingops.NewHandler(ops, outbox, log)
+}
+
+// ProvidePricingBreakerHandler builds the operator surface for tripped pricing
+// versions.
+func ProvidePricingBreakerHandler(
+	breaker *billingbreaker.Breaker,
+	auditLog *audit.AdminAuditLogger,
+	log zerolog.Logger,
+) *billingops.BreakerHandler {
+	return billingops.NewBreakerHandler(breaker, auditLog, log)
 }

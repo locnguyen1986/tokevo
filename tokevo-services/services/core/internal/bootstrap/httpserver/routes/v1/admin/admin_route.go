@@ -58,6 +58,7 @@ type AdminRoute struct {
 	statusHandler        *platformstatushandler.Handler
 	rbacMW               *middleware.RBACMiddlewares
 	billingOpsHandler    *billingopshandler.Handler
+	pricingBreakers      *billingopshandler.BreakerHandler
 	billingAdminHandler  *billingadminhandler.Handler
 	emailLookup          middleware.UserEmailLookup
 	authHandler          *authhandler.AuthHandler
@@ -108,6 +109,7 @@ func NewAdminRoute(
 	statusHandler *platformstatushandler.Handler,
 	rbacMW *middleware.RBACMiddlewares,
 	billingOpsHandler *billingopshandler.Handler,
+	pricingBreakers *billingopshandler.BreakerHandler,
 	billingAdminHandler *billingadminhandler.Handler,
 	authHandler *authhandler.AuthHandler,
 	emailLookup middleware.UserEmailLookup,
@@ -139,6 +141,7 @@ func NewAdminRoute(
 		statusHandler:        statusHandler,
 		rbacMW:               rbacMW,
 		billingOpsHandler:    billingOpsHandler,
+		pricingBreakers:      pricingBreakers,
 		billingAdminHandler:  billingAdminHandler,
 		authHandler:          authHandler,
 		emailLookup:          emailLookup,
@@ -761,6 +764,11 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 	settlements := core.Group("/billing/settlements")
 	settlements.Register(http.MethodGet, "/:execution_id", authPolicy, r.billingOpsHandler.Get)
 	settlements.Register(http.MethodPost, "/:execution_id/repair", authPolicy, r.billingOpsHandler.Repair)
+	// Pricing versions that stopped admitting requests after a charge exceeded
+	// its hold. Clearing one reopens spending at that price, so it carries the
+	// typed permission.
+	core.Register(http.MethodGet, "/billing/pricing-breakers", poolPolicy, r.pricingBreakers.List, poolMW...)
+	core.Register(http.MethodPost, "/billing/pricing-breakers/clear", poolPolicy, r.pricingBreakers.Clear, poolMW...)
 
 	// Billing's operator surface, relayed. Billing's /internal/v1/ops/* sits
 	// behind a service token the gateway cannot mint, so this is the only way an

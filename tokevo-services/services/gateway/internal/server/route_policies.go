@@ -295,6 +295,9 @@ var gatewayRoutePolicies = []gatewayRoutePolicy{
 	// to the /v1/admin fallback below so the gate is visible in this table.
 	{Service: contract.ServiceCore, PathPrefix: "/v1/admin/analytics", Permission: "admin.workspace.manage",
 		ScopeKind: contract.ScopePlatform, ScopeSource: contract.ScopeStatic},
+	// Tripped pricing breakers: read them, and clear one after review.
+	{Service: contract.ServiceCore, PathPrefix: "/v1/admin/billing/pricing-breakers", Permission: "admin.workspace.manage",
+		ScopeKind: contract.ScopePlatform, ScopeSource: contract.ScopeStatic},
 	// Platform settings (admin config). The one admin surface carrying the
 	// TYPED permission admin.settings.manage instead of the workspace
 	// catch-all: configuration writes are their own capability, and these two

@@ -27,7 +27,7 @@ not an organization's settings page. Platform standing grants no tenant authorit
 | Silent provider stream | Platform settings; `STREAM_IDLE_TIMEOUT` | Ends upstream silence. Zero disables this protection; client keep-alives are not provider activity. |
 | Edge idle disconnect | `STREAM_KEEPALIVE_INTERVAL`, `STREAM_EARLY_COMMIT_AFTER` | A supported SSE dialect can emit keep-alives/early headers. Disabling keep-alives also disables early commit; neither raises the edge's absolute timeout. |
 | Runaway generation | `STREAM_TIMEOUT` | Whole-exchange backstop; restart-class. Must align with billing reservation lifetime and the actual edge policy before rollout. |
-| AZ-29 pricing overage breaker | Billing escalation, not a traffic switch | Investigate `(producer, provider, pricing_version)` and excess evidence. The domain has `Breaker.Clear`, but no supported admin reset route exists. Do not issue ad-hoc financial-table writes. |
+| AZ-29 pricing overage breaker | Billing escalation, not a traffic switch | Investigate `(producer, provider, pricing_version)` and excess evidence. After the cause is fixed, clear it with `POST /v1/admin/billing/pricing-breakers/clear` ([api.md](api.md)). Do not issue ad-hoc financial-table writes. |
 
 ## Authorization, audit and verification
 
@@ -51,7 +51,6 @@ notify on-call through the established channel and record it.
 
 ## What does not exist
 
-- A reset route or action for the AZ-29 breaker.
 - A way to release one active cooldown.
 - Automatic incident notification.
 - One inventory of the switches of every service.

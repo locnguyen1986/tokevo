@@ -87,7 +87,7 @@ Unset or zero uses 1,024; negative values fail startup. This changes the reserve
 not the token price or actual settlement. Snapshot values record the allowance
 used for each request; fallback repricing does not apply it a second time.
 
-**Recovering from a tripped breaker.** A breaker trip affects every model that shares the `(route, provider, pricing version)` triple. Deploy the fix for whatever made the settlement exceed its ceiling, review the affected triple, then clear it with the audited domain operation `billingbreaker.Clear` and the responsible actor. No route or command exposes that operation yet ([incident controls](../../tokevo-services/docs/reference/operator-incident-controls.md)). Preserve the trip history. Do not change correct catalog prices, delete breaker rows, or disable billing to re-enable the route.
+**Recovering from a tripped breaker.** A breaker trip affects every model that shares the `(route, provider, pricing version)` triple. Deploy the fix for whatever made the settlement exceed its ceiling, review the affected triple, then clear it: `GET /v1/admin/billing/pricing-breakers` lists the tripped triples and `POST /v1/admin/billing/pricing-breakers/clear` takes `producer`, `provider`, `pricing_version` and a `reason`. It needs `admin.workspace.manage` at platform scope and records who cleared it ([incident controls](../../tokevo-services/docs/reference/operator-incident-controls.md)). Preserve the trip history. Do not change correct catalog prices, delete breaker rows, or disable billing to re-enable the route.
 
 | Variable | Default | What it decides |
 |---|---|---|
@@ -138,7 +138,7 @@ that model offline on the old replica. The order is:
    Anthropic list price) to the models served by metered upstreams.
 4. After the lines land, `tokevo_billing_breaker_work_pending` should stay flat;
    a rise means a settlement exceeded its ceiling and needs review before
-   `billingbreaker.Clear`.
+   the breaker is cleared.
 
 The 1h client opt-ins (the Tokevo CLI's Claude Code `promptCacheTtl` and omp
 `PI_CACHE_RETENTION=long`) are off by default and should be offered only after
@@ -644,7 +644,8 @@ a `402`.
 wrong with the balance) and not 422 (nothing is wrong with the request); it is
 "we are refusing to price this route until a human has looked". If
 `billing_unavailable` is being returned for one route/model only, check
-`tokevo_billing_breaker_work_pending` and the breaker table before chasing
+`tokevo_billing_breaker_work_pending` and
+`GET /v1/admin/billing/pricing-breakers` before chasing
 connectivity.
 
 ## 5. Reading a customer's state
