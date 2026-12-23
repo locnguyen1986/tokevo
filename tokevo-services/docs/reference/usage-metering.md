@@ -1,8 +1,7 @@
 # Usage metering, limits and analytics
 
-How Tokevo counts tokens, prices them, caps them and reports on them.
-
-Paths are relative to `services/core/internal/`.
+How Tokevo counts tokens, prices them, limits them and reports on them. Paths are relative to
+`services/core/internal/`.
 
 ## The shape of it
 
@@ -14,110 +13,70 @@ OTLP signals ------> clienttelemetry -> client_telemetry_events (nonbilling)
 Submit callers ----> durable journal -> batched replay -> raw + rollups
 ```
 
-Core configures durable intake before starting HTTP intake. Routed `Record` and
-`Submit` persist normalized identity, timestamp, attribution and price before
-returning ownership; one invalid record cannot roll back other events. Replay pages
-use `USAGE_WRITER_BATCH` (default 200), polled every `USAGE_WRITER_FLUSH_MS`
-(default 500ms). `USAGE_JOURNAL_MODE` selects the store; any other value fails boot.
+`Record` and `Submit` store the normalized event before they return, so a caller gives up ownership only
+of a stored event. Replay runs every `USAGE_WRITER_FLUSH_MS` (default 500ms) in pages of
+`USAGE_WRITER_BATCH` (default 200). `USAGE_JOURNAL_MODE` selects the store; an unknown value fails boot.
+Billing settlement does not use the journal.
 
 ### Database journal (`USAGE_JOURNAL_MODE=db`, the default)
 
-Intake is one `INSERT ... ON CONFLICT (entry_key) DO NOTHING` into
-`usage_journal_entries` (a regular logged table) bounded by 2s. `entry_key` is the event's execution id, so a redelivered execution is one
-entry; an event that writes no usage row (reservation-only) gets a fresh key. The
-payload is the normalized `UsageEvent` (money as exact decimal strings); no
-prompt, response or credential is stored. If the insert fails or times out, the
-event is parked in the file journal under `USAGE_JOURNAL_DIR` (default
-`data/usage-journal`) and moved into the table once the database answers: at
-startup (bounded to 30s) and on every replay tick, idempotent on the entry key.
-That fallback is best effort: on ephemeral container disk it survives an outage,
-not the loss of the pod. With neither store available `Submit` returns false and
-the caller keeps reservation ownership. Client telemetry (OTLP) is refused at
-intake; OTLP records found in a legacy file journal are inserted dead-lettered,
-never metered.
+Intake is one `INSERT ... ON CONFLICT (entry_key) DO NOTHING` into `usage_journal_entries`, bounded by 2s.
+`entry_key` is the execution id, so a redelivered execution is one entry; a reservation-only event gets a
+fresh key. The payload is the normalized `UsageEvent`. No prompt, response or credential is stored.
 
-Every replica drains the shared table (`usagetracking/durable_claim.go`,
-`infra/usagejournal/db.go`):
+When the insert fails, the event goes to the file journal under `USAGE_JOURNAL_DIR` (default
+`data/usage-journal`) and moves into the table at startup (bounded to 30s) and on every tick. On ephemeral
+disk that survives a database outage, not the loss of the pod. With neither store available, `Submit`
+returns false and the caller keeps the reservation. OTLP is refused at intake; OTLP records in an old file
+journal are dead-lettered.
 
-- **Claim.** `FOR UPDATE SKIP LOCKED` over due, non-dead-lettered entries in
-  `(next_attempt_at, id)` order, stamping a per-claim lease token and a 60s
-  `lease_until` on the database clock. An unexpired lease is never taken; an
-  expired one (a dead or stalled replica) is claimable by any replica.
-- **Persist.** One transaction locks the entries the lease still holds, writes
-  their `token_usage` rows and rollups (the token-usage repository joins the
-  ambient transaction) and, in that same transaction, deletes the entries that
-  need nothing else and marks the rest `persisted_at` with the priced event.
-- **Settle.** For each persisted entry with a usage-limit reservation, one
-  transaction locks it if still held, finalizes the reservation and deletes it.
-  Settlement stays per entry, so a batch never holds usage-limit
-  window locks (including the shared platform window) across many reservations;
-  a persisted entry is only settled on redelivery, never written again.
-- **Fencing.** A replica whose lease was taken over finds nothing held and does
-  nothing; its release and failure writes match no row. A crash before a commit
-  leaves the entry as it was; after it, the next step remains.
-- **Failures.** Fresh entries share one transaction with the retry ladder; a
-  failed batch is bisected with single attempts. A failing single entry counts
-  an attempt, backs off exponentially (2s doubling to 1h), records a bounded
-  UTF-8 `last_error` (1024 bytes) and is dead-lettered after 12 attempts (about
-  68 minutes of failure); an `usage_identity_conflict` or an undecodable payload
-  is dead-lettered at once. An entry that failed before is retried alone, so a
-  poison entry cannot fail its neighbours again. A failure caused by the shared
-  15s tick deadline is not counted: the entry is released. Dead-lettered entries
-  are retained, never deleted automatically; requeue after repair with
-  `UPDATE usage_journal_entries SET dead_lettered_at = NULL, attempts = 0,
-  next_attempt_at = now() WHERE id = ...`.
+Every replica drains the shared table (`usagetracking/durable_claim.go`, `infra/usagejournal/db.go`):
 
-Gauges come from the shared table (refreshed at most every 10s per replica, so
-every replica reports the same value: aggregate with `max`, not `sum`):
-`tokevo_usage_journal_pending`, `tokevo_usage_journal_oldest_pending_age_seconds`
-(database clock) and `tokevo_usage_journal_dead_lettered`. Per replica:
-`tokevo_usage_journal_intake_total{store="db|file_fallback|failed"}`,
-`tokevo_usage_journal_fallback_drained_total` and
-`tokevo_usage_write_results_total`. Alert on any `file_fallback` or `failed`
-intake, a growing oldest-pending age and a non-zero dead-letter count.
+- **Claim**: `FOR UPDATE SKIP LOCKED` over due entries in `(next_attempt_at, id)` order, with a lease token
+  and a 60s `lease_until` on the database clock. Any replica may claim an expired lease.
+- **Persist**: one transaction writes the `token_usage` rows and rollups, deletes the entries that need
+  nothing else and marks the rest `persisted_at`.
+- **Settle**: one transaction per remaining entry finalizes its usage-limit reservation and deletes it, so
+  a batch never holds the limit windows' locks. A persisted entry is never written again.
+- **Fencing**: a replica that lost its lease matches no rows. A crash leaves the entry at its last
+  committed step.
+- **Failures**: a failed batch is bisected. A failing entry backs off from 2s to 1h, keeps `last_error`
+  (1024 bytes), is retried alone, and is dead-lettered after 12 attempts (about 68 minutes). A
+  `usage_identity_conflict` or an undecodable payload is dead-lettered at once. A failure caused by the
+  15s tick deadline does not count.
 
-Boot in db mode fails when the journal table is missing (apply the schema or choose file
-mode). Only db-mode replicas drain the table: before switching a deployment to file
-mode or rolling back to an image without it, wait for
-`tokevo_usage_journal_pending` to reach 0; anything left stays retained, not lost,
-until a db-mode replica runs again.
+Dead-lettered entries are kept until you act. After a repair, requeue one with
+`UPDATE usage_journal_entries SET dead_lettered_at = NULL, attempts = 0, next_attempt_at = now() WHERE id = ...`.
 
-Billing settlement (`creditgate.Settle`) does not use the journal.
+| Metric | Scope |
+|---|---|
+| `tokevo_usage_journal_pending`, `tokevo_usage_journal_oldest_pending_age_seconds`, `tokevo_usage_journal_dead_lettered` | The shared table: aggregate with `max`, not `sum` |
+| `tokevo_usage_journal_intake_total{store="db\|file_fallback\|failed"}`, `tokevo_usage_journal_fallback_drained_total`, `tokevo_usage_write_results_total` | Per replica |
+
+Alert on any `file_fallback` or `failed` intake, a growing oldest-pending age and any dead letter.
+
+Boot in db mode fails when the journal table is missing. Before you switch to file mode or roll back to an
+image without the table, wait for `tokevo_usage_journal_pending` to reach 0; what is left stays in the
+table until a db-mode replica runs again.
 
 ### File journal (`USAGE_JOURNAL_MODE=file`)
 
-Each replica keeps its own journal under `USAGE_JOURNAL_DIR`; mount persistent
-storage per replica (Compose provides a named volume). Pending events survive a
-restart of that replica only. Monitor
-`tokevo_usage_journal_pending`, `tokevo_usage_journal_oldest_pending_age_seconds`,
-`tokevo_usage_journal_replay_suspects{state="suspect|quarantined"}` and
-`tokevo_usage_write_results_total`, plus journal error logs. In this mode all
-journal gauges are per replica.
+Each replica keeps its own journal under `USAGE_JOURNAL_DIR`, so mount persistent storage per replica. All
+journal gauges are per replica, and `tokevo_usage_journal_replay_suspects{state="suspect|quarantined"}` is
+added. A failed page is bisected under one 15s deadline (`flushTimeout`) and resumes on the next tick.
+Healthy entries replay first, suspects next, quarantined entries (failed alone) last. A quarantined entry is
+never deleted; it is retried until it persists or an operator repairs it.
 
-A page whose batch insert fails is bisected to isolate the failing records, under
-the one `flushTimeout` (15s) deadline per tick. Each replica remembers in memory,
-per journal id (bounded to 4096 ids, forgotten after an hour unseen), the
-smallest failing batch that held it, so a tick that runs out of time resumes the
-bisection on the next tick instead of repeating it. Unsuspected entries replay
-first, then suspects, and quarantined entries (failed alone) last on a single
-attempt. A quarantined entry is never acknowledged, deleted or rewritten; it
-stays in the journal and is retried on every page that holds it until it
-persists or an operator repairs it. A restart loses only this hint.
-
-OTLP uses a separate synchronous nonbilling store and returns 503 on failed
-persistence so its exporter can retry; see [client telemetry](client-telemetry.md).
-
-Partition creation and retention are described in
-[usage partitioning](usage-partitioning.md). A bounded historical settlement sweep
-revisits old facts independently of the live reconciliation watermark; its
-persisted cursor is shared across replicas and restarts.
+OTLP uses a separate synchronous store and answers 503 when it cannot persist
+([client telemetry](client-telemetry.md)). Partitions and retention are in
+[usage partitioning](usage-partitioning.md). A bounded historical settlement sweep revisits old facts apart
+from the live reconciliation watermark; its cursor is shared across replicas.
 
 ## Token usage capture
 
 ### `UsageEvent` — the normalized payload
 
-`domain/usagetracking/entity.go`. The construction sites, all producing a
-`UsageEvent` rather than a `TokenUsage` directly:
+`domain/usagetracking/entity.go`. The construction sites:
 
 | Site | Covers |
 |---|---|
@@ -126,607 +85,313 @@ persisted cursor is shared across replicas and restarts.
 | `handlers/websearch/handler.go` | `/v1/web_search` and `/v1/web_fetch` |
 | `handlers/usagelimitguard/guard.go`, `infra/billing/limit_reserver.go` | Estimates only, never recorded |
 
-`normalize()` defaults `Source` to `"proxy"`, derives
-`TotalTokens = input + output + cacheRead + cacheCreation`, defaults `CreatedAt`
-to now, and computes cost unless `HasExplicitCost` is set. An explicit zero, such
-as a free internal price, is stored as zero.
+`normalize()` defaults `Source` to `"proxy"`, sets `TotalTokens = input + output + cacheRead + cacheCreation`,
+defaults `CreatedAt` to now, and computes the cost unless `HasExplicitCost` is set. An explicit zero is stored
+as zero.
 
-The batch writer (or `Service.Record` on the sync path) then fills in the
-organization and persists via `tokenusage.Service.RecordUsageBatch`. The
-writer also owns finalizing each event's usage-limit reservation with actual
-amounts — on acceptance `Submit` returns true and the handler's deferred
-Finalize/Cancel stands down; on a drop it returns false and the deferral
-keeps the reservation.
+**`UsageKnown` is separate from the counts.** A provider that reports zero evidences a free generation. One
+that reports nothing evidences nothing: the hold is released and the ceiling is booked as platform exposure.
 
-### Presence is observed, not asserted
+`withRetry` tries each write 3 times (`{200ms, 1s}`) and then logs **`usage_record_dropped`**, which Loki
+alerts match exactly. The journal still holds the event.
 
-`UsageKnown` (AT-28l) is a **separate fact from the counts**. A provider reporting
-zero has *evidenced* a free generation and owes a zero-cost capture. One reporting
-nothing has evidenced nothing, and AT-39 releases the hold with the whole ceiling
-booked as platform exposure. The usage scanner therefore sets `Found` only when it
-saw a counter; see [Passthrough metering](#passthrough-metering).
+### Who maintains the aggregates
 
-### Reliability
+`tokenusagerepo.CreateBatchWithRollups` writes the raw rows and both rollups in **one statement**. The rollups
+key on UTC 5-minute floor buckets and UTC days. `token_usage_5min` and `token_usage_daily` have **exactly three
+writers**:
 
-`withRetry` retries each write up to 3 attempts with backoff `{200ms, 1s}`.
-After the last failure it emits the log line **`usage_record_dropped`** — Loki
-alerts match on that exact string. Under the durable journal the event itself is
-kept and retried, and finally dead-lettered, as described
-[above](#database-journal-usage_journal_modedb-the-default).
-
-### Rollups are part of the write statement
-
-`tokenusagerepo.CreateBatchWithRollups` writes the raw rows and both rollups in
-**one statement**: the raw insert's `RETURNING` set, which excludes duplicates,
-feeds a grouped upsert per rollup table (`COALESCE(project_id,'')`,
-`COALESCE(organization_id,0)`, 5-minute floor buckets, `DATE(created_at)`). There
-are no per-row rollup triggers for these rows (they would cost two row-locking
-upserts inside every insert), no materialized views and no rollup cron job.
-
-### Who maintains the aggregates — all three writers, named
-
-`token_usage_5min` and `token_usage_daily` have **exactly three writers**, and the
-list is the whole contract. Anything else that touches them is refused: the
-usage-maintenance boundary takes rollup DML away from the runtime role,
-and both remaining guards **RAISE and abort the transaction** — an undeclared
-direct INSERT (`token_usage_rollup_insert_is_derived`) and a declared write that
-would *shrink* a total (`token_usage_rollup_key_frozen`). Neither is a silent skip.
-
-| Writer | Verb it covers | How it reaches the rollups |
+| Writer | Covers | How |
 |---|---|---|
-| `record_usage_batch(jsonb)` | every **unsettled** row — the routed batch writer's flush | SECURITY DEFINER, called by `CreateBatchWithRollups`; folds its own rows in the same statement, under `tokevo.usage_rollup_write = 'on'`, which the caller declares with `SET LOCAL` in the same transaction; migrations also attach it to the function, best-effort (a migration role without `SET ON PARAMETER` gets a `WARNING` and no attachment) |
-| `token_usage_settled_rollup_fold()` | the settlement's **own INSERT** — `CreateForSettlement`'s insert branch | `AFTER INSERT` trigger on `token_usage`, fires only for a row that arrives with `settled_at` set |
-| `correct_token_usage_rollups()`, keyed on all eight columns | the settlement's **adoption UPDATE** of a pre-existing analytics row | `AFTER UPDATE` trigger; applies the cost **delta**, so the bucket ends at the customer charge rather than at charge + estimate |
+| `record_usage_batch(jsonb)` | Every **unsettled** row | SECURITY DEFINER; folds its own rows under `tokevo.usage_rollup_write = 'on'`, which the caller sets with `SET LOCAL` |
+| `token_usage_settled_rollup_fold()` | The settlement's **INSERT** (`CreateForSettlement`) | `AFTER INSERT` trigger, only for a row that arrives with `settled_at` |
+| `correct_token_usage_rollups()`, keyed on all eight columns | The settlement's **UPDATE** of an existing analytics row | `AFTER UPDATE` trigger; applies the cost **delta**, so the bucket ends at the customer charge |
 
-**The settlement path has its own definer function on purpose.** It cannot go
-through `record_usage_batch`: that writer re-rates from the analytics estimate,
-while AT-30 makes `token_usage.estimated_cost_usd` *the* customer charge
-(`settlement_adapters.go`).
-
-The two rollup-writing branches never both fire for one row. The trigger stands
-down when `tokevo.usage_rollup_write` is declared — so a declared writer folding
-its own rows keeps that job even if it later learns to write sealed rows — and it
-covers `INSERT` only, leaving the `UPDATE` to the corrector.
-
-**Both bucket keys are computed in UTC** (`SET "TimeZone" = 'UTC'` on all three
-functions). `DATE(created_at)` on a `timestamptz` is evaluated in the *session's*
-zone, while every reader computes its window in UTC, so without the pin a non-UTC
-cluster would put a 02:00Z row in the previous day's bucket.
+Any other write **raises and aborts the transaction**: an undeclared insert
+(`token_usage_rollup_insert_is_derived`), or a write that would shrink a total
+(`token_usage_rollup_key_frozen`). The settlement has its own function because `record_usage_batch` rates from
+the analytics estimate, while on a settled row `estimated_cost_usd` *is* the customer charge.
 
 #### Repairing short rollup buckets
 
-The boundary leaves the runtime unable to touch a bucket by hand. Two SQL verbs
-find and repair buckets that are short of their settled rows:
+- `settled_usage_rollup_shortfall(from, to)` reads the buckets that are **short of their settled rows**. A
+  bucket larger than its rows is normal: it can outlive a dropped `token_usage` partition.
+- `repair_settled_usage_rollups(from, to)` adds each shortfall, creates a missing bucket and returns the
+  count. It is idempotent and never lowers a total.
 
-- `settled_usage_rollup_shortfall(from, to)` — read-only. Reports key groups
-  containing a sealed row whose bucket is **short of its own source rows**.
-  Shortfall only: a bucket may legitimately outlive a dropped `token_usage`
-  partition, so a negative difference is history rather than damage.
-- `repair_settled_usage_rollups(from, to)` — adds each shortfall to its bucket,
-  creating the bucket when absent, and returns how many it touched. It adds a
-  positive delta and never writes a total, so it is **idempotent** (a second pass
-  computes zero) and cannot erase a bucket whose facts have been pruned. It is
-  `SECURITY INVOKER` and revoked from `PUBLIC`: run it **as the usage-maintenance
-  owner** once the boundary is installed — through
-  `cmd/repair_settled_usage_rollups`, which lists first and writes only with
-  `-apply` (activation runbook §2.5). The reconciler evaluates the shortfall
-  invariant over each settled row's own five-minute bucket and reports a hit as a
-  `B2` inconsistency, so the damage is a number as well as a query.
+The repair is revoked from `PUBLIC`: run it **as the usage-maintenance owner** through
+`cmd/repair_settled_usage_rollups`, which lists first and writes only with `-apply`
+([activation runbook §2.5](../../../ee/docs/billing-activation-runbook.md#25-repairing-the-usage-rollups-as-the-maintenance-owner)).
+The reconciler reports a shortfall as a `B2` inconsistency.
 
-#### Re-creating these functions by hand un-pins them
+#### Re-creating these functions by hand
 
-`CREATE OR REPLACE FUNCTION` replaces a function's `SET` options as well as its
-body — every option the new definition does not name is **dropped**, not merged.
-Re-applying an old definition of the rollup writers or the settled-usage fold
-silently removes the UTC pin, and an old corrector restores the six-column key,
-which aborts a settle transaction whenever two API keys share a bucket. The
-ordered migration runner cannot cause this; the exposure is manual re-application
-of an old definition. Always start from the definitions in the current schema.
+`CREATE OR REPLACE FUNCTION` drops every `SET` option the new definition does not name. Applying an old
+definition removes the `SET "TimeZone" = 'UTC'` pin, so rows land in the wrong day, or restores a six-column key
+that aborts settlements. Start from the definitions in the current schema.
 
 ### Prometheus
 
-The writer emits (registered on the per-process registry by
-`bootstrap/runtime/metrics.go`):
-`tokevo_usage_requests_total{source,status_class}`,
-`tokevo_usage_tokens_total{kind}` (`prompt`, `completion`, `cache_read`,
-`cache_creation`, and `cache_creation_5m` + `cache_creation_1h`, which split
-`cache_creation` by TTL and sum to it), `tokevo_usage_cost_usd_total`,
-`tokevo_usage_request_duration_ms{stream}`,
-`tokevo_usage_time_to_first_token_ms`, `tokevo_usage_writer_queue_depth`,
-`tokevo_usage_writer_flush_rows`, and
+The writer emits `tokevo_usage_requests_total{source,status_class}`, `tokevo_usage_tokens_total{kind}`
+(`prompt`, `completion`, `cache_read`, `cache_creation`, and its split `cache_creation_5m` +
+`cache_creation_1h`), `tokevo_usage_cost_usd_total`, `tokevo_usage_request_duration_ms{stream}`,
+`tokevo_usage_time_to_first_token_ms`, `tokevo_usage_writer_queue_depth`, `tokevo_usage_writer_flush_rows` and
 `tokevo_usage_events_dropped_total{reason}` (`queue_full` | `write_failed`).
 
-The inference path adds five series of its own (`domain/inferencemetrics`). Every label value comes from a fixed allow-list;
-anything else is `other`.
+The inference path (`domain/inferencemetrics`) adds these. Labels come from fixed lists; anything else is
+`other`.
 
 | Series | Labels | Counts |
 |---|---|---|
-| `tokevo_inference_stream_end_total` | `reason` = `complete`, `client_gone`, `idle_timeout`, `max_lifetime`, `upstream_error` | How each streamed passthrough response ended. `idle_timeout` is `STREAM_IDLE_TIMEOUT` and `max_lifetime` is `STREAM_TIMEOUT`; see [stream lifetime](stream-lifetime.md). |
-| `tokevo_inference_reject_total` | `stage` = `guard`, `model`, `cooldown`, `credit`; `code` | Requests refused before an upstream answered. `guard` is traffic-guard's scopes, `model` an unknown model or a failed `tokevo/auto` route, `cooldown` the provider capacity step (`upstream_cooldown` or the provider's own `concurrency_limit`/`rate_limit`), `credit` billing admission (the ADR-0001 §9 codes) and `usage_limit_exceeded`. A `model`/`model_not_found` request the model gate proved unservable ran no traffic-guard transaction first ([models.md](models.md#resolution-cache-and-the-model-gate)). |
-| `tokevo_inference_cooldown_park_seconds` | `provider_kind` | How long one upstream 429 parked a scope, after every clamp. |
-| `tokevo_upstream_conn_reused_total` | `reused` = `true`, `false` | Whether each upstream attempt got an idle pooled connection. |
-| `tokevo_inference_repeat_prompt_total` | `client` = `claude`, `codex`, `omp`, `other` | Client resends: a `/v1/chat/completions`, `/v1/messages` or `/v1/responses` request whose hashed session key and prompt id this replica saw within the last 60 s. The prompt id is Claude Code's `X-Claude-Code-Prompt-Id` hint header when sent, else a digest of the last user message. It is fed only the HMAC session key ([models.md](models.md#session-aware-endpoint-choice)), never the raw id. It is counted before traffic-guard, so resends that traffic-guard refused are included. State is a per-replica LRU (10k entries, 60 s), so it undercounts across replicas. A request with no session is not counted. |
+| `tokevo_inference_stream_end_total` | `reason` = `complete`, `client_gone`, `idle_timeout` (`STREAM_IDLE_TIMEOUT`), `max_lifetime` (`STREAM_TIMEOUT`), `upstream_error` | How each stream ended ([stream lifetime](stream-lifetime.md)) |
+| `tokevo_inference_reject_total` | `stage` = `guard`, `model`, `cooldown`, `credit`; `code` | Requests refused before an upstream answered: traffic-guard; an unknown model or failed `tokevo/auto` route; provider capacity (`upstream_cooldown`, `concurrency_limit`, `rate_limit`); billing admission and `usage_limit_exceeded` |
+| `tokevo_inference_cooldown_park_seconds` | `provider_kind` | How long an upstream 429 parked a scope |
+| `tokevo_upstream_conn_reused_total` | `reused` | Whether an upstream attempt got a pooled connection |
+| `tokevo_inference_repeat_prompt_total` | `client` = `claude`, `codex`, `omp`, `other` | Resends: a request on a frozen dialect whose hashed session and prompt id this replica saw in the last 60 s, before traffic-guard. The prompt id is `X-Claude-Code-Prompt-Id`, else a digest of the last user message. It undercounts across replicas |
+| `tokevo_model_router_classifications_total` | `result` = `cache_hit`, `coalesced`, `called`, `timeout`, `failed`, `backoff`, `skipped` | How a live `tokevo/auto` request got its classification. All but the first three use the fallback tier |
+| `tokevo_model_router_decisions_total` | `reason` = the [routing reasons](models.md#candidate-walk) plus `unroutable` | Each live decision |
 
 #### Request-stage timing
 
-Four histograms say where an inference request spends its time before and
-after the upstream dispatch (`domain/inferencemetrics/stages.go`). Their labels
-are code-owned enums; no tenant, organization, user, key, session, request or
-model id can become a label, and an unknown value is `other`.
+Where an inference request spends its time (`domain/inferencemetrics/stages.go`). No tenant, user, key, request
+or model id is ever a label.
 
 | Series | Labels | Observes |
 |---|---|---|
-| `tokevo_inference_admission_stage_seconds` | `stage`, `outcome` = `ok`, `rejected`, `error`; `route_kind` = `auto`, `direct` on `model_resolution` and `total` only | One admission step on a generation route (`POST` `/v1/chat/completions`, `/v1/messages`, `/v1/responses`, `/v1/images/*`, `/v1/systemone`). `rejected` is a refusal on the request's merits; `error` is an infrastructure failure. Stages are listed below. `route_kind=auto` is a request that named `tokevo/auto` and was handed to the router, whose `model_resolution` includes any classifier wait; every other stage has an empty `route_kind`, which Prometheus stores as no label. Aggregate `without (route_kind)` for totals. |
-| `tokevo_inference_upstream_headers_seconds` | `endpoint` = `chat`, `messages`, `responses`, `images`, `systemone`, `other`; `stream` | Upstream dispatch to the response headers of the attempt that was relayed. Capacity re-acquires and credential rotations between attempts are included. |
-| `tokevo_inference_upstream_first_byte_seconds` | `endpoint`, `stream` | Those response headers to the first response byte relayed to the client. Keep-alives do not count. |
-| `tokevo_inference_upstream_first_content_seconds` | `endpoint`, `stream` | Upstream dispatch to the first server-sent event carrying generated content. On `chat`, `messages` and `responses` that is a Messages `content_block_delta`, a Responses `response.*.delta`, or a chat chunk whose `delta` has non-empty `content`, `reasoning_content`, `reasoning` or `refusal`, or any `tool_calls`. On other families it is the first non-empty `data:` event other than `[DONE]`. Only 2xx event-stream answers are observed. |
+| `tokevo_inference_admission_stage_seconds` | `stage`; `outcome` = `ok`, `rejected` (refused on its merits), `error` (infrastructure); `route_kind` = `auto`, `direct`, on `model_resolution` and `total` only | One admission step on a generation route. Aggregate `without (route_kind)` for totals |
+| `tokevo_inference_upstream_headers_seconds` | `endpoint`, `stream` | Dispatch to the relayed attempt's response headers, including capacity re-acquires and credential rotations |
+| `tokevo_inference_upstream_first_byte_seconds` | `endpoint`, `stream` | Those headers to the first byte relayed. Keep-alives do not count |
+| `tokevo_inference_upstream_first_content_seconds` | `endpoint`, `stream` | Dispatch to the first event with generated content, for 2xx streams |
 
-The admission clock starts at core's first engine middleware after the inbound
-server span (`middleware.InferenceAdmissionClock`). The `stage` values are:
+The clock starts at core's first engine middleware (`middleware.InferenceAdmissionClock`). Stages, in order:
 
 | `stage` | Seam |
 |---|---|
-| `identity` | Clock start to the `/v1` group: the delegation-JWT check, the auth middleware, authorized-request population and the internal/invited email check. |
-| `user_load` | The app-user load (`gateway/auth` `ensureAppUser`), including self-heal provisioning and the RBAC snapshot attach. |
-| `model_gate` | The pre-traffic-guard model gate. A model proved unservable is `rejected`. |
-| `model_resolution` | The dialect handler's `tokevo/auto` routing and provider-model selection. A model missing from the platform catalog is `rejected`, even when the organization's own key then serves it. |
-| `traffic_acquire` | Traffic-guard's organization, user, team and key capacity transaction. |
-| `byok_route` | The organization-key lookup, for an organization on the principal. |
-| `pool_credential` | Claude Pool credential selection on `/v1/messages`. |
-| `guardrail_input` | The guardrail request screen. A block or a refusal for an unavailable screen is `rejected`. |
-| `provider_capacity` | The provider capacity acquire (cooldowns and the provider's own scopes). |
-| `usage_limit_reserve` | The usage-limit reservation when billing does not authorize the request: billing off, the organization not enrolled, or an organization key. |
-| `credit_authorize` | Billing admission through the coordinator. With billing enabled the usage-limit reservation is taken in the same transaction, so it is counted here rather than under `usage_limit_reserve`. |
-| `billing_dispatch` | The credit gate's pre-dispatch step, which marks the attempt dispatched. It is observed only when a gate is wired in. |
-| `total` | Clock start to the upstream dispatch, for dispatched requests only. A BYOK forward that falls back is one admission, measured to its first dispatch. |
+| `identity` | Delegation JWT, auth middleware and the internal/invited email check |
+| `user_load` | The app-user load, including self-heal provisioning and the RBAC snapshot |
+| `model_gate` | The [model gate](models.md#resolution-cache-and-the-model-gate) before traffic-guard |
+| `model_resolution` | `tokevo/auto` routing (classifier wait included) and provider-model selection. A model missing from the platform catalog is `rejected`, even when the organization's own key then serves it |
+| `traffic_acquire` | Traffic-guard's organization, user, team and key capacity |
+| `byok_route` | The organization-key lookup |
+| `pool_credential` | Claude Pool credential selection on `/v1/messages` |
+| `guardrail_input` | The guardrail request screen |
+| `provider_capacity` | Cooldowns and the provider's own scopes |
+| `usage_limit_reserve` | The usage-limit reservation when billing does not authorize the request |
+| `credit_authorize` | Billing admission. With billing on it includes the usage-limit reservation |
+| `billing_dispatch` | Marking the attempt dispatched |
+| `total` | Clock start to the first dispatch, for dispatched requests only |
 
-The `ok` child of every stage (both route kinds of `model_resolution` and
-`total`) and every `endpoint`/`stream` pair exist at zero from boot. The
-`rejected` and `error` children are created on first use. The bound is
-(13 stages + 2 split stages) × 3 outcomes and 6 × 2 children for each upstream
-series.
-
-Two counters cover `tokevo/auto` itself (`domain/inferencemetrics/modelrouter.go`),
-for live routed requests only (previews are not counted):
-
-| Series | Labels | Counts |
-|---|---|---|
-| `tokevo_model_router_classifications_total` | `result` = `cache_hit`, `coalesced`, `called`, `timeout`, `failed`, `backoff`, `skipped` | How a request that needed a classification got it. `coalesced` waited for an identical concurrent request's call; `timeout` gave no answer within the policy's classifier timeout (plus 100 ms router grace); `backoff` was not called after a recent failure; `skipped` is `count_tokens` with no earlier classification. Every result but `cache_hit`, `coalesced` and `called` routes to the fallback tier. |
-| `tokevo_model_router_decisions_total` | `reason` = the routing reasons ([models.md](models.md)) plus `unroutable` | Each live decision. `classifier_failed`, `classifier_skipped` and `no_request_text` are fallback-tier decisions; `unroutable` is a request no candidate could serve. |
-
-The success path resolves its child once at init, so an observation is an
-array index plus one atomic histogram update with no allocation.
-
-Each upstream attempt also gets an OpenTelemetry client span,
-`inference.upstream_attempt`, from the process tracer. It records only when
-`OTEL_ENABLED` installed the exporter. Its attributes are
-`tokevo.inference.attempt` (1, 2, … within the forward), `.endpoint`, `.stream`,
-`.provider_kind` (allow-listed) and `.status_class` (`2xx` … `5xx`, or `none`
-when no status line arrived). A rotated or failed attempt ends its own span. The
-relayed attempt's span ends when the forward returns. No URL, header,
-credential, body or tenant id is attached. The upstream client is not
-`otelhttp`-wrapped, so no `traceparent` is sent to a provider and the
-forwarded bytes and headers are unchanged.
+Each upstream attempt also gets an OpenTelemetry client span, `inference.upstream_attempt`, when
+`OTEL_ENABLED` is on. Its attributes are `tokevo.inference.attempt`, `.endpoint`, `.stream`, `.provider_kind`
+and `.status_class`. No `traceparent` is sent to a provider.
 
 #### Core job freshness
 
-`domain/jobmetrics` exports three gauges per background job, labelled by `job`
-only (`insights_summary`, `insights_link`, `usage_report`; anything else is
-`other`): `tokevo_core_job_last_run_timestamp_seconds` (the last run's end,
-success or not), `tokevo_core_job_last_success_timestamp_seconds` and
-`tokevo_core_job_last_run_duration_seconds`. All three are 0 until the job's
-first run in the process. They are per replica, and only the replica that owns
-the jobs updates them. A summary run is the generation pass plus the capture
-sweep and succeeds when neither failed. A link run is one reconciler
-`RunOnce`. Alert on `time() - last_success` exceeding a few intervals while
-`last_run` is still moving.
+`domain/jobmetrics` exports `tokevo_core_job_last_run_timestamp_seconds`,
+`tokevo_core_job_last_success_timestamp_seconds` and `tokevo_core_job_last_run_duration_seconds` by `job`
+(`insights_summary`, `insights_link`, `usage_report`). They are per replica, 0 until the first run, and only the
+replica that owns the jobs updates them. Alert when `time() - last_success` exceeds a few intervals while
+`last_run` still moves.
 
-A local dashboard for them, and the gateway's per-upstream series, is
-provisioned as `ee/infra/docker/observability/grafana/provisioning/dashboards/tokevo-inference-path.json`.
+The local dashboard is `ee/infra/docker/observability/grafana/provisioning/dashboards/tokevo-inference-path.json`.
 
 ## The `token_usage` table
 
-GORM model: `domain/tokenusage/model.go` (`TokenUsage`). There is deliberately
-**no `dbschema` struct** — the table is migration-managed. (Nothing is
-GORM-auto-migrated in any case: `database.AutoMigrate` runs golang-migrate, and
-`database.SchemaRegistry` is consumed only by `cmd/gormgen`.)
-
-The model file is the authoritative column list. The columns whose meaning is not
-obvious:
+The GORM model `domain/tokenusage/model.go` (`TokenUsage`) is the column list. The table is managed by
+migrations, so there is no `dbschema` struct. The columns whose meaning is not obvious:
 
 | Column | Meaning |
 |---|---|
 | `model` | The public id the caller asked for (after alias, bare-id and auto routing) |
-| `routing_target` | The upstream model id actually executed |
+| `routing_target` | The upstream model id executed |
 | `estimated_cost_usd` | The price charged; on a settled row it *is* the customer charge |
 | `provider_cost_usd` | The [cost to serve](#cost-to-serve-beside-the-price-charged); NULL means unpriced |
-| `list_cost_usd` | Tokevo list value of a row served on an organization's own key, whose `estimated_cost_usd` is the organization's internal price |
+| `list_cost_usd` | Tokevo's list value of a row served on an organization's own key, whose `estimated_cost_usd` is the organization's internal price |
 | `credential_source`, `pool_credential_id`, `org_credential_id` | Which secret served the request |
-| `cache_creation_1h_tokens` | The one-hour part of `cache_creation_tokens`; a subset, not added to `total_tokens` ([billing §2.3a](../../../ee/docs/billing.md#23a-core--1h-and-5m-cache-writes)) |
+| `cache_creation_1h_tokens` | The one-hour part of `cache_creation_tokens`, not added to `total_tokens` ([billing §2.3a](../../../ee/docs/billing.md#23a-core--1h-and-5m-cache-writes)) |
 | `usage_limit_reservation_group_id` | Joins the row to its usage-limit reservations |
 | `settled_at` | Set only by the settle transaction; the database then refuses to change the row |
-| `workload_class`, `tags`, `agent_*` | Attribution, described below |
+| `workload_class`, `tags`, `agent_*` | Attribution, below |
+| `project_id` | Unused: always NULL. Billing attribution is `organization_id` |
 
-`guard_usage_identity` keeps a transactional global identity registry
-(`usage_event_identities`). An identical replay never contributes twice, even with
-a different created-at timestamp; conflicting evidence fails with
-`usage_identity_conflict`.
+`guard_usage_identity` keeps a global registry (`usage_event_identities`). An identical replay never counts
+twice; conflicting evidence fails with `usage_identity_conflict`. Reasoning tokens are part of output tokens.
 
-Reasoning tokens are included in output tokens rather than added again.
+`organization_id` comes from the request. Without one, `ResolveOrganization` uses the user's organization when
+they belong to exactly one, else it stays NULL.
 
 ### Cost to serve beside the price charged
 
-`estimated_cost_usd` is the **price charged**: `usagetracking.EstimateCost`
-prices it from the `provider_models.pricing` catalog by model id (the first
-active priced row). `provider_cost_usd` is the **cost to serve**: what the
-provider charged Tokevo for the same tokens, priced on the request path from
-the serving provider model's catalog lines
-(`provider_models.pricing`, micro-USD per thousand tokens) by
-`passthrough.RateUsage` with integer arithmetic scaled once. It is NULL
-when the model carries no price line — "unpriced" and "free" are different
-facts — and NULL on the failure-only row, which has no counts to price.
+`provider_cost_usd` is what the provider charged Tokevo for the same tokens, priced on the request path by
+`passthrough.RateUsage` from the serving provider model's catalog lines, or under `PRICE_SOURCE=offerings` from
+the serving offering's cost version. NULL means unpriced, which is not free; failure rows are NULL too.
 
-The rollups do not carry it. Their eight-column keys are frozen and their one
-writer is mirrored by the settled-row fold trigger, so the column is read from
-the fact table, as reliability is:
-
-```
-GET /v1/admin/analytics/cost-to-serve
-GET /v1/admin/active-org/usage/analytics/cost-to-serve
-```
-
-Both are registered only on surfaces with administrative standing (platform,
-organization admin); a member's own analytics never carries it. The response
-puts the price charged over the **priced** rows beside the provider cost and
-derives `margin_usd`, `margin_pct` and `coverage` (priced ÷ all requests); a
-low coverage means "we cannot price these", not "we make money on them". The
-console renders it as the "Cost to serve" panel under the KPI tiles.
-
-Under `PRICE_SOURCE=offerings` the cost comes from the serving offering's cost
-version instead; see [models.md](models.md#price-source-price_source).
+`GET /v1/admin/analytics/cost-to-serve` and `GET /v1/admin/active-org/usage/analytics/cost-to-serve` read it from
+the fact table. They return the price charged over the **priced** rows beside the provider cost, with
+`margin_usd`, `margin_pct` and `coverage` (priced ÷ all requests). Low coverage means unpriced requests, not
+profit. Members never see it.
 
 ### Attribution dimensions
 
-Each is nullable, copied from the request, and read from the fact table because
-the rollup keys are frozen.
+Nullable, copied from the request, and read from the fact table because the rollup keys are frozen.
 
 | Dimension | Source | Reference |
 |---|---|---|
 | Workload class | `X-Tokevo-Workload-Class`, declared by the caller | [workload-class.md](./workload-class.md) |
 | Tags | `X-Tokevo-Tag`, declared by the caller. A request with two tags counts under both, so tag rows do not sum to the total | [tags.md](./tags.md) |
-| Agent | The API key's agent assignment as it stood at admission, carried in the signed principal claims. Reassigning a key changes future rows only | [agents.md](./agents.md) |
+| Agent | The API key's agent assignment at admission, from the signed claims. Reassigning a key changes future rows only | [agents.md](./agents.md) |
 
-The agent CHECK (`token_usage_agent_shape`) requires `agent_type`, `agent_id` and
-`agent_revision` together, or all three NULL.
+`token_usage_agent_shape` requires `agent_type`, `agent_id` and `agent_revision` together, or all three NULL.
 
 ### Request-grade dimensions
 
-All are nullable; a path that cannot capture a value reads NULL, never a fake
-zero.
+A value that cannot be captured is NULL, never zero.
 
-- `api_key_id` — the auth-side `api_keys.id`, NULL for a session caller. No FK on
-  purpose: rows must outlive key deletion.
-- `duration_ms` — upstream dispatch to last byte, or to the error.
-- `time_to_first_token_ms` — streaming only: dispatch to the first response byte.
-- `status` — what the client received. `upstream_status` — what the provider
-  returned when the two differ.
-- `error_class` — coarse machine class from `usagetracking.ClassifyStatus`:
-  `upstream_error`, `upstream_rate_limited`, `timeout`, `client_cancelled`,
-  `request_rejected`; plus `fallback` on an abandoned
+- `api_key_id`: auth's `api_keys.id`, NULL for a session. It has no foreign key, because rows outlive keys.
+- `duration_ms`: upstream dispatch to the last byte or the error. `time_to_first_token_ms`: streaming only.
+- `status`: what the client received. `upstream_status`: what the provider returned, when it differs.
+- `error_class` (`usagetracking.ClassifyStatus`): `upstream_error`, `upstream_rate_limited`, `timeout`,
+  `client_cancelled`, `request_rejected`, or `fallback` on an abandoned
   [virtual model](./models.md#virtual-models) candidate. NULL on success.
-- `credential_source` — `provider_key`, `pool` (Claude Pool), `org_key` (the
-  organization's own key) or `org_key_fallback` (served on Tokevo after that key
-  failed). A pooled row is admitted, priced and settled exactly like a
-  provider-key row. These columns are deliberately not rollup dimensions, so
-  pooled reporting reads `token_usage` by day.
-- `finish_reason` — the provider's stop reason (`stop`, `length`, `tool_calls`,
-  `end_turn`, ...).
-- `request_id` — the gateway request id.
+- `credential_source`: `provider_key`, `pool` (Claude Pool), `org_key`, or `org_key_fallback` (served on Tokevo
+  after the organization's key failed). A pooled row is priced and settled like a provider-key row.
+- `finish_reason`: the provider's stop reason. `request_id`: the gateway request id.
 
-**Failure rows.** An upstream failure produces a zero-token row with `status` and
-`error_class` set. It carries **no usage-limit reservation group**: the
-dispatcher's deferred Finalize/Cancel keeps owning the reservation. A successful
-response that reports no usage writes no row.
-
-**An abandoned stream writes its settled row, not a failure row.** A client that
-disconnects mid-stream has already caused the tokens to be generated (AT-21), so
-the request settles at the stream tail with its real counts, as AT-39 row 4
-(`client_disconnect`).
-
-### `project_id` is dead
-
-`project_id` exists on `token_usage` (and on the rollups, settlement dimensions and request
-archive that copy it), but **nothing writes it.** `UsageEvent.ProjectID` is copied to the row, and no
-construction site sets it. Every row has `project_id IS NULL`.
-It is a free-text column, not a foreign key. **The live billing-attribution dimension is
-`organization_id`.**
-
-### Organization attribution
-
-`usagetracking.Service.withOrganization` → `ResolveOrganization` does a
-sole-org-membership lookup against `organization_members`. A user who belongs to
-exactly one org gets attributed to it; a multi-org user resolves to nil and the
-row is written with a null `organization_id`.
-
-Both rollup tables key on `organization_id` (`uk_token_usage_5min` / `uk_token_usage_daily`).
+**An upstream failure** writes a zero-token row with `status` and `error_class` and no reservation group. A
+successful response that reports no usage writes no row. **A client that disconnects mid-stream** has already
+caused the tokens, so the request settles with its real counts (`client_disconnect`).
 
 ## Passthrough metering
 
-Passthrough forwards bytes without parsing them, so token counts come from a
-**stream scanner** that taps the response on its way to the client:
-`usageScanner` in `infra/inference/passthrough_usage.go`.
+A [stream scanner](./models.md#the-streaming-usage-scanner) reads the counts from the provider's response. It
+covers all four priced token classes:
 
-Mechanics are documented in [models.md](./models.md#the-streaming-usage-scanner).
-The metering-relevant parts:
+| | Anthropic | OpenAI |
+|---|---|---|
+| prompt | `input_tokens` (also in `message_start`) | `prompt_tokens` |
+| completion | `output_tokens` | `completion_tokens` |
+| cache read | `cache_read_input_tokens` | `prompt_tokens_details.cached_tokens` |
+| cache write | `cache_creation_input_tokens` | none |
+| 1h part of cache write | `cache_creation.ephemeral_1h_input_tokens` | none |
 
-- The scanner sits on the tee side of an `io.TeeReader`, so it sees exactly the
-  client's bytes and cannot alter them. Its `Write` never errors and never
-  short-writes.
-- It parses both dialects across **all four priced token classes**, keeping the
-  **larger** of each counter across SSE events:
+- **The dialects count cache reads in opposite ways.** Anthropic's cache classes are *disjoint from*
+  `input_tokens`. OpenAI's `cached_tokens` is a *subset of* `prompt_tokens`, so the scanner subtracts it;
+  otherwise each cached token would be charged twice.
+- A pair that cannot be true (more cached than prompt, or a negative count) is refused, not repaired:
+  `PassthroughUsage.Inconsistent` settles with `UsageKnown: false`.
+- `total_tokens` and the limits count **all four** classes (`PassthroughUsage.TotalTokens()`).
 
-  | | Anthropic | OpenAI |
-  |---|---|---|
-  | prompt | `input_tokens` (also the nested `message.usage` on `message_start`) | `prompt_tokens` |
-  | completion | `output_tokens` | `completion_tokens` |
-  | cache read | `cache_read_input_tokens` | `prompt_tokens_details.cached_tokens` |
-  | cache write | `cache_creation_input_tokens` | *(no counterpart)* |
-  | 1h part of cache write | `cache_creation.ephemeral_1h_input_tokens` | *(no counterpart)* |
+**The credit gate lives inside `passthrough.Forward`, before `ForwardPassthrough`.** One place holds the money
+decision, and after the forward starts no refusal can be written.
 
-  **The two dialects relate cache-read to the prompt figure in OPPOSITE ways, and
-  the scanner normalizes both onto the disjoint shape the price catalog charges.**
-  Anthropic's cache classes are *disjoint from* `input_tokens`, so they add to the
-  prompt total; OpenAI's `cached_tokens` is a *subset of* `prompt_tokens`, so it is
-  subtracted out — passing the raw pair through would charge every cached token
-  twice, once at `per_1k_prompt_tokens` and again at `per_1k_cache_read_tokens`.
-  A cached pair that cannot both be true (more cached than prompt, or a negative
-  count) is **refused rather than repaired**: `PassthroughUsage.Inconsistent`
-  settles with `UsageKnown: false`, because clamping the negative difference
-  prices the whole prompt at the cheaper rate and invents a breakdown the provider
-  never reported.
-- The row's `total_tokens` and the usage-limit finalize both sum **all four**
-  classes (`PassthroughUsage.TotalTokens()`), so cached tokens count toward limits.
-- `Forward` records usage **only when `usage.Found`** — a provider that reports
-  nothing produces no row, rather than a zero-token row that would look measured.
+**The ceiling cannot be injected**, because the body goes out unchanged. It comes from the largest output limit
+in the caller's body or from the catalog's `max_completion_tokens`. A model with neither is refused `422
+not_safely_billable`, and so is an `n` above `TOKEVO_BILLING_MAX_CHOICES_PER_REQUEST`. An organization that is
+not charged (SHADOW or not enrolled) is served instead. Core's provider request key is not sent upstream.
 
-The event's `Source` defaults to `"passthrough"` (`passthrough.UsageSource`,
-distinct from `"proxy"`) when a caller leaves it unset, and `RoutingTarget` is
-set to the caller's model string. In practice every current caller — chat,
-messages and responses alike — passes `Source: "proxy"` explicitly (under its
-own billing classification, per [models.md](./models.md#api-dialects)), so no
-row produced by those three dialects carries the `"passthrough"` label today;
-the default remains for a producer that forwards without one.
-
-A forwarded request passes usage limits and billing admission like any producer
-(ADR-0002 AT-41). "A plain proxy" is a statement about response transformation,
-not a licence to serve a request nobody paid for.
-
-The gate lives **inside `passthrough.Forward`**, not in its callers, and it
-runs **before** `ForwardPassthrough`. Both placements are load-bearing: gating in
-each caller would be three copies of one money decision (and the copy that drifts
-is the one nobody notices), and `ForwardPassthrough` writes the upstream status
-line the moment it has one — after that no refusal envelope is expressible at all.
-
-Passthrough is also the one dialect whose ceiling **cannot inject a limit**: the
-forward is byte-for-byte, so its bound comes from a `max_tokens` found in the
-caller's own body or from the catalog's `max_completion_tokens`, and a model with
-neither is refused `422 not_safely_billable` rather than admitted unbounded. The
-core-minted provider request key is deliberately **not** forwarded upstream, for
-the same reason: adding an idempotency header would change the request the
-customer sent.
-
-`Forward` therefore reads two fields out of the body it otherwise treats as
-opaque bytes: the output limit (under all three dialects' spellings — the largest
-wins, because the provider honours one and this layer cannot know which) and `n`.
-Reading them is not a contradiction of passthrough, which promises the bytes are
-**forwarded** unchanged, not that they are never read; the usage scanner already
-reads the response for the same reason. What the promise forbids is *mutation*,
-which is why `n` above `TOKEVO_BILLING_MAX_CHOICES_PER_REQUEST` makes the
-request **unboundable** rather than clamped. For a
-credit-authorized org that surfaces as `422 not_safely_billable`; for a SHADOW or
-unenrolled org it is served, because an org that is never charged has nothing for
-a bound to protect.
-
-One further passthrough-specific obligation: **the usage recorder reports whether
-it took ownership of the usage-limit reservation, and `Forward` believes only that
-answer.** Writing the row finalizes the reservation and finalizing twice would
-double-count, so exactly one of the recorder and `Forward`'s deferred discharge
-must release it — `UsageRecorder` therefore returns a `bool`, and `Forward`
-suppresses its defer only when the recorder returns `true`. Having been *called*
-is not the same claim as owning the group.
-`RecordUsage` answers `true` only on paths where it discharges the group itself,
-which includes a lost `token_usage` insert and a deployment with no
-usage-tracking service wired in.
+**Exactly one owner releases the reservation.** `UsageRecorder` returns `true` only when it took ownership of the
+usage-limit group, and only then does `Forward` skip its deferred discharge. `RecordUsage` also answers `true`
+for a lost `token_usage` insert and when no usage-tracking service is wired.
 
 ## Image metering
 
-`/v1/images/generations` and `/v1/images/edits` are passthrough forwards
-(`handlers/image`, `passthrough.Forward`) and meter like the text dialects,
-with one difference: **the cost unit is an image.** `passthrough.Admission.Images`
-carries the body's `n` (1 when absent) and the credit gate prices
-`billingceiling.DialectImages` — the catalog's `per_image` / `per_request`
-lines for that count — because an image model typically has no token line and
-an image body has no output bound. A count over
-`TOKEVO_BILLING_MAX_IMAGES_PER_REQUEST` (default 10) is **unboundable rather
-than clamped**: the body goes out unchanged, so the gate cannot reduce it, and
-a charged organization sees 422 while an uncharged one is served.
+`/v1/images/generations` and `/v1/images/edits` meter like the text dialects, but **the unit is an image**.
+`passthrough.Admission.Images` carries the body's `n` (1 when absent), and the gate prices the `per_image` or
+`per_request` line (`billingceiling.DialectImages`). A count above `TOKEVO_BILLING_MAX_IMAGES_PER_REQUEST`
+(default 10) is refused with 422 for a charged organization.
 
-At settlement the usage scanner counts the top-level `data[]` of the provider's
-answer (`PassthroughUsage.Images`) and the settler rates **what was produced**,
-not what was authorized. A response with images is evidence even without a
-`usage` block. The token figures on the row are the provider's own
-(`usage.input_tokens` / `output_tokens`) or zero; the `source` is `image`.
-
-Under a TPM policy an image body is bounded by `trafficlimit.PlanImagesReservation`
-(text bytes + `n × ImageOutputTokens(quality)`) at both the traffic guard and
-the provider capacity reservation, so it is neither refused as unbounded nor
-counted at zero.
+Settlement rates the images **produced**, counted from the answer's top-level `data[]`
+(`PassthroughUsage.Images`). Token figures are the provider's own or zero; `source` is `image`. Under a TPM policy
+`trafficlimit.PlanImagesReservation` reserves the text bytes plus `n × ImageOutputTokens(quality)`.
 
 ## Voice metering
 
-`/v1/audio/transcriptions` meters like images with one difference: the unit
-is a **second** of audio (`Admission.AudioSeconds` bound, `usage.seconds`
-settled, `per_1k_audio_input_seconds` line, `source = transcription`).
-Realtime sessions settle **one row per turn** (`source = realtime`, from
-`response.done` usage split into text/audio/image and cached classes) and one
-per input transcription (`source = realtime_transcribe`), each through its own
-credit-gate admission; there is no session-level charge. The row's
-`client_session_id` is the session or WebRTC call id, and its `request_id`
-the turn's execution id, since all of a session's turns share one HTTP request.
-Speech
-(`/v1/audio/speech`, `source = speech`) settles one row per sentence attempt
-on the Realtime model's token lines; a retried attempt is still billed and
-carries `finish_reason = retried_unverified`. Voice paths reserve 0
-tokens under a TPM policy (`trafficlimit.IsVoicePath`); requests and spend
-limits still apply. See [voice.md](./voice.md).
+| Route | Unit and rows | `source` |
+|---|---|---|
+| `/v1/audio/transcriptions` | Seconds of audio (`Admission.AudioSeconds` reserved, `usage.seconds` settled, `per_1k_audio_input_seconds`) | `transcription` |
+| Realtime | **One row per turn**, from `response.done`, split into text, audio, image and cached classes | `realtime` |
+| Realtime input transcription | One row per transcription | `realtime_transcribe` |
+| `/v1/audio/speech` | One row per sentence attempt on the Realtime token lines; a retried attempt is billed and has `finish_reason = retried_unverified` | `speech` |
+| `/v1/web_search`, `/v1/web_fetch` | One row per call, one `per_web_search` or `per_request` unit; model `<engine>/web_search` or `<engine>/web_fetch`. An empty search or failed call is released uncharged | `web_search`, `web_fetch` |
 
-`/v1/web_search` and `/v1/web_fetch` (`source = web_search` / `web_fetch`,
-model `<engine>/web_search` or `<engine>/web_fetch`) settle one row per call,
-priced from the answering provider's settings: one `per_web_search` unit for a
-search that returned results, one `per_request` for a fetched page. An empty
-search or a failed call is released uncharged. Both reserve 0 tokens under a
-TPM policy (`trafficlimit.IsWebToolPath`). See [web-search.md](./web-search.md).
+A Realtime row's `client_session_id` is the session or call id and its `request_id` is the turn's execution id.
+Voice and web tool paths reserve 0 tokens under a TPM policy (`trafficlimit.IsVoicePath`, `IsWebToolPath`);
+request and spend limits still apply. See [voice.md](./voice.md) and [web-search.md](./web-search.md).
 
 ## OTLP ingest
 
-Logs, metrics and traces go to a sanitized, nonbilling store. They never create
-token usage, settlements or quota consumption. The [client telemetry reference](client-telemetry.md)
-defines all routes, authenticated scope, bounds, replay identity, retention,
-Tools analytics denominators and historical-rollup limitations.
+Logs, metrics and traces go to a sanitized, nonbilling store. They never create token usage, settlements or
+quota consumption. See the [client telemetry reference](client-telemetry.md).
 
 ## Usage limits
 
-`domain/usagelimits/`, enforced from `handlers/usagelimitguard/`.
+`domain/usagelimits/`, enforced from `handlers/usagelimitguard/`. Persistence and validation rules are in
+[usage budgets](../architecture/usage-budgets.md); read them before changing the tables.
 
 ### Hierarchy
 
-A policy's `scope_kind` is `platform`, `organization`, `team`, `user` or `agent`.
-RBAC uses `org` instead of `organization` and answers authority questions; budget
-policies answer admission and consumption questions. Applicable parents constrain
-child limits, and an agent's tag budgets only narrow what that agent may spend.
+A policy's `scope_kind` is `platform`, `organization`, `team`, `user` or `agent`. RBAC answers who may act;
+limits answer what may be consumed.
 
-- A team budget counts requests **attributed** to that team. Creating a team, or
-  selecting one in a report, does not attribute a member's requests to it. How a
-  key gets its team is in [usage budgets](../architecture/usage-budgets.md).
-- Windows are fixed-duration or UTC `calendar_month`.
-- `observe` records without blocking; `block` may return 429.
-- Settlement resolves the reservation's original window, including across a month
-  boundary. Resetting a counter does not refund wallet charges.
+- Parents constrain children, and an agent's tag budgets only narrow what that agent may spend.
+- A team budget counts requests **attributed** to that team. Creating a team, or selecting one in a report, does
+  not attribute a member's requests to it.
+- Windows have a fixed duration or are a UTC `calendar_month`.
+- `observe` records without blocking; `block` may answer 429.
+- Settlement uses the reservation's original window, also across a month boundary. Resetting a counter does not
+  refund wallet charges.
 
-**Attributing older usage to teams.** Usage recorded before teams were captured
-carries none. Run `backfill_token_usage_team_attribution()` as the
-usage-maintenance owner to attribute it. It applies today's rosters, not the roster as it stood
-then, and leaves a row it cannot resolve unattributed. A bucket that already has a
-twin under the destination team is left for `fold_team_rollup_buckets(org_id)`
-(`NULL` folds every organization), which adds the source into its twin, deletes the
-source under a conservation check and returns the number folded.
+**Attributing older usage to teams.** Run `backfill_token_usage_team_attribution()` as the usage-maintenance owner.
+It uses today's rosters and leaves rows it cannot resolve. A bucket that already has a twin under the team is left
+for `fold_team_rollup_buckets(org_id)` (`NULL` folds every organization), which merges it under a conservation
+check and returns the number folded.
 
 ### Tables
 
-Created by the core baseline migration. Persistence and validation rules are in
-[usage budgets](../architecture/usage-budgets.md); read them before changing these
-tables.
+| Table | Holds |
+|---|---|
+| `usage_limit_policies` | `scope_kind`, `scope_id` (null iff platform), `allocation` (`shared`, `per_user`, `per_tag`), `window_seconds` (default **18000** = 5h), `limit_usd` numeric(12,6), `limit_requests`, `limit_total_tokens` (at least one, all ≥ 0), optional `provider` / `model` / `source` filters, `enabled`, `enforcement_mode` |
+| `usage_limit_windows` | `policy_id`, `subject_key`, `window_start`, `window_end`, `used_*` and `reserved_*` (`requests`, `total_tokens`, `cost_usd`), `extra_cost_usd` (an administrator's extension), `status` (`active`, `reset`) |
+| `usage_limit_window_adjustments` | The extend and reset log: `kind`, `amount_usd`, `note`, `actor_user_id` |
+| `usage_limit_reservations` | `group_id`, `policy_id`, `window_id`, `status` (`reserved`, `finalized`, `canceled`), estimated and actual amounts. Unique on `(group_id, window_id)` |
 
-**`usage_limit_policies`** — `scope_kind`, `scope_id` (null iff platform),
-`allocation` (`shared` | `per_user` | `per_tag`), `window_seconds` (default **18000** = 5h),
-`limit_usd` numeric(12,6), `limit_requests`, `limit_total_tokens`, optional
-`provider` / `model` / `source` filters, `enabled`, `enforcement_mode`
-(`observe` | `block`), `description`. Constraints: at least one limit non-null,
-all limits ≥ 0.
-
-**`usage_limit_windows`** — `policy_id` (CASCADE), `subject_key`,
-`window_start`, `window_end`, `used_{requests,total_tokens,cost_usd}`,
-`reserved_{requests,total_tokens,cost_usd}`, `extra_cost_usd` (an administrator's
-extension of this window's USD limit; omitted from JSON when zero),
-`status` (`active` | `reset`).
-
-**`usage_limit_window_adjustments`** — the extend/reset log: `policy_id`,
-`window_id` (both CASCADE), `subject_key`, `kind` (`extend` | `reset`),
-`amount_usd`, `note`, `actor_user_id`, `created_at`.
-
-**`usage_limit_reservations`** — uuid PK, `group_id` uuid, `policy_id`,
-`window_id`, `status` (`reserved` | `finalized` | `canceled`), estimated and
-actual amounts. Unique on `(group_id, window_id)`.
-
-`token_usage.usage_limit_reservation_group_id` joins a usage row back to its
-reservation group.
-
-### Subject key
-
-`"user:<id>"` when the policy is user-scoped **or** its allocation is
-`per_user`; otherwise the constant `"shared"`.
+The subject key is `"user:<id>"` for a user policy or `per_user` allocation, otherwise `"shared"`.
 
 ### Windows
 
-`currentOrCreateWindow` takes `pg_advisory_xact_lock(hashtext("usage-limit:<policyID>:<subjectKey>"))`,
-looks for a row with `status = 'active' AND window_end > now()`, and creates one
-if there is none: `window_end` is `now() + window_seconds`, or the end of the UTC
-month for a `calendar_month` policy.
+`currentOrCreateWindow` takes an advisory lock on the policy and subject, then finds the open window or creates one.
+A window therefore resets **lazily**: the next request after `window_end` opens a new one, and there is no sweeper.
 
-So a window resets **lazily**: once `window_end` passes, the next request opens a
-fresh window and the stale row is simply never matched again. There is no
-sweeper.
-
-Manual reset (`POST …/usage-limits/windows/:id/reset`) locks `FOR UPDATE`, sets
-`status = 'reset'` and `window_end = now()`, zeroes the three `reserved_*`
-counters (leaving `used_*` as the historical record), and marks every
-`reserved` reservation on that window `canceled`. The organization route logs it
-in `usage_limit_window_adjustments`.
-
-Extend (`POST /v1/admin/active-org/usage-limits/windows/:id/extend`) takes the
-window's advisory lock, then `FOR UPDATE`, refuses a window that is not open now,
-and adds `amount_usd` to `extra_cost_usd`; every decision on that window then
-uses `limit_usd + extra_cost_usd`. See
-[usage budgets](../architecture/usage-budgets.md#reservations-money-and-reset).
+- **Reset** (`POST …/usage-limits/windows/:id/reset`) sets `status = 'reset'` and `window_end = now()`, zeroes
+  `reserved_*`, keeps `used_*` as history and cancels the window's open reservations.
+- **Extend** (`POST /v1/admin/active-org/usage-limits/windows/:id/extend`) adds `amount_usd` to `extra_cost_usd` of an
+  open window; decisions then use `limit_usd + extra_cost_usd`. See
+  [usage budgets](../architecture/usage-budgets.md#reservations-money-and-reset).
 
 ### Reserve → finalize / cancel
 
-`CheckAndReserve` builds one decision per matching policy in a single
-transaction. If any decision would exceed **and** that policy is
-`enforcement_mode = 'block'`, the transaction aborts with `LimitExceededError`.
-Otherwise it increments `reserved_*` and inserts one reservation per policy,
-all sharing a fresh `group_id`.
-
-`observe` policies produce decisions and metrics but never block.
-
-`usagetracking.Service.Record` calls `FinalizeReservationGroup` with the actual
-amount after a successful write; `usagelimitguard.Cancel` releases on the error
-path.
-
-`matchingPolicies` selects `platform`, plus the subject's `organization`, `team`,
-`user` and `agent` policies — then filters on `provider` / `model` / `source`,
-where a NULL filter column matches anything.
+`matchingPolicies` selects the `platform` policies and the subject's `organization`, `team`, `user` and `agent`
+policies, then filters on `provider`, `model` and `source` (NULL matches anything). `CheckAndReserve` decides them in
+one transaction. When a `block` policy would be exceeded, the transaction aborts with `LimitExceededError`;
+otherwise it inserts one reservation per policy under a shared `group_id`. A successful write finalizes the group
+with the actual amount (`FinalizeReservationGroup`); the error path releases it (`usagelimitguard.Cancel`).
 
 ### Write-time hierarchy validation
 
 | Check | Effect |
 |---|---|
-| `ValidateAgainstAncestors` | A child limit may not exceed a comparable ancestor. Compared on **rate** (limit ÷ window) when the windows differ. Violation → `ClampError` → HTTP **422** |
-| `ValidateDescendants` | Warn-only. Populates `WriteWarnings.ChildrenExceeding`, capped at 100. Never blocks and never rewrites |
-| `ResolveEffective` | Merges to the minimum rate per dimension (`usd`, `requests`, `total_tokens`); ties broken by scope specificity |
+| `ValidateAgainstAncestors` | A child limit may not exceed a comparable ancestor, compared as a **rate** when the windows differ. `ClampError` → HTTP **422** |
+| `ValidateDescendants` | Warns only (`WriteWarnings.ChildrenExceeding`, at most 100) |
+| `ResolveEffective` | The minimum rate per dimension (`usd`, `requests`, `total_tokens`); ties go to the more specific scope |
 
-Runtime enforcement is min-wins across every matching scope.
-
-Validation caps: `MaxLimitUSDExclusive` = 10^6 (mirrors `numeric(12,6)`),
-`MaxWindowSeconds` = 366 days.
+At runtime the lowest matching limit wins. `MaxLimitUSDExclusive` is 10^6 and `MaxWindowSeconds` is 366 days.
 
 ### Enforcement point
 
-**There is no usage-limit middleware.** The reservation is taken by the **credit
-gate** (`handlers/creditgate`), which every inference producer calls before it
-contacts a provider: `passthrough.Forward` for the forwarded dialects, and the
-realtime, audio and web search handlers for theirs.
-
-**The gate owns the reservation in both modes**, and that is the reason it holds
-the usage-limit service at all. When billing is on, the admission coordinator
-takes the reservation inside the same transaction as the attempt row (ADR-0002
-AT-6); when billing is off, there is no transaction to join and the gate takes it
-directly. Producers therefore never branch on whether billing is enabled:
-`Ticket.ReservationGroupID` makes each one's compensating `defer` identical in
-both modes.
-
-The pre-flight estimate always charges `Requests: 1` and estimates cost via
-`usagetracking.EstimateCost`. Token estimation is a crude `ceil(runes / 4)`.
+**There is no usage-limit middleware.** The **credit gate** (`handlers/creditgate`), which every producer calls before
+it contacts a provider, takes the reservation. With billing on it joins the transaction that writes the attempt; with
+billing off it stands alone. `Ticket.ReservationGroupID` is the same either way, so producers never branch on billing.
+The estimate is one request, `ceil(runes / 4)` tokens and `usagetracking.EstimateCost`.
 
 ### Breach response
 
@@ -740,39 +405,24 @@ The pre-flight estimate always charges `Requests: 1` and estimates cost via
 }
 ```
 
-Headers: `X-RateLimit-Reset` (unix), `Retry-After` and
-`X-RateLimit-Retry-After` (seconds), `X-RateLimit-Scope`, plus per configured
-dimension `X-RateLimit-Limit-Cost-USD` / `-Remaining-Cost-USD`,
-`X-RateLimit-Limit-Requests` / `-Remaining-Requests`,
-`X-RateLimit-Limit-Tokens` / `-Remaining-Tokens`.
+Headers: `X-RateLimit-Reset` (unix), `Retry-After` and `X-RateLimit-Retry-After` (seconds), `X-RateLimit-Scope`, and
+for each configured dimension `X-RateLimit-Limit-Cost-USD`, `X-RateLimit-Limit-Requests`, `X-RateLimit-Limit-Tokens`
+with the matching `-Remaining-` headers.
 
-Producers call **`creditgate.WriteAdmissionRefusal`**, which renders whichever
-admission refusal the error carries — the billing one below, or this 429 through
-the writer above. It is one call rather than two on purpose: a usage limit and a
-credit limit arrive at the same call site, they are different facts with different
-remedies, and the one thing a handler must not do is render either with the
-other's envelope (a customer with plenty of credit told to buy more, or a customer
-out of credit handed rate-limit headers with no values in them). One entry point
-means a producer cannot wire up one and forget the other.
+Producers call **`creditgate.WriteAdmissionRefusal`**, which renders this or a billing refusal, so neither is ever
+sent in the other's envelope.
 
 ### Billing admission refusals
 
-Separate from the 429 above, and **one envelope shape across every dialect**
-(ADR-0001 AZ-30). The reason is operational rather than aesthetic: a customer
-whose balance ran out gets the same machine-readable answer whichever surface they
-called, so a client library, a dashboard and a support query all read one field.
-A frozen route can instead be switched to write this refusal, and the usage-limit
-429, in its own error dialect (`TOKEVO_CORE_INFERENCE_DIALECT_REFUSALS`, B3); the
-`billing` and `result` objects are unchanged there. See
-[billing.md §4a](../../../ee/docs/billing.md#4a-dialect-bodies-on-the-frozen-routes-az-30-revision-b3).
+One envelope on every dialect:
 
 | Condition | HTTP | `error` / `billing.code` | Retryable |
 |---|---|---|---|
-| confirmed insufficient credit, or outstanding debt | **402** | `insufficient_credit` | after funding |
-| wallet frozen (dispute) | **403** | `billing_frozen` | no |
-| billing unreachable, activation state unknown or past its `valid_until`, status lease unusable, tripped overage breaker, per-subject exposure cap | **503** + `Retry-After` | `billing_unavailable` | yes |
-| request shape not safely billable | **422** | `not_safely_billable` | no |
-| principal's organization not provisioned | **503** + `Retry-After` | `principal_provisioning` | yes |
+| Confirmed insufficient credit, or outstanding debt | **402** | `insufficient_credit` | after funding |
+| Wallet frozen (dispute) | **403** | `billing_frozen` | no |
+| Billing unreachable, activation state unknown or past its `valid_until`, status lease unusable, tripped overage breaker, per-subject exposure cap | **503** + `Retry-After` | `billing_unavailable` | yes |
+| Request shape not safely billable | **422** | `not_safely_billable` | no |
+| Principal's organization not provisioned | **503** + `Retry-After` | `principal_provisioning` | yes |
 
 ```json
 {
@@ -787,52 +437,23 @@ A frozen route can instead be switched to write this refusal, and the usage-limi
 }
 ```
 
-Three properties worth stating because they are easy to get wrong:
-
-- **503 is never 402** (AZ-31). Telling a funded customer to buy credits because
-  billing was unreachable is a support incident and an accuracy failure, so the
-  `billing_unavailable` message says explicitly that it is *not* a statement about
-  the balance, and carries no top-up pointer.
-- **The balance/top-up pointers appear only on 402.** A "top up here" link on a
-  503 caused by an outage is the same accuracy failure in link form, and on a 422
-  it points a client at a page that will not fix their request shape.
-- **The client message is derived from the CODE, not from the refusal's detail.**
-  The detail is written for an operator: it names activation modes, peer statuses,
-  lease epochs, breaker triples and internal hosts. The 422 is the one exception,
-  and not an exception to the rule — `not_safely_billable` is about the *caller's*
-  request, so the detail is what makes the answer actionable, and it names token
-  limits and price units rather than infrastructure.
+- **503 is never 402.** An outage says nothing about the balance, and the message says so.
+- `balance_url` and `top_up_url` appear only on 402.
+- The message comes from the code, because the internal detail names hosts and leases. Only 422 includes the detail,
+  since it is about the caller's own request.
+- `TOKEVO_CORE_INFERENCE_DIALECT_REFUSALS` can write this and the 429 in a frozen route's own dialect
+  ([billing.md §4a](../../../ee/docs/billing.md#4a-dialect-bodies-on-the-frozen-routes-az-30-revision-b3)).
 
 ## Pricing and cost
 
-Under `PRICE_SOURCE=legacy` and `shadow` the one source is the
-`provider_models.pricing` catalog; under `offerings` it is the versioned offering
-prices ([models.md](models.md#price-source-price_source)). There is no hardcoded
-price table beyond the fallback below.
+Under `PRICE_SOURCE=legacy` and `shadow` prices come from `provider_models.pricing`; under `offerings`, from the
+versioned offering prices ([models.md](models.md#price-source-price_source)). How to change a price is in
+[models.md](models.md#writing-prices).
 
-### `provider_models.pricing` JSONB — per-model catalog rates
-
-Who writes it, and how to change a price, is in
-[models.md](models.md#writing-prices). Format:
-`{lines: [{unit, amount_micro_usd, currency}]}` with units
-`per_1k_prompt_tokens` / `per_1k_completion_tokens` and cache variants —
-**micro-USD per 1K tokens**.
-
-Read by `domain/analytics/pricing.DBSource`, cached 5 minutes in-process (a
-failed read is not cached), and installed as the process-wide default at boot
-(`bootstrap/runtime/data_initializer.go`, instance from
-`infra.ProvidePricingDBSource`):
-
-```go
-tokenusage.SetDefaultPriceLookup(pricing.AsPriceLookup(d.PricingSource))
-```
-
-The same instance is the admission catalog, so an admin edit and its cache
-invalidation reach the analytics estimate and the credit ceiling together.
-Before that call, and in any process that never makes it (unit tests, offline
-tools), `tokenusage` prices nothing.
-
-### Calculation
+`provider_models.pricing` holds `{lines: [{unit, amount_micro_usd, currency}]}`. `domain/analytics/pricing.DBSource`
+reads it with a 5-minute in-process cache and is installed at boot by `tokenusage.SetDefaultPriceLookup`
+(`bootstrap/runtime/data_initializer.go`). Admission uses the same instance, so an edit reaches the estimate and the
+credit ceiling together. A process that skips that call prices nothing.
 
 ```
 cost = PromptPrice·prompt + CompletionPrice·completion
@@ -840,219 +461,96 @@ cost = PromptPrice·prompt + CompletionPrice·completion
      + CacheReadPrice·cacheRead
 ```
 
-All arithmetic uses `shopspring/decimal`. A model the catalog does not price
-falls back to $3 / $6 per 1M with a `fallback_pricing_used` warning and
-`cost_basis = fallback_estimate`. A billing-enabled deployment never charges at
-that rate: boot readiness (`pricing.CheckReadiness`) deactivates unpriced rows
-under AUTHORITY, and admission refuses a credit-authorized request for an
-unpriced model with 422 `not_safely_billable`.
-
-Cached input without a price line of its own costs the prompt rate, in this
-estimate and in a billed charge alike (`billingceiling.RateLines`): cache reads
-and cache writes fall back to the prompt line, and one-hour cache writes to the
-ordinary cache-write line first. A cache line set to zero is kept, so setting it
-to zero is how to give cached input away. Every other token class without a line
-costs nothing: with only a cache line the uncached prompt is free. Give a model
-every line it should charge for.
-
-`RecordUsage` computes cost only when `EstimatedCostUSD.IsZero()`, the event did
-not carry an explicit cost **and**
-`shouldSkipAutomaticCostCalculation` is false — that guard returns true for
-`Source == "otlp" && Provider == "codex"`, because Codex reports zero cost
-explicitly and recomputing would invent charges. This guard remains for legacy rows; the current inference intake rejects OTLP before pricing, and client activity never calls this usage service.
-
-`CacheSavings(model, cacheReadTokens)` = `(PromptPrice − CacheReadPrice) × tokens`,
-zero unless the model has an explicit non-zero cache-read rate. Summed per model
-onto `TotalUsage.CacheSavingsUSD`.
+- Arithmetic uses `shopspring/decimal`.
+- **A model without a price** falls back to $3 / $6 per 1M (`FallbackRate`) with a `fallback_pricing_used` warning and
+  `cost_basis = fallback_estimate`. A charged request never uses it: boot readiness (`pricing.CheckReadiness`)
+  deactivates unpriced rows under AUTHORITY, and admission answers 422 `not_safely_billable`.
+- **Cache fallback** (`billingceiling.RateLines`), in estimates and charges alike: cache reads and writes without a
+  line cost the prompt rate, and one-hour writes use the cache-write line first. A line set to zero is free.
+- Any other class without a line costs nothing, so give a model every line it should charge for.
+- `CacheSavings` is `(PromptPrice − CacheReadPrice) × tokens` when the model has a non-zero cache-read rate, summed on
+  `TotalUsage.CacheSavingsUSD`.
 
 ## Analytics
 
-`domain/analytics/pricing` holds the `Source` interface, `DBSource` (a 5-minute
-cache over `provider_models.pricing`) and `FallbackRate` ($3/$6 per 1M). It has no
-tables and no jobs.
-
 ### Repository queries
 
-`infra/database/repository/tokenusagerepo/`. Which table each read hits matters
-for freshness — the rollups are trigger-maintained and therefore current, but
-they aggregate at their own grain.
+`infra/database/repository/tokenusagerepo/`. The table a read uses decides what it can answer:
 
-| Reads from | Methods |
+| Reads from | Used by |
 |---|---|
-| `token_usage` (raw) | `GetUserUsage`, `GetTopUsers`, `GetTotalUsage`, `GetUsageByModel`, `GetUsageByProvider`, `GetAllUsersUsage`, `GetUserUsageDetail`, `GetLeaderboard`, `GetPlatformStats`, `GetUserEnhancedDetails` |
-| `token_usage_5min` | `GetActivityBuckets`, sub-day `GetUsageStatisticsWithGranularity`, sub-day `GetPlatformTrendsWithGranularity` |
+| `token_usage` (raw) | User, model, provider, leaderboard and platform totals (`GetUserUsage`, `GetTotalUsage`, `GetPlatformStats` and similar); reliability, latency percentiles, cache tokens and request listings |
+| `token_usage_5min` | `GetActivityBuckets`, and sub-day statistics and trends |
 | `token_usage_daily` | `GetDailyAggregates`, `GetUsageStatistics`, `GetPlatformDailyTrends`, `GetUserDailyUsageForLeaderboard` |
 
-`tokenusage_repository_scoped.go` holds the org-scoped family, all filtering on
-`token_usage.organization_id` via `applyScopeFilter`.
+In `tokenusage_repository_analytics.go`, `applyRollupScope` (sentinels: org 0, team 0, the all-zeros key) and
+`applyRawScope` (NULLs) spell one `AnalyticsScope` per table shape, and `rollupForWindow` picks the daily or 5-minute
+table. `applyPlatformFilters` implements `source`: empty for all, `proxy`, or `otlp` for historical rows. The Tools
+endpoint always reads `proxy`, `passthrough` and `image`.
 
-`tokenusage_repository_analytics.go` holds the analytics family
-(`GetAnalyticsTotals`, `GetAnalyticsBreakdown`, `GetAnalyticsGroupedSeries`,
-`GetAnalyticsReliability`, `GetAnalyticsReliabilitySeries`); `GetActivityPoints`
-and `ListUserRequests` take the same `AnalyticsScope` predicates. Two builders spell the scope once per table
-shape — `applyRollupScope` (sentinels: org 0, team 0, the all-zeros key) and
-`applyRawScope` (NULLs) — so a level is never half-applied. Totals, breakdowns
-and grouped series read the rollups; `rollupForWindow` picks the daily table
-for day-aligned or multi-day windows and the 5-minute table for intra-day
-ones. Only the request-grade questions the rollups cannot answer — outcomes,
-latency percentiles, cache tokens, the raw listing — touch `token_usage`, each
-bounded by the indexed scope columns and the time range.
-
-`applyPlatformFilters` implements the `source` query parameter: empty for all,
-`proxy` for proxy-only, `otlp` for historical OTLP-only rows. The Tools endpoint instead always restricts raw sources to `proxy`, `passthrough` and `image`.
-
-### FOCUS export and value view
-
-`GET …/analytics/export/focus` and `GET …/analytics/value` are mounted on every
-surface. See [focus-export.md](./focus-export.md) (deferred from the verified
-product scope) and [value-outcomes.md](./value-outcomes.md).
+[focus-export.md](./focus-export.md) covers `export/focus` (not a verified feature) and
+[value-outcomes.md](./value-outcomes.md) covers `value`.
 
 ## Endpoints
 
-Full paths in [api.md](./api.md). The gate split:
+Full paths are in [api.md](./api.md). The caller's own reads (`handlers/usage/route.go`, `RequireAuth` only) are
+limited to the caller, and every range to 366 days.
 
-**Caller-facing** (`handlers/usage/route.go`, `RequireAuth` only):
-`/v1/usage/me`, `/me/daily`, `/me/activity`, `/me/requests`, `/me/keys`,
-`/limits/current`, `/active-org`, `/active-org/trends/daily`,
-`/active-org/members`, and `/v1/generation`.
-
-The caller's own views are owner-scoped:
-
-- `GET /v1/generation?id=<execution_id>` — one generation's billing and metering
-  record (`handlers/generation`). The id is the `X-Tokevo-Execution-Id` response
-  header; another caller's generation reads as 404.
-- `GET /v1/usage/me/activity` — activity buckets with `estimated_cost_usd`;
-  `granularity=5min|day`, `model` and `provider` filter against the rollups.
-- `GET /v1/usage/me/requests` — recent generations newest-first, keyset
-  cursor pagination (`limit` 1..1000 default 50, opaque `cursor`), filters
-  `model`, `provider`, `status=success|error`, bounded date range.
-- `GET /v1/usage/me/keys` — per-API-key aggregates (requests, tokens, cost,
-  error count, last-used); the null key groups session traffic and
-  pre-attribution history.
-
-Every range is validated to at most 366 days before any query runs.
+- `GET /v1/generation?id=<execution_id>`: one generation's record. The id is the `X-Tokevo-Execution-Id` response
+  header; another caller's generation is 404.
+- `GET /v1/usage/me/activity`: buckets with `estimated_cost_usd`; `granularity=5min|hour|day`, `model`, `provider`.
+- `GET /v1/usage/me/requests`: newest first, cursor pagination (`limit` 1..1000, default 50), `model`, `provider`,
+  `status=success|error`.
+- `GET /v1/usage/me/keys`: per-key totals; the null key groups session and unattributed traffic.
 
 ### Usage analytics
 
-`handlers/usage/handler_analytics.go` — one handler family mounted at five
-scope levels. A level is an `analyticsSurface`: how the scope resolves from the
-request, which query filters it honours, which breakdown dimensions it offers,
-and whether it exposes the raw request listing. The handlers are closures over
-a surface, so every level answers in the same shapes and validates by the same
-rules. Filters always narrow *inside* the scope (an org admin's `team_id` is a
-conjunct on `organization_id`), and a filter a surface does not honour is a
-400, never silently ignored. `client` narrows the session (Insights) reads on the team
-and organization levels; recorded usage has no client dimension, so every other
-route answers 400 to it.
+`handlers/usage/handler_analytics.go` mounts one handler family at five levels (`analyticsSurface`). Filters narrow
+*inside* the scope. A filter a level does not honour is a 400, never ignored.
 
 | Level | Mount | Gate | Filters beyond `model`, `provider`, `tag` | Dimensions beyond model, provider, `workload_class`, `tag` | Requests |
 |---|---|---|---|---|---|
 | caller | `/v1/usage/me/analytics/*` | `RequireAuth` | `api_key_id`, `organization_id`, `agent_id` | api_key, agent | yes |
 | team (member view) | `/v1/usage/teams/:teamId/analytics/*` | `RequireAuth` + team in active org + caller on the roster (404 / 403) | `api_key_id`, `user_id`, `agent_id` | api_key, user, agent | no |
-| org (member view) | `/v1/usage/active-org/analytics/*` | `RequireAuth` + the organization's `member_usage_transparency` (on by default) | `api_key_id`, `user_id`, `team_id`, `agent_id` | api_key, user, team, agent | no |
+| org (member view) | `/v1/usage/active-org/analytics/*` | `RequireAuth` + the organization's `member_usage_transparency` (on by default, else 403) | `api_key_id`, `user_id`, `team_id`, `agent_id` | api_key, user, team, agent | no |
 | org (admin) | `/v1/admin/active-org/usage/analytics/*` | gateway `org.usage_limits.manage` at the active org | same as member | same | yes |
 | platform | `/v1/admin/analytics/*` | `RequireAdmin` + gateway `admin.workspace.manage` (platform) | `organization_id` | organization | no |
 
-`agent_id` and `tag` filters are answered from the fact table, so their window is
-bounded like reliability.
+`client` narrows only the session (Insights) reads. Member and team views have no raw listing, because a colleague's
+total is shared and their requests are not. The platform level has aggregates only; an operator impersonates the owner
+to see more.
 
-Each mount serves these routes (`/requests` only where the table says yes), plus
-`/value`, `/tools`, `/routing` ([auto routing](./models.md#auto-routing-tokevoauto))
-and `/export/focus`; administrative surfaces add `/cost-to-serve`:
+| Route | Answers |
+|---|---|
+| `GET …/summary` | `AnalyticsSummary`: requests, tokens, cost, distinct users, keys and models, and the same for the window before |
+| `GET …/series?granularity=5min\|hour\|day[&group_by=<dim>&top=1..8]` | `AnalyticsSeries`. Default granularity: up to 2 days 5min, up to 14 days hour, else day. 5-minute buckets are refused beyond 31 days |
+| `GET …/breakdown?by=<dim>[&sort=tokens\|cost\|requests&limit=1..200&offset=]` | `BreakdownPage` with the distinct-key total. API keys come back without a `label`, because auth owns them. The key `none` is unattributed usage and also the filter that selects it |
+| `GET …/reliability` | `AnalyticsReliability`: outcomes, p50/p95/p99 latency, TTFT, cache tokens, error classes |
+| `GET …/reliability/series?granularity=` | The same per bucket |
+| `GET …/requests?status=&limit=1..200&cursor=` | The scope's generations, newest first |
 
-- `GET …/summary` — `AnalyticsSummary`: rollup totals for the window
-  (requests, tokens, cost, distinct users/keys/models) plus the same for the
-  equal-length window before it.
-- `GET …/series?granularity=5min|hour|day[&group_by=<dim>&top=1..8]` —
-  `AnalyticsSeries`: the activity time-series, optionally split into the top
-  groups of a dimension (the client folds the remainder into "other" from the
-  ungrouped totals). Granularity defaults from the window (≤2d → 5min, ≤14d
-  → hour, else day); 5-minute buckets are refused beyond 31 days.
-- `GET …/breakdown?by=<dim>[&sort=tokens|cost|requests&limit=1..200&offset=]`
-  — `BreakdownPage`: one page grouped by a dimension with the distinct-key
-  total. Rows carry a `label` where core owns the entity (a member's email, a
-  team's or organization's name); API keys are auth's and return unlabelled.
-  The unattributed sentinel reads as key `none`, which is also the filter
-  value that selects it again.
-- `GET …/reliability` — `AnalyticsReliability`: outcomes, latency
-  percentiles (p50/p95/p99, TTFT), cache tokens and the error classes seen,
-  from the raw table.
-- `GET …/reliability/series?granularity=` — the same per bucket.
-- `GET …/requests?status=&limit=1..200&cursor=` — the scope's raw
-  generations, keyset-paginated newest first.
+`/value`, `/tools` and `/routing` ([auto routing](./models.md#auto-routing-tokevoauto)) are on every level;
+`/cost-to-serve` on the administrative ones.
 
-`GET /v1/usage/me/teams` lists the caller's teams in the active org (with role)
-for the member-facing picker; no active org yields an empty list.
+- Windows are `[start, end)`. A date-only end includes that whole UTC day.
+- Complete buckets read rollups. A window that does not align reads raw facts, so every view covers the same
+  instants, and is capped at 31 days.
+- Reliability, `agent_id` and `tag` reads use raw rows and are capped at 92 days (`tokenusage.MaxReliabilitySpan`); a
+  wider window is a 400, and the page then shows those figures as unavailable.
+- Cost-to-serve returns its top 50 groups and an Other models remainder.
 
-Member and team views deliberately omit the raw listing: an aggregate of a
-colleague's spend is the transparency the home org opted into
-(`handler_scoped.go`'s DATA-EXPOSURE DECISION); their individual requests are
-not. The platform level stops at cross-organization AGGREGATES — the
-`organization_id` filter is one row of the by-organization directory with a
-trend and a model/provider mix — and offers no member dimension and no raw
-listing: those are a tenant's internals, which platform standing does not
-read under the wall (R7); an operator impersonates the owner and uses the org
-surface.
-
-Windows use `[start, end)`. A date-only end includes the whole UTC day by moving
-the exclusive edge to the following midnight. Previous periods are immediately
-adjacent and equal in duration. Complete day/five-minute buckets read rollups;
-unaligned windows read scoped raw facts so summaries, breakdowns, series and request
-lists cover the same instants. Unaligned analytics windows remain capped at 31 days.
-
-The `reliability` and `reliability/series` endpoints read raw `token_usage`
-with `percentile_cont` sorts rather than the pre-summarised rollups, so their
-window is bounded independently by `tokenusage.MaxReliabilitySpan` (92 days,
-covering the 90-day preset); a wider window is a 400. The aggregate
-endpoints (`summary`, `series`, `breakdown`) still answer the full range, and
-the frontend checks the same bound so it skips the reliability request and
-shows the outcome/latency figures as unavailable with an explanation instead
-of an error.
-
-Legacy platform readers follow the same half-open boundaries and use exact raw
-facts for partial buckets. Cost-to-serve returns a disclosed Other models remainder
-beyond its top 50 groups, from the same database snapshot as its totals.
-
-Local data for the page: `scripts/dev/seed-usage-analytics.sh` builds two
-organizations, three teams, members, keys and ~50k requests over 90 days
-through the API where RBAC matters and direct SQL where it does not.
-
-The member-facing `active-org` handlers go through `requireMemberOrgUsageAccess`:
-an organization that has switched `member_usage_transparency` off answers 403, and
-its usage stays on the gateway-gated `/v1/admin/active-org/usage*` surface.
-
-**Platform** (mounted in `routes/v1/admin/admin_route.go`, not `route.go`):
-`/v1/usage`, `/by-organization`, `/organizations/:orgId[/trends/daily|/members]`,
-`/stats`, `/statistics`, `/trends/daily`, `/leaderboard`, `/users`,
-`/users/:userId[/enhanced]`.
+`scripts/dev/seed-usage-analytics.sh` seeds two organizations and about 50k requests over 90 days.
 
 ### The internal-email gate
 
-```go
-usageGroup := router.Group("/usage")
-usageGroup.Use(
-    middleware.RequireInternalEmail(),
-    middleware.RateLimitMiddleware(100),
-)
-```
-
-`RequireAdmin` does **not** apply. This is a domain gate, not an RBAC gate — the
-org-wide usage dashboard is meant to be reachable by any internal user, not just
-platform admins.
-
-1. **`RequireInternalEmail`** — no principal → **401**. Otherwise the caller's
-   verified email is suffix-matched against `"@" + domain` for each domain in
-   **`INTERNAL_EMAIL`** (empty by default: no domain is internal until a
-   deployment sets it). No match, or an address auth has not verified → **403**,
-   with a warning log carrying only the domain, never the address.
-   One escape hatch: the literal address `preview@tokevo.local` passes when
-   `ENABLE_PREVIEW_BYPASS=true`.
-2. Rate limit 100.
-
-Auth mirrors the same logic in `services/auth/internal/http/internal_email.go`.
+The platform reads under `/v1/usage` use `RequireInternalEmail` and 100 requests a minute. `RequireAdmin` does **not**
+apply: any internal user may see the organization-wide dashboard. No principal answers **401**. The caller's verified
+email must end in `"@" + domain` for a domain in **`INTERNAL_EMAIL`** (empty by default), else **403**.
+`preview@tokevo.local` passes when `ENABLE_PREVIEW_BYPASS=true`. Auth has the same logic in
+`services/auth/internal/http/internal_email.go`.
 
 ## Related
 
 - Endpoints and auth shapes: [api.md](./api.md)
-- Passthrough forwarding and the scanner: [models.md](./models.md)
+- Forwarding and the scanner: [models.md](./models.md)
 - `INTERNAL_EMAIL` and friends: [env.md](./env.md)

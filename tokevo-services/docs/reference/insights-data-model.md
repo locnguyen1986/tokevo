@@ -1,865 +1,454 @@
 # Insights data model and calculations
 
-This is the calculation reference for every figure Insights shows: where it comes from, the exact formula, and what it must never be
-confused with. Update this file in the same PR as any change to the parser, the
-fold, the reconciler or the read queries.
-
-## Session reconciliation gaps
-
-The summary's `reconciliation` counts use one aggregate snapshot of the filtered
-`client_sessions` projection, with the same overlapping-window, scope and platform
-opt-in predicates as session totals. `usage_sessions` counts rows with
-`metered_requests > 0`; `usage_without_telemetry` is the subset with `events = 0`.
-`telemetry_sessions` counts rows with `events > 0`; `telemetry_without_usage` is
-the subset with `metered_requests = 0`. The Insights page shows each subset divided
-by its own denominator, not by all sessions or the member roster. Empty
-denominators and older servers without these fields show unavailable, not 0%.
-
-These are session-weighted, not request-weighted percentages. Whole session
-counters are used when a session overlaps the selected window; counters are not
-prorated. Accepted telemetry may legitimately have no inference. The background
-link job may lag, and unprojected requests are not in these denominators. The
-figures are observational, never a second ledger or proof of wallet debits.
+Where every figure in Insights comes from and its exact formula. Update this file in the same pull request as a
+change to the parser, the fold, the reconciler or the read queries. Paths are relative to
+`services/core/internal/`.
 
 ## The one contract
 
 | Question | Source of truth | Never |
 |---|---|---|
-| How many requests, how many tokens, how much money | `token_usage` (the metering authority; written by the inference paths only) | Client telemetry |
+| How many requests, tokens and how much money | `token_usage`, written by the inference paths only | Client telemetry |
 | What the person did (prompts, tool runs, lines, commits, active time) and what the client *said* it used | Client telemetry (`client_telemetry_events` → `client_sessions.reported_*`) | `token_usage` |
-| How the two meet | `session_usage_links` + `client_sessions.metered_*`, both **projections of `token_usage`** maintained by the `insights-link` job | A second ledger |
+| How the two meet | `session_usage_links` + `client_sessions.metered_*`, **projections of `token_usage`** maintained by the `insights-link` job | A second ledger |
 
-Insights shows both sides, labelled (**Metered** vs **Client-reported**), and never
-blends them into one number. Usage analytics is unchanged: it reads
-`token_usage` and its rollups only and never reads telemetry. Nothing in this
-document writes to `token_usage`, pricing, quota or billing.
+Insights shows both sides, labelled **Metered** and **Client-reported**, and never blends them. Usage analytics never
+reads telemetry. Nothing here writes to `token_usage`, pricing, quota or billing.
 
 ## Data flow
 
 ```
  agent process (one `tokevo launch` = one launch id L)
  │
- ├─ inference request ──► gateway ──► core inference path
- │    X-Client-Name: <client>              │ usagemeta.Collect
- │    X-Tokevo-Launch-Id: L               │   client_name        (header, else User-Agent product token)
- │    body: metadata.user_id /             │   launch_id          (X-Tokevo-Launch-Id)
- │          prompt_cache_key / …           │   client_session_id  (body, else session/thread headers)
- │    response: Request-Id ◄───────────────┤   upstream_request_id (the Request-Id the client saw)
- │                                         ▼
- │                                    token_usage row  ──────────────────────────┐
+ ├─ inference request ──► gateway ──► core
+ │    X-Client-Name, X-Tokevo-Launch-Id: L     usagemeta.Collect: client_name, launch_id,
+ │    body: metadata.user_id / prompt_cache_key  client_session_id, upstream_request_id
+ │    response: Request-Id                     └─► token_usage row ───────────────┐
  │                                                                                │
  └─ OTLP export ──► POST /v1/telemetry/users/:id/v1/{logs,metrics,traces}         │
-      X-Client-Name, X-Tokevo-Launch-Id headers                                  │
-      resource attr tokevo.launch.id=L       │                                    │
-                                             ▼                                    │
-                                   adapter registry (clienttelemetry)             │
-                                   name → kind, type, session id, launch id,      │
-                                   prompt id, request_ref, prompt text            │
-                                             │                                    │
-                                             ▼                                    │
-                                   client_telemetry_events                        │
-                                   (kind, session_id, launch_id, request_ref)     │
-                                             │ fold (same transaction)            │
-                                             ▼                                    ▼
+      X-Client-Name, X-Tokevo-Launch-Id        adapter registry (clienttelemetry) │
+      resource attr tokevo.launch.id=L         └─► client_telemetry_events        │
+                                                     │ fold (same transaction)    │
+                                                     ▼                            ▼
                                    client_sessions.reported_*  ◄── insights-link job (every 2 min)
-                                   client_sessions.metered_*        session_usage_links
-                                   source / link_quality             (tier per request)
-                                             │
-                                             ▼
-                                   Insights API (handlers/usage) reads client_sessions
-                                   and client_telemetry_events only
+                                   client_sessions.metered_*        session_usage_links (tier per request)
+                                                     │
+                                                     ▼
+                              Insights API reads client_sessions and client_telemetry_events only
 ```
+
+## Session reconciliation gaps
+
+The summary's `reconciliation` counts come from one snapshot of the filtered `client_sessions`:
+
+| Field | Sessions with |
+|---|---|
+| `usage_sessions` | `metered_requests > 0` |
+| `usage_without_telemetry` | the same, and `events = 0` |
+| `telemetry_sessions` | `events > 0` |
+| `telemetry_without_usage` | the same, and `metered_requests = 0` |
+
+The page divides each subset by its own denominator; an empty denominator shows as unavailable, not 0%. The figures
+weigh sessions, not requests, and do not prorate a session that overlaps the window. Telemetry may legitimately have no
+inference, and the link job may lag. They are never proof of a wallet debit.
 
 ## Identity at the edge (the request side)
 
-Three labels are stamped on the request's usage event by `usagemeta.Collect`
-(`services/core/internal/handlers/usagemeta/usagemeta.go`), and both
-`token_usage` writers carry them onto the row: the bypass writer
-(`usagetracking.buildTokenUsage`; billing DISABLED, BYOK and other
-`ChargeExempt` requests) and the settlement writer
-(`creditgate.Gate.usageRowFrom` → `billingsettle.UsageRow` →
-`infra/billing.SettlementUsageWriter`; every admitted request, SHADOW
-included). A finalizer replay of durable settlement evidence carries them too,
-because the evidence is the whole `SettleRequest`. Two kinds of row carry none:
-a row the finalizer writes with no durable evidence
-(`source = 'settlement_finalizer'`, outside the link set anyway), and a settled
-row written before the settlement writer carried them (see
-[Known gaps](#known-gaps)). They are labels only: bounded,
-shape-checked, never authorization, pricing or quota inputs.
+`usagemeta.Collect` (`handlers/usagemeta/usagemeta.go`) stamps three labels on the usage event, and both `token_usage`
+writers store them: the bypass writer (`usagetracking.buildTokenUsage`: billing DISABLED, BYOK and other
+`ChargeExempt` requests) and the settlement writer (`infra/billing.SettlementUsageWriter`: every admitted request, SHADOW
+included). They never affect authorization, pricing or quota.
 
-| Column | Where it comes from | Bound |
+| Column | Source, first match | Bound |
 |---|---|---|
-| `launch_id` | Request header `X-Tokevo-Launch-Id` | ≤ 64 chars, label shape |
-| `client_session_id` | 1. gin key `tokevo.client_session_id` set by `passthrough.Forward` after it walked the body; 2. headers, in order: `X-Tokevo-Session-Id`, `X-Session-Id`, `Session-Id`, `Session_id`, `X-Conversation-Id`, `Conversation-Id`, `Conversation_id`, `X-Thread-Id`, `Thread-Id`, `Thread_id`; 3. the captured raw body (`middlewares.RawBody`) parsed by `ClientSessionFromBody`, when no handler walked it; 4. `X-Claude-Code-Session-Id`, for a Claude Code request whose body carried no session; 5. last, only when none of those and no `launch_id` is present and the client label is known, the derived conversation id `conv:<32 hex>` ([below](#derived-conversation-id-conversationfor)) | ≤ 64 chars, label shape (same bound as `clienttelemetry.MaxSessionIDLength`, so both sides fold to one row) |
-| `upstream_request_id` | `usagemeta.UpstreamRequestID(upstream headers, gateway request id)`: the upstream response's `Request-Id`, else `X-Request-Id`, else the gateway's own request id. Stamped by `passthrough.RecordUsage` (`upstreamRequestIDOf`) on both the counted and the failure-only row | ≤ 128 chars, label shape |
+| `launch_id` | Request header `X-Tokevo-Launch-Id` | ≤ 64, label shape |
+| `client_session_id` | 1. the body session found by `passthrough.Forward`; 2. headers, in order: `X-Tokevo-Session-Id`, `X-Session-Id`, `Session-Id`, `Session_id`, `X-Conversation-Id`, `Conversation-Id`, `Conversation_id`, `X-Thread-Id`, `Thread-Id`, `Thread_id`; 3. the captured raw body (`middlewares.RawBody`), when no handler read it; 4. `X-Claude-Code-Session-Id`; 5. without a `launch_id` and with a known client, the derived id `conv:<32 hex>` ([below](#derived-conversation-id-conversationfor)) | ≤ 64, label shape |
+| `upstream_request_id` | The upstream's `Request-Id`, else `X-Request-Id`, else the gateway's request id | ≤ 128, label shape |
 
-Label shape is `^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]*$`. A value that fails the
-bound or the shape is **dropped, never truncated** (a truncated id would join
-to nothing on the other side).
+Label shape is `^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]*$`. A value that breaks the bound or the shape is **dropped, never
+truncated**, because a truncated id would join to nothing.
 
 ### Body parsing per dialect (`ClientSessionFromBody`)
 
-The body is walked key by key at the top level and never decoded into a
-struct; passthrough bodies still go out byte-for-byte.
-
-| Dialect | Key | Rule |
+| Order | Key | Rule |
 |---|---|---|
-| Anthropic Messages | `metadata.user_id` | If the string starts with `{` and parses as JSON, take `session_id`. Otherwise the regex `(?:^|_)session_([A-Za-z0-9][A-Za-z0-9._:@+-]{7,63})$` reads Claude Code's `user_<hash>_account_<uuid>_session_<uuid>` encoding. |
-| Any | `metadata.session_id`, `metadata.conversation_id`, `metadata.thread_id` (in that order) | A declared string wins over `user_id` |
-| OpenAI Responses / Chat | `prompt_cache_key` | Codex sets it to its conversation id |
+| 1 | `metadata.session_id`, `metadata.conversation_id`, `metadata.thread_id` | A declared string wins |
+| 2 | `metadata.user_id` | JSON with a `session_id`, else Claude Code's `user_<hash>_account_<uuid>_session_<uuid>` |
+| 3 | `prompt_cache_key` | Codex sets it to its conversation id |
 
-Precedence: a metadata-derived id wins over `prompt_cache_key`; a non-object
-body, a malformed body, or a value over the bound yields nothing.
+A malformed or non-object body, or a value over the bound, yields nothing.
 
 ### Derived conversation id (`ConversationFor`)
 
-An agent run outside `tokevo launch` (a harness configured by hand, a script
-on a member's key) often sends no session id and no launch id. Without a derived
-id its requests would fall to the window tier, where a gap session merges every
-conversation run side by side into one row. Agents resend their whole
-history on every turn, so the **opening turn** is constant within one
-conversation and differs between conversations:
+An agent run outside `tokevo launch` often sends no session or launch id. Agents resend their history on every turn, so
+the **opening turn** identifies the conversation.
 
-- `ConversationFromBody` walks `system` / `instructions` and `messages` /
-  `input` (Anthropic Messages, Chat, Responses). The digest is SHA-256 over the
-  system text (the top-level key plus any `system` / `developer` messages
-  before the first user message, as Chat sends it) and the text of the first
-  `role: user` message that is not a tool result, length-prefixed. Only text parts count (`text`, `input_text`,
-  `output_text`), so a moving cache breakpoint or an image changes nothing.
-- The id is `conv:` + the first 32 hex of an HMAC of the digest under the
-  session-routing key, purpose `conversation/v1`
-  (`sessionrouting.Keyer.Conversation`): keyed, so the stored label cannot be
-  used to confirm a guessed prompt.
-- It is derived only for a **multi-turn** body (something follows the first
-  user message): a one-shot request keeps no derived id, so independent calls
-  never become a session each. The opening request of a conversation is
-  therefore linked by window, its later turns by `session`.
-- Never over a client session id or a launch id (the launch tier must keep
-  joining launched telemetry), and never for an `unknown` client.
-- It is weaker evidence than an id the client sent, so the reconciler skips it
-  in the `session` tier: such a request is first tried against telemetry
-  sessions by window (a launched client whose telemetry has no request header
-  for the launch id, such as Copilot, keeps that join), and only then does the
-  `conv:` id build or extend the conversation's request-derived session.
-- It is a usage label only. The routing session key (`sessionroute`) and the
-  `tokevo/auto` router keep reading the client's own id; nothing upstream sees it.
+- `ConversationFromBody` hashes the system text and the text of the first `role: user` message that is not a tool
+  result. Only text parts count (`text`, `input_text`, `output_text`), so a moving cache breakpoint changes nothing.
+- The id is `conv:` plus 32 hex of an HMAC under the session-routing key (`sessionrouting.Keyer.Conversation`), so it
+  cannot confirm a guessed prompt.
+- It is derived only for a **multi-turn** body. The opening request is linked by window, later turns by `session`.
+- It never replaces a client session id or a launch id, and is never derived for an `unknown` client.
+- The reconciler tries telemetry sessions by window first; only then does the id build a request-derived session.
+- It is a usage label only. Routing never uses it and no upstream sees it.
 
-Known limits: a compaction that rewrites the opening turn starts a new id, and
-a Responses client that chains with `previous_response_id` instead of resending
-history gets one id per turn.
+A compaction that rewrites the opening turn starts a new id. A Responses client that uses `previous_response_id` gets
+one id per turn.
 
 ### The `Request-Id` response header
 
-`middlewares.RequestID` sets **both** `X-Request-Id` and `Request-Id` on every
-response to the gateway request id. A passthrough forward
-(`infra/inference/passthrough.go`) deletes `Request-Id` and lets the upstream's
-own value through when the upstream sent one (Anthropic does). The usage row
-records exactly what the client saw, which is what Claude Code stores as
-`api_request.request_id`.
+`middlewares.RequestID` sets `X-Request-Id` and `Request-Id` to the gateway request id. A passthrough forward lets the
+upstream's `Request-Id` through when it sent one (Anthropic does). The usage row records what the client saw, which is
+what Claude Code stores as `api_request.request_id`.
 
 ### Client name fallback (`clientidentity.FromUserAgent`)
 
-`client_name` is the normalized `X-Client-Name` header. When the header is
-absent or normalizes to `unknown`, the User-Agent's product token is read: the
-text before the first `/` or `(`, which may contain a space (`Codex Desktop`),
-then its first word as a fallback; a label is never invented. One correction
-applies to a declared label (`clientidentity.Reconcile`): Codex CLI and the
-Codex app share `~/.codex/config.toml`, so one launcher's `X-Client-Name` can
-ride on the other client's requests; when the header and the User-Agent both
-name a Codex client and disagree, the User-Agent wins. The accepted
-header spellings are one table (`clientidentity.Aliases`), which
-`tokenusagerepo.clientExpr` mirrors for historical rows and a test checks in
-both directions. `jan-agent` is its own label; a bare `jan` is deliberately
-`unknown`, so it never claims a future Jan Desktop label.
+`client_name` is the normalized `X-Client-Name` header (spellings in `clientidentity.Aliases`, mirrored by
+`tokenusagerepo.clientExpr`). When it is absent or `unknown`, the User-Agent's product token decides:
 
 | User-Agent product token | client_name |
 |---|---|
-| `claude-cli` | `claude-cowork` when the comment's entrypoint is `claude-desktop-3p` (Cowork sessions in Claude Desktop's third-party deployment) or `local-agent` (Cowork's background sampler); `claude-code` otherwise (`cli`, `sdk-cli`, …) |
+| `claude-cli` | `claude-cowork` when the entrypoint is `claude-desktop-3p` or `local-agent`, else `claude-code` |
 | `omp`, `oh-my-pi` | `oh-my-pi` |
 | `opencode` | `opencode` |
 | `deepseek-harness`, `dsh` | `deepseek-harness` |
 | `pi` | `pi` |
-| `codex-tui`, `codex_exec`, `codex_cli_rs`, `codex-cli`, `codex` | `codex-cli` (Codex names the product after its originator: `codex-tui` interactive, `codex_exec` for `codex exec`, `codex_cli_rs` only when none is set) |
-| `codex desktop`, `codex_desktop` | `codex-app` (the desktop app's bundled CLI runs with originator `Codex Desktop`) |
+| `codex-tui`, `codex_exec`, `codex_cli_rs`, `codex-cli`, `codex` | `codex-cli` |
+| `codex desktop`, `codex_desktop` | `codex-app` |
 | `droid` | `droid` |
 | `copilot`, `github-copilot`, `copilot-cli` | `copilot` |
-| `jan-agent` (Jan Agent sends `Jan-Agent/<ver> (<os>; <arch>)`) | `jan-agent` (Jan Desktop's `Jan/<ver>` stays `unknown`) |
+| `jan-agent` | `jan-agent` (Jan Desktop's `Jan/<ver>` stays `unknown`) |
 | anything else (`curl`, `Mozilla`, `OpenAI/Go`, `codex_vscode`, `codex_sdk_ts`, empty) | `unknown` |
+
+Codex CLI and the Codex app share `~/.codex/config.toml`, so when the header and the User-Agent name different Codex
+clients, the User-Agent wins (`clientidentity.Reconcile`).
 
 ## The telemetry side: adapter registry
 
-`services/core/internal/domain/clienttelemetry/{kind.go,adapter.go,adapters.go}`.
-Every client is a **table** (`Adapter`): namespaces it writes, its name → kind
-rules, short-name expansion, its session identity chain, token-type spellings
-and prompt-text attributes. The parser (`ParseExport`) reads every adapter the
-same way; adding a client is adding a table. `AdapterFor(client)` returns the
-client's table, or the **generic** union of every registered table for a label
-no table serves. A name is looked up in the client's table first, then the
-union, so a Cowork export carrying `claude_code.*` metrics still classifies.
+`domain/clienttelemetry/{kind.go,adapter.go,adapters.go}`. Every client is a **table** (`Adapter`): namespaces, name →
+kind rules, short names, session keys, token-type spellings and prompt attributes. Adding a client is adding a table. A
+name is looked up in the client's table, then in the union of all tables, which also serves a label with no table.
 
 ### Canonical kinds
 
 | Kind | Meaning | Folded into |
 |---|---|---|
-| `user_prompt` | the person asked something | `prompts` |
-| `api_request` | one inference call the client made | `api_requests` |
-| `api_error` | an inference call failed (client's view) | `api_errors` |
-| `tool_result` | a tool ran and returned | `tool_results` |
-| `tool_decision` | the person accepted / rejected a tool use | `tool_decisions` |
-| `assistant_response` | the model answered | — (timeline only) |
-| `session_start`, `session_end` | client started / ended a session | — |
-| `turn` | one agent loop iteration | — (not a prompt) |
-| `stream_event` | one SSE / websocket frame logged | — |
-| `api_retries_exhausted`, `api_refusal`, `compaction`, `subagent_completed`, `skill_activated` | reliability events | `activity/insights` → `reliability` (API only; no page renders it) |
-| `span` | a trace span the operation attribute did not classify | — |
-| `token_usage` (metric) | tokens by `Attrs["type"]` | `reported_*_tokens` |
-| `cost` (metric) | the client's own USD estimate | `reported_cost_usd` |
-| `lines_of_code` (metric) | lines by `Attrs["type"]` added / removed | `lines_added`, `lines_removed` |
-| `commit`, `pull_request` (metric) | counts | `commits`, `pull_requests` |
-| `active_time` (metric) | seconds active | `active_seconds` |
-| `latency` (metric) | a duration distribution | — |
-| `unknown` | name inside a known namespace but unmapped | — (kept; sampled) |
+| `user_prompt` | The person asked something | `prompts` |
+| `api_request` | One inference call by the client | `api_requests` |
+| `api_error` | An inference call failed (client's view) | `api_errors` |
+| `tool_result` | A tool ran and returned | `tool_results` |
+| `tool_decision` | The person accepted or rejected a tool use | `tool_decisions` |
+| `assistant_response`, `session_start`, `session_end`, `turn`, `stream_event`, `span` | Timeline facts | none |
+| `api_retries_exhausted`, `api_refusal`, `compaction`, `subagent_completed`, `skill_activated` | Reliability events | `activity/insights` → `reliability` (API only) |
+| `token_usage` (metric) | Tokens by `Attrs["type"]` | `reported_*_tokens` |
+| `cost` (metric) | The client's own USD estimate | `reported_cost_usd` |
+| `lines_of_code` (metric) | Lines `added` / `removed` | `lines_added`, `lines_removed` |
+| `commit`, `pull_request` (metric) | Counts | `commits`, `pull_requests` |
+| `active_time` (metric) | Seconds active | `active_seconds` |
+| `latency` (metric) | A duration distribution | none |
+| `unknown` | A name in a known namespace without a rule | none (kept and sampled) |
 
-Canonical `Attrs["type"]` values: `input`, `output`, `cache_read`,
-`cache_creation`, `reasoning`, `total`, `added`, `removed`. Client spellings
-(`cacheRead`, `cached_input`, `gen_ai.token.type=input`, …) are folded onto
-these by the adapter's `TokenTypes` table, then by the shared
-`genericTokenTypes` table; an unlisted spelling is kept as sent.
-`clienttelemetry.CanonicalType` applies the same folding at fold time, so rows
-written with a client spelling fold like canonical ones.
+Canonical `Attrs["type"]` values are `input`, `output`, `cache_read`, `cache_creation`, `reasoning`, `total`, `added` and
+`removed`. The adapter's `TokenTypes`, then `genericTokenTypes`, map client spellings onto them; an unlisted one is kept
+as sent.
 
 ### Per-client tables (`adapters.go`)
 
-**claude-code** — namespace `claude_code.`; short names (`event.name`) expand
-to `claude_code.<name>`.
+The name → kind rules are in `adapters.go`. What a reader cannot see there:
 
-| Name | Kind | Type attr |
+| Client | Namespaces | Notes |
 |---|---|---|
-| `claude_code.user_prompt` | user_prompt | |
-| `claude_code.api_request` | api_request | |
-| `claude_code.api_error` | api_error | |
-| `claude_code.tool_result` | tool_result | |
-| `claude_code.tool_decision` | tool_decision | |
-| `claude_code.assistant_response` | assistant_response | |
-| `claude_code.api_retries_exhausted` | api_retries_exhausted | |
-| `claude_code.api_refusal` | api_refusal | |
-| `claude_code.compaction` | compaction | |
-| `claude_code.subagent_completed` | subagent_completed | |
-| `claude_code.skill_activated` | skill_activated | |
-| `claude_code.session.count` | session_start | |
-| `claude_code.lines_of_code.count` | lines_of_code | `type` (added / removed) |
-| `claude_code.pull_request.count` | pull_request | |
-| `claude_code.commit.count` | commit | |
-| `claude_code.cost.usage` | cost | |
-| `claude_code.token.usage` | token_usage | `type` (input, output, cacheRead → cache_read, cacheCreation → cache_creation) |
-| `claude_code.code_edit_tool.decision` | tool_decision (metric; not counted, see fold) | |
-| `claude_code.active_time.total` | active_time | |
+| claude-code | `claude_code.` | Short names expand to `claude_code.<name>`. `claude_code.code_edit_tool.decision` is a metric and is not counted |
+| claude-cowork | `cowork.`, `claude_code.` | The Claude event names under `cowork.`, and the `claude_code.*` metrics |
+| codex-cli, codex-app | `codex.` | Session keys `conversation.id`, `session.id`, `thread.id`, `conversation_id`. See below |
+| copilot | `copilot.`, `copilot_chat.`, `gen_ai.` | Session keys `session.id`, `gen_ai.conversation.id`, `conversation.id`, `copilot.session.id`. Names not yet observed |
+| oh-my-pi | `pi.omp.`, `omp.`, `gen_ai.` | No session identity, so records fold into the launch session. `pi.omp.agent.run.completed` counts as a prompt. Names not yet observed |
+| pi, opencode | `pi.` / `opencode.`, `gen_ai.` | The GenAI table only; OpenCode exports spans |
+| jan-agent | `jan_agent.` | `IgnoreSpanOps`. See below |
 
-**claude-cowork** — namespaces `cowork.`, `claude_code.`; the same eleven
-short event names expand to `cowork.<name>`; the `claude_code.*` metric table
-applies unchanged; Claude token types.
+The shared GenAI table maps `gen_ai.client.token.usage` (type attribute `gen_ai.token.type`),
+`gen_ai.client.operation.duration`, `gen_ai.client.inference.operation.details`, `gen_ai.user.message`,
+`gen_ai.content.prompt`, `gen_ai.assistant.message`, `gen_ai.content.completion`, `gen_ai.choice` and
+`gen_ai.tool.message`.
 
-**codex-cli** and **codex-app** — namespace `codex.`; session keys
-`conversation.id`, `session.id`, `thread.id`, `conversation_id`; token types
-`input`, `cached_input → cache_read`, `cache_write_input → cache_creation`,
-`output`, `reasoning` / `reasoning_output → reasoning`, `total`. Names checked
-against codex-rs `rust-v0.155.0-alpha.9.2` and `rust-v0.160.0`
-(`otel/src/events/session_telemetry.rs`, `otel/src/metrics/names.rs`). Every log
-record carries `conversation.id`; most metrics do not.
+**Codex**:
 
-| Name | Kind |
+- `codex.api_request` and `codex.websocket_request` are `api_error` when the record carries `error.message`, because
+  Codex logs a failed call at INFO.
+- `codex.turn.token_usage` is stored as `token_totals` and never folded: it has no `conversation.id`. Tokens come from the
+  `codex.sse_event` record with `event.kind = response.completed` (`input_token_count`, `output_token_count`,
+  `cached_token_count`, `cache_write_token_count`). Its input includes cache reads, so the adapter subtracts them
+  (`InputIncludesCacheRead`). The counts are folded and not stored as attributes.
+- `codex.turn.cost_microusd` is scaled to USD. `codex.tool.call` is a metric and is not counted.
+
+**Jan Agent** means something different by four kinds:
+
+| Name | Difference |
 |---|---|
-| `codex.conversation_starts` | session_start |
-| `codex.api_request`, `codex.websocket_request` | api_request; **api_error** when the record carries `error.message` (Codex logs a failed call at INFO, so severity never marks it) |
-| `codex.sse_event` | stream_event; the `event.kind = response.completed` record also carries the response's token counts (below) |
-| `codex.user_prompt` | user_prompt |
-| `codex.tool_decision` | tool_decision |
-| `codex.tool_result` | tool_result |
-| `codex.turn.token_usage` | **token_totals** (type attr `token_type`): stored, never folded — the histogram has no `conversation.id`, so folding it would book every turn to a launch-wide pseudo-session |
-| `codex.conversation.turn.count` | turn |
-| `codex.turn.e2e_duration_ms`, `codex.api_request.duration_ms` | latency |
-| `codex.turn.cost_microusd` | cost, scaled by 1e-6 to USD (carries `conversation.id`; the client's own estimate) |
-| `codex.tool.call` | tool_result (metric; not counted) |
+| `jan_agent.api_error` | **Every run-terminating error**, also with no request in flight |
+| `jan_agent.tool_result` | **Includes refused calls** (`decision=reject`); read `Attrs["decision"]` |
+| `jan_agent.tool_decision` | One per tool call, **including config auto-accepts** (`decision_source=config`) |
+| `jan_agent.active_time.total` | **The agent's top-level run time**, not a person's activity |
 
-Codex's per-conversation tokens come from the `response.completed` stream
-event: `input_token_count`, `output_token_count` (strings) and
-`cached_token_count`, `cache_write_token_count` (integers). Its input count
-includes cache reads, so the adapter (`InputIncludesCacheRead`) subtracts them
-and the four classes fold as disjoint `input`, `cache_read`, `cache_creation`
-and `output`, the way Anthropic-style clients report them. The counts ride on
-`Event.Tokens` to the fold only and are never stored as attributes.
+A subagent's records keep the parent's `session.id`, so they fold into the parent session. `jan_agent.api_request`
+carries `execution_id`, so it never matches the `request` tier. The four token types are disjoint. The counters
+`jan_agent.prompt.count`, `.api_request.count`, `.tool.count`, `.compaction.count` and `.telemetry.dropped` repeat log
+events and stay unmapped. The names come from Jan's source, not from observed traffic.
 
-**GenAI semantic conventions** (shared by copilot, oh-my-pi, pi, opencode) —
-namespace `gen_ai.`; token types `input`, `output`, `cache_read`,
-`cached_input → cache_read`, `cache_creation`.
-
-| Name | Kind |
-|---|---|
-| `gen_ai.client.token.usage` | token_usage (type attr `gen_ai.token.type`) |
-| `gen_ai.client.operation.duration` | latency |
-| `gen_ai.client.inference.operation.details` | api_request |
-| `gen_ai.user.message`, `gen_ai.content.prompt` | user_prompt |
-| `gen_ai.assistant.message`, `gen_ai.content.completion`, `gen_ai.choice` | assistant_response |
-| `gen_ai.tool.message` | tool_result |
-
-**copilot** — namespaces `copilot.`, `copilot_chat.`, `gen_ai.`; session keys
-`session.id`, `gen_ai.conversation.id`, `conversation.id`, `copilot.session.id`.
-
-| Name | Kind |
-|---|---|
-| `copilot_chat.session.start`, `copilot.session.start` | session_start |
-| `copilot_chat.session.end`, `copilot.session.end` | session_end |
-| `copilot_chat.user_prompt`, `copilot.user_prompt` | user_prompt |
-| `copilot_chat.turn.start`, `copilot_chat.turn.end` | turn |
-| `copilot.api_request` | api_request |
-| `copilot.tool_result` | tool_result |
-
-**oh-my-pi** — namespaces `pi.omp.`, `omp.`, `gen_ai.`. OMP reports no session
-identity, so its records fold into the launch session. A completed run is one
-ask handled, which Insights counts as a prompt.
-
-| Name | Kind |
-|---|---|
-| `pi.omp.agent.run.started` | turn |
-| `pi.omp.agent.run.completed` | user_prompt |
-| `pi.omp.agent.run.failed` | api_error |
-| `pi.omp.llm.request.completed` | api_request |
-| `pi.omp.llm.request.failed` | api_error |
-| `pi.omp.tool.call.completed`, `pi.omp.tool.call.failed` | tool_result |
-| `pi.omp.session.started` | session_start |
-| `pi.omp.session.ended` | session_end |
-
-**pi** — namespaces `pi.`, `gen_ai.`; the GenAI table only.
-**opencode** — namespaces `opencode.`, `gen_ai.`; the GenAI table only
-(OpenCode exports spans, classified by operation below).
-
-**jan-agent** — namespace `jan_agent.` (janhq/jan
-`src-tauri/src/core/agent/otel`); `IgnoreSpanOps`; default session keys; token
-types `input`, `output`, `cache_read`, `cache_write → cache_creation`. Every log
-record carries its full name three times (OTLP `event_name`, the `event.name`
-attribute and the body), so the first candidate always classifies, plus
-`session.id` and `prompt.id`. A subagent's records add `agent.run_id` and
-`subagent.name` and keep the **parent's** `session.id` (Jan passes the parent's
-session to the child run), so they fold into the parent session. Every metric
-is a monotonic sum whose points carry `session.id`, `model`, `provider` and,
-for tokens, `type`. The names and shapes are read from Jan's source and its
-encoder, not yet observed on a live band; confirm them in
-`telemetry_vocabulary_samples` once Jan traffic arrives.
-
-| Name | Kind | Jan semantics |
-|---|---|---|
-| `jan_agent.user_prompt` | user_prompt | one per top-level run started with a prompt (a subagent run emits none); `prompt` attribute only under `OTEL_LOG_USER_PROMPTS` |
-| `jan_agent.api_request` | api_request | one per completed inference call, main run or subagent; carries `execution_id`, not a response request id, so it never matches the `request` tier |
-| `jan_agent.api_error` | api_error | **every run-terminating error**, including runs with no request in flight |
-| `jan_agent.tool_result` | tool_result | **includes refused calls** (`decision=reject`, ERROR severity when the result is an error); read `Attrs["decision"]` to separate them |
-| `jan_agent.tool_decision` | tool_decision | one per tool call after it finished, **including config auto-accepts** (`decision_source=config`), not only a person's choice |
-| `jan_agent.compaction` | compaction | |
-| `jan_agent.subagent_result` | subagent_completed | |
-| `jan_agent.session.count` | session_start | |
-| `jan_agent.token.usage` | token_usage | `type`: disjoint `input` (prompt minus cache), `output`, `cache_read`, `cache_write` (Anthropic-style, so the four add up) |
-| `jan_agent.cost.usage` | cost | Jan's estimate from its model catalog's prices; absent when the catalog has none |
-| `jan_agent.active_time.total` | active_time | **the agent's top-level run wall time**, not seconds a person was active |
-| `jan_agent.turn.count` | turn | |
-
-Jan's other counters (`jan_agent.prompt.count`, `.api_request.count`,
-`.tool.count`, `.compaction.count`, `.telemetry.dropped`) restate its log
-events and stay unmapped: sampled as `unknown`, never folded. Metrics fold only
-under delta temporality and with `session.id` on every point (Jan capability
-`otlp-delta`); the launcher exports metrics only
-when the probe reports it.
-
-**Spans** (any client): `SpanKind(gen_ai.operation.name)` — `chat`,
-`generate_content`, `text_completion`, `embeddings` → api_request;
-`execute_tool` → tool_result; `invoke_agent`, `invoke_workflow`, `plan` → turn;
-anything else → span. The stored name is always `span`. An adapter with
-`IgnoreSpanOps` (only `jan-agent`) gets `span` for every span whatever its
-operation: its log events already count that work, so a hand-run Jan with
-traces on cannot double count prompts, requests or tools. The span's
-`operation` is still stored, so the Tools panel's `reported_tool_executions`
-(which reads `operation`, not the kind) does count its `execute_tool` spans:
-a per-signal count, not a session double count.
+**Spans** (any client): `SpanKind(gen_ai.operation.name)` maps `chat`, `generate_content`, `text_completion` and
+`embeddings` to api_request; `execute_tool` to tool_result; `invoke_agent`, `invoke_workflow` and `plan` to turn;
+anything else to span. With `IgnoreSpanOps` every span is `span`, because the log events already count the work. The
+Tools panel's `reported_tool_executions` reads the stored `operation`, so it does count those `execute_tool` spans.
 
 ### Name resolution and the `other` rule
 
-Logs are classified from three candidates in order: the OTLP event name, the
-`event.name` attribute, the body string (a body is consulted only as a name,
-never stored). Metrics use the metric name. For each candidate: exact rule in
-the client table or the union → that kind; a short name in the client's `Short`
-table, then the union's → its full name; a name inside any registered
-namespace → kept verbatim with kind `unknown`; otherwise the next candidate.
-Nothing recognised → name `other`, kind `unknown`. `other`/unknown records are
-**kept** (with no body and no unlisted attribute) so partial-success counts and
-replay identity stay exact; they contribute nothing to any counter.
+A log is classified from the OTLP event name, then the `event.name` attribute, then the body (as a name only, never
+stored). A metric uses its name. Each candidate is tried as an exact rule, a short name, then a known namespace (kept
+with kind `unknown`). If none is recognised, the record is kept as name `other`, kind `unknown`, with no body and no
+unlisted attribute, and counts for nothing.
 
 ### Session identity chain (`Adapter.SessionID`)
 
-For the record's attributes, then the resource's, each key of the adapter's
-`SessionKeys` (default: `session.id`, `conversation.id`,
-`gen_ai.conversation.id`, `thread.id`, `session_id`, `conversation_id`), first
-label-shaped value ≤ 64 wins. Else, when the export carried a launch id,
-`launch:<launch id>`. Else the resource's `service.instance.id`. Else empty
-(the event is stored but folds into no session).
+1. The adapter's `SessionKeys` on the record, then on the resource (default `session.id`, `conversation.id`,
+   `gen_ai.conversation.id`, `thread.id`, `session_id`, `conversation_id`): the first label-shaped value ≤ 64.
+2. `launch:<launch id>`, when the export carried one.
+3. The resource's `service.instance.id`.
+4. Empty: the event is stored and folds into no session.
 
-The launch id of an event: the `X-Tokevo-Launch-Id` request header, else the
-`tokevo.launch.id` (or `tokevo.launch_id`) attribute on the record, then on
-the resource; ≤ 64, label shape.
+An event's launch id is the `X-Tokevo-Launch-Id` header, else `tokevo.launch.id` (or `tokevo.launch_id`) on the record,
+then the resource.
 
-Other references read from record attributes, first present wins:
-
-| Field | Keys | Bound |
+| Field | Keys, first present wins | Bound |
 |---|---|---|
 | `request_ref` | `request_id`, `request.id`, `api_request.request_id`, `gen_ai.response.id`, `response.id`, `response_id`, `http.response.header.request-id`, `x-request-id` | 128 |
 | `prompt_id` | `prompt.id`, `prompt_id`, `turn.id`, `codex.turn.id`, `gen_ai.turn.id` | 128 |
 
 ### Prompt text (content capture)
 
-Only a `user_prompt`-kind record carries prompt text, on `Event.PromptText`,
-which is excluded from every JSON shape and never written to
-`client_telemetry_events`. Sources, in order: the `prompt` attribute
-(Claude Code, Cowork, Codex, Jan Agent), `gen_ai.input.messages` (Copilot GenAI capture:
-the text parts of the **last** `role: user` message, joined with newlines;
-the older `{role, content}` string shape is accepted too), `gen_ai.prompt`.
-Trimmed and cut to `MaxPromptLength` = 16 384 bytes on a rune boundary. The
-ingest service blanks it unless the organization's `insights_prompt_summaries`
-switch is on at that moment.
+Only a `user_prompt` record carries prompt text, on `Event.PromptText`, which never reaches JSON or
+`client_telemetry_events`. It comes from `prompt`, else the last user message in `gen_ai.input.messages`, else
+`gen_ai.prompt`, cut to `MaxPromptLength` = 16 384 bytes. Ingest blanks it unless the organization's
+`insights_prompt_summaries` switch is on at that moment.
 
-**Request prompts.** A session with a derived conversation id has
-no telemetry to carry prompts. For an organization with
-`insights_prompt_summaries` on (read through a one-minute cache; a failed read is
-OFF), `passthrough.Forward` hands `requestprompthook.Observe` the
-guardrail-protected body after screening. It keeps the conversation's first
-user message and the newest message when it is a person's turn (a user message
-with text and no tool result), only for a person's own API key: an assigned
-agent key or any non-key principal stages nothing. Turns are staged in
-`request_prompt_captures` keyed by `EventID(session row, position, text)`, off
-the request path: a replica remembers the event ids it already wrote (two
-generations of 65 536), so the opening turn every request resends takes no
-write slot; at most 32 writes are in flight and beyond that a prompt is
-dropped until a later request carries it again. Each summariser sweep first
-adopts staged rows whose session row the reconciler has built into
-`client_prompt_captures` (`AdoptRequestPrompts`), marks them adopted and blanks
-their text, so the text lives exactly as long as the capture. A staged prompt
-sent while a telemetry session of the same owner and key was open (the window
-rule above) is retired the same way without becoming a capture: its request
-window-joins that session, which summarises the work from its own export. The text-free row
-is the replay ledger: the same turn resent on later requests is never
-summarised twice. Unadopted text is swept after
-`TOKEVO_INSIGHTS_SUMMARY_CAPTURE_RETENTION` (72 h); a ledger row goes once its
-session row has.
+**Request prompts.** A session with a derived id has no telemetry prompts. With `insights_prompt_summaries` on (one-minute
+cache; a failed read is OFF), `passthrough.Forward` gives `requestprompthook.Observe` the guardrail-protected body:
+
+- It keeps the conversation's first user message and the newest human turn, for a person's own API key only. An
+  assigned agent key stages nothing.
+- Turns are staged in `request_prompt_captures`, off the request path, with at most 32 writes in flight. A dropped
+  prompt is staged when a later request carries it again.
+- Each summariser sweep moves staged rows whose session exists into `client_prompt_captures` (`AdoptRequestPrompts`) and
+  blanks the staged text. A prompt sent while a telemetry session of the same owner and key was open is retired without
+  a capture, because that session's own export covers it.
+- The text-free row stays as the replay ledger until its session row goes, so a resent turn is never summarised twice.
+  Unadopted text is deleted after `TOKEVO_INSIGHTS_SUMMARY_CAPTURE_RETENTION` (72 h).
 
 ### Allowlisted attributes
 
-`AllowedAttributes` keeps only: `start_type`, `terminal.type` → `terminal_type`,
-`app.entrypoint` → `entrypoint`, `app.version` / `service.version` → `app_version`
-(Cowork sends no `app.version`; its resource `service.version` is the Claude
-Desktop build),
-`vcs.repository.name` → `repository`, `type` / `token_type` /
-`gen_ai.token.type` → `type`, `tool_name` / `gen_ai.tool.name` → `tool_name`,
-`decision` (32 characters: Codex sends `approved_for_session`). Each value must
-pass the label shape and its per-key bound; the
-record's attributes take precedence over the resource's; when a rule names a
-type attribute the adapter rewrites `Attrs["type"]` onto the canonical class.
+`AllowedAttributes` keeps only `start_type`, `terminal.type` → `terminal_type`, `app.entrypoint` → `entrypoint`,
+`app.version` / `service.version` → `app_version`, `vcs.repository.name` → `repository`, `type` / `token_type` /
+`gen_ai.token.type` → `type`, `tool_name` / `gen_ai.tool.name` → `tool_name`, and `decision` (32 characters). Each value
+must pass the label shape and its bound. The record wins over the resource.
 
 ### Metrics: delta only, histogram sum
 
-`Numeric` is the point's value for gauges and sums; for histograms and
-exponential histograms it is the point's **sum** (nil when the SDK recorded
-none). `Delta` is true only for `AGGREGATION_TEMPORALITY_DELTA`. The fold adds a
-metric point only when `Numeric != nil && Delta && Numeric >= 0`: a cumulative
-export re-states its running total on every flush and would double count. The
-launchers set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` for
-every SDK that exports metrics.
+`Numeric` is the point's value, or a histogram's **sum**. The fold adds a point only when it is delta
+(`AGGREGATION_TEMPORALITY_DELTA`) and not negative: a cumulative export repeats its running total and would count twice.
+The launchers set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta`.
 
 ### Vocabulary sampler
 
-`ParseExport` collects the distinct `(client, signal, name, kind)` of each
-export (≤ 64 per export) and the ingest service records them best-effort
-(`SampleRecorder`) into `telemetry_vocabulary_samples`, bounded to
-`MaxSamplesPerClientSignal` = 64 names per (client, signal): a new name is
-admitted only under the bound, a known one bumps `seen` and `last_seen_at`.
-Names only, never values; a sampler failure never fails an export. This is
-where to look for what a client actually sends before adding a rule.
+Ingest records the distinct `(client, signal, name, kind)` of each export in `telemetry_vocabulary_samples`, at most
+`MaxSamplesPerClientSignal` = 64 names per client and signal. Names only, never values, and a failure never fails an
+export. Look there for what a client really sends before you add a rule.
 
 ## The session fold (`clientsessions.Fold`)
 
-Runs at ingest, in the same transaction as the event insert, over the rows the
-insert **actually stored** (`ON CONFLICT DO NOTHING RETURNING id`), so a
-replay folds nothing. Events with an empty `session_id` contribute nothing.
-Row identity: `RowID = hex(sha256("<org id>|<user id>|<session id>"))`. An event
-without `Kind` (an old row) is classified from its name on the way
-through (`clienttelemetry.KindOf`).
+Runs at ingest, in the transaction that inserts the events, over the rows the insert **actually stored**, so a replay
+folds nothing. Events with an empty `session_id` count for nothing. The row id is
+`RowID = hex(sha256("<org id>|<user id>|<session id>"))`.
 
 | Column | Formula |
 |---|---|
-| `started_at` / `last_seen_at` | min / max `occurred_at` (upsert: `LEAST` / `GREATEST`) |
-| `client_name` | first event's client; an `unknown` row takes a later known label |
-| `launch_id` | first non-empty event launch id (fill once; upsert `COALESCE(existing, new)`) |
-| `start_type`, `terminal_type`, `entrypoint`, `app_version`, `repository` | first non-empty allowlisted attribute (fill once) |
-| `models` | union of non-empty `model` (sorted, deduplicated) |
-| `events` | count of folded events, all signals |
-| `prompts` | count of kind `user_prompt` on signals `logs` and `traces` |
-| `api_requests` | count of kind `api_request` on logs and traces (a `chat` span counts like a log event) |
-| `api_errors` | count of kind `api_error` |
-| `tool_results` | count of kind `tool_result` (incl. `execute_tool` spans) |
-| `tool_decisions` | count of kind `tool_decision` |
-| `lines_added` / `lines_removed` | Σ delta `lines_of_code` points with canonical type `added` / `removed`, rounded to integer |
+| `started_at` / `last_seen_at` | min / max `occurred_at` |
+| `client_name` | First event's client; an `unknown` row takes a later known label |
+| `launch_id`, `start_type`, `terminal_type`, `entrypoint`, `app_version`, `repository` | First non-empty value, filled once |
+| `models` | Union of non-empty `model` |
+| `events` | Count of folded events, all signals |
+| `prompts`, `api_requests`, `api_errors`, `tool_results`, `tool_decisions` | Count of kind `user_prompt`, `api_request`, `api_error`, `tool_result`, `tool_decision`, on `logs` and `traces` only |
+| `lines_added` / `lines_removed` | Σ delta `lines_of_code` points by type, rounded |
 | `commits` / `pull_requests` | Σ delta `commit` / `pull_request` points |
-| `reported_input_tokens` … `reported_cache_creation_tokens` | Σ delta `token_usage` points by canonical type `input`, `output`, `cache_read`, `cache_creation` (`reasoning` and `total` are ignored), plus the per-response counts a log record carries in `Event.Tokens` (Codex `response.completed`); `token_totals` points never fold |
-| `reported_cost_usd` | Σ delta `cost` points (float, not rounded) |
+| `reported_input_tokens`, `reported_output_tokens`, `reported_cache_read_tokens`, `reported_cache_creation_tokens` | Σ delta `token_usage` points by type (`reasoning` and `total` are ignored), plus counts a log record carries in `Event.Tokens` |
+| `reported_cost_usd` | Σ delta `cost` points, not rounded |
 | `active_seconds` | Σ delta `active_time` points |
 
-Metric points of an event kind (`claude_code.code_edit_tool.decision`,
-the `codex.api_request` counter, `codex.tool.call`) are **not** counted: only log and
-trace records feed the event counters, so a client that emits both an event
-and a counter for the same fact is counted once.
+Metric points never feed the event counters, so a client that sends an event and a counter for one fact is counted once.
 
-`source` transitions: a row the fold creates is `otel`; a row the reconciler
-created (`api`) that later receives telemetry under the same session id becomes
-`mixed` (upsert `CASE WHEN source = 'api' THEN 'mixed'`); the reconciler turns
-`otel` into `mixed` when it links requests to it, and `mixed` back to `otel`
-when the last link disappears. The telemetry fold never touches `metered_*`.
+`source` is `otel` for a row the fold creates and `api` for one the reconciler creates. It becomes `mixed` when the other
+side arrives, and returns to `otel` when the last link disappears.
 
 ## The reconciler (`insights-link` job, `domain/insightlink`)
 
-Runs every `TOKEVO_INSIGHTS_LINK_INTERVAL` (2 m) on every core replica. A
-tick is single-owner: it first takes `pg_try_advisory_lock` on a key derived
-from `current_schema()` (`insightlinkrepo.Exclusive`), never waiting; a replica
-that finds it held skips the tick (`Stats.Skipped`). The lock is a session lock
-on one pinned pool connection, and the whole tick runs on that connection; it is
-released on the same session when the tick returns (error and panic included),
-and the connection is discarded if the release cannot be confirmed. It excludes
-overlapping ticks only: replicas on different phases still each tick once per
-interval, and a tick right after another finds nothing new and nothing stale.
-A panic inside the tick is recovered and returned as the tick's error, so the
-lock is released and the loop keeps running. One tick, in order:
+Runs every `TOKEVO_INSIGHTS_LINK_INTERVAL` on every core replica. A tick takes `pg_try_advisory_lock`
+(`insightlinkrepo.Exclusive`) and is skipped when another replica holds it. A panic is returned as the tick's error. One
+tick, in order:
 
-1. **Backfill / new rows.** Up to `MaxPasses` = 20 passes of `Batch` = 5000
-   rows: `token_usage` rows with `created_at ≥ now − 93 d`, no
-   `session_usage_links` row yet, `organization_id` not null, numeric
-   `user_id`, `source IN ('proxy','passthrough','image')`, and an organization
-   with the `insights` feature on; oldest first. Each pass resolves and applies;
-   a short pass ends the loop. Unless a full scan is due, the passes read only
-   ids above the scan floor (below), so a quiet tick reads a few index entries
-   instead of anti-joining the 93-day window.
-2. **Re-evaluation.** Up to 5000 links whose `usage_created_at ≥ now −
-   TOKEVO_INSIGHTS_LINK_LOOKBACK` (48 h) and `linked_at < now − interval`, whose
-   tier is `none` or `window` **or** whose target session is `source = 'api'`,
-   for organizations with the `insights` feature on (the same opt-in as step 1:
-   an organization that switches Insights off keeps its links as they are until
-   the sweep ages them out); oldest decision first. Their prior session id and
-   tier are remembered so both old and new targets are rolled up, and a
-   decision that stands (same tier, same target) is not rewritten: only its
-   `linked_at` is refreshed, so the rotation advances.
-3. **Sweep.** `DELETE FROM session_usage_links WHERE usage_created_at < now − 93 d`, then the rollup below runs for every session the deleted rows pointed at, so a session whose evidence aged out reads as having none (and a request-derived row left with nothing is deleted) rather than keeping its last figures.
+1. **New rows.** Up to `MaxPasses` = 20 passes of `Batch` = 5000 `token_usage` rows, oldest first: created in the last 93
+   days, not linked, with an organization that has the `insights` feature on, a numeric `user_id` and
+   `source IN ('proxy','passthrough','image')`.
+2. **Re-evaluation.** Up to 5000 links younger than `TOKEVO_INSIGHTS_LINK_LOOKBACK`, not decided within the last interval,
+   whose tier is `none` or `window` or whose session is `source = 'api'`. Both the old and new targets are rolled up. An
+   organization that switches Insights off keeps its links until the sweep.
+3. **Sweep.** Links older than 93 days are deleted and the sessions they pointed at are rolled up again.
 
 ### Scan cursor
 
-`insights_link_cursor` (one row per schema) records how far step 1 got. It is
-a cache of work already done: deleting it only makes the next tick a full scan.
-Before step 1, one statement reads the cursor, the database clock, `max(id)` of
-`token_usage` (one backward probe of each partition's primary key) and an MD5
-fingerprint of the opted-in organization ids.
+`insights_link_cursor` (one row per schema) records how far step 1 got. It is a cache: deleting it only causes a full
+scan.
 
-- **Full or incremental.** Step 1 reads every id (a full scan) when there is no
-  cursor, the opt-in fingerprint differs from the one stored by the last full
-  scan, `max(id)` is below the stored floor (the table was restored or
-  truncated), or the last full scan started at least 30 minutes ago
-  (`insightlink.DefaultFullRescan`). Otherwise it adds `tu.id > scan_floor`,
-  which each partition's primary key `(id, created_at)` serves.
-- **Advance.** The cursor is saved only when step 1 drained (its last pass came
-  back short). A tick that stops on the 20-pass budget leaves it unchanged, and
-  the next tick resumes in the same mode from the same floor. A full scan stores
-  the fingerprint and its start time. The `max(id)` read before the scan becomes
-  the *pending* floor, and becomes the floor at the first drained scan that
-  starts at least 10 minutes later (`DefaultCommitSlack`, measured on the
-  database clock). A tick that moves nothing writes nothing.
-- **Why the slack.** `token_usage` ids are drawn before their transaction
-  commits, so a lower id can become visible after a higher one. The scan that
-  promotes a pending floor read every id above the old floor at least the slack
-  after that ceiling was observed. A row at or below the floor that it did not
-  see was inserted by a transaction that was already open, and stayed open
-  longer than the slack.
-- **What the floor cannot vouch for** is read by the periodic full rescan,
-  never lost. That covers an insert transaction open longer than the slack, and
-  a link deleted after its row was examined (the `client_sessions` ON DELETE
-  CASCADE). A backdated row (new id, old `created_at`) is above the floor and is
-  read by the next incremental tick. An organization switching Insights on or
-  off changes the fingerprint, so its whole window is backfilled on the next
-  tick.
+- **Full or incremental.** Step 1 scans every id when there is no cursor, the set of opted-in organizations changed,
+  `max(id)` is below the floor (the table was restored or truncated), or the last full scan started 30 minutes ago
+  (`insightlink.DefaultFullRescan`). Otherwise it reads only `tu.id > scan_floor`.
+- **Advance.** The cursor is saved only when the scan drained. The observed `max(id)` becomes a *pending* floor, and the
+  floor at the first drained scan at least 10 minutes later (`DefaultCommitSlack`).
+- **Why the slack.** Ids are drawn before their transaction commits, so a lower id can appear after a higher one. The
+  periodic full scan catches a transaction open longer than the slack, and a link deleted after its row was read.
 
-Step 2 is bounded by the 48-hour lookback, not by
-the cursor. `BenchmarkP5LinkRunOnceProfile` measures each phase (`cold`,
-`steady` right after a cold tick, `quiet` with the floor promoted, `rescan`,
-`reevaluate`). The `TestP5LinkCursor*Postgres` tests prove the no-miss cases
-with a real open transaction.
+`BenchmarkP5LinkRunOnceProfile` measures each phase; the `TestP5LinkCursor*Postgres` tests prove that no row is missed.
 
 ### Tiers (`Service.Resolve`), strongest first
 
 | Tier | Rule |
 |---|---|
-| `request` | A `client_telemetry_events` row of the **same organization and user** with `session_id` set and `request_ref IN (upstream_request_id, request_id)` (non-empty), `occurred_at` within ±2 h (`RequestRefWindow`) of the request's `created_at`, earliest first; the target is `RowID(org, user, e.session_id)` and must exist in `client_sessions`. |
-| `session` | The request carries `client_session_id` (the client's own; a derived `conv:` id is resolved after the `window` tier's telemetry lookup, see above). Target `RowID(org, user, client_session_id)`. If the row exists with source `otel` or `mixed` it is used as is; if it exists with source `api`, or does not exist, a request-derived row with `session_id = client_session_id` is upserted/extended and linked. |
-| `launch` | The request carries `launch_id`. First a telemetry session (`source <> 'api'`) of the same **organization and user** with the same `launch_id`, preferring one whose `[started_at − 2 min, last_seen_at + 2 min]` holds `created_at`, then the one with the nearest `started_at`. Otherwise the request-derived row `session_id = "launch:" + launch_id` (the same name the telemetry side uses when a client reports no session id, so both sides meet on one row). |
-| `window` | The request carries an `api_key_id`. The most recently started telemetry session (`source <> 'api'`) of the same **organization, user and key** with `started_at ≤ created_at < last_seen_at + 2 min` (`AttributionSlack`). Otherwise, **only when `client_name` is known** (not empty / `unknown`), gap sessionization below; an unlabelled SDK or script is usage, not a session. |
-| `none` | Everything else: a link row with no target, so the row is not re-scanned as unlinked. |
+| `request` | A telemetry event of the **same organization and user** with a `session_id` whose `request_ref` is the row's `upstream_request_id` or `request_id`, within ±2 h (`RequestRefWindow`), earliest first |
+| `session` | The request carries `client_session_id` (a derived `conv:` id waits for the `window` lookup). An existing `otel` or `mixed` session is used as is; otherwise a request-derived row is created or extended |
+| `launch` | The request carries `launch_id`. A telemetry session of the same **organization and user** with that launch id, preferring one whose window (±2 min) holds the request, then the nearest start. Otherwise the request-derived row `launch:<launch id>`, the name the telemetry side also uses |
+| `window` | The request carries an `api_key_id`. The latest telemetry session of the same **organization, user and key** with `started_at ≤ created_at < last_seen_at + 2 min` (`AttributionSlack`). Otherwise gap sessions, **only when `client_name` is known** |
+| `none` | Everything else: a link row with no target, so the row is not read again |
 
-**Gap sessionization** (`Sessionize`): requests of one owner (org, user, key)
-in time order; a request within `TOKEVO_INSIGHTS_API_SESSION_GAP` (30 m) of an
-existing gap session's `[started_at − gap, last_seen_at + gap]` continues it
-(the one with the latest `last_seen_at` when several qualify), otherwise a new
-session starts. Existing candidates are the owner's `source = 'api'` rows with
-`session_id LIKE 'api:%'` last seen since the earliest leftover minus the gap.
-The id is stable: `"api:" + first 24 hex of sha256("<org>|<user>|<key>|<first
-request unix seconds>")`, so the same requests always name the same session.
+**Gap sessions** (`Sessionize`): requests of one organization, user and key in time order. A request within
+`TOKEVO_INSIGHTS_API_SESSION_GAP` of an existing gap session continues it; otherwise a new one starts. The id is
+`"api:" + first 24 hex of sha256("<org>|<user>|<key>|<first request unix seconds>")`.
 
-Request-derived rows of one pass are upserted in one statement. An existing
-gap session is sent only when the pass widened its window or added a model,
-client name, launch id, key or team; the upsert's `DO UPDATE … WHERE` skips any
-row it would leave unchanged, so re-evaluating requests a session already holds
-writes nothing.
-
-Request-derived rows carry `client_name` (from the request, `unknown` if
-absent), `api_key_id`, `team_id`, `launch_id`, the union of `model`s, and a
-window equal to min/max `created_at` of their requests (upsert widens, never
-narrows). They have no telemetry counters (`prompts`, `active_seconds`, … stay
-0). One built for a derived conversation id can be summarised from request
-prompts (above). A request-derived session with no summary and no captured or
-staged prompt has no prompt source, and its summary read answers
-404 `summary_no_prompts` instead of `summary_pending`; a session with telemetry
-always reads as pending, because its prompts can arrive with a later export.
+Request-derived rows carry `client_name`, `api_key_id`, `team_id`, `launch_id`, the union of models and a window that only
+widens. Their telemetry counters stay 0. One with no summary and no captured or staged prompt answers its summary read
+with 404 `summary_no_prompts`; a session with telemetry answers `summary_pending`.
 
 ### Rollup (`insightlinkrepo.Apply`, one transaction)
 
-For every touched session (new targets and prior targets) the figures below
-are recomputed from the ledger; the row is written only when one of them, the
-link quality or the source differs from what it holds (so `linked_at` is the
-time the rollup last changed):
+Recomputed for every touched session from its linked `token_usage` rows, and written only when something changed:
 
-| Column | Formula over `session_usage_links l JOIN token_usage tu ON tu.id = l.token_usage_id AND tu.created_at = l.usage_created_at` |
+| Column | Formula |
 |---|---|
 | `metered_requests` | `COUNT(*)` |
-| `metered_input_tokens` | `SUM(tu.prompt_tokens)` |
-| `metered_output_tokens` | `SUM(tu.completion_tokens)` |
-| `metered_cache_read_tokens` | `SUM(tu.cache_read_tokens)` |
-| `metered_cache_creation_tokens` | `SUM(tu.cache_creation_tokens)` |
-| `metered_total_tokens` | `SUM(tu.total_tokens)` |
-| `metered_cost_usd` | `SUM(tu.estimated_cost_usd)` |
-| `link_quality` | best tier: `MIN(rank)` with request = 1, session = 2, launch = 3, window = 4, none = 5 |
-| `source` | `otel → mixed` when the session has links |
+| `metered_input_tokens`, `metered_output_tokens` | `SUM(prompt_tokens)`, `SUM(completion_tokens)` |
+| `metered_cache_read_tokens`, `metered_cache_creation_tokens`, `metered_total_tokens` | `SUM` of `cache_read_tokens`, `cache_creation_tokens`, `total_tokens` |
+| `metered_cost_usd` | `SUM(estimated_cost_usd)` |
+| `link_quality` | The best tier: request, session, launch, window, none |
 | `linked_at` | `now()`, when the row is written |
 
-A touched session left with no links is reset to zeros, `link_quality =
-'none'`, and `mixed → otel`; a `source = 'api'` row with no links is deleted.
+A session left with no links goes back to zeros and `link_quality = 'none'`; a `source = 'api'` row with no links is
+deleted.
 
-The **overlap flag** is computed at read time (`Attribute`, `Members`) for
-`link_quality = 'window'` sessions with a key only: another non-`api` session
-of the same organization, user and key whose `[started_at, last_seen_at]` overlaps this
-session's window widened by 2 min on both ends. It marks the share as an upper
-bound; it is never applied to request-, session- or launch-tier links.
+The **overlap flag** is computed at read time for `link_quality = 'window'` sessions with a key: another non-`api` session
+of the same organization, user and key overlaps this one (±2 min). It marks the figure as an upper bound.
 
 ## Token semantics caveat
 
-The four `token_usage` classes are recorded as the provider reported them.
-Under Anthropic's schema they are **disjoint**: `prompt_tokens` excludes cache
-reads and cache writes. Under the OpenAI schema `cached_tokens` is a **subset**
-of `prompt_tokens`. `total_tokens` is `prompt + completion + cache_read +
-cache_creation` for a consistent report (`PassthroughUsage.TotalTokens`), or
-`prompt + completion + cache_creation` (each clamped at zero) when the report
-contradicts itself (`LimitTokens`). Consequently `metered_input_tokens` and
-`reported_input_tokens` are comparable request-for-request on the Anthropic
-path and differ by the cached share on OpenAI-style paths; compare per provider,
-never across.
+Under Anthropic's schema the four token classes are **disjoint**; under OpenAI's, `cached_tokens` is a **subset** of
+`prompt_tokens`. `total_tokens` is the sum of all four for a consistent report, or `prompt + completion + cache_creation`
+when the report contradicts itself (`LimitTokens`). So `metered_input_tokens` and `reported_input_tokens` match on the
+Anthropic path and differ by the cached share on OpenAI-style paths. Compare per provider, never across.
 
 ## Where each UI number comes from
 
 | Figure | Source and rule |
 |---|---|
-| Sessions page cost cell | `metered_cost_usd` tagged `metered` (request / session / launch), `window`, or `window*` when overlapping; when `link_quality = 'none'` the client figure `reported_cost_usd` tagged `client-reported`. `attribution.method` = `link_quality`, `attribution.requests` = `metered_requests`, `attribution.tokens` = `metered_total_tokens`, `attribution.usage_cost_usd` = `metered_cost_usd`. Sort `cost` orders by `metered_cost_usd` then `reported_cost_usd`. |
+| Sessions page cost | `metered_cost_usd` tagged `metered` (request, session, launch), `window`, or `window*` when overlapping. With `link_quality = 'none'`, `reported_cost_usd` tagged `client-reported`. `attribution.method`, `.requests`, `.tokens` and `.usage_cost_usd` are the link quality and the metered figures |
 | `request-derived` badge | `source = 'api'` |
-| KPI **Metered cost** (`attributed_cost_usd`) | `SUM(metered_cost_usd)` over sessions overlapping the window (`last_seen_at ≥ start AND started_at < end`); hint `reported_cost_usd` = `SUM(reported_cost_usd)`; `previous` = the same over the window of equal length before, only when that window starts inside retention |
-| Sessions, prompts, API calls, errors, lines, commits, PRs, active time | `COUNT(*)` and `SUM(column)` over the same session set |
-| `reported_tokens` | `SUM(reported_*_tokens)` |
-| People table cost | per member `SUM(metered_cost_usd)`; `attribution_overlapping` when any of the member's window-quality sessions overlapped (rule above) |
-| People table active vs wall | `SUM(active_seconds)` vs `SUM(LEAST(last_seen_at, end) − GREATEST(started_at, start))` in seconds |
-| People sparkline / **series** active seconds | each session's `active_seconds` apportioned over local days by `secs / total`, where `secs` is the seconds of the clipped, tz-shifted span falling on the day and `total = GREATEST(1, span seconds)` |
-| **series** sessions and prompts per day | counted on the session's **start** day (`started_at` shifted by `tz_offset`) |
-| By-team | per team: distinct members, sessions, `SUM(active_seconds)`, `SUM(prompts)`, `SUM(metered_cost_usd)` |
-| Session detail ledgers | **Metered by the gateway**: the six `metered_*` figures plus `metered_cost_usd`; **Client-reported**: the four `reported_*_tokens` and `reported_cost_usd` |
-| Timeline buckets | per minute over the session's own events: `prompts`, `api_requests`, `api_errors`, `tool_results` by kind on logs and traces, `events` = all; an old row with `kind = 'unknown'` matches by its name tail (`name LIKE '%.<kind>'`) |
-| Insights by model / by tool | events of the sessions in scope, joined through the session row: `api_request`-kind events grouped by `model`; `tool_result`-kind events grouped by `attrs->>'tool_name'`; top 12 |
-| Insights reliability (API only) | counts by kind (`api_error`, `api_retries_exhausted`, `api_refusal`, `compaction`, `subagent_completed`, `skill_activated`), with the name-tail fallback for old rows |
-| Length / prompts distributions (API only) | sessions bucketed by `active_seconds` and `prompts` on the fixed edges in `clientsessions.LengthBuckets` / `PromptBuckets` |
-| Heat maps | each session's span, clipped to the window and shifted by `tz_offset`, cut into hour slots; a cell's `active_minutes` is the overlap in minutes, `sessions` the distinct sessions touching it |
+| KPI **Metered cost** (`attributed_cost_usd`) | `SUM(metered_cost_usd)` over sessions overlapping the window (`last_seen_at ≥ start AND started_at < end`). `previous` is the window of equal length before, only inside retention |
+| Sessions, prompts, API calls, errors, lines, commits, PRs, active time, `reported_tokens` | `COUNT(*)` and `SUM(column)` over the same sessions |
+| People table cost | Per member `SUM(metered_cost_usd)`; `attribution_overlapping` when a window-quality session overlapped |
+| People table active vs wall | `SUM(active_seconds)` vs the seconds of each session inside the window |
+| People sparkline / **series** active seconds | Each session's `active_seconds` spread over local days in proportion to its time on each day |
+| **series** sessions and prompts per day | Counted on the session's **start** day, shifted by `tz_offset` |
+| By-team | Distinct members, sessions, `active_seconds`, `prompts` and `metered_cost_usd` per team |
+| Session detail | **Metered by the gateway**: `metered_*`. **Client-reported**: `reported_*` |
+| Timeline buckets | Per minute over the session's events, by kind; an old row with `kind = 'unknown'` matches by the end of its name |
+| Insights by model / by tool | `api_request` events by `model`; `tool_result` events by `attrs->>'tool_name'`; top 12 |
+| Insights reliability, length and prompt distributions (API only) | Counts by reliability kind; sessions bucketed by `clientsessions.LengthBuckets` / `PromptBuckets` |
+| Heat maps | Each session's span cut into local hour slots: `active_minutes` is the overlap, `sessions` the distinct sessions |
 | Live | `now − last_seen_at ≤ 5 min` |
 
-**Coverage.** `members_with_telemetry` is `COUNT(DISTINCT user_id)` over
-**all** sessions in scope and window, request-derived ones included; a member
-whose only session is request-derived therefore counts as covered. `by_client`
-likewise counts request-derived sessions under the request's `client_name`.
-`telemetry_coverage = members_with_telemetry / roster size`, capped at 1, only
-when a roster is known: a query narrowed to one team and not also by model, key,
-client or person.
+**Coverage.** `members_with_telemetry` counts distinct users over **all** sessions, request-derived ones included, so a
+member with only a request-derived session counts as covered. `telemetry_coverage` is that number divided by the roster
+size, at most 1, and only for a query without a model, key, client or person filter.
 
 ## Schema reference
 
-`token_usage`
+The migrations hold types and indexes. What the columns mean:
 
-| Column | Type | Meaning |
-|---|---|---|
-| `launch_id` | text | `X-Tokevo-Launch-Id` the client sent |
-| `client_session_id` | text | session id found in the request body or headers |
-| `upstream_request_id` | text | the `Request-Id` the client saw on the response |
+| Table | Columns |
+|---|---|
+| `token_usage` | `launch_id`, `client_session_id`, `upstream_request_id`: the join labels above. `record_usage_batch(jsonb)` names them in its INSERT list and its record type; `batch_columns_test.go` pins the order |
+| `client_telemetry_events` | `kind` (default `'unknown'`), `launch_id`, `prompt_id`, `request_ref`, bounded by `client_telemetry_refs_shape` |
+| `client_sessions` | `source` (`otel`, `api`, `mixed`), `launch_id`, `metered_*`, `link_quality` (`request`, `session`, `launch`, `window`, `none`), `linked_at` |
+| `session_usage_links` | `token_usage_id` (PK), `usage_created_at` (the partition key), `organization_id`, `session_row_id` (NULL only for tier `none`; deleted with its session), `tier`, `linked_at` (decision time) |
+| `insights_link_cursor` | `id` (always 1), `scan_floor`, `pending_floor`, `pending_at`, `optin_fingerprint`, `full_scan_at`, `updated_at` |
+| `telemetry_vocabulary_samples` | PK `(client_name, signal, name)`, `kind`, `seen`, `first_seen_at`, `last_seen_at` |
 
-Indexes: `token_usage_client_session (client_session_id, created_at) WHERE
-client_session_id IS NOT NULL`; `token_usage_launch (launch_id, created_at)
-WHERE launch_id IS NOT NULL`. `record_usage_batch(jsonb)` carries the
-three columns in both its INSERT list and its `jsonb_to_recordset` record type
-(the batch writer's `batchInsertColumns` is pinned by position in
-`batch_columns_test.go`).
-
-`client_telemetry_events`
-
-| Column | Type | Meaning |
-|---|---|---|
-| `kind` | text NOT NULL DEFAULT `'unknown'` | canonical kind (≤ 32) |
-| `launch_id` | text | launch id the export carried (≤ 64) |
-| `prompt_id` | text | prompt reference the client recorded (≤ 128) |
-| `request_ref` | text | request id the client recorded (≤ 128) |
-
-Index: `client_telemetry_request_ref (user_id, request_ref) WHERE request_ref
-IS NOT NULL`. CHECK `client_telemetry_refs_shape` (NOT VALID) bounds all four.
-
-`client_sessions`
-
-| Column | Type | Meaning |
-|---|---|---|
-| `source` | text NOT NULL DEFAULT `'otel'` | `otel` / `api` / `mixed` |
-| `launch_id` | text | launch id (≤ 64) |
-| `metered_requests` | bigint | see rollup |
-| `metered_input_tokens`, `metered_output_tokens`, `metered_cache_read_tokens`, `metered_cache_creation_tokens`, `metered_total_tokens` | bigint | see rollup |
-| `metered_cost_usd` | numeric(18,8) | see rollup |
-| `link_quality` | text NOT NULL DEFAULT `'none'` | `request` / `session` / `launch` / `window` / `none` |
-| `linked_at` | timestamptz | last rollup |
-
-Indexes: `client_sessions_user_launch (user_id, launch_id) WHERE launch_id IS
-NOT NULL`; `client_sessions_user_key_started (user_id, api_key_id, started_at)
-WHERE api_key_id IS NOT NULL`. CHECK `client_sessions_source_kind`.
-
-`session_usage_links`
-
-| Column | Type | Meaning |
-|---|---|---|
-| `token_usage_id` | bigint PK | the metered row |
-| `usage_created_at` | timestamptz | its partition key, so joins prune |
-| `organization_id` | bigint | the row's organization |
-| `session_row_id` | text FK → `client_sessions(id)` ON DELETE CASCADE, nullable | target; NULL iff tier `none` |
-| `tier` | text | `request` / `session` / `launch` / `window` / `none` |
-| `linked_at` | timestamptz | decision time (re-evaluation cadence) |
-
-Indexes: `session_usage_links_session (session_row_id) WHERE session_row_id IS
-NOT NULL`; `session_usage_links_stale (usage_created_at, linked_at)`.
-
-`insights_link_cursor`: `id` smallint PK (always 1), `scan_floor`,
-`pending_floor` bigint, `pending_at` timestamptz, `optin_fingerprint` text
-(MD5 hex), `full_scan_at`, `updated_at`. The runtime role that writes
-`session_usage_links` is granted it; never PUBLIC.
-
-`telemetry_vocabulary_samples` — PK `(client_name, signal, name)`, plus `kind`,
-`seen`, `first_seen_at`, `last_seen_at`; ≤ 64 rows per (client, signal).
-
-`session_usage_links` and `telemetry_vocabulary_samples` are granted to the
-explicit `token_usage` INSERT+SELECT grantees; never PUBLIC.
+The last three are granted to the roles that write `token_usage`, never to PUBLIC.
 
 ## Configuration
 
 | Setting (core) | Compose passthrough | Default | Effect |
 |---|---|---|---|
-| `TOKEVO_INSIGHTS_LINK_INTERVAL` | `TOKEVO_CORE_INSIGHTS_LINK_INTERVAL` | `2m` (values under 30 s fall back to 2 m) | tick cadence; a link is re-evaluated at most once per tick; a tick's context budget is 5 × interval |
-| `TOKEVO_INSIGHTS_LINK_LOOKBACK` | `TOKEVO_CORE_INSIGHTS_LINK_LOOKBACK` | `48h` | how long after a request late telemetry can still upgrade a weak link |
-| `TOKEVO_INSIGHTS_API_SESSION_GAP` | `TOKEVO_CORE_INSIGHTS_API_SESSION_GAP` | `30m` | silence that ends a request-derived session |
+| `TOKEVO_INSIGHTS_LINK_INTERVAL` | `TOKEVO_CORE_INSIGHTS_LINK_INTERVAL` | `2m` (values under 30 s fall back to 2 m) | Tick cadence; metered figures lag by at most one tick. A tick may run for 5 × interval |
+| `TOKEVO_INSIGHTS_LINK_LOOKBACK` | `TOKEVO_CORE_INSIGHTS_LINK_LOOKBACK` | `48h` | How long late telemetry can still upgrade a weak link |
+| `TOKEVO_INSIGHTS_API_SESSION_GAP` | `TOKEVO_CORE_INSIGHTS_API_SESSION_GAP` | `30m` | The silence that ends a request-derived session |
 
-All three are classified `editable-restart` in the platform settings catalog.
-A shorter interval makes metered figures appear sooner after a request
-(they lag by at most one tick); a longer lookback keeps re-evaluating more
-rows per tick (≤ 5000 per tick regardless). The first tick after deploy
-backfills up to 100 000 rows (20 × 5000); a long history of about a million rows
-takes about a dozen ticks.
+All three are `editable-restart`. The first tick backfills up to 100 000 rows; a million rows take about a dozen ticks.
 
 ## Launcher matrix (`tokevo-cli`)
 
-One `tokevo launch` mints one launch id (32 hex, UUID v4 shape) and puts it on
-both sides. Without a resolved user id no launcher exports telemetry, and every
-owned `OTEL_*` key is cleared in the child so a stale shell endpoint cannot
-receive it.
+One `tokevo launch` mints one launch id (32 hex) and puts it on both sides, as `X-Client-Name` and `X-Tokevo-Launch-Id`
+headers and the resource attribute `tokevo.launch.id`. Without a resolved user id no launcher exports telemetry, and the
+owned `OTEL_*` keys are cleared in the child.
 
-| Launcher | Inference header carrier | Telemetry carrier | Signals | Prompt capture | Delta temporality |
-|---|---|---|---|---|---|
-| claude | `ANTHROPIC_CUSTOM_HEADERS` = `X-Client-Name: claude-code` + `X-Tokevo-Launch-Id: <id>` | env `OTEL_EXPORTER_OTLP_HEADERS=x-api-key=…,X-Client-Name=claude-code,X-Tokevo-Launch-Id=<id>`, `OTEL_RESOURCE_ATTRIBUTES=[operator pairs,]tokevo.launch.id=<id>`, http/json | logs + metrics | `OTEL_LOG_USER_PROMPTS=1` | set |
-| codex | TOML `model_providers.tokevo.http_headers` {X-Client-Name=codex-cli, X-Tokevo-Launch-Id} | env headers + resource attrs; `otel.exporter` / `otel.metrics_exporter` otlp-http json per signal | logs + metrics (`otel.trace_exporter="none"`) | `otel.log_user_prompt=<bool>` | set |
-| codex-app | private config.toml provider `http_headers` (codex-app + launch id) | config.toml `otel.exporter` / `metrics_exporter` headers {x-api-key, X-Client-Name=codex-app, X-Tokevo-Launch-Id} | logs + metrics, trace none | `otel.log_user_prompt=<bool>` | (Rust SDK reads env; set on the CLI path) |
-| claude-cowork | profile `inferenceCustomHeaders` {X-Client-Name=claude-cowork, X-Tokevo-Launch-Id} | profile `otlpEndpoint`, `otlpProtocol=http/protobuf`, `otlpHeaders` {X-Client-Name, X-Tokevo-Launch-Id}, `otlpAuthMode=inference-credential`, `otlpTracesEnabled=false` | logs + metrics | `otlpContentCapture=["userPrompts"]` / `[]` | app-owned |
-| copilot | none (Copilot provider env has no custom header slot; client name comes from the User-Agent fallback) | env headers + resource attrs (http/json), `COPILOT_OTEL_ENABLED=true`, `COPILOT_OTEL_EXPORTER_TYPE=otlp-http`, `OTEL_SERVICE_NAME=copilot` | logs + metrics | `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true/false` | set |
-| oh-my-pi | models.yml provider `headers` {X-Client-Name=oh-my-pi, X-Tokevo-Launch-Id} | env `OTEL_EXPORTER_OTLP_ENDPOINT=<base>/v1/telemetry/users/<id>`, http/protobuf, headers, resource attrs, `OTEL_LOGS_EXPORTER=otlp`, metrics/traces `none` | logs | none | n/a |
-| opencode | `OPENCODE_CONFIG_CONTENT` `provider.tokevo.options.headers` {X-Client-Name=opencode, X-Tokevo-Launch-Id}; `experimental.openTelemetry=true` | same env block, `OTEL_TRACES_EXPORTER=otlp`, logs/metrics `none`, http/protobuf | traces | none | n/a |
-| pi | models.json provider `headers` {X-Client-Name=pi, X-Tokevo-Launch-Id} | env via the Claude-style block (http/json, headers + resource attrs) | logs + metrics | none | set |
-| droid | settings.json `customModels[].extraHeaders` {X-Client-Name=droid, X-Tokevo-Launch-Id} | none | none | none | n/a |
-| deepseek-harness | settings.yaml `llm-pi-ai.providers.tokevo.headers` {X-Client-Name=deepseek-harness, X-Tokevo-Launch-Id} | none | none | none | n/a |
-| jan-agent | env `JAN_CUSTOM_HEADERS` = `X-Client-Name: jan-agent` + `X-Tokevo-Launch-Id: <id>`; Jan itself sends `User-Agent: Jan-Agent/<ver>` and `X-Session-Id` | env block (the Claude-style one, http/protobuf): `OTEL_EXPORTER_OTLP_ENDPOINT=<base>/v1/telemetry/users/<id>`, headers `x-api-key`, `X-Client-Name=jan-agent`, `X-Tokevo-Launch-Id`, resource attr `tokevo.launch.id`, `OTEL_SERVICE_NAME=jan-agent`, `JAN_AGENT_ENABLE_TELEMETRY=1`, traces `none` | logs + metrics (metrics only when Jan's capability probe reports `otlp-delta`) | `OTEL_LOG_USER_PROMPTS=1` | set |
+| Launcher | Inference header carrier | Telemetry carrier | Signals | Prompt capture |
+|---|---|---|---|---|
+| claude | `ANTHROPIC_CUSTOM_HEADERS` | env `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_RESOURCE_ATTRIBUTES`, http/json | logs + metrics | `OTEL_LOG_USER_PROMPTS=1` |
+| codex | TOML `model_providers.tokevo.http_headers` | env headers and resource attrs; `otel.exporter`, `otel.metrics_exporter` | logs + metrics (`otel.trace_exporter="none"`) | `otel.log_user_prompt=<bool>` |
+| codex-app | Private config.toml `http_headers` | config.toml `otel.exporter` / `metrics_exporter` headers | logs + metrics | `otel.log_user_prompt=<bool>` |
+| claude-cowork | Profile `inferenceCustomHeaders` | Profile `otlpEndpoint`, `otlpProtocol=http/protobuf`, `otlpHeaders`, `otlpAuthMode=inference-credential` | logs + metrics (`otlpTracesEnabled=false`) | `otlpContentCapture=["userPrompts"]` / `[]` |
+| copilot | None: no header slot, so the User-Agent names the client | env headers and resource attrs, `COPILOT_OTEL_ENABLED=true`, `COPILOT_OTEL_EXPORTER_TYPE=otlp-http`, `OTEL_SERVICE_NAME=copilot` | logs + metrics | `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true/false` |
+| oh-my-pi | models.yml provider `headers` | env, http/protobuf, `OTEL_LOGS_EXPORTER=otlp` | logs | none |
+| opencode | `OPENCODE_CONFIG_CONTENT` `provider.tokevo.options.headers`, `experimental.openTelemetry=true` | env, http/protobuf, `OTEL_TRACES_EXPORTER=otlp` | traces | none |
+| pi | models.json provider `headers` | env, http/json | logs + metrics | none |
+| droid | settings.json `customModels[].extraHeaders` | none | none | none |
+| deepseek-harness | settings.yaml `llm-pi-ai.providers.tokevo.headers` | none | none | none |
+| jan-agent | env `JAN_CUSTOM_HEADERS` | env, http/protobuf, `OTEL_SERVICE_NAME=jan-agent`, `JAN_AGENT_ENABLE_TELEMETRY=1` | logs, and metrics when Jan's probe reports `otlp-delta` | `OTEL_LOG_USER_PROMPTS=1` |
 
-Prompt capture is asked of the server once per launch
-(`GET /v1/me/org-features`) for claude, codex, codex-app, cowork, copilot and jan-agent;
-any failure reads as off, and the launch prints the Insights notice when it is on.
+Prompt capture is read once per launch from `GET /v1/me/org-features`; any failure reads as off, and the launch prints a
+notice when it is on.
 
-File-configured launchers without an environment indirection (Codex App, Cowork,
-Droid, Pi) persist the id in the configuration file the launcher writes: it
-refreshes on every `tokevo launch` and stays constant for any native start of
-the app in between, so one launch id can span several native runs (OMP's
-registry holds the fixed reference `_TOKEVO_LAUNCH_ID`, which a native start
-sends as a name the server drops, and DeepSeek Harness writes a fresh temporary
-directory per launch, so neither carries a stale id); the
-request- and session-tier joins still separate them, and only the launch-tier
-fallback merges them.
+Codex App, Cowork, Droid and Pi keep the launch id in a configuration file, so a native start of the app reuses the last
+one. The request and session tiers still separate those runs; only the launch tier merges them.
 
 ## Known gaps
 
-- **Some settled rows carry no join labels** (`launch_id`, `client_session_id`,
-  `upstream_request_id` all NULL): rows older than the settlement writer that
-  records them, and replays of durable evidence stored by such a binary. They
-  link at the `window` tier or fall into gap sessionization, never at `request`,
-  `session` or `launch`. Settled rows are sealed, so they are never back-filled.
-- **Cumulative-only SDKs.** A client that exports cumulative sums or
-  histograms (the OTel default when the temporality preference is not honoured)
-  folds no tokens, cost, lines or active time. Check
-  `client_telemetry_events.data->>'temporality'` (2 = cumulative) before
-  suspecting the mapping.
-- **Droid and DeepSeek Harness** export no telemetry: their sessions are
-  request-derived only (`source = 'api'`), with metered figures and no prompts,
-  tools or active time.
-- **Copilot and OMP names are best knowledge, not observed.** Confirm
-  them against `telemetry_vocabulary_samples` on a live band and adjust the
-  tables in `adapters.go`; an unmapped name stays kind `unknown` and folds
-  nothing, it does not break ingest. Codex's table is derived from codex-rs
-  source, not from a live band.
-- **Non-passthrough inference paths** get `client_session_id` from headers, or
-  from the body only when the route captured the raw body
-  (`middlewares.RawBody`); the passthrough path always parses it.
-- **`upstream_request_id` is stamped by the passthrough recorder only.** The
-  transforming paths carry the gateway request id in `request_id`, which the
-  request tier also accepts, but a client records what it saw on the response
-  (`Request-Id` = gateway id there).
-- **Launch-tier ambiguity.** One launch id can hold several telemetry sessions
-  (`/clear` in Claude Code); a request without a session id is placed by window
-  containment, then nearest start.
-- **An export classified before its label existed stays unknown.** Exports are
-  classified at ingest: a client whose table is added later keeps its old
-  events as name `other`, client `unknown`, folding nothing. Deploy the server
-  before a client starts sending a new label.
-- **Jan Agent semantics differ from the kind names in four places**
-  (`api_error` includes run-level errors, `active_time` is run wall time,
-  `tool_result` includes refusals, `tool_decision` includes config
-  auto-accepts); see the jan-agent table above. Jan's TUI `/new` keeps the
-  process-wide session id, so several conversations of one process share one
-  session.
-- **Vocabulary drift** is expected: new client versions rename events. The
-  sampler bounds what is recorded; a new name needs a table entry, a test in
-  `adapter_test.go`, and a line in the tables above.
+- **Some settled rows carry no join labels**: old rows, and rows the finalizer writes without durable evidence
+  (`source = 'settlement_finalizer'`). They link at `window` at best and are never back-filled, because settled rows are
+  sealed.
+- **Cumulative-only clients** fold no tokens, cost, lines or active time. Check
+  `client_telemetry_events.data->>'temporality'` (2 = cumulative) before you suspect the mapping.
+- **Droid and DeepSeek Harness** export no telemetry: metered figures only, with no prompts, tools or active time.
+- **Copilot, OMP and Jan names are not confirmed by live traffic.** Check `telemetry_vocabulary_samples`; an unmapped name
+  folds nothing and breaks nothing.
+- **Other inference paths** get `client_session_id` from the body only when the route captured it, and only the passthrough
+  recorder stamps `upstream_request_id`.
+- **One launch id can hold several telemetry sessions** (`/clear` in Claude Code). A request without a session id goes to
+  the one whose window holds it, then the nearest start. Jan's `/new` keeps the process-wide session id.
+- **Exports are classified at ingest.** Events received before a client had a table stay `other`. Deploy the server before
+  a client starts to send a new label.
+- **New client versions rename events.** A new name needs an entry in `adapters.go` and a test in `adapter_test.go`.
