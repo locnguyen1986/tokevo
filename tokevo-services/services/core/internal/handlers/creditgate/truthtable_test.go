@@ -471,9 +471,6 @@ func (m *memAttempts) RecordProviderOutcome(_ context.Context, o billingattempt.
 	}
 	return nil
 }
-func (m *memAttempts) AnnotateProvider(context.Context, *billingattempt.ProviderAttempt) error {
-	return nil
-}
 func (m *memAttempts) ClaimStaleProviderCall(context.Context, billingattempt.ProviderCallClaim) (*billingattempt.ProviderAttempt, bool, error) {
 	return nil, false, nil
 }

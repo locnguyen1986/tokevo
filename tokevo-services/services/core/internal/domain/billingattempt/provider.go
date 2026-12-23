@@ -292,15 +292,10 @@ type ProviderRepository interface {
 	// RecordProviderOutcome resolves a child that was committed before its call:
 	// ACCEPTED with the provider's own request id, or FAILED with a reason.
 	//
-	// It is separate from AnnotateProvider because it is the ONE write the dispatch
-	// path makes, and it must not be able to touch the pricing snapshot or the
+	// It is the ONE write the dispatch path makes, and it must not be able to touch the pricing snapshot or the
 	// request key that were committed before the call — those are the evidence the
 	// call was made under.
 	RecordProviderOutcome(ctx context.Context, o ProviderOutcome) error
-
-	// AnnotateProvider records the full evidence of an existing child. Used by the
-	// settlement path (C2) and by the finalizer after querying the provider.
-	AnnotateProvider(ctx context.Context, p *ProviderAttempt) error
 
 	// ListProviders returns an attempt's children in sequence order. The
 	// finalizer reads them to decide which provider actually served the request

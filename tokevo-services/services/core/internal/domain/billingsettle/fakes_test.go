@@ -304,9 +304,6 @@ func (p *memProviders) ClaimStaleProviderCall(context.Context, billingattempt.Pr
 func (p *memProviders) RecordProviderOutcome(context.Context, billingattempt.ProviderOutcome) error {
 	return nil
 }
-func (p *memProviders) AnnotateProvider(context.Context, *billingattempt.ProviderAttempt) error {
-	return nil
-}
 
 // ── The unit of work ────────────────────────────────────────────────────────
 
