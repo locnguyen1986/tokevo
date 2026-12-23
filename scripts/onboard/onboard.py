@@ -159,6 +159,18 @@ def load_presets(path: Path | str = PRESETS_FILE) -> dict[str, dict]:
     return {k: v for k, v in data.items() if not k.startswith("_")}
 
 
+def compose_rows(text: str) -> list[dict]:
+    """`docker compose ps --format json`: one object per line, or one array from Compose before 2.21."""
+    rows: list[dict] = []
+    for line in text.splitlines():
+        try:
+            data = json.loads(line)
+        except ValueError:
+            continue
+        rows.extend(r for r in (data if isinstance(data, list) else [data]) if isinstance(r, dict))
+    return rows
+
+
 def usd_per_million_to_micro_per_1k(value: str | int | float | Decimal) -> int:
     """USD per million tokens -> micro-USD per 1K tokens (x1000), exactly."""
     try:
@@ -451,7 +463,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog="Every flag has an environment variable (see ee/docs/onboarding.md). Flags win over the environment.",
     )
     p.add_argument("--lite", action="store_true", help="target Tokevo Lite (the root compose.yml and .env) instead of the full version")
-    p.add_argument("--preset", choices=["demo", "openai", "anthropic", "compatible"], help="provider preset [env ONBOARD_PRESET]")
+    p.add_argument("--preset", choices=list(load_presets()), help="provider preset [env ONBOARD_PRESET]")
     p.add_argument("--base-url", help="provider base URL, required for 'compatible' [env ONBOARD_BASE_URL]")
     p.add_argument("--api-key-env", metavar="NAME", help="name of the environment variable that holds the provider key (default: the preset's, then ONBOARD_PROVIDER_KEY)")
     p.add_argument("--api-key-stdin", action="store_true", help="read the provider key from stdin (one line)")
@@ -468,7 +480,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--yes", "-y", action="store_true", help="never prompt; use flags, env and defaults (also set by CI=1)")
     p.add_argument("--json", dest="json_out", action="store_true", help="print one machine-readable JSON document (the key is omitted)")
     p.add_argument("--doctor", action="store_true", help="read-only diagnosis; non-zero exit on any FAIL")
-    p.add_argument("--prepare", action="store_true", help="sign in once and make sure the preview user holds platform admin (used by make ee-start)")
+    p.add_argument("--prepare", action="store_true", help="sign in once and make sure the preview user holds platform admin (used by scripts/onboard/e2e.sh)")
     p.add_argument("--only", help="with --doctor: comma-separated checks to run")
     p.add_argument("--insecure-preview", dest="insecure", action="store_true", help="allow preview sign-in against a non-loopback gateway")
     p.add_argument("--env-file", help="the stack .env [env COMPOSE_ENV_FILE; default tokevo-services/.env, or the root .env with --lite]")
@@ -774,7 +786,10 @@ class Onboarder:
                 body["selected_model_ids"] = wanted
             self.need(self.call("POST", f"/v1/admin/providers/{found['id']}/sync",
                                 {"auto_enable_new_models": True, "selected_model_ids": wanted}), "sync provider models")
-            self.record("skip", "provider", f'"{name}" already registered ({found["id"]}); models re-synced')
+            detail = f'"{name}" already registered ({found["id"]}); models re-synced'
+            if key and not preset.get("api_key"):
+                detail += "; its saved provider key was NOT changed (replace it in the admin console: Models > Providers)"
+            self.record("skip", "provider", detail)
             return found, wanted
 
         discovered = self.test_connect(body, pname)
@@ -831,14 +846,7 @@ class Onboarder:
 
     def ensure_service(self, service: str) -> None:
         rc, text = self.compose("ps", "--format", "json", service)
-        running = False
-        for line in text.splitlines():
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            running = running or (row.get("State") == "running" and row.get("Health", "healthy") in ("healthy", ""))
-        if running:
+        if any(row.get("State") == "running" and row.get("Health", "healthy") in ("healthy", "") for row in compose_rows(text)):
             return
         self.out.say(f"        starting the bundled {service} (demo upstream)...")
         rc, text = self.compose("up", "-d", "--build", "--wait", service)
@@ -981,7 +989,10 @@ class Onboarder:
     def ensure_key(self, org: dict) -> tuple[str, bool]:
         saved = self.read_credentials()
         key = saved.get("TOKEVO_API_KEY", "")
-        if key and not self.cfg.reset_key and saved.get("TOKEVO_BASE_URL", "").rstrip("/") == self.cfg.gateway:
+        # A key belongs to one organization, so another organization's key would
+        # book this one's requests and spending to that other organization.
+        same_org = saved.get("TOKEVO_ORG", "") in {str(org["id"]), str(org.get("public_id") or org["id"])}
+        if key and same_org and not self.cfg.reset_key and saved.get("TOKEVO_BASE_URL", "").rstrip("/") == self.cfg.gateway:
             self.out.register(key)
             if self.http.request("GET", "/v1/models", token=key).ok:
                 self.record("skip", "api key", f"saved key still works ({self.cfg.credentials_file})")
@@ -1166,14 +1177,11 @@ class Doctor:
 
     def compose_json(self, *args: str) -> tuple[int, list[dict]]:
         rc, text = self.run(["docker", "compose", "--env-file", str(self.cfg.env_file), "-p", self.cfg.project, "-f", "compose.yml", *args], cwd=self.cfg.compose_dir)
-        rows = []
-        for line in text.splitlines():
-            try:
-                row = json.loads(line)
-                rows.extend(row if isinstance(row, list) else [row])
-            except ValueError:
-                pass
-        return rc, rows
+        return rc, compose_rows(text)
+
+    def logs(self, service: str) -> str:
+        """The command that shows a service's logs; Lite runs them all in one container."""
+        return "make logs" if self.cfg.lite else f"make ee-logs S={service}"
 
     # checks ---------------------------------------------------------------
     def check_python(self):
@@ -1242,13 +1250,13 @@ class Doctor:
             self.report("FAIL", "gateway", e.message, "make ee-start")
             return
         if not r.ok:
-            self.report("FAIL", "gateway", f"/healthz answered {r.status}", "docker compose logs tokevo-gateway")
+            self.report("FAIL", "gateway", f"/healthz answered {r.status}", self.logs("tokevo-gateway"))
             return
         self.report("PASS", "gateway", f"{self.cfg.gateway}/healthz ok")
         cfg = self.http.request("GET", "/v1/auth-config")
         mode = (cfg.json or {}).get("auth_mode") if cfg.ok else None
         if not cfg.ok:
-            self.report("WARN", "auth", f"/v1/auth-config answered {cfg.status}: core is not serving", "make ee-doctor --only containers; docker compose logs tokevo-core")
+            self.report("WARN", "auth", f"/v1/auth-config answered {cfg.status}: core is not serving", "make ee-doctor ARGS=\"--only containers\"; " + self.logs("tokevo-core"))
         elif self.cfg.lite:
             self.report("PASS", "auth", f"auth_mode {mode}")
         elif mode == "preview_local":
@@ -1289,7 +1297,7 @@ class Doctor:
             return
         status = getattr(self, "_login_status", None)
         fixes = {404: "preview sign-in is off: PREVIEW_AUTH_MODE=local on core and auth, or pass --token", 403: "INTERNAL_EMAIL=tokevo.local must reach core and auth"}
-        self.report("FAIL", "login", f"preview sign-in failed ({status or 'unreachable'})", fixes.get(status, "make ee-doctor --only containers,gateway"))
+        self.report("FAIL", "login", f"preview sign-in failed ({status or 'unreachable'})", fixes.get(status, "make ee-doctor ARGS=\"--only containers,gateway\""))
 
     def need_token(self, name: str) -> str | None:
         tok = self.login()
@@ -1304,15 +1312,15 @@ class Doctor:
         r = self.http.request("GET", "/v1/admin/status", token=tok)
         if r.status == 403:
             self.report("FAIL", "status", "signed-in user is not a platform admin (403)",
-                        "on a fresh database run: make ee-onboard (it restarts auth once to grant it), or: docker compose -p " + self.cfg.project + " restart tokevo-auth")
+                        "on a fresh database run: make ee-onboard (it restarts auth once to grant it), or: docker compose -p " + self.cfg.project + " restart " + ("tokevo-lite" if self.cfg.lite else "tokevo-auth"))
             return
         if not r.ok:
-            self.report("FAIL", "status", f"/v1/admin/status answered {r.status}", "docker compose logs tokevo-core")
+            self.report("FAIL", "status", f"/v1/admin/status answered {r.status}", self.logs("tokevo-core"))
             return
         self.status_doc = r.json or {}
         bad_services = [s for s in self.status_doc.get("services", []) if s.get("service") in ("core", "auth") and s.get("status") in ("failing", "misconfigured")]
         for s in bad_services:
-            self.report("FAIL", "status", f"{s['service']} reports {s['status']}", "docker compose logs " + "tokevo-" + s["service"])
+            self.report("FAIL", "status", f"{s['service']} reports {s['status']}", self.logs("tokevo-" + s["service"]))
         odd = [f for f in self.status_doc.get("features", []) if f.get("status") not in ("operational", "disabled")]
         catalog = [f for f in odd if f.get("id") == "model-catalog"]
         for f in catalog:
@@ -1355,7 +1363,12 @@ class Doctor:
             self.report("WARN", "provider", "no active provider with an endpoint", "run: make ee-onboard")
             return
         for p in providers:
-            pr = self.http.request("POST", f"/v1/admin/providers/{p['id']}/models/preview", {}, token=tok, timeout=30)
+            try:
+                pr = self.http.request("POST", f"/v1/admin/providers/{p['id']}/models/preview", {}, token=tok, timeout=30)
+            except OnboardError as e:  # one slow provider must not hide the others
+                self.report("FAIL", "provider", f"{p['name']}: core gave no answer for {p['base_url']} ({e.message})",
+                            "check that the endpoint answers GET /models within 30 seconds")
+                continue
             if pr.ok:
                 self.report("PASS", "provider", f"{p['name']}: core reaches {p['base_url']}")
             else:
@@ -1392,7 +1405,10 @@ class Doctor:
     def run_checks(self) -> int:
         wanted = [c for c in (self.LITE_ORDER if self.cfg.lite else self.ORDER) if not self.cfg.only or c in self.cfg.only]
         for name in wanted:
-            getattr(self, f"check_{name}")()
+            try:
+                getattr(self, f"check_{name}")()
+            except OnboardError as e:  # a check that cannot run is a finding, not the end of the diagnosis
+                self.report("FAIL", name, e.message, e.hint)
         self.out.say("")
         self.out.say(f"doctor: {self.fails} failure(s), {self.warns} warning(s)")
         return 1 if self.fails else 0

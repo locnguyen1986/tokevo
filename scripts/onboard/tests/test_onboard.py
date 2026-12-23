@@ -125,6 +125,12 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual((c.models, c.price_in, c.token), (["a", "b"], "1", "tok"))
 
 
+class PresetFlagTest(unittest.TestCase):
+    def test_every_preset_is_accepted_by_the_flag(self):
+        for name in onboard.load_presets():
+            self.assertEqual(onboard.resolve_settings(["--preset", name], {}).preset, name)
+
+
 class EnvConsistencyTest(unittest.TestCase):
     GOOD = {k: "x" for k in onboard.REQUIRED_SECRETS}
 
@@ -230,6 +236,42 @@ class OnboardFlowTest(unittest.TestCase):
         _, _, _, tmp = self.run_flow(["--preset", "demo", "--yes"], gw)
         self.run_flow(["--preset", "demo", "--yes", "--reset-key"], gw, tmp=tmp)
         self.assertEqual(len(gw.keys), 2)
+
+    def test_a_saved_key_is_not_reused_for_another_organization(self):
+        gw = FakeGateway()
+        tmp = Path(tempfile.mkdtemp())
+        saved = {}
+        for org, minted in (("A", 1), ("B", 2), ("B", 2)):
+            ob, _, _ = make(["--preset", "demo", "--yes", "--org", org], gw, tmp=tmp)
+            with Quiet():
+                ob.run_onboarding()
+            self.assertEqual(len(gw.keys), minted, org)
+            saved = onboard.parse_env_file(tmp / "state" / "credentials.env")
+            self.assertEqual(saved["TOKEVO_ORG"], ob.result["organization"]["public_id"])
+        self.assertEqual([k["org"] for k in gw.keys], [1, 2])
+
+    def test_a_rerun_says_the_provider_key_was_not_changed(self):
+        gw = FakeGateway(upstream_models=["m1"])
+        tmp = Path(tempfile.mkdtemp())
+        argv = ["--preset", "openrouter", "--models", "m1", "--price-in", "1", "--price-out", "2", "--yes"]
+        for key in (PROVIDER_KEY, "pk-ROTATED-SECRET-654321"):
+            ob, stream, _ = make(argv, gw, tmp=tmp, environ={"OPENROUTER_API_KEY": key})
+            with Quiet():
+                ob.run_onboarding()
+        self.assertIn("provider key was NOT changed", stream.getvalue())
+        self.assertNotIn("pk-ROTATED", stream.getvalue())
+
+    def test_running_service_is_recognised_in_both_compose_formats(self):
+        row = {"State": "running", "Health": "healthy"}
+        for text in (json.dumps(row), json.dumps([row])):
+            calls = []
+
+            def runner(cmd, cwd=None, timeout=0):
+                calls.append(cmd)
+                return 0, text
+            ob, _, _ = make(["--yes"], FakeGateway(), runner=runner)
+            ob.ensure_service("usagestub")
+            self.assertEqual(len(calls), 1)
 
     def test_provider_key_never_leaks(self):
         gw = FakeGateway(upstream_models=("m1",))
@@ -484,6 +526,50 @@ class DoctorTest(unittest.TestCase):
         rc, text = self.doctor(self.SECRETS, gw=FakeGateway(platform_admin=False), only="status")
         self.assertEqual(rc, 1)
         self.assertIn("tokevo-auth", text)
+
+    def test_an_unreachable_gateway_is_a_finding_and_the_summary_still_prints(self):
+        class Down(FakeGateway):
+            def request(self, *a, **k):
+                raise onboard.OnboardError("cannot reach http://fake")
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "env").write_text(self.SECRETS)
+        (tmp / "credentials.env").write_text("TOKEVO_API_KEY=saved-key-value\n")
+        cfg = onboard.resolve_settings(["--doctor", "--only", "gateway,credentials"], {"COMPOSE_ENV_FILE": str(tmp / "env"), "TOKEVO_ONBOARD_DIR": str(tmp)})
+        stream = io.StringIO()
+        d = onboard.Doctor(cfg, onboard.Out(stream), http=Down(), runner=lambda *a, **k: (0, ""))
+        self.assertEqual(d.run_checks(), 1)
+        self.assertRegex(stream.getvalue(), r"FAIL\s+credentials")
+        self.assertIn("doctor: 2 failure(s)", stream.getvalue())
+
+    def test_one_provider_timing_out_does_not_hide_the_next(self):
+        class Slow(FakeGateway):
+            def request(self, method, path, *a, **k):
+                if path.endswith("/p1/models/preview"):
+                    raise onboard.OnboardError("timed out")
+                if path.endswith("/p2/models/preview"):
+                    return onboard.Response(200, "{}", {})
+                return super().request(method, path, *a, **k)
+        gw = Slow()
+        gw.providers = [{"id": i, "name": i, "active": True, "base_url": "http://x"} for i in ("p1", "p2")]
+        rc, text = self.doctor(self.SECRETS, gw=gw, only="provider")
+        self.assertEqual(rc, 1)
+        self.assertIn("p1: core gave no answer", text)
+        self.assertRegex(text, r"PASS\s+provider\s+p2")
+
+    def test_hints_are_commands_that_exist(self):
+        class NoCore(FakeGateway):
+            def request(self, method, path, *a, **k):
+                return onboard.Response(503, "", {}) if path == "/v1/auth-config" else super().request(method, path, *a, **k)
+        for flags, only, logs in (([], "ee-doctor ARGS=\"--only containers\"", "make ee-logs S=tokevo-core"),
+                                  (["--lite"], "make doctor ARGS=\"--only containers\"", "make logs")):
+            cfg = onboard.resolve_settings([*flags, "--doctor", "--only", "gateway"], {"COMPOSE_ENV_FILE": "/nonexistent/env"})
+            stream = io.StringIO()
+            out = onboard.Out(stream)
+            out.lite = cfg.lite
+            onboard.Doctor(cfg, out, http=NoCore()).run_checks()
+            self.assertIn(only, stream.getvalue())
+            self.assertIn(logs, stream.getvalue())
+            self.assertNotIn("docker compose logs", stream.getvalue())
 
 
 if __name__ == "__main__":

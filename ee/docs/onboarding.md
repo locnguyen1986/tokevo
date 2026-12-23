@@ -54,7 +54,7 @@ file unless you pass `--show-key`.
 | `demo` | the bundled `usagestub` (`http://usagestub:9876/v1`, vendor `custom`) | nothing | **Synthetic replies**, not a model. Fixed usage per request: 13 prompt tokens (3 are cache reads) and 7 completion tokens, priced at the demo rate of $1000 / $2000 per 1M tokens, so each request meters exactly $0.024. |
 | `openai` | `https://api.openai.com/v1`, vendor `openai` | `OPENAI_API_KEY`, `--models`, prices | One provider per vendor: a second OpenAI endpoint needs the `compatible` preset. |
 | `anthropic` | `https://api.anthropic.com/v1`, vendor `anthropic` | `ANTHROPIC_API_KEY`, `--models`, prices | Same. |
-| `openrouter` | `https://openrouter.ai/api/v1`, vendor `openrouter` | `OPENROUTER_API_KEY`, `--models`, prices | Choose it at the prompt or with `ONBOARD_PRESET=openrouter`; the `--preset` flag does not accept it. |
+| `openrouter` | `https://openrouter.ai/api/v1`, vendor `openrouter` | `OPENROUTER_API_KEY`, `--models`, prices | Same. |
 | `compatible` | your `--base-url` (vLLM, Ollama, LiteLLM, another gateway), vendor `custom` | `--base-url`, `--models`, prices; a key if the endpoint needs one | Several are allowed; give each its own `--provider-name`. Core calls the URL from inside the Compose network: `localhost` there is the container, so use a service name or `host.docker.internal`. |
 
 `presets.json` keeps prices only for `demo`. Real providers change prices and model ids, so you supply both:
@@ -81,7 +81,7 @@ Flags win over environment variables; every prompt has a flag.
 
 | Flag | Environment | Default |
 |---|---|---|
-| `--preset demo\|openai\|anthropic\|compatible` | `ONBOARD_PRESET` | prompt; `demo` when non-interactive |
+| `--preset demo\|openai\|anthropic\|openrouter\|compatible` | `ONBOARD_PRESET` | prompt; `demo` when non-interactive |
 | `--base-url URL` | `ONBOARD_BASE_URL` | the preset's; required for `compatible` |
 | `--api-key-env NAME` | | the preset's variable, else `ONBOARD_PROVIDER_KEY` |
 | `--api-key-stdin` | | off; reads one line from stdin |
@@ -107,9 +107,11 @@ a second run makes no create call, reuses a saved key that still works, and just
 
 - **Organization**: reused by name; with no `--org` and exactly one organization, that one.
 - **Provider**: matched by name. A provider with the same name but another URL is an error (`--provider-name`
-  registers a second endpoint), never a silent reuse.
+  registers a second endpoint), never a silent reuse. The provider key saved the first time is kept, and the step
+  says so: to rotate it, replace it in the admin console (Models > Providers).
 - **Prices**: an open override equal to the target writes nothing.
-- **Key**: `.tokevo-onboard/credentials.env` is reused while `GET /v1/models` accepts it. A key's secret cannot be
+- **Key**: `.tokevo-onboard/credentials.env` is reused while `GET /v1/models` accepts it and it belongs to the
+  organization of this run. Another `--org` gets its own key, which replaces the saved one. A key's secret cannot be
   recovered, so if the file is lost a new key named `onboard-<timestamp>` is minted. `--reset-key` forces one.
 
 Afterwards the customer app (`http://localhost:3001`) shows the organization, the key and the metered request; the platform console (`http://localhost:3003`) shows the provider, the priced model and the platform status.

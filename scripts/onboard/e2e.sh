@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Fresh-stack acceptance test for the onboarding flow (docs/onboarding.md).
+# Fresh-stack acceptance test for the onboarding flow (ee/docs/onboarding.md).
 #
 #   bash scripts/onboard/e2e.sh [--keep] [--project NAME]
 #
