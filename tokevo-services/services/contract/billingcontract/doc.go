@@ -25,7 +25,7 @@
 //   - It models the money-relevant *shape* of each protocol: which transitions
 //     exist, what each one must answer, which invariants must hold. It does
 //     not decide table layout, retry intervals, index choices, or
-//     SQL-vs-service placement — those are implementation judgment per the
+//     SQL-vs-service placement — those are implementation judgment.
 //   - Amounts use the fixed-point [Amount] type (micro-USD). Production
 //     storage is numeric(24,12) per ADR-0003; this projection needs exact
 //     integer arithmetic for invariant checks, not the production precision.
@@ -34,7 +34,7 @@
 //
 // The transition tables, the crash/ordering fixtures and the ledger-identity
 // checker are complete and asserted today. The behavioural gaps are marked
-// `TODO(B2)` and `TODO(C0)` and belong to these later changes:
+// `TODO(B2)` and `TODO(C0)` and name what they wait for:
 //
 //	B2 — wallets/grants/effects/authorizations: the real allocation planner,
 //	     the typed transactional operations, the debt-provenance tables.

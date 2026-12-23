@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	goruntime "runtime"
 	"strings"
 	"sync"
@@ -24,7 +25,7 @@ func InitOTel(serviceName string) {
 		propagation.Baggage{},
 	))
 	if serviceName != "" && strings.TrimSpace(Env("OTEL_SERVICE_NAME", "")) == "" {
-		_ = setenv("OTEL_SERVICE_NAME", serviceName)
+		_ = os.Setenv("OTEL_SERVICE_NAME", serviceName)
 	}
 }
 

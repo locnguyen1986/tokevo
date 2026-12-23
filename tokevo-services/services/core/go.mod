@@ -64,7 +64,10 @@ require (
 	gorm.io/plugin/opentelemetry v0.1.16
 )
 
-require github.com/cenkalti/backoff/v7 v7.0.3 // indirect
+require (
+	github.com/cenkalti/backoff/v7 v7.0.3 // indirect
+	github.com/rogpeppe/go-internal v1.16.0 // indirect
+)
 
 require (
 	filippo.io/edwards25519 v1.1.1 // indirect

@@ -12,11 +12,7 @@ import (
 // surface. Every production route registration must go through
 // it so the manifest stays the single source of truth.
 //
-// Today Register is a thin wrapper around gin's Handle. Tomorrow, when the
-// binary splits, the same call site continues to work — only the engine
-// behind r.router changes. Authors do not need to know which side of the
-// fence they're on; they only need to use the right Registrar (gateway or
-// core) returned by their feature's wiring.
+// Register is a thin wrapper around gin's Handle that records the policy.
 type Registrar struct {
 	router  gin.IRoutes
 	engine  *gin.Engine
@@ -48,8 +44,8 @@ func basePath(r gin.IRoutes) string {
 // registered.
 //
 // Pass out=nil to write into the process-wide manifest collector
-// (ProcessManifest). Pass an explicit slice when the caller (post-Phase 2
-// dual-engine wiring, or a test) needs an isolated buffer.
+// (ProcessManifest). Pass an explicit slice when the caller
+// needs an isolated buffer.
 func NewRegistrar(router gin.IRoutes, engine *gin.Engine, service Service, out *[]RoutePolicy) *Registrar {
 	if router == nil {
 		panic("contract.NewRegistrar: router is required")
@@ -179,20 +175,12 @@ func (r *Registrar) RegisterCatchAll(path string, p RoutePolicy, handler gin.Han
 	}
 }
 
-// RegisterNoMethod installs a NoMethod handler on the root engine.
-func (r *Registrar) RegisterNoMethod(handler gin.HandlerFunc) {
-	if r.engine == nil {
-		panic("contract.Registrar.RegisterNoMethod: requires root engine registrar")
-	}
-	r.engine.NoMethod(handler)
-}
-
 // Static-file mounts (gin.Static / StaticFile / StaticFS / StaticFileFS)
-// are intentionally not exposed by Registrar. The cmd/routemanifest lint
+// are intentionally not exposed by Registrar. The routemanifest check
 // forbids them everywhere, which means a future contributor who needs a
 // static asset is forced to reintroduce a wrapper here that records a
 // RoutePolicy alongside the gin call. That keeps static mounts visible
-// to the boot-time manifest invariant; an unannotated static helper
+// in the manifest; an unannotated static helper
 // would let a static path slip into a protected prefix unnoticed.
 
 // joinPath combines a group prefix with a relative path, normalizing the

@@ -44,7 +44,7 @@ const (
 )
 
 // Claims is the structured projection of the JWS payload. Fields beginning
-// with `Tokevo` correspond to the namespaced custom claims listed in
+// with `Tokevo` are the namespaced custom claims.
 type Claims struct {
 	jwt.RegisteredClaims
 	TokevoMCPGrant *insightsaccess.Grant `json:"tokevo.mcp.grant,omitempty"`
@@ -186,9 +186,8 @@ type VerifyOptions struct {
 
 	// Revocation is consulted with the token's jti. If nil, the verifier
 	// fails closed: any presented token is rejected with ErrRevocationUnavailable.
-	// "If the checker is unavailable, protected consumers fail
-	// closed with 401 rather than accepting a token whose revocation status
-	// cannot be established."
+	// A checker that is unavailable is a 401 too: a token whose revocation
+	// status cannot be established is never accepted.
 	Revocation RevocationChecker
 
 	// Now returns the current time, injected so tests can pin clock skew.
@@ -197,7 +196,7 @@ type VerifyOptions struct {
 }
 
 // KeyResolver maps a JWS `kid` to its public key. Implementations typically
-// cache the JWKS document and refresh on rotation (24h overlap).
+// cache the JWKS document and refresh on rotation.
 type KeyResolver interface {
 	PublicKey(kid string) (ed25519.PublicKey, error)
 }

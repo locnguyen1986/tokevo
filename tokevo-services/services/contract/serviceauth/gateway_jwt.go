@@ -1,9 +1,7 @@
 package serviceauth
 
 import (
-	"fmt"
 	"net/http"
-	"os"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -12,43 +10,13 @@ import (
 	pkgdelegation "tokevo/contract/authz/delegation"
 )
 
-// PermissiveRevocation always reports "not revoked".
-//
-// TODO(tokevo/services-split #2.4): replace with the Redis-backed
-// revocation checker. Until that lands, a compromised delegation JWT
-// is valid for its full 60s TTL with NO kill switch. The minter's
-// hard 300s cap (pkgdelegation.MaxTTLSeconds) and the gateway's
-// default 60s TTL bound the blast radius, but production deployments
-// MUST NOT use this in steady state.
-//
-// `RequireRevocationOrAllowPermissive` (below) gates construction so
-// callers opt in explicitly — services in production environments
-// (TOKEVO_ENV=production or TOKEVO_DELEGATION_PERMISSIVE_REVOCATION
-// not set to "1") refuse to fall back to this checker and instead
-// fail closed at startup if no real revocation checker is provided.
+// PermissiveRevocation always reports "not revoked": a leaked token stays
+// valid until it expires (60 seconds by default, pkgdelegation.MaxTTLSeconds
+// at most). It is for development and CI; production configuration refuses the
+// setting that selects it.
 type PermissiveRevocation struct{}
 
 func (PermissiveRevocation) IsRevoked(string) (bool, error) { return false, nil }
-
-// RequireRevocationOrAllowPermissive returns the supplied checker when
-// non-nil, otherwise returns PermissiveRevocation gated on an explicit
-// opt-in env flag. Callers wire this at service boot:
-//
-//	checker, err := serviceauth.RequireRevocationOrAllowPermissive(realChecker)
-//	if err != nil { log.Fatal().Err(err)... }
-//
-// In dev/CI (TOKEVO_DELEGATION_PERMISSIVE_REVOCATION=1) the function
-// returns PermissiveRevocation. In any other environment a nil checker
-// is a configuration error.
-func RequireRevocationOrAllowPermissive(checker pkgdelegation.RevocationChecker) (pkgdelegation.RevocationChecker, error) {
-	if checker != nil {
-		return checker, nil
-	}
-	if os.Getenv("TOKEVO_DELEGATION_PERMISSIVE_REVOCATION") == "1" {
-		return PermissiveRevocation{}, nil
-	}
-	return nil, fmt.Errorf("serviceauth: no revocation checker configured; set TOKEVO_DELEGATION_PERMISSIVE_REVOCATION=1 to fall back to the permissive checker (dev/CI only, NOT prod)")
-}
 
 // AcceptGatewayJWTConfig pins the verifier at boot. AllowedPurposes is
 // the closed set of envelope purposes this service accepts.

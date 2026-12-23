@@ -1,6 +1,6 @@
 package contract
 
-// Service is which side of the future binary split owns a route.
+// Service names the binary that owns a route.
 type Service string
 
 const (
@@ -15,16 +15,12 @@ const (
 )
 
 // AuthorizationKind enumerates how the gateway authorizes the route.
-// Standard kinds (terminated by gateway middleware in steady state) and
-// nonstandard kinds (currently authorized inside core handlers, slated
-// to migrate) live in the same enum so the manifest can
-// disclose both today's enforcement and the migration target.
+// Standard kinds are enforced by gateway middleware; nonstandard kinds are
+// checked inside core handlers.
 type AuthorizationKind string
 
 const (
-	// AuthzUnset is invalid for a registered route — boot-time invariant
-	// rejects it so an authoring omission cannot accidentally become a
-	// public, unauthenticated endpoint.
+	// AuthzUnset is the zero value; a registered route names a kind.
 	AuthzUnset AuthorizationKind = ""
 
 	// Standard — gateway terminates.
@@ -45,7 +41,7 @@ const (
 type ScopeSource string
 
 const (
-	// ScopeSourceUnset is invalid for a registered route.
+	// ScopeSourceUnset is the zero value; a registered route names a source.
 	ScopeSourceUnset ScopeSource = ""
 
 	// ScopeNotApplicable declares no scope extraction policy for ScopeNone.
@@ -66,16 +62,10 @@ const (
 	// Gateway middleware MUST buffer-and-restore the body so the handler
 	// can re-read it.
 	ScopeFromBody ScopeSource = "body"
-
-	// ScopeFromResource: ScopeParam holds a different entity's ID;
-	// ScopeResolver names a registered resolver that walks it to the
-	// gating scope (e.g. "ProjectToOwningTeam").
-	ScopeFromResource ScopeSource = "resource"
 )
 
 // RoutePolicy is the manifest entry attached to every registered route.
-// Authoring rule: literals MUST use named-field initialization (positional
-// init is rejected by the cmd/routemanifest AST lint).
+// Literals use named fields.
 type RoutePolicy struct {
 	// Method and Path are filled in by Registrar.Register from the call
 	// site; authors leave them zero in the literal.
@@ -95,10 +85,9 @@ type RoutePolicy struct {
 	// nonstandard_auth_in_core.txt.
 	TargetAuthzKind AuthorizationKind
 
-	ScopeKind     ScopeKind
-	ScopeSource   ScopeSource
-	ScopeParam    string // path-param name OR body-JSON field name
-	ScopeResolver string // required when ScopeSource == ScopeFromResource
+	ScopeKind   ScopeKind
+	ScopeSource ScopeSource
+	ScopeParam  string // path-param name OR body-JSON field name
 
 	// Permission is empty unless AuthzKind == AuthzPermission.
 	Permission string

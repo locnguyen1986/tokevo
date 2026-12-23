@@ -1212,14 +1212,6 @@ type RevocationSource interface {
 // newRevocationChecker builds the delegation revocation checker billing
 // verifies inbound gateway JWTs against.
 //
-// It replaces RequireRevocationOrAllowPermissive(nil), which had exactly two
-// outcomes: the permissive stub when TOKEVO_DELEGATION_PERMISSIVE_REVOCATION=1,
-// and a refusal to boot otherwise. Since production configuration forbids that
-// value (configenv.validateProduction), billing could not be deployed to
-// production at all without disabling a fail-closed check.
-//
-// Now:
-//
 //   - the dev/CI opt-in still selects the permissive stub, explicitly and
 //     loudly, and production still rejects the value that reaches it;
 //   - otherwise the checker is a snapshot over billing's OWN

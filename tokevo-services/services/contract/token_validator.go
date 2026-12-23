@@ -1,15 +1,15 @@
 // Package contract — TokenValidator + TokenClaims.
 //
-// Plan §6.1 / §5.7: core never imports internal/infrastructure/auth.
+// Core never imports auth's own packages.
 // SSE handlers and other core routes that need to validate a JWT
 // (e.g. the notifications stream that uses ?token=<jwt> query auth
 // because EventSource can't send Authorization headers) depend on
-// this interface instead. infrastructure/auth supplies the
+// this interface instead. Core's infra/auth supplies the
 // implementation via wire DI.
 //
 // Keep the surface minimal — only fields a domain/core caller has a
 // legitimate need to read. Anything richer (roles, scopes, raw
-// attributes map) stays inside infrastructure/auth's
+// attributes map) stays inside infra/auth's
 // PrincipalClaims; gateway middleware projects those onto
 // contract.AuthorizedRequest before any core handler runs.
 package contract

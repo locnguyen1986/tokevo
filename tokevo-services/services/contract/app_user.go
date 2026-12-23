@@ -73,10 +73,9 @@ func SetAppUser(c *gin.Context, usr *AppUser) {
 // Wire binds *gatewayauth.AuthHandler → contract.AuthGate at the
 // composition root (cmd/server/wire.go's allProviders set).
 //
-// Once the binary splits, gateway runs RequireAuth at the gateway
-// engine's protected group and core routes drop this field entirely —
-// they trust the gateway-issued JWT (AcceptGatewayJWT middleware)
-// and read user state via AppUserFromContext.
+// The credential itself is checked at the gateway: core trusts the
+// gateway-issued JWT (AcceptGatewayJWT middleware) and reads user state via
+// AppUserFromContext.
 type AuthGate interface {
 	RequireAuth() gin.HandlerFunc
 	// WithAppUserAuthChain prepends the app-user-resolution middleware
