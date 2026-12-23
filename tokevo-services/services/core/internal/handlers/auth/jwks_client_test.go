@@ -123,3 +123,53 @@ func TestNewJWKSClient_Validation(t *testing.T) {
 		t.Fatalf("expected error on empty URL")
 	}
 }
+
+// A gateway that cannot be reached must cost one waiting request at most, not
+// one fetch per request.
+func TestJWKSClient_FailedRefreshBacksOffAndServesTheCachedKey(t *testing.T) {
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	var hits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer srv.Close()
+	c, _ := NewJWKSClient(srv.URL, time.Minute, nil)
+	c.keys["kid-1"] = pub
+	c.lastSync = time.Now().Add(-time.Hour)
+	for range 5 {
+		if _, err := c.PublicKey("kid-1"); err != nil {
+			t.Fatalf("cached key: %v", err)
+		}
+	}
+	for range 5 {
+		if _, err := c.PublicKey("other"); !errors.Is(err, pkgdelegation.ErrUnknownKey) {
+			t.Fatalf("unknown key: %v", err)
+		}
+	}
+	if got := atomic.LoadInt32(&hits); got != 1 {
+		t.Fatalf("%d fetches, want 1", got)
+	}
+}
+
+func TestJWKSClient_StaleKeyIsServedWhileAnotherRequestRefreshes(t *testing.T) {
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	entered, release := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(entered)
+		<-release
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer srv.Close()
+	c, _ := NewJWKSClient(srv.URL, time.Minute, nil)
+	c.keys["kid-1"] = pub
+	c.lastSync = time.Now().Add(-time.Hour)
+	done := make(chan struct{})
+	go func() { defer close(done); _, _ = c.PublicKey("kid-1") }()
+	<-entered
+	if _, err := c.PublicKey("kid-1"); err != nil { // would deadlock if it waited
+		t.Fatalf("stale key: %v", err)
+	}
+	close(release)
+	<-done
+}

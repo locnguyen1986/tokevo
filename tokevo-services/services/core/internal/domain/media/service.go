@@ -140,9 +140,6 @@ func (s *Service) Download(ctx context.Context, scope Scope, id string) (io.Read
 	if err != nil {
 		return nil, "", err
 	}
-	if obj == nil {
-		return nil, "", fmt.Errorf("media %s not found", id)
-	}
 	reader, mime, err := s.storage.Download(ctx, obj.StorageKey)
 	if err != nil {
 		return nil, "", err
@@ -163,7 +160,8 @@ func (s *Service) Get(ctx context.Context, scope Scope, id string) (*MediaObject
 		return nil, err
 	}
 	if obj == nil || obj.OrganizationID != scope.OrganizationID || obj.OwnerID != scope.OwnerID || !obj.RetentionUntil.After(time.Now()) {
-		return nil, fmt.Errorf("media %s not found", id)
+		return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeNotFound,
+			"media object not found", nil, "1ab3c176-b029-451c-b32d-ee1806756865")
 	}
 	return obj, nil
 }
