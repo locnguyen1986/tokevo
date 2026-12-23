@@ -22,8 +22,9 @@ type byokModelSource interface {
 
 // appendBYOKModels adds the org-key models the platform listing lacks. A
 // model both list stays the platform's row: the id is the same, and the
-// request is routed to the org key either way.
-func (ModelRoute *ModelRoute) appendBYOKModels(reqCtx *gin.Context, items []modelresponses.ModelResponse) []modelresponses.ModelResponse {
+// request is routed to the org key either way. aliases maps a catalog id to the
+// name the platform row was listed under.
+func (ModelRoute *ModelRoute) appendBYOKModels(reqCtx *gin.Context, items []modelresponses.ModelResponse, aliases map[string]string) []modelresponses.ModelResponse {
 	if ModelRoute.byokModels == nil {
 		return items
 	}
@@ -42,7 +43,8 @@ func (ModelRoute *ModelRoute) appendBYOKModels(reqCtx *gin.Context, items []mode
 	now := time.Now().Unix()
 	for _, m := range models {
 		// Voice-only models stay off the agent list here too.
-		if listed[m.ModelPublicID] || m.Status != orgcredential.StatusActive || domainmodel.IsVoiceModelID(m.ModelPublicID) {
+		alias := aliases[m.ModelPublicID]
+		if listed[m.ModelPublicID] || (alias != "" && listed[alias]) || m.Status != orgcredential.StatusActive || domainmodel.IsVoiceModelID(m.ModelPublicID) {
 			continue
 		}
 		listed[m.ModelPublicID] = true

@@ -8,6 +8,7 @@
 package guardrailadmin
 
 import (
+	"bytes"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -504,14 +505,35 @@ func (h *Handler) Unbind(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-func eventFilter(c *gin.Context) guardrail.EventFilter {
-	atoi := func(k string) int {
-		n, _ := strconv.Atoi(c.Query(k))
-		return n
+// queryInt reads a whole-number query parameter; an absent one is 0. It writes
+// the 400 and returns false for anything else.
+func queryInt(c *gin.Context, name string) (int64, bool) {
+	raw := c.Query(name)
+	if raw == "" {
+		return 0, true
 	}
-	before, _ := strconv.ParseInt(c.Query("before"), 10, 64)
-	return guardrail.EventFilter{Days: atoi("days"), PolicyID: c.Query("policy_id"), Action: c.Query("action"),
-		Stage: c.Query("stage"), APIKeyID: c.Query("api_key_id"), RuleID: c.Query("rule_id"), Before: before, Limit: atoi("limit")}
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || n < 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": name + " must be a whole number", "code": "invalid_query"})
+		return 0, false
+	}
+	return n, true
+}
+
+func eventFilter(c *gin.Context) (guardrail.EventFilter, bool) {
+	f := guardrail.EventFilter{PolicyID: c.Query("policy_id"), Action: c.Query("action"),
+		Stage: c.Query("stage"), APIKeyID: c.Query("api_key_id"), RuleID: c.Query("rule_id")}
+	days, ok := queryInt(c, "days")
+	if !ok {
+		return f, false
+	}
+	limit, ok := queryInt(c, "limit")
+	if !ok {
+		return f, false
+	}
+	f.Days, f.Limit = int(days), int(limit)
+	f.Before, ok = queryInt(c, "before")
+	return f, ok
 }
 
 // Events godoc
@@ -525,7 +547,11 @@ func (h *Handler) Events(c *gin.Context) {
 	if !ok {
 		return
 	}
-	evs, err := h.svc.Events(c.Request.Context(), orgID, eventFilter(c))
+	f, ok := eventFilter(c)
+	if !ok {
+		return
+	}
+	evs, err := h.svc.Events(c.Request.Context(), orgID, f)
 	if err != nil {
 		fail(c, err)
 		return
@@ -548,8 +574,11 @@ func (h *Handler) Stats(c *gin.Context) {
 	if !ok {
 		return
 	}
-	days, _ := strconv.Atoi(c.Query("days"))
-	st, err := h.svc.Stats(c.Request.Context(), orgID, days)
+	days, ok := queryInt(c, "days")
+	if !ok {
+		return
+	}
+	st, err := h.svc.Stats(c.Request.Context(), orgID, int(days))
 	if err != nil {
 		fail(c, err)
 		return
@@ -557,8 +586,15 @@ func (h *Handler) Stats(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": st})
 }
 
+// An export holds the newest exportPageRows x exportMaxPages matches.
+const (
+	exportPageRows = 200
+	exportMaxPages = 50
+)
+
 // Export godoc
 // @Summary      Export guardrail matches as CSV
+// @Description  The newest 10,000 matches of the filter. X-Tokevo-Export-Truncated: true says older ones were left out.
 // @Tags         Guardrails
 // @Produce      text/csv
 // @Success      200 {string} string
@@ -568,16 +604,28 @@ func (h *Handler) Export(c *gin.Context) {
 	if !ok {
 		return
 	}
-	f := eventFilter(c)
-	f.Limit = 200
-	c.Header("Content-Type", "text/csv; charset=utf-8")
-	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="guardrail-matches-%s.csv"`, time.Now().UTC().Format("20060102")))
-	w := csv.NewWriter(c.Writer)
+	f, ok := eventFilter(c)
+	if !ok {
+		return
+	}
+	f.Limit = exportPageRows
+	// The file is built before anything is written, so a page that fails is an
+	// error and never a shorter file.
+	var file bytes.Buffer
+	w := csv.NewWriter(&file)
 	_ = w.Write([]string{"time", "policy", "policy_version", "rule", "rule_type", "entity", "action", "stage", "path", "route",
 		"model", "api_key_id", "user_id", "execution_id", "false_positive"})
-	for page := 0; page < 50; page++ {
+	for page := 0; ; page++ {
 		evs, err := h.svc.Events(c.Request.Context(), orgID, f)
-		if err != nil || len(evs) == 0 {
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		if len(evs) == 0 {
+			break
+		}
+		if page == exportMaxPages {
+			c.Header("X-Tokevo-Export-Truncated", "true")
 			break
 		}
 		for _, e := range evs {
@@ -588,6 +636,8 @@ func (h *Handler) Export(c *gin.Context) {
 		f.Before = evs[len(evs)-1].ID
 	}
 	w.Flush()
+	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="guardrail-matches-%s.csv"`, time.Now().UTC().Format("20060102")))
+	c.Data(http.StatusOK, "text/csv; charset=utf-8", file.Bytes())
 }
 
 // csvSafe keeps a spreadsheet from evaluating a cell as a formula.

@@ -1,4 +1,5 @@
 import json
+import re
 import unittest
 
 import catalog
@@ -20,6 +21,15 @@ class CatalogTest(unittest.TestCase):
                      if e["key"] == "TOKEVO_ROUTING_EXPECTED_OUTPUT_TOKENS")
         self.assertEqual("int", entry["type"])
         self.assertFalse(entry["sensitive"])
+
+    def test_compose_passes_every_billing_setting_through(self):
+        compose = (catalog.ROOT / "ee/infra/docker/services-billing.yml").read_text(encoding="utf-8")
+        passed = set(re.findall(r"^      (TOKEVO_BILLING_[A-Z0-9_]+):", compose, re.MULTILINE))
+        read = {e["runtime"] for e in catalog.build()["entries"]
+                if e["service"] == "billing" and e["key"].startswith("TOKEVO_BILLING_")}
+        # Only compose.billing-dev.yml points a provider at a stand-in.
+        read -= {"TOKEVO_BILLING_STRIPE_BASE_URL", "TOKEVO_BILLING_AIRWALLEX_BASE_URL"}
+        self.assertEqual(set(), read - passed, "add these to services-billing.yml")
 
     def test_retirement_manifest_and_core_credentials_generate_runtime_list(self):
         contract = catalog.build()

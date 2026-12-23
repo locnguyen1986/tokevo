@@ -443,10 +443,18 @@ func TestSettlementE2E_OneTransactionThenDeliveryThenAGreenReconciliation(t *tes
 	require.NotNil(t, poolID)
 	require.Equal(t, int64(3), *poolID)
 
-	// Nothing has been DELIVERED yet, so reconciliation is RED on AT-19b — the
-	// settlement is committed on this side and unknown on the other, which is exactly
-	// the state the check exists to catch.
+	// Nothing has been DELIVERED yet. For the first minute the dispatcher may simply
+	// not have had its turn, so the row waits: no finding, and no watermark past it.
 	report, err := s.reconciler.Check(ctx)
+	require.NoError(t, err)
+	require.True(t, report.Clean(), "findings: %+v", report.Findings)
+	require.Nil(t, report.AdvancedID)
+
+	// After that, reconciliation is RED on AT-19b — the settlement is committed on
+	// this side and unknown on the other, which is exactly the state the check
+	// exists to catch.
+	s.clock.at = s.clock.at.Add(2 * time.Minute)
+	report, err = s.reconciler.Check(ctx)
 	require.NoError(t, err)
 	require.False(t, report.Clean())
 	require.Equal(t, "AT-19b", report.Findings[0].Rule)

@@ -32,7 +32,6 @@ services:
       - "${POSTGRES_BIND_ADDR:-127.0.0.1}:${POSTGRES_HOST_PORT:-${POSTGRES_PORT:-5432}}:5432"
     volumes:
       - api-db-data:/var/lib/postgresql
-      - ./init-db:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s
@@ -40,12 +39,8 @@ services:
       retries: 5
     profiles: ["infra", "api", "full"]
 
-  # Redis cache for the centralized RBAC snapshot cache (and any other
-  # in-process cache that wants to ride this connection — see
-  # rbaccache.NewRBACCache and trustplanecache.NewNavCache). Connection
-  # URL is exposed as REDIS_URL / RBAC_CACHE_REDIS_URL so apps default
-  # to Redis only when explicitly opted in (memory remains the dev
-  # default to avoid coupling local CLIs to a running container).
+  # Redis for core's shared caches. Core uses it when REDIS_URL, or a cache's own
+  # *_REDIS_URL, is set.
   redis:
     image: redis:7-alpine
     restart: unless-stopped

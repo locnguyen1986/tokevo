@@ -353,7 +353,7 @@ type Observation struct {
 	RatedActualKnown bool
 	RatedActual      decimal.Decimal
 	// WouldHaveCharged is what a CREDIT_AUTHORIZED attempt with this evidence
-	// would have been debited. It is the number the plan §9 soak compares against,
+	// would have been debited. It is the number the shadow soak compares against,
 	// and it has nowhere else to live: the resolution row is CHECK-constrained to a
 	// zero charge for a shadow observation, which is correct and is the point.
 	WouldHaveCharged decimal.Decimal
@@ -560,8 +560,11 @@ func (s *Settler) DrainBreakerWork(ctx context.Context, limit int) (drained, fai
 			break
 		}
 		tripCtx, cancelTrip := context.WithTimeout(ctx, breakerWorkStepTimeout)
-		terr := s.deps.Breaker.Trip(tripCtx, w.RouteProducer, w.ProviderKey, w.PricingVersion,
-			w.Excess, w.Reason)
+		discharged, terr := s.deps.BreakerWork.Discharge(tripCtx, w.ExecutionID, w.ChildSeq, now,
+			func(txCtx context.Context) error {
+				return s.deps.Breaker.Trip(txCtx, w.RouteProducer, w.ProviderKey, w.PricingVersion,
+					w.Excess, w.Reason)
+			})
 		cancelTrip()
 		if terr != nil {
 			failed++
@@ -596,19 +599,9 @@ func (s *Settler) DrainBreakerWork(ctx context.Context, limit int) (drained, fai
 					"for the next pass (AT-14)")
 			continue
 		}
-		completeCtx, cancelComplete := context.WithTimeout(
-			context.WithoutCancel(ctx), breakerWorkStepTimeout)
-		cerr := s.deps.BreakerWork.Complete(completeCtx, w.ExecutionID, w.ChildSeq, now)
-		cancelComplete()
-		if cerr != nil {
-			// The TRIP landed; only the bookkeeping did not. The next pass retries it,
-			// and Breaker.Trip is idempotent on the triple — a second trip of an
-			// already-tripped route is the same state.
-			s.log.Warn().Err(cerr).Str("execution_id", w.ExecutionID.String()).
-				Msg("the breaker trip landed and the work row could not be closed; it will " +
-					"be retried, which the breaker answers idempotently")
+		if discharged {
+			drained++
 		}
-		drained++
 	}
 	return drained, failed, nil
 }

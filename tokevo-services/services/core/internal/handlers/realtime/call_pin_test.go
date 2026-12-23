@@ -31,7 +31,7 @@ func TestCalls_RecordTheOfferingAndProviderTheyWereCreatedOn(t *testing.T) {
 	up.callScript = func(send func(v any), _ int) { time.Sleep(50 * time.Millisecond) }
 	resp := postCall(t, url, map[string]any{"type": "realtime", "model": "gpt-realtime-2.1"}) //nolint:bodyclose // the post helper closes the body in t.Cleanup
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
-	rec, found := up.h.loadCall(context.Background(), "rtc_test")
+	rec, found, _ := up.h.loadCall(context.Background(), "rtc_test")
 	require.True(t, found)
 	require.Equal(t, uint(5), rec.ProviderModelID)
 	require.Equal(t, uint(2), rec.ProviderID)
@@ -66,7 +66,7 @@ func TestSweep_HangsUpAPinnedCallWhoseOfferingStoppedServing(t *testing.T) {
 		ProviderModelID: 5, ProviderID: 2, Started: time.Now(), Expires: time.Now().Add(time.Minute)}))
 	up.h.sweepOnce(context.Background())
 	require.Equal(t, []string{"rtc_pin"}, up.hung())
-	_, found := up.h.loadCall(context.Background(), "rtc_pin")
+	_, found, _ := up.h.loadCall(context.Background(), "rtc_pin")
 	require.False(t, found)
 }
 

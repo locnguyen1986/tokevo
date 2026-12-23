@@ -35,6 +35,11 @@ func TestRoleInheritanceResolution(t *testing.T) {
 	if _, err := store.AddRoleInheritance(c, custom.ID, second.ID); !errors.Is(err, ErrRoleHierarchyCycle) {
 		t.Fatalf("cycle err = %v, want ErrRoleHierarchyCycle", err)
 	}
+	for _, edge := range [][2]int64{{custom.ID, 999999}, {999999, custom.ID}} {
+		if _, err := store.AddRoleInheritance(c, edge[0], edge[1]); !errors.Is(err, rbac.ErrInvalidRole) {
+			t.Fatalf("missing role %v err = %v, want ErrInvalidRole", edge, err)
+		}
+	}
 	// Cross-scope inheritance is rejected.
 	orgAdminID, err := store.systemRoleID(c, "org", "admin")
 	if err != nil {

@@ -44,7 +44,8 @@ use git::{
     begin_conflicted_merge, changed_files_summary, cleanup_orphaned_worktrees,
     commit_history_update, create_worktree, ensure_worktree_gitignore, finish_or_abort_merge,
     get_changed_files_between, get_current_branch, get_head_hash, git_commit_fallback,
-    has_new_commits, is_git_repo, merge_worktree, recent_changed_files, remove_worktree,
+    has_new_commits, has_uncommitted_changes, is_git_repo, merge_worktree, recent_changed_files,
+    remove_worktree,
 };
 use hooks::fire_hooks;
 use run_file::{extract_summary, extract_verdict, write_run_folder};
@@ -64,6 +65,9 @@ use crate::platform::shell_command;
 pub const NO_PLAN_ERROR: &str = "No plan found. Pass --plan <file>, or put a PLAN.md in the session directory (interactive plan chat did not survive the Rust port).";
 
 const VALIDATOR_FEEDBACK_HEADER: &str = "## VALIDATOR FEEDBACK (FIX THESE FIRST)\n\n";
+const STOPPED: &str = "Stopped before the plan was finished";
+/// What a fix task for the final checks repairs.
+const FINAL_CHECKS: &str = "final";
 const SHELL_CHECK_TIMEOUT_SECONDS: u64 = 120;
 
 // ── Graceful stop (SIGINT) ───────────────────────────────────────────
@@ -108,10 +112,10 @@ fn build_failure_fingerprint(
         }
     }
     for vr in validator_results {
-        if let Some(verdict) = &vr.verdict {
-            if !verdict.passed {
-                parts.push(format!("validator:{}:{}", vr.template, verdict.reason));
-            }
+        match &vr.verdict {
+            Some(verdict) if verdict.passed => {}
+            Some(verdict) => parts.push(format!("validator:{}:{}", vr.template, verdict.reason)),
+            None => parts.push(format!("validator:{}:no verdict", vr.template)),
         }
     }
     scrub_volatile(&parts.join("\n"))
@@ -236,9 +240,8 @@ pub fn extract_binary_from_command(command: &str) -> String {
     cmd.split_whitespace().next().unwrap_or("").to_string()
 }
 
-fn validate_cycle_config(cycle: &CycleConfig, work_dir: &Path) -> (Vec<String>, Vec<String>) {
+fn validate_cycle_config(cycle: &CycleConfig, work_dir: &Path) -> Vec<String> {
     let mut errors = Vec::new();
-    let warnings = Vec::new();
     for sc in &cycle.shell_checks {
         let label = sc.name.clone().unwrap_or_else(|| sc.command.clone());
         if sc.command.trim().is_empty() {
@@ -273,7 +276,7 @@ fn validate_cycle_config(cycle: &CycleConfig, work_dir: &Path) -> (Vec<String>, 
             ));
         }
     }
-    (errors, warnings)
+    errors
 }
 
 // ── Template-run specification ───────────────────────────────────────
@@ -293,6 +296,14 @@ struct RunExtras {
     cycle_config_json: String,
     phase_id: Option<String>,
     defer_run_complete_hook: bool,
+}
+
+/// How the phase loop ended.
+enum PhaseLoopEnd {
+    /// Every phase was visited.
+    Finished,
+    /// Ctrl-C or the time limit; the session resumes where it stopped.
+    Interrupted(String),
 }
 
 enum GateContext {
@@ -320,8 +331,6 @@ pub struct Orchestrator {
 impl Orchestrator {
     pub fn new(config: OrchestratorConfig) -> Orchestrator {
         let runs_dir = get_runs_dir(&config);
-        // `verbose` currently only widens logger output via TOKEVO_DEBUG in
-        // the wider CLI; the orchestrator display always prints every event.
         let display = Display::new();
         Orchestrator {
             config,
@@ -416,11 +425,20 @@ impl Orchestrator {
         self.checklist = Some(checklist);
 
         // Phase 2: per-phase planning + batched execution.
-        self.run_phase_loop();
+        if let PhaseLoopEnd::Interrupted(reason) = self.run_phase_loop() {
+            return Err(self.interrupted(&reason));
+        }
 
         // Phase 3: final validation with QA fix rounds.
-        self.run_final_validation();
-        self.save_checkpoint(true);
+        let final_passed = self.run_final_validation();
+        if stop_requested() && !final_passed {
+            return Err(self.interrupted(STOPPED));
+        }
+        // Only a session with nothing left to do is complete; any other one
+        // resumes with its failed tasks.
+        let result = self.session_result(final_passed);
+        self.save_checklist();
+        self.save_checkpoint(result.is_ok());
 
         // Phase 4: optional cleanup steps.
         if !self.config.cleanup.is_empty() && !stop_requested() {
@@ -446,7 +464,59 @@ impl Orchestrator {
                 serde_json::json!({"session_dir": self.config.session_dir}),
             );
         }
-        Ok(())
+        result
+    }
+
+    /// Save the session so that it resumes, and say how.
+    fn interrupted(&self, reason: &str) -> String {
+        self.save_checklist();
+        self.save_checkpoint(false);
+        format!("{reason}. {}", self.resume_hint())
+    }
+
+    fn resume_hint(&self) -> String {
+        format!(
+            "Resume with: tokevo orchestrate --session {}",
+            self.config.session_dir.as_deref().unwrap_or("<dir>")
+        )
+    }
+
+    /// Ok only when every phase is complete and the last check passed.
+    fn session_result(&self, final_passed: bool) -> Result<(), String> {
+        let phases = self
+            .checklist
+            .as_ref()
+            .map(|c| c.data.phases.as_slice())
+            .unwrap_or_default();
+        let unverified: Vec<&str> = phases
+            .iter()
+            .flat_map(|p| p.tasks.iter())
+            .filter(|t| t.fix_for.is_none() && t.status != TaskStatus::Verified)
+            .map(|t| t.id.as_str())
+            .collect();
+        let unplanned: Vec<&str> = phases
+            .iter()
+            .filter(|p| p.tasks.is_empty() && p.status != types::PhaseStatus::Completed)
+            .map(|p| p.name.as_str())
+            .collect();
+        let mut problems = Vec::new();
+        if !unverified.is_empty() {
+            problems.push(format!("tasks not verified: {}", unverified.join(", ")));
+        }
+        if !unplanned.is_empty() {
+            problems.push(format!("phases without tasks: {}", unplanned.join(", ")));
+        }
+        if problems.is_empty() && !final_passed {
+            problems.push("the final checks did not pass".to_string());
+        }
+        if problems.is_empty() {
+            return Ok(());
+        }
+        Err(format!(
+            "Not everything succeeded ({}). {}",
+            problems.join("; "),
+            self.resume_hint()
+        ))
     }
 
     // ── Preflight ─────────────────────────────────────────────────────
@@ -497,7 +567,9 @@ impl Orchestrator {
         let work_dir = Path::new(&self.config.work_dir);
         if is_git_repo(work_dir) {
             ensure_worktree_gitignore(work_dir);
-            cleanup_orphaned_worktrees(work_dir);
+            for kept in cleanup_orphaned_worktrees(work_dir) {
+                self.display.warn(&kept);
+            }
         }
 
         fire_hooks(
@@ -543,7 +615,15 @@ impl Orchestrator {
         let checklist_path = self.checklist_path();
         if checklist_path.exists() {
             self.display.info("Loading existing CHECKLIST.json");
-            return self.load_repaired_checklist(&checklist_path);
+            let mut checklist = self.load_repaired_checklist(&checklist_path)?;
+            checklist.prepare_resume();
+            return Ok(checklist);
+        }
+        if self.config.no_planning {
+            return Err(format!(
+                "--no-setup needs an existing checklist, and {} does not exist",
+                checklist_path.display()
+            ));
         }
 
         self.display.phase_header("Planning");
@@ -619,13 +699,10 @@ impl Orchestrator {
             };
 
             // Do the cycle-config tools actually exist here?
-            let (cycle_errors, cycle_warnings) = validate_cycle_config(
+            let cycle_errors = validate_cycle_config(
                 &checklist.data.cycle_config,
                 Path::new(&self.config.work_dir),
             );
-            for warning in cycle_warnings {
-                self.display.warn(&format!("Cycle config: {warning}"));
-            }
             if !cycle_errors.is_empty() && attempt < 2 {
                 validation_feedback = format!(
                     "Your CHECKLIST.json has cycle_config issues that need fixing:\n{}\n\nFix these issues: install missing tools, correct commands, or use alternative checks.",
@@ -767,7 +844,7 @@ impl Orchestrator {
 
     // ── Phase loop ────────────────────────────────────────────────────
 
-    fn run_phase_loop(&mut self) {
+    fn run_phase_loop(&mut self) -> PhaseLoopEnd {
         let phase_ids: Vec<String> = self
             .checklist
             .as_ref()
@@ -788,20 +865,19 @@ impl Orchestrator {
                 continue;
             }
             if stop_requested() {
-                self.display.warn("Graceful stop requested.");
-                break;
+                return PhaseLoopEnd::Interrupted(STOPPED.to_string());
             }
             if let Some(reason) = self.check_limits() {
-                self.display.warn(&format!("Stopping: {reason}"));
-                break;
+                return PhaseLoopEnd::Interrupted(reason);
             }
 
             // Fill tasks via the phase planner (bounded attempts).
-            if !self
-                .checklist
-                .as_ref()
-                .unwrap()
-                .has_tasks_for_phase(&phase_id)
+            if !self.config.no_planning
+                && !self
+                    .checklist
+                    .as_ref()
+                    .unwrap()
+                    .has_tasks_for_phase(&phase_id)
             {
                 let attempts = *self.phase_planner_attempts.get(&phase_id).unwrap_or(&0);
                 if attempts >= MAX_PHASE_PLANNER_ATTEMPTS {
@@ -813,6 +889,10 @@ impl Orchestrator {
                 self.phase_planner_attempts
                     .insert(phase_id.clone(), attempts + 1);
                 self.run_phase_planner(&phase_id);
+            }
+            // A stopped planner may have written nothing, or only part.
+            if stop_requested() {
+                return PhaseLoopEnd::Interrupted(STOPPED.to_string());
             }
             if !self
                 .checklist
@@ -879,67 +959,40 @@ impl Orchestrator {
                 self.save_checkpoint(false);
             }
 
-            // Phase-end validation, then force-complete stragglers.
-            self.run_phase_end_validation(&phase_id);
-
-            {
-                let stuck: Vec<String> = self
-                    .checklist
-                    .as_ref()
-                    .unwrap()
-                    .phase(&phase_id)
-                    .map(|p| {
-                        p.tasks
-                            .iter()
-                            .filter(|t| {
-                                matches!(
-                                    t.status,
-                                    TaskStatus::Pending
-                                        | TaskStatus::InProgress
-                                        | TaskStatus::Implemented
-                                )
-                            })
-                            .map(|t| t.id.clone())
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                if !stuck.is_empty() {
-                    self.display.warn(&format!(
-                        "Force-completing {} stuck tasks in phase {phase_name}",
-                        stuck.len()
-                    ));
-                    self.checklist.as_mut().unwrap().mark_verified(&stuck);
-                    self.fire_task_update();
-                }
+            // Phase-end validation. A stop leaves the phase open: its
+            // unfinished tasks run when the session resumes.
+            if !stop_requested() {
+                self.run_phase_end_validation(&phase_id);
             }
-
-            // Complete the phase (force-completing any last stragglers).
-            let complete = self
+            if stop_requested() {
+                return PhaseLoopEnd::Interrupted(STOPPED.to_string());
+            }
+            let unverified: Vec<String> = self
                 .checklist
                 .as_ref()
                 .unwrap()
-                .is_phase_complete(&phase_id);
-            if !complete {
+                .phase(&phase_id)
+                .map(|p| {
+                    p.tasks
+                        .iter()
+                        .filter(|t| t.fix_for.is_none() && t.status != TaskStatus::Verified)
+                        .map(|t| t.id.clone())
+                        .collect()
+                })
+                .unwrap_or_default();
+            if !unverified.is_empty() {
                 self.display.warn(&format!(
-                    "Phase {phase_name} not fully verified — force-completing"
+                    "Phase {phase_name}: {} not verified ({}), moving on",
+                    if unverified.len() == 1 {
+                        "1 task".to_string()
+                    } else {
+                        format!("{} tasks", unverified.len())
+                    },
+                    unverified.join(", ")
                 ));
-                let remaining: Vec<String> = self
-                    .checklist
-                    .as_ref()
-                    .unwrap()
-                    .phase(&phase_id)
-                    .map(|p| {
-                        p.tasks
-                            .iter()
-                            .filter(|t| t.status != TaskStatus::Verified)
-                            .map(|t| t.id.clone())
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                if !remaining.is_empty() {
-                    self.checklist.as_mut().unwrap().mark_verified(&remaining);
-                    self.fire_task_update();
-                }
+                self.save_checklist();
+                self.save_checkpoint(false);
+                continue;
             }
             self.checklist
                 .as_mut()
@@ -963,16 +1016,19 @@ impl Orchestrator {
             self.save_checklist();
             self.save_checkpoint(false);
         }
+        PhaseLoopEnd::Finished
     }
 
-    fn run_final_validation(&mut self) {
+    /// Did the last check over the whole project pass? False without running
+    /// it when a phase is still open.
+    fn run_final_validation(&mut self) -> bool {
         if !self
             .checklist
             .as_ref()
             .map(|c| c.is_complete())
             .unwrap_or(false)
         {
-            return;
+            return false;
         }
         let last_phase_id = self
             .checklist
@@ -1000,7 +1056,15 @@ impl Orchestrator {
                 .collect();
             let result = self.run_validation_gate(GateContext::Final, &all_tasks, None);
             if result.passed {
+                self.checklist
+                    .as_mut()
+                    .unwrap()
+                    .mark_fixes_verified(FINAL_CHECKS);
+                self.fire_task_update();
                 final_passed = true;
+                break;
+            }
+            if stop_requested() {
                 break;
             }
             let fingerprint =
@@ -1019,6 +1083,7 @@ impl Orchestrator {
             let fix_task = qa_fix_task(
                 &format!("{}.final.{qa_round}", phase_cycle(&last_phase_id)),
                 "Fix final validation issues",
+                FINAL_CHECKS,
                 &result,
             );
             self.checklist
@@ -1029,7 +1094,7 @@ impl Orchestrator {
             self.display.info(&format!(
                 "Spawning final fix task {} ({} failed)...",
                 fix_task.id,
-                failed_validator_names(&result)
+                failed_check_names(&result)
             ));
             self.execute_task_with_validation(&fix_task, &last_phase_id);
         }
@@ -1038,8 +1103,9 @@ impl Orchestrator {
             self.display.success("All phases completed — done!");
         } else {
             self.display
-                .warn("All phases completed with validator warnings");
+                .warn("All phases completed, but the final checks did not pass");
         }
+        final_passed
     }
 
     // ── Phase-end validation with QA fix rounds ───────────────────────
@@ -1062,13 +1128,18 @@ impl Orchestrator {
             return;
         }
 
-        let mark_implemented_verified = |orchestrator: &mut Orchestrator| {
-            let ids: Vec<String> = verifiable
-                .iter()
-                .filter(|t| t.status == TaskStatus::Implemented)
-                .map(|t| t.id.clone())
-                .collect();
-            orchestrator.checklist.as_mut().unwrap().mark_verified(&ids);
+        let implemented: Vec<String> = verifiable
+            .iter()
+            .filter(|t| t.status == TaskStatus::Implemented)
+            .map(|t| t.id.clone())
+            .collect();
+        // Tasks only this gate could verify. The ones that already passed
+        // their own checks stay verified; the final gate checks them again.
+        let still_failing = |orchestrator: &mut Orchestrator| {
+            let checklist = orchestrator.checklist.as_mut().unwrap();
+            for id in &implemented {
+                checklist.mark_failed(id, "The phase checks did not pass");
+            }
             orchestrator.fire_task_update();
         };
 
@@ -1082,22 +1153,28 @@ impl Orchestrator {
             let result =
                 self.run_validation_gate(GateContext::PhaseEnd, &verifiable, Some(phase_id));
             if result.passed {
-                mark_implemented_verified(self);
+                let checklist = self.checklist.as_mut().unwrap();
+                checklist.mark_verified(&implemented);
+                checklist.mark_fixes_verified(phase_id);
+                self.fire_task_update();
                 return;
+            }
+            if stop_requested() {
+                break;
             }
             let fingerprint =
                 build_failure_fingerprint(&result.shell_results, &result.validator_results);
             if qa_round > 0 && fingerprint == last_fingerprint {
                 self.display
                     .warn("Phase QA: same failures persist, skipping further rounds");
-                mark_implemented_verified(self);
+                still_failing(self);
                 return;
             }
             last_fingerprint = fingerprint;
             if qa_round == MAX_TASK_RETRIES {
                 self.display
                     .warn("Phase QA still failing after fix rounds, moving on");
-                mark_implemented_verified(self);
+                still_failing(self);
                 return;
             }
             qa_round += 1;
@@ -1112,6 +1189,7 @@ impl Orchestrator {
             let fix_task = qa_fix_task(
                 &format!("{}.qa.{qa_round}", phase_cycle(phase_id)),
                 &format!("Fix QA issues in phase {phase_name}"),
+                phase_id,
                 &result,
             );
             self.checklist
@@ -1122,7 +1200,7 @@ impl Orchestrator {
             self.display.info(&format!(
                 "Spawning QA fix task {} ({} failed)...",
                 fix_task.id,
-                failed_validator_names(&result)
+                failed_check_names(&result)
             ));
             fire_hooks(
                 &self.config,
@@ -1131,7 +1209,7 @@ impl Orchestrator {
                     "cycle": phase_cycle(phase_id),
                     "phase_id": phase_id,
                     "phase_name": phase_name,
-                    "reason": failed_validator_names(&result),
+                    "reason": failed_check_names(&result),
                     "session_dir": self.config.session_dir,
                 }),
             );
@@ -1143,7 +1221,13 @@ impl Orchestrator {
 
     fn execute_batch(&mut self, tasks: &[TaskItem], phase_id: &str, batch_id: &str) {
         let work_dir = Path::new(&self.config.work_dir).to_path_buf();
-        if tasks.len() > 1 && is_git_repo(&work_dir) {
+        let dirty = tasks.len() > 1 && has_uncommitted_changes(&work_dir);
+        if dirty {
+            self.display.warn(
+                "The checkout has uncommitted changes, which parallel workers would not see and merges could refuse. Running this batch one task at a time.",
+            );
+        }
+        if tasks.len() > 1 && !dirty && is_git_repo(&work_dir) {
             if let Err(err) = self.execute_batch_parallel(tasks, phase_id, batch_id) {
                 self.display.warn(&format!(
                     "Parallel execution failed: {err}. Falling back to sequential."
@@ -1196,9 +1280,10 @@ impl Orchestrator {
                         .warn(&format!("Failed to create worktree for {}: {err}", task.id));
                     self.checklist.as_mut().unwrap().mark_in_progress(&task.id);
                     self.fire_task_update();
-                    self.run_worker_for_task(task, &work_dir, phase_id, None);
-                    self.checklist.as_mut().unwrap().mark_implemented(&task.id);
-                    self.fire_task_update();
+                    let result = self.run_worker_for_task(task, &work_dir, phase_id, None);
+                    if self.settle_worker(task, &result) {
+                        self.validate_and_fix_task(task, phase_id);
+                    }
                 }
             }
         }
@@ -1226,99 +1311,79 @@ impl Orchestrator {
             })
             .collect();
         let this: &Orchestrator = self;
+        // None: a stop came before this task started.
         let results = run_queue(&jobs, parallel, |(task, wt_path)| {
-            let result = this.run_worker_for_task(task, wt_path, phase_id, None);
-            this.display
-                .task_status(&task.id, &task.description, TaskStatus::Implemented);
-            result
+            (!stop_requested()).then(|| this.run_worker_for_task(task, wt_path, phase_id, None))
         });
-        let mut worker_results: BTreeMap<String, RunResult> = BTreeMap::new();
-        for ((task, _), result) in jobs.iter().zip(results) {
-            worker_results.insert(task.id.clone(), result);
-        }
-        self.display
-            .success(&format!("{} workers completed", worktrees.len()));
+        self.display.info(&format!(
+            "{} workers ended",
+            results.iter().flatten().count()
+        ));
 
         // Merge sequentially, validating after each merge.
         self.display.info("Merging and validating:");
         let mut resolver_attempts = 0;
-        for wt in &worktrees {
-            let task = self
-                .checklist
-                .as_ref()
-                .unwrap()
-                .task(&wt.task_id)
-                .cloned()
-                .expect("task exists");
-            let merged = merge_worktree(&work_dir, wt);
-
-            if merged.success {
-                self.checklist
-                    .as_mut()
-                    .unwrap()
-                    .mark_implemented(&wt.task_id);
-                self.fire_task_update();
-                self.display.merge_result(&wt.task_id, true, &[]);
-                self.fire_merge_hook(&wt.task_id, true, &[], phase_id);
-                if let Some(result) = worker_results.get(&wt.task_id) {
-                    self.append_phase_history(
-                        phase_id,
-                        &task,
-                        &result.output,
-                        &result.files_changed,
-                    );
-                    commit_history_update(&work_dir, &self.history_dir);
-                }
-                self.validate_and_fix_task(&task, phase_id);
-            } else {
-                self.display
-                    .merge_result(&wt.task_id, false, &merged.conflicts);
-                self.fire_merge_hook(&wt.task_id, false, &merged.conflicts, phase_id);
-
-                let mut resolved = false;
-                if resolver_attempts < MAX_TASK_RETRIES {
-                    resolver_attempts += 1;
-                    resolved = self.resolve_conflicts(&work_dir, wt, &merged.conflicts);
-                }
-                if resolved {
-                    self.checklist
-                        .as_mut()
-                        .unwrap()
-                        .mark_implemented(&wt.task_id);
-                    self.fire_task_update();
-                    self.display.merge_result(&wt.task_id, true, &[]);
-                    self.fire_merge_hook(&wt.task_id, true, &[], phase_id);
-                    if let Some(result) = worker_results.get(&wt.task_id) {
-                        self.append_phase_history(
-                            phase_id,
-                            &task,
-                            &result.output,
-                            &result.files_changed,
-                        );
-                        commit_history_update(&work_dir, &self.history_dir);
+        for (wt, ((task, _), result)) in worktrees.iter().zip(jobs.iter().zip(results)) {
+            match result {
+                None => self.checklist.as_mut().unwrap().reset_for_retry(&task.id),
+                // Merge only what a worker finished.
+                Some(result) => {
+                    if self.settle_worker(task, &result) {
+                        self.merge_task(task, wt, &result, phase_id, &mut resolver_attempts);
                     }
-                    self.validate_and_fix_task(&task, phase_id);
-                } else {
-                    // Serialize: rerun the task on the base branch.
-                    self.display.info(&format!(
-                        "Serializing task {} (conflict unresolvable)",
-                        wt.task_id
-                    ));
-                    self.checklist
-                        .as_mut()
-                        .unwrap()
-                        .mark_failed(&wt.task_id, "Merge conflict unresolvable");
-                    self.fire_task_update();
-                    self.checklist
-                        .as_mut()
-                        .unwrap()
-                        .reset_for_retry(&wt.task_id);
-                    self.execute_task_with_validation(&task, phase_id);
                 }
             }
-            remove_worktree(&work_dir, &wt.path);
+            self.save_checklist();
+            if let Some(kept) = remove_worktree(&work_dir, &wt.path) {
+                self.display.warn(&format!("Task {}: {kept}", task.id));
+            }
         }
         Ok(())
+    }
+
+    /// Merge one worker's branch and check the result. A merge that cannot be
+    /// completed runs the task again in the checkout itself.
+    fn merge_task(
+        &mut self,
+        task: &TaskItem,
+        wt: &WorktreeInfo,
+        result: &RunResult,
+        phase_id: &str,
+        resolver_attempts: &mut u32,
+    ) {
+        let work_dir = Path::new(&self.config.work_dir).to_path_buf();
+        let outcome = merge_worktree(&work_dir, wt);
+        let mut merged = outcome.success;
+        if !merged {
+            self.display
+                .merge_result(&task.id, false, &outcome.conflicts);
+            self.fire_merge_hook(&task.id, false, &outcome.conflicts, phase_id);
+            if *resolver_attempts < MAX_TASK_RETRIES && !stop_requested() {
+                *resolver_attempts += 1;
+                merged = self.resolve_conflicts(&work_dir, wt, &outcome.conflicts);
+            }
+        }
+        if merged {
+            self.display.merge_result(&task.id, true, &[]);
+            self.fire_merge_hook(&task.id, true, &[], phase_id);
+            self.append_phase_history(phase_id, task, &result.output, &result.files_changed);
+            commit_history_update(&work_dir, &self.history_dir);
+            self.validate_and_fix_task(task, phase_id);
+            return;
+        }
+        let checklist = self.checklist.as_mut().unwrap();
+        checklist.mark_failed(&task.id, "The merge could not be completed");
+        checklist.reset_for_retry(&task.id);
+        self.fire_task_update();
+        if stop_requested() {
+            return;
+        }
+        // Serialize: rerun the task on the base branch.
+        self.display.info(&format!(
+            "Serializing task {} (its branch could not be merged)",
+            task.id
+        ));
+        self.execute_task_with_validation(task, phase_id);
     }
 
     fn fire_merge_hook(&self, task_id: &str, success: bool, conflicts: &[String], phase_id: &str) {
@@ -1376,7 +1441,7 @@ impl Orchestrator {
             )
         };
 
-        let step = self.config.cycle.worker.clone();
+        let step = self.config.worker.clone();
         let extras = RunExtras {
             override_work_dir: Some(work_dir.display().to_string()),
             assigned_task,
@@ -1433,6 +1498,31 @@ impl Orchestrator {
         result
     }
 
+    /// Record how a task's worker ended. True when it finished the task, which
+    /// is then implemented and ready for its checks. A worker cut short by a
+    /// stop leaves its task pending for the next session.
+    fn settle_worker(&mut self, task: &TaskItem, result: &RunResult) -> bool {
+        let checklist = self.checklist.as_mut().unwrap();
+        let status = if result.status == RunStatus::Success {
+            checklist.mark_implemented(&task.id);
+            TaskStatus::Implemented
+        } else if stop_requested() {
+            checklist.reset_for_retry(&task.id);
+            TaskStatus::Pending
+        } else {
+            checklist.mark_failed(
+                &task.id,
+                &format!("Worker failed: {}", truncate(&best_error(result), 300)),
+            );
+            TaskStatus::Failed
+        };
+        self.fire_task_update();
+        self.save_checklist();
+        self.display
+            .task_status(&task.id, &task.description, status);
+        status == TaskStatus::Implemented
+    }
+
     /// Sequential path: worker → gate → fix sub-tasks.
     fn execute_task_with_validation(&mut self, task: &TaskItem, phase_id: &str) {
         self.checklist.as_mut().unwrap().mark_in_progress(&task.id);
@@ -1441,20 +1531,19 @@ impl Orchestrator {
             .task_status(&task.id, &task.description, TaskStatus::InProgress);
 
         let work_dir = Path::new(&self.config.work_dir).to_path_buf();
-        self.run_worker_for_task(task, &work_dir, phase_id, None);
-
-        self.checklist.as_mut().unwrap().mark_implemented(&task.id);
-        self.fire_task_update();
-        self.save_checklist();
-        self.display
-            .task_status(&task.id, &task.description, TaskStatus::Implemented);
-
-        self.validate_and_fix_task(task, phase_id);
+        let result = self.run_worker_for_task(task, &work_dir, phase_id, None);
+        if self.settle_worker(task, &result) {
+            self.validate_and_fix_task(task, phase_id);
+        }
     }
 
     /// Gate a task; on failure spawn fix sub-tasks (1.1.1, 1.1.2 …) until it
-    /// passes, the failures repeat verbatim, or the retry budget runs out.
+    /// passes, the failures repeat verbatim, or the retry budget runs out. A
+    /// stop leaves the task implemented; the next session checks it.
     fn validate_and_fix_task(&mut self, task: &TaskItem, phase_id: &str) {
+        if stop_requested() {
+            return;
+        }
         let gate = self.run_validation_gate(
             GateContext::Batch,
             std::slice::from_ref(task),
@@ -1471,26 +1560,10 @@ impl Orchestrator {
             return;
         }
 
-        let failures = |results: &[ShellCheckResult]| {
-            results
-                .iter()
-                .filter(|r| !r.passed)
-                .map(|r| format!("{}:\n{}", r.name, r.output))
-                .collect::<Vec<_>>()
-                .join("\n\n")
-        };
-        let mut last_failure = failures(&gate.shell_results);
+        let mut last_failure = gate_failure_text(&gate);
         let mut last_fingerprint =
             build_failure_fingerprint(&gate.shell_results, &gate.validator_results);
-        let failed_names = |results: &[ShellCheckResult]| {
-            results
-                .iter()
-                .filter(|r| !r.passed)
-                .map(|r| r.name.clone())
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
-        let mut current_failed_names = failed_names(&gate.shell_results);
+        let mut current_failed_names = failed_check_names(&gate);
 
         let mut attempt = 0;
         while attempt < MAX_TASK_RETRIES && !stop_requested() {
@@ -1501,13 +1574,14 @@ impl Orchestrator {
                 description: format!("Fix: {}", task.description),
                 status: TaskStatus::Pending,
                 guidelines: Some(format!(
-                    "Fix shell check failures from task {}:\n\n{last_failure}",
+                    "Fix the checks that failed for task {}:\n\n{last_failure}",
                     task.id
                 )),
                 acceptance_criteria: task.acceptance_criteria.clone(),
                 batch: task.batch,
                 retry_count: None,
                 fail_reason: None,
+                fix_for: Some(task.id.clone()),
             };
             self.checklist
                 .as_mut()
@@ -1523,13 +1597,12 @@ impl Orchestrator {
                 .task_status(&fix_id, &fix_task.description, TaskStatus::InProgress);
 
             let work_dir = Path::new(&self.config.work_dir).to_path_buf();
-            self.run_worker_for_task(&fix_task, &work_dir, phase_id, Some(&last_failure));
-
-            self.checklist.as_mut().unwrap().mark_implemented(&fix_id);
-            self.fire_task_update();
-            self.save_checklist();
-            self.display
-                .task_status(&fix_id, &fix_task.description, TaskStatus::Implemented);
+            let result =
+                self.run_worker_for_task(&fix_task, &work_dir, phase_id, Some(&last_failure));
+            self.settle_worker(&fix_task, &result);
+            if stop_requested() {
+                break;
+            }
 
             let recheck = self.run_validation_gate(
                 GateContext::Batch,
@@ -1537,10 +1610,9 @@ impl Orchestrator {
                 Some(phase_id),
             );
             if recheck.passed {
-                self.checklist
-                    .as_mut()
-                    .unwrap()
-                    .mark_verified(&[task.id.clone(), fix_id.clone()]);
+                let checklist = self.checklist.as_mut().unwrap();
+                checklist.mark_verified(std::slice::from_ref(&task.id));
+                checklist.mark_fixes_verified(&task.id);
                 self.fire_task_update();
                 self.save_checklist();
                 self.display
@@ -1557,18 +1629,22 @@ impl Orchestrator {
                 break;
             }
             last_fingerprint = fingerprint;
-            last_failure = failures(&recheck.shell_results);
-            current_failed_names = failed_names(&recheck.shell_results);
+            last_failure = gate_failure_text(&recheck);
+            current_failed_names = failed_check_names(&recheck);
         }
 
+        // A check the stop itself interrupted says nothing about the task.
+        if stop_requested() {
+            return;
+        }
         self.display.warn(&format!(
-            "Task {}: max fix attempts reached, moving on",
+            "Task {}: its checks still fail after the fix attempts, moving on",
             task.id
         ));
         self.checklist
             .as_mut()
             .unwrap()
-            .mark_verified(std::slice::from_ref(&task.id));
+            .mark_failed(&task.id, &format!("Checks failed: {current_failed_names}"));
         self.fire_task_update();
     }
 
@@ -1614,7 +1690,7 @@ impl Orchestrator {
         let matching_validators: Vec<_> = cycle
             .validators
             .iter()
-            .filter(|v| frequency_matches(&v.frequency))
+            .filter(|v| !self.config.no_validators && frequency_matches(&v.frequency))
             .collect();
         if !matching_validators.is_empty() {
             let phase_tasks = tasks
@@ -1728,11 +1804,13 @@ impl Orchestrator {
         worktree: &WorktreeInfo,
         conflicts: &[String],
     ) -> bool {
+        if !begin_conflicted_merge(work_dir, &worktree.branch) {
+            return false;
+        }
         self.display.info(&format!(
             "Spawning conflict resolver for task {}...",
             worktree.task_id
         ));
-        begin_conflicted_merge(work_dir, &worktree.branch);
 
         let step = StepConfig {
             template: "conflict_resolver".to_string(),
@@ -1746,7 +1824,7 @@ impl Orchestrator {
         };
         self.run_template(&step, None, extras);
 
-        finish_or_abort_merge(work_dir, &worktree.task_id, conflicts)
+        finish_or_abort_merge(work_dir, &worktree.branch, &worktree.task_id, conflicts)
     }
 
     // ── Template execution ────────────────────────────────────────────
@@ -2441,41 +2519,52 @@ fn best_error(result: &RunResult) -> String {
     )
 }
 
-fn qa_fix_task(id: &str, description: &str, gate: &GateResult) -> TaskItem {
-    let guidelines = gate
+/// What every failed check said, shell checks and validators alike: the text a
+/// fix task works from.
+fn gate_failure_text(gate: &GateResult) -> String {
+    let shell = gate
+        .shell_results
+        .iter()
+        .filter(|r| !r.passed)
+        .map(|r| format!("{}:\n{}", r.name, r.output));
+    let validators = gate
         .validator_results
         .iter()
-        .filter(|vr| vr.verdict.as_ref().map(|v| v.passed) == Some(false))
-        .map(|vr| {
-            let verdict = vr.verdict.as_ref().unwrap();
-            format!(
+        .filter_map(|vr| match &vr.verdict {
+            Some(verdict) if verdict.passed => None,
+            Some(verdict) => Some(format!(
                 "**{}**: {}\n{}",
                 vr.template,
                 verdict.reason,
                 verdict.issues.join("\n")
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n\n");
+            )),
+            None => Some(format!("**{}**: returned no verdict", vr.template)),
+        });
+    shell.chain(validators).collect::<Vec<_>>().join("\n\n")
+}
+
+fn qa_fix_task(id: &str, description: &str, fix_for: &str, gate: &GateResult) -> TaskItem {
     TaskItem {
         id: id.to_string(),
         description: description.to_string(),
         status: TaskStatus::Pending,
         guidelines: Some(format!(
-            "Fix the following validation failures:\n\n{guidelines}"
+            "Fix the following validation failures:\n\n{}",
+            gate_failure_text(gate)
         )),
         acceptance_criteria: vec!["All validator checks pass".to_string()],
         batch: 999,
         retry_count: None,
         fail_reason: None,
+        fix_for: Some(fix_for.to_string()),
     }
 }
 
-fn failed_validator_names(gate: &GateResult) -> String {
+fn failed_check_names(gate: &GateResult) -> String {
     let names: Vec<String> = gate
         .validator_results
         .iter()
-        .filter(|vr| vr.verdict.as_ref().map(|v| v.passed) == Some(false))
+        .filter(|vr| vr.verdict.as_ref().map(|v| v.passed) != Some(true))
         .map(|vr| vr.template.clone())
         .chain(
             gate.shell_results
@@ -2541,6 +2630,45 @@ mod tests {
 
         let c = build_failure_fingerprint(&[shell("a different failure")], &[]);
         assert_ne!(a, c);
+    }
+
+    #[test]
+    fn a_fix_task_gets_the_output_of_every_failed_check() {
+        let gate = GateResult {
+            passed: false,
+            shell_results: vec![ShellCheckResult {
+                name: "tests".into(),
+                passed: false,
+                output: "assertion failed".into(),
+                exit_code: 1,
+            }],
+            validator_results: vec![
+                ValidatorRunOutcome {
+                    template: "reviewer".into(),
+                    verdict: Some(types::ValidatorVerdict {
+                        passed: false,
+                        confidence: "high".into(),
+                        reason: "missing docs".into(),
+                        issues: vec!["no README".into()],
+                    }),
+                },
+                ValidatorRunOutcome {
+                    template: "build_check".into(),
+                    verdict: None,
+                },
+            ],
+        };
+        let task = qa_fix_task("1.qa.1", "Fix", "phase-1", &gate);
+        let text = task.guidelines.unwrap();
+        for part in [
+            "assertion failed",
+            "missing docs",
+            "no README",
+            "build_check",
+        ] {
+            assert!(text.contains(part), "{part}: {text}");
+        }
+        assert_eq!(failed_check_names(&gate), "reviewer, build_check, tests");
     }
 
     #[test]

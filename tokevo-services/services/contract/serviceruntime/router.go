@@ -38,9 +38,7 @@ func NewRouter(serviceName string) *gin.Engine {
 // relative to the service's working directory).
 //
 // Mount before any auth middleware so the spec stays reachable for
-// unauthenticated consumers. Identical 15-line helper used to be
-// copy-pasted into ads/auth servers; this central version is the
-// source of truth.
+// unauthenticated consumers.
 func MountOpenAPI(router *gin.Engine, specPath string) {
 	handler := func(c *gin.Context) {
 		c.Header("Content-Type", "application/json")

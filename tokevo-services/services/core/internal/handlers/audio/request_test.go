@@ -60,7 +60,7 @@ func TestParseTranscriptionForm(t *testing.T) {
 	require.Equal(t, "gpt-transcribe", req.Model)
 	require.Equal(t, "text", req.ResponseFormat)
 	require.Equal(t, "names", req.Prompt)
-	require.EqualValues(t, 2, req.MaxSeconds) // 1 s of audio, plus one
+	require.EqualValues(t, 2, durationBound(req.File)) // 1 s of audio, plus one
 
 	_, err = parseTranscriptionForm([]byte("not a form"), boundary)
 	require.Error(t, err)

@@ -34,7 +34,7 @@ export function initialDirection(key: TeamSortKey): SortDirection {
   return key === "name" ? "asc" : "desc";
 }
 
-export function isUsageKey(key: TeamSortKey): boolean {
+function isUsageKey(key: TeamSortKey): boolean {
   return USAGE_KEYS.includes(key);
 }
 

@@ -64,7 +64,7 @@ func TestWriteUsageLimitWriteErrorUnknownIsOpaque500(t *testing.T) {
 
 // ── GET /v1/usage/limits/current: the org comes from the principal ─────────
 //
-// C2 (plan §3). The route used to let the CALLER nominate the organization:
+// C2. The route used to let the CALLER nominate the organization:
 // `?organization_id=<victim>` (or the X-Tokevo-Organization-ID header on a
 // direct cluster-internal call) reached ResolveSubject unchecked, and the answer
 // is another tenant's spend caps and their consumption against them. Nothing

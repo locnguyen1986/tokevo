@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde_json::{json, Map, Value};
 
 use super::{Failure, Install};
-use crate::http::{http_request, HttpResponse};
+use crate::http::{http_request, is_loopback_url, HttpResponse};
 
 const PRESETS: &str = include_str!("../../../scripts/onboard/presets.json");
 /// The bundled synthetic upstream (launcher.DemoPort).
@@ -326,23 +326,19 @@ fn refused(what: &str, response: &HttpResponse) -> Failure {
     Failure::new(format!("{what}: HTTP {} {detail}", response.status), "")
 }
 
-fn is_loopback(url: &str) -> bool {
-    url::Url::parse(url).is_ok_and(|u| match u.host() {
-        Some(url::Host::Domain(name)) => name == "localhost",
-        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
-        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
-        None => false,
-    })
+fn require_private(base: &str, secret: &str) -> Result<(), Failure> {
+    if is_loopback_url(base) || base.starts_with("https://") {
+        return Ok(());
+    }
+    Err(Failure::new(
+        format!("refusing to send the administrator {secret} to {base} without TLS"),
+        "Use an https:// address",
+    ))
 }
 
 impl Client {
     fn sign_in(base: &str, email: &str, password: &str) -> Result<Self, Failure> {
-        if !is_loopback(base) && !base.starts_with("https://") {
-            return Err(Failure::new(
-                format!("refusing to send the administrator password to {base} without TLS"),
-                "Use an https:// address",
-            ));
-        }
+        require_private(base, "password")?;
         let body = json!({"email": email, "password": password});
         let response = send(base, "POST", "/auth/password/login", None, Some(&body))?;
         match response.json_or_empty()["access_token"].as_str() {
@@ -366,6 +362,7 @@ impl Client {
         let own = install.web_url();
         let base = url.unwrap_or(&own).trim_end_matches('/').to_string();
         if let Some(token) = env("TOKEVO_ADMIN_TOKEN") {
+            require_private(&base, "token")?;
             return Ok(Self {
                 base,
                 token: token.trim().to_string(),
@@ -1124,10 +1121,24 @@ mod tests {
             );
         }
         assert!(
-            is_loopback("http://localhost:8080")
-                && is_loopback("http://127.0.0.1")
-                && is_loopback("http://[::1]:1")
+            is_loopback_url("http://localhost:8080")
+                && is_loopback_url("http://127.0.0.1")
+                && is_loopback_url("http://[::1]:1")
         );
+    }
+
+    #[test]
+    fn an_administrator_token_goes_only_to_loopback_or_tls() {
+        let _home = crate::config::tests::isolated_home();
+        let dir = tempfile::tempdir().unwrap();
+        let install = Install::open(dir.path().join("lite")).unwrap();
+        std::env::set_var("TOKEVO_ADMIN_TOKEN", "fixture");
+        let plain = Client::connect(Some("http://10.0.0.5:8080"), &install);
+        let local = Client::connect(Some("http://127.0.0.1:8080"), &install);
+        let tls = Client::connect(Some("https://gateway.example.com"), &install);
+        std::env::remove_var("TOKEVO_ADMIN_TOKEN");
+        assert!(plain.err().unwrap().message.contains("without TLS"));
+        assert!(local.is_ok() && tls.is_ok());
     }
 
     fn client(url: &str) -> Client {

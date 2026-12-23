@@ -1364,7 +1364,7 @@ See [api.md](./api.md) for the full path list. Behavioural notes:
 |---|---|
 | `GET /v1/admin/models/catalogs` | Paginated `{data, total, limit}`; filters `status`, `is_moderated`, `active`, the `supports_*` booleans, `family` |
 | `POST /v1/admin/models/catalogs/bulk-toggle` | Enables/disables **provider models** by catalog. Empty `catalog_ids` means all catalogs; `except_models` is capped at 1000 |
-| `PATCH /v1/admin/models/catalogs/*modelPublicId` | Sets status `updated`; display-name changes cascade to provider models |
+| `PATCH /v1/admin/models/catalogs/*modelPublicId` | Sets status `updated`; display-name changes cascade to provider models; an empty `requires_feature_flag` clears it |
 | `GET /v1/admin/models/provider-models` | Filters `provider_id`, `model_key`, `active`, `supports_images`, `search` |
 | `POST /v1/admin/models/provider-models/bulk-toggle` | `{enable, provider_id?, except_models[]}` |
 | `GET /v1/admin/models/aliases` | `{data[], total}` — every published alias; `shadowed` is true when a synced model now uses the alias as its id |
@@ -1387,6 +1387,15 @@ provider **byte-for-byte**, unconditionally and with no per-provider switch. Onl
 two edits are made (`RewriteBody`): the provider's own model id, and
 `stream_options.include_usage` on a streaming Chat Completions body. A guardrail
 policy's mask or cloak is the one organization-configured edit beyond them.
+
+`model`, `stream` and `stream_options` are read as a provider reads them: exact
+key names only, escapes decoded, and the last value of a repeated key wins. A
+top-level key that differs from one of them only in letter case (`Model`,
+`STREAM`) is refused with 400, because providers disagree on whether it counts.
+Inside a nested object these names mean nothing and are forwarded as sent. Every top-level `model` is replaced, and usage is
+requested when any `stream` is `true`. A metered Chat Completions body whose
+`stream` is neither a boolean nor `null` is refused with 400, since its usage
+might not be reported.
 
 Implementation: `handlers/passthrough/passthrough.go` (the decision + metering)
 and `infra/inference/passthrough.go` + `passthrough_usage.go` (the forward + the
@@ -1432,6 +1441,7 @@ where `path` is the dialect suffix only (`/messages`, `/chat/completions`,
 | Hop-by-hop | `Connection`, `Keep-Alive`, `Proxy-Authenticate`, `Proxy-Authorization`, `Te`, `Trailer`, `Transfer-Encoding`, `Upgrade` |
 | Caller credentials | `Authorization`, `X-Api-Key`, `Cookie`, `X-Auth-Method` |
 | Caller identity (set by core's auth middleware) | `X-Principal-Id`, `X-User-ID`, `X-User-Subject`, `X-User-Username`, `X-User-Email`, `X-Scopes`, and every `X-Tokevo-Authz-*` header |
+| The caller's network path (addresses, public host, proxies) | `Forwarded`, `Via`, `X-Forwarded-*`, `X-Real-Ip`, `Cf-*`, and the client-address headers of other proxies and content networks |
 | Tokevo client metadata (read by core for attribution, by no upstream) | `X-Tokevo-Launch-Id`, `X-Tokevo-Run-Id`, `X-Tokevo-Workload-Class`, `X-Client-Name`, `X-Tokevo-Tag`, `Tokevo-Tag`, `X-Tokevo-Capture` |
 | Recomputed | `Content-Length` |
 
@@ -1472,7 +1482,8 @@ Timeouts:
 - `STREAM_IDLE_TIMEOUT` (300s) is armed when the request is sent. It ends an
   exchange whose upstream sent nothing for that long: no headers (a
   non-streaming answer included), then no body byte. Before headers the
-  forward fails; after headers the row records `upstream_error`.
+  forward fails; after headers the row records `upstream_error`. An event that
+  carries a non-empty top-level `error` records the same.
 
 **Early commit** (`passthrough_commit.go`). Some upstreams send no response
 headers until their first token, so there is nothing to keep alive. For a

@@ -12,7 +12,6 @@ import {
 } from "@tokevo/ui";
 
 import { OrganizationSwitcher } from "@/components/sidebar/organization-switcher";
-import { showOrganizationSwitcher } from "@/components/sidebar/organization-switcher-utils";
 import { SidebarAccessLoader } from "@/components/sidebar/sidebar-access-loader";
 import { useBillingEnabled } from "@/stores/deployment-store";
 import { ACCOUNT_APPLICATIONS_HREF, ACCOUNT_HREF, API_KEYS_HREF, breadcrumbsFor, visibleAccountSections, isNavActive, visibleSections } from "@/components/workspace/nav-model";
@@ -50,7 +49,6 @@ export function AppShell({
   const activeOrganizationId = useOrganizationStore((s) => s.activeOrganizationId);
   const activeOrg = resolveActiveOrganization(organizations, activeOrganizationId);
   const permissions = useMemo(() => scopedPermissions[`org:${activeOrg?.id}`] ?? new Set<string>(), [scopedPermissions, activeOrg?.id]);
-  const showSwitcher = showOrganizationSwitcher(organizations);
   const orgFeatures = useOrgFeatures(activeOrg?.id);
   const loadOrgFeatures = useOrgFeaturesStore((st) => st.load);
   useEffect(() => {
@@ -173,7 +171,7 @@ export function AppShell({
         header={
           user ? (
             <>
-              {showSwitcher ? <OrganizationSwitcher /> : null}
+              <OrganizationSwitcher />
               <SidebarAccessLoader />
             </>
           ) : (

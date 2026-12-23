@@ -24,7 +24,7 @@ export interface McpReview {
   error: string | null;
 }
 
-export type McpAuthorizeState =
+type McpAuthorizeState =
   | { kind: "signed-out" }
   | { kind: "loading" }
   /** deny: the request itself is usable, so the member may still refuse it. */
@@ -32,7 +32,7 @@ export type McpAuthorizeState =
   | { kind: "review"; review: McpReview }
   | { kind: "done"; approved: boolean; host: string };
 
-export interface McpAuthorizeActions {
+interface McpAuthorizeActions {
   onOrganization: (organizationId: number) => void;
   onConsent: (scope: McpScope, checked: boolean) => void;
   onEnable: () => void;

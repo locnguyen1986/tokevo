@@ -1,4 +1,4 @@
-// Package creditgate is the handler-facing admission seam of billing PR C1: one
+// Package creditgate is the handler-facing admission seam of billing: one
 // gate every inference producer calls before it contacts a provider, and one
 // writer set that renders the ADR-0001 §9 refusal table.
 //
@@ -109,7 +109,7 @@ type billingDetail struct {
 	// bodies rather than headers.
 	RetryAfterSeconds int `json:"retry_after_seconds,omitempty"`
 
-	// BalanceURL and TopUpURL are the plan §4.6 pointers. They are present ONLY on
+	// BalanceURL and TopUpURL are links for the customer. They are present ONLY on
 	// the code that a customer can act on by adding funds: putting a "top up here"
 	// link on a 503 caused by a billing outage is the AZ-31 accuracy failure in
 	// link form, and on a 422 it points a client at a page that will not fix their
@@ -118,15 +118,10 @@ type billingDetail struct {
 	TopUpURL   string `json:"top_up_url,omitempty"`
 }
 
-// balancePath and topUpPath are the parity surfaces of plan §4.6, as the gateway
-// actually routes them.
+// balancePath and topUpPath are the paths as the gateway routes them.
 //
-// THEY POINTED AT PATHS THAT DO NOT EXIST. Plan §4.6 writes the balance read as
-// `/v1/credits`, and C1 took that spelling literally — but the billing service
-// mounts its gateway-facing surface under `/v1/billing`, and the gateway's policy
-// table routes `/v1/billing/*` to it and nothing to `/v1/credits`. Every 402 this
-// package has ever written therefore handed a customer with no credit a link that
-// 404s, which is the one response where the remedy is the entire point.
+// The billing service serves its gateway-facing surface under `/v1/billing`,
+// and the gateway routes nothing at `/v1/credits`.
 //
 // The top-up pointer is the DEPOSIT resource rather than a page, for the same
 // honesty: core has no idea where the web UI is mounted (the SPA's base URL is

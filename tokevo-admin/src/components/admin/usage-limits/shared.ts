@@ -1,11 +1,9 @@
 import type { ComponentType } from "react";
 import { Bot, Building2, User } from "lucide-react";
-import {
-  organizationActiveService,
-  userManagementService,
-} from "@/services/admin-service";
+import { userManagementService } from "@/services/admin-service";
+import { peopleService, type OrgOption } from "@/services/people-service";
 
-// Shared helpers for the usage-limit management surfaces (platform, org).
+// Shared helpers for the usage-limit management page.
 // Extracted from the original usage-limits-management.tsx so the form,
 // table, and windows panel can be composed per surface.
 
@@ -281,19 +279,6 @@ export function userTargetOption(user: UserProfile): ScopeTargetOption | null {
   ]);
 }
 
-function memberTargetOption(
-  member: OrganizationMember,
-): ScopeTargetOption | null {
-  const label =
-    member.email?.trim() || member.name?.trim() || `User ${member.user_id}`;
-  return makeScopeTargetOption(member.user_id, label, [
-    `ID ${member.user_id}`,
-    member.name,
-    member.email,
-    member.role,
-  ]);
-}
-
 async function loadUserTargetOptions(
   query: string,
 ): Promise<ScopeTargetOption[]> {
@@ -327,91 +312,46 @@ async function loadUserTargetOptions(
   );
 }
 
+export function organizationTargetOption(
+  org: OrgOption,
+): ScopeTargetOption | null {
+  return makeScopeTargetOption(org.id, org.archived ? `${org.name} (archived)` : org.name, [
+    `ID ${org.id}`,
+    org.slug,
+    org.public_id,
+  ]);
+}
+
+// The server searches names, slugs and public ids; a numeric query also finds
+// the organization with that id.
 async function loadOrganizationTargetOptions(
-  callerOrganizationID: number | undefined,
   query: string,
 ): Promise<ScopeTargetOption[]> {
-  const optionsByID = new Map<string, ScopeTargetOption>();
-  const callerID = positiveIntegerString(callerOrganizationID);
-  if (callerID) {
-    const option = makeScopeTargetOption(callerID, "Current organization", [
-      `ID ${callerID}`,
-    ]);
-    if (option) optionsByID.set(option.value, option);
+  const id = positiveIntegerString(query);
+  const [found, all] = await Promise.all([
+    peopleService.searchOrganizations(query, 25),
+    id ? peopleService.searchOrganizations("", 0) : [],
+  ]);
+  const byID = all.filter((org) => String(org.id) === id);
+  return [...byID, ...found.filter((org) => String(org.id) !== id)]
+    .map(organizationTargetOption)
+    .filter((option): option is ScopeTargetOption => option != null);
+}
+
+/** Platform administrators pick any organization or any user. */
+export const loadPlatformScopeTargets: ScopeTargetLoader = async (
+  scopeKind,
+  query,
+) => {
+  switch (scopeKind) {
+    case "organization":
+      return loadOrganizationTargetOptions(query);
+    case "user":
+      return loadUserTargetOptions(query);
+    default:
+      return [];
   }
-
-  try {
-    const res = await organizationActiveService.listMembers();
-    for (const member of res.data ?? []) {
-      const id = positiveIntegerString(member.organization_id);
-      if (!id || optionsByID.has(id)) continue;
-      const option = makeScopeTargetOption(id, `Organization ${id}`, [
-        `ID ${id}`,
-      ]);
-      if (option) optionsByID.set(option.value, option);
-    }
-  } catch (error) {
-    if (optionsByID.size === 0) {
-      throw error;
-    }
-  }
-
-  return filterScopeTargetOptions(
-    Array.from(optionsByID.values()).sort(compareScopeTargetOptions),
-    query,
-  );
-}
-
-async function loadOrgMemberTargetOptions(
-  query: string,
-): Promise<ScopeTargetOption[]> {
-  const res = await organizationActiveService.listMembers();
-  return filterScopeTargetOptions(
-    (res.data ?? [])
-      .map(memberTargetOption)
-      .filter((option): option is ScopeTargetOption => option != null)
-      .sort(compareScopeTargetOptions),
-    query,
-  );
-}
-
-/** Platform admins pick any org or any user. */
-export function platformScopeTargetLoader(
-  callerOrganizationID: number | undefined,
-): ScopeTargetLoader {
-  return async (scopeKind, query) => {
-    switch (scopeKind) {
-      case "organization":
-        return loadOrganizationTargetOptions(callerOrganizationID, query);
-      case "user":
-        return loadUserTargetOptions(query);
-      default:
-        return [];
-    }
-  };
-}
-
-/** Org admins pick their org and its members. */
-export function orgScopeTargetLoader(
-  callerOrganizationID: number | undefined,
-): ScopeTargetLoader {
-  return async (scopeKind, query) => {
-    switch (scopeKind) {
-      case "organization": {
-        const option = makeScopeTargetOption(
-          positiveIntegerString(callerOrganizationID),
-          "Current organization",
-          [`ID ${callerOrganizationID ?? ""}`],
-        );
-        return option ? filterScopeTargetOptions([option], query) : [];
-      }
-      case "user":
-        return loadOrgMemberTargetOptions(query);
-      default:
-        return [];
-    }
-  };
-}
+};
 
 // ---------------------------------------------------------------------------
 // Templates

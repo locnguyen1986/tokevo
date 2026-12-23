@@ -32,13 +32,17 @@ func (h *UsageHandler) orgPolicy(c *gin.Context) (*usagelimits.Policy, bool) {
 		return nil, false
 	}
 	policy, err := h.limitService.GetPolicy(c.Request.Context(), id)
-	if err != nil || policy == nil {
+	if err != nil {
+		responses.HandleInternalError(c, err, "failed to load usage limit policy")
+		return nil, false
+	}
+	if policy == nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "policy not found"})
 		return nil, false
 	}
 	inScope, err := h.policyInOrg(c.Request.Context(), *policy, orgID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to verify policy scope"})
+		responses.HandleInternalError(c, err, "failed to verify policy scope")
 		return nil, false
 	}
 	if !inScope {

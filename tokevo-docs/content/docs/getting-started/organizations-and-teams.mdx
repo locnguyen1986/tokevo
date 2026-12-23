@@ -38,7 +38,9 @@ Every team carries a type: **Department**, **Sub-department** or **Team** by def
 
 A team's parent decides whose totals it counts toward. On the People page a department's **Total · incl. sub-teams** is the sum of its own attributed usage and every team beneath it; **Direct** is its own attribution alone. Names are unique among siblings, so `Infra` may exist under two departments; the path (`engineering/platform/infra`) tells them apart in the API-key picker and the CLI.
 
-Move a team from its **Settings** page or the row menu. The whole subtree moves with it. A team cannot be moved under one of its own sub-teams, and the structure cannot exceed five levels. Moving changes what the team's usage rolls into from the next read on; nothing about its API keys, roster or history changes. A team with sub-teams cannot be deleted or archived until they are moved or deleted; the delete dialog lists what would be affected.
+Move a team from its **Settings** page or the row menu. The whole subtree moves with it. A team cannot be moved under one of its own sub-teams, and the structure cannot exceed five levels. Moving changes what the team's usage rolls into from the next read on; nothing about its API keys, roster or history changes. A team with sub-teams cannot be deleted or archived until they are moved or deleted; the delete dialog lists what would be affected. An archived sub-team does not stop its parent from being archived, but it does stop it from being deleted.
+
+Administrators find archived teams under **Archived teams** at the bottom of the Teams page, where each can be unarchived or deleted. An unarchived team returns under its parent. It returns to the top level when the parent is archived or gone, or when its old place would now be deeper than five levels.
 
 Members of a sub-team are not direct members of its parent. A parent's Members card can show them ("including sub-teams") with the team they came through; add someone directly to a department to give them a role on that node.
 

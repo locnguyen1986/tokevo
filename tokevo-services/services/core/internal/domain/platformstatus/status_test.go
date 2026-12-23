@@ -427,3 +427,27 @@ func TestPriceSourceSetting(t *testing.T) {
 		}
 	}
 }
+
+// Usage rows are never dropped, so a retention setting is reported as not
+// applied rather than as a promise.
+func TestUsageRetentionSaysRowsAreKept(t *testing.T) {
+	for value, want := range map[string]string{"0": "Kept forever", "90": "kept forever; the setting of 90 days is not applied"} {
+		in := healthy()
+		in.Reports[0].Report.Rows = withValue(in.Reports[0].Report.Rows, "TOKEVO_CORE_USAGE_RETENTION_DAYS", value)
+		got := feature(t, Evaluate(in), "usage-retention")
+		if got.Enabled != Yes || got.Summary != "Kept forever" || len(got.Checks) != 1 || got.Checks[0].Detail != want {
+			t.Errorf("%s days: %+v, want %q", value, got, want)
+		}
+	}
+}
+
+// Without a policy the default limits still admit and refuse requests.
+func TestTrafficLimitsAreOnWithoutAPolicy(t *testing.T) {
+	for _, value := range []string{"", "{}", `{"organization":{"concurrency":5}}`} {
+		in := healthy()
+		in.Reports[0].Report.Rows = withValue(in.Reports[0].Report.Rows, "TOKEVO_CORE_INFERENCE_TRAFFIC_POLICY", value)
+		if got := feature(t, Evaluate(in), "traffic-limits"); got.Enabled != Yes {
+			t.Errorf("policy %q: %+v, want enabled", value, got)
+		}
+	}
+}

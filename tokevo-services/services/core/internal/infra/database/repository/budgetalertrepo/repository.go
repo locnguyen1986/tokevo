@@ -8,12 +8,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/rs/zerolog/log"
 
 	"gorm.io/gorm"
 
+	"tokevo/contract/dbutil"
 	"tokevo/core/internal/domain/budgetalerts"
 	"tokevo/core/internal/domain/usagelimits"
 	"tokevo/core/internal/infra/database/repository/usagelimitsrepo"
@@ -135,6 +135,10 @@ func (r *Repository) scopeName(ctx context.Context, policy usagelimits.Policy) (
 	return names[0], nil
 }
 
+// activeMember keeps alerts to people who still have access to the
+// organization: a disabled member keeps their row and role.
+const activeMember = "m.organization_id = ? AND m.disabled_at IS NULL AND u.deleted_at IS NULL"
+
 func (r *Repository) Recipients(ctx context.Context, p budgetalerts.Pending) ([]budgetalerts.Recipient, error) {
 	var out []budgetalerts.Recipient
 	seen := map[string]bool{}
@@ -154,7 +158,7 @@ func (r *Repository) Recipients(ctx context.Context, p budgetalerts.Pending) ([]
 	org := *p.Event.OrganizationID
 	var managers []string
 	if err := r.conn(ctx).Table("organization_members m").Joins("JOIN users u ON u.id = m.user_id").
-		Where("m.organization_id = ? AND m.role IN ?", org, managerRoles).Order("u.id").Pluck("u.email", &managers).Error; err != nil {
+		Where(activeMember+" AND m.role IN ?", org, managerRoles).Order("u.id").Pluck("u.email", &managers).Error; err != nil {
 		return nil, err
 	}
 	add(managers, "manager")
@@ -167,13 +171,15 @@ func (r *Repository) Recipients(ctx context.Context, p budgetalerts.Pending) ([]
 	case strings.HasPrefix(p.Event.SubjectKey, "user:"):
 		id, err := strconv.ParseUint(strings.TrimPrefix(p.Event.SubjectKey, "user:"), 10, 64)
 		if err == nil {
-			if err := r.conn(ctx).Table("users").Where("id = ?", id).Pluck("email", &members).Error; err != nil {
+			if err := r.conn(ctx).Table("organization_members m").Joins("JOIN users u ON u.id = m.user_id").
+				Where(activeMember+" AND u.id = ?", org, id).Pluck("u.email", &members).Error; err != nil {
 				return nil, err
 			}
 		}
 	case p.Policy.ScopeKind == usagelimits.ScopeTeam && p.Policy.ScopeID != nil:
-		if err := r.conn(ctx).Table("team_members tm").Joins("JOIN users u ON u.id = tm.user_id").
-			Where("tm.team_id = ?", *p.Policy.ScopeID).Order("u.id").Limit(maxMemberRecipients).Pluck("u.email", &members).Error; err != nil {
+		if err := r.conn(ctx).Table("team_members tm").Joins("JOIN organization_members m ON m.user_id = tm.user_id").
+			Joins("JOIN users u ON u.id = m.user_id").
+			Where(activeMember+" AND tm.team_id = ?", org, *p.Policy.ScopeID).Order("u.id").Limit(maxMemberRecipients).Pluck("u.email", &members).Error; err != nil {
 			return nil, err
 		}
 	}
@@ -201,7 +207,7 @@ func (r *Repository) Recipients(ctx context.Context, p budgetalerts.Pending) ([]
 func (r *Repository) RecordDeliveries(ctx context.Context, outboxID int64, deliveries []budgetalerts.Delivery) error {
 	for _, d := range deliveries {
 		if err := r.conn(ctx).Exec(`INSERT INTO notification_deliveries (outbox_id, channel, recipient, status, error, attempted_at) VALUES (?, ?, ?, ?, NULLIF(?, ''), ?)`,
-			outboxID, d.Channel, d.Recipient, d.Status, truncate(d.Error, 1000), d.At).Error; err != nil {
+			outboxID, d.Channel, d.Recipient, d.Status, dbutil.TruncateText(d.Error, 1000), d.At).Error; err != nil {
 			return err
 		}
 	}
@@ -225,7 +231,7 @@ func (r *Repository) Complete(ctx context.Context, outboxID int64, status string
 }
 
 func (r *Repository) Retry(ctx context.Context, outboxID int64, attempts int, next time.Time, lastErr string) error {
-	return r.conn(ctx).Exec(`UPDATE notification_outbox SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE id = ?`, attempts, next, truncate(lastErr, 1000), outboxID).Error
+	return r.conn(ctx).Exec(`UPDATE notification_outbox SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE id = ?`, attempts, next, dbutil.TruncateText(lastErr, 1000), outboxID).Error
 }
 
 type deliveryRow struct {
@@ -272,16 +278,4 @@ func (r *Repository) ListEvents(ctx context.Context, policyID int64, limit int) 
 		out = append(out, budgetalerts.EventView{Event: e, Deliveries: deliveries})
 	}
 	return out, nil
-}
-
-// truncate cuts s to at most n bytes on a rune boundary, so the text stays
-// valid UTF-8 for Postgres.
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
 }

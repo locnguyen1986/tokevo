@@ -12,19 +12,10 @@
 //
 // IT COMES OFF THE RESPONSE, NEVER OFF THIS BUILD.
 //
-// Until D2 it could not: `GET /v1/billing/credits` published no currency, so
-// every amount on it was denominated in the billing service's single configured
-// unit IMPLICITLY and this app took the unit — and the purchase bounds — from
-// three Vite defines with hard-coded fallbacks. A build made for one currency
-// pointed at a deployment selling in another rendered the right digits under the
-// wrong symbol, which is not a rendering bug but a false statement about money;
-// and a fee-schedule change became a web release rather than a database row,
-// with the intervening window validating amounts the service would then refuse.
-//
-// `credits.currency` and `credits.purchase` replaced all three. What did NOT
-// come back as a default is a fallback: when the response does not say, this
-// file renders the digits without a symbol and the purchase form refuses to
-// quote. A guessed unit is the failure being removed, in a smaller font.
+// The currency and the purchase bounds are on `GET /v1/billing/credits`. A
+// build-time copy would show the right digits under the wrong symbol on a
+// deployment selling in another currency — a false statement about money — and
+// would keep validating amounts against a fee schedule that has changed.
 
 // ── Money formatting ────────────────────────────────────────────────────────
 
@@ -94,9 +85,9 @@ export function isPositiveAmount(raw: string | null | undefined): boolean {
  * to the customer as "No credit available" complete with an HTTP 402 warning.
  * That is a statement about their money made from the absence of one.
  */
-export type AmountState = "positive" | "zero_or_below" | "unreadable";
+type AmountState = "positive" | "zero_or_below" | "unreadable";
 
-export function amountState(raw: string | null | undefined): AmountState {
+function amountState(raw: string | null | undefined): AmountState {
   const parsed = parseDecimal(raw);
   if (!parsed) return "unreadable";
   if (parsed.negative && !isExactZero(parsed.intPart, parsed.fracPart)) {
@@ -176,7 +167,7 @@ export function currencySymbol(currency: string | null | undefined): string {
 
 export type WalletTone = "ok" | "warning" | "blocked";
 
-export interface WalletState {
+interface WalletState {
   /** A stable id, so a test names the state rather than matching prose. */
   kind:
     | "stale"
@@ -195,7 +186,7 @@ export interface WalletState {
 }
 
 /**
- * walletState is the plan §4.7 admission truth table as the customer sees it.
+ * walletState is the admission truth table as the customer sees it.
  *
  * THE ORDER OF THE BRANCHES IS THE RULE, and each one rules out a plausible
  * misreading:
@@ -203,7 +194,7 @@ export interface WalletState {
  *  1. FROZEN outranks everything, including debt. A frozen wallet refuses
  *     inference whatever its balance is, and telling a customer with $500 of
  *     credit that everything is fine while every request 403s is the worst of
- *     the available answers. Deposits stay allowed (§4.7) and the balance stays
+ *     the available answers. Deposits stay allowed and the balance stays
  *     visible.
  *  2. DEBT outranks an empty balance, because the remedy differs in kind: debt
  *     blocks FREE models too, and a deposit repays the debt before it becomes
@@ -360,13 +351,9 @@ export function walletState(
 /**
  * activationOf reads the wallet's activation state, with THREE answers.
  *
- * The vocabulary (plan §4.7) is DISABLED · SHADOW · ENFORCED. An earlier version
- * collapsed anything else onto "enforced" on the reasoning that a funding prompt
- * shown unnecessarily is only an annoyance. That is a claim about money, and it
- * is wrong in the same way every other guess on this screen was: an org whose
- * state is absent or unrecognised was told its requests would answer 402 and
- * pushed to buy credit, on the strength of a default rather than anything the
- * backend said.
+ * The vocabulary is DISABLED · SHADOW · ENFORCED. Anything else is "unknown",
+ * never "enforced": telling an org that its requests will answer 402 is a claim
+ * about money, and it must rest on what the backend said.
  */
 type Activation = "enforced" | "unenforced" | "unknown";
 
@@ -499,7 +486,7 @@ function titleForRefusal(status: number, code: string): string {
 
 // ── Deposits ────────────────────────────────────────────────────────────────
 
-export interface DepositRow {
+interface DepositRow {
   id: string;
   status: string;
   tone: WalletTone;
@@ -686,9 +673,9 @@ function depositTone(deposit: BillingDeposit): WalletTone {
   }
 }
 
-// ── The checkout return leg (B3) ────────────────────────────────────────────
+// ── The checkout return leg ─────────────────────────────────────────────────
 
-export interface CheckoutLanding {
+interface CheckoutLanding {
   /** Which leg the browser came back on. NOT a payment outcome. */
   kind: "returned" | "cancelled";
   depositId?: string;
@@ -723,7 +710,7 @@ export function checkoutLanding(
   return { kind: "returned", depositId };
 }
 
-export interface LandingMessage {
+interface LandingMessage {
   kind:
     | "checking"
     | "credited"
@@ -1257,9 +1244,8 @@ function fractionRule(scale: number): RegExp {
 }
 
 /**
- * describeScale says the precision rule in words, EXPORTED through
- * `validateAmount` and `amountHelp` so the message a customer reads before
- * typing and the message they read after are the same rule.
+ * describeScale says the precision rule in words, so the help a customer reads
+ * before typing and the message `validateAmount` gives after are the same rule.
  */
 export function describeScale(scale: number): string {
   if (scale <= 0) return "with no decimal places";

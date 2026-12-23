@@ -97,7 +97,7 @@ func (s *Service) CreateOrganization(ctx context.Context, name, template, ownerE
 			// isPersonal is false here: this is the admin/self-serve creation path.
 			// D2's personal-org provisioning is a different entry point and will
 			// pass true from there.
-			return e.OrgCreated(txCtx, org.PublicID, time.Now().UTC(), actorFrom(txCtx), false)
+			return e.OrgCreated(txCtx, org.PublicID, org.Name, org.Slug, time.Now().UTC(), actorFrom(txCtx), false)
 		})
 	}); err != nil {
 		return nil, err

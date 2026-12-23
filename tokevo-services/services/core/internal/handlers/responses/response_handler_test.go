@@ -70,7 +70,10 @@ type memRoutes struct {
 
 func routeKey(id string, userID uint) string { return fmt.Sprintf("%s/%d", id, userID) }
 
-func (m *memRoutes) Save(_ context.Context, r responseroute.Route) error {
+func (m *memRoutes) Save(ctx context.Context, r responseroute.Route) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if m.rows == nil {
 		m.rows = map[string]responseroute.Route{}
 	}

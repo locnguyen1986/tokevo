@@ -1,6 +1,6 @@
 package httpapi
 
-// Internal (core → auth) endpoints for the A2b org-binding contract:
+// Internal (core → auth) endpoints for the org-binding contract:
 //
 //	POST /api/auth/internal/organizations/{id}/revoke-keys
 //	     Terminally revoke every live API key bound to the org. Core's

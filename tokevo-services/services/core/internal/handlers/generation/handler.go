@@ -1,4 +1,4 @@
-// Package generation serves the plan §4.6 parity surface:
+// Package generation serves generation lookups:
 //
 //	GET /v1/generation?id=<execution_id>          one generation
 //	GET /v1/generations?client_request_id=<value>  the correlation search

@@ -10,7 +10,7 @@ import (
 	"tokevo/core/internal/responses/usagecost"
 )
 
-// ── Golden wire shapes for the C3a parity surfaces (plan §5 row C3a) ────────
+// ── Golden wire shapes for the C3a parity surfaces ────────
 //
 // These pin the BYTES, per dialect, in both directions:
 //

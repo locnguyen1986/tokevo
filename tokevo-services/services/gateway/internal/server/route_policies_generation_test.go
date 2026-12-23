@@ -8,7 +8,7 @@ import (
 )
 
 // TestGenerationReadsAreAuthedOrgScopedAndUnpermissioned pins the C3a parity
-// surface's perimeter (plan §4.6).
+// surface's perimeter.
 //
 // Three properties, and each is a decision somebody could plausibly "fix" the
 // wrong way later:

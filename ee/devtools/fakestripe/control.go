@@ -180,7 +180,7 @@ func (s *server) setupPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res := s.deliverAll(events)
-		log.Printf("fakestripe: browser saved card on %s -> webhook %v", id, res["webhook_status"])
+		log.Printf("fakestripe: browser saved card on %q -> webhook %v", si.ID, res["webhook_status"])
 		if returnURL == "" {
 			writeJSON(w, res)
 			return
@@ -195,7 +195,7 @@ func (s *server) setupPage(w http.ResponseWriter, r *http.Request) {
 		q.Set("setup_intent_client_secret", si.ClientSecret)
 		q.Set("redirect_status", "succeeded")
 		u.RawQuery = q.Encode()
-		http.Redirect(w, r, u.String(), http.StatusSeeOther)
+		http.Redirect(w, r, u.String(), http.StatusSeeOther) //nolint:gosec // G710: following return_url is what the page does; safeReturnURL allows only absolute http(s)
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}

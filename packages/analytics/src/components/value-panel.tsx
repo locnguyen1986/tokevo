@@ -211,13 +211,16 @@ export function ValuePanel({
               />
             )}
           </div>
-          <RecentTable
-            rows={report?.recent}
-            onInspectExecution={onInspectExecution}
-            loading={loading}
-            error={error}
-            onRetry={onRetry}
-          />
+          {/* Aggregate-only views return no single outcomes. */}
+          {(!report || error || report.recent.length > 0) && (
+            <RecentTable
+              rows={report?.recent}
+              onInspectExecution={onInspectExecution}
+              loading={loading}
+              error={error}
+              onRetry={onRetry}
+            />
+          )}
         </>
       )}
     </div>

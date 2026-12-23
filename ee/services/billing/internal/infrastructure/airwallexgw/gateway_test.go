@@ -198,7 +198,7 @@ func TestAmountsCrossThePortAsIntegersWithoutFloats(t *testing.T) {
 	}
 }
 
-// TestWebhookVerifiesHMACOverTimestampAndBody pins plan §5.3's order: signature
+// TestWebhookVerifiesHMACOverTimestampAndBody pins the order: signature
 // first, then the tolerance window, then the band on our own metadata.
 func TestWebhookVerifiesHMACOverTimestampAndBody(t *testing.T) {
 	g := testGateway(t, newFakeAWX(t), nil)
@@ -238,7 +238,7 @@ func TestWebhookVerifiesHMACOverTimestampAndBody(t *testing.T) {
 	}
 }
 
-// TestClassifyFollowsMP16 pins plan §5.3's table: failures are RE-READ requests
+// TestClassifyFollowsMP16 pins the table: failures are RE-READ requests
 // with no status hint, success is a paid claim, consents attach/detach, and the
 // `mtd_` detach carries the customer.
 func TestClassifyFollowsMP16(t *testing.T) {
@@ -304,7 +304,7 @@ func TestClassifyFollowsMP16(t *testing.T) {
 	}
 }
 
-// TestDisputeStateMappingParksTheUnconfirmedRow pins plan §5.7's table,
+// TestDisputeStateMappingParksTheUnconfirmedRow pins the table,
 // including the PRE-CHARGEBACK ACCEPTED/EXPIRED/LOST row that stays UNMAPPED
 // until Q2 is answered.
 func TestDisputeStateMappingParksTheUnconfirmedRow(t *testing.T) {
@@ -369,7 +369,7 @@ func TestCapabilitiesAreTheInverseOfStripes(t *testing.T) {
 }
 
 // TestCreatePaymentIntentIsCreateOnlyAndConfirmDeclinesOffSessionChallenge
-// pins MP-15 and plan §5.8's confirm semantics, plus the exact decimal body.
+// pins MP-15 and the confirm semantics, plus the exact decimal body.
 func TestCreatePaymentIntentIsCreateOnlyAndConfirmDeclinesOffSessionChallenge(t *testing.T) {
 	f := newFakeAWX(t)
 	var created map[string]any

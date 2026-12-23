@@ -1,8 +1,11 @@
 package mediaid
 
 import (
+	"strings"
 	"sync"
 	"testing"
+
+	"github.com/oklog/ulid/v2"
 )
 
 func TestConcurrentIDsAreUniqueAndValid(t *testing.T) {
@@ -19,7 +22,8 @@ func TestConcurrentIDsAreUniqueAndValid(t *testing.T) {
 	close(identifiers)
 	seen := make(map[string]bool)
 	for identifier := range identifiers {
-		if seen[identifier] || !IsValid(identifier) {
+		id, prefixed := strings.CutPrefix(identifier, "jan_")
+		if _, err := ulid.Parse(id); seen[identifier] || !prefixed || err != nil {
 			t.Fatalf("invalid or duplicate ID %q", identifier)
 		}
 		seen[identifier] = true

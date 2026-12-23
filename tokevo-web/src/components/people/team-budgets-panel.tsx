@@ -5,7 +5,7 @@ import { UsageBar } from "@/components/admin/usage-limits/budget-table";
 import { periodRatio, periodsFor } from "@/components/admin/usage-limits/budget-math";
 import { formatPeriod, limitLabel, modelSetLabel } from "@/components/admin/usage-limits/shared";
 
-// A team's budgets (mockup 06), read-only here: budget managers edit them under
+// A team's budgets, read-only here: budget managers edit them under
 // Organization › Budgets, and delegated team management waits for Team Authority.
 // Managers read the organization workspace (every budget of the team and,
 // with sub-teams, beneath it); anyone else sees the team budgets that apply to
@@ -31,7 +31,7 @@ export function TeamBudgetsPanel({
     const ids = new Set(key.split(",").map(Number));
     const load = canManage
       ? organizationBudgetService(organizationId)
-          .getWorkspace!()
+          .getWorkspace()
           .then((ws) =>
             ws.policies
               .filter((p) => p.scope_kind === "team" && ids.has(p.scope_id ?? 0))

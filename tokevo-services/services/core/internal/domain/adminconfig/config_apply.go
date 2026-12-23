@@ -13,14 +13,11 @@ var durationType = reflect.TypeOf(time.Duration(0))
 
 // applyToConfig overrides the config.Config field whose `env` struct tag matches
 // key with value, parsed into the field's kind. Only keys present in the
-// Registry are applied; keys with no matching env-tagged field (e.g. dynamic
-// config-service keys such as AGENT_POOL_* / PM_SLACK_*) are ignored.
+// Registry are applied; keys with no matching env-tagged field are ignored.
 //
 // Resolving the field from the existing `env` tag — rather than a hand-
 // maintained key->setter map — means a newly registered key applies
-// automatically. There is no separate setter to forget, which previously
-// caused admin overrides to be silently dropped for any Registry key that
-// lacked one (the SLACK_* setter gap this package used to have).
+// automatically, and there is no separate setter to forget.
 //
 // Malformed numeric / bool / duration values are left at the existing
 // (env-derived) value rather than being zeroed.

@@ -3,6 +3,7 @@ package passthrough
 import (
 	"testing"
 
+	"tokevo/core/internal/domain/billingceiling"
 	domainmodel "tokevo/core/internal/domain/model"
 	"tokevo/core/internal/infra/inference"
 )
@@ -18,7 +19,7 @@ func TestProviderCostUSD_OneHourCacheWrites(t *testing.T) {
 	}
 	usage := &inference.PassthroughUsage{CacheWriteTokens: 1000, CacheWrite1hTokens: 400}
 
-	got, ok := ProviderCostUSD(lines(base...), usage)
+	got, ok := RateUsage(billingceiling.DialectPassthrough, lines(base...), usage)
 	if !ok {
 		t.Fatal("priced model must report ok")
 	}
@@ -29,7 +30,7 @@ func TestProviderCostUSD_OneHourCacheWrites(t *testing.T) {
 
 	with1h := append(append([]domainmodel.PriceLine(nil), base...),
 		domainmodel.PriceLine{Unit: domainmodel.Per1KCacheCreation1hTokens, Amount: 6000, Currency: "USD"})
-	got, ok = ProviderCostUSD(lines(with1h...), usage)
+	got, ok = RateUsage(billingceiling.DialectPassthrough, lines(with1h...), usage)
 	if !ok {
 		t.Fatal("a 1h line is a known unit and must not make the quote unknown")
 	}

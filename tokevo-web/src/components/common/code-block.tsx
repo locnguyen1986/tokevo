@@ -27,7 +27,7 @@ export function CopyButton({ text }: { text: string }) {
       onClick={handleCopy}
     >
       {copied ? (
-        <Check className="h-4 w-4 text-green-500" />
+        <Check className="h-4 w-4 text-success" />
       ) : (
         <Copy className="h-4 w-4" />
       )}
@@ -47,7 +47,7 @@ export function CodeBlock({
       <pre
         tabIndex={0}
         aria-label="Code example"
-        className="bg-zinc-900 text-zinc-100 p-4 rounded-lg overflow-x-auto text-sm font-mono"
+        className="bg-muted text-foreground p-4 rounded-lg overflow-x-auto text-sm font-mono"
       >
         <code>{children}</code>
       </pre>

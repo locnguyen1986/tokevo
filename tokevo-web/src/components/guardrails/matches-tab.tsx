@@ -66,7 +66,7 @@ export function MatchesTab({ orgId, policies }: { orgId: number; policies: Guard
     const page = await guardrailService.events({ ...query, before: cursor ?? undefined, limit: PAGE });
     return { rows: page.events, nextCursor: page.nextCursor };
   });
-  const stats = useLoaded(() => guardrailService.stats(f.days), [orgId, f.days]);
+  const stats = useLoaded(() => guardrailService.stats(f.days).then((value) => ({ days: f.days, value })), [orgId, f.days]);
   const keys = useOrgKeys(orgId);
   const settings = useGuardrailSettings(orgId);
   // False-positive marks made on this list, keyed by the list they belong to.
@@ -108,7 +108,8 @@ export function MatchesTab({ orgId, policies }: { orgId: number; policies: Guard
     }
   };
 
-  const s = stats.data;
+  // The loader keeps the last answer: show it only for the window it counts.
+  const s = stats.data?.days === f.days ? stats.data.value : null;
   const top = s?.top_rules?.[0];
   const logging = settings.data?.settings.log_matched_content;
 

@@ -258,7 +258,8 @@ function EnforcementCard({
         </ToggleGroup>
       )}
       {current && <p className="text-xs text-muted-foreground">{EFFECT[current]}</p>}
-      {overview?.platform.updated_at && (
+      {/* A platform that never changed it answers the zero time. */}
+      {overview?.platform.updated_at && !overview.platform.updated_at.startsWith("0001-") && (
         <p className="text-xs text-muted-foreground">
           Last changed {when(overview.platform.updated_at)}
           {overview.platform.updated_by ? ` by ${overview.platform.updated_by}` : ""}

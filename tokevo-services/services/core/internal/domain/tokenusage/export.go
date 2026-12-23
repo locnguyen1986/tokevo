@@ -24,7 +24,7 @@ type DailyExportRow struct {
 	EstimatedCostUSD decimal.Decimal `gorm:"column:estimated_cost_usd"`
 }
 
-// maxExportRows bounds one export response. A year of a busy organization at
+// MaxExportRows bounds one export response. A year of a busy organization at
 // (day × team × key × model) granularity stays well under it; a caller that
 // hits the ceiling narrows the window.
 const MaxExportRows = 100000

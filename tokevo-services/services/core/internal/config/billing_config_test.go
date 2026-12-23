@@ -62,7 +62,7 @@ func TestBillingLifetimeCoversTheEnforcedStream(t *testing.T) {
 }
 
 // TestBillingModeRejectsThePerOrgStates. ENFORCING, ENFORCED and PAUSED_CLOSED
-// are per-organization states reached through the two-phase cutover (plan §4.8).
+// are per-organization states reached through the two-phase cutover.
 // A process-wide setting cannot express "this org is enforced and that one is
 // not", and a blanket ENFORCED would enrol every org at once — including ones
 // with no wallet, which is exactly what staged enrolment exists to prevent.

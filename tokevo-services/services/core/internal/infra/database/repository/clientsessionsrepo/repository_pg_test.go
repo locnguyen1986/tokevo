@@ -139,7 +139,7 @@ func TestIngestFoldsSessionsAndReadsBackPostgres(t *testing.T) {
 		fmt.Sprintf("%d", ann), org, key, t0.Add(5*time.Minute),
 		fmt.Sprintf("%d", ann), org, key, t0.Add(3*time.Hour),
 		fmt.Sprintf("%d", bee), org, "1d1b8c1e-7f2a-4c3b-9e5d-6a7b8c9d0e1f", t0.Add(40*time.Minute)).Error; err != nil {
-		t.Skipf("token_usage shape differs from this fixture: %v", err)
+		t.Fatalf("seed routed usage: %v", err)
 	}
 
 	svc := clientsessions.NewService(NewRepository(db))

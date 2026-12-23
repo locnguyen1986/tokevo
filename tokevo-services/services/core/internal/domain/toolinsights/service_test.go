@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/shopspring/decimal"
+	"strings"
 	"testing"
 	"time"
 	"tokevo/core/internal/domain/tokenusage"
@@ -52,6 +53,16 @@ func TestReportDenominatorsAndNonbillingActivity(t *testing.T) {
 	report, err = NewService(f).Report(context.Background(), q)
 	if err != nil || report.TelemetryAvailable || f.activityCalls != 1 {
 		t.Fatal("tag attribution invented for client activity")
+	}
+	warnings := strings.Join(report.Warnings, "\n")
+	if !strings.Contains(warnings, "with a tag filter") || strings.Contains(warnings, "with a provider filter") {
+		t.Fatalf("the warning must name the filter in use: %s", warnings)
+	}
+	// Nor the agent of a request.
+	q.Scope.Tag, q.Scope.AgentID = "", "agent-7"
+	report, err = NewService(f).Report(context.Background(), q)
+	if err != nil || report.TelemetryAvailable || f.activityCalls != 1 {
+		t.Fatal("agent attribution invented for client activity")
 	}
 }
 func TestWindowAndEmptyRatios(t *testing.T) {

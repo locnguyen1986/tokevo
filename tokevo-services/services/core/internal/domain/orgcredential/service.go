@@ -717,7 +717,7 @@ func (s *Service) Update(ctx context.Context, orgID uint, actor *uint, publicID 
 		if a == "" || len(a) > 80 {
 			return nil, invalid("alias is required and must be at most 80 characters")
 		}
-		c.Alias = a
+		c.Alias, in.Alias = a, &a
 		changes = append(changes, "renamed")
 	}
 	if in.Pinned != nil {
@@ -736,7 +736,7 @@ func (s *Service) Update(ctx context.Context, orgID uint, actor *uint, publicID 
 		if err != nil {
 			return nil, err
 		}
-		c.UpstreamHeaders = h
+		c.UpstreamHeaders, in.UpstreamHeaders = h, &h
 		// Names only: the feed is read by every key manager, and a value can
 		// be an account identifier.
 		changes = append(changes, "upstream headers: "+headerNames(h))
@@ -759,8 +759,7 @@ func (s *Service) Update(ctx context.Context, orgID uint, actor *uint, publicID 
 			return nil, invalid("status must be active or disabled")
 		}
 	}
-	c.UpdatedBy = actor
-	if err := s.repo.UpdateCredential(ctx, c); err != nil {
+	if err := s.repo.UpdateSettings(ctx, c.ID, in, actor); err != nil {
 		return nil, err
 	}
 	if c.Pinned {
@@ -814,7 +813,7 @@ func (s *Service) Rotate(ctx context.Context, orgID uint, actor *uint, publicID,
 	}
 	c.InvalidReason, c.LastErrorCode, c.LastErrorAt = nil, nil, nil
 	c.UpdatedBy = actor
-	if err := s.repo.UpdateCredential(ctx, c); err != nil {
+	if err := s.repo.RotateSecret(ctx, c); err != nil {
 		return nil, err
 	}
 	s.invalidate(orgID, c.PublicID)

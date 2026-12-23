@@ -1,7 +1,0 @@
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/locnguyen1986/tokevo/services/internal/common/config/inference-config",
-  "properties": {},
-  "additionalProperties": false,
-  "type": "object"
-}

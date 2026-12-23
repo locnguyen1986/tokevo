@@ -15,7 +15,8 @@ import (
 // The operator read surface (billing.OpsReportStore). Read-only, plain SQL,
 // numerics scanned as text so no float ever stands in for money.
 
-const opsWalletColumns = `
+// opsWalletColumns takes the instant that decides what has lapsed as $1.
+var opsWalletColumns = `
   w.org_public_id,
   COALESCE(s.display_name, ''),
   COALESCE(s.is_personal, false),
@@ -25,10 +26,9 @@ const opsWalletColumns = `
   COALESCE(w.frozen_reason, ''),
   w.version,
   w.ledger_balance::text,
-  -- available is clamped at zero, as LG-4 defines it and as /v1/billing/credits
-  -- reports it: a wallet whose reservations exceed its balance has nothing to
-  -- spend, not a negative amount to spend.
-  GREATEST(w.ledger_balance - w.reserved_authorizations - w.reserved_refunds, 0)::text,
+  -- available as LG-4 defines it and as /v1/billing/credits reports it: clamped
+  -- at zero, and without credit whose term has elapsed.
+  ` + availableSQL("w", "$1") + `::text,
   w.outstanding_debt::text,
   w.reserved_authorizations::text,
   w.reserved_refunds::text,
@@ -69,7 +69,7 @@ func (s *Store) ListWalletsForOps(ctx context.Context, q billing.WalletListQuery
 		limit = billing.MaxWalletListLimit
 	}
 	where := []string{"w.tombstoned_at IS NULL"}
-	args := []any{}
+	args := []any{s.now()}
 	if st := strings.ToUpper(strings.TrimSpace(q.ActivationState)); st != "" {
 		args = append(args, st)
 		where = append(where, fmt.Sprintf("w.activation_state = $%d", len(args)))
@@ -113,7 +113,7 @@ func (s *Store) ReadWalletForOps(ctx context.Context, subjectID string) (*billin
 	r, err := scanOpsWallet(s.pool.QueryRow(ctx, `SELECT `+opsWalletColumns+`
 FROM wallets w
 LEFT JOIN billing_subjects s ON s.billing_subject_id = w.org_public_id
-WHERE w.org_public_id = $1`, strings.TrimSpace(subjectID)))
+WHERE w.org_public_id = $2`, s.now(), strings.TrimSpace(subjectID)))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

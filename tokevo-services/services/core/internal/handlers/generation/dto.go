@@ -10,7 +10,7 @@ import (
 	"tokevo/core/internal/responses/usagecost"
 )
 
-// ── The wire shape (plan §4.6, OpenRouter parity) ──────────────────────────
+// ── The wire shape (OpenRouter parity) ─────────────────────────────────────
 //
 // Field names follow OpenRouter's `/api/v1/generation` WHERE THE MEANING IS THE
 // SAME, and diverge — visibly — where it is not. Borrowing a name for a

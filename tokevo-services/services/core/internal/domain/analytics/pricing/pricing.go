@@ -34,24 +34,3 @@ var FallbackRate = Rate{
 	PromptPrice:     decimal.NewFromFloat(0.000003),
 	CompletionPrice: decimal.NewFromFloat(0.000006),
 }
-
-// Calculate is a thin convenience over Source.Lookup — returns the USD cost
-// for (promptTokens, completionTokens, cacheCreationTokens, cacheReadTokens)
-// at this model's current rate.
-func Calculate(
-	s Source,
-	model string,
-	promptTokens, completionTokens int,
-	cacheCreationTokens, cacheReadTokens int,
-) decimal.Decimal {
-	rate, _ := s.Lookup(model)
-	cost := rate.PromptPrice.Mul(decimal.NewFromInt(int64(promptTokens)))
-	cost = cost.Add(rate.CompletionPrice.Mul(decimal.NewFromInt(int64(completionTokens))))
-	if !rate.CacheCreationPrice.IsZero() && cacheCreationTokens > 0 {
-		cost = cost.Add(rate.CacheCreationPrice.Mul(decimal.NewFromInt(int64(cacheCreationTokens))))
-	}
-	if !rate.CacheReadPrice.IsZero() && cacheReadTokens > 0 {
-		cost = cost.Add(rate.CacheReadPrice.Mul(decimal.NewFromInt(int64(cacheReadTokens))))
-	}
-	return cost
-}

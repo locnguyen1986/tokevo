@@ -41,7 +41,7 @@ func TestAdmit_DisabledModeTouchesNothing(t *testing.T) {
 	require.Empty(t, h.log.all(), "DISABLED mode must write nothing and contact nobody, got %v", h.log.all())
 }
 
-// TestAdmit_ShadowNeverAuthorizes covers plan §4.7 row 1 and AT-4: a shadow
+// TestAdmit_ShadowNeverAuthorizes covers the SHADOW row and AT-4: a shadow
 // attempt is observed, never charged, and never even asks for a hold.
 func TestAdmit_ShadowNeverAuthorizes(t *testing.T) {
 	h := newHarness(billingattempt.ModeShadow)
@@ -297,7 +297,7 @@ func TestAdmit_LostAuthorizeResponseStillCancelsTheHold(t *testing.T) {
 
 // TestAdmit_RefusalPassesItsCodeThroughUnchanged: a refusal is a DECISION, not a
 // failure, and the differentiated code is the whole point of ADR-0001 §9. A
-// coordinator that rewrote 402 as 503 (or the reverse) would break the plan's
+// coordinator that rewrote 402 as 503 (or the reverse) would break the
 // §4.7 truth table.
 func TestAdmit_RefusalPassesItsCodeThroughUnchanged(t *testing.T) {
 	h := newHarness(billingattempt.ModeEnforced)
@@ -375,7 +375,7 @@ func TestAdmit_ActivationFailuresFailClosed(t *testing.T) {
 	})
 }
 
-// TestAdmit_PausedClosedGrantsNoNewPaidAdmission covers the plan §4.7 rollback
+// TestAdmit_PausedClosedGrantsNoNewPaidAdmission covers the rollback
 // row: 503, because the customer's balance is not the reason.
 func TestAdmit_PausedClosedGrantsNoNewPaidAdmission(t *testing.T) {
 	h := newHarness(billingattempt.ModePausedClosed)

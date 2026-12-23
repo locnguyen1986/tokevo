@@ -6,8 +6,9 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/rs/zerolog/log"
+
 	"github.com/shopspring/decimal"
+	"tokevo/core/internal/responses"
 
 	"tokevo/core/internal/domain/usagelimits"
 )
@@ -58,8 +59,7 @@ func writeAdjustmentError(c *gin.Context, err error, fallback string) {
 	case errors.Is(err, usagelimits.ErrWindowNotOpen), errors.Is(err, usagelimits.ErrWindowNotExtendable):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	default:
-		log.Error().Err(err).Msg("[usage] budget window adjustment failed")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fallback})
+		responses.HandleInternalError(c, err, fallback)
 	}
 }
 
@@ -95,8 +95,7 @@ func (h *UsageHandler) ListOrgBudgetAdjustments(c *gin.Context) {
 	}
 	adjustments, err := h.limitService.ListWindowAdjustments(c.Request.Context(), policy.ID)
 	if err != nil {
-		log.Error().Err(err).Int64("policy_id", policy.ID).Msg("[usage] could not list budget adjustments")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to load budget adjustments"})
+		responses.HandleInternalError(c, err, "failed to load budget adjustments")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"adjustments": adjustments})

@@ -99,13 +99,20 @@ func LinesFromPrice(p Price) (domainmodel.Pricing, error) {
 	return out, nil
 }
 
+func validDiscount(bps int) error {
+	if bps < 0 || bps > 10000 {
+		return invalid("discount_bps must be between 0 and 10000")
+	}
+	return nil
+}
+
 // DiscountLines applies a basis-point discount to every line of the list
 // price, rounding each line half-up to a whole micro-USD per thousand tokens.
 // The result is stored as explicit lines, so a later change to the list price
 // does not move an existing internal price.
 func DiscountLines(list domainmodel.Pricing, bps int) (domainmodel.Pricing, error) {
-	if bps < 0 || bps > 10000 {
-		return domainmodel.Pricing{}, invalid("discount_bps must be between 0 and 10000")
+	if err := validDiscount(bps); err != nil {
+		return domainmodel.Pricing{}, err
 	}
 	keep := decimal.NewFromInt(int64(10000 - bps)).Div(decimal.NewFromInt(10000))
 	out := domainmodel.Pricing{}
@@ -122,27 +129,4 @@ func DiscountLines(list domainmodel.Pricing, bps int) (domainmodel.Pricing, erro
 func PricingVersion(prefix string, p domainmodel.Pricing) string {
 	raw, _ := json.Marshal(p.Lines)
 	return fmt.Sprintf("%s-v1-%x", prefix, sha256.Sum256(raw))[:len(prefix)+4+12]
-}
-
-// CostOf prices token counts against lines — the same integer arithmetic the
-// catalog uses (micro × tokens / 1000 / 1e6), exact to twelve decimals.
-func CostOf(p *domainmodel.Pricing, input, output, cacheWrite, cacheRead int64) decimal.Decimal {
-	if p == nil {
-		return decimal.Zero
-	}
-	counts := map[domainmodel.PriceUnit]int64{
-		domainmodel.Per1KPromptTokens:        input,
-		domainmodel.Per1KCompletionTokens:    output,
-		domainmodel.Per1KCacheCreationTokens: cacheWrite,
-		domainmodel.Per1KCacheReadTokens:     cacheRead,
-	}
-	total := decimal.Zero
-	for _, l := range p.Lines {
-		n, ok := counts[l.Unit]
-		if !ok || n == 0 {
-			continue
-		}
-		total = total.Add(decimal.NewFromInt(int64(l.Amount)).Mul(decimal.NewFromInt(n)))
-	}
-	return total.Div(decimal.NewFromInt(1_000_000_000))
 }

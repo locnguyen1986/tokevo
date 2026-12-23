@@ -19,7 +19,6 @@ import {
 import { catalogAdminService } from "@/services/admin-service";
 import {
   COST_EDITS_DISABLED_REASON,
-  COST_EDITS_ENABLED,
   errorText,
   emptyPriceDraft,
   pricingFromDraft,
@@ -28,6 +27,7 @@ import {
 } from "./catalog-model";
 import { PriceEditor } from "./price-editor";
 import { ReasonInput } from "./reason-dialog";
+import { usePriceSource } from "./use-price-source";
 
 function when(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString() : "—";
@@ -36,8 +36,8 @@ function when(iso: string | null): string {
 // What an offering costs us, version by version, newest first. Costs come
 // from the provider's sync (synced), from before versioning (legacy) or from
 // an admin (manual); a manual cost wins over a synced one, which wins over a
-// legacy one. Manual costs can only be written once the platform prices from
-// offerings; until then the controls are disabled with the reason (the server
+// legacy one. Manual costs can only be written when the platform prices from
+// offerings; otherwise the controls are disabled with the reason (the server
 // would refuse them with 409).
 export function CostHistoryDialog({
   offering,
@@ -54,6 +54,8 @@ export function CostHistoryDialog({
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState<"add" | "revert" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const priceSource = usePriceSource();
+  const costEditsOff = priceSource === "legacy" || priceSource === "loading";
 
   async function load() {
     try {
@@ -149,14 +151,14 @@ export function CostHistoryDialog({
 
         <div className="space-y-3 border-t pt-4">
           <p className="text-sm font-medium">Set a manual cost</p>
-          {!COST_EDITS_ENABLED && <p className="text-sm text-muted-foreground">{COST_EDITS_DISABLED_REASON}</p>}
+          {priceSource === "legacy" && <p className="text-sm text-muted-foreground">{COST_EDITS_DISABLED_REASON}</p>}
           <PriceEditor rows={rows} onChange={setRows} idPrefix={`cost-${offering.id}`} />
           <ReasonInput value={reason} onChange={setReason} id="cost-reason" />
           {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
           <div className="flex flex-wrap gap-2">
             <Button
               onClick={() => void run("add")}
-              disabled={!COST_EDITS_ENABLED || busy !== null || errors.length > 0 || reason.trim() === ""}
+              disabled={costEditsOff || busy !== null || errors.length > 0 || reason.trim() === ""}
             >
               {busy === "add" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Save manual cost
@@ -165,7 +167,7 @@ export function CostHistoryDialog({
               <Button
                 variant="outline"
                 onClick={() => void run("revert")}
-                disabled={!COST_EDITS_ENABLED || busy !== null || reason.trim() === ""}
+                disabled={costEditsOff || busy !== null || reason.trim() === ""}
               >
                 {busy === "revert" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Go back to the synced cost

@@ -85,6 +85,13 @@ describe("OAuth callback browser boundary", () => {
     expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/cli/authorize" });
   });
 
+  it("opens the page this sign-in started from, whatever an earlier session left behind", async () => {
+    localStorage.setItem("auth-redirect", "/analytics");
+    await act(async () => render());
+    expect(mocks.bootstrap).toHaveBeenCalledExactlyOnceWith(tokens.access_token, { returnTo: "/cli/authorize" });
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/cli/authorize" });
+  });
+
   it.each([
     "?error=provider-secret&error_description=credential-canary",
     "?state=missing-code",

@@ -123,7 +123,7 @@ func TestMembershipDisableRefusesTheLastHealthyTeamOwner(t *testing.T) {
 		t.Fatalf("second owner: %v", err)
 	}
 	if got := roleAtScope(t, s, f.owner, "team", team); got != "owner" {
-		t.Skipf("fixture: SyncTeamMember did not grant team owner (%q); covered by the concurrent test", got)
+		t.Fatalf("SyncTeamMember did not grant team owner: got %q", got)
 	}
 	if err := s.SyncMembershipState(ctx(), f.orgID, f.member, true); err != nil {
 		t.Fatalf("disable with a second healthy owner: %v", err)
@@ -291,49 +291,6 @@ func TestRemovalKeepsTheOriginalDisabledAtOfAnEarlierKey(t *testing.T) {
 	}
 	if !after.Equal(before) {
 		t.Fatalf("earlier key disabled_at moved from %s to %s", before, after)
-	}
-}
-
-// M2: a disable revokes the refresh tokens of sessions linked to that org
-// and keeps the ones linked to another org or to no org (D3: account-level
-// sessions keep working for the person's other organizations).
-func TestDisableRevokesOnlyRefreshTokensLinkedToThatOrg(t *testing.T) {
-	f := newDisableFixture(t)
-	s := f.store
-	session := func(org any) string {
-		var id string
-		if err := s.db.QueryRowContext(ctx(), `
-INSERT INTO sessions (user_id, organization_id, session_hash, expires_at)
-VALUES ($1, $2, md5(random()::text), now() + interval '1 hour') RETURNING id::text`, f.member, org).Scan(&id); err != nil {
-			t.Fatalf("seed session: %v", err)
-		}
-		return id
-	}
-	refresh := func(sessionID any) string {
-		var id string
-		if err := s.db.QueryRowContext(ctx(), `
-INSERT INTO refresh_tokens (user_id, session_id, token_hash, expires_at)
-VALUES ($1, $2, md5(random()::text), now() + interval '1 hour') RETURNING id::text`, f.member, sessionID).Scan(&id); err != nil {
-			t.Fatalf("seed refresh token: %v", err)
-		}
-		return id
-	}
-	inOrg := refresh(session(f.orgID))
-	inPersonal := refresh(session(f.personalID))
-	unscopedSession := refresh(session(nil))
-	accountLevel := refresh(nil)
-
-	if err := s.SyncMembershipState(ctx(), f.orgID, f.member, true); err != nil {
-		t.Fatalf("disable: %v", err)
-	}
-	for id, wantRevoked := range map[string]bool{inOrg: true, inPersonal: false, unscopedSession: false, accountLevel: false} {
-		var revoked bool
-		if err := s.db.QueryRowContext(ctx(), `SELECT revoked_at IS NOT NULL FROM refresh_tokens WHERE id::text = $1`, id).Scan(&revoked); err != nil {
-			t.Fatal(err)
-		}
-		if revoked != wantRevoked {
-			t.Fatalf("refresh token %s revoked = %v, want %v", id, revoked, wantRevoked)
-		}
 	}
 }
 

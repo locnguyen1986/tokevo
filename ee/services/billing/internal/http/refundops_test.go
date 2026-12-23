@@ -170,7 +170,7 @@ func TestRefundVerbRequiresAReason(t *testing.T) {
 	}
 }
 
-// TestRefundVerbAuditsTheVerifiedPrincipalNotTheBody is the C3 pin (plan §3 C3).
+// TestRefundVerbAuditsTheVerifiedPrincipalNotTheBody is the C3 pin.
 //
 // The defect: `actor` came from the request BODY, so `refund_orders.actor` — the
 // authoritative audit column, and the one an investigation into "who sent this

@@ -7,7 +7,7 @@ import { errorMessage } from "./capture-access";
 // key that is no longer current is dropped (a filter change mid-flight never
 // splices two queries' rows together).
 
-export interface CursorPage<T, E> {
+interface CursorPage<T, E> {
   rows: T[];
   nextCursor: string | null;
   extra?: E;

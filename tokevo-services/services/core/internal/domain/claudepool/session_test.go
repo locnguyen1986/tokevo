@@ -77,7 +77,9 @@ func (f *fakeRepo) RecordUse(_ context.Context, id int64, _ Observation, _ time.
 func (f *fakeRepo) ListForRekey(context.Context, string, []string, int) ([]Credential, error) {
 	return nil, nil
 }
-func (f *fakeRepo) UpdateCiphertext(context.Context, int64, string, string) error { return nil }
+func (f *fakeRepo) UpdateCiphertext(context.Context, Credential, string, string) (bool, error) {
+	return true, nil
+}
 func (f *fakeRepo) PooledUsageSince(context.Context, uint, time.Time) (UsageSummary, map[int64]UsageSummary, error) {
 	return UsageSummary{CostUSD: "0"}, nil, nil
 }

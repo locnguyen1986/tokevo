@@ -1,9 +1,20 @@
 import { describe, expect, it } from "vitest";
 
-import { age, minor, money, reconcileCandidateFor } from "./shared";
+import { age, minor, money, reconcileCandidateFor, utcDay } from "./shared";
 import { ratePercent } from "./billing-fee-schedules";
 
 describe("billing formatters", () => {
+  it("shows a UTC day as that day west of UTC", () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      expect(utcDay("2026-12-23T00:00:00Z")).toBe(new Date(2026, 11, 23).toLocaleDateString());
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+
   it("renders ledger decimals and minor units as the same currency", () => {
     expect(money("20.000000000000")).toBe(minor(2000));
     expect(money("16.500000000000")).toContain("16.50");

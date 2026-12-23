@@ -107,7 +107,7 @@ func adminBypassEnabled() bool {
 // Email-list admin (SYSTEM_ADMIN_EMAIL) is no longer a principal-level
 // signal: auth mints roles:["admin"] for allowlisted users, and RBAC
 // platform standing is checked via the request snapshot
-// (HasCentralPlatformAdmin / IsCentralPlatformAdmin).
+// (IsCentralPlatformAdmin).
 func IsAdminPrincipal(p domain.Principal) bool {
 	// Check for admin role (case-insensitive)
 	for _, role := range p.Roles {

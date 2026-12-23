@@ -269,7 +269,7 @@ func (s *Settler) commit(ctx context.Context, a *billingattempt.Attempt, plan se
 func observationOf(a *billingattempt.Attempt, plan settlementPlan, req SettleRequest) Observation {
 	// WHAT A PAID ATTEMPT WOULD HAVE BEEN CHARGED. There is no ceiling on a shadow
 	// attempt — it never obtained one — so the counterfactual is the rated cost
-	// itself, uncapped. That is the honest figure for the plan §9 soak: capping it
+	// itself, uncapped. That is the honest figure for the shadow soak: capping it
 	// against a ceiling that was never computed would understate what enforcement
 	// is going to cost, which is the exact question the soak exists to answer.
 	would := decimal.Zero

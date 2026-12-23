@@ -413,9 +413,14 @@ func (r *Repository) SetLabels(ctx context.Context, orgID uint, key string, l ca
 // FoldSessions upserts every session touched by records uploaded since the
 // watermark from the full set of its records (idempotent).
 func (r *Repository) FoldSessions(ctx context.Context, since time.Time) (int64, error) {
-	res := r.db.WithContext(ctx).Exec(`
-WITH touched AS (
-    SELECT DISTINCT organization_id, session_key FROM capture_records WHERE uploaded_at >= ?
+	res := r.db.WithContext(ctx).Exec(foldSessionsSQL(`SELECT DISTINCT organization_id, session_key FROM capture_records WHERE uploaded_at >= ?`), since)
+	return res.RowsAffected, res.Error
+}
+
+// foldSessionsSQL upserts the sessions the touched query names. One with no
+// record left is not written.
+func foldSessionsSQL(touched string) string {
+	return "WITH touched AS (" + touched + `
 ), agg AS (
     SELECT cr.organization_id, cr.session_key,
            (array_agg(cr.user_id ORDER BY cr.created_at))[1] AS user_id,
@@ -437,8 +442,7 @@ ON CONFLICT (organization_id, session_key) DO UPDATE SET user_id = EXCLUDED.user
     tags = EXCLUDED.tags, models = EXCLUDED.models, title = EXCLUDED.title, record_count = EXCLUDED.record_count,
     prompt_tokens = EXCLUDED.prompt_tokens, completion_tokens = EXCLUDED.completion_tokens, first_at = EXCLUDED.first_at,
     last_at = EXCLUDED.last_at, storage_provider = EXCLUDED.storage_provider,
-    updated_at = CASE WHEN capture_sessions.record_count IS DISTINCT FROM EXCLUDED.record_count THEN now() ELSE capture_sessions.updated_at END`, since)
-	return res.RowsAffected, res.Error
+    updated_at = CASE WHEN capture_sessions.record_count IS DISTINCT FROM EXCLUDED.record_count THEN now() ELSE capture_sessions.updated_at END`
 }
 
 func (r *Repository) DueManifests(ctx context.Context, limit int) ([]capture.SessionRow, []uint, error) {
@@ -457,8 +461,12 @@ func (r *Repository) DueManifests(ctx context.Context, limit int) ([]capture.Ses
 }
 
 func (r *Repository) MarkManifest(ctx context.Context, orgID uint, key, manifestKey string) error {
-	return r.db.WithContext(ctx).Exec(`UPDATE capture_sessions SET manifest_key = ?, manifest_at = now() WHERE organization_id = ? AND session_key = ?`,
-		manifestKey, orgID, key).Error
+	res := r.db.WithContext(ctx).Exec(`UPDATE capture_sessions SET manifest_key = ?, manifest_at = now() WHERE organization_id = ? AND session_key = ?`,
+		manifestKey, orgID, key)
+	if res.Error == nil && res.RowsAffected == 0 {
+		return capture.ErrNotFound
+	}
+	return res.Error
 }
 
 // ── exports ─────────────────────────────────────────────────────────────────

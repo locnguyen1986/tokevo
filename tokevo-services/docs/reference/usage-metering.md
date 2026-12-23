@@ -128,7 +128,8 @@ persisted cursor is shared across replicas and restarts.
 
 `normalize()` defaults `Source` to `"proxy"`, derives
 `TotalTokens = input + output + cacheRead + cacheCreation`, defaults `CreatedAt`
-to now, and computes cost unless `HasExplicitCost` is set.
+to now, and computes cost unless `HasExplicitCost` is set. An explicit zero, such
+as a free internal price, is stored as zero.
 
 The batch writer (or `Service.Record` on the sync path) then fills in the
 organization and persists via `tokenusage.Service.RecordUsageBatch`. The
@@ -361,7 +362,7 @@ active priced row). `provider_cost_usd` is the **cost to serve**: what the
 provider charged Tokevo for the same tokens, priced on the request path from
 the serving provider model's catalog lines
 (`provider_models.pricing`, micro-USD per thousand tokens) by
-`passthrough.ProviderCostUSD` with integer arithmetic scaled once. It is NULL
+`passthrough.RateUsage` with integer arithmetic scaled once. It is NULL
 when the model carries no price line — "unpriced" and "free" are different
 facts — and NULL on the failure-only row, which has no counts to price.
 
@@ -556,7 +557,7 @@ not what was authorized. A response with images is evidence even without a
 `usage` block. The token figures on the row are the provider's own
 (`usage.input_tokens` / `output_tokens`) or zero; the `source` is `image`.
 
-Under a TPM policy an image body is bounded by `trafficlimit.ImagesTokenReservation`
+Under a TPM policy an image body is bounded by `trafficlimit.PlanImagesReservation`
 (text bytes + `n × ImageOutputTokens(quality)`) at both the traffic guard and
 the provider capacity reservation, so it is neither refused as unbounded nor
 counted at zero.
@@ -846,7 +847,14 @@ that rate: boot readiness (`pricing.CheckReadiness`) deactivates unpriced rows
 under AUTHORITY, and admission refuses a credit-authorized request for an
 unpriced model with 422 `not_safely_billable`.
 
-`RecordUsage` computes cost only when `EstimatedCostUSD.IsZero()` **and**
+A token class without a price line costs nothing, in this estimate and in a
+billed charge alike (`billingceiling.RateLines`): with only a prompt and a
+completion line, cache reads and ordinary cache writes are free, and with only a
+cache line the uncached prompt is free. One-hour cache writes fall back to the
+ordinary cache-write rate. Give a model every line it should charge for.
+
+`RecordUsage` computes cost only when `EstimatedCostUSD.IsZero()`, the event did
+not carry an explicit cost **and**
 `shouldSkipAutomaticCostCalculation` is false — that guard returns true for
 `Source == "otlp" && Provider == "codex"`, because Codex reports zero cost
 explicitly and recomputing would invent charges. This guard remains for legacy rows; the current inference intake rejects OTLP before pricing, and client activity never calls this usage service.
@@ -931,7 +939,9 @@ and whether it exposes the raw request listing. The handlers are closures over
 a surface, so every level answers in the same shapes and validates by the same
 rules. Filters always narrow *inside* the scope (an org admin's `team_id` is a
 conjunct on `organization_id`), and a filter a surface does not honour is a
-400, never silently ignored.
+400, never silently ignored. `client` narrows the session (Insights) reads on the team
+and organization levels; recorded usage has no client dimension, so every other
+route answers 400 to it.
 
 | Level | Mount | Gate | Filters beyond `model`, `provider`, `tag` | Dimensions beyond model, provider, `workload_class`, `tag` | Requests |
 |---|---|---|---|---|---|
@@ -1042,12 +1052,6 @@ platform admins.
 3. Rate limit 100.
 
 Auth mirrors the same logic in `services/auth/internal/http/internal_email.go`.
-
-### Deprecated aliases
-
-`/v1/admin/usage/*` still 308-redirects to `/v1/usage/*`, with
-`Sunset: Tue, 01 Dec 2026 00:00:00 GMT` and
-`Link: </v1/usage>; rel="successor-version"`.
 
 ## Related
 

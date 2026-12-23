@@ -44,7 +44,7 @@ func newOrgStoreFake() *orgStoreFake {
 
 func TestMemberDirectoryDoesNotFallBackWithoutAnActingOrganization(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	h := NewAdminOrganizationHandler(organization.NewService(newOrgStoreFake(), nil), nil, nil, nil, nil)
+	h := NewAdminOrganizationHandler(organization.NewService(newOrgStoreFake()), nil, nil, nil, nil)
 	c, response := orgCtx(0, http.MethodGet, "", nil)
 	h.ListActiveOrgMembers(c)
 	if response.Code != http.StatusBadRequest {
@@ -181,7 +181,7 @@ func (f *orgStoreFake) GetUserIDByEmail(_ context.Context, email string) (uint, 
 // is nil — the active-org member list tolerates that (skips name/email enrichment).
 func newHandler() (*AdminOrganizationHandler, *orgStoreFake) {
 	store := newOrgStoreFake()
-	svc := organization.NewService(store, nil)
+	svc := organization.NewService(store)
 	return NewAdminOrganizationHandler(svc, nil, nil, nil, nil), store
 }
 
@@ -229,16 +229,33 @@ func TestListActiveOrgMembers(t *testing.T) {
 	}
 }
 
-func TestUpsertAndRemoveActiveOrgMember(t *testing.T) {
+// The active-organization route changes members. It never adds one: an
+// organization administrator could otherwise walk numeric ids and read each
+// person's email off the roster.
+func TestUpsertActiveOrgMemberRefusesANonMember(t *testing.T) {
 	h, store := newHandler()
 
 	c, rec := orgCtx(7, http.MethodPut, `{"role":"member"}`, gin.Params{{Key: "user_id", Value: "42"}})
 	h.UpsertActiveOrgMember(c)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404 for somebody outside the organization; body=%s", rec.Code, rec.Body.String())
+	}
+	if store.members[mkey(7, 42)] != nil {
+		t.Fatal("a refused role change must not create a membership")
+	}
+}
+
+func TestUpsertAndRemoveActiveOrgMember(t *testing.T) {
+	h, store := newHandler()
+	store.members[mkey(7, 42)] = &organization.Member{OrganizationID: 7, UserID: 42, Role: organization.RoleMember}
+
+	c, rec := orgCtx(7, http.MethodPut, `{"role":"billing_admin"}`, gin.Params{{Key: "user_id", Value: "42"}})
+	h.UpsertActiveOrgMember(c)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("upsert status = %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
-	if store.members[mkey(7, 42)] == nil {
-		t.Fatal("member not persisted to org 7")
+	if m := store.members[mkey(7, 42)]; m == nil || m.Role != organization.RoleBillingAdmin {
+		t.Fatal("role change not persisted to org 7")
 	}
 
 	c, _ = orgCtx(7, http.MethodDelete, "", gin.Params{{Key: "user_id", Value: "42"}})

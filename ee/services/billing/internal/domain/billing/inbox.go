@@ -9,7 +9,7 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// The provider inbox (plan §4.5, §5 row B3).
+// The provider inbox.
 //
 // # Why this is a state machine and not the donor's claim table
 //
@@ -36,7 +36,7 @@ import (
 //     inbox is load-bearing for it.
 //
 // That split is the only one that survives a crash between the claim and the
-// effect, which is the specific kill point plan §5 B3 makes a gate. A claim that
+// effect, which is the specific kill point the design makes a gate. A claim that
 // tried to BE the exactly-once guarantee has to be released before the effect
 // (double credit) or after it (lost credit); there is no third option.
 type InboxState string
@@ -67,7 +67,7 @@ type PaymentEvent struct {
 
 	State InboxState
 	// SettlementCommand is the ONE command this event's economic effect maps to
-	// (plan §5 B3). Three different Stripe event types can all mean "this
+	//. Three different Stripe event types can all mean "this
 	// deposit is paid", and they converge here on a single key rather than each
 	// crediting once.
 	SettlementCommand string
@@ -176,7 +176,7 @@ func ErrInboxClaimFenced(claim InboxClaim) *ProtocolError {
 // of them, one per way an event can end.
 type InboxResult struct {
 	// SettlementCommand is the economic effect this event caused, empty when it
-	// caused none. One command per provider economic effect (plan §5 B3).
+	// caused none. One command per provider economic effect.
 	SettlementCommand string
 	DepositID         string
 	DisputeID         string
@@ -241,7 +241,7 @@ const (
 
 // DepositCreditCommand is the settlement-command key for a deposit's credit.
 //
-// ONE command per provider ECONOMIC EFFECT (plan §5 B3). `checkout.session.
+// ONE command per provider ECONOMIC EFFECT. `checkout.session.
 // completed`, `checkout.session.async_payment_succeeded` and
 // `payment_intent.succeeded` are three notifications of one economic fact — this
 // deposit was paid — and they all converge here. The key is also the ledger

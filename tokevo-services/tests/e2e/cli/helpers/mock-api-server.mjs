@@ -11,8 +11,6 @@
 //   GET  /v1/models         → model list
 //   GET  /v1/usage/me       → usage stats
 //   GET  /v1/usage/limits/current → usage limit status
-//   GET  /v1/mcp-tools      → skills list
-//   GET  /v1/pm/projects    → project list
 //   POST /auth/validate-api-key → validate key
 //   GET  /health            → health check
 //
@@ -268,114 +266,6 @@ const server = http.createServer(async (req, res) => {
         },
       ],
     });
-  }
-
-  // GET /v1/mcp-tools
-  if (method === "GET" && path === "/v1/mcp-tools") {
-    if (!authCheck(req, res)) return;
-    return json(res, 200, {
-      data: [
-        { id: "mock-tool-1", name: "Mock Search", enabled: true },
-        { id: "mock-tool-2", name: "Mock Browse", enabled: false },
-      ],
-    });
-  }
-
-  // GET /v1/pm/projects
-  if (method === "GET" && path === "/v1/pm/projects") {
-    if (!authCheck(req, res)) return;
-    return json(res, 200, {
-      data: [
-        { id: "proj-1", name: "Mock Project", key: "MOCK" },
-      ],
-    });
-  }
-
-  // ── Agent Pool endpoints ────────────────────────────────────────
-
-  // POST /v1/agent-pool/contribute
-  if (method === "POST" && path === "/v1/agent-pool/contribute") {
-    if (!authCheck(req, res)) return;
-    const body = JSON.parse(await readBody(req));
-    const hint = (body.token || "").slice(-4);
-    const tokenType = (body.token || "").startsWith("sk-ant-") ? "api_key" : "session";
-    return json(res, 201, {
-      id: 1,
-      token_type: tokenType,
-      token_hint: hint,
-      usage_limit_percent: body.usage_limit_percent || 100,
-      shared: body.shared || false,
-      status: "active",
-      created_at: new Date().toISOString(),
-    });
-  }
-
-  // GET /v1/agent-pool/status
-  if (method === "GET" && path === "/v1/agent-pool/status") {
-    if (!authCheck(req, res)) return;
-    return json(res, 200, {
-      id: 1,
-      token_type: "api_key",
-      token_hint: "Ab3x",
-      usage_limit_percent: 100,
-      shared: false,
-      status: "active",
-      total_requests: 42,
-      total_tokens_served: 125000,
-      last_used_at: new Date().toISOString(),
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    });
-  }
-
-  // POST /v1/agent-pool/pause
-  if (method === "POST" && path === "/v1/agent-pool/pause") {
-    if (!authCheck(req, res)) return;
-    return json(res, 200, { status: "paused" });
-  }
-
-  // POST /v1/agent-pool/resume
-  if (method === "POST" && path === "/v1/agent-pool/resume") {
-    if (!authCheck(req, res)) return;
-    return json(res, 200, { status: "active" });
-  }
-
-  // POST /v1/agent-pool/revoke
-  if (method === "POST" && path === "/v1/agent-pool/revoke") {
-    if (!authCheck(req, res)) return;
-    return json(res, 200, { status: "revoked" });
-  }
-
-  // GET /v1/agent-pool/stats
-  if (method === "GET" && path === "/v1/agent-pool/stats") {
-    if (!authCheck(req, res)) return;
-    return json(res, 200, {
-      contribution_status: "active",
-      usage_limit_percent: 100,
-      token_hint: "Ab3x",
-      total_tokens_served: 125000,
-      total_requests_served: 42,
-      total_tokens_consumed: 89000,
-      total_requests_made: 31,
-    });
-  }
-
-  // GET /v1/agent-pool/team-summary
-  if (method === "GET" && path === "/v1/agent-pool/team-summary") {
-    if (!authCheck(req, res)) return;
-    return json(res, 200, {
-      total_contributors: 5,
-      active_contributors: 4,
-      total_tokens_served: 1250000,
-      total_requests_served: 420,
-    });
-  }
-
-  // PUT /v1/agent-pool/usage-limit
-  if (method === "PUT" && path === "/v1/agent-pool/usage-limit") {
-    if (!authCheck(req, res)) return;
-    const body = JSON.parse(await readBody(req));
-    return json(res, 200, { usage_limit_percent: body.usage_limit_percent });
   }
 
   // ── Anthropic Messages API mock ────────────────────────────────────

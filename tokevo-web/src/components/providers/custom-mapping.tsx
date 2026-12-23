@@ -37,7 +37,7 @@ function MappingInputs({ kind, row, onChange, idPrefix }: { kind: ProviderKind; 
   );
 }
 
-/** The add-key wizard's custom rows (mock 04). */
+/** The add-key wizard's custom rows. */
 export function CustomMappingEditor({ kind, rows, onChange }: { kind: ProviderKind; rows: CustomMappingRow[]; onChange: (rows: CustomMappingRow[]) => void }) {
   return (
     <div className="space-y-3 rounded-xl border border-dashed border-border p-3" data-testid="byok-custom-mapping">

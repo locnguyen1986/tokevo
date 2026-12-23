@@ -13,6 +13,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"tokevo/core/internal/responses"
+
 	"tokevo/contract"
 	"tokevo/core/internal/application/audit"
 	"tokevo/core/internal/domain/orgdomain"
@@ -85,7 +87,8 @@ func (h *Handler) log(c *gin.Context, action string, orgID uint, payload any, st
 // fail maps domain errors to responses. verified carries the row a failed
 // verification recorded, so the page can show what was checked.
 func fail(c *gin.Context, err error, row *orgdomain.Domain) int {
-	status, code, msg := http.StatusInternalServerError, "domain_request_failed", "domain request failed"
+	var status int
+	var code, msg string
 	switch {
 	case errors.Is(err, orgdomain.ErrInvalid):
 		status, code, msg = http.StatusBadRequest, "invalid_domain", strings.TrimPrefix(err.Error(), orgdomain.ErrInvalid.Error()+": ")
@@ -105,6 +108,9 @@ func fail(c *gin.Context, err error, row *orgdomain.Domain) int {
 		status, code, msg = http.StatusUnprocessableEntity, "verification_record_not_found", "the TXT record was not found yet; DNS changes can take a few minutes"
 	case errors.Is(err, orgdomain.ErrDNSUnavailable):
 		status, code, msg = http.StatusBadGateway, "dns_lookup_failed", "the DNS lookup failed; try again shortly"
+	default:
+		responses.HandleInternalError(c, err, "domain request failed")
+		return http.StatusInternalServerError
 	}
 	body := gin.H{"error": msg, "code": code}
 	if row != nil {

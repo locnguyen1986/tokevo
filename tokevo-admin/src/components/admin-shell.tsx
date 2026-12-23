@@ -71,7 +71,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     label: "Tenants",
     items: [
       { id: "organizations", label: "Organizations", to: "/organizations", icon: Building2, hint: "Create, own, archive; Claude Pool", keywords: ["org", "tenant", "pool"] },
-      { id: "byok", label: "BYOK", to: "/byok", icon: KeyRound, hint: "Bring your own key: org provider keys, fee, fallback", keywords: ["bring your own key", "provider key", "fee", "fallback"] },
+      { id: "byok", label: "BYOK", to: "/byok", icon: KeyRound, hint: "Bring your own key: org provider keys, fallback", keywords: ["bring your own key", "provider key", "fallback"] },
       { id: "people", label: "Directory", to: "/people", icon: Users, hint: "Every account on the platform", keywords: ["users", "members"] },
       { id: "invites", label: "Invites", to: "/invites", icon: Mail, hint: "Access requests", keywords: ["requests", "waitlist"] },
       { id: "access-control", label: "Access control", to: "/access-control", icon: ShieldCheck, hint: "Roles, permissions, scope grants", keywords: ["rbac", "roles"] },
@@ -136,7 +136,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     items: [
       { id: "status", label: "Status", to: "/status", icon: Activity, hint: "Every feature: enabled, configured, working", keywords: ["health", "uptime", "deployment", "integrations", "configured", "incident"] },
       { id: "guardrails", label: "Guardrails", to: "/guardrails", icon: ShieldAlert, hint: "Platform enforcement switch and every organization's guardrail counts", keywords: ["pii", "secrets", "redact", "mask", "cloak", "block", "content policy", "dlp"] },
-      { id: "feature-flags", label: "Feature flags", to: "/feature-flags", icon: FileSliders, hint: "Global and group flags" },
+      { id: "feature-flags", label: "Feature flags", to: "/feature-flags", icon: FileSliders, hint: "Flag names a model can list; they do not limit access" },
       { id: "platform-settings", label: "Platform settings", to: "/platform-settings", icon: SlidersHorizontal, hint: "Runtime settings, hot reload", keywords: ["env", "config", "environment", "runtime"] },
       { id: "sign-in-methods", label: "Sign-in methods", to: "/sign-in-methods", icon: KeyRound, hint: "How people sign in: Google, Microsoft, email and password, emailed code", keywords: ["login", "sso", "password", "google", "microsoft", "signup", "register", "magic link"] },
       { id: "audio", label: "Audio", to: "/audio", icon: AudioLines, hint: "Text to speech and Realtime: default model, voice, retries, session limits", keywords: ["tts", "speech", "voice", "realtime", "transcription", "stt", "webrtc"] },

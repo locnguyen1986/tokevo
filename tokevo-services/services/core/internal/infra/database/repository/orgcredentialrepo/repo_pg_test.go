@@ -93,16 +93,64 @@ func TestRepositoryRoundTripsPostgres(t *testing.T) {
 	if none, _ := repo.RouteCandidates(ctx, orgID, "anthropic/claude-fable-5"); len(none) != 0 {
 		t.Fatal("a disabled mapping must not route")
 	}
-	if changed, err := repo.MarkInvalid(ctx, c.ID, "401 authentication_error", "rejected"); !changed || err != nil {
+	// A write computed from a secret that has since been replaced changes nothing.
+	old := *c
+	old.Ciphertext = "sealed-before-the-rotation"
+	if changed, err := repo.UpdateCiphertext(ctx, old, "resealed", "v9"); changed || err != nil {
+		t.Fatalf("re-sealing a replaced secret: %v %v", changed, err)
+	}
+	if changed, err := repo.MarkInvalid(ctx, c.ID, old.Ciphertext, "401 authentication_error", "rejected"); changed || err != nil {
+		t.Fatalf("a refusal of a replaced secret: %v %v", changed, err)
+	}
+	if changed, err := repo.MarkInvalid(ctx, c.ID, c.Ciphertext, "401 authentication_error", "rejected"); !changed || err != nil {
 		t.Fatalf("mark invalid: %v %v", changed, err)
 	}
-	if changed, _ := repo.MarkInvalid(ctx, c.ID, "401", "again"); changed {
+	if changed, _ := repo.MarkInvalid(ctx, c.ID, c.Ciphertext, "401", "again"); changed {
 		t.Fatal("marking an invalid key again is not a change")
 	}
 	// An invalid key is still a candidate, with its status: the domain decides
 	// whether it holds the model (org_only, a pin) or Tokevo may serve it.
 	if cands, _ := repo.RouteCandidates(ctx, orgID, "anthropic/claude-sonnet-5"); len(cands) != 1 || cands[0].Credential.Status != orgcredential.StatusInvalid {
 		t.Fatalf("an invalid key is returned with its status: %+v", cands)
+	}
+
+	// A rotation writes the secret and re-enables the key; it leaves the
+	// settings. An edit writes only the fields it names, never the secret.
+	alias, disabled, active, hdr := "renamed", orgcredential.StatusDisabled, orgcredential.StatusActive, map[string]string{"X-A": "1"}
+	if err := repo.UpdateSettings(ctx, c.ID, orgcredential.UpdateInput{Alias: &alias, Status: &active, UpstreamHeaders: &hdr}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := repo.GetCredential(ctx, orgID, "opc_test1"); got.Status != orgcredential.StatusInvalid || got.Alias != "renamed" || got.Ciphertext != "ct" {
+		t.Fatalf("an edit must not re-enable a rejected key or touch its secret: %+v", got)
+	}
+	rotated := *c // the row as it was read before the edit above
+	rotated.Ciphertext, rotated.SecretHint = "ct2", "hint2"
+	if err := repo.RotateSecret(ctx, &rotated); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := repo.GetCredential(ctx, orgID, "opc_test1"); got.Status != orgcredential.StatusActive || got.InvalidReason != nil ||
+		got.Ciphertext != "ct2" || got.Alias != "renamed" || got.UpstreamHeaders["X-A"] != "1" {
+		t.Fatalf("after rotation: %+v", got)
+	}
+	if err := repo.UpdateSettings(ctx, c.ID, orgcredential.UpdateInput{Status: &disabled, UpstreamHeaders: &map[string]string{}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := repo.GetCredential(ctx, orgID, "opc_test1"); got.Status != orgcredential.StatusDisabled || got.Ciphertext != "ct2" ||
+		got.Alias != "renamed" || len(got.UpstreamHeaders) != 0 {
+		t.Fatalf("after disabling: %+v", got)
+	}
+	current, err := repo.GetCredential(ctx, orgID, "opc_test1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := repo.UpdateCiphertext(ctx, *current, "resealed", "v2"); !changed || err != nil {
+		t.Fatalf("re-sealing the current secret: %v %v", changed, err)
+	}
+	if got, _ := repo.GetCredential(ctx, orgID, "opc_test1"); got.Ciphertext != "resealed" || got.KeyID != "v2" {
+		t.Fatalf("after re-sealing: %+v", got)
+	}
+	if err := repo.UpdateSettings(ctx, c.ID, orgcredential.UpdateInput{Status: &active}, nil); err != nil {
+		t.Fatal(err)
 	}
 
 	// The budget split and the platform-route check run against the real schema.

@@ -354,7 +354,7 @@ func (g *Gateway) ReadPayment(ctx context.Context, checkoutSessionID string) (bi
 // [billing.PaymentStatus].
 //
 // `payment_status` is consulted BEFORE `status`, which is the whole subtlety:
-// a session can be `complete` with `payment_status = unpaid`, and plan §5 B3
+// a session can be `complete` with `payment_status = unpaid`, and the design
 // makes "unpaid session must not credit" a gate. Reading `status` first would
 // map that to SUCCEEDED.
 //
@@ -472,11 +472,15 @@ func providerError(op string, err error) error {
 	var serr *stripe.Error
 	if errors.As(err, &serr) {
 		// `api_error` is Stripe's own "something went wrong on our end" and is
-		// retryable regardless of the status it arrived with. Everything else in
-		// the 4xx range — an invalid request, a declined card, an idempotency
-		// conflict — is a request that will fail identically forever.
+		// retryable regardless of the status it arrived with. 408 and 409 are not
+		// verdicts either: 409 is `idempotency_key_in_use`, another request with this
+		// key still running, and the money may be about to move. Everything else in
+		// the 4xx range — an invalid request, a declined card, a key reused with a
+		// different body — will fail identically forever.
 		retryable := serr.HTTPStatusCode >= 500 ||
 			serr.HTTPStatusCode == http.StatusTooManyRequests ||
+			serr.HTTPStatusCode == http.StatusRequestTimeout ||
+			serr.HTTPStatusCode == http.StatusConflict ||
 			serr.Type == stripe.ErrorTypeAPI
 		if !retryable {
 			return &billing.ProtocolError{

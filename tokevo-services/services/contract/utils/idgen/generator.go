@@ -1,10 +1,7 @@
 package idgen
 
 import (
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"strings"
 )
@@ -51,11 +48,4 @@ func ValidateIDFormat(id, expectedPrefix string) bool {
 		}
 	}
 	return true
-}
-
-// HashKey256 generates HMAC-SHA256 hash of a key with a secret
-func HashKey256(key string, secret []byte) string {
-	h := hmac.New(sha256.New, secret)
-	h.Write([]byte(key))
-	return hex.EncodeToString(h.Sum(nil))
 }

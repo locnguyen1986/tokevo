@@ -59,7 +59,7 @@ func TestStatusReportsDisabledAndPrefersTerminalStates(t *testing.T) {
 			t.Fatalf("%s: Status = %q, want %q", tc.name, got, tc.want)
 		}
 		wantUsable := tc.want == StatusActive
-		if got := Usable(tc.key, now); got != wantUsable {
+		if got := Status(tc.key, now) == StatusActive; got != wantUsable {
 			t.Fatalf("%s: Usable = %v, want %v", tc.name, got, wantUsable)
 		}
 	}

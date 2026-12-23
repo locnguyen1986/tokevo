@@ -144,7 +144,7 @@ function ScopedHome({ orgId, orgName, personal, userId, userName, canManageLimit
 
   // ── the organization's wallet (owners who may see billing) ──
   const wallet = useWallet(orgId, identity, owner && canBill, windows.d7);
-  const orgPolicies = useLoaded(() => organizationBudgetService(orgId).getWorkspace!().then((w) => [...w.policies, ...w.inherited].filter((p) => p.enabled).length), [orgId], owner);
+  const orgPolicies = useLoaded(() => organizationBudgetService(orgId).getWorkspace().then((w) => [...w.policies, ...w.inherited].filter((p) => p.enabled).length), [orgId], owner);
   const orgMembers = useOrgMembers(owner && canDirectory ? orgId : null, owner && canDirectory);
 
   // ── my sessions (Insights, the member-facing mount) ──

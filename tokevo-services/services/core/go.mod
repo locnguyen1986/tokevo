@@ -24,7 +24,6 @@ require (
 	github.com/google/wire v0.7.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/lib/pq v1.12.3
-	github.com/mileusna/crontab v1.2.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/parquet-go/parquet-go v0.33.1
 	github.com/prometheus/client_golang v1.25.0
@@ -65,7 +64,10 @@ require (
 	gorm.io/plugin/opentelemetry v0.1.16
 )
 
-require github.com/cenkalti/backoff/v7 v7.0.3 // indirect
+require (
+	github.com/cenkalti/backoff/v7 v7.0.3 // indirect
+	github.com/rogpeppe/go-internal v1.16.0 // indirect
+)
 
 require (
 	filippo.io/edwards25519 v1.1.1 // indirect

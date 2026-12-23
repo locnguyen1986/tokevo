@@ -265,6 +265,10 @@ func (s *Service) BulkDiscount(ctx context.Context, orgID uint, actor *uint, kin
 	if err := s.requireEnabled(ctx, orgID); err != nil {
 		return 0, err
 	}
+	// Checked once here: inside the loop an InputError means "no list price".
+	if err := validDiscount(bps); err != nil {
+		return 0, err
+	}
 	cands, err := s.repo.OrgModels(ctx, orgID)
 	if err != nil {
 		return 0, err

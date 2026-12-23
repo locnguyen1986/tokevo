@@ -1,7 +1,6 @@
-// Package middleware holds the auth middleware that runs on core's
-// gin engine. Plan §4.6: AcceptGatewayJWT is the ONLY auth middleware
-// allowed in internal/core/... — depguard enforces that no other file
-// inside internal/core/ imports services/pkg/authz/delegation.
+// Package middleware holds the auth middleware that runs on core's gin engine.
+// AcceptGatewayJWT is the only one; depguard keeps every other core package
+// from importing the delegation verifier (contract/authz/delegation).
 //
 // The flow: every inbound request to the core listener carries
 // `Authorization: Bearer <gateway-jwt>`. AcceptGatewayJWT verifies the
@@ -43,7 +42,7 @@ type AcceptGatewayJWTConfig struct {
 }
 
 // AcceptGatewayJWT is the gateway → core authentication middleware
-// (plan §4.6). Returns a gin.HandlerFunc that:
+// Returns a gin.HandlerFunc that:
 //
 //   - Reads `Authorization: Bearer <token>`. Missing → 401.
 //   - Verifies the token against cfg via pkgdelegation.Verify.
@@ -71,7 +70,7 @@ func AcceptGatewayJWT(cfg AcceptGatewayJWTConfig, recorder func(outcome string))
 	return func(c *gin.Context) {
 		// Public probes and the static swagger surface are exempt:
 		// they need to answer without a gateway envelope so
-		// healthchecks + ops tools work in any mode. Plan §4.6 scopes
+		// healthchecks + ops tools work in any mode; this scopes
 		// the verifier to authenticated routes only.
 		switch {
 		case c.Request.Method == http.MethodPost && c.Request.URL.Path == "/v1/integrations/github/webhook":
@@ -90,7 +89,7 @@ func AcceptGatewayJWT(cfg AcceptGatewayJWTConfig, recorder func(outcome string))
 			c.Next()
 			return
 		}
-		// Plan §4.1: child span linked to the inbound traceparent
+		// Child span linked to the inbound traceparent
 		// extracted by the shared ExtractTraceparent middleware. With no
 		// SDK installed this is a no-op span; with the SDK enabled it
 		// surfaces the gateway-jwt verify outcome on the trace.
@@ -182,7 +181,7 @@ func record(f func(string), outcome string) {
 }
 
 // classify maps a delegation.Verify error to a short metric tag. The
-// tags match plan §4.6 ("ok | expired | aud | purpose | signature |
+// tags are ("ok | expired | aud | purpose | signature |
 // missing") plus the explicit revocation/unknownKey buckets.
 func classify(err error) string {
 	if errors.Is(err, pkgdelegation.ErrAudienceMismatch) {

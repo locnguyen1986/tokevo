@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAllowedExternalRedirect } from "./external-redirect";
+import { isAllowedExternalRedirect, isInternalPath } from "./external-redirect";
 
 describe("isAllowedExternalRedirect", () => {
   it("accepts loopback HTTP URLs with an explicit port", () => {
@@ -24,5 +24,17 @@ describe("isAllowedExternalRedirect", () => {
     expect(isAllowedExternalRedirect("javascript:alert(1)")).toBe(false);
     expect(isAllowedExternalRedirect("/dashboard")).toBe(false);
     expect(isAllowedExternalRedirect("")).toBe(false);
+  });
+});
+
+describe("isInternalPath", () => {
+  it("accepts a path of this application with its query", () => {
+    expect(isInternalPath("/cli/authorize?code=ABCD-2345")).toBe(true);
+  });
+
+  it("refuses every other address, a local port included", () => {
+    for (const value of ["http://localhost:19999", "http://127.0.0.1:1455/callback", "//evil.example", "/\\evil.example", "/ evil", "usage", "", null, undefined]) {
+      expect(isInternalPath(value)).toBe(false);
+    }
   });
 });

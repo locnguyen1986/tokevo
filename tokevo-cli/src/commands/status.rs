@@ -26,6 +26,8 @@ pub enum AuthStatus {
 pub enum Availability {
     Available,
     Degraded,
+    /// The server answered and refused this request (a 3xx or 4xx).
+    Refused,
     Unreachable,
 }
 
@@ -135,7 +137,7 @@ pub fn probe_tokevo_api(config: &TokevoConfig, timeout: Duration) -> TokevoApiSt
             } else if response.status >= 500 {
                 Availability::Degraded
             } else {
-                Availability::Unreachable
+                Availability::Refused
             };
             let model_count = if response.ok() {
                 response
@@ -463,6 +465,7 @@ pub fn run_status(timeout_ms: u64) {
     let availability = match probe.availability {
         Availability::Available => panel::state_good("available"),
         Availability::Degraded => panel::state_warn("degraded"),
+        Availability::Refused => panel::state_warn("request refused"),
         Availability::Unreachable => panel::state_bad("unreachable"),
     };
     println!("{}", panel::row("Availability", &availability, W));
@@ -555,7 +558,15 @@ mod tests {
         let unauthorized = serve(|_| json(401, "{}"));
         let result = probe_tokevo_api(&make_config(&unauthorized.url), Duration::from_secs(2));
         assert_eq!(result.auth_status, AuthStatus::Rejected);
-        assert_eq!(result.availability, Availability::Unreachable);
+        assert_eq!(result.availability, Availability::Refused);
+
+        for status in [404, 429] {
+            let server = serve(move |_| json(status, "{}"));
+            let result = probe_tokevo_api(&make_config(&server.url), Duration::from_secs(2));
+            assert!(result.reachable);
+            assert_eq!(result.availability, Availability::Refused);
+            assert_eq!(result.auth_status, AuthStatus::Unknown);
+        }
 
         let degraded = serve(|_| json(500, "{}"));
         let result = probe_tokevo_api(&make_config(&degraded.url), Duration::from_secs(2));

@@ -23,7 +23,7 @@ import (
 // field-for-field aligned by design; the duplication is the explicit
 // trade contract makes for module independence from the domain tree
 // (contract cannot import internal/domain/user once it becomes its own
-// Go module — plan §6.1).
+// Go module).
 func toContractAppUser(usr *user.User) *contract.AppUser {
 	if usr == nil {
 		return nil
@@ -122,7 +122,7 @@ func (h *AuthHandler) ensureAppUser() gin.HandlerFunc {
 		// With the legacy auth-compat surface gone, every authenticated
 		// principal reaching core is delegation-keyed: our own JWTs
 		// (issuer=tokevo) and gateway-minted delegated tokens
-		// (issuer=tokevo-gateway, plan §5.4), whose sub claim IS the
+		// (issuer=tokevo-gateway), whose sub claim IS the
 		// database user ID. External-IdP tokens never reach core anymore —
 		// the gateway exchanges them for a delegation JWT — so any other
 		// issuer is rejected outright instead of minting users locally.
@@ -219,15 +219,8 @@ func (h *AuthHandler) ensureAppUser() gin.HandlerFunc {
 
 		c.Set(appUserContextKey, toContractAppUser(usr))
 
-		// Plan §5.4: enrich the contract.AuthorizedRequest with the
-		// resolved numeric users.id so downstream code (specifically
-		// the gateway DelegationForwarder.MintForward) can sign tokens
-		// whose `sub` claim is the canonical user ID rather than a
-		// Keycloak UUID. Without this, mintToolCallAuth produced a
-		// token whose subject failed strconv.ParseUint when the
-		// inbound auth chain re-validated it on the loopback /v1/mcp
-		// hop — the tool call answered "invalid user ID: <uuid>" on every
-		// tool prompt.
+		// Carry the resolved numeric users.id on the contract.AuthorizedRequest,
+		// so handlers read the canonical id rather than a Keycloak UUID.
 		if ar, ok := contract.AuthorizedRequestFromContext(c); ok {
 			ar.Principal.ID = int64(usr.ID) //nolint:gosec // G115: database-issued id; the conversion cannot overflow
 			contract.SetAuthorizedRequest(c, ar)

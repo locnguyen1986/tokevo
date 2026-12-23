@@ -1703,6 +1703,21 @@
     },
     {
       "service": "billing",
+      "key": "TOKEVO_BILLING_CREDIT_EXPIRY_WRITEOFF",
+      "type": "bool",
+      "default": null,
+      "required": false,
+      "sources": [
+        "ee/services/billing/internal/http/server.go"
+      ],
+      "runtime": "TOKEVO_BILLING_CREDIT_EXPIRY_WRITEOFF",
+      "sensitive": false,
+      "lifecycle": "startup",
+      "required_when": [],
+      "diagnostic": "{ENV}_BILLING_CREDIT_EXPIRY_WRITEOFF"
+    },
+    {
+      "service": "billing",
       "key": "TOKEVO_BILLING_CREDIT_LIFETIME_HOURS",
       "type": "int",
       "default": null,
@@ -2698,21 +2713,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_CORE_API_KEY_DEFAULT_TTL"
-    },
-    {
-      "service": "core",
-      "key": "API_KEY_MAX_PER_USER",
-      "type": "int",
-      "default": "100",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_API_KEY_MAX_PER_USER",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_API_KEY_MAX_PER_USER"
     },
     {
       "service": "core",
@@ -4237,21 +4237,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_CORE_HTTP_PORT"
-    },
-    {
-      "service": "core",
-      "key": "IMAGE_GENERATION_TIMEOUT",
-      "type": "duration",
-      "default": "120s",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_IMAGE_GENERATION_TIMEOUT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_IMAGE_GENERATION_TIMEOUT"
     },
     {
       "service": "core",
@@ -5902,8 +5887,7 @@
       "default": null,
       "required": false,
       "sources": [
-        "tokevo-services/services/core/internal/config/config.go",
-        "tokevo-services/services/core/internal/config/provider_configs.go"
+        "tokevo-services/services/core/internal/config/config.go"
       ],
       "runtime": "TOKEVO_CORE_REMOTE_API_KEY",
       "sensitive": true,
@@ -5918,8 +5902,7 @@
       "default": "false",
       "required": false,
       "sources": [
-        "tokevo-services/services/core/internal/config/config.go",
-        "tokevo-services/services/core/internal/config/provider_configs.go"
+        "tokevo-services/services/core/internal/config/config.go"
       ],
       "runtime": "TOKEVO_CORE_REMOTE_LLM_ENABLED",
       "sensitive": false,
@@ -5934,8 +5917,7 @@
       "default": null,
       "required": false,
       "sources": [
-        "tokevo-services/services/core/internal/config/config.go",
-        "tokevo-services/services/core/internal/config/provider_configs.go"
+        "tokevo-services/services/core/internal/config/config.go"
       ],
       "runtime": "TOKEVO_CORE_REMOTE_LLM_PROVIDER_URL",
       "sensitive": false,
@@ -6197,36 +6179,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_CORE_UNKNOWN_MODEL_REJECT_TTL"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_CORE_URL",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/gateway/routing/http_dispatcher.go"
-      ],
-      "runtime": "TOKEVO_CORE_URL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_URL"
-    },
-    {
-      "service": "core",
-      "key": "USAGE_IDENTITY_MAINTENANCE",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/infra/database/migrate.go"
-      ],
-      "runtime": "TOKEVO_CORE_USAGE_IDENTITY_MAINTENANCE",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_USAGE_IDENTITY_MAINTENANCE"
     },
     {
       "service": "core",

@@ -6,7 +6,8 @@ import {
   DialogTitle,
 } from "@tokevo/ui";
 import { Google, Microsoft } from "@interfaces/svgs";
-import { buildIdpAuthUrl, isAllowedExternalRedirect } from "@/lib/oauth";
+import { buildIdpAuthUrl } from "@/lib/oauth";
+import { isInternalPath } from "@/lib/external-redirect";
 import { bootstrapLogin } from "@/lib/post-login";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { useRouter } from "@tanstack/react-router";
@@ -121,8 +122,8 @@ export function LoginForm({
       return ROUTE.AUTH_CLI_CALLBACK;
     }
 
-    // Case 1: Has redirect param (external localhost or internal path)
-    if (redirectParam && (redirectParam.startsWith("/") || isAllowedExternalRedirect(redirectParam))) {
+    // Case 1: Has redirect param (a path of this application)
+    if (isInternalPath(redirectParam)) {
       return redirectParam;
     }
 
@@ -212,12 +213,6 @@ export function LoginForm({
       setSettingUpAccount(false);
     }
     loginWithOAuth(session);
-    if (redirectUrl && isAllowedExternalRedirect(redirectUrl)) {
-      const target = new URL(redirectUrl);
-      target.searchParams.set("token", btoa(`Bearer ${session.access_token}`));
-      window.location.href = target.toString();
-      return;
-    }
     onSuccess?.(redirectUrl);
   };
 

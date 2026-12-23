@@ -273,7 +273,7 @@ func (t *txn) assertCompensable(ctx context.Context, disputeID string) error {
 // and the wallet thaws exactly when the last hold goes.
 //
 // The `outstanding_debt = 0` conjunct B2 had is deliberately GONE. Debt has its
-// own gate (plan §4.7: debt > 0 refuses paid AND free with a 402) and its own
+// own gate (debt > 0 refuses paid AND free with a 402) and its own
 // remedy (a deposit repays it, LG-11), while the conjunct made every LOST dispute
 // a permanent freeze — nothing would ever run again to lift it once the customer
 // had paid. See billing.FreezeHoldKind for the full argument.

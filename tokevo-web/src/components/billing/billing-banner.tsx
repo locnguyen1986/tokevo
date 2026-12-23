@@ -15,21 +15,24 @@ interface BillingBannerProps {
 // looking the same.
 const toneStyles: Record<
   WalletTone,
-  { wrapper: string; icon: React.ComponentType<{ className?: string }> }
+  { wrapper: string; iconTone: string; icon: React.ComponentType<{ className?: string }> }
 > = {
   ok: {
     wrapper:
-      "border-green-200 bg-green-50 text-green-900 dark:border-green-900/50 dark:bg-green-900/20 dark:text-green-200",
+      "border-success/30 bg-success/10 text-foreground",
+    iconTone: "text-success",
     icon: CheckCircle2,
   },
   warning: {
     wrapper:
-      "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200",
+      "border-warning/30 bg-warning/10 text-foreground",
+    iconTone: "text-warning",
     icon: AlertTriangle,
   },
   blocked: {
     wrapper:
-      "border-red-200 bg-red-50 text-red-900 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-200",
+      "border-destructive/30 bg-destructive/10 text-foreground",
+    iconTone: "text-destructive",
     icon: AlertCircle,
   },
 };
@@ -40,13 +43,13 @@ export function BillingBanner({
   detail,
   children,
 }: BillingBannerProps) {
-  const { wrapper, icon: Icon } = toneStyles[tone];
+  const { wrapper, iconTone, icon: Icon } = toneStyles[tone];
   return (
     <div
       role="status"
       className={`flex gap-3 rounded-md border p-4 text-sm ${wrapper}`}
     >
-      <Icon className="mt-0.5 h-4 w-4 shrink-0" />
+      <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${iconTone}`} />
       <div className="space-y-1">
         <p className="font-medium">{title}</p>
         <p className="opacity-90">{detail}</p>

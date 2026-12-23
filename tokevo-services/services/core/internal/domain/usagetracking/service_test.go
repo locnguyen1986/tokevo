@@ -78,6 +78,31 @@ func TestServiceRecordWritesNormalizedTokenUsage(t *testing.T) {
 // hand-off: once the token_usage row lands, the reservation held by the
 // pre-flight limit check is finalized with the ACTUAL usage so windows
 // converge on real spend rather than the estimate.
+// An organization can set its internal price to zero. The stored row keeps that
+// zero; the catalog price would make usage reports disagree with usage limits.
+func TestServiceRecordKeepsAnExplicitZeroCost(t *testing.T) {
+	tokenRepo := &recordingTokenRepo{}
+	svc := NewService(tokenusage.NewService(tokenRepo), nil, nil, zerolog.Nop())
+	if err := svc.Record(context.Background(), UsageEvent{
+		UserID: 42, Model: "gpt-5", Provider: "openai", InputTokens: 1_000_000, OutputTokens: 1_000,
+		RecordTokenUsage: true, HasExplicitCost: true, CostBasis: "byok_internal",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(tokenRepo.created) != 1 || !tokenRepo.created[0].EstimatedCostUSD.IsZero() {
+		t.Fatalf("stored rows = %+v, want one at cost 0", tokenRepo.created)
+	}
+	// Without an explicit price a zero still means "not worked out".
+	if err := svc.Record(context.Background(), UsageEvent{
+		UserID: 42, Model: "gpt-5", Provider: "openai", InputTokens: 1_000_000, RecordTokenUsage: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if tokenRepo.created[1].EstimatedCostUSD.IsZero() {
+		t.Fatal("an unpriced row must still be estimated")
+	}
+}
+
 func TestServiceRecordFinalizesUsageLimitReservation(t *testing.T) {
 	tokenRepo := &recordingTokenRepo{}
 	finalizer := &recordingFinalizer{}

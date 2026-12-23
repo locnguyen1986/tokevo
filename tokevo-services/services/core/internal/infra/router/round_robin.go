@@ -72,17 +72,3 @@ func (r *RoundRobinRouter) getOrCreateCounter(providerID string) *uint64 {
 	r.counters[providerID] = &c
 	return &c
 }
-
-// Reset clears all counters.
-func (r *RoundRobinRouter) Reset() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.counters = make(map[string]*uint64)
-}
-
-// ResetProvider clears counter for a specific provider.
-func (r *RoundRobinRouter) ResetProvider(providerID string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	delete(r.counters, providerID)
-}

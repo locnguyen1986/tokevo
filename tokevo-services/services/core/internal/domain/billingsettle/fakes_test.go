@@ -429,9 +429,16 @@ func (w memBreakerWork) ClaimPending(_ context.Context, _ time.Time, limit int) 
 	return out, nil
 }
 
-func (w memBreakerWork) Complete(_ context.Context, id uuid.UUID, seq int, _ time.Time) error {
+func (w memBreakerWork) Discharge(ctx context.Context, id uuid.UUID, seq int, _ time.Time,
+	trip func(context.Context) error) (bool, error) {
+	if w.s.breakerDone[w.key(id, seq)] {
+		return false, nil
+	}
+	if err := trip(ctx); err != nil {
+		return false, err
+	}
 	w.s.breakerDone[w.key(id, seq)] = true
-	return nil
+	return true, nil
 }
 
 func (w memBreakerWork) Defer(_ context.Context, id uuid.UUID, seq int, reason string, _ time.Time) error {

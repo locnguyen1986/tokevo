@@ -56,10 +56,10 @@ const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
-export const OMITTED = "[OMITTED]";
+const OMITTED = "[OMITTED]";
 
 /** Pretty JSON for arguments that arrive as a JSON string or as an object. */
-export function prettyArgs(v: unknown): string {
+function prettyArgs(v: unknown): string {
   if (typeof v === "string") {
     try {
       return JSON.stringify(JSON.parse(v));
@@ -72,7 +72,7 @@ export function prettyArgs(v: unknown): string {
 }
 
 /** Finds a hoisted-media reference up to three levels deep. */
-export function findBlob(v: unknown, depth = 0): Obj | null {
+function findBlob(v: unknown, depth = 0): Obj | null {
   if (!isObj(v) || depth > 3) return null;
   if ("$tokevo_blob" in v) return v;
   for (const child of Object.values(v)) {

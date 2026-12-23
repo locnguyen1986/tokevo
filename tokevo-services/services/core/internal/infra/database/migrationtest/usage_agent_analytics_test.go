@@ -112,6 +112,22 @@ func TestAgentAttributionReconcilesAcrossTheAnalyticsFamily(t *testing.T) {
 	require.Equal(t, int64(6), sumRequests(exportAll))
 	require.Equal(t, int64(2), sumRequests(exportClaude))
 	require.Equal(t, int64(2), sumRequests(exportNone))
+
+	// Summed by organization, the same requests come back once per model and
+	// provider with no team or key.
+	byOrg := window
+	byOrg.ExportByOrganization = true
+	exportOrg, err := repo.GetDailyExportRows(ctx, byOrg, 0)
+	require.NoError(t, err)
+	require.Equal(t, int64(6), sumRequests(exportOrg))
+	require.Less(t, len(exportOrg), len(exportAll))
+	perModel := map[string]bool{}
+	for _, r := range exportOrg {
+		require.Zero(t, r.TeamID)
+		require.Empty(t, r.APIKeyID)
+		require.False(t, perModel[r.Model+"/"+r.Provider], "one row per model and provider")
+		perModel[r.Model+"/"+r.Provider] = true
+	}
 	require.True(t, all.EstimatedCostUSD.Equal(claudeTotals.EstimatedCostUSD.Add(customTotals.EstimatedCostUSD).Add(noneTotals.EstimatedCostUSD)),
 		"cost must reconcile exactly: %s vs %s + %s + %s", all.EstimatedCostUSD, claudeTotals.EstimatedCostUSD, customTotals.EstimatedCostUSD, noneTotals.EstimatedCostUSD)
 

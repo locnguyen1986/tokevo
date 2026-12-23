@@ -14,7 +14,7 @@
 #     TOKEVO_BILLING_STRIPE_BASE_URL — the one variable stripegw refuses on the
 #     live band, so this file cannot be turned on in production by accident.
 #   * a `fakeairwallex` service (ee/devtools/fakeairwallex) does the same for
-#     the SECOND payment provider (multi-provider plan §9 row 5): billing gets a
+#     the SECOND payment provider: billing gets a
 #     demo-environment credential pointed at it through
 #     TOKEVO_BILLING_AIRWALLEX_BASE_URL (refused on the live band too), so the
 #     provider matrix — Stripe AND Airwallex purchases, cards, disputes,
@@ -121,7 +121,7 @@ services:
     restart: unless-stopped
     command: ["-addr", ":9876"]
     ports:
-      - "${USAGESTUB_PORT:-9876}:9876"
+      - "127.0.0.1:${USAGESTUB_PORT:-9876}:9876"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:9876/v1/models"]
       interval: 5s
@@ -152,8 +152,8 @@ services:
 
   tokevo-billing:
     ports:
-      - "${TOKEVO_BILLING_HTTP_PORT:-${BILLING_HTTP_PORT:-8093}}:${TOKEVO_BILLING_HTTP_PORT:-${BILLING_HTTP_PORT:-8093}}"
-      - "${TOKEVO_BILLING_METRICS_PORT:-${BILLING_METRICS_PORT:-9094}}:${TOKEVO_BILLING_METRICS_PORT:-${BILLING_METRICS_PORT:-9094}}"
+      - "127.0.0.1:${TOKEVO_BILLING_HTTP_PORT:-${BILLING_HTTP_PORT:-8093}}:${TOKEVO_BILLING_HTTP_PORT:-${BILLING_HTTP_PORT:-8093}}"
+      - "127.0.0.1:${TOKEVO_BILLING_METRICS_PORT:-${BILLING_METRICS_PORT:-9094}}:${TOKEVO_BILLING_METRICS_PORT:-${BILLING_METRICS_PORT:-9094}}"
     environment:
       TOKEVO_ENVIRONMENT: ${TOKEVO_ENVIRONMENT:-dev}
       TOKEVO_BILLING_STRIPE_SECRET_KEY: ${TOKEVO_BILLING_STRIPE_SECRET_KEY:-sk_test_fakestripe_dev_only_key_0000000000000000}

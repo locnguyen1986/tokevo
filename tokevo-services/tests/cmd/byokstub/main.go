@@ -69,14 +69,15 @@ func main() {
 	})
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	log.Printf("byokstub listening on %s", *addr)
-	log.Fatal(http.ListenAndServe(*addr, mux))
+	srv := &http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	log.Fatal(srv.ListenAndServe())
 }
 
-// keyOf reads the caller's key in either provider's shape and says which API
-// it is speaking.
 // probeLatency is the fixed delay of the model list, the call a key test makes.
 const probeLatency = 140 * time.Millisecond
 
+// keyOf reads the caller's key in either provider's shape and says which API
+// it is speaking.
 func keyOf(r *http.Request) (key string, anthropic bool) {
 	if k := r.Header.Get("X-Api-Key"); k != "" {
 		return k, true

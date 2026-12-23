@@ -30,7 +30,7 @@ const TAB_ICON: Record<GuardrailTab, typeof ShieldCheck> = {
   settings: Settings2,
 };
 
-export interface GuardrailsPageProps {
+interface GuardrailsPageProps {
   tab: GuardrailTab;
   /** The policy the sandbox opens with. */
   policy?: string;

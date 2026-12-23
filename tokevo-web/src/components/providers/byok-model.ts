@@ -19,7 +19,7 @@ export const BYOK_DOCS_HREF = "/docs/getting-started/bring-your-own-key";
 // labels every screen shares. No React here, so each rule is tested as
 // shipped.
 
-export interface KindMeta {
+interface KindMeta {
   label: string;
   letter: string;
   color: string;
@@ -59,7 +59,7 @@ const DECIMAL = /^\d+(\.\d+)?$/;
 
 // The server stores a price as whole micro-USD per 1K tokens: $0.001 per 1M.
 // The editor shows and accepts only what will be stored.
-export const STORED_PRICE_DIGITS = 3;
+const STORED_PRICE_DIGITS = 3;
 const STORED_STEP = 10n ** BigInt(SCALE_DIGITS - STORED_PRICE_DIGITS);
 
 /** A non-negative decimal with at most three fractional digits, the stored precision. */
@@ -310,6 +310,18 @@ export function byokDaysForRange(range: string | undefined): number {
     default:
       return 7;
   }
+}
+
+/** Whether a budget counts requests for this model, as core decides it: a model set replaces the single `model`. */
+export function budgetCountsModel(policy: Pick<UsageLimitPolicy, "model" | "model_ids" | "model_patterns">, modelId: string): boolean {
+  const id = modelId.toLowerCase();
+  const ids = policy.model_ids ?? [];
+  const patterns = policy.model_patterns ?? [];
+  if (ids.length > 0 || patterns.length > 0) {
+    return ids.some((item) => item.toLowerCase() === id) || patterns.some((pattern) => id.startsWith(pattern.toLowerCase().replace(/\*$/, "")));
+  }
+  const model = policy.model?.toLowerCase();
+  return !model || model === id || model === modelTail(id);
 }
 
 /** Short catalog name: "anthropic/claude-opus-5-5" → "claude-opus-5-5". */

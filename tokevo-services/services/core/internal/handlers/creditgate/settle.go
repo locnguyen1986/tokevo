@@ -359,13 +359,13 @@ func (g *Gate) fencedOut(ctx context.Context, t Ticket, a *billingattempt.Attemp
 			"handler observed is lost to the finalizer, which will settle it from the child " +
 			"record or absorb the ceiling (AT-36)")
 	return SettleReport{
-			// The attempt is admitted, so the reservation is the SETTLEMENT's to discharge
-			// either way — see SettleReport.LimitSettled.
-			LimitSettled: true,
-			Cost:         unresolvedCost(a, observed),
-		}, fmt.Errorf(
-			"creditgate: the settlement fence for attempt %s was taken by another worker and no "+
-				"resolution exists yet; this handler's evidence could not be recorded", a.ExecutionID)
+		// The attempt is admitted, so the reservation is the SETTLEMENT's to discharge
+		// either way — see SettleReport.LimitSettled.
+		LimitSettled: true,
+		Cost:         unresolvedCost(a, observed),
+	}, fmt.Errorf(
+		"creditgate: the settlement fence for attempt %s was taken by another worker and no "+
+			"resolution exists yet; this handler's evidence could not be recorded", a.ExecutionID)
 }
 
 // rate prices the observed usage at the SERVING interaction's own pricing

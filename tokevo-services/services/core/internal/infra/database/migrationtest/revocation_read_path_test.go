@@ -21,7 +21,7 @@ const revocationLoadSQL = `SELECT jti FROM delegation_revocations WHERE expires_
 // TestRevocationReadPathThroughGorm exercises the query core actually runs, via
 // the driver it actually uses.
 //
-// Why this is not redundant with migration_000104_test.go: that test runs the
+// Why this is not redundant with the baseline tests: those run the
 // same SQL text through database/sql and asserts the schema. This one runs it
 // through gorm's `Raw(...).Scan(&[]string)` — the scan target that a column
 // rename or a type change would break. The failure mode makes the distinction

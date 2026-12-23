@@ -10,7 +10,7 @@
 declare const TOKEVO_API_BASE_URL: string;
 
 /** Stable refusal codes the backend returns. */
-export type PasswordAuthErrorCode =
+type PasswordAuthErrorCode =
   | "invalid_credentials"
   | "email_not_verified"
   | "account_setup_required"
@@ -117,7 +117,7 @@ export async function verifyEmail(token: string, password: string): Promise<Pass
 }
 
 /** What a reset returns. */
-export interface ResetOutcome {
+interface ResetOutcome {
   /** A session when the account could be signed in straight away, or null
    * when it has a pending step the hosted sign-in must complete. */
   session: PasswordSession | null;
@@ -151,7 +151,7 @@ export const MIN_PASSWORD_LENGTH = 10;
 // ── Sign-in by emailed code ─────────────────────────────────────────────
 
 /** What a code request returns: send the id back with the code. */
-export interface EmailCodeChallenge {
+interface EmailCodeChallenge {
   challenge_id: string;
   expires_in: number;
 }
@@ -183,7 +183,7 @@ export function readEmailLoginLink(hash: string = window.location.hash): { chall
 }
 
 /** Where a work email signs in when its organization uses single sign-on. */
-export interface SSODiscovery {
+interface SSODiscovery {
   sso: boolean;
   /** The Keycloak alias to pass as kc_idp_hint. */
   provider?: string;

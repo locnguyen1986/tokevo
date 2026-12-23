@@ -85,7 +85,6 @@ export function Toolbar({
         onValueChange={onScope}
         includeAll
         triggerClassName="w-44"
-        helperBelow={false}
       />
       <Button
         variant="outline"

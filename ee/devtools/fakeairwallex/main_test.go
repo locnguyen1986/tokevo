@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -404,5 +405,47 @@ func TestPayPageSettlesAndRedirects(t *testing.T) {
 	read := e.api(http.MethodGet, "/api/v1/pa/payment_intents/"+id, nil)
 	if str(read["status"]) != "SUCCEEDED" || fmt.Sprint(read["captured_amount"]) != "3.00" {
 		t.Fatalf("after pay page = %v", read)
+	}
+}
+
+// Every row appears exactly once across the pages, in the same order each time.
+func TestConsentPagesAreStable(t *testing.T) {
+	e := newEnv(t)
+	cus := e.customer()
+	const rows = 25
+	for i := 0; i < rows; i++ {
+		e.api(http.MethodPost, "/api/v1/pa/payment_consents/create", map[string]any{
+			"request_id": "cst-" + strconv.Itoa(i), "customer_id": cus, "next_triggered_by": "merchant"})
+	}
+	seen := map[string]bool{}
+	for p := 0; p*10 < rows; p++ {
+		out := e.api(http.MethodGet, "/api/v1/pa/payment_consents?page_size=10&customer_id="+cus+"&page_num="+strconv.Itoa(p), nil)
+		items, _ := out["items"].([]any)
+		for _, it := range items {
+			id := str(it.(map[string]any)["id"])
+			if seen[id] {
+				t.Fatalf("page %d repeats %s", p, id)
+			}
+			seen[id] = true
+		}
+	}
+	if len(seen) != rows {
+		t.Fatalf("the pages list %d of %d consents", len(seen), rows)
+	}
+}
+
+func TestOnlyBrowserControlPathsAnswerOtherOrigins(t *testing.T) {
+	e := newEnv(t)
+	for path, allowed := range map[string]bool{"/_control/pay": true, "/_control/verify": true,
+		"/_control/state": false, "/_control/dispute": false, "/_control/outage": false} {
+		req, _ := http.NewRequest(http.MethodOptions, e.base+path, nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if got := resp.Header.Get("Access-Control-Allow-Origin") != ""; got != allowed {
+			t.Errorf("%s: cross-origin allowed = %v, want %v", path, got, allowed)
+		}
 	}
 }

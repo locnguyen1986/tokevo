@@ -1,10 +1,7 @@
 import { fetchJsonWithAuth, fetchWithAuth } from "@/lib/api-client";
 import { notifyAdminWriteOccurred } from "@/stores/admin-store";
 
-// Usage-limit policy services for the two management surfaces: platform
-// admins (/v1/admin/usage-limits) and org admins
-// (/v1/admin/active-org/usage-limits). Both speak the same policy shapes, so
-// UI components take a UsageLimitScopedService and stay surface-agnostic.
+// Usage-limit policies for platform administrators (/v1/admin/usage-limits).
 
 declare const TOKEVO_API_BASE_URL: string;
 
@@ -115,14 +112,8 @@ export const platformUsageLimitService = makeScopedService(
   ["platform", "organization", "user"],
 );
 
-/** Org admins: the active org and its members (org.usage_limits.manage). */
-export const orgUsageLimitService = makeScopedService(
-  `${API}v1/admin/active-org/usage-limits`,
-  ["organization", "user"],
-);
-
 // ---------------------------------------------------------------------------
-// Scoped usage analytics (org dashboards)
+// Usage of one organization
 // ---------------------------------------------------------------------------
 
 export interface ScopedUsageService {
@@ -156,17 +147,6 @@ function makeScopedUsageService(base: string): ScopedUsageService {
       ),
   };
 }
-
-export const orgUsageService = makeScopedUsageService(
-  `${API}v1/admin/active-org/usage`,
-);
-
-// Member-facing active-org usage — readable by any member when the active org
-// is the platform default (home) org. Other orgs return 403; callers should
-// fall back to the org-admin orgUsageService for those.
-export const activeOrgMemberUsageService = makeScopedUsageService(
-  `${API}v1/usage/active-org`,
-);
 
 // Platform-admin view of a specific organization (no active-org switch
 // needed) — backed by /v1/usage/organizations/:orgId on the internal-email

@@ -20,9 +20,8 @@ import (
 // running, and does nothing — rather than being absent from the wiring, so a
 // misconfigured deployment produces a log line instead of silence.
 //
-// The endpoints it calls ship on the A2b branch. Enabling this before A2b is
-// deployed makes every cycle fail its List call with a 404-shaped transient
-// error; the job logs and retries, and nothing else is affected.
+// When auth does not answer its endpoints, every cycle fails its List call with a
+// transient error; the job logs and retries, and nothing else is affected.
 type OrgProvisioningDriverJob struct {
 	driver   *orgprovisioning.Driver
 	enabled  bool

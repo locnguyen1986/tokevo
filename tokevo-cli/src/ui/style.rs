@@ -55,7 +55,6 @@ pub fn blue(s: &str) -> String {
     wrap("34", "39", s)
 }
 
-#[allow(dead_code)] // used by log_debug
 pub fn magenta(s: &str) -> String {
     wrap("35", "39", s)
 }

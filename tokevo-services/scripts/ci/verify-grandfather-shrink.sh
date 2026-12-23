@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Verifies that every grandfather file is monotone-shrinking vs the base
-# branch. Plan §8. CI-enforced.
+# branch. CI-enforced.
+#
+# Runs from tokevo-services/. Git reads <ref>:<path> from the repository root,
+# so the paths below are passed as <ref>:./<path>, relative to this directory.
 set -euo pipefail
 
 name="verify-grandfather-shrink"
@@ -43,7 +46,7 @@ for f in "${files[@]}"; do
   # the ref. Treat that as a zero-line base (the file is brand new on
   # this branch, so "shrinkage" is undefined — we still gate growth from
   # the brand-new baseline of zero).
-  if base_contents=$(git show "${resolved}:${f}" 2>/dev/null); then
+  if base_contents=$(git show "${resolved}:./${f}" 2>/dev/null); then
     base_count=$(printf '%s' "$base_contents" | count_entries | wc -l | tr -d ' ')
   else
     base_count=0
@@ -52,7 +55,7 @@ for f in "${files[@]}"; do
   if [ "$head_count" -gt "$base_count" ]; then
     # A new file added with non-zero entries is OK on the first commit
     # that introduces it; flag it only when the file existed on base.
-    if [ "$base_count" -eq 0 ] && ! git cat-file -e "${resolved}:${f}" 2>/dev/null; then
+    if [ "$base_count" -eq 0 ] && ! git cat-file -e "${resolved}:./${f}" 2>/dev/null; then
       echo "  ${f}: new grandfather file (${head_count} initial entries) — allowed"
       continue
     fi

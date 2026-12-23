@@ -1,5 +1,5 @@
 // Package billinggeneration is the read side of a generation: the attempt, its
-// settlement and its usage row, joined into the one answer plan §4.6 promises
+// settlement and its usage row, joined into the one answer
 // behind `GET /v1/generation?id=<execution_id>`.
 //
 // # Why a read model of its own

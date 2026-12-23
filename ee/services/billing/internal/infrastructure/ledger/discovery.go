@@ -10,7 +10,7 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// The dispute discovery watermark (plan §5.7). One row per
+// The dispute discovery watermark. One row per
 // provider; the pass reads it at the start and writes it at the end, in its own
 // transaction after the last item's settlement committed.
 

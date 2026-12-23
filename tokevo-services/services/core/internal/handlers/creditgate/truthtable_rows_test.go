@@ -22,7 +22,7 @@ import (
 	"tokevo/core/internal/infra/billing"
 )
 
-// ── One test per plan §4.7 row ──────────────────────────────────────────────
+// ── One test per truth-table row ──────────────────────────────────────────────
 
 // TestRow_EnforcedAuthorizationGranted: the happy path, and the assertions that
 // make it meaningful — the provider IS contacted, the attempt is
@@ -190,8 +190,7 @@ func TestRow_FreeModelAtZeroIsAllowedAndDeniedUnderDebt(t *testing.T) {
 		require.Nil(t, rows[0].ChargeEventID, "AT-3/AT-I10: never debitable")
 	}
 
-	// Denied under debt: 402 for the FREE column too (plan §4.7 debt row,
-	// OpenRouter parity).
+	// Denied under debt: 402 for the FREE column too (OpenRouter parity).
 	{
 		peer := newPeer()
 		peer.statusCode = billingcontract.SubjectStatusInDebt
@@ -230,7 +229,7 @@ func TestRow_FreeModelAtZeroIsAllowedAndDeniedUnderDebt(t *testing.T) {
 	}
 }
 
-// TestRow_UnenrolledIsLegacyBehaviourAndWritesAShadowAttempt is plan §4.7 row 1.
+// TestRow_UnenrolledIsLegacyBehaviourAndWritesAShadowAttempt is the shadow row.
 // The attempt row is what makes the soak measurable; the 200 is what makes it a
 // soak rather than a rollout.
 func TestRow_UnenrolledIsLegacyBehaviourAndWritesAShadowAttempt(t *testing.T) {
@@ -316,7 +315,7 @@ func TestRow_UnbillableShapeIs422(t *testing.T) {
 		"the 422 detail IS returned for this code: an unactionable 422 is a support ticket")
 }
 
-// TestRow_UnboundPrincipal is plan §4.7's "legacy unbound key" row: free only,
+// TestRow_UnboundPrincipal is the "legacy unbound key" row: free only,
 // excluded from enrollment. A paid request nobody can be billed for is not
 // admissible, and the code says what is true — the principal's provisioning is
 // incomplete, and it is worth retrying.
@@ -370,7 +369,7 @@ func TestRow_UnboundPrincipal(t *testing.T) {
 
 // ── C1: the payer is the signed claim ──────────────────────────────────────
 
-// TestC1_ThePayerIsTheSignedClaimNeverTheNumericOrg is the plan §3 C1 pin on the
+// TestC1_ThePayerIsTheSignedClaimNeverTheNumericOrg is the pin on the
 // SPEND path (contract BS-3 / PB-8 / PB-9).
 //
 // # The identity being driven
@@ -394,7 +393,7 @@ func TestRow_UnboundPrincipal(t *testing.T) {
 //
 // # Why the free row is served rather than refused
 //
-// PB-3 and plan §4.7 make an unbound principal FREE-MODELS-ONLY, not unusable
+// PB-3 and the design make an unbound principal FREE-MODELS-ONLY, not unusable
 // (`BindingAdmitsFreeInference(legacy_unbound)` is true, and `pending_org` is the
 // state that is unusable — the two must not be conflated, PB-12). Nothing in
 // either arm debits a wallet, which is the property that closes the hole; the
@@ -612,7 +611,7 @@ func TestReview_AnUnenrolledOrgStillReservesItsUsageLimit(t *testing.T) {
 // TestReview_AMissingIdentityIsNotAnUnboundPrincipal.
 //
 // The defect this row guards against, in its original form: every
-// subject-resolution failure took the plan §4.7 "legacy unbound key: free only"
+// subject-resolution failure took the "legacy unbound key: free only"
 // exemption, so a transient organization-store error served a free request
 // without ever consulting the status lease — and the principal may have been
 // perfectly well bound to a frozen or indebted org.
@@ -960,7 +959,7 @@ func TestPassthroughChoicesOverTheCapAreRefusedRatherThanClamped(t *testing.T) {
 // gate, and this is the row that difference exists for. A SHADOW or unenrolled org
 // is observed and never charged, so there is nothing for a bound to protect —
 // refusing it would turn a billing-side cap into an outage for the orgs billing
-// has explicitly not switched on, which is precisely what plan §9's soak forbids.
+// has explicitly not switched on, which is precisely what the soak forbids.
 func TestPassthroughChoicesOverTheCapStillServeAnUnchargedOrg(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -1135,7 +1134,7 @@ func TestImageCountIsClampedRatherThanRefused(t *testing.T) {
 // TestStreamingRefusalIsWrittenBeforeTheFirstByte.
 //
 // The Responses streaming path gates in CreateResponse precisely because
-// PrepareSSE has not run yet: a 402 written after the SSE headers are committed
+// the stream has not started yet: a 402 written after the SSE headers are committed
 // would be appended to a stream the client is already parsing, and its status
 // line would be 200. This asserts the property the ordering exists to guarantee —
 // that a refusal is a complete JSON response with the right status and no stream

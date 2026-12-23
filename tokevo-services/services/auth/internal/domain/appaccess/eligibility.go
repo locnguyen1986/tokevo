@@ -13,6 +13,8 @@ const (
 // Reasons a decision denies.
 const (
 	ReasonAccountSuspended       = "account_suspended"
+	ReasonSSORequired            = "sso_required"
+	ReasonSSODomainMismatch      = "sso_domain_mismatch"
 	ReasonNotMember              = "not_a_member"
 	ReasonOrganizationArchived   = "organization_archived"
 	ReasonApplicationNotEnabled  = "application_not_enabled"

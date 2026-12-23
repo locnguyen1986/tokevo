@@ -151,7 +151,7 @@ func handleOrgLifecycleRoutes(c *gin.Context, store *authpostgres.Store, service
 // proxy, which would forward a financial fact to a service that has no idea
 // what it is.
 func orgLifecycleKindFromPath(path string) (string, bool) {
-	rest, ok := trimAuthPrefix(path, orgLifecyclePathSuffix)
+	rest, ok := trimInternalPrefix(path, orgLifecyclePathSuffix)
 	if !ok {
 		return "", false
 	}
@@ -160,19 +160,6 @@ func orgLifecycleKindFromPath(path string) (string, bool) {
 		return "", false
 	}
 	return rest, true
-}
-
-// trimAuthPrefix strips whichever of the two live mount prefixes the request
-// used. The gateway forwards /api/auth/... while in-cluster callers may use
-// /auth/..., and every internal dispatcher has to accept both.
-func trimAuthPrefix(path, suffix string) (string, bool) {
-	for _, base := range []string{"/api/auth", "/auth"} {
-		prefix := base + suffix
-		if strings.HasPrefix(path, prefix) {
-			return strings.TrimPrefix(path, prefix), true
-		}
-	}
-	return "", false
 }
 
 // orgLifecycleRequest is the wire shape core's authsync payloads produce. The
@@ -235,7 +222,7 @@ func serveOrgLifecycleFact(c *gin.Context, store orgLifecycleStore, kind string)
 	//
 	// A FAILURE TO RECORD FAILS THE REQUEST. Answering 200 with the record
 	// missing is exactly the silently-dropped event BS-11 forbids: core would
-	// mark the outbox row dispatched and never send it again. 500 instead, so
+	// mark the outbox row dispatched and never send it again. 503 instead, so
 	// core retries — the materializing writes above are idempotent, so the
 	// retry re-asserts the same state and then records it.
 	if err := store.RecordOrgLifecycleFact(c, fact, outcome); err != nil {

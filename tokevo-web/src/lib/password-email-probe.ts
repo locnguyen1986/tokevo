@@ -7,7 +7,7 @@ import { getPasswordEmail } from "@/services/auth-config-service";
 // again), "ready" once the server answered. Email-dependent actions (reset,
 // self sign-up) are offered only for a ready answer of true.
 
-export type PasswordEmailProbe =
+type PasswordEmailProbe =
   | { status: "pending" }
   | { status: "failed" }
   | { status: "ready"; email: boolean };

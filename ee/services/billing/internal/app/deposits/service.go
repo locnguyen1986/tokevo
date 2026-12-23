@@ -31,7 +31,7 @@ type Config struct {
 	// after it has recorded the outcome. Empty means the callback answers JSON,
 	// which is the right default while D1's web UI does not exist yet.
 	AppReturnURL string
-	// CreditLifetime is how long a purchased grant lot lives (plan §2.3: 365d
+	// CreditLifetime is how long a purchased grant lot lives (365d
 	// parity).
 	//
 	// ZERO takes the 365-day default; a NEGATIVE value means "never expires".
@@ -227,13 +227,13 @@ func New(store billing.DepositStore, providers *billing.ProviderRegistry, cfg Co
 		log.Warn().Msg("the deposit store does not implement the dispute port; " +
 			"dispute and dashboard-refund events will be recorded and refused")
 	}
-	// Plan §5.7's watermark port is discovered the same way. Without it the
+	// the watermark port is discovered the same way. Without it the
 	// discovery pass is a silent no-op, so the absence is SAID at boot: a binary
 	// upgraded ahead of its store would otherwise run with lost dispute webhooks
 	// undiscovered and no signal beyond an absent metric.
 	if _, ok := store.(billing.DisputeDiscoveryStore); !ok {
 		log.Warn().Msg("the deposit store does not implement the dispute discovery port; " +
-			"the dispute discovery pass (plan §5.7) is disabled")
+			"the dispute discovery pass is disabled")
 	}
 	// B4b's port is discovered the same way and for the same reason. A store
 	// without it yields a service whose refund verbs answer 503 refundPortMissing
@@ -257,7 +257,7 @@ func New(store billing.DepositStore, providers *billing.ProviderRegistry, cfg Co
 // CreateRequest is one deposit request.
 type CreateRequest struct {
 	SubjectID string
-	// ClientOpKey is REQUIRED (plan §5 B3). A purchase endpoint without a
+	// ClientOpKey is REQUIRED. A purchase endpoint without a
 	// mandatory client key cannot distinguish a retry from a second purchase, so
 	// a network blip becomes a double charge.
 	ClientOpKey string
@@ -356,7 +356,7 @@ type quoteDTO struct {
 	GrossMinor     int64  `json:"gross_minor"`
 }
 
-// Create runs the whole purchase flow of plan §4.5.
+// Create runs the whole purchase flow.
 //
 // The ORDER is the design, and every step is durable before the next one can
 // have an external effect:
@@ -624,7 +624,7 @@ func (s *Service) startCheckout(ctx context.Context, claimed billing.PurchaseRes
 				dep.DepositID, nil)
 	}
 	// THE LAUNCH IS CHECKED AGAINST THE ANCHOR before either is recorded or handed
-	// to a browser (plan §5.2). A hosted-session provider mints a URL for the
+	// to a browser. A hosted-session provider mints a URL for the
 	// session the deposit binds; a browser-launched provider hands back the intent
 	// id and client secret for the intent the deposit binds. A launch that names
 	// another object — or names none — would send the customer to pay for
@@ -733,8 +733,8 @@ func (s *Service) bindCustomer(ctx context.Context, provider billing.PaymentProv
 		Email:          email,
 		IdempotencyKey: billing.CustomerIdempotencyKey(walletID),
 	}
-	// The request material is persisted with the binding BEFORE the call (MP-10,
-	// plan §5.5), so an ambiguous result has something to recover from.
+	// The request material is persisted with the binding BEFORE the call (MP-10),
+	// so an ambiguous result has something to recover from.
 	body, merr := json.Marshal(in)
 	if merr != nil {
 		return "", billing.ErrInternal("encode the customer request", merr)
@@ -795,7 +795,7 @@ func replayCustomerRequest(in billing.CreateCustomerInput, persisted []byte) (bi
 }
 
 // customerLookup is the optional adapter surface for a provider that can list
-// customers by our merchant customer id (plan §5.5): a retry after an ambiguous
+// customers by our merchant customer id: a retry after an ambiguous
 // create asks it before presenting anything. A provider without it re-presents
 // the persisted body under the same key.
 type customerLookup interface {
@@ -865,7 +865,7 @@ func (s *Service) replayResponse(ctx context.Context, claimed billing.PurchaseRe
 		var out CreateResponse
 		if err := json.Unmarshal(claimed.Operation.Response, &out); err == nil {
 			out.Replayed = true
-			// Stored responses predate the field; the row is the authority (plan §7).
+			// Stored responses predate the field; the row is the authority.
 			out.Provider = string(claimed.Deposit.Provider)
 			return out, nil
 		}
@@ -920,7 +920,7 @@ func (s *Service) replayResponse(ctx context.Context, claimed billing.PurchaseRe
 	}, nil
 }
 
-// successURL is where Stripe sends a customer who completed the checkout.
+// successURLFor is where Stripe sends a customer who completed the checkout.
 //
 // It carries `{CHECKOUT_SESSION_ID}`, which Stripe substitutes, and it
 // deliberately does NOT carry the capability token. The reason is a hard
@@ -944,16 +944,13 @@ func (s *Service) replayResponse(ctx context.Context, claimed billing.PurchaseRe
 // enumerable. Accepting two is not a weakening: each alone is sufficient
 // evidence of "you were sent here by the checkout we created", and requiring
 // both would break whichever flow the client did not choose.
-func (s *Service) successURL(depositID string) string {
-	return s.successURLFor(billing.ProviderCapabilities{HostedSessions: true}, depositID)
-}
-
-// successURLFor is the provider-aware form: the `{CHECKOUT_SESSION_ID}` query is
+//
+// The `{CHECKOUT_SESSION_ID}` query is
 // Stripe's substitution syntax and travels only to a provider with hosted
 // sessions. A provider without them (Airwallex) receives the bare, tokenless
-// callback as its intent `return_url` (plan §5.2). The callback then has no
+// callback as its intent `return_url`. The callback then has no
 // credential it can verify for that provider — Airwallex appends the intent id
-// on return under a parameter name that is plan §10 Q3, still open — so it
+// on return under a parameter name it does not document — so it
 // REFUSES such a return (invalid capability), never accepts it; the customer
 // app's own hosted launch uses its own return URL and never reaches this route.
 func (s *Service) successURLFor(caps billing.ProviderCapabilities, depositID string) string {

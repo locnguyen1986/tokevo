@@ -126,3 +126,25 @@ func TestInternalSignInSettingsValidateBeforeWriting(t *testing.T) {
 		t.Fatalf("enabling something the deployment cannot serve: %d %s", w.Code, w.Body.String())
 	}
 }
+
+// A bad key is the caller's mistake; a store failure is not.
+func TestResettingSignInSettingsSeparatesBadKeysFromFailures(t *testing.T) {
+	policy := application.NewSignInPolicy(staticOverrides{}, application.SignInSwitches{}, application.SignInSwitches{}, time.Hour)
+	tokens := application.NewServiceTokenService(rejectingServiceTokenRepo{accept: "st_good", audience: signInSettingsAudience})
+	store := openHTTPTestStore(t)
+	r := gin.New()
+	r.Any("/*path", func(c *gin.Context) { handleSignInSettingsRoutes(c, policy, store, tokens, false) })
+	reset := func(key string) int {
+		return do(r, http.MethodDelete, "/api/auth/internal/signin-settings?key="+key, "", "st_good").Code
+	}
+	if code := reset("admin"); code != http.StatusBadRequest {
+		t.Errorf("unknown key = %d, want 400", code)
+	}
+	if code := reset("email_code"); code != http.StatusOK {
+		t.Errorf("reset = %d, want 200", code)
+	}
+	_ = store.Close()
+	if code := reset("email_code"); code != http.StatusInternalServerError {
+		t.Errorf("reset with the store down = %d, want 500", code)
+	}
+}

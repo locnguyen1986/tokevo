@@ -160,9 +160,10 @@ var settledRowExemptions = map[string]string{
 	"SettledAt":                    "the seal, stamped by tokenusagerepo.CreateForSettlement",
 
 	// Storage's own.
-	"ID":        "storage: the serial",
-	"Inserted":  "storage: a write receipt, not a column",
-	"CreatedAt": "storage: the settled insert takes the database clock",
+	"ID":             "storage: the serial",
+	"Inserted":       "storage: a write receipt, not a column",
+	"CostIsExplicit": "not a column: RecordSettled never recomputes a cost, so it needs no marker",
+	"CreatedAt":      "storage: the settled insert takes the database clock",
 }
 
 // fullyLabelledEvent sets every UsageEvent field that reaches a token_usage

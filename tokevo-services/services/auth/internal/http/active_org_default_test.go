@@ -19,7 +19,10 @@ func TestWithDefaultActiveOrg(t *testing.T) {
 			{ID: 7, Name: "Acme"},
 			{ID: 9, Name: "Globex"},
 		}}
-		got := a.withDefaultActiveOrg(context.Background(), identityResponse{ID: "5"})
+		got, err := a.withDefaultActiveOrg(context.Background(), identityResponse{ID: "5"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		if got.organizationID() != 7 {
 			t.Fatalf("organizationID() = %d, want 7 (first membership)", got.organizationID())
 		}
@@ -31,7 +34,10 @@ func TestWithDefaultActiveOrg(t *testing.T) {
 			{ID: 7, Name: "Acme"},
 			{ID: 9, Name: "Globex", Active: true},
 		}}
-		got := a.withDefaultActiveOrg(context.Background(), identityResponse{ID: "5"})
+		got, err := a.withDefaultActiveOrg(context.Background(), identityResponse{ID: "5"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		if got.organizationID() != 9 {
 			t.Fatalf("organizationID() = %d, want 9 (active membership)", got.organizationID())
 		}
@@ -41,7 +47,10 @@ func TestWithDefaultActiveOrg(t *testing.T) {
 		fake := &fakeOrgStore{list: []identity.OrganizationMembership{{ID: 7}}}
 		a := newAuthorizer("", true, nil)
 		a.orgs = fake
-		got := a.withDefaultActiveOrg(context.Background(), identityResponse{ID: "5", ActiveOrganizationID: 3})
+		got, err := a.withDefaultActiveOrg(context.Background(), identityResponse{ID: "5", ActiveOrganizationID: 3})
+		if err != nil {
+			t.Fatal(err)
+		}
 		if got.organizationID() != 3 {
 			t.Fatalf("organizationID() = %d, want 3 (unchanged)", got.organizationID())
 		}
@@ -53,7 +62,10 @@ func TestWithDefaultActiveOrg(t *testing.T) {
 	t.Run("no memberships leaves org unset", func(t *testing.T) {
 		a := newAuthorizer("", true, nil)
 		a.orgs = &fakeOrgStore{list: nil}
-		got := a.withDefaultActiveOrg(context.Background(), identityResponse{ID: "5"})
+		got, err := a.withDefaultActiveOrg(context.Background(), identityResponse{ID: "5"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		if got.organizationID() != 0 {
 			t.Fatalf("organizationID() = %d, want 0 (no memberships)", got.organizationID())
 		}

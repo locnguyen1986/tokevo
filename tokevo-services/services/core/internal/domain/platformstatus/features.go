@@ -459,9 +459,9 @@ var definitions = []definition{
 			if !known {
 				return Unknown
 			}
-			if policy == "" || policy == "{}" || policy == "null" {
-				c.add(KindConfig, LevelInfo, "Policy", "empty: no admission limits")
-				return No
+			if policy == "" {
+				c.add(KindConfig, LevelInfo, "Policy", "not set: the default limits apply")
+				return Yes
 			}
 			c.add(KindConfig, LevelOK, "Policy", "set (edit it under Traffic limits)")
 			return Yes
@@ -521,18 +521,18 @@ var definitions = []definition{
 			return Yes
 		}},
 	{id: "usage-retention", name: "Usage retention", group: GroupData, services: []string{"core"},
-		description: "How long usage rows are kept before their partitions are dropped.",
+		description: "Usage rows are kept forever. The retention setting is not applied, because reports and settlement checks read the raw rows.",
 		eval: func(c *evalCtx) Tri {
 			days, known := c.value("core", "TOKEVO_CORE_USAGE_RETENTION_DAYS")
 			if !known {
 				return Unknown
 			}
-			if days == "" || days == "0" {
-				c.summary = "Kept forever"
-			} else {
-				c.summary = days + " days"
+			c.summary = "Kept forever"
+			detail := c.summary
+			if days != "" && days != "0" {
+				detail = "kept forever; the setting of " + days + " days is not applied"
 			}
-			c.add(KindConfig, LevelInfo, "Retention", c.summary)
+			c.add(KindConfig, LevelInfo, "Retention", detail)
 			return Yes
 		}},
 	{id: "guardrails", name: "Guardrails", group: GroupData, services: []string{"core"},

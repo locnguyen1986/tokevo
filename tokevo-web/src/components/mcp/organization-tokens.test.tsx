@@ -63,11 +63,13 @@ describe("MCP application selection safety", () => {
 describe("mcpActorLabel", () => {
   const tokens = { principalUserId: "88", names: { "token-a": "example-app" } };
   it("tells the caller, the organization's token and a member answered through a token apart", () => {
-    expect(mcpActorLabel({ actor_id: "7", grant_id: "token-a" }, "7", tokens)).toBe("You");
-    expect(mcpActorLabel({ actor_id: "88", grant_id: "token-a" }, "7", tokens)).toBe("Token example-app");
-    expect(mcpActorLabel({ actor_id: "88", grant_id: "revoked-long-ago" }, "7", tokens)).toBe("Organization token");
-    expect(mcpActorLabel({ actor_id: "9", grant_id: "token-a" }, "7", tokens)).toBe("User 9 via token example-app");
-    expect(mcpActorLabel({ actor_id: "9", grant_id: "oauth-grant" }, "7", tokens)).toBe("User 9");
-    expect(mcpActorLabel({ actor_id: "9", grant_id: "" }, "7")).toBe("User 9");
+    expect(mcpActorLabel({ actor_id: "7", grant_id: "token-a" }, 7, tokens)).toBe("You");
+    expect(mcpActorLabel({ actor_id: "88", grant_id: "token-a" }, 7, tokens)).toBe("Token example-app");
+    expect(mcpActorLabel({ actor_id: "88", grant_id: "revoked-long-ago" }, 7, tokens)).toBe("Organization token");
+    expect(mcpActorLabel({ actor_id: "9", grant_id: "token-a" }, 7, tokens)).toBe("User 9 via token example-app");
+    expect(mcpActorLabel({ actor_id: "9", grant_id: "oauth-grant" }, 7, tokens)).toBe("User 9");
+    expect(mcpActorLabel({ actor_id: "9", grant_id: "" }, 7)).toBe("User 9");
+    // The caller's member id is not known yet: nobody is called "You".
+    expect(mcpActorLabel({ actor_id: "7", grant_id: "" }, null)).toBe("User 7");
   });
 });

@@ -1,14 +1,10 @@
 package billing
 
 import (
-	"net/http"
 	"time"
-
-	"tokevo/contract/billingcontract"
 )
 
-// The freeze, and the several things that can hold it at once (plan §4.7, §5
-// row B4a; AZ-32/AZ-34).
+// The freeze, and the several things that can hold it at once (AZ-32/AZ-34).
 //
 // # What was wrong with a reason string
 //
@@ -48,7 +44,7 @@ import (
 // B2's unfreeze additionally required `outstanding_debt = 0`. That conjunct is
 // dropped here, and deliberately:
 //
-//   - it is not needed. Plan §4.7 gives debt its own gate — `debt > 0` refuses
+//   - it is not needed. The design gives debt its own gate — `debt > 0` refuses
 //     paid AND free admission with a 402 — and LG-22 R7 blocks refunds while any
 //     debt is outstanding. Keeping the freeze on for debt duplicates both.
 //   - it is harmful. A LOST dispute leaves debt by design (LG-5), so the
@@ -64,7 +60,7 @@ import (
 //
 // # What a freeze does NOT do yet
 //
-// AUTO-TOP-UP SUPPRESSION IS PHASE 2. Auto top-up does not exist (plan §3 puts it
+// AUTO-TOP-UP SUPPRESSION IS PHASE 2. Auto top-up does not exist (the design puts it
 // in P2), so there is nothing here to suppress — but when it lands it MUST consult
 // the freeze: a wallet frozen by a chargeback that then automatically charges the
 // same card again is the worst possible sequence, because the card most likely to
@@ -261,43 +257,4 @@ type FreezeResult struct {
 	// tell them apart cannot log the second one, and an unlogged suppression is a
 	// customer trading against a live chargeback with no record of who allowed it.
 	Suppressed bool
-}
-
-// ErrFreezeStillHeld is the refusal a release gets when the named hold is not
-// the last one and the caller asked for the freeze to be gone.
-//
-// It is not used by the ordinary dispute path — which releases its own hold and
-// is content to leave the wallet frozen for somebody else's — but by an operator
-// asking "clear this freeze" and being told what is still holding it.
-func ErrFreezeStillHeld(subjectID string, remaining int) *ProtocolError {
-	return &ProtocolError{
-		Code: CodeFreezeHoldHeld, Status: http.StatusConflict,
-		Message: "the wallet for " + subjectID + " is still held by " + itoa(remaining) +
-			" other freeze hold(s); release them or use an audited override",
-		Rule: "B4a-freeze-holds", Alert: billingcontract.AlertNone,
-	}
-}
-
-// itoa is a local, allocation-free integer formatter. The domain package
-// deliberately imports nothing beyond the standard library and the projection.
-func itoa(v int) string {
-	if v == 0 {
-		return "0"
-	}
-	neg := v < 0
-	if neg {
-		v = -v
-	}
-	var buf [12]byte
-	i := len(buf)
-	for v > 0 {
-		i--
-		buf[i] = byte('0' + v%10)
-		v /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
 }

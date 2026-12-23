@@ -24,7 +24,8 @@ import { age, CapNotice, Gate, ReasonDialog, StateBadge, useBillingResource, whe
 // An event stuck here is a payment notification nobody applied, which is the
 // signal the billing reference calls out first. Replay re-runs it.
 
-const STATES = ["", "pending", "claimed", "processed", "failed", "dead"];
+// Billing's inbox states. With none chosen it lists everything not processed.
+const STATES = ["", "received", "processing", "failed", "processed"];
 
 export function BillingPaymentEvents() {
   const [stateFilter, setStateFilter] = useState("");
@@ -49,7 +50,7 @@ export function BillingPaymentEvents() {
               <SelectContent>
                 {STATES.map((s) => (
                   <SelectItem key={s || "all"} value={s || "__all__"}>
-                    {s ? s : "Any state"}
+                    {s ? s : "Not processed"}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -99,7 +100,7 @@ export function BillingPaymentEvents() {
                 {state.data.events.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={8} className="text-center text-muted-foreground">
-                      No events match.
+                      {stateFilter ? "No events match." : "Nothing is waiting. Every event has been processed."}
                     </TableCell>
                   </TableRow>
                 ) : (

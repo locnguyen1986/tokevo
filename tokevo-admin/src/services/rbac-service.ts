@@ -2,6 +2,7 @@
 // caller-self introspection at /v1/me/permissions.
 
 import { fetchJsonWithAuth } from "@/lib/api-client";
+import { notifyAdminWriteOccurred } from "@/stores/admin-store";
 
 declare const TOKEVO_API_BASE_URL: string;
 
@@ -9,7 +10,7 @@ declare const TOKEVO_API_BASE_URL: string;
 
 export type ScopeKind = "platform" | "org";
 
-export type RoleName = "owner" | "admin" | "manager" | "member" | string;
+export type RoleName = "owner" | "admin" | "member" | string;
 
 export type PrincipalKind = "user" | "api_key";
 
@@ -182,19 +183,6 @@ export const rbacService = {
     ).then((r) => r.data ?? []);
   },
 
-  createRole: (body: {
-    name: string;
-    display_name: string;
-    description?: string;
-    scope_kind: ScopeKind;
-    organization_id?: number;
-    permission_ids?: number[];
-  }): Promise<RBACRole> =>
-    fetchJsonWithAuth<APIResource<RBACRole>>(
-      `${TOKEVO_API_BASE_URL}v1/admin/rbac/roles`,
-      { method: "POST", body: JSON.stringify(body) },
-    ).then((r) => r.data),
-
   updateRole: (
     id: number,
     body: {
@@ -212,17 +200,6 @@ export const rbacService = {
     fetchJsonWithAuth<void>(`${TOKEVO_API_BASE_URL}v1/admin/rbac/roles/${id}`, {
       method: "DELETE",
     }),
-
-  addRoleInheritance: (
-    id: number,
-    inherits_from_role_id: number,
-  ): Promise<{ id: number; role_id: number; inherits_from_role_id: number }> =>
-    fetchJsonWithAuth<
-      APIResource<{ id: number; role_id: number; inherits_from_role_id: number }>
-    >(`${TOKEVO_API_BASE_URL}v1/admin/rbac/roles/${id}/inherits`, {
-      method: "POST",
-      body: JSON.stringify({ inherits_from_role_id }),
-    }).then((r) => r.data),
 
   deleteRoleInheritance: (
     id: number,
@@ -301,7 +278,10 @@ export const rbacService = {
     fetchJsonWithAuth<APIResource<RBACAssignment>>(
       `${TOKEVO_API_BASE_URL}v1/admin/rbac/assignments`,
       { method: "POST", body: JSON.stringify(body) },
-    ).then((r) => r.data),
+    ).then((r) => {
+      notifyAdminWriteOccurred();
+      return r.data;
+    }),
 
   revoke: (
     id: number,
@@ -315,12 +295,11 @@ export const rbacService = {
     return fetchJsonWithAuth<void>(
       `${TOKEVO_API_BASE_URL}v1/admin/rbac/assignments/${id}${qs ? `?${qs}` : ""}`,
       { method: "DELETE" },
-    );
+    ).then(notifyAdminWriteOccurred);
   },
 
-  // Scope Role Grants — attach a role to an entity (platform/org) so
-  // every member of that entity dynamically inherits the role's
-  // permissions.
+  // Scope role grants: a role attached to the platform or an organization, whose
+  // permissions every member has. New ones are refused by the server.
   listScopeRoleGrants: (
     scope_kind: ScopeKind,
     scope_id?: number | null,
@@ -331,18 +310,6 @@ export const rbacService = {
       `${TOKEVO_API_BASE_URL}v1/admin/rbac/scope-role-grants?${q.toString()}`,
     ).then((r) => r.data ?? []);
   },
-
-  attachScopeRole: (body: {
-    scope_kind: ScopeKind;
-    scope_id?: number | null;
-    role_id: number;
-    expires_at?: string | null;
-    reason?: string;
-  }): Promise<RBACScopeRoleGrant> =>
-    fetchJsonWithAuth<APIResource<RBACScopeRoleGrant>>(
-      `${TOKEVO_API_BASE_URL}v1/admin/rbac/scope-role-grants`,
-      { method: "POST", body: JSON.stringify(body) },
-    ).then((r) => r.data),
 
   // The detach endpoint authorizes against the scope the grant is attached
   // at, so the caller must name the scope it listed the grant from — org

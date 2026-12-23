@@ -1,4 +1,4 @@
-export type OAuthCallbackSnapshot = {
+type OAuthCallbackSnapshot = {
   code: string | null;
   state: string | null;
   hasProviderError: boolean;

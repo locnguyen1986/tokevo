@@ -1301,7 +1301,7 @@ func (s *Service) UpdateOffering(ctx context.Context, actorID string, offeringID
 				}
 			} else if rt != nil && domainmodel.AdmissionBillable(rt.Routed(key, 0), rt.RateRows(key, 0)) {
 				if next := rt.Routed(key, pm.ID); next == nil {
-					return conflict(ctx, fmt.Sprintf("no other eligible offering serves this routing name on a live model with a billing price (%s); retire the model or make another such offering eligible first", pm.ServedDialect().RequiredUnits()), "5f39c777-03e1-4b41-ac57-065a1834ddc5")
+					return conflict(ctx, fmt.Sprintf("no other eligible offering serves this routing name on a live model with a billing price (%s); retire the model or make another such offering eligible first", pm.ServedDialect().RequiredUnits()), "ea4580dd-d3b5-493d-8902-e33a20637e0a")
 				} else if !domainmodel.AdmissionBillable(next, rt.RateRows(key, deactivated)) {
 					return conflict(ctx, fmt.Sprintf("without this offering, routing would send this routing name on a live model to offering %d (%s), which has no billing price for every unit admission requires (%s); price that offering or pause it first", next.ID, next.ProviderOriginalModelID, next.ServedDialect().RequiredUnits()), "b7e0c4d2-58a1-4f9e-a316-2c8d9e47f0b5")
 				}

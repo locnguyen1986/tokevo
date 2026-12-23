@@ -206,6 +206,7 @@ const docTemplate = `{
         },
         "/v1/admin/active-org/guardrails/events/export": {
             "get": {
+                "description": "The newest 10,000 matches of the filter. X-Tokevo-Export-Truncated: true says older ones were left out.",
                 "produces": [
                     "text/csv"
                 ],
@@ -1369,7 +1370,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope.",
+                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
                 "produces": [
                     "text/csv",
                     "application/json"
@@ -2046,7 +2047,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope.",
+                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
                 "produces": [
                     "text/csv",
                     "application/json"
@@ -4379,7 +4380,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Enables or disables provider models with flexible patterns: enable all, disable all, enable all except, or disable all except. Optionally filter by provider.",
+                "description": "Changes nothing. Answers 200 when every selected row already has the requested state and 409 when one would change, because activation is changed in the Models area.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5529,7 +5530,7 @@ const docTemplate = `{
         },
         "/v1/admin/rbac/principals/{kind}/{id}/effective-permissions": {
             "get": {
-                "description": "Flattens active assignments x direct role permissions. Phase C will add inherited scope resolution.",
+                "description": "Flattens active assignments x direct role permissions. Permissions inherited from a parent scope are not included.",
                 "produces": [
                     "application/json"
                 ],
@@ -5815,6 +5816,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/realtime.ErrorResponse"
                         }
+                    },
+                    "503": {
+                        "description": "Billing could not admit the request",
+                        "schema": {
+                            "$ref": "#/definitions/realtime.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -6035,23 +6042,18 @@ const docTemplate = `{
         },
         "/v1/generation": {
             "get": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "Returns the caller's own generation (request-grade usage detail) for a request id",
+                "description": "Returns the billing and metering record for one generation, keyed on the canonical execution id returned in every inference response (` + "`" + `execution_id` + "`" + `, and the ` + "`" + `X-Tokevo-Execution-Id` + "`" + ` response header).",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
-                    "Usage"
+                    "Billing"
                 ],
-                "summary": "Get one generation by request id",
+                "summary": "Look up one generation",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Request id of the generation",
+                        "description": "Execution id (UUID)",
                         "name": "id",
                         "in": "query",
                         "required": true
@@ -6061,34 +6063,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/tokenusage.Generation"
+                            "$ref": "#/definitions/generation.envelope"
                         }
                     },
                     "400": {
-                        "description": "Bad Request",
+                        "description": "id is missing or is not a UUID",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/responses.ErrorResponse"
                         }
                     },
                     "404": {
-                        "description": "Not Found",
+                        "description": "no such generation for the caller's organization",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/responses.ErrorResponse"
                         }
                     }
                 }
@@ -6803,6 +6790,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/realtime.ErrorResponse"
                         }
+                    },
+                    "503": {
+                        "description": "The call could not be looked up",
+                        "schema": {
+                            "$ref": "#/definitions/realtime.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -7237,7 +7230,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope.",
+                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
                 "produces": [
                     "text/csv",
                     "application/json"
@@ -7974,7 +7967,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope.",
+                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
                 "produces": [
                     "text/csv",
                     "application/json"
@@ -8611,6 +8604,15 @@ const docTemplate = `{
                             }
                         }
                     },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
@@ -8979,7 +8981,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope.",
+                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
                 "produces": [
                     "text/csv",
                     "application/json"
@@ -9774,7 +9776,7 @@ const docTemplate = `{
                         }
                     },
                     "503": {
-                        "description": "No web fetch provider is configured",
+                        "description": "No web fetch provider is configured, or billing could not admit or record the call",
                         "schema": {
                             "$ref": "#/definitions/websearch.ErrorResponse"
                         }
@@ -9849,7 +9851,7 @@ const docTemplate = `{
                         }
                     },
                     "503": {
-                        "description": "No web search provider is configured",
+                        "description": "No web search provider is configured, or billing could not admit or record the call",
                         "schema": {
                             "$ref": "#/definitions/websearch.ErrorResponse"
                         }
@@ -9881,8 +9883,8 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "OK",
+                    "201": {
+                        "description": "Created",
                         "schema": {
                             "$ref": "#/definitions/outcome.Experiment"
                         }
@@ -10006,8 +10008,8 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "OK",
+                    "201": {
+                        "description": "Created",
                         "schema": {
                             "$ref": "#/definitions/outcome.Run"
                         }
@@ -11519,24 +11521,6 @@ const docTemplate = `{
                 }
             }
         },
-        "model.ModelCatalogStatus": {
-            "type": "string",
-            "enum": [
-                "init",
-                "filled",
-                "updated"
-            ],
-            "x-enum-comments": {
-                "ModelCatalogStatusFilled": "may update from Provider like OpenRouter",
-                "ModelCatalogStatusInit": "default status when creating entry",
-                "ModelCatalogStatusUpdated": "manually updated by admin (cannot be auto-updated anymore"
-            },
-            "x-enum-varnames": [
-                "ModelCatalogStatusInit",
-                "ModelCatalogStatusFilled",
-                "ModelCatalogStatusUpdated"
-            ]
-        },
         "model.PriceLine": {
             "type": "object",
             "properties": {
@@ -11549,46 +11533,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "unit": {
-                    "$ref": "#/definitions/model.PriceUnit"
+                    "type": "string"
                 }
             }
-        },
-        "model.PriceUnit": {
-            "type": "string",
-            "enum": [
-                "per_1k_prompt_tokens",
-                "per_1k_completion_tokens",
-                "per_1k_cache_creation_tokens",
-                "per_1k_cache_creation_1h_tokens",
-                "per_1k_cache_read_tokens",
-                "per_request",
-                "per_image",
-                "per_web_search",
-                "per_internal_reasoning",
-                "per_1k_audio_input_tokens",
-                "per_1k_audio_output_tokens",
-                "per_1k_audio_cache_read_tokens",
-                "per_1k_image_input_tokens",
-                "per_1k_image_cache_read_tokens",
-                "per_1k_audio_input_seconds"
-            ],
-            "x-enum-varnames": [
-                "Per1KPromptTokens",
-                "Per1KCompletionTokens",
-                "Per1KCacheCreationTokens",
-                "Per1KCacheCreation1hTokens",
-                "Per1KCacheReadTokens",
-                "PerRequest",
-                "PerImage",
-                "PerWebSearch",
-                "PerInternalReasoning",
-                "Per1KAudioInputTokens",
-                "Per1KAudioOutputTokens",
-                "Per1KAudioCacheReadTokens",
-                "Per1KImageInputTokens",
-                "Per1KImageCacheReadTokens",
-                "Per1KAudioInputSeconds"
-            ]
         },
         "model.Pricing": {
             "type": "object",
@@ -12143,7 +12090,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "status": {
-                    "$ref": "#/definitions/model.ModelCatalogStatus"
+                    "type": "string"
                 },
                 "supported_parameters": {
                     "$ref": "#/definitions/model.SupportedParameters"
@@ -12498,7 +12445,7 @@ const docTemplate = `{
                     "description": "UnratedUnits are priced units stored usage cannot reconstruct; the\ntotals leave out what they cost.",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/model.PriceUnit"
+                        "type": "string"
                     }
                 },
                 "unreported_rows": {
@@ -14152,6 +14099,7 @@ const docTemplate = `{
                     }
                 },
                 "upstream_headers": {
+                    "description": "UpstreamHeaders are extra headers sent with this provider's key on every\nupstream call, e.g. {\"anthropic-workspace-id\": \"wrkspc_...\"}.",
                     "type": "object",
                     "additionalProperties": {
                         "type": "string"
@@ -14749,6 +14697,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "upstream_headers": {
+                    "description": "UpstreamHeaders replaces the whole set when present; {} clears it.",
                     "type": "object",
                     "additionalProperties": {
                         "type": "string"
@@ -15650,19 +15599,6 @@ const docTemplate = `{
                 }
             }
         },
-        "tokenusage.ActivityGranularity": {
-            "type": "string",
-            "enum": [
-                "5min",
-                "hour",
-                "day"
-            ],
-            "x-enum-varnames": [
-                "Activity5Min",
-                "ActivityHour",
-                "ActivityDay"
-            ]
-        },
         "tokenusage.ActivityPoint": {
             "type": "object",
             "properties": {
@@ -15800,10 +15736,10 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "granularity": {
-                    "$ref": "#/definitions/tokenusage.ActivityGranularity"
+                    "type": "string"
                 },
                 "group_by": {
-                    "$ref": "#/definitions/tokenusage.BreakdownDimension"
+                    "type": "string"
                 },
                 "groups": {
                     "type": "array",
@@ -15869,36 +15805,11 @@ const docTemplate = `{
                 }
             }
         },
-        "tokenusage.BreakdownDimension": {
-            "type": "string",
-            "enum": [
-                "model",
-                "provider",
-                "api_key",
-                "user",
-                "team",
-                "organization",
-                "workload_class",
-                "agent",
-                "tag"
-            ],
-            "x-enum-varnames": [
-                "BreakdownModel",
-                "BreakdownProvider",
-                "BreakdownAPIKey",
-                "BreakdownUser",
-                "BreakdownTeam",
-                "BreakdownOrganization",
-                "BreakdownWorkloadClass",
-                "BreakdownAgent",
-                "BreakdownTag"
-            ]
-        },
         "tokenusage.BreakdownPage": {
             "type": "object",
             "properties": {
                 "dimension": {
-                    "$ref": "#/definitions/tokenusage.BreakdownDimension"
+                    "type": "string"
                 },
                 "limit": {
                     "type": "integer"
@@ -16337,7 +16248,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "granularity": {
-                    "$ref": "#/definitions/tokenusage.ActivityGranularity"
+                    "type": "string"
                 },
                 "points": {
                     "type": "array",

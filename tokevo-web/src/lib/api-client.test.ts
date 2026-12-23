@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const auth = vi.hoisted(() => ({
-  accessToken: "session",
+  accessToken: "session" as string | null,
+  user: { id: "alice" } as { id: string } | null,
   refreshAccessToken: vi.fn(),
   logout: vi.fn(),
 }));
@@ -14,6 +15,7 @@ beforeEach(() => {
   vi.resetModules();
   request.mockReset();
   auth.accessToken = "session";
+  auth.user = { id: "alice" };
   auth.refreshAccessToken.mockReset();
   auth.logout.mockReset();
   vi.stubGlobal("fetch", request);
@@ -102,4 +104,27 @@ it("reads the session from the registered auth store, without the lazy import", 
   registerAuthStore({ getState: () => registered } as unknown as Parameters<typeof registerAuthStore>[0]);
   await fetchWithAuth("/v1/me/permissions");
   expect(request.mock.calls[0][1].headers.Authorization).toBe("Bearer registered");
+});
+
+it("reports an unreachable server as such while the session is kept", async () => {
+  auth.refreshAccessToken.mockRejectedValue(new TypeError("offline"));
+  request.mockResolvedValue(new Response(null, { status: 401 }));
+  const { fetchWithAuth } = await import("./api-client");
+  await expect(fetchWithAuth("/v1/usage")).rejects.toMatchObject({ status: 503, code: "session_refresh_unavailable" });
+  expect(auth.logout).not.toHaveBeenCalled();
+});
+
+it("reports an ended session", async () => {
+  auth.refreshAccessToken.mockImplementation(async () => { auth.accessToken = null; auth.user = null; throw new Error("refused"); });
+  request.mockResolvedValue(new Response(null, { status: 401 }));
+  const { fetchWithAuth } = await import("./api-client");
+  await expect(fetchWithAuth("/v1/usage")).rejects.toMatchObject({ status: 401 });
+});
+
+it("never repeats a request with another person's token", async () => {
+  auth.refreshAccessToken.mockImplementation(async () => { auth.accessToken = "bobs"; auth.user = { id: "bob" }; });
+  request.mockResolvedValue(new Response(null, { status: 401 }));
+  const { fetchWithAuth } = await import("./api-client");
+  await expect(fetchWithAuth("/v1/usage")).rejects.toMatchObject({ status: 401 });
+  expect(request).toHaveBeenCalledOnce();
 });

@@ -51,11 +51,8 @@ function errorText(e: unknown): string {
 // other org; adding someone by user id was the only way, and an org admin
 // cannot reach the platform directory to discover one.
 //
-// Who may mutate is derived from the caller's role IN THIS ORG, not from
-// platform-admin standing: since the Platform -> Organization wall, a platform
-// grant does not satisfy org.admin, so showing the controls to a platform
-// admin would offer buttons the backend refuses. A platform operator who needs
-// them impersonates the org's owner and returns here as that owner.
+// The controls need org.admin in THIS organization. A platform grant does not
+// satisfy it, so a platform administrator sees no buttons the backend refuses.
 export function OrganizationMembers() {
   const activeOrganizationId = useOrganizationStore((s) => s.activeOrganizationId);
   const canManage = useOrgPermission(PlatformPermissions.OrgAdmin, activeOrganizationId);

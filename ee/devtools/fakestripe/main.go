@@ -646,7 +646,7 @@ func (s *server) payPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res := s.deliverAll(events)
-		log.Printf("fakestripe: browser paid %s -> webhook %v", id, res["webhook_status"])
+		log.Printf("fakestripe: browser paid %q -> webhook %v", sess.ID, res["webhook_status"])
 		if sess.SuccessURL == "" {
 			writeJSON(w, res)
 			return
@@ -739,7 +739,7 @@ func (s *server) controlExternalRefund(w http.ResponseWriter, r *http.Request) {
 	// NO metadata, deliberately: an operator's dashboard refund carries none of
 	// our tags, which is what makes it externally-attributed.
 	ref := &refund{
-		ID: fmt.Sprintf("re_ext%04d", s.seq), ChargeID: ch.ID,
+		ID: fmt.Sprintf("re_ext%s%04d", s.nonce, s.seq), ChargeID: ch.ID,
 		AmountMinor: amount, Currency: ch.Currency, Status: "succeeded",
 		Created: time.Now().Unix(),
 	}

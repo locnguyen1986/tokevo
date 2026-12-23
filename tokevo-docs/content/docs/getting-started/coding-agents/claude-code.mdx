@@ -121,7 +121,7 @@ tokevo config claude
 tokevo config claude --remove
 ```
 
-`tokevo config claude` writes a delimited Tokevo block into your shell profile covering routing/auth and timeout. Ordinary shell setup leaves model/context/compaction choices unpinned. The API key is not written inline — the block reads it from `~/.tokevo/config.json` at shell startup. `--remove` deletes the block.
+`tokevo config claude` writes a delimited Tokevo block into your shell profile covering routing/auth and timeout. Ordinary shell setup leaves model/context/compaction choices unpinned. The API key is not written inline, neither for requests nor for usage telemetry: the block reads it from `~/.tokevo/config.json` at shell startup, so a new shell follows a rotated key. `--remove` deletes the block.
 
 ## Passing flags to Claude Code
 

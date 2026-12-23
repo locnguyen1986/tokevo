@@ -23,11 +23,7 @@ export const ORG_ROLE_LABELS: Record<OrgRoleFilter, string> = {
 /** The Platform role filter's "holds no direct platform role" value. */
 export const PLATFORM_ROLE_NONE = "none";
 
-/**
- * The "Platform staff" quick chip. The plan named owner, admin and manager;
- * auth retired the manager role, so staff is the two
- * roles that remain.
- */
+/** The "Platform staff" quick chip: the platform roles that administer. */
 export const PLATFORM_STAFF_ROLES = ["owner", "admin"] as const;
 
 export const ACTIVITY_FILTERS = [

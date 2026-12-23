@@ -28,10 +28,14 @@ tokevo-gateway ──delegation JWT──> tokevo-core
 relay  ── OpenAI-compatible upstream ──> vLLM /v1  (OpenAI only)
 ```
 
-- **Provider** — created on startup by `config.BuildProviderEntryFromEnv` from
+- **Provider** — created on startup by core's configuration from
   `REMOTE_LLM_ENABLED` / `REMOTE_LLM_PROVIDER_URL` / `REMOTE_API_KEY`, as
   `"Remote LLM Provider"` (`kind=custom`). Its API key is stored in the auth
-  service, not in core's row.
+  service, not in core's row. The variables create the provider only when no
+  provider is active and none has that name. From then on the console owns it: a
+  restart changes neither its fields nor its key, and an empty `REMOTE_API_KEY`
+  never deletes a stored key. A disabled provider stays disabled. Deleting or
+  renaming it while no other provider is active makes the next start create it again.
 - **Provider models** — discovered from the provider's `GET /v1/models` by the
   model-sync cron (`MODEL_SYNC_ENABLED`, default `true`). This is what makes
   sync load-bearing: `provider_models` *is* the catalogue that `/v1/models` and
@@ -123,6 +127,7 @@ The remote provider is **opt-in**: nothing routes through one until you set, in
 `tokevo-services/.env` (not in the committed template):
 
 ```ini
+REMOTE_LLM_ENABLED=true          # already so in the template; false when unset
 REMOTE_LLM_PROVIDER_URL=<the provider's OpenAI-compatible /v1 base URL>
 REMOTE_API_KEY=<the bearer that provider expects>
 ```

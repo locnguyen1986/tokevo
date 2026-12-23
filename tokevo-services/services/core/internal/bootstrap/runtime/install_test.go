@@ -48,6 +48,7 @@ func (noAdminConfig) RetireKeys(context.Context, []string) error {
 func loadConfig(t *testing.T, env map[string]string) {
 	t.Helper()
 	t.Setenv("DB_POSTGRESQL_WRITE_DSN", "postgres://test:test@localhost:5432/test")
+	t.Setenv("REMOTE_LLM_ENABLED", "true")
 	for k, v := range env {
 		t.Setenv(k, v)
 	}

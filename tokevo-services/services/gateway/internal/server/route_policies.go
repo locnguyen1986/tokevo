@@ -295,6 +295,9 @@ var gatewayRoutePolicies = []gatewayRoutePolicy{
 	// to the /v1/admin fallback below so the gate is visible in this table.
 	{Service: contract.ServiceCore, PathPrefix: "/v1/admin/analytics", Permission: "admin.workspace.manage",
 		ScopeKind: contract.ScopePlatform, ScopeSource: contract.ScopeStatic},
+	// Tripped pricing breakers: read them, and clear one after review.
+	{Service: contract.ServiceCore, PathPrefix: "/v1/admin/billing/pricing-breakers", Permission: "admin.workspace.manage",
+		ScopeKind: contract.ScopePlatform, ScopeSource: contract.ScopeStatic},
 	// Platform settings (admin config). The one admin surface carrying the
 	// TYPED permission admin.settings.manage instead of the workspace
 	// catch-all: configuration writes are their own capability, and these two
@@ -337,7 +340,7 @@ var gatewayRoutePolicies = []gatewayRoutePolicy{
 	{Service: contract.ServiceCore, PathPrefix: "/v1/admin", Permission: "admin.workspace.manage",
 		ScopeKind: contract.ScopePlatform, ScopeSource: contract.ScopeStatic},
 
-	// The plan §4.6 generation reads. Authenticated, org-scoped, no permission
+	// The generation reads. Authenticated, org-scoped, no permission
 	// check — and the absence of `org.billing.view` is deliberate: OpenRouter
 	// parity means the credential that MADE the generation can look it up, and an
 	// inference API key's delegation does not carry a billing permission. Core
@@ -351,8 +354,8 @@ var gatewayRoutePolicies = []gatewayRoutePolicy{
 		ScopeKind: contract.ScopeOrg, ScopeSource: contract.ScopeStatic},
 
 	// ── Billing: the unauthenticated leg ────────────────────────────────
-	// Plan §4.1 puts the provider webhook and the checkout callbacks OUTSIDE
-	// the identity group, and it is a necessity rather than a convenience:
+	// The provider webhook and the checkout callbacks sit OUTSIDE the identity
+	// group, and that is a necessity rather than a convenience:
 	// Stripe holds no Tokevo credential, and the browser it redirects back
 	// after a checkout carries no Authorization header on a top-level
 	// navigation. Behind the identity middleware, every payment notification
@@ -468,21 +471,14 @@ var gatewayRoutePolicies = []gatewayRoutePolicy{
 	// organization by a platform operator) — being the platform default org is
 	// not what opens it; the per-organization feature lookup is.
 	//
-	// THE ENTRIES EXIST FOR ScopeStatic, and that is the whole point of adding
-	// them (plan §3 C2). With no row matching, gatewayAuthorizationRequest leaves
-	// the scope REQUEST-DERIVED — and resolveRequestScope reads `organization_id`
-	// from the query string and the body. So `?organization_id=<victim>` decided
-	// the scope the authorization check was made against and, for a caller whose
-	// identity resolved no organization of its own, became the OrganizationID
-	// minted into the delegation token, which is what core's orgscope filters
-	// trust unconditionally. ScopeStatic strips Scope.ID, OrganizationID and
-	// ParentTeamID, so the organization is the caller's own, resolved
-	// server-side, exactly as on /v1/admin/rbac.
+	// The entries exist to declare the org scope: with no permission nobody
+	// verifies a scope the caller names, so the organization is the caller's own,
+	// resolved server-side, exactly as on /v1/admin/rbac.
 	//
-	// The rows do NOT close the handler-side hole on their own: the gateway
-	// forwards query strings untouched, so the parameter still arrives at core.
-	// That is fixed where it is read — handlers/usage/limits.go currentStatusOrg,
-	// which validates a nomination against the caller's memberships.
+	// The rows do NOT close the handler side on their own: the gateway forwards
+	// query strings untouched, so the parameter still arrives at core. It is
+	// handled where it is read — handlers/usage/limits.go currentStatusOrg, which
+	// validates a nomination against the caller's memberships.
 	//
 	// # WHY FIVE PREFIXES AND NOT ONE `/v1/usage`
 	//

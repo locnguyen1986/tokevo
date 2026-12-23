@@ -21,6 +21,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"tokevo/contract/billingcontract"
+	"tokevo/contract/dbutil"
 	"tokevo/contract/utils/platformerrors"
 	"tokevo/core/internal/domain/billingattempt"
 	"tokevo/core/internal/infra/database/dbschema"
@@ -1121,8 +1122,9 @@ func toDomain(rows []dbschema.BillingAttempt) []billingattempt.Attempt {
 const maxLastErrorBytes = 2000
 
 func truncateError(s string) string {
-	if len(s) <= maxLastErrorBytes {
-		return s
+	cut := dbutil.TruncateText(s, maxLastErrorBytes)
+	if len(s) > maxLastErrorBytes {
+		cut += " …(truncated)"
 	}
-	return s[:maxLastErrorBytes] + " …(truncated)"
+	return cut
 }

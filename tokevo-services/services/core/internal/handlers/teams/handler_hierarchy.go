@@ -7,7 +7,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/core/internal/domain/team"
 	"tokevo/core/internal/responses"
 )
 
@@ -112,7 +111,7 @@ func (h *Handler) DeleteImpact(c *gin.Context) {
 	}
 	children := make([]gin.H, 0, len(impact.Children))
 	for _, ch := range impact.Children {
-		children = append(children, gin.H{"internal_id": ch.ID, "name": ch.Name, "slug": ch.Slug})
+		children = append(children, gin.H{"internal_id": ch.ID, "name": ch.Name, "slug": ch.Slug, "archived": ch.IsArchived()})
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"team_id":                 impact.Team.ID,
@@ -242,5 +241,3 @@ func (h *Handler) ArchiveKind(c *gin.Context) {
 	}
 	c.Status(http.StatusNoContent)
 }
-
-var _ = team.MaxDepth

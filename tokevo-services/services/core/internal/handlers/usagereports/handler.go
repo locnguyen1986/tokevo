@@ -13,6 +13,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"tokevo/core/internal/responses"
+
 	"tokevo/contract"
 	"tokevo/core/internal/domain/usagereport"
 	"tokevo/core/internal/domain/usagereport/render"
@@ -56,7 +58,7 @@ func (h *Handler) scope(c *gin.Context) (uint, bool, bool) {
 	}
 	on, err := h.features.FeatureEnabled(c.Request.Context(), orgID, usagereport.FeatureKey)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to resolve organization features"})
+		responses.HandleInternalError(c, err, "failed to resolve organization features")
 		return 0, false, false
 	}
 	return orgID, on, true
@@ -86,7 +88,7 @@ func fail(c *gin.Context, err error) {
 	case errors.Is(err, usagereport.ErrNotReady):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "report_not_ready"})
 	default:
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "usage report request failed"})
+		responses.HandleInternalError(c, err, "usage report request failed")
 	}
 }
 

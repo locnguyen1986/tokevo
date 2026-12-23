@@ -1,12 +1,11 @@
 // The truth-y states of the self-serve half of the billing screen — saved
-// cards, auto top-up, receipts, the Spend tab and the personal-account copy —
+// cards, auto top-up, receipts and the personal-account copy —
 // as pure functions, in the same idiom as billing-presenters.ts: decided here,
 // tested without a DOM, and never derived inline from a truthy check.
 
 import {
   explainRefusal,
   formatAmount,
-  isPositiveAmount,
   validateAmount,
   type PurchaseBounds,
   type RefusalExplanation,
@@ -75,7 +74,7 @@ export function isPersonalOrganization(
 
 // ── Saved cards ─────────────────────────────────────────────────────────────
 
-export interface CardRow {
+interface CardRow {
   id: string;
   /** The card's handle at its provider (Stripe `pm_…`, Airwallex consent `cst_…`). */
   providerId: string;
@@ -107,7 +106,7 @@ const BRAND_NAMES: Record<string, string> = {
  * cardBrandName spells a provider's brand code the way a customer reads it.
  * Stripe's codes are lowercase (`visa`, `amex`); Airwallex's arrive upper- or
  * mixed-case and sometimes spelled out (`VISA`, `MASTERCARD`, `American Express`,
- * `Diners Club`, `UnionPay`) — plan §10 Q8 — so the lookup is case-insensitive
+ * `Diners Club`, `UnionPay`), so the lookup is case-insensitive
  * and knows the spelled-out forms too. An unknown code is shown as-is.
  */
 export function cardBrandName(brand: string | null | undefined): string {
@@ -256,7 +255,7 @@ export function explainCardRemoval(
 
 // ── Auto top-up ─────────────────────────────────────────────────────────────
 
-export interface AutoTopupState {
+interface AutoTopupState {
   kind: "off" | "on" | "disabled_by_service" | "no_card";
   tone: WalletTone;
   title: string;
@@ -269,7 +268,7 @@ export interface AutoTopupState {
  * schedule now refuses (billing's AutoTopupDisabledAmountNotPurchasable). Every
  * other reason is a provider decline code.
  */
-export const AUTO_TOPUP_AMOUNT_NOT_PURCHASABLE = "amount_not_purchasable";
+const AUTO_TOPUP_AMOUNT_NOT_PURCHASABLE = "amount_not_purchasable";
 
 /**
  * autoTopupState is what the rule is doing right now.
@@ -389,20 +388,6 @@ function thresholdRule(scale: number): RegExp {
 }
 
 /**
- * estimateGross reproduces the service's quote for a PRINCIPAL:
- *
- *   fee   = max(round(principal × num/den, mode), min_fee)
- *   gross = principal + fee            (tax, if collected, is added at charge)
- *
- * IN MINOR UNITS, WITH BigInt, and only for a well-formed amount at the
- * schedule's scale — so nothing here goes through a double. It answers null
- * rather than an approximation when the schedule's rate is unusable (the
- * bounds zero it) or the amount is not one the service would take; the caller
- * then says "the fee is added" without naming a figure it cannot vouch for.
- * Used to tell the customer what an auto top-up will actually charge, which is
- * not the amount they typed.
- */
-/**
  * editableAmount renders a ledger amount for a TEXT INPUT.
  *
  * Money crosses the wire as `numeric(24,12)` — "25.000000000000",
@@ -431,6 +416,20 @@ export function editableAmount(raw: string | undefined | null): string {
   return out;
 }
 
+/**
+ * estimateGross reproduces the service's quote for a PRINCIPAL:
+ *
+ *   fee   = max(round(principal × num/den, mode), min_fee)
+ *   gross = principal + fee            (tax, if collected, is added at charge)
+ *
+ * IN MINOR UNITS, WITH BigInt, and only for a well-formed amount at the
+ * schedule's scale — so nothing here goes through a double. It answers null
+ * rather than an approximation when the schedule's rate is unusable (the
+ * bounds zero it) or the amount is not one the service would take; the caller
+ * then says "the fee is added" without naming a figure it cannot vouch for.
+ * Used to tell the customer what an auto top-up will actually charge, which is
+ * not the amount they typed.
+ */
 export function estimateGross(
   principal: string,
   bounds: PurchaseBounds | null,
@@ -467,17 +466,14 @@ export function estimateGross(
   };
 }
 
-/** toMinor turns "12.5" at scale 2 into 1250n, or null if it does not fit. */
 /**
  * toMinor converts a decimal amount to minor units, exactly or not at all.
  *
  * TRAILING ZEROS ARE NOT PRECISION. Every amount on this wire is a
  * `numeric(24,12)` string, so the fee schedule's own minimum arrives as
  * "0.800000000000" — twelve fractional digits against a currency whose scale is
- * two. Refusing on digit COUNT rejected that, `estimateGross` returned null for
- * every input, and the fee-and-gross line simply never rendered: the customer
- * was asked to choose a top-up amount with no statement of what the card would
- * be charged. Nothing failed; the sentence was just absent.
+ * two. Refusing on digit COUNT would reject that, and the customer would choose a
+ * top-up amount with no statement of what the card will be charged.
  *
  * What must still be refused is a value that genuinely does not fit — a
  * NON-ZERO digit past the scale, like "1.005" at scale 2 — because the only
@@ -498,7 +494,7 @@ function fromMinor(minor: bigint, scale: number): string {
   return `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
 }
 
-export type AutoTopupRefusal = Omit<RefusalExplanation, "action"> & {
+type AutoTopupRefusal = Omit<RefusalExplanation, "action"> & {
   action?: "add_card" | "top_up" | "view_balance";
 };
 
@@ -590,164 +586,6 @@ function safeReceiptUrl(raw: string | undefined): string | null {
   return null;
 }
 
-// ── Spend ───────────────────────────────────────────────────────────────────
-
-export type SettlementState =
-  | "settled"
-  | "reserved"
-  | "released"
-  | "unbilled"
-  | "failed"
-  | "unknown";
-
-export interface SpendRow {
-  id: string;
-  createdAt: string;
-  model: string;
-  provider: string;
-  tokens: number;
-  /** Rendered from the decimal string — never a Number. "—" when unreadable. */
-  costLabel: string;
-  settlement: SettlementState;
-  settlementLabel: string;
-  tone: WalletTone;
-}
-
-/**
- * costString is the ONE place a usage cost is coerced to a decimal string.
- *
- * `estimated_cost_usd` is typed `string | number` because older rows arrive as
- * JSON numbers. A number is already a double — the digits may be gone — so it
- * is rendered from its own decimal spelling rather than re-parsed, and nothing
- * else in this file ever calls `Number()` on money.
- */
-export function costString(raw: string | number | null | undefined): string | null {
-  if (typeof raw === "string") return raw.trim() || null;
-  if (typeof raw === "number" && Number.isFinite(raw)) {
-    // Exponent notation ("1e-7") is not a decimal string formatAmount reads.
-    const s = raw.toString();
-    return /^-?\d+(\.\d+)?$/.test(s) ? s : raw.toFixed(12);
-  }
-  return null;
-}
-
-/**
- * settlementOf classifies the billing state of one generation. A status this
- * build has not learned is "unknown" — reported as itself, never as settled.
- */
-export function settlementOf(raw: string | null | undefined): SettlementState {
-  switch ((raw ?? "").trim().toLowerCase()) {
-    case "settled":
-    case "captured":
-      return "settled";
-    case "reserved":
-    case "held":
-    case "pending":
-      return "reserved";
-    case "released":
-    case "voided":
-      return "released";
-    case "unbilled":
-    case "free":
-    case "shadow":
-    case "":
-      return "unbilled";
-    case "failed":
-    case "refused":
-      return "failed";
-    default:
-      return "unknown";
-  }
-}
-
-const SETTLEMENT_LABEL: Record<SettlementState, { label: string; tone: WalletTone }> = {
-  settled: { label: "Settled", tone: "ok" },
-  reserved: { label: "Held", tone: "warning" },
-  released: { label: "Released", tone: "ok" },
-  unbilled: { label: "Not billed", tone: "ok" },
-  failed: { label: "Failed", tone: "blocked" },
-  unknown: { label: "Unknown", tone: "warning" },
-};
-
-export function spendRow(
-  row: GenerationRow,
-  currency: string | null | undefined = "USD",
-): SpendRow {
-  const settlement = settlementOf(row.billing_status);
-  const { label, tone } = SETTLEMENT_LABEL[settlement];
-  return {
-    id: row.request_id || String(row.id),
-    createdAt: row.created_at,
-    model: row.model || "—",
-    provider: row.provider || "",
-    tokens: Number.isFinite(row.total_tokens) ? row.total_tokens : 0,
-    costLabel: formatAmount(costString(row.estimated_cost_usd), currency, 2),
-    settlement,
-    settlementLabel:
-      settlement === "unknown" && row.billing_status ? row.billing_status : label,
-    tone,
-  };
-}
-
-export interface DailySpendRow {
-  date: string;
-  requests: number;
-  tokens: number;
-  costLabel: string;
-}
-
-export function dailySpendRow(
-  day: DailyAggregate,
-  currency: string | null | undefined = "USD",
-): DailySpendRow {
-  return {
-    date: day.date,
-    requests: day.request_count ?? 0,
-    tokens: day.total_tokens ?? 0,
-    costLabel: formatAmount(costString(day.estimated_cost_usd), currency, 2),
-  };
-}
-
-/**
- * sumDecimal adds decimal strings EXACTLY, so a period total is the sum of its
- * rows and not the nearest double to it. Anything unreadable is skipped and
- * counted, so the caller can say the total is partial.
- */
-export function sumDecimal(values: Array<string | null | undefined>): {
-  total: string;
-  skipped: number;
-} {
-  let scale = 0;
-  const parsed: Array<[boolean, string, string]> = [];
-  let skipped = 0;
-  for (const raw of values) {
-    const s = (raw ?? "").trim();
-    if (!/^-?\d+(\.\d+)?$/.test(s)) {
-      if (raw != null && raw !== "") skipped++;
-      continue;
-    }
-    const negative = s.startsWith("-");
-    const [i, f = ""] = (negative ? s.slice(1) : s).split(".");
-    scale = Math.max(scale, f.length);
-    parsed.push([negative, i, f]);
-  }
-  let total = 0n;
-  for (const [negative, i, f] of parsed) {
-    const minor = BigInt(i + f.padEnd(scale, "0"));
-    total += negative ? -minor : minor;
-  }
-  const negative = total < 0n;
-  const digits = (negative ? -total : total).toString().padStart(scale + 1, "0");
-  const body =
-    scale === 0 ? digits : `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
-  return { total: `${negative ? "-" : ""}${body}`, skipped };
-}
-
-/** hasPositiveCost hides zero rows in summaries. */
-export function hasPositiveCost(raw: string | number | null | undefined): boolean {
-  return isPositiveAmount(costString(raw));
-}
-
 /**
  * AutoTopupAction is what the customer just did on the card. The switch does
  * two of them; the "Save amounts" button does the third. They are three
@@ -794,13 +632,4 @@ export function autoTopupUpdate(
         amount: draft.amount.trim(),
       };
   }
-}
-
-/**
- * autoTopupActionNeedsValidFigures says whether an action may proceed with an
- * invalid draft. Only the off switch may: everything else is asserting the
- * figures it carries.
- */
-export function autoTopupActionNeedsValidFigures(action: AutoTopupAction): boolean {
-  return action !== "disable";
 }

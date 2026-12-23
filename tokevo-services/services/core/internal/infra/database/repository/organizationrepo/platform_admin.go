@@ -121,7 +121,7 @@ func (r *PostgresRepository) UpdateOrganizationName(ctx context.Context, id uint
 // point: a dangling owner would make the org look manageable when it isn't.
 func (r *PostgresRepository) SetOrganizationOwner(ctx context.Context, organizationID, ownerUserID uint) error {
 	// r.conn(ctx), not r.db: this repository joins the AMBIENT transaction when
-	// there is one (billing Q5's org lifecycle commits the owner and the billing
+	// there is one (the org lifecycle commits the owner and the billing
 	// subject's provisioning together), and r.db would open its own connection and
 	// commit outside it.
 	if err := r.conn(ctx).WithContext(ctx).

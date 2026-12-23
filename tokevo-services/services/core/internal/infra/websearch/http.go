@@ -34,7 +34,8 @@ type Registry struct {
 
 // NewRegistry builds the three adapters on one HTTP client.
 func NewRegistry() *Registry {
-	h := &http.Client{}
+	// A redirect would carry the provider's key to another host.
+	h := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return &Registry{clients: map[domainmodel.ProviderKind]domain.Client{
 		domainmodel.ProviderSerper:         &Serper{http: h},
 		domainmodel.ProviderExa:            &Exa{http: h},

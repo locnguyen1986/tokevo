@@ -11,6 +11,11 @@ import (
 	"tokevo/auth/internal/domain/invite"
 )
 
+// This file is the platform's list of access requests. Organization invitations
+// share the table (org_invites.go) but belong to that organization, so every
+// query here leaves them out; only the access gate, HasApprovedInvite, counts
+// both.
+
 // CreateInvite inserts a fresh pending invite. Returns invite.ErrAlreadyExists
 // if a pending invite already exists for the same email.
 func (s *Store) CreateInvite(ctx context.Context, in invite.Invite) (invite.Invite, error) {
@@ -30,7 +35,7 @@ func (s *Store) CreateInvite(ctx context.Context, in invite.Invite) (invite.Invi
 	var existingID string
 	err = tx.QueryRowContext(ctx, `
 SELECT id FROM invite_requests
-WHERE lower(email) = lower($1) AND status = 'pending' AND deleted_at IS NULL
+WHERE lower(email) = lower($1) AND status = 'pending' AND organization_id IS NULL AND deleted_at IS NULL
 LIMIT 1`, in.Email).Scan(&existingID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -98,7 +103,7 @@ func (s *Store) FindInviteByID(ctx context.Context, id string) (invite.Invite, e
 SELECT id, email, status, invite_token, requested_at, reviewed_at, reviewed_by,
        expires_at, used_at, COALESCE(notes, ''), created_at, updated_at
 FROM invite_requests
-WHERE id = $1 AND deleted_at IS NULL`, id)
+WHERE id = $1 AND organization_id IS NULL AND deleted_at IS NULL`, id)
 	out, err := scanInviteRow(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -123,7 +128,7 @@ func (s *Store) FindInviteByToken(ctx context.Context, token string) (invite.Inv
 SELECT id, email, status, invite_token, requested_at, reviewed_at, reviewed_by,
        expires_at, used_at, COALESCE(notes, ''), created_at, updated_at
 FROM invite_requests
-WHERE invite_token = $1 AND deleted_at IS NULL`, token)
+WHERE invite_token = $1 AND organization_id IS NULL AND deleted_at IS NULL`, token)
 	out, err := scanInviteRow(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -145,7 +150,7 @@ func (s *Store) ListInvites(ctx context.Context, status invite.Status) ([]invite
 SELECT id, email, status, invite_token, requested_at, reviewed_at, reviewed_by,
        expires_at, used_at, COALESCE(notes, ''), created_at, updated_at
 FROM invite_requests
-WHERE deleted_at IS NULL`)
+WHERE organization_id IS NULL AND deleted_at IS NULL`)
 	args := []any{}
 	if status != "" {
 		q.WriteString(" AND status = $1")
@@ -186,7 +191,7 @@ SET status = 'approved',
     reviewed_by = NULLIF($4, 0),
     notes = COALESCE(NULLIF($5, ''), notes),
     updated_at = now()
-WHERE id = $1 AND status = 'pending' AND deleted_at IS NULL
+WHERE id = $1 AND status = 'pending' AND organization_id IS NULL AND deleted_at IS NULL
 RETURNING id, email, status, invite_token, requested_at, reviewed_at, reviewed_by,
           expires_at, used_at, COALESCE(notes, ''), created_at, updated_at`, id, token, expiresAt.UTC(), reviewerID, notes,
 	)
@@ -220,7 +225,7 @@ SET status = 'rejected',
     reviewed_by = NULLIF($2, 0),
     notes = COALESCE(NULLIF($3, ''), notes),
     updated_at = now()
-WHERE id = $1 AND status = 'pending' AND deleted_at IS NULL
+WHERE id = $1 AND status = 'pending' AND organization_id IS NULL AND deleted_at IS NULL
 RETURNING id, email, status, invite_token, requested_at, reviewed_at, reviewed_by,
           expires_at, used_at, COALESCE(notes, ''), created_at, updated_at`, id, reviewerID, notes,
 	)
@@ -263,7 +268,7 @@ func (s *Store) MarkInviteUsed(ctx context.Context, token string) (invite.Invite
 	row := s.db.QueryRowContext(ctx, `
 UPDATE invite_requests
 SET status = 'used', used_at = now(), updated_at = now()
-WHERE id = $1 AND status = 'approved' AND deleted_at IS NULL
+WHERE id = $1 AND status = 'approved' AND organization_id IS NULL AND deleted_at IS NULL
 RETURNING id, email, status, invite_token, requested_at, reviewed_at, reviewed_by,
           expires_at, used_at, COALESCE(notes, ''), created_at, updated_at`, existing.ID,
 	)
@@ -281,7 +286,7 @@ func (s *Store) SoftDeleteInvite(ctx context.Context, id string) error {
 	}
 	res, err := s.db.ExecContext(ctx, `
 UPDATE invite_requests SET deleted_at = now(), updated_at = now()
-WHERE id = $1 AND deleted_at IS NULL`, id)
+WHERE id = $1 AND organization_id IS NULL AND deleted_at IS NULL`, id)
 	if err != nil {
 		return fmt.Errorf("soft delete invite: %w", err)
 	}
@@ -304,7 +309,7 @@ func (s *Store) CountPendingInvites(ctx context.Context) (int64, error) {
 	var count int64
 	err := s.db.QueryRowContext(ctx, `
 SELECT COUNT(*) FROM invite_requests
-WHERE status = 'pending' AND deleted_at IS NULL`).Scan(&count)
+WHERE status = 'pending' AND organization_id IS NULL AND deleted_at IS NULL`).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("count pending invites: %w", err)
 	}
@@ -365,7 +370,7 @@ func ensureApprovedInviteTx(ctx context.Context, tx *sql.Tx, newID, email string
 	var existingID, existingStatus string
 	err := tx.QueryRowContext(ctx, `
 SELECT id, status FROM invite_requests
-WHERE lower(email) = $1 AND deleted_at IS NULL
+WHERE lower(email) = $1 AND organization_id IS NULL AND deleted_at IS NULL
 ORDER BY requested_at DESC
 LIMIT 1`, email).Scan(&existingID, &existingStatus)
 

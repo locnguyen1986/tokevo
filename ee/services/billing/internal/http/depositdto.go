@@ -61,7 +61,7 @@ type depositResponse struct {
 	FailureMessage string `json:"failure_message,omitempty"`
 
 	// NeedsAttention says the machine has stopped trying and handed this payment
-	// to a person (`deposits.parked_at`; plan §5 E5).
+	// to a person (`deposits.parked_at`).
 	//
 	// It is published to the CALLER, not just to the ops surface, because without
 	// it a parked deposit renders as `pending` forever: the derived status has no
@@ -328,7 +328,7 @@ func opsInboxToDTO(e billing.PaymentEvent, now time.Time) opsInboxResponse {
 	}
 }
 
-// opsDisputeResponse is the dispute queue's row (plan §5 B4a: "list open disputes
+// opsDisputeResponse is the dispute queue's row ("list open disputes
 // w/ ages + wallet freeze states").
 //
 // The wallet's freeze state travels WITH the dispute because the two questions
@@ -347,7 +347,7 @@ type opsDisputeResponse struct {
 	ProviderStatus    string `json:"provider_status"`
 	Reason            string `json:"reason,omitempty"`
 	// ChargeID is duplicated under the historical `stripe_charge_id` key until
-	// the contract release (plan §7).
+	// the contract release.
 	ChargeID         string `json:"stripe_charge_id"`
 	ProviderChargeID string `json:"provider_charge_id"`
 	Livemode         bool   `json:"livemode"`

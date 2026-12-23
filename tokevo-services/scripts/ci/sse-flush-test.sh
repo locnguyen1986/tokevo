@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Verifies that the gateway → core hop preserves SSE flush semantics
-# (plan §4.4 — httputil.ReverseProxy.FlushInterval = -1).
+# (httputil.ReverseProxy.FlushInterval = -1).
 #
 # In CI we don't have a working LLM upstream to drive a real stream, so
 # this test asserts the wire-level property that the dispatcher chunks

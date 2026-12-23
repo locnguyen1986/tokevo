@@ -1,17 +1,20 @@
 package serviceauth_test
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	pkgdelegation "tokevo/contract/authz/delegation"
@@ -142,21 +145,115 @@ func TestJWKSClient_RejectsEmptyKeySet(t *testing.T) {
 	}
 }
 
-func TestJWKSClient_LastRefreshAge(t *testing.T) {
-	doc, _, _ := validJWKSDocument(t)
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(doc))
-	}))
-	defer ts.Close()
+// rotatingGateway answers with the current kid's key and counts the requests.
+type rotatingGateway struct {
+	doc  string
+	fail bool
+	hits int
+}
 
-	c, _ := serviceauth.NewJWKSClient(ts.URL, time.Minute, nil)
-	if got := c.LastRefreshAge(); got != -1 {
-		t.Fatalf("expected -1 before first refresh, got %v", got)
+func (g *rotatingGateway) RoundTrip(*http.Request) (*http.Response, error) {
+	g.hits++
+	if g.fail {
+		return nil, errors.New("connection refused")
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(g.doc))}, nil
+}
+
+func newRotatingGateway(t *testing.T) (*rotatingGateway, *serviceauth.JWKSClient) {
+	t.Helper()
+	doc, _, _ := validJWKSDocument(t)
+	g := &rotatingGateway{doc: doc}
+	c, err := serviceauth.NewJWKSClient("http://gateway.test/jwks", 5*time.Minute, &http.Client{Transport: g})
+	if err != nil {
+		t.Fatal(err)
 	}
 	if err := c.Refresh(t.Context()); err != nil {
-		t.Fatalf("refresh: %v", err)
+		t.Fatal(err)
 	}
-	if got := c.LastRefreshAge(); got < 0 {
-		t.Fatalf("expected non-negative age after refresh, got %v", got)
+	return g, c
+}
+
+func TestJWKSClient_AcceptsANewSigningKeyWhileTheCacheIsFresh(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g, c := newRotatingGateway(t)
+		time.Sleep(10 * time.Second)
+		g.doc = strings.ReplaceAll(g.doc, `"k1"`, `"k2"`)
+		if _, err := c.PublicKey("k2"); err != nil {
+			t.Fatalf("a key the gateway publishes was refused: %v", err)
+		}
+		if g.hits != 2 {
+			t.Fatalf("fetches = %d, want 2", g.hits)
+		}
+	})
+}
+
+func TestJWKSClient_UnknownKidsCannotFloodTheGateway(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g, c := newRotatingGateway(t)
+		time.Sleep(10 * time.Second)
+		for i := range 1000 {
+			if _, err := c.PublicKey(fmt.Sprintf("junk-%d", i)); !errors.Is(err, pkgdelegation.ErrUnknownKey) {
+				t.Fatalf("junk kid: %v", err)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		// Ten seconds of junk: at most one fetch a second, plus the first.
+		if g.hits < 2 || g.hits > 12 {
+			t.Fatalf("fetches = %d", g.hits)
+		}
+		if _, err := c.PublicKey("k1"); err != nil {
+			t.Fatalf("a real key stopped working: %v", err)
+		}
+	})
+}
+
+func TestJWKSClient_ServesAKnownKeyThroughAGatewayOutage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g, c := newRotatingGateway(t)
+		g.fail = true
+		time.Sleep(6 * time.Minute)
+		for range 100 {
+			if _, err := c.PublicKey("k1"); err != nil {
+				t.Fatalf("known key refused: %v", err)
+			}
+		}
+		if g.hits != 2 {
+			t.Fatalf("fetches = %d, want one retry", g.hits)
+		}
+		g.fail = false
+		time.Sleep(time.Minute)
+		if _, err := c.PublicKey("k1"); err != nil || g.hits != 3 {
+			t.Fatalf("no recovery: %v, fetches %d", err, g.hits)
+		}
+	})
+}
+
+// A service can start before the gateway. Its first fetch fails, and the first
+// request, moments later, must still be accepted.
+func TestJWKSClient_AcceptsTheFirstRequestAfterAFailedStart(t *testing.T) {
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var up atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if !up.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"keys":[{"kid":"k1","kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":%q}]}`, base64.RawURLEncoding.EncodeToString(pub))
+	}))
+	defer srv.Close()
+	client, err := serviceauth.NewJWKSClient(srv.URL, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Refresh(context.Background()); err == nil {
+		t.Fatal("the gateway is down, so the first fetch must fail")
+	}
+	up.Store(true)
+	if _, err := client.PublicKey("k1"); err != nil {
+		t.Fatalf("first request after the gateway came up: %v", err)
 	}
 }

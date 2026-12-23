@@ -35,7 +35,7 @@ import {
 // their own provider keys, how much traffic those keys serve, what fell back to
 // platform capacity (and was charged at list price) and what the platform fee
 // earns. A row opens that organization's side panel on its BYOK tab, where the
-// fee, fallback switch and allowed kinds are edited.
+// fallback switch and allowed kinds are edited.
 //
 // Reads GET /v1/admin/byok/organizations (admin.workspace.manage).
 
@@ -247,7 +247,7 @@ export function ByokOverviewPage() {
       </div>
       <p className="text-xs text-muted-foreground">
         Platform admins see key metadata and health only — never secrets. Open a row to set that organization&rsquo;s
-        fee, fallback and allowed provider kinds.
+        fallback and allowed provider kinds.
       </p>
     </div>
   );

@@ -48,3 +48,14 @@ func TestFirstVirtualCandidateServesTheFirstServableModel(t *testing.T) {
 		t.Fatalf("no servable candidate: %q %v", got, virtual)
 	}
 }
+
+// max_attempts bounds upstream attempts; a candidate that cannot be served is
+// skipped without using one.
+func TestFirstVirtualCandidateSkipsWithoutSpendingAnAttempt(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	vms := stubVirtuals{"acme/high": {PublicID: "acme/high", Enabled: true, MaxAttempts: 1, Candidates: []string{"a/off", "a/opus"}}}
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	if got, _ := FirstVirtualCandidate(context.Background(), c, vms, servable{"a/opus": true}, "acme/high"); got != "a/opus" {
+		t.Fatalf("got %q, want the servable candidate", got)
+	}
+}

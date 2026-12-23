@@ -17,9 +17,8 @@ export function mcpConsentRedirect(searchStr: string | undefined): string | null
 /**
  * legacyMcpConsentForward is the forward for a consent link on the old
  * /settings/integrations/mcp path. The /settings layout checks it before its
- * login gate: that gate sends a signed-out visitor to a bare /login, which
- * would drop the link, while /mcp/authorize sends them to sign in with the
- * whole link as the return target.
+ * login gate, so that a signed-out visitor returns from sign-in to
+ * /mcp/authorize with the query string byte for byte.
  */
 export function legacyMcpConsentForward(pathname: string, searchStr: string | undefined): string | null {
   return pathname.replace(/\/+$/, "") === "/settings/integrations/mcp" ? mcpConsentRedirect(searchStr) : null;

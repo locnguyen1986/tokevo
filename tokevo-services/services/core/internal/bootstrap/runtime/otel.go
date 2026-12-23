@@ -12,13 +12,10 @@
 //
 //  2. An inbound gin middleware that extracts the propagated context
 //     from request headers and stores it on the request's Context().
-//     The HTTPDispatcher's otelhttp.NewTransport then injects on the
-//     outbound call.
 //
 // Without a real OTel SDK configured (OTEL_ENABLED=false, the default
 // in dev compose), the global TracerProvider is a no-op. The propagator
-// still copies inbound `traceparent` headers through — see
-// http_dispatcher_trace_test.go for the wire-level guarantee.
+// still copies inbound `traceparent` headers through.
 package runtime
 
 import (

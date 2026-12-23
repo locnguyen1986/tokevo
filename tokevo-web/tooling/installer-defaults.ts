@@ -4,7 +4,7 @@ import type { Plugin, ResolvedConfig } from "vite";
 
 const installers = ["install.ps1", "install.sh"] as const;
 /** Where an installer fetches the CLI from unless told otherwise. */
-export const DEFAULT_RELEASES_URL = "https://github.com/locnguyen1986/tokevo/releases/latest/download";
+const DEFAULT_RELEASES_URL = "https://github.com/locnguyen1986/tokevo/releases/latest/download";
 const defaultLine = /^([ \t]*(?:return|echo) )"[^"]+"( # TOKEVO_INSTALLER_DEFAULT_URL)\r?$/gm;
 
 interface InstallerDeployment {

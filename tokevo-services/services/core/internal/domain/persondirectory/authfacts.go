@@ -8,7 +8,7 @@ import "time"
 // them because two packages on opposite sides of a fence need the same
 // shapes: the client in internal/infra/auth, and the handler in
 // internal/handlers/adminusers, which depguard forbids from importing
-// internal/infra/auth at all (plan §5.7 — core never sees the user JWT).
+// internal/infra/auth at all (core never sees the user JWT).
 // Declaring them here lets the handler state its port without reaching across
 // that fence, the same way the RBAC admin port is stated in terms of
 // domain/rbac types.

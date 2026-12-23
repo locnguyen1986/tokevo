@@ -40,7 +40,7 @@ const INDENT = 24;
 
 export type TeamRowAction = "add-child" | "settings" | "move" | "archive" | "delete";
 
-export interface TeamsTableProps {
+interface TeamsTableProps {
   /** Structure: the visible rows in reading order. Flat: every team in sort order (depth 0). */
   rows: FlatNode[];
   view: "structure" | "flat";

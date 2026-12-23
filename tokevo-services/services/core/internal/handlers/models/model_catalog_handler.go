@@ -2,6 +2,7 @@ package models
 
 import (
 	"context"
+	"strings"
 
 	"tokevo/contract/utils/platformerrors"
 	"tokevo/contract/utils/ptr"
@@ -199,7 +200,12 @@ func (h *ModelCatalogHandler) UpdateCatalog(
 		columns = append(columns, domainmodel.ModelCatalogColumnExperimental)
 	}
 	if req.RequiresFeatureFlag != nil {
-		catalog.RequiresFeatureFlag = req.RequiresFeatureFlag
+		// An empty flag removes the gate; "" is not a flag the column may name.
+		if flag := strings.TrimSpace(*req.RequiresFeatureFlag); flag == "" {
+			catalog.RequiresFeatureFlag = nil
+		} else {
+			catalog.RequiresFeatureFlag = &flag
+		}
 		columns = append(columns, domainmodel.ModelCatalogColumnRequiresFeatureFlag)
 	}
 	if req.SupportsImages != nil {

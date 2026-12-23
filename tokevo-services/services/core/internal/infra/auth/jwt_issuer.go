@@ -180,11 +180,6 @@ func (t *TokenIssuer) AccessTTL() time.Duration {
 	return t.accessTTL
 }
 
-// RefreshTTL returns the configured refresh token TTL.
-func (t *TokenIssuer) RefreshTTL() time.Duration {
-	return t.refreshTTL
-}
-
 func generateJTI() (string, error) {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {

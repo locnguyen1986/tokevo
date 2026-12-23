@@ -19,8 +19,6 @@ From the repository root, `make ee-setup` does the same and `make ee-up-dev` bri
 | `env.prod.example` | Production template; replace every placeholder with a managed secret. |
 | `secrets.env.example` | Every secret a deployment needs, documented. |
 | `generated/*.env.example` | Per-service example environments, generated from the service config readers. |
-| `schema/` | JSON schemas for the legacy structured configuration. |
-| `defaults.yaml` | Legacy structured defaults; not the source of runtime values. |
 | `policy.json` | Reviewed configuration exceptions for the catalog check. |
 | `retired-keys.json` | Retired override keys that startup deletes from stored settings. |
 | `claude-native-prices.json` | Verified Claude list prices used by native model discovery ([claude-native-models](../docs/reference/claude-native-models.md)). |

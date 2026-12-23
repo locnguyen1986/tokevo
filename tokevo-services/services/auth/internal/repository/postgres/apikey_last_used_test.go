@@ -39,7 +39,7 @@ func TestLastUsedDebouncerIsBounded(t *testing.T) {
 	t0 := time.Date(2026, 10, 18, 12, 0, 0, 0, time.UTC)
 	for i := 0; i < 100; i++ {
 		d.claim(fmt.Sprintf("k%d", i), t0, 5*time.Minute)
-		if n := d.len(); n > 4 {
+		if n := len(d.stamped); n > 4 {
 			t.Fatalf("map grew to %d entries past its bound of 4", n)
 		}
 	}

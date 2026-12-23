@@ -1,9 +1,7 @@
 import { create } from "zustand";
 import { rbacService, type RBACSnapshot } from "@/services/rbac-service";
 
-// manager was retired at EVERY scope by the schema — the DELETE
-// carries no scope filter — so it can no longer appear in a snapshot.
-export type PlatformRole = "admin" | "member";
+type PlatformRole = "admin" | "member";
 
 export const PlatformPermissions = {
   OrgOutcomesReport: "org.outcomes.report",
@@ -36,15 +34,11 @@ export const PlatformPermissions = {
   OrgAgentsManage: "org.agents.manage",
   // Usage-limit delegation.
   OrgUsageLimits: "org.usage_limits.manage",
-  // Billing (seeded to org owner/admin; `view` also to
-  // org manager). The wallet read is gated on view; every purchase is a
+  // Billing (seeded to org owner and admin). The wallet read is gated on view; every purchase is a
   // `manage` write.
   OrgBillingView: "org.billing.view",
   OrgBillingManage: "org.billing.manage",
 } as const;
-
-export type PlatformPermissionName =
-  (typeof PlatformPermissions)[keyof typeof PlatformPermissions];
 
 interface PlatformRbacState {
   role: PlatformRole | null;
@@ -60,6 +54,8 @@ interface PlatformRbacState {
   lastCheckedAt: number | null;
   lastError: string | null;
   loadPlatformAccess: (force?: boolean) => Promise<void>;
+  /** Reads the permissions again behind an open page, which keeps them when that fails. */
+  revalidate: () => Promise<void>;
   hasPermission: (name: string) => boolean;
   reset: () => void;
 }
@@ -70,7 +66,7 @@ let pendingAccess: Promise<void> | null = null;
 
 // Role names the RBAC engine assigns at platform/org scope, ranked so the
 // strongest one the caller holds wins. "owner" collapses onto "admin": the
-// admin surfaces only distinguish admin / manager / member.
+// app only distinguishes admin and member.
 const ROLE_RANK: Record<string, number> = {
   owner: 3,
   admin: 3,
@@ -122,6 +118,16 @@ function scopedFromSnapshot(
   return out;
 }
 
+function stateFromSnapshot(snapshot: RBACSnapshot) {
+  return {
+    role: roleFromSnapshot(snapshot),
+    permissions: permissionsFromSnapshot(snapshot),
+    scopedPermissions: scopedFromSnapshot(snapshot),
+    lastCheckedAt: Date.now(),
+    lastError: null,
+  };
+}
+
 export const usePlatformRbacStore = create<PlatformRbacState>((set, get) => ({
   role: null,
   permissions: new Set<string>(),
@@ -140,13 +146,7 @@ export const usePlatformRbacStore = create<PlatformRbacState>((set, get) => ({
       try {
         const snapshot = await rbacService.myPermissions();
         if (generation !== accessGeneration) return;
-        set({
-          role: roleFromSnapshot(snapshot),
-          permissions: permissionsFromSnapshot(snapshot),
-          scopedPermissions: scopedFromSnapshot(snapshot),
-          isLoading: false,
-          lastCheckedAt: Date.now(),
-        });
+        set({ ...stateFromSnapshot(snapshot), isLoading: false });
       } catch (err) {
         if (generation !== accessGeneration) return;
         set({
@@ -154,7 +154,8 @@ export const usePlatformRbacStore = create<PlatformRbacState>((set, get) => ({
           permissions: new Set<string>(),
           scopedPermissions: {},
           isLoading: false,
-          lastCheckedAt: Date.now(),
+          // Not an answer, so the next caller asks again.
+          lastCheckedAt: null,
           lastError: err instanceof Error ? err.message : String(err),
         });
       }
@@ -164,6 +165,18 @@ export const usePlatformRbacStore = create<PlatformRbacState>((set, get) => ({
       await request;
     } finally {
       if (pendingAccess === request) pendingAccess = null;
+    }
+  },
+  async revalidate() {
+    // A read already on its way may have started before the change.
+    await pendingAccess;
+    const generation = accessGeneration;
+    try {
+      const snapshot = await rbacService.myPermissions();
+      if (generation === accessGeneration) set(stateFromSnapshot(snapshot));
+    } catch {
+      // The page keeps what it knew. The next route check reads again.
+      if (generation === accessGeneration) set({ lastCheckedAt: null });
     }
   },
   hasPermission(name: string) {
@@ -183,21 +196,13 @@ export const usePlatformRbacStore = create<PlatformRbacState>((set, get) => ({
   },
 }));
 
-export function usePlatformRole(): PlatformRole | null {
-  return usePlatformRbacStore((s) => s.role);
-}
-
-export function usePlatformPermission(name: string): boolean {
-  return usePlatformRbacStore((s) => s.permissions.has(name));
-}
-
 /**
  * useOrgPermission checks a permission IN ONE ORGANIZATION, and fails closed.
  *
- * `usePlatformPermission` reads a set flattened across every scope, which is
- * unsuitable for organization navigation or controls: a grant held in org A would enable the purchase
- * button in org B, where the gateway then refuses the write. The customer is
- * shown a capability they do not have.
+ * The store's `permissions` set is flattened across every scope, which is
+ * unsuitable for organization navigation or controls: a grant held in org A
+ * would enable the purchase button in org B, where the gateway then refuses
+ * the write.
  *
  * It answers false until the snapshot has loaded, which is the conservative
  * direction for a WRITE control: a button that appears a moment late is a much
@@ -228,12 +233,3 @@ export function orgPermissionOf(
   if (organizationId === null || organizationId === undefined) return false;
   return state.scopedPermissions[`org:${organizationId}`]?.has(name) ?? false;
 }
-
-export function useIsPlatformAdmin(): boolean {
-  return usePlatformRbacStore((s) => s.role === "admin");
-}
-
-// useIsPlatformManagerOrAdmin was removed with the manager role. With manager
-// retired the predicate was exactly useIsPlatformAdmin, and keeping the name
-// would have advertised a distinction the role model no longer makes. It had
-// no callers.

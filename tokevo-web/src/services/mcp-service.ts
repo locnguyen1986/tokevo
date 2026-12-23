@@ -76,7 +76,7 @@ export interface OrganizationMcpToken {
   application_id?: string;
 }
 
-export interface OrganizationMcpTokenList {
+interface OrganizationMcpTokenList {
   tokens: OrganizationMcpToken[];
   issuable_scopes: OrganizationMcpScope[];
   max_active: number;

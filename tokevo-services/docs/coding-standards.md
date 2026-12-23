@@ -45,7 +45,7 @@ What `make lint` enforces beyond `go vet`:
 
 | Check | Rule |
 |---|---|
-| `routemanifest` | Every core and gateway route registers through `contract.Registrar` |
+| `routemanifest` | Every core and gateway route registers through `contract.Registrar`, except the gateway's own three listed in the check |
 | `forbiddenheaderlint` | Handlers do not read raw identity headers |
 | `depguard` | The import rules below |
 | `billingclass` | Billing route classification |
@@ -54,7 +54,7 @@ What `make lint` enforces beyond `go vet`:
 `services/tools/depguard/main.go` is the only list of import rules:
 
 - `contract` imports no service. In every service the domain imports no outer layer.
-- In core, gateway and handler packages do not import each other. Handlers do not import `infra/auth` (use `contract.TokenValidator`) or the delegation verifier, except `handlers/middleware/accept_gateway_jwt.go` and `handlers/auth/`.
+- In core, gateway and handler packages do not import each other. Handlers do not import `infra/auth` (read `contract.AuthorizedRequest`) or the delegation verifier, except `handlers/middleware/accept_gateway_jwt.go` and `handlers/auth/`.
 - In auth and billing, use cases do not import `http`, and storage and adapters do not import use cases.
 - In billing, only `stripegw` imports the Stripe SDK.
 

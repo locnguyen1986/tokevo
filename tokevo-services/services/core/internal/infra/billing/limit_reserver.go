@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/shopspring/decimal"
-
 	"tokevo/core/internal/domain/billingadmission"
 	"tokevo/core/internal/domain/usagelimits"
 	"tokevo/core/internal/domain/usagetracking"
@@ -124,28 +122,4 @@ func (r *LimitReserver) Cancel(ctx context.Context, groupID string) error {
 		return fmt.Errorf("cancel usage-limit reservation %s: %w", groupID, err)
 	}
 	return nil
-}
-
-// FinalizeEstimate discharges a reservation with the pre-flight estimate.
-//
-// It exists for the case C1 will need and the existing chat handler already
-// implements: the provider WAS reached but no usage row was written, so the
-// reservation must be finalized at the estimate rather than cancelled. Cancelling
-// there would give back capacity for work that actually happened.
-//
-// It is deliberately NOT part of the billingadmission.LimitReserver port. That
-// port exists for the compensation lattice, whose only two outcomes are "reserve"
-// and "release"; a finalize belongs to the settlement path, and AT-17 requires it
-// to happen inside the settle transaction alongside the resolution and the
-// token_usage row. Putting it on the admission port would invite a handler to
-// finalize outside that transaction.
-func (r *LimitReserver) FinalizeEstimate(ctx context.Context, groupID string, totalTokens int64, cost decimal.Decimal) error {
-	if r == nil || r.svc == nil || groupID == "" {
-		return nil
-	}
-	return r.svc.FinalizeReservationGroup(ctx, groupID, usagelimits.Amount{
-		Requests:    1,
-		TotalTokens: totalTokens,
-		CostUSD:     cost,
-	})
 }

@@ -10,7 +10,7 @@ import (
 )
 
 func handleEnvironmentReport(c *gin.Context, tokens *application.ServiceTokenService, policy *application.SignInPolicy) bool {
-	if _, ok := trimAuthPrefix(c.Request.URL.Path, "/internal/environment-report"); !ok {
+	if _, ok := trimInternalPrefix(c.Request.URL.Path, "/internal/environment-report"); !ok {
 		return false
 	}
 	if _, ok := requireServiceToken(c, tokens, signInSettingsAudience); !ok {

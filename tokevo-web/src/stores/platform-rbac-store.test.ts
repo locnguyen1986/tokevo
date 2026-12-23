@@ -123,6 +123,15 @@ describe("usePlatformRbacStore.loadPlatformAccess", () => {
     expect(state.lastError).toBe("boom");
   });
 
+  it("asks again after a failed read instead of caching the empty answer", async () => {
+    myPermissions.mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce(snapshot("admin", ["org.admin"]));
+
+    await usePlatformRbacStore.getState().loadPlatformAccess();
+    await usePlatformRbacStore.getState().loadPlatformAccess();
+
+    expect(usePlatformRbacStore.getState()).toMatchObject({ role: "admin", lastError: null });
+  });
+
   it("caches within the TTL: a second non-forced call does not refetch", async () => {
     myPermissions.mockResolvedValue(snapshot("member", []));
 
@@ -263,6 +272,17 @@ describe("permission request lifecycle", () => {
     await Promise.all([first, second]);
     expect(myPermissions).toHaveBeenCalledTimes(1);
     expect(orgPermissionOf(usePlatformRbacStore.getState(), "org.admin", 1)).toBe(true);
+  });
+  it("revalidates after a running read, and keeps the permissions when it cannot", async () => {
+    myPermissions.mockResolvedValueOnce(snapshot("admin", ["org.admin"])).mockResolvedValueOnce(snapshot("member", ["org.view"]));
+    const running = usePlatformRbacStore.getState().loadPlatformAccess();
+    await usePlatformRbacStore.getState().revalidate();
+    await running;
+    expect(usePlatformRbacStore.getState().role).toBe("member");
+    myPermissions.mockRejectedValueOnce(new Error("offline"));
+    await usePlatformRbacStore.getState().revalidate();
+    expect(usePlatformRbacStore.getState()).toMatchObject({ role: "member", lastCheckedAt: null, lastError: null });
+    expect(orgPermissionOf(usePlatformRbacStore.getState(), "org.view", 1)).toBe(true);
   });
   it("discards an old identity's late snapshot after reset", async () => {
     let resolve!: (value: ReturnType<typeof snapshot>) => void;

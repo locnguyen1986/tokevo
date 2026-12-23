@@ -299,10 +299,21 @@ func (h *UsageHandler) resolveTeamScope(c *gin.Context) (tokenusage.AnalyticsSco
 
 // --- Query parsing ----------------------------------------------------------
 
-// parseAnalyticsQuery resolves the surface's scope and layers the request's
+// parseAnalyticsQuery is parseScopedQuery for reads of recorded usage, which
+// have no client dimension: the client filter belongs to sessions (Insights).
+func (h *UsageHandler) parseAnalyticsQuery(c *gin.Context, s analyticsSurface) (tokenusage.AnalyticsQuery, bool) {
+	q, ok := h.parseScopedQuery(c, s)
+	if ok && q.Scope.Client != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "filter client is available for sessions only; usage analytics cannot be narrowed to one client"})
+		return tokenusage.AnalyticsQuery{}, false
+	}
+	return q, ok
+}
+
+// parseScopedQuery resolves the surface's scope and layers the request's
 // filters onto it. A filter the surface does not honour is a 400 rather than
 // silently ignored: an ignored filter reports the wrong number as the answer.
-func (h *UsageHandler) parseAnalyticsQuery(c *gin.Context, s analyticsSurface) (tokenusage.AnalyticsQuery, bool) {
+func (h *UsageHandler) parseScopedQuery(c *gin.Context, s analyticsSurface) (tokenusage.AnalyticsQuery, bool) {
 	scope, ok := s.resolve(c)
 	if !ok {
 		return tokenusage.AnalyticsQuery{}, false
@@ -415,8 +426,12 @@ func (h *UsageHandler) parseAnalyticsQuery(c *gin.Context, s analyticsSurface) (
 // 400: silently answering a default window for `?start_date=garbage` reports
 // the wrong period as if it were the one asked for (R3).
 func parseAnalyticsWindow(c *gin.Context) (time.Time, time.Time, bool) {
+	return parseWindow(c, 7)
+}
+
+func parseWindow(c *gin.Context, defaultDays int) (time.Time, time.Time, bool) {
 	now := time.Now()
-	startDate, endDate := now.AddDate(0, 0, -7), now
+	startDate, endDate := now.AddDate(0, 0, -defaultDays), now
 	if raw := strings.TrimSpace(c.Query("start_date")); raw != "" {
 		parsed, _, err := parseDateTime(raw)
 		if err != nil {
@@ -921,16 +936,11 @@ type myTeamDTO struct {
 // forms (the web dialog, `tokevo auth`) let a caller pick which organization
 // will PAY for a key, and the team they may attribute it to has to come from
 // that organization — not from whichever one they last switched to in the
-// browser. Before this, the picker could only ever see the active org, so the
-// web form hid the team selector outright whenever the chosen payer was a
-// different organization and told the user to go and switch first.
+// browser.
 //
 // currentStatusOrg is reused rather than reimplemented: it refuses a
 // nomination the caller is not a member of with 403, and it membership-checks
-// the UNNOMINATED active org too — the token's organization_id survives
-// removal from the org (PB-8), so it is not proof of anything on its own. That
-// check is new here, and it is the reason this is not a pure addition: a
-// former member holding a stale roster row used to see that org's teams.
+// the UNNOMINATED active org too.
 func (h *UsageHandler) GetMyTeams(c *gin.Context) {
 	callerID := callerUserID(c)
 	if callerID == 0 {

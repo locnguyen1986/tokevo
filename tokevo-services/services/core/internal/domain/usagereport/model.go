@@ -101,6 +101,13 @@ func (m Month) End() time.Time { return m.Start().AddDate(0, 1, 0) }
 // Days is the number of days in the month.
 func (m Month) Days() int { return int(m.End().Sub(m.Start()).Hours() / 24) }
 
+// elapsedDays is how much of the month at has reached, in days: all of it once
+// the month is over, and at least one day so the first hours of a month do not
+// extrapolate a handful of requests.
+func (m Month) elapsedDays(at time.Time) float64 {
+	return min(max(at.Sub(m.Start()).Hours()/24, 1), float64(m.Days()))
+}
+
 // Previous is the month before.
 func (m Month) Previous() Month { return MonthOf(m.Start().AddDate(0, -1, 0)) }
 

@@ -105,7 +105,7 @@ func (s *Service) CreateSetupIntent(ctx context.Context, subjectID, clientOpKey,
 			Provider: string(provider.Name()), Replayed: true}, nil
 	}
 	// An UNBOUND claim: the first attempt, or a retry after an ambiguous one
-	// (MP-10, plan §5.5). After the attempt bound, outside the provider's
+	// (MP-10). After the attempt bound, outside the provider's
 	// documented window, the claim is CLOSED rather than parked — a setup is a
 	// browser interaction with a fresh client key each time, so there is nothing
 	// to recover and the client is told to start a new one.
@@ -173,14 +173,14 @@ func (s *Service) CreateSetupIntent(ctx context.Context, subjectID, clientOpKey,
 }
 
 // setupLookup is the optional adapter surface for a provider that can list a
-// customer's setups (consents) and recognise ours by the operation tag it wrote
-// (plan §5.5). A provider without it re-presents the persisted body.
+// customer's setups (consents) and recognise ours by the operation tag it wrote.
+// A provider without it re-presents the persisted body.
 type setupLookup interface {
 	LookupSetup(ctx context.Context, customerID, idempotencyKey string) (billing.SetupIntent, bool, error)
 }
 
 // ListPaymentMethods answers from the providers, reconciling the projection on
-// the way — PER (provider, customer) (plan §5.8). A wallet with no customer at
+// the way — PER (provider, customer). A wallet with no customer at
 // any provider has no cards and asks nobody.
 //
 // Each configured provider that holds a customer for the wallet is asked in
@@ -398,7 +398,7 @@ func (s *Service) DetachPaymentMethod(ctx context.Context, subjectID, paymentMet
 const providerDetachTimeout = 10 * time.Second
 
 // providerCustomerReader is the per-provider customer binding read
-// (`wallet_provider_customers`, plan §6). Discovered on the concrete store; a
+// (`wallet_provider_customers`). Discovered on the concrete store; a
 // store that predates the table answers from the wallet's Stripe mirror column.
 type providerCustomerReader interface {
 	ReadProviderCustomers(ctx context.Context, subjectID string) (map[billing.ProviderName]string, error)
@@ -537,7 +537,7 @@ func (s *Service) handlePaymentMethodEvent(
 // CustomerID and the affected consents are resolved through the provider — the
 // customer is first resolved to OUR wallet through the binding we wrote, each
 // consent is re-read, and only one the authoritative read reports gone is
-// marked; the event's own claim is never enough (plan §5.3).
+// marked; the event's own claim is never enough.
 func (s *Service) handlePaymentMethodDetach(
 	ctx context.Context, provider billing.PaymentProvider, ev billing.PaymentEvent, class billing.EventClassification,
 ) error {
@@ -607,7 +607,7 @@ func (s *Service) handlePaymentMethodDetach(
 }
 
 // detachedMethodResolver is the optional adapter surface for a provider whose
-// detach event names an id this service does not store (plan §5.3).
+// detach event names an id this service does not store.
 type detachedMethodResolver interface {
 	// ChargeableHandlesForDetachedMethod lists the chargeable handles (consents)
 	// of a customer that are backed by the named provider payment method.

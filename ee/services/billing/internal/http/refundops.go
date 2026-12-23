@@ -13,7 +13,7 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// The audited admin refund verb (plan §5 row B4b).
+// The audited admin refund verb.
 //
 // This file is the one place the ops surface learns about the refund saga, on the
 // same seam ops.go draws for the reconciler: the HANDLER knows how to read a

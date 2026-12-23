@@ -97,7 +97,7 @@ export interface HomeAction {
   label: string;
 }
 
-export interface NeedsYouInput {
+interface NeedsYouInput {
   meters: HomeMeter[];
   /** The organization's wallet, when the caller may see billing and billing is enforced. */
   wallet?: { available: string | number; burnPerDay: number } | null;
@@ -164,7 +164,7 @@ export function homeNotice(actions: HomeAction[]): HomeAction | null {
   return actions.find((a) => a.severity !== "info") ?? null;
 }
 
-export interface SetupStep {
+interface SetupStep {
   key: string;
   title: string;
   detail: string;
@@ -172,7 +172,7 @@ export interface SetupStep {
   to: HomeRoute;
 }
 
-export interface SetupFacts {
+interface SetupFacts {
   /** Requests the caller made in the last 30 days; null while unknown. */
   requests: number | null;
   /** Coding sessions seen in the last 90 days; null while unknown. */

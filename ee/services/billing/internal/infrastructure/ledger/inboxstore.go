@@ -276,7 +276,28 @@ func truncateError(s string) string {
 	if len(s) <= max {
 		return s
 	}
-	return s[:max] + "…(truncated)"
+	// Cut on a character boundary: PostgreSQL refuses invalid UTF-8, and the write
+	// that records the failure would then fail too.
+	return strings.ToValidUTF8(s[:max], "") + "…(truncated)"
+}
+
+// InboxBacklog counts the events received at or before `cutoff` that are not
+// processed, and names the oldest. Counted in SQL so a backlog longer than any
+// listing page is reported at its real size.
+func (s *Store) InboxBacklog(ctx context.Context, cutoff time.Time) (int, time.Time, error) {
+	var (
+		n      int
+		oldest *time.Time
+	)
+	if err := s.pool.QueryRow(ctx, `
+SELECT count(*), min(received_at) FROM payment_events
+WHERE state <> 'processed' AND received_at <= $1`, cutoff).Scan(&n, &oldest); err != nil {
+		return 0, time.Time{}, billing.ErrInternal("count the inbox backlog", err)
+	}
+	if oldest == nil {
+		return n, time.Time{}, nil
+	}
+	return n, *oldest, nil
 }
 
 // ListInboxEvents backs the ops surface.
@@ -288,9 +309,10 @@ func truncateError(s string) string {
 // both would let one be forgotten.
 func (s *Store) ListInboxEvents(ctx context.Context, q billing.InboxQuery) ([]billing.PaymentEvent, error) {
 	limit := q.Limit
-	if limit <= 0 || limit > 500 {
+	if limit <= 0 {
 		limit = 100
 	}
+	limit = min(limit, 1000)
 	now := q.Now
 	if now.IsZero() {
 		now = s.now()

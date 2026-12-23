@@ -37,8 +37,8 @@ Run the checks for the area you changed:
 | Area | Command |
 |---|---|
 | Go services | `make -C tokevo-services fmt lint test` |
-| Customer web | `pnpm --filter @tokevo/web exec tsc -b && pnpm --filter @tokevo/web test` |
-| Admin console | `pnpm --filter @tokevo/admin exec tsc -b && pnpm --filter @tokevo/admin test` |
+| Customer web | `pnpm --filter @tokevo/web build && pnpm --filter @tokevo/web test` |
+| Admin console | `pnpm --filter @tokevo/admin build && pnpm --filter @tokevo/admin test` |
 | Rust CLI | `cargo fmt --manifest-path tokevo-cli/Cargo.toml --check` and `cargo clippy --manifest-path tokevo-cli/Cargo.toml --locked --all-targets -- -D warnings` and `cargo test --manifest-path tokevo-cli/Cargo.toml` |
 
 Format only the files you touched. Keep pull requests focused: one concern per PR, with tests

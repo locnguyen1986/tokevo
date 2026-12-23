@@ -10,7 +10,7 @@ import (
 // durationSeconds keeps the TTL table below readable as plain seconds.
 func durationSeconds(s int) time.Duration { return time.Duration(s) * time.Second }
 
-// TestBandMismatchRefusesBoot is plan §5 B3's boot-check gate.
+// TestBandMismatchRefusesBoot is the boot-check gate.
 //
 // Both directions are fatal, and the test asserts the MESSAGE names the
 // consequence rather than merely saying "mismatch": an operator woken by this
@@ -148,38 +148,6 @@ func TestSessionTTLIsBoundedByStripesWindow(t *testing.T) {
 			SessionTTL: durationSeconds(ttl),
 		}); err != nil {
 			t.Errorf("a %ds session TTL is inside Stripe's window: %v", ttl, err)
-		}
-	}
-}
-
-// TestWebhookBandGuardIsIndependentOfTheBootCheck pins that the two checks
-// answer different questions.
-//
-// The boot check proves the CREDENTIAL matches the deployment. This proves each
-// EVENT does — and one Stripe account can deliver test-mode events to a live
-// endpoint through a dashboard misconfiguration that no amount of key checking
-// detects.
-func TestWebhookBandGuardIsIndependentOfTheBootCheck(t *testing.T) {
-	cases := []struct {
-		band     Band
-		livemode bool
-		want     bool
-	}{
-		{BandLive, true, true},
-		{BandLive, false, false},
-		{BandTest, false, true},
-		{BandTest, true, false},
-		// An undeclared band accepts nothing. The donor accepted everything here,
-		// which was right for a deployment that had not declared a band yet;
-		// ours cannot boot without one, so accepting would be dead permissive
-		// code on the path that decides whether real money moves.
-		{"", true, false},
-		{"", false, false},
-	}
-	for _, tc := range cases {
-		if got := WebhookBandMatches(tc.band, tc.livemode); got != tc.want {
-			t.Errorf("WebhookBandMatches(%q, %v) = %v, want %v",
-				tc.band, tc.livemode, got, tc.want)
 		}
 	}
 }

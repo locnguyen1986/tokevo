@@ -60,14 +60,11 @@ import (
 )
 
 var RouteProvider = wire.NewSet(
-	// Gateway-side delegation: minter, JWKS, and the
-	// contract.DelegationForwarder handlers consume to forward
-	// outbound calls without reading raw bearer tokens (plan §5.4).
+	// The delegation key and the JWKS document published from it.
 	gwdelegation.ProviderSet,
 
 	// Handlers
 	authhandler.ProvideAuthHandler,
-	authhandler.NewHandler,
 	chathandler.NewChatHandler,
 	modelhandler.NewProviderHandler,
 	// Resolves a generation's model before traffic-guard.
@@ -78,7 +75,6 @@ var RouteProvider = wire.NewSet(
 	modelhandler.NewCatalogAdminHandler,
 	adminhandler.NewAdminUserHandler,
 	adminhandler.NewPersonHandler,
-	adminhandler.NewAdminGroupHandler,
 	adminhandler.NewAdminOrganizationHandler,
 	adminhandler.NewFeatureFlagHandler,
 	adminhandler.NewImpersonateHandler,
@@ -91,7 +87,7 @@ var RouteProvider = wire.NewSet(
 	wire.Bind(new(contract.OrgInviteDirectory), new(*infraauth.OrgInviteClient)),
 	// Bind the gateway-side TokenIssuer + RefreshTokenStore to the
 	// contract.ImpersonationTokenIssuer interface the handler depends
-	// on. Plan §4.6 / §6.2: the impersonation handler lives in the
+	// on. The impersonation handler lives in the
 	// core handler tree and may not import internal/gateway/auth or
 	// internal/infra/auth directly.
 	authhandler.NewImpersonationAdapter,
@@ -107,7 +103,7 @@ var RouteProvider = wire.NewSet(
 	usage.ProvideUsageHandler,
 	// Outcome reporting (Tokenomics value link).
 	outcomeshandler.NewHandler,
-	// The plan §4.6 generation read (C3a). It scopes on the signed billing-subject
+	// The generation read (C3a). It scopes on the signed billing-subject
 	// claim alone and takes no resolver.
 	generationhandler.NewHandler,
 	adminhandler.NewInviteHandler,
@@ -130,10 +126,6 @@ var RouteProvider = wire.NewSet(
 	mebootstrap.NewOrgFeaturesHandler,
 	internalkeyhandler.NewHandler,
 	otlpingesthandler.NewHandler,
-
-	// Per-org feature gates (middlewares.RequireOrgFeature) resolve through
-	// the organization service.
-	ProvideOrgFeatureSource,
 
 	// Utilities
 	ProvideUserEmailLookup,
@@ -175,7 +167,7 @@ var RouteProvider = wire.NewSet(
 	// The org Members list hides accounts auth has suspended.
 	wire.Bind(new(adminhandler.SuspendedAccounts), new(*infraauth.RBACAdminClient)),
 
-	// /v1/internal/* surface for gateway → core (plan §4.5).
+	// /v1/internal/* surface for gateway → core.
 	internalapihandler.NewHandler,
 	internalapihandler.NewRoute,
 
@@ -213,12 +205,6 @@ func ProvideOrgSSOHandler(client *infraauth.SSOClient, domains *orgdomain.Servic
 // one cached collector over the environment reports, sign-in state and probes.
 func ProvidePlatformStatusHandler(cfg *config.Config, db *gorm.DB, environment *adminconfig.Service, signIn signinsettings.Client) *platformstatushandler.Handler {
 	return platformstatushandler.NewHandler(infraplatformstatus.NewCollector(cfg, db, environment, signIn))
-}
-
-// ProvideOrgFeatureSource adapts the organization service to the middleware
-// feature-gate port (middlewares.RequireOrgFeature).
-func ProvideOrgFeatureSource(orgSvc *organization.Service) middlewares.OrgFeatureSource {
-	return orgSvc
 }
 
 // ProvideUserEmailLookup creates a UserEmailLookup function backed by the user service.

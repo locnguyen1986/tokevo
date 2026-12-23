@@ -189,6 +189,7 @@ func TestSearch_ProviderErrors(t *testing.T) {
 		status int
 	}{
 		{domain.KindInvalidRequest, 400}, {domain.KindRateLimited, 429}, {domain.KindUpstream, 502},
+		{domain.KindBillingUnavailable, 503},
 	}
 	for _, tc := range cases {
 		h := newHarness(t, domainmodel.ProviderDeepSeekSearch, nil)

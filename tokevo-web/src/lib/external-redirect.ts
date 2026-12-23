@@ -1,5 +1,6 @@
 /**
- * Loopback-redirect validation for CLI flows.
+ * Loopback-redirect validation for the CLI approval page, which wakes a waiting
+ * `tokevo auth` on this computer. No token is ever sent to such an address.
  *
  * Only plain-HTTP loopback origins with an explicit port qualify — the shape
  * a local CLI listener uses. Parsing with URL (instead of a regex) closes the
@@ -20,4 +21,11 @@ export function isAllowedExternalRedirect(value: string): boolean {
     url.username === "" &&
     url.password === ""
   );
+}
+
+/** A path of this application, safe to return to after sign-in. */
+export function isInternalPath(value: string | null | undefined): value is string {
+  return Boolean(value?.startsWith("/")) &&
+    !value!.startsWith("//") &&
+    !Array.from(value!).some((character) => character === "\\" || character.charCodeAt(0) <= 32);
 }

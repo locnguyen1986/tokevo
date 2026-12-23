@@ -48,9 +48,8 @@ func (f *userRepoFake) UpdateLastLogin(context.Context, uint) error { return nil
 
 // tokenIssuerFake records what an impersonation session was minted for.
 type tokenIssuerFake struct {
-	issuedFor     *contract.AppUser
-	impersonator  string
-	storedForUser uint
+	issuedFor    *contract.AppUser
+	impersonator string
 }
 
 func (f *tokenIssuerFake) IssueImpersonationAccessToken(u *contract.AppUser, _ []string, impersonatorID, _ string) (string, error) {
@@ -58,15 +57,7 @@ func (f *tokenIssuerFake) IssueImpersonationAccessToken(u *contract.AppUser, _ [
 	f.impersonator = impersonatorID
 	return "access-token", nil
 }
-func (f *tokenIssuerFake) IssueRefreshToken(*contract.AppUser) (string, error) {
-	return "refresh-token", nil
-}
-func (f *tokenIssuerFake) StoreRefreshToken(_ context.Context, userID uint, _ string, _ time.Time) error {
-	f.storedForUser = userID
-	return nil
-}
-func (f *tokenIssuerFake) AccessTTL() time.Duration  { return time.Hour }
-func (f *tokenIssuerFake) RefreshTTL() time.Duration { return 24 * time.Hour }
+func (f *tokenIssuerFake) AccessTTL() time.Duration { return time.Hour }
 
 // --- harness -------------------------------------------------------------
 
@@ -77,7 +68,7 @@ func newImpersonateHarness(t *testing.T, enabled bool, owner *uint) (*Impersonat
 	orgStore := newOrgStoreFake()
 	orgID := uint(7)
 	orgStore.orgs[orgID] = &organization.Organization{ID: orgID, Name: "Acme", OwnerID: owner}
-	orgSvc := organization.NewService(orgStore, nil)
+	orgSvc := organization.NewService(orgStore)
 
 	email := "owner@example.com"
 	userSvc := user.NewService(&userRepoFake{byID: map[uint]*user.User{
@@ -121,15 +112,17 @@ func TestImpersonateOrganizationOwnerMintsForTheRecordedOwner(t *testing.T) {
 	if issuer.impersonator != "1" {
 		t.Fatalf("impersonator recorded as %q, want the calling admin", issuer.impersonator)
 	}
-	if issuer.storedForUser != 42 {
-		t.Fatalf("refresh token stored for user %d, want 42", issuer.storedForUser)
-	}
 	var body map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 		t.Fatalf("bad JSON: %v", err)
 	}
 	if body["access_token"] != "access-token" {
 		t.Fatalf("response missing the minted access token: %s", w.Body.String())
+	}
+	// Nothing could redeem one, and a refreshed token would drop the
+	// impersonator's identity.
+	if _, ok := body["refresh_token"]; ok {
+		t.Fatalf("an impersonation session must not carry a refresh token: %s", w.Body.String())
 	}
 }
 

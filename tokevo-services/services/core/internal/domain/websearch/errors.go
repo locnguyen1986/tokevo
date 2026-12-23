@@ -22,6 +22,9 @@ const (
 	// KindUpstream is every other provider failure: unreachable, timed out,
 	// 5xx, or our credentials or balance refused. 502.
 	KindUpstream ErrorKind = "upstream_error"
+	// KindBillingUnavailable is a call billing could not record, so no provider
+	// was asked. 503.
+	KindBillingUnavailable ErrorKind = "billing_unavailable"
 )
 
 // Error is a provider call that did not produce an answer.

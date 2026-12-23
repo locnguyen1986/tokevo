@@ -58,28 +58,23 @@ func (h *pgInstall) providerActive(t *testing.T, id uint) bool {
 	return active
 }
 
-// TestInstallPreflightSeesWhatABootTimeWriterPublishedPostgres: the provider bootstrap, a boot-time writer,
-// re-activates the configured provider and so makes its unpriced offering
-// routable; the PRICE_SOURCE=offerings preflight runs after it, sees that
-// offering and refuses boot naming it. A preflight run before the writers
-// would have passed (nothing was routable yet).
-func TestInstallPreflightSeesWhatABootTimeWriterPublishedPostgres(t *testing.T) {
+// TestInstallLeavesAnExistingConfiguredProviderAlonePostgres: the environment
+// creates its provider once. An administrator disabled it, so boot neither
+// re-activates it nor reads its listing, and its unpriced offering stays
+// unroutable, which is what lets the PRICE_SOURCE=offerings preflight pass.
+func TestInstallLeavesAnExistingConfiguredProviderAlonePostgres(t *testing.T) {
 	resetPricingHooks(t)
 	t.Cleanup(func() { pricesource.Install(nil) })
 	srv, listings := remoteUpstream(t)
 	loadConfig(t, map[string]string{"PRICE_SOURCE": "offerings", "CATALOG_SYNC_MODE": "inbox", "REMOTE_LLM_PROVIDER_URL": srv.URL})
 	h := newPGInstall(t)
-	providerID, offering := bootCatalog(t, h)
+	providerID, _ := bootCatalog(t, h)
 
 	d := h.initializer(offeringprice.NewResolver(h.repos.Prices)).withOfferings(h)
 	d.InferenceProvider = inference.NewInferenceProvider(config.GetGlobal())
-	err := d.Install(context.Background())
-	require.Error(t, err)
-	require.Contains(t, err.Error(), offering, "the preflight judged the offering the bootstrap made routable")
-	require.Contains(t, err.Error(), pricesource.ProblemNoCost)
-	require.True(t, h.providerActive(t, providerID), "the writer ran first")
-	require.Positive(t, listings.Load(), "and synced its listing")
-	require.Equal(t, pricesource.Legacy, pricesource.Current().Mode(), "a refused boot installs nothing")
+	require.NoError(t, d.Install(context.Background()))
+	require.False(t, h.providerActive(t, providerID))
+	require.Zero(t, listings.Load())
 }
 
 // TestInstallRefusesAnInvalidPriceSourceBeforeAnyWriterPostgres: PRICE_SOURCE=offerings with legacy catalog sync is refused

@@ -64,8 +64,7 @@ type ServiceToken struct {
 	RevokedAt       *time.Time `json:"revoked_at,omitempty"`
 	LastUsedAt      *time.Time `json:"last_used_at,omitempty"`
 	TokenHash       string     `json:"-"`
-	// ApplicationID is the application the token was issued to (auth
-	// the schema); only such a token may act by delegation.
+	// ApplicationID is the application the token was issued to; only such a token may act by delegation.
 	ApplicationID string `json:"application_id,omitempty"`
 }
 

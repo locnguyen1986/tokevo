@@ -24,9 +24,9 @@ import { Choice, Pill } from "./capture-ui";
 // Where records land: the platform bucket (the default, quota-bound) or the
 // organization's own S3-compatible bucket. Saving an own bucket verifies it
 // on the server (put, head, delete of a probe object) and answers verified_at
-// or last_error. The secret is write-only: the form never shows it back, and
-// an empty secret field on a re-save keeps the stored one. The access key id
-// is answered masked, so it is typed again on every save.
+// or last_error. The secret is write-only and the access key id is
+// answered masked: the form shows neither, and an empty field on a re-save
+// keeps the stored value.
 
 type Kind = "platform" | "org";
 
@@ -51,8 +51,6 @@ export function DestinationCard({ overview, orgId, disabled, onChanged }: { over
   const platform = overview.platform_bucket;
   const canOwn = overview.cipher_available;
   const set = <K extends keyof CaptureDestinationInput>(k: K, v: CaptureDestinationInput[K]) => setForm((f) => ({ ...f, [k]: v }));
-  // The key id comes back masked, so every save re-enters it; the secret may
-  // be left empty on a re-save to keep the stored one.
   const needsSecret = !dest?.secret_set;
   // An existing destination keeps its stored key id and secret when the fields are left empty.
   const complete = Boolean(form.bucket.trim() && (form.access_key_id.trim() || dest?.access_key_id)) && (!needsSecret || Boolean(form.secret_access_key));

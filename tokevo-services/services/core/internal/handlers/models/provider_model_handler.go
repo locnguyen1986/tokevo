@@ -84,9 +84,10 @@ func (h *ProviderModelHandler) ListProviderModels(
 		if err != nil {
 			return nil, 0, platformerrors.AsError(ctx, platformerrors.LayerHandler, err, "failed to find provider")
 		}
-		if provider != nil {
-			filter.ProviderID = &provider.ID
+		if provider == nil {
+			return nil, 0, platformerrors.NewError(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeNotFound, "provider not found", nil, "279f91f7-cb26-4964-939f-782c0bc514d2")
 		}
+		filter.ProviderID = &provider.ID
 	}
 
 	total, err := h.providerModelService.Count(ctx, filter)

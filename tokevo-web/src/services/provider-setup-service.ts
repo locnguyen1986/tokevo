@@ -37,7 +37,7 @@ export interface ExistingProvider {
   metadata?: Record<string, string>;
 }
 
-export interface ModelChoice {
+interface ModelChoice {
   id: string;
   lines: PriceLine[];
 }
@@ -93,7 +93,7 @@ function knownLines(pricing: Pricing | undefined): PriceLine[] | null {
   return input === undefined || output === undefined || (input === 0 && output === 0) ? null : lines;
 }
 
-export async function listProviders(): Promise<ExistingProvider[]> {
+async function listProviders(): Promise<ExistingProvider[]> {
   return rows<ExistingProvider>(await get(PROVIDERS), "providers");
 }
 

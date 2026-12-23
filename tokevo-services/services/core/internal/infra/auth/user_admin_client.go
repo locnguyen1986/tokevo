@@ -17,31 +17,12 @@ import (
 //
 // POST {auth}/api/auth/internal/users/{id}/(deactivate|activate) (service token)
 func (c *RBACAdminClient) SetUserDisabled(ctx context.Context, userID uint, disabled bool) error {
-	if c == nil || c.authServiceURL == "" || c.authServiceToken == "" {
-		return fmt.Errorf("rbac admin client not configured (AUTH_SERVICE_URL / AUTH_SERVICE_TOKEN)")
-	}
 	action := "activate"
 	if disabled {
 		action = "deactivate"
 	}
-	endpoint := fmt.Sprintf("%s/api/auth/internal/users/%s/%s",
-		c.authServiceURL, strconv.FormatUint(uint64(userID), 10), action)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, nil)
-	if err != nil {
-		return fmt.Errorf("build set-user-disabled request: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+c.authServiceToken)
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("set-user-disabled request failed: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("set-user-disabled returned %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
-	}
-	return nil
+	return c.do(ctx, http.MethodPost,
+		"/api/auth/internal/users/"+strconv.FormatUint(uint64(userID), 10)+"/"+action, nil, nil, nil)
 }
 
 // DisabledUserIDs returns, of the given user ids, the subset currently

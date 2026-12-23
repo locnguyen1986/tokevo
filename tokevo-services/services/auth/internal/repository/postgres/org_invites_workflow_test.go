@@ -155,3 +155,52 @@ func TestDuplicatePendingOrgInvitationAndReinviteAfterConsumption(t *testing.T) 
 		t.Fatal("reinvite changed completed invitation history")
 	}
 }
+
+// Organization invitations share a table with platform access requests. The
+// platform calls must neither show nor change them.
+func TestPlatformInviteCallsLeaveOrgInvitationsAlone(t *testing.T) {
+	store := openTestStore(t)
+	orgID := seedOrg(t, store, "platform-isolation", false)
+	created, err := store.CreateOrgInvite(ctx(), invite.Invite{ID: "inv_isolated", Email: "isolated@example.invalid",
+		InviteToken: "isolated-token", OrganizationID: &orgID, RoleName: invite.RoleMember})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := store.ListInvites(ctx(), ""); err != nil || len(rows) != 0 {
+		t.Fatalf("platform list = %+v, %v", rows, err)
+	}
+	if _, err := store.FindInviteByID(ctx(), created.ID); !errors.Is(err, invite.ErrNotFound) {
+		t.Fatalf("platform read = %v", err)
+	}
+	if _, err := store.FindInviteByToken(ctx(), created.InviteToken); !errors.Is(err, invite.ErrInvalidToken) {
+		t.Fatalf("platform read by token = %v", err)
+	}
+	if _, err := store.MarkInviteUsed(ctx(), created.InviteToken); err == nil {
+		t.Fatal("platform use consumed an organization invitation")
+	}
+	if err := store.SoftDeleteInvite(ctx(), created.ID); err == nil {
+		t.Fatal("platform delete removed an organization invitation")
+	}
+	if got, err := store.FindOrgInviteByID(ctx(), orgID, created.ID); err != nil || got.Status != invite.StatusApproved {
+		t.Fatalf("organization invitation after the platform calls = %+v, %v", got, err)
+	}
+}
+
+func TestAnExpiredOrgInvitationCanBeReplaced(t *testing.T) {
+	store := openTestStore(t)
+	orgID := seedOrg(t, store, "expired-reinvite", false)
+	past, future := time.Now().Add(-time.Minute), time.Now().Add(time.Hour)
+	row := invite.Invite{ID: "inv_expired", Email: "again@example.invalid", InviteToken: "expired-token",
+		OrganizationID: &orgID, RoleName: invite.RoleMember, ExpiresAt: &past}
+	if _, err := store.CreateOrgInvite(ctx(), row); err != nil {
+		t.Fatal(err)
+	}
+	row.ID, row.InviteToken, row.ExpiresAt = "inv_fresh", "fresh-token", &future
+	if _, err := store.CreateOrgInvite(ctx(), row); err != nil {
+		t.Fatalf("invite again after expiry: %v", err)
+	}
+	row.ID, row.InviteToken = "inv_third", "third-token"
+	if _, err := store.CreateOrgInvite(ctx(), row); !errors.Is(err, invite.ErrAlreadyExists) {
+		t.Fatalf("a live invitation was replaced: %v", err)
+	}
+}

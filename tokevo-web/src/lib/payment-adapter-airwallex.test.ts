@@ -259,7 +259,7 @@ describe("airwallex adapter", () => {
     const { sdk } = sdkWith([], payments);
     const launch = { intent_id: "int_1", client_secret: "s" };
     const urls = { successUrl: "http://x/s", cancelUrl: "http://x/c" };
-    // Nothing configured: Airwallex's default origins are empty (plan §10 Q3), so
+    // Nothing configured: Airwallex's default origins are empty, so
     // a handed-back URL is REFUSED and nothing navigates.
     const refusedNavigate = vi.fn();
     const closed = createAirwallexPaymentAdapter(sdk, refusedNavigate);

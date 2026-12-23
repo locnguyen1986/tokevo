@@ -64,7 +64,7 @@ func TestADisputeOnAPartiallySpentGrantRevokesThenCreatesDebt(t *testing.T) {
 	assertAmount(t, "outstanding debt", w.OutstandingDebt, "30")
 	assertAmount(t, "ledger balance", w.LedgerBalance, "-30")
 	if !w.Frozen() {
-		t.Error("a dispute must freeze the wallet (plan §4.7)")
+		t.Error("a dispute must freeze the wallet")
 	}
 	if got := h.countEffects(t, "reversal", "du_b4a1"); got != 1 {
 		t.Errorf("reversal effects = %d, want exactly 1", got)

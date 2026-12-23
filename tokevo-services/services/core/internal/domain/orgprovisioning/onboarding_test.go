@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"tokevo/contract/billingcontract"
 	"tokevo/core/internal/domain/organization"
 )
 
@@ -13,7 +14,7 @@ func TestActiveBootstrapWaitsForEveryAuthMembership(t *testing.T) {
 		{Organization: organization.Organization{ID: 21}, Role: organization.RoleMember},
 		{Organization: organization.Organization{ID: 55, IsPersonal: true, OwnerID: &owner}, Role: organization.RoleAdmin},
 	}}}
-	requester := &fakeRequester{byUser: map[uint]Intent{7: {ID: "one", State: StateActive, OrganizationID: 55, Memberships: []OnboardingMembership{{ID: 55, Role: "owner", IsPersonal: true}}}}}
+	requester := &fakeRequester{byUser: map[uint]Intent{7: {ID: "one", State: billingcontract.ProvisioningActive, OrganizationID: 55, Memberships: []OnboardingMembership{{ID: 55, Role: "owner", IsPersonal: true}}}}}
 	svc := NewBootstrapService(true, lister, requester, testLogger())
 	status, err := svc.EnsurePersonalOrg(context.Background(), 7)
 	if err != nil || status.State != PersonalOrgPending {
@@ -34,7 +35,7 @@ func TestDriverDoesNotMintForAnIneligibleExistingIntent(t *testing.T) {
 	orgs := newFakeProvisioner()
 	driver := newTestDriver(intents, orgs, &fakeSyncProbe{}, nil)
 	_, _ = driver.RunOnce(context.Background())
-	if orgs.creates != 0 || intents.state("intent-1") != StateRequested {
+	if orgs.creates != 0 || intents.state("intent-1") != billingcontract.ProvisioningRequested {
 		t.Fatal("ineligible owner acquired a tenant")
 	}
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   ChevronDown,
@@ -31,9 +31,10 @@ import {
   DropDrawerItem,
   DropDrawerTrigger,
 } from "@interfaces/ui/dropdrawer";
+import { fetchAllPages } from "@/lib/fetch-all-pages";
 import { modelCatalogService } from "@/services/admin-service";
 
-// Edit tab type removed - now using single scrollable form
+const PAGE_SIZE = 20;
 
 // Instruct types from platform
 const INSTRUCT_TYPES = [
@@ -113,7 +114,6 @@ interface CatalogFormData {
   model_display_name: string;
   description: string;
   family: string;
-  status: string;
   is_moderated: boolean;
   experimental: boolean;
   requires_feature_flag: string;
@@ -148,7 +148,6 @@ const defaultFormData: CatalogFormData = {
   model_display_name: "",
   description: "",
   family: "",
-  status: "",
   is_moderated: false,
   experimental: false,
   requires_feature_flag: "",
@@ -199,16 +198,11 @@ export function CatalogsManagement() {
     supports_browser: false,
   });
 
-  const [pagination, setPagination] = useState({
-    page: 1,
-    limit: 20,
-    total: 0,
-  });
+  const [page, setPage] = useState(1);
 
   // Dialog states
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [catalogToEdit, setCatalogToEdit] = useState<ModelCatalog | null>(null);
-  // Removed tab state - now using single scrollable form
 
   // Form state
   const [formData, setFormData] = useState<CatalogFormData>(defaultFormData);
@@ -216,19 +210,16 @@ export function CatalogsManagement() {
 
   useEffect(() => {
     loadCatalogs();
-  }, [pagination.page, familyFilter, statusFilter, capabilityFilters]);
+  }, [familyFilter, statusFilter, capabilityFilters]);
+
+  const latestLoad = useRef(0);
 
   async function loadCatalogs() {
+    const request = ++latestLoad.current;
     try {
       setIsLoading(true);
       setError(null);
-      const params: Record<string, unknown> = {
-        // The API takes limit/offset (query.Pagination), not a page number — a
-        // `page` param is silently ignored, so every "Next page" refetched the
-        // first page while the label advanced.
-        offset: (pagination.page - 1) * pagination.limit,
-        limit: pagination.limit,
-      };
+      const params: Record<string, unknown> = {};
       if (familyFilter) {
         params.family = familyFilter;
       }
@@ -242,14 +233,19 @@ export function CatalogsManagement() {
         }
       });
 
-      const response = await modelCatalogService.listModelCatalogs(params);
-      setCatalogs(response.data || []);
-      setPagination((prev) => ({ ...prev, total: response.total || 0 }));
+      // Every row is read, not one page: the search below covers them all.
+      const rows = await fetchAllPages(
+        (offset, limit) => modelCatalogService.listModelCatalogs({ ...params, offset, limit }),
+        { limit: 500, maxPages: 40 },
+      );
+      if (request !== latestLoad.current) return;
+      setCatalogs(rows);
     } catch (err) {
+      if (request !== latestLoad.current) return;
       console.error("Failed to load catalogs:", err);
       setError("Failed to load model catalogs");
     } finally {
-      setIsLoading(false);
+      if (request === latestLoad.current) setIsLoading(false);
     }
   }
 
@@ -290,11 +286,14 @@ export function CatalogsManagement() {
         model_display_name: formData.model_display_name,
         description: formData.description,
         family: formData.family,
-        status: formData.status,
         is_moderated: formData.is_moderated,
         experimental: formData.experimental,
-        requires_feature_flag: formData.requires_feature_flag || null,
-        context_length: formData.context_length,
+        // "" removes the flag and 0 the context length; a field left out stays.
+        requires_feature_flag:
+          formData.requires_feature_flag.trim() === (catalogToEdit.requires_feature_flag ?? "")
+            ? undefined
+            : formData.requires_feature_flag.trim(),
+        context_length: formData.context_length ?? (catalogToEdit.context_length ? 0 : undefined),
         tags: formData.tags ? formData.tags.split(",").map((t) => t.trim()).filter(Boolean) : [],
         notes: formData.notes,
         supports_images: formData.supports_images,
@@ -356,11 +355,10 @@ export function CatalogsManagement() {
       model_display_name: catalog.model_display_name || "",
       description: catalog.description || "",
       family: catalog.family || "",
-      status: catalog.status || "",
       is_moderated: catalog.is_moderated || false,
       experimental: catalog.experimental || false,
       requires_feature_flag: catalog.requires_feature_flag || "",
-      context_length: catalog.context_length,
+      context_length: catalog.context_length || undefined,
       tags: catalog.tags?.join(", ") || "",
       notes: catalog.notes || "",
       supports_images: catalog.supports_images || false,
@@ -425,7 +423,9 @@ export function CatalogsManagement() {
       c.public_id?.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  const totalPages = Math.ceil(pagination.total / pagination.limit);
+  const totalPages = Math.ceil(filteredCatalogs.length / PAGE_SIZE);
+  const currentPage = Math.min(page, Math.max(totalPages, 1));
+  const visibleCatalogs = filteredCatalogs.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
   const hasCapabilityFilters = Object.values(capabilityFilters).some(Boolean);
 
   if (isLoading && catalogs.length === 0) {
@@ -490,7 +490,10 @@ export function CatalogsManagement() {
             <Input
               placeholder="Search catalogs..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
               className="pl-9"
             />
           </div>
@@ -499,7 +502,7 @@ export function CatalogsManagement() {
             value={familyFilter}
             onChange={(e) => {
               setFamilyFilter(e.target.value);
-              setPagination((prev) => ({ ...prev, page: 1 }));
+              setPage(1);
             }}
             className="flex h-10 rounded-md border border-input bg-background px-3 py-2 text-sm"
           >
@@ -517,7 +520,7 @@ export function CatalogsManagement() {
               size="sm"
               onClick={() => {
                 setStatusFilter("all");
-                setPagination((prev) => ({ ...prev, page: 1 }));
+                setPage(1);
               }}
             >
               All
@@ -527,7 +530,7 @@ export function CatalogsManagement() {
               size="sm"
               onClick={() => {
                 setStatusFilter("active");
-                setPagination((prev) => ({ ...prev, page: 1 }));
+                setPage(1);
               }}
             >
               Active
@@ -537,7 +540,7 @@ export function CatalogsManagement() {
               size="sm"
               onClick={() => {
                 setStatusFilter("inactive");
-                setPagination((prev) => ({ ...prev, page: 1 }));
+                setPage(1);
               }}
             >
               Inactive
@@ -577,7 +580,7 @@ export function CatalogsManagement() {
                 supports_tools: nextSet.has("supports_tools"),
                 supports_browser: nextSet.has("supports_browser"),
               });
-              setPagination((prev) => ({ ...prev, page: 1 }));
+              setPage(1);
             }}
             variant="segmented"
             size="sm"
@@ -611,7 +614,7 @@ export function CatalogsManagement() {
                   supports_tools: false,
                   supports_browser: false,
                 });
-                setPagination((prev) => ({ ...prev, page: 1 }));
+                setPage(1);
               }}
             >
               Clear
@@ -621,10 +624,10 @@ export function CatalogsManagement() {
       </div>
 
       <div className="text-sm text-muted-foreground">
-        Showing {filteredCatalogs.length} of {pagination.total} catalogs
+        Showing {visibleCatalogs.length} of {filteredCatalogs.length} catalogs
       </div>
 
-      {/* Catalogs RiListUnordered */}
+      {/* Catalog list */}
       <div className="space-y-3">
         {filteredCatalogs.length === 0 ? (
           <div className="text-center py-12 text-muted-foreground border rounded-lg">
@@ -633,7 +636,7 @@ export function CatalogsManagement() {
               : "No catalogs found"}
           </div>
         ) : (
-          filteredCatalogs.map((catalog) => (
+          visibleCatalogs.map((catalog) => (
             <div
               key={catalog.id}
               className="bg-card rounded-lg border overflow-hidden"
@@ -721,7 +724,11 @@ export function CatalogsManagement() {
                 <div className="ml-4">
                   <DropDrawer>
                     <DropDrawerTrigger asChild>
-                      <Button variant="ghost" size="sm">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Actions for ${catalog.model_display_name || catalog.public_id}`}
+                      >
                         <MoreHorizontal className="w-4 h-4" />
                       </Button>
                     </DropDrawerTrigger>
@@ -826,14 +833,14 @@ export function CatalogsManagement() {
       {totalPages > 1 && (
         <div className="flex items-center justify-between">
           <div className="text-sm text-muted-foreground">
-            Page {pagination.page} of {totalPages}
+            Page {currentPage} of {totalPages}
           </div>
           <div className="flex gap-2">
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setPagination((prev) => ({ ...prev, page: prev.page - 1 }))}
-              disabled={pagination.page <= 1}
+              onClick={() => setPage(currentPage - 1)}
+              disabled={currentPage <= 1}
             >
               <ChevronLeft className="w-4 h-4 mr-1" />
               Previous
@@ -841,8 +848,8 @@ export function CatalogsManagement() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setPagination((prev) => ({ ...prev, page: prev.page + 1 }))}
-              disabled={pagination.page >= totalPages}
+              onClick={() => setPage(currentPage + 1)}
+              disabled={currentPage >= totalPages}
             >
               Next
               <ChevronRight className="w-4 h-4 ml-1" />
@@ -909,7 +916,7 @@ export function CatalogsManagement() {
                   <Input
                     value={formData.family}
                     onChange={(e) => setFormData({ ...formData, family: e.target.value })}
-                    placeholder="jan"
+                    placeholder="e.g., claude"
                   />
                 </div>
 
@@ -924,35 +931,26 @@ export function CatalogsManagement() {
                     <span className="text-sm font-medium">Experimental Model</span>
                   </label>
                   <div className="grid gap-2">
-                    <label className="text-sm font-medium">Required Feature Flag</label>
+                    <label htmlFor="catalog_flag" className="text-sm font-medium">Required Feature Flag</label>
                     <Input
+                      id="catalog_flag"
                       value={formData.requires_feature_flag}
                       onChange={(e) =>
                         setFormData({ ...formData, requires_feature_flag: e.target.value })
                       }
-                      placeholder="None (Public)"
+                      placeholder="None"
                     />
+                    <p className="text-xs text-muted-foreground">
+                      Checked only when a client reads this model from the public catalog, not for the model list or
+                      requests.
+                    </p>
                   </div>
                 </div>
 
                 <div className="grid gap-2">
-                  <label className="text-sm font-medium">Status</label>
-                  <select
-                    value={formData.status}
-                    onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  >
-                    <option value="">Select status</option>
-                    <option value="filled">Filled</option>
-                    <option value="updated">Updated</option>
-                    <option value="pending">Pending</option>
-                    <option value="deprecated">Deprecated</option>
-                  </select>
-                </div>
-
-                <div className="grid gap-2">
-                  <label className="text-sm font-medium">Context Length (tokens)</label>
+                  <label htmlFor="catalog_context" className="text-sm font-medium">Context Length (tokens)</label>
                   <Input
+                    id="catalog_context"
                     type="number"
                     value={formData.context_length ?? ""}
                     onChange={(e) =>

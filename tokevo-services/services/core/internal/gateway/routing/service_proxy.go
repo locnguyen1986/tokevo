@@ -17,8 +17,7 @@ import (
 
 // ServiceProxy forwards gateway traffic to a downstream service that
 // still validates the caller's original Authorization header itself.
-// It is used for the auth boundary; core uses
-// HTTPDispatcher because it requires a gateway-minted delegation JWT.
+// It is used for the auth boundary.
 type ServiceProxy struct {
 	upstream       *url.URL
 	proxy          *httputil.ReverseProxy

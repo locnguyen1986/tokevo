@@ -2,10 +2,9 @@ import { defineConfig } from "vitest/config";
 import path from "node:path";
 
 // Standalone Vitest config, mirroring tokevo-web's, and kept separate from
-// vite.config.ts so the build pipeline is untouched. The current unit tests are
-// pure-logic and DOM-free, so the default `node` environment is sufficient —
-// add `environment: "jsdom"` + @testing-library/react when component render
-// tests are introduced.
+// vite.config.ts so the build pipeline is untouched. The default environment is
+// `node`; a suite that renders components starts with
+// `// @vitest-environment jsdom`.
 export default defineConfig({
   resolve: {
     alias: {

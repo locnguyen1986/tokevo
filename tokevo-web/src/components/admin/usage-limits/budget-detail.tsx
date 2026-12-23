@@ -29,7 +29,7 @@ import {
   targetLabels,
 } from "./shared";
 
-// One budget (mockup 03): current-period stats, spend by member and by model,
+// One budget: current-period stats, spend by member and by model,
 // and the alert log with every delivery attempt.
 
 function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
@@ -43,7 +43,7 @@ function Stat({ label, value, note }: { label: string; value: string; note?: str
 }
 
 const statusTone: Record<string, string> = {
-  sent: "bg-emerald-100 text-emerald-800",
+  sent: "bg-success/10 text-success",
   failed: "bg-destructive/10 text-destructive",
   skipped: "bg-muted text-muted-foreground",
 };
@@ -65,11 +65,11 @@ export function BudgetDetailPage({ policyId }: { policyId: number }) {
     if (!service) return;
     let cancelled = false;
     Promise.all([
-      service.getWorkspace!(),
-      service.getEvents!(policyId),
-      service.getBreakdown!(policyId),
+      service.getWorkspace(),
+      service.getEvents(policyId),
+      service.getBreakdown(policyId),
       // The log is an addition: an older server without it still shows the page.
-      service.getAdjustments ? service.getAdjustments(policyId).catch(() => []) : Promise.resolve([]),
+      service.getAdjustments(policyId).catch(() => []),
     ])
       .then(([ws, ev, bd, adj]) => {
         if (cancelled) return;

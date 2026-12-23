@@ -13,7 +13,7 @@ import (
 // RS256 tokens are validated by KeycloakValidator (external IdP).
 // HS256 tokens are validated by JWTValidator (self-signed).
 // EdDSA tokens are validated by DelegationValidator (gateway-minted
-// delegated tokens, plan §5.4) — required for /v1/responses → /v1/mcp
+// delegated tokens) — required for /v1/responses → /v1/mcp
 // tool dispatch and any other inbound delegated-token target on this
 // binary.
 type CompositeValidator struct {

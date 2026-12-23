@@ -264,7 +264,14 @@ func TestApplicationAccessHTTP(t *testing.T) {
 	if last["complete"] != true || last["watermark"] != page["watermark"] || last["application_id"] != "example-app" {
 		t.Fatalf("last page: %v", last)
 	}
-	feed := decode(call("GET", "/auth/directory/v1/events", directory, nil, ""), 200)
+	// Another test's open transaction can hold these events back for a moment.
+	var feed map[string]any
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		feed = decode(call("GET", "/auth/directory/v1/events", directory, nil, ""), 200)
+		if len(feed["events"].([]any)) > 0 || time.Now().After(deadline) {
+			break
+		}
+	}
 	cursor := feed["cursor"].(string)
 	if len(feed["events"].([]any)) == 0 || feed["application_id"] != "example-app" {
 		t.Fatalf("feed: %v", feed)

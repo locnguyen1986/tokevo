@@ -2,7 +2,6 @@ package billingroute
 
 import (
 	"fmt"
-	"sort"
 )
 
 // ProviderReachingImport is the import path that makes a handler package a
@@ -64,14 +63,9 @@ type PackageDeclaration struct {
 // var so callers cannot mutate it, and so the returned slices cannot be
 // aliased into shared state.
 //
-// Every entry below is a decision about money. The plan's §10 table has five
-// rows; this has more, because §10 lists the producers the plan knew about and
-// the discovery rule found one it did not:
-//
-//   - handlers/models reaches a provider for catalog probes (preview/sync),
-//     which is a platform-admin operation rather than a customer generation.
-//
-// Finding those is the gate working as intended.
+// Every entry below is a decision about money. handlers/models is
+// here because it reaches a provider for catalog probes (preview/sync), which is
+// a platform-admin operation rather than a customer generation.
 func Declarations() []PackageDeclaration {
 	return []PackageDeclaration{
 		{
@@ -91,7 +85,7 @@ func Declarations() []PackageDeclaration {
 				Charging:        ChargePerSettlementResolution,
 				UsageKey:        UsageKeyExecutionID,
 				CrashSettlement: CrashFencedFinalizer,
-				Rationale: "Plan §10 row 1. Reaches the provider, records usage, and its " +
+				Rationale: "Reaches the provider, records usage, and its " +
 					"passthrough branch returns before the usage-limit guard today — which is " +
 					"one of the two gaps AT-41 exists to close.",
 			}},
@@ -114,7 +108,7 @@ func Declarations() []PackageDeclaration {
 					Charging:        ChargePerSettlementResolution,
 					UsageKey:        UsageKeyExecutionID,
 					CrashSettlement: CrashFencedFinalizer,
-					Rationale:       "Plan §10 row 1.",
+					Rationale:       "A customer inference call.",
 				},
 				{
 					Producer:        ProducerMessagesCount,
@@ -155,7 +149,7 @@ func Declarations() []PackageDeclaration {
 					Charging:        ChargePerSettlementResolution,
 					UsageKey:        UsageKeyExecutionID,
 					CrashSettlement: CrashFencedFinalizer,
-					Rationale: "Plan §10 row 1. One forward, streaming or not; the " +
+					Rationale: "One forward, streaming or not; the " +
 						"settlement runs in the passthrough producer once the upstream answered.",
 				},
 				{
@@ -198,7 +192,7 @@ func Declarations() []PackageDeclaration {
 				Charging:        ChargePerSettlementResolution,
 				UsageKey:        UsageKeyExecutionID,
 				CrashSettlement: CrashFencedFinalizer,
-				Rationale: "Plan §10 row 1 shape: reaches the provider, records usage from " +
+				Rationale: "Reaches the provider, records usage from " +
 					"the answer's usage.input_tokens / output_tokens, and settles through " +
 					"the passthrough producer once the upstream answered. Jev prices input " +
 					"tokens only; the output class is a priced zero line, not a missing one.",
@@ -222,7 +216,7 @@ func Declarations() []PackageDeclaration {
 					Charging:        ChargePerSettlementResolution,
 					UsageKey:        UsageKeyExecutionID,
 					CrashSettlement: CrashFencedFinalizer,
-					Rationale: "Plan §10 row 1 lists image alongside the dialects. " +
+					Rationale: "An image is billed like the text dialects. " +
 						"ADR-0001 AZ-27 applies with force here: the cost is bounded by the " +
 						"image count, and the body goes out unchanged, so a count over the cap " +
 						"is refused 422 rather than clamped.",
@@ -379,7 +373,7 @@ func Declarations() []PackageDeclaration {
 			MutatingRoutesAreProducers: true,
 			Rationale: "Byte-for-byte provider forwarding. It mounts NO route: it is a " +
 				"branch inside the chat, messages and responses handlers, taken when the " +
-				"selected provider is flagged passthrough. §10 lists it as a producer, so it " +
+				"selected provider is flagged passthrough. It is still a producer, so it " +
 				"is classified as one even though there is no path to attach the row to.",
 			Producers: []Classification{{
 				Producer:        ProducerPassthrough,
@@ -414,15 +408,15 @@ func Declarations() []PackageDeclaration {
 					Charging:        ChargeNoneV1,
 					UsageKey:        UsageKeyOTLPRequestID,
 					CrashSettlement: CrashNotApplicable,
-					Rationale: "Plan §10 row 2: usage-only in v1. It keys on the exporter's " +
+					Rationale: "Usage-only. It keys on the exporter's " +
 						"deduplication value in its own namespace (A0 EX-4) precisely because " +
 						"Tokevo does not mint that value and cannot guarantee it against " +
 						"proxy traffic. Codex rows report zero cost explicitly and are kept " +
 						"that way — recomputing them would invent charges.",
 					FollowUp: "Charging OTLP usage requires an admission decision the exporter " +
 						"cannot participate in (the work is already done when the record " +
-						"arrives), so it stays usage-only until a design exists. Tracked as a " +
-						"plan §3 phase-2 item, not as an oversight.",
+						"arrives), so it stays usage-only until a design exists. This is a decision, not " +
+						"an oversight.",
 				},
 				{
 					Producer:        ProducerOTLPUserLogs,
@@ -535,12 +529,6 @@ func MustLookupProducer(p Producer) Classification {
 	return c
 }
 
-// ProducerOf returns the producer key for a route.
-func ProducerOf(method, path string) (Producer, bool) {
-	c, ok := Lookup(method, path)
-	return c.Producer, ok
-}
-
 // DeclarationFor returns the package declaration for an import-path suffix.
 func DeclarationFor(handlerPackage string) (PackageDeclaration, bool) {
 	for _, d := range Declarations() {
@@ -549,30 +537,6 @@ func DeclarationFor(handlerPackage string) (PackageDeclaration, bool) {
 		}
 	}
 	return PackageDeclaration{}, false
-}
-
-// DeclaredPackages returns every declared handler package, sorted.
-func DeclaredPackages() []string {
-	decls := Declarations()
-	out := make([]string, 0, len(decls))
-	for _, d := range decls {
-		out = append(out, d.HandlerPackage)
-	}
-	sort.Strings(out)
-	return out
-}
-
-// BillableProducers returns every producer that may debit a customer.
-func BillableProducers() []Classification {
-	var out []Classification
-	for _, d := range Declarations() {
-		for _, c := range d.Producers {
-			if c.Billable() {
-				out = append(out, c)
-			}
-		}
-	}
-	return out
 }
 
 // Validate checks the registry's internal consistency. It returns every
@@ -637,7 +601,7 @@ func Validate() []error {
 				add("%s/%s: unknown RouteKind %q", d.HandlerPackage, c.Producer, c.Kind)
 			}
 
-			// A billable producer is exactly the AT-18/§10 shape: it needs
+			// A billable producer is exactly the AT-18 shape: it needs
 			// admission, it keys usage on execution_id, and it settles through
 			// the fenced finalizer. Any other combination is a producer that
 			// charges money without one of the three things that makes the charge
@@ -689,8 +653,8 @@ func Validate() []error {
 		}
 	}
 
-	// §10 coverage, by name. The discovery rule cannot find OTLP (it reaches no
-	// provider) or passthrough (it mounts no route), so the plan's own list is
+	// Coverage, by name. The discovery rule cannot find OTLP (it reaches no
+	// provider) or passthrough (it mounts no route), so they are
 	// checked explicitly.
 	required := []Producer{
 		ProducerChatCompletions, ProducerMessages, ProducerResponses,
@@ -704,7 +668,7 @@ func Validate() []error {
 	}
 	for _, p := range required {
 		if !declared[p] {
-			add("plan §10 producer %q is not classified", p)
+			add("producer %q is not classified", p)
 		}
 	}
 

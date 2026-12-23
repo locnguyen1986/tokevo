@@ -519,7 +519,7 @@ describe("refusalFrom", () => {
 describe("checkoutRedirectTarget", () => {
   it("scopes the default allow-list to the provider that produced the URL", () => {
     // Stripe's default origin admits a Stripe URL, but never an Airwallex hand-back
-    // (Airwallex's defaults are empty pending plan §10 Q3 — fail closed).
+    // (Airwallex's defaults are empty — fail closed).
     expect(checkoutRedirectTarget("https://checkout.stripe.com/c/pay/cs_1", "", "stripe")).toBe(
       "https://checkout.stripe.com/c/pay/cs_1",
     );

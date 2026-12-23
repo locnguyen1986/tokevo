@@ -155,27 +155,16 @@ func TestDBSource_InactiveRowsAreSkipped(t *testing.T) {
 	}
 }
 
-// Every registered invalidator runs, so the DBSource cache and the offering
-// price resolver are both cleared by one price write.
-func TestAddCacheInvalidatorRunsEveryRegisteredFunction(t *testing.T) {
+// A second registration replaces the first.
+func TestSetCacheInvalidatorReplacesTheCallback(t *testing.T) {
 	t.Cleanup(func() { SetCacheInvalidator(nil) })
 	var first, second int
 	SetCacheInvalidator(func() { first++ })
-	AddCacheInvalidator(func() { second++ })
-	if OnPricingUpdated == nil {
-		t.Fatal("OnPricingUpdated is nil after two registrations")
-	}
+	OnPricingUpdated()
+	SetCacheInvalidator(func() { second++ })
 	OnPricingUpdated()
 	if first != 1 || second != 1 {
-		t.Fatalf("invalidators ran %d and %d times; want 1 and 1", first, second)
-	}
-
-	// SetCacheInvalidator keeps its meaning: it replaces what was registered.
-	var third int
-	SetCacheInvalidator(func() { third++ })
-	OnPricingUpdated()
-	if first != 1 || second != 1 || third != 1 {
-		t.Fatalf("after SetCacheInvalidator ran %d, %d, %d; want 1, 1, 1", first, second, third)
+		t.Fatalf("callbacks ran %d and %d times; want 1 and 1", first, second)
 	}
 }
 
@@ -186,9 +175,5 @@ func TestOnPricingUpdatedNilWithNothingRegistered(t *testing.T) {
 	SetCacheInvalidator(nil)
 	if OnPricingUpdated != nil {
 		t.Fatal("OnPricingUpdated is set with nothing registered")
-	}
-	AddCacheInvalidator(nil)
-	if OnPricingUpdated != nil {
-		t.Fatal("AddCacheInvalidator(nil) registered something")
 	}
 }

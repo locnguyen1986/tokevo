@@ -20,6 +20,11 @@ func TestNormalizeEmail(t *testing.T) {
 			t.Fatalf("got %v", err)
 		}
 	})
+	t.Run("rejects a display name", func(t *testing.T) {
+		if got, err := NormalizeEmail("Ann <ann@example.com>"); !errors.Is(err, ErrInvalidEmail) {
+			t.Fatalf("got %q, %v", got, err)
+		}
+	})
 	t.Run("rejects empty", func(t *testing.T) {
 		if _, err := NormalizeEmail("  "); !errors.Is(err, ErrInvalidEmail) {
 			t.Fatalf("got %v", err)

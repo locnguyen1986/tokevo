@@ -1,9 +1,8 @@
-// Trace propagation — Plan §4.1 (Phase 4).
+// Trace propagation.
 //
 // Extracts the W3C traceparent / tracestate / baggage headers from an
-// inbound request into the gin request's Context() so the
-// HTTPDispatcher's otelhttp.NewTransport can inject them onto the
-// outbound hop. The gateway → core span chain stays continuous
+// inbound request into the gin request's Context(). The
+// gateway → core span chain stays continuous
 // regardless of whether a real OTel SDK is configured.
 package middlewares
 

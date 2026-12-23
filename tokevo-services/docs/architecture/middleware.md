@@ -51,7 +51,7 @@ Built in `services/core/internal/bootstrap/httpserver/http_server.go`. Two gin e
 7. `middleware.StripAuthzHeaders()`
 8. `AcceptGatewayJWT(...)`, added by the runtime at boot.
 9. On the `protected` group: `middleware.AuthMiddleware(...)` → `middleware.PopulateAuthorizedRequest()` → (when an invite checker is configured) `middleware.EnrichPrincipalEmail(lookup)` → `middleware.RequireInternalOrInvited(checker)`.
-10. Per route: `RequireAdmin`, `Require*Permission`, `CaptureRawBody`, `RequireOrgFeature`, … as the route policy demands.
+10. Per route: `RequireAdmin`, `Require*Permission`, `CaptureRawBody`, … as the route policy demands.
 
 **`core` engine:**
 
@@ -123,10 +123,8 @@ Context key: `rbac_snapshot` (`*rbac.Snapshot`).
 | `RequirePermission(perm)` | Gate on a permission in the caller's active organization, or at platform scope for `admin.*` and `platform.*`. A permission verified in the delegation token also satisfies it |
 | `RequireOrgPermission(perm, orgIDFn)` | Gate on an org-scoped permission for an explicitly resolved org |
 | `RequireScopePermission(kind, param, perm)` | Gate on an entity scope read from a path param |
-| `RequireOrgRole(role, orgIDFn)` | **Deprecated** — role-name gate; misses custom roles |
-| `RequireScopeRole(kind, param, role)` | **Deprecated** — same |
 
-Snapshot helpers: `SnapshotFromContext`, `SnapshotFromRequestContext`, `SnapshotForUserFromContext`, `SnapshotCanOrgPermission`, `SnapshotCanAnyOrgPermission`, `IsCentralPlatformAdmin`, `HasCentralPlatformAdmin`, `HasCentralPlatformAdminCtx`, `HasCentralPlatformAdminUserID`, `HasCentralOrgAdmin`, `HasCentralOrgManagerOrAboveCtx`.
+Snapshot helpers: `SnapshotFromContext`, `SnapshotFromRequestContext`, `SnapshotForUserFromContext`, `SnapshotCanOrgPermission`, `SnapshotCanAnyOrgPermission`, `IsCentralPlatformAdmin`, `HasCentralPlatformAdminUserID`.
 
 Team routes are gated through the ordinary org-scoped middleware above; there is no team-specific or project-specific gate. Do not add one without a matching route policy.
 
@@ -155,12 +153,6 @@ Restricts routes to users whose email is on an allowed internal domain, or who h
 - `IsInternalEmailUser(email)` — utility.
 
 Configured via `INTERNAL_EMAIL` (comma-separated domains). There is no built-in default: with the variable unset no email is internal.
-
-### RequireOrgFeature
-
-**File:** `middleware/org_features.go`
-
-`RequireOrgFeature(src OrgFeatureSource, key string)` — per-organization feature gating, backed by the org's `features` JSON (`GET|PATCH /v1/admin/organizations/:id/features`).
 
 ### OTLPAPIKey
 
@@ -210,7 +202,6 @@ Bounded by `MaxRawBodyBytes` (32 MiB); a larger body answers `413`. Accessors: `
 | `request_id.go` | `RequestID()`, `RequestIDFromContext(c)` | Generates/propagates `X-Request-ID` |
 | `trace_propagation.go` | `ExtractTraceparent()` | Pulls inbound W3C trace context onto the request context |
 | `feature_flags.go` | `FeatureEnabled(c, key)` | Feature-flag lookup helper (not a `gin.HandlerFunc`) |
-| `sse.go` | `PrepareSSE(c)` | Sets SSE headers and returns the flusher |
 
 ---
 

@@ -7,20 +7,21 @@ import {
 } from "@/services/usage-limits-service";
 import { usageLimitService } from "@/services/admin-service";
 import { userManagementService } from "@/services/admin-service";
+import { peopleService } from "@/services/people-service";
 import { clampViolationMessage } from "./policy-form-schema";
 import { PolicyForm } from "./policy-form";
 import { PolicyTable } from "./policy-table";
 import { WindowsPanel } from "./windows-panel";
 import {
+  organizationTargetOption,
   positiveIntegerString,
   userTargetOption,
   type ScopeLabelMap,
   type ScopeTargetLoader,
 } from "./shared";
 
-// Shared composition for the three usage-limit management surfaces. The
-// service decides which API the CRUD goes through; the loader decides what
-// the scope-target picker can see.
+// The usage-limit page: the service decides which API the CRUD goes through,
+// the loader what the scope-target picker can see.
 
 type UsageLimitsWorkspaceProps = {
   title: string;
@@ -90,8 +91,7 @@ export function UsageLimitsWorkspace({
     };
   }, [service, reloadKey]);
 
-  // Resolve display labels for the policies' scope targets via the same
-  // loader the picker uses (plus a user-id lookup for user scopes).
+  // Resolve display labels for the policies' scope targets.
   useEffect(() => {
     const idsByScope: Record<
       Exclude<UsageLimitScopeKind, "platform">,
@@ -111,19 +111,19 @@ export function UsageLimitsWorkspace({
     async function loadLabels() {
       const next: ScopeLabelMap = new Map();
       await Promise.all([
-        ...(["organization"] as const).map(async (scopeKind) => {
-          if (idsByScope[scopeKind].size === 0) return;
+        (async () => {
+          if (idsByScope.organization.size === 0) return;
           try {
-            const options = await loadScopeTargets(scopeKind, "");
-            for (const option of options) {
-              if (idsByScope[scopeKind].has(option.value)) {
-                next.set(`${scopeKind}:${option.value}`, option.label);
+            for (const org of await peopleService.searchOrganizations("", 0)) {
+              const option = organizationTargetOption(org);
+              if (option && idsByScope.organization.has(option.value)) {
+                next.set(`organization:${option.value}`, option.label);
               }
             }
           } catch {
             // Keep numeric fallback labels when metadata is unavailable.
           }
-        }),
+        })(),
         (async () => {
           if (idsByScope.user.size === 0) return;
           try {
@@ -135,18 +135,7 @@ export function UsageLimitsWorkspace({
               if (option) next.set(`user:${option.value}`, option.label);
             }
           } catch {
-            // Scoped admins may not have the platform user API; fall back
-            // to the picker loader for labels.
-            try {
-              const options = await loadScopeTargets("user", "");
-              for (const option of options) {
-                if (idsByScope.user.has(option.value)) {
-                  next.set(`user:${option.value}`, option.label);
-                }
-              }
-            } catch {
-              // Numeric fallback labels.
-            }
+            // Numeric fallback labels.
           }
         })(),
       ]);
@@ -156,7 +145,7 @@ export function UsageLimitsWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [policies, loadScopeTargets]);
+  }, [policies]);
 
   async function updatePolicy(
     id: number,

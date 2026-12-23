@@ -383,7 +383,7 @@ func (f *fakeStripe) pay(sessionID string) *fakeSession {
 }
 
 // completeUnpaid is `checkout.session.completed` with `payment_status = unpaid`
-// — the state plan §5 B3 requires must NOT credit. It is reachable in production
+// — the state the design requires must NOT credit. It is reachable in production
 // whenever a session completes through a payment method that settles later.
 func (f *fakeStripe) completeUnpaid(sessionID string) *fakeSession {
 	f.mu.Lock()

@@ -31,8 +31,8 @@ func NewChatCompletionRoute(
 	}
 }
 
-// RegisterRouter mounts /v1/chat/completions — FROZEN public API per
-// plan §3. Wire contract is immutable: path, method, request/response
+// RegisterRouter mounts /v1/chat/completions — a FROZEN public
+// API (R9). Wire contract is immutable: path, method, request/response
 // shape, accepted Authorization headers (Bearer JWT or Bearer sk_*).
 //
 // Manifest:

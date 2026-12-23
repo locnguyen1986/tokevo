@@ -34,7 +34,7 @@ func NewJWTValidator(signingKey []byte, issuer string, clockSkew time.Duration) 
 
 // Validate parses and validates the given JWT returning principal claims.
 func (v *JWTValidator) Validate(_ context.Context, rawToken string) (*PrincipalClaims, error) {
-	parser := jwt.NewParser(jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired())
+	parser := jwt.NewParser(jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired(), jwt.WithLeeway(v.clockSkew))
 	token, err := parser.Parse(rawToken, func(token *jwt.Token) (interface{}, error) {
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
@@ -71,14 +71,6 @@ func (v *JWTValidator) Validate(_ context.Context, rawToken string) (*PrincipalC
 	expires := jwtNumericTime(mapClaims["exp"])
 	issued := jwtNumericTime(mapClaims["iat"])
 	notBefore := jwtNumericTime(mapClaims["nbf"])
-
-	now := time.Now().UTC()
-	if !expires.IsZero() && now.After(expires.Add(v.clockSkew)) {
-		return nil, errors.New("token expired")
-	}
-	if !notBefore.IsZero() && now.Add(v.clockSkew).Before(notBefore) {
-		return nil, errors.New("token not yet valid")
-	}
 
 	preferredUsername := claimString(mapClaims["preferred_username"])
 	email := claimString(mapClaims["email"])

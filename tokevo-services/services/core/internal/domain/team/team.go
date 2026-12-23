@@ -30,7 +30,7 @@ const (
 	MaxDescriptionLength = 2000
 )
 
-// Role is a team-scope role. The four ranks mirror the system roles seeded at
+// Role is a team-scope role. The three ranks mirror the system roles seeded at
 // team scope by the schema, and the CHECK constraint on
 // team_members.role.
 type Role string
@@ -190,7 +190,6 @@ func ValidateDescription(ctx context.Context, description string) (string, error
 type Store interface {
 	ListTeams(ctx context.Context, organizationID uint, includeArchived bool) ([]Team, error)
 	GetTeamByID(ctx context.Context, id uint) (*Team, error)
-	GetTeamByPublicID(ctx context.Context, publicID string) (*Team, error)
 	CreateTeam(ctx context.Context, t *Team) error
 	UpdateTeam(ctx context.Context, t *Team) error
 	SetTeamArchived(ctx context.Context, id uint, archived bool) error
@@ -204,9 +203,6 @@ type Store interface {
 	ListTeamsForUser(ctx context.Context, organizationID, userID uint) ([]UserTeam, error)
 	UpsertTeamMember(ctx context.Context, m *Member) error
 	RemoveTeamMember(ctx context.Context, teamID, userID uint) error
-	// CountTeamMembersWithRole backs the local owner check; the authoritative
-	// owner floor lives in auth (R8).
-	CountTeamMembersWithRole(ctx context.Context, teamID uint, role Role) (int64, error)
 	// CountMembersByTeam returns member counts for many teams in ONE grouped
 	// query. The list view needs a count per team; asking per team turned the
 	// Teams page into N+1 round trips that grew with the org.
@@ -219,6 +215,10 @@ type Store interface {
 	// contains the moved team itself and each of its descendants, so a
 	// subtree can never be left half-moved.
 	SetTeamParent(ctx context.Context, teamID uint, parentID *uint, ancestorsByTeam map[uint][]uint) error
+	// WithTreeLock runs fn in one transaction that holds the organization's
+	// team-tree lock, so what fn reads of the tree is still true when it
+	// writes. fn uses the store it is given, not the outer one.
+	WithTreeLock(ctx context.Context, organizationID uint, fn func(Store) error) error
 	// SetTeamKind relabels a team.
 	SetTeamKind(ctx context.Context, teamID, kindID uint) error
 	// CountDistinctMembers counts the DISTINCT live users on any of the teams,

@@ -39,7 +39,7 @@ const FORMATS: { value: ExportFormat; title: string; body: string }[] = [
 const MAX_TURNS = 100;
 const MAX_TOKENS = 80_000;
 
-export interface ExportDefaults {
+interface ExportDefaults {
   from: string;
   to: string;
   tags: string[];
@@ -70,7 +70,7 @@ const SURFACE: Record<ExportScope, { create: (req: ExportRequest) => Promise<Cap
   self: { create: selfCaptureService.createExport, preview: selfCaptureService.previewExport },
 };
 
-export interface ExportDialogProps {
+interface ExportDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   defaults: ExportDefaults;

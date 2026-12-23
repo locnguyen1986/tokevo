@@ -26,7 +26,7 @@ func TestPopulateAdminFlags_FromEmailAllowlist(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got := a.populateAdminFlags(context.Background(), identityResponse{
 				ID:    "0", // no DB lookup will be performed (store is nil)
-				Email: tc.email,
+				Email: tc.email, EmailVerified: true,
 			})
 			if got.IsAdmin != tc.want {
 				t.Fatalf("is_admin = %v, want %v (email=%q)", got.IsAdmin, tc.want, tc.email)
@@ -40,6 +40,20 @@ func TestPopulateAdminFlags_FromEmailAllowlist(t *testing.T) {
 					got.HasInternalAccess, tc.want)
 			}
 		})
+	}
+}
+
+// An allowlisted address nobody verified proves nothing about its holder.
+func TestAllowlistNeedsAVerifiedAddress(t *testing.T) {
+	a := newAuthorizer("", false, []string{"casey@example.com"})
+	for _, verified := range []bool{true, false} {
+		caller := identityResponse{ID: "0", Email: "casey@example.com", EmailVerified: verified}
+		if got := a.populateAdminFlags(context.Background(), caller).IsAdmin; got != verified {
+			t.Errorf("verified=%v: is_admin=%v", verified, got)
+		}
+		if got := a.isAllowlistedAdmin(caller); got != verified {
+			t.Errorf("verified=%v: allowlisted=%v", verified, got)
+		}
 	}
 }
 
@@ -105,6 +119,7 @@ func TestPopulateAdminFlags_IdentityFieldsPreserved(t *testing.T) {
 		ID:             "23",
 		Subject:        "abc",
 		Email:          "x@y.z",
+		EmailVerified:  true,
 		Name:           "Ms X",
 		AuthMethod:     "oidc",
 		OrganizationID: 7,

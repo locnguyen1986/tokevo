@@ -16,30 +16,6 @@ import (
 // producer and not the others is exactly the drift the single gate exists to
 // prevent.
 
-// OptionalTokens turns a handler's "0 means unset" token count into the gate's
-// explicit optional.
-//
-// The distinction is load-bearing: nil means the CALLER declared no limit, and the
-// ceiling calculator then injects the documented per-dialect default (4096) or
-// clamps to the catalog's max_completion_tokens. Zero passed as a VALUE would be a
-// declared limit of zero, which bounds nothing and would be refused 422.
-func OptionalTokens(v int) *int64 {
-	if v <= 0 {
-		return nil
-	}
-	out := int64(v)
-	return &out
-}
-
-// OptionalTokensPtr is OptionalTokens for a handler that already holds a pointer
-// (the Responses dialect's *int fields).
-func OptionalTokensPtr(v *int) *int64 {
-	if v == nil {
-		return nil
-	}
-	return OptionalTokens(*v)
-}
-
 // CatalogOf builds the priced shape from the rows a producer has already
 // resolved, so the gate does not repeat a lookup the handler just did.
 //

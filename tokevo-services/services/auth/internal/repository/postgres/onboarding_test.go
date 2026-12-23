@@ -13,7 +13,7 @@ import (
 )
 
 func TestOnboardingEligibilityAndVerifiedIdentity(t *testing.T) {
-	t.Setenv("INTERNAL_EMAIL", " , ")
+	t.Setenv("INTERNAL_EMAIL", " , example.com, tokevo.local")
 	t.Setenv("SYSTEM_ADMIN_EMAIL", "operator@example.com")
 	store := openTestStore(t)
 	ctx := context.Background()

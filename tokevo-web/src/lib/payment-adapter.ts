@@ -4,7 +4,7 @@ import { createStripePaymentAdapter } from "./payment-adapter-stripe";
 import { createAirwallexPaymentAdapter } from "./payment-adapter-airwallex";
 import { createStubPaymentAdapter } from "./payment-adapter-stub";
 
-// The card-entry seam (decision D2, multi-provider plan §8).
+// The card-entry seam.
 //
 // The billing screen never talks to a payment provider's SDK directly. It talks
 // to ONE interface, `PaymentAdapter`, which has three implementations:
@@ -163,7 +163,7 @@ export function billingReturnUrl(origin: string, kind: "deposit" | "setup", id: 
 }
 
 /** FakeProviderUrls are the stub's targets, one per provider. */
-export interface FakeProviderUrls {
+interface FakeProviderUrls {
   stripe?: string;
   airwallex?: string;
 }
@@ -199,7 +199,7 @@ const adapters = new Map<PaymentProvider, PaymentAdapter>();
  * stub module behind it is unreferenced and dropped. A build made with the stub
  * is a build made deliberately, by setting the variable.
  */
-export function getPaymentAdapter(provider: PaymentProvider): PaymentAdapter {
+function getPaymentAdapter(provider: PaymentProvider): PaymentAdapter {
   const existing = adapters.get(provider);
   if (existing) return existing;
   const kind = typeof TOKEVO_STRIPE_ADAPTER === "string" ? TOKEVO_STRIPE_ADAPTER : "real";

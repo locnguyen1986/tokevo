@@ -124,6 +124,19 @@ func splitRule(s string) (rule, detail string) {
 	return m[1], m[2]
 }
 
+// refusedMessage is the one message a refused authorization operation answers
+// with; `code` and `rule` say why. See errorBody.Message for why the
+// projection's own text is not used.
+const refusedMessage = "the operation was refused; the stored state is unchanged"
+
+// logRefusal emits a projection's verdict: the alert by code and rule, and its
+// diagnostic text through logProblem, which labels the scale of its amounts.
+func logRefusal(level billingcontract.AlertLevel, code, problem string) {
+	logProblem(code, problem)
+	rule, _ := splitRule(problem)
+	logAlert(level, code, rule, "authorization operation "+code)
+}
+
 // logProblem records the projection's own diagnostic text.
 //
 // The field name carries the SCALE, because the text embeds amounts rendered by

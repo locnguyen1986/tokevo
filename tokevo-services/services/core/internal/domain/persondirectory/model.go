@@ -193,6 +193,7 @@ type Person struct {
 	Picture     string
 	Provider    string
 	CreatedAt   time.Time
+	UpdatedAt   time.Time
 	LastLoginAt *time.Time
 
 	LastActivity Activity

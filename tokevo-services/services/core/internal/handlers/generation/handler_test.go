@@ -19,7 +19,7 @@ import (
 	"tokevo/core/internal/domain/billinggeneration"
 )
 
-// ── The generation lookup (plan §4.6) ───────────────────────────────────────
+// ── The generation lookup ───────────────────────────────────────
 //
 // The properties under test are the ones that would be expensive to get wrong:
 //
@@ -224,7 +224,7 @@ func TestAPrincipalWithNoOrganizationIsRefused(t *testing.T) {
 }
 
 // TestTheReadableSubjectIsTheSignedClaimNeverTheNumericOrg is the C1 read-side
-// pin (plan §3 C1, contract BS-3/PB-8).
+// pin (contract BS-3/PB-8).
 //
 // The identity under test is the one AUTH ACTUALLY EMITS for a user who was
 // removed from the organization they were last active in: `organization_id` is

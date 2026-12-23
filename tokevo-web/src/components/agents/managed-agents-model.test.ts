@@ -12,6 +12,7 @@ import {
   agentErrorMessage,
   agentNameError,
   clientsSeen,
+  currentAgent,
   describeAgentEvent,
   effectiveCapture,
   expiringSoon,
@@ -241,5 +242,17 @@ describe("agentsByPrincipal", () => {
     expect(agentsByPrincipal(list, 6).size).toBe(0);
     expect(agentsByPrincipal(null, 5).size).toBe(0);
     expect(agentsByPrincipal(list, undefined).size).toBe(0);
+  });
+});
+
+describe("currentAgent", () => {
+  it("shows a write until a fetch is as new, and the fetch on equal times", () => {
+    const old = agent({ updated_at: "2026-10-01T00:00:00Z", active_keys: 1 });
+    const recounted = agent({ updated_at: "2026-10-01T00:00:00Z", active_keys: 2 });
+    const newer = agent({ updated_at: "2026-10-02T00:00:00Z" });
+    expect(currentAgent(newer, old)).toBe(newer);
+    expect(currentAgent(old, recounted)).toBe(recounted);
+    expect(currentAgent(old, null)).toBe(old);
+    expect(currentAgent(null, old)).toBe(old);
   });
 });

@@ -122,7 +122,6 @@ func TestPoolServerUsageCannotBeDuplicatedByOTLP(t *testing.T) {
 		if svc.Submit(event) {
 			t.Fatal("accepted OTLP into the usage journal/writer")
 		}
-		svc.recordWithReservationFallback(context.Background(), event)
 	}
 	journal := &reviewJournal{}
 	svc.ConfigureJournal(journal)

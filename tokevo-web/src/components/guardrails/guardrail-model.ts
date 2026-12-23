@@ -28,7 +28,7 @@ export const GUARDRAIL_TAB_LABEL: Record<GuardrailTab, string> = {
 };
 
 export const ACTIONS: GuardrailAction[] = ["flag", "mask", "cloak", "block"];
-export const STAGES: GuardrailStage[] = ["input", "output", "both"];
+const STAGES: GuardrailStage[] = ["input", "output", "both"];
 
 export const ACTION_LABEL: Record<GuardrailAction, string> = { flag: "Flag", mask: "Mask", cloak: "Cloak", block: "Block" };
 /** One hue per action: block red, mask amber, cloak teal, flag blue. */
@@ -320,7 +320,7 @@ export function prettyJson(text: string): string {
 }
 
 export const RETENTION_DAYS = [7, 30, 90, 180, 365];
-export const MIB = 1024 * 1024;
+const MIB = 1024 * 1024;
 export const SCAN_BUDGETS = [1, 4, 8, 16].map((n) => n * MIB);
 
 /** A scan budget in bytes as "4 MiB". */
@@ -355,6 +355,9 @@ export function collectOrgKeys(a: Pick<AgentAssignments, "agents" | "unassigned"
 export const RULE_ID = /^[a-z][a-z0-9_-]{0,47}$/;
 export const CUSTOM_NAME = /^[a-z][a-z0-9_]{0,31}$/;
 
+/** The service reads a threshold of 0 as "not set" and uses its default, 0.5. */
+export const MIN_THRESHOLD = 0.05;
+
 /** The local checks the engine would refuse anyway, said before a round trip. */
 export function validateRule(rule: GuardrailRule, takenIds: string[]): string | null {
   if (!RULE_ID.test(rule.id)) return "The rule id must start with a letter and use lowercase letters, digits, - or _ (48 at most).";
@@ -367,7 +370,7 @@ export function validateRule(rule: GuardrailRule, takenIds: string[]): string | 
         if (!c.pattern.trim()) return `Custom entity “${c.name}” needs a pattern.`;
       }
       const t = rule.threshold ?? 0.5;
-      if (!(t >= 0 && t <= 1)) return "The threshold is between 0 and 1.";
+      if (!(t >= MIN_THRESHOLD && t <= 1)) return `The threshold is between ${MIN_THRESHOLD} and 1.`;
       return null;
     }
     case "keyword":

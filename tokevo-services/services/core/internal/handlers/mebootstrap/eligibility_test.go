@@ -17,6 +17,8 @@ import (
 	"tokevo/core/internal/domain/orgprovisioning"
 	"tokevo/core/internal/domain/user"
 	"tokevo/core/internal/domain/userbootstrap"
+
+	"tokevo/contract/billingcontract"
 )
 
 func TestBootstrapIneligiblePrincipalsHaveNoSideEffects(t *testing.T) {
@@ -117,7 +119,7 @@ func TestDomainEnrollmentDoesNotDependOnPersonalProvisioning(t *testing.T) {
 			if testCase.unwired {
 				personal = nil
 			}
-			handler := NewHandler(userbootstrap.NewService(organization.NewService(store, nil)), nil, personal, nil)
+			handler := NewHandler(userbootstrap.NewService(organization.NewService(store)), nil, personal, nil)
 			body := bootstrapAs(t, handler, 7)
 			if store.calls != testCase.wantCalls {
 				t.Fatalf("enrollment calls=%d want=%d", store.calls, testCase.wantCalls)
@@ -132,14 +134,14 @@ func TestDomainEnrollmentDoesNotDependOnPersonalProvisioning(t *testing.T) {
 func TestNewEnrollmentWaitsForNextBootstrapMirrorCheckWithoutSecondIntentRequest(t *testing.T) {
 	owner := uint(7)
 	requester := &stubRequester{intents: map[uint]orgprovisioning.Intent{7: {
-		ID: "intent-active", State: orgprovisioning.StateActive, OrganizationID: 9,
+		ID: "intent-active", State: billingcontract.ProvisioningActive, OrganizationID: 9,
 		Memberships: []orgprovisioning.OnboardingMembership{{ID: 9, IsPersonal: true, Role: "owner"}},
 	}}}
 	lister := &stubLister{orgs: map[uint][]organization.OrganizationMembershipView{7: {{
 		Organization: organization.Organization{ID: 9, IsPersonal: true, OwnerID: &owner}, Role: organization.RoleAdmin,
 	}}}}
 	personal := orgprovisioning.NewBootstrapService(true, lister, requester, zerolog.New(io.Discard))
-	handler := NewHandler(userbootstrap.NewService(organization.NewService(&enrollmentStore{}, nil)), nil, personal, nil)
+	handler := NewHandler(userbootstrap.NewService(organization.NewService(&enrollmentStore{})), nil, personal, nil)
 	body := bootstrapAs(t, handler, 7)
 	var status orgprovisioning.PersonalOrgStatus
 	if err := json.Unmarshal(body["personal_org"], &status); err != nil {

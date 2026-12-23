@@ -29,6 +29,16 @@ export function draftFrom(connection: SSOConnection | null, verified: string[]):
   };
 }
 
+/**
+ * The draft after a reload: the server's values, unless the admin changed the
+ * draft since the last load. A changed draft is kept, without the domains that
+ * are no longer verified.
+ */
+export function draftAfterReload(draft: SSODraft | null, loaded: SSODraft | null, next: SSODraft, verified: string[]): SSODraft {
+  if (!draft || !loaded || JSON.stringify(draft) === JSON.stringify(loaded)) return next;
+  return { ...draft, domains: draft.domains.filter((d) => verified.includes(d)) };
+}
+
 export function verifiedDomainNames(domains: OrganizationDomain[]): string[] {
   return domains.filter((d) => d.status === "verified").map((d) => d.domain).sort();
 }

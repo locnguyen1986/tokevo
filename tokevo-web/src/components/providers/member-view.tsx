@@ -16,7 +16,7 @@ function servedBy(model: MemberProviderModel, precedence: Precedence): { served:
 }
 
 /**
- * Providers for a member without org.providers.manage (mock 15): which models
+ * Providers for a member without org.providers.manage: which models
  * the organization's keys serve and their health. No controls, no prices.
  */
 export function MemberProvidersView({ orgId, orgName }: { orgId: number; orgName?: string }) {

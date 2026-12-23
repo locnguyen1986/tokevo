@@ -316,7 +316,7 @@ func (s *ServiceAccountService) KeyTTL(requested time.Duration) time.Duration {
 	return ttl
 }
 
-// newKey builds an unsaved inference key. It carries no the schema agent
+// newKey builds an unsaved inference key. It carries no agent
 // classification: the agent is the identity, and the client that calls with
 // the key is observed per request, never declared.
 func (s *ServiceAccountService) newKey(name string, actorID int64, subject string, ttl time.Duration) (apikey.Key, string, error) {

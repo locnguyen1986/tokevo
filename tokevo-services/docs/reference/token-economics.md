@@ -87,8 +87,9 @@ evidence with `GET /v1/integrations/github/evidence`.
 
 The worker reads current pull request metadata instead of trusting event order. It takes run ids from commit
 trailers and pull request markers (`<!-- tokevo-run: UUID -->`), allocates only the approved reporter's
-unallocated runs, and keeps one `Tokevo cost` check up to date. Evidence and costs refresh hourly, and
-failures retry with backoff. Installation tokens stay in memory, and pull request and commit bodies are never
+unallocated runs, and keeps one `Tokevo cost` check up to date. Evidence and costs refresh hourly until
+the pull request is closed without a merge, reverted, or merged for 14 days. After that only a webhook refreshes
+it. Failures retry with backoff. Work of an installation that `TOKEVO_GITHUB_APPROVED_BINDINGS` does not name waits. Installation tokens stay in memory, and pull request and commit bodies are never
 stored. A response that is too large or has more pages leaves acceptance pending; an operator must
 investigate it.
 

@@ -74,6 +74,13 @@ regexes = [
   # Reviewed false positives: an auth-sync error reason ID and a browser test's fictitious identity-provider subject. Neither is a credential.
   '''^1c6e8a24-5b97-4f3d-8e02-7a4d9c1b6e35$''',
   '''^5f0c2b1e-8d4a-4c6e-9b7f-2a1d3e4f5a6b$''',
+  # Invented values in the guardrail stream and realtime tests: a made-up key, base64 of "hunter2hunter2" with and without padding, and the AWS-shaped fixture allowed below.
+  '''^q8Zr2LxV7nPw4TbK9mYc3HdF6sJg1AeU5oXi$''',
+  '''^aHVudGVyMmh1bnRlcjI$''',
+  '''^aHVudGVyMmh1bnRlcjI=$''',
+  '''^A[K]IAZ7Q4W2E6R3T5Y7UA$''',
+  # core mebootstrap/org_features.go error reason ID.
+  '''^0924ea70-e387-4ea4-a6f7-9a24c528f3ab$''',
 ]
 
 [[rules.allowlists]]

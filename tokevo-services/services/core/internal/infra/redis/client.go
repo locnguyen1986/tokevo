@@ -1,19 +1,17 @@
 // Package redis builds a shared redis.UniversalClient from the
-// REDIS_* environment variables and exposes timeout-wrapped helpers on
-// top of it. Ported from services/platform/app/infrastructure/cache/redis.go;
-// adapted to tokevo's config.Config + zerolog idioms.
+// REDIS_* environment variables.
 //
 // REDIS_MODE selects the topology:
 //
 //   - "single"   (default): connects to the first address in REDIS_URL.
 //   - "sentinel": REDIS_SENTINEL_MASTER_NAME identifies the master; all
 //     addresses in REDIS_URL are treated as sentinels.
-//   - "cluster":  every address in REDIS_URL is a cluster node; DB is
+//   - "cluster":  every address in REDIS_URL is a cluster node, and one
+//     address (a managed cluster's configuration endpoint) is enough; DB is
 //     forced to 0 because Redis Cluster does not support multiple DBs.
 //
-// REDIS_URL is a comma-separated list of host:port pairs (NOT a
-// redis:// URL — the legacy per-cache *_REDIS_URL still uses that form
-// via redis.ParseURL).
+// REDIS_URL is a comma-separated list of host:port pairs, or one redis:// or
+// rediss:// URL. The URL form works in single and cluster mode.
 package redis
 
 import (
@@ -53,46 +51,9 @@ func otelEnabled() bool {
 	}
 }
 
-// Client wraps redis.UniversalClient with timeout helpers. Callers that
-// need lower-level access (Pub/Sub, SCAN, pipelines) use Universal().
-type Client struct {
-	client goredis.UniversalClient
-}
-
-// New builds the shared client from cfg. Returns (nil, nil) when
-// REDIS_URL is unset — callers treat that as "Redis disabled" and pick
-// an in-memory or no-op backend.
-//
-// On a configured-but-unreachable Redis, New returns a non-nil error
-// so the caller can fall back instead of holding a broken client.
-func New(cfg *config.Config) (*Client, error) {
-	if cfg == nil {
-		return nil, nil
-	}
-	url := strings.TrimSpace(cfg.RedisURL)
-	if url == "" {
-		return nil, nil
-	}
-
-	opts, err := buildOptions(cfg, url)
-	if err != nil {
-		return nil, err
-	}
-
-	c := goredis.NewUniversalClient(opts)
-	Instrument(c)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := c.Ping(ctx).Err(); err != nil {
-		_ = c.Close()
-		return nil, fmt.Errorf("redis ping: %w", err)
-	}
-	return &Client{client: c}, nil
-}
-
-// NewUniversalClient is exposed for callers that already manage their
-// own *Client wrapper (e.g. the per-cache backends) and only need the
-// raw UniversalClient with the same pool/retry/timeout settings.
+// NewUniversalClient builds the client from cfg. It returns (nil, nil) when
+// REDIS_URL is unset, and an error when a configured Redis does not answer, so
+// the caller can choose another backend.
 func NewUniversalClient(cfg *config.Config) (goredis.UniversalClient, error) {
 	if cfg == nil {
 		return nil, nil
@@ -126,6 +87,16 @@ func buildOptions(cfg *config.Config, url string) (*goredis.UniversalOptions, er
 		if err != nil {
 			return nil, fmt.Errorf("invalid REDIS_URL: %w", err)
 		}
+		cluster := false
+		switch strings.ToLower(strings.TrimSpace(cfg.RedisMode)) {
+		case "single", "":
+		case "cluster":
+			cluster, parsed.DB = true, 0
+		case "sentinel":
+			return nil, errors.New("REDIS_MODE=sentinel needs REDIS_URL as host:port addresses, not a redis:// URL")
+		default:
+			return nil, fmt.Errorf("invalid REDIS_MODE %q: expected single, sentinel or cluster", cfg.RedisMode)
+		}
 		password := parsed.Password
 		if password == "" {
 			password = cfg.RedisPassword
@@ -135,6 +106,7 @@ func buildOptions(cfg *config.Config, url string) (*goredis.UniversalOptions, er
 			Username:        parsed.Username,
 			Password:        password,
 			DB:              parsed.DB,
+			IsClusterMode:   cluster,
 			TLSConfig:       parsed.TLSConfig,
 			PoolSize:        cfg.RedisPoolSize,
 			MinIdleConns:    cfg.RedisMinIdleConns,
@@ -149,13 +121,13 @@ func buildOptions(cfg *config.Config, url string) (*goredis.UniversalOptions, er
 	}
 	addrs := splitAddrs(url)
 	db := cfg.RedisDB
-	masterName := ""
+	masterName, cluster := "", false
 
 	switch strings.ToLower(strings.TrimSpace(cfg.RedisMode)) {
 	case "cluster":
 		// Redis Cluster requires DB 0; silently coerce so a stale env
 		// var doesn't sink the boot.
-		db = 0
+		db, cluster = 0, true
 	case "sentinel":
 		masterName = strings.TrimSpace(cfg.RedisSentinelMasterName)
 		if masterName == "" {
@@ -173,6 +145,7 @@ func buildOptions(cfg *config.Config, url string) (*goredis.UniversalOptions, er
 		Addrs:            addrs,
 		Password:         cfg.RedisPassword,
 		DB:               db,
+		IsClusterMode:    cluster,
 		MasterName:       masterName,
 		SentinelPassword: cfg.RedisSentinelPassword,
 		PoolSize:         cfg.RedisPoolSize,
@@ -196,73 +169,4 @@ func splitAddrs(url string) []string {
 		}
 	}
 	return out
-}
-
-// Universal returns the underlying UniversalClient for callers that
-// need access beyond the timeout helpers (Pub/Sub, SCAN, pipelines).
-func (r *Client) Universal() goredis.UniversalClient {
-	if r == nil {
-		return nil
-	}
-	return r.client
-}
-
-// SetWithTimeout writes key with both a redis-side expiration and a
-// per-call deadline.
-func (r *Client) SetWithTimeout(ctx context.Context, key, value string, expiration, timeout time.Duration) error {
-	if r == nil || r.client == nil {
-		return errors.New("redis client not configured")
-	}
-	timeoutCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	return r.client.Set(timeoutCtx, key, value, expiration).Err()
-}
-
-// GetWithTimeout reads key with a per-call deadline. A missing key
-// returns ("", nil); the caller distinguishes miss from error by
-// checking both fields.
-func (r *Client) GetWithTimeout(ctx context.Context, key string, timeout time.Duration) (string, error) {
-	if r == nil || r.client == nil {
-		return "", errors.New("redis client not configured")
-	}
-	timeoutCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	val, err := r.client.Get(timeoutCtx, key).Result()
-	if err != nil {
-		if errors.Is(err, goredis.Nil) {
-			return "", nil
-		}
-		return "", err
-	}
-	return val, nil
-}
-
-// DeleteKeyWithTimeout deletes key with a per-call deadline.
-func (r *Client) DeleteKeyWithTimeout(ctx context.Context, key string, timeout time.Duration) error {
-	if r == nil || r.client == nil {
-		return errors.New("redis client not configured")
-	}
-	timeoutCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	return r.client.Del(timeoutCtx, key).Err()
-}
-
-// IncrWithTimeout atomically increments key and returns the new value
-// with a per-call deadline.
-func (r *Client) IncrWithTimeout(ctx context.Context, key string, timeout time.Duration) (int64, error) {
-	if r == nil || r.client == nil {
-		return 0, errors.New("redis client not configured")
-	}
-	timeoutCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	return r.client.Incr(timeoutCtx, key).Result()
-}
-
-// Close releases the underlying connection pool. Safe to call on a nil
-// receiver or unbuilt client.
-func (r *Client) Close() error {
-	if r == nil || r.client == nil {
-		return nil
-	}
-	return r.client.Close()
 }

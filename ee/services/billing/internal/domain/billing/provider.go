@@ -28,7 +28,7 @@ const (
 	// [ProviderKey]) so every row, ledger source, hold key and audit line written
 	// before a second provider existed stays byte-identical.
 	ProviderStripe ProviderName = "stripe"
-	// ProviderAirwallex is the second acquirer (plan §4, §5).
+	// ProviderAirwallex is the second acquirer.
 	ProviderAirwallex ProviderName = "airwallex"
 )
 
@@ -126,7 +126,7 @@ type ProviderCapabilities struct {
 	// asserts it on every fact it returns (MP-8).
 	LivemodeOnEvents bool
 	// FundsWithdrawnEvents: the provider announces the moment a dispute takes the
-	// money. Without it the dispute state mapping decides (plan §5.7).
+	// money. Without it the dispute state mapping decides.
 	FundsWithdrawnEvents bool
 	// SettlementID: a settled charge carries a settlement / balance-transaction
 	// handle finance reconciles against.
@@ -135,14 +135,14 @@ type ProviderCapabilities struct {
 	// and the intent id has to be stamped between the two (MP-15).
 	SeparateConfirm bool
 	// DisputeListingByTime: disputes can be listed by update time, so the
-	// discovery pass of plan §5.7 can run for this provider.
+	// discovery pass can run for this provider.
 	DisputeListingByTime bool
 	// SaveCardDuringPayment: a card can be saved as part of a payment
 	// (`setup_future_usage`). Without it SaveForFutureUse is refused for this
 	// provider and cards are saved through the setup path only.
 	SaveCardDuringPayment bool
 	// PausableCards: a saved card the provider still holds can be temporarily
-	// unchargeable (an Airwallex PAUSED or unverified consent, plan §5.8). With
+	// unchargeable (an Airwallex PAUSED or unverified consent). With
 	// it the service re-reads the card before a saved-card charge and refuses
 	// `card_unusable`; without it an attached card is chargeable by definition
 	// and no provider read is spent before the charge.
@@ -330,7 +330,7 @@ type HostedLaunch struct {
 	ClientSecret string `json:"client_secret,omitempty"`
 	// ForSessionID is the hosted session the adapter read URL off, so the
 	// service can prove the URL belongs to the session the deposit binds
-	// (plan §5.2) before either is stored or handed to a browser. Adapter-to-
+	// before either is stored or handed to a browser. Adapter-to-
 	// service only: never serialized.
 	ForSessionID string `json:"-"`
 }
@@ -501,7 +501,7 @@ func NewProviderRegistry(defaultProvider ProviderName, providers ...PaymentProvi
 			return nil, ErrInternal("provider registry: provider "+string(name)+" registered twice", nil)
 		}
 		if p.Capabilities().DisputeListingByTime {
-			// The capability is a PROMISE the discovery pass relies on (plan §5.7); an
+			// The capability is a PROMISE the discovery pass relies on; an
 			// adapter that declares it without the method would silently leave lost
 			// dispute webhooks undiscovered. Refused at boot, where it is a wiring
 			// error, rather than logged on every sweep.

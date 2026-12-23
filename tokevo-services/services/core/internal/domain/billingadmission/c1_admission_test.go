@@ -31,7 +31,7 @@ func insufficientCredit() *billingadmission.Refusal {
 	panic("the ADR-0001 §9 table has no insufficient_credit row")
 }
 
-// ── The plan §4.7 truth table, free column ──────────────────────────────────
+// ── The admission truth table, free column ──────────────────────────────────
 //
 // One test per row, because the rows have DIFFERENT differentiated answers and a
 // single "free models are refused" assertion would pass for all of them while
@@ -69,7 +69,7 @@ func freeRequest(h *harness) billingadmission.AdmitRequest {
 	return req
 }
 
-// TestFreeModel_AdmittedOnAValidLease is the plan §4.7 free cell for an ENFORCED
+// TestFreeModel_AdmittedOnAValidLease is the free cell for an ENFORCED
 // org in good standing: allowed at ledger_balance >= 0, no debt, not frozen.
 func TestFreeModel_AdmittedOnAValidLease(t *testing.T) {
 	h := newHarness(billingattempt.ModeEnforced)
@@ -105,7 +105,7 @@ func TestFreeModel_FrozenGetsTheFreezeResponse(t *testing.T) {
 	require.Empty(t, h.repo.rows)
 }
 
-// TestFreeModel_InDebtGets402 is the plan §4.7 debt row applied to the FREE
+// TestFreeModel_InDebtGets402 is the debt row applied to the FREE
 // column, which is the OpenRouter parity behaviour (§2.3: 402 on a non-positive
 // balance, free models too). It is the ONLY place a free model produces a
 // payment-required answer, and getting it wrong the other way would let an org
@@ -209,7 +209,7 @@ func TestFreeModel_AStaleFreezeEpochIsRefusedForever(t *testing.T) {
 	require.True(t, dec.Proceed)
 }
 
-// TestShadow_AllowsBothColumnsAndWritesAnObservationAttempt is plan §4.7 row 1:
+// TestShadow_AllowsBothColumnsAndWritesAnObservationAttempt is the truth table's SHADOW row:
 // an unenrolled org is served exactly as before billing existed, and the SHADOW
 // attempt is the observation that makes the soak measurable.
 //
@@ -319,7 +319,7 @@ func TestBreaker_ACreditAdmissionMustNameItsProvider(t *testing.T) {
 	require.Contains(t, dec.Refusal.Detail, "provider")
 }
 
-// ── The per-subject exposure caps (plan §4.3) ───────────────────────────────
+// ── The per-subject exposure caps ───────────────────────────────
 
 // TestExposure_InFlightCountCapRefusesWith503AndNoRow.
 //

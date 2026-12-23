@@ -49,7 +49,10 @@ function ScopedMemberDetail() {
   const teams = useTeamsDirectory(org?.id);
   const member = members.data?.find((m) => String(m.user_id) === memberId);
   const team = teamId ? teams.data?.find((t) => t.internal_id === teamId) : undefined;
-  const isSelf = String(user?.id ?? "") === memberId;
+  // Core marks the caller's own row; the signed-in id may be an identity
+  // provider's subject and never match a member id.
+  const isSelf = member?.is_self === true;
+  const selfUnknown = members.loading && !members.data;
   const backSearch = tidySearch({ ...(search.range ? { range: search.range } : {}), ...(search.start ? { start: search.start } : {}), ...(search.end ? { end: search.end } : {}), ...(search.expanded ? { expanded: search.expanded } : {}) });
   const name = member?.name || member?.email || `Member ${memberId}`;
 
@@ -115,7 +118,7 @@ function ScopedMemberDetail() {
       {insights ? <MemberInsightsCalendar source={insights} memberId={Number(memberId)} /> : null}
       {source ? (
         <UrlAnalyticsWorkspace source={source} preserve={["team", "expanded"]} depth={depth} />
-      ) : authority.rbacReady ? (
+      ) : authority.rbacReady && !selfUnknown ? (
         <EmptyState title="Usage is restricted" description={isSelf && teamId ? "Your team-attributed usage is available to organization usage administrators; your own usage across the organization is on Analytics." : "Member usage is available to organization usage administrators."} />
       ) : (
         <p role="status" className="text-sm text-muted-foreground">Checking access…</p>

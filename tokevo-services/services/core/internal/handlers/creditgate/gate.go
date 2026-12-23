@@ -25,6 +25,7 @@ import (
 	"tokevo/core/internal/domain/usagetracking"
 	"tokevo/core/internal/handlers/usagelimitguard"
 	"tokevo/core/internal/infra/billing"
+	middlewares "tokevo/core/internal/middleware"
 )
 
 // Deps is the gate's dependency set. Every member is a domain interface or a
@@ -91,7 +92,7 @@ type Deps struct {
 	// it is just a larger one.
 	MaxChoices int64
 
-	// ── The settlement half (PR C2) ─────────────────────────────────────────
+	// ── The settlement half ─────────────────────────────────────────────────
 
 	// Settler is the AT-17 transaction. Like the coordinator it is the concrete
 	// domain service rather than an interface, for the same reason: it IS the
@@ -134,25 +135,6 @@ func New(deps Deps, log zerolog.Logger) *Gate {
 		deps.MaxImages = 10
 	}
 	return &Gate{deps: deps, log: log.With().Str("component", "billing-credit-gate").Logger()}
-}
-
-// PricedWebSearches is the per_web_search bound THIS REQUEST's ceiling was
-// computed for, so the producer that executes searches enforces exactly the number
-// the hold covers.
-//
-// It is per-TICKET rather than a process-wide accessor, and that is the fix. An
-// earlier version handed out the configured cap, so the loop enforced it even when
-// billing was off, when the org was bypassed, and when the model's catalog carries
-// no per_web_search line at all — turning legitimate searches into empty results
-// for requests whose ceiling never charged for them.
-//
-// ZERO MEANS UNBOUNDED, which is the right answer for exactly those cases: if
-// nothing was priced, there is nothing to enforce.
-func (t Ticket) PricedWebSearches() int {
-	if t.Bypassed() {
-		return 0
-	}
-	return int(t.Quote.PricedUnits().WebSearches)
 }
 
 // Request is what a producer knows before it contacts a provider.
@@ -421,7 +403,7 @@ func clientRequestIDFrom(c *gin.Context) *string {
 }
 
 // GenerationIDHeader is the response header every producer publishes the
-// canonical generation id on (plan §4.6, "returned in response metadata").
+// canonical generation id on.
 //
 // A HEADER IN ADDITION TO THE BODY FIELDS, because two producers have no body
 // field to put it in and never will:
@@ -473,8 +455,8 @@ func publishBudgetHeadroom(c *gin.Context, h *billingadmission.BudgetHeadroom) {
 	}
 }
 
-// GenerationID renders the execution id for the CUSTOMER — the value plan §4.6
-// returns in response metadata and `GET /v1/generation?id=` takes.
+// GenerationID renders the execution id for the CUSTOMER — the value returned
+// in response metadata and `GET /v1/generation?id=` takes.
 //
 // It answers "" rather than a zero uuid when there is none, and that is the whole
 // reason it exists instead of a bare `.String()` at seven call sites: a rendered
@@ -531,7 +513,7 @@ func (t Ticket) ClampChoices() (int64, bool) {
 	return t.Quote.ChoicesPricedCount, true
 }
 
-// Admit runs the plan §4.7 truth table for one request.
+// Admit runs the admission truth table for one request.
 //
 // THE ORDER OF THE STEPS IS THE DESIGN, and each step is placed where it is for a
 // reason that costs something if moved:
@@ -539,15 +521,15 @@ func (t Ticket) ClampChoices() (int64, bool) {
 //  1. IS BILLING ON AT ALL. Answered first, from a local predicate, with no
 //     lookup and no I/O. The default deployment therefore pays one function call
 //     and one UUID mint for the whole of this gate, which is what keeps the
-//     pre-flight p99 budget of plan §4.3 honest for everyone who has not enabled
+//     pre-flight latency low for everyone who has not enabled
 //     billing.
 //  2. THE CEILING. Before the subject, because AZ-27's 422 is a statement about
 //     the REQUEST and does not depend on who is asking: refusing it after an org
 //     lookup would make an unpriceable request's answer depend on the caller's
 //     provisioning state.
 //  3. THE SUBJECT. Only now, and its failure is interpreted against the ceiling's
-//     answer — which is what implements the plan §4.7 "legacy unbound key: free
-//     only" row.
+//     answer — which is what limits a key with no payer to free
+//     models.
 //  4. THE COORDINATOR. Everything after this point is ADR-0002's, including the
 //     compensation lattice.
 //
@@ -734,7 +716,7 @@ func (g *Gate) admitPriced(ctx context.Context, c *gin.Context, req Request) (Ti
 	case !dec.Proceed:
 		if dec.Refusal != nil {
 			g.log.Warn().Str("event", "billing_admission_refused").
-				Str("request_id", c.GetString("request_id")).
+				Str("request_id", middlewares.RequestIDFromContext(c)).
 				Str("billing_subject_id", subject).Str("model", req.ModelKey).
 				Str("code", dec.Refusal.Code).Str("reason", dec.Refusal.Detail).
 				Msg("billing admission refused")
@@ -828,7 +810,7 @@ func (g *Gate) reserveForBypass(ctx context.Context, req Request, executionID uu
 // The previous version returned the 422 straight from here, which put it ahead of
 // the per-org activation lookup and so applied it to orgs the truth table says to
 // serve: an unenrolled (DISABLED) or shadowed org whose model happened to be
-// unpriced was refused 422, when plan §4.7 row 1 says its request is allowed and
+// unpriced was refused 422, although its request is allowed and
 // not charged. AZ-27's refusal exists to stop an unbounded HOLD being taken, so it
 // belongs where the decision to take a hold is made.
 func (g *Gate) quote(req Request) (billingceiling.Quote, error) {
@@ -1114,7 +1096,7 @@ func (g *Gate) catalogFor(req Request) (pricing.Catalog, bool, error) {
 // to name the payer while core charged it.
 //
 // An absent claim therefore returns billing.ErrSubjectUnresolvable — the
-// UNBOUND-PRINCIPAL sentinel — so unattributable() applies the plan §4.7 /
+// UNBOUND-PRINCIPAL sentinel — so unattributable() applies the
 // contract PB-3 row it already owns: free-models-only, and 503
 // `principal_provisioning` for a paid request under AUTHORITY. Nothing in either
 // arm debits a wallet, which is the whole point.
@@ -1206,7 +1188,7 @@ func credentialID(p contract.Principal) string {
 	return t + ":" + strconv.FormatInt(p.ID, 10)
 }
 
-// unattributable implements the plan §4.7 rows for a request whose billing subject
+// unattributable answers a request whose billing subject
 // cannot be resolved.
 //
 // The three answers are different and the difference matters:
@@ -1216,9 +1198,8 @@ func credentialID(p contract.Principal) string {
 //     from a user with no organization would take the deployment down in order to
 //     collect data, and the data collected would be about the outage.
 //
-//   - AUTHORITY plus a FREE model: proceed unbilled. This is the plan §4.7 "legacy
-//     unbound key (pre-A2b migration)" row read literally — "free only; excluded
-//     from enrollment". No attempt row is written because there is no subject to
+//   - AUTHORITY plus a FREE model: proceed unbilled. A key
+//     with no payer may use free models only. No attempt row is written because there is no subject to
 //     attribute one to, and Attempt.Validate would refuse one without it.
 //
 //   - AUTHORITY plus a PAID model: refuse 503 principal_provisioning (A0 PP-2).
@@ -1233,8 +1214,8 @@ func (g *Gate) unattributable(ctx context.Context, req Request, quote billingcei
 	// A MISSING VERIFIED PRINCIPAL IS NOT AN UNBOUND PRINCIPAL, and collapsing the
 	// two is a hole in both directions.
 	//
-	// The plan §4.7 / PB-3 row is about a credential that carries NO payer claim —
-	// "legacy unbound key (pre-A2b migration)", or a caller auth has ruled out as
+	// The PB-3 row is about a credential that carries NO payer claim: a key that
+	// was never bound to a payer, or a caller auth has ruled out as
 	// an admissible payer for its active org. Both are structural facts about the
 	// credential, and both arrive as billing.ErrSubjectUnresolvable from
 	// principal(). A request with no gin context or no AuthorizedRequest at all is

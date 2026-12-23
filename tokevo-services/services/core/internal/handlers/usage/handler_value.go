@@ -20,7 +20,8 @@ type ValueReader interface {
 // AnalyticsValue serves GET {surface}/analytics/value: the window's metered
 // spend read against the outcomes reported inside the same scope — spend per
 // outcome, cost per thousand lines changed, the share of spend an outcome
-// explains — by kind and by workload class, with the newest outcomes.
+// explains — by kind and by workload class. The newest outcomes come with it on
+// the surfaces that also list single requests; elsewhere "recent" is empty.
 //
 // It is one more route of the family, so it is mounted at every level with
 // that level's gate: a member sees the value of their own spend, an org admin
@@ -60,6 +61,11 @@ func (h *UsageHandler) AnalyticsValue(s analyticsSurface) gin.HandlerFunc {
 		if err != nil {
 			responses.HandleError(c, err, "failed to read the value view")
 			return
+		}
+		if !s.requests {
+			// Single outcomes name the person, key and repository behind them, so
+			// they are shown only where single requests are.
+			report.Recent = []outcome.Outcome{}
 		}
 		c.JSON(http.StatusOK, report)
 	}

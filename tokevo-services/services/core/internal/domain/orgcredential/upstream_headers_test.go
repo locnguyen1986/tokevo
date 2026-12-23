@@ -79,7 +79,9 @@ func TestUpdateReplacesAndClearsHeadersAndLogsNamesOnly(t *testing.T) {
 		t.Fatalf("{} clears the set: %v", d.Credential.UpstreamHeaders)
 	}
 	// An update that does not mention headers keeps them.
-	d, _ = svc.Update(ctx, org, nil, id, UpdateInput{UpstreamHeaders: &set})
+	if _, err := svc.Update(ctx, org, nil, id, UpdateInput{UpstreamHeaders: &set}); err != nil {
+		t.Fatal(err)
+	}
 	alias := "renamed"
 	d, err = svc.Update(ctx, org, nil, id, UpdateInput{Alias: &alias})
 	if err != nil || d.Credential.UpstreamHeaders["Anthropic-Workspace-Id"] != "wrkspc_secretish" {

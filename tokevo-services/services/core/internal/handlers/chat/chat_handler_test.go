@@ -144,7 +144,7 @@ func TestForward_UnknownModelIsNotFound(t *testing.T) {
 }
 
 // An inactive model is off for every principal. API keys used to reach inactive
-// rows through the including-inactive lookup (plan §5.6); that is gone.
+// rows through the including-inactive lookup; that is gone.
 func TestForward_InactiveModelsAreOffForAPIKeysToo(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	pm, prov := plainProvider()

@@ -122,10 +122,8 @@ var (
 
 	// ErrInvalidRequest wraps plain field-validation failures (missing user,
 	// missing name) so the HTTP layer can map them to 400 by sentinel rather
-	// than by string matching. Before A2b these were bare errors.New values
-	// and the create handler answered 400 unconditionally; now that the
-	// handler shares one error mapper with every other key endpoint, they
-	// need a sentinel or they read as 500s.
+	// than by string matching. The create handler shares one error mapper with
+	// every other key endpoint, so without a sentinel they would read as 500s.
 	ErrInvalidRequest = errors.New("invalid api key request")
 )
 
@@ -341,14 +339,6 @@ func Status(key Key, now time.Time) string {
 	default:
 		return StatusActive
 	}
-}
-
-// Usable reports whether the key may authenticate a request. It is the
-// single fail-closed predicate: anything other than "active" — revoked,
-// expired OR disabled — is refused, and the caller must not record a
-// last-used timestamp for a refused attempt.
-func Usable(key Key, now time.Time) bool {
-	return Status(key, now) == StatusActive
 }
 
 type ProviderAPIKey struct {

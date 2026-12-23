@@ -13,8 +13,8 @@ import (
 // ── Status leases (ADR-0001 §10) ────────────────────────────────────────────
 //
 // A FREE_STATUS_APPROVED admission takes no hold, but it still rests on a
-// billing FACT: the subject is not frozen and not in debt (plan §4.7, free
-// column). AT-5 forbids resting it on an unknown or expired fact, so this file
+// billing FACT: the subject is not frozen and not in debt (the free column of
+// the admission truth table). AT-5 forbids resting it on an unknown or expired fact, so this file
 // is the machinery that makes "known" mean something.
 //
 // The lease is an advisory read with two independent expiries, and both are
@@ -163,13 +163,13 @@ func (w *FreezeEpochWatermark) Highest(subject string) int64 {
 }
 
 // freeAdmission decides a FREE_STATUS_APPROVED admission, or refuses it with the
-// differentiated code the plan §4.7 free column requires.
+// differentiated code the free column requires.
 //
 // The mapping is the free column read literally:
 //
 //	status OK          -> allowed (ledger_balance >= 0, no debt, not frozen)
 //	status IN_DEBT     -> 402 insufficient_credit  (row "debt > 0 or ledger < 0":
-//	                      402 for the FREE column too — OpenRouter parity, plan §2.3)
+//	                      402 for the FREE column too — OpenRouter parity)
 //	status FROZEN      -> the freeze response (403-class)
 //	status UNKNOWN     -> 503 + Retry-After
 //	lease expired      -> 503 + Retry-After (AZ-33)
@@ -313,11 +313,10 @@ func (c *Coordinator) freeAdmission(ctx context.Context, subject string) (billin
 	case lease.Status == billingcontract.SubjectStatusFrozen:
 		return "", refusalFor(CodeBillingFrozen,
 			"the billing subject is frozen; free-model admission is refused with the same "+
-				"response as a paid one (plan §4.7 frozen row)")
+				"response as a paid one")
 	case lease.Status == billingcontract.SubjectStatusInDebt:
 		return "", refusalFor(CodeInsufficientCredit,
-			"the billing subject has outstanding debt, which refuses free models too "+
-				"(plan §4.7 debt row)")
+			"the billing subject has outstanding debt, which refuses free models too")
 	case lease.Status != billingcontract.SubjectStatusOK:
 		return "", refusalFor(CodeBillingUnavailable,
 			"the billing subject's status is not established (status "+string(lease.Status)+")")
@@ -332,7 +331,7 @@ func (c *Coordinator) freeAdmission(ctx context.Context, subject string) (billin
 	}
 }
 
-// pausedClosedFreeAdmission is the plan §4.7 PAUSED_CLOSED free cell: "allowed
+// pausedClosedFreeAdmission is the PAUSED_CLOSED free cell: "allowed
 // per last-known non-frozen status".
 //
 // It is deliberately NOT the same rule as the ENFORCED free cell. PAUSED_CLOSED is
@@ -377,7 +376,7 @@ func (c *Coordinator) pausedClosedFreeAdmission(ctx context.Context, subject str
 		Str("billing_subject_id", subject).
 		Time("last_known_good_at", at).
 		Msg("activation is PAUSED_CLOSED and the status lease is unusable; admitting the free " +
-			"model on the last-known non-frozen status (plan §4.7 rollback row)")
+			"model on the last-known non-frozen status")
 	return billingcontract.AdmissionFreeStatusApproved, nil
 }
 

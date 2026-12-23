@@ -25,11 +25,11 @@ func NewResponseRoute(
 	}
 }
 
-// RegisterRouter registers /v1/responses* — FROZEN public API per plan §3.
+// RegisterRouter registers /v1/responses* — FROZEN public API.
 // Wire contract is immutable: path, method, accepted auth shapes
 // (Bearer JWT or Bearer sk_*). The :response_id param is intentionally NOT
-// renamed to :responseId — frozen routes are exempt from plan §8
-// standardization.
+// renamed to :responseId — the names of frozen routes do
+// not change.
 //
 // Every route forwards to a provider: POST to the one serving the requested
 // model, the id-addressed routes to the one that minted the id. The legacy

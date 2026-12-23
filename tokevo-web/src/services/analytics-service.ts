@@ -40,7 +40,7 @@ async function fetchBlobWithAuth(
 const API = TOKEVO_API_BASE_URL;
 
 /** Resolves an API key id to its name; undefined when the caller cannot name it. */
-export type KeyLabeler = (id: string) => string | undefined;
+type KeyLabeler = (id: string) => string | undefined;
 
 /**
  * Identity the cache is partitioned by. Every source key carries it, so an

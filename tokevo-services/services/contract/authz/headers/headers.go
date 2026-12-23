@@ -4,8 +4,7 @@
 // connector MCPs) can import them without crossing Go's internal/ boundary.
 //
 // The bare X-Tokevo-* prefix (Dispatch-Source, Event, TaskId, ...) is
-// reserved for application-level signals and is NOT part of this package
-// (plan §2.6, §5.1).
+// reserved for application-level signals and is NOT part of this package.
 package headers
 
 const (
@@ -43,7 +42,7 @@ const (
 
 	// DelegatedToken is the optional gateway-minted JWS used by the few
 	// outbound paths that must call back into Tokevo on the user's
-	// behalf (plan §5.4).
+	// behalf.
 	DelegatedToken = "X-Tokevo-Authz-Delegated-Token" //nolint:gosec // G101: a header name, not a credential
 
 	// Authorization is the standard HTTP header carrying inbound bearer

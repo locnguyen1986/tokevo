@@ -59,22 +59,21 @@ const (
 var repeatClients = map[string]bool{RepeatClientClaude: true, RepeatClientCodex: true, RepeatClientOmp: true, Other: true}
 
 // Stage is where on the inference path a request was refused
-// (`tokevo_inference_reject_total{stage}`), in the order §2.1 runs them.
+// (`tokevo_inference_reject_total{stage}`), in the order they run.
 type Stage string
 
 const (
 	// StageGuard is core's traffic-guard middleware: the organization, user,
-	// team and key buckets (§2.1 step 4).
+	// team and key buckets.
 	StageGuard Stage = "guard"
 	// StageModel is model resolution: an unknown model or a failed
-	// `tokevo/auto` route (§2.1 step 5).
+	// `tokevo/auto` route.
 	StageModel Stage = "model"
-	// StageCooldown is the provider capacity step (§2.1 step 6), which is
+	// StageCooldown is the provider capacity step, which is
 	// where an upstream 429's cooldown is read. The code says whether the
 	// cooldown or the provider's own concurrency or rate limit refused.
 	StageCooldown Stage = "cooldown"
-	// StageCredit is the credit gate: billing admission and usage limits
-	// (§2.1 step 7).
+	// StageCredit is the credit gate: billing admission and usage limits.
 	StageCredit Stage = "credit"
 )
 
@@ -173,7 +172,7 @@ func init() {
 var (
 	streamEndTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "tokevo_inference_stream_end_total",
-		Help: "Streamed inference responses by how they ended: complete, client_gone, upstream_error (idle_timeout and max_lifetime arrive with the stream-lifetime change).",
+		Help: "Streamed inference responses by how they ended: complete, client_gone, idle_timeout, max_lifetime, upstream_error.",
 	}, []string{"reason"})
 
 	rejectTotal = prometheus.NewCounterVec(prometheus.CounterOpts{

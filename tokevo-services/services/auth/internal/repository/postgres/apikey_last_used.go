@@ -84,12 +84,6 @@ func (d *lastUsedDebouncer) evictLocked(now time.Time, interval time.Duration) {
 	}
 }
 
-func (d *lastUsedDebouncer) len() int {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return len(d.stamped)
-}
-
 // touchAPIKeyLastUsed stamps an accepted key's last_used_at, at most once per
 // interval. Best effort, like the write it replaces: a failure never refuses
 // the credential.

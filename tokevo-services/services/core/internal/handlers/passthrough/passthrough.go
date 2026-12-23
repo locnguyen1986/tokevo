@@ -134,7 +134,7 @@ type UsageIdentity struct {
 	// Without it a multi-org caller's row reads organization_id NULL and the
 	// org's pool summary (and every org-filtered usage view) misses it.
 	OrganizationID *uint
-	// Gate and Ticket are the settlement seam (PR C2). They travel HERE rather than
+	// Gate and Ticket are the settlement seam. They travel HERE rather than
 	// being reached for by each of the three callers because the recorder is the
 	// place the settlement happens, and the recorder is shared: giving each caller
 	// its own way to settle would be three copies of one money decision.
@@ -203,12 +203,12 @@ func upstreamModelOf(adm Admission) string {
 	return adm.ModelKey
 }
 
-// Admission is the billing PR C1 gate for a forward.
+// Admission is the billing gate for a forward.
 //
 // IT LIVES HERE RATHER THAN IN THE THREE CALLERS, and that placement is the point.
 // Passthrough is a BRANCH inside the chat, messages and responses handlers, not a
 // route — so gating it at each call site would be three copies of one money
-// decision, and the copy that drifts is the one nobody notices. plan §10 lists it
+// decision, and the copy that drifts is the one nobody notices. The design lists it
 // as a producer in its own right for the same reason.
 //
 // A zero Admission (nil Gate) is the pre-billing behaviour: forward, and record
@@ -467,6 +467,20 @@ func Forward(
 	adm.DeclaredMaxOutputTokens = largerLimit(adm.DeclaredMaxOutputTokens, shape.MaxOutputTokens)
 	adm.Choices = shape.Choices
 	adm.UnreadableCostField = shape.Unreadable
+	// A provider that folds key case would take this key for the real one, so the
+	// request could be priced for one model, or as unstreamed, and served as
+	// another.
+	if shape.LookAlikeKey != "" {
+		return true, platformerrors.NewError(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeValidation,
+			"unknown field "+strconv.Quote(shape.LookAlikeKey)+": model, stream and stream_options are lower case", nil,
+			"6b1f0c3e-8a72-4d59-9e34-d27c5a80f1b6")
+	}
+	// A provider with a lenient decoder reads `"stream": "true"` or `1` as true
+	// and streams an answer that reports no usage, so it is refused.
+	if adm.EnsureStreamUsage && shape.StreamNotBoolean {
+		return true, platformerrors.NewError(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeValidation,
+			"stream must be a boolean", nil, "2c7e4f9a-5d13-4b86-a0e2-91c3d85b6f47")
+	}
 	// The session id the agent put in its own body (Claude Code's
 	// metadata.user_id, Codex's prompt_cache_key), read once here and handed
 	// to the recorder through the context so usagemeta does not walk the
@@ -528,8 +542,9 @@ func Forward(
 			}
 			body = rewritten
 		}
-	case adm.UpstreamModel != "" || (adm.EnsureStreamUsage && shape.Stream):
-		rewritten, rewriteErr := RewriteBody(raw, adm.UpstreamModel, adm.EnsureStreamUsage && shape.Stream)
+	case adm.UpstreamModel != "" || adm.EnsureStreamUsage:
+		// RewriteBody reads `stream` itself, off the bytes that go out.
+		rewritten, rewriteErr := RewriteBody(raw, adm.UpstreamModel, adm.EnsureStreamUsage)
 		if rewriteErr != nil {
 			return true, platformerrors.NewError(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeValidation,
 				"request body must be a single JSON object", rewriteErr, "6f1c2d3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f")
@@ -860,8 +875,7 @@ func Forward(
 		// called. A recorder that declines ownership leaves the defer below in charge,
 		// which is the only way the reservation cannot be lost between the two.
 		//
-		// The condition is main's, wider than C1's `usage.Found`: a failed forward
-		// now records a row too. That row carries no reservation group (RecordUsage
+		// A failed forward records a row too. That row carries no reservation group (RecordUsage
 		// only hands the group over when the upstream actually reported counts), so
 		// it answers false and the defer below finalizes — analytics gains the
 		// failure row without the capacity being discharged twice.
@@ -986,12 +1000,6 @@ func admit(ctx context.Context, c *gin.Context, _ string, adm Admission, body []
 	return adm.Gate.Admit(ctx, c, forwardGateRequest(adm, body))
 }
 
-// forwardGateRequest is the admission request a forward makes.
-//
-// Split out of admit so it can be asserted without a live gate: the gate is a
-// concrete *creditgate.Gate needing a coordinator and a billing peer, and the
-// translation from a parsed body into ceiling units is the part that decides what
-// the request costs.
 // costDialect is the dialect the forward is admitted in (forwardGateRequest's
 // branches), which its cost to serve is rated in (RateUsage).
 func costDialect(adm Admission) billingceiling.Dialect {
@@ -1004,6 +1012,12 @@ func costDialect(adm Admission) billingceiling.Dialect {
 	return billingceiling.DialectPassthrough
 }
 
+// forwardGateRequest is the admission request a forward makes.
+//
+// Split out of admit so it can be asserted without a live gate: the gate is a
+// concrete *creditgate.Gate needing a coordinator and a billing peer, and the
+// translation from a parsed body into ceiling units is the part that decides what
+// the request costs.
 func forwardGateRequest(adm Admission, body []byte) creditgate.Request {
 	classification := billingroute.MustLookupProducer(billingroute.ProducerPassthrough)
 	if adm.Classification != nil {
@@ -1123,8 +1137,6 @@ func transcriptionGateRequest(adm Admission, classification billingroute.Classif
 	}
 }
 
-// dispatch wraps the outbound forward in saga steps S5 through S7 when a gate is
-// present, and runs it plainly when one is not.
 // reservationExit is what Forward's deferred lattice does with the usage-limit
 // reservation when the recorder did not discharge it.
 type reservationExit int
@@ -1160,6 +1172,8 @@ func reservationExitFor(ticket creditgate.Ticket, upstreamReached bool) reservat
 	}
 }
 
+// dispatch wraps the outbound forward in saga steps S5 through S7 when a gate is
+// present, and runs it plainly when one is not.
 func dispatch(ctx context.Context, adm Admission, ticket creditgate.Ticket, fn func(context.Context) error) error {
 	if adm.Gate == nil {
 		return fn(ctx)
@@ -1219,8 +1233,16 @@ type bodyShape struct {
 	// body asked for SSE. Both are read for the same reason as the cost fields —
 	// the bytes are forwarded, not decoded — and neither is a cost field, so a
 	// missing or odd value here never makes the request unboundable.
+	//
+	// Their keys are matched exactly and the last occurrence wins, as a
+	// provider's own parser reads them.
 	Model  string
 	Stream bool
+	// StreamNotBoolean reports a `stream` that is neither a boolean nor null.
+	StreamNotBoolean bool
+	// LookAlikeKey is a key that equals model, stream or stream_options only when
+	// letter case is ignored.
+	LookAlikeKey string
 
 	// Unreadable names a cost-bearing field that is PRESENT but could not be
 	// interpreted. It is not the same as absent, and treating it as absent was a real
@@ -1259,8 +1281,8 @@ type bodyShape struct {
 // provider does, so it takes the MAXIMUM over all occurrences, which is the only
 // value that bounds both readings.
 //
-// CASE-INSENSITIVELY, because encoding/json's own struct matching is: `MAX_TOKENS`
-// bound a struct field and would silently vanish from an exact-match map, taking
+// THE COST FIELDS CASE-INSENSITIVELY, because encoding/json's own struct
+// matching is: `MAX_TOKENS` bound a struct field and would silently vanish from an exact-match map, taking
 // the declared limit with it.
 //
 // A body that is not a JSON object at all yields the zero shape and the ceiling
@@ -1310,22 +1332,35 @@ func walkBodyShape(raw []byte, session *bodySessionScan) bodyShape {
 		}
 		session.observe(key, value)
 
+		// `model` and `stream` decide what is sent, so they are read exactly as
+		// the provider reads them: exact key, last occurrence.
+		switch key {
+		case "model":
+			var m string
+			if json.Unmarshal(value, &m) != nil {
+				m = ""
+			}
+			out.Model = m
+			continue
+		case "stream":
+			out.Stream = string(value) == "true"
+			if !out.Stream && string(value) != "false" && string(value) != "null" {
+				out.StreamNotBoolean = true
+			}
+			continue
+		}
+
+		if key != "stream_options" &&
+			(strings.EqualFold(key, "model") || strings.EqualFold(key, "stream") || strings.EqualFold(key, "stream_options")) {
+			out.LookAlikeKey = key
+			continue
+		}
+
 		// EqualFold, not ToLower, because encoding/json matches struct field names by
 		// UNICODE CASE FOLDING and this has to agree with it. They differ: a key
 		// spelled `max_tokenſ` (U+017F LONG S) binds a field tagged `max_tokens` under
 		// json's fold and survives ToLower unchanged, so a lowercase comparison would
 		// have missed a limit the provider's own decoder will honour.
-		if strings.EqualFold(key, "model") {
-			var m string
-			if json.Unmarshal(value, &m) == nil {
-				out.Model = m
-			}
-			continue
-		}
-		if strings.EqualFold(key, "stream") {
-			out.Stream = bytes.Equal(bytes.TrimSpace(value), []byte("true"))
-			continue
-		}
 		folded := foldCostField(key)
 		switch folded {
 		case "max_tokens", "max_completion_tokens", "max_output_tokens":
@@ -1481,8 +1516,9 @@ func IsJSONObjectRequest(c *gin.Context, raw []byte) bool {
 	return ok
 }
 
-// ModelOfRequest is ModelOf for the request's body, parsed at most once per
-// request (the model gate and the dialect handlers both ask).
+// ModelOfRequest is the caller's `model`, read from the raw body and parsed at
+// most once per request (the model gate and the dialect handlers both ask). It
+// is "" when the body is not an object or its `model` is not a string.
 func ModelOfRequest(c *gin.Context, raw []byte) string {
 	return shapeOf(c, raw).Model
 }
@@ -1624,7 +1660,7 @@ func safeToEvaluate(lit string) bool {
 //
 // The body is exactly the bytes that will be sent upstream, so its size is the one
 // thing this layer knows without parsing, and the same characters-over-four
-// heuristic the metered paths use (usagelimits.EstimateJSONTokens) turns it into a
+// heuristic the metered paths use (usagelimits.EstimateJSONStringTokens) turns it into a
 // figure comparable with theirs. It is an ESTIMATE and inherits the same caveat as
 // theirs. This figure remains useful for usage-limit estimates. Billing also
 // receives the raw byte count and applies its own envelope allowance and safety

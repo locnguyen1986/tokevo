@@ -139,10 +139,10 @@ func TestStaticScopePolicyStripsOrganizationOnRBACAdmin(t *testing.T) {
 	}
 }
 
-func TestUnmatchedRouteKeepsResolvedScope(t *testing.T) {
-	// Paths with no policy entry are forwarded authenticated-only, and the
-	// resolved scope must survive for the upstream's own checks — the strip
-	// applies exclusively to ScopeStatic policies.
+func TestUnmatchedRouteDropsTheCallersScope(t *testing.T) {
+	// Paths with no policy entry are forwarded authenticated-only: Auth is not
+	// asked about the scope, so it must not be signed as if it had been. The
+	// upstream still receives the query itself and applies its own checks.
 	req := httptest.NewRequest(http.MethodGet, "/v1/conversations?organization_id=7", http.NoBody)
 	scope := resolveRequestScope(req)
 
@@ -151,8 +151,8 @@ func TestUnmatchedRouteKeepsResolvedScope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if authzReq.OrganizationID != 7 {
-		t.Fatalf("expected the resolved org to survive on a policy-less route, got %d", authzReq.OrganizationID)
+	if authzReq.OrganizationID != 0 || authzReq.Scope.ID != 0 || authzReq.Scope.Kind != contract.ScopeNone {
+		t.Fatalf("an unverified scope survived on a policy-less route: %+v", authzReq)
 	}
 }
 

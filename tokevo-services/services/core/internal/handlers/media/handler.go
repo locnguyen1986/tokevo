@@ -98,6 +98,17 @@ func (handler *MediaHandler) ingestFailure(context *gin.Context, err error) {
 	responses.HandleError(context, safe, "failed to ingest media")
 }
 
+// readFailure answers a failed read: 404 only for an object that is not there,
+// so a database or storage outage is not reported as deleted media.
+func (handler *MediaHandler) readFailure(context *gin.Context, err error) {
+	if platformerrors.IsErrorType(err, platformerrors.ErrorTypeNotFound) {
+		context.JSON(http.StatusNotFound, gin.H{"error": "media not found"})
+		return
+	}
+	handler.log.Error().Err(err).Str("request_id", middlewares.RequestIDFromContext(context)).Msg("media read failed")
+	context.JSON(http.StatusServiceUnavailable, gin.H{"error": "media is temporarily unavailable"})
+}
+
 func (handler *MediaHandler) Proxy(context *gin.Context) {
 	if !handler.cfg.MediaProxyDownload {
 		scope, ok := mediaScope(context)
@@ -106,7 +117,7 @@ func (handler *MediaHandler) Proxy(context *gin.Context) {
 		}
 		object, err := handler.service.Get(context.Request.Context(), scope, context.Param("mediaId"))
 		if err != nil {
-			context.JSON(http.StatusNotFound, gin.H{"error": "media not found"})
+			handler.readFailure(context, err)
 			return
 		}
 		context.Header("Cache-Control", "private, no-store")
@@ -123,7 +134,7 @@ func (handler *MediaHandler) download(context *gin.Context) {
 	}
 	reader, mime, err := handler.service.Download(context.Request.Context(), scope, context.Param("mediaId"))
 	if err != nil {
-		context.JSON(http.StatusNotFound, gin.H{"error": "media not found"})
+		handler.readFailure(context, err)
 		return
 	}
 	defer reader.Close()
@@ -178,7 +189,7 @@ func (handler *MediaHandler) GetMetadata(context *gin.Context) {
 	}
 	object, err := handler.service.Get(context.Request.Context(), scope, context.Param("mediaId"))
 	if err != nil {
-		context.JSON(http.StatusNotFound, gin.H{"error": "media not found"})
+		handler.readFailure(context, err)
 		return
 	}
 	context.Header("Cache-Control", "private, no-store")

@@ -81,7 +81,7 @@ func ResolvePlatformRoleFilter(roles []string, holders map[uint][]string) Platfo
 
 // OrgTeam is one team of an organization as the console's Team picker needs
 // it: identity, place in the tree and whether it is archived. Names only — no
-// roster, no usage (plan D5).
+// roster, no usage.
 type OrgTeam struct {
 	ID       uint   `json:"id"`
 	PublicID string `json:"public_id"`

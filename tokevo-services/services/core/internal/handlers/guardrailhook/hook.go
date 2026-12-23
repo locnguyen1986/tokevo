@@ -154,5 +154,8 @@ func screen(c *gin.Context, orgID uint, raw []byte, path, model string) (out *Ou
 	}
 	out.Body = res.Body
 	out.Output = res.Output
+	if res.Unscreenable && !rt.FlagOnly {
+		refuseUnavailable("body cannot be screened; forwarding unscreened unless the org fails closed", "nested too deeply")
+	}
 	return out
 }

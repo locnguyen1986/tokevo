@@ -33,7 +33,7 @@ const CorrectionQuestionID = "correction"
 
 // correctionInstructions is the Noul asked on a follow-up: does the person
 // say the previous answer failed? It flagged 18 of 18 labelled follow-ups
-// correctly (eval4), including "try again" and a
+// correctly, including "try again" and a
 // Vietnamese "still broken, fix it", and none of the accepting or extending
 // ones ("thanks, that worked", "now add tests").
 const correctionInstructions = "Is the `request` a complaint, correction or retry because an earlier answer in this " +

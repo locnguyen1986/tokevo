@@ -137,10 +137,6 @@ func (h *Handler) Create(c *gin.Context) {
 	key, secret, err := h.apiKeyService.CreateKey(c.Request.Context(), usr, req.Name, ttl, apikey.SourceKeycloak)
 	if err != nil {
 		h.logger.Error().Err(err).Msg("failed to create api key for keycloak user")
-		if errors.Is(err, apikey.ErrLimitExceeded) {
-			responses.HandleErrorWithStatus(c, http.StatusBadRequest, err, "api key limit reached")
-			return
-		}
 		responses.HandleErrorWithStatus(c, http.StatusInternalServerError, err, "failed to create api key")
 		return
 	}

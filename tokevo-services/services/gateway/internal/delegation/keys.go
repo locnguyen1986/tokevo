@@ -39,22 +39,6 @@ type Options struct {
 	RequirePersistent bool
 }
 
-// LoadKeyMaterialFromEnv loads the primary signing key.
-//
-// The os.Getenv calls take STRING LITERALS here rather than variables passed
-// down into loadKeyMaterial, and that is load-bearing rather than style:
-// scripts/configuration/catalog.py builds the service configuration contract
-// by scanning this source for `Getenv("NAME")`, and a name reaching the call
-// through a parameter is invisible to it. A key that falls out of the catalog
-// is then rejected by the Compose contract check as a "misplaced key" — and,
-// worse, silently stops being part of the documented deployment surface.
-func LoadKeyMaterialFromEnv() (KeyMaterial, error) {
-	return loadKeyMaterial(
-		os.Getenv("AUTHZ_DELEGATION_PRIVATE_KEY"),
-		os.Getenv("AUTHZ_DELEGATION_KEY_ID"),
-		"AUTHZ_DELEGATION_PRIVATE_KEY", "primary", Options{})
-}
-
 // loadKeyMaterial builds key material from values the CALLER has already read
 // from the environment. keyVar is carried only so diagnostics can name the
 // variable an operator has to set.
@@ -98,12 +82,7 @@ func loadKeyMaterial(rawKeyValue, rawKIDValue, keyVar, defaultKID string, opts O
 
 // loadNextKeyMaterial loads the OPTIONAL rotation key.
 //
-// Rotation needs two kids published at once, and the JWKS type has carried
-// Add/Remove for that since it was written — with nothing ever calling
-// them, so the documented "two active kids during quarterly rotation with
-// 24h overlap" was a comment describing a mechanism that did not exist.
-//
-// The sequence this enables, and why it needs two deploys:
+// Rotation needs two kids published at once, which takes two deploys:
 //
 //  1. Set NEXT_* to the incoming key. Both kids are published; the primary
 //     still signs. Wait for every verifier's JWKS cache to refresh (core
@@ -142,14 +121,13 @@ func loadNextKeyMaterial() (KeyMaterial, bool, error) {
 	return km, true, nil
 }
 
-// NewMinterAndJWKSFromEnv builds the minter and JWKS with default options.
-func NewMinterAndJWKSFromEnv() (*Minter, *JWKS, error) {
-	minter, jwks, _, err := NewMinterAndJWKSWithOptions(Options{})
-	return minter, jwks, err
-}
-
 // NewMinterAndJWKSWithOptions builds the minter and the published key set,
 // returning the primary key material so the caller can report on it.
+//
+// The os.Getenv calls take STRING LITERALS: scripts/configuration/catalog.py
+// builds the service configuration contract by scanning this source for
+// `Getenv("NAME")`, and a name that reaches the call through a parameter is
+// invisible to it, so the key would drop out of the documented configuration.
 func NewMinterAndJWKSWithOptions(opts Options) (*Minter, *JWKS, KeyMaterial, error) {
 	keys, err := loadKeyMaterial(
 		os.Getenv("AUTHZ_DELEGATION_PRIVATE_KEY"),

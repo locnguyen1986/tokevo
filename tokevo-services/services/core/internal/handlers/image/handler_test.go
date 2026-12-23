@@ -18,7 +18,6 @@ import (
 	"tokevo/core/internal/domain/billingceiling"
 	"tokevo/core/internal/domain/billingroute"
 	domainmodel "tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/usagelimits"
 	"tokevo/core/internal/handlers/passthrough"
 	"tokevo/core/internal/infra/inference"
 )
@@ -224,9 +223,8 @@ func TestEdit_TwoModelPartsAre400(t *testing.T) {
 	}
 }
 
-func TestEstimateTextTokensMatchesTheSharedEstimator(t *testing.T) {
-	for _, n := range []int64{0, 1, 3, 4, 5, 4097, 32 << 20} {
-		want := usagelimits.EstimateTextTokens(strings.Repeat("x", int(n)))
+func TestEstimateTextTokensRoundsUpFourBytesPerToken(t *testing.T) {
+	for n, want := range map[int64]int64{0: 0, 1: 1, 3: 1, 4: 1, 5: 2, 4097: 1025, 32 << 20: 8 << 20} {
 		if got := estimateTextTokens(n); got != want {
 			t.Fatalf("%d bytes: got %d want %d", n, got, want)
 		}

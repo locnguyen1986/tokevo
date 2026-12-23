@@ -62,7 +62,7 @@ are independent of inference keys and require deployment enablement.
 | `tokevo config set-tag <tag>...` | Save default tags every launch sends as `X-Tokevo-Tag` (comma lists allowed; replaces the saved set; kept across `tokevo auth`). |
 | `tokevo config clear-tag` | Remove the saved default launch tags. |
 | `tokevo config claude` | Persist Tokevo routing/auth into the shell profile, leaving Claude models unpinned. Options: `--remove` (undo), `--model-selection` (explicitly pick and pin Tokevo models per tier). |
-| `tokevo config vscode` | Generate VS Code configuration files (`.vscode/`) for the current workspace. Options: `--dry-run`, `--force`, `--agents <list>` (claude,copilot,codex,opencode). |
+| `tokevo config vscode` | Generate VS Code configuration files (`.vscode/`) for the current workspace. Options: `--dry-run`, `--force`, `--agents <list>` (claude,copilot,codex,opencode). Existing settings, comments and your own instruction files are kept; a file that is not valid JSON stops the command; `--force` replaces the files. |
 
 ### Launch AI Agents (`tokevo launch`)
 
@@ -132,14 +132,14 @@ self-updater is frozen for the session so the pin holds.
 | `tokevo usage limits` | View the current five-hour usage-limit windows. Options: `--provider`, `--model`, `--source`, `--organization-id`, `--json`. |
 | `tokevo run begin --external-id <id> --workload <name> --acceptance <definition>` | Start a tracked workload run on the server; `run show --id <uuid>` reads it and `run end --id <uuid> --state completed\|failed` closes it. |
 | `tokevo outcome record --file <path>` | Record a workload outcome from a JSON file. |
-| `tokevo disable-log` | Disable API request logging. Options: `--session` (this shell only), `--permanent` (default). |
-| `tokevo enable-log` | Re-enable API request logging. |
+| `tokevo disable-log` | Send `X-Tokevo-No-Log: true` with the CLI's own calls. The server does not act on it: requests are still recorded. To keep a run out of organization data capture, use `tokevo launch <tool> --no-capture`. |
+| `tokevo enable-log` | Stop sending `X-Tokevo-No-Log`. |
 
 ### Orchestrator (`tokevo orchestrate`)
 
 | Command | Description |
 |---------|-------------|
-| `tokevo orchestrate` | Run the AI agent orchestrator (alias: `orch`). Turns a plan into phases and tasks via planner agents, runs workers in parallel git worktrees, merges their branches (spawning a conflict-resolver agent when needed), and gates every batch/phase with the shell checks and validator agents the planner chose. Checkpoints after every batch. Options: `--plan <file>` (new session from a plan), `--session <dir>` (resume), `-c/--config <path>`, `--worker-turns <n>`, `--no-validators`, `--no-setup`, `--max-hours <n>`, `--default-claude` (use the machine's own Claude auth instead of the Tokevo router env), `-v/--verbose`. With no arguments on a TTY it offers new-session/resume interactively. |
+| `tokevo orchestrate` | Run the AI agent orchestrator (alias: `orch`). Turns a plan into phases and tasks via planner agents, runs workers in parallel git worktrees, merges their branches (spawning a conflict-resolver agent when needed), and gates every batch/phase with the shell checks and validator agents the planner chose. Checkpoints after every batch. Options: `--plan <file>` (new session from a plan), `--session <dir>` (resume), `-c/--config <path>`, `--no-validators`, `--no-setup`, `--max-hours <n>`, `--default-claude` (use the machine's own Claude auth instead of the Tokevo router env). Exits 1 unless every task is verified and the final checks pass; the same `--session` resumes it. With no arguments on a TTY it offers new-session/resume interactively. |
 | `tokevo orchestrate status` | Progress of the latest (or `--session <dir>`) session: runs, per-phase task counts, completion state. |
 
 Sessions live in `~/.tokevo/orchestrator/sessions/<name>/` (plan copy, run folders, `CHECKLIST.json`, `checkpoint.json`); config and agent prompt templates in `~/.tokevo/orchestrator/` (`config.yaml`, `templates/`, `skills/`), auto-installed on first run and overridable per project via `.tokevo/templates/`. See [docs/orchestrate-command.md](docs/orchestrate-command.md) for the full reference.

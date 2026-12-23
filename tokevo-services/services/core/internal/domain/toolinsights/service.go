@@ -103,10 +103,10 @@ func (s *Service) ReportWithActivity(ctx context.Context, q tokenusage.Analytics
 	// inference read instead of waiting for it. The page then costs the slower
 	// read rather than both. An inference failure still wins and cancels the
 	// activity read; its buffered result is simply dropped.
-	// Client telemetry carries neither the routed provider nor the request's
-	// tags, so either filter leaves activity unanswerable rather than
+	// Client telemetry carries neither the routed provider, the request's tags
+	// nor the agent, so any of these filters leaves activity unanswerable rather than
 	// silently unfiltered.
-	telemetryAvailable := includeActivity && q.Scope.Provider == "" && q.Scope.Tag == ""
+	telemetryAvailable := includeActivity && q.Scope.Provider == "" && q.Scope.Tag == "" && q.Scope.AgentID == ""
 	var activity chan activityResult
 	if telemetryAvailable {
 		activityCtx, cancel := context.WithCancel(ctx)
@@ -151,7 +151,15 @@ func (s *Service) ReportWithActivity(ctx context.Context, q tokenusage.Analytics
 	} else if !includeActivity {
 		report.Warnings = append(report.Warnings, "Client activity is withheld: separate insights consent, scope authority and organization enablement are required.")
 	} else {
-		report.Warnings = append(report.Warnings, "Client activity is unavailable with a provider filter because telemetry cannot verify the routed provider.")
+		if q.Scope.Provider != "" {
+			report.Warnings = append(report.Warnings, "Client activity is unavailable with a provider filter because telemetry cannot verify the routed provider.")
+		}
+		if q.Scope.Tag != "" {
+			report.Warnings = append(report.Warnings, "Client activity is unavailable with a tag filter because telemetry does not carry request tags.")
+		}
+		if q.Scope.AgentID != "" {
+			report.Warnings = append(report.Warnings, "Client activity is unavailable with an agent filter because telemetry does not record the agent.")
+		}
 	}
 	return report, nil
 }

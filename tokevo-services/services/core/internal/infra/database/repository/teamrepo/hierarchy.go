@@ -3,6 +3,7 @@ package teamrepo
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/lib/pq"
 	"gorm.io/gorm"
@@ -11,6 +12,17 @@ import (
 	"tokevo/core/internal/domain/team"
 	"tokevo/core/internal/infra/database/dbschema"
 )
+
+// WithTreeLock serializes changes to one organization's team tree.
+func (r *PostgresRepository) WithTreeLock(ctx context.Context, organizationID uint, fn func(team.Store) error) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", fmt.Sprintf("team-tree:%d", organizationID)).Error; err != nil {
+			return platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err,
+				"failed to lock the team tree", "b7a4d0c2-31e6-4f58-9a0d-6c2f8e51d7b3")
+		}
+		return fn(NewPostgresRepository(tx))
+	})
+}
 
 // SetTeamParent re-parents a team and rewrites the ancestor chain of its whole
 // subtree in one transaction. The rows are locked FOR UPDATE first so

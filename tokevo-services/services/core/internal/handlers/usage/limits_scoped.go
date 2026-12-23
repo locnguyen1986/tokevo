@@ -107,7 +107,7 @@ func denyOutOfScope(c *gin.Context) {
 func (h *UsageHandler) listScopedPolicies(c *gin.Context, list func(ctx context.Context) ([]usagelimits.Policy, error)) {
 	policies, err := list(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to list usage limit policies"})
+		responses.HandleInternalError(c, err, "failed to list usage limit policies")
 		return
 	}
 	if policies == nil {
@@ -131,7 +131,7 @@ func (h *UsageHandler) createScopedPolicy(c *gin.Context, contains policyContain
 	}
 	ok, err := contains(c.Request.Context(), *policy)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to verify policy scope"})
+		responses.HandleInternalError(c, err, "failed to verify policy scope")
 		return
 	}
 	if !ok {
@@ -152,13 +152,16 @@ func (h *UsageHandler) updateScopedPolicy(c *gin.Context, contains policyContain
 		c.JSON(http.StatusBadRequest, gin.H{"error": "policyId is required"})
 		return
 	}
-	var req usageLimitPolicyPatchRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+	req, ok := bindPolicyPatch(c)
+	if !ok {
 		return
 	}
 	existing, err := h.limitService.GetPolicy(c.Request.Context(), id)
-	if err != nil || existing == nil {
+	if err != nil {
+		responses.HandleInternalError(c, err, "failed to load usage limit policy")
+		return
+	}
+	if existing == nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "policy not found"})
 		return
 	}
@@ -167,11 +170,11 @@ func (h *UsageHandler) updateScopedPolicy(c *gin.Context, contains policyContain
 	// one out of reach.
 	update := req.toUpdate()
 	merged := *existing
-	usagelimits.ApplyPatch(&merged, usagelimits.PolicyPatch(update))
+	usagelimits.ApplyPatch(&merged, update)
 	for _, candidate := range []usagelimits.Policy{*existing, merged} {
 		inScope, err := contains(c.Request.Context(), candidate)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to verify policy scope"})
+			responses.HandleInternalError(c, err, "failed to verify policy scope")
 			return
 		}
 		if !inScope {
@@ -194,13 +197,17 @@ func (h *UsageHandler) deleteScopedPolicy(c *gin.Context, contains policyContain
 		return
 	}
 	existing, err := h.limitService.GetPolicy(c.Request.Context(), id)
-	if err != nil || existing == nil {
+	if err != nil {
+		responses.HandleInternalError(c, err, "failed to load usage limit policy")
+		return
+	}
+	if existing == nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "policy not found"})
 		return
 	}
 	inScope, err := contains(c.Request.Context(), *existing)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to verify policy scope"})
+		responses.HandleInternalError(c, err, "failed to verify policy scope")
 		return
 	}
 	if !inScope {
@@ -208,7 +215,7 @@ func (h *UsageHandler) deleteScopedPolicy(c *gin.Context, contains policyContain
 		return
 	}
 	if err := h.limitService.DeletePolicy(c.Request.Context(), id); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to delete usage limit policy"})
+		responses.HandleInternalError(c, err, "failed to delete usage limit policy")
 		return
 	}
 	c.Status(http.StatusNoContent)
@@ -223,18 +230,26 @@ func (h *UsageHandler) scopedWindow(c *gin.Context, contains policyContainment) 
 		return nil, nil, false
 	}
 	window, err := h.limitService.GetWindow(c.Request.Context(), id)
-	if err != nil || window == nil {
+	if err != nil {
+		responses.HandleInternalError(c, err, "failed to load budget window")
+		return nil, nil, false
+	}
+	if window == nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "window not found"})
 		return nil, nil, false
 	}
 	policy, err := h.limitService.GetPolicy(c.Request.Context(), window.PolicyID)
-	if err != nil || policy == nil {
+	if err != nil {
+		responses.HandleInternalError(c, err, "failed to load usage limit policy")
+		return nil, nil, false
+	}
+	if policy == nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "policy not found"})
 		return nil, nil, false
 	}
 	inScope, err := contains(c.Request.Context(), *policy)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to verify policy scope"})
+		responses.HandleInternalError(c, err, "failed to verify policy scope")
 		return nil, nil, false
 	}
 	if !inScope {
@@ -273,7 +288,7 @@ func (h *UsageHandler) scopedEffectiveLimits(c *gin.Context, contains policyCont
 	probe := usagelimits.Policy{ScopeKind: kind, ScopeID: scopeID, OrganizationID: &orgID}
 	inScope, err := contains(c.Request.Context(), probe)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to verify scope"})
+		responses.HandleInternalError(c, err, "failed to verify scope")
 		return
 	}
 	if !inScope {
@@ -291,7 +306,7 @@ func (h *UsageHandler) scopedEffectiveLimits(c *gin.Context, contains policyCont
 	}
 	result, err := h.limitService.PreviewEffectiveLimits(c.Request.Context(), kind, scopeID, orgID, excludeID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to resolve effective usage limits"})
+		responses.HandleInternalError(c, err, "failed to resolve effective usage limits")
 		return
 	}
 	c.JSON(http.StatusOK, result)
@@ -390,5 +405,3 @@ func (h *UsageHandler) GetOrgEffectiveUsageLimits(c *gin.Context) {
 	}
 	h.scopedEffectiveLimits(c, h.orgContainment(orgID))
 }
-
-// --- Team variants --------------------------------------------------------

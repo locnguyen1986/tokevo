@@ -23,12 +23,12 @@ type factEmitter struct {
 	err   error
 }
 
-func (e *factEmitter) OrgCreated(_ context.Context, publicID string, _ time.Time, createdBy string, isPersonal bool) error {
+func (e *factEmitter) OrgCreated(_ context.Context, publicID, name, slug string, _ time.Time, createdBy string, isPersonal bool) error {
 	if e.err != nil {
 		return e.err
 	}
 	e.facts = append(e.facts, recordedFact{
-		Kind: "org.created", PublicID: publicID, Actor: createdBy, Personal: isPersonal,
+		Kind: "org.created", PublicID: publicID, Name: name, Slug: slug, Actor: createdBy, Personal: isPersonal,
 	})
 	return nil
 }
@@ -86,7 +86,7 @@ func (u *txUnitOfWork) Within(ctx context.Context, fn func(context.Context) erro
 // currently produce, and the actor attribution on each.
 func TestLifecycleEmission_AccompaniesEveryOrgWrite(t *testing.T) {
 	store := newFakeStore()
-	svc := NewService(store, nil)
+	svc := NewService(store)
 	emitter := &factEmitter{}
 	uow := &txUnitOfWork{}
 	svc.SetBillingLifecycle(emitter, uow)
@@ -126,6 +126,9 @@ func TestLifecycleEmission_AccompaniesEveryOrgWrite(t *testing.T) {
 	if emitter.facts[0].Actor != "user_42" {
 		t.Errorf("org.created actor = %q, want user_42", emitter.facts[0].Actor)
 	}
+	if emitter.facts[0].Name == "" || emitter.facts[0].Slug == "" {
+		t.Errorf("org.created must carry the name and slug: %+v", emitter.facts[0])
+	}
 	if emitter.facts[2].Actor != "user_42" {
 		t.Errorf("org.archived actor = %q, want user_42", emitter.facts[2].Actor)
 	}
@@ -147,7 +150,7 @@ func TestLifecycleEmission_AccompaniesEveryOrgWrite(t *testing.T) {
 // populated.
 func TestLifecycleEmission_UnattributedIsVisibleNotBlank(t *testing.T) {
 	store := newFakeStore()
-	svc := NewService(store, nil)
+	svc := NewService(store)
 	emitter := &factEmitter{}
 	svc.SetBillingLifecycle(emitter, &txUnitOfWork{})
 
@@ -168,7 +171,7 @@ func TestLifecycleEmission_UnattributedIsVisibleNotBlank(t *testing.T) {
 // failed rename is visible, retryable, and costs one error message.
 func TestLifecycleEmission_FailureRollsBackTheOrgWrite(t *testing.T) {
 	store := newFakeStore()
-	svc := NewService(store, nil)
+	svc := NewService(store)
 
 	// A first org, created while emission works, so there is something to rename.
 	working := &factEmitter{}
@@ -199,7 +202,7 @@ func TestLifecycleEmission_FailureRollsBackTheOrgWrite(t *testing.T) {
 // prevent — so installing half the pair installs neither.
 func TestSetBillingLifecycle_RefusesAnEmitterWithoutATransaction(t *testing.T) {
 	store := newFakeStore()
-	svc := NewService(store, nil)
+	svc := NewService(store)
 	emitter := &factEmitter{}
 
 	svc.SetBillingLifecycle(emitter, nil)
@@ -210,7 +213,7 @@ func TestSetBillingLifecycle_RefusesAnEmitterWithoutATransaction(t *testing.T) {
 		t.Error("an emitter installed without a unit of work must not emit")
 	}
 
-	svc2 := NewService(newFakeStore(), nil)
+	svc2 := NewService(newFakeStore())
 	svc2.SetBillingLifecycle(nil, &txUnitOfWork{})
 	if _, err := svc2.CreateOrganization(context.Background(), "Acme", "", ""); err != nil {
 		t.Fatalf("CreateOrganization: %v", err)
@@ -221,7 +224,7 @@ func TestSetBillingLifecycle_RefusesAnEmitterWithoutATransaction(t *testing.T) {
 // installed the billing outbox working unchanged.
 func TestLifecycleEmission_IsOptional(t *testing.T) {
 	store := newFakeStore()
-	svc := NewService(store, nil)
+	svc := NewService(store)
 
 	org, err := svc.CreateOrganization(context.Background(), "Acme", "", "")
 	if err != nil {

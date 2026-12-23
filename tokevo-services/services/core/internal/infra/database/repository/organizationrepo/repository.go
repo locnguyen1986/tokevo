@@ -5,9 +5,11 @@ import (
 	"errors"
 	"time"
 
+	"github.com/lib/pq"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"tokevo/contract/dbutil"
 	"tokevo/contract/utils/platformerrors"
 	"tokevo/core/internal/domain/organization"
 	"tokevo/core/internal/infra/database/dbschema"
@@ -22,8 +24,7 @@ var _ organization.Store = (*PostgresRepository)(nil)
 
 // NewPostgresRepository binds the store to the TRANSACTION-AWARE handle.
 //
-// It used to hold a raw *gorm.DB. That made the org lifecycle outbox of A0 BS-16
-// impossible to do correctly: the outbox row has to commit with the org write
+// A raw *gorm.DB would not do: the lifecycle outbox row has to commit with the org write
 // that caused it, or a crash between the two loses the fact permanently — core
 // keeps no other journal of org changes, so billing would never learn that an org
 // was archived and would keep admitting its requests.
@@ -97,7 +98,7 @@ func (r *PostgresRepository) ListUsersByEmailDomains(ctx context.Context, domain
 		if d == "" {
 			continue
 		}
-		suffixes = append(suffixes, "%@"+d)
+		suffixes = append(suffixes, "%@"+dbutil.EscapeLike(d))
 	}
 	if len(suffixes) == 0 {
 		return nil, nil
@@ -109,7 +110,7 @@ func (r *PostgresRepository) ListUsersByEmailDomains(ctx context.Context, domain
 	if err := r.conn(ctx).WithContext(ctx).
 		Table("users").
 		Select("id, email").
-		Where("deleted_at IS NULL AND email ILIKE ANY (?)", suffixes).
+		Where("deleted_at IS NULL AND email ILIKE ANY (?)", pq.Array(suffixes)).
 		Find(&rows).Error; err != nil {
 		return nil, platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err, "failed to list users by email domain", "4bd8c32b-2ee1-4ae5-8d3c-2d1cf0a3a1af")
 	}

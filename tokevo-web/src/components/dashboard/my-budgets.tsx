@@ -15,8 +15,7 @@ import {
   modelSetLabel,
 } from "@/components/admin/usage-limits/shared";
 
-// Your budgets (mockup 05, without the picker that arrives with spend
-// accounts): every budget that can apply to your requests, what it has left and
+// Your budgets: every budget that can apply to your requests, what it has left and
 // when it frees up, and your own share of it — never another member's.
 
 function title(b: MyBudget, organizationName?: string): string {
@@ -47,7 +46,7 @@ function BudgetCard({ b, organizationName }: { b: MyBudget; organizationName?: s
           {title(b, organizationName)}{" "}
           <span className="ml-1 rounded-full border px-2 py-0.5 align-middle text-xs font-normal text-muted-foreground">{badge}</span>
         </h3>
-        <span className={`rounded-full px-2 py-0.5 text-xs ${ratio >= 1 ? "bg-destructive text-destructive-foreground" : ratio >= 0.8 ? "bg-amber-100 text-amber-900" : "bg-muted"}`}>
+        <span className={`rounded-full px-2 py-0.5 text-xs ${ratio >= 1 ? "bg-destructive text-destructive-foreground" : ratio >= 0.8 ? "bg-warning/10 text-warning" : "bg-muted"}`}>
           {ratio >= 1 ? "Over" : `${Math.round(ratio * 100)}% used`}
         </span>
       </div>

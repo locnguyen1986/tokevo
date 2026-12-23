@@ -48,12 +48,6 @@ const (
 	ScopeTeam     ScopeKind = "team"
 )
 
-// AllScopeKinds returns the canonical ordering used in seed data and
-// admin-UI dropdowns.
-func AllScopeKinds() []ScopeKind {
-	return []ScopeKind{ScopePlatform, ScopeOrg, ScopeTeam}
-}
-
 // RoleName is the canonical name of a system role. Custom roles can use
 // arbitrary strings — the engine treats unknown names as having rank 0
 // for the highest-wins comparator and never auto-grants permissions
@@ -216,8 +210,8 @@ type ScopeRoleGrant struct {
 }
 
 // EffectivePermission is one direct permission grant flattened from a
-// principal's assignments and each role's direct grants. Phase C will
-// add inherited scope resolution on top of these direct rows.
+// principal's assignments and each role's direct grants. Inherited scope is not
+// resolved here.
 type EffectivePermission struct {
 	AssignmentID       uint
 	RoleID             uint
@@ -232,9 +226,8 @@ type EffectivePermission struct {
 	Action             string
 }
 
-// PermissionRoleGrant is a direct role grant for a permission. The
-// Phase-B reverse lookup intentionally returns only direct grants;
-// Phase C will add inherited grants separately.
+// PermissionRoleGrant is a direct role grant for a permission. The reverse
+// lookup returns only direct grants, never inherited ones.
 type PermissionRoleGrant struct {
 	RoleID    uint      `json:"role_id"`
 	RoleName  RoleName  `json:"role_name"`

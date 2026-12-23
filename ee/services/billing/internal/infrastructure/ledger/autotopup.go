@@ -140,8 +140,9 @@ RETURNING `+walletRowColumns, cmd.SubjectID, cmd.Enabled, threshold, amount))
 // cannot skip one:
 //
 //   - enabled, with a default card to charge;
-//   - available (LG-4, computed here the way the wallet computes it) below the
-//     threshold;
+//   - available (LG-4) below the threshold. Lapsed credit does not count: a
+//     wallet holding only expired lots is refused at admission, which is exactly
+//     when the customer asked for a top-up;
 //   - NOT FROZEN (freeze.go's "phase 2" note: the card most likely to be
 //     disputed is the one that just was);
 //   - no outstanding debt — a deposit under debt repays the debt (LG-11), and a
@@ -164,14 +165,14 @@ WHERE w.auto_topup_enabled
   AND w.tombstoned_at IS NULL
   AND w.outstanding_debt = 0
   AND bs.state IN ('ACTIVE')
-  AND greatest(0, w.ledger_balance - w.reserved_authorizations - w.reserved_refunds) < w.auto_topup_threshold
+  AND `+availableSQL("w", "$2")+` < w.auto_topup_threshold
   AND NOT EXISTS (
     SELECT 1 FROM deposits d
     WHERE d.wallet_id = w.wallet_id AND d.deposit_kind = 'auto_topup'
       AND d.payment_status NOT IN ('SUCCEEDED','FAILED','CANCELLED')
       AND d.manually_closed_at IS NULL)
 ORDER BY w.auto_topup_last_at ASC NULLS FIRST, w.wallet_id ASC
-LIMIT $1`, limit)
+LIMIT $1`, limit, now)
 	if err != nil {
 		return nil, billing.ErrInternal("list auto top-up candidates", err)
 	}

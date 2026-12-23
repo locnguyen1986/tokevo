@@ -44,7 +44,10 @@ type Repository interface {
 	// sweep marked invalid (undecryptable) is not re-selected, so a batch of bad
 	// rows cannot starve later ones.
 	ListForRekey(ctx context.Context, currentKeyID string, decryptable []string, limit int) ([]Credential, error)
-	UpdateCiphertext(ctx context.Context, id int64, ciphertext, keyID string) error
+	// UpdateCiphertext re-seals the token of a credential read as previous. It
+	// answers false and changes nothing when the stored token is no longer that
+	// one (it was refreshed or replaced meanwhile).
+	UpdateCiphertext(ctx context.Context, previous Credential, ciphertext, keyID string) (bool, error)
 
 	// PooledUsageSince aggregates token_usage rows with credential_source =
 	// 'pool' for the org since the given instant, total and per credential.

@@ -9,7 +9,7 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// TestDisputeDiscoveryWatermarkRoundTrips pins the store half of plan §5.7: one
+// TestDisputeDiscoveryWatermarkRoundTrips pins the store half of dispute discovery: one
 // row per provider, absent until the first pass writes it, and the window's
 // CHECK refused with a message.
 func TestDisputeDiscoveryWatermarkRoundTrips(t *testing.T) {
@@ -64,7 +64,7 @@ func TestDisputeDiscoveryWatermarkRoundTrips(t *testing.T) {
 	}
 }
 
-// TestBindParkedProviderCustomerOnlyMovesAParkedRow pins plan §5.5's operator
+// TestBindParkedProviderCustomerOnlyMovesAParkedRow pins the operator
 // verb: a parked row binds and audits in one transaction; anything else refuses.
 func TestBindParkedProviderCustomerOnlyMovesAParkedRow(t *testing.T) {
 	h := newHarness(t)

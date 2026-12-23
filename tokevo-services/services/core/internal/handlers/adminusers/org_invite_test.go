@@ -41,7 +41,7 @@ func inviteHandler(t *testing.T) (*OrgInviteHandler, *orgStoreFake, *inviteDirFa
 	gin.SetMode(gin.TestMode)
 	store := newOrgStoreFake()
 	dir := &inviteDirFake{}
-	orgSvc := organization.NewService(store, nil)
+	orgSvc := organization.NewService(store)
 	return NewOrgInviteHandler(dir, orgSvc, nil, nil), store, dir
 }
 

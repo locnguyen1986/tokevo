@@ -693,3 +693,37 @@ func TestResilientTransport_ApplicationErrorDoesNotOpenTheBreaker(t *testing.T) 
 		t.Fatal("one endpoint's 500s must not take the whole upstream out for every other tenant")
 	}
 }
+
+// A request admitted while the circuit was closed can fail long after it
+// opened. It makes no further attempt, so it must not take the half-open trial:
+// nobody would ever record it and the circuit would refuse every request until
+// the gateway restarts.
+func TestResilientTransport_LastFailureLeavesTheProbeFree(t *testing.T) {
+	for _, method := range []string{http.MethodPost, http.MethodGet} {
+		t.Run(method, func(t *testing.T) {
+			now := time.Unix(0, 0)
+			b := newCircuitBreaker("core", Config{BreakerMinRequests: 1, BreakerErrorRatio: 0.5, BreakerOpenFor: time.Second}.normalize())
+			b.now = func() time.Time { return now }
+			fail := true
+			transport := &resilientTransport{
+				service: "core", breaker: b,
+				base: &stubRoundTripper{fn: func(*http.Request, int) (*http.Response, error) {
+					if !fail {
+						return okResponse(), nil
+					}
+					b.record(false, noProbe) // somebody else opens the circuit
+					now = now.Add(time.Hour)
+					return nil, errors.New("connection reset")
+				}},
+			}
+			if err := roundTripErr(transport, httptest.NewRequest(method, "http://core/v1/messages", http.NoBody)); err == nil {
+				t.Fatal("expected the transport failure")
+			}
+			fail = false
+			now = now.Add(time.Hour)
+			if err := roundTripErr(transport, httptest.NewRequest(http.MethodGet, "http://core/v1/models", http.NoBody)); err != nil {
+				t.Fatalf("a healthy upstream is still refused: %v", err)
+			}
+		})
+	}
+}

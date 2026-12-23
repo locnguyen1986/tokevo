@@ -63,7 +63,7 @@ Auth-side semantics (`repository/postgres/membership_sync.go`): replace-at-scope
 - The delegation JWT `sub` **is** the auth user id. Core's `ensureAppUser` accepts only `tokevo` / `tokevo-gateway` issuers (anything else 401s) and self-heals a missing profile row via `user.Service.ProvisionByID` for gateway-delegated principals with a vouched email.
 - Synthetic agent users register in auth first — `POST /api/auth/internal/principals/register` (via `user.PrincipalRegistrar` → `RBACAdminClient`) — then get their core profile row under the returned id.
 - Admin user merges move auth-side grants with `POST /api/auth/internal/rbac/reassign-grants`.
-- New users receive the platform **Member** baseline at creation (`ensurePlatformMember` inside auth's `UpsertUser`); `SYSTEM_ADMIN_EMAIL` operators get a durable `platform/owner` assignment at auth startup.
+- New users receive the platform **Member** baseline at creation (`ensurePlatformMember` inside auth's `UpsertUser`); `SYSTEM_ADMIN_EMAIL` operators with a verified address get a durable `platform/owner` assignment at auth startup.
 
 ## Schema
 

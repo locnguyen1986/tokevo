@@ -8,7 +8,7 @@ import (
 	"tokevo/contract"
 )
 
-// Route mounts the plan §4.6 generation surface.
+// Route mounts the generation surface.
 type Route struct {
 	handler *Handler
 	auth    contract.AuthGate

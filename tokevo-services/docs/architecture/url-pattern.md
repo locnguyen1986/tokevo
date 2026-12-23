@@ -4,7 +4,7 @@
 
 ## Route Registration
 
-Every HTTP route in `services/core` and `services/gateway` MUST be registered through `contract.Registrar.Register`. Direct `gin.GET/POST/...` calls are forbidden — `services/tools/routemanifest` enforces this at CI time (`make lint` → `routemanifest-check`).
+Every HTTP route in `services/core` and `services/gateway` MUST be registered through `contract.Registrar.Register`. Direct `gin.GET/POST/...` calls are forbidden — `services/tools/routemanifest` enforces this at CI time (`make lint` → `routemanifest-check`) for core and the gateway. Its `allowedRoutes` list holds the only exceptions, all in the gateway's `server.go`: `/healthcheck`, `/.well-known/tokevo-authz-jwks.json` and the fallback that forwards to core through the gateway's own route table.
 
 ```go
 r.Register(method, path, RoutePolicy{...}, handler, middlewares...)
@@ -16,7 +16,7 @@ Companions on the same registrar:
 |---|---|
 | `Register` | Ordinary routes. |
 | `RegisterCatchAll` | Proxy mounts (`/api/auth/*path`, `/api/core/*path`). |
-| `RegisterFallback` / `RegisterNoMethod` | Root-engine only — the gin `NoRoute` / `NoMethod` handlers. |
+| `RegisterFallback` | Root-engine only — the gin `NoRoute` handler. |
 
 A `Registrar` is obtained per-router via `contract.NewRegistrar(router, engine, service, …)`. Never hardcode `*gin.Engine` — let the caller hand you the correct registrar and the correct `contract.Service` tag.
 
@@ -24,7 +24,7 @@ A `Registrar` is obtained per-router via `contract.NewRegistrar(router, engine, 
 
 ## RoutePolicy Fields
 
-Every registered route carries a `RoutePolicy` literal. Zero-values are a **boot-time hard fail** — the manifest validator rejects them so authoring omissions cannot become public endpoints.
+Every registered route carries a `RoutePolicy` literal. Fill in every field: nothing checks the literal for zero values at boot. What gates the request is the gateway's own table, described in [The Gateway Half](#the-gateway-half).
 
 ### AuthzKind
 
@@ -38,7 +38,6 @@ How the route is authorized.
 | `AuthzInternalEmail` | Internal-email gate (the platform `/v1/usage/*` surface) |
 | `AuthzAPIKeyOrJWT` | FROZEN public-API surface, do not change: `/v1/chat/completions`, `/v1/messages*`, `/v1/responses*` |
 | `AuthzOTLPAPIKey` | OTLP API key verified inside core (telemetry ingest) |
-| `AuthzWebhookHMAC`, `AuthzSlackSignature`, `AuthzWebhookToken`, `AuthzQueryToken`, `AuthzPublicID` | Unused. No registered route has these kinds; do not introduce new users |
 
 `TargetAuthzKind` must equal `AuthzKind` on every route, because `nonstandard_auth.txt` has no entries.
 
@@ -65,7 +64,6 @@ Where the gateway finds the scope ID at request time.
 | `ScopeStatic` | No per-request scope ID — the scope is implied by the caller's active org, or the route is platform-wide. Nearly every org- and platform-scoped policy uses it. |
 | `ScopeFromPath` | `ScopeParam` names a path token |
 | `ScopeFromBody` | `ScopeParam` names a JSON field on the request body; the gateway buffers and restores the body. Used by `PUT /auth/mcp/organization-settings` |
-| `ScopeFromResource` | `ScopeParam` holds a different entity's ID; `ScopeResolver` names a registered resolver |
 
 ### ScopeParam
 
@@ -260,7 +258,7 @@ c.Header("Location", "/v1/usage/stats")
 c.Redirect(http.StatusPermanentRedirect, "/v1/usage/stats")
 ```
 
-Live examples of this pattern: `/v1/admin/usage/*` → `/v1/usage/*`, and `POST /v1/internal/api-keys` → `POST /v1/admin/internal-keys`.
+Live example of this pattern: `POST /v1/internal/api-keys` → `POST /v1/admin/internal-keys`.
 
 ## Grandfather Files
 

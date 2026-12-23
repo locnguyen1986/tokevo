@@ -221,7 +221,7 @@ func (s *Service) topUpOne(ctx context.Context, c billing.AutoTopupCandidate, bu
 		}
 		if code == billing.CodeCardUnusable {
 			// The provider holds the card and will not charge it (a paused or
-			// unverified consent, plan §5.8). That IS a verdict about the card, so
+			// unverified consent). That IS a verdict about the card, so
 			// it counts as a decline against the policy.
 			return s.recordAutoTopupDecline(ctx, c, "", code)
 		}

@@ -1,5 +1,4 @@
 import { fetchJsonWithAuth, fetchJsonWithAuthShared, fetchWithAuth } from "@/lib/api-client";
-import { notifyAdminWriteOccurred } from "@/stores/admin-store";
 
 declare const TOKEVO_API_BASE_URL: string;
 
@@ -20,344 +19,8 @@ function buildQueryString(params: Record<string, unknown>): string {
 
 export const userManagementService = {
   getMe: async (): Promise<UserProfile> => {
-    // Shared: the shell's access check and the sidebar's admin/internal
-    // checks all ask at boot; one request answers them.
+    // Shared: several components ask at boot; one request answers them.
     return fetchJsonWithAuthShared<UserProfile>(`${TOKEVO_API_BASE_URL}auth/me`);
-  },
-
-  listUsers: async (params?: {
-    limit?: number;
-    offset?: number;
-    search?: string;
-    enabled?: boolean;
-    ids?: number[];
-  }): Promise<ListResponse<UserProfile>> => {
-    const { ids, ...rest } = params ?? {};
-    const baseQuery = Object.keys(rest).length ? buildQueryString(rest) : "";
-    let query = baseQuery;
-    if (ids && ids.length > 0) {
-      const sep = query.startsWith("?") ? "&" : "?";
-      query = `${query}${sep}ids=${ids.join(",")}`;
-    }
-    return fetchJsonWithAuth<ListResponse<UserProfile>>(
-      `${TOKEVO_API_BASE_URL}v1/admin/users${query}`,
-    );
-  },
-
-  createUser: async (data: {
-    email: string;
-    username: string;
-    first_name?: string;
-    last_name?: string;
-    enabled?: boolean;
-  }): Promise<UserProfile> => {
-    return fetchJsonWithAuth<UserProfile>(`${TOKEVO_API_BASE_URL}v1/admin/users`, {
-      method: "POST",
-      body: JSON.stringify(data),
-    });
-  },
-
-  getUser: async (userId: string): Promise<UserProfile> => {
-    return fetchJsonWithAuth<UserProfile>(
-      `${TOKEVO_API_BASE_URL}v1/admin/users/${userId}`,
-    );
-  },
-
-  updateUser: async (
-    userId: string,
-    data: Partial<UserProfile>,
-  ): Promise<UserProfile> => {
-    return fetchJsonWithAuth<UserProfile>(
-      `${TOKEVO_API_BASE_URL}v1/admin/users/${userId}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify(data),
-      },
-    );
-  },
-
-  deactivateUser: async (userId: string): Promise<void> => {
-    return fetchJsonWithAuth<void>(
-      `${TOKEVO_API_BASE_URL}v1/admin/users/${userId}/deactivate`,
-      { method: "POST" },
-    );
-  },
-
-  activateUser: async (userId: string): Promise<void> => {
-    return fetchJsonWithAuth<void>(
-      `${TOKEVO_API_BASE_URL}v1/admin/users/${userId}/activate`,
-      { method: "POST" },
-    );
-  },
-
-  // Grant the user a platform-scope admin role through the centralized
-  // RBAC engine. Replaces the legacy /v1/admin/users/:id/roles/admin
-  // endpoint, which still works but writes through the same engine on
-  // the server side. Doing the swap on the client too means the People
-  // page is portable to multi-org installs where role ids differ per
-  // organization.
-  //
-  // Side-effect: on success, notifyAdminWriteOccurred() invalidates the
-  // admin-status Zustand store on this tab AND broadcasts to every
-  // other open tab via the localStorage `storage` event so a freshly
-  // demoted admin's UI catches up before the 15s cache TTL.
-  assignAdminRole: async (userId: string): Promise<void> => {
-    // GET /v1/admin/rbac/roles serializes core's rbac.Role struct, which has
-    // no JSON tags, so the wire shape is PascalCase (Name/ScopeKind/ID) — the
-    // same contract rbac-service.ts and the RBAC admin UI consume. Match it
-    // here; reading r.name/r.scope_kind silently finds nothing.
-    type RBACRole = { ID: number; Name: string; ScopeKind: string };
-    const rolesResp = await fetchJsonWithAuth<{ data: RBACRole[] }>(
-      `${TOKEVO_API_BASE_URL}v1/admin/rbac/roles?scope_kind=platform`,
-    );
-    const role = rolesResp?.data?.find(
-      (r) => r.Name === "admin" && r.ScopeKind === "platform",
-    );
-    if (!role) {
-      throw new Error(
-        "platform admin role not found in the RBAC catalog — ensure the tokevo-auth RBAC catalog seed has been applied",
-      );
-    }
-    const principalId = Number.parseInt(userId, 10);
-    if (!Number.isFinite(principalId) || principalId <= 0) {
-      throw new Error(`invalid user id: ${userId}`);
-    }
-    await fetchJsonWithAuth<void>(
-      `${TOKEVO_API_BASE_URL}v1/admin/rbac/assignments`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          principal_kind: "user",
-          principal_id: principalId,
-          role_id: role.ID,
-          scope_kind: "platform",
-          reason: "people page: make platform admin",
-        }),
-      },
-    );
-    notifyAdminWriteOccurred();
-  },
-
-  // Revoke the user's platform-scope admin assignment by looking up the
-  // existing assignment id, then DELETE-ing it. The principal-kind /
-  // principal-id query params are required so the server can invalidate
-  // the right cached snapshot.
-  revokeAdminRole: async (userId: string): Promise<void> => {
-    const principalId = Number.parseInt(userId, 10);
-    if (!Number.isFinite(principalId) || principalId <= 0) {
-      throw new Error(`invalid user id: ${userId}`);
-    }
-    // Same PascalCase wire contract as assignAdminRole: the assignments
-    // endpoint serializes core's rbac.Assignment (no JSON tags), so match
-    // ScopeKind/RoleName/ID rather than snake_case.
-    type RBACAssignment = {
-      ID: number;
-      ScopeKind: string;
-      RoleName: string;
-    };
-    const resp = await fetchJsonWithAuth<{ data: RBACAssignment[] }>(
-      `${TOKEVO_API_BASE_URL}v1/admin/rbac/principals/user/${principalId}/assignments`,
-    );
-    const assignment = resp?.data?.find(
-      (a) => a.ScopeKind === "platform" && a.RoleName === "admin",
-    );
-    if (!assignment) {
-      throw new Error("user is not a platform admin");
-    }
-    await fetchJsonWithAuth<void>(
-      `${TOKEVO_API_BASE_URL}v1/admin/rbac/assignments/${assignment.ID}` +
-        `?principal_kind=user&principal_id=${principalId}`,
-      { method: "DELETE" },
-    );
-    notifyAdminWriteOccurred();
-  },
-
-  impersonateUser: async (
-    email: string,
-  ): Promise<{
-    access_token: string;
-    refresh_token: string;
-    expires_in: number;
-    token_type: string;
-    user: {
-      id: string;
-      email?: string;
-      name?: string;
-      username?: string;
-      picture?: string;
-    };
-  }> => {
-    return fetchJsonWithAuth(
-      `${TOKEVO_API_BASE_URL}v1/admin/users/impersonate`,
-      {
-        method: "POST",
-        body: JSON.stringify({ email }),
-      },
-    );
-  },
-
-  // Feature flags
-  listFeatureFlags: async (): Promise<ListResponse<FeatureFlag>> => {
-    return fetchJsonWithAuth<ListResponse<FeatureFlag>>(
-      `${TOKEVO_API_BASE_URL}v1/admin/feature-flags`,
-    );
-  },
-
-  createFeatureFlag: async (data: {
-    key: string;
-    name: string;
-    description?: string;
-  }): Promise<FeatureFlag> => {
-    return fetchJsonWithAuth<FeatureFlag>(
-      `${TOKEVO_API_BASE_URL}v1/admin/feature-flags`,
-      {
-        method: "POST",
-        body: JSON.stringify(data),
-      },
-    );
-  },
-
-  updateFeatureFlag: async (
-    flagId: string,
-    data: Partial<FeatureFlag>,
-  ): Promise<FeatureFlag> => {
-    return fetchJsonWithAuth<FeatureFlag>(
-      `${TOKEVO_API_BASE_URL}v1/admin/feature-flags/${flagId}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify(data),
-      },
-    );
-  },
-
-  deleteFeatureFlag: async (flagId: string): Promise<void> => {
-    return fetchJsonWithAuth<void>(
-      `${TOKEVO_API_BASE_URL}v1/admin/feature-flags/${flagId}`,
-      { method: "DELETE" },
-    );
-  },
-};
-
-// ============================================================================
-// Provider Management
-// ============================================================================
-
-export const providerManagementService = {
-  listProviders: async (params?: {
-    limit?: number;
-    offset?: number;
-    kind?: string;
-    active?: boolean;
-  }): Promise<ListResponse<Provider>> => {
-    const query = params ? buildQueryString(params) : "";
-    const response = await fetchJsonWithAuth<Provider[] | ListResponse<Provider>>(
-      `${TOKEVO_API_BASE_URL}v1/admin/providers${query}`,
-    );
-    // Backend may return plain array, transform to ListResponse format
-    if (Array.isArray(response)) {
-      return { data: response, total: response.length };
-    }
-    return response;
-  },
-
-  getProvider: async (publicId: string): Promise<Provider> => {
-    return fetchJsonWithAuth<Provider>(
-      `${TOKEVO_API_BASE_URL}v1/admin/providers/${publicId}`,
-    );
-  },
-
-  createProvider: async (data: {
-    name: string;
-    vendor: string;
-    category?: string;
-    base_url?: string;
-    url?: string;
-    endpoints?: Endpoint[];
-    api_key?: string;
-    metadata?: Record<string, string>;
-    active?: boolean;
-    auto_enable_new_models?: boolean;
-    selected_model_ids?: string[];
-  }): Promise<Provider> => {
-    return fetchJsonWithAuth<Provider>(
-      `${TOKEVO_API_BASE_URL}v1/admin/providers`,
-      {
-        method: "POST",
-        body: JSON.stringify(data),
-      },
-    );
-  },
-
-  previewProviderModels: async (data: {
-    name: string;
-    vendor: string;
-    category?: string;
-    base_url?: string;
-    url?: string;
-    endpoints?: Endpoint[];
-    api_key?: string;
-    metadata?: Record<string, string>;
-    active?: boolean;
-  }): Promise<ListResponse<ProviderModelPreview>> => {
-    return fetchJsonWithAuth<ListResponse<ProviderModelPreview>>(
-      `${TOKEVO_API_BASE_URL}v1/admin/providers/preview-models`,
-      {
-        method: "POST",
-        body: JSON.stringify(data),
-      },
-    );
-  },
-
-  previewExistingProviderModels: async (
-    publicId: string,
-  ): Promise<ListResponse<ProviderModelPreview>> => {
-    return fetchJsonWithAuth<ListResponse<ProviderModelPreview>>(
-      `${TOKEVO_API_BASE_URL}v1/admin/providers/${publicId}/models/preview`,
-      { method: "POST" },
-    );
-  },
-
-  updateProvider: async (
-    publicId: string,
-    data: Partial<Provider> & { url?: string; endpoints?: Endpoint[] },
-  ): Promise<Provider> => {
-    return fetchJsonWithAuth<Provider>(
-      `${TOKEVO_API_BASE_URL}v1/admin/providers/${publicId}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify(data),
-      },
-    );
-  },
-
-  deleteProvider: async (publicId: string): Promise<void> => {
-    return fetchJsonWithAuth<void>(
-      `${TOKEVO_API_BASE_URL}v1/admin/providers/${publicId}`,
-      { method: "DELETE" },
-    );
-  },
-
-  syncProviderModels: async (
-    publicId: string,
-    options:
-      | boolean
-      | {
-          auto_enable_new_models?: boolean;
-          selected_model_ids?: string[];
-        } = false,
-  ): Promise<SyncProviderResponse> => {
-    const payload =
-      typeof options === "boolean"
-        ? { auto_enable_new_models: options }
-        : options;
-    return fetchJsonWithAuth<SyncProviderResponse>(
-      `${TOKEVO_API_BASE_URL}v1/admin/providers/${publicId}/sync`,
-      {
-        method: "POST",
-        body: JSON.stringify(payload),
-      },
-    );
   },
 };
 
@@ -538,77 +201,10 @@ export interface AgentAssignments {
 }
 
 // ============================================================================
-// Admin Check
-// ============================================================================
-
-export const adminService = {
-  // Single source of truth: profile.is_admin is computed server-side
-  // by the GetMe handler from JWT realm-role + JWT custom claim +
-  // SYSTEM_ADMIN_EMAIL list + the centralized RBAC engine. The legacy
-  // `profile.role === "admin"` and `profile.roles.includes("admin")`
-  // fallbacks were removed when users.is_admin was dropped — those
-  // fields are no longer populated by /auth/me on the post-cutover
-  // backend, so checking them lets a stale frontend grant admin to
-  // someone the backend would 403.
-  checkIsAdmin: async (): Promise<boolean> => {
-    try {
-      const profile = await userManagementService.getMe();
-      return profile.is_admin === true;
-    } catch {
-      // Auth check failed - user is not admin
-      return false;
-    }
-  },
-
-  checkHasInternalAccess: async (): Promise<boolean> => {
-    try {
-      const profile = await userManagementService.getMe();
-      return profile.has_internal_access === true;
-    } catch {
-      // Auth check failed - user does not have internal access
-      return false;
-    }
-  },
-};
-
-// ============================================================================
 // Usage Service
 // ============================================================================
 
 export const usageService = {
-  getMyUsage: async (
-    startDate: string,
-    endDate: string,
-  ): Promise<UsageResponse> => {
-    return fetchJsonWithAuth<UsageResponse>(
-      `${TOKEVO_API_BASE_URL}v1/usage/me?start_date=${startDate}&end_date=${endDate}`,
-    );
-  },
-
-  getMyDailyUsage: async (
-    startDate: string,
-    endDate: string,
-  ): Promise<DailyAggregate[]> => {
-    return fetchJsonWithAuth<DailyAggregate[]>(
-      `${TOKEVO_API_BASE_URL}v1/usage/me/daily?start_date=${startDate}&end_date=${endDate}`,
-    );
-  },
-
-  // v2 activity: bucketed requests/tokens/cost from the rollups, filterable
-  // by granularity, model, provider, and API key.
-  getMyActivityUsage: async (query: ActivityQuery): Promise<ActivityPoint[]> => {
-    const params = new URLSearchParams({
-      start_date: query.startDate,
-      end_date: query.endDate,
-    });
-    if (query.granularity) params.set("granularity", query.granularity);
-    if (query.model) params.set("model", query.model);
-    if (query.provider) params.set("provider", query.provider);
-    if (query.apiKeyId) params.set("api_key_id", query.apiKeyId);
-    return fetchJsonWithAuth<ActivityPoint[]>(
-      `${TOKEVO_API_BASE_URL}v1/usage/me/activity?${params.toString()}`,
-    );
-  },
 
   // Recent generations, cursor-paginated (newest first).
   listMyRequests: async (query: RequestsQuery): Promise<GenerationPage> => {
@@ -624,14 +220,6 @@ export const usageService = {
     return fetchJsonWithAuth<GenerationPage>(
       `${TOKEVO_API_BASE_URL}v1/usage/me/requests?${params.toString()}`,
     );
-  },
-
-  // Single-generation detail (owner-scoped; 404 for unknown/foreign ids).
-  getGeneration: async (requestId: string): Promise<GenerationRow> => {
-    const response = await fetchJsonWithAuth<{ data: GenerationRow }>(
-      `${TOKEVO_API_BASE_URL}v1/generation?id=${encodeURIComponent(requestId)}`,
-    );
-    return response.data;
   },
 
   // Per-key aggregates for the caller's traffic.
@@ -655,58 +243,6 @@ export const usageService = {
 // ============================================================================
 
 export const usageLimitService = {
-  listPolicies: async (): Promise<UsageLimitPolicy[]> => {
-    const response = await fetchJsonWithAuth<{ policies: UsageLimitPolicy[] }>(
-      `${TOKEVO_API_BASE_URL}v1/admin/usage-limits/policies`,
-    );
-    return response.policies ?? [];
-  },
-
-  createPolicy: async (
-    data: UsageLimitPolicyPayload,
-  ): Promise<UsageLimitPolicy> => {
-    const policy = await fetchJsonWithAuth<UsageLimitPolicy>(
-      `${TOKEVO_API_BASE_URL}v1/admin/usage-limits/policies`,
-      {
-        method: "POST",
-        body: JSON.stringify(data),
-      },
-    );
-    notifyAdminWriteOccurred();
-    return policy;
-  },
-
-  updatePolicy: async (
-    id: number,
-    data: Partial<UsageLimitPolicyPayload>,
-  ): Promise<UsageLimitPolicy> => {
-    const policy = await fetchJsonWithAuth<UsageLimitPolicy>(
-      `${TOKEVO_API_BASE_URL}v1/admin/usage-limits/policies/${id}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify(data),
-      },
-    );
-    notifyAdminWriteOccurred();
-    return policy;
-  },
-
-  deletePolicy: async (id: number): Promise<void> => {
-    await fetchJsonWithAuth<void>(
-      `${TOKEVO_API_BASE_URL}v1/admin/usage-limits/policies/${id}`,
-      { method: "DELETE" },
-    );
-    notifyAdminWriteOccurred();
-  },
-
-  resetWindow: async (id: number): Promise<UsageLimitWindow> => {
-    const window = await fetchJsonWithAuth<UsageLimitWindow>(
-      `${TOKEVO_API_BASE_URL}v1/admin/usage-limits/windows/${id}/reset`,
-      { method: "POST" },
-    );
-    notifyAdminWriteOccurred();
-    return window;
-  },
 
   getCurrentStatus: async (params?: {
     budget_team_id?: number;
@@ -717,169 +253,6 @@ export const usageLimitService = {
     const query = params ? buildQueryString(params) : "";
     return fetchJsonWithAuth<UsageLimitStatus>(
       `${TOKEVO_API_BASE_URL}v1/usage/limits/current${query}`,
-    );
-  },
-};
-
-// ============================================================================
-// Invite Management
-// ============================================================================
-
-export interface InviteRequest {
-  id: string;
-  email: string;
-  status: "pending" | "approved" | "rejected" | "used" | "expired";
-  invite_token?: string;
-  invite_url?: string;
-  requested_at: string;
-  reviewed_at?: string;
-  reviewed_by?: string;
-  expires_at?: string;
-  used_at?: string;
-  notes?: string;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface InviteListResponse {
-  invites: InviteRequest[];
-  total: number;
-}
-
-export const inviteManagementService = {
-  listInvites: async (params?: {
-    limit?: number;
-    offset?: number;
-    search?: string;
-    status?: string;
-  }): Promise<InviteListResponse> => {
-    const query = params ? buildQueryString(params) : "";
-    return fetchJsonWithAuth<InviteListResponse>(
-      `${TOKEVO_API_BASE_URL}auth/admin/invites${query}`,
-    );
-  },
-
-  getInvite: async (id: string): Promise<InviteRequest> => {
-    return fetchJsonWithAuth<InviteRequest>(
-      `${TOKEVO_API_BASE_URL}auth/admin/invites/${id}`,
-    );
-  },
-
-  approveInvite: async (id: string, notes?: string): Promise<InviteRequest> => {
-    return fetchJsonWithAuth<InviteRequest>(
-      `${TOKEVO_API_BASE_URL}auth/admin/invites/${id}/approve`,
-      {
-        method: "POST",
-        body: JSON.stringify({ notes }),
-      },
-    );
-  },
-
-  rejectInvite: async (id: string, notes?: string): Promise<InviteRequest> => {
-    return fetchJsonWithAuth<InviteRequest>(
-      `${TOKEVO_API_BASE_URL}auth/admin/invites/${id}/reject`,
-      {
-        method: "POST",
-        body: JSON.stringify({ notes }),
-      },
-    );
-  },
-
-  deleteInvite: async (id: string): Promise<void> => {
-    return fetchJsonWithAuth<void>(
-      `${TOKEVO_API_BASE_URL}auth/admin/invites/${id}`,
-      { method: "DELETE" },
-    );
-  },
-
-  countPending: async (): Promise<{ count: number }> => {
-    return fetchJsonWithAuth<{ count: number }>(
-      `${TOKEVO_API_BASE_URL}auth/admin/invites/pending-count`,
-    );
-  },
-
-  // Upsert an approved invite for an email so a pre-assigned external user
-  // passes the Access Denied gate. Idempotent.
-  ensureApprovedInvite: async (
-    email: string,
-  ): Promise<{ id: string; email: string; status: string }> => {
-    return fetchJsonWithAuth<{ id: string; email: string; status: string }>(
-      `${TOKEVO_API_BASE_URL}auth/admin/invites/ensure-approved`,
-      { method: "POST", body: JSON.stringify({ email }) },
-    );
-  },
-};
-
-// ============================================================================
-// Admin Config Service
-// ============================================================================
-
-// ============================================================================
-// Domain Mapping Service
-// ============================================================================
-
-export interface DomainMapping {
-  id: number;
-  source_domain: string;
-  target_domain: string;
-  created_by_user_id: number | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export const domainMappingService = {
-  listMappings: async (): Promise<DomainMapping[]> => {
-    const res = await fetchJsonWithAuth<{ data: DomainMapping[] }>(
-      `${TOKEVO_API_BASE_URL}v1/admin/domain-mappings`,
-    );
-    return res.data;
-  },
-
-  createMapping: async (data: {
-    source_domain: string;
-    target_domain: string;
-  }): Promise<DomainMapping> => {
-    return fetchJsonWithAuth<DomainMapping>(
-      `${TOKEVO_API_BASE_URL}v1/admin/domain-mappings`,
-      {
-        method: "POST",
-        body: JSON.stringify(data),
-      },
-    );
-  },
-
-  deleteMapping: async (id: number): Promise<{ message: string }> => {
-    return fetchJsonWithAuth<{ message: string }>(
-      `${TOKEVO_API_BASE_URL}v1/admin/domain-mappings/${id}`,
-      { method: "DELETE" },
-    );
-  },
-};
-
-export const adminConfigService = {
-  listConfigs: async (): Promise<{ data: AdminConfigEntry[] }> => {
-    return fetchJsonWithAuth<{ data: AdminConfigEntry[] }>(
-      `${TOKEVO_API_BASE_URL}v1/admin/config`,
-    );
-  },
-
-  updateConfig: async (
-    key: string,
-    value: string,
-  ): Promise<AdminConfigEntry> => {
-    return fetchJsonWithAuth<AdminConfigEntry>(
-      `${TOKEVO_API_BASE_URL}v1/admin/config/${encodeURIComponent(key)}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify({ value }),
-      },
-    );
-  },
-
-  reloadFromEnv: async (): Promise<{ message: string }> => {
-    return fetchJsonWithAuth<{ message: string }>(
-      `${TOKEVO_API_BASE_URL}v1/admin/config/reload-env`,
-      { method: "POST" },
     );
   },
 };
@@ -962,12 +335,11 @@ export interface OrgTeamKind {
   archived: boolean;
 }
 
-export const SYSTEM_KIND_KEYS = { department: "department", subDepartment: "sub_department", team: "team" } as const;
-
 export interface OrgTeamDeleteImpact {
   team_id: number;
   name: string;
-  children: { internal_id: number; name: string; slug: string }[];
+  /** Archived sub-teams are listed too: they block a delete like live ones. */
+  children: { internal_id: number; name: string; slug: string; archived?: boolean }[];
   direct_members: number;
   descendant_members: number;
   attributed_keys_unknown: boolean;
@@ -990,10 +362,6 @@ export interface OrgTeamMember {
 export const organizationTeamsService = {
   list: async (opts: { includeArchived?: boolean } = {}): Promise<{ data: OrgTeam[] }> =>
     fetchJsonWithAuth<{ data: OrgTeam[] }>(`${ADMIN_ACTIVE_ORG}/teams${opts.includeArchived ? "?include_archived=true" : ""}`),
-
-  /** The organization's live teams nested by parent (`children[]`). */
-  listTree: async (): Promise<{ data: OrgTeam[] }> =>
-    fetchJsonWithAuth<{ data: OrgTeam[] }>(`${ADMIN_ACTIVE_ORG}/teams?view=tree`),
 
   create: async (
     name: string,
@@ -1032,9 +400,6 @@ export const organizationTeamsService = {
 
   createKind: async (kind: { key: string; label: string; description?: string; sort_order?: number }): Promise<OrgTeamKind> =>
     fetchJsonWithAuth<OrgTeamKind>(`${ADMIN_ACTIVE_ORG}/team-kinds`, { method: "POST", body: JSON.stringify(kind) }),
-
-  updateKind: async (kindId: number, patch: { label?: string; description?: string; sort_order?: number }): Promise<OrgTeamKind> =>
-    fetchJsonWithAuth<OrgTeamKind>(`${ADMIN_ACTIVE_ORG}/team-kinds/${kindId}`, { method: "PATCH", body: JSON.stringify(patch) }),
 
   archiveKind: async (kindId: number): Promise<void> => {
     await fetchJsonWithAuth<void>(`${ADMIN_ACTIVE_ORG}/team-kinds/${kindId}`, { method: "DELETE" });
@@ -1096,7 +461,7 @@ export interface MemberWriteResult {
 }
 
 /** Normalizes a People write's body: 202 {"state":"pending", member?} or the row (or nothing, 204). */
-export function memberWriteResult(body: unknown): MemberWriteResult {
+function memberWriteResult(body: unknown): MemberWriteResult {
   if (body && typeof body === "object" && (body as { state?: unknown }).state === "pending") {
     return { pending: true, member: (body as { member?: OrganizationMember }).member };
   }
@@ -1192,19 +557,6 @@ export const organizationActiveService = {
     fetchJsonWithAuth<{
       allowed_email_domains: string[];
     }>(`${ADMIN_ACTIVE_ORG}/settings`),
-
-  // Partial update — omitted fields are left unchanged on the server.
-  updateSettings: async (settings: {
-    allowed_email_domains?: string[];
-  }): Promise<{
-    allowed_email_domains: string[];
-  }> =>
-    fetchJsonWithAuth<{
-      allowed_email_domains: string[];
-    }>(`${ADMIN_ACTIVE_ORG}/settings`, {
-      method: "PUT",
-      body: JSON.stringify(settings),
-    }),
 
   backfillMembers: async (): Promise<{ created: number }> =>
     fetchJsonWithAuth<{ created: number }>(`${ADMIN_ACTIVE_ORG}/backfill`, {
@@ -1314,161 +666,3 @@ export interface OrganizationDomain {
   failing_since?: string;
   created_at: string;
 }
-
-// ============================================================================
-// Platform Organization Management (multi-org, platform admins only)
-// ============================================================================
-
-const ADMIN_ORGS = `${TOKEVO_API_BASE_URL}v1/admin/organizations`;
-
-export interface PlatformOrganization {
-  id: number;
-  public_id: string;
-  name: string;
-  slug: string;
-  is_default: boolean;
-  archived: boolean;
-  archived_at?: string;
-  // Resolved per-org feature map (feature key -> enabled). Keys mirror the
-  // backend catalog (e.g. analytics).
-  enabled_features: Record<string, boolean>;
-  // Per-org model for server-side "internal" (housekeeping) calls, e.g. the CLI
-  // session summary. A ModelCatalog public_id; empty = platform env default.
-  internal_model: string;
-  // The org's owner. Absent means the org is ORPHANED — nobody can administer
-  // it and "Impersonate owner" has no target until one is assigned.
-  owner_id?: number;
-  created_at: string;
-  updated_at: string;
-}
-
-// The session an impersonation call hands back. Same shape for both doors
-// (email-targeted and organization-owner).
-export interface ImpersonationSession {
-  access_token: string;
-  refresh_token: string;
-  expires_in: number;
-  token_type: string;
-  user: {
-    id: string;
-    email?: string;
-    name?: string;
-    username?: string;
-    picture?: string;
-  };
-  // The organization this session was opened to act on. Present on the
-  // organization-owner path only: impersonation mints a session for the target
-  // USER, whose own active organization may be a different one entirely, so
-  // the caller must switch to this org before acting.
-  organization_id?: number;
-}
-
-// Built-in feature presets selectable at org creation.
-export type OrganizationTemplate = "full_workspace" | "api_only";
-
-export const platformOrganizationsService = {
-  list: async (
-    includeArchived = true,
-  ): Promise<{ data: PlatformOrganization[] }> =>
-    fetchJsonWithAuth<{ data: PlatformOrganization[] }>(
-      `${ADMIN_ORGS}?include_archived=${includeArchived}`,
-    ),
-
-  create: async (
-    name: string,
-    template: OrganizationTemplate = "full_workspace",
-    ownerEmail?: string,
-  ): Promise<{ data: PlatformOrganization }> =>
-    fetchJsonWithAuth<{ data: PlatformOrganization }>(ADMIN_ORGS, {
-      method: "POST",
-      body: JSON.stringify({
-        name,
-        template,
-        ...(ownerEmail ? { owner_email: ownerEmail } : {}),
-      }),
-    }),
-
-  // Assign, transfer or recover an org's owner. The previous owner keeps their
-  // membership as an admin.
-  setOwner: async (
-    id: number,
-    email: string,
-  ): Promise<{ data: { user_id: number; role: string } }> =>
-    fetchJsonWithAuth<{ data: { user_id: number; role: string } }>(
-      `${ADMIN_ORGS}/${id}/owner`,
-      { method: "POST", body: JSON.stringify({ email }) },
-    ),
-
-  // Act as this org's owner. The one sanctioned way into an org's internals
-  // from the platform side — audited server-side, and refused with `no_owner`
-  // when the org has no owner to become.
-  impersonateOwner: async (id: number): Promise<ImpersonationSession> =>
-    fetchJsonWithAuth<ImpersonationSession>(
-      `${ADMIN_ORGS}/${id}/impersonate-owner`,
-      { method: "POST" },
-    ),
-
-  getFeatures: async (
-    id: number,
-  ): Promise<{ data: { features: Record<string, boolean> } }> =>
-    fetchJsonWithAuth<{ data: { features: Record<string, boolean> } }>(
-      `${ADMIN_ORGS}/${id}/features`,
-    ),
-
-  updateFeatures: async (
-    id: number,
-    features: Record<string, boolean>,
-  ): Promise<{ data: { features: Record<string, boolean> } }> =>
-    fetchJsonWithAuth<{ data: { features: Record<string, boolean> } }>(
-      `${ADMIN_ORGS}/${id}/features`,
-      { method: "PATCH", body: JSON.stringify({ features }) },
-    ),
-
-  // Per-org internal/housekeeping model (a ModelCatalog public_id; "" = env default).
-  getInternalModel: async (
-    id: number,
-  ): Promise<{ data: { internal_model: string } }> =>
-    fetchJsonWithAuth<{ data: { internal_model: string } }>(
-      `${ADMIN_ORGS}/${id}/internal-model`,
-    ),
-
-  updateInternalModel: async (
-    id: number,
-    internalModel: string,
-  ): Promise<{ data: { internal_model: string } }> =>
-    fetchJsonWithAuth<{ data: { internal_model: string } }>(
-      `${ADMIN_ORGS}/${id}/internal-model`,
-      { method: "PATCH", body: JSON.stringify({ internal_model: internalModel }) },
-    ),
-
-  updateName: async (
-    id: number,
-    name: string,
-  ): Promise<{ data: PlatformOrganization }> =>
-    fetchJsonWithAuth<{ data: PlatformOrganization }>(`${ADMIN_ORGS}/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ name }),
-    }),
-
-  addAdmin: async (
-    id: number,
-    email: string,
-  ): Promise<{ data: OrganizationMember }> =>
-    fetchJsonWithAuth<{ data: OrganizationMember }>(
-      `${ADMIN_ORGS}/${id}/admins`,
-      { method: "POST", body: JSON.stringify({ email }) },
-    ),
-
-  archive: async (id: number): Promise<{ data: PlatformOrganization }> =>
-    fetchJsonWithAuth<{ data: PlatformOrganization }>(
-      `${ADMIN_ORGS}/${id}/archive`,
-      { method: "POST" },
-    ),
-
-  unarchive: async (id: number): Promise<{ data: PlatformOrganization }> =>
-    fetchJsonWithAuth<{ data: PlatformOrganization }>(
-      `${ADMIN_ORGS}/${id}/unarchive`,
-      { method: "POST" },
-    ),
-};
-

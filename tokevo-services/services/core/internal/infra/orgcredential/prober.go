@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"tokevo/contract/dbutil"
 	"tokevo/core/internal/domain/credentialsource"
 	domain "tokevo/core/internal/domain/orgcredential"
 )
@@ -168,7 +169,7 @@ func errorMessage(body []byte) string {
 			}
 		}
 		if env.Error.Message != "" {
-			return truncate(env.Error.Message, 120)
+			return dbutil.TruncateText(env.Error.Message, 120)
 		}
 	}
 	return "error"
@@ -179,11 +180,4 @@ func transportReason(err error) string {
 		return "the provider did not answer in time"
 	}
 	return "the provider could not be reached"
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
 }

@@ -1,7 +1,6 @@
 package insightsummarizer
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -261,7 +260,7 @@ type forwardResult struct {
 // forward finishes on its own, bounded by the inference stream timeout, and
 // the captures stay for a later sweep.
 func (r *Routed) forward(ctx context.Context, req inference.PassthroughRequest) (int, *inference.PassthroughUsage, []byte, error) {
-	w := newMemoryWriter()
+	w := inference.NewMemoryWriter(maxAnswerBytes)
 	done := make(chan forwardResult, 1)
 	go func() {
 		status, usage, err := r.forwarder.ForwardPassthrough(ctx, w, req)
@@ -277,7 +276,7 @@ func (r *Routed) forward(ctx context.Context, req inference.PassthroughRequest) 
 		if res.usage == nil {
 			res.usage = &inference.PassthroughUsage{}
 		}
-		return res.status, res.usage, w.bytes(), nil
+		return res.status, res.usage, w.Bytes(), nil
 	case <-timer.C:
 		return 0, nil, nil, fmt.Errorf("no answer within %s", r.timeout)
 	case <-ctx.Done():
@@ -300,30 +299,4 @@ func providerEndpointURLs(p *domainmodel.Provider) []string {
 		out = append(out, p.BaseURL)
 	}
 	return out
-}
-
-// memoryWriter is the http.ResponseWriter the forward streams into: a
-// non-streaming answer collected in memory, capped at maxAnswerBytes. Writes
-// past the cap report success so the copy runs to completion and usage is
-// still scraped; the surplus is dropped.
-type memoryWriter struct {
-	header http.Header
-	status int
-	buf    bytes.Buffer
-}
-
-func newMemoryWriter() *memoryWriter { return &memoryWriter{header: http.Header{}} }
-
-func (m *memoryWriter) Header() http.Header    { return m.header }
-func (m *memoryWriter) WriteHeader(status int) { m.status = status }
-func (m *memoryWriter) bytes() []byte          { return m.buf.Bytes() }
-func (m *memoryWriter) Write(p []byte) (int, error) {
-	if m.buf.Len() >= maxAnswerBytes {
-		return len(p), nil
-	}
-	if room := maxAnswerBytes - m.buf.Len(); len(p) > room {
-		m.buf.Write(p[:room])
-		return len(p), nil
-	}
-	return m.buf.Write(p)
 }

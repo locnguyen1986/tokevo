@@ -29,14 +29,6 @@ const (
 	GrantMergeTransfer GrantKind = "merge_transfer"
 )
 
-// AllGrantKinds is the closed set.
-func AllGrantKinds() []GrantKind {
-	return []GrantKind{
-		GrantPurchased, GrantPromotional, GrantManualCredit,
-		GrantCorrectionCredit, GrantDebtRepaymentRestoration, GrantMergeTransfer,
-	}
-}
-
 // RefundEligibleKind reports whether a lot of this kind may ever carry a
 // refundable_until. LG-13/LG-14/LG-28d: a restitution, a correction credit and
 // a transferred lot are not unused purchases, so the 24h unused-refund window
@@ -353,4 +345,18 @@ func PlanAllocation(lots []Grant, holds map[string]money.Amount, amount money.Am
 		return nil, ErrInsufficientCredit
 	}
 	return plan, nil
+}
+
+// LapsedGrant names a lot whose term has elapsed and that still holds value.
+type LapsedGrant struct {
+	SubjectID string
+	GrantID   string
+}
+
+// LapsedCreditTotals is the deployment-wide lapsed credit whose expiry is not
+// written yet. Amount is a decimal string: it sums every wallet, so it is not
+// bounded by the per-wallet money type.
+type LapsedCreditTotals struct {
+	Lots   int64
+	Amount string
 }

@@ -2,7 +2,9 @@
 // estimated_cost_usd for proxy-source token_usage rows using the current
 // (cache-aware) CostCalculator. OTLP-sourced rows are left alone because
 // their cost is the upstream provider's billed amount, which the
-// in-process calculator can't reconstruct.
+// in-process calculator can't reconstruct. Settled rows are left alone too:
+// they record what a customer was charged, and the database refuses to change
+// them.
 //
 // Usage:
 //
@@ -102,7 +104,8 @@ func main() {
 // *sql.DB handle this offline tool already holds, so the DB-backed price
 // source runs without the GORM service stack. Semantics mirror
 // ProviderModelService.FindByModelKey: exact match on the trimmed public id;
-// DBSource itself filters inactive rows and empty pricing.
+// soft-deleted rows are left out here, and DBSource itself filters inactive
+// rows and empty pricing.
 type sqlProviderModelLookup struct {
 	db     *sql.DB
 	schema string
@@ -114,7 +117,7 @@ func (l sqlProviderModelLookup) FindByModelKey(ctx context.Context, modelPublicI
 		return nil, nil
 	}
 	rows, err := l.db.QueryContext(ctx, fmt.Sprintf(
-		`SELECT pricing, active FROM %s.provider_models WHERE model_public_id = $1`, l.schema), key)
+		`SELECT pricing, active FROM %s.provider_models WHERE model_public_id = $1 AND deleted_at IS NULL`, l.schema), key)
 	if err != nil {
 		return nil, err
 	}
@@ -174,6 +177,7 @@ func runBackfill(
 			       cache_creation_tokens, cache_read_tokens, estimated_cost_usd
 			FROM %s.token_usage
 			WHERE source != 'otlp'
+			  AND settled_at IS NULL
 			  AND id > $1
 			  AND id <= $2
 			  AND ($3::timestamptz IS NULL OR created_at >= $3)

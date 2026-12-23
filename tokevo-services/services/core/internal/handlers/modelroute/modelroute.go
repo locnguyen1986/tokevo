@@ -181,10 +181,10 @@ func FirstVirtualCandidate(ctx context.Context, c *gin.Context, vms VirtualModel
 	if !ok {
 		return requested, false
 	}
-	for i, candidate := range vm.Candidates {
-		if i >= vm.MaxAttempts {
-			break
-		}
+	// A candidate that cannot be served is skipped without counting as an
+	// attempt, and this makes only one attempt, so max_attempts never ends the
+	// search (ADR-0005 VM-8).
+	for _, candidate := range vm.Candidates {
 		providerModel, provider, err := resolver.SelectProviderModelForModelPublicID(ctx, candidate)
 		if err != nil || providerModel == nil || provider == nil {
 			continue

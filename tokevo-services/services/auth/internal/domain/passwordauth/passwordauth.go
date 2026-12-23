@@ -3,11 +3,12 @@
 // refusals the flow can produce, and the signed one-time links that carry
 // email verification and password reset.
 //
-// The credential itself is never stored here. Keycloak remains the identity
-// source: it holds the password hash, enforces the realm password policy and
-// brute-force lockout, and issues the session tokens. This package only
-// describes the Tokevo-side contract around it, so it imports no HTTP or
-// database package (R1).
+// The credential lives in the configured directory. With Keycloak, the realm
+// holds the password hash, enforces its password policy and brute-force
+// lockout, and issues the session tokens; the local directory (package
+// localpassword) stores a hash in auth's own database. This package only
+// describes the contract around them, so it imports no HTTP or database
+// package (R1).
 package passwordauth
 
 import (

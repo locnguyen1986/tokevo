@@ -48,6 +48,11 @@ function currencyCode(currency: string | undefined | null): string {
   return currency && /^[A-Za-z]{3}$/.test(currency) ? currency.toUpperCase() : "USD";
 }
 
+/** A calendar day the server cut in UTC, shown as that day wherever the operator is. */
+export function utcDay(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, { timeZone: "UTC" });
+}
+
 /** Format a ledger decimal string ("20.000000000000") as currency. */
 export function money(raw: string | number | undefined | null, currency: string | undefined | null = "USD"): string {
   if (raw === undefined || raw === null || raw === "") return "—";

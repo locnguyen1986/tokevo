@@ -77,7 +77,7 @@ export interface ListAgentsResponse {
   agents: ManagedAgent[];
 }
 
-export interface CreateAgentRequest {
+interface CreateAgentRequest {
   name: string;
   description?: string;
   team_id?: number;
@@ -91,7 +91,7 @@ export interface CreatedAgent {
   secret?: string;
 }
 
-export interface UpdateAgentRequest {
+interface UpdateAgentRequest {
   expected_revision: number;
   name?: string;
   description?: string;

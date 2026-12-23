@@ -2,6 +2,7 @@ package adminusers
 
 import (
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -134,8 +135,11 @@ func (h *InviteHandler) ApproveInvite(c *gin.Context) {
 	}
 
 	var req invite.ApproveInviteRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		req = invite.ApproveInviteRequest{}
+	// The body is optional; one that cannot be read is refused, so a decision is
+	// never recorded without what the caller sent with it.
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
+		return
 	}
 
 	inv, err := h.service.Approve(c.Request.Context(), id, principal.ID, req)
@@ -163,8 +167,11 @@ func (h *InviteHandler) RejectInvite(c *gin.Context) {
 	}
 
 	var req invite.RejectInviteRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		req = invite.RejectInviteRequest{}
+	// The body is optional; one that cannot be read is refused, so a decision is
+	// never recorded without what the caller sent with it.
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
+		return
 	}
 
 	inv, err := h.service.Reject(c.Request.Context(), id, principal.ID, req)

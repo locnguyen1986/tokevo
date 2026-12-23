@@ -11,7 +11,6 @@ import (
 	"tokevo/core/internal/domain/modelrouter"
 	"tokevo/core/internal/domain/orgcredential"
 	"tokevo/core/internal/handlers/modelroute"
-	middleware "tokevo/core/internal/middleware"
 	"tokevo/core/internal/responses"
 	modelresponses "tokevo/core/internal/responses/model"
 
@@ -114,7 +113,7 @@ func (ModelRoute *ModelRoute) aliasesByModel(ctx context.Context) map[string]str
 	return aliases
 }
 
-// RegisterRouter mounts the /v1/models surface (core-owned, plan §4.2).
+// RegisterRouter mounts the /v1/models surface.
 //
 // /v1/models requires the app-user auth chain (the handler indirectly
 // resolves caller-accessible providers).
@@ -236,7 +235,7 @@ func (ModelRoute *ModelRoute) GetModels(reqCtx *gin.Context) {
 	}
 	mergedProviderModels := ModelRoute.modelHandler.MergeModels(listed, providerByID)
 	items := modelresponses.BuildModelResponseList(applyModelAliases(mergedProviderModels, aliases), providerByID, accessibleModels.Catalogs)
-	items = ModelRoute.appendBYOKModels(reqCtx, items)
+	items = ModelRoute.appendBYOKModels(reqCtx, items, aliases)
 	for _, vm := range virtual {
 		items = append(items, virtualModelRow(vm, accessibleModels.ProviderModels))
 	}
@@ -291,28 +290,5 @@ func (route *ModelRoute) GetModelCatalog(reqCtx *gin.Context) {
 		return
 	}
 
-	// Enforce experimental access based on feature flag
-	if shouldHideExperimental(reqCtx, catalog) {
-		responses.HandleNewError(reqCtx, platformerrors.ErrorTypeNotFound, "model catalog not found", "c9abaf8c-f1a2-4f7a-8f04-7f0c83f3d987")
-		return
-	}
-
 	reqCtx.JSON(http.StatusOK, catalog)
-}
-
-func shouldHideExperimental(c *gin.Context, catalog *modelresponses.ModelCatalogResponse) bool {
-	if catalog == nil {
-		return false
-	}
-	// Legacy experimental flag check
-	if catalog.Experimental && !middleware.FeatureEnabled(c, "experimental_models") {
-		return true
-	}
-	// New requires_feature_flag check
-	if catalog.RequiresFeatureFlag != nil && *catalog.RequiresFeatureFlag != "" {
-		if !middleware.FeatureEnabled(c, *catalog.RequiresFeatureFlag) {
-			return true
-		}
-	}
-	return false
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"tokevo/contract"
+	"tokevo/contract/billingcontract"
 	"tokevo/core/internal/domain/organization"
 	"tokevo/core/internal/domain/orgprovisioning"
 )
@@ -31,7 +32,7 @@ func (s *stubRequester) EnsureIntentForUser(_ context.Context, userID uint) (org
 	if existing, ok := s.intents[userID]; ok {
 		return existing, nil
 	}
-	intent := orgprovisioning.Intent{ID: "intent-1", OwnerUserID: userID, State: orgprovisioning.StateRequested}
+	intent := orgprovisioning.Intent{ID: "intent-1", OwnerUserID: userID, State: billingcontract.ProvisioningRequested}
 	if s.intents == nil {
 		s.intents = map[uint]orgprovisioning.Intent{}
 	}

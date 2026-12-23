@@ -54,7 +54,7 @@ COMPOSE_DOCKER_CLI_BUILD ?= 1
 export DOCKER_BUILDKIT COMPOSE_DOCKER_CLI_BUILD
 
 # ============================================================================
-# FIRST RUN — start, onboard, doctor (docs/onboarding.md)
+# FIRST RUN — start, onboard, doctor (ee/docs/onboarding.md)
 # ============================================================================
 #
 # `start` is the whole bring-up in one target: setup, port/.env preflight, image

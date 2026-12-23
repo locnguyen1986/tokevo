@@ -1,20 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const { fetchOrganizations, loadPlatformAccess, state } = vi.hoisted(() => ({
   fetchOrganizations: vi.fn(), loadPlatformAccess: vi.fn(),
-  state: { active: 7 as number | null, scopedPermissions: {} as Record<string, Set<string>>, signedIn: true },
+  state: { active: 7 as number | null, scopedPermissions: {} as Record<string, Set<string>>, signedIn: true, accessError: null as string | null, organizationsError: null as string | null },
 }));
 vi.mock("@/stores/auth-store", () => ({ useAuth: { getState: () => ({ isAuthenticated: state.signedIn }) } }));
 vi.mock("@/stores/organization-store", () => ({
   resolveActiveOrganization: () => state.active === null ? undefined : { id: state.active },
-  useOrganizationStore: { getState: () => ({ fetchOrganizations, organizations: [], activeOrganizationId: state.active }) },
+  useOrganizationStore: { getState: () => ({ fetchOrganizations, organizations: [], activeOrganizationId: state.active, lastError: state.organizationsError }) },
 }));
 vi.mock("@/stores/platform-rbac-store", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/stores/platform-rbac-store")>();
-  return { ...actual, usePlatformRbacStore: { getState: () => ({ loadPlatformAccess, scopedPermissions: state.scopedPermissions }) } };
+  return { ...actual, usePlatformRbacStore: { getState: () => ({ loadPlatformAccess, scopedPermissions: state.scopedPermissions, lastError: state.accessError }) } };
 });
 vi.mock("@tanstack/react-router", () => ({ redirect: (opts: unknown) => ({ __redirect: true, opts }) }));
-import { requireOrgAdminBeforeLoad, requireCustomerRouteBeforeLoad } from "./admin-route-guard";
-beforeEach(() => { state.active = 7; state.scopedPermissions = {}; state.signedIn = true; fetchOrganizations.mockResolvedValue(undefined); loadPlatformAccess.mockResolvedValue(undefined); });
+import { ApiError } from "./api-client";
+import { accessAfterFailure, requireOrgAdminBeforeLoad, requireCustomerRouteBeforeLoad, requireSignedInBeforeLoad } from "./admin-route-guard";
+beforeEach(() => { state.active = 7; state.scopedPermissions = {}; state.signedIn = true; state.accessError = null; state.organizationsError = null; fetchOrganizations.mockResolvedValue(undefined); loadPlatformAccess.mockResolvedValue(undefined); });
 const visit = (pathname: string) => requireCustomerRouteBeforeLoad({ location: { pathname } });
 describe("organization route permissions", () => {
   it("allows directory reads without management permission", async () => {
@@ -87,10 +88,38 @@ describe("organization route permissions", () => {
     await expect(requireOrgAdminBeforeLoad()).rejects.toMatchObject({ opts: { to: "/login" } });
     expect(loadPlatformAccess).not.toHaveBeenCalled();
   });
+  it("keeps the page a signed-out visitor asked for on routes without a permission", () => {
+    expect(() => requireSignedInBeforeLoad({ location: { pathname: "/settings/runs/r1", href: "/settings/runs/r1?tab=cost" } })).not.toThrow();
+    state.signedIn = false;
+    expect(() => requireSignedInBeforeLoad({ location: { pathname: "/settings/runs/r1", href: "/settings/runs/r1?tab=cost" } }))
+      .toThrow(expect.objectContaining({ opts: { href: `/login?redirect=${encodeURIComponent("/settings/runs/r1?tab=cost")}` } }));
+  });
+  it("reports a permission read that failed as a failure, not as a refusal", async () => {
+    state.accessError = "boom";
+    await expect(requireOrgAdminBeforeLoad()).rejects.toThrow("could not be loaded");
+    state.accessError = null;
+    state.active = null;
+    state.organizationsError = "boom";
+    await expect(requireOrgAdminBeforeLoad()).rejects.toThrow("could not be loaded");
+  });
   it("fails closed without an active organization or a permission snapshot", async () => {
     await expect(requireOrgAdminBeforeLoad()).rejects.toMatchObject({ opts: { to: "/" } });
     state.active = null;
     await expect(requireOrgAdminBeforeLoad()).rejects.toMatchObject({ opts: { to: "/" } });
+  });
+});
+describe("accessAfterFailure", () => {
+  const before = { identity: "7", token: "old", allowed: true };
+  it("keeps the page of the same person when the account could not be read", () => {
+    for (const error of [new TypeError("offline"), new ApiError(502, "bad gateway")]) {
+      expect(accessAfterFailure(before, "7", "new", error)).toEqual({ identity: "7", token: "new", allowed: true });
+    }
+  });
+  it("refuses on 401 and 403, for another person, and without an earlier answer", () => {
+    expect(accessAfterFailure(before, "7", "new", new ApiError(401, "expired")).allowed).toBe(false);
+    expect(accessAfterFailure(before, "7", "new", new ApiError(403, "disabled")).allowed).toBe(false);
+    expect(accessAfterFailure(before, "8", "new", new TypeError("offline")).allowed).toBe(false);
+    expect(accessAfterFailure(null, "7", "new", new TypeError("offline")).allowed).toBe(false);
   });
 });
 describe("isPlatformAdminPath", () => {

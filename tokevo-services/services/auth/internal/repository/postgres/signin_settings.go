@@ -11,7 +11,7 @@ import (
 // rather than a constraint violation.
 var SignInSettingKeys = []string{"password", "email_code", "self_signup"}
 
-func validSignInKey(key string) bool {
+func ValidSignInKey(key string) bool {
 	for _, k := range SignInSettingKeys {
 		if k == key {
 			return true
@@ -54,7 +54,7 @@ func (s *Store) SetSignInOverrides(ctx context.Context, values map[string]bool, 
 	}
 	defer func() { _ = tx.Rollback() }()
 	for key, enabled := range values {
-		if !validSignInKey(key) {
+		if !ValidSignInKey(key) {
 			return fmt.Errorf("unknown sign-in setting %q", key)
 		}
 		if _, err := tx.ExecContext(ctx, `
@@ -82,7 +82,7 @@ func (s *Store) ClearSignInOverrides(ctx context.Context, keys ...string) error 
 		return nil
 	}
 	for _, key := range keys {
-		if !validSignInKey(key) {
+		if !ValidSignInKey(key) {
 			return fmt.Errorf("unknown sign-in setting %q", key)
 		}
 		if _, err := s.db.ExecContext(ctx, `DELETE FROM signin_settings WHERE key = $1`, key); err != nil {

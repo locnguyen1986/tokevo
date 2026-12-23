@@ -1,6 +1,8 @@
 package archive
 
 import (
+	"context"
+	"net/http"
 	"strconv"
 	"time"
 
@@ -8,20 +10,30 @@ import (
 	"github.com/rs/zerolog"
 
 	"tokevo/contract/utils/platformerrors"
+	"tokevo/core/internal/application/audit"
 	"tokevo/core/internal/domain/archive"
+	middleware "tokevo/core/internal/middleware"
 	"tokevo/core/internal/responses"
 )
 
-// ArchiveHandler handles admin archive endpoints.
+type auditWriter interface {
+	Log(ctx context.Context, entry audit.AdminAuditEntry)
+}
+
+// ArchiveHandler handles admin archive endpoints. They let a platform
+// administrator read any organization's archived requests, so every read leaves
+// an audit row.
 type ArchiveHandler struct {
 	service *archive.Service
+	audit   auditWriter
 	log     zerolog.Logger
 }
 
 // NewArchiveHandler creates a new ArchiveHandler.
-func NewArchiveHandler(service *archive.Service, log zerolog.Logger) *ArchiveHandler {
+func NewArchiveHandler(service *archive.Service, auditLogger *audit.AdminAuditLogger, log zerolog.Logger) *ArchiveHandler {
 	return &ArchiveHandler{
 		service: service,
+		audit:   auditLogger,
 		log:     log.With().Str("handler", "archive").Logger(),
 	}
 }
@@ -40,14 +52,20 @@ func (h *ArchiveHandler) List(c *gin.Context) {
 		filter.Model = &v
 	}
 	if v := c.Query("start_date"); v != "" {
-		if t, err := time.Parse(time.RFC3339, v); err == nil {
-			filter.StartDate = &t
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			responses.HandleNewError(c, platformerrors.ErrorTypeValidation, "start_date must be an RFC 3339 time", "2432ed36-c840-489d-a087-720aa24b2cdc")
+			return
 		}
+		filter.StartDate = &t
 	}
 	if v := c.Query("end_date"); v != "" {
-		if t, err := time.Parse(time.RFC3339, v); err == nil {
-			filter.EndDate = &t
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			responses.HandleNewError(c, platformerrors.ErrorTypeValidation, "end_date must be an RFC 3339 time", "7df2e01d-97fb-46a7-ab2a-446d993a118d")
+			return
 		}
+		filter.EndDate = &t
 	}
 
 	records, total, err := h.service.List(c.Request.Context(), filter)
@@ -57,6 +75,7 @@ func (h *ArchiveHandler) List(c *gin.Context) {
 		return
 	}
 
+	h.logRead(c, "list_archives", "", filter)
 	c.JSON(200, gin.H{
 		"archives": records,
 		"total":    total,
@@ -80,6 +99,7 @@ func (h *ArchiveHandler) Get(c *gin.Context) {
 		return
 	}
 
+	h.logRead(c, "read_archive", requestID, gin.H{"user_id": record.UserID})
 	c.JSON(200, record)
 }
 
@@ -105,11 +125,27 @@ func (h *ArchiveHandler) GetPayloadURL(c *gin.Context) {
 		return
 	}
 
+	h.logRead(c, "read_archive_payload", requestID, gin.H{"user_id": record.UserID})
 	c.JSON(200, gin.H{
 		"request_id":   requestID,
 		"url":          presignedURL,
 		"s3_key":       record.S3Key,
 		"content_type": "application/json",
+	})
+}
+
+func (h *ArchiveHandler) logRead(c *gin.Context, action, requestID string, payload any) {
+	principal, _ := middleware.PrincipalFromContext(c)
+	h.audit.Log(c.Request.Context(), audit.AdminAuditEntry{
+		AdminUserID: principal.ID,
+		AdminEmail:  principal.Email,
+		Action:      action,
+		Resource:    "request_archive",
+		ResourceID:  requestID,
+		Payload:     payload,
+		StatusCode:  http.StatusOK,
+		IPAddress:   c.ClientIP(),
+		UserAgent:   c.Request.UserAgent(),
 	})
 }
 

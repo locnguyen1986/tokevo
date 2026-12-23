@@ -45,7 +45,7 @@ func NewAdminModelRoute(
 	}
 }
 
-// RegisterRouter mounts /v1/admin/models/* — core-owned per plan §4.2.
+// RegisterRouter mounts /v1/admin/models/*.
 // AuthzAuthOnly + ScopePlatform; the parent admin group's RequireAdmin
 // middleware does the actual gate. Wildcard params (*modelPublicId) and
 // snake_case (:providerModelPublicId) are grandfathered alongside the public
@@ -455,7 +455,7 @@ func (route *AdminModelRoute) UpdateProviderModel(reqCtx *gin.Context) {
 
 // BulkToggleProviderModels
 // @Summary Bulk enable or disable provider models
-// @Description Enables or disables provider models with flexible patterns: enable all, disable all, enable all except, or disable all except. Optionally filter by provider.
+// @Description Changes nothing. Answers 200 when every selected row already has the requested state and 409 when one would change, because activation is changed in the Models area.
 // @Tags Admin Model API
 // @Security BearerAuth
 // @Accept json
@@ -466,19 +466,6 @@ func (route *AdminModelRoute) UpdateProviderModel(reqCtx *gin.Context) {
 // @Failure 500 {object} responses.ErrorResponse "Internal server error"
 // @Failure 409 {object} responses.ErrorResponse "Some row would change: activation is changed in the Models area"
 // @Router /v1/admin/models/provider-models/bulk-toggle [post]
-//
-// Supported patterns:
-//   - Enable all: {"enable": true, "except_models": []}
-//   - Disable all: {"enable": false, "except_models": []}
-//   - Enable all except: {"enable": true, "except_models": ["model-key-1", "model-key-2"]}
-//   - Disable all except: {"enable": false, "except_models": ["model-key-1", "model-key-2"]}
-//   - Enable all for provider except: {"enable": true, "provider_id": "prov_abc", "except_models": ["model-x"]}
-//
-// Example use cases:
-//   - "Enable all models": {"enable": true, "except_models": []}
-//   - "Disable all except production whitelist": {"enable": false, "except_models": ["gpt-4o", "claude-3-opus"]}
-//   - "Enable all OpenAI models except experimental": {"enable": true, "provider_id": "prov_openai_123", "except_models": ["gpt-5-preview"]}
-//   - "Disable all models from specific provider": {"enable": false, "provider_id": "prov_xyz_789", "except_models": []}
 func (route *AdminModelRoute) BulkToggleProviderModels(reqCtx *gin.Context) {
 	ctx := reqCtx.Request.Context()
 

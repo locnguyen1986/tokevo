@@ -31,7 +31,7 @@ ALIAS_OUT=$(run_tokevo orch --help)
 assert_contains "$ALIAS_OUT" "phase-based parallel execution" "orch alias resolves to orchestrate"
 
 STATUS_ERR=$(run_tokevo orchestrate status --session /nonexistent-session-dir 2>&1) || true
-assert_contains "$STATUS_ERR" "No runs directory found" "status without runs explains itself"
+assert_contains "$STATUS_ERR" "Session directory not found: /nonexistent-session-dir" "status names a missing session"
 
 suite "Orchestrate — Source: engine invariants"
 
@@ -139,7 +139,7 @@ elif role == "worker":
         open("shared.txt", "w").write(f"owner: {m.group(2)}\n")
         os.system("git add shared.txt >/dev/null 2>&1 && git commit -qm claim >/dev/null 2>&1")
         emit(f"Claimed {m.group(2)}.\n\n## Summary\nWrote shared.txt.")
-    elif "Fix shell check failures" in prompt:
+    elif "Fix the checks that failed" in prompt:
         open("fixed.txt", "w").write("fixed\n")
         os.system("git add fixed.txt >/dev/null 2>&1 && git commit -qm fix >/dev/null 2>&1")
         emit("Fixed.\n\n## Summary\nCreated fixed.txt.")

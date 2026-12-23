@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/rs/zerolog/log"
 	"github.com/shopspring/decimal"
 
 	"tokevo/contract"
@@ -107,7 +106,6 @@ func (r usageLimitPolicyRequest) toPolicy() *usagelimits.Policy {
 type usageLimitPolicyPatchRequest struct {
 	cleared          map[string]bool
 	ScopeKind        *usagelimits.ScopeKind       `json:"scope_kind,omitempty"`
-	OrganizationID   *uint                        `json:"organization_id,omitempty"`
 	ScopeID          *uint                        `json:"scope_id,omitempty"`
 	Allocation       *usagelimits.Allocation      `json:"allocation,omitempty"`
 	WindowKind       *usagelimits.WindowKind      `json:"window_kind,omitempty"`
@@ -135,6 +133,8 @@ type usageLimitPolicyPatchRequest struct {
 	TagKey   *string   `json:"tag_key,omitempty"`
 }
 
+var errOrganizationFixed = errors.New("organization_id cannot be changed")
+
 // Explicit null clears a nullable field; omission leaves it untouched.
 func (r *usageLimitPolicyPatchRequest) UnmarshalJSON(raw []byte) error {
 	type wire usageLimitPolicyPatchRequest
@@ -147,6 +147,10 @@ func (r *usageLimitPolicyPatchRequest) UnmarshalJSON(raw []byte) error {
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return err
 	}
+	// A budget keeps the organization it was created in.
+	if _, sent := fields["organization_id"]; sent {
+		return errOrganizationFixed
+	}
 	r.cleared = make(map[string]bool)
 	for key, value := range fields {
 		r.cleared[key] = string(value) == "null"
@@ -154,8 +158,21 @@ func (r *usageLimitPolicyPatchRequest) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-func (r usageLimitPolicyPatchRequest) toUpdate() usagelimits.PolicyUpdate {
-	update := usagelimits.PolicyUpdate{
+func bindPolicyPatch(c *gin.Context) (usageLimitPolicyPatchRequest, bool) {
+	var req usageLimitPolicyPatchRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		message := "invalid request body"
+		if errors.Is(err, errOrganizationFixed) {
+			message = err.Error()
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"error": message})
+		return req, false
+	}
+	return req, true
+}
+
+func (r usageLimitPolicyPatchRequest) toUpdate() usagelimits.PolicyPatch {
+	update := usagelimits.PolicyPatch{
 		ScopeKind:       r.ScopeKind,
 		Allocation:      r.Allocation,
 		WindowKind:      r.WindowKind,
@@ -248,7 +265,7 @@ func (h *UsageHandler) ListUsageLimitPolicies(c *gin.Context) {
 	}
 	policies, err := h.limitService.ListPolicies(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to list usage limit policies"})
+		responses.HandleInternalError(c, err, "failed to list usage limit policies")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"policies": policies})
@@ -302,7 +319,7 @@ func writeUsageLimitWriteError(c *gin.Context, err error) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "usage limit policy not found"})
 		return
 	}
-	c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save usage limit policy"})
+	responses.HandleInternalError(c, err, "failed to save usage limit policy")
 }
 
 func (h *UsageHandler) CreateUsageLimitPolicy(c *gin.Context) {
@@ -329,19 +346,22 @@ func (h *UsageHandler) UpdateUsageLimitPolicy(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "id is required"})
 		return
 	}
-	var req usageLimitPolicyPatchRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+	req, ok := bindPolicyPatch(c)
+	if !ok {
 		return
 	}
 	update := req.toUpdate()
 	existing, err := h.limitService.GetPolicy(c.Request.Context(), id)
-	if err != nil || existing == nil {
+	if err != nil {
+		responses.HandleInternalError(c, err, "failed to load usage limit policy")
+		return
+	}
+	if existing == nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "policy not found"})
 		return
 	}
 	merged := *existing
-	usagelimits.ApplyPatch(&merged, usagelimits.PolicyPatch(update))
+	usagelimits.ApplyPatch(&merged, update)
 	if !h.platformAgentTargetOK(c, merged) {
 		return
 	}
@@ -383,7 +403,7 @@ func (h *UsageHandler) GetEffectiveUsageLimits(c *gin.Context) {
 	}
 	result, err := h.limitService.EffectiveLimitsForScope(c.Request.Context(), kind, scopeID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to resolve effective usage limits"})
+		responses.HandleInternalError(c, err, "failed to resolve effective usage limits")
 		return
 	}
 	c.JSON(http.StatusOK, result)
@@ -434,7 +454,7 @@ func (h *UsageHandler) DeleteUsageLimitPolicy(c *gin.Context) {
 		return
 	}
 	if err := h.limitService.DeletePolicy(c.Request.Context(), id); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to delete usage limit policy"})
+		responses.HandleInternalError(c, err, "failed to delete usage limit policy")
 		return
 	}
 	c.Status(http.StatusNoContent)
@@ -448,13 +468,9 @@ func (h *UsageHandler) ResetUsageLimitWindow(c *gin.Context) {
 	}
 	window, err := h.limitService.ResetWindow(c.Request.Context(), id)
 	if err != nil {
-		// The reset has no client-caused failure — the id parsed, and the service
-		// vocabulary has no not-found for a window — so what reaches here is the
-		// store's own error. Logged with the id and answered generically, like the
-		// other write paths in this handler: `err.Error()` forwarded a "connection
-		// reset" or a statement timeout to the caller verbatim.
-		log.Error().Err(err).Int64("window_id", id).Msg("[usage] could not reset the usage limit window")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to reset usage limit window"})
+		// The id parsed and the service has no not-found for a window, so this is
+		// the store's own error.
+		responses.HandleInternalError(c, err, "failed to reset usage limit window")
 		return
 	}
 	c.JSON(http.StatusOK, window)
@@ -549,7 +565,7 @@ func (h *UsageHandler) GetCurrentUsageLimitStatus(c *gin.Context) {
 		Amount: usagelimits.Amount{Requests: 1},
 	})
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get usage limit status"})
+		responses.HandleInternalError(c, err, "failed to get usage limit status")
 		return
 	}
 	c.JSON(http.StatusOK, status)
@@ -582,24 +598,16 @@ func (h *UsageHandler) GetCurrentUsageLimitStatus(c *gin.Context) {
 //
 // # Why the ACTIVE org is checked too
 //
-// An UNNOMINATED request answers about the principal's active org, and that id
-// is NOT proof of membership. The JWT's organization_id is the RBAC/analytics
-// scope (PB-8) and it SURVIVES the user's removal from the org — auth keeps it
-// and drops the billing subject, see ee/docs/billing.md on
-// `principal_provisioning` — so a former member who simply omitted the query
-// parameter used to read their old org's spend caps and consumption here with
-// no membership check at all. The nominated branch verified the id the caller
-// typed and then trusted the id the token carried, which is the same id from a
-// less honest source. Both now go through UserInOrg.
+// Auth clears the active organization when a person is removed from it, but an
+// id in a token is not proof of membership here, so both branches go through
+// UserInOrg.
 //
-// A stale ACTIVE org is not refused, it is DROPPED: nil lets ResolveSubject fall
-// back to the caller's sole organization (ResolveSingleOrganizationForUser),
-// which reads the caller's own live memberships and so was never the hole. A
-// 403 is right for a nomination because the caller CHOSE that id; the active org
-// was chosen by a token minted before the removal, and refusing a request that
-// asked for nothing in particular would make the dashboard's default read fail
-// for exactly the user who most needs to see their remaining org. When the same
-// stale id is nominated explicitly it is refused like any other non-membership.
+// An active org the caller is not in is not refused, it is DROPPED: nil lets
+// ResolveSubject fall back to the caller's sole organization
+// (ResolveSingleOrganizationForUser), which reads the caller's own live
+// memberships. A 403 is right for a nomination because the caller CHOSE that
+// id; a request that asked for nothing in particular still gets an answer about
+// the organization the caller has.
 func (h *UsageHandler) currentStatusOrg(c *gin.Context, userID uint) (*uint, bool) {
 	nominated := parseUintQuery(c, "organization_id")
 	active := activeOrgIDFromContext(c)
@@ -637,7 +645,7 @@ func (h *UsageHandler) currentStatusOrg(c *gin.Context, userID uint) (*uint, boo
 func (h *UsageHandler) currentStatusMember(c *gin.Context, userID, orgID uint) (bool, bool) {
 	member, err := h.limitService.UserInOrg(c.Request.Context(), userID, orgID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to verify organization access"})
+		responses.HandleInternalError(c, err, "failed to verify organization access")
 		return false, false
 	}
 	return member, true

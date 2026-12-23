@@ -1,8 +1,7 @@
 package postgres
 
 // Store methods for the API-key → org binding and the personal-org
-// provisioning intent (billing plan §5 row A2b,
-// ee/docs/billing-subject-contract.md §2–§3).
+// provisioning intent (ee/docs/billing-subject-contract.md §2–§3).
 //
 // They live in their own file rather than in store.go for the ordinary
 // reason: store.go is already far past the size where a reader can hold it in
@@ -190,7 +189,7 @@ func (s *Store) RevokeAPIKeysForOrganization(ctx context.Context, orgID int64) (
 UPDATE api_keys
 SET revoked_at = now(), updated_at = now()
 WHERE organization_id = $1 AND revoked_at IS NULL
-RETURNING id::text, COALESCE(billing_subject_id, ''), user_id`, orgID)
+RETURNING id::text, COALESCE(billing_subject_id, ''), COALESCE(user_id, 0)`, orgID)
 	if err != nil {
 		return 0, fmt.Errorf("revoke auth api keys for organization: %w", err)
 	}
@@ -229,7 +228,8 @@ RETURNING id::text, COALESCE(billing_subject_id, ''), user_id`, orgID)
 type revokedKeyRecord struct {
 	KeyID            string
 	BillingSubjectID string
-	UserID           int64
+	// UserID is 0 for an agent's key, which has no owner.
+	UserID int64
 }
 
 // recordAPIKeyRevocations appends ONE audit row per revoked key, plus a summary
@@ -327,7 +327,7 @@ func scanIntent(scanner apiKeyScanner) (orgprovisioning.Intent, error) {
 // therefore one personal org), never two.
 //
 // Convergence is enforced by the partial unique index
-// uq_auth_org_prov_live_per_user, not by a read-then-write: the loser of the
+// uq_auth_org_prov_anchor_per_user, not by a read-then-write: the loser of the
 // race gets a unique violation and re-reads the winner's row. A
 // check-then-insert would leave the window that produces two personal orgs
 // for one user, which is unrecoverable — BS-4/BS-5 forbid retiring either
@@ -498,7 +498,7 @@ func (s *Store) anchorConflict(ctx context.Context, userID int64) error {
 // so it is worth naming: a locking scan whose EPQ recheck rejects a row may in
 // general go on to consider the NEXT candidate, which would defeat the CAS by
 // reviving some other row. It cannot here, because
-// uq_auth_org_prov_org_per_user (one org-bearing intent per user, ever) means
+// uq_auth_org_prov_anchor_per_user (one org-bearing intent per user, ever) means
 // the subquery's scan has at most one candidate for a given owner_user_id. The
 // plan makes this explicit — the InitPlan's LockRows sits directly on an index
 // scan of that very index — so "no other candidate exists" is enforced by the
@@ -575,7 +575,7 @@ RETURNING `+provisioningIntentColumns, userID, deadline.UTC()))
 
 // findOrgBearingIntent returns the user's single intent that owns an
 // organization, in whatever state it is. The durable anchor index
-// (uq_auth_org_prov_org_per_user) guarantees there is at most one, which is
+// (uq_auth_org_prov_anchor_per_user) guarantees there is at most one, which is
 // what lets this answer "does this user already have a personal org?" without
 // ambiguity.
 func (s *Store) findOrgBearingIntent(ctx context.Context, userID int64) (orgprovisioning.Intent, bool, error) {
@@ -1203,25 +1203,6 @@ LIMIT $2`, now.UTC(), limit)
 // ---------------------------------------------------------------------------
 // Migration-window observability
 // ---------------------------------------------------------------------------
-
-// LegacyBindingCutover returns the instant the schema declared the
-// binding mandatory. Every key created before it with no binding is
-// grandfathered (free-models-only, PB-3); a key created at or after it with
-// no binding and no intent is a BUG.
-func (s *Store) LegacyBindingCutover(ctx context.Context) (time.Time, error) {
-	if s == nil {
-		return time.Time{}, ErrNoCredential
-	}
-	var cutover time.Time
-	if err := s.db.QueryRowContext(ctx,
-		`SELECT legacy_cutover_at FROM api_key_binding_policy WHERE id = 1`).Scan(&cutover); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return time.Time{}, nil
-		}
-		return time.Time{}, fmt.Errorf("read api key binding policy: %w", err)
-	}
-	return cutover, nil
-}
 
 // UnboundAPIKeyCounts reports the size of the grandfathered population and,
 // separately, the number of post-cutover unbound keys.

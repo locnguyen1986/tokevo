@@ -1,8 +1,7 @@
 // Embedded orchestrator templates and skills.
 //
-// Generated from tokevo-cli/orchestrator/ — the on-disk source of truth
-// (the successor to the Bun generate-embedded.ts step). The binary carries
-// these so `tokevo orchestrate` works before ~/.tokevo/orchestrator/
+// The files are tokevo-cli/orchestrator/, included at build time. The binary
+// carries them so `tokevo orchestrate` works before ~/.tokevo/orchestrator/
 // exists; init_orchestrator() syncs them there, where users may override.
 
 /// (template name, file name, content)
@@ -79,8 +78,9 @@ pub const EMBEDDED_TEMPLATES: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// (skill name, file name, content). The tokevo_cli skill is the live
-/// SKILL.md this binary already embeds, not a stale orchestrator copy.
+/// (skill name, file name, content). The tokevo_cli skill is the reference in
+/// tokevo-cli/SKILL.md; `tokevo` installs skills/tokevo_cli/SKILL.md for
+/// Claude Code, which is a separate document (see skills.rs).
 pub const EMBEDDED_SKILLS: &[(&str, &str, &str)] = &[
     (
         "api_design",

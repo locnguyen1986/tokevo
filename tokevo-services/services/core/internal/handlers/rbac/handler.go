@@ -1,4 +1,4 @@
-// Package rbacadminhandler exposes the admin REST surface for the
+// Package rbacadmin exposes the admin REST surface for the
 // centralized RBAC engine. Auth is the single RBAC store: every method
 // forwards through the RBACAdmin port (implemented by the HTTP client in
 // internal/infra/auth) to auth's service-token-gated internal API, so
@@ -572,7 +572,7 @@ func (h *Handler) ListPrincipalAssignments(c *gin.Context) {
 // ListPrincipalEffectivePermissions godoc
 //
 //	@Summary      List direct effective permissions for one principal
-//	@Description  Flattens active assignments x direct role permissions. Phase C will add inherited scope resolution.
+//	@Description  Flattens active assignments x direct role permissions. Permissions inherited from a parent scope are not included.
 //	@Tags         admin-rbac
 //	@Produce      json
 //	@Param        kind  path  string  true  "Principal kind"  Enums(user, api_key)
@@ -604,10 +604,8 @@ func (h *Handler) ListPrincipalEffectivePermissions(c *gin.Context) {
 
 // scopeVisibility represents the set of scopes a caller is authorized
 // to inspect via the principal-first endpoints. Org admins see only
-// assignments at orgs they administer. Platform admins (any platform-
-// scope assignment) see everything; team-scope rows in multi-org installs
-// are deferred to platform admins until the rbacadmin handler gains a
-// team→org resolver.
+// assignments at orgs they administer, and platform admins (any platform-scope
+// assignment) only platform-scope ones. Team-scope rows are shown to neither.
 type scopeVisibility struct {
 	platformAdmin bool
 	orgIDs        map[uint]struct{}
@@ -634,9 +632,8 @@ func (v scopeVisibility) canSeeScope(kind rbac.ScopeKind, id *uint) bool {
 		_, ok := v.orgIDs[*id]
 		return ok
 	case rbac.ScopeTeam:
-		// Team→org mapping isn't resolved here; refusing to show team
-		// rows to non-platform admins prevents cross-org leaks at the
-		// cost of hiding intra-org team rows. The team-scope endpoints
+		// Team→org mapping isn't resolved here; refusing to show team rows
+		// prevents cross-org leaks at the cost of hiding intra-org team rows. The team-scope endpoints
 		// (which run ResolveTeamRef) remain the right surface for that.
 		return false
 	default:

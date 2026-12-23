@@ -168,3 +168,43 @@ func TestGuardrailKeyBinding(t *testing.T) {
 		}
 	}
 }
+
+// A body the forward accepts but the screen cannot read (nested too deeply)
+// follows the organization's fail mode: refused before the provider sees it, or
+// forwarded unchanged. Under flag_only nothing is ever refused.
+func TestGuardrailUnscreenableBodyFollowsFailMode(t *testing.T) {
+	body := `{"model":"m","messages":[{"role":"user","content":"token ` + fakeGitHubPAT + `"}],"metadata":` +
+		strings.Repeat("[", 600) + strings.Repeat("]", 600) + `}`
+	for name, tc := range map[string]struct {
+		failMode, enforcement string
+		forwarded             bool
+	}{
+		"open":              {guardrail.FailOpen, guardrail.EnforcementEnforce, true},
+		"closed":            {guardrail.FailClosed, guardrail.EnforcementEnforce, false},
+		"closed, flag_only": {guardrail.FailClosed, guardrail.EnforcementFlagOnly, true},
+	} {
+		ctx := context.Background()
+		svc := guardrail.NewService(guardrailtest.New(), guardrailtest.Features{9: true}, nil, zerolog.Nop())
+		if _, err := svc.Create(ctx, 9, guardrail.Policy{Name: "d", Enabled: true, IsDefault: true, Rules: []guardrail.Rule{
+			{ID: "secrets", Type: guardrail.RuleSecrets, Stage: guardrail.StageInput, Action: guardrail.ActionBlock, Enabled: true}}}, "a"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.SaveSettings(ctx, 9, guardrail.Settings{FailMode: tc.failMode}, "a"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.SavePlatform(ctx, tc.enforcement, "a"); err != nil {
+			t.Fatal(err)
+		}
+		c, rec := newCtx(body, true)
+		contract.SetAuthorizedRequest(c, contract.AuthorizedRequest{Principal: contract.Principal{ID: 5, OrgID: 9}})
+		guardrailhook.Middleware(svc)(c)
+		fwd := &fakeForwarder{status: http.StatusOK}
+		if _, err := Forward(ctx, c, fwd, passthroughProvider(true), "/chat/completions", nil, Admission{}); err != nil {
+			t.Fatal(err)
+		}
+		refused := c.Writer.Status() == http.StatusServiceUnavailable && strings.Contains(rec.Body.String(), guardrail.CodeUnavailable)
+		if fwd.called != tc.forwarded || refused == tc.forwarded || (tc.forwarded && fwd.gotBody != body) {
+			t.Errorf("%s: forwarded=%v status=%d body=%s", name, fwd.called, c.Writer.Status(), rec.Body.String())
+		}
+	}
+}

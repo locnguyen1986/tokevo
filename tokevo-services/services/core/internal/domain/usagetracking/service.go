@@ -148,39 +148,6 @@ func (s *Service) Submit(event UsageEvent) bool {
 	return err == nil
 }
 
-// recordWithReservationFallback is the pre-writer contract: Record finalizes
-// the reservation after a successful insert; when the insert is permanently
-// lost the reservation still must settle with actual amounts, otherwise the
-// caller's quota stays charged at the estimate until the window expires.
-func (s *Service) recordWithReservationFallback(ctx context.Context, event UsageEvent) {
-	err := s.Record(ctx, event)
-	if errors.Is(err, ErrClientTelemetryNotUsage) {
-		return
-	}
-	if err == nil {
-		// Record writes no row, and finalizes nothing, for an event that asked
-		// not to be recorded — so a nil error here does NOT mean the
-		// reservation settled. Submit already returned true, so this path owns
-		// settling it; returning early would leak the caller's quota until the
-		// window expired. Same reasoning as the writer's skipped set.
-		_ = s.settleSkipped(ctx, event) // failures are logged inside settleSkipped
-		return
-	}
-	s.logger.Warn().Err(err).Msg("failed to record token usage")
-	if event.UsageLimitReservationGroupID == nil || s.usageLimitFinalizer == nil {
-		return
-	}
-	normalized := event.normalize()
-	actual := usagelimits.Amount{
-		Requests:    1,
-		TotalTokens: int64(normalized.TotalTokens),
-		CostUSD:     normalized.CostUSD,
-	}
-	if ferr := s.usageLimitFinalizer.FinalizeReservationGroup(ctx, *event.UsageLimitReservationGroupID, actual); ferr != nil {
-		s.logDropped(ferr, "usage_limit_finalize", normalized)
-	}
-}
-
 // settleSkipped finalizes the reservation of an event that wrote no row
 // because RecordTokenUsage was false. Events that do write a row settle
 // inside Record, next to the insert that earned it.
@@ -503,6 +470,7 @@ func buildTokenUsage(event UsageEvent) *tokenusage.TokenUsage {
 		CompletionTokens:             event.OutputTokens,
 		TotalTokens:                  event.TotalTokens,
 		EstimatedCostUSD:             event.CostUSD,
+		CostIsExplicit:               event.HasExplicitCost,
 		ProviderCostUSD:              event.ProviderCostUSD,
 		RequestID:                    event.RequestID,
 		Stream:                       event.Stream,

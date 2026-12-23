@@ -186,7 +186,7 @@ WHERE id = $1 AND deleted_at IS NULL AND archived_at IS NOT NULL`, orgID)
 // A residual anomaly remains under READ COMMITTED: a key-creation transaction
 // that read `archived_at IS NULL` before this commit can still insert
 // afterwards. Closing that requires the key-creation path to re-check the org
-// under a row lock it takes itself, which is A2b's territory (it owns the
+// under a row lock it takes itself (it owns the
 // binding path and the fail-closed FK).
 func (s *Store) TerminalizeOrganizationMirror(ctx context.Context, orgID int64, billingSubjectID string, at time.Time) (OrgLifecycleOutcome, error) {
 	out := OrgLifecycleOutcome{}
@@ -242,10 +242,9 @@ WHERE organization_id = $1 AND revoked_at IS NULL`, orgID, stamp)
 		return out, fmt.Errorf("revoke organization api keys rows: %w", err)
 	}
 
-	// archived_at is set alongside deleted_at deliberately: the org-switcher
-	// query filters on both, but SetActiveOrganization and IsOrgMember filter
-	// on archived_at ONLY, so a row with deleted_at alone would still be
-	// switchable and still bindable by a new key.
+	// archived_at is set alongside deleted_at deliberately: some readers
+	// filter on archived_at only, and a deleted organization must be archived
+	// for them too.
 	//
 	// COALESCE, not assignment: a replay must not re-stamp with a later
 	// timestamp. The first fact's moment is the one that becomes durable.

@@ -4,11 +4,12 @@ import { adminService } from "@/services/admin-service";
 
 interface AdminState {
   isAdmin: boolean | null;
-  hasInternalAccess: boolean | null;
-  isLoading: boolean;
   lastChecked: number | null;
+  /**
+   * Whether the signed-in person is a platform administrator. Rejects when the
+   * server could not be asked: that is not a "no".
+   */
   checkAdminStatus: (forceCheck?: boolean) => Promise<boolean>;
-  checkInternalAccess: (forceCheck?: boolean) => Promise<boolean>;
   clearAdminStatus: () => void;
 }
 
@@ -26,108 +27,51 @@ const CACHE_DURATION = 15 * 1000;
 // key and clears + refreshes its own admin store.
 const INVALIDATE_KEY = "admin-storage-invalidated-at";
 
+// The check on its way, shared by every caller. Clearing the status forgets it,
+// so an answer about the previous person is never stored.
+let running: Promise<boolean> | null = null;
+
 export const useAdminStore = create<AdminState>()(
   persist(
     (set, get) => ({
       isAdmin: null,
-      hasInternalAccess: null,
-      isLoading: false,
       lastChecked: null,
 
-      checkAdminStatus: async (forceCheck = false) => {
-        const { isAdmin, lastChecked, isLoading } = get();
+      checkAdminStatus: (forceCheck = false) => {
+        if (running) return running;
 
-        // If already loading, don't start another check
-        if (isLoading) {
-          return isAdmin ?? false;
-        }
-
-        // If we have a cached value and it's still valid, return it (unless forceCheck)
+        const { isAdmin, lastChecked } = get();
         if (
           !forceCheck &&
           isAdmin !== null &&
           lastChecked &&
           Date.now() - lastChecked < CACHE_DURATION
         ) {
-          return isAdmin;
+          return Promise.resolve(isAdmin);
         }
 
-        // Start loading
-        set({ isLoading: true });
-
-        try {
-          const result = await adminService.checkIsAdmin();
-          set({
-            isAdmin: result,
-            isLoading: false,
-            lastChecked: Date.now(),
+        const run: Promise<boolean> = adminService
+          .checkIsAdmin()
+          .then((result) => {
+            if (running === run) set({ isAdmin: result, lastChecked: Date.now() });
+            return result;
+          })
+          .finally(() => {
+            if (running === run) running = null;
           });
-          return result;
-        } catch (error) {
-          // User is not admin
-          set({
-            isAdmin: false,
-            isLoading: false,
-            lastChecked: Date.now(),
-          });
-          return false;
-        }
-      },
-
-      checkInternalAccess: async (forceCheck = false) => {
-        const { hasInternalAccess, lastChecked, isLoading } = get();
-
-        // If already loading, don't start another check
-        if (isLoading) {
-          return hasInternalAccess ?? false;
-        }
-
-        // If we have a cached value and it's still valid, return it (unless forceCheck)
-        if (
-          !forceCheck &&
-          hasInternalAccess !== null &&
-          lastChecked &&
-          Date.now() - lastChecked < CACHE_DURATION
-        ) {
-          return hasInternalAccess;
-        }
-
-        // Start loading
-        set({ isLoading: true });
-
-        try {
-          const result = await adminService.checkHasInternalAccess();
-          set({
-            hasInternalAccess: result,
-            isLoading: false,
-            lastChecked: Date.now(),
-          });
-          return result;
-        } catch (error) {
-          // User does not have internal access - handle gracefully
-          set({
-            hasInternalAccess: false,
-            isLoading: false,
-            lastChecked: Date.now(),
-          });
-          return false;
-        }
+        running = run;
+        return run;
       },
 
       clearAdminStatus: () => {
-        set({
-          isAdmin: null,
-          hasInternalAccess: null,
-          isLoading: false,
-          lastChecked: null,
-        });
+        running = null;
+        set({ isAdmin: null, lastChecked: null });
       },
     }),
     {
       name: "admin-storage",
       partialize: (state) => ({
         isAdmin: state.isAdmin,
-        hasInternalAccess: state.hasInternalAccess,
         lastChecked: state.lastChecked,
       }),
     },
@@ -177,8 +121,8 @@ function installAdminStatusInvalidators(): void {
       // flicking between tabs costs at most one /auth/me per window instead
       // of one per focus. A revoked session still surfaces here (its 401
       // ends the session) within that window, and the cross-tab broadcast
-      // below stays a forced refresh. If a network blip drops the request,
-      // the catch in checkAdminStatus pins isAdmin=false, the safe default.
+      // below stays a forced refresh. A request a network blip drops changes
+      // nothing.
       useAdminStore.getState().checkAdminStatus().catch(() => {});
     }
   });

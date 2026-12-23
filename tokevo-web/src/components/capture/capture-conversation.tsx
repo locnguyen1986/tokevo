@@ -69,7 +69,7 @@ function eyebrow(item: ConversationItem): string {
   return parts.join(" · ");
 }
 
-export function ConversationItemCard({ item }: { item: ConversationItem }) {
+function ConversationItemCard({ item }: { item: ConversationItem }) {
   const body = (() => {
     switch (item.kind) {
       case "thinking":

@@ -6,8 +6,11 @@ import { afterEach, describe, expect, it } from "vitest";
 
 // Execute the actual pre-React HTML, not a reimplementation of its guard.
 const html = readFileSync(resolve(process.cwd(), "index.html"), "utf8");
-const inline = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
-if (!inline) throw new Error("Missing analytics bootstrap");
+const template = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+if (!template) throw new Error("Missing analytics bootstrap");
+// What the build does with VITE_GA_ID.
+const builtWith = (id: string) => template.replaceAll("%VITE_GA_ID%", id);
+const inline = builtWith("G-TEST123");
 const loadedScripts = () => Array.from(document.querySelectorAll("script[src]"));
 const analyticsWindow = window as Window & { dataLayer?: unknown[][]; gtag?: unknown };
 
@@ -42,6 +45,18 @@ describe("pre-React callback analytics suppression", () => {
       expect(loadedScripts()).toHaveLength(1);
     },
   );
+
+  it.each([
+    ["unset, so the placeholder stays", "%VITE_GA_ID%"],
+    ["empty", ""],
+    ["not a measurement id", "disabled"],
+  ])("requests and queues nothing when the id is %s", (_case, id) => {
+    history.replaceState(null, "", "/");
+    window.eval(builtWith(id));
+    window.dispatchEvent(new Event("tokevo:oauth-navigation-clean"));
+    expect(loadedScripts()).toHaveLength(0);
+    expect(analyticsWindow.dataLayer).toBeUndefined();
+  });
 
   it("retains normal analytics initialization on ordinary documents", () => {
     expect(html).not.toMatch(/<script[^>]+src="https:\/\/www.googletagmanager.com/);

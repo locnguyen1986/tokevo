@@ -48,7 +48,7 @@
 // A micro-USD money type was rejected: a charge for a small request is
 // routinely sub-micro-dollar (a 1k-token completion at $0.15/1M is 1.5e-7
 // USD), so micro-USD would force either a refusal or an implicit rounding of
-// the customer's charge — and plan §4.2 widens the hot usage column to
+// the customer's charge — and the design widens the hot usage column to
 // numeric(24,12) precisely because sub-micro precision is intended.
 //
 // # Range

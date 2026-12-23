@@ -3,11 +3,13 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
 	"tokevo/auth/internal/domain/identity"
 	"tokevo/auth/internal/domain/token"
+	authpostgres "tokevo/auth/internal/repository/postgres"
 )
 
 var ErrAuthDisabled = errors.New("auth token service is not configured")
@@ -45,10 +47,12 @@ type PreviewConfig struct {
 type TokenConfig struct {
 	SigningSecret string
 	Issuer        string
-	AccessTTL     time.Duration
-	RefreshTTL    time.Duration
-	AdminEmails   []string
-	Preview       PreviewConfig
+	// Audience is the aud claim of issued access tokens; empty omits it.
+	Audience    string
+	AccessTTL   time.Duration
+	RefreshTTL  time.Duration
+	AdminEmails []string
+	Preview     PreviewConfig
 }
 
 type AccessTokenResponse struct {
@@ -64,7 +68,7 @@ func NewTokenService(identityRepo IdentityRepository, refreshRepo RefreshTokenRe
 	if strings.TrimSpace(cfg.SigningSecret) == "" {
 		return nil, ErrAuthDisabled
 	}
-	issuer, err := token.NewIssuer([]byte(cfg.SigningSecret), cfg.Issuer, cfg.AccessTTL, cfg.RefreshTTL)
+	issuer, err := token.NewIssuer([]byte(cfg.SigningSecret), cfg.Issuer, cfg.Audience, cfg.AccessTTL, cfg.RefreshTTL)
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +136,7 @@ func (s *TokenService) Refresh(ctx context.Context, refreshToken string) (*Acces
 		return nil, err
 	}
 	if !ok {
-		return nil, errors.New("user not found")
+		return nil, fmt.Errorf("%w: user not found", authpostgres.ErrInvalidCredential)
 	}
 	return s.issuePair(ctx, user, hash)
 }
@@ -194,7 +198,8 @@ func (s *TokenService) issuePair(ctx context.Context, user identity.User, oldHas
 }
 
 func (s *TokenService) rolesForUser(ctx context.Context, user identity.User) []string {
-	if _, ok := s.adminEmails[strings.ToLower(user.Email)]; ok && user.Email != "" {
+	// Only a verified address can match the allowlist.
+	if _, ok := s.adminEmails[strings.ToLower(user.Email)]; ok && user.Email != "" && user.EmailVerified {
 		return []string{"admin"}
 	}
 	isAdmin, err := s.identityRepo.IsPlatformAdmin(ctx, user.ID)

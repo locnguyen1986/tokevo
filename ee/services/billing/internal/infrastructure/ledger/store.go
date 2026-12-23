@@ -343,8 +343,7 @@ ON CONFLICT (org_public_id) DO NOTHING`, uuid.NewString(), subjectID)
 	}
 	created := tag.RowsAffected() == 1
 
-	w, err := scanWallet(tx.QueryRow(ctx,
-		`SELECT `+walletRowColumns+` FROM wallets WHERE org_public_id = $1`, subjectID))
+	w, err := scanWalletWithLapsed(tx.QueryRow(ctx, readWalletSQL, subjectID, s.now()))
 	if err != nil {
 		return billing.Wallet{}, false, billing.ErrInternal("read provisioned wallet", err)
 	}
@@ -354,13 +353,23 @@ ON CONFLICT (org_public_id) DO NOTHING`, uuid.NewString(), subjectID)
 	return w, created, nil
 }
 
+// readWalletSQL reads one wallet and its lapsed credit from ONE snapshot, so a
+// concurrent expiry can never be counted in neither figure or in both.
+var readWalletSQL = `SELECT ` + walletRowColumns + `, ` + lapsedCreditSQL("wallets.wallet_id", "$2") + `::text
+FROM wallets WHERE org_public_id = $1`
+
 // ReadWallet returns the wallet, or CodeWalletNotFound.
 func (s *Store) ReadWallet(ctx context.Context, subjectID string) (billing.Wallet, error) {
 	if err := billing.ValidateSubjectID(subjectID); err != nil {
 		return billing.Wallet{}, err
 	}
-	w, err := scanWallet(s.pool.QueryRow(ctx,
-		`SELECT `+walletRowColumns+` FROM wallets WHERE org_public_id = $1`, subjectID))
+	return readWallet(ctx, s.pool, subjectID, s.now())
+}
+
+func readWallet(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, subjectID string, now time.Time) (billing.Wallet, error) {
+	w, err := scanWalletWithLapsed(q.QueryRow(ctx, readWalletSQL, subjectID, now))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return billing.Wallet{}, &billing.ProtocolError{
 			Code: billing.CodeWalletNotFound, Status: 404,
@@ -521,6 +530,9 @@ func (s *Store) flushWallet(ctx context.Context, t *txn) (billing.Wallet, error)
 			return billing.Wallet{}, billing.ErrInvariant(failures[0].Rule,
 				"wallet invariant violated: "+failures[0].Error())
 		}
+		if err := t.loadLapsed(ctx, t.now); err != nil {
+			return billing.Wallet{}, err
+		}
 		return *t.wallet, nil
 	}
 	crossed, err := t.crossesDebtBoundary()
@@ -535,7 +547,7 @@ func (s *Store) flushWallet(ctx context.Context, t *txn) (billing.Wallet, error)
 		// transaction has made one observable change to what a lease may say.
 		freezeBump = 1
 	}
-	w, err := scanWallet(t.tx.QueryRow(ctx, `
+	w, err := scanWalletWithLapsed(t.tx.QueryRow(ctx, `
 UPDATE wallets SET
   ledger_balance          = ledger_balance          + $2::numeric,
   grant_remaining_total   = grant_remaining_total   + $3::numeric,
@@ -548,11 +560,11 @@ UPDATE wallets SET
   version                 = version + 1,
   updated_at              = now()
 WHERE org_public_id = $1
-RETURNING `+walletRowColumns,
+RETURNING `+walletRowColumns+`, `+lapsedCreditSQL("wallets.wallet_id", "$10")+`::text`,
 		t.wallet.OrgPublicID,
 		t.dLedger.String(), t.dGrantRem.String(), t.dDebt.String(),
 		t.dResAuth.String(), t.dResRefund.String(),
-		t.dPurchased.String(), t.dSpend.String(), freezeBump,
+		t.dPurchased.String(), t.dSpend.String(), freezeBump, t.now,
 	))
 	if err != nil {
 		return billing.Wallet{}, translateCommitError(err)

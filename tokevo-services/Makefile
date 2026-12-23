@@ -8,7 +8,7 @@
 # Common targets:
 #   make setup             - Create .env from config/env.dev.example, scaffold dirs
 #   make build             - Build and compile gateway/core/auth/billing services
-#   make test              - Run short Go tests for contract and core
+#   make test              - Run the short Go tests of every module
 #   make swagger           - Regenerate OpenAPI/Swagger docs from core/cmd/gateway
 #   make wire              - Regenerate Wire DI in core/internal/bootstrap/runtime
 #   make lint              - Run vet, route manifest, header, depguard, split lints
@@ -148,7 +148,7 @@ swagger doc:
 # Per-service swagger generation. Each service produces its own
 # swagger.json + swagger.yaml + docs.go alongside the service binary.
 # Aggregation into a single document for the gateway happens via the
-# `swagger-combine` target (see Step 2 of the OpenAPI plan).
+# `swagger-combine` target.
 swagger-auth:
 	@echo "Generating Swagger documentation (auth)..."
 	@cd $(AUTH_DIR) && GOTOOLCHAIN=$(SWAG_GOTOOLCHAIN) go run github.com/swaggo/swag/cmd/swag@$(SWAG_VERSION) init \
@@ -281,11 +281,8 @@ depguard-check:
 	@echo "  Depguard clean"
 
 # The billing route/funnel classification gates. These live as Go tests rather
-# than as tools/ lints because they need the registry's own types, but a test is
-# only a gate if something blocking runs it — and `make test` is not in any
-# required CI job (the one job that runs unit tests, tokevo-sonarqube.yml, sets
-# continue-on-error: true, and the blocking backend job runs `make lint`). So
-# they are attached HERE, to the target CI actually enforces.
+# than as tools/ lints because they need the registry's own types. They run here
+# too, so `make lint` alone catches a new billable route nobody classified.
 #
 # Keep this list to the conformance suites. It is not a substitute for
 # `make test`; it is the subset whose redness must block a merge, because what
@@ -334,7 +331,8 @@ test-e2e-usage:
 # org ownership. The denial cases need a SECOND identity and skip loudly
 # without it — set E2E_PLATFORM_ONLY_TOKEN (a platform admin who is a member of
 # no organization) to exercise them, plus E2E_OWNED_ORG_ID / E2E_ORPHAN_ORG_ID
-# for the door round-trip and the orphaned-org refusal.
+# for the door round-trip and the orphaned-org refusal. On a preview-auth stack
+# `cd tests && go run ./cmd/boundaryfixtures` creates them and prints the exports.
 test-e2e-boundary:
 	@cd tests && go test -count=1 -v ./e2e/boundary/... -timeout 3m
 
@@ -354,11 +352,11 @@ test-e2e-boundary:
 # THREE PHASES, and each split is a precondition rather than tidiness.
 #
 # Phase 1 runs the funded paths against the stack's DEFAULT provider (Stripe).
-# Phase 1b is the AIRWALLEX half of the provider matrix (multi-provider plan §9
-# row 5): a purchase cannot name its provider (MP-5), so the billing service is
-# recreated with TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER=airwallex, the
-# Airwallex suite runs, and the default is put back. The Stripe rows phase 1
-# left behind stay routed to Stripe throughout (MP-4).
+# Phase 1b is the AIRWALLEX half of the provider matrix (ADR 0006): a purchase
+# cannot name its provider, so the billing service is recreated with
+# TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER=airwallex, the Airwallex suite runs,
+# and the default is put back. The Stripe rows phase 1 left behind stay routed to
+# Stripe throughout.
 # Phase 2 is the enforced-wallet case, which is about what an EMPTY wallet does
 # — it asserts the 402 a customer with no credit gets. Every purchase the
 # earlier phases make leaves credit behind, so it resets the billing schema and

@@ -27,7 +27,7 @@ type BillingConfigAPI struct {
 	ClientConfig func(billing.PaymentProvider) map[string]any
 }
 
-// GetConfig answers the client's configuration (plan §7). Nothing here is
+// GetConfig answers the client's configuration. Nothing here is
 // secret: a publishable key is the credential a provider designs to reach a
 // browser.
 //
@@ -121,7 +121,7 @@ type paymentMethodResponse struct {
 	// Provider names the adapter the card lives at (MP-11); a purchase naming
 	// this card is created there. ProviderPaymentMethodID is the chargeable
 	// handle; `stripe_payment_method_id` is the same value under the key the
-	// deployed client reads, kept until the contract release (plan §7) — and
+	// deployed client reads, kept until the contract release — and
 	// populated for a STRIPE card only, so a legacy reader never takes another
 	// provider's handle for a Stripe one.
 	Provider                string    `json:"provider"`

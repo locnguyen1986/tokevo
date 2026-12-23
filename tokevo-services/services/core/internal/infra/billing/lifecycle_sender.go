@@ -15,8 +15,7 @@ import (
 	"tokevo/core/internal/domain/billingoutbox"
 )
 
-// lifecyclePath is billing's org-lifecycle ingest endpoint (A0 BS-16, delivered
-// by B2b).
+// lifecyclePath is billing's org-lifecycle ingest endpoint.
 const lifecyclePath = "/internal/v1/subjects/lifecycle"
 
 // LifecycleSender delivers org lifecycle facts to billing over HTTP.

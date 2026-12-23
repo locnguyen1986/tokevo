@@ -7,7 +7,7 @@ import (
 	"tokevo/contract"
 )
 
-// The caller-facing usage rows (plan §3 C2, AGENTS.md R11).
+// The caller-facing usage rows (AGENTS.md R11).
 //
 // # What was wrong
 //

@@ -14,23 +14,16 @@ import (
 )
 
 const (
-	PublicIDPrefix                = "org_"
-	MemberPublicIDPrefix          = "om_"
-	RepositoryPublicIDPrefix      = "orepo_"
-	DefaultOrganizationSlug       = "tokevo"
-	DefaultOrganizationName       = "Tokevo"
-	RoleAdmin                Role = "admin"
+	PublicIDPrefix               = "org_"
+	MemberPublicIDPrefix         = "om_"
+	DefaultOrganizationSlug      = "tokevo"
+	DefaultOrganizationName      = "Tokevo"
+	RoleAdmin               Role = "admin"
 	// RoleBillingAdmin may read organization usage and manage spend limits,
 	// and nothing else. The one real delegation case an org has: capping
 	// spend without handing over members, settings and model config.
-	RoleBillingAdmin         Role = "billing_admin"
-	RoleMember               Role = "member"
-	InstallationSourceImport      = "imported_from_user_link"
-	InstallationSourceAdmin       = "admin_connected"
-	StatusActive                  = "active"
-	StatusUnknown                 = "unknown"
-	StatusPermissionLost          = "permission_lost"
-	StatusRemoved                 = "removed"
+	RoleBillingAdmin Role = "billing_admin"
+	RoleMember       Role = "member"
 )
 
 type Role string
@@ -58,8 +51,8 @@ type Organization struct {
 	IsDefault           bool
 	AllowedEmailDomains []string
 	// EnabledFeatures is the per-org feature map (feature key -> enabled).
-	// A MISSING key means ENABLED — see features.go for the key catalog,
-	// templates, and resolution helpers.
+	// A missing key means the key's default (featureDefault), which is on for
+	// most keys and off for a few — see features.go.
 	EnabledFeatures map[string]bool
 	// InternalModel is the org's chosen model for server-side "internal"
 	// (housekeeping) model calls — e.g. the CLI session summary. It holds a
@@ -282,7 +275,7 @@ type BillingLifecycleEmitter interface {
 	// OrgCreated is emitted after the org row is durable. isPersonal marks a D2
 	// auto-provisioned personal org, whose enrolment path differs from a real
 	// organization's.
-	OrgCreated(ctx context.Context, publicID string, createdAt time.Time, createdBy string, isPersonal bool) error
+	OrgCreated(ctx context.Context, publicID, name, slug string, createdAt time.Time, createdBy string, isPersonal bool) error
 
 	// OrgRenamed carries display metadata only and never touches the key (BS-13).
 	OrgRenamed(ctx context.Context, publicID, name, slug string) error
@@ -305,21 +298,20 @@ type UnitOfWork interface {
 }
 
 type Service struct {
-	store           Store
-	permissionStore PermissionStore
-	rbacMirror      RBACMirror              // optional; nil disables mirroring
-	orgSync         OrgSync                 // optional; nil disables auth mirror sync
-	orgLifecycle    OrgLifecycle            // optional; nil disables auth lifecycle facts
-	ownership       OwnershipTransferrer    // optional; nil falls back to mirror-only promotion
-	teamPurger      TeamMembershipPurger    // optional; nil disables the team cascade
-	billingEmitter  BillingLifecycleEmitter // optional; nil disables billing emission
-	uow             UnitOfWork              // optional; nil disables atomic emission
-	memberSync      MemberSync              // optional; People actions' outbox facts + delivery
-	memberUOW       UnitOfWork              // optional; People actions' transaction (set with memberSync)
+	store          Store
+	rbacMirror     RBACMirror              // optional; nil disables mirroring
+	orgSync        OrgSync                 // optional; nil disables auth mirror sync
+	orgLifecycle   OrgLifecycle            // optional; nil disables auth lifecycle facts
+	ownership      OwnershipTransferrer    // optional; nil falls back to mirror-only promotion
+	teamPurger     TeamMembershipPurger    // optional; nil disables the team cascade
+	billingEmitter BillingLifecycleEmitter // optional; nil disables billing emission
+	uow            UnitOfWork              // optional; nil disables atomic emission
+	memberSync     MemberSync              // optional; People actions' outbox facts + delivery
+	memberUOW      UnitOfWork              // optional; People actions' transaction (set with memberSync)
 }
 
-func NewService(store Store, permissionStore PermissionStore) *Service {
-	return &Service{store: store, permissionStore: permissionStore}
+func NewService(store Store) *Service {
+	return &Service{store: store}
 }
 
 // SetRBACMirror wires the centralized RBAC mirror onto an existing
@@ -445,253 +437,6 @@ func (s *Service) IsOrgMember(ctx context.Context, organizationID, userID uint) 
 	return member != nil && member.DisabledAt == nil, nil
 }
 
-func (s *Service) RequireOrgMember(ctx context.Context, userID uint) (*Member, error) {
-	org, err := s.GetDefaultOrganization(ctx)
-	if err != nil {
-		return nil, err
-	}
-	member, err := s.store.GetMembership(ctx, org.ID, userID)
-	if err != nil {
-		return nil, err
-	}
-	if member == nil {
-		return nil, platformerrors.NewError(ctx,
-			platformerrors.LayerDomain,
-			platformerrors.ErrorTypeForbidden,
-			"organization membership is required",
-			nil,
-			"9cf7b8c1-3b44-4f8c-9aa6-c605f35c22b8")
-	}
-	return member, nil
-}
-
-func (s *Service) RequireOrgAdmin(ctx context.Context, userID uint) (*Member, error) {
-	member, err := s.RequireOrgMember(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	if member.Role != RoleAdmin {
-		return nil, platformerrors.NewError(ctx,
-			platformerrors.LayerDomain,
-			platformerrors.ErrorTypeForbidden,
-			"organization admin access is required",
-			nil,
-			"0bd5830f-9c8f-4d1c-b965-fbe3181fd9a1")
-	}
-	return member, nil
-}
-
-// GetPlatformRole resolves the user's effective platform role.
-// isPlatformAdmin: treat platform superadmin (passed from the caller) as Admin.
-// isAPIKey: API-key principals always collapse to Member regardless of issuer role.
-func (s *Service) GetPlatformRole(ctx context.Context, userID uint, isPlatformAdmin bool, isAPIKey bool) (Role, error) {
-	if isAPIKey {
-		return RoleMember, nil
-	}
-	if isPlatformAdmin {
-		return RoleAdmin, nil
-	}
-	org, err := s.GetDefaultOrganization(ctx)
-	if err != nil {
-		return RoleMember, err
-	}
-	return s.resolveMemberRole(ctx, org.ID, userID)
-}
-
-func (s *Service) resolveMemberRole(ctx context.Context, orgID uint, userID uint) (Role, error) {
-	member, err := s.store.GetMembership(ctx, orgID, userID)
-	if err != nil {
-		return RoleMember, err
-	}
-	if member == nil {
-		return RoleMember, nil
-	}
-	return member.Role, nil
-}
-
-// ListPlatformPermissions returns the flat permission list for a user's
-// effective platform role.
-func (s *Service) ListPlatformPermissions(ctx context.Context, userID uint, isPlatformAdmin bool, isAPIKey bool) ([]string, error) {
-	_, perms, err := s.GetPlatformRoleAndPermissions(ctx, userID, isPlatformAdmin, isAPIKey)
-	return perms, err
-}
-
-// GetPlatformRoleAndPermissions resolves the user's effective role and
-// permission list in a single pass — one default-org lookup, one membership
-// lookup, one permission lookup.
-func (s *Service) GetPlatformRoleAndPermissions(ctx context.Context, userID uint, isPlatformAdmin bool, isAPIKey bool) (Role, []string, error) {
-	if isAPIKey {
-		return RoleMember, MemberPermissionSet(), nil
-	}
-	if isPlatformAdmin {
-		role := RoleAdmin
-		if s.permissionStore == nil {
-			return role, fallbackPermissionsForRole(role), nil
-		}
-		org, err := s.GetDefaultOrganization(ctx)
-		if err != nil {
-			return role, nil, err
-		}
-		perms, err := s.permissionStore.ListPermissionsForRole(ctx, org.ID, role)
-		if err != nil {
-			return role, nil, err
-		}
-		if len(perms) == 0 {
-			return role, fallbackPermissionsForRole(role), nil
-		}
-		return role, perms, nil
-	}
-	org, err := s.GetDefaultOrganization(ctx)
-	if err != nil {
-		return RoleMember, nil, err
-	}
-	role, err := s.resolveMemberRole(ctx, org.ID, userID)
-	if err != nil {
-		return RoleMember, nil, err
-	}
-	if s.permissionStore == nil {
-		return role, fallbackPermissionsForRole(role), nil
-	}
-	perms, err := s.permissionStore.ListPermissionsForRole(ctx, org.ID, role)
-	if err != nil {
-		return role, nil, err
-	}
-	if len(perms) == 0 {
-		return role, fallbackPermissionsForRole(role), nil
-	}
-	return role, perms, nil
-}
-
-// HasPlatformPermission is the single resolver used by RequirePlatformPermission.
-func (s *Service) HasPlatformPermission(ctx context.Context, userID uint, permission string, isPlatformAdmin bool, isAPIKey bool) (bool, error) {
-	permission = NormalizePermissionName(permission)
-	if permission == "" {
-		return false, nil
-	}
-	perms, err := s.ListPlatformPermissions(ctx, userID, isPlatformAdmin, isAPIKey)
-	if err != nil {
-		return false, err
-	}
-	for _, p := range perms {
-		if p == permission {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-// GetPlatformRoleAndPermissionsForOrg resolves the user's effective role and
-// permission list for an EXPLICIT organizationID, rather than the caller's
-// default/active org — for routes that carry the target org in the URL path
-// (e.g. /v1/organization/:id/teams) instead of relying on ambient org
-// context. Deliberately self-contained (does not share implementation with
-// GetPlatformRoleAndPermissions) so this addition cannot alter that
-// existing method's behavior.
-func (s *Service) GetPlatformRoleAndPermissionsForOrg(ctx context.Context, organizationID, userID uint, isPlatformAdmin bool, isAPIKey bool) (Role, []string, error) {
-	if isAPIKey {
-		return RoleMember, MemberPermissionSet(), nil
-	}
-	role := RoleAdmin
-	if !isPlatformAdmin {
-		r, err := s.resolveMemberRole(ctx, organizationID, userID)
-		if err != nil {
-			return RoleMember, nil, err
-		}
-		role = r
-	}
-	if s.permissionStore == nil {
-		return role, fallbackPermissionsForRole(role), nil
-	}
-	perms, err := s.permissionStore.ListPermissionsForRole(ctx, organizationID, role)
-	if err != nil {
-		return role, nil, err
-	}
-	if len(perms) == 0 {
-		return role, fallbackPermissionsForRole(role), nil
-	}
-	return role, perms, nil
-}
-
-// HasPlatformPermissionForOrg is HasPlatformPermission scoped to an explicit
-// organizationID — the counterpart GetPlatformRoleAndPermissionsForOrg is to
-// GetPlatformRoleAndPermissions. Also deliberately self-contained.
-func (s *Service) HasPlatformPermissionForOrg(ctx context.Context, organizationID, userID uint, permission string, isPlatformAdmin bool, isAPIKey bool) (bool, error) {
-	permission = NormalizePermissionName(permission)
-	if permission == "" {
-		return false, nil
-	}
-	_, perms, err := s.GetPlatformRoleAndPermissionsForOrg(ctx, organizationID, userID, isPlatformAdmin, isAPIKey)
-	if err != nil {
-		return false, err
-	}
-	for _, p := range perms {
-		if p == permission {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-// Hard-coded permission lists that mirror the seed in the schema. Used
-// when the permission store is unavailable or returns an empty result (e.g.
-// during a partial migration). Treat as read-only.
-var (
-	memberFallbackPerms = []string{PermOrgView}
-
-	// Formerly managerFallbackPerms. The Manager rank is retired;
-	// these permissions were never Manager-specific — Admin is layered on
-	// them, which is the only reason the list still exists.
-	memberPlusRosterPerms = append(append([]string{}, memberFallbackPerms...),
-		PermMembersInvite, PermMembersView,
-	)
-
-	// Billing Admin is NOT layered on member: it is a sideways role, not a
-	// rank. It sees spend and caps it, and holds nothing else — deliberately
-	// not PermOrgView, which is the platform organization list.
-	billingAdminFallbackPerms = []string{
-		PermOrgBillingView, PermOrgBillingManage, PermOrgUsageLimitsManage,
-	}
-
-	adminFallbackPerms = append(append([]string{}, memberPlusRosterPerms...),
-		PermMembersManageRoles,
-		PermAdminUsers, PermAdminInvites, PermAdminWorkspace, PermAdminModels,
-		PermAdminSettings, PermAdminFlags,
-	)
-)
-
-func fallbackPermissionsForRole(role Role) []string {
-	switch role {
-	case RoleAdmin:
-		return adminFallbackPerms
-	case RoleBillingAdmin:
-		return billingAdminFallbackPerms
-	default:
-		return memberFallbackPerms
-	}
-}
-
-// EmailDomainAllowed reports whether email's domain matches one of the
-// organization's configured allow-listed domains. Matching is case-insensitive
-// and requires an exact domain suffix after '@'.
-func EmailDomainAllowed(email string, domains []string) bool {
-	if email == "" || len(domains) == 0 {
-		return false
-	}
-	email = strings.ToLower(strings.TrimSpace(email))
-	at := strings.LastIndex(email, "@")
-	if at <= 0 || at == len(email)-1 || strings.Count(email, "@") != 1 {
-		return false
-	}
-	userDomain := email[at+1:]
-	for _, d := range domains {
-		d = strings.ToLower(strings.TrimSpace(d))
-		if d != "" && d == userDomain {
-			return true
-		}
-	}
-	return false
-}
-
 // AutoEnrollIfAllowed inserts a default-role member row for userID when the
 // email's domain is in the org's allowed list. Returns (enrolled, err). Safe
 // to call when the user is already a member — it becomes a no-op.
@@ -815,13 +560,6 @@ func (s *Service) resolveOrgOrDefault(ctx context.Context, orgID uint) (*Organiz
 	return org, nil
 }
 
-// BackfillMembersFromAllowedDomains enrolls every existing user whose email
-// domain matches the allow-list. Returns the number of new member rows
-// created.
-func (s *Service) BackfillMembersFromAllowedDomains(ctx context.Context) (int, error) {
-	return s.BackfillMembersForOrg(ctx, 0)
-}
-
 // BackfillMembersForOrg enrolls every existing user whose email domain matches
 // the given organization's allow-list (orgID==0 -> default org). Returns the
 // number of new member rows created.
@@ -850,17 +588,11 @@ func (s *Service) BackfillMembersForOrg(ctx context.Context, orgID uint) (int, e
 		if existing != nil {
 			continue
 		}
-		member := &Member{
-			PublicID:       NewPublicID(MemberPublicIDPrefix),
-			OrganizationID: org.ID,
-			UserID:         u.UserID,
-			Role:           RoleMember,
-			JoinedAt:       time.Now(),
-		}
-		if err := s.store.UpsertOrganizationMember(ctx, member); err != nil {
+		// Auth has to learn of the member with the row: a later run skips
+		// existing rows, so a membership auth never heard of would stay that way.
+		if _, err := s.upsertMemberForOrg(ctx, org.ID, u.UserID, RoleMember, string(RoleMember)); err != nil {
 			return created, err
 		}
-		_ = s.mirrorRole(ctx, org.ID, u.UserID, string(RoleMember)) // best-effort RBAC mirror; the membership row is already committed
 		created++
 	}
 	return created, nil
@@ -972,6 +704,12 @@ func (s *Service) upsertMemberForOrg(ctx context.Context, orgID, userID uint, ro
 			"2d9e6174-5108-4b65-b02d-e58c7b44f8f3")
 	}
 
+	// The row as it was, so a failed enqueue below puts it back: this may be a
+	// role change on somebody who is already a member.
+	prior, err := s.store.GetMembership(ctx, orgID, userID)
+	if err != nil {
+		return nil, err
+	}
 	member := &Member{
 		PublicID:       NewPublicID(MemberPublicIDPrefix),
 		OrganizationID: orgID,
@@ -984,7 +722,7 @@ func (s *Service) upsertMemberForOrg(ctx context.Context, orgID, userID uint, ro
 	}
 	if err := s.mirrorRole(ctx, orgID, userID, rbacRoleName); err != nil {
 		// The mirror is an outbox enqueue — it only fails on a database
-		// problem. Roll back the roster row so "member visible in core but
+		// problem. Put the roster back as it was so "member visible in core but
 		// never granted in auth" can't happen.
 		log.Warn().
 			Err(err).
@@ -992,7 +730,11 @@ func (s *Service) upsertMemberForOrg(ctx context.Context, orgID, userID uint, ro
 			Uint("user_id", userID).
 			Str("role", rbacRoleName).
 			Msg("[organization-service] auth-sync enqueue failed on UpsertOrganizationMember — rolling back roster write")
-		if rbErr := s.store.RemoveOrganizationMember(ctx, orgID, userID); rbErr != nil {
+		rollback := func() error { return s.store.RemoveOrganizationMember(ctx, orgID, userID) }
+		if prior != nil {
+			rollback = func() error { return s.store.UpsertOrganizationMember(ctx, prior) }
+		}
+		if rbErr := rollback(); rbErr != nil {
 			log.Error().
 				Err(rbErr).
 				Uint("org_id", orgID).

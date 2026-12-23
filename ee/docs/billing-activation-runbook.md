@@ -512,9 +512,12 @@ not availability.
       unbilled.
 - [ ] Restart billing between authorize and settle. The hold survives; the
       settlement finds it; no double capture.
-- [ ] Kill core mid-settlement. The finalizer resolves the attempt once, from the
-      child record, recorded as `PARTIAL` evidence (no provider in this build is
-      queryable).
+- [ ] Kill core mid-settlement. The finalizer resolves the attempt once. If the
+      request's usage was already stored as settlement evidence, it charges from
+      that. If core died before that, nothing records the cost: no provider in
+      this build is queryable and no handler annotates the provider child, so the
+      attempt waits out the evidence window, is released and the platform absorbs
+      the cost.
 - [ ] Restart both at once. Reconciliation is green afterwards.
 
 ### 7.4 Concurrency

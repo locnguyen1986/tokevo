@@ -13,6 +13,7 @@ import (
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 
+	"tokevo/contract/dbutil"
 	domainmodel "tokevo/core/internal/domain/model"
 	"tokevo/core/internal/domain/orgcredential"
 )
@@ -176,14 +177,38 @@ func (p *PostgresRepository) CreateCredential(ctx context.Context, c *orgcredent
 	})
 }
 
-func (p *PostgresRepository) UpdateCredential(ctx context.Context, c *orgcredential.Credential) error {
+func (p *PostgresRepository) UpdateSettings(ctx context.Context, id int64, in orgcredential.UpdateInput, actor *uint) error {
+	set := map[string]any{"updated_by": actor, "updated_at": time.Now()}
+	if in.Alias != nil {
+		set["alias"] = *in.Alias
+	}
+	if in.Status != nil {
+		set["status"] = *in.Status
+		if *in.Status == orgcredential.StatusActive {
+			// Only a rotation re-enables a key the provider rejected.
+			set["status"] = gorm.Expr("CASE WHEN status = ? THEN status ELSE ? END", orgcredential.StatusInvalid, orgcredential.StatusActive)
+		}
+	}
+	if in.Pinned != nil {
+		set["pinned"] = *in.Pinned
+	}
+	if in.SortOrder != nil {
+		set["sort_order"] = *in.SortOrder
+	}
+	if in.UpstreamHeaders != nil {
+		set["upstream_headers"] = headersToJSON(*in.UpstreamHeaders)
+	}
+	return p.db.WithContext(ctx).Model(&credentialRow{}).Where("id = ? AND deleted_at IS NULL", id).Updates(set).Error
+}
+
+func (p *PostgresRepository) RotateSecret(ctx context.Context, c *orgcredential.Credential) error {
 	return p.db.WithContext(ctx).Model(&credentialRow{}).Where("id = ? AND deleted_at IS NULL", c.ID).
 		Updates(map[string]any{
-			"alias": c.Alias, "ciphertext": c.Ciphertext, "key_id": c.KeyID, "secret_hint": c.SecretHint,
-			"account_fingerprint": c.AccountFingerprint, "account_label": c.AccountLabel, "status": c.Status,
-			"invalid_reason": c.InvalidReason, "last_error_code": c.LastErrorCode, "last_error_at": c.LastErrorAt,
-			"pinned": c.Pinned, "sort_order": c.SortOrder, "updated_by": c.UpdatedBy, "updated_at": time.Now(),
-			"upstream_headers": headersToJSON(c.UpstreamHeaders),
+			"ciphertext": c.Ciphertext, "key_id": c.KeyID, "secret_hint": c.SecretHint,
+			"account_fingerprint": c.AccountFingerprint, "account_label": c.AccountLabel,
+			"status":         gorm.Expr("CASE WHEN status = ? THEN ? ELSE status END", orgcredential.StatusInvalid, orgcredential.StatusActive),
+			"invalid_reason": nil, "last_error_code": nil, "last_error_at": nil,
+			"updated_by": c.UpdatedBy, "updated_at": time.Now(),
 		}).Error
 }
 
@@ -210,9 +235,11 @@ func (p *PostgresRepository) ListForRekey(ctx context.Context, current string, d
 	return out, nil
 }
 
-func (p *PostgresRepository) UpdateCiphertext(ctx context.Context, id int64, ciphertext, keyID string) error {
-	return p.db.WithContext(ctx).Model(&credentialRow{}).Where("id = ? AND deleted_at IS NULL", id).
-		Updates(map[string]any{"ciphertext": ciphertext, "key_id": keyID, "updated_at": time.Now()}).Error
+func (p *PostgresRepository) UpdateCiphertext(ctx context.Context, previous orgcredential.Credential, ciphertext, keyID string) (bool, error) {
+	res := p.db.WithContext(ctx).Model(&credentialRow{}).
+		Where("id = ? AND ciphertext = ? AND key_id = ? AND deleted_at IS NULL", previous.ID, previous.Ciphertext, previous.KeyID).
+		Updates(map[string]any{"ciphertext": ciphertext, "key_id": keyID, "updated_at": time.Now()})
+	return res.RowsAffected > 0, res.Error
 }
 
 func (p *PostgresRepository) ActiveCredentialsAfter(ctx context.Context, afterID int64, limit int) ([]orgcredential.Credential, error) {
@@ -406,18 +433,18 @@ func (p *PostgresRepository) OrgModels(ctx context.Context, orgID uint) ([]orgcr
 
 // ── Health ──────────────────────────────────────────────────────────────────
 
-func (p *PostgresRepository) MarkInvalid(ctx context.Context, credentialID int64, code, reason string) (bool, error) {
+func (p *PostgresRepository) MarkInvalid(ctx context.Context, credentialID int64, ciphertext, code, reason string) (bool, error) {
 	now := time.Now()
 	res := p.db.WithContext(ctx).Model(&credentialRow{}).
-		Where("id = ? AND status = ? AND deleted_at IS NULL", credentialID, orgcredential.StatusActive).
-		Updates(map[string]any{"status": orgcredential.StatusInvalid, "invalid_reason": truncate(reason, 200),
-			"last_error_code": truncate(code, 80), "last_error_at": now, "updated_at": now})
+		Where("id = ? AND ciphertext = ? AND status = ? AND deleted_at IS NULL", credentialID, ciphertext, orgcredential.StatusActive).
+		Updates(map[string]any{"status": orgcredential.StatusInvalid, "invalid_reason": dbutil.TruncateText(reason, 200),
+			"last_error_code": dbutil.TruncateText(code, 80), "last_error_at": now, "updated_at": now})
 	return res.RowsAffected > 0, res.Error
 }
 
 func (p *PostgresRepository) RecordError(ctx context.Context, credentialID int64, code string) error {
 	return p.db.WithContext(ctx).Model(&credentialRow{}).Where("id = ?", credentialID).
-		UpdateColumns(map[string]any{"last_error_code": truncate(code, 80), "last_error_at": time.Now()}).Error
+		UpdateColumns(map[string]any{"last_error_code": dbutil.TruncateText(code, 80), "last_error_at": time.Now()}).Error
 }
 
 // TouchUsed deliberately leaves updated_at alone: the secret cache is keyed on
@@ -425,13 +452,6 @@ func (p *PostgresRepository) RecordError(ctx context.Context, credentialID int64
 func (p *PostgresRepository) TouchUsed(ctx context.Context, credentialID int64, at time.Time) error {
 	return p.db.WithContext(ctx).Model(&credentialRow{}).Where("id = ?", credentialID).
 		UpdateColumn("last_used_at", at).Error
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
 }
 
 // ── Events ──────────────────────────────────────────────────────────────────
@@ -450,7 +470,7 @@ func (eventRow) TableName() string { return "org_credential_events" }
 
 func (p *PostgresRepository) AppendEvent(ctx context.Context, e orgcredential.Event) error {
 	row := eventRow{CredentialID: e.CredentialID, OrganizationID: e.OrganizationID, Kind: e.Kind,
-		Detail: truncate(e.Detail, 400), ActorUserID: e.ActorUserID, CreatedAt: e.CreatedAt}
+		Detail: dbutil.TruncateText(e.Detail, 400), ActorUserID: e.ActorUserID, CreatedAt: e.CreatedAt}
 	if row.CreatedAt.IsZero() {
 		row.CreatedAt = time.Now()
 	}

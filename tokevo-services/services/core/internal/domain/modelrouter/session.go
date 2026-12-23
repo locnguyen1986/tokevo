@@ -18,7 +18,7 @@ const (
 	// provider's own cache (5 minutes to an hour) has gone cold anyway.
 	sessionMemoryTTL = 2 * time.Hour
 	// correctionThreshold is the Noul probability from which a follow-up is a
-	// correction. The labelled follow-ups of eval4 split cleanly around it.
+	// correction. The labelled follow-ups split cleanly around it.
 	correctionThreshold = 0.5
 	// minFirstTurnRunes is the shortest first human turn that names a
 	// conversation on its own. "hi" or "continue" opens many conversations of

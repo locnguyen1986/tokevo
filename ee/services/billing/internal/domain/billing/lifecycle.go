@@ -7,19 +7,12 @@ import (
 )
 
 // LifecycleHandler is the billing-side entry point for the org lifecycle facts
-// of BS-16. It exists as an interface with the handlers IMPLEMENTED and the
-// SOURCE stubbed, because A0 open question Q5 is still open: core's
-// `auth_sync_outbox` carries only `org.upsert`, member events and
-// `scope.purge`, so `org.deleted` and `org.merged` are not emitted by anything
-// today (BS-18).
+// of BS-16. Core writes them to its billing_lifecycle_outbox and posts them to
+// /internal/v1/subjects/lifecycle.
 //
-// BS-18 is explicit that billing must not infer a delete from a missing upsert
-// or from a `scope.purge` — `scope.purge` is an RBAC-cleanup instruction with no
-// ordering guarantee relative to the org row. So the honest shape is: implement
-// the consumer completely and behind an interface, wire a source that produces
-// nothing, and let the source be swapped for the real outbox reader when Q5 and
-// Q13 (the monotone `subject_version`) are ratified. Nothing in this package
-// depends on which source is wired.
+// BS-18: billing never infers a delete from a missing upsert or from a
+// `scope.purge`, which is an RBAC-cleanup instruction with no ordering guarantee
+// relative to the org row.
 type LifecycleHandler interface {
 	// HandleEvent consumes one fact idempotently, keyed on
 	// (kind, billing_subject_id, event_id).
@@ -65,33 +58,9 @@ func (h StoreLifecycleHandler) HandleEvent(ctx context.Context, ev LifecycleEven
 	return h.Store.ApplyLifecycleEvent(ctx, ev)
 }
 
-// NoopLifecycleSource is the source wired until Q5 lands. It produces nothing
-// and says so once at boot.
-//
-// It is NOT silent by accident. A source that logged nothing would be
-// indistinguishable from a working outbox with no traffic, and the difference
-// matters: with no source, a deleted org's wallet is never frozen and a
-// merged-away subject keeps accepting admissions. The log line is the only
-// thing that makes that visible before a customer notices.
-type NoopLifecycleSource struct{}
-
-// Name identifies the stub.
-func (NoopLifecycleSource) Name() string {
-	return "noop(pending A0 Q5: core emits no org.deleted/org.merged)"
-}
-
-// Drain delivers nothing.
-func (NoopLifecycleSource) Drain(context.Context, func(context.Context, LifecycleEvent) error) (int, error) {
-	return 0, nil
-}
-
 // PushLifecycleSource is the source when the facts arrive over HTTP.
 //
-// It produces nothing on Drain — there is nothing to poll — and that is the
-// whole difference from the stub: with a push route mounted, a subject state
-// DOES advance, a deleted org's wallet IS frozen, and the quiet is real quiet
-// rather than a missing wire. NoopLifecycleSource's warning would say the
-// opposite, and the two situations must not log the same thing.
+// It produces nothing on Drain: there is nothing to poll.
 //
 // It exists so the boot line is true. The interface was written for a reader
 // that polls core's outbox table, which would mean billing holding a connection
@@ -113,21 +82,9 @@ func (PushLifecycleSource) Drain(context.Context, func(context.Context, Lifecycl
 // DrainLifecycle wires a source to a handler and drains everything currently
 // available, returning how many facts were applied.
 //
-// It is called once at boot today. A stubbed source is logged as a WARNING
-// rather than passed over silently, because a source that produces nothing and a
-// working outbox with no traffic are indistinguishable in a metric — and the
-// difference is whether a deleted org's wallet ever gets frozen. Wiring the
-// handler now (rather than leaving the interface unimplemented until Q5) is what
-// keeps the consumer compiled, tested and one line from being live.
+// It is called once at boot.
 func DrainLifecycle(ctx context.Context, src LifecycleSource, handler LifecycleHandler) (int, error) {
-	if _, stub := src.(NoopLifecycleSource); stub {
-		log.Warn().
-			Str("source", src.Name()).
-			Msg("billing org-lifecycle consumer has NO event source: subject states will not advance, " +
-				"deleted orgs will not be frozen and merged-away subjects will keep admitting (A0 Q5/Q13, BS-18)")
-	} else {
-		log.Info().Str("source", src.Name()).Msg("billing org-lifecycle consumer wired")
-	}
+	log.Info().Str("source", src.Name()).Msg("billing org-lifecycle consumer wired")
 	return src.Drain(ctx, func(ctx context.Context, ev LifecycleEvent) error {
 		decision, err := handler.HandleEvent(ctx, ev)
 		if err != nil {

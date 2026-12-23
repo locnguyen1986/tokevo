@@ -145,7 +145,6 @@ fn match_semver_at(s: &str) -> Option<String> {
 }
 
 /// Read + parse the installed Claude Code version, or None when absent.
-#[allow(dead_code)] // kept for parity with lib/claude-pin.ts
 pub fn read_installed_claude_version() -> Option<String> {
     parse_claude_version(get_installed_command_version(CLAUDE_COMMAND).as_deref())
 }
@@ -367,7 +366,7 @@ fn default_manifest_fetch(url: &str) -> Option<Value> {
 
 /// Start resolving the manifest the pin reads, so a request it needs runs
 /// alongside the launch's `/v1/models` request instead of after it.
-pub fn prefetch_manifest(_api_endpoint: Option<&str>) {
+pub fn prefetch_manifest() {
     if cfg!(test) {
         return;
     }
@@ -380,12 +379,8 @@ pub fn prefetch_manifest(_api_endpoint: Option<&str>) {
 /// Resolve the Claude Code version to pin to. Best-effort: any failure to
 /// reach the manifest degrades to the baked-in constant so launches stay
 /// offline-safe.
-pub fn resolve_claude_pinned_version(
-    _api_endpoint: Option<&str>,
-    override_version: Option<&str>,
-) -> ResolvedClaudePin {
+pub fn resolve_claude_pinned_version(override_version: Option<&str>) -> ResolvedClaudePin {
     resolve_claude_pinned_version_with(
-        _api_endpoint,
         override_version,
         std::env::var("TOKEVO_CLAUDE_VERSION").ok().as_deref(),
         &default_manifest_fetch,
@@ -393,7 +388,6 @@ pub fn resolve_claude_pinned_version(
 }
 
 pub fn resolve_claude_pinned_version_with(
-    _api_endpoint: Option<&str>,
     override_version: Option<&str>,
     env_version: Option<&str>,
     fetch_manifest: &dyn Fn(&str) -> Option<Value>,
@@ -598,11 +592,11 @@ mod tests {
     #[test]
     fn resolve_prefers_an_explicit_override() {
         let no_fetch = |_: &str| -> Option<Value> { panic!("fetch should not be called") };
-        let resolved = resolve_claude_pinned_version_with(None, Some("9.9.9"), None, &no_fetch);
+        let resolved = resolve_claude_pinned_version_with(Some("9.9.9"), None, &no_fetch);
         assert_eq!(resolved.version, "9.9.9");
         assert_eq!(resolved.source, PinSource::Override);
 
-        let resolved = resolve_claude_pinned_version_with(None, None, Some("8.8.8"), &no_fetch);
+        let resolved = resolve_claude_pinned_version_with(None, Some("8.8.8"), &no_fetch);
         assert_eq!(resolved.version, "8.8.8");
         assert_eq!(resolved.source, PinSource::Override);
     }
@@ -616,22 +610,17 @@ mod tests {
             );
             Some(json!({ "version": "2.5.0", "claude_code_version": "2.1.140" }))
         };
-        let resolved = resolve_claude_pinned_version_with(
-            Some("https://gateway.example.com"),
-            None,
-            None,
-            &manifest_fetch,
-        );
+        let resolved = resolve_claude_pinned_version_with(None, None, &manifest_fetch);
         assert_eq!(resolved.version, "2.1.140");
         assert_eq!(resolved.source, PinSource::Manifest);
 
         let missing_field = |_: &str| Some(json!({ "version": "2.5.0" }));
-        let resolved = resolve_claude_pinned_version_with(None, None, None, &missing_field);
+        let resolved = resolve_claude_pinned_version_with(None, None, &missing_field);
         assert_eq!(resolved.version, CLAUDE_CODE_PINNED_VERSION);
         assert_eq!(resolved.source, PinSource::Default);
 
         let failing = |_: &str| None;
-        let resolved = resolve_claude_pinned_version_with(None, None, None, &failing);
+        let resolved = resolve_claude_pinned_version_with(None, None, &failing);
         assert_eq!(resolved.version, CLAUDE_CODE_PINNED_VERSION);
         assert_eq!(resolved.source, PinSource::Default);
     }
@@ -812,17 +801,12 @@ mod tests {
         let path = manifest_cache_path(dir.path(), URL);
         let (fetch, _) = recording(fetched("2.1.283"));
         cached_manifest(&path, URL, 1_000, fetch, &no_background);
-        let resolved = resolve_claude_pinned_version_with(
-            Some("https://api.tokevo.example.test"),
-            None,
-            None,
-            &|_| {
-                let (fetch, calls) = recording(fetched("9.9.9"));
-                let manifest = cached_manifest(&path, URL, 1_001, fetch, &no_background);
-                assert!(calls.lock().unwrap().is_empty());
-                manifest
-            },
-        );
+        let resolved = resolve_claude_pinned_version_with(None, None, &|_| {
+            let (fetch, calls) = recording(fetched("9.9.9"));
+            let manifest = cached_manifest(&path, URL, 1_001, fetch, &no_background);
+            assert!(calls.lock().unwrap().is_empty());
+            manifest
+        });
         assert_eq!(resolved.version, "2.1.283");
         assert_eq!(resolved.source, PinSource::Manifest);
         let installs: RefCell<Vec<String>> = RefCell::new(Vec::new());

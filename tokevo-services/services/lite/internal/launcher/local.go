@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -26,6 +27,7 @@ import (
 //	<home>/pg/data/      the database cluster
 //	<home>/local.env     the two database role passwords (0600)
 //	<home>/lite.lock     held while running; its content is the launcher's pid
+//	<home>/children.pid  the programs it started; removed by a clean stop
 //
 // Every listener, the web app and the console included, binds loopback
 // unless TOKEVO_LITE_LISTEN_HOST says otherwise.
@@ -53,6 +55,7 @@ type Local struct {
 	postgres     *exec.Cmd
 	pgDone       chan error
 	demo         *exec.Cmd
+	noOrphans    bool // children.pid lists only this launcher's own programs
 }
 
 // OpenLocal prepares home and takes its lock.
@@ -224,9 +227,11 @@ func (l *Local) StartDatabase(ctx context.Context) error {
 	}
 }
 
+// errOrExited names a clean exit too: a program that should keep running and
+// stops with status 0 has still failed.
 func errOrExited(err error) error {
 	if err == nil {
-		return errors.New("exited")
+		return errors.New("exit status 0")
 	}
 	return err
 }
@@ -333,6 +338,7 @@ func (l *Local) StartDemo() {
 		return
 	}
 	l.demo = cmd
+	l.Started(path, cmd.Process.Pid)
 	go func() { _ = cmd.Wait() }()
 }
 
@@ -379,15 +385,90 @@ func (l *Local) Stop() {
 	}
 	if l.postgres != nil {
 		_ = l.postgres.Process.Signal(os.Interrupt)
+		stopped := make(chan struct{})
+		go func() {
+			for range l.pgDone { // any exit is the stop we asked for
+			}
+			close(stopped)
+		}()
 		select {
-		case <-l.pgDone: //nolint:errcheck // any exit is the stop we asked for
+		case <-stopped:
 		case <-time.After(20 * time.Second):
 			l.logger.Printf("PostgreSQL did not stop within 20s; killing it (it recovers on the next start)")
 			_ = l.postgres.Process.Kill()
-			<-l.pgDone //nolint:errcheck // as above
+			<-stopped
 		}
 	}
+	if l.noOrphans {
+		_ = os.Remove(l.childrenPath())
+	}
 	l.unlock()
+}
+
+func (l *Local) childrenPath() string { return filepath.Join(l.Home, "children.pid") }
+
+// Started records a program this launcher runs, one "pid path" line each, so
+// the next start can stop it if this launcher is killed.
+func (l *Local) Started(path string, pid int) {
+	f, err := os.OpenFile(l.childrenPath(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err == nil {
+		_, err = fmt.Fprintf(f, "%d %s\n", pid, path)
+		err = errors.Join(err, f.Close())
+	}
+	if err != nil {
+		l.logger.Printf("could not record %s (pid %d): %v", path, pid, err)
+	}
+}
+
+// orphanStop is how long an orphan may take to stop before it is killed.
+var orphanStop = 20 * time.Second
+
+// StopOrphans stops the programs a killed launcher left behind: they still
+// hold their ports. A pid counts only while it runs the recorded program, so
+// a reused pid is never signaled. The caller holds the lock, so no live
+// launcher owns them. PostgreSQL is StartDatabase's.
+func (l *Local) StopOrphans() error {
+	raw, err := os.ReadFile(l.childrenPath())
+	if errors.Is(err, os.ErrNotExist) {
+		l.noOrphans = true
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	// Newest first, as Supervisor.Stop does.
+	for i := len(lines) - 1; i >= 0; i-- {
+		number, path, ok := strings.Cut(lines[i], " ")
+		pid, err := strconv.Atoi(number)
+		if !ok || err != nil || pid <= 1 || !runs(pid, path) {
+			continue
+		}
+		l.logger.Printf("stopping %s (pid %d), left by a launcher that was killed", filepath.Base(path), pid)
+		if err := stopProcess(pid, path); err != nil {
+			return fmt.Errorf("stop %s (pid %d), left by a launcher that was killed: %w", path, pid, err)
+		}
+	}
+	l.noOrphans = true
+	return os.Remove(l.childrenPath())
+}
+
+func stopProcess(pid int, path string) error {
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return err
+	}
+	for _, sig := range []os.Signal{syscall.SIGTERM, os.Kill} {
+		if err := p.Signal(sig); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			return err
+		}
+		for deadline := time.Now().Add(orphanStop); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			if !runs(pid, path) {
+				return nil
+			}
+		}
+	}
+	return errors.New("it does not stop")
 }
 
 // CheckPorts reports a port another program holds, before anything starts.

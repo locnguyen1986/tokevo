@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::claude::runtime::{hydrate_claude_model_metadata, resolve_claude_models, ModelInfo};
-use crate::config::{load_saved_tokevo_config, save_tokevo_config, TokevoConfig};
+use crate::config::{config_exists, update_saved, TokevoConfig};
 use crate::http::api_get;
 use crate::ui::logger::{log_info, log_success, log_warning};
 use crate::ui::select::{opt, prompt_select, SelectConfig};
@@ -96,24 +96,23 @@ pub fn run_claude_model_selection(config: &TokevoConfig) -> TokevoConfig {
     // Persist onto the SAVED config: `config` may be env-synthesized (the
     // TOKEVO_API_KEY/TOKEVO_BASE_URL bypass) and must never overwrite the
     // real credentials on disk.
-    match load_saved_tokevo_config() {
-        Ok(mut saved) => {
+    if config_exists() {
+        let result = update_saved(|saved| {
             saved.default_model = sonnet_model.clone();
             saved.opus_model = Some(opus_model);
             saved.sonnet_model = Some(sonnet_model.clone());
             saved.haiku_model = Some(haiku_model);
             saved.claude_subagent_model = Some(sonnet_model);
             saved.model_metadata = updated.model_metadata.clone();
-            match save_tokevo_config(&saved) {
-                Ok(()) => log_success("Catalog model selections saved to config"),
-                Err(err) => log_warning(&format!(
-                    "Could not save catalog model selections: {err} — they apply to this run only."
-                )),
-            }
+        });
+        match result {
+            Ok(()) => log_success("Catalog model selections saved to config"),
+            Err(err) => log_warning(&format!(
+                "Could not save catalog model selections: {err} — they apply to this run only."
+            )),
         }
-        Err(_) => {
-            log_warning("No saved config file — selections apply to this run only.");
-        }
+    } else {
+        log_warning("No saved config file — selections apply to this run only.");
     }
     updated
 }

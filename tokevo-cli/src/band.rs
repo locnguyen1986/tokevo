@@ -50,7 +50,7 @@ impl Band {
     pub const ALL: [Band; 3] = [Band::Prod, Band::Dev, Band::Stag];
 
     /// `prod` | `dev` | `stag` — the token used in TOKEVO_BAND, build args,
-    /// image tags and the the deployment repository overlay directories.
+    /// image tags and the deployment repository overlay directories.
     pub fn token(self) -> &'static str {
         match self {
             Band::Prod => "prod",

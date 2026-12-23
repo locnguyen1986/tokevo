@@ -4,7 +4,7 @@
 // ownership endpoint at /v1/pm/teams/:id/admin/transfer-ownership.
 //
 // Mounting strategy: every admin endpoint runs under
-// authHandler.WithAppUserAuthChain so the app_user context key is
+// authHandler's app-user chain so the app_user context key is
 // populated before the RBAC snapshot middleware fires; the org-level
 // admin gate uses org.admin. The transfer-ownership endpoint
 // additionally runs ResolveTeamRef + team.transfer_ownership.
@@ -42,16 +42,8 @@ func NewRoute(
 // Caller passes the protected /v1 subrouter (already auth-gated by
 // http_server.go).
 //
-// Plan §4.1 puts /v1/admin/rbac/* on the gateway side (RBAC policy
-// management is intrinsic to the auth/identity surface) and so is
-// /v1/me/permissions (caller-self identity). Permission gate is real
-// — every endpoint in the admin tree honors `org.admin` via the
-// central RBAC middleware.
-//
-// Path-param naming under /admin/rbac/* (`:id`, `:kind`,
-// `:inherits_from_role_id`) is recorded in legacy_param_grandfather.txt
-// for a coordinated rename (each `:id` carries a different entity
-// meaning per route, so the rename must be done per handler).
+// Every endpoint in the admin tree requires org.admin through the central RBAC
+// middleware; /v1/me/permissions is the caller's own identity.
 func (r *Route) RegisterAdminRouter(v1 gin.IRouter) {
 	if r == nil || r.handler == nil {
 		return

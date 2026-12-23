@@ -308,6 +308,34 @@ func TestResetEntryRevertsHotKeyOnline(t *testing.T) {
 	}
 }
 
+// A process that booted with an override keeps running it after a reset, until
+// the next boot applies the environment value.
+func TestPendingRestartFollowsWhatTheNextBootApplies(t *testing.T) {
+	restart := RegistryEntry{Service: "core", Reload: ReloadRestart, ValueType: "duration"}
+	hot := restart
+	hot.Reload = ReloadHot
+	reset := AdminConfigEntry{Source: SourceEnv, ConfigValue: "5m0s", EnvValue: "5m0s"}
+	override := AdminConfigEntry{Source: SourceAdmin, ConfigValue: "10m", EnvValue: "5m0s"}
+	for _, tc := range []struct {
+		name    string
+		entry   AdminConfigEntry
+		reg     RegistryEntry
+		applied string
+		want    bool
+	}{
+		{"reset while the override still runs", reset, restart, "10m0s", true},
+		{"reset and restarted", reset, restart, "5m0s", false},
+		{"override not applied yet", override, restart, "5m0s", true},
+		{"override applied", override, restart, "10m0s", false},
+		{"hot key", reset, hot, "10m0s", false},
+		{"unset everywhere", AdminConfigEntry{Source: SourceEnv}, restart, "", false},
+	} {
+		if got := pendingRestart(tc.entry, tc.reg, tc.applied); got != tc.want {
+			t.Errorf("%s: pending = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestUpdateRejectsNonEditableAndUnknownKeys(t *testing.T) {
 	svc, _ := settingsFixture(t)
 	ctx := context.Background()

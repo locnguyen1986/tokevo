@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"tokevo/contract/billingcontract"
 	"tokevo/core/internal/config"
 	"tokevo/core/internal/domain/orgprovisioning"
 )
@@ -95,8 +96,8 @@ func (d intentDTO) toDomain() orgprovisioning.Intent {
 	intent := orgprovisioning.Intent{
 		Memberships:      d.Memberships,
 		ID:               d.ID,
-		State:            orgprovisioning.State(strings.ToUpper(strings.TrimSpace(d.State))),
-		Reason:           orgprovisioning.Reason(strings.ToLower(strings.TrimSpace(d.FailureReason))),
+		State:            billingcontract.ProvisioningState(strings.ToUpper(strings.TrimSpace(d.State))),
+		Reason:           billingcontract.ProvisioningFailureReason(strings.ToLower(strings.TrimSpace(d.FailureReason))),
 		BillingSubjectID: strings.TrimSpace(d.BillingSubjectID),
 		StateVersion:     d.StateVersion,
 	}
@@ -119,7 +120,7 @@ type intentListResponse struct {
 }
 
 // List fetches intents in one state. Auth orders them by deadline ascending.
-func (c *OrgProvisioningClient) List(ctx context.Context, state orgprovisioning.State, limit int) ([]orgprovisioning.Intent, error) {
+func (c *OrgProvisioningClient) List(ctx context.Context, state billingcontract.ProvisioningState, limit int) ([]orgprovisioning.Intent, error) {
 	if !c.Configured() {
 		return nil, fmt.Errorf("org provisioning client not configured (AUTH_SERVICE_URL / TOKEVO_AUTH_SERVICE_TOKEN)")
 	}
@@ -142,7 +143,7 @@ func (c *OrgProvisioningClient) List(ctx context.Context, state orgprovisioning.
 	out := make([]orgprovisioning.Intent, 0, len(decoded.Items))
 	for _, item := range decoded.Items {
 		intent := item.toDomain()
-		if intent.ID == "" || !orgprovisioning.ValidState(intent.State) {
+		if intent.ID == "" || !billingcontract.ValidProvisioningState(intent.State) {
 			// A row we cannot interpret is skipped rather than acted on: the
 			// driver's next step would be derived from a state it does not
 			// know, and guessing is how an intent gets advanced wrongly.
@@ -198,7 +199,7 @@ func (c *OrgProvisioningClient) EnsureIntentForUser(ctx context.Context, userID 
 		return orgprovisioning.Intent{}, fmt.Errorf("decode ensure-intent response: %w", err)
 	}
 	intent := decoded.toDomain()
-	if intent.ID == "" || !orgprovisioning.ValidState(intent.State) {
+	if intent.ID == "" || !billingcontract.ValidProvisioningState(intent.State) {
 		return orgprovisioning.Intent{}, fmt.Errorf("auth returned an intent with no id or an unknown state %q", decoded.State)
 	}
 	return intent, nil

@@ -79,3 +79,32 @@ func TestAnalyticsValue_BadWindowIs400(t *testing.T) {
 		t.Errorf("reader must not be consulted for a refused window")
 	}
 }
+
+type recentValueReader struct{}
+
+func (recentValueReader) Value(context.Context, tokenusage.AnalyticsQuery) (*outcome.ValueReport, error) {
+	title := "a tenant's change"
+	return &outcome.ValueReport{Recent: []outcome.Outcome{{Title: &title}}}, nil
+}
+
+// Single outcomes follow the rule for single requests: only the surfaces that
+// list requests return them, and the others answer an empty list.
+func TestAnalyticsValue_RecentOnlyWhereRequestsAreListed(t *testing.T) {
+	h := NewUsageHandler(tokenusage.NewService(stubTokenUsageRepo{}), nil, nil, stubOrgDirectory{defaultID: 1, features: map[uint]bool{1: true}}, nil, recentValueReader{}, nil, nil, nil, nil)
+	for _, tc := range []struct {
+		surface analyticsSurface
+		want    int
+	}{{h.PlatformAnalyticsSurface(), 0}, {h.OrgMemberAnalyticsSurface(), 0}, {h.OrgAdminAnalyticsSurface(), 1}} {
+		c, rec := analyticsContext("/?start_date=2026-09-01&end_date=2026-09-30", 7, 1, nil)
+		h.AnalyticsValue(tc.surface)(c)
+		var body struct {
+			Recent []json.RawMessage `json:"recent"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", tc.surface.name, rec.Code, rec.Body.String())
+		}
+		if body.Recent == nil || len(body.Recent) != tc.want {
+			t.Errorf("%s: recent = %s, want %d", tc.surface.name, rec.Body.String(), tc.want)
+		}
+	}
+}

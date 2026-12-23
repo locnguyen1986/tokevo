@@ -105,20 +105,6 @@ type UpdateProviderInput struct {
 	UpstreamHeaders *map[string]string
 }
 
-type UpsertProviderInput struct {
-	Name      string
-	Vendor    string
-	Category  ProviderCategory // "llm" or "ocr"; defaults to "llm"
-	BaseURL   string
-	Endpoints EndpointList
-	APIKey    string
-	Metadata  map[string]string
-	Active    bool
-	// UpstreamHeaders are sent with the provider's own key on every upstream
-	// call; see credentialsource.NormalizeUpstreamHeaders for the rules.
-	UpstreamHeaders map[string]string
-}
-
 func (s *ProviderService) BuildTransientProvider(ctx context.Context, input RegisterProviderInput) (*Provider, error) {
 	name := strings.TrimSpace(input.Name)
 	if name == "" {
@@ -207,29 +193,6 @@ func (s *ProviderService) RegisterProvider(ctx context.Context, input RegisterPr
 		return nil, err
 	}
 
-	plainAPIKey := strings.TrimSpace(input.APIKey)
-	apiKeyHint := apiKeyHint(plainAPIKey)
-
-	// Store API key in auth service if a key is present. A non-empty key with no
-	// configured client is an error rather than a silent drop. The marker written to
-	// EncryptedAPIKey tells the read path the real key lives in the auth service.
-	//
-	// Note: this is not atomic with the provider Create below. If the key stores
-	// successfully but Create fails, the key is briefly orphaned in the auth service
-	// (no provider row references it). Accepted as a small inconsistency window rather
-	// than a cross-service transaction; a re-register with the same provider overwrites it.
-	encryptedAPIKey := ""
-	if plainAPIKey != "" {
-		if s.providerAPIKeyClient == nil {
-			return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeInternal,
-				"auth service client not configured for provider API key storage", nil, "provider-apikey-client-not-configured")
-		}
-		if err := s.providerAPIKeyClient.StoreProviderAPIKey(ctx, SystemOrgID, publicID, plainAPIKey); err != nil {
-			return nil, platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "failed to store provider API key in auth service")
-		}
-		encryptedAPIKey = AuthServiceKeyMarker
-	}
-
 	metadata := sanitizeMetadata(input.Metadata)
 	if err := validateSyncExcludePattern(ctx, metadata); err != nil {
 		return nil, err
@@ -248,8 +211,6 @@ func (s *ProviderService) RegisterProvider(ctx context.Context, input RegisterPr
 		DisplayName:     name,
 		Kind:            kind,
 		Category:        category,
-		EncryptedAPIKey: encryptedAPIKey,
-		APIKeyHint:      apiKeyHint,
 		IsModerated:     false,
 		Active:          input.Active,
 		Metadata:        metadata,
@@ -263,6 +224,14 @@ func (s *ProviderService) RegisterProvider(ctx context.Context, input RegisterPr
 		return nil, err
 	}
 
+	// The key is stored last, after every check, so a refused provider leaves
+	// nothing behind in the auth service. A failed Create still leaves a key no
+	// provider refers to: the public id is random, so nothing overwrites it.
+	if key := strings.TrimSpace(input.APIKey); key != "" {
+		if err := s.storeAPIKey(ctx, provider, key); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.providerRepo.Create(ctx, provider); err != nil {
 		return nil, err
 	}
@@ -400,11 +369,6 @@ func (s *ProviderService) GetByIDs(ctx context.Context, ids []uint) (map[uint]*P
 	return result, nil
 }
 
-func (s *ProviderService) FindAllProviders(ctx context.Context) ([]*Provider, error) {
-	filter := ProviderFilter{}
-	return s.providerRepo.FindByFilter(ctx, filter, nil)
-}
-
 func (s *ProviderService) FindProviders(ctx context.Context, filter ProviderFilter) ([]*Provider, error) {
 	return s.providerRepo.FindByFilter(ctx, filter, nil)
 }
@@ -435,51 +399,32 @@ func (s *ProviderService) DeleteProviderByPublicID(ctx context.Context, publicID
 		return platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "failed to delete provider")
 	}
 
+	// Nothing refers to the key once the row is gone. A failure is logged and
+	// not returned: the provider is deleted either way.
+	if s.providerAPIKeyClient != nil && provider.EncryptedAPIKey != "" {
+		if err := s.providerAPIKeyClient.DeleteProviderAPIKey(ctx, SystemOrgID, provider.PublicID); err != nil {
+			log.Error().Err(err).Str("provider_id", provider.PublicID).
+				Msg("provider deleted, but its API key is still in the auth service")
+		}
+	}
+
 	return nil
 }
 
-func (s *ProviderService) UpsertProvider(ctx context.Context, input UpsertProviderInput) (*Provider, error) {
-	// Check if provider exists by display name (since Name field doesn't exist in filter)
-	filter := ProviderFilter{}
-	allProviders, err := s.providerRepo.FindByFilter(ctx, filter, nil)
+// EnsureProvider returns the provider with this name, creating it from input
+// when there is none. An existing row is returned as it is: what an
+// administrator saved, the key above all, is never replaced by a seed.
+func (s *ProviderService) EnsureProvider(ctx context.Context, input RegisterProviderInput) (*Provider, error) {
+	providers, err := s.providerRepo.FindByFilter(ctx, ProviderFilter{}, nil)
 	if err != nil {
 		return nil, err
 	}
-
-	// Find existing provider by name
-	var existing *Provider
-	for _, p := range allProviders {
+	for _, p := range providers {
 		if p.DisplayName == input.Name {
-			existing = p
-			break
+			return p, nil
 		}
 	}
-
-	if existing != nil {
-		// Update existing provider
-		updateInput := UpdateProviderInput{
-			BaseURL:   &input.BaseURL,
-			Endpoints: &input.Endpoints,
-			APIKey:    &input.APIKey,
-			Metadata:  &input.Metadata,
-			Active:    &input.Active,
-		}
-		// Only replace the upstream headers when the seed names some, so a
-		// restart never wipes headers an administrator configured.
-		if len(input.UpstreamHeaders) > 0 {
-			headers := input.UpstreamHeaders
-			updateInput.UpstreamHeaders = &headers
-		}
-		// Only update category if explicitly provided
-		if input.Category != "" {
-			category := input.Category
-			updateInput.Category = &category
-		}
-		return s.UpdateProvider(ctx, existing, updateInput)
-	}
-
-	// Register new provider
-	return s.RegisterProvider(ctx, RegisterProviderInput(input))
+	return s.RegisterProvider(ctx, input)
 }
 
 func (s *ProviderService) UpdateProvider(ctx context.Context, provider *Provider, input UpdateProviderInput) (*Provider, error) {
@@ -519,39 +464,6 @@ func (s *ProviderService) UpdateProvider(ctx context.Context, provider *Provider
 		normalized := normalizeURL(baseURL)
 		provider.SetEndpoints(EndpointList{{URL: normalized, Weight: 1, Healthy: true}})
 	}
-	if input.APIKey != nil {
-		// Note: the auth-service store/delete below is not atomic with the provider
-		// Update at the end of this method. If the auth-service call succeeds but the
-		// later Update fails, the DB and auth service can briefly disagree (an orphaned
-		// key on store, or a marker pointing at a deleted key on clear). Accepted as a
-		// small inconsistency window; a subsequent successful update reconciles it.
-		key := strings.TrimSpace(*input.APIKey)
-		if key == "" {
-			// Clearing the key: remove it from the auth service first so we never leave
-			// an orphaned key behind, then clear the local fields.
-			if s.providerAPIKeyClient != nil {
-				if err := s.providerAPIKeyClient.DeleteProviderAPIKey(ctx, SystemOrgID, provider.PublicID); err != nil {
-					return nil, platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "failed to delete provider API key from auth service")
-				}
-			}
-			provider.EncryptedAPIKey = ""
-			provider.APIKeyHint = nil
-		} else {
-			// Store in auth service instead of local encryption. Only write the marker
-			// once the key is actually stored, so a missing client surfaces as an error
-			// rather than silently discarding the key.
-			if s.providerAPIKeyClient == nil {
-				return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeInternal,
-					"auth service client not configured for provider API key storage", nil, "provider-apikey-client-not-configured")
-			}
-			if err := s.providerAPIKeyClient.StoreProviderAPIKey(ctx, SystemOrgID, provider.PublicID, key); err != nil {
-				return nil, platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "failed to store provider API key in auth service")
-			}
-			// Core DB no longer stores the actual key; the marker indicates the key lives in the auth service.
-			provider.EncryptedAPIKey = AuthServiceKeyMarker
-			provider.APIKeyHint = apiKeyHint(key)
-		}
-	}
 	if input.Metadata != nil {
 		sanitized := sanitizeMetadata(*input.Metadata)
 		if err := validateSyncExcludePattern(ctx, sanitized); err != nil {
@@ -583,6 +495,25 @@ func (s *ProviderService) UpdateProvider(ctx context.Context, provider *Provider
 	if err := validateWebSearchProvider(ctx, provider); err != nil {
 		return nil, err
 	}
+	// The key changes only after every check has passed, so a refused edit
+	// leaves the stored key alone. It is not atomic with the Update below: if
+	// that fails, the row and the auth service can disagree until the next
+	// successful update.
+	if input.APIKey != nil {
+		if key := strings.TrimSpace(*input.APIKey); key != "" {
+			if err := s.storeAPIKey(ctx, provider, key); err != nil {
+				return nil, err
+			}
+		} else {
+			if s.providerAPIKeyClient != nil {
+				if err := s.providerAPIKeyClient.DeleteProviderAPIKey(ctx, SystemOrgID, provider.PublicID); err != nil {
+					return nil, platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "failed to delete provider API key from auth service")
+				}
+			}
+			provider.EncryptedAPIKey = ""
+			provider.APIKeyHint = nil
+		}
+	}
 	if err := s.providerRepo.Update(ctx, provider); err != nil {
 		return nil, err
 	}
@@ -601,6 +532,21 @@ func (s *ProviderService) UpdateProvider(ctx context.Context, provider *Provider
 	}
 
 	return provider, nil
+}
+
+// storeAPIKey puts the key in the auth service and marks the provider as having
+// one there. No client is an error rather than a silently dropped key.
+func (s *ProviderService) storeAPIKey(ctx context.Context, provider *Provider, key string) error {
+	if s.providerAPIKeyClient == nil {
+		return platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeInternal,
+			"auth service client not configured for provider API key storage", nil, "9459a923-5282-4cc0-88f7-4f68d61af8a6")
+	}
+	if err := s.providerAPIKeyClient.StoreProviderAPIKey(ctx, SystemOrgID, provider.PublicID, key); err != nil {
+		return platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "failed to store provider API key in auth service")
+	}
+	provider.EncryptedAPIKey = AuthServiceKeyMarker
+	provider.APIKeyHint = apiKeyHint(key)
+	return nil
 }
 
 func normalizeAndValidateEndpoints(endpoints EndpointList) (EndpointList, error) {
@@ -1111,25 +1057,6 @@ func setDefaultCapabilities(kind ProviderKind, metadata map[string]string) map[s
 	return metadata
 }
 
-// FindActiveEmbeddingProvider returns the first active embedding provider configured
-// via the admin "embedding" category. Used by the embeddings client resolver so that
-// base URL / API key / model / dimension can live in the DB rather than env vars.
-func (s *ProviderService) FindActiveEmbeddingProvider(ctx context.Context) (*Provider, error) {
-	category := ProviderCategoryEmbedding
-	filter := ProviderFilter{
-		Active:   ptr.ToBool(true),
-		Category: &category,
-	}
-	providers, err := s.providerRepo.FindByFilter(ctx, filter, nil)
-	if err != nil {
-		return nil, err
-	}
-	if len(providers) == 0 {
-		return nil, nil
-	}
-	return providers[0], nil
-}
-
 // DecryptProviderAPIKey returns the plaintext API key for the given provider.
 // It resolves the key the same way as the inference read path: auth-service-backed
 // keys (marker) are fetched from the auth service, legacy ciphertext is decrypted
@@ -1157,16 +1084,4 @@ func (s *ProviderService) FindAllActiveProvidersByCategory(ctx context.Context, 
 		Category: &category,
 	}
 	return s.providerRepo.FindByFilter(ctx, filter, nil)
-}
-
-// GetProvidersByCategory returns providers by category with count
-func (s *ProviderService) GetProvidersByCategory(ctx context.Context, category ProviderCategory) ([]*Provider, int, error) {
-	filter := ProviderFilter{
-		Category: &category,
-	}
-	providers, err := s.providerRepo.FindByFilter(ctx, filter, nil)
-	if err != nil {
-		return nil, 0, err
-	}
-	return providers, len(providers), nil
 }

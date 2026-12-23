@@ -27,6 +27,7 @@ import {
   explainRefusal,
   feeNote,
   formatAmount,
+  isPositiveAmount,
   purchaseBounds,
   validateAmount,
 } from "./billing-presenters";
@@ -516,7 +517,7 @@ export function DepositForm({
         detail={
           `Credit goes to ${orgName}. Purchase ${step.created.deposit_id}. The charge includes a ` +
           `${formatAmount(step.created.quote?.fee, grossCurrency)} processing fee` +
-          (step.created.quote?.tax && step.created.quote.tax !== "0"
+          (step.created.quote && isPositiveAmount(step.created.quote.tax)
             ? ` and ${formatAmount(step.created.quote.tax, grossCurrency)} tax`
             : "") +
           ". Your card details go to the payment provider, not to Tokevo."
@@ -751,7 +752,7 @@ export function DepositForm({
         only paths out are support or an explicit abandon.
       */}
       {unverified && (
-        <div className="space-y-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-900 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-200">
+        <div className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs text-foreground">
           <p>
             A purchase was created while the active organization was changing,
             so this browser cannot say which organization it belongs to (id{" "}
@@ -783,7 +784,7 @@ export function DepositForm({
         accidental consequence of clicking twice.
       */}
       {pending && !pending.scopeUnverified && (
-        <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200">
+        <div className="space-y-2 rounded-md border border-warning/30 bg-warning/10 p-3 text-xs text-foreground">
           <p>
             {pending.depositId ? (
               <>

@@ -10,18 +10,12 @@ import (
 	"tokevo/core/internal/domain/user"
 )
 
-func TestCreateKeyRunsLifecycleHookAndValidateReturnsActorMetadata(t *testing.T) {
+func TestCreateKeyThenValidateReturnsActorMetadata(t *testing.T) {
 	userName := "ana"
 	userEmail := "ana@example.com"
 	userRepo := &fakeUserRepo{user: &user.User{ID: 42, Subject: "sub_42", Username: &userName, Email: &userEmail}}
 	repo := newFakeAPIKeyRepo()
 	service := NewService(repo, userRepo, Config{DefaultTTL: time.Hour, MaxTTL: time.Hour, KeyPrefix: "sk_test"}, zerolog.Nop())
-
-	var hookedKeyID string
-	service.OnCreate(func(ctx context.Context, key *APIKey) error {
-		hookedKeyID = key.ID
-		return nil
-	})
 
 	key, secret, err := service.CreateKey(context.Background(), userRepo.user, "Local", 0, SourceManual)
 	if err != nil {
@@ -30,10 +24,6 @@ func TestCreateKeyRunsLifecycleHookAndValidateReturnsActorMetadata(t *testing.T)
 	if secret == "" {
 		t.Fatal("expected raw secret")
 	}
-	if hookedKeyID != key.ID {
-		t.Fatalf("expected lifecycle hook for key %q, got %q", key.ID, hookedKeyID)
-	}
-
 	info, err := service.ValidateAPIKey(context.Background(), secret)
 	if err != nil {
 		t.Fatalf("ValidateAPIKey returned error: %v", err)
@@ -52,27 +42,20 @@ func TestCreateKeyRunsLifecycleHookAndValidateReturnsActorMetadata(t *testing.T)
 	}
 }
 
-func TestRevokeKeyRunsLifecycleHook(t *testing.T) {
-	userRepo := &fakeUserRepo{user: &user.User{ID: 7, Subject: "sub_7"}}
-	repo := newFakeAPIKeyRepo()
-	service := NewService(repo, userRepo, Config{DefaultTTL: time.Hour, MaxTTL: time.Hour, KeyPrefix: "sk_test"}, zerolog.Nop())
-
-	key, _, err := service.CreateSystemKey(context.Background(), userRepo.user, "sys", 0)
-	if err != nil {
-		t.Fatalf("CreateSystemKey returned error: %v", err)
-	}
-
-	var revokedKeyID string
-	service.OnRevokeKey(func(ctx context.Context, key *APIKey) error {
-		revokedKeyID = key.ID
-		return nil
-	})
-
-	if err := service.RevokeKey(context.Background(), userRepo.user, key.ID); err != nil {
-		t.Fatalf("RevokeKey returned error: %v", err)
-	}
-	if revokedKeyID != key.ID {
-		t.Fatalf("expected revoke hook for key %q, got %q", key.ID, revokedKeyID)
+func TestCreateKeyLifetime(t *testing.T) {
+	const defaultTTL, maxTTL = 720 * time.Hour, 2160 * time.Hour
+	userRepo := &fakeUserRepo{user: &user.User{ID: 7}}
+	service := NewService(newFakeAPIKeyRepo(), userRepo, Config{DefaultTTL: defaultTTL, MaxTTL: maxTTL, KeyPrefix: "sk"}, zerolog.Nop())
+	for requested, want := range map[time.Duration]time.Duration{
+		0: defaultTTL, time.Hour: time.Hour, maxTTL: maxTTL, maxTTL + time.Hour: maxTTL,
+	} {
+		key, _, err := service.CreateKey(context.Background(), userRepo.user, "k", requested, SourceKeycloak)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := time.Until(key.ExpiresAt); got > want || got < want-time.Minute {
+			t.Errorf("requested %s: lifetime %s, want %s", requested, got, want)
+		}
 	}
 }
 
@@ -92,23 +75,6 @@ func (r *fakeAPIKeyRepo) Create(ctx context.Context, key *APIKey) (*APIKey, erro
 	return &clone, nil
 }
 
-func (r *fakeAPIKeyRepo) ListByUser(ctx context.Context, userID uint) ([]APIKey, error) {
-	return nil, nil
-}
-
-func (r *fakeAPIKeyRepo) ListUserKeys(ctx context.Context, userID uint) ([]APIKey, error) {
-	return nil, nil
-}
-
-func (r *fakeAPIKeyRepo) FindByID(ctx context.Context, id string) (*APIKey, error) {
-	key := r.byID[id]
-	if key == nil {
-		return nil, nil
-	}
-	clone := *key
-	return &clone, nil
-}
-
 func (r *fakeAPIKeyRepo) FindByHash(ctx context.Context, hash string) (*APIKey, error) {
 	key := r.byHash[hash]
 	if key == nil {
@@ -116,33 +82,6 @@ func (r *fakeAPIKeyRepo) FindByHash(ctx context.Context, hash string) (*APIKey, 
 	}
 	clone := *key
 	return &clone, nil
-}
-
-func (r *fakeAPIKeyRepo) FindActiveSystemKey(ctx context.Context, userID uint) (*APIKey, error) {
-	return nil, nil
-}
-
-func (r *fakeAPIKeyRepo) CountActiveByUser(ctx context.Context, userID uint) (int64, error) {
-	return 0, nil
-}
-
-func (r *fakeAPIKeyRepo) MarkRevoked(ctx context.Context, id string, revokedAt time.Time) error {
-	key := r.byID[id]
-	if key == nil {
-		return nil
-	}
-	key.RevokedAt = &revokedAt
-	r.byHash[key.Hash] = key
-	return nil
-}
-
-func (r *fakeAPIKeyRepo) HardDelete(ctx context.Context, id string) error {
-	key := r.byID[id]
-	if key != nil {
-		delete(r.byHash, key.Hash)
-	}
-	delete(r.byID, id)
-	return nil
 }
 
 func (r *fakeAPIKeyRepo) PurgeExpiredSystemKeys(ctx context.Context, olderThan time.Time) (int64, error) {

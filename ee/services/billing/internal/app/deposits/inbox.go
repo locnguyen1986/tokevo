@@ -178,7 +178,7 @@ func (s *Service) handleEvent(ctx context.Context, ev billing.PaymentEvent) erro
 
 	_, bareID := billing.SplitProviderKey(ev.ProviderEventID)
 	if ev.EventType == billing.EventTypeDisputeDiscovered {
-		// Tokevo's own event (plan §5.7): a dispute the discovery pass listed and
+		// Tokevo's own event: a dispute the discovery pass listed and
 		// could not attribute. Classified here, not by the adapter, and then
 		// handled exactly like the provider's dispute event — the authoritative
 		// re-read below is what decides anything.

@@ -263,7 +263,7 @@ func isPlatformOwner(t *testing.T, store *Store, userID int64) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	has, err := store.hasDurablePlatformRole(context.Background(), strconv.FormatInt(userID, 10), roleID)
+	has, err := hasDurablePlatformRole(context.Background(), store.db, strconv.FormatInt(userID, 10), roleID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,8 +317,8 @@ func TestLocalBootstrapRunsOnce(t *testing.T) {
 	if email, uid, state := bootstrapState(t, store); email != "owner@example.com" || uid != res.User.ID || state != "complete" {
 		t.Fatalf("completion record: %q %d %q", email, uid, state)
 	}
-	if done, ok, err := store.LocalBootstrapCompleted(ctx); err != nil || !ok || done != "owner@example.com" {
-		t.Fatalf("completion check: %q %v %v", done, ok, err)
+	if state, done, err := store.LocalBootstrapStatus(ctx); err != nil || state != BootstrapStateComplete || done != "owner@example.com" {
+		t.Fatalf("completion check: %q %q %v", state, done, err)
 	}
 
 	if _, err := store.db.ExecContext(ctx, `DELETE FROM local_credentials`); err != nil {
@@ -358,8 +358,8 @@ func TestLocalBootstrapRepairsAnInterruptedRun(t *testing.T) {
 			if email != "owner@example.com" || uid == 0 || state != "pending" {
 				t.Fatalf("an interrupted run is pending for its account: %q %d %q", email, uid, state)
 			}
-			if _, ok, err := store.LocalBootstrapCompleted(ctx); err != nil || ok {
-				t.Fatalf("pending is not complete: %v %v", ok, err)
+			if state, _, err := store.LocalBootstrapStatus(ctx); err != nil || state != BootstrapStatePending {
+				t.Fatalf("pending is not complete: %q %v", state, err)
 			}
 			bootstrapFailpoint = nil
 

@@ -8,8 +8,8 @@ use serde_yaml::Value as Yaml;
 
 use crate::orchestrator::templates::{install_default_templates, sync_skills};
 use crate::orchestrator::types::{
-    CycleStepConfig, HookDefinition, HookEntry, LimitsConfig, ModelProfile, OrchestratorConfig,
-    SessionInfo, SessionMeta, StepConfig,
+    HookDefinition, HookEntry, LimitsConfig, ModelProfile, OrchestratorConfig, SessionInfo,
+    SessionMeta, StepConfig,
 };
 use crate::ui::logger::log_warning;
 
@@ -32,7 +32,6 @@ pub const MAX_TASK_RETRIES: u32 = 2;
 pub const MAX_PHASE_PLANNER_ATTEMPTS: u32 = 2;
 pub const DEFAULT_PROFILE_NAME: &str = "default";
 pub const TEMPLATE_WORKER: &str = "worker";
-pub const PLANNING_TEMPLATES: [&str; 2] = ["planner", "phase_planner"];
 
 /// ~/.tokevo/orchestrator — config, templates, skills, sessions. Lives under the
 /// band's config dir (`~/.tokevo-stag/orchestrator` for `tokevo-stag`), so
@@ -50,14 +49,9 @@ pub fn default_config_yaml() -> String {
 #
 # The planner does its own research and creates CHECKLIST.json with phases.
 # Validators and shell checks are decided by the planner via cycle_config.
-setup:
-  - template: planner
-
 cycle:
   worker:
     template: worker
-    turns: 1
-  validators: []
 
 profiles:
   default: {}
@@ -91,8 +85,11 @@ fn interpolate_env(value: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] != b'$' {
-            out.push(bytes[i] as char);
-            i += 1;
+            // Copy up to the next '$': it is ASCII, so this never cuts a
+            // multi-byte character.
+            let end = value[i..].find('$').map_or(bytes.len(), |at| i + at);
+            out.push_str(&value[i..end]);
+            i = end;
             continue;
         }
         // ${NAME}
@@ -141,7 +138,6 @@ fn yaml_str(value: &Yaml, key: &str) -> Option<String> {
 fn parse_step(value: &Yaml) -> StepConfig {
     StepConfig {
         template: yaml_str(value, "template").unwrap_or_default(),
-        turns: value.get("turns").and_then(Yaml::as_u64).map(|n| n as u32),
         profile: yaml_str(value, "profile"),
         can_run_commands: value.get("can_run_commands").and_then(Yaml::as_bool),
         can_install_tools: value.get("can_install_tools").and_then(Yaml::as_bool),
@@ -219,16 +215,14 @@ pub fn parse_config(config_path: &Path) -> Result<OrchestratorConfig, String> {
         );
     }
 
-    let cycle_data = data.get("cycle");
-    let worker = cycle_data
+    let worker = data
+        .get("cycle")
         .and_then(|c| c.get("worker"))
         .map(parse_step)
         .unwrap_or(StepConfig {
             template: TEMPLATE_WORKER.to_string(),
-            turns: Some(1),
             ..Default::default()
         });
-    let validators = parse_steps(cycle_data.and_then(|c| c.get("validators")));
 
     let mut hook_definitions = BTreeMap::new();
     if let Some(map) = data.get("hook_definitions").and_then(Yaml::as_mapping) {
@@ -261,18 +255,9 @@ pub fn parse_config(config_path: &Path) -> Result<OrchestratorConfig, String> {
 
     let limits = data.get("limits");
     Ok(OrchestratorConfig {
-        setup: {
-            let steps = parse_steps(data.get("setup"));
-            if steps.is_empty() {
-                vec![StepConfig {
-                    template: "planner".to_string(),
-                    ..Default::default()
-                }]
-            } else {
-                steps
-            }
-        },
-        cycle: CycleStepConfig { worker, validators },
+        worker,
+        no_validators: false,
+        no_planning: false,
         cleanup: parse_steps(data.get("cleanup")),
         profiles,
         max_retries: data
@@ -294,7 +279,6 @@ pub fn parse_config(config_path: &Path) -> Result<OrchestratorConfig, String> {
                 .and_then(Yaml::as_u64)
                 .unwrap_or(DEFAULT_PER_AGENT_TIMEOUT_SECONDS),
         },
-        verbose: false,
         work_dir: yaml_str(&data, "work_dir").unwrap_or_else(|| ".".to_string()),
         session_dir: None,
         plan_path: yaml_str(&data, "plan_path"),
@@ -313,18 +297,12 @@ pub fn default_config() -> OrchestratorConfig {
         },
     );
     OrchestratorConfig {
-        setup: vec![StepConfig {
-            template: "planner".to_string(),
+        worker: StepConfig {
+            template: TEMPLATE_WORKER.to_string(),
             ..Default::default()
-        }],
-        cycle: CycleStepConfig {
-            worker: StepConfig {
-                template: TEMPLATE_WORKER.to_string(),
-                turns: Some(1),
-                ..Default::default()
-            },
-            validators: Vec::new(),
         },
+        no_validators: false,
+        no_planning: false,
         cleanup: Vec::new(),
         profiles,
         max_retries: DEFAULT_MAX_RETRIES,
@@ -333,7 +311,6 @@ pub fn default_config() -> OrchestratorConfig {
             max_duration_hours: None,
             per_agent_timeout_seconds: DEFAULT_PER_AGENT_TIMEOUT_SECONDS,
         },
-        verbose: false,
         work_dir: ".".to_string(),
         session_dir: None,
         plan_path: None,
@@ -377,9 +354,6 @@ pub fn load_config(config_path: Option<&Path>) -> OrchestratorConfig {
 
 pub fn validate_config(config: &OrchestratorConfig) -> Vec<String> {
     let mut errors = Vec::new();
-    if config.cycle.worker.turns.unwrap_or(1) < 1 {
-        errors.push("cycle.worker.turns must be >= 1".to_string());
-    }
     let mut check = |kind: &str, step: &StepConfig| {
         if let Some(profile) = &step.profile {
             if !config.profiles.contains_key(profile) {
@@ -390,13 +364,7 @@ pub fn validate_config(config: &OrchestratorConfig) -> Vec<String> {
             }
         }
     };
-    for step in &config.setup {
-        check("setup step", step);
-    }
-    check("cycle.worker", &config.cycle.worker);
-    for validator in &config.cycle.validators {
-        check("validator", validator);
-    }
+    check("cycle.worker", &config.worker);
     for step in &config.cleanup {
         check("cleanup step", step);
     }
@@ -404,31 +372,17 @@ pub fn validate_config(config: &OrchestratorConfig) -> Vec<String> {
 }
 
 pub struct CliOverrides {
-    pub worker_turns: Option<u32>,
     pub no_validators: bool,
     pub no_planning: bool,
     pub max_hours: Option<f64>,
-    pub verbose: bool,
     pub plan_path: Option<String>,
 }
 
 pub fn merge_cli_overrides(config: &mut OrchestratorConfig, overrides: &CliOverrides) {
-    if let Some(turns) = overrides.worker_turns {
-        config.cycle.worker.turns = Some(turns);
-    }
-    if overrides.no_validators {
-        config.cycle.validators.clear();
-    }
-    if overrides.no_planning {
-        config
-            .setup
-            .retain(|s| !PLANNING_TEMPLATES.contains(&s.template.as_str()));
-    }
+    config.no_validators |= overrides.no_validators;
+    config.no_planning |= overrides.no_planning;
     if let Some(hours) = overrides.max_hours {
         config.limits.max_duration_hours = Some(hours);
-    }
-    if overrides.verbose {
-        config.verbose = true;
     }
     if let Some(plan) = &overrides.plan_path {
         config.plan_path = Some(plan.clone());
@@ -623,11 +577,7 @@ mod tests {
         let path = dir.path().join("config.yaml");
         std::fs::write(&path, default_config_yaml()).unwrap();
         let config = parse_config(&path).unwrap();
-        assert_eq!(config.setup.len(), 1);
-        assert_eq!(config.setup[0].template, "planner");
-        assert_eq!(config.cycle.worker.template, "worker");
-        assert_eq!(config.cycle.worker.turns, Some(1));
-        assert!(config.cycle.validators.is_empty());
+        assert_eq!(config.worker.template, "worker");
         assert_eq!(config.max_retries, 2);
         assert_eq!(config.limits.per_agent_timeout_seconds, 1800);
         assert_eq!(config.limits.max_duration_hours, Some(24.0));
@@ -668,27 +618,27 @@ profiles:
     }
 
     #[test]
+    fn interpolation_keeps_text_outside_ascii() {
+        std::env::set_var("TOKEVO_ORCH_TEST_ACCENT", "clé");
+        assert_eq!(interpolate_env("é→$TOKEVO_ORCH_TEST_ACCENT ü"), "é→clé ü");
+        std::env::remove_var("TOKEVO_ORCH_TEST_ACCENT");
+    }
+
+    #[test]
     fn overrides_apply_like_the_ts_flags() {
         let mut config = default_config();
         merge_cli_overrides(
             &mut config,
             &CliOverrides {
-                worker_turns: Some(3),
                 no_validators: true,
                 no_planning: true,
                 max_hours: Some(2.5),
-                verbose: true,
                 plan_path: Some("PLAN.md".to_string()),
             },
         );
-        assert_eq!(config.cycle.worker.turns, Some(3));
-        assert!(config.cycle.validators.is_empty());
-        assert!(
-            config.setup.is_empty(),
-            "planner steps removed by --no-setup"
-        );
+        assert!(config.no_validators);
+        assert!(config.no_planning);
         assert_eq!(config.limits.max_duration_hours, Some(2.5));
-        assert!(config.verbose);
         assert_eq!(config.plan_path.as_deref(), Some("PLAN.md"));
     }
 }

@@ -7,6 +7,11 @@ use std::process::Command;
 use crate::orchestrator::types::{FileChange, MergeOutcome, WorktreeInfo};
 
 const WORKTREE_BASE: &str = ".tokevo/worktrees";
+const WORKTREE_BRANCH_PREFIX: &str = "tokevo-wt-";
+
+fn worktree_ref(name: &str) -> String {
+    format!("refs/heads/{WORKTREE_BRANCH_PREFIX}{name}")
+}
 
 fn repo_bookkeeping_disabled() -> bool {
     std::env::var("TOKEVO_DISABLE_REPO_BOOKKEEPING").as_deref() == Ok("1")
@@ -171,14 +176,34 @@ fn is_sensitive(file_path: &str) -> bool {
 /// repo legitimately tracking secrets.yaml or vault.hcl (encrypted, SOPS,
 /// templates) must not have a worker's edit to it auto-committed unreviewed.
 fn smart_git_add(work_dir: &Path) -> Result<(), String> {
-    let tracked = git(work_dir, &["diff", "--name-only"])?;
+    // Paths relative to work_dir, unquoted: that is what `git add` run there
+    // takes, also when work_dir is below the repository root.
+    let tracked = git(
+        work_dir,
+        &[
+            "-c",
+            "core.quotepath=off",
+            "diff",
+            "--name-only",
+            "--relative",
+        ],
+    )?;
     for file in tracked
         .lines()
         .filter(|f| is_business_relevant(f) && !is_sensitive(f))
     {
         let _ = git(work_dir, &["add", "--", file]);
     }
-    let untracked = git(work_dir, &["ls-files", "--others", "--exclude-standard"])?;
+    let untracked = git(
+        work_dir,
+        &[
+            "-c",
+            "core.quotepath=off",
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+        ],
+    )?;
     for file in untracked
         .lines()
         .filter(|f| is_business_relevant(f) && !is_sensitive(f))
@@ -212,12 +237,6 @@ pub fn get_changed_files_between(work_dir: &Path, from: &str, to: &str) -> Vec<F
         .unwrap_or_default()
 }
 
-fn staged_diff_stats(work_dir: &Path) -> Vec<FileChange> {
-    git(work_dir, &["diff", "--cached", "--numstat"])
-        .map(|out| parse_numstat(&out))
-        .unwrap_or_default()
-}
-
 /// If the worker didn't commit, commit for it (business-relevant files only).
 pub fn git_commit_fallback(work_dir: &Path, task_id: &str, commit_format: &str) -> Option<String> {
     smart_git_add(work_dir).ok()?;
@@ -226,7 +245,6 @@ pub fn git_commit_fallback(work_dir: &Path, task_id: &str, commit_format: &str) 
     if git(work_dir, &["diff", "--cached", "--quiet"]).is_ok() {
         return None;
     }
-    let _files = staged_diff_stats(work_dir);
     let scope = task_id.replace('.', "-");
     let message = commit_format
         .replace("<scope>", &scope)
@@ -265,8 +283,23 @@ pub fn create_worktree(
     name: &str,
     base_branch: &str,
 ) -> Result<WorktreeInfo, String> {
-    let worktree_path: PathBuf = work_dir.join(WORKTREE_BASE).join(name);
-    let branch = format!("tokevo-wt-{name}");
+    // An earlier attempt's worktree or branch may have been kept because it
+    // still holds work, so take the first free name.
+    let base = work_dir.join(WORKTREE_BASE);
+    let taken = |name: &str| {
+        base.join(name).exists()
+            || git(
+                work_dir,
+                &["rev-parse", "--verify", "-q", &worktree_ref(name)],
+            )
+            .is_ok()
+    };
+    let name = std::iter::once(name.to_string())
+        .chain((2..).map(|n| format!("{name}-{n}")))
+        .find(|name| !taken(name))
+        .expect("an unbounded sequence has a free name");
+    let worktree_path: PathBuf = base.join(&name);
+    let branch = format!("{WORKTREE_BRANCH_PREFIX}{name}");
     if let Some(parent) = worktree_path.parent() {
         std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
     }
@@ -282,47 +315,108 @@ pub fn create_worktree(
     })
 }
 
-pub fn remove_worktree(work_dir: &Path, worktree_path: &str) {
-    if git(work_dir, &["worktree", "remove", "--force", worktree_path]).is_err() {
-        let _ = std::fs::remove_dir_all(worktree_path);
-        let _ = git(work_dir, &["worktree", "prune"]);
-    }
-    let branch_name = Path::new(worktree_path)
+/// Remove a worktree and its branch, but only what holds nothing that would be
+/// lost: files left uncommitted keep the worktree, commits that are not merged
+/// into the checkout's HEAD keep the branch. Returns a message saying what was
+/// kept and where, `None` when everything was removed.
+#[must_use]
+pub fn remove_worktree(work_dir: &Path, worktree_path: &str) -> Option<String> {
+    let path = Path::new(worktree_path);
+    let name = path
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
-    let _ = git(
-        work_dir,
-        &["branch", "-D", &format!("tokevo-wt-{branch_name}")],
-    );
+    let branch = format!("{WORKTREE_BRANCH_PREFIX}{name}");
+    if path.exists() && !is_clean_worktree(path) {
+        return Some(format!(
+            "Kept worktree {worktree_path} (branch {branch}): it holds files that were not committed"
+        ));
+    }
+    if git(work_dir, &["worktree", "remove", "--force", worktree_path]).is_err() {
+        let _ = std::fs::remove_dir_all(path);
+        let _ = git(work_dir, &["worktree", "prune"]);
+    }
+    let reference = worktree_ref(&name);
+    if git(work_dir, &["rev-parse", "--verify", "-q", &reference]).is_err() {
+        return None;
+    }
+    if !is_merged(work_dir, &reference) {
+        return Some(format!(
+            "Kept branch {branch}: it holds commits that are not merged"
+        ));
+    }
+    let _ = git(work_dir, &["branch", "-D", &branch]);
+    None
 }
 
-pub fn cleanup_orphaned_worktrees(work_dir: &Path) {
+/// An empty directory, or a worktree of its own with nothing uncommitted. A
+/// directory git does not know as a worktree root would report the enclosing
+/// repository's status, so it only counts as clean when it is empty.
+fn is_clean_worktree(path: &Path) -> bool {
+    if std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none()) {
+        return true;
+    }
+    let is_root = git(path, &["rev-parse", "--show-toplevel"])
+        .ok()
+        .and_then(|top| std::fs::canonicalize(top).ok())
+        .is_some_and(|top| std::fs::canonicalize(path).is_ok_and(|path| path == top));
+    is_root && git(path, &["status", "--porcelain"]).is_ok_and(|out| out.is_empty())
+}
+
+fn is_merged(work_dir: &Path, branch: &str) -> bool {
+    git(work_dir, &["merge-base", "--is-ancestor", branch, "HEAD"]).is_ok()
+}
+
+/// Remove what an interrupted run left behind. Returns a message per worktree
+/// or branch that was kept because it still holds work.
+pub fn cleanup_orphaned_worktrees(work_dir: &Path) -> Vec<String> {
     let base = work_dir.join(WORKTREE_BASE);
     let Ok(entries) = std::fs::read_dir(&base) else {
-        return;
+        return Vec::new();
     };
+    let mut kept = Vec::new();
     for entry in entries.flatten() {
         if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
-            remove_worktree(work_dir, &entry.path().display().to_string());
+            kept.extend(remove_worktree(
+                work_dir,
+                &entry.path().display().to_string(),
+            ));
         }
     }
     let _ = git(work_dir, &["worktree", "prune"]);
+    kept
+}
+
+/// Do tracked files have changes that are not committed? The orchestrator's
+/// own `.gitignore` entry and history do not count.
+pub fn has_uncommitted_changes(work_dir: &Path) -> bool {
+    git(
+        work_dir,
+        &[
+            "status",
+            "--porcelain",
+            "--untracked-files=no",
+            "--",
+            ":/",
+            ":(exclude).gitignore",
+            ":(exclude).tokevo",
+        ],
+    )
+    .map(|out| !out.is_empty())
+    .unwrap_or(false)
 }
 
 pub fn merge_worktree(work_dir: &Path, info: &WorktreeInfo) -> MergeOutcome {
     let message = format!("Merge task {}", info.task_id);
-    if git(
+    let Err(error) = git(
         work_dir,
         &["merge", "--no-ff", &info.branch, "-m", &message],
-    )
-    .is_ok()
-    {
+    ) else {
         return MergeOutcome {
             success: true,
             conflicts: Vec::new(),
         };
-    }
+    };
     let conflicts = git(work_dir, &["diff", "--name-only", "--diff-filter=U"])
         .map(|out| {
             out.lines()
@@ -331,21 +425,34 @@ pub fn merge_worktree(work_dir: &Path, info: &WorktreeInfo) -> MergeOutcome {
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
-    let _ = git(work_dir, &["merge", "--abort"]);
+    if merge_in_progress(work_dir) {
+        let _ = git(work_dir, &["merge", "--abort"]);
+    }
     MergeOutcome {
         success: false,
         conflicts: if conflicts.is_empty() {
-            vec!["Unknown merge failure".to_string()]
+            vec![if error.is_empty() {
+                "Unknown merge failure".to_string()
+            } else {
+                error
+            }]
         } else {
             conflicts
         },
     }
 }
 
+fn merge_in_progress(work_dir: &Path) -> bool {
+    git(work_dir, &["rev-parse", "--verify", "-q", "MERGE_HEAD"]).is_ok()
+}
+
 /// Restart the merge (for the conflict resolver to work on), then commit or
-/// abort depending on whether conflicts remain afterwards.
-pub fn begin_conflicted_merge(work_dir: &Path, branch: &str) {
-    let _ = git(work_dir, &["merge", "--no-commit", branch]);
+/// abort depending on whether conflicts remain afterwards. False when git
+/// refused to start it, for example because the merge would overwrite local
+/// changes: there is nothing to resolve then.
+pub fn begin_conflicted_merge(work_dir: &Path, branch: &str) -> bool {
+    let _ = git(work_dir, &["merge", "--no-ff", "--no-commit", branch]);
+    merge_in_progress(work_dir)
 }
 
 /// Does a file still carry merge conflict markers? `git add` clears a file's
@@ -364,17 +471,32 @@ fn has_conflict_markers(work_dir: &Path, file: &str) -> bool {
         .any(|line| line.starts_with("<<<<<<< ") || line.starts_with(">>>>>>> "))
 }
 
-pub fn finish_or_abort_merge(work_dir: &Path, task_id: &str, conflicted_files: &[String]) -> bool {
-    let remaining = git(work_dir, &["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default();
+/// True only when the branch really is part of HEAD afterwards.
+pub fn finish_or_abort_merge(
+    work_dir: &Path,
+    branch: &str,
+    task_id: &str,
+    conflicted_files: &[String],
+) -> bool {
+    let remaining = git(work_dir, &["diff", "--name-only", "--diff-filter=U"]);
+    // git names conflicted files relative to the repository root.
+    let root = git(work_dir, &["rev-parse", "--show-toplevel"])
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| work_dir.to_path_buf());
     let markers_left = conflicted_files
         .iter()
-        .any(|file| has_conflict_markers(work_dir, file));
-    if remaining.trim().is_empty() && !markers_left {
+        .any(|file| has_conflict_markers(&root, file));
+    if remaining.is_ok_and(|files| files.is_empty()) && !markers_left {
         let message = format!("Merge task {task_id} (conflict resolved)");
         let _ = git(work_dir, &["commit", "-m", &message]);
-        return true;
+        // The resolver may have committed the merge itself.
+        if is_merged(work_dir, branch) {
+            return true;
+        }
     }
-    let _ = git(work_dir, &["merge", "--abort"]);
+    if merge_in_progress(work_dir) {
+        let _ = git(work_dir, &["merge", "--abort"]);
+    }
     false
 }
 
@@ -461,23 +583,23 @@ mod tests {
         git(repo, &["commit", "-qam", "main"]).unwrap();
 
         // Conflicted merge; "resolver" stages the file WITH markers left in.
-        begin_conflicted_merge(repo, "side");
+        assert!(begin_conflicted_merge(repo, "side"));
         let conflicted = std::fs::read_to_string(repo.join("f.rs")).unwrap();
         assert!(conflicted.contains("<<<<<<< "), "merge should conflict");
         git(repo, &["add", "f.rs"]).unwrap();
         let files = vec!["f.rs".to_string()];
         assert!(
-            !finish_or_abort_merge(repo, "1.1", &files),
+            !finish_or_abort_merge(repo, "side", "1.1", &files),
             "markers left in the file must abort, not commit"
         );
         let last = git(repo, &["log", "-1", "--format=%s"]).unwrap();
         assert_eq!(last, "main", "no merge commit was created");
 
         // A genuinely resolved file commits.
-        begin_conflicted_merge(repo, "side");
+        assert!(begin_conflicted_merge(repo, "side"));
         std::fs::write(repo.join("f.rs"), "merged\n").unwrap();
         git(repo, &["add", "f.rs"]).unwrap();
-        assert!(finish_or_abort_merge(repo, "1.1", &files));
+        assert!(finish_or_abort_merge(repo, "side", "1.1", &files));
         let last = git(repo, &["log", "-1", "--format=%s"]).unwrap();
         assert!(last.contains("conflict resolved"));
     }
@@ -527,7 +649,7 @@ mod tests {
         assert!(merged.success, "conflicts: {:?}", merged.conflicts);
         assert!(repo.join("b.rs").exists());
 
-        remove_worktree(repo, &wt.path);
+        assert_eq!(remove_worktree(repo, &wt.path), None);
         assert!(!Path::new(&wt.path).exists());
 
         // A TRACKED sensitive file: committed once by a human, then modified
@@ -560,5 +682,102 @@ mod tests {
             still_dirty.contains("secrets.yaml"),
             "the edit stays in the working tree for a human to review"
         );
+    }
+
+    fn repo() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for args in [
+            vec!["init", "-q", "-b", "main"],
+            vec!["config", "user.email", "t@t.t"],
+            vec!["config", "user.name", "t"],
+            vec!["config", "commit.gpgsign", "false"],
+            // Git for Windows would turn "\n" into "\r\n" on checkout.
+            vec!["config", "core.autocrlf", "false"],
+        ] {
+            git(dir.path(), &args).unwrap();
+        }
+        std::fs::write(dir.path().join("f.js"), "base\n").unwrap();
+        git(dir.path(), &["add", "."]).unwrap();
+        git(dir.path(), &["commit", "-q", "-m", "base"]).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_merge_git_refuses_is_not_resolved_and_keeps_the_branch() {
+        let dir = repo();
+        let repo = dir.path();
+        let mut wt = create_worktree(repo, "B1-1-1", "main").unwrap();
+        wt.task_id = "1.1".into();
+        let tree = Path::new(&wt.path);
+        std::fs::write(tree.join("f.js"), "agent\n").unwrap();
+        git(tree, &["commit", "-qam", "task"]).unwrap();
+        // The person's own edit, not committed.
+        std::fs::write(repo.join("f.js"), "mine\n").unwrap();
+        assert!(has_uncommitted_changes(repo));
+
+        let merged = merge_worktree(repo, &wt);
+        assert!(!merged.success);
+        assert!(!begin_conflicted_merge(repo, &wt.branch));
+        assert!(!finish_or_abort_merge(
+            repo,
+            &wt.branch,
+            "1.1",
+            &merged.conflicts
+        ));
+        let kept = remove_worktree(repo, &wt.path).expect("the branch is kept");
+        assert!(kept.contains(&wt.branch), "{kept}");
+        assert_eq!(
+            git(repo, &["show", &format!("{}:f.js", wt.branch)]).unwrap(),
+            "agent"
+        );
+        assert_eq!(
+            std::fs::read_to_string(repo.join("f.js")).unwrap(),
+            "mine\n"
+        );
+        // A retry of the same task gets its own name.
+        let retry = create_worktree(repo, "B1-1-1", "main").unwrap();
+        assert_ne!(retry.branch, wt.branch);
+    }
+
+    #[test]
+    fn a_worktree_with_uncommitted_files_is_kept_and_named() {
+        let dir = repo();
+        let repo = dir.path();
+        let wt = create_worktree(repo, "B1-1-1", "main").unwrap();
+        std::fs::write(Path::new(&wt.path).join("style.css"), "a{}\n").unwrap();
+        let kept = remove_worktree(repo, &wt.path).expect("kept");
+        assert!(kept.contains(&wt.path), "{kept}");
+        assert_eq!(cleanup_orphaned_worktrees(repo).len(), 1);
+        assert!(Path::new(&wt.path).join("style.css").exists());
+
+        std::fs::remove_file(Path::new(&wt.path).join("style.css")).unwrap();
+        assert!(cleanup_orphaned_worktrees(repo).is_empty());
+        assert!(!Path::new(&wt.path).exists());
+        assert!(git(repo, &["rev-parse", "--verify", "-q", &wt.branch]).is_err());
+    }
+
+    #[test]
+    fn the_orchestrators_own_files_do_not_make_the_checkout_dirty() {
+        let dir = repo();
+        let repo = dir.path();
+        std::fs::write(repo.join(".gitignore"), "x\n").unwrap();
+        git(repo, &["add", "."]).unwrap();
+        git(repo, &["commit", "-qm", "ignore"]).unwrap();
+        ensure_worktree_gitignore(repo);
+        std::fs::write(repo.join("untracked.txt"), "x").unwrap();
+        assert!(!has_uncommitted_changes(repo));
+    }
+
+    #[test]
+    fn a_fallback_commit_stages_tracked_changes_below_the_repository_root() {
+        let dir = repo();
+        let sub = dir.path().join("app");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(sub.join("é.js"), "one\n").unwrap();
+        git(dir.path(), &["add", "."]).unwrap();
+        git(dir.path(), &["commit", "-qm", "app"]).unwrap();
+        std::fs::write(sub.join("é.js"), "two\n").unwrap();
+        assert!(git_commit_fallback(&sub, "1.1", "feat(<scope>): <description>").is_some());
+        assert_eq!(git(&sub, &["status", "--porcelain"]).unwrap(), "");
     }
 }

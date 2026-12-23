@@ -56,7 +56,6 @@ type setAPIKeyAgentRequest struct {
 func handleSetAPIKeyAgent(c *gin.Context, authz *authorizer, svc *application.APIKeyService, keyID string) {
 	user, ok := currentUser(c, authz)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "user context missing"})
 		return
 	}
 	if !validAPIKeyID(c, keyID) {
@@ -250,7 +249,6 @@ type agentAssignmentsResponse struct {
 func handleListAgentAssignments(c *gin.Context, authz *authorizer) {
 	user, ok := currentUser(c, authz)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "user context missing"})
 		return
 	}
 	if authz == nil || authz.store == nil {
@@ -263,8 +261,13 @@ func handleListAgentAssignments(c *gin.Context, authz *authorizer) {
 		// switched acts in their first membership.
 		identity, _, err := authz.storeIdentity(c.Request.Context(), c.Request.Header)
 		if err == nil {
-			orgID = authz.withDefaultActiveOrg(c.Request.Context(), identity).organizationID()
+			identity, err = authz.withDefaultActiveOrg(c.Request.Context(), identity)
 		}
+		if err != nil {
+			writeIdentityFailure(c, err, "authentication required")
+			return
+		}
+		orgID = identity.organizationID()
 	}
 	if orgID <= 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "no active organization", "code": "organization_required"})

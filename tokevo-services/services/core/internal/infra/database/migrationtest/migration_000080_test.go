@@ -72,7 +72,7 @@ func Test000080_TheProcedureRefusesAMergeIntoItself(t *testing.T) {
 
 // Test000080_TheDeclarationNoLongerLeaksPastTheProcedure.
 //
-// legacy_merge.go used to issue `SET LOCAL tokevo.usage_maintenance = 'on'` in
+// The caller of the merge used to issue `SET LOCAL tokevo.usage_maintenance = 'on'` in
 // its own transaction, which left the window open for everything the merge did
 // afterwards — the audit-log re-point and the soft-delete. The declaration is now
 // a function attribute, so it is restored on every exit path.

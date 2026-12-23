@@ -22,6 +22,11 @@ func coreAuthorizationRequest(r *http.Request, scope requestScope) (contract.Aut
 // scope. The route policy table is consulted in order of specificity;
 // when no entry matches, the gateway emits an authenticated-only request
 // (the service handler is expected to apply its own checks).
+//
+// A scope the caller named survives only on a route that declares a
+// permission, where Auth decides about exactly that scope. Everywhere else
+// nobody verifies it, so the request keeps just the scope kind the policy
+// declares. The path, query and body still reach the service unchanged.
 func gatewayAuthorizationRequest(defaultService contract.Service, method, path string, scope requestScope) (contract.AuthorizationCheckRequest, error) {
 	policy, _ := matchRoutePolicy(method, path)
 	service := policy.Service
@@ -36,14 +41,16 @@ func gatewayAuthorizationRequest(defaultService contract.Service, method, path s
 		OrganizationID: scope.OrganizationID,
 		ParentTeamID:   scope.ParentTeamID,
 	}
-	if policy.Public {
-		return base, nil
-	}
-	if policy.PurposeBased {
-		base.Permission = contract.PurposeCoreAccess
-		return base, nil
-	}
-	if service == contract.ServiceCore && isSelfAuthPath(method, path) {
+	if strings.TrimSpace(policy.Permission) == "" || policy.PurposeBased {
+		base.Scope = contract.ScopeRef{Kind: contract.ScopeNone}
+		if policy.ScopeKind != "" {
+			base.Scope.Kind = policy.ScopeKind
+		}
+		base.OrganizationID = 0
+		base.ParentTeamID = 0
+		if policy.PurposeBased {
+			base.Permission = contract.PurposeCoreAccess
+		}
 		return base, nil
 	}
 	if policy.ScopeKind != "" {
@@ -86,16 +93,6 @@ func coreAuthorizationPath(r *http.Request) string {
 	return path
 }
 
-func isSelfAuthPath(method, path string) bool {
-	if strings.EqualFold(method, http.MethodGet) {
-		switch path {
-		case "/v1/me/identity", "/v1/me/permissions":
-			return true
-		}
-	}
-	return false
-}
-
 func isReadMethod(method string) bool {
 	switch strings.ToUpper(strings.TrimSpace(method)) {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
@@ -103,6 +100,32 @@ func isReadMethod(method string) bool {
 	default:
 		return false
 	}
+}
+
+// signedScope returns the scope a delegation token may carry for this
+// decision. A service treats every organization in the token as authenticated,
+// so nothing the caller merely named may pass: ids are kept only when Auth was
+// asked about the request, and an organization only when it is the one Auth
+// evaluated the permission at — the scope id of an org-scoped check, or the
+// caller's own organization, which Auth reports back.
+func signedScope(authzReq contract.AuthorizationCheckRequest, authzResp contract.AuthorizationCheckResponse) requestScope {
+	scope := requestScope{Kind: authzReq.Scope.Kind}
+	if scope.Kind == contract.ScopePlatform || strings.TrimSpace(authzReq.Permission) == "" || !authzResp.Allowed {
+		return scope
+	}
+	switch scope.Kind {
+	case contract.ScopeOrg:
+		scope.ID = authzReq.Scope.ID
+		scope.OrganizationID = authzReq.Scope.ID
+	case contract.ScopeTeam:
+		scope.ID = authzReq.Scope.ID
+		scope.ParentTeamID = authzReq.Scope.ID
+	default:
+	}
+	if scope.OrganizationID == 0 && authzReq.OrganizationID == authzResp.OrganizationID {
+		scope.OrganizationID = authzResp.OrganizationID
+	}
+	return scope
 }
 
 func delegationPermissions(authzReq contract.AuthorizationCheckRequest, authzResp contract.AuthorizationCheckResponse) []string {

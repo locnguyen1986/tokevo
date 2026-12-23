@@ -1,9 +1,10 @@
 // Port of commands/uninstall.ts — `tokevo uninstall [--force] [--purge]`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use crate::commands::update::host_installed_binary_path;
+use crate::commands::update::{host_installed_binary_path, windows_layout::move_aside};
 use crate::config::{config_dir, config_file};
+use crate::platform::is_windows;
 use crate::ui::logger::{log_error, log_info, log_success};
 use crate::ui::select::{ask, PromptInput};
 
@@ -18,6 +19,20 @@ pub fn default_uninstall_paths() -> UninstallPaths {
         binary_path: host_installed_binary_path(),
         config_file: config_file(),
         config_dir: config_dir(),
+    }
+}
+
+/// Remove the installed program. On Windows a running one can only be renamed;
+/// the file left behind is returned.
+fn remove_binary(
+    path: &Path,
+    windows: bool,
+    remove: &dyn Fn(&Path) -> std::io::Result<()>,
+) -> Result<Option<PathBuf>, String> {
+    match remove(path) {
+        Ok(()) => Ok(None),
+        Err(_) if windows => move_aside(path).map(Some),
+        Err(err) => Err(err.to_string()),
     }
 }
 
@@ -74,30 +89,9 @@ pub fn run_uninstall_with(
         }
     }
 
-    if binary_exists {
-        match std::fs::remove_file(&paths.binary_path) {
-            Ok(()) => log_success(&format!("Removed binary: {}", paths.binary_path.display())),
-            Err(err) => {
-                log_error(&format!("Failed to remove binary: {err}"));
-                return 1;
-            }
-        }
-    }
-
-    if purge {
-        if paths.config_dir.exists() {
-            match std::fs::remove_dir_all(&paths.config_dir) {
-                Ok(()) => log_success(&format!(
-                    "Removed config directory: {}",
-                    paths.config_dir.display()
-                )),
-                Err(err) => {
-                    log_error(&format!("Failed to remove config directory: {err}"));
-                    return 1;
-                }
-            }
-        }
-    } else if paths.config_file.exists() {
+    // The credentials go first. The binary is running, and Windows does not
+    // delete a running program, so what follows can leave files behind.
+    if paths.config_file.exists() {
         match std::fs::remove_file(&paths.config_file) {
             Ok(()) => log_success(&format!(
                 "Removed config file: {}",
@@ -108,6 +102,41 @@ pub fn run_uninstall_with(
                 return 1;
             }
         }
+    }
+
+    let mut left_behind = None;
+    if binary_exists {
+        match remove_binary(&paths.binary_path, is_windows(), &|path| {
+            std::fs::remove_file(path)
+        }) {
+            Ok(None) => log_success(&format!("Removed binary: {}", paths.binary_path.display())),
+            Ok(left) => left_behind = left,
+            Err(err) => {
+                log_error(&format!("Failed to remove binary: {err}"));
+                return 1;
+            }
+        }
+    }
+
+    if purge && paths.config_dir.exists() {
+        match std::fs::remove_dir_all(&paths.config_dir) {
+            Ok(()) => log_success(&format!(
+                "Removed config directory: {}",
+                paths.config_dir.display()
+            )),
+            // The Windows install lives in this directory.
+            Err(_) if left_behind.is_some() => left_behind = Some(paths.config_dir.clone()),
+            Err(err) => {
+                log_error(&format!("Failed to remove config directory: {err}"));
+                return 1;
+            }
+        }
+    }
+    if let Some(left) = left_behind {
+        log_info(&format!(
+            "The program is still running, so Windows keeps it. Delete this afterwards: {}",
+            left.display()
+        ));
     }
 
     log_info(
@@ -160,6 +189,31 @@ mod tests {
         let mut confirm = || "n".to_string();
         assert_eq!(run_uninstall_with(false, false, &paths, &mut confirm), 0);
         assert!(paths.binary_path.exists());
+    }
+
+    #[test]
+    fn a_running_windows_binary_is_moved_aside_and_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("tokevo.exe");
+        std::fs::write(&exe, "bin").unwrap();
+        let locked = |_: &Path| Err(std::io::ErrorKind::PermissionDenied.into());
+        assert!(remove_binary(&exe, false, &locked).is_err());
+        assert!(exe.exists());
+        let left = remove_binary(&exe, true, &locked).unwrap().unwrap();
+        assert!(!exe.exists() && left.exists());
+    }
+
+    #[test]
+    fn the_config_goes_even_when_the_binary_cannot() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = temp_paths(dir.path());
+        std::fs::create_dir_all(&paths.config_dir).unwrap();
+        std::fs::write(&paths.config_file, "{}").unwrap();
+        // A directory in the binary's place cannot be removed as a file.
+        std::fs::create_dir(&paths.binary_path).unwrap();
+        let mut confirm = || "y".to_string();
+        run_uninstall_with(true, false, &paths, &mut confirm);
+        assert!(!paths.config_file.exists());
     }
 
     #[test]

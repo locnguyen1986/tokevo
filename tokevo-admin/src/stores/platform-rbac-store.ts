@@ -1,12 +1,15 @@
 import { create } from "zustand";
 import { rbacService, type RBACSnapshot } from "@/services/rbac-service";
 
-export type PlatformRole = "admin" | "manager" | "member";
+export type PlatformRole = "admin" | "member";
 
 export const PlatformPermissions = {
   OrgOutcomesReport: "org.outcomes.report",
   OrgOutcomesVerify: "org.outcomes.verify",
   OrgAdmin: "org.admin",
+  OrgTransferOwnership: "org.transfer_ownership",
+  OrgBillingView: "org.billing.view",
+  OrgBillingManage: "org.billing.manage",
   OrgMembersView: "org.members.view",
   OrgMembersInvite: "org.members.invite",
   OrgView: "platform.organization.view",
@@ -52,11 +55,10 @@ let pendingAccess: Promise<void> | null = null;
 
 // Role names the RBAC engine assigns at platform/org scope, ranked so the
 // strongest one the caller holds wins. "owner" collapses onto "admin": the
-// admin surfaces only distinguish admin / manager / member.
+// admin surfaces only distinguish admin and member.
 const ROLE_RANK: Record<string, number> = {
   owner: 3,
   admin: 3,
-  manager: 2,
   member: 1,
 };
 
@@ -71,7 +73,7 @@ function roleFromSnapshot(snapshot: RBACSnapshot): PlatformRole | null {
     const rank = ROLE_RANK[name] ?? 0;
     if (rank <= bestRank) continue;
     bestRank = rank;
-    best = name === "manager" ? "manager" : rank === 1 ? "member" : "admin";
+    best = name === "member" ? "member" : "admin";
   }
   return best;
 }
@@ -145,24 +147,6 @@ export const usePlatformRbacStore = create<PlatformRbacState>((set, get) => ({
     });
   },
 }));
-
-export function usePlatformRole(): PlatformRole | null {
-  return usePlatformRbacStore((s) => s.role);
-}
-
-export function usePlatformPermission(name: string): boolean {
-  return usePlatformRbacStore((s) => s.permissions.has(name));
-}
-
-export function useIsPlatformAdmin(): boolean {
-  return usePlatformRbacStore((s) => s.role === "admin");
-}
-
-export function useIsPlatformManagerOrAdmin(): boolean {
-  return usePlatformRbacStore(
-    (s) => s.role === "admin" || s.role === "manager",
-  );
-}
 
 export type SettingsAccess = "loading" | "error" | "denied" | "allowed";
 

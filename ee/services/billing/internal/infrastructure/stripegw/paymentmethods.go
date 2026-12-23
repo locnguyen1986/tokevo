@@ -167,7 +167,7 @@ func paymentMethodToDomain(pm *stripe.PaymentMethod) billing.ProviderPaymentMeth
 		return billing.ProviderPaymentMethod{}
 	}
 	// Every Stripe card is usable: an attached payment method has no paused
-	// state (MP-13, plan §5.8).
+	// state (MP-13).
 	out := billing.ProviderPaymentMethod{Provider: billing.ProviderStripe, ID: pm.ID, Livemode: pm.Livemode, Usable: true}
 	if pm.Customer != nil {
 		out.CustomerID = pm.Customer.ID

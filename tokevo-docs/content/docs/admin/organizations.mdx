@@ -49,6 +49,8 @@ A personal key can hold immutable default-team attribution. Auth resolves that m
 
 ## Invitations
 
+An invitation is how an organization administrator adds a person. The member route changes the role of people who already belong and answers 404 for anyone else.
+
 Invitations persist before email delivery, retain delivery status and can retry delivery using the same credential. Pending team selections are editable before consumption. The recipient must match the invited email. Acceptance grants organization membership before team membership and can recover partial completion without overwriting existing roles.
 
 SMTP acceptance is not proof of inbox delivery. Revoking an outstanding invitation stops future acceptance/recovery, but does not undo membership already granted. Completed links do not replay grants after a later removal.
@@ -67,6 +69,6 @@ Team budgets govern attributed traffic, not every call by every person in the ro
 
 Platform authority does not confer authority inside each organization. Cross-tenant lifecycle, provider/model administration and deployment settings belong in the separate platform console. Tenant member/settings/budget actions require tenant-scoped authority.
 
-Where configured, an authorized operator can use the audited organization-owner impersonation workflow to act through an owner's session. It requires `ADMIN_IMPERSONATION_ENABLED` and an available owner; it is not a general platform-to-tenant permission fallback.
+Where configured, an authorized operator can use the audited organization-owner impersonation workflow to act through an owner's session. It requires `ADMIN_IMPERSONATION_ENABLED` and an available owner. The session ends when its access token expires and cannot be renewed; it is not a general platform-to-tenant permission fallback.
 
 The customer app has no organization Access control page and no account Sessions page. Model/provider access policies do not restrict direct inference; only the `tokevo/auto` router filters its candidates through them.

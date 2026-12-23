@@ -203,7 +203,7 @@ func (r EmitRequest) Validate() error {
 // extra is a fact core has committed to keep producing.
 
 // OrgCreated: provision the wallet (DISABLED) and set the subject ACTIVE.
-func OrgCreated(subject string, createdAt time.Time, createdBy string, isPersonal bool) EmitRequest {
+func OrgCreated(subject, name, slug string, createdAt time.Time, createdBy string, isPersonal bool) EmitRequest {
 	return EmitRequest{
 		Kind:             KindOrgCreated,
 		BillingSubjectID: subject,
@@ -211,6 +211,9 @@ func OrgCreated(subject string, createdAt time.Time, createdBy string, isPersona
 			"billing_subject_id": subject,
 			"created_at":         createdAt.UTC(),
 			"created_by":         createdBy,
+			// Display metadata, so the wallet is not nameless until a rename.
+			"name": name,
+			"slug": slug,
 			// is_personal matters to billing because a personal org is the D2
 			// auto-provisioned wallet for a zero-org user, and its enrolment path
 			// differs from a real organisation's.

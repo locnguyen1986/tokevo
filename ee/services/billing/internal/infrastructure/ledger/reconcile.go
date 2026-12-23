@@ -3,6 +3,8 @@ package ledger
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5"
+
 	"tokevo/billing/internal/domain/billing"
 	"tokevo/billing/internal/domain/money"
 )
@@ -28,18 +30,22 @@ import (
 //	LG-I3   reserved ≤ Σ grant_remaining, and BOTH reserved components agree
 //	        with the rows behind them
 //	LG-I7a  the debt account agrees with its own history, PER SOURCE
-//
-// NOT verified here, and deliberately so: LG-I12 ("no deposit with
-// debt_repaid_amount > 0 has a refund_debit effect"). Its subjects are
-// `deposits` and `refund_orders`, neither of which exists until B3/B4b — there
-// is nothing to reconcile, and a check that queries no rows and always passes is
-// worse than an absent one because it reads as coverage. B4b adds it with the
-// tables.
+//	LG-I12  no deposit that repaid debt has a refund_debit effect
 func (s *Store) CheckWalletInvariants(ctx context.Context, subjectID string) ([]billing.InvariantFailure, error) {
 	if err := billing.ValidateSubjectID(subjectID); err != nil {
 		return nil, err
 	}
-	wallet, err := s.ReadWallet(ctx, subjectID)
+	// One repeatable-read snapshot for every statement below. Under the default
+	// isolation each statement sees a newer database, so a settlement that commits
+	// between two of them would be reported as a divergence no committed state ever
+	// had. Read-only: the check must not be able to repair what it finds.
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, billing.ErrInternal("begin wallet reconciliation", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	wallet, err := readWallet(ctx, tx, subjectID, s.now())
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +56,7 @@ func (s *Store) CheckWalletInvariants(ctx context.Context, subjectID string) ([]
 	var effectSum, grantSum, holdSum, refundReserveSum, strayHoldSum string
 	var frozenNow bool
 	var freezeHolds int
-	if err := s.pool.QueryRow(ctx, `
+	if err := tx.QueryRow(ctx, `
 SELECT
   coalesce((SELECT sum(amount) FROM ledger_effects WHERE wallet_id = $1), 0)::text,
   coalesce((SELECT sum(remaining) FROM credit_grants WHERE wallet_id = $1), 0)::text,
@@ -58,9 +64,9 @@ SELECT
             JOIN credit_authorizations ca ON ca.charge_event_id = aa.charge_event_id
             WHERE aa.wallet_id = $1 AND aa.released_at IS NULL
               AND ca.state IN ('ACTIVE','STRANDED')), 0)::text,
-  -- LG-3's OTHER reserved component. B2 represents a refund reservation as the
-  -- lot's own REFUND_PENDING state (refund_orders arrives in B4b), so the
-  -- reserved figure has to agree with the lots in that state. Leaving it
+  -- LG-3's OTHER reserved component. A refund reservation is the lot's own
+  -- REFUND_PENDING state, so the reserved figure has to agree with the lots in
+  -- that state. Leaving it
   -- unchecked meant an understated reserved_refunds passed both invariant
   -- layers, overstating available and letting a new authorization be issued
   -- against money already reserved for a cash refund.
@@ -149,17 +155,23 @@ SELECT
 				" contradict their authorization state (unreleased on a terminal row, or released on a live one)"})
 	}
 
-	lotFailures, err := s.checkLotColumns(ctx, wallet.WalletID)
+	lotFailures, err := checkLotColumns(ctx, tx, wallet.WalletID)
 	if err != nil {
 		return nil, err
 	}
 	out = append(out, lotFailures...)
 
-	debtFailures, err := s.checkDebtHistory(ctx, wallet)
+	debtFailures, err := checkDebtHistory(ctx, tx, wallet)
 	if err != nil {
 		return nil, err
 	}
 	out = append(out, debtFailures...)
+
+	refundFailures, err := checkRefundedAfterDebt(ctx, tx, wallet.WalletID)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, refundFailures...)
 
 	// B4a: the freeze is DERIVED from the hold set, so the materialized column and
 	// the set must agree. Both come from the single snapshot above.
@@ -182,6 +194,51 @@ SELECT
 	return out, nil
 }
 
+// checkRefundedAfterDebt is LG-I12. A deposit that repaid debt is permanently
+// ineligible for a refund (LG-23), so a `refund_debit` for one is cash that left
+// for money already used to settle what the customer owed.
+func checkRefundedAfterDebt(ctx context.Context, tx pgx.Tx, walletID string) ([]billing.InvariantFailure, error) {
+	rows, err := tx.Query(ctx, `
+SELECT d.deposit_id::text, e.source_id
+FROM ledger_effects e
+JOIN deposits d ON d.wallet_id = e.wallet_id AND d.deposit_id::text = e.payload ->> 'deposit_id'
+WHERE e.wallet_id = $1 AND e.effect_type = 'refund_debit' AND d.debt_repaid_amount > 0`, walletID)
+	if err != nil {
+		return nil, billing.ErrInternal("read refunds of debt-repaying deposits", err)
+	}
+	defer rows.Close()
+	var out []billing.InvariantFailure
+	for rows.Next() {
+		var depositID, source string
+		if err := rows.Scan(&depositID, &source); err != nil {
+			return nil, billing.ErrInternal("scan refund of a debt-repaying deposit", err)
+		}
+		out = append(out, billing.InvariantFailure{Rule: "LG-I12",
+			Message: "deposit " + depositID + " repaid debt and a refund_debit (" + source + ") exists for it"})
+	}
+	return out, rows.Err()
+}
+
+// ListWalletSubjects pages through every wallet's subject in a stable order,
+// starting after `after` (empty for the first page).
+func (s *Store) ListWalletSubjects(ctx context.Context, after string, limit int) ([]string, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT org_public_id FROM wallets WHERE org_public_id > $1 ORDER BY org_public_id LIMIT $2`, after, limit)
+	if err != nil {
+		return nil, billing.ErrInternal("list wallet subjects", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, billing.ErrInternal("scan wallet subject", err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 // checkLotColumns verifies that each lot's additive columns equal the sum of its
 // own allocation rows, for EVERY kind. The table CHECK already ties `remaining`
 // to the columns; this ties the COLUMNS to their history, which nothing else
@@ -194,8 +251,8 @@ SELECT
 // If `remaining`, the wallet aggregates and the ledger effect were all moved
 // consistently, both invariant layers passed while the allocation provenance the
 // whole design rests on was simply missing.
-func (s *Store) checkLotColumns(ctx context.Context, walletID string) ([]billing.InvariantFailure, error) {
-	rows, err := s.pool.Query(ctx, `
+func checkLotColumns(ctx context.Context, tx pgx.Tx, walletID string) ([]billing.InvariantFailure, error) {
+	rows, err := tx.Query(ctx, `
 SELECT g.grant_id, k.kind,
        CASE k.kind
          WHEN 'spend'              THEN g.spend_allocations
@@ -251,8 +308,8 @@ GROUP BY g.grant_id, k.kind, g.spend_allocations, g.refunds, g.expiries,
 // other kind would contribute to none of them and could hide inside an otherwise
 // balanced source, so the total row count is compared against the sum of the
 // five: a discrepancy means a movement exists that no direction accounts for.
-func (s *Store) checkDebtHistory(ctx context.Context, wallet billing.Wallet) ([]billing.InvariantFailure, error) {
-	rows, err := s.pool.Query(ctx, `
+func checkDebtHistory(ctx context.Context, tx pgx.Tx, wallet billing.Wallet) ([]billing.InvariantFailure, error) {
+	rows, err := tx.Query(ctx, `
 SELECT d.debt_source_id, d.outstanding::text,
        coalesce(sum(CASE WHEN m.kind = 'increase'     THEN m.amount END), 0)::text,
        coalesce(sum(CASE WHEN m.kind = 'repayment'    THEN m.amount END), 0)::text,

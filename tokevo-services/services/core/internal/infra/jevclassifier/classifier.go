@@ -10,7 +10,6 @@
 package jevclassifier
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -146,7 +145,7 @@ func (c *Classifier) forward(ctx context.Context, req inference.PassthroughReque
 	if timeout <= 0 {
 		timeout = modelrouter.DefaultClassifierTimeout
 	}
-	w := newMemoryWriter()
+	w := inference.NewMemoryWriter(maxAnswerBytes)
 	done := make(chan forwardResult, 1)
 	go func() {
 		status, _, err := c.forwarder.ForwardPassthrough(ctx, w, req)
@@ -159,7 +158,7 @@ func (c *Classifier) forward(ctx context.Context, req inference.PassthroughReque
 		if res.err != nil {
 			return 0, nil, res.err
 		}
-		return res.status, w.bytes(), nil
+		return res.status, w.Bytes(), nil
 	case <-timer.C:
 		return 0, nil, &modelrouter.ClassifierTimeoutError{Timeout: timeout}
 	case <-ctx.Done():
@@ -173,30 +172,6 @@ func snippet(raw []byte) string {
 		s = s[:160]
 	}
 	return s
-}
-
-// memoryWriter is the http.ResponseWriter the forward writes into. It is
-// written by the forward's goroutine and read only after that goroutine has
-// reported done, so it needs no lock; an abandoned forward keeps writing into
-// a buffer nobody reads.
-type memoryWriter struct {
-	header http.Header
-	buf    bytes.Buffer
-}
-
-func newMemoryWriter() *memoryWriter { return &memoryWriter{header: http.Header{}} }
-
-func (m *memoryWriter) Header() http.Header { return m.header }
-func (m *memoryWriter) WriteHeader(int)     {}
-func (m *memoryWriter) bytes() []byte       { return m.buf.Bytes() }
-func (m *memoryWriter) Write(p []byte) (int, error) {
-	if room := maxAnswerBytes - m.buf.Len(); room < len(p) {
-		if room > 0 {
-			m.buf.Write(p[:room])
-		}
-		return len(p), nil
-	}
-	return m.buf.Write(p)
 }
 
 // Catalog implements modelrouter.Catalog over the same resolver, including

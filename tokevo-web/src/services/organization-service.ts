@@ -34,7 +34,7 @@ export interface LoginBootstrap {
 
 // CreatedOrganization is the shape POST /v1/organizations returns — the
 // caller is granted the new org's owner role as part of creation.
-export interface CreatedOrganization {
+interface CreatedOrganization {
   id: number;
   public_id: string;
   name: string;

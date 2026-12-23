@@ -24,12 +24,10 @@ use crate::ui::style;
 pub struct OrchestrateOptions {
     pub plan: Option<String>,
     pub config_path: Option<String>,
-    pub worker_turns: Option<u32>,
     pub no_validators: bool,
     pub no_setup: bool,
     pub max_hours: Option<f64>,
     pub session: Option<String>,
-    pub verbose: bool,
     pub default_claude: bool,
 }
 
@@ -160,7 +158,23 @@ fn select_session_interactively(config: &mut OrchestratorConfig) -> Result<(), S
     Ok(())
 }
 
+/// The paths the person named must exist before a session is created or
+/// resumed, so that a typing error is not taken for a new, empty run.
+fn check_named_paths(session: Option<&str>, plan: Option<&str>) -> Result<(), String> {
+    if let Some(session) = session.filter(|path| !Path::new(path).is_dir()) {
+        return Err(format!("Session directory not found: {session}"));
+    }
+    if let Some(plan) = plan.filter(|path| !Path::new(path).is_file()) {
+        return Err(format!("Plan file not found: {plan}"));
+    }
+    Ok(())
+}
+
 pub fn run_orchestrate(opts: OrchestrateOptions) {
+    if let Err(err) = check_named_paths(opts.session.as_deref(), opts.plan.as_deref()) {
+        log_error(&err);
+        std::process::exit(1);
+    }
     if let Err(err) = init_orchestrator() {
         log_error(&format!("Failed to initialize orchestrator: {err}"));
         std::process::exit(1);
@@ -178,11 +192,9 @@ pub fn run_orchestrate(opts: OrchestrateOptions) {
     merge_cli_overrides(
         &mut config,
         &CliOverrides {
-            worker_turns: opts.worker_turns,
             no_validators: opts.no_validators,
             no_planning: opts.no_setup,
             max_hours: opts.max_hours,
-            verbose: opts.verbose,
             plan_path: opts.plan.clone(),
         },
     );
@@ -199,11 +211,11 @@ pub fn run_orchestrate(opts: OrchestrateOptions) {
                 std::process::exit(1);
             }
         };
-        let plan_src = Path::new(plan);
-        if plan_src.exists() {
-            let _ = std::fs::copy(plan_src, session.join(PLAN_FILENAME));
-            config.plan_path = Some(PLAN_FILENAME.to_string());
+        if let Err(err) = std::fs::copy(plan, session.join(PLAN_FILENAME)) {
+            log_error(&format!("Cannot copy {plan} into the session: {err}"));
+            std::process::exit(1);
         }
+        config.plan_path = Some(PLAN_FILENAME.to_string());
         config.session_dir = Some(session.display().to_string());
     } else if is_tty() {
         if let Err(err) = select_session_interactively(&mut config) {
@@ -265,10 +277,7 @@ pub fn run_orchestrate(opts: OrchestrateOptions) {
 
 fn session_runs_dir(session: Option<&str>) -> Option<PathBuf> {
     if let Some(session) = session {
-        let path = Path::new(session);
-        if path.exists() {
-            return Some(path.join(RUNS_SUBDIR));
-        }
+        return Some(Path::new(session).join(RUNS_SUBDIR));
     }
     if let Some(latest) = get_latest_session() {
         return Some(latest.join(RUNS_SUBDIR));
@@ -278,6 +287,10 @@ fn session_runs_dir(session: Option<&str>) -> Option<PathBuf> {
 }
 
 pub fn run_orchestrate_status(session: Option<&str>) {
+    if let Err(err) = check_named_paths(session, None) {
+        log_error(&err);
+        std::process::exit(1);
+    }
     let Some(runs_dir) = session_runs_dir(session).filter(|d| d.exists()) else {
         log_error("No runs directory found. Run tokevo orchestrate first.");
         std::process::exit(1);

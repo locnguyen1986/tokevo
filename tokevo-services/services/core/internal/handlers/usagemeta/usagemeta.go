@@ -14,7 +14,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 	"tokevo/core/internal/domain/routingcost"
 
 	"github.com/gin-gonic/gin"
@@ -140,28 +139,6 @@ func (m Meta) Apply(e *usagetracking.UsageEvent) {
 	if e.RequestID == nil {
 		e.RequestID = m.RequestID
 	}
-}
-
-// Millis returns the elapsed wall time since start as a *int millisecond
-// count, clamped to zero. Nil when start is the zero time.
-func Millis(start time.Time) *int {
-	if start.IsZero() {
-		return nil
-	}
-	return MillisBetween(start, time.Now())
-}
-
-// MillisBetween returns end−start in milliseconds as *int, nil when either
-// bound is the zero time, clamped to zero for non-monotonic inputs.
-func MillisBetween(start, end time.Time) *int {
-	if start.IsZero() || end.IsZero() {
-		return nil
-	}
-	ms := int(end.Sub(start).Milliseconds())
-	if ms < 0 {
-		ms = 0
-	}
-	return &ms
 }
 
 // WorkloadClassHeader is the request header a caller uses to say what kind of
@@ -414,16 +391,6 @@ func RememberBodySession(c *gin.Context, s string) {
 	if c != nil {
 		c.Set(shapeSessionKey, s)
 	}
-}
-
-// RememberedBodySession is what RememberBodySession recorded, if anything.
-func RememberedBodySession(c *gin.Context) (string, bool) {
-	if c == nil {
-		return "", false
-	}
-	v, ok := c.Get(shapeSessionKey)
-	s, isString := v.(string)
-	return s, ok && isString
 }
 
 // BodySession is ClientSessionFromBody for this request's raw body, read at

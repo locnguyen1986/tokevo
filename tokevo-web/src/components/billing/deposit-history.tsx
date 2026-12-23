@@ -76,28 +76,22 @@ interface DepositHistoryProps {
 }
 
 const toneBadge: Record<WalletTone, string> = {
-  ok: "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400",
+  ok: "bg-success/10 text-success",
   warning:
-    "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400",
-  blocked: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400",
+    "bg-warning/10 text-warning",
+  blocked: "bg-destructive/10 text-destructive",
 };
 
 /**
  * DepositHistory lists the purchases this ACCOUNT made.
  *
- * It used to list the purchases this BROWSER started, out of a local record,
- * and said so — because the billing service published a create and a by-id read
- * and no caller-facing list, so a complete history was not something this screen
- * could honestly render. `GET /v1/billing/deposits` (D2) is that list, scoped
- * server-side to the caller's billing subject, so the disclaimer is gone: a
- * purchase made on another device, by a colleague, or before a cache clear is
- * here now.
+ * `GET /v1/billing/deposits` scopes the list server-side to the caller's billing
+ * subject, so a purchase made on another device, by a colleague, or before a
+ * cache clear is here.
  *
- * WHAT SURVIVED THE CHANGE is the distinction between a purchase that could not
- * be READ and one that does not EXIST. It matters more with a real list, not
- * less: an outage on the list endpoint must never render as an empty table,
- * because "no purchases" is precisely the claim a customer hunting a missing
- * payment would act on.
+ * A purchase that could not be READ is not one that does not EXIST: an outage
+ * on the list endpoint must never render as an empty table, because "no
+ * purchases" is the claim a customer hunting a missing payment would act on.
  */
 export function DepositHistory({
   orgId,
@@ -199,7 +193,7 @@ export function DepositHistory({
         set from the account's, and one that must not be presented as it.
       */}
       {!isLoading && listFailed && (
-        <div className="flex flex-wrap items-center gap-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200">
+        <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-xs text-foreground">
           <span className="flex-1">
             {`${copy.ownerPossessive} purchase list could not be read` +
               (refusal?.detail ? ` (${refusal.detail})` : "") +
@@ -225,7 +219,7 @@ export function DepositHistory({
         is a claim, and a false one.
       */}
       {!isLoading && incomplete && (
-        <div className="flex flex-wrap items-center gap-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200">
+        <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-xs text-foreground">
           <span className="flex-1">
             {unreadableCount === 1
               ? "One purchase could not be read, so this list is incomplete."
@@ -414,7 +408,7 @@ export function DepositHistory({
             at it would be false.
           */}
           {loadMoreError != null && !isLoadingMore && (
-            <p className="text-xs text-amber-700 dark:text-amber-400">
+            <p className="text-xs text-warning">
               Earlier purchases could not be loaded just now. The ones above
               were read successfully.
             </p>

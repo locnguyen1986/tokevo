@@ -77,6 +77,7 @@ function ScopedMemberInsights() {
   const insightsOn = orgFeatureOn(orgFeatures.features, ORG_FEATURE_INSIGHTS);
   const summariesOn = orgFeatureOn(orgFeatures.features, ORG_FEATURE_INSIGHTS_PROMPT_SUMMARIES);
   const ready = organizationsLoaded && authority.rbacReady;
+  const featuresKnown = orgFeatures.features !== undefined;
   const identity = useMemo(() => ({ userId: user?.id ?? "anonymous", organizationId: activeOrg?.id ?? null }), [user?.id, activeOrg?.id]);
   useLayoutEffect(() => {
     invalidateAnalytics();
@@ -144,6 +145,8 @@ function ScopedMemberInsights() {
         <p role="status" className="text-sm text-muted-foreground">Checking access…</p>
       ) : !authority.canViewInsights ? (
         <EmptyState title="Insights is an administrator view" description="A member's coding-tool sessions are available to this organization's owners and administrators." />
+      ) : !featuresKnown ? (
+        orgFeatures.error ? null : <p role="status" className="text-sm text-muted-foreground">Checking access…</p>
       ) : !insightsOn ? (
         <EmptyState title="Insights is switched off for this organization" description="A platform administrator can enable it under the organization's features in the platform console." />
       ) : (
