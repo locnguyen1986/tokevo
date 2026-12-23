@@ -136,9 +136,6 @@ var readonlyNames = map[string]bool{
 	// Legacy log aliases: the canonical editable pair is LOG_LEVEL/LOG_FORMAT.
 	"LLM_API_LOG_LEVEL":  true,
 	"LLM_API_LOG_FORMAT": true,
-	// No env-tagged Config field resolves this key, so an override could
-	// never be applied; keep it visible but read-only.
-	"USAGE_IDENTITY_MAINTENANCE": true,
 	// Switches a frozen route's refusal bodies to its own dialect (B3): a
 	// public wire-shape change that goes through deployment review, not a
 	// console edit, and an unknown route name fails boot (config.Load).

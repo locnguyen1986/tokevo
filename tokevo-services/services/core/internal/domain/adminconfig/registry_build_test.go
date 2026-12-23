@@ -220,7 +220,6 @@ func TestCoreCatalogClassificationIsPinned(t *testing.T) {
 		"TOKEVO_ROUTING_EXPECTED_OUTPUT_TOKENS":                    "hidden",
 		"TOKEVO_RUN_MODE":                                          "readonly",
 		"UNKNOWN_MODEL_REJECT_TTL":                                 "editable-restart",
-		"USAGE_IDENTITY_MAINTENANCE":                               "readonly",
 		"USAGE_JOURNAL_DIR":                                        "readonly",
 		"USAGE_JOURNAL_MODE":                                       "readonly",
 		"USAGE_RETENTION_DAYS":                                     "editable-restart",

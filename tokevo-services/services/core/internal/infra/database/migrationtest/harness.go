@@ -141,11 +141,6 @@ func New(t *testing.T) *Harness {
 		_ = db.Close()
 		t.Fatalf("set search_path: %v", err)
 	}
-	// This harness owns an isolated, reset database and explicitly authorizes
-	// maintenance upgrades. Gate tests override this on the same connection.
-	if _, err := conn.ExecContext(context.Background(), "SET tokevo.usage_identity_maintenance = 'on'"); err != nil {
-		t.Fatalf("enable isolated migration maintenance: %v", err)
-	}
 	drv, err := postgres.WithConnection(context.Background(), conn, &postgres.Config{
 		MigrationsTable: "schema_migrations",
 		SchemaName:      SchemaName,

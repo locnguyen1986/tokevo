@@ -6230,21 +6230,6 @@
     },
     {
       "service": "core",
-      "key": "USAGE_IDENTITY_MAINTENANCE",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/infra/database/migrate.go"
-      ],
-      "runtime": "TOKEVO_CORE_USAGE_IDENTITY_MAINTENANCE",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_USAGE_IDENTITY_MAINTENANCE"
-    },
-    {
-      "service": "core",
       "key": "USAGE_JOURNAL_DIR",
       "type": "string",
       "default": null,

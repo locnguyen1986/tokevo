@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"regexp"
 	"sort"
 	"strconv"
@@ -81,17 +80,6 @@ func AutoMigrate(gormDB *gorm.DB, schema string) (err error) {
 			err = fmt.Errorf("close migration connection: %w", closeErr)
 		}
 	}()
-
-	// Only this dedicated migration session gets the operator opt-in. Reset it
-	// before driver.Close returns the connection to the application pool.
-	maintenance := "off"
-	if strings.EqualFold(strings.TrimSpace(os.Getenv("USAGE_IDENTITY_MAINTENANCE")), "true") {
-		maintenance = "on"
-	}
-	if _, err = conn.ExecContext(context.Background(), "SELECT set_config('tokevo.usage_identity_maintenance', $1, false)", maintenance); err != nil {
-		return fmt.Errorf("configure usage migration maintenance: %w", err)
-	}
-	defer func() { _, _ = conn.ExecContext(context.Background(), "RESET tokevo.usage_identity_maintenance") }()
 
 	source, err := iofs.New(SchemaTemplateFS{Base: migrations.FS, Schema: schema}, ".")
 	if err != nil {
