@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react";
-import { BRAND_ORANGE_A11Y } from "../../.storybook/a11y-overrides";
 import { Cluster } from "./cluster";
 import { Badge } from "./badge";
 import { Button } from "./button";
@@ -15,7 +14,6 @@ export default meta;
 type Story = StoryObj<typeof Cluster>;
 
 export const Default: Story = {
-  parameters: BRAND_ORANGE_A11Y,
   render: () => (
     <Cluster className="max-w-md">
       <Badge>active</Badge>
@@ -28,7 +26,6 @@ export const Default: Story = {
 
 // Action row: wraps cleanly on narrow viewports.
 export const ActionRow: Story = {
-  parameters: BRAND_ORANGE_A11Y,
   render: () => (
     <Cluster
       justify="end"

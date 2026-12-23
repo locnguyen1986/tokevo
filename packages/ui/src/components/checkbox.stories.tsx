@@ -24,7 +24,7 @@ export const Default: Story = {};
 
 /**
  * Interaction test: clicking toggles checked state and back, and a disabled
- * checkbox ignores clicks. Runs in the Storybook test-runner on every PR.
+ * checkbox ignores clicks. `test-storybook` runs it.
  */
 export const ToggleInteraction: Story = {
   play: async ({ canvasElement }) => {

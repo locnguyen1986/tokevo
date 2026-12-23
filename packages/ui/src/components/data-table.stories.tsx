@@ -2,7 +2,6 @@ import * as React from "react";
 import type { Meta, StoryObj } from "@storybook/react";
 import { ArrowUpDown } from "lucide-react";
 
-import { BRAND_ORANGE_A11Y } from "../../.storybook/a11y-overrides";
 import { Badge } from "./badge";
 import { Button } from "./button";
 import { Checkbox } from "./checkbox";
@@ -143,7 +142,6 @@ const statusVariant = (s: Robot["status"]) =>
 
 // Minimal table — no sorting, no pagination. The shortest copy-paste-able recipe.
 export const Basic: Story = {
-  parameters: BRAND_ORANGE_A11Y,
   render: () => {
     const data = React.useMemo(() => robots.slice(0, 5), []);
 
@@ -261,7 +259,6 @@ export const Empty: Story = {
 // Full recipe — sortable columns, row selection, pagination, custom cells.
 // This is the comprehensive example. Copy and remove the pieces you don't need.
 export const Recipe: Story = {
-  parameters: BRAND_ORANGE_A11Y,
   render: () => {
     const [sorting, setSorting] = React.useState<SortingState>([]);
     const [rowSelection, setRowSelection] = React.useState<RowSelectionState>(
@@ -456,7 +453,6 @@ export const Recipe: Story = {
 // runtime behavior; meaningfully better authoring DX on tables with many
 // columns or non-trivial cell types.
 export const TypedColumns: Story = {
-  parameters: BRAND_ORANGE_A11Y,
   render: () => {
     const columnHelper = React.useMemo(() => createColumnHelper<Robot>(), []);
 

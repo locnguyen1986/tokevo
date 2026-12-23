@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import { BarChart3, Settings } from "lucide-react";
-import { BRAND_ORANGE_A11Y } from "../../.storybook/a11y-overrides";
 
 import { PageHeader } from "./page-header";
 import { Button } from "./button";
@@ -39,7 +38,6 @@ export const WithIcon: Story = {
 };
 
 export const WithActions: Story = {
-  parameters: BRAND_ORANGE_A11Y,
   render: () => (
     <PageHeader
       icon={<BarChart3 />}

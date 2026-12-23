@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react";
-import { BRAND_ORANGE_A11Y } from "../../.storybook/a11y-overrides";
 import { SectionCard } from "./section-card";
 import { Button } from "./button";
 
@@ -14,7 +13,6 @@ export default meta;
 type Story = StoryObj<typeof SectionCard>;
 
 export const Default: Story = {
-  parameters: BRAND_ORANGE_A11Y,
   render: () => (
     <SectionCard
       className="w-[28rem]"
@@ -83,7 +81,6 @@ export const TitleOnly: Story = {
 };
 
 export const MultipleActions: Story = {
-  parameters: BRAND_ORANGE_A11Y,
   render: () => (
     <SectionCard
       className="w-[32rem]"

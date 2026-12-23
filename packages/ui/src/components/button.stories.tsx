@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react";
-import { BRAND_ORANGE_A11Y } from "../../.storybook/a11y-overrides";
 import { Button } from "./button";
 
 const meta: Meta<typeof Button> = {
@@ -44,9 +43,7 @@ const meta: Meta<typeof Button> = {
 export default meta;
 type Story = StoryObj<typeof Button>;
 
-export const Default: Story = {
-  parameters: BRAND_ORANGE_A11Y,
-};
+export const Default: Story = {};
 
 export const Destructive: Story = {
   args: { variant: "destructive", children: "Delete" },
@@ -66,17 +63,14 @@ export const Ghost: Story = {
 
 export const Link: Story = {
   args: { variant: "link" },
-  parameters: BRAND_ORANGE_A11Y,
 };
 
 export const Small: Story = {
   args: { size: "sm", children: "Small" },
-  parameters: BRAND_ORANGE_A11Y,
 };
 
 export const Large: Story = {
   args: { size: "lg", children: "Large" },
-  parameters: BRAND_ORANGE_A11Y,
 };
 
 export const Disabled: Story = {
@@ -84,7 +78,6 @@ export const Disabled: Story = {
 };
 
 export const AllVariants: Story = {
-  parameters: BRAND_ORANGE_A11Y,
   render: () => (
     <div className="flex flex-wrap items-center gap-3">
       <Button>Default</Button>
@@ -98,7 +91,6 @@ export const AllVariants: Story = {
 };
 
 export const AllSizes: Story = {
-  parameters: BRAND_ORANGE_A11Y,
   render: () => (
     <div className="flex flex-wrap items-center gap-3">
       <Button size="xs">Extra small</Button>

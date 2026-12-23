@@ -29,7 +29,7 @@ export const Default: Story = {
       <AccordionItem value="stack">
         <AccordionTrigger>What stack does the DS use?</AccordionTrigger>
         <AccordionContent>
-          Radix UI primitives + CVA + Tailwind v4 + Storybook 9.
+          Radix UI primitives + CVA + Tailwind v4 + Storybook 10.
         </AccordionContent>
       </AccordionItem>
       <AccordionItem value="consumers">

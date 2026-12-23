@@ -1,6 +1,5 @@
 import * as React from "react";
 import type { Meta, StoryObj } from "@storybook/react";
-import { BRAND_ORANGE_A11Y } from "../../.storybook/a11y-overrides";
 import {
   AlignCenter,
   AlignJustify,
@@ -65,7 +64,6 @@ export const Multiple: Story = {
 // Orange active state keeps the selection visible without making each chip
 // scream like a primary CTA.
 export const Segmented: Story = {
-  parameters: BRAND_ORANGE_A11Y,
   render: () => {
     const [view, setView] = React.useState("list");
     return (
@@ -94,7 +92,6 @@ export const Segmented: Story = {
 // Demonstrates the variant scales from tight filter rows to comfortable
 // view-picker rows without changing the class string.
 export const SegmentedDefault: Story = {
-  parameters: BRAND_ORANGE_A11Y,
   render: () => {
     const [mode, setMode] = React.useState("kanban");
     return (
@@ -121,7 +118,6 @@ export const SegmentedDefault: Story = {
 // Multi-select filter chips — each priority/tag can be toggled independently.
 // Uses type="multiple"; ToggleGroup keeps the array of active values.
 export const SegmentedMultiple: Story = {
-  parameters: BRAND_ORANGE_A11Y,
   render: () => {
     const [priorities, setPriorities] = React.useState<string[]>([
       "urgent",

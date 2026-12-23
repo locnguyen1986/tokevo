@@ -82,8 +82,7 @@
  * Tailwind v4 @utility directive. Each entry below registers a class
  * (e.g. `glass-surface`) that consumers apply via the `className` prop on
  * any element or primitive. The shared surface aesthetics are deliberately
- * NOT baked into individual primitives as variants — see internal-docs
- * for the design discussion. */
+ * NOT baked into individual primitives as variants. */
 
 @utility glass-surface {
   background: var(--card-glass);

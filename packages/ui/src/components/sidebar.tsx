@@ -32,8 +32,6 @@ const SIDEBAR_WIDTH_MOBILE = "100%";
 const SIDEBAR_WIDTH_ICON = "3rem";
 const SIDEBAR_KEYBOARD_SHORTCUT = "b";
 
-type SidebarVariantContext = "sidebar" | "floating";
-
 type SidebarContextProps = {
   state: "expanded" | "collapsed";
   open: boolean;
@@ -42,13 +40,6 @@ type SidebarContextProps = {
   setOpenMobile: (open: boolean) => void;
   isMobile: boolean;
   toggleSidebar: () => void;
-  // Provider-level variant preference, threaded through context so consumers
-  // can let users toggle between "sidebar" and "floating" globally and have
-  // every <Sidebar /> pick it up. The Sidebar component itself accepts a
-  // `variant` prop too (with the extra "inset" option) — that prop wins when
-  // explicitly set; otherwise it reads `variant` from this context.
-  variant: SidebarVariantContext;
-  setVariant: (variant: SidebarVariantContext) => void;
 };
 
 const SidebarContext = React.createContext<SidebarContextProps | null>(null);
@@ -66,7 +57,6 @@ function SidebarProvider({
   defaultOpen = true,
   open: openProp,
   onOpenChange: setOpenProp,
-  defaultVariant = "sidebar",
   className,
   style,
   children,
@@ -75,16 +65,15 @@ function SidebarProvider({
   defaultOpen?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  defaultVariant?: SidebarVariantContext;
 }) {
   const isMobile = useIsMobile();
   const [openMobile, setOpenMobile] = React.useState(false);
 
-  // Internal state for open + variant. Cookie-persisted across sessions so
+  // Internal state for open. Cookie-persisted across sessions so
   // the user's "I collapsed the sidebar" preference survives reload — same
   // mechanism shadcn's canonical sidebar uses. Server starts with
-  // `defaultOpen`/`defaultVariant`; the mount-time effect below hydrates
-  // from cookies if present (SPA + SSR-safe both work this way).
+  // `defaultOpen`; the mount-time effect below hydrates
+  // from the cookie if present (SPA + SSR-safe both work this way).
   const [_open, _setOpen] = React.useState(defaultOpen);
   const open = openProp ?? _open;
   const setOpen = React.useCallback(
@@ -103,20 +92,10 @@ function SidebarProvider({
     [setOpenProp, open],
   );
 
-  const [variant, _setVariant] =
-    React.useState<SidebarVariantContext>(defaultVariant);
-  const setVariant = React.useCallback((next: SidebarVariantContext) => {
-    _setVariant(next);
-    if (typeof document !== "undefined") {
-      // biome-ignore lint/suspicious/noDocumentCookie: deliberate sidebar-state persistence; CookieStore API isn't broadly supported and this is SSR-guarded above
-      document.cookie = `${SIDEBAR_COOKIE_NAME}-variant=${next}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`;
-    }
-  }, []);
-
   // Hydrate from cookies on mount. Runs once (no deps) — re-hydration on
   // re-renders would clobber user toggles. If the cookie is missing or
-  // malformed, the state stays at the `defaultOpen` / `defaultVariant`
-  // initial values. Guarded by `typeof document` so SSR doesn't crash.
+  // malformed, the state stays at the `defaultOpen`
+  // initial value. Guarded by `typeof document` so SSR doesn't crash.
   // biome-ignore lint/correctness/useExhaustiveDependencies: mount-only hydration; depending on openProp would re-run the effect and clobber user toggles
   React.useEffect(() => {
     if (typeof document === "undefined") return;
@@ -124,19 +103,10 @@ function SidebarProvider({
     const openCookie = cookies.find((c) =>
       c.startsWith(`${SIDEBAR_COOKIE_NAME}=`),
     );
-    const variantCookie = cookies.find((c) =>
-      c.startsWith(`${SIDEBAR_COOKIE_NAME}-variant=`),
-    );
     if (openCookie && openProp === undefined) {
       const value = openCookie.split("=")[1];
       if (value === "true" || value === "false") {
         _setOpen(value === "true");
-      }
-    }
-    if (variantCookie) {
-      const value = variantCookie.split("=")[1];
-      if (value === "sidebar" || value === "floating") {
-        _setVariant(value);
       }
     }
   }, []);
@@ -174,8 +144,6 @@ function SidebarProvider({
       openMobile,
       setOpenMobile,
       toggleSidebar,
-      variant,
-      setVariant,
     }),
     // setOpenMobile is a stable useState setter and intentionally omitted.
     [
@@ -185,8 +153,6 @@ function SidebarProvider({
       isMobile,
       openMobile,
       toggleSidebar,
-      variant,
-      setVariant,
     ],
   );
 

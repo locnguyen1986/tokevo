@@ -6,8 +6,8 @@ const MOBILE_BREAKPOINT = 768;
  * useIsMobile — returns true when viewport width < 768px.
  *
  * Used by primitives that switch presentation between desktop and mobile
- * (e.g. Command's CommandDialog renders inline on desktop, sheet-style on
- * mobile). Consumers can also use it directly.
+ * For primitives that change shape on small screens: Sidebar becomes a sheet
+ * and CommandDialog does not open the keyboard. Consumers can also use it directly.
  */
 export function useIsMobile(): boolean {
   const [isMobile, setIsMobile] = React.useState<boolean | undefined>(
