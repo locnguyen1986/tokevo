@@ -640,6 +640,7 @@ Examples:
   tokevo up --json                         # The same, for scripts and agents
   OPENAI_API_KEY=... tokevo up --suggested  # With OpenAI, suggested models and list prices
   tokevo up --base-url http://localhost:11434/v1 --models <id> --price-in 0 --price-out 0
+  tokevo up --file tokevo.yaml             # Providers, models and limits from a file
   tokevo up --upgrade                      # Move to the latest release
   tokevo down                              # Stop it; data is kept
 
@@ -656,6 +657,23 @@ it. TOKEVO_LITE_WEB_PORT and TOKEVO_LITE_ADMIN_PORT change ports 8080 and 8081."
         "upgrade",
         "Install the latest release before starting",
     ))
+    .arg(
+        value_arg(
+            "file",
+            "path",
+            "Apply this setup file (providers, models, prices, limits) once it runs",
+        )
+        .conflicts_with_all([
+            "preset",
+            "base-url",
+            "name",
+            "api-key-env",
+            "models",
+            "price-in",
+            "price-out",
+            "suggested",
+        ]),
+    )
     .arg(flag(
         "json",
         "Print one JSON object; progress goes to stderr",
@@ -676,6 +694,7 @@ Examples:
   tokevo admin provider list
   tokevo admin provider add --preset anthropic --suggested
   tokevo admin provider add --preset anthropic --models <id> --price-in 3 --price-out 15
+  tokevo admin apply tokevo.yaml --dry-run
   tokevo admin key create ci
   tokevo admin api GET /v1/admin/status
   tokevo admin api POST /v1/organizations --data '{\"name\":\"Acme\",\"template\":\"api_only\"}'
@@ -701,6 +720,39 @@ Every endpoint is described at <url>/openapi.json.",
                 .subcommand(provider_args(Command::new("add").about(
                     "Register a provider (or update it), price its models and switch them on",
                 ))),
+        )
+        .subcommand(
+            Command::new("apply")
+                .about("Make the install match a setup file; safe to repeat")
+                .after_help(
+                    "
+The file lists what the install should have. Applying it again changes only what
+differs. What the file does not mention stays as it is, and nothing is removed.
+
+  # tokevo.yaml
+  providers:
+    - preset: openai               # its key is read from OPENAI_API_KEY
+      suggested: true              # a few current models at list prices
+    - name: Local models
+      base_url: http://localhost:11434/v1
+      models:                      # USD per 1M tokens
+        qwen3: {input: 0, output: 0}
+  limits:                          # USD per calendar month
+    each_person: 50
+    organization: 1000
+
+A provider's key comes from the variable key_env names, else the preset's own.",
+                )
+                .arg(
+                    Arg::new("file")
+                        .value_name("file")
+                        .required(true)
+                        .help("The setup file"),
+                )
+                .arg(flag(
+                    "dry-run",
+                    "Check the file and the providers, and print what would change",
+                )),
         )
         .subcommand(
             Command::new("model")
@@ -754,6 +806,10 @@ fn run_admin(matches: &clap::ArgMatches) -> ! {
         Some(("provider", sub)) => match sub.subcommand() {
             Some(("add", add)) => AdminCommand::ProviderAdd(provider_options(add)),
             _ => AdminCommand::ProviderList,
+        },
+        Some(("apply", sub)) => AdminCommand::Apply {
+            file: text(sub, "file").unwrap_or_default().into(),
+            dry_run: sub.get_flag("dry-run"),
         },
         Some(("model", _)) => AdminCommand::ModelList,
         Some(("key", sub)) => match sub.subcommand() {
@@ -952,6 +1008,7 @@ pub fn run(argv: Vec<String>) -> ! {
             bundle: sub.get_one::<String>("bundle").cloned(),
             upgrade: sub.get_flag("upgrade"),
             json: sub.get_flag("json"),
+            file: sub.get_one::<String>("file").map(Into::into),
             provider: provider_options(sub),
         }),
         Some(("down", sub)) => crate::lite::run_down(sub.get_flag("json")),

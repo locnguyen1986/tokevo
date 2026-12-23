@@ -71,4 +71,14 @@ jq -e '(.ok | not) and any(.checks[]; .status == "fail" and .fixable)' "$work/br
 jq -e '.ok and (.fixed | length >= 2) and all(.checks[]; .status == "ok")' "$work/fixed.json" >/dev/null
 [ "$("$cli" admin provider list | jq length)" = "$providers" ] || { echo "doctor added a provider" >&2; exit 1; }
 echo "repaired:     $(jq -r '.fixed | join("; ")' "$work/fixed.json")"
+
+cat >"$work/tokevo.yaml" <<'YAML'
+providers:
+  - preset: demo
+limits:
+  each_person: 50
+YAML
+"$cli" admin apply "$work/tokevo.yaml" | jq -e '.ok and .changed and .limits[0].change == "added"' >/dev/null
+"$cli" admin apply "$work/tokevo.yaml" | jq -e '.ok and (.changed | not)' >/dev/null
+echo "setup file:   applied twice, changed once"
 echo "tokevo up works."

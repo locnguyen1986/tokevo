@@ -22,7 +22,7 @@ webpki-root-certs = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 jsonc-parser = { version = "0.34.0", features = ["serde", "serde_json", "cst"] }
-indexmap = "2"
+indexmap = { version = "2", features = ["serde"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 sha2 = "0.10"
 rand = "0.8"

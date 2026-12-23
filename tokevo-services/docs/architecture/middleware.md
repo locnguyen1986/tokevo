@@ -183,7 +183,7 @@ Bounded by `MaxRawBodyBytes` (32 MiB); a larger body answers `413`. Accessors: `
 
 **File:** `middleware/rate_limit.go`
 
-`RateLimitMiddleware(limitPerMinute float64)` — rolling window keyed by principal ID (preferred) or client IP. Answers 429 with `Retry-After` when the window is full.
+`RateLimitMiddleware(limitPerMinute float64)` — token bucket keyed by principal ID (preferred) or client IP. Answers 429 when it is empty, with the seconds until the next request is allowed in `Retry-After`. `tokevo admin` waits that long and continues.
 
 ### LoggingMiddleware
 

@@ -15,6 +15,7 @@
 
 pub mod admin;
 pub mod doctor;
+mod setup_file;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -491,6 +492,8 @@ pub struct UpOptions {
     pub bundle: Option<String>,
     pub upgrade: bool,
     pub json: bool,
+    /// A setup file to apply once it runs (setup_file.rs).
+    pub file: Option<PathBuf>,
     pub provider: admin::ProviderOptions,
 }
 
@@ -538,6 +541,7 @@ fn up(options: &UpOptions, say: &dyn Fn(&str)) -> Result<Value, Failure> {
     bundle_asset(std::env::consts::OS, std::env::consts::ARCH)?;
     // A wrong flag fails before anything is downloaded or started.
     let plan = admin::plan(&options.provider, &|name| std::env::var(name).ok())?;
+    let file = options.file.as_deref().map(setup_file::read).transpose()?;
     let home = default_home();
     std::fs::create_dir_all(&home).map_err(|err| {
         Failure::new(
@@ -589,7 +593,7 @@ fn up(options: &UpOptions, say: &dyn Fn(&str)) -> Result<Value, Failure> {
         "log_file": install.log_file(),
         "ready_ms": ready_ms,
     });
-    let onboarded = admin::onboard(&install, &plan, say).map_err(|err| {
+    let onboarded = admin::onboard(&install, &plan, file.as_ref(), say).map_err(|err| {
         Failure::new(
             err.message,
             format!(

@@ -7,21 +7,22 @@ import (
 	"time"
 )
 
-// allow consumes the burst and blocks once drained, then recovers as tokens refill.
-func TestRateLimiterAllowConsumesAndBlocks(t *testing.T) {
+// take consumes the burst and blocks once drained, then recovers as tokens refill.
+func TestRateLimiterConsumesAndBlocks(t *testing.T) {
 	rl := newRateLimiter(60) // burst 60, 1 token/sec
 	now := time.Now()
 
 	for i := 0; i < 60; i++ {
-		if !rl.allow("k", now) {
+		if rl.take("k", now) > 0 {
 			t.Fatalf("request %d within burst was blocked", i+1)
 		}
 	}
-	if rl.allow("k", now) {
-		t.Fatal("request past the burst should be blocked")
+	// 60 a minute: the next one is allowed after a second, not after a minute.
+	if wait := rl.take("k", now); wait != time.Second {
+		t.Fatalf("a request past the burst waits %s, want 1s", wait)
 	}
 	// ~1 token refills after a second.
-	if !rl.allow("k", now.Add(time.Second)) {
+	if rl.take("k", now.Add(time.Second)) > 0 {
 		t.Fatal("request after a 1s refill should be allowed")
 	}
 }
@@ -31,8 +32,8 @@ func TestRateLimiterSweepEvictsIdleFullBuckets(t *testing.T) {
 	rl := newRateLimiter(60)
 	now := time.Now()
 
-	rl.allow("active", now)                    // touched now
-	rl.allow("idle", now.Add(-10*time.Minute)) // touched 10m ago -> fully refilled by now
+	rl.take("active", now)                    // touched now
+	rl.take("idle", now.Add(-10*time.Minute)) // touched 10m ago -> fully refilled by now
 
 	if len(rl.buckets) != 2 {
 		t.Fatalf("expected 2 buckets before sweep, got %d", len(rl.buckets))
@@ -58,9 +59,9 @@ func TestRateLimiterSweepKeepsIdleDrainedBucket(t *testing.T) {
 
 	// Drain the bucket completely at t=base.
 	for i := 0; i < 600; i++ {
-		rl.allow("k", base)
+		rl.take("k", base)
 	}
-	if rl.allow("k", base) {
+	if rl.take("k", base) == 0 {
 		t.Fatal("bucket should be drained")
 	}
 
@@ -96,7 +97,7 @@ func TestRateLimiterConcurrentAllowAndSweep(t *testing.T) {
 		go func(id int) {
 			defer workers.Done()
 			for i := 0; i < 2000; i++ {
-				rl.allow(fmt.Sprintf("k%d-%d", id, i%64), time.Now())
+				rl.take(fmt.Sprintf("k%d-%d", id, i%64), time.Now())
 			}
 		}(g)
 	}
