@@ -158,6 +158,8 @@ export const useAuth = create<AuthState>()(
           isAuthenticated: true,
           accessToken: userData.accessToken,
           refreshToken: userData.refreshToken,
+          isImpersonating: false,
+          originalAdmin: null,
         });
         scheduleProactiveRefresh(userData.accessToken);
       },

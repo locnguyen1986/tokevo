@@ -171,3 +171,30 @@ describe("a borrowed session", () => {
     });
   });
 });
+
+describe("a sign-in", () => {
+  it("keeps nothing of the person before, nor of a borrowed session", async () => {
+    const tab = await openTab();
+    signIn(tab, "alice", "r1");
+    tab.getState().startImpersonation({ access_token: token("owner"), refresh_token: "o1" }, { id: "owner" });
+    const { usePlatformRbacStore } = await import("./platform-rbac-store");
+    usePlatformRbacStore.setState({ permissions: new Set(["admin.settings.manage"]), lastCheckedAt: 1 });
+    signIn(tab, "bob", "b1");
+    expect(usePlatformRbacStore.getState()).toMatchObject({ permissions: new Set(), lastCheckedAt: null });
+    expect(tab.getState()).toMatchObject({ user: { id: "bob" }, isImpersonating: false, originalAdmin: null });
+  });
+});
+
+describe("a stored session", () => {
+  it("that has already expired is refreshed once the page has loaded", async () => {
+    signIn(await openTab(), "alice", "r1");
+    const saved = JSON.parse(localStorage.getItem("auth-storage")!);
+    saved.state.accessToken = token("alice", -60);
+    localStorage.setItem("auth-storage", JSON.stringify(saved));
+    singleUseServer();
+    const tab = await openTab();
+    await vi.waitFor(() => expect(tab.getState().refreshToken).not.toBe("r1"));
+    expect(refreshCalls()).toHaveLength(1);
+    expect(tab.getState().isAuthenticated).toBe(true);
+  });
+});
