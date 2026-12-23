@@ -1,4 +1,4 @@
-// Command forbiddenheaderlint enforces plan §5.4 / §5.6: no handler
+// Command forbiddenheaderlint enforces one rule: no handler
 // inside what will become internal/core/... may read raw auth-bearing
 // headers (Authorization, X-API-Key, X-Auth-Method, X-Principal-*,
 // X-User-*, X-Scopes). Those reads belong on the gateway side, where
@@ -6,7 +6,7 @@
 //
 // Today the boundary is "everything under
 // internal/interfaces/httpserver/handlers and routes that is NOT the
-// gateway-owned subtree per plan §4.1". Once the Phase 2 directory
+// gateway-owned subtree". Once the Phase 2 directory
 // move (internal/core/) lands, the scanner switches to that path.
 //
 // Usage:
@@ -36,7 +36,7 @@ import (
 )
 
 // forbiddenHeaderNames lists the auth-bearing header names that core
-// handlers must not read. Plan §5.4 / §5.6.
+// handlers must not read.
 var forbiddenHeaderNames = []string{
 	"Authorization",
 	"X-API-Key",
@@ -53,7 +53,7 @@ var forbiddenHeaderNames = []string{
 }
 
 // gatewayOwnedPrefixes lists path prefixes that today serve the
-// gateway side per plan §4.1. Files under these are exempt — the
+// gateway side. Files under these are exempt — the
 // gateway legitimately reads Authorization and similar headers.
 var gatewayOwnedPrefixes = []string{
 	"core/internal/gateway/",
@@ -61,7 +61,7 @@ var gatewayOwnedPrefixes = []string{
 	"core/internal/infra/router/",
 	"core/internal/domain/apikey/",
 	// AcceptGatewayJWT middleware reads the gateway-minted delegation
-	// JWT off the Authorization header. Plan §4.6 — this is the one
+	// JWT off the Authorization header. The design — this is the one
 	// place inside core handlers that legitimately reads it.
 	"core/internal/handlers/middleware/accept_gateway_jwt",
 }

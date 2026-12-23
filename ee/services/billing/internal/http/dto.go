@@ -187,7 +187,7 @@ func operationToDTO(res billing.OperationResult, wallet *creditsResponse) operat
 // ── The core-facing subject-status shape ────────────────────────────────────
 //
 // GET /internal/v1/subjects/{billing_subject_id}/status answers all three
-// pre-flight facts in ONE round trip, because plan §4.3 budgets core's admission
+// pre-flight facts in ONE round trip, because the design budgets core's admission
 // pre-flight at exactly one billing RTT plus one core INSERT.
 //
 // Every amount is a DECIMAL STRING for the same reason every other amount on this
@@ -201,7 +201,7 @@ type subjectStatusResponse struct {
 	Credits          statusCreditsDTO `json:"credits"`
 }
 
-// activationDTO is the plan §4.8 activation entry.
+// activationDTO is the activation entry.
 type activationDTO struct {
 	Mode  string `json:"mode"`
 	Epoch int64  `json:"epoch"`
@@ -252,7 +252,7 @@ type statusLeaseDTO struct {
 // statusCreditsDTO is the balance projection. No admission decision is taken
 // from it on either side — the authoritative answer to "can this be afforded" is
 // the Authorize call — but it is what lets the refusal for a free model under
-// debt be the 402 the plan §4.7 debt row requires rather than an opaque 503.
+// debt be the 402 the debt row requires rather than an opaque 503.
 type statusCreditsDTO struct {
 	LedgerBalance   string `json:"ledger_balance"`
 	Available       string `json:"available"`
@@ -292,7 +292,7 @@ func subjectStatusToDTO(a billing.SubjectStatusAnswer) subjectStatusResponse {
 	return out
 }
 
-// creditsResponse is the plan §4.6 / §5 row B2 credits shape, byte-for-byte the
+// creditsResponse is the credits shape, byte-for-byte the
 // field list the parity surface promises.
 //
 // `available` is COMPUTED on read (LG-4) and has no column: a stored
@@ -314,7 +314,7 @@ type creditsResponse struct {
 	Frozen          bool   `json:"frozen"`
 	// FrozenAt and FrozenReason are B4a's addition, and they are the difference
 	// between a UI that can explain a freeze and one that can only display it.
-	// Plan §4.7 requires a frozen wallet's balance to stay VISIBLE with deposits
+	// The design requires a frozen wallet's balance to stay VISIBLE with deposits
 	// still allowed, which only makes sense if the customer can be told why the
 	// rest is refused.
 	FrozenAt     *time.Time `json:"frozen_at,omitempty"`
@@ -334,7 +334,7 @@ type creditsResponse struct {
 	// amount and quote a fee against the same row the service will price the
 	// purchase with. It is omitted — rather than defaulted — when no schedule
 	// covers this currency: a balance is readable on a deployment that cannot
-	// sell anything, and inventing bounds would be the silent fallback plan §5
+	// sell anything, and inventing bounds would be the silent fallback the design
 	// forbids everywhere else.
 	Purchase *purchaseBoundsResponse `json:"purchase,omitempty"`
 }

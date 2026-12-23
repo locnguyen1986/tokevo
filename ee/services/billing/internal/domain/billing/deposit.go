@@ -8,7 +8,7 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// PaymentStatus is a deposit's provider-payment aggregate (plan §4.2).
+// PaymentStatus is a deposit's provider-payment aggregate.
 //
 // It is ONE of four orthogonal aggregates on a deposit — the other three being
 // the credited principal, the refunded total and the reversible exposure — and
@@ -99,7 +99,7 @@ func (s PaymentStatus) Valid() bool {
 //
 // The consequence that matters most: SUCCEEDED (rank 4) is above the negative
 // terminals (rank 3), so a late `payment_intent.payment_failed` arriving after a
-// settled payment CANNOT regress it — plan §5 B3's "no status regression" gate.
+// settled payment CANNOT regress it — the "no status regression" gate.
 // The reverse direction is deliberately OPEN: a session Stripe reported as
 // expired, which then settles through an async payment method, must be able to
 // reach SUCCEEDED, because the money is real whatever the row said a minute ago.
@@ -221,7 +221,7 @@ type Deposit struct {
 }
 
 // Nonterminal reports whether the reconcile-until-terminal sweep must keep
-// visiting this deposit (plan §5 B3).
+// visiting this deposit.
 //
 // A manual close ends the sweep WITHOUT pretending the provider resolved
 // anything: `payment_status` still records the provider's last word, and the
@@ -249,7 +249,7 @@ func (d Deposit) Nonterminal() bool {
 const DefaultTerminalGrace = 72 * time.Hour
 
 // InTerminalGrace reports whether a deposit the provider has already refused is
-// still worth asking about (plan §5 B3's reconcile-until-terminal, applied to
+// still worth asking about (the reconcile-until-terminal, applied to
 // the transition the monotone rank exists to PERMIT).
 //
 // # The hole this closes
@@ -367,8 +367,8 @@ func (d Deposit) NeedsReconcile(now time.Time, grace time.Duration) bool {
 	return d.Nonterminal() || d.InTerminalGrace(now, grace)
 }
 
-// DisplayStatus is the DERIVED status a UI or support tool shows. Plan §4.2
-// requires it to be derived rather than stored, because a stored display status
+// DisplayStatus is the DERIVED status a UI or support tool shows. It is
+// derived rather than stored, because a stored display status
 // is a fifth aggregate that can disagree with the four real ones.
 func (d Deposit) DisplayStatus() string {
 	switch {

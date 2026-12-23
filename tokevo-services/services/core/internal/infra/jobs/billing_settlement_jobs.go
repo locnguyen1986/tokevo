@@ -563,7 +563,7 @@ func (j *BillingSettlementFinalizerJob) sweep() {
 // ── Reconciler ──────────────────────────────────────────────────────────────
 
 // BillingSettlementReconcilerJob checks the row-level settlement invariants at a
-// moving watermark (billing plan §4.4).
+// moving watermark.
 //
 // It is BEHIND A FLAG, and it is the only one of the three that is: it writes
 // nothing but its own cursor, so a deployment can leave it off without changing

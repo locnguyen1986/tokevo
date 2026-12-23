@@ -10,7 +10,7 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// The dispute reconcile sweep (plan §5 row B4a's age-based alerting, plus the
+// The dispute reconcile sweep (the age-based alerting, plus the
 // repair a review demanded of it).
 //
 // It exists because a webhook can simply never arrive. Stripe retries and then

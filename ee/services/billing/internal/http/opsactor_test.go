@@ -13,7 +13,7 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// C3 (plan §3): every mutating ops verb audits the VERIFIED principal.
+// C3: every mutating ops verb audits the VERIFIED principal.
 //
 // # The defect
 //
@@ -205,7 +205,7 @@ func mutatingOpsVerbs() []opsVerb {
 			noOnBehalfOf: true,
 		},
 		{
-			// Multi-provider plan §5.5: the parked-customer bind.
+			// The parked-customer bind.
 			name: "provider customer bind", route: "/wallets/:billingSubjectId/provider-customers/:provider",
 			target: "/wallets/org_00000000000000ab/provider-customers/airwallex",
 			build: func(rec *actorRecorder) *OpsAPI {

@@ -232,7 +232,7 @@ func (s *Service) settleCandidateSession(
 }
 
 // settleCandidateIntent recovers a parked, intent-less deposit from a payment
-// intent an operator found at the provider (plan §5.5).
+// intent an operator found at the provider.
 //
 // The proof is the one the candidate-session path demands — re-read through our
 // own credential, the product binding for THIS deposit in the object's metadata,
@@ -363,7 +363,7 @@ func (s *Service) settleCandidateIntent(
 // an Elements purchase, and any purchase at a provider with no hosted sessions
 // (Airwallex), mint intents; a hosted checkout at a session provider mints a
 // session. Without this, an intent-less deposit fell into the session branch and
-// the operator's candidate intent (plan §5.5) could never reach it.
+// the operator's candidate intent could never reach it.
 func (s *Service) expectsPaymentIntent(dep billing.Deposit) bool {
 	if kind := dep.Anchor().Kind; kind != "" {
 		return kind == billing.AnchorPaymentIntent

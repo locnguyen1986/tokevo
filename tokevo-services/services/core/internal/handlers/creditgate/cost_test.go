@@ -203,7 +203,7 @@ func TestAnUnmeasuredBypassedRequestPublishesNoEstimate(t *testing.T) {
 	require.NotContains(t, string(mustJSON(t, report.Cost)), "estimated_cost")
 }
 
-// TestTheGenerationIDIsPublishedOnAdmission is plan §4.6's "returned in response
+// TestTheGenerationIDIsPublishedOnAdmission is the "returned in response
 // metadata", asserted at the seam every producer shares — including the two that
 // have no body member to carry it (passthrough, the direct Anthropic stream).
 func TestTheGenerationIDIsPublishedOnAdmission(t *testing.T) {

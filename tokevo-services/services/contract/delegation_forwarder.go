@@ -4,7 +4,7 @@ import "context"
 
 // DelegationForwarder produces a freshly-minted bearer token for an
 // outbound call made by the gateway on behalf of an authenticated
-// caller. Plan §5.4: handlers must NOT read raw Authorization /
+// caller. Handlers must NOT read raw Authorization /
 // X-API-Key from the inbound request to forward downstream — they
 // request a delegated token from the gateway minter instead.
 //
@@ -16,7 +16,7 @@ type DelegationForwarder interface {
 	// MintForward returns a token (suitable for use as
 	// `Authorization: Bearer <token>`) that the caller can attach
 	// to an outbound HTTP call. Purpose and audience must be on the
-	// gateway's allowlist for the chosen consumer (see plan §5.4).
+	// gateway's allowlist for the chosen consumer.
 	//
 	// The returned token is short-lived (default 60s, hard cap 300s).
 	// Callers should mint per-request, not cache.
@@ -33,7 +33,7 @@ const (
 	PurposeChatOutbound         = "chat.outbound"
 	PurposeTaskAgentOutbound    = "task-agent.outbound"
 
-	// PurposeCoreAccess is the gateway→core envelope purpose (plan §2.2).
+	// PurposeCoreAccess is the gateway→core envelope purpose.
 	// Every request the HTTPDispatcher proxies to tokevo-core carries
 	// `purpose=core-access` in its delegation JWT. AcceptGatewayJWT on
 	// the core engine accepts only purpose ∈ { core-access,

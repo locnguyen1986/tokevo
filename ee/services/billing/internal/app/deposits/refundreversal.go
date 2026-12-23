@@ -12,8 +12,7 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// Dashboard refunds, and the B3 gate relaxation they made possible (plan §5 row
-// B4a).
+// Dashboard refunds, and the B3 gate relaxation they made possible.
 //
 // Split from disputes.go at the ECONOMIC EVENT, which is the same seam the ledger
 // layer uses and not a line count. A chargeback is money the provider took while
@@ -661,7 +660,7 @@ func (s *Service) reconsiderRestoredExposure(
 	return nil
 }
 
-// reconcileChargeReversals is the B3 gate relaxation (plan §5 B4a deliverable 4).
+// reconcileChargeReversals is the B3 gate relaxation.
 //
 // # The state it exists for
 //

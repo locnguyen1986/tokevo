@@ -354,7 +354,7 @@ func (g *Gateway) ReadPayment(ctx context.Context, checkoutSessionID string) (bi
 // [billing.PaymentStatus].
 //
 // `payment_status` is consulted BEFORE `status`, which is the whole subtlety:
-// a session can be `complete` with `payment_status = unpaid`, and plan §5 B3
+// a session can be `complete` with `payment_status = unpaid`, and the design
 // makes "unpaid session must not credit" a gate. Reading `status` first would
 // map that to SUCCEEDED.
 //

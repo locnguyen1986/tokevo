@@ -12,7 +12,7 @@ import "sync"
 //
 // The buffer is read once at boot for the manifest invariants (see
 // cmd/routemanifest) and then exposed through GET /v1/me/route-policies
-// for FE pre-flight (plan §9). It is not the steady-state collector — by
+// for FE pre-flight. It is not the steady-state collector — by
 // plan Phase 2 the gateway and core engines each own their own slice
 // passed explicitly through NewRegistrar.
 var (

@@ -174,7 +174,7 @@ func (r *PostgresRepository) Get(ctx context.Context, scope billinggeneration.Sc
 	// has only a usage row and is attributed by the NUMERIC organization id — the
 	// subject string does not exist for it. Skipping this second query would make
 	// every generation on a DISABLED deployment invisible to the customer who
-	// produced it, which is most generations until the plan §9 rollout finishes.
+	// produced it, which is most generations until the rollout finishes.
 	return r.getFromUsage(ctx, scope, executionID)
 }
 
@@ -235,7 +235,7 @@ func (r *PostgresRepository) getFromUsage(ctx context.Context, scope billinggene
 // It reads ATTEMPTS, which is where `client_request_id` is stored — so a
 // deployment or org that billing has not admitted at all produces no attempts and
 // therefore no matches. That is a genuine limitation of the column's placement
-// (plan §4.4 puts it on the attempt row) rather than a bug here, and the handler
+// (the design puts it on the attempt row) rather than a bug here, and the handler
 // documents it rather than papering over it with an empty 200 that looks like a
 // definite answer.
 func (r *PostgresRepository) ListByClientRequestID(ctx context.Context, scope billinggeneration.Scope,

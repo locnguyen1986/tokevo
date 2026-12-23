@@ -13,7 +13,7 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// Chargebacks (plan §5 row B4a). Dashboard refunds live in refundreversal.go and
+// Chargebacks. Dashboard refunds live in refundreversal.go and
 // the periodic repair in disputesweep.go — one file per economic event, which is
 // the same seam the ledger layer is split on.
 //
@@ -493,7 +493,7 @@ func (s *Service) settleAuthoritativeFacts(
 }
 
 // CloseDisputeManually is the audited operator verb for a provider-side terminal
-// state the webhook missed (plan §5 B4a's ops surface).
+// state the webhook missed (the ops surface).
 //
 // It re-reads FIRST and refuses unless the provider itself reports a terminal
 // verdict. A local "close" of an open dispute would release the wallet's freeze

@@ -93,7 +93,7 @@ const (
 	// ReceiptModeProvider publishes the provider's receipt link. Spelled
 	// `provider` in configuration; `stripe` is accepted as an alias for one
 	// release, and the config route keeps ANSWERING `stripe` until the contract
-	// release so an old web build's parser keeps passing (plan §7).
+	// release so an old web build's parser keeps passing.
 	ReceiptModeProvider ReceiptMode = "provider"
 	ReceiptModeTokevo   ReceiptMode = "tokevo"
 )
@@ -118,7 +118,7 @@ func ParseReceiptMode(s string) (ReceiptMode, bool) {
 
 // WireValue is what GET /v1/billing/config answers for the mode. `provider` is
 // still spelled `stripe` there, because the deployed web client refuses any
-// other word (plan §7: the vocabulary changes in the contract release, after
+// other word (the vocabulary changes in the contract release, after
 // the new web build is out).
 func (m ReceiptMode) WireValue() string {
 	if m == ReceiptModeProvider {
@@ -164,7 +164,7 @@ const (
 	// forbids — ENFORCED before the ENFORCING cutover has passed.
 	CodeActivationRefused = "activation_transition_refused"
 	// CodeCardUnusable is the 409 for a saved card the provider still holds but
-	// will not charge right now (a paused or unverified consent, plan §5.8). The
+	// will not charge right now (a paused or unverified consent). The
 	// card stays attached; the purchase or top-up naming it is refused.
 	CodeCardUnusable = "card_unusable"
 )
@@ -261,7 +261,7 @@ type SetupIntentClaim struct {
 	Provider               ProviderName
 	ProviderIdempotencyKey string
 	// ProviderRequest is the request body material, persisted before the first
-	// provider call and replayed VERBATIM by every retry (MP-10, plan §5.5).
+	// provider call and replayed VERBATIM by every retry (MP-10).
 	// ProviderIdempotencyKeySent is the key as the adapter presented it.
 	ProviderRequest            []byte
 	ProviderIdempotencyKeySent string
@@ -276,7 +276,7 @@ type SetupIntentClaim struct {
 }
 
 // SetupClaimAttempts is the bound on ambiguous setup creates before the claim is
-// closed (plan §5.5).
+// closed.
 const SetupClaimAttempts = 3
 
 // Closed reports whether the claim spent its attempts without recording a setup
@@ -342,7 +342,7 @@ type PaymentMethodStore interface {
 	MarkPaymentMethodDetached(ctx context.Context, provider ProviderName, providerPaymentMethodID string, now time.Time) (PaymentMethod, bool, error)
 	// ReconcilePaymentMethods makes the table agree with ONE provider's list:
 	// cards that provider holds are upserted, cards it no longer holds are marked
-	// detached. Only rows of that provider are touched (plan §5.8: per
+	// detached. Only rows of that provider are touched (per
 	// (provider, customer) reconciliation). Returns every attached card of the
 	// subject afterwards, all providers.
 	//

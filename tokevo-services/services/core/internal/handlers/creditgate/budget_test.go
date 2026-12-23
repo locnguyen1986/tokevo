@@ -14,9 +14,9 @@ import (
 	"tokevo/core/internal/infra/billing"
 )
 
-// ── The p99 pre-flight budget (plan §4.3, C1 gate) ─────────────────────────
+// ── The p99 pre-flight budget (C1 gate) ─────────────────────────
 //
-// Plan §4.3 states the budget as a SHAPE rather than a number: "pre-flight = one
+// The design states the budget as a SHAPE rather than a number: "pre-flight = one
 // billing RTT + one core INSERT (the path already writes limit reservations);
 // measured p99 gates in C1/C2". A latency number measured on a laptop against an
 // httptest server is not a production p99 and pretending otherwise would be

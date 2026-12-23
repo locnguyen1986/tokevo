@@ -7,7 +7,7 @@ import (
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Dispute discovery (multi-provider plan §5.7)
+// Dispute discovery
 // ─────────────────────────────────────────────────────────────────────────────
 //
 // A dispute whose OPENING webhook never arrived has no row in deposit_disputes
@@ -116,7 +116,7 @@ func DisputeDiscoveryEventID(provider ProviderName, disputeID string, updatedAt 
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Operator candidates (plan §5.5 / §8)
+// Operator candidates
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ReconcileCandidate is the provider object an operator FOUND during review of
@@ -133,7 +133,7 @@ type ReconcileCandidate struct {
 func (c ReconcileCandidate) Empty() bool { return c.SessionID == "" && c.PaymentIntentID == "" }
 
 // BindProviderCustomerCommand is the operator's answer to a PARKED customer
-// binding (plan §5.5): the provider customer id found at the provider for a
+// binding: the provider customer id found at the provider for a
 // wallet whose create ended ambiguously past the retry budget. The service
 // verifies the id through the adapter's own lookup before the store binds it.
 type BindProviderCustomerCommand struct {

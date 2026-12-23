@@ -34,7 +34,7 @@ type effect struct {
 // equal returns the stored effect and writes nothing further, unequal is a 409
 // plus an alert. It is never an overwrite and never a silent second row —
 // `(effect_type, source_id)` is UNIQUE precisely so an economic event maps to
-// exactly one effect, which is the basis of the plan §4.4 reconciliation.
+// exactly one effect, which is the basis of the reconciliation.
 //
 // The comparison is on the fields that make the effect a financial statement:
 // the wallet, the amount and the currency, plus the charge it is linked to.

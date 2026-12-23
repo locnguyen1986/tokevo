@@ -12,7 +12,7 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// Disputes (plan §5.7): the stage × status mapping into the existing
+// Disputes: the stage × status mapping into the existing
 // DisputeState machine, the complete per-payment listing, and the discovery
 // pass's time-windowed listing.
 
@@ -37,9 +37,8 @@ type disputeList struct {
 	PageAfter string          `json:"page_after"`
 }
 
-// DisputeStateOf maps stage × status onto the DisputeState machine (plan §5.7's
-// table). The one financial assumption — that a CHARGEBACK-stage dispute has
-// debited the merchant balance — is plan §10 Q2; the PRE-CHARGEBACK row that
+// DisputeStateOf maps stage × status onto the DisputeState machine. The one financial assumption — that a CHARGEBACK-stage dispute has
+// debited the merchant balance — is not documented by the provider; the PRE-CHARGEBACK row that
 // depends on the OTHER half of that answer (ACCEPTED / EXPIRED / LOST) is
 // UNMAPPED, which the drain records as a refusal and pages, so no automatic
 // debit and no double accounting happens on an unconfirmed fact. An unrecognised
@@ -134,7 +133,7 @@ func (g *Gateway) disputeToDomain(ctx context.Context, d disputeObject, withInte
 	return f, nil
 }
 
-// Dispute listing budgets (plan §5.7): 200 per page, at most 5 pages per call,
+// Dispute listing budgets: 200 per page, at most 5 pages per call,
 // one 20 s timeout around the whole call.
 const (
 	disputePageSize      = 200

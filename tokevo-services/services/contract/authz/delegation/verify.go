@@ -11,7 +11,7 @@ import (
 )
 
 // Verify parses a compact JWS, checks the EdDSA signature against a key
-// resolved by `kid`, then enforces every gate listed in plan §5.4: issuer,
+// resolved by `kid`, then enforces every gate: issuer,
 // audience, purpose allowlist, hard 300s TTL cap, exp/nbf, jti revocation,
 // and presence of required custom claims.
 //

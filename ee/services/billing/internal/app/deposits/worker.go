@@ -49,7 +49,7 @@ type leaser interface {
 //
 // The four LOOP labels say "this whole cycle completed"; the four PASS labels
 // inside the full sweep say "this particular query answered". Both exist because
-// one failing pass no longer aborts its siblings (plan §5 E4), so "the cycle ran"
+// one failing pass no longer aborts its siblings, so "the cycle ran"
 // and "the dispute gauges are fresh" became different facts — and the second is
 // the one an operator needs when a gauge is holding a value.
 const (
@@ -240,7 +240,7 @@ func (w *Worker) loop(ctx context.Context, spec loopSpec, fn func(context.Contex
 // unrecovered panic in a goroutine is not recoverable by anybody else — it kills
 // the process. One bad deposit row would therefore stop the inbox drain, both
 // sweeps and the auto top-up job, i.e. all of the money machinery, and the only
-// evidence would be a restart. That is the failure mode plan §5 E3 names: core's
+// evidence would be a restart. That is the failure mode the design names: core's
 // sibling jobs have had `recoverCycle` for exactly this reason and billing's
 // loops had nothing.
 //
@@ -347,7 +347,7 @@ func (w *Worker) autoTopupOnce(ctx context.Context) error {
 // fullSweepOnce is the correctness cycle: the deposit sweep plus the three gauge
 // refreshes that ride on its lease.
 //
-// # Why the passes are independent (plan §5 E4)
+// # Why the passes are independent
 //
 // They were sequential-with-early-return, and the deposit sweep was first. A
 // broken deposit query therefore skipped the inbox, dispute and refund passes
@@ -408,7 +408,7 @@ func (w *Worker) fullSweepOnce(ctx context.Context) error {
 		w.svc.markJobSuccess(jobDisputeSweep)
 	}
 
-	// Plan §5.7's dispute DISCOVERY pass, for the providers whose adapter can
+	// the dispute DISCOVERY pass, for the providers whose adapter can
 	// list disputes by update time. Under this lease for the same reason as the
 	// re-read above: it contacts the provider. The stuck threshold is
 	// 2 × FullSweepInterval + 7 days — with the shrinking window rule, a

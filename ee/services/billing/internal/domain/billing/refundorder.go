@@ -11,7 +11,7 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// Our own refunds (plan §4.2's `refund_orders`, §4.5, §5 row B4b).
+// Our own refunds (`refund_orders`).
 //
 // # Why a refund is a saga and not a method call
 //
@@ -166,7 +166,7 @@ func CanTransitionRefundOrder(from, to RefundOrderState) bool {
 	return false
 }
 
-// RefundOrder is the child aggregate of plan §4.2.
+// RefundOrder is the child aggregate of a deposit.
 //
 // The provider's facts and our own stamps are separate field groups for the same
 // reason a [Dispute]'s are: they arrive at different times, and either can be

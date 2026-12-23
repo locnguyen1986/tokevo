@@ -385,7 +385,7 @@ func TestVerificationRefusesAMismatchedPayment(t *testing.T) {
 	}
 
 	// The two REVERSAL flags used to belong to the map above, as terminal
-	// paging refusals. B4a relaxes that gate (plan §5 B4a deliverable 4) and this
+	// paging refusals. B4a relaxes that gate and this
 	// is where the change is recorded:
 	//
 	//   - for a CREDITED deposit, "the money came back" is no longer an

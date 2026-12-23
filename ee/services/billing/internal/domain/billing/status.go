@@ -12,18 +12,18 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// ── The internal subject-status projection (plan §4.8 + ADR-0001 §10) ───────
+// ── The internal subject-status projection (ADR-0001 §10) ───────
 //
 // Core needs THREE facts before it may admit a billable request, and it needs
-// them in ONE round trip because plan §4.3 budgets the pre-flight at exactly one
+// them in ONE round trip because the design budgets the pre-flight at exactly one
 // billing RTT:
 //
 //  1. the subject's ACTIVATION state, with an AUTHORITY-ISSUED `valid_until` and
-//     the epoch of plan §4.8 / r4-1;
+//     the activation epoch;
 //  2. an ADR-0001 §10 STATUS LEASE, so a free model can be admitted as
 //     FREE_STATUS_APPROVED rather than refused 503 (AT-5);
 //  3. the balance projection, so the refusal for a free model under debt is the
-//     402 the plan §4.7 debt row requires rather than an opaque 503.
+//     402 the debt row requires rather than an opaque 503.
 //
 // This file is the pure projection. It takes ONE snapshot read under ONE
 // statement and produces the three answers together; nothing here reads a clock
@@ -278,7 +278,7 @@ type SubjectStatusSnapshot struct {
 // ActivationAnswer is the activation half of the status response.
 type ActivationAnswer struct {
 	Mode ActivationState
-	// Epoch is the plan §4.8 / r4-1 activation epoch. Core enforces per-subject
+	// Epoch is the activation epoch. Core enforces per-subject
 	// monotonicity on it and freezes it onto every attempt (AT-2), so a value
 	// that goes backwards stamps a permanent, wrong figure onto financial rows.
 	Epoch int64
@@ -529,7 +529,7 @@ func activationValidUntil(w Wallet, policy StatusPolicy, anchor, sampledAt time.
 //
 // A FROZEN or IN_DEBT subject still gets a lease, deliberately. Those two states
 // are exactly what makes core's refusal a specific 403/402 instead of an opaque
-// 503, and plan §4.7 requires the debt row to answer 402 for free models too.
+// 503, and the design requires the debt row to answer 402 for free models too.
 //
 // The final string is the reason a lease was DECLINED, empty when one was issued.
 // It exists so a decline is explicable: the caller logs it, and without it the

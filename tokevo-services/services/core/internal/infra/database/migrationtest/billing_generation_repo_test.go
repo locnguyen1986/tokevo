@@ -23,7 +23,7 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// ── The generation read, against a real Postgres (plan §4.6) ────────────────
+// ── The generation read, against a real Postgres ────────────────
 //
 // This query is four tables, two OUTER joins and a LATERAL pick, and none of
 // that is expressible against an in-memory fake — a fake would agree with

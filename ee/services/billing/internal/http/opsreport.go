@@ -42,7 +42,7 @@ type opsWalletResponse struct {
 	AutoTopupThreshold string `json:"auto_topup_threshold"`
 	AutoTopupAmount    string `json:"auto_topup_amount"`
 	// StripeCustomerID is the historical alias (the mirror column) kept until
-	// the contract release (plan §7); ProviderCustomers is one bound customer id
+	// the contract release; ProviderCustomers is one bound customer id
 	// per provider (MP-2), filled by the wallet read when the store can list them.
 	StripeCustomerID  string            `json:"stripe_customer_id,omitempty"`
 	ProviderCustomers map[string]string `json:"provider_customers,omitempty"`

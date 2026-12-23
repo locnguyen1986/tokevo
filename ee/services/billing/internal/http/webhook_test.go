@@ -20,7 +20,7 @@ import (
 const testWebhookSecret = "whsec_httpapi_test_secret"
 
 // webhookRouter mounts the webhook handler alone, with no identity middleware —
-// which is the production shape (plan §4.1) and therefore the shape the security
+// which is the production shape and therefore the shape the security
 // properties below must hold in.
 //
 // `Service` is nil on purpose for the tests that must never reach it. Every one

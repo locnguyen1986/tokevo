@@ -14,7 +14,7 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// The per-provider dispute DISCOVERY pass (multi-provider plan §5.7).
+// The per-provider dispute DISCOVERY pass.
 //
 // The dispute sweep (disputesweep.go) re-reads disputes we already have rows
 // for. A dispute whose OPENING notification never arrived has no row, and its

@@ -17,8 +17,7 @@ func init() {
 }
 
 // TestRequireAuthorizedRequest_RejectsWhenMissing verifies the
-// core engine's first defense — plan §4.6 / step 0.4 acceptance
-// criterion 6: "synthetic request to core engine WITHOUT AuthorizedRequest
+// core engine's first defense: "synthetic request to core engine WITHOUT AuthorizedRequest
 // set → 401".
 func TestRequireAuthorizedRequest_RejectsWhenMissing(t *testing.T) {
 	core := gin.New()
@@ -81,7 +80,7 @@ func TestRequireAuthorizedRequest_AllowsWhenPresent(t *testing.T) {
 //  5. core's RequireAuthorizedRequest sees the populated AR,
 //  6. the core-mounted handler responds.
 //
-// Plan §6.5: "The 'proxy' is a function call. Replacing it with HTTP
+// "The 'proxy' is a function call. Replacing it with HTTP
 // is a cmd/-only change."
 func TestTwoEnginesAndInProcessDispatcher(t *testing.T) {
 	core := gin.New()

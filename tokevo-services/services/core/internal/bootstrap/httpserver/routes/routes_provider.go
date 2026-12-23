@@ -62,7 +62,7 @@ import (
 var RouteProvider = wire.NewSet(
 	// Gateway-side delegation: minter, JWKS, and the
 	// contract.DelegationForwarder handlers consume to forward
-	// outbound calls without reading raw bearer tokens (plan §5.4).
+	// outbound calls without reading raw bearer tokens.
 	gwdelegation.ProviderSet,
 
 	// Handlers
@@ -89,7 +89,7 @@ var RouteProvider = wire.NewSet(
 	wire.Bind(new(contract.OrgInviteDirectory), new(*infraauth.OrgInviteClient)),
 	// Bind the gateway-side TokenIssuer + RefreshTokenStore to the
 	// contract.ImpersonationTokenIssuer interface the handler depends
-	// on. Plan §4.6 / §6.2: the impersonation handler lives in the
+	// on. The impersonation handler lives in the
 	// core handler tree and may not import internal/gateway/auth or
 	// internal/infra/auth directly.
 	authhandler.NewImpersonationAdapter,
@@ -105,7 +105,7 @@ var RouteProvider = wire.NewSet(
 	usage.ProvideUsageHandler,
 	// Outcome reporting (Tokenomics value link).
 	outcomeshandler.NewHandler,
-	// The plan §4.6 generation read (C3a). It scopes on the signed billing-subject
+	// The generation read (C3a). It scopes on the signed billing-subject
 	// claim alone and takes no resolver.
 	generationhandler.NewHandler,
 	adminhandler.NewInviteHandler,
@@ -173,7 +173,7 @@ var RouteProvider = wire.NewSet(
 	// The org Members list hides accounts auth has suspended.
 	wire.Bind(new(adminhandler.SuspendedAccounts), new(*infraauth.RBACAdminClient)),
 
-	// /v1/internal/* surface for gateway → core (plan §4.5).
+	// /v1/internal/* surface for gateway → core.
 	internalapihandler.NewHandler,
 	internalapihandler.NewRoute,
 

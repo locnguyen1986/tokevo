@@ -1,7 +1,7 @@
 // Command routemanifest scans the production Go tree for direct gin
 // route-registration call sites that bypass internal/contract.Registrar.
 //
-// Plan §7.4: every production gin route registration must live in
+// Every production gin route registration must live in
 // internal/contract/registry.go. This tool walks the tree and reports
 // (audit) — or fails (-check after Phase 1) — any other call site invoking
 // gin's HTTP-verb / Handle / NoRoute / NoMethod / Static* helpers.
@@ -33,7 +33,7 @@ import (
 )
 
 // forbiddenMethods lists the gin.IRoutes / gin.IRouter methods that
-// register routes, fallbacks, or static handlers directly. Plan §7.4.
+// register routes, fallbacks, or static handlers directly.
 var forbiddenMethods = map[string]struct{}{
 	"GET": {}, "POST": {}, "PUT": {}, "PATCH": {}, "DELETE": {},
 	"HEAD": {}, "OPTIONS": {}, "Any": {}, "Match": {}, "Handle": {},
@@ -50,7 +50,7 @@ var allowedFiles = []string{
 
 // allowedDirs is empty: every direct gin call site under
 // internal/interfaces/httpserver/ has been migrated to contract.Registrar.
-// Phase 1 graduation per plan §10 step 9 is complete.
+// Phase 1 graduation is complete.
 var allowedDirs = []string{}
 
 type finding struct {
@@ -212,7 +212,7 @@ package contract
 // GeneratedRoutePolicies returns the manifest entries captured at
 // init-time by Registrar.Register.
 //
-// TODO(plan §7.4): the codegen is a stub during the URL-pattern
+// TODO: the codegen is a stub during the URL-pattern
 // migration — it always returns nil. Boot code MUST NOT rely on this
 // for invariant checks until cmd/routemanifest is taught to populate
 // it from the call sites. Today's invariants run against the in-memory

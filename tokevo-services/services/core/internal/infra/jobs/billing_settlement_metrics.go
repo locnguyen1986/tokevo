@@ -29,7 +29,7 @@ type SettlementMetrics interface {
 	// alerted on rather than grepped for.
 	UncertainBacklog(n int64)
 
-	// ReconcileState reports the plan §4.4 invariant check: how many
+	// ReconcileState reports the invariant check: how many
 	// inconsistencies the last pass found, and how many envelopes it still sees
 	// outstanding.
 	//

@@ -4,8 +4,7 @@ import (
 	"time"
 )
 
-// The freeze, and the several things that can hold it at once (plan §4.7, §5
-// row B4a; AZ-32/AZ-34).
+// The freeze, and the several things that can hold it at once (AZ-32/AZ-34).
 //
 // # What was wrong with a reason string
 //
@@ -45,7 +44,7 @@ import (
 // B2's unfreeze additionally required `outstanding_debt = 0`. That conjunct is
 // dropped here, and deliberately:
 //
-//   - it is not needed. Plan §4.7 gives debt its own gate — `debt > 0` refuses
+//   - it is not needed. The design gives debt its own gate — `debt > 0` refuses
 //     paid AND free admission with a 402 — and LG-22 R7 blocks refunds while any
 //     debt is outstanding. Keeping the freeze on for debt duplicates both.
 //   - it is harmful. A LOST dispute leaves debt by design (LG-5), so the
@@ -61,7 +60,7 @@ import (
 //
 // # What a freeze does NOT do yet
 //
-// AUTO-TOP-UP SUPPRESSION IS PHASE 2. Auto top-up does not exist (plan §3 puts it
+// AUTO-TOP-UP SUPPRESSION IS PHASE 2. Auto top-up does not exist (the design puts it
 // in P2), so there is nothing here to suppress — but when it lands it MUST consult
 // the freeze: a wallet frozen by a chargeback that then automatically charges the
 // same card again is the worst possible sequence, because the card most likely to

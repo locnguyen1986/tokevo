@@ -1,7 +1,7 @@
 package ledger
 
 // Purchase operations: the client-idempotency claim and the deposit row it
-// creates, in ONE transaction, before any provider call (plan §4.5).
+// creates, in ONE transaction, before any provider call.
 
 import (
 	"context"
@@ -272,7 +272,7 @@ ON CONFLICT (org_public_id, client_op_key) DO NOTHING`,
 //
 // Same key + equal hash is a REPLAY: the stored operation and its deposit are
 // returned so the handler can answer with the stored session. Same key +
-// different hash is a 409 (plan §5 B3), because both other readings are wrong —
+// different hash is a 409, because both other readings are wrong —
 // honouring the new amount charges something the first request never asked for,
 // and replaying the old one returns a session for an amount the caller no longer
 // wants.

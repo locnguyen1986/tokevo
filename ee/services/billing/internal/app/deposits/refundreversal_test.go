@@ -228,8 +228,6 @@ func TestRefundsThatCannotBeEnumeratedAreRefused(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// TestTheB3ReversalGateIsNowIdempotent is plan §5 B4a deliverable 4.
-//
 // B3's settlement refused an authoritative read reporting a refund or a dispute,
 // terminally and with a page, and that was the honest answer while no reversal
 // operation existed. Now one does, so re-settling a credited-then-reversed payment

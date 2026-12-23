@@ -180,7 +180,7 @@ type Config struct {
 	BillingOpsToken string `env:"TOKEVO_BILLING_OPS_TOKEN"`
 
 	// BillingMode is the process-wide CEILING on what billing's per-org answer may
-	// mean in this deployment (plan §4.8). Three values, validated in Load:
+	// mean in this deployment. Three values, validated in Load:
 	//
 	//	DISABLED   billing is not consulted at all; every subject resolves DISABLED,
 	//	           no attempt row is written and no peer is contacted. The default,
@@ -188,7 +188,7 @@ type Config struct {
 	//	           pre-billing behaviour.
 	//	SHADOW     billing IS consulted per subject and the answer is capped at
 	//	           SHADOW: an org billing reports as ENFORCED is observed, never
-	//	           charged. This is the plan §9 soak gate as a configuration.
+	//	           charged. This is the soak gate as a configuration.
 	//	AUTHORITY  billing's per-org answer is used verbatim, enforcing modes
 	//	           included. This is the setting under which money moves.
 	//
@@ -351,7 +351,7 @@ type Config struct {
 	// its whole pass wasted.
 	BillingFinalizerLease time.Duration `env:"TOKEVO_BILLING_FINALIZER_LEASE" envDefault:"2m"`
 
-	// BillingReconcileEnabled gates the row-level reconciliation of plan §4.4.
+	// BillingReconcileEnabled gates the row-level reconciliation.
 	//
 	// It is the only one of the three settlement loops behind a flag, because it is
 	// the only one that writes nothing but its own cursor: a deployment can leave
@@ -385,7 +385,7 @@ type Config struct {
 	// BillingMaxInFlightPerSubject caps how many un-settled credit
 	// authorizations one billing subject may hold at once. 0 disables the cap.
 	//
-	// Plan §4.3 requires aggregate loss to be capped per route and per org. This
+	// The design requires aggregate loss to be capped per route and per org. This
 	// is the count half: a subject with a thousand simultaneous holds has a
 	// thousand ceilings of the platform's risk outstanding, and any systematic
 	// mispricing is multiplied by that number before the breaker notices.

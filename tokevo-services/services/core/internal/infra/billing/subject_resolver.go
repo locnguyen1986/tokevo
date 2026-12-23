@@ -60,7 +60,7 @@ var ErrSubjectUnresolvable = fmt.Errorf("billing: the principal's organization h
 func (r *SubjectResolver) BillingSubject(ctx context.Context, organizationID int64) (string, error) {
 	if r == nil || r.orgs == nil {
 		// NOT ErrSubjectUnresolvable. That sentinel means "this credential carries no
-		// organization", which is the plan §4.7 unbound-principal row and earns an
+		// organization", which is the unbound-principal row and earns an
 		// exemption from billing. A missing reader is a WIRING failure, and letting it
 		// borrow the exemption would serve every request unbilled the moment the
 		// dependency went missing.
@@ -68,7 +68,7 @@ func (r *SubjectResolver) BillingSubject(ctx context.Context, organizationID int
 			"subject can be resolved")
 	}
 	if organizationID <= 0 {
-		// A zero org id is an UNBOUND principal (plan §4.7's "legacy unbound key"
+		// A zero org id is an UNBOUND principal (the "legacy unbound key"
 		// row), not an error in the resolver. The sentinel lets the gate apply that
 		// row's rule — free only, excluded from enrolment — rather than reporting an
 		// internal failure for a request the pre-billing system served.

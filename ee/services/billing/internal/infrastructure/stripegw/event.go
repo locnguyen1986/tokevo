@@ -212,7 +212,7 @@ type eventPaymentIntent struct {
 
 // Classify decides what one verified event means.
 //
-// The mapping is many-to-one BY DESIGN (plan §5 B3: "converge on ONE settlement
+// The mapping is many-to-one BY DESIGN ("converge on ONE settlement
 // command per provider economic effect"). `checkout.session.completed`,
 // `checkout.session.async_payment_succeeded` and `payment_intent.succeeded` are
 // three notifications of one fact — this deposit was paid — and all three

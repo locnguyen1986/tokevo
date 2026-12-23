@@ -13,7 +13,7 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// Refunds (plan §5.6): our own (B4b) and external (B4a).
+// Refunds: our own (B4b) and external (B4a).
 
 type refundObject struct {
 	ID               string            `json:"id"`
@@ -253,7 +253,7 @@ func (g *Gateway) ReadCharge(ctx context.Context, attemptID string) (billing.Pro
 			}
 		}
 	}
-	// Disputed: a COMPLETE listing (plan §5.7), or a refusal.
+	// Disputed: a COMPLETE listing, or a refusal.
 	listing, derr := g.listDisputesForIntent(ctx, at.PaymentIntentID, at.ID)
 	if derr != nil {
 		return billing.ProviderChargeFacts{}, derr

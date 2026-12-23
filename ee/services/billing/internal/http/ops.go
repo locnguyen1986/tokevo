@@ -15,7 +15,7 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// OpsAPI is the in-PR ops surface plan §5 row B3 requires ("dashboards + replay
+// OpsAPI is the in-PR ops surface the design requires ("dashboards + replay
 // tooling in-PR").
 //
 // JSON only, no UI (D1 owns the web surface), and behind its OWN service token —
@@ -55,7 +55,7 @@ type OpsAPI struct {
 	RefundReader RefundOrderReader
 	// Activation is P2's audited activation write. Nil leaves the verb unmounted.
 	Activation billing.ActivationStore
-	// Customers is the parked-customer bind verb (plan §5.5). Nil leaves it unmounted.
+	// Customers is the parked-customer bind verb. Nil leaves it unmounted.
 	Customers ProviderCustomerBinder
 	// Report is the operator READ surface (opsreport.go): the book at a
 	// glance, the wallet listing, one wallet in full, the fee schedules. Nil
@@ -94,8 +94,8 @@ type DepositReconciler interface {
 	ReconcileNow(ctx context.Context, depositID string, candidate billing.ReconcileCandidate) (billing.Deposit, error)
 }
 
-// ProviderCustomerBinder is the operator's answer to a PARKED customer binding
-// (plan §5.5): the service verifies the id through the adapter before the store
+// ProviderCustomerBinder is the operator's answer to a PARKED customer binding:
+// the service verifies the id through the adapter before the store
 // binds it. Nil leaves the verb unmounted.
 type ProviderCustomerBinder interface {
 	BindParkedCustomer(ctx context.Context, cmd billing.BindProviderCustomerCommand) error

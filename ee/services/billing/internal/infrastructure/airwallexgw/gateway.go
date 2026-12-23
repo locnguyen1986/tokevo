@@ -23,7 +23,7 @@
 //     a 401/403 is a configuration error and REFUSES BOOT, a network error or 5xx
 //     registers the adapter as UNAVAILABLE and retries in the background.
 //   - Idempotency is a BODY FIELD, `request_id`, at most 64 characters, with an
-//     UNDOCUMENTED retention (plan §10 Q1). The adapter derives a 61-character
+//     UNDOCUMENTED retention. The adapter derives a 61-character
 //     key FROM the persisted key (never from the body) and declares a zero
 //     retention window, so the service never re-drives a money-moving create
 //     automatically: it parks (MP-10).
@@ -73,7 +73,7 @@ const (
 	EnvProd Environment = "prod"
 )
 
-// Base URLs, per Airwallex's API reference (plan §4 [doc]).
+// Base URLs, per Airwallex's API reference.
 const (
 	demoBaseURL = "https://api-demo.airwallex.com"
 	prodBaseURL = "https://api.airwallex.com"
@@ -115,11 +115,11 @@ type Config struct {
 	WebhookSecret string
 	// IdempotencyWindow is the retention this deployment ASSERTS for `request_id`
 	// (TOKEVO_BILLING_AIRWALLEX_IDEMPOTENCY_WINDOW_HOURS). Default ZERO = unknown
-	// = park, never re-drive (MP-10, plan §10 Q1).
+	// = park, never re-drive (MP-10).
 	IdempotencyWindow time.Duration
 	// Currency is the deployment's configured currency; its ISO 4217 exponent is
 	// resolved at boot so an unknown currency is a boot failure rather than a
-	// per-purchase refusal (plan §5.4).
+	// per-purchase refusal.
 	Currency string
 	// HTTPClient is injected by tests. Nil uses a client with a 20 s timeout.
 	HTTPClient *http.Client
@@ -135,7 +135,7 @@ type Config struct {
 type Gateway struct {
 	cfg Config
 	// activatedAt is when this adapter was constructed; the dispute discovery
-	// pass starts its first watermark here (plan §5.7).
+	// pass starts its first watermark here.
 	activatedAt time.Time
 	baseURL     string
 	http        *http.Client
@@ -248,7 +248,7 @@ func New(cfg Config) (*Gateway, error) {
 // Name is the registry key (MP-1).
 func (g *Gateway) Name() billing.ProviderName { return billing.ProviderAirwallex }
 
-// Capabilities declares what Airwallex can do (plan §5.9). Every flag is the
+// Capabilities declares what Airwallex can do. Every flag is the
 // inverse of Stripe's, which is the point of declaring them; nothing in the
 // service branches on Name().
 func (g *Gateway) Capabilities() billing.ProviderCapabilities {
@@ -654,7 +654,7 @@ func verificationRefused(field, detail string) error {
 }
 
 // ActivatedAt is when this adapter booted. The dispute discovery pass uses it as
-// the first watermark (plan §5.7: "first run starts from the provider's
+// the first watermark ("first run starts from the provider's
 // activation timestamp"); disputes on payments taken before the adapter existed
 // cannot belong to this deployment.
 func (g *Gateway) ActivatedAt() time.Time { return g.activatedAt }

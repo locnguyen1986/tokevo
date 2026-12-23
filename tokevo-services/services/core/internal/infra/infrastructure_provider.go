@@ -242,7 +242,7 @@ func ProvideKeycloakValidator(cfg *config.Config) (*auth.KeycloakValidator, erro
 // to the appropriate validator based on the signing algorithm.
 //
 // Includes the DelegationValidator so EdDSA-signed gateway-minted tokens
-// (plan §5.4) authenticate on inbound calls — without it, /v1/responses →
+// authenticate on inbound calls — without it, /v1/responses →
 // /v1/mcp tool dispatch fails with 401.
 func ProvideCompositeValidator(
 	keycloak *auth.KeycloakValidator,
@@ -253,7 +253,7 @@ func ProvideCompositeValidator(
 }
 
 // ProvideDelegationValidator wires the inbound delegated-token verifier.
-// Plan §5.4: this binary serves both /v1/mcp (audience tokevo-mcp) and
+// This binary serves both /v1/mcp (audience tokevo-mcp) and
 // the LLM-API surface (audience tokevo-llm-api — chat/responses/messages
 // + the task-agent callback). Tokens minted by any in-binary outbound
 // path (responsehandler, taskagenthandler, the connector MCP forwarder)

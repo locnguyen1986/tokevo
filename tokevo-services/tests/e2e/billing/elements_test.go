@@ -36,7 +36,7 @@ type paymentMethod struct {
 	PaymentMethodID string `json:"payment_method_id"`
 	// Provider and ProviderPaymentMethodID are the multi-provider fields (MP-2);
 	// StripePaymentMethodID is the historical alias kept until the contract
-	// release (plan §7).
+	// release.
 	Provider                string `json:"provider"`
 	ProviderPaymentMethodID string `json:"provider_payment_method_id"`
 	StripePaymentMethodID   string `json:"stripe_payment_method_id"`

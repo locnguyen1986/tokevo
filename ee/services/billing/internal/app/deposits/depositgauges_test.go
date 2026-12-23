@@ -8,7 +8,7 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// TestTheDepositAggregateSeesWhatThePageCannot is the SQL half of plan §5 E5.
+// TestTheDepositAggregateSeesWhatThePageCannot is the SQL half of the age gauge.
 //
 // The unit test next door proves the scanner publishes from the aggregate; this
 // one proves the aggregate answers the question. It is DB-backed because the

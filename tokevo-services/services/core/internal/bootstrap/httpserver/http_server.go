@@ -33,7 +33,7 @@ import (
 )
 
 // placeholder handlers — replaced at boot by the runtime via
-// SetLivenessHandler / SetReadinessHandler. Plan §7 / Phase 4.2.
+// SetLivenessHandler / SetReadinessHandler.
 var (
 	placeholderHealthOK = func() *http.HandlerFunc {
 		h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -52,13 +52,13 @@ var (
 )
 
 // HTTPServer holds the two gin engines that compose the split-ready
-// monolith. Plan §6.5: the public-facing gateway engine handles every
+// monolith. The public-facing gateway engine handles every
 // inbound request, runs the auth chain, and either serves the route
 // itself (gateway-owned: /auth/*, /healthz, /api/swagger/*, /v1/me/...)
 // or dispatches to the core engine via the injected Dispatcher. The
 // core engine has no external listener — its only inbound is the
 // gateway's gin.NoRoute fallback (in-process mode) or an HTTP request
-// from the gateway pod (HTTP mode, plan §4.3). RequireAuthorizedRequest
+// from the gateway pod (HTTP mode). RequireAuthorizedRequest
 // on the core engine refuses any request whose context lacks an
 // AuthorizedRequest, which is the only way a route can reach core
 // under correct gateway wiring.
@@ -83,13 +83,12 @@ type HTTPServer struct {
 	// (nil) means use the in-process proxy at Run() time (monolith
 	// behaviour). Callers building cmd/gateway can inject an
 	// HTTPDispatcher via SetDispatcher to swap the in-process hop for
-	// an HTTP call to tokevo-core. Plan §4.3 / §6.5.
+	// an HTTP call to tokevo-core.
 	dispatcher routing.Dispatcher
 
 	// liveness/readiness are atomic pointers swapped by the runtime at
 	// boot via SetLivenessHandler / SetReadinessHandler. The /healthz
-	// and /readyz routes deref the current pointer per request. Plan §7
-	// / Phase 4.2 — gateway and core wire mode-specific probes.
+	// and /readyz routes deref the current pointer per request; gateway and core wire mode-specific probes.
 	liveness  atomic.Pointer[http.HandlerFunc]
 	readiness atomic.Pointer[http.HandlerFunc]
 }
@@ -97,7 +96,6 @@ type HTTPServer struct {
 // SetLivenessHandler replaces the placeholder /healthz handler. The
 // runtime calls this once at boot with a mode-specific implementation
 // (gateway: never depends on peer; core: db-ping with 100ms deadline).
-// Plan §7 / Phase 4.2.
 func (s *HTTPServer) SetLivenessHandler(h http.HandlerFunc) {
 	if h == nil {
 		return
@@ -108,7 +106,6 @@ func (s *HTTPServer) SetLivenessHandler(h http.HandlerFunc) {
 // SetReadinessHandler replaces the placeholder /readyz handler.
 // Gateway: 503 when core's /healthz is unreachable (5s cache).
 // Core: 503 when db is unreachable or migrations are pending.
-// Plan §7 / Phase 4.2.
 func (s *HTTPServer) SetReadinessHandler(h http.HandlerFunc) {
 	if h == nil {
 		return
@@ -118,7 +115,7 @@ func (s *HTTPServer) SetReadinessHandler(h http.HandlerFunc) {
 
 // bindSwagger mounts the canonical swagger UI at /api/swagger/*any and
 // the legacy compatibility alias at /swagger/*any.
-// Plan §4.1 marks the swagger surface gateway-owned.
+// The design marks the swagger surface gateway-owned.
 func (s *HTTPServer) bindSwagger() {
 	reg := contract.NewRegistrar(s.gw, s.gw, contract.ServiceGateway, nil)
 	policy := contract.RoutePolicy{
@@ -207,7 +204,7 @@ func NewHttpServer(
 		log.Info().Str("auth_url", cfg.AuthServiceURL).
 			Msg("api-key validation: auth service canonical, local table fallback")
 	}
-	// Plan §4.1: extract inbound W3C traceparent/baggage from headers
+	// Extract inbound W3C traceparent/baggage from headers
 	// into the request context BEFORE any other middleware runs. The
 	// HTTPDispatcher's otelhttp.NewTransport reads from this same
 	// context on the outbound hop to keep the trace continuous across
@@ -234,7 +231,7 @@ func NewHttpServer(
 	server.gw.Use(middleware.LoggingMiddleware(infra.Logger))
 	server.gw.Use(middleware.CORSMiddlewareWithConfig(cfg.CORSExtraOrigins))
 
-	// Plan §5.3 / §11 step 21: strip auth-bearing client-supplied
+	// Strip auth-bearing client-supplied
 	// headers BEFORE any auth middleware runs. Removes the
 	// X-Tokevo-Authz-* family (gateway → core auth contract),
 	// X-Forwarded-{User,Email,Groups} (reverse-proxy spoofing),
@@ -247,15 +244,15 @@ func NewHttpServer(
 	// only path in to core is via the gateway's NoRoute fallback. The
 	// RequireAuthorizedRequest middleware turns any naked request into
 	// a 401 — defense-in-depth against a future operator who forgets to
-	// front core with the gateway. Plan §4.6.
+	// front core with the gateway.
 	server.core.Use(middleware.RequireAuthorizedRequest())
 
-	// Root health probes — gateway-owned per plan §4.1. Public, unauthed.
+	// Root health probes — gateway-owned. Public, unauthed.
 	//
 	// /healthz and /readyz start as placeholder handlers (always 200) and
 	// are SWAPPED at boot by the runtime via SetLivenessHandler /
 	// SetReadinessHandler so the gateway can wire core-reachability and
-	// core can wire DB-ping + migrations checks. Plan §7 / Phase 4.2.
+	// core can wire DB-ping + migrations checks.
 	healthReg := contract.NewRegistrar(server.gw, server.gw, contract.ServiceGateway, nil)
 	healthPolicy := contract.RoutePolicy{
 		AuthzKind:       contract.AuthzNone,
@@ -286,7 +283,7 @@ func NewHttpServer(
 		c.JSON(200, "ok")
 	})
 
-	// JWKS endpoint for downstream verifiers (plan §4.6). tokevo-core
+	// JWKS endpoint for downstream verifiers. tokevo-core
 	// reads this URL via TOKEVO_DELEGATION_JWKS_URL to resolve the
 	// public key of an inbound gateway-jwt. Public + unauthed; the
 	// document is non-sensitive by design (public keys only).
@@ -301,7 +298,7 @@ func NewHttpServer(
 // SetDispatcher overrides the default in-process fallback with a custom
 // Dispatcher (typically routing.HTTPDispatcher for cmd/gateway). Must
 // be called before Run(). Passing nil is a no-op; safe across the
-// monolith path where the runtime never calls it. Plan §4.3.
+// monolith path where the runtime never calls it.
 func (s *HTTPServer) SetDispatcher(d routing.Dispatcher) {
 	s.dispatcher = d
 }
@@ -314,7 +311,7 @@ func (s *HTTPServer) SetRouteSurface(surface string) {
 
 // MountCoreInboundMiddleware installs middleware as the FIRST handler
 // on the core gin engine. cmd/core uses this to mount AcceptGatewayJWT
-// — plan §4.6 makes it the only auth code that runs core-side. Safe
+// — the design makes it the only auth code that runs core-side. Safe
 // to call multiple times: each call prepends to the chain (later calls
 // run first).
 //
@@ -379,7 +376,7 @@ func (httpServer *HTTPServer) Run(ctx context.Context) error {
 	//   - HTTPDispatcher → reverse-proxy to tokevo-core over HTTP
 	//     (cmd/gateway when SetDispatcher was called at boot)
 	//
-	// Plan §6.5 acceptance: removing the in-process dispatcher and
+	// Removing the in-process dispatcher and
 	// replacing it with an HTTP client must not touch any code outside
 	// cmd/server/ and internal/gateway/routing/ — this is the wiring
 	// point that delivers on that promise.
@@ -438,7 +435,7 @@ func (httpServer *HTTPServer) mountRoutes() {
 		middleware.AuthMiddleware(httpServer.infra.CompositeValidator, httpServer.apiKeyService, httpServer.infra.Logger, httpServer.config.JWTIssuer),
 		// Populate contract.AuthorizedRequest from the resolved
 		// domain.Principal so handlers can read ar.Principal.Type
-		// instead of legacy X-Auth-Method headers (plan §5.6 / §6.4).
+		// instead of legacy X-Auth-Method headers.
 		middleware.PopulateAuthorizedRequest(),
 	)
 

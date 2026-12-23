@@ -120,12 +120,12 @@ var RepositoryProvider = wire.NewSet(
 	wire.Bind(new(billingattempt.Repository), new(*billingattemptrepo.PostgresRepository)),
 	wire.Bind(new(billingattempt.ProviderRepository), new(*billingattemptrepo.PostgresRepository)),
 	// A THIRD port on the same implementation (C1): the per-subject exposure caps
-	// of plan §4.3 are a query over the attempt rows rather than a counter, because
+	// are a query over the attempt rows rather than a counter, because
 	// a counter forgets every hold it was holding when the process died — and the
 	// reaper exists precisely because those holds outlive the process.
 	wire.Bind(new(billingadmission.ExposureReader), new(*billingattemptrepo.PostgresRepository)),
 
-	// The generation READ (C3a, plan §4.6). A separate, read-only port on its own
+	// The generation READ (C3a). A separate, read-only port on its own
 	// implementation rather than a method on billingattempt.Repository: that
 	// interface is money-critical and every method added to it is a method a mock
 	// has to implement correctly, whereas this one can only ever answer questions.

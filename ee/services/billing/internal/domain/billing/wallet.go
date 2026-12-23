@@ -8,7 +8,7 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// ActivationState is the plan §4.8 per-org activation state machine. Billing is
+// ActivationState is the per-org activation state machine. Billing is
 // authoritative; core caches with versioned pushes and a `valid_until` on every
 // entry.
 type ActivationState string

@@ -208,7 +208,7 @@ func upstreamModelOf(adm Admission) string {
 // IT LIVES HERE RATHER THAN IN THE THREE CALLERS, and that placement is the point.
 // Passthrough is a BRANCH inside the chat, messages and responses handlers, not a
 // route — so gating it at each call site would be three copies of one money
-// decision, and the copy that drifts is the one nobody notices. plan §10 lists it
+// decision, and the copy that drifts is the one nobody notices. The design lists it
 // as a producer in its own right for the same reason.
 //
 // A zero Admission (nil Gate) is the pre-billing behaviour: forward, and record

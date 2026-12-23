@@ -1,7 +1,6 @@
 package ledger
 
-// The deterministic wallet -> provider customer binding (plan §5 row B3,
-// multi-provider-billing.md §5.5 / MP-2 / MP-10).
+// The deterministic wallet -> provider customer binding (MP-2, MP-10).
 //
 // One customer PER PROVIDER, in `wallet_provider_customers`.
 // `wallets.stripe_customer_id` is the Stripe mirror column an old replica still
@@ -26,14 +25,14 @@ import (
 // EnsureProviderCustomer binds a provider customer to a wallet, exactly once
 // per provider.
 //
-// This is the "serialized per-wallet customer creation" of plan §5 B3. The
+// This is the "serialized per-wallet customer creation". The
 // serialization is a per-(wallet, provider) ADVISORY lock, not the wallet row
 // lock, and the distinction is deliberate: this call makes an outbound HTTP
 // request while it holds the lock, and holding a `FOR UPDATE` row lock across a
 // network round trip would block every money operation on that wallet —
 // including a settlement — for as long as the provider takes to answer.
 //
-// The recovery rule (plan §5.5) is explicit because a second provider's
+// The recovery rule is explicit because a second provider's
 // idempotency retention is undocumented:
 //
 //  1. the row is written `creating` WITH the request body and the key BEFORE the

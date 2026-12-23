@@ -47,7 +47,7 @@ type ClientConfig struct {
 	TokenScope string
 
 	// Timeout bounds one call. It is on the request path, so it is also the worst
-	// case this adds to admission latency (plan §4.3: one billing RTT).
+	// case this adds to admission latency (one billing RTT).
 	Timeout time.Duration
 }
 

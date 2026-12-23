@@ -139,7 +139,7 @@ func NewHTTPDispatcher(opts HTTPDispatcherOptions) (*HTTPDispatcher, error) {
 	}
 	d.proxy = &httputil.ReverseProxy{
 		Transport:     transport,
-		FlushInterval: -1,         // immediate per-write flush for SSE (plan §4.4)
+		FlushInterval: -1,         // immediate per-write flush for SSE
 		Director:      d.director, //nolint:staticcheck // SA1019: Rewrite changes the hop-by-hop/X-Forwarded handling of the frozen proxy path; migrate deliberately
 		ErrorHandler:  d.errorHandler,
 	}
@@ -281,7 +281,7 @@ func (d *HTTPDispatcher) errorHandler(w http.ResponseWriter, r *http.Request, er
 // context. Mirrors contract.AuthorizedRequestFromContext but lives in
 // the routing package so the dispatcher does not need a *gin.Context —
 // the reverse-proxy Director sits below gin and only sees raw
-// *http.Request. Plan §4.3.
+// *http.Request.
 func authorizedRequestFromRequest(r *http.Request) (contract.AuthorizedRequest, bool) {
 	if r == nil {
 		return contract.AuthorizedRequest{}, false

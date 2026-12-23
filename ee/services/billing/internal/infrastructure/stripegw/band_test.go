@@ -10,7 +10,7 @@ import (
 // durationSeconds keeps the TTL table below readable as plain seconds.
 func durationSeconds(s int) time.Duration { return time.Duration(s) * time.Second }
 
-// TestBandMismatchRefusesBoot is plan §5 B3's boot-check gate.
+// TestBandMismatchRefusesBoot is the boot-check gate.
 //
 // Both directions are fatal, and the test asserts the MESSAGE names the
 // consequence rather than merely saying "mismatch": an operator woken by this

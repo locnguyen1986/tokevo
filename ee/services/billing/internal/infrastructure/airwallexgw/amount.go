@@ -7,7 +7,7 @@ import (
 	"tokevo/billing/internal/domain/money"
 )
 
-// The ONLY place decimals appear (plan §5.4, MP-9). Airwallex speaks decimal
+// The ONLY place decimals appear (MP-9). Airwallex speaks decimal
 // major units ("$9.99 is represented as 9.99"); the domain speaks integer minor
 // units. Out: integer division and formatting. In: json.Number → money.Parse
 // (exact-or-error) → money.ToMinorExact (refuses fractions of a minor unit).

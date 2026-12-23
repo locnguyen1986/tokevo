@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Verifies that the frozen-API surfaces — /v1/chat/completions,
 # /v1/messages/*, /v1/responses — register through contract.Registrar
-# with Frozen: true in their RoutePolicy literal. Plan §3.
+# with Frozen: true in their RoutePolicy literal.
 #
 # If contract.RoutePolicy ever loses its Frozen field, this script
 # downgrades to a soft warning so we notice in CI without blocking.
@@ -12,7 +12,7 @@ name="verify-frozen-api-handlers"
 # Pre-flight: does the Frozen field exist in RoutePolicy at all?
 if ! grep -q 'Frozen\s*bool' services/contract/registry.go 2>/dev/null \
   && ! grep -q 'Frozen\s*bool' services/contract/*.go 2>/dev/null; then
-  echo "⚠ ${name}: contract.RoutePolicy.Frozen field not present — soft warning only (plan §3 expects this field)"
+  echo "⚠ ${name}: contract.RoutePolicy.Frozen field not present — soft warning only (the design expects this field)"
   echo "✓ ${name} clean"
   exit 0
 fi

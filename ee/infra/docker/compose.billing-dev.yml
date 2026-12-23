@@ -14,7 +14,7 @@
 #     TOKEVO_BILLING_STRIPE_BASE_URL — the one variable stripegw refuses on the
 #     live band, so this file cannot be turned on in production by accident.
 #   * a `fakeairwallex` service (ee/devtools/fakeairwallex) does the same for
-#     the SECOND payment provider (multi-provider plan §9 row 5): billing gets a
+#     the SECOND payment provider: billing gets a
 #     demo-environment credential pointed at it through
 #     TOKEVO_BILLING_AIRWALLEX_BASE_URL (refused on the live band too), so the
 #     provider matrix — Stripe AND Airwallex purchases, cards, disputes,

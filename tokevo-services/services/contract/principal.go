@@ -186,7 +186,7 @@ type ScopeRef struct {
 
 // AuthorizedRequest is everything a core handler legitimately needs from
 // the gateway. The handler must read it via AuthorizedRequestFromContext
-// rather than dipping into raw headers (plan §6.4).
+// rather than dipping into raw headers.
 type AuthorizedRequest struct {
 	Principal       Principal
 	Scope           ScopeRef
@@ -196,7 +196,7 @@ type AuthorizedRequest struct {
 	TraceID         string
 
 	// DelegatedToken is non-empty only for the narrow paths described in
-	// plan §5.4 (MCP connector outbound, /v1/responses tool calls).
+	// ADR-0002 (MCP connector outbound, /v1/responses tool calls).
 	DelegatedToken string
 }
 
@@ -211,7 +211,7 @@ const authorizedRequestKey = "tokevo.contract.authorized_request"
 // engine.HandleContext (which routing.InProcessProxy calls to dispatch
 // a gateway-unmatched request into the core engine's route tree). The
 // request-context copy survives that reset, so AuthorizedRequest stays
-// readable on the core side of the in-process hop. Plan §6.5 acceptance
+// readable on the core side of the in-process hop.
 // hinges on this: removing the in-process dispatcher and replacing it
 // with an HTTP client must not change handler-visible behavior.
 type authorizedRequestRequestKeyType struct{}
@@ -268,7 +268,7 @@ func ContextWithAuthorizedRequest(ctx context.Context, ar AuthorizedRequest) con
 
 // AuthorizedRequestFromRequestContext is the gin-agnostic accessor used
 // by the gateway HTTP dispatcher (which sits below gin and only sees an
-// *http.Request). Plan §4.3: when the gateway proxies a request to
+// *http.Request). When the gateway proxies a request to
 // core, the AR set by the gateway-side auth middleware must travel via
 // the request-context key, since gin's c.Keys never reaches the
 // reverse-proxy Director.

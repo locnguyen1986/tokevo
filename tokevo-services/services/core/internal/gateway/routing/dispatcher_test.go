@@ -15,7 +15,7 @@ import (
 // This is the runtime guarantee that lets cmd/server/main.go register
 // gateway routes on one engine, core routes on another, and connect
 // them without a TCP loopback today (and with one tomorrow when the
-// binary splits — plan §11 reversibility).
+// binary splits).
 func TestInProcessProxy_DispatchesUnmatchedRoutesToCore(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

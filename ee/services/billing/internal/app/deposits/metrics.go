@@ -15,7 +15,7 @@ import (
 	"tokevo/contract/serviceruntime"
 )
 
-// Metrics are the counters and gauges plan §5 B3 asks for ("age-based alerts
+// Metrics are the counters and gauges the design asks for ("age-based alerts
 // (log + metric)").
 //
 // They are struct fields rather than package-level `promauto` variables so a
@@ -41,7 +41,7 @@ type Metrics struct {
 	// deposit is not — so the age travels beside it.
 	//
 	// BOTH come from a dedicated aggregate query and never from the sweep's page
-	// (plan §5 E5). Computed from the page they were worst exactly when they
+	//. Computed from the page they were worst exactly when they
 	// mattered: the page is LIMITed and ordered by backoff deadline, the oldest
 	// deposit has failed the most times and therefore has the largest deadline,
 	// so a backlog pushed the oldest rows off the page and the age gauge reported
@@ -50,7 +50,7 @@ type Metrics struct {
 	NonterminalDeposits         prometheus.Gauge
 	OldestNonterminalAgeSeconds prometheus.Gauge
 	// ParkedDeposits and OldestParkedAgeSeconds are the same pair for the deposits
-	// the machine has GIVEN UP on (plan §5 E5).
+	// the machine has GIVEN UP on.
 	//
 	// Parking takes a deposit out of every automatic sweep, which is correct — an
 	// alert that fires every fifteen minutes about a condition only a human can
@@ -72,7 +72,7 @@ type Metrics struct {
 	// to a healthy one in every other metric.
 	ReconcileSweeps *prometheus.CounterVec
 	// JobPanics counts background cycles that PANICKED and were recovered, by
-	// job (plan §5 E3).
+	// job.
 	//
 	// It is the observable half of [Worker.runCycle]'s recover. Without it the
 	// choice was between a panic that kills the whole billing process — the
@@ -82,7 +82,7 @@ type Metrics struct {
 	// rate threshold.
 	JobPanics *prometheus.CounterVec
 	// JobLastSuccess is when each background job last completed a clean pass, as
-	// a unix timestamp (plan §5 E4).
+	// a unix timestamp.
 	//
 	// It is the one signal that survives every failure path in the sweep: every
 	// other deposit signal is a GAUGE, and a gauge that is not written keeps its

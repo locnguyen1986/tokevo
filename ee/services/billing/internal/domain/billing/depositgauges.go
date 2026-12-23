@@ -5,8 +5,7 @@ import (
 	"time"
 )
 
-// DepositGaugeReader answers the deposit sweep's alert signals as AGGREGATES
-// (plan §5 E5).
+// DepositGaugeReader answers the deposit sweep's alert signals as AGGREGATES.
 //
 // It is a port of its own, separate from [DepositStore], for the reason
 // [DisputeStore] and [RefundStore] are separate: the sweep's fakes implement the

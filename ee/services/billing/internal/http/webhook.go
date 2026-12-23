@@ -21,7 +21,7 @@ const MaxWebhookBody = 1 << 20
 // WebhookAPI is POST /v1/billing/webhooks/<provider>, one instance per
 // configured adapter with a webhook secret.
 //
-// It lives OUTSIDE the identity group (plan §4.1) because a payment provider has
+// It lives OUTSIDE the identity group because a payment provider has
 // no Tokevo credential and never will. The authenticator is the adapter's
 // signature check ([billing.PaymentProvider.VerifyWebhook]), and everything
 // below depends on doing things in the right order.
@@ -94,7 +94,7 @@ func (a *WebhookAPI) PostWebhook(c *gin.Context) {
 	if err != nil {
 		// Terse on purpose: the verification failure reason is never echoed, so a
 		// prober learns nothing about the secret or the tolerance window. An
-		// adapter's band refusal on the payload's own metadata (plan §5.3) lands
+		// adapter's band refusal on the payload's own metadata lands
 		// here too, as the same 400.
 		log.Warn().Err(err).Str("provider", string(a.Provider.Name())).
 			Msg("[billing/webhook] signature verification failed")

@@ -25,7 +25,7 @@ type Forwarder struct {
 }
 
 // NewForwarder builds a Forwarder around the given Minter and applies
-// the default audience+purpose allowlist that mirrors plan §5.4.
+// the default audience+purpose allowlist.
 //
 // Production deployments may extend the allowlist by calling Allow
 // before serving traffic; once the gateway is running the lists are

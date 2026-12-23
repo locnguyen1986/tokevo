@@ -372,7 +372,7 @@ func (a *API) PostLateEvidence(c *gin.Context) {
 
 // GetCredits is GET /v1/billing/credits — the gateway-facing parity surface.
 //
-// It answers the plan §4.6 field list, with `available` COMPUTED (LG-4) rather
+// It answers the field list, with `available` COMPUTED (LG-4) rather
 // than read from a column. The wallet is resolved from the delegation JWT's
 // identity, never from a caller-supplied org: PB-5 rejects request-time org
 // selection outright, because a caller-selectable payer is spoofable and is not
@@ -443,12 +443,12 @@ func (a *API) GetCredits(c *gin.Context) {
 // GetSubjectStatus is GET /internal/v1/subjects/{billingSubjectId}/status.
 //
 // It is the CORE-facing pre-flight read, and it answers three facts in one round
-// trip because plan §4.3 budgets core's admission pre-flight at exactly one
-// billing RTT: the plan §4.8 activation entry with its authority-issued
+// trip because the design budgets core's admission pre-flight at exactly one
+// billing RTT: the activation entry with its authority-issued
 // `valid_until` and epoch, the ADR-0001 §10 status lease that lets a free model
 // be admitted as FREE_STATUS_APPROVED instead of refused 503 (AT-5), and the
 // balance projection that turns a free-model refusal under debt into the 402 the
-// plan §4.7 debt row requires.
+// debt row requires.
 //
 // It is a READ. It provisions nothing: an unprovisioned subject is 503, not a
 // wallet created as a side effect of somebody asking about it — provisioning on

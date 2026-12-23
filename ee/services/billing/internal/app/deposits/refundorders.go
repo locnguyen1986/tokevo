@@ -15,7 +15,7 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// Our own refunds (plan §5 row B4b): full-only, unused, admin-triggered, 24h.
+// Our own refunds: full-only, unused, admin-triggered, 24h.
 //
 // # The shape, and why it is a saga rather than a call
 //
@@ -111,7 +111,7 @@ type RefundOutcome struct {
 	Settled bool
 }
 
-// RefundDeposit is the audited admin refund (plan §5 row B4b, the ops verb).
+// RefundDeposit is the audited admin refund (the ops verb).
 //
 // It reserves, requests and settles in one request when the provider answers
 // immediately, which is the ordinary card case. Everything else — a `pending`

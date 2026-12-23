@@ -1,4 +1,4 @@
-// Package creditgate_test drives the plan §4.7 truth table end to end, through a
+// Package creditgate_test drives the truth table end to end, through a
 // real gin engine, the real admission coordinator, the real HTTP clients, and a
 // fake billing service that speaks the billing service's own wire shapes.
 //
@@ -613,8 +613,8 @@ type rig struct {
 // enforcing deployment.
 type rigOpts struct {
 	// Unbound strips the signed `tokevo.billing.subject_id` claim from the
-	// principal while LEAVING THE NUMERIC ORGANIZATION ID IN PLACE — the plan §4.7
-	// / PB-3 unbound-principal row, in the exact shape auth emits it (an empty
+	// principal while LEAVING THE NUMERIC ORGANIZATION ID IN PLACE — the
+	// PB-3 unbound-principal row, in the exact shape auth emits it (an empty
 	// subject, never an empty org id, once the active membership is gone).
 	//
 	// It used to make the org-id -> subject RESOLVER report unbound instead. That

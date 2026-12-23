@@ -27,7 +27,7 @@ import (
 //
 // The package never imports Redis from `services/pkg/authz/delegation`
 // — verifiers receive a `RevocationChecker` interface and don't care
-// about the storage. Plan §5.4 calls out this split explicitly.
+// about the storage. The design calls out this split explicitly.
 type RedisRevocation struct {
 	client *redis.Client
 	prefix string
@@ -45,7 +45,7 @@ func NewRedisRevocation(client *redis.Client, prefix string) *RedisRevocation {
 
 // IsRevoked reports whether the given jti has been revoked.
 // Errors are wrapped — callers (verifiers) treat any error as
-// unavailable and fail closed (plan §5.4).
+// unavailable and fail closed.
 func (r *RedisRevocation) IsRevoked(jti string) (bool, error) {
 	if jti == "" {
 		return false, errors.New("delegation.RedisRevocation: empty jti")

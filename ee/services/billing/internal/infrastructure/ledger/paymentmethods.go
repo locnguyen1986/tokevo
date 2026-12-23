@@ -559,7 +559,7 @@ func (s *Store) ReconcilePaymentMethods(ctx context.Context, subjectID string, p
 				c.Provider = provider
 			}
 			if c.Provider != provider {
-				// One provider's list reconciles ONE provider's cards (plan §5.8).
+				// One provider's list reconciles ONE provider's cards.
 				return billing.ErrInvalidRequest("card " + c.ID + " belongs to provider " + string(c.Provider) +
 					" and was offered to a " + string(provider) + " reconciliation")
 			}

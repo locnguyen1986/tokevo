@@ -32,15 +32,15 @@ import (
 // exists on both branches with zero HTTP surface.
 //
 // Core needs three facts before it may admit, and it needs them in ONE round trip
-// because plan §4.3 budgets exactly one billing RTT for the pre-flight:
+// because the design budgets exactly one billing RTT for the pre-flight:
 //
 //  1. the subject's ACTIVATION state, with the authority-issued `valid_until` and
-//     the epoch of plan §4.8/r4-1 — without which a partitioned replica keeps
+//     the activation epoch — without which a partitioned replica keeps
 //     treating stale SHADOW as authoritative after a cutover;
 //  2. an ADR-0001 §10 STATUS LEASE, so a free model can be admitted as
 //     FREE_STATUS_APPROVED rather than refused 503 (AT-5);
 //  3. the balance projection, so the refusal for a free model under debt can be
-//     the 402 the plan §4.7 debt row requires rather than an opaque 503.
+//     the 402 the debt row requires rather than an opaque 503.
 //
 // So the minimal internal contract is DEFINED HERE and implemented against, and
 // it is a required tiny billing-side addition for the stack:

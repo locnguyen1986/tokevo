@@ -5,7 +5,7 @@ package contract
 // GeneratedRoutePolicies returns the manifest entries captured at
 // init-time by Registrar.Register.
 //
-// TODO(plan §7.4): the codegen is a stub during the URL-pattern
+// TODO: the codegen is a stub during the URL-pattern
 // migration — it always returns nil. Boot code MUST NOT rely on this
 // for invariant checks until cmd/routemanifest is taught to populate
 // it from the call sites. Today's invariants run against the in-memory

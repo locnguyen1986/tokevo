@@ -157,7 +157,7 @@ func ProvideSettlementFinalizer(
 	return billingsettle.NewFinalizer(settler, attempts, providers, evidence, clock, cfg, log)
 }
 
-// ProvideSettlementReconciler builds the plan §4.4 checker.
+// ProvideSettlementReconciler builds the checker.
 func ProvideSettlementReconciler(
 	repo billingsettle.ReconcileRepository,
 	clock billingsettle.Clock,

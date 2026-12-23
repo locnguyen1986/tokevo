@@ -10,7 +10,7 @@ import (
 // auth chain stashes the ensured application user. Lives in contract
 // (not internal/gateway/auth/) because core handlers need to read the
 // user without depending on the gateway tree — depguard forbids
-// internal/core → internal/gateway imports (plan §6.2).
+// internal/core → internal/gateway imports.
 const AppUserContextKey = "app_user"
 
 // AppUser carries the fields of the application user that cross the
@@ -42,7 +42,7 @@ type AppUser struct {
 // user was resolved — public routes and pre-auth middleware reach
 // handlers without a user.
 //
-// Plan §6.4 / step 0.3: core handlers read user state through this
+// Core handlers read user state through this
 // contract function (or through AuthorizedRequest, which carries the
 // numeric Principal.ID once PopulateAuthorizedRequest runs). Direct
 // access to gateway/auth's GetUserFromContext is forbidden by
@@ -75,8 +75,8 @@ func SetAppUser(c *gin.Context, usr *AppUser) {
 //
 // Once the binary splits, gateway runs RequireAuth at the gateway
 // engine's protected group and core routes drop this field entirely —
-// they trust the gateway-issued JWT (AcceptGatewayJWT middleware,
-// plan §4.6) and read user state via AppUserFromContext.
+// they trust the gateway-issued JWT (AcceptGatewayJWT middleware)
+// and read user state via AppUserFromContext.
 type AuthGate interface {
 	RequireAuth() gin.HandlerFunc
 	// WithAppUserAuthChain prepends the app-user-resolution middleware

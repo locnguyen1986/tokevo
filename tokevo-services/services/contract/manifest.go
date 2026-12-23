@@ -17,7 +17,7 @@ const (
 // AuthorizationKind enumerates how the gateway authorizes the route.
 // Standard kinds (terminated by gateway middleware in steady state) and
 // nonstandard kinds (currently authorized inside core handlers, slated
-// to migrate per plan §5.5) live in the same enum so the manifest can
+// to migrate) live in the same enum so the manifest can
 // disclose both today's enforcement and the migration target.
 type AuthorizationKind string
 
@@ -64,7 +64,7 @@ const (
 
 	// ScopeFromBody: ScopeParam names a JSON field on the request body.
 	// Gateway middleware MUST buffer-and-restore the body so the handler
-	// can re-read it (plan §7.2).
+	// can re-read it.
 	ScopeFromBody ScopeSource = "body"
 
 	// ScopeFromResource: ScopeParam holds a different entity's ID;
@@ -75,7 +75,7 @@ const (
 
 // RoutePolicy is the manifest entry attached to every registered route.
 // Authoring rule: literals MUST use named-field initialization (positional
-// init is rejected by the cmd/routemanifest AST lint per plan §7.3 inv.8).
+// init is rejected by the cmd/routemanifest AST lint).
 type RoutePolicy struct {
 	// Method and Path are filled in by Registrar.Register from the call
 	// site; authors leave them zero in the literal.

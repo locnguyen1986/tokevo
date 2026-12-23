@@ -12,7 +12,7 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// discoveringStripe is the harness's Stripe adapter with plan §5.7's listing
+// discoveringStripe is the harness's Stripe adapter with the listing
 // capability bolted on, so the discovery pass can be driven against real
 // deposits without an Airwallex stand-in. What it lists is whatever the test
 // hands it; the pass must treat that as an untrusted listing and settle every
@@ -50,7 +50,7 @@ func (d *discoveringStripe) set(items []billing.DiscoveredDispute, complete bool
 	d.items, d.complete, d.err = items, complete, err
 }
 
-// TestDisputeDiscoveryPassFollowsTheWindowRule pins plan §5.7 end to end: the
+// TestDisputeDiscoveryPassFollowsTheWindowRule pins the window rule end to end: the
 // first pass only plants the watermark; a complete window settles its items
 // (a dispute we never had a row for is opened through the ordinary settlement)
 // and advances the watermark once; an unattributable item is recorded as a

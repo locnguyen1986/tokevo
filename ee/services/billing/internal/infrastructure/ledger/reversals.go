@@ -47,7 +47,7 @@ func (s *Store) ApplyReversal(ctx context.Context, cmd billing.ReversalCommand) 
 // It is a method on txn rather than the body of [Store.ApplyReversal] so B4a's
 // dispute and external-refund settlements can run it INSIDE their own
 // transaction, alongside the dispute row and the deposit's reversal aggregates,
-// without a second implementation of the split. Plan §5 B4a says to use B2's
+// without a second implementation of the split. The design says to use B2's
 // existing typed operations rather than building new crediting paths, and two
 // debiting paths that "should" agree is how a wallet ends up with two answers for
 // one chargeback.
@@ -185,7 +185,7 @@ func (t *txn) applyReversal(ctx context.Context, cmd billing.ReversalCommand) (b
 	return res, nil
 }
 
-// freezeForReversal applies plan §4.7's freeze, for the reversals that call for
+// freezeForReversal applies the freeze, for the reversals that call for
 // one.
 //
 // A DISPUTE freezes: paid AND free traffic are blocked while money is actively in

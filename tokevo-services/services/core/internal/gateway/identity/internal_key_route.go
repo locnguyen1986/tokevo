@@ -19,7 +19,7 @@ func NewInternalKeyRoute(handler *Handler) *InternalKeyRoute {
 }
 
 // internalAPIKeysSunset is the RFC-1123 Sunset header for the deprecated
-// /v1/internal/api-keys path. ≥ 6 months out per plan §4.4.
+// /v1/internal/api-keys path. ≥ 6 months out.
 const internalAPIKeysSunset = "Tue, 10 Nov 2026 00:00:00 GMT" //nolint:gosec // G101: an HTTP date, not a credential
 
 // internalAPIKeysRedirect serves the legacy /v1/internal/api-keys path as
@@ -35,10 +35,10 @@ func internalAPIKeysRedirect(c *gin.Context) {
 // RegisterPublicRouter registers the internal API key endpoint at both
 // the new /v1/admin/internal-keys path and the deprecated
 // /v1/internal/api-keys path (the latter as a 308 redirect). The endpoint
-// uses its own Keycloak token validation today; plan §5.5 will hoist
+// uses its own Keycloak token validation today.5 will hoist
 // that into gateway middleware in Phase 2.
 //
-// Plan §4.1 marks this surface gateway-owned because it lives on the
+// The design marks this surface gateway-owned because it lives on the
 // auth/identity side of the fence.
 func (r *InternalKeyRoute) RegisterPublicRouter(router gin.IRouter) {
 	if r.handler == nil {

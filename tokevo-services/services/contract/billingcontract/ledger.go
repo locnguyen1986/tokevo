@@ -90,7 +90,7 @@ type Effect struct {
 // ValidateSign enforces the LG-7-adjacent shape rule: a deposit credit is
 // never negative, a spend capture is never positive, and no effect is ever a
 // zero-amount row (a zero effect is either a bug or a placeholder, and both
-// break the one-effect-per-economic-event reconciliation of plan §4.4).
+// break the one-effect-per-economic-event reconciliation).
 func (e Effect) ValidateSign() bool {
 	if e.Amount == 0 {
 		return false

@@ -9,7 +9,7 @@ import (
 )
 
 // Registrar is the only allowed entry point into gin's route registration
-// surface (plan §7.4). Every production route registration must go through
+// surface. Every production route registration must go through
 // it so the manifest stays the single source of truth.
 //
 // Today Register is a thin wrapper around gin's Handle. Tomorrow, when the

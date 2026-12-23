@@ -8,7 +8,7 @@ import (
 // The provider bridge.
 //
 // Stripe speaks integer minor units — cents for USD — and this service speaks
-// [Amount], an int64 at 1e-12. Plan §4.2 fixes where the two meet: "Stripe's
+// [Amount], an int64 at 1e-12. The design fixes where the two meet: "Stripe's
 // integer minor units are bridged exactly once, at the provider boundary". This
 // file is that boundary, and it is the ONLY place in the service that converts
 // between the two, so there is exactly one conversion to review and exactly one
@@ -154,7 +154,7 @@ func IsMinorAligned(a Amount, scale int) bool {
 }
 
 // RoundToMinor resolves a fractional Amount to integer minor units under an
-// explicit mode. It is the ONE rounding point plan §4.5 asks for.
+// explicit mode. It is the ONE rounding point the design asks for.
 //
 // Its only caller is the fee computation: `rate · C` is fractional in cents for
 // most C (5.5% of $14.55 is 80.025 cents), so a mode has to be chosen and it

@@ -459,7 +459,7 @@ func TestLateEvidenceCarriesOnlyTheAssertion(t *testing.T) {
 	}
 }
 
-// TestCreditsShapeIsTheParitySurface pins the plan §4.6 field list exactly, and
+// TestCreditsShapeIsTheParitySurface pins the field list exactly, and
 // pins that `available` is COMPUTED from the balance and the reservations rather
 // than read from a column.
 func TestCreditsShapeIsTheParitySurface(t *testing.T) {

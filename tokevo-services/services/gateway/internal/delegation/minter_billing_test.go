@@ -48,7 +48,7 @@ func baseBillingRequest() MintRequest {
 }
 
 // TestMintCarriesBillingSubjectAndClass is the A2b acceptance for the gate row
-// of plan §5: "JWT carries key id/org".
+// "JWT carries key id/org".
 func TestMintCarriesBillingSubjectAndClass(t *testing.T) {
 	m := billingTestMinter(t)
 	req := baseBillingRequest()

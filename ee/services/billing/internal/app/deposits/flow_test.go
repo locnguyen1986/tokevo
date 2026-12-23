@@ -13,8 +13,7 @@ import (
 	"tokevo/billing/internal/domain/money"
 )
 
-// TestCreditedExactlyOnceAcrossRedeliveryScannerAndCrash is plan §5 row B3's
-// headline gate: "credited exactly once across redelivery × scanner ×
+// TestCreditedExactlyOnceAcrossRedeliveryScannerAndCrash is the headline gate: "credited exactly once across redelivery × scanner ×
 // crash-between-claim-and-effect".
 //
 // It applies all three at once, in the order that is hardest to survive, and
@@ -108,7 +107,7 @@ WHERE provider_event_id = $1`, "evt_4", "forced for the replay test", h.now.Add(
 	}
 }
 
-// TestUnpaidSessionDoesNotCredit is plan §5 B3's "unpaid session no credit"
+// TestUnpaidSessionDoesNotCredit is the "unpaid session no credit"
 // gate.
 //
 // `checkout.session.completed` with `payment_status = unpaid` is a REAL state:
@@ -151,7 +150,7 @@ func TestUnpaidSessionDoesNotCredit(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// TestLateFailureCannotRegressSucceeded is plan §5 B3's "no status regression"
+// TestLateFailureCannotRegressSucceeded is the "no status regression"
 // gate.
 //
 // Provider events arrive out of order. A `payment_intent.payment_failed` for an
@@ -201,7 +200,7 @@ func TestLateFailureCannotRegressSucceeded(t *testing.T) {
 	}
 }
 
-// TestPurchaseIdempotency is plan §5 B3's "purchase idempotency (replay +
+// TestPurchaseIdempotency is the "purchase idempotency (replay +
 // amount-mismatch 409)" gate.
 func TestPurchaseIdempotency(t *testing.T) {
 	h := newHarness(t)
@@ -349,7 +348,7 @@ func TestPurchaseIdempotencyRecoversACrashedProviderCall(t *testing.T) {
 	}
 }
 
-// TestConcurrentFirstDepositsCreateOneStripeCustomer is plan §5 B3's
+// TestConcurrentFirstDepositsCreateOneStripeCustomer is the
 // "deterministic customer creation under concurrent first deposits (exactly one
 // Stripe customer call succeeds logically)" gate.
 //

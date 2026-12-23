@@ -29,7 +29,7 @@ type DepositStore interface {
 	// preferring the tier row for the subject's kind (`personal` or
 	// `organization`, P2) over the `any` fallback. A currency with no covering
 	// schedule is a REFUSAL, never a default: pricing a purchase against an
-	// invented schedule is exactly the silent fallback plan §5 forbids.
+	// invented schedule is exactly the silent fallback the design forbids.
 	ActiveFeeSchedule(ctx context.Context, currency string, at time.Time, isPersonal bool) (FeeSchedule, error)
 
 	// ── The purchase flow ────────────────────────────────────────────────────
@@ -40,9 +40,9 @@ type DepositStore interface {
 	//
 	// The binding's create is invoked ONLY while this call holds the wallet's
 	// customer lock and only when the wallet has no customer at that provider
-	// yet, which is what "serialized per-wallet customer creation" (plan §5 B3)
+	// yet, which is what "serialized per-wallet customer creation"
 	// means concretely. The request material is persisted BEFORE the call and
-	// the recovery rule of plan §5.5 applies (see [CustomerBinding]). It returns
+	// the recovery rule applies (see [CustomerBinding]). It returns
 	// the bound id and whether this call was the one that created it.
 	EnsureProviderCustomer(ctx context.Context, subjectID string, provider ProviderName,
 		bind CustomerBinding) (string, bool, error)
@@ -153,7 +153,7 @@ type DepositStore interface {
 }
 
 // CustomerBinding is what a provider customer create needs persisted and how it
-// is recovered (plan §5.5, MP-10).
+// is recovered (MP-10).
 //
 // The bind writes a `creating` row with the request, the key and `attempts = 0`
 // BEFORE the call, and `bound` with the id after it. An ambiguous result leaves
@@ -188,7 +188,7 @@ type CustomerBinding struct {
 }
 
 // CustomerBindAttempts is the bound on ambiguous customer creates before the
-// binding is parked (plan §5.5).
+// binding is parked.
 const CustomerBindAttempts = 3
 
 // ErrProviderCustomerParked is the 503 a purchase gets while a wallet's customer
@@ -278,7 +278,7 @@ type AdvanceDepositCommand struct {
 	FailureMessage string
 	// ClearPark lifts `parked_at` with the transition. Only two callers may set
 	// it, and both act on EVIDENCE: the operator's reconcile binding a verified
-	// candidate intent (plan §5.5 — binding is what lets the abandonment path
+	// candidate intent (binding is what lets the abandonment path
 	// cancel it and a later payment be credited), and a re-read that found the
 	// provider's own terminal verdict, after which there is nothing left for a
 	// human to decide. A settlement clears the park on its own.
@@ -289,7 +289,7 @@ type AdvanceDepositCommand struct {
 	// bound first must change NOTHING — not the status, not the park. Without it
 	// the coalesce keeps the first id while the rest of the update lands, and a
 	// refusal issued afterwards describes a change that already happened. Set by
-	// the operator's candidate-intent bind (plan §5.5).
+	// the operator's candidate-intent bind.
 	PaymentIDMustAgree bool
 	Now                time.Time
 }
@@ -331,7 +331,7 @@ type SettleDepositResult struct {
 // ProviderPaymentFacts is what a verified provider payment asserts.
 //
 // Every field is compared for EXACT equality against the deposit before any
-// credit (plan §5 B3: "verify authoritative paid status + exact
+// credit ("verify authoritative paid status + exact
 // amount/currency/livemode/deposit-id/org metadata"). It is a struct rather than
 // loose arguments so a new field cannot be added to the extractor and silently
 // left out of the comparison.
@@ -431,7 +431,7 @@ type OperatorReconcileCommand struct {
 	// including a wrong one, which is the case worth being able to look up.
 	CandidateSessionID string
 	// CandidatePaymentIntentID is the same for a provider with no session object
-	// (plan §5.5): the intent the operator found, recorded whether or not it
+	//: the intent the operator found, recorded whether or not it
 	// verified.
 	CandidatePaymentIntentID string
 	Now                      time.Time

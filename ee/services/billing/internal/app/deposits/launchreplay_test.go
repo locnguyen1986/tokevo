@@ -2,8 +2,8 @@ package deposits
 
 // In-package checks for two pure rules the DB-backed `deposits_test` suite can
 // only reach through a provider: the launch-shape rule the service applies
-// before a hosted payment is recorded (plan §5.2) and the replay rule for a
-// persisted customer request (plan §5.5, MP-10).
+// before a hosted payment is recorded and the replay rule for a
+// persisted customer request (MP-10).
 
 import (
 	"encoding/json"

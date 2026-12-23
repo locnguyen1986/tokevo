@@ -176,7 +176,7 @@ func Load() (*Config, error) {
 	case "ENFORCING", "ENFORCED", "PAUSED_CLOSED":
 		return nil, fmt.Errorf(
 			"TOKEVO_BILLING_MODE=%s is a per-organization activation state reached through the "+
-				"two-phase cutover (billing plan §4.8) and cannot be set process-wide; a blanket "+
+				"two-phase cutover and cannot be set process-wide; a blanket "+
 				"%s would enrol every org at once, including ones with no wallet. Set "+
 				"TOKEVO_BILLING_MODE=%s to act on the per-org states billing publishes",
 			cfg.BillingMode, cfg.BillingMode, BillingModeAuthority)

@@ -4,7 +4,7 @@
 // # SDK pin
 //
 // ONE major, pinned: `github.com/stripe/stripe-go/v84`. The donor carried v82
-// and v84 in one module and one binary (plan §2.1's "two SDK majors"), which
+// and v84 in one module and one binary (the "two SDK majors"), which
 // meant two incompatible client shapes, two sets of `stripe.String` helpers and
 // — the part that actually bit — two webhook verifiers with DIFFERENT default
 // behaviour on API-version skew. v84 is chosen over v82/v83 because it is the
@@ -129,7 +129,7 @@ func VerifyPublishableKeyBand(declared Band, key string) error {
 	return nil
 }
 
-// VerifyBandAgainstKey is the BOOT check of plan §5 B3.
+// VerifyBandAgainstKey is the BOOT check.
 //
 // The donor could only run this per-request (its key lived in an encrypted
 // document unreadable before the database was up), so a mismatched deployment
