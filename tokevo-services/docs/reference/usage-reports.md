@@ -126,4 +126,4 @@ The report carries no prompt or response content and no capture data.
   formula-injection guard, handler gating); gateway `TestUsageReportRoutesNeedOrgAdmin`.
 - Postgres: the `TestP5Report*` fixtures in `usagereportrepo` cover overlapping schedulers and notifiers, the lease fences,
   per-recipient retries, the attempt cap and error truncation. They are opt-in: set `TOKEVO_TEST_ALLOW_PIPELINE_FIXTURES=1`
-  and `TOKEVO_TEST_DATABASE_URL` to a disposable `tokevo_perf531_tests` or `perf_*` database.
+  and `TOKEVO_CORE_TEST_DB_DSN` to a disposable `tokevo_perf531_tests` or `perf_*` database.
