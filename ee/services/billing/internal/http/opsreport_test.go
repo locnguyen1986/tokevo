@@ -65,7 +65,7 @@ func acmeWallet() billing.OpsWalletRow {
 		ReservedAuthorizations: "3.500000000000", ReservedRefunds: "0.000000000000",
 		PurchasedPrincipal: "20.000000000000", LifetimeSettledSpend: "0.000000000000",
 		AutoTopupEnabled: false, AutoTopupThreshold: "15.000000000000", AutoTopupAmount: "10.000000000000",
-		StripeCustomerID: "cus_VCNjEJMUN9AIUd", CreatedAt: reportNow, UpdatedAt: reportNow,
+		CreatedAt: reportNow, UpdatedAt: reportNow,
 	}
 }
 

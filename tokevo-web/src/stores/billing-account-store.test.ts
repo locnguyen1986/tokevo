@@ -36,7 +36,6 @@ const card = (over: Partial<BillingPaymentMethod> = {}): BillingPaymentMethod =>
   payment_method_id: "bpm_1",
   provider: "stripe",
   provider_payment_method_id: "pm_1",
-  stripe_payment_method_id: "pm_1",
   brand: "visa",
   last4: "4242",
   exp_month: 12,
@@ -270,11 +269,7 @@ describe("auto top-up", () => {
   });
 });
 
-
 describe("awaitCard is provider-qualified", () => {
-  const legacyOnly = (over: Partial<BillingPaymentMethod> = {}): BillingPaymentMethod =>
-    ({ ...card(), provider: undefined as unknown as BillingPaymentMethod["provider"], provider_payment_method_id: "", ...over });
-
   it("matches a card by (provider, handle) and never across providers", async () => {
     actAs(ORG_A);
     listPaymentMethods.mockResolvedValue([
@@ -285,17 +280,5 @@ describe("awaitCard is provider-qualified", () => {
     expect(awx?.payment_method_id).toBe("bpm_awx");
     const stripe = await useBillingAccountStore.getState().awaitCard(ORG_A, "stripe", "handle_1");
     expect(stripe?.payment_method_id).toBe("bpm_stripe");
-  });
-
-  it("reads a providerless legacy row through the Stripe alias only, never its generic handle", async () => {
-    actAs(ORG_A);
-    // A providerless row whose GENERIC handle collides with an Airwallex consent id
-    // must not be taken for the Airwallex card — it has no provenance at all.
-    listPaymentMethods.mockResolvedValue([
-      legacyOnly({ payment_method_id: "bpm_legacy", provider_payment_method_id: "cst_1", stripe_payment_method_id: "pm_legacy" }),
-    ]);
-    const store = useBillingAccountStore.getState();
-    await expect(Promise.race([store.awaitCard(ORG_A, "airwallex", "cst_1"), new Promise((r) => setTimeout(() => r("timeout"), 50))])).resolves.toBe("timeout");
-    expect((await store.awaitCard(ORG_A, "stripe", "pm_legacy"))?.payment_method_id).toBe("bpm_legacy");
   });
 });

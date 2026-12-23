@@ -16,7 +16,6 @@ const sampleCard = {
   payment_method_id: "card-sample",
   provider: "stripe",
   provider_payment_method_id: "pm_sample",
-  stripe_payment_method_id: "pm_sample",
   brand: "visa",
   last4: "4242",
   exp_month: 12,

@@ -346,11 +346,8 @@ type opsDisputeResponse struct {
 	State             string `json:"state"`
 	ProviderStatus    string `json:"provider_status"`
 	Reason            string `json:"reason,omitempty"`
-	// ChargeID is duplicated under the historical `stripe_charge_id` key until
-	// the contract release.
-	ChargeID         string `json:"stripe_charge_id"`
-	ProviderChargeID string `json:"provider_charge_id"`
-	Livemode         bool   `json:"livemode"`
+	ProviderChargeID  string `json:"provider_charge_id"`
+	Livemode          bool   `json:"livemode"`
 	// Amount is what the provider withdrew (principal plus our fee); Debited is
 	// what the wallet was actually charged; PlatformLoss is the difference. They
 	// are three columns rather than one because they are three different meanings
@@ -386,7 +383,6 @@ func opsDisputeToDTO(l billing.DisputeListing, now time.Time) opsDisputeResponse
 		State:             string(d.State),
 		ProviderStatus:    d.ProviderStatus,
 		Reason:            d.Reason,
-		ChargeID:          d.ChargeID,
 		ProviderChargeID:  d.ChargeID,
 		Livemode:          d.Livemode,
 		Amount:            d.Amount.String(),
