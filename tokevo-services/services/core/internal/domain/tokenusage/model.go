@@ -6,6 +6,9 @@ import (
 	"github.com/lib/pq"
 	"github.com/rs/zerolog/log"
 	"github.com/shopspring/decimal"
+
+	domainmodel "tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/price"
 )
 
 // TokenUsage represents a single token usage record
@@ -495,8 +498,8 @@ func (unpricedLookup) Lookup(string) (ModelPrice, bool) { return ModelPrice{}, f
 // catalog at startup.
 var defaultLookup PriceLookup = unpricedLookup{}
 
-// SetDefaultPriceLookup overrides the package-level price source used by
-// CalculateCost and NewCostCalculator(). Call this once at application
+// SetDefaultPriceLookup overrides the package-level price source of the
+// estimates. Call this once at application
 // bootstrap to point pricing at the admin-editable DB-backed source. nil
 // restores the lookup that prices nothing.
 func SetDefaultPriceLookup(l PriceLookup) {
@@ -511,180 +514,89 @@ func SetDefaultPriceLookup(l PriceLookup) {
 // and the backfill command).
 func DefaultPriceLookup() PriceLookup { return defaultLookup }
 
-// CostCalculator handles cost calculation for token usage.
-type CostCalculator struct {
-	lookup PriceLookup
-}
-
-// NewCostCalculator creates a CostCalculator using the package-level default
-// PriceLookup (the DB catalog after SetDefaultPriceLookup; nothing before it).
-func NewCostCalculator() *CostCalculator {
-	return &CostCalculator{lookup: defaultLookup}
-}
-
-// NewCostCalculatorWith returns a calculator that uses the provided lookup.
-// Intended for tests and the offline backfill cmd, which want deterministic
-// pricing independent of the global default. nil prices nothing.
-func NewCostCalculatorWith(lookup PriceLookup) *CostCalculator {
-	if lookup == nil {
-		lookup = unpricedLookup{}
-	}
-	return &CostCalculator{lookup: lookup}
-}
-
-// fallbackPrice is the conservative $3/$6 per 1M rate used when a model is
-// missing from every configured source. Surfaced as a var so tests can pin it.
-var fallbackPrice = ModelPrice{
+// FallbackPrice is the conservative $3/$6 per 1M rate an estimate uses for a
+// model the catalog does not price. Billing refuses to charge at it.
+var FallbackPrice = ModelPrice{
 	PromptPrice:        decimal.NewFromFloat(0.000003),
 	CompletionPrice:    decimal.NewFromFloat(0.000006),
 	CacheCreationPrice: decimal.NewFromFloat(0.000003),
 	CacheReadPrice:     decimal.NewFromFloat(0.000003),
 }
 
-// Calculate estimates the cost for a given model and token counts.
-//
-// Cache-creation tokens are billed at the model's cache_creation rate (typically
-// 1.25× prompt for Anthropic). Cache-read tokens are billed at the cache_read
-// rate (typically 0.10× prompt for Anthropic). A model without cache lines carries
-// the prompt rate in both (see ModelPrice).
-func (c *CostCalculator) Calculate(
-	model string,
-	promptTokens, completionTokens int,
-	cacheCreationTokens, cacheReadTokens int,
-) decimal.Decimal {
-	lookup := c.lookup
-	if lookup == nil {
-		lookup = defaultLookup
+// PriceOf is the per-token price of a catalog price, each class at the rate it
+// is charged at (price.Rate). It is false when the price has neither a prompt
+// nor a completion line.
+func PriceOf(p domainmodel.Pricing) (ModelPrice, bool) {
+	perToken := func(unit domainmodel.PriceUnit) decimal.Decimal {
+		amount, _ := price.Rate(p.Lines, unit)
+		return price.PerUnit(unit, amount)
 	}
-
-	pricing, exists := lookup.Lookup(model)
-	if !exists {
-		log.Warn().
-			Str("model", model).
-			Msg("fallback_pricing_used: model not found, using default $3/$6 per 1M tokens")
-		pricing = fallbackPrice
+	out := ModelPrice{
+		PromptPrice:        perToken(domainmodel.Per1KPromptTokens),
+		CompletionPrice:    perToken(domainmodel.Per1KCompletionTokens),
+		CacheCreationPrice: perToken(domainmodel.Per1KCacheCreationTokens),
+		CacheReadPrice:     perToken(domainmodel.Per1KCacheReadTokens),
 	}
-
-	return CalculateWithPrice(pricing, promptTokens, completionTokens, cacheCreationTokens, cacheReadTokens)
+	if _, ok := price.Line(p.Lines, domainmodel.Per1KCacheCreation1hTokens); ok {
+		oneHour := perToken(domainmodel.Per1KCacheCreation1hTokens)
+		out.CacheCreation1hPrice = &oneHour
+	}
+	_, prompt := price.Line(p.Lines, domainmodel.Per1KPromptTokens)
+	_, completion := price.Line(p.Lines, domainmodel.Per1KCompletionTokens)
+	return out, prompt || completion
 }
 
-// CalculateWithPrice uses the already resolved immutable pricing snapshot.
-func CalculateWithPrice(pricing ModelPrice, promptTokens, completionTokens, cacheCreationTokens, cacheReadTokens int) decimal.Decimal {
-	cost := pricing.PromptPrice.Mul(decimal.NewFromInt(int64(promptTokens)))
-	cost = cost.Add(pricing.CompletionPrice.Mul(decimal.NewFromInt(int64(completionTokens))))
-	if !pricing.CacheCreationPrice.IsZero() && cacheCreationTokens > 0 {
-		cost = cost.Add(pricing.CacheCreationPrice.Mul(decimal.NewFromInt(int64(cacheCreationTokens))))
-	}
-	if !pricing.CacheReadPrice.IsZero() && cacheReadTokens > 0 {
-		cost = cost.Add(pricing.CacheReadPrice.Mul(decimal.NewFromInt(int64(cacheReadTokens))))
-	}
-	return cost
+// Tokens are one request's token counts by class. CacheCreation1h is the
+// one-hour part of CacheCreation, not a class beside it.
+type Tokens struct {
+	Prompt, Completion, CacheCreation, CacheCreation1h, CacheRead int
 }
 
-// CalculateWithPriceTTL is CalculateWithPrice with the cache writes split by TTL.
-// cacheCreation1hTokens is the one-hour part of cacheCreationTokens. It is priced
-// at CacheCreation1hPrice when the model has one and at CacheCreationPrice
-// otherwise, so a model without a 1h line costs exactly what it did before the
-// split.
-func CalculateWithPriceTTL(pricing ModelPrice, promptTokens, completionTokens, cacheCreationTokens, cacheCreation1hTokens, cacheReadTokens int) decimal.Decimal {
-	fiveMin, oneHour := CacheCreationSplit(cacheCreationTokens, cacheCreation1hTokens)
-	if oneHour == 0 || pricing.CacheCreation1hPrice == nil {
-		return CalculateWithPrice(pricing, promptTokens, completionTokens, cacheCreationTokens, cacheReadTokens)
+// Cost is what the tokens cost at the price.
+func (p ModelPrice) Cost(t Tokens) decimal.Decimal {
+	fiveMin, oneHour := CacheCreationSplit(t.CacheCreation, t.CacheCreation1h)
+	oneHourPrice := p.CacheCreationPrice
+	if p.CacheCreation1hPrice != nil {
+		oneHourPrice = *p.CacheCreation1hPrice
 	}
-	cost := CalculateWithPrice(pricing, promptTokens, completionTokens, fiveMin, cacheReadTokens)
-	return cost.Add(pricing.CacheCreation1hPrice.Mul(decimal.NewFromInt(int64(oneHour))))
+	total := decimal.Zero
+	for _, c := range []struct {
+		rate  decimal.Decimal
+		count int
+	}{
+		{p.PromptPrice, t.Prompt}, {p.CompletionPrice, t.Completion},
+		{p.CacheCreationPrice, fiveMin}, {oneHourPrice, oneHour}, {p.CacheReadPrice, max(t.CacheRead, 0)},
+	} {
+		total = total.Add(c.rate.Mul(decimal.NewFromInt(int64(c.count))))
+	}
+	return total
 }
 
-// CacheSavings estimates the USD saved by serving cacheReadTokens from cache
-// instead of paying the full prompt rate: (PromptPrice − CacheReadPrice) × tokens.
-//
-// Returns zero unless the model has an explicit cache-read rate configured
-// (PromptPrice > CacheReadPrice > 0). For providers without a distinct cache
-// rate there is no saving: those reads cost the full prompt rate.
-func (c *CostCalculator) CacheSavings(model string, cacheReadTokens int) decimal.Decimal {
-	if cacheReadTokens <= 0 {
+// CacheSavings is what cacheReadTokens saved against the full prompt rate. It
+// is zero for a model without a cheaper cache-read rate.
+func CacheSavings(lookup PriceLookup, model string, cacheReadTokens int) decimal.Decimal {
+	p, ok := lookup.Lookup(model)
+	if !ok || cacheReadTokens <= 0 || p.CacheReadPrice.IsZero() || p.PromptPrice.LessThanOrEqual(p.CacheReadPrice) {
 		return decimal.Zero
 	}
-	lookup := c.lookup
-	if lookup == nil {
-		lookup = defaultLookup
-	}
-	pricing, exists := lookup.Lookup(model)
-	if !exists || pricing.CacheReadPrice.IsZero() {
-		return decimal.Zero
-	}
-	perToken := pricing.PromptPrice.Sub(pricing.CacheReadPrice)
-	if perToken.Sign() <= 0 {
-		return decimal.Zero
-	}
-	return perToken.Mul(decimal.NewFromInt(int64(cacheReadTokens)))
+	return p.PromptPrice.Sub(p.CacheReadPrice).Mul(decimal.NewFromInt(int64(cacheReadTokens)))
 }
 
-// CalculateAny prices with the first candidate model id the lookup knows.
-// Callers that carry both a public model id and the executed upstream id
-// (token_usage.model vs token_usage.routing_target) pass both so pricing
-// survives whichever shape the catalog is keyed by; the fallback rate
-// applies only when no candidate matches.
-func (c *CostCalculator) CalculateAny(
-	models []string,
-	promptTokens, completionTokens int,
-	cacheCreationTokens, cacheReadTokens int,
-) decimal.Decimal {
-	lookup := c.lookup
-	if lookup == nil {
-		lookup = defaultLookup
-	}
+// EstimateCost prices tokens at the first of models the lookup knows, or at
+// FallbackPrice. Callers pass the public id and the executed upstream id,
+// because catalog rows are keyed by either.
+func EstimateCost(lookup PriceLookup, models []string, t Tokens) decimal.Decimal {
 	for _, m := range models {
 		if m == "" {
 			continue
 		}
-		if _, ok := lookup.Lookup(m); ok {
-			return c.Calculate(m, promptTokens, completionTokens, cacheCreationTokens, cacheReadTokens)
+		if p, ok := lookup.Lookup(m); ok {
+			return p.Cost(t)
 		}
 	}
-	// No candidate matched: reuse Calculate's fallback path (and its
-	// alertable fallback_pricing_used log) keyed by the primary id.
-	primary := ""
-	for _, m := range models {
-		if m != "" {
-			primary = m
-			break
-		}
-	}
-	return c.Calculate(primary, promptTokens, completionTokens, cacheCreationTokens, cacheReadTokens)
-}
-
-// CalculateCostForModels prices with the first candidate model id the default
-// lookup knows. See CostCalculator.CalculateAny.
-func CalculateCostForModels(
-	models []string,
-	promptTokens, completionTokens int,
-	cacheCreationTokens, cacheReadTokens int,
-) decimal.Decimal {
-	return NewCostCalculator().CalculateAny(models, promptTokens, completionTokens, cacheCreationTokens, cacheReadTokens)
-}
-
-// CalculateCostForModelsTTL is CalculateCostForModels with the cache writes
-// split by TTL: cacheCreation1hTokens is the one-hour part of
-// cacheCreationTokens, priced at the model's 1h rate when it has one and at its
-// cache-write rate otherwise. A model no lookup knows takes the
-// same fallback path as CalculateCostForModels; the fallback rate prices every
-// cache class at its prompt rate, so the split does not change it.
-func CalculateCostForModelsTTL(
-	models []string,
-	promptTokens, completionTokens int,
-	cacheCreationTokens, cacheCreation1hTokens, cacheReadTokens int,
-) decimal.Decimal {
-	lookup := DefaultPriceLookup()
-	for _, m := range models {
-		if m == "" {
-			continue
-		}
-		if pricing, ok := lookup.Lookup(m); ok {
-			return CalculateWithPriceTTL(pricing, promptTokens, completionTokens, cacheCreationTokens, cacheCreation1hTokens, cacheReadTokens)
-		}
-	}
-	return CalculateCostForModels(models, promptTokens, completionTokens, cacheCreationTokens, cacheReadTokens)
+	log.Warn().Strs("models", models).
+		Msg("fallback_pricing_used: model not found, using default $3/$6 per 1M tokens")
+	return FallbackPrice.Cost(t)
 }
 
 // ResolvePriceWithBasis obtains one rate snapshot and its evidence together.
@@ -704,5 +616,5 @@ func ResolvePriceWithBasis(models []string) (ModelPrice, string) {
 			return rate, "fallback_estimate"
 		}
 	}
-	return fallbackPrice, "fallback_estimate"
+	return FallbackPrice, "fallback_estimate"
 }

@@ -6,6 +6,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	domainmodel "tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/price"
 )
 
 // computeWebTools is Compute for DialectWebTools.
@@ -14,7 +15,7 @@ import (
 // each search the call may perform (Units.WebSearches, 1 for /v1/web_search,
 // 0 for /v1/web_fetch) plus per_request once. Nothing is estimated, so no
 // safety margin applies.
-func computeWebTools(in Input, lines map[domainmodel.PriceUnit]decimal.Decimal, q Quote) Quote {
+func computeWebTools(in Input, lines map[domainmodel.PriceUnit]domainmodel.MicroUSD, q Quote) Quote {
 	if in.Units.WebSearches < 0 {
 		return unboundable(in, "a web call cannot perform a negative number of searches")
 	}
@@ -27,10 +28,10 @@ func computeWebTools(in Input, lines map[domainmodel.PriceUnit]decimal.Decimal, 
 		if in.Units.WebSearches == 0 && !hasLine(lines, domainmodel.PerRequest) {
 			return unboundable(in, "the provider prices searches only, and this call declares none")
 		}
-		total = total.Add(perUnit(rate, in.Units.WebSearches))
+		total = total.Add(price.Cost(domainmodel.PerWebSearch, rate, in.Units.WebSearches))
 	}
 	if rate, ok := lines[domainmodel.PerRequest]; ok {
-		total = total.Add(perUnit(rate, requests))
+		total = total.Add(price.Cost(domainmodel.PerRequest, rate, requests))
 	}
 	q.Amount = atCanonicalScale(total)
 	if q.Amount.GreaterThan(maxRepresentableAmount) || q.Amount.GreaterThan(maxSettleableAmount) {
@@ -48,7 +49,7 @@ func computeWebTools(in Input, lines map[domainmodel.PriceUnit]decimal.Decimal, 
 	return q
 }
 
-func hasLine(lines map[domainmodel.PriceUnit]decimal.Decimal, unit domainmodel.PriceUnit) bool {
+func hasLine(lines map[domainmodel.PriceUnit]domainmodel.MicroUSD, unit domainmodel.PriceUnit) bool {
 	_, ok := lines[unit]
 	return ok
 }

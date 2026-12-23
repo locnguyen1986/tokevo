@@ -35,6 +35,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	domainmodel "tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/price"
 )
 
 // Scale is the canonical money scale both sides of the billing wire store
@@ -47,17 +48,6 @@ import (
 // than about the request. Rounding here, at the point the figure is made, is what
 // stops that.
 const Scale = 12
-
-// microUSDPerUSD is the price-line denominator: a PriceLine amount is micro-USD
-// ($1 = 1e6 µUSD) and the token lines are per 1000 tokens, so a per-token price
-// is amount / 1e9.
-// The denominators as base-10 EXPONENTS rather than as values, because they are
-// applied with decimal.Shift (an exact exponent move) rather than with Div (which
-// rounds at DivisionPrecision). See the note above perThousand.
-const (
-	microUSDPerUSDExp = 6 // 1e6 µUSD to the dollar
-	microUSDPer1KExp  = 9 // 1e6 µUSD to the dollar x 1000 tokens to the rate
-)
 
 var (
 	// maxRepresentableAmount is the largest ceiling the billing wire can carry.
@@ -140,7 +130,7 @@ func (d Dialect) CanInject() bool { return InjectedMaxOutputTokens(d) > 0 }
 // Catalog is the priced facts about the model that will serve the request.
 //
 // It is the catalog rows' own content rather than the collapsed
-// analytics/pricing.Rate, because Rate carries only the four token units and a
+// tokenusage.ModelPrice, because that carries only the four token units and a
 // ceiling has to account for per_request, per_image, per_web_search and
 // per_internal_reasoning lines too — an image model typically has NO token line
 // at all, and pricing it through Rate would value every image request at zero.
@@ -609,13 +599,10 @@ func Compute(in Input) Quote {
 			domainmodel.Per1KImageInputTokens, domainmodel.Per1KImageCacheReadTokens)
 	}
 	promptRate := maxRate(lines, inputUnits...)
-	if !promptRate.IsZero() {
-		total = total.Add(perThousand(promptRate, q.EffectiveInputTokens))
-	}
+	total = total.Add(price.Cost(domainmodel.Per1KPromptTokens, promptRate, q.EffectiveInputTokens))
 	if in.Dialect == DialectRealtime {
-		if rate := maxRate(lines, domainmodel.Per1KCompletionTokens, domainmodel.Per1KAudioOutputTokens); !rate.IsZero() {
-			total = total.Add(perThousandChoices(rate, q.EffectiveMaxOutputTokens, choices))
-		}
+		rate := maxRate(lines, domainmodel.Per1KCompletionTokens, domainmodel.Per1KAudioOutputTokens)
+		total = total.Add(perThousandChoices(rate, q.EffectiveMaxOutputTokens, choices))
 	} else if rate, ok := lines[domainmodel.Per1KCompletionTokens]; ok && consumable[domainmodel.Per1KCompletionTokens] {
 		// x choices, each up to the output bound.
 		//
@@ -626,7 +613,7 @@ func Compute(in Input) Quote {
 		// declares no max_completion_tokens (a documented normal state — see
 		// Catalog.MaxCompletionTokens), and `choices` is floored at one but has no
 		// ceiling of its own here. So max_tokens near 2^62 with n=2 wrapped the product
-		// negative, perThousand read any non-positive count as nothing to charge for,
+		// negative, the pricing read any non-positive count as nothing to charge for,
 		// and the output side — the whole cost of a generation — priced at ZERO. With
 		// no prompt tokens to carry the total the quote came out FREE, which is worse
 		// than a small number: FREE is admitted through FREE_STATUS_APPROVED with no
@@ -650,16 +637,16 @@ func Compute(in Input) Quote {
 		if n <= 0 {
 			n = 1
 		}
-		total = total.Add(perUnit(rate, n))
+		total = total.Add(price.Cost(domainmodel.PerRequest, rate, n))
 	}
 	if rate, ok := lines[domainmodel.PerImage]; ok && consumable[domainmodel.PerImage] {
-		total = total.Add(perUnit(rate, in.Units.Images))
+		total = total.Add(price.Cost(domainmodel.PerImage, rate, in.Units.Images))
 	}
 	if rate, ok := lines[domainmodel.PerWebSearch]; ok && consumable[domainmodel.PerWebSearch] {
-		total = total.Add(perUnit(rate, in.Units.WebSearches))
+		total = total.Add(price.Cost(domainmodel.PerWebSearch, rate, in.Units.WebSearches))
 	}
 	if rate, ok := lines[domainmodel.PerInternalReasoning]; ok && consumable[domainmodel.PerInternalReasoning] {
-		total = total.Add(perUnit(rate, *in.Units.ReasoningUnits))
+		total = total.Add(price.Cost(domainmodel.PerInternalReasoning, rate, *in.Units.ReasoningUnits))
 	}
 
 	q.Amount = atCanonicalScale(total)
@@ -956,7 +943,7 @@ func clampInputToContext(in Input, inflated int64) int64 {
 // absence means "this model does not have that fee" rather than "somebody forgot a
 // row". The distinction is that the token and image units are what the request is
 // FOR — a generation always consumes them — while the others are optional extras.
-func missingRequiredUnits(in Input, lines map[domainmodel.PriceUnit]decimal.Decimal) []string {
+func missingRequiredUnits(in Input, lines map[domainmodel.PriceUnit]domainmodel.MicroUSD) []string {
 	has := func(units ...domainmodel.PriceUnit) bool {
 		for _, u := range units {
 			if _, ok := lines[u]; ok {
@@ -1039,8 +1026,8 @@ func missingRequiredUnits(in Input, lines map[domainmodel.PriceUnit]decimal.Deci
 // equally safe: last-wins or first-wins picks an arbitrary rate, and if the
 // arbitrary choice is the lower one the ceiling under-bounds every request. The
 // maximum is the only resolution that keeps the result a bound.
-func collapse(lines []domainmodel.PriceLine) (map[domainmodel.PriceUnit]decimal.Decimal, string) {
-	out := map[domainmodel.PriceUnit]decimal.Decimal{}
+func collapse(lines []domainmodel.PriceLine) (map[domainmodel.PriceUnit]domainmodel.MicroUSD, string) {
+	out := map[domainmodel.PriceUnit]domainmodel.MicroUSD{}
 	for _, l := range lines {
 		// A unit this build cannot price, or a negative amount, refuses the
 		// whole price: the one line check admission's billable check uses
@@ -1048,20 +1035,15 @@ func collapse(lines []domainmodel.PriceLine) (map[domainmodel.PriceUnit]decimal.
 		if refusal := domainmodel.PriceLineRefusal(l); refusal != "" {
 			return nil, refusal
 		}
-		v := decimal.NewFromInt(int64(l.Amount))
-		if prior, seen := out[l.Unit]; !seen || v.GreaterThan(prior) {
-			out[l.Unit] = v
-		}
+		out[l.Unit], _ = price.Line(lines, l.Unit)
 	}
 	return out, ""
 }
 
-func maxRate(lines map[domainmodel.PriceUnit]decimal.Decimal, units ...domainmodel.PriceUnit) decimal.Decimal {
-	best := decimal.Zero
+func maxRate(lines map[domainmodel.PriceUnit]domainmodel.MicroUSD, units ...domainmodel.PriceUnit) domainmodel.MicroUSD {
+	var best domainmodel.MicroUSD
 	for _, u := range units {
-		if v, ok := lines[u]; ok && v.GreaterThan(best) {
-			best = v
-		}
+		best = max(best, lines[u])
 	}
 	return best
 }
@@ -1098,28 +1080,6 @@ func atCanonicalScale(d decimal.Decimal) decimal.Decimal {
 	return rounded
 }
 
-// SHIFT RATHER THAN DIV, in all three helpers below.
-//
-// Both denominators are exact powers of ten (1e9 for the per-1000-token rates,
-// 1e6 for the whole-unit ones), and Shift moves the decimal exponent rather than
-// performing a division — so the result is EXACT. decimal.Div computes to
-// DivisionPrecision (16 fractional digits) and rounds there, which is a real
-// difference for a ceiling: it rounds in an unspecified direction, so a value
-// infinitesimally above a boundary can come back sitting exactly on it. Every
-// other rounding decision in this package is deliberately upward (atCanonicalScale
-// uses RoundCeil, because a ceiling rounded DOWN is a bound the request can
-// exceed), and a rounding step nobody chose sitting underneath it would undo that
-// — including, now, at the magnitude bound, where it decides whether an amount is
-// refusable at all.
-
-// perThousand prices a token count at a per-1000-token micro-USD rate.
-func perThousand(microPer1K decimal.Decimal, tokens int64) decimal.Decimal {
-	if tokens <= 0 {
-		return decimal.Zero
-	}
-	return microPer1K.Mul(decimal.NewFromInt(tokens)).Shift(-microUSDPer1KExp)
-}
-
 // perThousandChoices prices `tokens` output tokens on each of `choices`
 // completions.
 //
@@ -1131,22 +1091,11 @@ func perThousand(microPer1K decimal.Decimal, tokens int64) decimal.Decimal {
 // direction too: an enormous count against an explicitly zero rate is still
 // exactly zero, so a genuinely free model stays free instead of being refused
 // for an intermediate value that never mattered to the price.
-func perThousandChoices(microPer1K decimal.Decimal, tokens, choices int64) decimal.Decimal {
+func perThousandChoices(microPer1K domainmodel.MicroUSD, tokens, choices int64) decimal.Decimal {
 	if tokens <= 0 || choices <= 0 {
 		return decimal.Zero
 	}
-	return microPer1K.
-		Mul(decimal.NewFromInt(tokens)).
-		Mul(decimal.NewFromInt(choices)).
-		Shift(-microUSDPer1KExp)
-}
-
-// perUnit prices a whole-unit count at a micro-USD rate.
-func perUnit(micro decimal.Decimal, count int64) decimal.Decimal {
-	if count <= 0 {
-		return decimal.Zero
-	}
-	return micro.Mul(decimal.NewFromInt(count)).Shift(-microUSDPerUSDExp)
+	return price.Cost(domainmodel.Per1KCompletionTokens, microPer1K, tokens).Mul(decimal.NewFromInt(choices))
 }
 
 func unboundable(in Input, problem string) Quote {

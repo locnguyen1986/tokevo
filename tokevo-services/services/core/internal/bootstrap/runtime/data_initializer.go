@@ -204,7 +204,7 @@ func (d *DataInitializer) Install(ctx context.Context) error {
 	// every request until the cache TTL expired. One injected instance means one
 	// cache, and SetCacheInvalidator below clears both views at once.
 	if d.PricingSource != nil {
-		tokenusage.SetDefaultPriceLookup(pricing.AsPriceLookup(d.PricingSource))
+		tokenusage.SetDefaultPriceLookup(d.PricingSource)
 		source := d.PricingSource
 		pricing.SetCacheInvalidator(func() { source.Invalidate() })
 		log.Info().Msg("pricing.DBSource registered as default price lookup and admission catalog")
@@ -249,7 +249,7 @@ func (d *DataInitializer) bootstrapProviders(ctx context.Context, cfg *config.Co
 // checkPricingReadiness makes sure a billing-enabled deployment never charges at
 // the hardcoded $3/$6 per 1M fallback.
 //
-// tokenusage.CostCalculator logs `fallback_pricing_used` and carries on. That is
+// tokenusage.EstimateCost logs `fallback_pricing_used` and carries on. That is
 // right for an analytics figure and wrong for a charge, because the fallback is a
 // price nobody agreed to.
 //

@@ -10,6 +10,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	domainmodel "tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/price"
 )
 
 // Internal prices apply ONLY to requests the organization's own keys serve.
@@ -202,15 +203,15 @@ func (s *Service) PreviewPrice(ctx context.Context, orgID uint, in PriceInput) (
 	return Preview{Requests7d: requests, ListValueUSD: listUSD, AtPriceUSD: at, Price: PriceOf(&lines)}, nil
 }
 
-func scaleByPrice(listUSD string, list, price domainmodel.Pricing) string {
+func scaleByPrice(listUSD string, list, own domainmodel.Pricing) string {
 	lv, err := decimal.NewFromString(listUSD)
 	if err != nil {
 		return listUSD
 	}
 	var listSum, priceSum int64
 	for _, u := range priceUnits {
-		a, _ := chargedAmount(list, u)
-		b, _ := chargedAmount(price, u)
+		a, _ := price.Rate(list.Lines, u)
+		b, _ := price.Rate(own.Lines, u)
 		listSum += int64(a)
 		priceSum += int64(b)
 	}

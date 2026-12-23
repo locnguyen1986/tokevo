@@ -6,6 +6,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	domainmodel "tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/price"
 )
 
 // computeTranscription is Compute for DialectTranscription.
@@ -16,21 +17,21 @@ import (
 // (the producer derives it from the upload's size or from the audio it
 // relayed), so nothing is inflated here; the safety margin exists for
 // heuristic token estimates, and a duration bound is not one.
-func computeTranscription(in Input, lines map[domainmodel.PriceUnit]decimal.Decimal, q Quote) Quote {
+func computeTranscription(in Input, lines map[domainmodel.PriceUnit]domainmodel.MicroUSD, q Quote) Quote {
 	if in.Units.AudioInputSeconds <= 0 {
 		return unboundable(in, "a transcription must declare an upper bound on its audio duration; "+
 			"an unbounded duration is an unbounded cost")
 	}
 	total := decimal.Zero
 	if rate, ok := lines[domainmodel.Per1KAudioInputSeconds]; ok {
-		total = total.Add(perThousand(rate, in.Units.AudioInputSeconds))
+		total = total.Add(price.Cost(domainmodel.Per1KAudioInputSeconds, rate, in.Units.AudioInputSeconds))
 	}
 	if rate, ok := lines[domainmodel.PerRequest]; ok {
 		n := in.Units.Requests
 		if n <= 0 {
 			n = 1
 		}
-		total = total.Add(perUnit(rate, n))
+		total = total.Add(price.Cost(domainmodel.PerRequest, rate, n))
 	}
 	q.Amount = atCanonicalScale(total)
 	if q.Amount.GreaterThan(maxRepresentableAmount) || q.Amount.GreaterThan(maxSettleableAmount) {

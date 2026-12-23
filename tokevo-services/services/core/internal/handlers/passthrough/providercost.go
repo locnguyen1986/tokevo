@@ -6,6 +6,7 @@ import (
 	"tokevo/core/internal/domain/billingceiling"
 	"tokevo/core/internal/domain/inferencemetrics"
 	domainmodel "tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/price"
 	"tokevo/core/internal/domain/routingcost"
 	"tokevo/core/internal/domain/tokenusage"
 	"tokevo/core/internal/infra/inference"
@@ -54,56 +55,13 @@ func RateUsage(dialect billingceiling.Dialect, pricing *domainmodel.Pricing, usa
 		units[domainmodel.Per1KCacheCreation1hTokens] = int64(oneHour)
 	}
 	// A request-only tariff is a complete alternative to token pricing.
-	requestOnly := true
-	for _, line := range pricing.Lines {
-		if line.Unit != domainmodel.PerRequest {
-			requestOnly = false
-		}
-	}
-	if requestOnly {
-		units = routingcost.Units{domainmodel.PerRequest: 1}
-	} else {
-		for _, line := range pricing.Lines {
-			if line.Unit == domainmodel.PerRequest {
-				units[domainmodel.PerRequest] = 1
-			}
-		}
-	}
-	quote := routingcost.Calculate(*pricing, units)
-	if quote.Completeness != "complete" {
-		return quote.Amount, false
-	}
-	return quote.Amount, true
-}
-
-// withCacheRates adds the cache lines a price leaves out at its prompt rate,
-// which is what a billed charge falls back to (billingceiling.RateLines). It is
-// for a price somebody is charged or reported at. The cost to serve does not use
-// it: what a provider bills for cached input it did not price is unknown.
-func withCacheRates(pricing domainmodel.Pricing) *domainmodel.Pricing {
-	for _, prompt := range pricing.Lines {
-		if prompt.Unit != domainmodel.Per1KPromptTokens {
-			continue
-		}
-		lines := append([]domainmodel.PriceLine(nil), pricing.Lines...)
-		for _, unit := range []domainmodel.PriceUnit{domainmodel.Per1KCacheReadTokens, domainmodel.Per1KCacheCreationTokens} {
-			if !hasLine(&pricing, unit) {
-				lines = append(lines, domainmodel.PriceLine{Unit: unit, Amount: prompt.Amount, Currency: prompt.Currency})
-			}
-		}
-		pricing.Lines = lines
-		break
-	}
-	return &pricing
+	quote := routingcost.ForRequest(*pricing, units)
+	return quote.Amount, quote.Completeness == "complete"
 }
 
 func hasLine(pricing *domainmodel.Pricing, unit domainmodel.PriceUnit) bool {
-	for _, line := range pricing.Lines {
-		if line.Unit == unit {
-			return true
-		}
-	}
-	return false
+	_, ok := price.Line(pricing.Lines, unit)
+	return ok
 }
 
 // providerPricingOf is the price the cost to serve is rated at, or nil when

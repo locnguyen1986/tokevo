@@ -183,7 +183,7 @@ func (e UsageEvent) normalize() UsageEvent {
 		// precedence were never set by any caller; the schema drops them.)
 		rate, basis := tokenusage.ResolvePriceWithBasis([]string{e.Model, e.RoutingTarget})
 		if e.TotalTokens > 0 {
-			e.CostUSD = tokenusage.CalculateWithPriceTTL(rate, e.InputTokens, e.OutputTokens, e.CacheCreationTokens, e.CacheCreation1hTokens, e.CacheReadTokens)
+			e.CostUSD = rate.Cost(tokensOf(e))
 		}
 		if e.CostBasis == "" {
 			e.CostBasis = basis
@@ -232,12 +232,12 @@ func EstimateCost(event UsageEvent) decimal.Decimal {
 	// executed upstream id. Catalog rows are keyed inconsistently across the
 	// two (chat historically recorded upstream ids, messages public ids), so
 	// pricing must survive either.
-	return tokenusage.CalculateCostForModelsTTL(
-		[]string{event.Model, event.RoutingTarget},
-		event.InputTokens,
-		event.OutputTokens,
-		event.CacheCreationTokens,
-		event.CacheCreation1hTokens,
-		event.CacheReadTokens,
-	)
+	return tokenusage.EstimateCost(tokenusage.DefaultPriceLookup(), []string{event.Model, event.RoutingTarget}, tokensOf(event))
+}
+
+func tokensOf(e UsageEvent) tokenusage.Tokens {
+	return tokenusage.Tokens{
+		Prompt: e.InputTokens, Completion: e.OutputTokens, CacheRead: e.CacheReadTokens,
+		CacheCreation: e.CacheCreationTokens, CacheCreation1h: e.CacheCreation1hTokens,
+	}
 }

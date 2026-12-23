@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
-	"github.com/shopspring/decimal"
 
 	domainmodel "tokevo/core/internal/domain/model"
 	"tokevo/core/internal/domain/tokenusage"
@@ -22,7 +21,7 @@ type ProviderModelLookup interface {
 
 // DBSource resolves model pricing by reading provider_model.Pricing JSONB.
 // It is the only price source: there is no hardcoded table behind it. A model
-// with no active priced row is unpriced, and Lookup answers (FallbackRate,
+// with no active priced row is unpriced, and Lookup answers (tokenusage.FallbackPrice,
 // false) with basis fallback_estimate.
 //
 // Lookups are cached in-process for cacheTTL to keep the hot RecordUsage path
@@ -87,7 +86,7 @@ func (d *DBSource) rows(ctx context.Context, model string) ([]*domainmodel.Provi
 
 type cachedRate struct {
 	basis    string
-	rate     Rate
+	rate     tokenusage.ModelPrice
 	found    bool
 	expiryAt time.Time
 }
@@ -107,12 +106,12 @@ func NewDBSource(service ProviderModelLookup, cacheTTL time.Duration) *DBSource 
 	}
 }
 
-// Lookup implements Source.
-func (d *DBSource) Lookup(model string) (Rate, bool) {
+// Lookup implements tokenusage.PriceLookup.
+func (d *DBSource) Lookup(model string) (tokenusage.ModelPrice, bool) {
 	rate, ok, _ := d.LookupWithBasis(model)
 	return rate, ok
 }
-func (d *DBSource) LookupWithBasis(model string) (Rate, bool, string) {
+func (d *DBSource) LookupWithBasis(model string) (tokenusage.ModelPrice, bool, string) {
 	now := time.Now()
 
 	d.mu.RLock()
@@ -157,10 +156,10 @@ func (d *DBSource) Invalidate() {
 	d.catalogMu.Unlock()
 }
 
-func (d *DBSource) resolve(model string) (Rate, bool, string, error) {
+func (d *DBSource) resolve(model string) (tokenusage.ModelPrice, bool, string, error) {
 	if d.service == nil {
 		// No lookup wired: a build with no catalog prices nothing.
-		return FallbackRate, false, "fallback_estimate", nil
+		return tokenusage.FallbackPrice, false, "fallback_estimate", nil
 	}
 	// Background context — we're inside a sync hot path. A short read shouldn't
 	// need a deadline distinct from the parent request's. If this becomes
@@ -169,84 +168,20 @@ func (d *DBSource) resolve(model string) (Rate, bool, string, error) {
 	if err != nil {
 		log.Warn().Err(err).Str("model", model).
 			Msg("pricing.DBSource: lookup failed, estimating at the fallback rate")
-		return FallbackRate, false, "fallback_estimate", err
+		return tokenusage.FallbackPrice, false, "fallback_estimate", err
 	}
 
 	for _, row := range rows {
 		if row == nil || !row.Active {
 			continue
 		}
-		rate, ok := rateFromPricing(row.Pricing)
+		rate, ok := tokenusage.PriceOf(row.Pricing)
 		if ok {
 			return rate, true, "catalog_estimate", nil
 		}
 	}
 	// No active row, or every row had empty pricing.
-	return FallbackRate, false, "fallback_estimate", nil
-}
-
-// rateFromPricing collapses a Pricing.Lines list into a Rate. Returns ok=false
-// when neither prompt nor completion lines are present — that signals the row
-// was created without pricing yet, so the model is unpriced.
-func rateFromPricing(p domainmodel.Pricing) (Rate, bool) {
-	var rate Rate
-	var hasPrompt, hasCompletion, hasCacheCreation, hasCacheRead bool
-
-	for _, line := range p.Lines {
-		// Lines store amount in micro-USD ($1 = 1_000_000 micro-USD) per 1K tokens,
-		// so the per-token rate = amount_micro_usd / 1_000_000 / 1_000 = amount / 1e9.
-		perToken := decimal.NewFromInt(int64(line.Amount)).Div(decimal.NewFromInt(1_000_000_000))
-		switch line.Unit {
-		case domainmodel.Per1KPromptTokens:
-			rate.PromptPrice = perToken
-			hasPrompt = true
-		case domainmodel.Per1KCompletionTokens:
-			rate.CompletionPrice = perToken
-			hasCompletion = true
-		case domainmodel.Per1KCacheCreationTokens:
-			rate.CacheCreationPrice = perToken
-			hasCacheCreation = true
-		case domainmodel.Per1KCacheCreation1hTokens:
-			oneHour := perToken
-			rate.CacheCreation1hPrice = &oneHour
-		case domainmodel.Per1KCacheReadTokens:
-			rate.CacheReadPrice = perToken
-			hasCacheRead = true
-		default:
-			// values not listed above need no handling here
-		}
-	}
-	// Cached input without a line of its own costs the prompt rate, as it does in
-	// a billed charge (billingceiling.RateLines). A line set to zero stays zero.
-	if !hasCacheCreation {
-		rate.CacheCreationPrice = rate.PromptPrice
-	}
-	if !hasCacheRead {
-		rate.CacheReadPrice = rate.PromptPrice
-	}
-	return rate, hasPrompt || hasCompletion
-}
-
-// AsPriceLookup wraps a Source into the tokenusage.PriceLookup interface so
-// bootstrap can register a DBSource as the package-level default.
-func AsPriceLookup(s Source) tokenusage.PriceLookup {
-	return sourcePriceLookup{s: s}
-}
-
-type sourcePriceLookup struct{ s Source }
-
-func (w sourcePriceLookup) Lookup(model string) (tokenusage.ModelPrice, bool) {
-	r, ok := w.s.Lookup(model)
-	if !ok {
-		return tokenusage.ModelPrice{}, false
-	}
-	return tokenusage.ModelPrice{
-		PromptPrice:          r.PromptPrice,
-		CompletionPrice:      r.CompletionPrice,
-		CacheCreationPrice:   r.CacheCreationPrice,
-		CacheReadPrice:       r.CacheReadPrice,
-		CacheCreation1hPrice: r.CacheCreation1hPrice,
-	}, true
+	return tokenusage.FallbackPrice, false, "fallback_estimate", nil
 }
 
 // OnPricingUpdated is a package-level callback invoked by admin handlers
@@ -261,18 +196,3 @@ var OnPricingUpdated func()
 // the live instance, so the current process picks up admin-edited rates
 // without waiting for the cache TTL to expire.
 func SetCacheInvalidator(fn func()) { OnPricingUpdated = fn }
-
-// LookupWithBasis returns a rate and its provenance from the same source read.
-func (w sourcePriceLookup) LookupWithBasis(model string) (tokenusage.ModelPrice, bool, string) {
-	if source, ok := w.s.(interface {
-		LookupWithBasis(string) (Rate, bool, string)
-	}); ok {
-		r, found, basis := source.LookupWithBasis(model)
-		// The 1h cache-write rate travels too: ResolvePriceWithBasis reads prices
-		// through this method, so dropping it here priced every 1h write at the
-		// 5m rate in the analytics estimate even on a catalog with a 1h line.
-		return tokenusage.ModelPrice{PromptPrice: r.PromptPrice, CompletionPrice: r.CompletionPrice, CacheCreationPrice: r.CacheCreationPrice, CacheReadPrice: r.CacheReadPrice, CacheCreation1hPrice: r.CacheCreation1hPrice}, found, basis
-	}
-	r, ok := w.Lookup(model)
-	return r, ok, "fallback_estimate"
-}

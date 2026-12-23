@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tokevo/core/internal/domain/analytics/pricing"
-	"tokevo/core/internal/domain/tokenusage"
 )
 
 // The two columns that decide what the backfill may touch: a settled row is
@@ -47,8 +46,8 @@ func TestBackfillSkipsSettledRowsAndDeletedModelsPostgres(t *testing.T) {
 	exec(`INSERT INTO {{S}}.provider_models VALUES ('m', $1, true, now()), ('m', $2, true, NULL)`, price(9_000_000), price(1_000_000))
 	exec(`INSERT INTO {{S}}.token_usage VALUES (1, 'proxy', 'm', 1000, 0, 0, 0, 7, now()), (2, 'proxy', 'm', 1000, 0, 0, 0, 7, NULL)`)
 
-	calc := tokenusage.NewCostCalculatorWith(pricing.AsPriceLookup(pricing.NewDBSource(sqlProviderModelLookup{db: db, schema: schema}, 0)))
-	stats := runBackfill(ctx, db, schema, 10, time.Time{}, false, calc)
+	prices := pricing.NewDBSource(sqlProviderModelLookup{db: db, schema: schema}, 0)
+	stats := runBackfill(ctx, db, schema, 10, time.Time{}, false, prices)
 	require.EqualValues(t, 1, stats.scanned)
 	require.EqualValues(t, 1, stats.updated)
 

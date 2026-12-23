@@ -32,6 +32,7 @@ import (
 	"tokevo/core/internal/domain/credentialsource"
 	"tokevo/core/internal/domain/inferencemetrics"
 	domainmodel "tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/price"
 	"tokevo/core/internal/domain/trafficlimit"
 	"tokevo/core/internal/domain/usagelimits"
 	"tokevo/core/internal/domain/usagetracking"
@@ -2035,11 +2036,13 @@ func applyBYOK(e *usagetracking.UsageEvent, m *BYOKMetering, dialect billingceil
 	if usage == nil {
 		return
 	}
-	if cost, ok := RateUsage(dialect, withCacheRates(m.InternalPricing), usage); ok {
+	internal := price.Charged(m.InternalPricing)
+	if cost, ok := RateUsage(dialect, &internal, usage); ok {
 		e.CostUSD = cost
 	}
 	if m.ListPricing != nil {
-		if list, ok := RateUsage(dialect, withCacheRates(*m.ListPricing), usage); ok {
+		listPrice := price.Charged(*m.ListPricing)
+		if list, ok := RateUsage(dialect, &listPrice, usage); ok {
 			e.ListCostUSD = &list
 		}
 	}

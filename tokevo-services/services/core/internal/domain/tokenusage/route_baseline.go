@@ -52,7 +52,10 @@ func WithRouteBaseline(routingDecision *string, model string, cost decimal.Decim
 		// The 1h part of the cache writes at the baseline's 1h rate, as the
 		// request's own charge prices it; a baseline without a 1h
 		// line prices them at its cache-write rate.
-		baselineCost = CalculateWithPriceTTL(rate, promptTokens, completionTokens, cacheCreationTokens, cacheCreation1hTokens, cacheReadTokens)
+		baselineCost = rate.Cost(Tokens{
+			Prompt: promptTokens, Completion: completionTokens, CacheRead: cacheReadTokens,
+			CacheCreation: cacheCreationTokens, CacheCreation1h: cacheCreation1hTokens,
+		})
 	}
 	// A string, as the other money fields travel, so no float rounding
 	// reaches the report's sums.

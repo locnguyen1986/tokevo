@@ -51,14 +51,11 @@ func normalizeUsageRow(usage *TokenUsage) {
 	// warn for every errored call to an unpriced model.
 	hasTokens := usage.PromptTokens+usage.CompletionTokens+usage.CacheCreationTokens+usage.CacheReadTokens > 0
 	if usage.EstimatedCostUSD.IsZero() && !usage.CostIsExplicit && hasTokens && !shouldSkipAutomaticCostCalculation(usage) {
-		usage.EstimatedCostUSD = CalculateCostForModelsTTL(
-			[]string{usage.Model, usage.RoutingTarget},
-			usage.PromptTokens,
-			usage.CompletionTokens,
-			usage.CacheCreationTokens,
-			usage.CacheCreation1hTokens,
-			usage.CacheReadTokens,
-		)
+		usage.EstimatedCostUSD = EstimateCost(DefaultPriceLookup(), []string{usage.Model, usage.RoutingTarget}, Tokens{
+			Prompt: usage.PromptTokens, Completion: usage.CompletionTokens,
+			CacheCreation: usage.CacheCreationTokens, CacheCreation1h: usage.CacheCreation1hTokens,
+			CacheRead: usage.CacheReadTokens,
+		})
 	}
 
 	// Calculate TotalTokens from individual counters when not provided.
@@ -171,7 +168,7 @@ func (s *Service) GetPlatformUsage(ctx context.Context, startDate, endDate time.
 
 	// Cache savings are model-priced: attribute per model row and roll up to the
 	// total. byProvider carries no model id, so its per-row saving stays zero.
-	totalUsage.CacheSavingsUSD = applyCacheSavings(NewCostCalculator(), byModel)
+	totalUsage.CacheSavingsUSD = applyCacheSavings(byModel)
 
 	return &PlatformUsageResponse{
 		Period: Period{
@@ -228,7 +225,7 @@ func (s *Service) GetScopedUsage(ctx context.Context, scope ScopeFilter, startDa
 	if err != nil {
 		return nil, err
 	}
-	totalUsage.CacheSavingsUSD = applyCacheSavings(NewCostCalculator(), byModel)
+	totalUsage.CacheSavingsUSD = applyCacheSavings(byModel)
 	return &PlatformUsageResponse{
 		Period:     Period{StartDate: startDate, EndDate: endDate},
 		TotalUsage: *totalUsage,
@@ -430,7 +427,7 @@ func (s *Service) buildUsageResponse(summaries []UsageSummary, startDate, endDat
 
 	// Cache savings are model-priced: attribute per model row and roll up to the
 	// total. Provider rows carry no model id, so their per-row saving stays zero.
-	response.TotalUsage.CacheSavingsUSD = applyCacheSavings(NewCostCalculator(), response.ByModel)
+	response.TotalUsage.CacheSavingsUSD = applyCacheSavings(response.ByModel)
 
 	return response
 }
@@ -439,13 +436,13 @@ func (s *Service) buildUsageResponse(summaries []UsageSummary, startDate, endDat
 // a non-empty Model) using the model's configured cache-read rate, and returns
 // the total saving across them. Rows without a Model (provider-grained / totals)
 // are left at zero — their saving is surfaced separately on TotalUsage.
-func applyCacheSavings(calc *CostCalculator, summaries []UsageSummary) decimal.Decimal {
-	total := decimal.Zero
+func applyCacheSavings(summaries []UsageSummary) decimal.Decimal {
+	lookup, total := DefaultPriceLookup(), decimal.Zero
 	for i := range summaries {
 		if summaries[i].Model == "" {
 			continue
 		}
-		saving := calc.CacheSavings(summaries[i].Model, int(summaries[i].CacheReadTokens))
+		saving := CacheSavings(lookup, summaries[i].Model, int(summaries[i].CacheReadTokens))
 		summaries[i].CacheSavingsUSD = saving
 		total = total.Add(saving)
 	}

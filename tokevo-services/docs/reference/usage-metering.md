@@ -462,10 +462,10 @@ cost = PromptPrice·prompt + CompletionPrice·completion
 ```
 
 - Arithmetic uses `shopspring/decimal`.
-- **A model without a price** falls back to $3 / $6 per 1M (`FallbackRate`) with a `fallback_pricing_used` warning and
+- **A model without a price** falls back to $3 / $6 per 1M (`FallbackPrice`) with a `fallback_pricing_used` warning and
   `cost_basis = fallback_estimate`. A charged request never uses it: boot readiness (`pricing.CheckReadiness`)
   deactivates unpriced rows under AUTHORITY, and admission answers 422 `not_safely_billable`.
-- **Cache fallback** (`billingceiling.RateLines`), in estimates and charges alike: cache reads and writes without a
+- **Cache fallback** (`domain/price`, the one calculator behind estimates, charges and routing quotes): cache reads and writes without a
   line cost the prompt rate, and one-hour writes use the cache-write line first. A line set to zero is free.
 - Any other class without a line costs nothing, so give a model every line it should charge for.
 - `CacheSavings` is `(PromptPrice − CacheReadPrice) × tokens` when the model has a non-zero cache-read rate, summed on
