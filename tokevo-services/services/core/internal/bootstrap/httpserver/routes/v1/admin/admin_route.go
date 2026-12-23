@@ -760,6 +760,7 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 	billingOps.Register(http.MethodGet, "/refund-orders", authPolicy, r.billingAdminHandler.RefundOrders)
 	billingOps.Register(http.MethodGet, "/disputes", authPolicy, r.billingAdminHandler.Disputes)
 	billingOps.Register(http.MethodPost, "/disputes/:id/close", authPolicy, r.billingAdminHandler.DisputeClose)
+	billingOps.Register(http.MethodPost, "/disputes/:id/write-off", authPolicy, r.billingAdminHandler.DisputeWriteOff)
 
 	// Request/response archives (core)
 	archives := core.Group("/archives")

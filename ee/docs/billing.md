@@ -211,7 +211,12 @@ top-up treats the wallet as having only its live credit. The ledger balance stil
 includes the lot. With `TOKEVO_BILLING_CREDIT_EXPIRY_WRITEOFF=1` a background job writes
 such lots off as `expiry_debit` effects, up to 500 every 15 minutes. **This cannot be
 undone**, and it removes credit customers paid for. After a write-off, a chargeback on
-that deposit finds no credit to revoke and becomes customer debt. Lots with a live hold,
+that deposit waits for a person: the wallet is frozen, billing logs an error, and the dispute
+shows **Decide** in the console (Billing, Refunds, Disputes) or a `write_off_review_amount`
+above zero in the ops listing. `POST /internal/v1/ops/disputes/{id}/write-off` with
+`decision` `customer_debt` or `platform_loss` and a `reason` books the debit once. Credit the
+customer spent is debt either way. A refund made in the provider's own dashboard is not
+reviewed and becomes debt. Lots with a live hold,
 lots reserved for a refund and lots of a frozen wallet wait. While the setting is off the
 job writes nothing and publishes only the amount.
 

@@ -780,7 +780,7 @@ func (s *Service) reconcileChargeReversals(
 			if err := providerIdentity(provider, &d.Provider, "a dispute"); err != nil {
 				return "", err
 			}
-			res, serr := s.settleDispute(ctx, dep, d, nil)
+			res, serr := s.settleDispute(ctx, dep, d, nil, "")
 			if serr != nil {
 				return "", serr
 			}

@@ -918,6 +918,7 @@ func mountOpsAPI(router *gin.Engine, cfg Config, dep *depositWiring) error {
 	if dep.ops.Disputes != nil {
 		ops.GET("/disputes", dep.ops.GetDisputes)
 		ops.POST("/disputes/:disputeId/close", dep.ops.PostDisputeClose)
+		ops.POST("/disputes/:disputeId/write-off", dep.ops.PostDisputeWriteOff)
 		ops.GET("/wallets/:billingSubjectId/freeze-holds", dep.ops.GetFreezeHolds)
 		ops.POST("/wallets/:billingSubjectId/freeze-override", dep.ops.PostFreezeOverride)
 	} else {

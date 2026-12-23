@@ -365,6 +365,9 @@ type opsDisputeResponse struct {
 	EvidenceDue  *time.Time `json:"evidence_due_at,omitempty"`
 	ClosedAt     *time.Time `json:"closed_at,omitempty"`
 	DebitedAt    *time.Time `json:"debit_settled_at,omitempty"`
+	// WriteOffReview is written-off credit whose debit is undecided. Above zero, the
+	// dispute may be waiting for the write-off verb.
+	WriteOffReview string `json:"write_off_review_amount"`
 
 	WalletFrozen      bool   `json:"wallet_frozen"`
 	FrozenReason      string `json:"wallet_frozen_reason,omitempty"`
@@ -396,6 +399,7 @@ func opsDisputeToDTO(l billing.DisputeListing, now time.Time) opsDisputeResponse
 		EvidenceDue:       d.EvidenceDue,
 		ClosedAt:          d.ClosedAt,
 		DebitedAt:         d.DebitSettledAt,
+		WriteOffReview:    l.WriteOffReview.String(),
 
 		WalletFrozen:      l.WalletFrozen,
 		FrozenReason:      l.FrozenReason,
