@@ -1390,8 +1390,9 @@ policy's mask or cloak is the one organization-configured edit beyond them.
 
 `model`, `stream` and `stream_options` are read as a provider reads them: exact
 key names only, escapes decoded, and the last value of a repeated key wins. A
-key in another case (`Model`, `STREAM`) or inside a nested object is an unknown
-key, forwarded as sent. Every top-level `model` is replaced, and usage is
+top-level key that differs from one of them only in letter case (`Model`,
+`STREAM`) is refused with 400, because providers disagree on whether it counts.
+Inside a nested object these names mean nothing and are forwarded as sent. Every top-level `model` is replaced, and usage is
 requested when any `stream` is `true`. A metered Chat Completions body whose
 `stream` is neither a boolean nor `null` is refused with 400, since its usage
 might not be reported.

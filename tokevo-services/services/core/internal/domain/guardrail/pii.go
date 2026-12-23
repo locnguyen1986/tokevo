@@ -451,7 +451,7 @@ func scanDigitRuns(text string, fn func(start, end int, part, dotted bool) bool)
 				if j+1 < n && (text[j+1] == ' ' || text[j+1] == '\n') {
 					goto end
 				}
-				if ch == ' ' && lastDigit >= 0 && (count == 0 || ends[count-1] != lastDigit+1) {
+				if ch == ' ' && lastDigit >= 0 && (count == 0 || ends[count-1] != lastDigit+1) { //nolint:gosec // G602: count > 0 here, and one candidate has at most 21 ends
 					ends[count] = lastDigit + 1
 					count++
 				}
@@ -466,7 +466,7 @@ func scanDigitRuns(text string, fn func(start, end int, part, dotted bool) bool)
 			continue
 		}
 		end := lastDigit + 1
-		if count == 0 || ends[count-1] != end {
+		if count == 0 || ends[count-1] != end { //nolint:gosec // G602: count > 0 here, and one candidate has at most 21 ends
 			ends[count] = end
 			count++
 		}

@@ -58,7 +58,7 @@ func classifyNationalDigits(cand, digits string, plus, part bool, enabled map[st
 			return "sg_phone", 0.8, true
 		}
 		// two groups of four inside a longer row of numbers are rarely a phone
-		if !plus && reSGPhoneLocal.MatchString(cand) && !(part && strings.Contains(cand, " ")) && ctx("sg_phone") {
+		if !plus && reSGPhoneLocal.MatchString(cand) && (!part || !strings.Contains(cand, " ")) && ctx("sg_phone") {
 			return "sg_phone", 0.3, true // + context boost
 		}
 	}

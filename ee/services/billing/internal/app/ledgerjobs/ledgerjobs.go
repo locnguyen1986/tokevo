@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	jobCreditExpiry    = "credit-expiry"
+	jobCreditExpiry    = "credit-expiry" //nolint:gosec // G101: a job name, not a credential
 	jobWalletReconcile = "wallet-reconcile"
 
 	expiryInterval    = 15 * time.Minute

@@ -186,7 +186,8 @@ func (r *liveRun) follow(th liveThread, flags syntax.EmptyOp, pos int) bool {
 		next.pc = in.Arg
 		return r.follow(next, flags, pos)
 	case syntax.InstEmptyWidth:
-		return syntax.EmptyOp(in.Arg)&^flags == 0 && r.follow(next, flags, pos)
+		return syntax.EmptyOp(in.Arg)&^flags == 0 && //nolint:gosec // G115: an EmptyOp is six flag bits
+			r.follow(next, flags, pos)
 	case syntax.InstCapture:
 		if next.mask < 0 && in.Arg%2 == 0 && (r.t.group == maskAnyGroup || int(in.Arg/2) == r.t.group) {
 			next.mask = pos
@@ -301,9 +302,8 @@ func (r *liveRun) swallow(text string) (n int, done bool) {
 // outputTracker ties a tracker to the rule that masks or blocks with it.
 type outputTracker struct {
 	*tracker
-	rule      *compiledRule
-	entity    string
-	wordStart bool
+	rule   *compiledRule
+	entity string
 }
 
 // undecidedMatch is the earliest undecided match of any output rule.
@@ -380,7 +380,7 @@ func (c *Compiled) undecided(text string, textStart bool) (*undecidedMatch, int)
 		}
 	}
 	for _, t := range c.trackers {
-		note(t, t.tracker.undecided(text, 0, prev, false))
+		note(t, t.undecided(text, 0, prev, false))
 	}
 	if len(c.secretOutput) == 0 || c.secrets == nil {
 		return first, context
