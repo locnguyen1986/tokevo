@@ -46,6 +46,7 @@ import (
 	"tokevo/core/internal/handlers/usagelimitguard"
 	"tokevo/core/internal/infra/inference"
 	middlewares "tokevo/core/internal/middleware"
+	"tokevo/core/internal/responses"
 )
 
 // usageSource is the token_usage `source` of an Images API row. Distinct from
@@ -304,7 +305,8 @@ func (h *ImageHandler) finish(c *gin.Context, handled bool, err error) {
 	case platformerrors.IsErrorType(err, platformerrors.ErrorTypeForbidden):
 		status = http.StatusForbidden
 	}
-	writeError(c, status, err.Error(), "")
+	log.Warn().Err(err).Int("status", status).Msg("[image] request refused before it was forwarded")
+	writeError(c, status, responses.ErrorText(err), "")
 }
 
 // ErrorResponse is the OpenAI error envelope this handler writes for its own

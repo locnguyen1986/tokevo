@@ -421,3 +421,19 @@ func TestCreateMessage_GooglePublicIDFallsBackToTheBareUpstreamID(t *testing.T) 
 		t.Fatalf("path %q", fwd.got.Path)
 	}
 }
+
+// A native provider whose row names another upstream model is refused once:
+// the body is one JSON document.
+func TestNativeRouteMismatchAnswersOnce(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	c, rec := newCtx(`{"model":"anthropic/claude-x"}`)
+	h := &MessagesHandler{}
+	pm := &domainmodel.ProviderModel{ModelPublicID: "anthropic/claude-x", ProviderOriginalModelID: "claude-other"}
+	p := &domainmodel.Provider{Kind: domainmodel.ProviderAnthropic, Metadata: map[string]string{domainmodel.NativeModelsMetadata: "true"}}
+	handled, err := h.forwardPlatform(context.Background(), c, 1, "/messages", true, "anthropic/claude-x",
+		messagesrequests.AnthropicMessagesRequest{}, pm, p, usagelimits.Subject{}, attemptOptions{})
+	_ = h.forwardResult(c, handled, err, "anthropic/claude-x")
+	if rec.Code != http.StatusServiceUnavailable || !json.Valid(rec.Body.Bytes()) {
+		t.Fatalf("status %d, body %s", rec.Code, rec.Body.String())
+	}
+}

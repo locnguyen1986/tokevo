@@ -33,6 +33,7 @@ import (
 	usagelimitguard "tokevo/core/internal/handlers/usagelimitguard"
 	"tokevo/core/internal/infra/inference"
 	middlewares "tokevo/core/internal/middleware"
+	"tokevo/core/internal/responses"
 )
 
 // providerResolver is the narrow resolution surface the handler needs. Tests
@@ -624,5 +625,6 @@ func (h *ResponseHandler) finish(c *gin.Context, handled bool, err error) {
 	case platformerrors.IsErrorType(err, platformerrors.ErrorTypeForbidden):
 		status = http.StatusForbidden
 	}
-	writeError(c, status, err.Error(), "")
+	log.Warn().Err(err).Int("status", status).Msg("[responses] request refused before it was forwarded")
+	writeError(c, status, responses.ErrorText(err), "")
 }

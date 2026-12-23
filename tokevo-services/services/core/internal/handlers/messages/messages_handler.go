@@ -35,6 +35,7 @@ import (
 	"tokevo/core/internal/infra/inference"
 	middlewares "tokevo/core/internal/middleware"
 	messagesrequests "tokevo/core/internal/requests/messages"
+	"tokevo/core/internal/responses"
 )
 
 // providerResolver is the narrow resolution surface the handler needs. Tests
@@ -261,6 +262,10 @@ type attemptOptions struct {
 	abandon func(status int) bool
 }
 
+// errNativeRouteMismatch is a Claude-native provider whose model row names a
+// different upstream model. forwardResult renders it.
+var errNativeRouteMismatch = errors.New("Native Claude route points at a different model; correct the provider configuration") //nolint:staticcheck // ST1005: this is the client's message
+
 // forwardPlatform is one forward of a resolved catalog model on Tokevo
 // capacity: the Claude Pool, admission, the forward and the usage row. It
 // returns what passthrough.Forward returned; the caller renders the result.
@@ -272,8 +277,7 @@ func (h *MessagesHandler) forwardPlatform(ctx context.Context, c *gin.Context, u
 	upstream := domainmodel.UpstreamModelID(providerModel)
 	if domainmodel.NativeModelsEnabled(provider) && strings.HasPrefix(strings.TrimPrefix(model, "anthropic/"), "claude-") &&
 		strings.TrimPrefix(model, "anthropic/") != upstream {
-		return true, h.writeErrorResponse(c, http.StatusServiceUnavailable, "api_error",
-			"Native Claude route points at a different model; correct the provider configuration", model)
+		return true, errNativeRouteMismatch
 	}
 
 	sess := h.beginPool(ctx, c, provider, providerModel, req, userID, limitSubject)
@@ -393,10 +397,15 @@ func (h *MessagesHandler) forwardResult(c *gin.Context, handled bool, err error,
 		_ = h.writeErrorResponse(c, http.StatusBadGateway, "api_error", clientMsg, model)
 		return err
 	}
+	if errors.Is(err, errNativeRouteMismatch) {
+		_ = h.writeErrorResponse(c, http.StatusServiceUnavailable, "api_error", err.Error(), model)
+		return err
+	}
 	// Anything else (a body RewriteBody could not read, a policy rejection) keeps
 	// its own status.
 	status := statusOf(err)
-	_ = h.writeErrorResponse(c, status, anthropicErrorType(status), err.Error(), model)
+	log.Warn().Err(err).Int("status", status).Msg("[messages] request refused before it was forwarded")
+	_ = h.writeErrorResponse(c, status, anthropicErrorType(status), responses.ErrorText(err), model)
 	return err
 }
 

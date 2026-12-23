@@ -79,6 +79,16 @@ func HandleError(reqCtx *gin.Context, err error, message string) {
 	}
 }
 
+// ErrorText is err as a client may read it. A PlatformError's Error() carries
+// its layer, type and cause, which are for the log.
+func ErrorText(err error) string {
+	var domainErr *platformerrors.PlatformError
+	if errors.As(err, &domainErr) && domainErr.Message != "" {
+		return domainErr.Message
+	}
+	return err.Error()
+}
+
 // HandleErrorWithStatus handles domain errors with a custom status code
 // Use this when you need to override the default status code mapping
 func HandleErrorWithStatus(reqCtx *gin.Context, statusCode int, err error, message string) {
