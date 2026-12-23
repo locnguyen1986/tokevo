@@ -32,6 +32,7 @@ import socket
 import subprocess
 import sys
 import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -1415,6 +1416,18 @@ class Doctor:
 
 
 # ---------------------------------------------------------------------------
+def report_failure(out: Out, cfg: Settings, e: OnboardError) -> int:
+    """Say what failed and what to do next: for people on stderr, and as one JSON document with --json."""
+    hint = e.hint or "run: make ee-doctor"
+    human = Out(stream=sys.stderr)
+    human.secrets, human.lite = out.secrets, out.lite
+    human.step("fail", "error", e.message)
+    human.say(f"        fix: {hint}")
+    if cfg.json_out:
+        print(json.dumps({"ok": False, "error": out.redact(e.message), "hint": out.redact(hint)}))
+    return e.code
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     cfg = resolve_settings(argv, dict(os.environ), sys.stdin.isatty() and sys.stdout.isatty())
@@ -1431,12 +1444,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         return Onboarder(cfg, out).run_onboarding()
     except OnboardError as e:
-        out.step("fail", "error", e.message)
-        if e.hint:
-            out.say(f"        fix: {e.hint}")
-        if cfg.json_out:
-            print(json.dumps({"ok": False, "error": out.redact(e.message), "fix": out.redact(e.hint)}))
-        return e.code
+        return report_failure(out, cfg, e)
+    except Exception as e:  # an unforeseen failure still ends with a reason and a next step
+        where = traceback.extract_tb(e.__traceback__)[-1]
+        return report_failure(out, cfg, OnboardError(f"{type(e).__name__}: {e} ({Path(where.filename).name}:{where.lineno})"))
     except KeyboardInterrupt:
         print("\ninterrupted; rerun is safe (every step is idempotent)", file=sys.stderr)
         return 130
