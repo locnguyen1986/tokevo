@@ -6,7 +6,6 @@ import {
   Building2,
   CreditCard,
   Database,
-  FileSliders,
   Gauge,
   Inbox,
   KeyRound,
@@ -136,7 +135,6 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     items: [
       { id: "status", label: "Status", to: "/status", icon: Activity, hint: "Every feature: enabled, configured, working", keywords: ["health", "uptime", "deployment", "integrations", "configured", "incident"] },
       { id: "guardrails", label: "Guardrails", to: "/guardrails", icon: ShieldAlert, hint: "Platform enforcement switch and every organization's guardrail counts", keywords: ["pii", "secrets", "redact", "mask", "cloak", "block", "content policy", "dlp"] },
-      { id: "feature-flags", label: "Feature flags", to: "/feature-flags", icon: FileSliders, hint: "Flag names a model can list; they do not limit access" },
       { id: "platform-settings", label: "Platform settings", to: "/platform-settings", icon: SlidersHorizontal, hint: "Runtime settings, hot reload", keywords: ["env", "config", "environment", "runtime"] },
       { id: "sign-in-methods", label: "Sign-in methods", to: "/sign-in-methods", icon: KeyRound, hint: "How people sign in: Google, Microsoft, email and password, emailed code", keywords: ["login", "sso", "password", "google", "microsoft", "signup", "register", "magic link"] },
       { id: "audio", label: "Audio", to: "/audio", icon: AudioLines, hint: "Text to speech and Realtime: default model, voice, retries, session limits", keywords: ["tts", "speech", "voice", "realtime", "transcription", "stt", "webrtc"] },

@@ -26,7 +26,6 @@ interface Group {
   id: string;
   name: string;
   path?: string;
-  feature_flags?: string[];
   created_at?: string;
   updated_at?: string;
 }

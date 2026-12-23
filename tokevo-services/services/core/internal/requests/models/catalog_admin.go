@@ -25,7 +25,6 @@ type CatalogModelAttributes struct {
 	SupportsVideo       *bool   `json:"supports_video"`
 	SupportsTools       *bool   `json:"supports_tools"`
 	SupportsBrowser     *bool   `json:"supports_browser"`
-	RequiresFeatureFlag *string `json:"requires_feature_flag" binding:"omitempty,max=50"`
 }
 
 // CreateCatalogModelRequest is POST /manage/models. The model starts as a

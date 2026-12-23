@@ -93,7 +93,6 @@ Principal{
     Email:           claims.Email,
     Name:            claims.Name,
     Roles:           claims.Roles,         // from realm_access.roles
-    FeatureFlags:    claims.FeatureFlags,  // from resource_access
     Scopes:          claims.Scopes,
     Attributes:      claims.Attributes,    // custom claims (e.g., is_admin)
 }
@@ -412,7 +411,6 @@ After authentication:
 | `principal` | `domain.Principal` | Authenticated principal |
 | `user_id` | `string` | Principal ID |
 | `user_email` | `string` | Principal email |
-| `feature_flags` | `[]string` | Feature flags |
 | `realm_roles` | `[]string` | Realm roles (transition) |
 | `organization_id` | `uint` | Active organization |
 | `rbac_snapshot` | `*rbac.Snapshot` | RBAC permissions, set by `LoadAccessIntoContext` |

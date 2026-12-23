@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/contract/utils/ptr"
 	domainmodel "tokevo/core/internal/domain/model"
 	"tokevo/core/internal/domain/query"
 	requestmodels "tokevo/core/internal/requests/models"
@@ -231,8 +230,6 @@ func (c *columnCatalog) UpdateEditableColumns(_ context.Context, m *domainmodel.
 			c.row.Family = m.Family
 		case domainmodel.ModelCatalogColumnStatus:
 			c.row.Status = m.Status
-		case domainmodel.ModelCatalogColumnRequiresFeatureFlag:
-			c.row.RequiresFeatureFlag = m.RequiresFeatureFlag
 		}
 	}
 	return nil
@@ -259,24 +256,5 @@ func TestUpdateCatalogWritesOnlyItsOwnColumns(t *testing.T) {
 	}
 	if resp.Active == nil || *resp.Active {
 		t.Fatalf("response active = %v, want the re-read value false", resp.Active)
-	}
-}
-
-// The column names a feature flag or is NULL. An empty string would name a flag
-// that does not exist, so it clears the column.
-func TestUpdateCatalogClearsTheRequiredFlag(t *testing.T) {
-	for _, tc := range []struct {
-		sent string
-		want *string
-	}{{"", nil}, {"  ", nil}, {" beta ", ptr.ToString("beta")}} {
-		repo := &columnCatalog{row: &domainmodel.ModelCatalog{ID: 7, PublicID: "acme/m", RequiresFeatureFlag: ptr.ToString("old")}}
-		h := NewModelCatalogHandler(domainmodel.NewModelCatalogService(repo), nil, nil)
-		if _, err := h.UpdateCatalog(context.Background(), "acme/m", requestmodels.UpdateModelCatalogRequest{RequiresFeatureFlag: &tc.sent}); err != nil {
-			t.Fatalf("UpdateCatalog(%q): %v", tc.sent, err)
-		}
-		got := repo.row.RequiresFeatureFlag
-		if (got == nil) != (tc.want == nil) || got != nil && *got != *tc.want {
-			t.Errorf("flag %q stored as %v, want %v", tc.sent, got, tc.want)
-		}
 	}
 }

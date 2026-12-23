@@ -15,7 +15,6 @@ type PrincipalClaims struct {
 	Name              string
 	Picture           string
 	Roles             []string
-	FeatureFlags      []string
 	Scopes            []string
 	Attributes        map[string]any
 	ExpiresAt         time.Time

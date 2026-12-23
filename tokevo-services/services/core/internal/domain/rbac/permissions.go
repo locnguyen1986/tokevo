@@ -51,10 +51,9 @@ const (
 	PermPlatformOrganizationView   = "platform.organization.view"
 
 	// Admin capabilities (formerly is_admin gates, now permission-driven).
-	PermAdminFeatureFlagsManage = "admin.feature_flags.manage"
-	PermAdminInvitesManage      = "admin.invites.manage"
-	PermAdminModelsManage       = "admin.models.manage"
-	PermAdminSettingsManage     = "admin.settings.manage"
-	PermAdminUsersManage        = "admin.users.manage"
-	PermAdminWorkspaceManage    = "admin.workspace.manage"
+	PermAdminInvitesManage   = "admin.invites.manage"
+	PermAdminModelsManage    = "admin.models.manage"
+	PermAdminSettingsManage  = "admin.settings.manage"
+	PermAdminUsersManage     = "admin.users.manage"
+	PermAdminWorkspaceManage = "admin.workspace.manage"
 )

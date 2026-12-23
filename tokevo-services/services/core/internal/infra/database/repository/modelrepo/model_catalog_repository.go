@@ -47,9 +47,6 @@ func (repo *ModelCatalogGormRepository) applyFilter(query *gormgen.Query, sql go
 	if filter.Experimental != nil {
 		sql = sql.Where(query.ModelCatalog.Experimental.Is(*filter.Experimental))
 	}
-	if filter.RequiresFeatureFlag != nil {
-		sql = sql.Where(query.ModelCatalog.RequiresFeatureFlag.Eq(*filter.RequiresFeatureFlag))
-	}
 	if filter.SupportsImages != nil {
 		sql = sql.Where(query.ModelCatalog.SupportsImages.Is(*filter.SupportsImages))
 	}

@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react";
 
 import { BrandLogo } from "./brand-logo";
-import { Stack } from "./stack";
 
 const meta: Meta<typeof BrandLogo> = {
   title: "Components/BrandLogo",
@@ -27,10 +26,10 @@ export const MarkOnly: Story = {
 
 export const Sizes: Story = {
   render: () => (
-    <Stack gap="md">
+    <div className="flex flex-col gap-4">
       <BrandLogo size="sm" />
       <BrandLogo size="md" />
       <BrandLogo size="lg" />
-    </Stack>
+    </div>
   ),
 };

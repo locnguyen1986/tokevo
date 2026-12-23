@@ -844,15 +844,6 @@ themselves (their original `disabled_at` is kept); nothing re-enables it, not
 even a re-invite. Keys bound to the member's personal or other organizations
 are untouched.
 
-## Feature flags (platform)
-
-| Method | Path |
-|---|---|
-| GET / POST | `/v1/admin/feature-flags` |
-| PATCH / DELETE | `/v1/admin/feature-flags/:id` |
-
-The table and its console page store flags; no request path reads them. A model catalog that names a flag is served like any other.
-
 ## Invites (platform)
 
 | Method | Path |

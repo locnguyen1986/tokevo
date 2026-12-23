@@ -116,7 +116,6 @@ interface CatalogFormData {
   family: string;
   is_moderated: boolean;
   experimental: boolean;
-  requires_feature_flag: string;
   context_length: number | undefined;
   tags: string;
   notes: string;
@@ -150,7 +149,6 @@ const defaultFormData: CatalogFormData = {
   family: "",
   is_moderated: false,
   experimental: false,
-  requires_feature_flag: "",
   context_length: undefined,
   tags: "",
   notes: "",
@@ -288,11 +286,7 @@ export function CatalogsManagement() {
         family: formData.family,
         is_moderated: formData.is_moderated,
         experimental: formData.experimental,
-        // "" removes the flag and 0 the context length; a field left out stays.
-        requires_feature_flag:
-          formData.requires_feature_flag.trim() === (catalogToEdit.requires_feature_flag ?? "")
-            ? undefined
-            : formData.requires_feature_flag.trim(),
+        // 0 removes the context length; a field left out stays.
         context_length: formData.context_length ?? (catalogToEdit.context_length ? 0 : undefined),
         tags: formData.tags ? formData.tags.split(",").map((t) => t.trim()).filter(Boolean) : [],
         notes: formData.notes,
@@ -357,7 +351,6 @@ export function CatalogsManagement() {
       family: catalog.family || "",
       is_moderated: catalog.is_moderated || false,
       experimental: catalog.experimental || false,
-      requires_feature_flag: catalog.requires_feature_flag || "",
       context_length: catalog.context_length || undefined,
       tags: catalog.tags?.join(", ") || "",
       notes: catalog.notes || "",
@@ -670,11 +663,6 @@ export function CatalogsManagement() {
                           Experimental
                         </span>
                       )}
-                      {catalog.requires_feature_flag && (
-                        <span className="px-2 py-0.5 text-xs rounded-full bg-purple-100 text-purple-700 dark:bg-purple-900/20 dark:text-purple-400">
-                          {catalog.requires_feature_flag}
-                        </span>
-                      )}
                     </div>
                     <div className="text-sm text-muted-foreground mt-1">
                       {catalog.family && `Family: ${catalog.family} | `}
@@ -920,32 +908,15 @@ export function CatalogsManagement() {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <Checkbox
-                      checked={formData.experimental}
-                      onCheckedChange={(checked) =>
-                        setFormData({ ...formData, experimental: checked === true })
-                      }
-                    />
-                    <span className="text-sm font-medium">Experimental Model</span>
-                  </label>
-                  <div className="grid gap-2">
-                    <label htmlFor="catalog_flag" className="text-sm font-medium">Required Feature Flag</label>
-                    <Input
-                      id="catalog_flag"
-                      value={formData.requires_feature_flag}
-                      onChange={(e) =>
-                        setFormData({ ...formData, requires_feature_flag: e.target.value })
-                      }
-                      placeholder="None"
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      Checked only when a client reads this model from the public catalog, not for the model list or
-                      requests.
-                    </p>
-                  </div>
-                </div>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <Checkbox
+                    checked={formData.experimental}
+                    onCheckedChange={(checked) =>
+                      setFormData({ ...formData, experimental: checked === true })
+                    }
+                  />
+                  <span className="text-sm font-medium">Experimental Model</span>
+                </label>
 
                 <div className="grid gap-2">
                   <label htmlFor="catalog_context" className="text-sm font-medium">Context Length (tokens)</label>

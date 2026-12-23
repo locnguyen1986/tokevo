@@ -30,7 +30,7 @@ The `admin` service listens on `ADMIN_PORT` (default 3003).
 | Models | Discovery, providers, provider models, catalogs, pricing, auto router, virtual models |
 | Usage | Analytics, usage limits |
 | Billing | Wallets, deposits, payment events, refunds and disputes, fee schedules |
-| Platform | Status, guardrails, feature flags, platform settings, sign-in methods, audio, traffic limits |
+| Platform | Status, guardrails, platform settings, sign-in methods, audio, traffic limits |
 
 **What is not here:** anything scoped to a single organization. Members and
 settings belong to that organization's own admins and live in the customer

@@ -21,7 +21,6 @@ export const PlatformPermissions = {
   AdminWorkspace: "admin.workspace.manage",
   AdminModels: "admin.models.manage",
   AdminSettings: "admin.settings.manage",
-  AdminFlags: "admin.feature_flags.manage",
   // Org-scoped management permissions. An organization's own
   // admins hold these for their org; the admin surfaces accept either the
   // platform admin.* permission or the matching org.* permission.

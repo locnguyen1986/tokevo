@@ -247,7 +247,6 @@ func toAttributes(a requestmodels.CatalogModelAttributes) catalogadmin.ModelAttr
 		SupportsReasoning: a.SupportsReasoning, SupportsInstruct: a.SupportsInstruct,
 		SupportsAudio: a.SupportsAudio, SupportsVideo: a.SupportsVideo,
 		SupportsTools: a.SupportsTools, SupportsBrowser: a.SupportsBrowser,
-		RequiresFeatureFlag: a.RequiresFeatureFlag,
 	}
 }
 

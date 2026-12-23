@@ -1004,8 +1004,8 @@ describe("the attributes editor compares and sends the operator's raw text", () 
 });
 
 describe("the attributes editor sends only fields the operator changed, for every field", () => {
-  // A stored feature flag and public id with whitespace nobody typed in this editor.
-  const stored = { public_id: " m-1 ", requires_feature_flag: "  previewmodel  " };
+  // A stored public id and family with whitespace nobody typed in this editor.
+  const stored = { public_id: " m-1 ", family: "  previewmodel  " };
 
   async function openEditor() {
     const user = userEvent.setup();
@@ -1025,7 +1025,7 @@ describe("the attributes editor sends only fields the operator changed, for ever
     await waitFor(() => expect(svc.updateModel).toHaveBeenCalledTimes(1));
   }
 
-  it("leaves an untouched padded feature flag and public id out of a name-only PATCH", async () => {
+  it("leaves an untouched padded public id and family out of a name-only PATCH", async () => {
     const { user, dialog } = await openEditor();
     const name = within(dialog).getByLabelText("Display name");
     await user.clear(name);
@@ -1034,19 +1034,19 @@ describe("the attributes editor sends only fields the operator changed, for ever
     expect(svc.updateModel).toHaveBeenCalledWith(1, { display_name: "Mine", reason: "rename" });
   });
 
-  it("sends an explicit edit of the feature flag", async () => {
+  it("sends an explicit edit of the family", async () => {
     const { user, dialog } = await openEditor();
-    const flag = within(dialog).getByLabelText("Requires feature flag");
-    await user.clear(flag);
-    await user.type(flag, "beta");
+    const family = within(dialog).getByLabelText("Family");
+    await user.clear(family);
+    await user.type(family, "beta");
     await save(user, dialog, "gate");
-    expect(svc.updateModel).toHaveBeenCalledWith(1, { requires_feature_flag: "beta", reason: "gate" });
+    expect(svc.updateModel).toHaveBeenCalledWith(1, { family: "beta", reason: "gate" });
   });
 
-  it("sends an explicit clear of the feature flag", async () => {
+  it("sends an explicit clear of the family", async () => {
     const { user, dialog } = await openEditor();
-    await user.clear(within(dialog).getByLabelText("Requires feature flag"));
+    await user.clear(within(dialog).getByLabelText("Family"));
     await save(user, dialog, "ungate");
-    expect(svc.updateModel).toHaveBeenCalledWith(1, { requires_feature_flag: "", reason: "ungate" });
+    expect(svc.updateModel).toHaveBeenCalledWith(1, { family: "", reason: "ungate" });
   });
 });

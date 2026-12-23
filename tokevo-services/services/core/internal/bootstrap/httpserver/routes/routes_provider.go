@@ -76,7 +76,6 @@ var RouteProvider = wire.NewSet(
 	adminhandler.NewAdminUserHandler,
 	adminhandler.NewPersonHandler,
 	adminhandler.NewAdminOrganizationHandler,
-	adminhandler.NewFeatureFlagHandler,
 	adminhandler.NewImpersonateHandler,
 	adminhandler.NewOrgInviteHandler,
 	// Bind the auth-side invitation client to the contract.OrgInviteDirectory

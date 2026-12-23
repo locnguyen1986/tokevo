@@ -11664,9 +11664,6 @@ const docTemplate = `{
                 "public_id": {
                     "type": "string"
                 },
-                "requires_feature_flag": {
-                    "type": "string"
-                },
                 "supports_audio": {
                     "type": "boolean"
                 },
@@ -12084,9 +12081,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "public_id": {
-                    "type": "string"
-                },
-                "requires_feature_flag": {
                     "type": "string"
                 },
                 "status": {
@@ -14311,10 +14305,6 @@ const docTemplate = `{
                 "reason": {
                     "type": "string"
                 },
-                "requires_feature_flag": {
-                    "type": "string",
-                    "maxLength": 50
-                },
                 "supports_audio": {
                     "type": "boolean"
                 },
@@ -14491,10 +14481,6 @@ const docTemplate = `{
                 "reason": {
                     "type": "string"
                 },
-                "requires_feature_flag": {
-                    "type": "string",
-                    "maxLength": 50
-                },
                 "supports_audio": {
                     "type": "boolean"
                 },
@@ -14553,9 +14539,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "notes": {
-                    "type": "string"
-                },
-                "requires_feature_flag": {
                     "type": "string"
                 },
                 "supported_parameters": {
@@ -15599,6 +15582,19 @@ const docTemplate = `{
                 }
             }
         },
+        "tokenusage.ActivityGranularity": {
+            "type": "string",
+            "enum": [
+                "5min",
+                "hour",
+                "day"
+            ],
+            "x-enum-varnames": [
+                "Activity5Min",
+                "ActivityHour",
+                "ActivityDay"
+            ]
+        },
         "tokenusage.ActivityPoint": {
             "type": "object",
             "properties": {
@@ -15736,10 +15732,10 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "granularity": {
-                    "type": "string"
+                    "$ref": "#/definitions/tokenusage.ActivityGranularity"
                 },
                 "group_by": {
-                    "type": "string"
+                    "$ref": "#/definitions/tokenusage.BreakdownDimension"
                 },
                 "groups": {
                     "type": "array",
@@ -15805,11 +15801,36 @@ const docTemplate = `{
                 }
             }
         },
+        "tokenusage.BreakdownDimension": {
+            "type": "string",
+            "enum": [
+                "model",
+                "provider",
+                "api_key",
+                "user",
+                "team",
+                "organization",
+                "workload_class",
+                "agent",
+                "tag"
+            ],
+            "x-enum-varnames": [
+                "BreakdownModel",
+                "BreakdownProvider",
+                "BreakdownAPIKey",
+                "BreakdownUser",
+                "BreakdownTeam",
+                "BreakdownOrganization",
+                "BreakdownWorkloadClass",
+                "BreakdownAgent",
+                "BreakdownTag"
+            ]
+        },
         "tokenusage.BreakdownPage": {
             "type": "object",
             "properties": {
                 "dimension": {
-                    "type": "string"
+                    "$ref": "#/definitions/tokenusage.BreakdownDimension"
                 },
                 "limit": {
                     "type": "integer"
@@ -16248,7 +16269,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "granularity": {
-                    "type": "string"
+                    "$ref": "#/definitions/tokenusage.ActivityGranularity"
                 },
                 "points": {
                     "type": "array",

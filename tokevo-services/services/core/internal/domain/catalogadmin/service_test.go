@@ -1161,26 +1161,26 @@ func TestGoLiveNeedsAnOfferingAdmissionCanPrice(t *testing.T) {
 	}
 }
 
-// A PATCH that clears an attribute writes the clear: an empty feature flag
-// or family and a false capability reach the store, and the attributes not
+// A PATCH that clears an attribute writes the clear: an empty family
+// and a false capability reach the store, and the attributes not
 // sent are kept.
 func TestUpdateModelPersistsClears(t *testing.T) {
 	h := newHarness(t)
 	m := h.s.models[1]
-	flag, desc := "beta", "kept"
-	m.RequiresFeatureFlag, m.Family, m.SupportsImages, m.Description = &flag, "acme", true, &desc
+	desc := "kept"
+	m.Family, m.SupportsImages, m.Description = "acme", true, &desc
 	h.s.models[1] = m
 
 	empty, off := "", false
-	got, err := h.svc.UpdateModel(ctx(), "5", 1, ModelAttributes{RequiresFeatureFlag: &empty, Family: &empty, SupportsImages: &off, DisplayName: &empty}, "clear")
+	got, err := h.svc.UpdateModel(ctx(), "5", 1, ModelAttributes{Family: &empty, SupportsImages: &off, DisplayName: &empty}, "clear")
 	if err != nil {
 		t.Fatal(err)
 	}
 	stored := h.s.models[1]
-	if stored.RequiresFeatureFlag != nil || stored.Family != "" || stored.SupportsImages {
-		t.Fatalf("stored %+v; want the flag, family and images cleared", stored)
+	if stored.Family != "" || stored.SupportsImages {
+		t.Fatalf("stored %+v; want the family and images cleared", stored)
 	}
-	if got.RequiresFeatureFlag != nil || got.Family != "" {
+	if got.Family != "" {
 		t.Fatalf("response %+v disagrees with the store", got)
 	}
 	if stored.Description == nil || *stored.Description != "kept" || stored.ModelDisplayName != "M" {

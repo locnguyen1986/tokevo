@@ -20,7 +20,6 @@ type Principal struct {
 	Email           string
 	Name            string
 	Roles           []string
-	FeatureFlags    []string
 	Scopes          []string
 	Attributes      map[string]any
 	Credentials     map[string]string

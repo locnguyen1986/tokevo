@@ -115,7 +115,6 @@ type ModelAttributes struct {
 	SupportsVideo       *bool
 	SupportsTools       *bool
 	SupportsBrowser     *bool
-	RequiresFeatureFlag *string
 }
 
 // CreateModelInput creates a draft model.
@@ -393,13 +392,6 @@ func applyAttributes(m *domainmodel.ModelCatalog, a ModelAttributes) {
 			*f.out = *f.in
 		}
 	}
-	if a.RequiresFeatureFlag != nil {
-		if flag := strings.TrimSpace(*a.RequiresFeatureFlag); flag == "" {
-			m.RequiresFeatureFlag = nil
-		} else {
-			m.RequiresFeatureFlag = &flag
-		}
-	}
 }
 
 // attributeColumns names the model_catalogs columns a carries a value for,
@@ -426,7 +418,6 @@ func attributeColumns(a ModelAttributes) []string {
 	add(a.SupportsVideo != nil, domainmodel.ModelCatalogColumnSupportsVideo)
 	add(a.SupportsTools != nil, domainmodel.ModelCatalogColumnSupportsTools)
 	add(a.SupportsBrowser != nil, domainmodel.ModelCatalogColumnSupportsBrowser)
-	add(a.RequiresFeatureFlag != nil, domainmodel.ModelCatalogColumnRequiresFeatureFlag)
 	return cols
 }
 
@@ -859,8 +850,8 @@ func (s *Service) UpdateModel(ctx context.Context, actorID string, modelID uint,
 		applyAttributes(m, a)
 		m.Status = domainmodel.ModelCatalogStatusUpdated
 		// Only the columns the request set, by name, so a clear (an empty
-		// feature flag or family, a false capability) is written: a
-		// non-zero struct update would drop it.
+		// family, a false capability) is written: a non-zero struct update
+		// would drop it.
 		cols := append(attributeColumns(a), domainmodel.ModelCatalogColumnStatus)
 		if err := r.Catalogs.UpdateEditableColumns(ctx, m, cols); err != nil {
 			return platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "failed to update the model")

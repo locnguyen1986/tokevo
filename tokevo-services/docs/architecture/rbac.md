@@ -287,7 +287,6 @@ Source of truth:
 | `PermPlatformMembersManageRoles` | `platform.members.manage_roles` | Updating a platform member's role from platform-management routes. |
 | `PermPlatformMembersView` | `platform.members.view` | Viewing platform member lists. |
 | `PermPlatformOrganizationView` | `platform.organization.view` | Opening platform-management / platform-settings route groups. |
-| `PermAdminFeatureFlagsManage` | `admin.feature_flags.manage` | Managing feature flags. |
 | `PermAdminInvitesManage` | `admin.invites.manage` | Managing invite requests. |
 | `PermAdminModelsManage` | `admin.models.manage` | Managing providers, provider models and model catalogs (`/v1/admin/providers`, `/v1/admin/models`). |
 | `PermAdminSettingsManage` | `admin.settings.manage` | Managing global settings. |

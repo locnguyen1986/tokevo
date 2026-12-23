@@ -92,8 +92,6 @@ func (v *JWTValidator) Validate(_ context.Context, rawToken string) (*PrincipalC
 		scopes = strings.Split(scopeStr, " ")
 	}
 
-	featureFlags := extractStringSlice(mapClaims["feature_flags"])
-
 	attributes := tokevoAttributesFromClaims(mapClaims)
 
 	return &PrincipalClaims{
@@ -105,7 +103,6 @@ func (v *JWTValidator) Validate(_ context.Context, rawToken string) (*PrincipalC
 		Picture:           picture,
 		Roles:             roles,
 		Scopes:            scopes,
-		FeatureFlags:      featureFlags,
 		Attributes:        attributes,
 		ExpiresAt:         expires,
 		IssuedAt:          issued,

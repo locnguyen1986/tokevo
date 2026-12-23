@@ -251,22 +251,6 @@ Match the color format that neighboring tokens in the same block use.
 
 ---
 
-## Layout primitives
-
-Small React primitives for the most common layout patterns. Use them instead of inline `flex flex-col gap-*` or `max-w-7xl mx-auto` classes.
-
-| Component | Purpose | Notable variants |
-|---|---|---|
-| `<Stack>` | Vertical flex with token-based gap. The default for "list of things stacked one above the other." | `gap` (none/xs/sm/md/lg/xl, default md), `align` (start/center/end/stretch, default stretch) |
-| `<Cluster>` | Horizontal flex that **wraps** on overflow. For tag chips, action button rows, breadcrumb trails — anywhere a row of items needs to wrap to a second line at narrow viewports. | `gap` (default sm), `align` (default center), `justify` |
-| `<Container>` | Max-width + horizontal padding wrapper. Drop-in replacement for the `max-w-7xl mx-auto px-* lg:px-8` pattern that's repeated across tokevo-web. | `size` — `sm`/`md`/`lg`/`xl`/`2xl`/`7xl`/`full` (default `7xl` matches the existing convention) |
-| `<Grid>` | CSS grid wrapper. `cols` variant covers 1, 2, 3, 4, 6, 12 — for arbitrary column counts or per-breakpoint responsiveness, pass `grid-cols-*` classes via `className` (they merge cleanly). | `gap`, `cols` (default 1) |
-| `<SectionRail>` + `<SectionRailItem>` | Secondary-navigation rail for settings-style two-column layouts. Vertical at `lg+`, horizontal scrollable below. `<SectionRailItem asChild>` lets consumers render a `<button>` (state-driven section switching) or a `<Link>` (route-driven). Used inside dialogs (e.g. `SettingsDialog`) or inside `<SidebarInset>` for page-level settings. | `active` prop on each item; `asChild` for the underlying element |
-
-`Stack`, `Cluster` and `Grid` use the same `gap` scale (`none`/`xs`/`sm`/`md`/`lg`/`xl`) so spacing stays consistent when combining them. `SectionRail` composes alongside them — the rail handles itself; the outer two-column layout is plain Tailwind (or `<Cluster align="start">` if you want to use the layout primitive). See the Storybook stories under `Components/Stack`, `Components/Cluster`, `Components/Container`, `Components/Grid`, `Components/SectionRail` for visual examples and the `PageWrapper`/`SettingsSection`/`Dashboard`/`Realistic` realistic-usage stories for canonical compositions.
-
----
-
 ## A11y checks
 
 Run `test-storybook` before a PR that touches `packages/ui/**`: it runs an axe accessibility scan against all stories via `@storybook/test-runner` + addon-a11y. Current setting: **`parameters.a11y.test = 'error'`** in `.storybook/preview.tsx`, so any axe violation fails the run. No workflow runs it.

@@ -29,7 +29,6 @@ type CatalogModelResponse struct {
 	SupportsVideo       bool    `json:"supports_video"`
 	SupportsTools       bool    `json:"supports_tools"`
 	SupportsBrowser     bool    `json:"supports_browser"`
-	RequiresFeatureFlag *string `json:"requires_feature_flag"`
 	// Lifecycle is draft, live or retired.
 	Lifecycle string    `json:"lifecycle"`
 	CreatedAt time.Time `json:"created_at"`
@@ -45,7 +44,7 @@ func BuildCatalogModelResponse(m *domainmodel.ModelCatalog) CatalogModelResponse
 		SupportsReasoning: m.SupportsReasoning, SupportsInstruct: m.SupportsInstruct,
 		SupportsAudio: m.SupportsAudio, SupportsVideo: m.SupportsVideo,
 		SupportsTools: m.SupportsTools, SupportsBrowser: m.SupportsBrowser,
-		RequiresFeatureFlag: m.RequiresFeatureFlag, Lifecycle: string(m.Lifecycle),
+		Lifecycle: string(m.Lifecycle),
 		CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
 	}
 	switch v := m.Extras[catalogadmin.MaxCompletionTokensExtra].(type) {

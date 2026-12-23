@@ -174,47 +174,6 @@ export const userManagementService = {
       },
     );
   },
-
-  // Feature flags
-  listFeatureFlags: async (): Promise<ListResponse<FeatureFlag>> => {
-    return fetchJsonWithAuth<ListResponse<FeatureFlag>>(
-      `${TOKEVO_API_BASE_URL}v1/admin/feature-flags`,
-    );
-  },
-
-  createFeatureFlag: async (data: {
-    key: string;
-    name: string;
-    description?: string;
-  }): Promise<FeatureFlag> => {
-    return fetchJsonWithAuth<FeatureFlag>(
-      `${TOKEVO_API_BASE_URL}v1/admin/feature-flags`,
-      {
-        method: "POST",
-        body: JSON.stringify(data),
-      },
-    );
-  },
-
-  updateFeatureFlag: async (
-    flagId: string,
-    data: Partial<FeatureFlag>,
-  ): Promise<FeatureFlag> => {
-    return fetchJsonWithAuth<FeatureFlag>(
-      `${TOKEVO_API_BASE_URL}v1/admin/feature-flags/${flagId}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify(data),
-      },
-    );
-  },
-
-  deleteFeatureFlag: async (flagId: string): Promise<void> => {
-    return fetchJsonWithAuth<void>(
-      `${TOKEVO_API_BASE_URL}v1/admin/feature-flags/${flagId}`,
-      { method: "DELETE" },
-    );
-  },
 };
 
 // ============================================================================
@@ -425,7 +384,6 @@ export const modelCatalogService = {
     supports_tools?: boolean;
     supports_browser?: boolean;
     experimental?: boolean;
-    requires_feature_flag?: string;
   }): Promise<ListResponse<ModelCatalog>> => {
     const query = params ? buildQueryString(params) : "";
     return fetchJsonWithAuth<ListResponse<ModelCatalog>>(

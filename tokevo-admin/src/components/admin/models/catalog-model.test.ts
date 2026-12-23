@@ -278,7 +278,6 @@ describe("model attribute drafts", () => {
     supports_video: false,
     supports_tools: true,
     supports_browser: false,
-    requires_feature_flag: null,
     lifecycle: "draft",
     created_at: "",
     updated_at: "",
@@ -311,7 +310,7 @@ describe("model attribute drafts", () => {
   it("round-trips a model and sends only what changed on an update", () => {
     const draft = attributesDraftFromModel(model);
     expect(attributesFromDraft(draft, model)).toEqual({ value: {}, errors: [] });
-    const { value } = attributesFromDraft({ ...draft, display_name: "X two", supports_tools: false, requires_feature_flag: "" }, model);
+    const { value } = attributesFromDraft({ ...draft, display_name: "X two", supports_tools: false }, model);
     expect(value).toEqual({ display_name: "X two", supports_tools: false });
   });
 
@@ -336,7 +335,6 @@ describe("model attribute drafts", () => {
       family: " x ",
       description: "  d\n",
       max_completion_tokens: 1000,
-      requires_feature_flag: "  previewmodel  ",
     };
     // An edit of each field the dialog has.
     const edit: { [K in keyof AttributesDraft]: AttributesDraft[K] } = {
@@ -346,7 +344,6 @@ describe("model attribute drafts", () => {
       description: "e",
       context_length: "100",
       max_completion_tokens: "50",
-      requires_feature_flag: "beta",
       supports_images: !padded.supports_images,
       supports_audio: !padded.supports_audio,
       supports_video: !padded.supports_video,
@@ -391,16 +388,6 @@ describe("model attribute drafts", () => {
       const draft = attributesDraftFromModel(padded);
       expect(Object.keys(attributesFromDraft({ ...draft, context_length: "" }, padded).value)).toEqual([]);
       expect(Object.keys(attributesFromDraft({ ...draft, max_completion_tokens: " " }, padded).value)).toEqual([]);
-    });
-
-    it("sends an explicit edit and an explicit clear of the feature flag", () => {
-      const draft = attributesDraftFromModel(padded);
-      expect(attributesFromDraft({ ...draft, requires_feature_flag: " beta " }, padded).value).toEqual({
-        requires_feature_flag: "beta",
-      });
-      expect(attributesFromDraft({ ...draft, requires_feature_flag: "" }, padded).value).toEqual({
-        requires_feature_flag: "",
-      });
     });
   });
 });

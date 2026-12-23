@@ -415,7 +415,6 @@ export type AttributesDraft = {
   description: string;
   context_length: string;
   max_completion_tokens: string;
-  requires_feature_flag: string;
 } & Record<Capability, boolean>;
 
 export type AttributesValue = CatalogModelAttributes & { public_id?: string };
@@ -428,7 +427,6 @@ export function emptyAttributesDraft(): AttributesDraft {
     description: "",
     context_length: "",
     max_completion_tokens: "",
-    requires_feature_flag: "",
     supports_images: false,
     supports_audio: false,
     supports_video: false,
@@ -449,7 +447,6 @@ export function attributesDraftFromModel(m: CatalogModel): AttributesDraft {
     description: m.description ?? "",
     context_length: m.context_length == null ? "" : String(m.context_length),
     max_completion_tokens: m.max_completion_tokens == null ? "" : String(m.max_completion_tokens),
-    requires_feature_flag: m.requires_feature_flag ?? "",
   };
   for (const [key] of CAPABILITIES) draft[key] = m[key];
   return draft;
@@ -500,10 +497,6 @@ export function attributesFromDraft(
     const n = wholeNumber(draft[key]);
     if (n === null) errors.push(message);
     else if (n !== undefined) value[key] = n;
-  }
-  if (sent("requires_feature_flag")) {
-    const flag = draft.requires_feature_flag.trim();
-    value.requires_feature_flag = opened ? flag : flag || undefined;
   }
   for (const [key] of CAPABILITIES) {
     if (sent(key)) value[key] = draft[key];

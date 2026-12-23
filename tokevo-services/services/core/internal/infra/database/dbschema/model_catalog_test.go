@@ -33,26 +33,25 @@ func fullCatalog() *domainmodel.ModelCatalog {
 			OutputModalities: []string{"text"},
 			Tokenizer:        "GPT",
 		},
-		Tags:                []string{"chat", "reasoning"},
-		Notes:               strptr("note"),
-		ContextLength:       intptr(8192),
-		IsModerated:         boolptr(true),
-		Active:              boolptr(true),
-		Extras:              map[string]any{"k": "v"},
-		Status:              domainmodel.ModelCatalogStatusFilled,
-		Experimental:        true,
-		RequiresFeatureFlag: strptr("flag_x"),
-		SupportsImages:      true,
-		SupportsEmbeddings:  false,
-		SupportsReasoning:   true,
-		SupportsInstruct:    false,
-		SupportsAudio:       false,
-		SupportsVideo:       true,
-		SupportsTools:       true,
-		SupportsBrowser:     false,
-		Family:              "jan",
-		CreatedAt:           time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC),
-		UpdatedAt:           time.Date(2026, 6, 2, 0, 0, 0, 0, time.UTC),
+		Tags:               []string{"chat", "reasoning"},
+		Notes:              strptr("note"),
+		ContextLength:      intptr(8192),
+		IsModerated:        boolptr(true),
+		Active:             boolptr(true),
+		Extras:             map[string]any{"k": "v"},
+		Status:             domainmodel.ModelCatalogStatusFilled,
+		Experimental:       true,
+		SupportsImages:     true,
+		SupportsEmbeddings: false,
+		SupportsReasoning:  true,
+		SupportsInstruct:   false,
+		SupportsAudio:      false,
+		SupportsVideo:      true,
+		SupportsTools:      true,
+		SupportsBrowser:    false,
+		Family:             "jan",
+		CreatedAt:          time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC),
+		UpdatedAt:          time.Date(2026, 6, 2, 0, 0, 0, 0, time.UTC),
 	}
 }
 
@@ -84,7 +83,6 @@ func TestModelCatalog_RoundTrip_PreservesOrgAndFields(t *testing.T) {
 	require.Equal(t, in.IsModerated, out.IsModerated)
 	require.Equal(t, in.Status, out.Status)
 	require.Equal(t, in.Experimental, out.Experimental)
-	require.Equal(t, in.RequiresFeatureFlag, out.RequiresFeatureFlag)
 	require.Equal(t, in.SupportsImages, out.SupportsImages)
 	require.Equal(t, in.SupportsReasoning, out.SupportsReasoning)
 	require.Equal(t, in.SupportsVideo, out.SupportsVideo)
