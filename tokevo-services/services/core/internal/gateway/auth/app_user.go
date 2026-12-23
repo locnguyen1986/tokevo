@@ -108,27 +108,8 @@ func (h *AuthHandler) ensureAppUser() gin.HandlerFunc {
 		}
 
 		issuer := principal.Issuer
-		if issuer == "" {
-			issuer = principal.Credentials["issuer"]
-		}
-
 		if issuer == "" || principal.Subject == "" {
 			responses.HandleNewError(c, platformerrors.ErrorTypeUnauthorized, "invalid user identity", "a6c6d3d0-5ca3-4235-9d54-8c4af3b04d62")
-			refused()
-			c.Abort()
-			return
-		}
-
-		// With the legacy auth-compat surface gone, every authenticated
-		// principal reaching core is delegation-keyed: our own JWTs
-		// (issuer=tokevo) and gateway-minted delegated tokens
-		// (issuer=tokevo-gateway), whose sub claim IS the
-		// database user ID. External-IdP tokens never reach core anymore —
-		// the gateway exchanges them for a delegation JWT — so any other
-		// issuer is rejected outright instead of minting users locally.
-		if issuer != "tokevo" && issuer != "tokevo-gateway" {
-			h.logger.Error().Str("issuer", issuer).Str("subject", principal.Subject).Msg("unsupported principal issuer reached core")
-			responses.HandleNewError(c, platformerrors.ErrorTypeUnauthorized, "unsupported principal issuer", "9d4e2b71-6f3a-4c08-b5d2-1e8a7c0f4b63")
 			refused()
 			c.Abort()
 			return
@@ -153,19 +134,14 @@ func (h *AuthHandler) ensureAppUser() gin.HandlerFunc {
 			// (tokevo.principal.email). A freshly-provisioned auth account
 			// has no Core row yet, so FindByID misses. Mirror it into Core
 			// under the same id so this and subsequent /v1 calls resolve.
-			// We detect a delegation via the "gateway_delegation" auth
-			// marker (the domain principal's Issuer is a fallback, not the
-			// delegation issuer) and require a user email — Core's own
-			// minted tokens and emailless service principals fall through
-			// to the 401 below. issuer/subject are provisioning
-			// placeholders; email is the meaningful field (see
-			// user.Service.ProvisionByID).
+			// issuer/subject are provisioning placeholders; email is the
+			// meaningful field (see user.Service.ProvisionByID).
 			// An agent key arrives as its agent's backing
 			// principal, which has no email by design. The gateway signs the
 			// agent's id beside it; that, not an email, is what admits it. It
 			// is mirrored WITHOUT the person-only post-upsert bootstrap
 			// (personal org, team links by email, platform membership).
-			if saID := delegatedServiceAccountID(c); saID != "" && principal.Credentials["auth_method"] == "gateway_delegation" && principal.Email == "" {
+			if saID := delegatedServiceAccountID(c); saID != "" && principal.Email == "" {
 				provisioned, perr := h.userService.ProvisionServicePrincipalByID(c.Request.Context(), &user.User{
 					ID:           uint(userID),
 					AuthProvider: "service_account",
@@ -179,7 +155,7 @@ func (h *AuthHandler) ensureAppUser() gin.HandlerFunc {
 					usr, err = provisioned, nil
 				}
 			}
-			if usr == nil && principal.Credentials["auth_method"] == "gateway_delegation" && principal.Email != "" {
+			if usr == nil && principal.Email != "" {
 				nu := &user.User{
 					ID:           uint(userID),
 					AuthProvider: string(principal.AuthMethod),
@@ -240,10 +216,8 @@ func (h *AuthHandler) ensureAppUser() gin.HandlerFunc {
 }
 
 func numericUserIDSubject(principal coredomain.Principal) string {
-	if principal.Credentials["auth_method"] == "gateway_delegation" {
-		if id := strings.TrimSpace(principal.ID); id != "" {
-			return id
-		}
+	if id := strings.TrimSpace(principal.ID); id != "" {
+		return id
 	}
 	return strings.TrimSpace(principal.Subject)
 }

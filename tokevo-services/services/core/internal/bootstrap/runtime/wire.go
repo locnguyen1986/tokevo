@@ -21,7 +21,6 @@ import (
 	"tokevo/core/internal/domain/usagetracking"
 	gatewayauth "tokevo/core/internal/gateway/auth"
 	domainmappinghandler "tokevo/core/internal/handlers/adminusers"
-	internalapihandler "tokevo/core/internal/handlers/internalapi"
 	usagehandler "tokevo/core/internal/handlers/usage"
 	infrastructure "tokevo/core/internal/infra"
 	authinfra "tokevo/core/internal/infra/auth"
@@ -69,13 +68,6 @@ var AllProviders = wire.NewSet(
 	wire.Bind(new(usagehandler.SummaryReader), new(*insightsummary.Service)),
 	// Agent budget targets are checked against auth's service-principal directory.
 	wire.Bind(new(usagehandler.AgentDirectory), new(*authinfra.RBACAdminClient)),
-
-	// /v1/internal/* — gateway-only endpoints. Bind the
-	// concrete *auth.RefreshTokenStore (gateway-side infra) to the
-	// narrow RefreshTokenSweeper interface declared in
-	// internal/core/internalapi/ so core handlers never import
-	// internal/infrastructure/auth (depguard fence).
-	wire.Bind(new(internalapihandler.RefreshTokenSweeper), new(*authinfra.RefreshTokenStore)),
 )
 
 // CreateApplication resolves the Core Application struct.

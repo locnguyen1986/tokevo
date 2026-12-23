@@ -658,7 +658,7 @@ func (alwaysRevoked) IsRevoked(string) (bool, error) { return true, nil }
 // /v1/pm/task-executions, and /api/agent-delegations (non-webhooks)
 // reach Core through the compat fallback. They used to bypass AcceptGatewayJWT
 // and left AuthorizedRequest unset, which downstream
-// RequireAuthorizedRequest turned into a 401. Now they must verify
+// RequireGatewayPrincipal turned into a 401. Now they must verify
 // against the inbound token like any other Core route — the gateway
 // mints a JWT whose audience includes tokevo-core so this hop
 // succeeds with audience "tokevo-core".
@@ -722,24 +722,20 @@ func TestAcceptGatewayJWT_FormerTransitionalPathsNowVerify(t *testing.T) {
 	}
 }
 
-// TestAcceptGatewayJWT_StillSkipsWebhooksAndAuth keeps the genuine
-// bypass paths (auth-service surfaces, OTLP ingest)
-// at status 200 with no Authorization header — those carry HMAC /
-// API-key auth that downstream middleware handles.
-func TestAcceptGatewayJWT_StillSkipsWebhooksAndAuth(t *testing.T) {
+// TestAcceptGatewayJWT_SkipsOTLPIngest keeps telemetry ingest reachable without
+// a delegation token: the OTLPAPIKey middleware checks its API key.
+func TestAcceptGatewayJWT_SkipsOTLPIngest(t *testing.T) {
 	skipped := []string{
-		"/api/auth/identity",
-		"/auth/login",
-		"/v1/me/identity",
 		// OTLP ingest endpoints — runner uses X-API-Key validated by
 		// the OTLPAPIKey middleware (registered alongside the route).
 		// AcceptGatewayJWT must let them through unchecked so that
-		// middleware can run and answer 200+{} on validation failure
-		// (the OTLP retry-storm contract).
+		// middleware can run.
 		"/v1/metrics/iss_abc/v1/logs",
 		"/v1/metrics/iss_abc/v1/metrics",
+		"/v1/metrics/iss_abc/v1/traces",
 		"/v1/telemetry/users/42/v1/logs",
 		"/v1/telemetry/users/42/v1/metrics",
+		"/v1/telemetry/users/42/v1/traces",
 	}
 	for _, path := range skipped {
 		t.Run(path, func(t *testing.T) {

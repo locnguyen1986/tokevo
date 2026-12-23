@@ -97,12 +97,10 @@ type Config struct {
 
 	// Scoped signing material for audited operator impersonation. Inbound
 	// authentication continues to require gateway delegation verification.
-	JWTSigningSecret   string        `env:"TOKEVO_CORE_IMPERSONATION_SIGNING_SECRET"`
-	JWTAccessTokenTTL  time.Duration `env:"JWT_ACCESS_TOKEN_TTL" envDefault:"1h"`
-	JWTRefreshTokenTTL time.Duration `env:"JWT_REFRESH_TOKEN_TTL" envDefault:"168h"` // 7 days
-	JWTIssuer          string        `env:"JWT_ISSUER" envDefault:"tokevo"`
-	AuthClockSkew      time.Duration `env:"AUTH_CLOCK_SKEW" envDefault:"60s"`
-	OAuthRedirectURI   string        `env:"OAUTH_REDIRECT_URI" envDefault:"http://localhost:8080/auth/callback"`
+	JWTSigningSecret  string        `env:"TOKEVO_CORE_IMPERSONATION_SIGNING_SECRET"`
+	JWTAccessTokenTTL time.Duration `env:"JWT_ACCESS_TOKEN_TTL" envDefault:"1h"`
+	JWTIssuer         string        `env:"JWT_ISSUER" envDefault:"tokevo"`
+	OAuthRedirectURI  string        `env:"OAUTH_REDIRECT_URI" envDefault:"http://localhost:8080/auth/callback"`
 	// OAuthRedirectURIsExtra lists ADDITIONAL callback URIs the token proxy
 	// will redeem a code against, beyond OAuthRedirectURI. One deployment
 	// serves several frontends from different origins (the customer app and
@@ -482,15 +480,12 @@ type Config struct {
 	KeycloakPublicURL string `env:"TOKEVO_OIDC_PUBLIC_URL"`
 	KeycloakRealm     string `env:"TOKEVO_OIDC_REALM"`
 	KeycloakClientID  string `env:"TOKEVO_OIDC_CLIENT_ID"`
-	KeycloakJWKSURL   string `env:"KEYCLOAK_JWKS_URL"` // Auto-derived from base URL + realm if not set
-	KeycloakIssuer    string `env:"KEYCLOAK_ISSUER"`   // Auto-derived from base URL + realm if not set
 
 	// System Admin (comma-separated emails that get admin role)
 
-	// API Keys
-	APIKeyDefaultTTL time.Duration `env:"API_KEY_DEFAULT_TTL" envDefault:"2160h"` // 90 days
-	APIKeyMaxTTL     time.Duration `env:"API_KEY_MAX_TTL" envDefault:"2160h"`
-	APIKeyPrefix     string        `env:"API_KEY_PREFIX" envDefault:"sk_live"`
+	// APIKeyPrefix is how this deployment's own keys start, so guardrails can
+	// recognise one in a prompt.
+	APIKeyPrefix string `env:"API_KEY_PREFIX" envDefault:"sk_live"`
 
 	// Model Provider
 	ModelProviderSecretPrevious string `env:"MODEL_PROVIDER_SECRET_PREVIOUS"`

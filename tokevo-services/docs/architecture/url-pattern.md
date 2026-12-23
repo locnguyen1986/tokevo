@@ -258,8 +258,6 @@ c.Header("Location", "/v1/usage/stats")
 c.Redirect(http.StatusPermanentRedirect, "/v1/usage/stats")
 ```
 
-Live example of this pattern: `POST /v1/internal/api-keys` → `POST /v1/admin/internal-keys`.
-
 ## Grandfather Files
 
 Three files live under `services/core/grandfather/`. All are **monotone-shrinking** — entries may only be removed, never added. **All three are currently at zero entries**, so every rule they gated is a hard CI fail today. Keep them that way; adding an entry requires explicit reviewer approval.

@@ -25,7 +25,7 @@ func TestAPIKeyValidatorValidKeyAndCache(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("ok=%v err=%v, want valid", ok, err)
 	}
-	if info.UserID != "615" || info.KeyID != "key-1" || info.KeySource != "cli" {
+	if info.UserID != "615" || info.KeyID != "key-1" {
 		t.Fatalf("identity not mapped: %+v", info)
 	}
 
@@ -68,7 +68,7 @@ func TestAPIKeyValidatorServerErrorIsTransport(t *testing.T) {
 
 	v := NewAPIKeyValidator(srv.URL)
 	if _, _, err := v.ValidateAPIKey(context.Background(), "sk_live_x"); err == nil {
-		t.Fatal("5xx must surface as an error so the caller falls back to its local table")
+		t.Fatal("5xx must surface as an error so the caller answers a retryable 503")
 	}
 }
 

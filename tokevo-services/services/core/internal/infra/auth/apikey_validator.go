@@ -30,17 +30,14 @@ const (
 )
 
 // APIKeyValidator answers core's API-key validation against the auth
-// service, which owns tokevo_auth.api_keys since the identity split.
-// Core's own api_keys table stopped receiving new keys when minting moved
-// to auth, so the OTLP ingest gate (the last local-only validator) rejected
-// every post-split key with "NOT FOUND (hash mismatch?)".
+// service, which owns API keys.
 //
 // Verdicts are cached briefly keyed by the key's sha256 — OTLP exporters
 // flush every few seconds, and without the cache every batch would be an
 // auth round-trip. The validation endpoint authenticates by the key itself,
 // so no service token is required.
 //
-// It satisfies apikey.RemoteKeyValidator.
+// It satisfies apikey.Validator.
 type APIKeyValidator struct {
 	authBaseURL string
 	httpClient  *http.Client
@@ -50,7 +47,7 @@ type APIKeyValidator struct {
 }
 
 type apiKeyVerdict struct {
-	info      *apikey.RemoteValidation
+	info      *apikey.Identity
 	ok        bool
 	expiresAt time.Time
 }
@@ -67,9 +64,8 @@ func NewAPIKeyValidator(authBaseURL string) *APIKeyValidator {
 
 // ValidateAPIKey resolves rawKey via POST /api/auth/validate-api-key.
 // Returns (identity, true, nil) on a vouched key, (nil, false, nil) when
-// auth rejects it, and an error only when auth cannot be consulted — the
-// caller falls back to its local table in that case.
-func (v *APIKeyValidator) ValidateAPIKey(ctx context.Context, rawKey string) (*apikey.RemoteValidation, bool, error) {
+// auth rejects it, and an error only when auth cannot be consulted.
+func (v *APIKeyValidator) ValidateAPIKey(ctx context.Context, rawKey string) (*apikey.Identity, bool, error) {
 	if v == nil || v.authBaseURL == "" {
 		return nil, false, fmt.Errorf("api key validator not configured")
 	}
@@ -107,12 +103,8 @@ func (v *APIKeyValidator) ValidateAPIKey(ctx context.Context, rawKey string) (*a
 			OrganizationID int64  `json:"organization_id"`
 			TeamID         int64  `json:"team_id"`
 			ID             string `json:"id"`
-			Subject        string `json:"subject"`
-			Username       string `json:"username"`
 			Email          string `json:"email"`
 			APIKeyID       string `json:"api_key_id"`
-			APIKeySource   string `json:"api_key_source"`
-			IsSystem       bool   `json:"is_system"`
 		}
 		if err := json.NewDecoder(io.LimitReader(resp.Body, apiKeyValidatorBodyLimit)).Decode(&identity); err != nil {
 			return nil, false, fmt.Errorf("decode validate-api-key response: %w", err)
@@ -120,16 +112,12 @@ func (v *APIKeyValidator) ValidateAPIKey(ctx context.Context, rawKey string) (*a
 		if strings.TrimSpace(identity.ID) == "" {
 			return nil, false, fmt.Errorf("validate-api-key response missing principal id")
 		}
-		info := &apikey.RemoteValidation{
+		info := &apikey.Identity{
 			UserID:         identity.ID,
 			OrganizationID: identity.OrganizationID,
 			TeamID:         identity.TeamID,
-			Subject:        identity.Subject,
-			Username:       identity.Username,
 			Email:          identity.Email,
 			KeyID:          identity.APIKeyID,
-			KeySource:      identity.APIKeySource,
-			IsSystem:       identity.IsSystem,
 		}
 		v.storeVerdict(cacheKey, apiKeyVerdict{info: info, ok: true, expiresAt: time.Now().Add(validateCacheTTL)})
 		return info, true, nil

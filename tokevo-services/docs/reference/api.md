@@ -157,9 +157,8 @@ Core filters rows by the caller's active organization. The generation reads do n
 
 # Core (`tokevo/core`)
 
-Cluster-private: `:8090` (`CORE_HTTP_PORT` in compose → `HTTP_PORT`), metrics `:9091`. Core runs a
-public engine and an inner engine reached through `gin.NoRoute`. The inner one mounts
-`middleware.RequireAuthorizedRequest()`, so a request that did not pass the gateway answers 401.
+Cluster-private: `:8090` (`CORE_HTTP_PORT` in compose → `HTTP_PORT`), metrics `:9091`. Every
+request carries a gateway delegation token; one without it answers 401, whatever the path.
 
 ## Root / non-`/v1`
 
@@ -169,8 +168,6 @@ public engine and an inner engine reached through `gin.NoRoute`. The inner one m
 | `/readyz` | none | 503 when the database is unreachable or migrations are pending |
 | `/.well-known/tokevo-authz-jwks.json` | none | Only when JWKS is wired |
 | `/api/swagger/*any`, `/swagger/*any` | none | Swagger UI; `/doc.json` is the combined spec |
-| `/api/auth/*path` | none | Proxy to `TOKEVO_AUTH_URL`; 503 `{"error":"service boundary is not configured"}` when unset |
-| `/api/core/*path` | auth-only | Rewritten to `/v1` and dispatched again |
 
 ## `/v1` — FROZEN inference surface
 
@@ -351,11 +348,8 @@ a compatibility hint. Invalid auth answers 401; a persistence failure answers a 
 ## `/v1/internal` — gateway → core only
 
 `RequireCoreAccessPurpose()` needs a gateway-minted JWT with `purpose=core-access`:
-`POST /v1/internal/sessions/sweep`, `GET /v1/internal/runtime-config/:service`,
+`GET /v1/internal/runtime-config/:service`,
 `POST /v1/internal/environment-report`.
-
-`POST /v1/admin/internal-keys` mints internal keys. It checks the Keycloak token itself and exists only
-with Keycloak enabled. `POST /v1/internal/api-keys` redirects to it (308).
 
 ---
 

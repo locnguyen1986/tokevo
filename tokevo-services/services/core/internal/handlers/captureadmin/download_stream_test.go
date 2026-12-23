@@ -113,7 +113,7 @@ func streamServerAudited(t *testing.T, objects map[string][]byte) (*httptest.Ser
 	log := &auditLog{}
 	h.observe = log.add
 	gin.SetMode(gin.TestMode)
-	e := gin.New() // like the core engines: no recovery middleware
+	e := gin.New() // like core's engine: no recovery middleware
 	auth := func(c *gin.Context) { contract.SetAuthorizedRequest(c, contract.AuthorizedRequest{Principal: admin1}) }
 	e.GET("/records/:executionId/raw", auth, h.RecordRaw)
 	e.GET("/exports/:exportId/files/*fileName", auth, h.ExportFile)

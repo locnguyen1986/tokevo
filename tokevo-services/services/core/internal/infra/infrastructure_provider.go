@@ -11,8 +11,6 @@ import (
 	"github.com/rs/zerolog/log"
 	"gorm.io/gorm"
 
-	"tokevo/contract"
-	pkgdelegation "tokevo/contract/authz/delegation"
 	"tokevo/contract/dbutil"
 	"tokevo/core/internal/application/audit"
 	"tokevo/core/internal/config"
@@ -210,70 +208,13 @@ func ProvideJWTIssuer(cfg *config.Config) (*auth.TokenIssuer, error) {
 		[]byte(cfg.JWTSigningSecret),
 		cfg.JWTIssuer,
 		cfg.JWTAccessTokenTTL,
-		cfg.JWTRefreshTokenTTL,
 	)
 }
 
-// ProvideJWTValidator provides a JWT validator.
-func ProvideJWTValidator(cfg *config.Config) (*auth.JWTValidator, error) {
-	return auth.NewJWTValidator(
-		[]byte(cfg.JWTSigningSecret),
-		cfg.JWTIssuer,
-		cfg.AuthClockSkew,
-	)
-}
-
-// ProvideKeycloakValidator provides a Keycloak OIDC token validator.
-// Returns nil if Keycloak is not enabled.
-func ProvideKeycloakValidator(cfg *config.Config) (*auth.KeycloakValidator, error) {
-	if !cfg.KeycloakEnabled {
-		return nil, nil
-	}
-	return auth.NewKeycloakValidator(
-		cfg.KeycloakJWKSURL,
-		cfg.KeycloakIssuer,
-		cfg.KeycloakClientID,
-		cfg.AuthClockSkew,
-	)
-}
-
-// ProvideCompositeValidator provides a composite validator that routes tokens
-// to the appropriate validator based on the signing algorithm.
-//
-// Includes the DelegationValidator so EdDSA-signed gateway-minted tokens
-// authenticate on inbound calls.
-func ProvideCompositeValidator(
-	keycloak *auth.KeycloakValidator,
-	jwt *auth.JWTValidator,
-	delegation *auth.DelegationValidator,
-) *auth.CompositeValidator {
-	return auth.NewCompositeValidator(keycloak, jwt, delegation)
-}
-
-// ProvideDelegationValidator wires the inbound delegated-token verifier.
-// This binary serves both /v1/mcp (audience tokevo-mcp) and the LLM-API
-// surface (audience tokevo-llm-api). A token for any other audience is
-// verified by the service it targets, never here.
-func ProvideDelegationValidator(
-	keys pkgdelegation.KeyResolver,
-	revocation pkgdelegation.RevocationChecker,
-) *auth.DelegationValidator {
-	audiences := []string{
-		contract.AudienceMCP,
-		contract.AudienceLLMAPI,
-	}
-	purposes := []string{
-		contract.PurposeMCPConnectorOutbound,
-		contract.PurposeResponsesToolCall,
-		contract.PurposeChatOutbound,
-		contract.PurposeTaskAgentOutbound,
-	}
-	return auth.NewDelegationValidator(keys, revocation, audiences, purposes)
-}
-
-// ProvideRefreshTokenStore provides a refresh token store.
-func ProvideRefreshTokenStore(db *gorm.DB) *auth.RefreshTokenStore {
-	return auth.NewRefreshTokenStore(db)
+// ProvideAPIKeyValidator asks the auth service about the API keys telemetry
+// exporters send straight to core.
+func ProvideAPIKeyValidator(cfg *config.Config) *auth.APIKeyValidator {
+	return auth.NewAPIKeyValidator(cfg.AuthServiceURL)
 }
 
 // ProvideDatabase provides a database connection. The DSN gets the
@@ -359,13 +300,6 @@ func ProvideMediaStorage(cfg *config.Config, log zerolog.Logger) (media.Storage,
 // ProvideAdminAuditLogger supplies audit logging helper.
 func ProvideAdminAuditLogger(db *gorm.DB, logger zerolog.Logger) *audit.AdminAuditLogger {
 	return audit.NewAdminAuditLogger(db, logger)
-}
-
-// ProvideAPIKeyReaperJob creates the background job that hard-deletes
-// expired system API keys (the per-run inference / webhook / task auth
-// tokens minted by the agent dispatcher).
-func ProvideAPIKeyReaperJob(svc *apikey.Service, log zerolog.Logger) *jobs.APIKeyReaperJob {
-	return jobs.NewAPIKeyReaperJob(svc, log)
 }
 
 // ProvideResponseRouteReaperJob creates the background job that prunes
@@ -466,27 +400,18 @@ func ProvideUsagePartitionJob(db *gorm.DB, cfg *config.Config, log zerolog.Logge
 
 // Infrastructure holds all infrastructure dependencies
 type Infrastructure struct {
-	DB                 *gorm.DB
-	JWTValidator       *auth.JWTValidator
-	KeycloakValidator  *auth.KeycloakValidator
-	CompositeValidator *auth.CompositeValidator
-	Logger             zerolog.Logger
+	DB     *gorm.DB
+	Logger zerolog.Logger
 }
 
 // NewInfrastructure creates a new infrastructure instance
 func NewInfrastructure(
 	db *gorm.DB,
-	jwtValidator *auth.JWTValidator,
-	keycloakValidator *auth.KeycloakValidator,
-	compositeValidator *auth.CompositeValidator,
 	logger zerolog.Logger,
 ) *Infrastructure {
 	return &Infrastructure{
-		DB:                 db,
-		JWTValidator:       jwtValidator,
-		KeycloakValidator:  keycloakValidator,
-		CompositeValidator: compositeValidator,
-		Logger:             logger,
+		DB:     db,
+		Logger: logger,
 	}
 }
 
@@ -573,12 +498,8 @@ var InfrastructureProvider = wire.NewSet(
 
 	// JWT Auth
 	ProvideJWTIssuer,
-	ProvideJWTValidator,
-	ProvideKeycloakValidator,
-	ProvideDelegationValidator,
-	ProvideRevocationChecker,
-	ProvideCompositeValidator,
-	ProvideRefreshTokenStore,
+	ProvideAPIKeyValidator,
+	wire.Bind(new(apikey.Validator), new(*auth.APIKeyValidator)),
 
 	// Crontab for model sync
 	crontab.NewCrontab,
@@ -590,7 +511,6 @@ var InfrastructureProvider = wire.NewSet(
 	ProvideAdminAuditLogger,
 
 	// API key reaper (purges expired system keys)
-	ProvideAPIKeyReaperJob,
 	ProvideResponseRouteReaperJob,
 	budgetalertrepo.NewRepository,
 	wire.Bind(new(budgetalerts.Repository), new(*budgetalertrepo.Repository)),

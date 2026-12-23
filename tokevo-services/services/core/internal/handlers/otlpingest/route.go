@@ -13,14 +13,14 @@ import (
 
 // OTLPIngestRoute handles OTLP telemetry ingestion routes.
 type OTLPIngestRoute struct {
-	handler       *Handler
-	apiKeyService *apikey.Service
-	logger        zerolog.Logger
+	handler *Handler
+	apiKeys apikey.Validator
+	logger  zerolog.Logger
 }
 
 // NewOTLPIngestRoute creates a new OTLPIngestRoute.
-func NewOTLPIngestRoute(handler *Handler, apiKeyService *apikey.Service, logger zerolog.Logger) *OTLPIngestRoute {
-	return &OTLPIngestRoute{handler: handler, apiKeyService: apiKeyService, logger: logger}
+func NewOTLPIngestRoute(handler *Handler, apiKeys apikey.Validator, logger zerolog.Logger) *OTLPIngestRoute {
+	return &OTLPIngestRoute{handler: handler, apiKeys: apiKeys, logger: logger}
 }
 
 // RegisterPublicRouter mounts /v1/metrics/:taskId/v1/logs and
@@ -37,7 +37,7 @@ func (r *OTLPIngestRoute) RegisterPublicRouter(router gin.IRouter) {
 		ScopeKind:       contract.ScopeNone,
 		ScopeSource:     contract.ScopeNotApplicable,
 	}
-	otlpAuth := middlewares.OTLPAPIKey(r.apiKeyService, r.logger)
+	otlpAuth := middlewares.OTLPAPIKey(r.apiKeys, r.logger)
 	reg.Register(http.MethodPost, "/metrics/:taskId/v1/logs", policy, r.handler.HandleLogs, otlpAuth)
 	reg.Register(http.MethodPost, "/telemetry/users/:userId/v1/logs", policy, r.handler.HandleUserLogs, otlpAuth)
 	// All signals use the same authenticated, nonbilling ingestion boundary.

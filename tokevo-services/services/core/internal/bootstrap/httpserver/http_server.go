@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -19,9 +18,6 @@ import (
 	"tokevo/contract/serviceruntime"
 	v1 "tokevo/core/internal/bootstrap/httpserver/routes/v1"
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/apikey"
-	gwdelegation "tokevo/core/internal/gateway/delegation"
-	"tokevo/core/internal/gateway/routing"
 	"tokevo/core/internal/handlers/insightsmcp"
 	mediahandler "tokevo/core/internal/handlers/media"
 	infrastructure "tokevo/core/internal/infra"
@@ -51,18 +47,13 @@ var (
 	}()
 )
 
-// HTTPServer holds the two gin engines core runs. The public engine takes every
-// request, runs the auth chain and serves the mounted routes. A request that
-// matches none of them goes to the core engine through gin.NoRoute, where
-// RequireAuthorizedRequest refuses one that carries no AuthorizedRequest. The
-// core engine has no listener of its own.
+// HTTPServer is core's listener. Every request passes AcceptGatewayJWT, which
+// answers 401 to one the gateway did not sign, before any route is considered.
 type HTTPServer struct {
-	gw            *gin.Engine
-	core          *gin.Engine
+	engine        *gin.Engine
 	infra         *infrastructure.Infrastructure
 	v1Route       *v1.V1Route
 	config        *config.Config
-	apiKeyService *apikey.Service
 	mediaHandler  *mediahandler.MediaHandler
 	inviteChecker middleware.InviteChecker
 
@@ -97,7 +88,7 @@ func (s *HTTPServer) SetReadinessHandler(h http.HandlerFunc) {
 // the legacy compatibility alias at /swagger/*any.
 // The design marks the swagger surface gateway-owned.
 func (s *HTTPServer) bindSwagger() {
-	reg := contract.NewRegistrar(s.gw, s.gw, contract.ServiceGateway, nil)
+	reg := contract.NewRegistrar(s.engine, s.engine, contract.ServiceGateway, nil)
 	policy := contract.RoutePolicy{
 		AuthzKind:       contract.AuthzNone,
 		TargetAuthzKind: contract.AuthzNone,
@@ -130,10 +121,8 @@ func NewHttpServer(
 	v1Route *v1.V1Route,
 	infra *infrastructure.Infrastructure,
 	cfg *config.Config,
-	apiKeyService *apikey.Service,
 	mHandler *mediahandler.MediaHandler,
 	inviteChecker middleware.InviteChecker,
-	jwks *gwdelegation.JWKS,
 	// _rbacMirrorWired forces Wire DI to instantiate the side-effect
 	// provider that hooks org / team mutation paths to rbac.Service.
 	// Without this the provider is pruned as unused and the centralized
@@ -150,12 +139,10 @@ func NewHttpServer(
 ) *HTTPServer {
 	gin.SetMode(gin.ReleaseMode)
 	server := HTTPServer{
-		gw:            gin.New(),
-		core:          gin.New(),
+		engine:        gin.New(),
 		infra:         infra,
 		v1Route:       v1Route,
 		config:        cfg,
-		apiKeyService: apiKeyService,
 		mediaHandler:  mHandler,
 		inviteChecker: inviteChecker,
 	}
@@ -171,41 +158,28 @@ func NewHttpServer(
 		log.Info().Str("auth_url", cfg.AuthServiceURL).
 			Msg("internal/invited gate: using auth service as canonical invite source")
 	}
-	// Auth owns api_keys since the identity split; core's local table no
-	// longer receives newly minted keys, which made the OTLP ingest gate
-	// reject every post-split key ("NOT FOUND (hash mismatch?)"). Consult
-	// auth first; the local table stays as the fallback for pre-split keys
-	// that exist only in core. The validation endpoint authenticates by the
-	// key itself, so only the URL is required.
-	if cfg != nil && cfg.AuthServiceURL != "" && apiKeyService != nil {
-		apiKeyService.SetRemoteValidator(infraauth.NewAPIKeyValidator(cfg.AuthServiceURL))
-		log.Info().Str("auth_url", cfg.AuthServiceURL).
-			Msg("api-key validation: auth service canonical, local table fallback")
-	}
 	// Plan §4.1: extract inbound W3C traceparent/baggage from headers
 	// into the request context BEFORE any other middleware runs, so the
 	// trace the gateway started continues here. No-op when the request carries no traceparent.
-	server.gw.Use(middleware.ExtractTraceparent())
-	server.core.Use(middleware.ExtractTraceparent())
+	server.engine.Use(middleware.ExtractTraceparent())
 
-	// Inbound server span per request, on both engines. Mounted AFTER
+	// Inbound server span per request. Mounted AFTER
 	// ExtractTraceparent so the span parents off the propagated remote
 	// trace (gateway → core stays one trace), and before the auth/business
 	// middleware so their work nests under it. Non-recording no-op when
 	// OTEL_ENABLED is off.
-	server.gw.Use(otelgin.Middleware("tokevo-core"))
-	server.core.Use(otelgin.Middleware("tokevo-core"))
+	server.engine.Use(otelgin.Middleware("tokevo-core"))
 
 	// Inference admission clock: handler entry for
 	// tokevo_inference_admission_stage_seconds. Before the inbound JWT
 	// check and the auth chain so their cost is the identity stage; a
 	// no-op map write skipped on every non-generation route.
-	server.gw.Use(middleware.InferenceAdmissionClock())
+	server.engine.Use(middleware.InferenceAdmissionClock())
 
-	server.gw.Use(middleware.RequestID())
-	server.gw.Use(insightsmcp.HTTPObservability())
-	server.gw.Use(middleware.LoggingMiddleware(infra.Logger))
-	server.gw.Use(middleware.CORSMiddlewareWithConfig(cfg.CORSExtraOrigins))
+	server.engine.Use(middleware.RequestID())
+	server.engine.Use(insightsmcp.HTTPObservability())
+	server.engine.Use(middleware.LoggingMiddleware(infra.Logger))
+	server.engine.Use(middleware.CORSMiddlewareWithConfig(cfg.CORSExtraOrigins))
 
 	// Strip auth-bearing client-supplied
 	// headers BEFORE any auth middleware runs. Removes the
@@ -214,14 +188,7 @@ func NewHttpServer(
 	// and the legacy identity headers (X-Auth-Method, X-Principal-*,
 	// X-User-*, X-Scopes). Bare X-Tokevo-* application headers
 	// (Dispatch-Source, Event, TaskId, ...) pass through untouched.
-	server.gw.Use(middleware.StripAuthzHeaders())
-
-	// Core engine: only the gateway can hand off a request here, and the
-	// only path in to core is via the gateway's NoRoute fallback. The
-	// RequireAuthorizedRequest middleware turns any naked request into
-	// a 401 — defense-in-depth against a future operator who forgets to
-	// front core with the gateway.
-	server.core.Use(middleware.RequireAuthorizedRequest())
+	server.engine.Use(middleware.StripAuthzHeaders())
 
 	// Root health probes — gateway-owned. Public, unauthed.
 	//
@@ -229,7 +196,7 @@ func NewHttpServer(
 	// are SWAPPED at boot by the runtime via SetLivenessHandler /
 	// SetReadinessHandler so the gateway can wire core-reachability and
 	// core can wire DB-ping + migrations checks.
-	healthReg := contract.NewRegistrar(server.gw, server.gw, contract.ServiceGateway, nil)
+	healthReg := contract.NewRegistrar(server.engine, server.engine, contract.ServiceGateway, nil)
 	healthPolicy := contract.RoutePolicy{
 		AuthzKind:       contract.AuthzNone,
 		TargetAuthzKind: contract.AuthzNone,
@@ -259,14 +226,6 @@ func NewHttpServer(
 		c.JSON(200, "ok")
 	})
 
-	// JWKS endpoint for downstream verifiers. tokevo-core
-	// reads this URL via TOKEVO_DELEGATION_JWKS_URL to resolve the
-	// public key of an inbound gateway-jwt. Public + unauthed; the
-	// document is non-sensitive by design (public keys only).
-	if jwks != nil {
-		healthReg.Register(http.MethodGet, "/.well-known/tokevo-authz-jwks.json", healthPolicy, jwks.Handler())
-	}
-
 	server.bindSwagger()
 	return &server
 }
@@ -278,7 +237,7 @@ func (s *HTTPServer) MountGatewayInboundMiddleware(mw gin.HandlerFunc) {
 	if mw == nil {
 		return
 	}
-	s.gw.Use(mw)
+	s.engine.Use(mw)
 }
 
 // Run serves until ctx is cancelled, then drains in-flight requests.
@@ -301,15 +260,9 @@ func (httpServer *HTTPServer) Run(ctx context.Context) error {
 	}
 	httpServer.mountRoutes()
 
-	// Two engines, one listener. The public engine is the only one bound to a
-	// TCP port; a request that matches none of its routes falls through
-	// gin.NoRoute to the core engine in this process.
-	fallbackReg := contract.NewRegistrar(httpServer.gw, httpServer.gw, contract.ServiceGateway, nil)
-	fallbackReg.RegisterFallback(routing.NewInProcessProxy(httpServer.core).Handler())
-
 	srv := &http.Server{
 		Addr:              serviceruntime.ListenAddr(httpServer.config.HTTPPort),
-		Handler:           httpServer.gw,
+		Handler:           httpServer.engine,
 		ReadHeaderTimeout: 30 * time.Second,
 	}
 	errs := make(chan error, 1)
@@ -340,17 +293,13 @@ const httpShutdownGrace = 25 * time.Second
 // mountRoutes wires every route family onto the public engine.
 func (httpServer *HTTPServer) mountRoutes() {
 	// Public routes (no auth required)
-	root := httpServer.gw.Group("/")
+	root := httpServer.engine.Group("/")
 
 	// Protected routes (auth middleware applied)
 	// Note: CORS is already applied globally, no need to duplicate here
-	protected := httpServer.gw.Group("/")
+	protected := httpServer.engine.Group("/")
 	protected.Use(
-		middleware.AuthMiddleware(httpServer.infra.CompositeValidator, httpServer.apiKeyService, httpServer.infra.Logger, httpServer.config.JWTIssuer),
-		// Populate contract.AuthorizedRequest from the resolved
-		// domain.Principal so handlers can read ar.Principal.Type
-		// instead of legacy X-Auth-Method headers.
-		middleware.PopulateAuthorizedRequest(),
+		middleware.RequireGatewayPrincipal(httpServer.config.JWTIssuer),
 	)
 
 	// Enforce internal/invited email access on all protected routes
@@ -362,82 +311,8 @@ func (httpServer *HTTPServer) mountRoutes() {
 	}
 
 	{
-		// The legacy /auth/* compat surface is gone — the auth service
-		// owns token flow, identity, and invite acceptance. Core only
-		// mounts the canonical /api/* service boundaries before the v1
-		// compatibility surface. During the extraction window, gateway
-		// routes auth to its service shell and maps /api/core
-		// back onto the existing /v1 core surface.
-		httpServer.mountGatewayAPIRoutes(root, protected)
-
 		// Register v1 routes (with auth middleware)
 		httpServer.v1Route.RegisterRouter(protected)
 		httpServer.v1Route.RegisterPublicRouter(root)
-	}
-}
-
-func (httpServer *HTTPServer) mountGatewayAPIRoutes(root gin.IRouter, protected gin.IRouter) {
-	httpServer.mountServiceProxy(root, "TOKEVO_AUTH_URL", "auth", "/api/auth", "")
-
-	reg := contract.NewRegistrar(protected, nil, contract.ServiceGateway, nil)
-	policy := apiBoundaryPolicy(contract.AuthzAuthOnly)
-	core := routing.NewInProcessProxy(httpServer.core).Handler()
-	reg.RegisterCatchAll("/api/core/*path", policy, func(c *gin.Context) {
-		c.Request.URL.Path = "/v1" + c.Param("path")
-		core(c)
-	})
-	reg.RegisterCatchAll("/api/core", policy, func(c *gin.Context) {
-		c.Request.URL.Path = "/v1"
-		core(c)
-	})
-}
-
-func (httpServer *HTTPServer) mountServiceProxy(router gin.IRouter, envKey, targetName, prefix, upstreamPrefix string) {
-	reg := contract.NewRegistrar(router, nil, contract.ServiceGateway, nil)
-	policy := apiBoundaryPolicy(contract.AuthzNone)
-	targetURL := os.Getenv(envKey)
-	if targetURL == "" {
-		reg.RegisterCatchAll(prefix+"/*path", policy, func(c *gin.Context) {
-			c.JSON(http.StatusServiceUnavailable, gin.H{
-				"error":   "service boundary is not configured",
-				"service": targetName,
-				"env":     envKey,
-			})
-		})
-		reg.RegisterCatchAll(prefix, policy, func(c *gin.Context) {
-			c.JSON(http.StatusServiceUnavailable, gin.H{
-				"error":   "service boundary is not configured",
-				"service": targetName,
-				"env":     envKey,
-			})
-		})
-		return
-	}
-	proxy, err := routing.NewServiceProxy(routing.ServiceProxyOptions{
-		TargetURL:      targetURL,
-		TargetName:     targetName,
-		StripPrefix:    "",
-		UpstreamPrefix: upstreamPrefix,
-	})
-	if err != nil {
-		log.Error().Err(err).Str("env", envKey).Str("target", targetName).Msg("failed to configure /api service proxy")
-		reg.RegisterCatchAll(prefix+"/*path", policy, func(c *gin.Context) {
-			c.JSON(http.StatusBadGateway, gin.H{"error": "service boundary misconfigured", "service": targetName})
-		})
-		reg.RegisterCatchAll(prefix, policy, func(c *gin.Context) {
-			c.JSON(http.StatusBadGateway, gin.H{"error": "service boundary misconfigured", "service": targetName})
-		})
-		return
-	}
-	reg.RegisterCatchAll(prefix+"/*path", policy, proxy.Handler())
-	reg.RegisterCatchAll(prefix, policy, proxy.Handler())
-}
-
-func apiBoundaryPolicy(authz contract.AuthorizationKind) contract.RoutePolicy {
-	return contract.RoutePolicy{
-		AuthzKind:       authz,
-		TargetAuthzKind: authz,
-		ScopeKind:       contract.ScopeNone,
-		ScopeSource:     contract.ScopeNotApplicable,
 	}
 }

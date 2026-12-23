@@ -198,11 +198,7 @@ const authorizedRequestKey = "tokevo.contract.authorized_request"
 // dedicated unexported type so other packages cannot accidentally
 // collide on a string key.
 //
-// Two storage locations is deliberate: gin's c.Keys gets wiped by
-// engine.HandleContext (which routing.InProcessProxy calls to dispatch
-// a gateway-unmatched request into the core engine's route tree). The
-// request-context copy survives that reset, so AuthorizedRequest stays
-// readable on the core side of the in-process hop.
+// It is stored twice so code that has only the *http.Request finds it too.
 type authorizedRequestRequestKeyType struct{}
 
 var authorizedRequestRequestKey = authorizedRequestRequestKeyType{}
@@ -226,10 +222,7 @@ func SetAuthorizedRequest(c *gin.Context, ar AuthorizedRequest) {
 // directly — that responsibility belongs to the gateway-side adapter that
 // populates the context.
 //
-// Checks gin's c.Keys first (the fast path; populated by
-// PopulateAuthorizedRequest on the gateway engine) and falls back to the
-// *http.Request's context.Context (the post-dispatch path; survives
-// gin.HandleContext's c.reset()).
+// Checks gin's c.Keys first and falls back to the *http.Request's context.
 func AuthorizedRequestFromContext(c *gin.Context) (AuthorizedRequest, bool) {
 	if val, ok := c.Get(authorizedRequestKey); ok {
 		if ar, ok := val.(AuthorizedRequest); ok {

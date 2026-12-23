@@ -273,7 +273,7 @@ For cross-service communication, Gateway mints short-lived Ed25519-signed delega
 ### When Delegation Is Used
 
 - **Gateway → core** and **gateway → billing**, on every forwarded request.
-- The gateway's refresh-token reaper self-mints a token to call core's `POST /v1/internal/sessions/sweep`.
+- The gateway mints its own token to read its runtime settings (`GET /v1/internal/runtime-config/:service`) and to send its environment report.
 - `mintForward(audience, purpose)` exists on the gateway's core proxy for minting a token aimed at a different audience. It fails closed: identity-resolution error or an anonymous caller returns 401 rather than minting.
 
 ### Delegation Token Structure
@@ -352,26 +352,25 @@ Returns public keys (Ed25519)
 Service validates JWT signature, issuer, audience, scope, permission, expiration
 ```
 
-Core's `JWKSClient` reads `TOKEVO_DELEGATION_JWKS_URL`, refreshes every 5 minutes, and lazily refreshes on an unknown `kid`. The initial refresh at boot is non-fatal (the background path retries), but if `TOKEVO_DELEGATION_JWKS_URL` is **unset**, `AcceptGatewayJWT` is not mounted at all and core logs a warning — never run a deployment in that state. The JWKS document is non-sensitive by design: public keys only.
+Core's `JWKSClient` reads `TOKEVO_DELEGATION_JWKS_URL`, refreshes every 5 minutes, and lazily refreshes on an unknown `kid`. The initial refresh at boot is non-fatal (the background path retries). Core does not start when `TOKEVO_DELEGATION_JWKS_URL` is unset. The JWKS document is non-sensitive by design: public keys only.
 
 Core does not check revocation (`permissiveRevocation` in `bootstrap/runtime/run.go`): the 60-second lifetime bounds a leaked token. Billing checks a snapshot of its own `delegation_revocations` table and fails closed when it cannot read it; nothing writes that table, so the set is empty.
 
 ### Service Behavior
 
 - Gateway validates the external caller, resolves route scope, and mints the delegation JWT.
-- Core trusts only gateway delegation JWTs. Its `core` gin engine additionally mounts `RequireAuthorizedRequest`, which 401s any request whose context has no `AuthorizedRequest`.
+- Core trusts only gateway delegation JWTs. `RequireGatewayPrincipal` answers 401 to any request whose context has no verified caller.
 - Services still verify domain invariants — e.g. core still checks that a media object belongs to the caller's organization.
 - Auth owns token / session / API-key / RBAC policy.
 
 ## Authorization After Authentication
 
-Authentication populates `domain.Principal` in context. Authorization is a separate step:
+`RequireGatewayPrincipal` puts `domain.Principal` in the context. Authorization is a separate step:
 
 ```
-1. PopulateAuthorizedRequest() — converts Principal → AuthorizedRequest
-2. LoadAccessIntoContext() — loads RBAC snapshot for user
-3. Require*Permission() — checks snapshot against required permission
-4. Handler — processes request with known identity and permissions
+1. LoadAccessIntoContext() — loads RBAC snapshot for user
+2. Require*Permission() — checks snapshot against required permission
+3. Handler — processes request with known identity and permissions
 ```
 
 ### Permission Check Pattern

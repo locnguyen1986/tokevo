@@ -22,8 +22,7 @@
       "OTEL_EXPORTER_OTLP_HEADERS",
       "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
       "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
-      "OTEL_EXPORTER_OTLP_TIMEOUT",
-      "TOKEVO_DELEGATION_PERMISSIVE_REVOCATION"
+      "OTEL_EXPORTER_OTLP_TIMEOUT"
     ],
     "billing": [
       "ENVIRONMENT",
@@ -180,9 +179,6 @@
     "core/TOKEVO_ROUTING_EXPECTED_OUTPUT_TOKENS": {
       "type": "int",
       "default": "1000"
-    },
-    "core/TOKEVO_DELEGATION_PERMISSIVE_REVOCATION": {
-      "type": "bool"
     }
   },
   "forbidden": {

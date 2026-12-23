@@ -136,7 +136,7 @@ func TestRequireInternalOrInvited_AdmitsTheGatewaysOwnCalls(t *testing.T) {
 		change(ar)
 		return ar
 	}
-	path := "/v1/internal/sessions/sweep"
+	path := "/v1/internal/environment-report"
 	if code := runGateAt(t, gate, path, gateway(func(*contract.AuthorizedRequest) {})); code != http.StatusOK {
 		t.Fatalf("gateway call = %d, want admitted", code)
 	}

@@ -85,7 +85,7 @@ func AcceptGatewayJWT(cfg AcceptGatewayJWTConfig, recorder func(outcome string))
 			strings.HasPrefix(c.Request.URL.Path, "/readyz"),
 			strings.HasPrefix(c.Request.URL.Path, "/healthcheck"),
 			strings.HasPrefix(c.Request.URL.Path, "/api/swagger"),
-			isTransitionalServiceOwnedPath(c.Request.URL.Path):
+			isOTLPIngestPath(c.Request.URL.Path):
 			c.Next()
 			return
 		}
@@ -143,30 +143,16 @@ func AcceptGatewayJWT(cfg AcceptGatewayJWTConfig, recorder func(outcome string))
 	}
 }
 
-// isTransitionalServiceOwnedPath returns true for paths whose inbound
-// auth is NOT a gateway-minted delegation JWT and must therefore bypass
-// AcceptGatewayJWT entirely. Two narrow categories:
-//
-//   - Auth service surfaces (/api/auth, /auth, /v1/me/identity) — these
-//     transit Core only when the gateway proxies them; the auth service
-//     owns the credential check and emits Set-Cookie/identity payloads
-//     that this verifier must not 401.
-//   - OTLP telemetry ingest, authenticated by its own API-key middleware
-//     (see below).
-func isTransitionalServiceOwnedPath(path string) bool {
-	switch {
-	case strings.HasPrefix(path, "/api/auth"),
-		strings.HasPrefix(path, "/auth"),
-		path == "/v1/me/identity":
-		return true
-	}
+// isOTLPIngestPath returns true for telemetry ingest, the one route family the
+// gateway forwards without a delegation token.
+func isOTLPIngestPath(path string) bool {
 	// OTLP telemetry ingest: the runner sends an X-API-Key that the
 	// dedicated OTLPAPIKey middleware (registered alongside the route)
 	// validates. AcceptGatewayJWT must not reject these — the gateway
 	// forwards them unminted via isOTLPIngestPath. Pattern:
-	// /v1/metrics/<taskId>/v1/{logs,metrics} and
-	// /v1/telemetry/users/<userId>/v1/{logs,metrics}.
-	if strings.HasSuffix(path, "/v1/logs") || strings.HasSuffix(path, "/v1/metrics") {
+	// /v1/metrics/<taskId>/v1/{logs,metrics,traces} and
+	// /v1/telemetry/users/<userId>/v1/{logs,metrics,traces}.
+	if strings.HasSuffix(path, "/v1/logs") || strings.HasSuffix(path, "/v1/metrics") || strings.HasSuffix(path, "/v1/traces") {
 		if strings.HasPrefix(path, "/v1/metrics/") || strings.HasPrefix(path, "/v1/telemetry/users/") {
 			return true
 		}

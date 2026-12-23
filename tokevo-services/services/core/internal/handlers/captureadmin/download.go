@@ -90,7 +90,7 @@ func readHead(r io.Reader, buf []byte) (int, error) {
 // result says so (aborted), and the caller, after auditing the outcome,
 // panics with http.ErrAbortHandler so net/http drops the connection (no
 // terminating chunk, or short of Content-Length) and the client sees a
-// failed transfer. No recovery middleware on the core engines catches that
+// failed transfer. No recovery middleware on core's engine catches that
 // panic.
 //
 // The result is the download's real outcome for the audit log: the status

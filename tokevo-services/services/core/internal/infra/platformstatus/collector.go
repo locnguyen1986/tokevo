@@ -93,15 +93,14 @@ func (c *Collector) inputs(ctx context.Context) domain.Inputs {
 	run(func() {
 		set(domain.ProbeBillingReady, c.get(ctx, joinURL(c.cfg.BillingURL, "/readyz"), "no billing URL configured in core"))
 	})
-	// Read the way runtime.run reads it: the variable that decides whether
-	// core verifies gateway delegation tokens at all.
+	// The variable runtime.Run reads the gateway's keys from.
 	run(func() {
 		set(domain.ProbeGatewayJWKS, c.get(ctx, os.Getenv("TOKEVO_DELEGATION_JWKS_URL"), "no delegation JWKS URL configured in core"))
 	})
 	run(func() {
 		target := ""
 		if c.cfg.KeycloakEnabled {
-			target = c.cfg.KeycloakJWKSURL
+			target = c.cfg.KeycloakBaseURL + "/realms/" + c.cfg.KeycloakRealm + "/protocol/openid-connect/certs"
 		}
 		set(domain.ProbeOIDCJWKS, c.get(ctx, target, "single sign-on is off in core"))
 	})

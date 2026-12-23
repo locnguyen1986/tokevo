@@ -36,7 +36,6 @@ type Application struct {
 	OutcomeService         *outcome.Service
 	HTTPServer             *httpserver.HTTPServer
 	Crontab                *crontab.Crontab
-	APIKeyReaperJob        *jobs.APIKeyReaperJob
 	ResponseRouteReaperJob *jobs.ResponseRouteReaperJob
 	// BudgetAlertJob drains the notification outbox budget thresholds fill.
 	BudgetAlertJob *jobs.BudgetAlertJob

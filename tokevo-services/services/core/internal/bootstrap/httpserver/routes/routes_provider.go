@@ -22,8 +22,6 @@ import (
 	"tokevo/core/internal/bootstrap/httpserver/routes/v1/admin"
 	"tokevo/core/internal/domain/organization"
 	authhandler "tokevo/core/internal/gateway/auth"
-	gwdelegation "tokevo/core/internal/gateway/delegation"
-	internalkeyhandler "tokevo/core/internal/gateway/identity"
 	adminconfighandler "tokevo/core/internal/handlers/adminconfig"
 	adminhandler "tokevo/core/internal/handlers/adminusers"
 	"tokevo/core/internal/handlers/audio"
@@ -57,7 +55,6 @@ import (
 
 var RouteProvider = wire.NewSet(
 	// The delegation key and the JWKS document published from it.
-	gwdelegation.ProviderSet,
 
 	// Handlers
 	authhandler.ProvideAuthHandler,
@@ -80,7 +77,7 @@ var RouteProvider = wire.NewSet(
 	// internal/infra/auth directly.
 	infraauth.NewOrgInviteClient,
 	wire.Bind(new(contract.OrgInviteDirectory), new(*infraauth.OrgInviteClient)),
-	// Bind the gateway-side TokenIssuer + RefreshTokenStore to the
+	// Bind the TokenIssuer to the
 	// contract.ImpersonationTokenIssuer interface the handler depends
 	// on. The impersonation handler lives in the
 	// core handler tree and may not import internal/gateway/auth or
@@ -118,7 +115,6 @@ var RouteProvider = wire.NewSet(
 	mediaroute.NewMediaHandler,
 	mebootstrap.NewHandler,
 	mebootstrap.NewOrgFeaturesHandler,
-	internalkeyhandler.NewHandler,
 	otlpingesthandler.NewHandler,
 
 	// Utilities
@@ -142,7 +138,6 @@ var RouteProvider = wire.NewSet(
 	generationhandler.NewRoute,
 	responsehandler.NewResponseRoute,
 	mediaroute.NewMediaRoute,
-	internalkeyhandler.NewInternalKeyRoute,
 	otlpingesthandler.NewOTLPIngestRoute,
 	mebootstrap.NewRoute,
 	rbacadminhandler.NewRoute,

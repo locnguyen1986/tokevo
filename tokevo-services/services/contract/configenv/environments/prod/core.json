@@ -14,7 +14,6 @@
   "TOKEVO_CORE_HTTP_PORT": "8090",
   "TOKEVO_CORE_INFERENCE_TRAFFIC_POLICY": "{\"organization\":{\"concurrent\":32},\"user\":{\"concurrent\":32},\"team\":{\"concurrent\":32},\"key\":{\"concurrent\":32},\"provider\":{\"concurrent\":32},\"account\":{\"concurrent\":32}}",
   "TOKEVO_CORE_JWT_ACCESS_TOKEN_TTL": "168h",
-  "TOKEVO_CORE_JWT_REFRESH_TOKEN_TTL": "336h",
   "TOKEVO_CORE_LOG_LEVEL": "info",
   "TOKEVO_CORE_MCP_ALLOWED_ORIGINS": "https://app.example.com",
   "TOKEVO_CORE_MEDIA_PUBLIC_URL": "https://api.example.com",

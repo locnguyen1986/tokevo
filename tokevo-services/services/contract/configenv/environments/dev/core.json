@@ -12,7 +12,6 @@
   "TOKEVO_CORE_DELEGATION_JWKS_URL": "http://tokevo-gateway:80/.well-known/tokevo-authz-jwks.json",
   "TOKEVO_CORE_HTTP_PORT": "8090",
   "TOKEVO_CORE_JWT_ACCESS_TOKEN_TTL": "168h",
-  "TOKEVO_CORE_JWT_REFRESH_TOKEN_TTL": "336h",
   "TOKEVO_CORE_LOG_LEVEL": "debug",
   "TOKEVO_CORE_MCP_ALLOWED_ORIGINS": "https://dev.example.com",
   "TOKEVO_CORE_MEDIA_PUBLIC_URL": "https://api-dev.example.com",

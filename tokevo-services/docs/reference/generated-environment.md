@@ -62,7 +62,6 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_GATEWAY_RATELIMIT_MODE` | `GATEWAY_RATELIMIT_MODE` | string | no | service default / unset | no |
 | `TOKEVO_GATEWAY_READYZ_PEERS` | `GATEWAY_READYZ_PEERS` | string | no |  | no |
 | `TOKEVO_GATEWAY_READ_HEADER_TIMEOUT` | `GATEWAY_READ_HEADER_TIMEOUT` | duration | no | service default / unset | no |
-| `TOKEVO_GATEWAY_REFRESH_REAPER_INTERVAL` | `TOKEVO_REFRESH_REAPER_INTERVAL` | string | no |  | no |
 | `TOKEVO_GATEWAY_REQUIRE_PERSISTENT_KEY` | `GATEWAY_REQUIRE_PERSISTENT_KEY` | bool | no | service default / unset | no |
 | `TOKEVO_GATEWAY_RESPONSE_HEADER_TIMEOUT` | `GATEWAY_RESPONSE_HEADER_TIMEOUT` | duration | no | service default / unset | no |
 | `TOKEVO_GATEWAY_RETRY_MAX` | `GATEWAY_RETRY_MAX` | int | no | 2 | no |
@@ -192,8 +191,6 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 |---|---|---|---|---|---|
 | `TOKEVO_CORE_ADMIN_BYPASS` | `ADMIN_BYPASS` | string | no | service default / unset | no |
 | `TOKEVO_CORE_ADMIN_IMPERSONATION_ENABLED` | `ADMIN_IMPERSONATION_ENABLED` | bool | no | false | no |
-| `TOKEVO_CORE_API_KEY_DEFAULT_TTL` | `API_KEY_DEFAULT_TTL` | duration | no | 2160h | no |
-| `TOKEVO_CORE_API_KEY_MAX_TTL` | `API_KEY_MAX_TTL` | duration | no | 2160h | no |
 | `TOKEVO_CORE_API_KEY_PREFIX` | `API_KEY_PREFIX` | string | no | sk_live | no |
 | `TOKEVO_CORE_ARCHIVE_S3_ACCESS_KEY_ID` | `ARCHIVE_S3_ACCESS_KEY_ID` | string | yes | service default / unset | no |
 | `TOKEVO_CORE_ARCHIVE_S3_BUCKET` | `ARCHIVE_S3_BUCKET` | string | no | service default / unset | no |
@@ -201,7 +198,6 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_ARCHIVE_S3_REGION` | `ARCHIVE_S3_REGION` | string | no | us-west-2 | no |
 | `TOKEVO_CORE_ARCHIVE_S3_SECRET_ACCESS_KEY` | `ARCHIVE_S3_SECRET_ACCESS_KEY` | string | yes | service default / unset | no |
 | `TOKEVO_CORE_ARCHIVE_S3_USE_PATH_STYLE` | `ARCHIVE_S3_USE_PATH_STYLE` | bool | no | false | no |
-| `TOKEVO_CORE_AUTH_CLOCK_SKEW` | `AUTH_CLOCK_SKEW` | duration | no | 60s | no |
 | `TOKEVO_CORE_AUTH_SERVICE_TOKEN` | `TOKEVO_AUTH_SERVICE_TOKEN` | string | yes | service default / unset | no |
 | `TOKEVO_CORE_AUTH_URL` | `TOKEVO_AUTH_URL` | string | no | http://tokevo-auth:8092 | no |
 | `TOKEVO_CORE_AUTO_MIGRATE` | `AUTO_MIGRATE` | bool | no | true | no |
@@ -277,7 +273,6 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_DB_SCHEMA` | `TOKEVO_CORE_DB_SCHEMA` | string | no | llm_api | no |
 | `TOKEVO_CORE_DELEGATION_AUDIENCE` | `TOKEVO_DELEGATION_AUDIENCE` | string | no | service default / unset | no |
 | `TOKEVO_CORE_DELEGATION_JWKS_URL` | `TOKEVO_DELEGATION_JWKS_URL` | string | no | service default / unset | no |
-| `TOKEVO_CORE_DELEGATION_PERMISSIVE_REVOCATION` | `TOKEVO_DELEGATION_PERMISSIVE_REVOCATION` | bool | no | service default / unset | no |
 | `TOKEVO_CORE_DISABLE_ADMIN_AUTH` | `DISABLE_ADMIN_AUTH` | string | no | service default / unset | no |
 | `TOKEVO_CORE_ENABLE_PREVIEW_BYPASS` | `ENABLE_PREVIEW_BYPASS` | string | no | service default / unset | no |
 | `TOKEVO_CORE_GITHUB_APPROVED_BINDINGS` | `TOKEVO_GITHUB_APPROVED_BINDINGS` | string | no | service default / unset | no |
@@ -304,10 +299,7 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_INTERNAL_EMAIL` | `INTERNAL_EMAIL` | string | no |  | no |
 | `TOKEVO_CORE_JWT_ACCESS_TOKEN_TTL` | `JWT_ACCESS_TOKEN_TTL` | duration | no | 1h | no |
 | `TOKEVO_CORE_JWT_ISSUER` | `JWT_ISSUER` | string | no | tokevo | no |
-| `TOKEVO_CORE_JWT_REFRESH_TOKEN_TTL` | `JWT_REFRESH_TOKEN_TTL` | duration | no | 168h | no |
 | `TOKEVO_CORE_KEYCLOAK_ENABLED` | `KEYCLOAK_ENABLED` | bool | no | false | no |
-| `TOKEVO_CORE_KEYCLOAK_ISSUER` | `KEYCLOAK_ISSUER` | string | no | service default / unset | no |
-| `TOKEVO_CORE_KEYCLOAK_JWKS_URL` | `KEYCLOAK_JWKS_URL` | string | no | service default / unset | no |
 | `TOKEVO_CORE_LLM_API_LOG_FORMAT` | `LLM_API_LOG_FORMAT` | string | no | service default / unset | no |
 | `TOKEVO_CORE_LLM_API_LOG_LEVEL` | `LLM_API_LOG_LEVEL` | string | no | service default / unset | no |
 | `TOKEVO_CORE_LOGIN_METHODS` | `LOGIN_METHODS` | string | no | google | no |
