@@ -49,9 +49,20 @@ func perM(micro domainmodel.MicroUSD) string {
 	return decimal.NewFromInt(int64(micro)).Div(thousand).String()
 }
 
-// PriceOf projects catalog lines onto the per-million API shape. A missing
-// line reads "0" only when the pricing has other token lines; nil means the
-// model carries no token price at all.
+// chargedAmount is the rate a token class is charged at: its own line, or the
+// input rate for a cache class without one (billingceiling.RateLines).
+func chargedAmount(p domainmodel.Pricing, unit domainmodel.PriceUnit) (domainmodel.MicroUSD, bool) {
+	a, ok := lineAmount(p, unit)
+	if !ok && (unit == domainmodel.Per1KCacheCreationTokens || unit == domainmodel.Per1KCacheReadTokens) {
+		a, _ = lineAmount(p, domainmodel.Per1KPromptTokens)
+	}
+	return a, ok
+}
+
+// PriceOf projects catalog lines onto the per-million API shape, each at the
+// rate it is charged at. A missing input or output line reads "0" when the
+// pricing has other token lines; nil means the model carries no token price at
+// all.
 func PriceOf(p *domainmodel.Pricing) *Price {
 	if p == nil {
 		return nil
@@ -59,7 +70,7 @@ func PriceOf(p *domainmodel.Pricing) *Price {
 	found := false
 	vals := make([]string, len(priceUnits))
 	for i, u := range priceUnits {
-		a, ok := lineAmount(*p, u)
+		a, ok := chargedAmount(*p, u)
 		found = found || ok
 		vals[i] = perM(a)
 	}

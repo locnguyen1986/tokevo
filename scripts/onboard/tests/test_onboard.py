@@ -190,7 +190,7 @@ class OnboardFlowTest(unittest.TestCase):
         self.assertEqual(len(gw.keys), 1)
         self.assertEqual(gw.prices[1]["lines"][0]["amount_micro_usd"], 1_000_000)
         self.assertTrue(gw.active[1])
-        self.assertEqual(ob.result["metering"]["cost_usd"], "0.048")
+        self.assertEqual(ob.result["metering"]["cost_usd"], "0.054")
         before = len(gw.posts())
         self.assertGreater(before, 0)
         gw.log.clear()

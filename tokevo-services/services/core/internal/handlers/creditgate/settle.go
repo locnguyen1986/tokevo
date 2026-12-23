@@ -430,6 +430,53 @@ func (g *Gate) rate(t Ticket, obs SettleOutcome) billingsettle.Observed {
 	return out
 }
 
+// RecordProgress keeps the usage the provider has reported for an answer that is
+// still running, so a core that dies before Settle is called leaves something to
+// charge from (Settler.RememberProgress).
+//
+// It returns at once: the write happens beside the stream, and a failed one is
+// only logged, because Settle does not depend on it. A request that is not
+// charged from credit keeps nothing.
+func (g *Gate) RecordProgress(ctx context.Context, t Ticket, obs SettleOutcome) {
+	if g == nil || g.deps.Settler == nil || t.Bypassed() || !obs.UsageKnown {
+		return
+	}
+	a := billingadmission.AttemptOf(t.Decision)
+	if a == nil || a.AdmissionKind != billingcontract.AdmissionCreditAuthorized {
+		return
+	}
+	snapshot, pricingVersion := t.RatingSnapshot()
+	rated, err := billingceiling.RateFromSnapshot(snapshot, t.dialect.RatedUsage(observedOf(obs)))
+	if err != nil {
+		return // Settle rates the same snapshot and reports the problem
+	}
+	serving := obs.ServingProvider
+	if serving == "" {
+		serving = t.providerKey
+	}
+	observed := billingsettle.Observed{
+		RatedActualKnown:   true,
+		RatedActual:        rated,
+		PromptTokens:       obs.PromptTokens,
+		CompletionTokens:   obs.CompletionTokens,
+		CacheReadTokens:    obs.CacheReadTokens,
+		CacheWriteTokens:   obs.CacheWriteTokens,
+		CacheWrite1hTokens: obs.CacheWrite1hTokens,
+	}
+	attempt := *a // the handler goes on changing its own copy
+	go func() {
+		pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), progressTimeout)
+		defer cancel()
+		if err := g.deps.Settler.RememberProgress(pctx, &attempt, observed, serving, pricingVersion); err != nil {
+			g.log.Warn().Err(err).Str("execution_id", attempt.ExecutionID.String()).
+				Msg("could not keep the usage reported so far; if core stops before this answer ends, the platform absorbs its cost")
+		}
+	}()
+}
+
+// progressTimeout bounds one RecordProgress write.
+const progressTimeout = 5 * time.Second
+
 // observedOf is what the provider reported, as the ceiling rates it.
 func observedOf(obs SettleOutcome) billingceiling.Observed {
 	return billingceiling.Observed{

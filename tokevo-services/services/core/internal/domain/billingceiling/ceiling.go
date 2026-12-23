@@ -590,7 +590,7 @@ func Compute(in Input) Quote {
 	// breaker. Taking the maximum is the only figure that bounds every split.
 	//
 	// The one-hour cache-write rate is in the set too. Settlement prices 1h writes
-	// at that line (or, without one, at the ordinary cache-write rate), so leaving
+	// at that line (or, without one, at the ordinary cache-write or prompt rate), so leaving
 	// it out would let a request that writes a 1h cache settle above its ceiling.
 	// The cost is that a model WITH a 1h line reserves at that rate on every
 	// request, including ones that only write 5m caches; reading the body's

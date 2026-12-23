@@ -11,7 +11,7 @@
     "models": [
       {"id": "usagestub-mini", "price_in_per_million": "1000", "price_out_per_million": "2000"}
     ],
-    "expect": {"_comment": "The stub reports 13 prompt tokens, 3 of them cache reads: metered as 10 billable prompt + 3 cache-read + 7 completion tokens, USD 0.024 per request at the demo prices.", "prompt_tokens": 10, "cache_read_tokens": 3, "completion_tokens": 7, "cost_usd": "0.024"}
+    "expect": {"_comment": "The stub reports 13 prompt tokens, 3 of them cache reads: metered as 10 billable prompt + 3 cache-read + 7 completion tokens, USD 0.027 per request at the demo prices. The demo sets no cache price, so cache reads cost the input price.", "prompt_tokens": 10, "cache_read_tokens": 3, "completion_tokens": 7, "cost_usd": "0.027"}
   },
   "openai": {
     "label": "OpenAI",

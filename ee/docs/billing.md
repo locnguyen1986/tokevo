@@ -114,7 +114,9 @@ and a default five-minute write at 1.25x. Core meters the two separately:
   (all 5m). There is no backfill, because the split was never stored.
 - **Catalog unit.** `per_1k_cache_creation_1h_tokens` prices 1h writes. A
   catalog without it prices them at `per_1k_cache_creation_tokens`, never at
-  zero, and that holds for pricing snapshots frozen before the unit existed.
+  zero, and that holds for pricing snapshots frozen before the unit existed. A
+  price with no cache line at all charges cache reads and writes at the prompt
+  rate; a cache line set to zero makes them free.
 - **Ceiling.** The prompt side is priced at the highest of the prompt,
   cache-write, 1h cache-write and cache-read rates, so the ceiling is at least
   the settlement for every fresh/5m/1h/read split. A model that gets a 1h line

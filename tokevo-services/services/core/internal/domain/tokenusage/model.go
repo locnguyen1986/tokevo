@@ -305,9 +305,9 @@ func (TokenUsage5Min) TableName() string {
 // All values are USD per single token (multiply by 1e6 for $/M).
 //
 // For Anthropic prompt-caching: cache-creation is billed at 1.25× the prompt rate,
-// cache-read at 0.10× the prompt rate. We store these explicitly per model so a
-// non-Anthropic provider with a different cache pricing model (or no cache at all)
-// can opt out by leaving the cache fields zero.
+// cache-read at 0.10× the prompt rate. A model whose price has no
+// cache line carries the prompt rate here, so cached input is never free by
+// omission; a zero field means the price sets that line to zero.
 type ModelPrice struct {
 	PromptPrice        decimal.Decimal
 	CompletionPrice    decimal.Decimal
@@ -535,17 +535,18 @@ func NewCostCalculatorWith(lookup PriceLookup) *CostCalculator {
 // fallbackPrice is the conservative $3/$6 per 1M rate used when a model is
 // missing from every configured source. Surfaced as a var so tests can pin it.
 var fallbackPrice = ModelPrice{
-	PromptPrice:     decimal.NewFromFloat(0.000003),
-	CompletionPrice: decimal.NewFromFloat(0.000006),
+	PromptPrice:        decimal.NewFromFloat(0.000003),
+	CompletionPrice:    decimal.NewFromFloat(0.000006),
+	CacheCreationPrice: decimal.NewFromFloat(0.000003),
+	CacheReadPrice:     decimal.NewFromFloat(0.000003),
 }
 
 // Calculate estimates the cost for a given model and token counts.
 //
 // Cache-creation tokens are billed at the model's cache_creation rate (typically
 // 1.25× prompt for Anthropic). Cache-read tokens are billed at the cache_read
-// rate (typically 0.10× prompt for Anthropic). If a model has no cache pricing
-// configured, cache tokens contribute zero — matching the legacy behavior for
-// non-cache-aware providers.
+// rate (typically 0.10× prompt for Anthropic). A model without cache lines carries
+// the prompt rate in both (see ModelPrice).
 func (c *CostCalculator) Calculate(
 	model string,
 	promptTokens, completionTokens int,
@@ -599,8 +600,7 @@ func CalculateWithPriceTTL(pricing ModelPrice, promptTokens, completionTokens, c
 //
 // Returns zero unless the model has an explicit cache-read rate configured
 // (PromptPrice > CacheReadPrice > 0). For providers without a distinct cache
-// rate we cannot claim a saving — Calculate() charges nothing for those cache
-// reads, so reporting a "saving" against the full rate would overstate value.
+// rate there is no saving: those reads cost the full prompt rate.
 func (c *CostCalculator) CacheSavings(model string, cacheReadTokens int) decimal.Decimal {
 	if cacheReadTokens <= 0 {
 		return decimal.Zero
@@ -668,8 +668,8 @@ func CalculateCostForModels(
 // split by TTL: cacheCreation1hTokens is the one-hour part of
 // cacheCreationTokens, priced at the model's 1h rate when it has one and at its
 // cache-write rate otherwise. A model no lookup knows takes the
-// same fallback path as CalculateCostForModels; the fallback rate prices no
-// cache class, so the split does not change it.
+// same fallback path as CalculateCostForModels; the fallback rate prices every
+// cache class at its prompt rate, so the split does not change it.
 func CalculateCostForModelsTTL(
 	models []string,
 	promptTokens, completionTokens int,

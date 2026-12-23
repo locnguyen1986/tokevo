@@ -190,7 +190,7 @@ func (d *DBSource) resolve(model string) (Rate, bool, string, error) {
 // was created without pricing yet, so the model is unpriced.
 func rateFromPricing(p domainmodel.Pricing) (Rate, bool) {
 	var rate Rate
-	var hasPrompt, hasCompletion bool
+	var hasPrompt, hasCompletion, hasCacheCreation, hasCacheRead bool
 
 	for _, line := range p.Lines {
 		// Lines store amount in micro-USD ($1 = 1_000_000 micro-USD) per 1K tokens,
@@ -205,14 +205,24 @@ func rateFromPricing(p domainmodel.Pricing) (Rate, bool) {
 			hasCompletion = true
 		case domainmodel.Per1KCacheCreationTokens:
 			rate.CacheCreationPrice = perToken
+			hasCacheCreation = true
 		case domainmodel.Per1KCacheCreation1hTokens:
 			oneHour := perToken
 			rate.CacheCreation1hPrice = &oneHour
 		case domainmodel.Per1KCacheReadTokens:
 			rate.CacheReadPrice = perToken
+			hasCacheRead = true
 		default:
 			// values not listed above need no handling here
 		}
+	}
+	// Cached input without a line of its own costs the prompt rate, as it does in
+	// a billed charge (billingceiling.RateLines). A line set to zero stays zero.
+	if !hasCacheCreation {
+		rate.CacheCreationPrice = rate.PromptPrice
+	}
+	if !hasCacheRead {
+		rate.CacheReadPrice = rate.PromptPrice
 	}
 	return rate, hasPrompt || hasCompletion
 }

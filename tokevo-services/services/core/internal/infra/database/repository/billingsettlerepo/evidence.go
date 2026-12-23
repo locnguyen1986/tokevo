@@ -21,8 +21,10 @@ func (r *PostgresRepository) Remember(ctx context.Context, id uuid.UUID, req bil
 		return nil, fmt.Errorf("encode settlement evidence: %w", err)
 	}
 	var rows []struct{ Payload string }
-	if err := r.conn(ctx).Raw(`INSERT INTO billing_settlement_evidence(execution_id,payload)
-		VALUES (?,?::jsonb) ON CONFLICT (execution_id) DO NOTHING RETURNING payload::text AS payload`, id, string(payload)).Scan(&rows).Error; err != nil {
+	// Only a provisional observation may be replaced; a final one stands.
+	if err := r.conn(ctx).Raw(`INSERT INTO billing_settlement_evidence AS kept (execution_id,payload)
+		VALUES (?,?::jsonb) ON CONFLICT (execution_id) DO UPDATE SET payload = EXCLUDED.payload
+		WHERE kept.payload->'Provisional' = 'true'::jsonb RETURNING kept.payload::text AS payload`, id, string(payload)).Scan(&rows).Error; err != nil {
 		return nil, platformerrors.NewError(ctx, platformerrors.LayerRepository, platformerrors.ErrorTypeInternal, "persist settlement evidence", err, "d96f018d-5cc5-4f0a-bbdc-d0b15d9a9f97")
 	}
 	if len(rows) > 0 {

@@ -51,7 +51,7 @@ file unless you pass `--show-key`.
 
 | Preset | Upstream | Needs | Notes |
 |---|---|---|---|
-| `demo` | the bundled `usagestub` (`http://usagestub:9876/v1`, vendor `custom`) | nothing | **Synthetic replies**, not a model. Fixed usage per request: 13 prompt tokens (3 are cache reads) and 7 completion tokens, priced at the demo rate of $1000 / $2000 per 1M tokens, so each request meters exactly $0.024. |
+| `demo` | the bundled `usagestub` (`http://usagestub:9876/v1`, vendor `custom`) | nothing | **Synthetic replies**, not a model. Fixed usage per request: 13 prompt tokens (3 are cache reads) and 7 completion tokens, priced at the demo rate of $1000 / $2000 per 1M tokens (cache reads at the input price), so each request meters exactly $0.027. |
 | `openai` | `https://api.openai.com/v1`, vendor `openai` | `OPENAI_API_KEY`, `--models`, prices | One provider per vendor: a second OpenAI endpoint needs the `compatible` preset. |
 | `anthropic` | `https://api.anthropic.com/v1`, vendor `anthropic` | `ANTHROPIC_API_KEY`, `--models`, prices | Same. |
 | `openrouter` | `https://openrouter.ai/api/v1`, vendor `openrouter` | `OPENROUTER_API_KEY`, `--models`, prices | Same. |

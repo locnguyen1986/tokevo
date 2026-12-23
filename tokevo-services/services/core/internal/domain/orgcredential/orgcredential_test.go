@@ -38,7 +38,7 @@ func TestPriceConversionsAreExact(t *testing.T) {
 		{Unit: domainmodel.Per1KCompletionTokens, Amount: 20000},
 		{Unit: domainmodel.Per1KCacheReadTokens, Amount: 200},
 	}})
-	if p.InputPerM != "4" || p.OutputPerM != "20" || p.CacheReadPerM != "0.2" || p.CacheWritePerM != "0" {
+	if p.InputPerM != "4" || p.OutputPerM != "20" || p.CacheReadPerM != "0.2" || p.CacheWritePerM != "4" {
 		t.Fatalf("per-million projection: %+v", p)
 	}
 	lines, err := LinesFromPrice(Price{InputPerM: "3.2", OutputPerM: "16", CacheWritePerM: "4", CacheReadPerM: "0.16"})
@@ -1115,5 +1115,18 @@ func TestARefusalOfTheOldSecretKeepsTheRotatedKey(t *testing.T) {
 	svc.Observe(ctx, r, 401, `{"type":"error","error":{"type":"authentication_error"}}`)
 	if c.Status != StatusActive {
 		t.Fatalf("the new key is %s", c.Status)
+	}
+}
+
+// The price list shows what a model without cache lines charges for cached
+// input, and keeps a cache line somebody set to zero.
+func TestPriceOfShowsCachedInputAtTheRateItIsCharged(t *testing.T) {
+	list := domainmodel.Pricing{Lines: []domainmodel.PriceLine{
+		{Unit: domainmodel.Per1KPromptTokens, Amount: 3000},
+		{Unit: domainmodel.Per1KCompletionTokens, Amount: 15000},
+		{Unit: domainmodel.Per1KCacheCreationTokens, Amount: 0},
+	}}
+	if got := *PriceOf(&list); got != (Price{InputPerM: "3", OutputPerM: "15", CacheWritePerM: "0", CacheReadPerM: "3"}) {
+		t.Fatalf("price: %+v", got)
 	}
 }

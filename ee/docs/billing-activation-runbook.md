@@ -514,10 +514,10 @@ not availability.
       settlement finds it; no double capture.
 - [ ] Kill core mid-settlement. The finalizer resolves the attempt once. If the
       request's usage was already stored as settlement evidence, it charges from
-      that. If core died before that, nothing records the cost: no provider in
-      this build is queryable and no handler annotates the provider child, so the
-      attempt waits out the evidence window, is released and the platform absorbs
-      the cost.
+      that. If core died while the answer was streaming, it charges from the usage
+      the provider had reported by then, once the request can no longer be running.
+      If the provider had reported nothing, the attempt waits out the evidence
+      window, is released and the platform absorbs the cost.
 - [ ] Restart both at once. Reconciliation is green afterwards.
 
 ### 7.4 Concurrency

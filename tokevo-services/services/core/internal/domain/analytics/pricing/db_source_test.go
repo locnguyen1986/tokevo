@@ -137,6 +137,28 @@ func TestDBSource_CachesLookups(t *testing.T) {
 	}
 }
 
+// TestDBSource_CachedInputWithoutALineCarriesThePromptRate keeps the estimate in
+// step with a billed charge: no cache line means the prompt rate, a zero line
+// means free.
+func TestDBSource_CachedInputWithoutALineCarriesThePromptRate(t *testing.T) {
+	src := NewDBSource(&stubLookup{rows: map[string][]*domainmodel.ProviderModel{
+		"plain": {activeRow("plain",
+			line(domainmodel.Per1KPromptTokens, 3000), line(domainmodel.Per1KCompletionTokens, 15000))},
+		"free-cache": {activeRow("free-cache",
+			line(domainmodel.Per1KPromptTokens, 3000), line(domainmodel.Per1KCompletionTokens, 15000),
+			line(domainmodel.Per1KCacheReadTokens, 0), line(domainmodel.Per1KCacheCreationTokens, 0))},
+	}}, time.Minute)
+
+	got, ok := src.Lookup("plain")
+	if !ok || !got.CacheReadPrice.Equal(got.PromptPrice) || !got.CacheCreationPrice.Equal(got.PromptPrice) {
+		t.Errorf("cache rates = %s read, %s write; want the prompt rate %s", got.CacheReadPrice, got.CacheCreationPrice, got.PromptPrice)
+	}
+	got, ok = src.Lookup("free-cache")
+	if !ok || !got.CacheReadPrice.IsZero() || !got.CacheCreationPrice.IsZero() {
+		t.Errorf("cache rates = %s read, %s write; want the zero the price sets", got.CacheReadPrice, got.CacheCreationPrice)
+	}
+}
+
 func TestDBSource_InactiveRowsAreSkipped(t *testing.T) {
 	inactive := &domainmodel.ProviderModel{
 		ModelPublicID: "x",

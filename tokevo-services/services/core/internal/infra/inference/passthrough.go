@@ -318,6 +318,11 @@ type PassthroughRequest struct {
 	// upstream is slow to answer (earlyCommit); false keeps every other
 	// forward exactly as it was.
 	Stream bool
+	// OnUsage, when set, is given the usage the provider has reported so far
+	// while an event stream is still running (usageProgress). It is called on
+	// the goroutine that relays the stream, so it must not block. The usage
+	// this forward returns is the final one and is never handed to it.
+	OnUsage func(PassthroughUsage)
 	// Output, when set, rewrites a successful answer on its way to the client
 	// (guardrails: restore cloaked stand-ins, mask or block output). Usage is
 	// still metered from the provider's own bytes. nil keeps the answer
@@ -845,6 +850,11 @@ func (ip *InferenceProvider) ForwardPassthrough(
 			keepAlive = newSSEKeepAlive(w, clientWriter, d)
 			clientWriter = keepAlive
 		}
+	}
+	// Only a stream observed as plain text: a compressed one is trusted once its
+	// checksum has been read, at the end.
+	if content != nil && plainEncoding(encoding) {
+		scanner.progress = newUsageProgress(req.OnUsage)
 	}
 	delivery := &meteredDelivery{writer: idle.Writer(clientWriter)}
 	written, copyErr, observationErr := copyMeteredResponse(delivery, body, observer, encoding)

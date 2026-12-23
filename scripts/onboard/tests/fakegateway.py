@@ -12,7 +12,7 @@ Response = onboard.Response
 
 class FakeGateway:
     def __init__(self, *, platform_admin=True, preview=True, upstream_ok=True, chat_status=200,
-                 usage_visible=True, inbox=False, per_request=(10, 3, 7, "0.024"), upstream_models=("usagestub-mini", "other-model")):
+                 usage_visible=True, inbox=False, per_request=(10, 3, 7, "0.027"), upstream_models=("usagestub-mini", "other-model")):
         self.platform_admin, self.preview, self.upstream_ok = platform_admin, preview, upstream_ok
         self.chat_status, self.usage_visible, self.per_request = chat_status, usage_visible, per_request
         self.upstream_models = list(upstream_models)

@@ -698,6 +698,13 @@ func Forward(
 
 			AbandonOnRejection: adm.AbandonOnRejection,
 			Output:             outputFilter,
+			OnUsage: func(u inference.PassthroughUsage) {
+				adm.Gate.RecordProgress(ctx, ticket, creditgate.SettleOutcome{
+					UsageKnown:   true,
+					PromptTokens: u.PromptTokens, CompletionTokens: u.CompletionTokens,
+					CacheReadTokens: u.CacheReadTokens, CacheWriteTokens: u.CacheWriteTokens, CacheWrite1hTokens: u.CacheWrite1hTokens,
+				})
+			},
 		})
 		// AFTER the call, and conditioned on it. Setting this before the forward
 		// meant a connection-level failure — DNS, refused connection, a TLS
@@ -2028,11 +2035,11 @@ func applyBYOK(e *usagetracking.UsageEvent, m *BYOKMetering, dialect billingceil
 	if usage == nil {
 		return
 	}
-	if cost, ok := RateUsage(dialect, &m.InternalPricing, usage); ok {
+	if cost, ok := RateUsage(dialect, withCacheRates(m.InternalPricing), usage); ok {
 		e.CostUSD = cost
 	}
 	if m.ListPricing != nil {
-		if list, ok := RateUsage(dialect, m.ListPricing, usage); ok {
+		if list, ok := RateUsage(dialect, withCacheRates(*m.ListPricing), usage); ok {
 			e.ListCostUSD = &list
 		}
 	}

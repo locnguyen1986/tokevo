@@ -173,11 +173,11 @@ sleep 8
 TODAY=$(date -u +%F); NEXT=$(date -u -d '+1 day' +%F); PREV=$(date -u -d '-1 day' +%F)
 USAGE=$(curl -fsS "$GATEWAY/v1/usage/me?start_date=$PREV&end_date=$NEXT" -H "Authorization: Bearer $JWT")
 echo "  usage on $TODAY: $(echo "$USAGE" | py 'import sys,json;t=json.load(sys.stdin)["total_usage"];print(t["request_count"],"requests",t["total_prompt_tokens"],"+",t["cache_read_tokens"],"cached +",t["total_completion_tokens"],"tokens $"+t["estimated_cost_usd"])')"
-# 2 smoke requests per run x 2 runs + the chat above = 5 requests at $0.024 each
-check "metered 5 requests at \$0.120" py 'import json,sys
+# 2 smoke requests per run x 2 runs + the chat above = 5 requests at $0.027 each
+check "metered 5 requests at \$0.135" py 'import json,sys
 from decimal import Decimal
 t=json.loads(sys.argv[1])["total_usage"]
-sys.exit(0 if (t["request_count"], Decimal(t["estimated_cost_usd"])) == (5, Decimal("0.12")) else 1)' "$USAGE"
+sys.exit(0 if (t["request_count"], Decimal(t["estimated_cost_usd"])) == (5, Decimal("0.135")) else 1)' "$USAGE"
 "${ONBOARD[@]}" --doctor >"$E2E_DIR/doctor-pass.txt" 2>&1 && ok "doctor passes on a healthy stack" || { cat "$E2E_DIR/doctor-pass.txt"; bad "doctor passes on a healthy stack"; }
 
 # ---- doctor must catch a broken stack -----------------------------------------------
