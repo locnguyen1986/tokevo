@@ -1,7 +1,7 @@
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { createFileRoute, Outlet } from "@tanstack/react-router";
 
 import { AppShell } from "@/components/workspace/app-shell";
-import { useAuth } from "@/stores/auth-store";
+import { requireSignedInBeforeLoad } from "@/lib/admin-route-guard";
 
 // Agents — the organization's own agents (service accounts) and,
 // on a second tab, usage grouped by the agent each person assigned to a
@@ -17,10 +17,6 @@ function AgentsRoot() {
 }
 
 export const Route = createFileRoute("/agents")({
-  beforeLoad: () => {
-    if (!useAuth.getState().isAuthenticated) {
-      throw redirect({ to: "/login" as const });
-    }
-  },
+  beforeLoad: requireSignedInBeforeLoad,
   component: AgentsRoot,
 });

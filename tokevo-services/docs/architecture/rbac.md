@@ -367,7 +367,9 @@ Claude Pool administration under `/v1/admin/organizations/:id/claude-pool` requi
 
 UI gates use **permission strings** from `PlatformPermissions` in `tokevo-web/src/stores/platform-rbac-store.ts`. Customer gates read the active organization's bucket, never a set flattened across organizations. This supports the fixed roles' delegated capabilities without treating a billing administrator as a general administrator.
 
-`useAdminStore` in `tokevo-web/src/stores/admin-store.ts` caches the user's `is_admin` flag from `/v1/me/identity` (served by tokevo-auth) for a short TTL. Three invalidation paths keep it fresh: `visibilitychange` (tab regains focus), cross-tab `storage` events, and `notifyAdminWriteOccurred()` called from `assignAdminRole` / `revokeAdminRole` in `admin-service.ts`. Always call `notifyAdminWriteOccurred()` after writing through `/v1/admin/rbac/assignments`.
+In `tokevo-web`, gate with `useOrgPermission(PlatformPermissions.…, organizationId)`. The store reads the caller's permissions from `/v1/me/permissions` and reads them again in three cases, all in `tokevo-web/src/stores/admin-store.ts`: the tab regains focus after at least a minute, another tab reports a change through a `storage` event, and `notifyAdminWriteOccurred()` is called. Call it after any write that can change a role or grant. When such a re-read fails, the last known permissions stay in use; the backend check still decides every request.
+
+`tokevo-admin` gates with `usePlatformPermission(PlatformPermissions.…)`.
 
 ---
 
