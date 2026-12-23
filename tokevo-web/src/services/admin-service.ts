@@ -335,7 +335,7 @@ export interface OrgTeamKind {
   archived: boolean;
 }
 
-interface OrgTeamDeleteImpact {
+export interface OrgTeamDeleteImpact {
   team_id: number;
   name: string;
   /** Archived sub-teams are listed too: they block a delete like live ones. */
@@ -388,6 +388,9 @@ export const organizationTeamsService = {
 
   archive: async (teamId: number): Promise<OrgTeam> =>
     fetchJsonWithAuth<OrgTeam>(`${ADMIN_ACTIVE_ORG}/teams/${teamId}/archive`, { method: "POST" }),
+
+  unarchive: async (teamId: number): Promise<OrgTeam> =>
+    fetchJsonWithAuth<OrgTeam>(`${ADMIN_ACTIVE_ORG}/teams/${teamId}/unarchive`, { method: "POST" }),
 
   deleteImpact: async (teamId: number): Promise<OrgTeamDeleteImpact> =>
     fetchJsonWithAuth<OrgTeamDeleteImpact>(`${ADMIN_ACTIVE_ORG}/teams/${teamId}/delete-impact`),
