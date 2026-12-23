@@ -476,7 +476,48 @@ type SettleDisputeCommand struct {
 	// claim and the outcome, which is the same evidence for a notification-driven
 	// settlement.
 	Audit *DisputeOpsAuditCommand
-	Now   time.Time
+	// WriteOff is an operator's answer to a debit that waits for review
+	// ([SettleDisputeResult.WriteOffReview]). Empty everywhere else, and refused
+	// for a dispute that waits for no such answer.
+	WriteOff WriteOffDecision
+	Now      time.Time
+}
+
+// WriteOffDecision says who bears the part of a chargeback whose credit was
+// written off at the end of its term.
+//
+// The customer paid for that credit, never spent it, lost it when it lapsed, and
+// then got the payment back from their bank. Neither answer is right for every
+// customer, so a person picks one.
+type WriteOffDecision string
+
+const (
+	// WriteOffCustomerDebt books it like credit the customer spent.
+	WriteOffCustomerDebt WriteOffDecision = "customer_debt"
+	// WriteOffPlatformLoss leaves the customer owing nothing for it.
+	WriteOffPlatformLoss WriteOffDecision = "platform_loss"
+)
+
+// Valid reports whether the decision is one this binary knows.
+func (d WriteOffDecision) Valid() bool {
+	return d == WriteOffCustomerDebt || d == WriteOffPlatformLoss
+}
+
+// Absorb moves amount from what the customer is charged to what the platform
+// loses. The two still add up to the withdrawal.
+func (p DisputeReversalPlan) Absorb(amount money.Amount) (DisputeReversalPlan, error) {
+	if amount.IsNegative() || amount > p.Reversal {
+		return DisputeReversalPlan{}, ErrInvalidRequest("a platform loss cannot exceed the reversal it replaces")
+	}
+	reversal, err := money.Sub(p.Reversal, amount)
+	if err != nil {
+		return DisputeReversalPlan{}, ErrInternal("dispute reversal split overflowed", err)
+	}
+	loss, err := money.Add(p.PlatformLoss, amount)
+	if err != nil {
+		return DisputeReversalPlan{}, ErrInternal("dispute reversal split overflowed", err)
+	}
+	return DisputeReversalPlan{Reversal: reversal, PlatformLoss: loss}, nil
 }
 
 // SettleDisputeResult reports what the settlement did, step by step, because each
@@ -512,7 +553,12 @@ type SettleDisputeResult struct {
 	// provider call of ours to finish" — which is minutes, not weeks, and points an
 	// operator at a completely different queue.
 	DebitDeferredOnRefundOrder string
-	Plan                       DisputeReversalPlan
+	// WriteOffReview is the part of the debit that would become customer debt
+	// because its credit was written off, when that is what deferred the debit. It
+	// waits for a person ([WriteOffDecision]), not for a provider, and the wallet
+	// stays frozen meanwhile.
+	WriteOffReview money.Amount
+	Plan           DisputeReversalPlan
 	// Reversal is the LG-12 split of the debit, when one was applied.
 	Reversal ReversalResult
 	// Compensated is true when this call compensated the reversal (LG-13).
@@ -625,6 +671,10 @@ type DisputeListing struct {
 	// whenever it is greater than one.
 	ActiveFreezeHolds int
 	OutstandingDebt   money.Amount
+	// WriteOffReview is the written-off credit an undecided debit may be waiting
+	// for a person about. Zero once the debit is decided, and for a payment none of
+	// whose credit was written off.
+	WriteOffReview money.Amount
 }
 
 // DisputeOpsAuditCommand records an operator verb against a dispute.
@@ -645,6 +695,8 @@ type DisputeOpsAuditCommand struct {
 // Dispute-side protocol codes.
 const (
 	CodeDisputeNotFound = "dispute_not_found"
+	// CodeDisputeNotInReview refuses a write-off decision nobody is waiting for.
+	CodeDisputeNotInReview = "dispute_not_in_review"
 	// CodeDisputeUnattributable is a dispute — or a dashboard refund — that
 	// resolves to no deposit of ours.
 	//
@@ -736,5 +788,16 @@ func ErrDisputeNotTerminal(disputeID, providerStatus string) *ProtocolError {
 			", which is not a terminal verdict; a manual close records a verdict the webhook " +
 			"missed, it does not reach one on the provider's behalf",
 		Rule: "B4a-manual-close", Alert: billingcontract.AlertNone,
+	}
+}
+
+// ErrDisputeNotInReview refuses a write-off decision for a dispute that does not
+// wait for one: its debit is already decided, none of its credit was written off,
+// or it waits for another dispute or a refund first.
+func ErrDisputeNotInReview(disputeID string) *ProtocolError {
+	return &ProtocolError{
+		Code: CodeDisputeNotInReview, Status: http.StatusConflict,
+		Message: "dispute " + disputeID + " is not waiting for a decision about written-off credit",
+		Rule:    "B4a-write-off", Alert: billingcontract.AlertNone,
 	}
 }

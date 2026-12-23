@@ -73,6 +73,10 @@ type OpsAPI struct {
 type DisputeCloser interface {
 	// `disputeKey` is the QUALIFIED key the listing shows (MP-3).
 	CloseDisputeManually(ctx context.Context, disputeKey, actor, reason string) (billing.SettleDisputeResult, error)
+	// DecideWriteOff answers a debit that waits for review because part of the
+	// disputed credit was written off. The audit row names the dispute.
+	DecideWriteOff(ctx context.Context, audit billing.DisputeOpsAuditCommand,
+		decision billing.WriteOffDecision) (billing.SettleDisputeResult, error)
 }
 
 // DepositReconciler is the operator re-read the ops surface exposes.
@@ -245,6 +249,9 @@ type opsActionRequest struct {
 	OnBehalfOf string `json:"on_behalf_of"`
 	Actor      string `json:"actor"`
 	Reason     string `json:"reason"`
+	// Decision is who bears written-off credit, for the dispute write-off verb only
+	// ([billing.WriteOffDecision]).
+	Decision string `json:"decision"`
 	// CheckoutSessionID is the provider session an operator FOUND during review,
 	// for the re-read verb only. It matters because every automatic park happens
 	// to a deposit with no session recorded — so without it, the recovery verb
@@ -616,6 +623,61 @@ func (o *OpsAPI) PostDisputeClose(c *gin.Context) {
 		"closed":         res.Dispute.State.Terminal(),
 		"as_of":          o.now(),
 		"compensated_at": res.Dispute.CompensatedAt,
+	})
+}
+
+// PostDisputeWriteOff is POST /internal/v1/ops/disputes/:disputeId/write-off.
+//
+// It decides who bears the part of a chargeback whose credit was written off when
+// it lapsed: `customer_debt` or `platform_loss`. The debit waits for this answer
+// with the wallet frozen, and nothing else gives it. The decision, the debit and
+// the audit row commit together.
+func (o *OpsAPI) PostDisputeWriteOff(c *gin.Context) {
+	req, actor, ok := o.bindOpsAction(c, "this decides whether the customer owes written-off credit, so it is audited")
+	if !ok {
+		return
+	}
+	decision := billing.WriteOffDecision(req.Decision)
+	if !decision.Valid() {
+		writeError(c, billing.ErrInvalidRequest("decision must be customer_debt or platform_loss"))
+		return
+	}
+	if o.DisputeCloser == nil {
+		writeError(c, billing.ErrInternal("no dispute closer is wired into the ops surface", nil))
+		return
+	}
+	disputeID := c.Param("disputeId")
+	res, err := o.DisputeCloser.DecideWriteOff(c.Request.Context(), billing.DisputeOpsAuditCommand{
+		Action:     "dispute_write_off",
+		DisputeID:  disputeID,
+		Actor:      actor,
+		OnBehalfOf: req.onBehalfOf(),
+		Reason:     req.Reason,
+		Detail:     map[string]any{"decision": req.Decision},
+		Now:        o.now(),
+	}, decision)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	log.Warn().
+		Str("dispute_id", disputeID).
+		Str("actor", actor).
+		Str("on_behalf_of", req.onBehalfOf()).
+		Str("reason", req.Reason).
+		Str("decision", req.Decision).
+		Str("debt_created", res.Reversal.DebtCreated.String()).
+		Str("platform_loss", res.Plan.PlatformLoss.String()).
+		Msg("operator decided who bears a chargeback's written-off credit")
+	c.JSON(http.StatusOK, gin.H{
+		"dispute_id":           res.Dispute.DisputeID,
+		"state":                string(res.Dispute.State),
+		"decision":             req.Decision,
+		"debited_amount":       res.Dispute.DebitedAmount.String(),
+		"platform_loss_amount": res.Dispute.PlatformLossAmount.String(),
+		"debt_created":         res.Reversal.DebtCreated.String(),
+		"wallet_frozen":        res.Wallet.Frozen(),
+		"as_of":                o.now(),
 	})
 }
 

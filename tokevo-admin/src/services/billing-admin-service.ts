@@ -250,6 +250,8 @@ export interface Dispute {
   wallet_frozen_reason?: string;
   active_freeze_holds: number;
   outstanding_debt: string;
+  // Written-off credit in a debit nobody has decided yet; "0" when there is none.
+  write_off_review_amount?: string;
 }
 
 // ---------------------------------------------------------------- schedules
@@ -277,6 +279,10 @@ export interface FeeSchedule {
 
 export interface ReasonedAction {
   reason: string;
+}
+
+export interface WriteOffDecision extends ReasonedAction {
+  decision: "customer_debt" | "platform_loss";
 }
 
 export interface ActivationChange extends ReasonedAction {
@@ -371,5 +377,7 @@ export const billingAdminService = {
     post<unknown>(`/deposits/${encodeURIComponent(id)}/reconcile`, body),
   refundDeposit: (id: string, body: RefundRequest) => post<unknown>(`/deposits/${encodeURIComponent(id)}/refund`, body),
   replayEvent: (id: string, body: ReasonedAction) => post<unknown>(`/inbox/${encodeURIComponent(id)}/replay`, body),
+  decideWriteOff: (id: string, body: WriteOffDecision) =>
+    post<unknown>(`/disputes/${encodeURIComponent(id)}/write-off`, body),
   closeDispute: (id: string, body: ReasonedAction) => post<unknown>(`/disputes/${encodeURIComponent(id)}/close`, body),
 };

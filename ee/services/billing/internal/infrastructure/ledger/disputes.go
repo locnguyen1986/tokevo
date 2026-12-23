@@ -146,6 +146,35 @@ func stampDisputeProvider(d *billing.Dispute, provider string) error {
 	return nil
 }
 
+// writtenOffResidue is how much of a reversal would become customer debt only
+// because the deposit's credit was written off at the end of its term. Credit the
+// customer spent is not part of it.
+func (t *txn) writtenOffResidue(ctx context.Context, depositID string, reversal money.Amount) (money.Amount, error) {
+	lots, err := t.loadDepositLots(ctx, depositID)
+	if err != nil {
+		return 0, err
+	}
+	plan, err := billing.PlanRevocation(lots, reversal)
+	if err != nil || !plan.DebtResidue.IsPositive() {
+		return 0, err
+	}
+	ids := make([]string, len(lots))
+	for i, lot := range lots {
+		ids[i] = lot.GrantID
+	}
+	var raw string
+	if err := t.tx.QueryRow(ctx, `SELECT coalesce(-sum(amount), 0)::text FROM ledger_effects
+WHERE wallet_id = $1 AND effect_type = 'expiry_debit' AND source_id = ANY($2)`,
+		t.wallet.WalletID, ids).Scan(&raw); err != nil {
+		return 0, billing.ErrInternal("read written-off credit", err)
+	}
+	writtenOff, err := money.Parse(raw)
+	if err != nil {
+		return 0, billing.ErrInternal("written-off credit "+raw+" is not an exact decimal", err)
+	}
+	return money.Min(plan.DebtResidue, writtenOff), nil
+}
+
 // SettleDispute is the dispute settlement command. See billing.DisputeStore.
 func (s *Store) SettleDispute(ctx context.Context, cmd billing.SettleDisputeCommand) (billing.SettleDisputeResult, error) {
 	if cmd.Facts.DisputeID == "" {
@@ -170,6 +199,10 @@ func (s *Store) SettleDispute(ctx context.Context, cmd billing.SettleDisputeComm
 				cmd.Facts.Status + ", which this binary does not know how to interpret",
 			Rule: "B4a-status", Alert: billingcontract.AlertPage, Terminal: true,
 		}
+	}
+	if cmd.WriteOff != "" && !cmd.WriteOff.Valid() {
+		return billing.SettleDisputeResult{}, billing.ErrInvalidRequest(
+			"unknown write-off decision " + string(cmd.WriteOff) + "; use customer_debt or platform_loss")
 	}
 	if strings.TrimSpace(cmd.DepositID) == "" {
 		return billing.SettleDisputeResult{}, billing.ErrInvalidRequest(
@@ -327,6 +360,31 @@ func (s *Store) SettleDispute(ctx context.Context, cmd billing.SettleDisputeComm
 					out.DebitDeferredBy = order.Amount
 				}
 			}
+			// WRITTEN-OFF CREDIT waits for a person. The revocation would find its lot
+			// empty and book it as customer debt, although the customer never spent it.
+			// A won dispute needs no answer: its debit is compensated below.
+			if !out.DebitDeferred && !cmd.Facts.State.CompensationDue() {
+				review, werr := t.writtenOffResidue(ctx, dep.DepositID, plan.Reversal)
+				if werr != nil {
+					return werr
+				}
+				switch {
+				case !review.IsPositive() || cmd.WriteOff == billing.WriteOffCustomerDebt:
+					// nothing to review, or the ordinary split is the answer
+				case cmd.WriteOff == billing.WriteOffPlatformLoss:
+					if plan, perr = plan.Absorb(review); perr != nil {
+						return perr
+					}
+					out.Plan = plan
+				default:
+					out.DebitDeferred, out.WriteOffReview = true, review
+				}
+				if cmd.WriteOff != "" && !review.IsPositive() {
+					return billing.ErrDisputeNotInReview(current.DisputeID)
+				}
+			} else if cmd.WriteOff != "" {
+				return billing.ErrDisputeNotInReview(current.DisputeID)
+			}
 			if !out.DebitDeferred && plan.Reversal.IsPositive() {
 				rev, rerr := t.applyReversal(ctx, billing.ReversalCommand{
 					SubjectID: dep.SubjectID,
@@ -358,6 +416,8 @@ func (s *Store) SettleDispute(ctx context.Context, cmd billing.SettleDisputeComm
 				}
 				current, out.Debited = stamped, true
 			}
+		} else if cmd.WriteOff != "" {
+			return billing.ErrDisputeNotInReview(current.DisputeID)
 		}
 
 		// ── The compensation (LG-13) ─────────────────────────────────────────

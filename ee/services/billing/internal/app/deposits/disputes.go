@@ -61,7 +61,7 @@ func (s *Service) handleDisputeEvent(
 	if err := disputeFactsAgree(class, facts); err != nil {
 		return err
 	}
-	res, err := s.settleAuthoritativeFacts(ctx, facts, nil)
+	res, err := s.settleAuthoritativeFacts(ctx, facts, nil, "")
 	if err != nil {
 		return err
 	}
@@ -83,12 +83,13 @@ func (s *Service) handleDisputeEvent(
 // nothing else would record that a machine decided to move money.
 func (s *Service) settleDispute(
 	ctx context.Context, dep billing.Deposit, facts billing.ProviderDisputeFacts,
-	audit *billing.DisputeOpsAuditCommand,
+	audit *billing.DisputeOpsAuditCommand, writeOff billing.WriteOffDecision,
 ) (billing.SettleDisputeResult, error) {
 	res, err := s.disputes.SettleDispute(ctx, billing.SettleDisputeCommand{
 		Facts:     facts,
 		DepositID: dep.DepositID,
 		Audit:     audit,
+		WriteOff:  writeOff,
 		Now:       s.now(),
 	})
 	if err != nil {
@@ -118,7 +119,18 @@ func (s *Service) settleDispute(
 		Bool("freeze_suppressed_by_override", res.FreezeSuppressed).
 		Int("remaining_freeze_holds", res.RemainingFreezes).
 		Msg("dispute settlement applied")
-	if res.DebitDeferred {
+	switch {
+	case res.WriteOffReview.IsPositive():
+		// ERROR, because nothing but a person ends this wait.
+		log.Error().
+			Str("dispute_id", res.Dispute.DisputeID).
+			Str("deposit_id", dep.DepositID).
+			Str("billing_subject_id", dep.SubjectID).
+			Str("written_off", res.WriteOffReview.String()).
+			Msg("a chargeback needs a person: part of its credit was written off when it lapsed. " +
+				"The wallet stays frozen until an operator says whether the customer owes that part " +
+				"or the platform bears it")
+	case res.DebitDeferred:
 		// Its own WARN line, because it is a state nobody expects to see and one an
 		// operator has to be able to recognise: the provider has taken money that our
 		// ledger has not accounted for yet, deliberately, because another dispute on
@@ -417,7 +429,7 @@ func (s *Service) SettleDisputeNow(
 	if err != nil {
 		return billing.SettleDisputeResult{}, err
 	}
-	return s.settleAuthoritativeFacts(ctx, facts, audit)
+	return s.settleAuthoritativeFacts(ctx, facts, audit, "")
 }
 
 // readDisputeFacts is the one authoritative read, with the answers the provider
@@ -471,7 +483,7 @@ func (s *Service) readDisputeFacts(
 // precondition that no longer held.
 func (s *Service) settleAuthoritativeFacts(
 	ctx context.Context, facts billing.ProviderDisputeFacts,
-	audit *billing.DisputeOpsAuditCommand,
+	audit *billing.DisputeOpsAuditCommand, writeOff billing.WriteOffDecision,
 ) (billing.SettleDisputeResult, error) {
 	dep, err := s.attributeReversal(ctx, reversalAttribution{
 		kind: "dispute", providerID: facts.Key(), provider: facts.Provider,
@@ -482,7 +494,7 @@ func (s *Service) settleAuthoritativeFacts(
 	if err != nil {
 		return billing.SettleDisputeResult{}, err
 	}
-	res, err := s.settleDispute(ctx, dep, facts, audit)
+	res, err := s.settleDispute(ctx, dep, facts, audit, writeOff)
 	if err != nil {
 		return billing.SettleDisputeResult{}, err
 	}
@@ -520,7 +532,7 @@ func (s *Service) CloseDisputeManually(ctx context.Context, disputeKey, actor, r
 	if !facts.State.Valid() || !facts.State.Terminal() {
 		return billing.SettleDisputeResult{}, billing.ErrDisputeNotTerminal(disputeID, facts.Status)
 	}
-	res, err := s.settleAuthoritativeFacts(ctx, facts, nil)
+	res, err := s.settleAuthoritativeFacts(ctx, facts, nil, "")
 	if err != nil {
 		return billing.SettleDisputeResult{}, err
 	}
@@ -533,6 +545,27 @@ func (s *Service) CloseDisputeManually(ctx context.Context, disputeKey, actor, r
 		Bool("thawed_wallet", res.ThawedWallet).
 		Msg("operator recorded a provider-side terminal dispute verdict the webhook missed")
 	return res, nil
+}
+
+// DecideWriteOff applies an operator's answer to a chargeback whose credit was
+// partly written off. It re-reads the provider first, so the debit is taken on
+// what the dispute is now, and the audit row commits with the debit.
+func (s *Service) DecideWriteOff(ctx context.Context, audit billing.DisputeOpsAuditCommand,
+	decision billing.WriteOffDecision) (billing.SettleDisputeResult, error) {
+	providerName, disputeID := billing.SplitProviderKey(audit.DisputeID)
+	provider, err := s.providerNamed(providerName)
+	if err != nil {
+		return billing.SettleDisputeResult{}, err
+	}
+	facts, err := s.readDisputeFacts(ctx, provider, disputeID, "ops:write-off")
+	if err != nil {
+		return billing.SettleDisputeResult{}, err
+	}
+	res, err := s.settleAuthoritativeFacts(ctx, facts, &audit, decision)
+	if err == nil && !res.Debited {
+		return billing.SettleDisputeResult{}, billing.ErrDisputeNotInReview(audit.DisputeID)
+	}
+	return res, err
 }
 
 // amountFloat renders a money amount for a Prometheus counter.

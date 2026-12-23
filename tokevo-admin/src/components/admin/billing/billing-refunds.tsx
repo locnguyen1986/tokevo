@@ -2,7 +2,13 @@ import { useState } from "react";
 import { RefreshCw } from "lucide-react";
 import {
   Button,
+  Label,
   PageHeader,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Switch,
   Table,
   TableBody,
@@ -16,7 +22,7 @@ import {
   TabsTrigger,
   toast,
 } from "@tokevo/ui";
-import { billingAdminService, type Dispute } from "@/services/billing-admin-service";
+import { billingAdminService, type Dispute, type WriteOffDecision } from "@/services/billing-admin-service";
 import { Gate, ReasonDialog, StateBadge, age, money, useBillingResource, when } from "./shared";
 
 // Money going back out: refund orders billing is settling, and disputes the
@@ -116,6 +122,8 @@ function RefundOrders() {
 function Disputes() {
   const [state, reload] = useBillingResource(() => billingAdminService.disputes({ limit: 200 }), []);
   const [closing, setClosing] = useState<Dispute | null>(null);
+  const [deciding, setDeciding] = useState<Dispute | null>(null);
+  const [decision, setDecision] = useState<WriteOffDecision["decision"]>("platform_loss");
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-end">
@@ -177,6 +185,11 @@ function Disputes() {
                       {Number(d.outstanding_debt) > 0 ? <div className="text-destructive">debt {money(d.outstanding_debt)}</div> : null}
                     </TableCell>
                     <TableCell className="text-right">
+                      {Number(d.write_off_review_amount ?? 0) > 0 ? (
+                        <Button size="sm" onClick={() => { setDecision("platform_loss"); setDeciding(d); }}>
+                          Decide
+                        </Button>
+                      ) : null}
                       {!d.closed_at ? (
                         <Button size="sm" variant="outline" onClick={() => setClosing(d)}>
                           Close
@@ -205,6 +218,33 @@ function Disputes() {
           reload();
         }}
       />
+      <ReasonDialog
+        open={!!deciding}
+        onOpenChange={(o) => !o && setDeciding(null)}
+        title="Who bears the expired credit?"
+        description={`The customer took this payment back, but up to ${money(deciding?.write_off_review_amount)} of its credit had already expired unused. The wallet stays frozen until you decide. This cannot be changed later.`}
+        confirmLabel="Record decision"
+        destructive
+        onConfirm={async (reason) => {
+          if (!deciding) return;
+          await billingAdminService.decideWriteOff(deciding.dispute_id, { decision, reason });
+          toast.success("Decision recorded");
+          reload();
+        }}
+      >
+        <div className="space-y-2">
+          <Label htmlFor="write-off-decision">Decision</Label>
+          <Select value={decision} onValueChange={(v) => setDecision(v as WriteOffDecision["decision"])}>
+            <SelectTrigger id="write-off-decision">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="platform_loss">The platform bears it</SelectItem>
+              <SelectItem value="customer_debt">The customer owes it</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </ReasonDialog>
     </div>
   );
 }

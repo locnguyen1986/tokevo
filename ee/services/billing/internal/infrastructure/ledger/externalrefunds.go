@@ -664,7 +664,7 @@ WHERE deposit_id = $1::uuid`, depositID, amount.String())
 // disputeListingProjection is the SELECT both listings share.
 //
 // Shared because the two differ only in their WHERE and ORDER BY, and the scan
-// below has twenty-nine columns in a fixed order (disputeColumns' 25 plus the listing projection's four): a second copy is a second
+// below has thirty columns in a fixed order (disputeColumns' 25 plus the listing projection's five): a second copy is a second
 // place for that order to drift, and the failure mode of a drifted scan is a
 // money figure landing in the wrong field.
 //
@@ -682,7 +682,16 @@ SELECT ` + disputeColumns + `,
        (SELECT w.outstanding_debt::text FROM wallets w
           WHERE w.wallet_id = deposit_disputes.wallet_id),
        (SELECT count(*)::int FROM wallet_freeze_holds h
-          WHERE h.wallet_id = deposit_disputes.wallet_id AND h.released_at IS NULL)
+          WHERE h.wallet_id = deposit_disputes.wallet_id AND h.released_at IS NULL),
+       CASE WHEN debit_settled_at IS NULL AND state IN ('NEEDS_RESPONSE','UNDER_REVIEW','LOST') THEN
+         (SELECT coalesce(-sum(e.amount), 0) FROM ledger_effects e JOIN credit_grants g
+            ON e.source_id = g.grant_id::text
+          WHERE e.wallet_id = deposit_disputes.wallet_id AND e.effect_type = 'expiry_debit'
+            AND g.wallet_id = deposit_disputes.wallet_id
+            AND (g.source_key = deposit_disputes.deposit_id::text
+                 OR (g.provenance ->> 'origin' = 'deposit'
+                     AND g.provenance ->> 'deposit_id' = deposit_disputes.deposit_id::text)))
+         ELSE 0 END::text
 FROM deposit_disputes
 `
 
@@ -798,7 +807,7 @@ func scanDisputeListings(rows pgx.Rows) ([]billing.DisputeListing, error) {
 		var (
 			l               billing.DisputeListing
 			state, provider string
-			debt            string
+			debt, review    string
 
 			amount, debited, loss, compensat string
 		)
@@ -811,7 +820,7 @@ func scanDisputeListings(rows pgx.Rows) ([]billing.DisputeListing, error) {
 			&l.Dispute.DebitSettledAt, &l.Dispute.DebitWalletVersion, &debited, &loss,
 			&l.Dispute.CompensatedAt, &compensat,
 			&l.Dispute.CreatedAt, &l.Dispute.UpdatedAt, &provider,
-			&l.WalletFrozen, &l.FrozenReason, &debt, &l.ActiveFreezeHolds,
+			&l.WalletFrozen, &l.FrozenReason, &debt, &l.ActiveFreezeHolds, &review,
 		); err != nil {
 			return nil, billing.ErrInternal("scan dispute listing", err)
 		}
@@ -828,6 +837,7 @@ func scanDisputeListings(rows pgx.Rows) ([]billing.DisputeListing, error) {
 			{&l.Dispute.PlatformLossAmount, loss},
 			{&l.Dispute.CompensatedAmount, compensat},
 			{&l.OutstandingDebt, debt},
+			{&l.WriteOffReview, review},
 		} {
 			v, perr := money.Parse(f.src)
 			if perr != nil {
@@ -912,6 +922,10 @@ func (t *txn) recordOpsAudit(
 	detail["state_changed"] = res.StateChanged
 	detail["debited"] = res.Debited
 	detail["debit_deferred"] = res.DebitDeferred
+	if res.Debited {
+		detail["debited_amount"] = res.Plan.Reversal.String()
+		detail["platform_loss_amount"] = res.Plan.PlatformLoss.String()
+	}
 	detail["compensated"] = res.Compensated
 	detail["froze_wallet"] = res.FrozeWallet
 	detail["thawed_wallet"] = res.ThawedWallet

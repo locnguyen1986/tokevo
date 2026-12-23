@@ -105,7 +105,13 @@ func (s auditDisputeStore) ReleaseFreezeHold(_ context.Context,
 	return billing.FreezeResult{}, nil
 }
 
-type stubDisputeCloser struct{}
+type stubDisputeCloser struct{ rec *actorRecorder }
+
+func (s stubDisputeCloser) DecideWriteOff(_ context.Context, audit billing.DisputeOpsAuditCommand,
+	_ billing.WriteOffDecision) (billing.SettleDisputeResult, error) {
+	s.rec.actor, s.rec.reason, s.rec.onBehalfOf = audit.Actor, audit.Reason, audit.OnBehalfOf
+	return billing.SettleDisputeResult{Dispute: billing.Dispute{DisputeID: audit.DisputeID}}, nil
+}
 
 func (stubDisputeCloser) CloseDisputeManually(_ context.Context, disputeID, _,
 	_ string) (billing.SettleDisputeResult, error) {
@@ -186,6 +192,14 @@ func mutatingOpsVerbs() []opsVerb {
 			handler: func(o *OpsAPI) gin.HandlerFunc { return o.PostDisputeClose },
 		},
 		{
+			name: "dispute write-off", route: "/disputes/:disputeId/write-off",
+			target: "/disputes/dp_1/write-off",
+			build: func(rec *actorRecorder) *OpsAPI {
+				return &OpsAPI{DisputeCloser: stubDisputeCloser{rec: rec}, Now: time.Now}
+			},
+			handler: func(o *OpsAPI) gin.HandlerFunc { return o.PostDisputeWriteOff },
+		},
+		{
 			name: "freeze override", route: "/wallets/:billingSubjectId/freeze-override",
 			target: "/wallets/org_00000000000000ab/freeze-override",
 			build: func(rec *actorRecorder) *OpsAPI {
@@ -236,7 +250,7 @@ func callOpsVerb(v opsVerb, ops *OpsAPI, body string, withPrincipal bool) *httpt
 func TestEveryMutatingOpsVerbAuditsTheVerifiedPrincipal(t *testing.T) {
 	// A well-formed activation body; the other five ignore the extra fields.
 	const body = `{"actor":"someone-else","on_behalf_of":"ticket-4471",` +
-		`"reason":"audited by test","state":"SHADOW","provider_customer_id":"cus_1"}`
+		`"reason":"audited by test","state":"SHADOW","provider_customer_id":"cus_1","decision":"platform_loss"}`
 
 	for _, v := range mutatingOpsVerbs() {
 		t.Run(v.name, func(t *testing.T) {
@@ -288,7 +302,7 @@ func TestEveryMutatingOpsVerbStillRequiresAReason(t *testing.T) {
 // guards against is a future route mounted outside it, and the wrong answer is
 // an audit row recording nobody.
 func TestEveryMutatingOpsVerbFailsClosedWithNoVerifiedPrincipal(t *testing.T) {
-	const body = `{"reason":"audited by test","state":"SHADOW","provider_customer_id":"cus_1"}`
+	const body = `{"reason":"audited by test","state":"SHADOW","provider_customer_id":"cus_1","decision":"platform_loss"}`
 	for _, v := range mutatingOpsVerbs() {
 		t.Run(v.name, func(t *testing.T) {
 			rec := &actorRecorder{}
@@ -310,7 +324,7 @@ func TestEveryMutatingOpsVerbFailsClosedWithNoVerifiedPrincipal(t *testing.T) {
 // asked. The schema gave it a column; every verb that accepts the
 // name must hand it to the store, beside the actor and never as it.
 func TestEveryMutatingOpsVerbPersistsOnBehalfOf(t *testing.T) {
-	const body = `{"on_behalf_of":"ticket-4471","reason":"audited by test","state":"SHADOW","provider_customer_id":"cus_1"}`
+	const body = `{"on_behalf_of":"ticket-4471","reason":"audited by test","state":"SHADOW","provider_customer_id":"cus_1","decision":"platform_loss"}`
 	for _, v := range mutatingOpsVerbs() {
 		if v.noOnBehalfOf {
 			continue
@@ -341,7 +355,7 @@ func TestTheLegacyActorFieldIsPersistedAsOnBehalfOf(t *testing.T) {
 		}
 		t.Run(v.name, func(t *testing.T) {
 			rec := &actorRecorder{}
-			resp := callOpsVerb(v, v.build(rec), `{"actor":"oncall","reason":"audited by test","provider_customer_id":"cus_1"}`, true)
+			resp := callOpsVerb(v, v.build(rec), `{"actor":"oncall","reason":"audited by test","provider_customer_id":"cus_1","decision":"platform_loss"}`, true)
 			if resp.Code != http.StatusOK {
 				t.Fatalf("status = %d, body = %s", resp.Code, resp.Body.String())
 			}
@@ -366,8 +380,8 @@ func TestEveryMutatingOpsVerbRefusesAnOverlongOnBehalfOf(t *testing.T) {
 		}
 		t.Run(v.name, func(t *testing.T) {
 			for _, body := range []string{
-				`{"on_behalf_of":"` + tooLong + `","reason":"audited by test","state":"SHADOW","provider_customer_id":"cus_1"}`,
-				`{"actor":"` + tooLong + `","reason":"audited by test","state":"SHADOW","provider_customer_id":"cus_1"}`,
+				`{"on_behalf_of":"` + tooLong + `","reason":"audited by test","state":"SHADOW","provider_customer_id":"cus_1","decision":"platform_loss"}`,
+				`{"actor":"` + tooLong + `","reason":"audited by test","state":"SHADOW","provider_customer_id":"cus_1","decision":"platform_loss"}`,
 			} {
 				rec := &actorRecorder{}
 				resp := callOpsVerb(v, v.build(rec), body, true)
@@ -381,7 +395,7 @@ func TestEveryMutatingOpsVerbRefusesAnOverlongOnBehalfOf(t *testing.T) {
 			}
 			rec := &actorRecorder{}
 			resp := callOpsVerb(v, v.build(rec),
-				`{"on_behalf_of":"`+fits+`","reason":"audited by test","state":"SHADOW","provider_customer_id":"cus_1"}`, true)
+				`{"on_behalf_of":"`+fits+`","reason":"audited by test","state":"SHADOW","provider_customer_id":"cus_1","decision":"platform_loss"}`, true)
 			if resp.Code != http.StatusOK {
 				t.Errorf("a name of exactly %d characters must be accepted, got %d: %s",
 					maxOnBehalfOfLen, resp.Code, resp.Body.String())

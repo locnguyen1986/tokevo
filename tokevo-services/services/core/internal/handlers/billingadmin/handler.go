@@ -97,6 +97,10 @@ func (h *Handler) DisputeClose(c *gin.Context) {
 	h.relayMutation(c, "/disputes/"+url.PathEscape(c.Param("id"))+"/close")
 }
 
+func (h *Handler) DisputeWriteOff(c *gin.Context) {
+	h.relayMutation(c, "/disputes/"+url.PathEscape(c.Param("id"))+"/write-off")
+}
+
 func (h *Handler) relayGet(c *gin.Context, path string) {
 	h.relay(c, http.MethodGet, path, c.Request.URL.Query(), nil)
 }
