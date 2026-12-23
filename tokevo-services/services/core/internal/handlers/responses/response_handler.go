@@ -203,7 +203,7 @@ func (h *ResponseHandler) CreateResponse(c *gin.Context) {
 	// the request is exactly one that named it.
 	resolveStart := time.Now()
 	model, routeErr := modelroute.Resolve(ctx, c, h.modelRouter, model, modelrouter.DialectResponses, user.ID,
-		modelroute.Options{Continuation: h.continuationOf(ctx, raw, model, user.ID)})
+		modelroute.Options{Continuation: h.continuationOf(ctx, c, raw, model, user.ID)})
 	if routeErr != nil {
 		passthrough.ObserveModelResolution(c, resolveStart, inferencemetrics.OutcomeRejected)
 		inferencemetrics.ObserveReject(inferencemetrics.StageModel, inferencemetrics.CodeModelRoutingFailed)
@@ -233,7 +233,7 @@ func (h *ResponseHandler) CreateResponse(c *gin.Context) {
 	if platformRoutable {
 		byokModel = passthrough.CanonicalModelKey(model, providerModel)
 	}
-	if prev := h.previousRoute(ctx, raw, user.ID); prev != nil && prev.OrgCredentialID != nil {
+	if prev := h.previousRoute(ctx, c, raw, user.ID); prev != nil && prev.OrgCredentialID != nil {
 		byokroute.PreferCredential(c, *prev.OrgCredentialID)
 	}
 	route, keyUnavailable := byokroute.Lookup(ctx, h.byok, c, limitSubject, byokModel, orgcredential.DialectResponses, platformRoutable)
@@ -331,12 +331,23 @@ func (h *ResponseHandler) remember(ctx context.Context, usage *inference.Passthr
 	if h.routes == nil || usage == nil || usage.ResponseID == "" || provider == nil {
 		return
 	}
-	if err := h.routes.Save(ctx, responseroute.Route{
+	if err := h.saveRoute(ctx, responseroute.Route{
 		ResponseID: usage.ResponseID, ProviderID: provider.ID, UserID: userID, OrganizationID: orgID,
 		ModelPublicID: modelPublicID,
 	}); err != nil {
 		log.Warn().Err(err).Str("response_id", usage.ResponseID).Msg("[responses] could not record the response route")
 	}
+}
+
+// saveRouteTimeout bounds the write of one response route.
+const saveRouteTimeout = 5 * time.Second
+
+// saveRoute outlives the request: the forward goes on after the client
+// disconnects, and the provider still stores the response.
+func (h *ResponseHandler) saveRoute(ctx context.Context, route responseroute.Route) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveRouteTimeout)
+	defer cancel()
+	return h.routes.Save(ctx, route)
 }
 
 // rememberOrgKey is remember for a response an organization's own key minted:
@@ -345,7 +356,7 @@ func (h *ResponseHandler) rememberOrgKey(ctx context.Context, usage *inference.P
 	if h.routes == nil || usage == nil || usage.ResponseID == "" || credentialID == 0 {
 		return
 	}
-	if err := h.routes.Save(ctx, responseroute.Route{
+	if err := h.saveRoute(ctx, responseroute.Route{
 		ResponseID: usage.ResponseID, OrgCredentialID: &credentialID, UserID: userID, OrganizationID: orgID,
 		ModelPublicID: modelPublicID,
 	}); err != nil {
@@ -354,8 +365,8 @@ func (h *ResponseHandler) rememberOrgKey(ctx context.Context, usage *inference.P
 }
 
 // previousRoute is the caller's route for the request's previous_response_id,
-// or nil.
-func (h *ResponseHandler) previousRoute(ctx context.Context, raw []byte, userID uint) *responseroute.Route {
+// or nil when there is none or another organization created it.
+func (h *ResponseHandler) previousRoute(ctx context.Context, c *gin.Context, raw []byte, userID uint) *responseroute.Route {
 	if h.routes == nil {
 		return nil
 	}
@@ -366,28 +377,33 @@ func (h *ResponseHandler) previousRoute(ctx context.Context, raw []byte, userID 
 		return nil
 	}
 	route, err := h.routes.Find(ctx, strings.TrimSpace(body.PreviousResponseID), userID)
-	if err != nil {
+	if err != nil || route == nil || !h.ownedByRequestOrg(ctx, c, route) {
 		return nil
 	}
 	return route
+}
+
+// ownedByRequestOrg reports whether the request is for the organization that
+// created the stored response. A route with no organization belongs to the
+// person alone.
+func (h *ResponseHandler) ownedByRequestOrg(ctx context.Context, c *gin.Context, route *responseroute.Route) bool {
+	if route.OrganizationID == nil || *route.OrganizationID == 0 {
+		return true
+	}
+	subject := usagelimitguard.ResolveSubject(ctx, c, h.usageLimitSvc, route.UserID)
+	return byokroute.OrgID(c, subject) == *route.OrganizationID
 }
 
 // continuationOf describes the conversation a `tokevo/auto` request
 // continues through previous_response_id: the provider that minted that id
 // holds the conversation, and the route remembers which model answered. nil
 // for any other request, or when the caller has no route for the id.
-func (h *ResponseHandler) continuationOf(ctx context.Context, raw []byte, requested string, userID uint) *modelrouter.Continuation {
-	if h.routes == nil || !modelrouter.IsVirtualModel(requested) {
+func (h *ResponseHandler) continuationOf(ctx context.Context, c *gin.Context, raw []byte, requested string, userID uint) *modelrouter.Continuation {
+	if !modelrouter.IsVirtualModel(requested) {
 		return nil
 	}
-	var body struct {
-		PreviousResponseID string `json:"previous_response_id"`
-	}
-	if err := json.Unmarshal(raw, &body); err != nil || strings.TrimSpace(body.PreviousResponseID) == "" {
-		return nil
-	}
-	route, err := h.routes.Find(ctx, strings.TrimSpace(body.PreviousResponseID), userID)
-	if err != nil || route == nil {
+	route := h.previousRoute(ctx, c, raw, userID)
+	if route == nil {
 		return nil
 	}
 	return &modelrouter.Continuation{Model: route.ModelPublicID, ProviderID: route.ProviderID}
@@ -470,9 +486,11 @@ func (h *ResponseHandler) forwardByID(c *gin.Context, suffix string) {
 		writeError(c, http.StatusInternalServerError, "could not resolve the response", "internal_error")
 		return
 	}
-	// A response is visible to the credential that created it; an unknown id and
-	// somebody else's id read the same, so nothing is disclosed.
-	if route == nil || route.UserID != user.ID {
+	// A response is visible to the person who created it, in the organization
+	// that created it: another organization of the same person never reaches
+	// its provider account. An unknown id and somebody else's id read the same,
+	// so nothing is disclosed.
+	if route == nil || route.UserID != user.ID || !h.ownedByRequestOrg(ctx, c, route) {
 		writeError(c, http.StatusNotFound, "response not found", "response_not_found")
 		return
 	}

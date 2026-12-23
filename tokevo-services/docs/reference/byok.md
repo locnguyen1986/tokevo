@@ -149,7 +149,10 @@ selection.
    invalid or unreadable key, or BYOK switched off, answers the `503`; a failed lookup answers a retryable `503` with code `service_unavailable`;
    a deleted key is hidden from every read, so the id answers
    `404`. A create with `previous_response_id` puts the minting key first among the candidates
-   (`byokroute.PreferCredential`).
+   (`byokroute.PreferCredential`). Every stored response, whichever key minted
+   it, answers follow-ups only for the person who created it acting in the
+   organization that created it; in another organization the id is a `404`, and
+   it does not steer a create that names it.
 
 ## Background upkeep
 
