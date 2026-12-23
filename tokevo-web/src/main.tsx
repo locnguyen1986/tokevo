@@ -5,7 +5,7 @@ import "./index.css";
 import { NotFoundPage } from "./components/not-found-page";
 import { RouteError } from "./components/route-error";
 import { RoutePending } from "./components/route-pending";
-import { installChunkReload } from "./lib/chunk-reload";
+import { installChunkReload } from "@tokevo/session/chunk-reload";
 import { prefetchSignedInWorkspace } from "./lib/boot-prefetch";
 
 // Import the generated route tree

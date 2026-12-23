@@ -1,4 +1,4 @@
-import { fetchJsonWithAuth } from "@/lib/api-client";
+import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 
 // Bring your own key (BYOK), platform side. Contract:
 // tokevo-services/docs/reference/byok.md § "Platform console"

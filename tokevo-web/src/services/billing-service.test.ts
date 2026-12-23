@@ -3,9 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Mock the shared client so the URL, the method and the body are assertable
 // without a network. Mock before importing the service.
 const fetchWithAuth = vi.fn();
-vi.mock("@/lib/api-client", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/api-client")>(
-    "@/lib/api-client",
+vi.mock("@tokevo/session/api-client", async () => {
+  const actual = await vi.importActual<typeof import("@tokevo/session/api-client")>(
+    "@tokevo/session/api-client",
   );
   return {
     ...actual,

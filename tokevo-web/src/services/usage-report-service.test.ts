@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { fetchRaw } = vi.hoisted(() => ({ fetchRaw: vi.fn() }));
-vi.mock("@/lib/api-client", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/api-client")>("@/lib/api-client");
+vi.mock("@tokevo/session/api-client", async () => {
+  const actual = await vi.importActual<typeof import("@tokevo/session/api-client")>("@tokevo/session/api-client");
   return { ...actual, fetchWithAuth: (...args: unknown[]) => fetchRaw(...args) };
 });
 

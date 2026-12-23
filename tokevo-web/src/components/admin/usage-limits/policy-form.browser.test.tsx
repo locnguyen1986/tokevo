@@ -6,8 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { UsageLimitScopedService } from "@/services/usage-limits-service";
 import { PolicyForm } from "./policy-form";
 
-vi.mock("@/lib/api-client", async (original) => ({
-  ...await original<typeof import("@/lib/api-client")>(),
+vi.mock("@tokevo/session/api-client", async (original) => ({
+  ...await original<typeof import("@tokevo/session/api-client")>(),
   fetchJsonWithAuth: async () => ({ data: [] }),
 }));
 vi.mock("@/components/providers/byok-hooks", () => ({ useByokAccess: () => ({}) }));

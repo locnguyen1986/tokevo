@@ -3,7 +3,7 @@ import {
   organizationService,
   type UserOrganization,
 } from "@/services/organization-service";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@tokevo/session/api-client";
 
 
 // A freshly-created org's membership is mirrored to auth asynchronously via

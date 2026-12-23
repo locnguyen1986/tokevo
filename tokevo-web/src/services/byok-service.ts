@@ -1,4 +1,4 @@
-import { fetchWithAuth } from "@/lib/api-client";
+import { fetchWithAuth } from "@tokevo/session/api-client";
 import { notifyAdminWriteOccurred } from "@/stores/admin-store";
 
 // Bring your own key (BYOK): the organization's own Anthropic / OpenAI keys,

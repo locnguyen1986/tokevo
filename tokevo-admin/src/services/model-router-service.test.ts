@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/api-client", () => ({ fetchJsonWithAuth: vi.fn() }));
+vi.mock("@tokevo/session/api-client", () => ({ fetchJsonWithAuth: vi.fn() }));
 
 import { draftFromDefaults, policyInput, type ModelRouterDefaults, type ModelRouterPolicy } from "./model-router-service";
 

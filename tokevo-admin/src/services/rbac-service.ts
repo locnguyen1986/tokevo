@@ -1,7 +1,7 @@
 // Centralized RBAC admin client. Wraps /v1/admin/rbac/* and the
 // caller-self introspection at /v1/me/permissions.
 
-import { fetchJsonWithAuth } from "@/lib/api-client";
+import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 import { notifyAdminWriteOccurred } from "@/stores/admin-store";
 
 declare const TOKEVO_API_BASE_URL: string;

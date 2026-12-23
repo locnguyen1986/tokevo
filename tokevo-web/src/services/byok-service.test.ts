@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { fetchWithAuth, notify } = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), notify: vi.fn() }));
-vi.mock("@/lib/api-client", () => ({ fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
+vi.mock("@tokevo/session/api-client", () => ({ fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
 vi.mock("@/stores/admin-store", () => ({ notifyAdminWriteOccurred: () => notify() }));
 
 import { ByokError, byokService, isByokDisabled, isForbidden } from "./byok-service";

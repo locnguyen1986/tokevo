@@ -13,20 +13,19 @@ import { LoginForm } from "@/components/form/login";
 import { InviteRequestForm } from "@/components/form/invite-request";
 import { useAuth } from "@/stores/auth-store";
 import { useOrganizationStore } from "@/stores/organization-store";
-import { ImpersonationBanner } from "@/components/impersonation-banner";
 import { ThemeProvider } from "@/components/themes/theme-provider";
 import { Toaster } from "@tokevo/ui";
 import {
   URL_PARAM,
   URL_PARAM_VALUE,
 } from "@/constants";
-import { previewLogin } from "@/lib/oauth";
-import { isInternalPath } from "@/lib/external-redirect";
+import { previewLogin } from "@tokevo/session/oauth";
+import { isInternalPath } from "@tokevo/session/redirects";
 import { accessAfterFailure, isPlatformAdminPath, type AccessResult } from "@/lib/admin-route-guard";
 import { legacyRedirect } from "@/lib/legacy-redirects";
 import { loginReturnTarget } from "@/lib/mcp-consent-redirect";
 import { userManagementService } from "@/services/admin-service";
-import { getAuthConfig } from "@/services/auth-config-service";
+import { getAuthConfig } from "@tokevo/session/auth-config";
 import { Button } from "@tokevo/ui";
 import {
   LogOut,
@@ -347,7 +346,6 @@ function RootLayout() {
   return (
     <ThemeProvider forcedTheme={location.pathname === "/" && !isAuthenticated ? "light" : undefined}>
         {/* Impersonation Banner */}
-        <ImpersonationBanner />
         {hasAccess === true && repairError?.token === accessToken && <div role="alert" className="sticky top-0 z-20 flex flex-wrap items-center gap-3 border-b bg-background p-4">
           <span>{repairError.message}</span>
           {!needsSetup && <Button variant="outline" onClick={retryAccountSetup} disabled={repairPending === accessToken}>Retry account setup</Button>}

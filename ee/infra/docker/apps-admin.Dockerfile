@@ -34,6 +34,7 @@ COPY --parents tokevo-admin/package.json tokevo-web/package.json tokevo-docs/pac
 COPY packages/ui/src packages/ui/src/
 # @tokevo/analytics (the shared usage-analytics kit) is injected the same way.
 COPY packages/analytics/src packages/analytics/src/
+COPY packages/session/src packages/session/src/
 
 # BuildKit cache mount keeps pnpm's content-addressed store warm across builds.
 RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \

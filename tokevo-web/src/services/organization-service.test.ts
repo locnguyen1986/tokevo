@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const read = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/api-client", () => ({ fetchJsonWithAuth: read }));
+vi.mock("@tokevo/session/api-client", () => ({ fetchJsonWithAuth: read }));
 
 import { organizationService } from "./organization-service";
 

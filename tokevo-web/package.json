@@ -21,6 +21,7 @@
     "@airwallex/components-sdk": "1.38.0",
     "@hookform/resolvers": "^5.9.2",
     "@tokevo/analytics": "workspace:*",
+    "@tokevo/session": "workspace:*",
     "@tokevo/ui": "workspace:*",
     "@stripe/react-stripe-js": "^6.12.0",
     "@stripe/stripe-js": "^9.17.0",

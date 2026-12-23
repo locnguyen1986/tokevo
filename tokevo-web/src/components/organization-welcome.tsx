@@ -2,14 +2,16 @@ import { useState } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@tokevo/ui";
 import { useAuth } from "@/stores/auth-store";
+import { useOrganizationWelcomeStore } from "@/stores/organization-welcome-store";
 import { useOrganizationStore } from "@/stores/organization-store";
-import { useBillingEnabled } from "@/stores/deployment-store";
+import { useBillingEnabled } from "@tokevo/session/deployment-store";
 import { hasStarted } from "@/components/setup/use-latest-request";
 
 export function OrganizationWelcome() {
   const { organizations, activeOrganizationId, switchOrganization, isSwitching } = useOrganizationStore();
-  const open = useAuth((state) => state.showOrganizationWelcome);
-  const dismiss = useAuth((state) => state.dismissOrganizationWelcome);
+  const userId = useAuth((state) => state.user?.id);
+  const open = useOrganizationWelcomeStore((state) => userId !== undefined && state.pendingFor === userId);
+  const { askAgain, dismiss } = useOrganizationWelcomeStore.getState();
   const [error, setError] = useState<string | null>(null);
   const sharedCount = organizations.filter((organization) => !organization.is_personal).length;
   const personalOnly = organizations.length === 1 && organizations[0].is_personal;
@@ -30,7 +32,7 @@ export function OrganizationWelcome() {
     try {
       await switchOrganization(organizationId, { returnTo: window.location.pathname + window.location.search });
     } catch (failure) {
-      useAuth.setState({ showOrganizationWelcome: true });
+      if (userId) askAgain(userId);
       setError(failure instanceof Error ? failure.message : "Could not switch organization. Please try again.");
     }
   }

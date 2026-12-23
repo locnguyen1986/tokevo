@@ -8,7 +8,7 @@ import {
   type UsageLimitScopedService,
 } from "@/services/usage-limits-service";
 import { ModelSetPicker } from "./model-set-picker";
-import { fetchJsonWithAuth } from "@/lib/api-client";
+import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 import { apiUrl } from "@/lib/api-origin";
 import {
   applyClampViolations,

@@ -1,4 +1,4 @@
-import { fetchJsonWithAuth, fetchWithAuth } from "@/lib/api-client";
+import { fetchJsonWithAuth, fetchWithAuth } from "@tokevo/session/api-client";
 import type { Experiment, WorkloadComparison } from "@tokevo/analytics";
 declare const TOKEVO_API_BASE_URL: string;
 export interface GitHubMapping {

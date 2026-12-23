@@ -3,7 +3,7 @@ import {
   fetchJsonWithAuth,
   fetchJsonWithAuthShared,
   fetchWithAuth,
-} from "@/lib/api-client";
+} from "@tokevo/session/api-client";
 import { notifyAdminWriteOccurred } from "@/stores/admin-store";
 
 declare const TOKEVO_API_BASE_URL: string;

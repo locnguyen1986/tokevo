@@ -1,6 +1,6 @@
 import type { BreakdownRow, ToolReport } from "@tokevo/analytics";
 import { clientLabel, parseNumber } from "@tokevo/analytics";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@tokevo/session/api-client";
 import type { AgentCaptureMode, AgentEvent, ListAgentsResponse, ManagedAgent } from "@/services/agent-service";
 import type { CaptureMode } from "@/services/capture-service";
 import type { OrgTeam } from "@/services/admin-service";

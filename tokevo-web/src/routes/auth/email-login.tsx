@@ -6,7 +6,7 @@ import { AccountLinkShell } from "@/components/auth/account-link-shell";
 import { useEmailLoginLink } from "@/hooks/use-email-login-link";
 import { bootstrapLogin } from "@/lib/post-login";
 import { useAuth } from "@/stores/auth-store";
-import { PasswordAuthError, verifyEmailLink } from "@/services/password-auth-service";
+import { PasswordAuthError, verifyEmailLink } from "@tokevo/session/password-auth";
 
 export const Route = createFileRoute("/auth/email-login")({
   component: EmailLoginPage,

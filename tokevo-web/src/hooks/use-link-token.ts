@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { readLinkToken } from "@/services/password-auth-service";
+import { readLinkToken } from "@tokevo/session/password-auth";
 
 /**
  * Reads the signed token from the URL fragment once, then removes the

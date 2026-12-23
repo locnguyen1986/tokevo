@@ -16,8 +16,8 @@ vi.mock("@/stores/organization-store", () => ({
 vi.mock("@/stores/auth-store", () => ({
   useAuth: { getState: () => ({ user: { id: state.user } }) },
 }));
-vi.mock("@/lib/api-client", async (original) => ({
-  ...(await original<typeof import("@/lib/api-client")>()),
+vi.mock("@tokevo/session/api-client", async (original) => ({
+  ...(await original<typeof import("@tokevo/session/api-client")>()),
   fetchWithAuth: state.fetch,
 }));
 import {

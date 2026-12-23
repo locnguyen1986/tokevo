@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { readEmailLoginLink } from "@/services/password-auth-service";
+import { readEmailLoginLink } from "@tokevo/session/password-auth";
 
 /**
  * Reads `#c=…&s=…` from an emailed sign-in link once, then removes the

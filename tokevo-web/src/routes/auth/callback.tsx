@@ -8,11 +8,11 @@ import {
   exchangeGoogleCode,
   linkGoogleAccount,
   GoogleLinkError,
-} from "@/lib/oauth";
+} from "@tokevo/session/oauth";
 import { bootstrapLogin, SSOLoginRefused } from "@/lib/post-login";
 import {
   snapshotAndCleanOAuthCallback,
-} from "@/lib/oauth-callback";
+} from "@tokevo/session/oauth-callback";
 
 export const Route = createFileRoute("/auth/callback")({
   component: OAuthCallbackPage,

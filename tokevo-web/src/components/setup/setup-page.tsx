@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { BrandLogo, Button } from "@tokevo/ui";
-import { fetchJsonWithAuth } from "@/lib/api-client";
+import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 import { apiUrl } from "@/lib/api-origin";
 import { ORG_FEATURE_BYOK, orgFeatureOn, useOrgFeatures, useOrgFeaturesStore } from "@/stores/org-features-store";
 import { resolveActiveOrganization, useOrganizationStore } from "@/stores/organization-store";

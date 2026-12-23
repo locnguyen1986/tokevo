@@ -1,4 +1,4 @@
-import { fetchJsonWithAuth, fetchWithAuth, ApiError } from "@/lib/api-client";
+import { fetchJsonWithAuth, fetchWithAuth, ApiError } from "@tokevo/session/api-client";
 
 // Guardrails, organization side: the active organization's content policies
 // (flag, mask, cloak or block PII and secrets), which API keys carry their own

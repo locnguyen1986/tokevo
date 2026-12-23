@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@tokevo/session/api-client";
 import { OrganizationMcpTokens } from "./organization-tokens";
 import { mcpActorLabel, mcpTokenErrorMessage, mcpApplicationSelectionError } from "./organization-tokens-model";
 

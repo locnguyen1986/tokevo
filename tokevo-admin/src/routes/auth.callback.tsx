@@ -4,10 +4,10 @@ import { Loader2, ShieldAlert } from "lucide-react";
 import { Button } from "@tokevo/ui";
 
 import { useAuth } from "@/stores/auth-store";
-import { retrieveOAuthState, exchangeCodeForTokens, exchangeGoogleCode, linkGoogleAccount, GoogleLinkError } from "@/lib/oauth";
+import { retrieveOAuthState, exchangeCodeForTokens, exchangeGoogleCode, linkGoogleAccount, GoogleLinkError } from "@tokevo/session/oauth";
 import {
   snapshotAndCleanOAuthCallback,
-} from "@/lib/oauth-callback";
+} from "@tokevo/session/oauth-callback";
 
 // The console's OAuth landing page.
 //

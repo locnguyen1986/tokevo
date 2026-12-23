@@ -40,6 +40,7 @@ COPY pnpm-workspace.yaml pnpm-lock.yaml package.json .npmrc ./
 COPY --parents tokevo-admin/package.json tokevo-web/package.json tokevo-docs/package.json packages/*/package.json ./
 COPY packages/ui/src packages/ui/src/
 COPY packages/analytics/src packages/analytics/src/
+COPY packages/session/src packages/session/src/
 RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --filter @tokevo/web... --filter @tokevo/admin...
 # The docs postinstall needs the docs sources; like the web image, install its

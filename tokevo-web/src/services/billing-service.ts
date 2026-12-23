@@ -1,5 +1,5 @@
-import { ApiError, fetchWithAuth } from "@/lib/api-client";
-import { billingKnownDisabled } from "@/stores/deployment-store";
+import { ApiError, fetchWithAuth } from "@tokevo/session/api-client";
+import { billingKnownDisabled } from "@tokevo/session/deployment-store";
 
 // The gateway-facing billing surface: the wallet read and the
 // deposit flow. Everything here goes through the gateway, which routes

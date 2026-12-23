@@ -36,7 +36,7 @@ import { useAuth } from "@/stores/auth-store";
 import { resolveActiveOrganization, useOrganizationStore } from "@/stores/organization-store";
 import { PlatformPermissions, useOrgPermission, usePlatformRbacStore } from "@/stores/platform-rbac-store";
 import { useBillingStore } from "@/stores/billing-store";
-import { useBillingAvailability } from "@/stores/deployment-store";
+import { useBillingAvailability } from "@tokevo/session/deployment-store";
 import { ORG_FEATURE_INSIGHTS, ORG_FEATURE_INSIGHTS_PROMPT_SUMMARIES, orgFeatureOn, useOrgFeatures } from "@/stores/org-features-store";
 import { noticeSnoozed, useHomePreferences } from "@/stores/home-preferences-store";
 import { useLoaded, useMyTeams, useOrgMembers } from "@/components/people/people-data";

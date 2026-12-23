@@ -9,10 +9,10 @@ import {
   loginMethodsOf,
   type IdentityProvider,
   type LoginMethod,
-} from "@/services/auth-config-service";
-import { usePasswordEmail, type PasswordEmailProbe } from "@/lib/password-email-probe";
-import { buildIdpAuthUrl, previewLogin } from "@/lib/oauth";
-import { PasswordAuthError, passwordLogin, startEmailCode, verifyEmailCode } from "@/services/password-auth-service";
+} from "@tokevo/session/auth-config";
+import { usePasswordEmail, type PasswordEmailProbe } from "@tokevo/session/password-email-probe";
+import { buildIdpAuthUrl, previewLogin } from "@tokevo/session/oauth";
+import { PasswordAuthError, passwordLogin, startEmailCode, verifyEmailCode } from "@tokevo/session/password-auth";
 
 const PROVIDER_LABEL: Record<IdentityProvider, string> = {
   google: "Continue with Google",

@@ -1,4 +1,4 @@
-import { fetchJsonWithAuth, fetchJsonWithAuthShared, fetchWithAuth } from "@/lib/api-client";
+import { fetchJsonWithAuth, fetchJsonWithAuthShared, fetchWithAuth } from "@tokevo/session/api-client";
 import { notifyAdminWriteOccurred } from "@/stores/admin-store";
 
 // Budgets of one organization (/v1/admin/active-org/usage-limits,

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Button, PageHeader } from "@tokevo/ui";
-import { useBillingAvailability, useBillingProbeFailed, useDeploymentStore } from "@/stores/deployment-store";
+import { useBillingAvailability, useBillingProbeFailed, useDeploymentStore } from "@tokevo/session/deployment-store";
 
 // The deployment decides before any Billing page mounts: on a deployment
 // without the billing service (Tokevo Lite, `billing_enabled: false`) no

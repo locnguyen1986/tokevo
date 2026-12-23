@@ -12,7 +12,7 @@ import {
   Label,
   Textarea,
 } from "@tokevo/ui";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@tokevo/session/api-client";
 
 // Shared pieces for the Billing section: money and age formatting, the
 // "not configured" panel, a loader hook, and the reason dialog every

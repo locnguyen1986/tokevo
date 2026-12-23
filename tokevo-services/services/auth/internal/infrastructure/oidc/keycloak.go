@@ -6,7 +6,7 @@
 // OAuth login in Tokevo is a token-passing flow: the browser redirects to
 // Keycloak, Keycloak issues an RS256 JWT, the SPA forwards it on every API
 // request in `Authorization: Bearer ...`. The "callback" lives entirely in
-// tokevo-web/src/lib/oauth.ts. Auth's job is to validate the resulting
+// packages/session/src/oauth.ts. Auth's job is to validate the resulting
 // token, ensure a `tokevo_auth.users` row exists for the subject, and let
 // the rest of the identity machinery (RBAC, API keys, refresh tokens) treat
 // the principal like any other authenticated user.

@@ -18,18 +18,18 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("@/stores/auth-store", () => ({
   useAuth: (select: (store: unknown) => unknown) => select({ loginWithOAuth: mocks.login, accessToken: mocks.accessToken }),
 }));
-vi.mock("@/lib/oauth", async (original) => ({
-  ...await original<typeof import("./oauth")>(),
+vi.mock("@tokevo/session/oauth", async (original) => ({
+  ...await original<typeof import("@tokevo/session/oauth")>(),
   exchangeCodeForTokens: mocks.exchange,
 }));
 vi.mock("@/lib/post-login", async (original) => ({
   SSOLoginRefused: (await original<typeof import("./post-login")>()).SSOLoginRefused,
   bootstrapLogin: mocks.bootstrap,
 }));
-vi.mock("@/services/auth-config-service", () => ({ getAuthConfig: mocks.authConfig }));
+vi.mock("@tokevo/session/auth-config", () => ({ getAuthConfig: mocks.authConfig }));
 vi.mock("@/components/brand-logo", () => ({ BrandLogo: () => null }));
 
-import { storeOAuthState } from "./oauth";
+import { storeOAuthState } from "@tokevo/session/oauth";
 import { Route } from "../routes/auth/callback";
 import { Route as CliRoute } from "../routes/auth/cli-callback";
 

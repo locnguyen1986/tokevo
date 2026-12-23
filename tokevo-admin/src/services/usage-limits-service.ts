@@ -1,4 +1,4 @@
-import { fetchJsonWithAuth, fetchWithAuth } from "@/lib/api-client";
+import { fetchJsonWithAuth, fetchWithAuth } from "@tokevo/session/api-client";
 import { notifyAdminWriteOccurred } from "@/stores/admin-store";
 
 // Usage-limit policies for platform administrators (/v1/admin/usage-limits).

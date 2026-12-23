@@ -12,7 +12,7 @@
 //   * usage figures are METERED — core's own token_usage, the billing
 //     authority. They are never blended with client-reported Insights telemetry,
 //     which counts something else.
-import { fetchJsonWithAuth } from "@/lib/api-client";
+import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 import { notifyAdminWriteOccurred } from "@/stores/admin-store";
 
 declare const TOKEVO_API_BASE_URL: string;

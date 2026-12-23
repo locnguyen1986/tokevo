@@ -18,6 +18,7 @@
   "dependencies": {
     "@hookform/resolvers": "^5.9.2",
     "@tokevo/analytics": "workspace:*",
+    "@tokevo/session": "workspace:*",
     "@tokevo/ui": "workspace:*",
     "@tailwindcss/vite": "catalog:",
     "@tanstack/react-router": "~1.171.0",

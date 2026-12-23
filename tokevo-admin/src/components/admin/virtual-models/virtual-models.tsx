@@ -30,7 +30,7 @@ import {
   SelectValue,
   toast,
 } from "@tokevo/ui";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@tokevo/session/api-client";
 import { fetchAllPages } from "@/lib/fetch-all-pages";
 import { providerModelService } from "@/services/admin-service";
 import { virtualModelsService, type VirtualModel, type VirtualModelInput } from "@/services/virtual-models-service";

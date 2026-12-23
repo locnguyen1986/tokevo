@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchJsonWithAuth = vi.fn();
-vi.mock("@/lib/api-client", () => ({ fetchJsonWithAuth: (...args: unknown[]) => fetchJsonWithAuth(...args) }));
+vi.mock("@tokevo/session/api-client", () => ({ fetchJsonWithAuth: (...args: unknown[]) => fetchJsonWithAuth(...args) }));
 
 import { guardrailAdminService, overviewRows, parsePlatformOverview, totalMatches, type GuardrailOrgSummary } from "./guardrail-admin-service";
 

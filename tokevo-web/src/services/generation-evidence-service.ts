@@ -1,4 +1,4 @@
-import { ApiError, fetchWithAuth } from "@/lib/api-client";
+import { ApiError, fetchWithAuth } from "@tokevo/session/api-client";
 import { apiUrl } from "@/lib/api-origin";
 import { useAuth } from "@/stores/auth-store";
 import { useOrganizationStore } from "@/stores/organization-store";

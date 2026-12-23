@@ -1,4 +1,4 @@
-import { fetchJsonWithAuth } from "@/lib/api-client";
+import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 import { rbacService, snapshotCan } from "@/services/rbac-service";
 
 declare const TOKEVO_API_BASE_URL: string;

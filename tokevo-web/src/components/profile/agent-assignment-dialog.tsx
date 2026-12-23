@@ -10,7 +10,7 @@ import {
   Input,
   Label,
 } from "@tokevo/ui";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@tokevo/session/api-client";
 import { apiKeyService } from "@/services/admin-service";
 import { useOrganizationStore } from "@/stores/organization-store";
 import { AGENT_LABEL_MAX, AGENT_TYPE_OPTIONS, agentAssignmentLabel } from "./agent-labels";

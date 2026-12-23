@@ -13,7 +13,7 @@ vi.mock("@/stores/platform-rbac-store", async (importOriginal) => {
   return { ...actual, usePlatformRbacStore: { getState: () => ({ loadPlatformAccess, scopedPermissions: state.scopedPermissions, lastError: state.accessError }) } };
 });
 vi.mock("@tanstack/react-router", () => ({ redirect: (opts: unknown) => ({ __redirect: true, opts }) }));
-import { ApiError } from "./api-client";
+import { ApiError } from "@tokevo/session/api-client";
 import { accessAfterFailure, requireOrgAdminBeforeLoad, requireCustomerRouteBeforeLoad, requirePeopleBeforeLoad, requireSignedInBeforeLoad } from "./admin-route-guard";
 beforeEach(() => { state.active = 7; state.scopedPermissions = {}; state.signedIn = true; state.accessError = null; state.organizationsError = null; fetchOrganizations.mockResolvedValue(undefined); loadPlatformAccess.mockResolvedValue(undefined); });
 const visit = (pathname: string) => requireCustomerRouteBeforeLoad({ location: { pathname } });

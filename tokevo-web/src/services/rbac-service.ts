@@ -1,7 +1,7 @@
 // Reads the signed-in person's permissions. Roles and grants are managed in
 // the platform console.
 
-import { fetchJsonWithAuth } from "@/lib/api-client";
+import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 
 declare const TOKEVO_API_BASE_URL: string;
 

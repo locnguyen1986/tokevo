@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { fetchJson } = vi.hoisted(() => ({ fetchJson: vi.fn() }));
-vi.mock("@/lib/api-client", () => ({ fetchJsonWithAuth: (...args: unknown[]) => fetchJson(...args) }));
+vi.mock("@tokevo/session/api-client", () => ({ fetchJsonWithAuth: (...args: unknown[]) => fetchJson(...args) }));
 
 import { buildQuery, captureService, exportPreviewQuery, selfCaptureService, type ExportRequest } from "./capture-service";
 

@@ -13,7 +13,7 @@ import {
 
 import { OrganizationSwitcher } from "@/components/sidebar/organization-switcher";
 import { SidebarAccessLoader } from "@/components/sidebar/sidebar-access-loader";
-import { useBillingEnabled } from "@/stores/deployment-store";
+import { useBillingEnabled } from "@tokevo/session/deployment-store";
 import { ACCOUNT_APPLICATIONS_HREF, ACCOUNT_HREF, API_KEYS_HREF, breadcrumbsFor, visibleAccountSections, isNavActive, visibleSections } from "@/components/workspace/nav-model";
 import { useAuth } from "@/stores/auth-store";
 import { useOrgFeatures, useOrgFeaturesStore } from "@/stores/org-features-store";

@@ -1,11 +1,11 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const fetchJsonWithAuth = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/api-client", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/api-client")>("@/lib/api-client");
+vi.mock("@tokevo/session/api-client", async () => {
+  const actual = await vi.importActual<typeof import("@tokevo/session/api-client")>("@tokevo/session/api-client");
   return { ApiError: actual.ApiError, fetchJsonWithAuth };
 });
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@tokevo/session/api-client";
 import { applicationsErrorMessage, applicationsService } from "./applications-service";
 
 beforeEach(() => { fetchJsonWithAuth.mockReset(); });

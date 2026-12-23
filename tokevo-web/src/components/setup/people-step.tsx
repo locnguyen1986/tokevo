@@ -4,7 +4,7 @@ import { Check, Copy, Loader2, X } from "lucide-react";
 import { Button, Input, Label, toast } from "@tokevo/ui";
 import { organizationActiveService, type OrgInvite } from "@/services/admin-service";
 import { organizationBudgetService } from "@/services/usage-limits-service";
-import { useBillingAvailability } from "@/stores/deployment-store";
+import { useBillingAvailability } from "@tokevo/session/deployment-store";
 import { parseEmails, perPersonLimit } from "./setup-model";
 import { FIELD, Note, Problem, Step } from "./setup-ui";
 

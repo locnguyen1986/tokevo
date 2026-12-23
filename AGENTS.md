@@ -10,7 +10,7 @@ Tokevo is a self-hosted AI model router: one API in front of many providers, wit
 |---|---|
 | `tokevo-services/` | Go backend: gateway, core, auth, the Lite launcher and shared types |
 | `tokevo-web/`, `tokevo-admin/` | React apps: customer app and platform console |
-| `packages/ui/`, `packages/analytics/` | Shared components and tokens; shared analytics views |
+| `packages/ui/`, `packages/analytics/`, `packages/session/` | Shared components and tokens; shared analytics views; sign-in, session and API client |
 | `tokevo-cli/` | The `tokevo` command, in Rust |
 | `tokevo-docs/`, `site/` | Customer documentation; the front page |
 | `ee/` | Billing service, full stack, payment stand-ins |
