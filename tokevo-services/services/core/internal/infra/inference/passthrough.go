@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptrace"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -206,6 +207,30 @@ var callerIdentityHeaders = []string{
 	"X-Scopes",
 	"X-Tokevo-Authz-Organization-ID",
 }
+
+// networkHeaders describe the path the caller's request took to Tokevo: the
+// caller's address, the public host and the proxies in between. A provider
+// must not learn them. networkHeaderPrefixes are whole families of the same.
+var networkHeaders = []string{
+	"Forwarded",
+	"Via",
+	"Cdn-Loop",
+	"Client-Ip",
+	"X-Client-Ip",
+	"X-Cluster-Client-Ip",
+	"X-Real-Ip",
+	"X-Remote-Addr",
+	"X-Remote-Ip",
+	"X-Original-Forwarded-For",
+	"X-Envoy-External-Address",
+	"True-Client-Ip",
+	"Fastly-Client-Ip",
+	"Fly-Client-Ip",
+	"X-Appengine-User-Ip",
+	"X-Azure-Clientip",
+}
+
+var networkHeaderPrefixes = []string{"X-Forwarded-", "Cf-"}
 
 // tokevoClientHeaders are Tokevo's own request metadata: the launch and run
 // ids `tokevo launch` and the outcome API mint, the workload class, the
@@ -929,13 +954,13 @@ func (ip *InferenceProvider) ForwardPassthrough(
 }
 
 // copyForwardableHeaders copies every caller header except the hop-by-hop set,
-// the caller's own credentials and identity, and Tokevo's own client
-// metadata. Anything else — anthropic-version, anthropic-beta, Accept,
+// the caller's own credentials and identity, the headers that describe its
+// network path, and Tokevo's own client metadata. Anything else — anthropic-version, anthropic-beta, Accept,
 // Content-Type, custom headers — is forwarded as sent, because a passthrough
 // provider may depend on headers core knows nothing about.
 func copyForwardableHeaders(src, dst http.Header) {
-	skip := make(map[string]struct{}, len(hopByHopHeaders)+len(callerAuthHeaders)+len(callerIdentityHeaders)+len(tokevoClientHeaders))
-	for _, list := range [][]string{hopByHopHeaders, callerAuthHeaders, callerIdentityHeaders, tokevoClientHeaders} {
+	skip := make(map[string]struct{}, len(hopByHopHeaders)+len(callerAuthHeaders)+len(callerIdentityHeaders)+len(networkHeaders)+len(tokevoClientHeaders))
+	for _, list := range [][]string{hopByHopHeaders, callerAuthHeaders, callerIdentityHeaders, networkHeaders, tokevoClientHeaders} {
 		for _, h := range list {
 			skip[http.CanonicalHeaderKey(h)] = struct{}{}
 		}
@@ -945,7 +970,8 @@ func copyForwardableHeaders(src, dst http.Header) {
 		if _, blocked := skip[canonical]; blocked {
 			continue
 		}
-		if strings.HasPrefix(canonical, internalHeaderPrefix) {
+		if strings.HasPrefix(canonical, internalHeaderPrefix) ||
+			slices.ContainsFunc(networkHeaderPrefixes, func(p string) bool { return strings.HasPrefix(canonical, p) }) {
 			continue
 		}
 		// Content-Length is set from the real body length by the caller.

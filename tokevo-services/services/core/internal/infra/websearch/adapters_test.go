@@ -300,3 +300,22 @@ func TestHostGuard(t *testing.T) {
 }
 
 func domainKind(k string) domainmodel.ProviderKind { return domainmodel.ProviderKind(k) }
+
+// A redirect is an answer, not an address to send the key to.
+func TestClientsDoNotFollowARedirectWithTheKey(t *testing.T) {
+	reached := false
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	defer other.Close()
+	srv := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusTemporaryRedirect))
+	defer srv.Close()
+	for _, kind := range []domainmodel.ProviderKind{domainmodel.ProviderSerper, domainmodel.ProviderExa, domainmodel.ProviderDeepSeekSearch} {
+		client, ok := NewRegistry().ClientFor(kind)
+		if !ok {
+			t.Fatalf("no client for %s", kind)
+		}
+		_, err := client.Search(context.Background(), domain.Endpoint{BaseURL: srv.URL, APIKey: "k"}, domain.SearchRequest{Query: "q", MaxResults: 1})
+		if err == nil || reached {
+			t.Fatalf("%s: error %v, followed the redirect: %v", kind, err, reached)
+		}
+	}
+}

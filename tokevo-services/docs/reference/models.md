@@ -1440,6 +1440,7 @@ where `path` is the dialect suffix only (`/messages`, `/chat/completions`,
 | Hop-by-hop | `Connection`, `Keep-Alive`, `Proxy-Authenticate`, `Proxy-Authorization`, `Te`, `Trailer`, `Transfer-Encoding`, `Upgrade` |
 | Caller credentials | `Authorization`, `X-Api-Key`, `Cookie`, `X-Auth-Method` |
 | Caller identity (set by core's auth middleware) | `X-Principal-Id`, `X-User-ID`, `X-User-Subject`, `X-User-Username`, `X-User-Email`, `X-Scopes`, and every `X-Tokevo-Authz-*` header |
+| The caller's network path (addresses, public host, proxies) | `Forwarded`, `Via`, `X-Forwarded-*`, `X-Real-Ip`, `Cf-*`, and the client-address headers of other proxies and content networks |
 | Tokevo client metadata (read by core for attribution, by no upstream) | `X-Tokevo-Launch-Id`, `X-Tokevo-Run-Id`, `X-Tokevo-Workload-Class`, `X-Client-Name`, `X-Tokevo-Tag`, `Tokevo-Tag`, `X-Tokevo-Capture` |
 | Recomputed | `Content-Length` |
 
@@ -1480,7 +1481,8 @@ Timeouts:
 - `STREAM_IDLE_TIMEOUT` (300s) is armed when the request is sent. It ends an
   exchange whose upstream sent nothing for that long: no headers (a
   non-streaming answer included), then no body byte. Before headers the
-  forward fails; after headers the row records `upstream_error`.
+  forward fails; after headers the row records `upstream_error`. An event that
+  carries a non-empty top-level `error` records the same.
 
 **Early commit** (`passthrough_commit.go`). Some upstreams send no response
 headers until their first token, so there is nothing to keep alive. For a
