@@ -14,14 +14,13 @@ vi.mock("@/stores/platform-rbac-store", async (importOriginal) => {
 });
 vi.mock("@tanstack/react-router", () => ({ redirect: (opts: unknown) => ({ __redirect: true, opts }) }));
 import { ApiError } from "./api-client";
-import { accessAfterFailure, requireOrgAdminBeforeLoad, requireCustomerRouteBeforeLoad, requireSignedInBeforeLoad } from "./admin-route-guard";
+import { accessAfterFailure, requireOrgAdminBeforeLoad, requireCustomerRouteBeforeLoad, requirePeopleBeforeLoad, requireSignedInBeforeLoad } from "./admin-route-guard";
 beforeEach(() => { state.active = 7; state.scopedPermissions = {}; state.signedIn = true; state.accessError = null; state.organizationsError = null; fetchOrganizations.mockResolvedValue(undefined); loadPlatformAccess.mockResolvedValue(undefined); });
 const visit = (pathname: string) => requireCustomerRouteBeforeLoad({ location: { pathname } });
 describe("organization route permissions", () => {
   it("allows directory reads without management permission", async () => {
     state.scopedPermissions = { "org:7": new Set(["org.members.view"]) };
-    await expect(visit("/admin/organization/members")).resolves.toBeUndefined();
-    await expect(visit("/admin/organization/teams")).resolves.toBeUndefined();
+    await expect(requirePeopleBeforeLoad()).resolves.toBeUndefined();
     await expect(visit("/admin/organization/settings")).rejects.toMatchObject({ opts: { to: "/" } });
   });
   it("accepts org.admin independent of role name", async () => {
@@ -35,24 +34,19 @@ describe("organization route permissions", () => {
   it("allows delegated budgets without granting people or settings", async () => {
     state.scopedPermissions = { "org:7": new Set(["org.usage_limits.manage"]) };
     await expect(visit("/admin/organization/limits")).resolves.toBeUndefined();
-    await expect(visit("/admin/organization/members")).rejects.toMatchObject({ opts: { to: "/" } });
+    await expect(requirePeopleBeforeLoad()).rejects.toMatchObject({ opts: { to: "/" } });
     await expect(visit("/admin/organization/settings")).rejects.toMatchObject({ opts: { to: "/" } });
   });
   it("lets every member reach Providers, which degrades to a read-only view", async () => {
     await expect(visit("/admin/organization/providers")).resolves.toBeUndefined();
     await expect(visit("/admin/organization/providers/")).resolves.toBeUndefined();
   });
-  it("keeps old personal-key and Home bookmarks reachable for members", async () => {
-    await expect(visit("/admin/organization/api-keys")).resolves.toBeUndefined();
-    await expect(visit("/admin/organization/overview")).resolves.toBeUndefined();
-  });
   it("gates the organization configuration pages on org.admin", async () => {
     state.scopedPermissions = { "org:7": new Set(["org.members.view", "org.usage_limits.manage"]) };
-    for (const page of ["general", "settings", "reports"]) {
+    for (const page of ["settings", "reports"]) {
       await expect(visit(`/admin/organization/${page}`)).rejects.toMatchObject({ opts: { to: "/" } });
     }
     state.scopedPermissions = { "org:7": new Set(["org.admin"]) };
-    await expect(visit("/admin/organization/general")).resolves.toBeUndefined();
     await expect(visit("/admin/organization/reports")).resolves.toBeUndefined();
   });
   it("leaves guardrails to its in-page gate, like data capture", async () => {
@@ -77,7 +71,7 @@ describe("organization route permissions", () => {
   it("sends a signed-out visitor to sign in instead of a permission notice", async () => {
     state.signedIn = false;
     loadPlatformAccess.mockClear();
-    for (const path of ["/admin/organization/settings", "/admin/organization/limits", "/admin/organization/members"]) {
+    for (const path of ["/admin/organization/settings", "/admin/organization/limits", "/admin/organization/reports"]) {
       await expect(visit(path)).rejects.toMatchObject({ opts: { href: `/login?redirect=${encodeURIComponent(path)}` } });
     }
     // The router's href keeps the query, so a deep link survives sign-in whole.

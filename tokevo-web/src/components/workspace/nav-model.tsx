@@ -110,7 +110,7 @@ const navSections: NavSection[] = [{
     { id: "analytics", title: "Analytics", href: "/analytics", icon: BarChart3, hint: "Overview, costs, reliability and requests", keywords: ["usage", "cost", "spend", "reliability", "requests"] },
     { id: "insights", title: "Insights", href: "/insights", icon: Activity, hint: "Who is coding right now, and when your teams work", keywords: ["live", "sessions", "activity", "heat map", "heatmap", "claude code", "codex", "telemetry"], permissions: [PlatformPermissions.OrgAdmin], feature: "insights" },
     { id: "activities", title: "Activities", href: "/activities", icon: ListChecks, hint: "Every coding session in range, newest first", keywords: ["sessions", "activity", "timeline", "claude code", "codex", "history"], permissions: [PlatformPermissions.OrgAdmin], feature: "insights" },
-    { id: "people", title: "People", href: PEOPLE_HREF, icon: Users, hint: "Teams first, then members and invitations", keywords: ["team", "member", "roster", "invite"], permissions: [PlatformPermissions.OrgMembersView], aliases: ["/admin/organization/members", "/admin/organization/teams"] },
+    { id: "people", title: "People", href: PEOPLE_HREF, icon: Users, hint: "Teams first, then members and invitations", keywords: ["team", "member", "roster", "invite"], permissions: [PlatformPermissions.OrgMembersView] },
     { id: "agents", title: "Agents", href: AGENTS_HREF, icon: Bot, hint: "Agents your organization owns: their keys, owner and usage", keywords: ["claude code", "codex", "opencode", "api key", "attribution", "service account", "bot", "ci"] },
   ],
 }, {
@@ -228,7 +228,7 @@ export function breadcrumbsFor(pathname: string, orgName: string | null | undefi
     if (policy) crumbs.push({ label: policy === "new" ? "New guardrail" : "Policy" });
   } else if (item.id === "people") {
     const parts = pathname.replace(/\/+$/, "").split("/");
-    const segment = parts[2] ?? (pathname.startsWith("/admin/organization/teams") ? "teams" : pathname.startsWith("/admin/organization/members") ? "members" : "teams");
+    const segment = parts[2] ?? "teams";
     crumbs.push({ label: PEOPLE_TABS[segment] ?? "Teams" });
     if (segment === "teams" && parts[4] === "settings") crumbs.push({ label: "Settings" });
   } else if (item.id === "providers") {

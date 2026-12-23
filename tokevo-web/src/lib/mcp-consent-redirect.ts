@@ -15,16 +15,6 @@ export function mcpConsentRedirect(searchStr: string | undefined): string | null
 }
 
 /**
- * legacyMcpConsentForward is the forward for a consent link on the old
- * /settings/integrations/mcp path. The /settings layout checks it before its
- * login gate, so that a signed-out visitor returns from sign-in to
- * /mcp/authorize with the query string byte for byte.
- */
-export function legacyMcpConsentForward(pathname: string, searchStr: string | undefined): string | null {
-  return pathname.replace(/\/+$/, "") === "/settings/integrations/mcp" ? mcpConsentRedirect(searchStr) : null;
-}
-
-/**
  * loginReturnTarget is where the login gate sends a signed-out visitor back
  * to. The MCP consent page always returns to its whole link: its query
  * belongs to the OAuth client, so a `redirect` key in it is the client's

@@ -8,7 +8,7 @@
 export type HomeSeverity = "crit" | "warn" | "info";
 
 /** The pages Home links to; a literal union so the router can type-check every button. */
-export type HomeRoute = "/settings/usage" | "/admin/organization/limits" | "/settings/billing" | "/agents" | "/cli" | "/admin/organization/members";
+export type HomeRoute = "/settings/usage" | "/admin/organization/limits" | "/settings/billing" | "/agents" | "/cli" | "/people/members";
 
 export interface HomeMeter {
   key: string;
@@ -200,7 +200,7 @@ export function setupSteps(f: SetupFacts): SetupStep[] {
   if (f.owner) {
     steps.push(
       { key: "org-budget", title: "Set a budget", detail: "A spending limit on the organization or a team.", done: (f.orgPolicies ?? 0) > 0, to: "/admin/organization/limits" },
-      { key: "invite", title: "Invite teammates", detail: "Usage is attributed to people from their first request.", done: (f.members ?? 0) > 1, to: "/admin/organization/members" },
+      { key: "invite", title: "Invite teammates", detail: "Usage is attributed to people from their first request.", done: (f.members ?? 0) > 1, to: "/people/members" },
     );
   }
   return steps;

@@ -1,5 +1,6 @@
 import {
   createRootRoute,
+  redirect,
   Outlet,
   useLocation,
   useRouter,
@@ -22,6 +23,7 @@ import {
 import { previewLogin } from "@/lib/oauth";
 import { isInternalPath } from "@/lib/external-redirect";
 import { accessAfterFailure, isPlatformAdminPath, type AccessResult } from "@/lib/admin-route-guard";
+import { legacyRedirect } from "@/lib/legacy-redirects";
 import { loginReturnTarget } from "@/lib/mcp-consent-redirect";
 import { userManagementService } from "@/services/admin-service";
 import { getAuthConfig } from "@/services/auth-config-service";
@@ -151,19 +153,16 @@ function RootLayout() {
       "/activities",
       "/analytics",
       "/agents",
-      "/dashboard",
       "/admin",
       "/cli",
       "/insights",
       "/invites",
-      "/leaderboard",
       // The MCP consent page (/mcp/authorize): a signed-out visitor signs in
       // and returns with the OAuth query intact.
       "/mcp",
       "/people",
       "/settings",
       "/setup",
-      "/usage",
       "/organizations",
     ];
 
@@ -393,5 +392,9 @@ function RootLayout() {
 }
 
 export const Route = createRootRoute({
+  beforeLoad: ({ location }) => {
+    const href = legacyRedirect(location.pathname, location.searchStr, location.hash);
+    if (href) throw redirect({ href, replace: true });
+  },
   component: RootLayout,
 });
