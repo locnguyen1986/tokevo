@@ -152,8 +152,6 @@ func requireReadCommitted(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-// wouldOrphanScope reports whether removing principalID's owner grant at the
-// scope would leave it with no healthy owner.
 // lockAnyScopeOwners is lockScopeOwners without the principal-kind and
 // account-health filters: every LIVE owner assignment at the scope, whoever
 // holds it.

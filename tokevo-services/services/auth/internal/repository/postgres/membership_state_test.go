@@ -260,32 +260,32 @@ func TestOrgMemberRemovalDisablesOnlyThatOrgsKeys(t *testing.T) {
 	}
 }
 
-func TestOrgMemberRemovalEndsSessionsInThatOrg(t *testing.T) {
-	f := newDisableFixture(t)
-	s := f.store
-	var sessionID, otherSession string
-	for org, dst := range map[int64]*string{f.orgID: &sessionID, f.personalID: &otherSession} {
-		if err := s.db.QueryRowContext(ctx(), `
-INSERT INTO sessions (user_id, organization_id, session_hash, expires_at)
-VALUES ($1, $2, md5(random()::text), now() + interval '1 hour') RETURNING id::text`, f.member, org).Scan(dst); err != nil {
-			t.Fatalf("seed session: %v", err)
-		}
-	}
-	if err := s.SyncOrgMemberRemoval(ctx(), f.orgID, f.member); err != nil {
-		t.Fatalf("remove: %v", err)
-	}
-	for id, wantRevoked := range map[string]bool{sessionID: true, otherSession: false} {
-		var revoked bool
-		if err := s.db.QueryRowContext(ctx(), `SELECT revoked_at IS NOT NULL FROM sessions WHERE id::text = $1`, id).Scan(&revoked); err != nil {
-			t.Fatal(err)
-		}
-		if revoked != wantRevoked {
-			t.Fatalf("session %s revoked = %v, want %v", id, revoked, wantRevoked)
-		}
-	}
-	u, _, _ := s.FindUserByID(ctx(), f.member)
-	if u.ActiveOrganizationID == f.orgID {
-		t.Fatal("active organization still points at the org the member was removed from")
+// Leaving an organization, by removal or disable, clears it as the active one
+// and leaves the person signed in: refresh tokens belong to the account.
+func TestLosingAMembershipClearsTheActiveOrgAndKeepsTheSession(t *testing.T) {
+	for name, lose := range map[string]func(*Store, disableFixture) error{
+		"removal": func(s *Store, f disableFixture) error { return s.SyncOrgMemberRemoval(ctx(), f.orgID, f.member) },
+		"disable": func(s *Store, f disableFixture) error { return s.SyncMembershipState(ctx(), f.orgID, f.member, true) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newDisableFixture(t)
+			s := f.store
+			if err := s.SetActiveOrganization(ctx(), f.member, f.orgID); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.StoreRefreshToken(ctx(), f.member, "account-session", time.Now().Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			if err := lose(s, f); err != nil {
+				t.Fatal(err)
+			}
+			if u, _, err := s.FindUserByID(ctx(), f.member); err != nil || u.ActiveOrganizationID == f.orgID {
+				t.Fatalf("active organization still points at the lost org: %v", err)
+			}
+			if id, err := s.ValidateRefreshToken(ctx(), "account-session"); err != nil || id != f.member {
+				t.Fatalf("account session = %d, %v; want it kept", id, err)
+			}
+		})
 	}
 }
 

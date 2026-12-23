@@ -18,8 +18,7 @@ type OrgMirror struct {
 	Slug       string
 	Name       string
 	ArchivedAt *time.Time
-	// IsPersonal mirrors core's organizations.is_personal (auth
-	// the schema). The handler derives it from the slug shape when an older core
+	// IsPersonal mirrors core's organizations.is_personal. The handler derives it from the slug shape when an older core
 	// sends a payload without the field.
 	IsPersonal bool
 }
@@ -37,7 +36,8 @@ ON CONFLICT (id) DO UPDATE SET
   public_id = EXCLUDED.public_id,
   slug = EXCLUDED.slug,
   name = EXCLUDED.name,
-  archived_at = EXCLUDED.archived_at,
+  -- A deleted organization stays archived: facts can arrive out of order.
+  archived_at = CASE WHEN organizations.deleted_at IS NULL THEN EXCLUDED.archived_at ELSE organizations.archived_at END,
   is_personal = EXCLUDED.is_personal,
   updated_at = now()`,
 		in.ID, in.PublicID, in.Slug, in.Name, in.ArchivedAt, in.IsPersonal); err != nil {
@@ -125,13 +125,15 @@ ON CONFLICT (organization_id, user_id) DO UPDATE SET
 	principalID := strconv.FormatInt(userID, 10)
 	replacedAssignment := false
 	if haveRole {
+		// Exact means the live target role and nothing else: a second row
+		// would keep granting a role the roster no longer shows.
 		var alreadyExact bool
 		if err := tx.QueryRowContext(ctx, `
-SELECT EXISTS (
-  SELECT 1 FROM rbac_assignments
-  WHERE principal_kind = 'user' AND principal_id = $1
-    AND scope_kind = 'org' AND scope_id = $2 AND role_id = $3
-)`, principalID, orgID, roleID).Scan(&alreadyExact); err != nil {
+SELECT count(*) = 1
+  AND COALESCE(bool_and(role_id = $3 AND (expires_at IS NULL OR expires_at > now())), false)
+FROM rbac_assignments
+WHERE principal_kind = 'user' AND principal_id = $1
+  AND scope_kind = 'org' AND scope_id = $2`, principalID, orgID, roleID).Scan(&alreadyExact); err != nil {
 			return fmt.Errorf("check existing org assignment: %w", err)
 		}
 		if !alreadyExact {

@@ -364,3 +364,33 @@ ORDER BY id DESC LIMIT 1`, orgID).Scan(&action, &after); err != nil {
 		}
 	}
 }
+
+// Facts are not ordered: an upsert can arrive after the deletion. It must not
+// make the deleted organization selectable again.
+func TestLateUpsertKeepsADeletedOrganizationDeleted(t *testing.T) {
+	store := openTestStore(t)
+	const orgID = 9401
+	mirror := OrgMirror{ID: orgID, PublicID: "org_0000000000009401", Slug: "late", Name: "Late"}
+	if err := store.SyncOrganizationMirror(ctx(), mirror); err != nil {
+		t.Fatal(err)
+	}
+	u := mustUser(t, store, "late-member", "late-member@example.com")
+	if err := store.SyncMembershipMirror(ctx(), orgID, u.ID, "member"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.TerminalizeOrganizationMirror(ctx(), orgID, "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SyncOrganizationMirror(ctx(), mirror); err != nil {
+		t.Fatal(err)
+	}
+	if archived, deleted := mirrorTimes(t, store, orgID); archived == nil || deleted == nil {
+		t.Fatalf("after a late upsert archived_at=%v deleted_at=%v, want both set", archived, deleted)
+	}
+	if _, err := store.db.ExecContext(ctx(), `UPDATE organizations SET archived_at = NULL WHERE id = $1`, orgID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetActiveOrganization(ctx(), u.ID, orgID); err == nil {
+		t.Fatal("a deleted organization was made active")
+	}
+}

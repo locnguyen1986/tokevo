@@ -22,9 +22,8 @@ import (
 //     team-scope grants under it (notUnderDisabledMembership);
 //   - the user's API keys bound to that org are disabled in the same
 //     transaction, reason org_membership_disabled;
-//   - their sessions recorded against that org end and an active-org
-//     selection of it is cleared (see endOrgSessionsTx); account-level
-//     sessions keep working for their other organizations.
+//   - an active-org selection of it is cleared (see clearActiveOrgTx); the
+//     person stays signed in for their other organizations.
 //
 // The rbac_assignments rows are kept, so re-enabling restores everything
 // without re-syncing roles. Re-enabling turns back on only the keys carrying
@@ -142,8 +141,8 @@ func notUnderDisabledMembership(alias string) string {
 //     org where the user holds owner, scope by scope in (kind, id) order
 //     (lockScopeOwners) — the owner floor: a disable that would leave a scope
 //     with no healthy owner is refused with ErrMembershipLastOwner;
-//  4. the user's api_keys rows bound to the org, refresh_tokens, sessions,
-//     the users row (endOrgSessionsTx), rbac_meta.
+//  4. the user's api_keys rows bound to the org, the users row
+//     (clearActiveOrgTx), rbac_meta.
 //
 // teamIDs are core's ids of every team of the organization (sent on each
 // state fact); an older core sends none and nothing is reconciled.
@@ -287,7 +286,7 @@ WHERE organization_id = $1 AND user_id = $2`, orgID, userID); err != nil {
 		if err := disableOrgBoundKeysTx(ctx, tx, orgID, userID, apikey.DisabledReasonOrgMembershipDisabled); err != nil {
 			return err
 		}
-		return endOrgSessionsTx(ctx, tx, orgID, userID)
+		return clearActiveOrgTx(ctx, tx, orgID, userID)
 	}
 	if _, err := tx.ExecContext(ctx, `
 UPDATE memberships
@@ -338,33 +337,16 @@ WHERE user_id = $1 AND organization_id = $2 AND revoked_at IS NULL
 	return nil
 }
 
-// endOrgSessionsTx ends the user's standing in the org, and only there:
+// clearActiveOrgTx clears an active organization that points at this org, so
+// the user's next request resolves no scope here.
 //
-//   - session rows recorded against this org (sessions.organization_id) are
-//     revoked with their refresh tokens; sessions and refresh tokens linked to
-//     another org, or to none, are kept;
-//   - an active organization pointing at this org is cleared, so the next
-//     request resolves no scope here.
-//
-// Account-level refresh tokens are NOT revoked: the person
-// stays signed in and keeps working in their other organizations. Their
-// access to this org is refused at once because every org-scoped check reads
-// the membership status. MCP organization tokens and application delegations
+// Refresh tokens belong to the account and are NOT revoked: the person stays
+// signed in and keeps working in their other organizations. Their access to
+// this org is refused at once because every org-scoped check reads the
+// membership status. MCP organization tokens and application delegations
 // follow the membership's status through their own predicates / the
 // identity-events trigger.
-func endOrgSessionsTx(ctx context.Context, tx *sql.Tx, orgID, userID int64) error {
-	if _, err := tx.ExecContext(ctx, `
-UPDATE refresh_tokens SET revoked_at = now()
-WHERE user_id = $1 AND revoked_at IS NULL
-  AND session_id IN (SELECT id FROM sessions WHERE user_id = $1 AND organization_id = $2 AND revoked_at IS NULL)`,
-		userID, orgID); err != nil {
-		return fmt.Errorf("revoke org session refresh tokens: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `
-UPDATE sessions SET revoked_at = now(), updated_at = now()
-WHERE user_id = $1 AND organization_id = $2 AND revoked_at IS NULL`, userID, orgID); err != nil {
-		return fmt.Errorf("revoke org sessions: %w", err)
-	}
+func clearActiveOrgTx(ctx context.Context, tx *sql.Tx, orgID, userID int64) error {
 	if _, err := tx.ExecContext(ctx, `
 UPDATE users SET active_organization_id = NULL, updated_at = now()
 WHERE id = $1 AND active_organization_id = $2`, userID, orgID); err != nil {

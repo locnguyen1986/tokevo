@@ -187,6 +187,24 @@ DELETE FROM rbac_role_definitions WHERE id = $1`, roleID); err != nil {
 	return nil
 }
 
+// AssignmentScopeKind returns the scope kind an assignment was made at, or
+// rbac.ErrAssignmentNotFound.
+func (s *Store) AssignmentScopeKind(ctx context.Context, publicID string) (string, error) {
+	if s == nil {
+		return "", ErrNoCredential
+	}
+	var kind string
+	err := s.db.QueryRowContext(ctx, `
+SELECT scope_kind FROM rbac_assignments WHERE public_id = $1`, publicID).Scan(&kind)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", rbac.ErrAssignmentNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("load assignment scope: %w", err)
+	}
+	return kind, nil
+}
+
 // Assign upserts an assignment. If the principal already has the same role at
 // the same scope, the existing row is returned with expires_at refreshed.
 func (s *Store) Assign(ctx context.Context, in rbac.AssignInput) (rbac.Assignment, error) {

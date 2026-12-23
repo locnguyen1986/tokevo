@@ -320,8 +320,9 @@ func (s *Service) ChangeMemberRoleAs(ctx context.Context, orgID, callerID, userI
 
 // RemoveMemberAs is the People-settings removal: team places, roster row and
 // the removal fact in the one unit of work. Auth then drops the membership and
-// grants, disables the person's keys bound to this org (permanently) and ends
-// their sessions linked to it — see auth SyncOrgMemberRemoval. Pending reports
+// grants, disables the person's keys bound to this org (permanently) and clears
+// it as their active organization. They stay signed in — see auth
+// SyncOrgMemberRemoval. Pending reports
 // that auth has not acknowledged it yet.
 func (s *Service) RemoveMemberAs(ctx context.Context, orgID, callerID, userID uint) (pending bool, err error) {
 	org, factID, err := s.mutateMember(ctx, orgID, callerID, userID, "", true,
