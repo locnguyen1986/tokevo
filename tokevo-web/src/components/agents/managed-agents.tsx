@@ -180,7 +180,8 @@ export function ManagedAgents({ agents, listed, access }: { agents: Loaded<ListA
         ) : null}
       </div>
 
-      {agents.error ? <ErrorBanner message="Agents could not be loaded." onRetry={agents.reload} /> : null}
+      {/* No list after loading: the answer was for another organization. */}
+      {agents.error || (!agents.loading && !listed) ? <ErrorBanner message="Agents could not be loaded." onRetry={agents.reload} /> : null}
       {usage.error ? <ErrorBanner message="Agent usage could not be loaded; agents are listed without figures." onRetry={usage.refetch} /> : null}
 
       {list && list.length === 0 ? (

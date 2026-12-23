@@ -204,7 +204,8 @@ func Do(t *testing.T, method, url string, body interface{}, token string) (*http
 		require.NoError(t, err, "marshal body")
 		r = bytes.NewReader(j)
 	}
-	req, err := http.NewRequestWithContext(t.Context(), method, url, r)
+	// t.Context() is canceled before cleanups run, and cleanups call this too.
+	req, err := http.NewRequestWithContext(context.WithoutCancel(t.Context()), method, url, r)
 	require.NoError(t, err, "build request")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")

@@ -82,7 +82,8 @@ test('a foreign-organization list grants neither names nor creation authority', 
   const listResponse = page.waitForResponse('**/auth/service-accounts');
   await page.goto('/agents');
   await listResponse;
-  await expect(page.getByText('No agents match these filters.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Agents could not be loaded.', { exact: true })).toBeVisible();
+  await expect(page.getByText('No agents match these filters.', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Agents', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'release-bot', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'New agent', exact: true })).toHaveCount(0);
