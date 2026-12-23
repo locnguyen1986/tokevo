@@ -166,7 +166,7 @@ type ErrorBody struct {
 // @Failure 422 {object} ErrorResponse "max_results is above the provider's limit"
 // @Failure 429 {object} ErrorResponse "Rate limited by Tokevo or by the provider"
 // @Failure 502 {object} ErrorResponse "The provider failed"
-// @Failure 503 {object} ErrorResponse "No web search provider is configured"
+// @Failure 503 {object} ErrorResponse "No web search provider is configured, or billing could not admit or record the call"
 // @Router /v1/web_search [post]
 func (h *Handler) Search(c *gin.Context) {
 	user, ok := contract.AppUserFromContext(c)
@@ -284,7 +284,7 @@ func (h *Handler) Search(c *gin.Context) {
 // @Failure 422 {object} ErrorResponse "The page could not be fetched, or max_characters is above the provider's limit"
 // @Failure 429 {object} ErrorResponse "Rate limited by Tokevo or by the provider"
 // @Failure 502 {object} ErrorResponse "The provider failed"
-// @Failure 503 {object} ErrorResponse "No web fetch provider is configured"
+// @Failure 503 {object} ErrorResponse "No web fetch provider is configured, or billing could not admit or record the call"
 // @Router /v1/web_fetch [post]
 func (h *Handler) Fetch(c *gin.Context) {
 	user, ok := contract.AppUserFromContext(c)
@@ -481,7 +481,7 @@ func (k *call) dispatch(fn func(ctx context.Context) error) error {
 	if err != nil {
 		// The gate could not record the dispatch; the provider was not called.
 		log.Error().Err(err).Str("model", k.model).Msg("[websearch] the dispatch could not be recorded")
-		return domain.Errorf(domain.KindUpstream, 0, "billing could not record the call; retry shortly")
+		return domain.Errorf(domain.KindBillingUnavailable, 0, "billing could not record the call; retry shortly")
 	}
 	return nil
 }
@@ -615,6 +615,8 @@ func statusFor(e *domain.Error) int {
 		return http.StatusTooManyRequests
 	case domain.KindFetchFailed:
 		return http.StatusUnprocessableEntity
+	case domain.KindBillingUnavailable:
+		return http.StatusServiceUnavailable
 	default:
 		return http.StatusBadGateway
 	}
