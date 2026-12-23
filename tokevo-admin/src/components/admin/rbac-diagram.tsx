@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { Plus } from "lucide-react";
 import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js";
 import ReactFlow, {
   Background,
@@ -17,16 +16,13 @@ import "reactflow/dist/style.css";
 import { Badge } from "@tokevo/ui";
 import { cn } from "@/lib/utils";
 import type {
-  RBACPermission,
   RBACRole,
   RBACRoleDetail,
   ScopeKind,
 } from "@/services/rbac-service";
 
 import { RBAC_COPY } from "./rbac-copy";
-import {
-  flattenScopeTree,
-} from "./rbac-scope-tree";
+import { SCOPES } from "./rbac-scope-tree";
 
 type RoleEntry = {
   role: RBACRole;
@@ -37,23 +33,14 @@ type RoleEntry = {
 type ScopeCardData = {
   scopeKind: ScopeKind;
   label: string;
-  tier: "primary" | "override";
   roles: RoleEntry[];
   onOpenRole: (role: RBACRole) => void;
-  onCreate?: () => void;
 };
 
 type RBACDiagramProps = {
   roles: RBACRole[];
   roleDetails: Map<number, RBACRoleDetail>;
-  permissions: RBACPermission[];
   onOpenRole: (role: RBACRole) => void;
-  /**
-   * Omitted when the role model is frozen: there is no create affordance to
-   * offer, so the scope cards render without one rather than showing a control
-   * whose only outcome is a 409.
-   */
-  onCreateRoleAtScope?: (scope: ScopeKind) => void;
 };
 
 const elk = new ELK();
@@ -87,12 +74,7 @@ function ScopeCardNode({ data }: NodeProps<ScopeCardData>) {
   const headerClass = SCOPE_HEADER_COLOR[data.scopeKind] ?? "bg-slate-600 text-white";
   return (
     <div
-      className={cn(
-        "rounded-lg border bg-card text-card-foreground shadow-md",
-        data.tier === "override"
-          ? "border-2 border-dashed border-amber-400/80"
-          : "border border-border",
-      )}
+      className="rounded-lg border border-border bg-card text-card-foreground shadow-md"
       style={{ width: CARD_WIDTH }}
     >
       <Handle type="target" position={Position.Top} className="!opacity-0" />
@@ -107,11 +89,6 @@ function ScopeCardNode({ data }: NodeProps<ScopeCardData>) {
           <span className="text-[10px] opacity-90">
             {RBAC_COPY.diagram.rolesCount(data.roles.length)}
           </span>
-          {data.tier === "override" && (
-            <span className="rounded bg-white/25 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider">
-              {RBAC_COPY.diagram.overridePill}
-            </span>
-          )}
         </span>
       </header>
       <div className="flex flex-col gap-1 p-2">
@@ -153,19 +130,6 @@ function ScopeCardNode({ data }: NodeProps<ScopeCardData>) {
             </button>
           ))
         )}
-        {data.onCreate && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              data.onCreate?.();
-            }}
-            className="mt-1 flex w-full items-center justify-center gap-1 rounded-md border border-dashed border-border px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:bg-accent hover:text-accent-foreground"
-          >
-            <Plus className="size-3" />
-            {RBAC_COPY.diagram.addRole}
-          </button>
-        )}
       </div>
       <Handle type="source" position={Position.Bottom} className="!opacity-0" />
     </div>
@@ -189,7 +153,6 @@ export default function RBACDiagram({
   roles,
   roleDetails,
   onOpenRole,
-  onCreateRoleAtScope,
 }: RBACDiagramProps) {
   const [layoutedNodes, setLayoutedNodes] = useState<Node[]>([]);
   const [layoutedEdges, setLayoutedEdges] = useState<Edge[]>([]);
@@ -230,7 +193,7 @@ export default function RBACDiagram({
     const scopeNodes: Node[] = [];
     const edges: Edge[] = [];
 
-    for (const node of flattenScopeTree()) {
+    for (const node of SCOPES) {
       const rolesAtScope = rolesByScope.get(node.kind) ?? [];
       const entries: RoleEntry[] = rolesAtScope.map((role) => {
         const detail = roleDetails.get(role.ID);
@@ -252,12 +215,8 @@ export default function RBACDiagram({
         data: {
           scopeKind: node.kind,
           label: node.label,
-          tier: node.tier,
           roles: entries,
           onOpenRole,
-          onCreate: onCreateRoleAtScope
-            ? () => onCreateRoleAtScope(node.kind)
-            : undefined,
         } satisfies ScopeCardData,
       });
       if (node.parent) {
@@ -274,7 +233,6 @@ export default function RBACDiagram({
     return { rawNodes: scopeNodes, rawEdges: edges };
   }, [
     inheritedFromByRoleID,
-    onCreateRoleAtScope,
     onOpenRole,
     roleDetails,
     rolesByScope,
@@ -407,30 +365,12 @@ export default function RBACDiagram({
         <MiniMap
           pannable
           zoomable
-          nodeStrokeColor={(n) => {
-            const data = n.data as ScopeCardData | undefined;
-            if (!data) return "#94a3b8";
-            return data.tier === "override" ? "#f59e0b" : "#3b82f6";
-          }}
-          nodeColor={(n) => {
-            const data = n.data as ScopeCardData | undefined;
-            return data?.tier === "override" ? "#fef3c7" : "#dbeafe";
-          }}
+          nodeStrokeColor="#3b82f6"
+          nodeColor="#dbeafe"
         />
       </ReactFlow>
 
       <LevelLabelsOverlay labels={levelLabels} />
-
-      <div className="pointer-events-none absolute bottom-2 left-14 flex flex-wrap gap-2 rounded-md border bg-card/90 px-2 py-1 text-[10px] text-muted-foreground shadow-sm backdrop-blur">
-        <LegendSwatch
-          color="border-border bg-card"
-          label={RBAC_COPY.diagram.legendPrimary}
-        />
-        <LegendSwatch
-          color="border-amber-400/80 border-dashed border-2 bg-card"
-          label={RBAC_COPY.diagram.legendOverride}
-        />
-      </div>
     </div>
   );
 }
@@ -461,14 +401,5 @@ function LevelLabelsOverlay({ labels }: { labels: LevelLabel[] }) {
         );
       })}
     </div>
-  );
-}
-
-function LegendSwatch({ color, label }: { color: string; label: string }) {
-  return (
-    <span className="inline-flex items-center gap-1">
-      <span className={cn("inline-block size-3 rounded border", color)} />
-      <span>{label}</span>
-    </span>
   );
 }
