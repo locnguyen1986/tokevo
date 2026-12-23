@@ -82,6 +82,7 @@ func TestActivityAccessPinsOrganizationAndActor(t *testing.T) {
 	}{
 		{"self", false, contract.Principal{ID: 7, OrgID: 42, Type: contract.PrincipalUser}, "", contract.ScopeRef{}, "", 200, 7},
 		{"org admin", true, contract.Principal{ID: 7, OrgID: 42, Type: contract.PrincipalUser}, "org.admin", contract.ScopeRef{Kind: contract.ScopeOrg, ID: 42}, "", 200, 0},
+		{"org admin through the gateway", true, contract.Principal{ID: 7, OrgID: 42, Type: contract.PrincipalUser}, "org.admin", contract.ScopeRef{Kind: contract.ScopeOrg}, "", 200, 0},
 		{"member organization", true, contract.Principal{ID: 7, OrgID: 42, Type: contract.PrincipalUser}, "", contract.ScopeRef{}, "", 403, 0},
 		{"platform", true, contract.Principal{ID: 7, OrgID: 42, Type: contract.PrincipalUser}, "admin.workspace.manage", contract.ScopeRef{Kind: contract.ScopePlatform}, "", 403, 0},
 		{"other organization", true, contract.Principal{ID: 7, OrgID: 42, Type: contract.PrincipalUser}, "org.admin", contract.ScopeRef{Kind: contract.ScopeOrg, ID: 43}, "", 403, 0},
