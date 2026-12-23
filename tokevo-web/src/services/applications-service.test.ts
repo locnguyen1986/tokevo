@@ -45,3 +45,11 @@ it("explains refusals by code", () => {
   expect(applicationsErrorMessage(new ApiError(403, "x", "permission_denied"))).toMatch(/organization admin/);
   expect(applicationsErrorMessage(new ApiError(503, "boom", ""))).toBe("boom");
 });
+
+it("reads a deployment without applications as empty, and still reports other failures", async () => {
+  fetchJsonWithAuth.mockRejectedValue(new ApiError(404, "no applications", "applications_unavailable"));
+  await expect(applicationsService.delegations()).resolves.toMatchObject({ delegations: [], available: [] });
+  await expect(applicationsService.organization(7)).resolves.toMatchObject({ organization_id: 7, applications: [] });
+  fetchJsonWithAuth.mockRejectedValue(new ApiError(403, "denied", "permission_denied"));
+  await expect(applicationsService.organization(7)).rejects.toThrow("denied");
+});

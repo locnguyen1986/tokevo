@@ -23,12 +23,12 @@ type factEmitter struct {
 	err   error
 }
 
-func (e *factEmitter) OrgCreated(_ context.Context, publicID string, _ time.Time, createdBy string, isPersonal bool) error {
+func (e *factEmitter) OrgCreated(_ context.Context, publicID, name, slug string, _ time.Time, createdBy string, isPersonal bool) error {
 	if e.err != nil {
 		return e.err
 	}
 	e.facts = append(e.facts, recordedFact{
-		Kind: "org.created", PublicID: publicID, Actor: createdBy, Personal: isPersonal,
+		Kind: "org.created", PublicID: publicID, Name: name, Slug: slug, Actor: createdBy, Personal: isPersonal,
 	})
 	return nil
 }
@@ -125,6 +125,9 @@ func TestLifecycleEmission_AccompaniesEveryOrgWrite(t *testing.T) {
 	// unattributed lifecycle change is one billing cannot audit.
 	if emitter.facts[0].Actor != "user_42" {
 		t.Errorf("org.created actor = %q, want user_42", emitter.facts[0].Actor)
+	}
+	if emitter.facts[0].Name == "" || emitter.facts[0].Slug == "" {
+		t.Errorf("org.created must carry the name and slug: %+v", emitter.facts[0])
 	}
 	if emitter.facts[2].Actor != "user_42" {
 		t.Errorf("org.archived actor = %q, want user_42", emitter.facts[2].Actor)

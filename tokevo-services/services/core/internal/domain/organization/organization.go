@@ -275,7 +275,7 @@ type BillingLifecycleEmitter interface {
 	// OrgCreated is emitted after the org row is durable. isPersonal marks a D2
 	// auto-provisioned personal org, whose enrolment path differs from a real
 	// organization's.
-	OrgCreated(ctx context.Context, publicID string, createdAt time.Time, createdBy string, isPersonal bool) error
+	OrgCreated(ctx context.Context, publicID, name, slug string, createdAt time.Time, createdBy string, isPersonal bool) error
 
 	// OrgRenamed carries display metadata only and never touches the key (BS-13).
 	OrgRenamed(ctx context.Context, publicID, name, slug string) error

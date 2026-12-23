@@ -27,8 +27,8 @@ func NewOrgLifecycleAdapter(outbox *billingoutbox.Service) *OrgLifecycleAdapter 
 }
 
 // OrgCreated emits org.created.
-func (a *OrgLifecycleAdapter) OrgCreated(ctx context.Context, publicID string, createdAt time.Time, createdBy string, isPersonal bool) error {
-	return a.emit(ctx, billingoutbox.OrgCreated(publicID, createdAt, createdBy, isPersonal))
+func (a *OrgLifecycleAdapter) OrgCreated(ctx context.Context, publicID, name, slug string, createdAt time.Time, createdBy string, isPersonal bool) error {
+	return a.emit(ctx, billingoutbox.OrgCreated(publicID, name, slug, createdAt, createdBy, isPersonal))
 }
 
 // OrgRenamed emits org.renamed — display metadata only, never the key (BS-13).

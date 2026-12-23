@@ -116,7 +116,7 @@ func TestEmit_StampsAMonotonePerSubjectVersion(t *testing.T) {
 	// Independent per subject. A global counter would make one org's activity
 	// advance another's version, and BS-16a would then discard the second org's
 	// next legitimate event.
-	e, err := svc.Emit(ctx, billingoutbox.OrgCreated(subjB, time.Now(), "u1", false))
+	e, err := svc.Emit(ctx, billingoutbox.OrgCreated(subjB, "Acme", "acme", time.Now(), "u1", false))
 	require.NoError(t, err)
 	require.Equal(t, uint64(1), e.SubjectVersion)
 
@@ -205,9 +205,9 @@ func TestConstructors_CarryTheBS16Payloads(t *testing.T) {
 		fields []string
 	}{
 		{
-			"created", billingoutbox.OrgCreated(subjA, at, "user_1", true),
+			"created", billingoutbox.OrgCreated(subjA, "Acme", "acme", at, "user_1", true),
 			billingoutbox.KindOrgCreated,
-			[]string{"billing_subject_id", "created_at", "created_by", "is_personal"},
+			[]string{"billing_subject_id", "created_at", "created_by", "name", "slug", "is_personal"},
 		},
 		{
 			"renamed", billingoutbox.OrgRenamed(subjA, "Acme", "acme"),

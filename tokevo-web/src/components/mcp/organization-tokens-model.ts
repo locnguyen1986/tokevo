@@ -17,18 +17,10 @@ export function mcpTokenScopeSummary(scopes: readonly OrganizationMcpScope[]): s
   return scopes.map((scope) => (scope === "tokevo.usage.read" ? "Usage" : "Insights")).join(" · ");
 }
 
-/** Only the explicit no-registry capability turns a failed load into an empty binding list.
- * Keep this inside useLoaded's request so stale results retain its generation guard.
- * Other application consumers must still receive the original API refusal.
- */
+/** Enabled applications only. A failed load throws, so no token can be created meanwhile. */
 export async function loadMcpApplications(organizationId: number) {
-  try {
-    const result = await applicationsService.organization(organizationId);
-    return result.applications.filter((app) => app.enabled);
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 404 && error.code === "applications_unavailable") return [];
-    throw error;
-  }
+  const result = await applicationsService.organization(organizationId);
+  return result.applications.filter((app) => app.enabled);
 }
 
 /** Fail closed until applications are known and the issuer chose a binding. */

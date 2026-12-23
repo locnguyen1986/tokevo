@@ -360,7 +360,7 @@ func (s *Service) EnsurePersonalOrganization(ctx context.Context, intentID strin
 			return err
 		}
 		return s.emitBillingLifecycle(txCtx, func(e BillingLifecycleEmitter) error {
-			return e.OrgCreated(txCtx, org.PublicID, time.Now().UTC(), actorFrom(txCtx), true)
+			return e.OrgCreated(txCtx, org.PublicID, org.Name, org.Slug, time.Now().UTC(), actorFrom(txCtx), true)
 		})
 	}); err != nil {
 		// A lost race on the unique slug: another replica inserted this

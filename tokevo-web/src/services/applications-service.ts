@@ -96,9 +96,22 @@ export function applicationsErrorMessage(error: unknown): string {
   return error instanceof Error && error.message ? error.message : "Something went wrong.";
 }
 
+/** A deployment with no applications answers 404: an empty list, not an error. */
+async function orEmpty<T>(request: Promise<T>, empty: T): Promise<T> {
+  try {
+    return await request;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404 && error.code === "applications_unavailable") return empty;
+    throw error;
+  }
+}
+
 export const applicationsService = {
   async organization(organizationId: number): Promise<OrganizationApplications> {
-    const result = await fetchJsonWithAuth<OrganizationApplications>(`${base}/organization?organization_id=${validOrganizationId(organizationId)}`);
+    const result = await orEmpty<OrganizationApplications>(
+      fetchJsonWithAuth(`${base}/organization?organization_id=${validOrganizationId(organizationId)}`),
+      { organization_id: organizationId, applications: [], directory_tokens: [], max_active_directory_tokens: 0, eligibility_endpoint: "", directory_endpoint: "" },
+    );
     if (result.organization_id !== organizationId) throw new Error(crossed);
     return { ...result, applications: result.applications ?? [], directory_tokens: result.directory_tokens ?? [] };
   },
@@ -115,7 +128,8 @@ export const applicationsService = {
     }),
   revokeDirectoryToken: (organizationId: number, tokenId: string) =>
     fetchJsonWithAuth<void>(`${base}/directory-tokens/${encodeURIComponent(tokenId)}?organization_id=${validOrganizationId(organizationId)}`, { method: "DELETE" }),
-  delegations: () => fetchJsonWithAuth<Delegations>(`${base}/delegations`),
+  delegations: () =>
+    orEmpty<Delegations>(fetchJsonWithAuth(`${base}/delegations`), { delegations: [], available: [], scopes: [], max_days: 0, default_days: 0 }),
   createDelegation: (body: { organization_id: string; application_id: string; scopes: DelegationScope[]; expires_in_days: number }) =>
     fetchJsonWithAuth<{ delegation: Delegation }>(`${base}/delegations`, { method: "POST", body: JSON.stringify(body) }),
   revokeDelegation: (id: string) => fetchJsonWithAuth<void>(`${base}/delegations/${encodeURIComponent(id)}`, { method: "DELETE" }),
