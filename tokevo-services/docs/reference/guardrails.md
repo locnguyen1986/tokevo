@@ -92,8 +92,8 @@ answer **403 `guardrail_policy_unsupported`** unless the policy has
 versioned, so a revert restores it). On, they are served
 unscreened: no match, mask or event for the audio; a transcription's text
 `prompt` is still screened. Off is the default, and a `PUT` that omits the
-field turns it off. `/v1/audio/speech` sends text and is screened like any
-prompt either way. Under platform enforcement `flag_only`, which observes and
+field turns it off. `/v1/audio/speech` sends text, and its `input` and
+`instructions` are screened like any prompt either way. Under platform enforcement `flag_only`, which observes and
 never refuses, voice is served whatever the policy says. Realtime refuses when
 the policy cannot be resolved (503
 `guardrail_unavailable`); a transcription follows the organization's fail mode
