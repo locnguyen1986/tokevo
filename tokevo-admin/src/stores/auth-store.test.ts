@@ -160,12 +160,12 @@ describe("a refresh that fails", () => {
 });
 
 describe("a borrowed session", () => {
-  it("returns the operator to their own session when it is refused", async () => {
+  it("is not renewed: the operator returns to their own session", async () => {
     const tab = await openTab();
     signIn(tab, "alice", "r1");
-    tab.getState().startImpersonation({ access_token: token("owner"), refresh_token: "o1" }, { id: "owner" });
-    request.mockResolvedValue(json({}, 401));
-    await tab.getState().refreshAccessToken();
+    tab.getState().startImpersonation({ access_token: token("owner") }, { id: "owner" });
+    await expect(tab.getState().refreshAccessToken()).rejects.toThrow("impersonation session has ended");
+    expect(refreshCalls()).toHaveLength(0);
     expect(tab.getState()).toMatchObject({
       isAuthenticated: true, isImpersonating: false, refreshToken: "r1", user: { id: "alice" }, originalAdmin: null,
     });
@@ -176,7 +176,7 @@ describe("a sign-in", () => {
   it("keeps nothing of the person before, nor of a borrowed session", async () => {
     const tab = await openTab();
     signIn(tab, "alice", "r1");
-    tab.getState().startImpersonation({ access_token: token("owner"), refresh_token: "o1" }, { id: "owner" });
+    tab.getState().startImpersonation({ access_token: token("owner") }, { id: "owner" });
     const { usePlatformRbacStore } = await import("./platform-rbac-store");
     usePlatformRbacStore.setState({ permissions: new Set(["admin.settings.manage"]), lastCheckedAt: 1 });
     signIn(tab, "bob", "b1");
