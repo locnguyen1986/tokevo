@@ -1,7 +1,7 @@
 # Tokevo Docker / Compose Makefile.
 #
 # Owns the docker-compose lifecycle for the tokevo stack: image builds, up
-# /down/restart/logs per profile, reload variants, dev-full overlay, health
+# /down/restart/logs per profile, reload variants, health
 # checks, and the compose-based database operations.
 #
 # Invoke from anywhere via `make -C ee/infra/docker <target>` or from
@@ -16,14 +16,14 @@
 #   make restart / logs    - Restart containers / follow their logs
 #   make down / down-clean - Stop containers (optionally remove volumes)
 #   make health-check
-#   make dev-full          - Start full stack with host.docker.internal support
+#   make up-billing-dev    - Start with local stand-ins for payments, providers and mail
 #   make db-{reset,console,backup,restore}
 #
 # reload, restart and logs act on every service, or on the ones named in S:
 #   make reload S=web
 #   make logs S="tokevo-gateway tokevo-core tokevo-auth"
 #
-# The docs site is built from tokevo-docs (see apps-docs.yml / apps-docs.Dockerfile).
+# The docs site is built from tokevo-docs (see apps-docs.Dockerfile).
 
 # ============================================================================
 # VARIABLES
@@ -34,18 +34,8 @@ COMPOSE_ENV_FILE     ?= ../../../tokevo-services/.env
 export COMPOSE_PROJECT_NAME
 
 COMPOSE          = docker compose --env-file $(COMPOSE_ENV_FILE) -p $(COMPOSE_PROJECT_NAME) -f compose.yml
-COMPOSE_DEV_FULL = docker compose --env-file $(COMPOSE_ENV_FILE) -p $(COMPOSE_PROJECT_NAME) -f compose.yml -f compose.dev-full.yml
-COMPOSE_PREVIEW  = docker compose --env-file $(COMPOSE_ENV_FILE) -p $(COMPOSE_PROJECT_NAME) -f compose.yml -f compose.preview.yml
-# The billing dev override: preview auth + fakestripe + a test-band billing +
-# core at AUTHORITY. See compose.billing-dev.yml for what each change is for.
-#
-# TOKEVO_COMPOSE_EXTRA_FILES appends more -f files to it; empty by default.
-# CI sets it to `-f compose.ci-images.yml` so the billing e2e's mid-suite
-# recreates (billing-dev-default, billing-dev-reset) keep running the images the
-# build jobs built instead of building billing from source a second time.
-TOKEVO_COMPOSE_EXTRA_FILES ?=
-COMPOSE_BILLING_DEV = $(COMPOSE_PREVIEW) -f compose.billing-dev.yml $(TOKEVO_COMPOSE_EXTRA_FILES)
-COMPOSE_BYOK_DEV   = $(COMPOSE_PREVIEW) -f compose.byok-dev.yml
+# Plus the local stand-ins for payments, providers and mail.
+COMPOSE_BILLING_DEV = $(COMPOSE) -f compose.dev.yml
 TOKEVO_API_SERVICES = tokevo-gateway tokevo-core tokevo-auth tokevo-billing
 
 # BuildKit is required for additional_contexts in compose builds.
@@ -60,7 +50,7 @@ export DOCKER_BUILDKIT COMPOSE_DOCKER_CLI_BUILD
 # `start` is the whole bring-up in one target: setup, port/.env preflight, image
 # build, infra + migrations + dev seed (up-dev), then every service in the
 # profiles. COMPOSE_PROFILES defaults to api,web,admin,demo (the demo upstream is
-# a small stub, see demo-upstream.yml); export it to choose your own.
+# a small stub); export it to choose your own.
 # `onboard` and `doctor` run scripts/onboard/onboard.py against this project.
 
 START_PROFILES = $${COMPOSE_PROFILES:-api,web,admin,demo}
@@ -162,20 +152,8 @@ up-dev: ## Fresh-DB-safe bring-up: infra -> migrate -> seed -> restart auth + co
 	@$(COMPOSE) ps --status running --format "table {{.Name}}\t{{.State}}\t{{.Ports}}"
 
 # ── Billing dev stack ───────────────────────────────────────────────────────
-# Bring your own key on one machine with no provider account: byokstub fakes
-# Anthropic and OpenAI, and core sends organization keys to it. Requires the
-# provider-key encryption key in .env (`make -C ../../../tokevo-services setup`).
-# The org still needs the `byok` feature switched on in the platform console.
-.PHONY: up-byok-dev byok-dev-revoke byok-dev-reset
-
-up-byok-dev:
-	@echo "Building the API tier + byokstub..."
-	$(COMPOSE_BYOK_DEV) --profile api build $(TOKEVO_API_SERVICES) byokstub
-	$(COMPOSE_BYOK_DEV) --profile infra --profile api up -d --wait --remove-orphans
-	@echo ""
-	@echo "  gateway   http://localhost:$${GATEWAY_HTTP_PORT:-8080}"
-	@echo "  byokstub  http://localhost:$${BYOKSTUB_PORT:-9877}   keys sk-ant-test-good… / sk-proj-test-good…"
-	@echo "Revoke a key mid-run to watch auto-disable and fallback: make byok-dev-revoke KEY=sk-ant-test-good-1"
+# byokstub is Anthropic and OpenAI for an organization's own keys on the stand-in stack.
+.PHONY: byok-dev-revoke byok-dev-reset
 
 byok-dev-revoke:
 	@test -n "$(KEY)" || (echo "usage: make byok-dev-revoke KEY=<key>"; exit 1)
@@ -184,15 +162,14 @@ byok-dev-revoke:
 byok-dev-reset:
 	curl -fsS -X POST http://localhost:$${BYOKSTUB_PORT:-9877}/_stub/reset
 
-# The whole money path on one machine with no Stripe account: fakestripe,
-# billing on a test-band key pointed at it, core at AUTHORITY, preview auth.
-# Requires the three generated secrets in .env (`make -C ../../../tokevo-services setup`).
+# The whole money path on one machine with no outside account (compose.dev.yml).
+# Requires the generated secrets in .env (`make -C ../../../tokevo-services setup`).
 .PHONY: up-billing-dev down-billing-dev billing-dev-ps billing-dev-logs billing-dev-provision billing-dev-enroll billing-dev-reset billing-dev-default
 
 up-billing-dev:
-	@echo "Building the API tier + fakestripe + fakeairwallex..."
-	$(COMPOSE_BILLING_DEV) --profile api build $(TOKEVO_API_SERVICES) fakestripe fakeairwallex
-	@echo "Starting infra, fakestripe, fakeairwallex, billing, core, auth, gateway..."
+	@echo "Building the API tier and the stand-ins..."
+	$(COMPOSE_BILLING_DEV) --profile api build $(TOKEVO_API_SERVICES) fakestripe fakeairwallex byokstub
+	@echo "Starting infra, the stand-ins, billing, core, auth, gateway..."
 	$(COMPOSE_BILLING_DEV) --profile infra --profile api up -d --wait --remove-orphans
 	@echo ""
 	@$(COMPOSE_BILLING_DEV) ps --status running --format "table {{.Name}}\t{{.State}}\t{{.Ports}}"
@@ -201,6 +178,8 @@ up-billing-dev:
 	@echo "  billing     http://localhost:$${BILLING_HTTP_PORT:-8093}   (published by the override only)"
 	@echo "  fakestripe  http://localhost:$${FAKESTRIPE_PORT:-12111}   (/_control/state, /pay/<session>)"
 	@echo "  fakeairwallex http://localhost:$${FAKEAIRWALLEX_PORT:-12112} (/_control/state, /pay/<intent>)"
+	@echo "  byokstub    http://localhost:$${BYOKSTUB_PORT:-9877}    (keys sk-ant-test-good… / sk-proj-test-good…)"
+	@echo "  mailpit     http://localhost:$${MAILPIT_UI_PORT:-8025}    (invitation mail)"
 	@echo ""
 	@echo "Core runs at TOKEVO_BILLING_MODE=$${TOKEVO_BILLING_MODE_DEV:-AUTHORITY}: an org with NO wallet gets 503 on paid"
 	@echo "models until its balance is read once. Run 'make billing-dev-provision' (and 'billing-dev-enroll') next."
@@ -340,74 +319,6 @@ db-restore:
 	@echo "Restoring database from $(FILE)..."
 	@cat $(FILE) | $(COMPOSE) exec -T api-db sh -lc 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
 	@echo "  Restored"
-
-# ============================================================================
-# DEV-FULL (host.docker.internal overlay)
-# ============================================================================
-
-.PHONY: dev-full
-
-dev-full:
-	@echo "Starting dev-full stack (host.docker.internal support)..."
-	$(COMPOSE_DEV_FULL) --profile full up -d
-	@echo ""
-	@echo "  Dev-full started"
-	@echo "    PostgreSQL: localhost:5432"
-	@echo "    Gateway:    http://localhost:8080"
-	@echo "    Core:       tokevo-core:8090"
-	@echo "    Auth:       tokevo-auth:8092"
-	@echo ""
-	@echo "  To run a service on host, stop its container then:"
-	@echo "    cd tokevo-services/services/core && go run ./cmd/core"
-	@echo "    cd tokevo-services/services/gateway && go run ./cmd/gateway"
-	@echo "    cd tokevo-services/services/auth && go run ./cmd/auth"
-
-# ============================================================================
-# PREVIEW MODE (local sandbox login — no Keycloak/OAuth)
-# ============================================================================
-#
-# Brings up infra + API + web with PREVIEW_AUTH_MODE=local forced on (via
-# compose.preview.yml), so the web SPA auto-bootstraps a session as the
-# preview user (preview@tokevo.local) with no real identity provider. Rebuilds
-# images first so the latest gateway/auth fixes are present, then verifies
-# the flow end-to-end.
-
-.PHONY: start-preview verify-preview
-
-start-preview:
-	@echo "Starting Tokevo in PREVIEW mode (local sandbox login)..."
-	$(COMPOSE_PREVIEW) --profile infra --profile api --profile web up -d --build --remove-orphans
-	@echo "  Containers up; waiting for the gateway..."
-	@$(MAKE) wait-api
-	@$(MAKE) verify-preview
-	@echo ""
-	@echo "  Preview mode ready:"
-	@echo "    Web:     http://localhost:3001   (auto-logs-in as preview@tokevo.local)"
-	@echo "    Gateway: http://localhost:8080"
-	@echo "  Tail logs: make logs   Stop: make down"
-
-# Verify the preview-login flow the browser actually exercises:
-#   1. core advertises auth_mode "preview_local" on /v1/auth-config
-#   2. auth mints a token on POST /auth/preview-login
-#   3. the gateway returns credentialed CORS headers (reflected Origin +
-#      Allow-Credentials) so the browser fetch from :3001 isn't blocked
-verify-preview:
-ifeq ($(OS),Windows_NT)
-	@powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-preview.ps1
-else
-	@bash -c 'set -euo pipefail; \
-		echo "Verifying preview-mode flow..."; \
-		cfg=$$(curl -sf http://localhost:8080/v1/auth-config) || { echo "  FAIL /v1/auth-config unreachable"; exit 1; }; \
-		echo "$$cfg" | grep -q "\"auth_mode\":\"preview_local\"" || { echo "  FAIL auth_mode is not preview_local: $$cfg"; exit 1; }; \
-		echo "  OK  /v1/auth-config -> auth_mode preview_local"; \
-		resp=$$(curl -sf -i -X POST -H "Origin: http://localhost:3001" http://localhost:8080/auth/preview-login) || { echo "  FAIL /auth/preview-login request failed"; exit 1; }; \
-		echo "$$resp" | grep -q "access_token" || { echo "  FAIL preview-login returned no access_token: $$resp"; exit 1; }; \
-		echo "  OK  /auth/preview-login -> access_token issued"; \
-		echo "$$resp" | grep -qi "^Access-Control-Allow-Credentials: true" || { echo "  FAIL missing Access-Control-Allow-Credentials: true (browser would block)"; exit 1; }; \
-		echo "$$resp" | grep -qi "^Access-Control-Allow-Origin: http://localhost:3001" || { echo "  FAIL Origin not reflected for credentialed CORS"; exit 1; }; \
-		echo "  OK  gateway CORS reflects Origin + allows credentials"; \
-		echo "  Preview-mode login verified."'
-endif
 
 # ============================================================================
 # HEALTH CHECKS

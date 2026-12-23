@@ -1,5 +1,5 @@
 // Command byokstub is a deterministic fake of the Anthropic and OpenAI APIs
-// for bring-your-own-key runs (compose.byok-dev.yml): core's
+// for bring-your-own-key runs (compose.dev.yml): core's
 // TOKEVO_BYOK_ENDPOINT_OVERRIDES points both kinds at it, so an organization
 // can add "its own" key, route real requests through it and watch the key
 // fail, without a real provider account.

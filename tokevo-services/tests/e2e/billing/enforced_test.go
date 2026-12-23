@@ -10,7 +10,7 @@ package billing_test
 //   - TEST_BILLING_OPS_TOKEN    an entry of TOKEVO_BILLING_OPS_TOKENS, to move the
 //                               wallet to ENFORCED through the ops verb
 //   - TEST_BILLING_PAID_MODEL   a PRICED model routed to a reachable upstream
-//                               (default "openai/usagestub-mini": compose.billing-dev.yml
+//                               (default "openai/usagestub-mini": compose.dev.yml
 //                               runs the stub, `make billing-dev-seed-provider` prices it)
 //   - core at TOKEVO_BILLING_MODE=AUTHORITY (the dev override does this)
 //

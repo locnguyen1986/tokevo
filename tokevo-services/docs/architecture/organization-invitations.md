@@ -33,7 +33,7 @@ Configure the following on **tokevo-auth**. These are deployment prerequisites, 
 
 The transport supports STARTTLS, not implicit TLS on port 465. Invalid partial configuration refuses startup. SMTP authentication requires TLS. Sender/domain verification, network access, DNS and inbox deliverability must be configured by the deployment operator. Do not place credentials in committed files.
 
-The [isolated local override](../../../ee/infra/docker/compose.customer-ux.yml) sends only to Mailpit on the isolated Docker network, with the app URL `http://localhost:33001`. View the sink at `http://localhost:38025`. Do not point disposable QA at a real relay.
+The [development stack](../../../ee/infra/docker/compose.dev.yml) sends only to Mailpit on its own Docker network. Read the mail at `http://localhost:8025`. Do not point disposable QA at a real relay.
 
 ## Verification
 

@@ -31,7 +31,7 @@
 //
 // Three ways to be signed in, decided once in seed.spec.ts:
 //   preview   the deployment's auth runs in preview mode (a local compose stack
-//             with compose.preview.yml). POST /auth/preview-login mints a session
+//             with PREVIEW_AUTH_MODE=local). POST /auth/preview-login mints a session
 //             for dev@tokevo.local, an owner; no credentials.
 //   password  a real deployment whose identity provider this machine can reach.
 //             The session comes from the SSO login form, and API calls carry the

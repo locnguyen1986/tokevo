@@ -6,7 +6,7 @@ separate volumes/network and loopback ports. It never needs production credentia
 ```powershell
 ./ee/infra/docker/scripts/setup-customer-ux.ps1
 pnpm install --frozen-lockfile
-$uxCompose = @('--env-file','tokevo-services/.env','-p','tokevo-customer-ux','-f','ee/infra/docker/compose.yml','-f','ee/infra/docker/compose.preview.yml','-f','ee/infra/docker/compose.billing-dev.yml','-f','ee/infra/docker/compose.customer-ux.yml','--profile','api','--profile','web','--profile','admin')
+$uxCompose = @('--env-file','tokevo-services/.env','-p','tokevo-customer-ux','-f','ee/infra/docker/compose.yml','-f','ee/infra/docker/compose.dev.yml','--profile','api','--profile','web','--profile','admin')
 docker compose @uxCompose build
 docker compose @uxCompose up -d
 ```

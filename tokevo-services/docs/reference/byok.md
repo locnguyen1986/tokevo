@@ -308,7 +308,7 @@ The `byok` flag itself is set through `PATCH /v1/admin/organizations/:id/feature
 
 ## Local testing
 
-`compose.byok-dev.yml` adds `byokstub` (`tests/cmd/byokstub`), a fake Anthropic + OpenAI upstream,
+`compose.dev.yml` adds `byokstub` (`tests/cmd/byokstub`), a fake Anthropic + OpenAI upstream,
 and sets the two override variables above. See `tests/e2e/byok/README.md` for its keys:
 
 - `-test-good` keys succeed; `-test-revoked` answers 401, `-test-ratelimited` 429, `-test-5xx` 500.

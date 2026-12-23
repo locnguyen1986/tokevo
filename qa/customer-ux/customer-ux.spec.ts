@@ -4,7 +4,7 @@ import { test, expect, type Page, type APIRequestContext } from '@playwright/tes
 import { API_URL, BASE_URL, isLocalTarget, seedSpaSession, type SpaSession } from '../tests/fixtures';
 
 // Explicitly opt in: these identities and organizations belong to the disposable
-// compose.customer-ux stack. Never impersonate users on a deployed environment.
+// customer UX stack (qa/CUSTOMER_UX.md). Never impersonate users on a deployed environment.
 test.use({ trace: 'off', actionTimeout: 15000, navigationTimeout: 30000 });
 
 test.describe('Disposable customer journeys', () => {

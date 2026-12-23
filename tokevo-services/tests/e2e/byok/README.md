@@ -1,11 +1,11 @@
 # Bring your own key: end-to-end walk
 
-`walk.sh` tests organization provider keys end to end. It runs against `compose.byok-dev.yml`, which adds `byokstub`
+`walk.sh` tests organization provider keys end to end. It runs against `ee/infra/docker/compose.dev.yml`, which adds `byokstub`
 (`tests/cmd/byokstub`) as a fake Anthropic and OpenAI and points core's
 `TOKEVO_BYOK_ENDPOINT_OVERRIDES` at it. No real provider account is involved.
 
 ```bash
-make -C ee/infra/docker up-byok-dev
+make -C ee/infra/docker up-billing-dev TOKEVO_BILLING_MODE_DEV=DISABLED
 ```
 
 | Walk | What it proves | Run |

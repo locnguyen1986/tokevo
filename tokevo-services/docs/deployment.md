@@ -66,16 +66,13 @@ The short names below are Compose inputs. A service run on its own reads `TOKEVO
 
 ## Running one service natively
 
-To debug one service with a local debugger, layer in the dev-full override:
+To debug one service with a local debugger, start the development stack, which lets the API containers reach the host as `host.docker.internal`:
 
 ```bash
-docker compose \
-  -f ee/infra/docker/compose.yml \
-  -f ee/infra/docker/compose.dev-full.yml \
-  up -d
+make -C ee/infra/docker up-billing-dev
 ```
 
-This sets dev logging and build arguments and lets the API containers reach the host as `host.docker.internal`. Stop the container you want to replace and run it natively:
+Stop the container you want to replace and run it natively:
 
 ```bash
 docker compose -f ee/infra/docker/compose.yml stop tokevo-core

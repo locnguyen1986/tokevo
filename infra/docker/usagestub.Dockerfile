@@ -2,7 +2,7 @@
 # upstream (fixed token usage, one always-failing model) so a local stack can
 # run PRICED inference through the credit gate without a real provider key.
 # Built by the `demo` profile of compose.yml (Lite), and in the full version by
-# demo-upstream.yml and compose.billing-dev.yml; never published.
+# ee/infra/docker; never published.
 # Builder pinned by tag and multi-arch index digest to a supported, patched Go
 # release. Keep it equal to the `toolchain` line of the module go.mod files and
 # move both together.

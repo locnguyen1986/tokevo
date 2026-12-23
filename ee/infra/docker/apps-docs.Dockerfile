@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7-labs
-# Build context is the monorepo root (see ee/infra/docker/apps-docs.yml).
+# Build context is the monorepo root (see ee/infra/docker/compose.yml).
 # Serves the standalone Next.js + Fumadocs docs app at /docs.
 
 # ─── deps: resolve workspace dependencies with pnpm ────────────────────────────

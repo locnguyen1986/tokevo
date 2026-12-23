@@ -117,7 +117,7 @@ If you use S3 media storage or request archives, configure lifecycle rules or cr
 For a hybrid setup with infrastructure in Docker and a service running natively:
 
 ```bash
-make -C ee/infra/docker dev-full
+make -C ee/infra/docker up-billing-dev
 ```
 
-This starts the Docker stack with `host.docker.internal` routing so you can run a Go service locally with a debugger attached while Postgres, Redis, and the other services stay containerized.
+This starts the Docker stack with stand-ins for payments, providers and mail, and with `host.docker.internal` routing so you can run a Go service locally with a debugger attached while Postgres, Redis, and the other services stay containerized.

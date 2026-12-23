@@ -36,12 +36,8 @@ def main():
     with tempfile.TemporaryDirectory() as temp:
         env_file = pathlib.Path(temp) / "empty.env"
         env_file.write_text("")
-        for overlays in [[], ["compose.preview.yml", "compose.billing-dev.yml"],
-                         ["compose.dev-full.yml"],
-                         ["compose.preview.yml", "compose.billing-dev.yml", "compose.customer-ux.yml"],
-                         ["compose.preview.yml", "compose.keycloak.yml"],
-                         ["compose.mcp.local.json"], ["compose.isolated.local.yml"]]:
-            inputs["TOKEVO_GATEWAY_HTTP_PORT"] = "38080" if "compose.customer-ux.yml" in overlays else "18180"
+        for overlays in [[], ["compose.dev.yml"], ["compose.keycloak.yml"],
+                         ["compose.dev.yml", "compose.keycloak.yml"]]:
             inputs["GATEWAY_HTTP_PORT"] = inputs["TOKEVO_GATEWAY_HTTP_PORT"]
             command = ["docker", "compose", "--env-file", str(env_file), "-f", "compose.yml"]
             for overlay in overlays:
@@ -74,7 +70,7 @@ def main():
                 raise SystemExit("Canonical gateway port did not reach port bindings")
             if inputs["TOKEVO_GATEWAY_HTTP_PORT"] not in json.dumps(gateway["healthcheck"]):
                 raise SystemExit("Canonical gateway port did not reach healthcheck")
-    print("All seven Compose combinations: scoped keys, startup validation and loopback-only backing services passed")
+    print("All Compose combinations: scoped keys, startup validation and loopback-only backing services passed")
 
 
 if __name__ == "__main__":

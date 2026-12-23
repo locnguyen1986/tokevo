@@ -7,7 +7,7 @@
 // so it can run repeatedly against the same wallet.
 //
 // Requirements (skipped otherwise, loudly):
-//   - a running stack with compose.billing-dev.yml (billing has a test-band key
+//   - a running stack with compose.dev.yml (billing has a test-band key
 //     pointed at fakestripe); TEST_GATEWAY_URL (default http://localhost:8080)
 //   - a session credential: TEST_ACCESS_TOKEN, or preview auth (the shared
 //     testclient falls back to POST /auth/preview-login when no token is set)
@@ -107,14 +107,14 @@ func fakeStripeURL() string {
 
 // skipUnlessDepositSurface skips when the deposit routes are not mounted. They
 // are registered only when billing holds a Stripe key (presence gates
-// mounting), so a 404 here means "plain stack, no compose.billing-dev.yml" and
+// mounting), so a 404 here means "plain stack, no compose.dev.yml" and
 // not a bug.
 func skipUnlessDepositSurface(t *testing.T) {
 	t.Helper()
 	testclient.SkipIfNoAuth(t)
 	resp, body := testclient.Get(t, "/v1/billing/deposits?limit=1")
 	if resp.StatusCode == http.StatusNotFound {
-		t.Skip("deposit surface not mounted (no TOKEVO_BILLING_STRIPE_SECRET_KEY) — run the stack with compose.billing-dev.yml")
+		t.Skip("deposit surface not mounted (no TOKEVO_BILLING_STRIPE_SECRET_KEY) — run the stack with compose.dev.yml")
 	}
 	testclient.RequireStatus(t, resp, http.StatusOK, body)
 	if _, err := testclient.HTTPClient.Get(fakeStripeURL() + "/healthz"); err != nil {

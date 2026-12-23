@@ -8,7 +8,7 @@
 // Assumes the billing dev stack is up: web on :3001 built with
 //   TOKEVO_STRIPE_ADAPTER=stub TOKEVO_FAKESTRIPE_URL=http://localhost:12111
 //   TOKEVO_CHECKOUT_ORIGINS=stripe=http://localhost:12111,airwallex=http://localhost:12112 TOKEVO_API_BASE_URL=http://localhost:8080/
-// gateway on :8080 and fakestripe on :12111 (see ee/infra/docker/compose.billing-dev.yml).
+// gateway on :8080 and fakestripe on :12111 (see ee/infra/docker/compose.dev.yml).
 // Override with E2E_WEB_URL / E2E_GATEWAY_URL / E2E_FAKESTRIPE_URL.
 //
 // Each spec writes screenshots and a record of console/network errors under

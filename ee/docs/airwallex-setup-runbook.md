@@ -148,7 +148,7 @@ and the implementation fails closed on each; do not work around them with config
 
 ## 6. The local dev stack (no Airwallex account)
 
-`ee/infra/docker/compose.billing-dev.yml` runs `fakeairwallex` beside
+`ee/infra/docker/compose.dev.yml` runs `fakeairwallex` beside
 `fakestripe` with a dev-only credential on the `demo` environment:
 
 ```

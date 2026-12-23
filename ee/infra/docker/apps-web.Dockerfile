@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7-labs
-# Build context is the monorepo root (see ee/infra/docker/apps-web.yml).
+# Build context is the monorepo root (see ee/infra/docker/compose.yml).
 
 # Compose/dev proxy to the standalone docs server. Staging bundles the same
 # static export as production; BuildKit skips the unused docs stage.

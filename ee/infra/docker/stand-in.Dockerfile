@@ -1,15 +1,15 @@
-# Dev-only image for ee/devtools/fakestripe — the Stripe stand-in a local stack
-# points its TEST-BAND billing service at. Never published to a registry and
-# never referenced by a deployment compose file; compose.billing-dev.yml is its
-# only consumer.
+# Dev-only image for one stand-in program of compose.dev.yml. Never published.
+# SOURCE is the Go module's folder, PACKAGE the program inside it.
 # Builder pinned by tag and multi-arch index digest to a supported, patched Go
 # release. Keep it equal to the `toolchain` line of the module go.mod files and
 # move both together.
 FROM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS builder
+ARG SOURCE
+ARG PACKAGE=.
 ENV GOWORK=off
 WORKDIR /src
-COPY ee/devtools/fakestripe ./fakestripe
-RUN cd fakestripe && CGO_ENABLED=0 GOOS=linux go build -o /out/fakestripe .
+COPY ${SOURCE} ./
+RUN CGO_ENABLED=0 GOOS=linux go build -o /out/stand-in ${PACKAGE}
 
 FROM debian:bookworm-slim
 RUN apt-get update && \
@@ -17,6 +17,6 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 RUN useradd --system --home /app --no-create-home --uid 10001 appuser
 WORKDIR /app
-COPY --from=builder /out/fakestripe /app/fakestripe
+COPY --from=builder /out/stand-in /app/stand-in
 USER appuser
-ENTRYPOINT ["/app/fakestripe"]
+ENTRYPOINT ["/app/stand-in"]

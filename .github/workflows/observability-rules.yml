@@ -3,13 +3,11 @@ name: Observability rules
 on:
   pull_request:
     paths:
-      - ee/infra/docker/observability.yml
       - ee/infra/docker/observability/**
       - .github/workflows/observability-rules.yml
   push:
     branches: [main]
     paths:
-      - ee/infra/docker/observability.yml
       - ee/infra/docker/observability/**
       - .github/workflows/observability-rules.yml
 

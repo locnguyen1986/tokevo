@@ -262,7 +262,7 @@ callback in practice; the fallback is added when Q3 is answered.
 | `TOKEVO_BILLING_STRIPE_PUBLISHABLE_KEY` | *(empty)* | `pk_test_`/`pk_live_`, the credential Stripe.js needs in the browser. Band-checked against `TOKEVO_BILLING_DEPLOYMENT_BAND` at boot like the secret key. **Empty is allowed**: `GET /v1/billing/config` reports `""` and an `elements` purchase is refused `503 card_entry_unavailable` rather than minting an intent nobody can confirm; `checkout` mode is unaffected. |
 | `TOKEVO_BILLING_CARD_ENTRY` | `elements` | The **default** card-entry surface: `elements` (in-page form, PaymentIntent-anchored deposit) or `checkout` (hosted session). A purchase may name either in its `mode`. Published on `GET /v1/billing/config`. An unknown value is a boot failure. |
 | `TOKEVO_BILLING_RECEIPT_MODE` | `both` | Which receipt links a deposit publishes: `stripe` (`receipt_url`, the charge's own), `tokevo` (`tokevo_receipt_url` → `GET /v1/billing/deposits/{id}/receipt`, SUCCEEDED only) or `both`. |
-| `TOKEVO_BILLING_STRIPE_BASE_URL` | *(empty = api.stripe.com)* | Redirects the Stripe client — to `ee/devtools/fakestripe` on a dev stack, or an httptest server. **Refused at construction on the `live` band**: a live key talking to something that is not Stripe has one meaning and no legitimate use, so setting it in production is a boot failure rather than a silent redirection. `compose.billing-dev.yml` is the only place that sets it. |
+| `TOKEVO_BILLING_STRIPE_BASE_URL` | *(empty = api.stripe.com)* | Redirects the Stripe client — to `ee/devtools/fakestripe` on a dev stack, or an httptest server. **Refused at construction on the `live` band**: a live key talking to something that is not Stripe has one meaning and no legitimate use, so setting it in production is a boot failure rather than a silent redirection. `compose.dev.yml` is the only place that sets it. |
 | `TOKEVO_BILLING_AIRWALLEX_CLIENT_ID` + `TOKEVO_BILLING_AIRWALLEX_API_KEY` | *(empty)* | Registers the Airwallex adapter. Configured **together or not at all**. One login at boot: a rejected credential **refuses boot**; an unreachable Airwallex registers the adapter as *unavailable* (purchases on it answer `503`, the rest of billing is unaffected) and retries in the background (MP-12). |
 | `TOKEVO_BILLING_AIRWALLEX_ENV` | *(none — required with a credential)* | `demo` or `prod`. Airwallex has no `livemode`, so this declares the band and is checked against `TOKEVO_BILLING_DEPLOYMENT_BAND` at boot: `prod` ⇔ `live`, otherwise boot is refused (MP-8). Every intent and consent we create carries `tokevo_livemode` in its metadata and every event is checked against it before storage. Published as `providers.airwallex.env` — the only thing the drop-in needs. |
 | `TOKEVO_BILLING_AIRWALLEX_WEBHOOK_SECRET` | *(empty)* | HMAC secret. Presence gates mounting `POST /v1/billing/webhooks/airwallex` (signature over `x-timestamp` ‖ body, 5-minute tolerance). |
@@ -350,7 +350,7 @@ pass is defence in depth behind the webhook, not a guarantee.
 
 ### 2.9a The local dev stack (no Stripe or Airwallex account)
 
-`ee/infra/docker/compose.billing-dev.yml` layers on the preview stack: it
+`ee/infra/docker/compose.dev.yml` runs local stand-ins for every outside service. It
 starts `fakestripe` (the Stripe stand-in, with a browser-facing `/pay/<session>`
 page) **and** `fakeairwallex` (the Airwallex stand-in, `/pay/<intent>`), gives
 billing a syntactically valid `sk_test_` key and the `test` band plus a

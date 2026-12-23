@@ -38,7 +38,7 @@
 #   psql -c 'DROP SCHEMA tokevo_billing CASCADE' && docker restart <billing>
 set -uo pipefail
 # Every endpoint and credential comes from the environment, with the defaults
-# compose.billing-dev.yml publishes. The internal token has NO default: the
+# compose.dev.yml publishes. The internal token has NO default: the
 # fixed 35-character value this script once carried was removed from compose
 # because a committed token that authenticates is a credential. Read it from
 # the checkout's .env (where `make setup` put it) when the caller did not.
