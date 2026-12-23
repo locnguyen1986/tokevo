@@ -1,4 +1,4 @@
-// Package billingoutboxrepo implements the A0 BS-16 lifecycle-outbox ports for
+// Package billingoutboxrepo implements the lifecycle-outbox ports for
 // PostgreSQL.
 //
 // Append and Next both join the caller's ambient transaction (via
@@ -18,6 +18,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"tokevo/contract/dbutil"
 	"tokevo/contract/utils/platformerrors"
 	"tokevo/core/internal/domain/billingoutbox"
 	"tokevo/core/internal/infra/database/dbschema"
@@ -262,8 +263,9 @@ func (r *PostgresRepository) WithDispatchLock(ctx context.Context, fn func(ctx c
 const maxLastErrorBytes = 2000
 
 func truncate(s string) string {
-	if len(s) <= maxLastErrorBytes {
-		return s
+	cut := dbutil.TruncateText(s, maxLastErrorBytes)
+	if len(s) > maxLastErrorBytes {
+		cut += " …(truncated)"
 	}
-	return s[:maxLastErrorBytes] + " …(truncated)"
+	return cut
 }

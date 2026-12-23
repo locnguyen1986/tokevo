@@ -74,7 +74,10 @@ type GitHubRepository interface {
 	GitHubMappings(context.Context, int64) ([]GitHubMapping, error)
 	GitHubEvidence(context.Context, int64) ([]GitHubEvidence, error)
 	NoticeGitHub(context.Context, GitHubNotice) error
-	GitHubJobs(context.Context) ([]GitHubJob, error)
+	// GitHubJobs takes the due refreshes of the approved installations
+	// (installation id to organization id). Work of any other installation
+	// stays queued and takes no slot.
+	GitHubJobs(ctx context.Context, approved map[int64]int64) ([]GitHubJob, error)
 	GitHubMapping(context.Context, int64) (GitHubMapping, error)
 	SaveGitHub(context.Context, GitHubJob, GitHubSnapshot, time.Time) (GitHubCheck, error)
 	FinishGitHub(context.Context, GitHubJob, int64, error) error
@@ -221,7 +224,7 @@ func GitHubAcceptance(p GitHubSnapshot, reverted bool, now time.Time) string {
 	return "pending"
 }
 func (s *GitHubService) Reconcile(ctx context.Context) error {
-	jobs, err := s.repo.GitHubJobs(ctx)
+	jobs, err := s.repo.GitHubJobs(ctx, s.approved)
 	if err != nil {
 		return err
 	}

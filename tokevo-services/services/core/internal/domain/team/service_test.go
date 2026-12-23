@@ -168,6 +168,10 @@ func (f *failingRosterStore) UpsertTeamMember(ctx context.Context, m *Member) er
 
 // --- hierarchy -------------------------------------------------------
 
+func (f *fakeStore) WithTreeLock(_ context.Context, _ uint, fn func(Store) error) error {
+	return fn(f)
+}
+
 func (f *fakeStore) SetTeamParent(_ context.Context, teamID uint, parentID *uint, ancestorsByTeam map[uint][]uint) error {
 	t, ok := f.teams[teamID]
 	if !ok {

@@ -305,13 +305,14 @@ func (r *PostgresRepository) ListForRekey(ctx context.Context, currentKeyID stri
 }
 
 // UpdateCiphertext implements claudepool.Repository.
-func (r *PostgresRepository) UpdateCiphertext(ctx context.Context, id int64, ciphertext, keyID string) error {
-	err := r.db.WithContext(ctx).Model(&credentialRow{}).Where("id = ?", id).
-		Updates(map[string]any{"ciphertext": ciphertext, "key_id": keyID, "updated_at": gorm.Expr("NOW()")}).Error
-	if err != nil {
-		return platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err, "failed to rekey claude pool credential", "6d3c2e1f-051a-4b2c-8a3d-b2e3f405162d")
+func (r *PostgresRepository) UpdateCiphertext(ctx context.Context, previous claudepool.Credential, ciphertext, keyID string) (bool, error) {
+	res := r.db.WithContext(ctx).Model(&credentialRow{}).
+		Where("id = ? AND ciphertext = ? AND key_id = ?", previous.ID, previous.Ciphertext, previous.KeyID).
+		Updates(map[string]any{"ciphertext": ciphertext, "key_id": keyID, "updated_at": gorm.Expr("NOW()")})
+	if err := res.Error; err != nil {
+		return false, platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err, "failed to rekey claude pool credential", "6d3c2e1f-051a-4b2c-8a3d-b2e3f405162d")
 	}
-	return nil
+	return res.RowsAffected > 0, nil
 }
 
 // PooledUsageSince implements claudepool.Repository against token_usage.

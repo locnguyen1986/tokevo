@@ -292,9 +292,9 @@ type Repository interface {
 	// ListForRekey is up to limit stored keys sealed under a key id other than
 	// current but one this server can still open.
 	ListForRekey(ctx context.Context, current string, decryptable []string, limit int) ([]Credential, error)
-	// UpdateCiphertext re-seals a key's secret, unless it is no longer the one
-	// sealed as from: it was rotated meanwhile.
-	UpdateCiphertext(ctx context.Context, id int64, from, ciphertext, keyID string) error
+	// UpdateCiphertext re-seals the secret of a key read as previous. It answers
+	// false and changes nothing when the stored secret is no longer that one.
+	UpdateCiphertext(ctx context.Context, previous Credential, ciphertext, keyID string) (bool, error)
 	// ActiveCredentialsAfter is up to limit active keys, across organizations,
 	// with an id above afterID, by id.
 	ActiveCredentialsAfter(ctx context.Context, afterID int64, limit int) ([]Credential, error)
@@ -319,7 +319,9 @@ type Repository interface {
 	RouteCandidates(ctx context.Context, orgID uint, modelPublicID string) ([]RouteCandidate, error)
 	OrgModels(ctx context.Context, orgID uint) ([]RouteCandidate, error)
 
-	MarkInvalid(ctx context.Context, credentialID int64, code, reason string) (bool, error)
+	// MarkInvalid disables an active key whose stored secret is still
+	// ciphertext, the one the provider refused.
+	MarkInvalid(ctx context.Context, credentialID int64, ciphertext, code, reason string) (bool, error)
 	RecordError(ctx context.Context, credentialID int64, code string) error
 	TouchUsed(ctx context.Context, credentialID int64, at time.Time) error
 

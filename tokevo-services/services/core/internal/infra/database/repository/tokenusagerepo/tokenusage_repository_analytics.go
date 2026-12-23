@@ -401,12 +401,6 @@ func (r *TokenUsageGormRepository) GetAnalyticsBreakdown(ctx context.Context, q 
 	if !ok {
 		return nil, 0, fmt.Errorf("unsupported breakdown dimension %q", by)
 	}
-	if limit <= 0 {
-		limit = 50
-	}
-	if offset < 0 {
-		offset = 0
-	}
 	src := sourceForWindow(q.Scope, q.StartDate, q.EndDate)
 	scopeClause, scopeArgs := rollupScopeSQL(q.Scope, "r")
 	timeClause, timeArgs := timeBounds(src, "r", q.StartDate, q.EndDate)
@@ -460,9 +454,6 @@ func (r *TokenUsageGormRepository) GetAnalyticsGroupedSeries(ctx context.Context
 	groupCol, keyExpr, _, _, ok := breakdownColumn(by)
 	if !ok {
 		return nil, fmt.Errorf("unsupported breakdown dimension %q", by)
-	}
-	if top <= 0 {
-		top = 5
 	}
 	src := sourceForSeries(q.Scope, g, q.StartDate, q.EndDate)
 	scopeClause, scopeArgs := rollupScopeSQL(q.Scope, "r")

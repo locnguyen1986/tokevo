@@ -25,6 +25,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"tokevo/contract/dbutil"
 	"tokevo/contract/utils/platformerrors"
 	"tokevo/core/internal/domain/billingcharge"
 	"tokevo/core/internal/infra/database/dbschema"
@@ -56,10 +57,7 @@ func (r *PostgresRepository) conn(ctx context.Context) *gorm.DB {
 const maxLastErrorBytes = 2000
 
 func truncate(s string) string {
-	if len(s) <= maxLastErrorBytes {
-		return s
-	}
-	return s[:maxLastErrorBytes]
+	return dbutil.TruncateText(s, maxLastErrorBytes)
 }
 
 // Append writes one envelope in the caller's ambient transaction.

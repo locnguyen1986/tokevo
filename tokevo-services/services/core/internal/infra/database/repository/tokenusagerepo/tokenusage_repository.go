@@ -52,10 +52,7 @@ func (r *TokenUsageGormRepository) Create(ctx context.Context, usage *tokenusage
 // survive: a row this execution already has.
 //
 // See tokenusage.Repository for why that case exists at all (the C1-to-C2 upgrade
-// path) and why the UPDATE touches only the cost. The inference target carries the
-// index's own WHERE clause because uq_token_usage_execution_id is PARTIAL — Postgres
-// will not infer a partial unique index without it, and omitting it produces a
-// "no unique or exclusion constraint matching" error rather than an adoption.
+// path) and why the UPDATE touches only the cost and the seal.
 func (r *TokenUsageGormRepository) CreateForSettlement(ctx context.Context, usage *tokenusage.TokenUsage) error {
 	if usage == nil {
 		return nil
@@ -844,7 +841,6 @@ func (r *TokenUsageGormRepository) GetLeaderboard(ctx context.Context, filter to
 			SELECT COUNT(DISTINCT tu.user_id)
 			FROM token_usage tu
 			JOIN users u ON CAST(tu.user_id AS BIGINT) = u.id
-			LEFT JOIN invite_requests ir ON LOWER(u.email) = LOWER(ir.email)
 			WHERE tu.created_at >= ? AND tu.created_at < ?
 		` + internalFilter + providerFilter
 		countArgs := append([]interface{}{filter.StartDate, filter.EndDate}, internalArgs...)
@@ -916,7 +912,6 @@ func (r *TokenUsageGormRepository) GetLeaderboard(ctx context.Context, filter to
 					ROW_NUMBER() OVER (ORDER BY ` + sortExpression + ` DESC) as row_num
 				FROM token_usage tu
 				JOIN users u ON CAST(tu.user_id AS BIGINT) = u.id
-				LEFT JOIN invite_requests ir ON LOWER(u.email) = LOWER(ir.email)
 				WHERE tu.created_at >= ? AND tu.created_at < ?
 		` + internalFilter + providerFilter + `
 				GROUP BY tu.user_id
@@ -1050,7 +1045,6 @@ func (r *TokenUsageGormRepository) GetPlatformStats(ctx context.Context, startDa
 					COUNT(*) as user_requests
 				FROM token_usage tu
 				JOIN users u ON CAST(tu.user_id AS BIGINT) = u.id
-				LEFT JOIN invite_requests ir ON LOWER(u.email) = LOWER(ir.email)
 				WHERE tu.created_at >= ? AND tu.created_at < ?
 				` + internalFilter + `
 				GROUP BY tu.user_id
@@ -1164,7 +1158,6 @@ func (r *TokenUsageGormRepository) GetUserEnhancedDetails(ctx context.Context, u
 					ROW_NUMBER() OVER (ORDER BY SUM(tu.total_tokens) DESC) as rank
 				FROM token_usage tu
 				JOIN users u ON CAST(tu.user_id AS BIGINT) = u.id
-				LEFT JOIN invite_requests ir ON LOWER(u.email) = LOWER(ir.email)
 				WHERE tu.created_at >= ? AND tu.created_at < ?
 				` + internalFilter + `
 				GROUP BY tu.user_id

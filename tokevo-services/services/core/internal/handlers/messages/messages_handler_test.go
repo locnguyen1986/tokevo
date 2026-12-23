@@ -239,7 +239,9 @@ func (f *poolRepo) RecordUse(_ context.Context, id int64, _ claudepool.Observati
 func (f *poolRepo) ListForRekey(context.Context, string, []string, int) ([]claudepool.Credential, error) {
 	return nil, nil
 }
-func (f *poolRepo) UpdateCiphertext(context.Context, int64, string, string) error { return nil }
+func (f *poolRepo) UpdateCiphertext(context.Context, claudepool.Credential, string, string) (bool, error) {
+	return true, nil
+}
 func (f *poolRepo) PooledUsageSince(context.Context, uint, time.Time) (claudepool.UsageSummary, map[int64]claudepool.UsageSummary, error) {
 	return claudepool.UsageSummary{CostUSD: "0"}, nil, nil
 }

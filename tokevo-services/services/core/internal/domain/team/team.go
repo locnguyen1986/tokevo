@@ -215,6 +215,10 @@ type Store interface {
 	// contains the moved team itself and each of its descendants, so a
 	// subtree can never be left half-moved.
 	SetTeamParent(ctx context.Context, teamID uint, parentID *uint, ancestorsByTeam map[uint][]uint) error
+	// WithTreeLock runs fn in one transaction that holds the organization's
+	// team-tree lock, so what fn reads of the tree is still true when it
+	// writes. fn uses the store it is given, not the outer one.
+	WithTreeLock(ctx context.Context, organizationID uint, fn func(Store) error) error
 	// SetTeamKind relabels a team.
 	SetTeamKind(ctx context.Context, teamID, kindID uint) error
 	// CountDistinctMembers counts the DISTINCT live users on any of the teams,

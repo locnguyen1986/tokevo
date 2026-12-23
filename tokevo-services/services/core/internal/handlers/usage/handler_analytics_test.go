@@ -652,6 +652,10 @@ func TestMeOrganizationFilterCannotWidenCaller(t *testing.T) {
 
 // Hierarchy — the analytics tests do not exercise structure;
 // the stubs keep fakeTeamStore a team.Store.
+func (f *fakeTeamStore) WithTreeLock(_ context.Context, _ uint, fn func(team.Store) error) error {
+	return fn(f)
+}
+
 func (f *fakeTeamStore) SetTeamParent(context.Context, uint, *uint, map[uint][]uint) error {
 	return nil
 }

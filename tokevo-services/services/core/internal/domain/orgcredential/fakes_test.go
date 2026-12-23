@@ -256,11 +256,11 @@ func (r *memRepo) OrgModels(_ context.Context, orgID uint) ([]RouteCandidate, er
 	return r.candidates(orgID, "", false), nil
 }
 
-func (r *memRepo) MarkInvalid(_ context.Context, id int64, code, reason string) (bool, error) {
+func (r *memRepo) MarkInvalid(_ context.Context, id int64, ciphertext, code, reason string) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	c, ok := r.creds[id]
-	if !ok || c.Status != StatusActive {
+	if !ok || c.Status != StatusActive || c.Ciphertext != ciphertext {
 		return false, nil
 	}
 	c.Status, c.InvalidReason, c.LastErrorCode = StatusInvalid, &reason, &code
@@ -478,14 +478,16 @@ func (r *memRepo) ListForRekey(_ context.Context, current string, decryptable []
 	return out, nil
 }
 
-func (r *memRepo) UpdateCiphertext(_ context.Context, id int64, from, ciphertext, keyID string) error {
+func (r *memRepo) UpdateCiphertext(_ context.Context, previous Credential, ciphertext, keyID string) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if c, ok := r.creds[id]; ok && c.Ciphertext == from {
-		c.Ciphertext, c.KeyID = ciphertext, keyID
-		c.UpdatedAt = c.UpdatedAt.Add(time.Nanosecond)
+	c, ok := r.creds[previous.ID]
+	if !ok || c.Ciphertext != previous.Ciphertext || c.KeyID != previous.KeyID {
+		return false, nil
 	}
-	return nil
+	c.Ciphertext, c.KeyID = ciphertext, keyID
+	c.UpdatedAt = c.UpdatedAt.Add(time.Nanosecond)
+	return true, nil
 }
 
 func (r *memRepo) ActiveCredentialsAfter(_ context.Context, afterID int64, limit int) ([]Credential, error) {

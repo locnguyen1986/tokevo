@@ -23,6 +23,7 @@ import (
 	"gorm.io/gorm"
 
 	"tokevo/core/internal/domain/persondirectory"
+	"tokevo/core/internal/infra/logger"
 )
 
 type Repository struct {
@@ -46,10 +47,9 @@ const recentWindow = 7 * 24 * time.Hour
 // RecordLogin appends a session start unless an equivalent one landed inside
 // window.
 //
-// The de-duplication is a conditional INSERT rather than a read-then-write:
-// two tabs bootstrapping at the same instant would both see "no recent row"
-// and both insert. `WHERE NOT EXISTS` inside the INSERT makes the check and
-// the write one statement, so the loser writes nothing.
+// The de-duplication is a conditional INSERT, one round trip. It is best effort:
+// two statements that run at the same instant do not see each other's row, and
+// both insert.
 func (r *Repository) RecordLogin(ctx context.Context, ev persondirectory.LoginEvent, window time.Duration) (bool, error) {
 	if r == nil || r.db == nil || ev.UserID == 0 {
 		return false, nil
@@ -69,8 +69,6 @@ SELECT ?, ?, ?, ?, ?, ?, ?, ?`
 		ev.ClientName, ev.IPHash, ev.UserAgent, ev.ActorUserID,
 	}
 	if window > 0 {
-		// One statement, not read-then-write: two tabs bootstrapping at the
-		// same instant would both see "no recent row" and both insert.
 		insert += `
 WHERE NOT EXISTS (
     SELECT 1 FROM login_events e
@@ -876,6 +874,9 @@ WHERE user_id = ? AND created_at >= ? AND created_at <= ? AND status < 400
 GROUP BY 1
 ORDER BY 1 DESC
 LIMIT ?`, uid, from, w.End, limit).Scan(&hours).Error; err != nil {
+		// The failures already read are still worth showing.
+		log := logger.GetLogger()
+		log.Warn().Err(err).Uint("user_id", userID).Msg("person timeline: hourly request activity could not be read; showing failed requests only")
 		return out, nil
 	}
 	for _, h := range hours {

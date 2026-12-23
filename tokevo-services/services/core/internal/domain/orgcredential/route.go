@@ -57,6 +57,7 @@ type Route struct {
 	MayFallBack bool
 
 	secret      string
+	ciphertext  string // the stored form of secret
 	fingerprint string
 	headers     map[string]string
 }
@@ -343,6 +344,7 @@ func (s *Service) Route(ctx context.Context, req RouteRequest) (route *Route, er
 			ModelPublicID:      req.Model,
 			Fallback:           st.AllowFallback && st.Precedence != PrecedenceOrgOnly && !c.Pinned,
 			secret:             secret,
+			ciphertext:         c.Ciphertext,
 			fingerprint:        c.AccountFingerprint,
 			headers:            c.UpstreamHeaders,
 		}
@@ -480,7 +482,7 @@ func (s *Service) Observe(ctx context.Context, r *Route, status int, errorBody s
 	case status >= 200 && status < 300:
 		s.touch(ctx, r.CredentialID)
 	case status == http.StatusUnauthorized:
-		c := &Credential{ID: r.CredentialID, PublicID: r.CredentialPublicID, OrganizationID: r.OrganizationID}
+		c := &Credential{ID: r.CredentialID, PublicID: r.CredentialPublicID, OrganizationID: r.OrganizationID, Ciphertext: r.ciphertext}
 		s.autoDisable(ctx, c, "401 "+upstreamErrorType(errorBody, "authentication_error"),
 			fmt.Sprintf("%s answered 401 %s on %s", providerName(r.Kind), upstreamErrorType(errorBody, "authentication_error"), r.UpstreamModel))
 	case status == http.StatusForbidden:
@@ -568,8 +570,10 @@ func (s *Service) touch(ctx context.Context, id int64) {
 	}
 }
 
+// autoDisable disables c unless its secret was replaced after c was read: the
+// provider refused the old secret, not the new one.
 func (s *Service) autoDisable(ctx context.Context, c *Credential, code, reason string) {
-	changed, err := s.repo.MarkInvalid(ctx, c.ID, code, reason)
+	changed, err := s.repo.MarkInvalid(ctx, c.ID, c.Ciphertext, code, reason)
 	if err != nil {
 		log.Warn().Err(err).Msg("[byok] could not disable an org credential")
 		return
@@ -648,7 +652,7 @@ func (s *Service) RouteForResponse(ctx context.Context, orgID uint, credentialID
 			return nil, ErrNoServableKey
 		}
 		return &Route{CredentialID: c.ID, CredentialPublicID: c.PublicID, Alias: c.Alias, Kind: c.Kind,
-			OrganizationID: c.OrganizationID, Endpoint: ep, secret: secret, fingerprint: c.AccountFingerprint,
+			OrganizationID: c.OrganizationID, Endpoint: ep, secret: secret, ciphertext: c.Ciphertext, fingerprint: c.AccountFingerprint,
 			headers: c.UpstreamHeaders}, nil
 	}
 	return nil, nil

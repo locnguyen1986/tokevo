@@ -93,10 +93,19 @@ func TestRepositoryRoundTripsPostgres(t *testing.T) {
 	if none, _ := repo.RouteCandidates(ctx, orgID, "anthropic/claude-fable-5"); len(none) != 0 {
 		t.Fatal("a disabled mapping must not route")
 	}
-	if changed, err := repo.MarkInvalid(ctx, c.ID, "401 authentication_error", "rejected"); !changed || err != nil {
+	// A write computed from a secret that has since been replaced changes nothing.
+	old := *c
+	old.Ciphertext = "sealed-before-the-rotation"
+	if changed, err := repo.UpdateCiphertext(ctx, old, "resealed", "v9"); changed || err != nil {
+		t.Fatalf("re-sealing a replaced secret: %v %v", changed, err)
+	}
+	if changed, err := repo.MarkInvalid(ctx, c.ID, old.Ciphertext, "401 authentication_error", "rejected"); changed || err != nil {
+		t.Fatalf("a refusal of a replaced secret: %v %v", changed, err)
+	}
+	if changed, err := repo.MarkInvalid(ctx, c.ID, c.Ciphertext, "401 authentication_error", "rejected"); !changed || err != nil {
 		t.Fatalf("mark invalid: %v %v", changed, err)
 	}
-	if changed, _ := repo.MarkInvalid(ctx, c.ID, "401", "again"); changed {
+	if changed, _ := repo.MarkInvalid(ctx, c.ID, c.Ciphertext, "401", "again"); changed {
 		t.Fatal("marking an invalid key again is not a change")
 	}
 	// An invalid key is still a candidate, with its status: the domain decides

@@ -99,9 +99,11 @@ func (l *LocalStorage) Upload(ctx context.Context, key string, body io.Reader, s
 	if err != nil {
 		return fmt.Errorf("failed to create file: %w", err)
 	}
-	defer file.Close()
-
 	written, err := io.Copy(file, body)
+	// A write can fail as late as close (quota, network mounts).
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
 	if err != nil {
 		return fmt.Errorf("failed to write file: %w", err)
 	}

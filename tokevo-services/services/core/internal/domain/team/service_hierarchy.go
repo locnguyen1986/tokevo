@@ -122,6 +122,22 @@ func (s *Service) CreateTeamWithStructure(ctx context.Context, organizationID, o
 // untouched: every key and usage row still names the same team id; only what
 // the team's usage rolls into changes, from the next read on.
 func (s *Service) MoveTeam(ctx context.Context, organizationID, teamID uint, newParent *uint) (*Team, error) {
+	var moved *Team
+	err := s.store.WithTreeLock(ctx, organizationID, func(store Store) error {
+		locked := *s
+		locked.store = store
+		var err error
+		moved, err = locked.moveTeam(ctx, organizationID, teamID, newParent)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return moved, nil
+}
+
+// moveTeam is MoveTeam under the tree lock.
+func (s *Service) moveTeam(ctx context.Context, organizationID, teamID uint, newParent *uint) (*Team, error) {
 	t, err := s.GetTeam(ctx, organizationID, teamID)
 	if err != nil {
 		return nil, err

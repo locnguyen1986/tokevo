@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm/clause"
 
+	"tokevo/contract/dbutil"
 	"tokevo/contract/utils/platformerrors"
 	"tokevo/core/internal/domain/billingroute"
 	"tokevo/core/internal/domain/billingsettle"
@@ -68,10 +69,8 @@ func (r *PostgresRepository) Enqueue(ctx context.Context, items []billingsettle.
 
 // ClaimPending returns due, undischarged work, oldest first.
 //
-// It is a READ rather than a claim: the drain runs in the finalizer's own loop, and a
-// duplicate trip is the same breaker state — Breaker.Trip is idempotent on the triple
-// — so two workers racing costs a wasted write and nothing else. A claim would be
-// machinery for a hazard that does not exist here.
+// It is a READ rather than a claim: two workers may see the same row, and Discharge
+// decides which of them records the trip.
 func (r *PostgresRepository) ClaimPending(ctx context.Context, now time.Time, limit int) (
 	[]billingsettle.PendingTrip, error) {
 	if limit <= 0 {
@@ -107,22 +106,38 @@ func (r *PostgresRepository) ClaimPending(ctx context.Context, now time.Time, li
 	return out, nil
 }
 
-// Complete marks one trip discharged.
-func (r *PostgresRepository) Complete(ctx context.Context, executionID uuid.UUID,
-	childSeq int, at time.Time) error {
-	err := r.conn(ctx).
-		Model(&dbschema.BillingBreakerWork{}).
-		Where("execution_id = ? AND child_seq = ? AND completed_at IS NULL", executionID, childSeq).
-		Updates(map[string]any{"completed_at": at, "last_error": ""}).Error
+// Discharge closes one row and runs trip in the same transaction. Closing it first
+// takes the row lock, so a second worker waits and then finds nothing to do, and a
+// failed trip leaves the row owed.
+func (r *PostgresRepository) Discharge(ctx context.Context, executionID uuid.UUID,
+	childSeq int, at time.Time, trip func(context.Context) error) (bool, error) {
+	discharged := false
+	err := r.db.WithinTransaction(ctx, func(txCtx context.Context) error {
+		res := r.conn(txCtx).
+			Model(&dbschema.BillingBreakerWork{}).
+			Where("execution_id = ? AND child_seq = ? AND completed_at IS NULL", executionID, childSeq).
+			Updates(map[string]any{"completed_at": at, "last_error": ""})
+		if res.Error != nil {
+			return platformerrors.NewError(txCtx,
+				platformerrors.LayerRepository,
+				platformerrors.ErrorTypeInternal,
+				"failed to close breaker work",
+				res.Error,
+				"4d90c7f2-8e13-4b56-a72d-1f603b8e5c94")
+		}
+		if res.RowsAffected == 0 {
+			return nil
+		}
+		if err := trip(txCtx); err != nil {
+			return err
+		}
+		discharged = true
+		return nil
+	})
 	if err != nil {
-		return platformerrors.NewError(ctx,
-			platformerrors.LayerRepository,
-			platformerrors.ErrorTypeInternal,
-			"failed to close breaker work",
-			err,
-			"4d90c7f2-8e13-4b56-a72d-1f603b8e5c94")
+		return false, err
 	}
-	return nil
+	return discharged, nil
 }
 
 // Defer records a failure and backs the row off.
@@ -175,10 +190,7 @@ func (r *PostgresRepository) PendingCount(ctx context.Context) (int64, error) {
 const maxWorkReason = 1024
 
 func truncateReason(s string) string {
-	if len(s) <= maxWorkReason {
-		return s
-	}
-	return s[:maxWorkReason]
+	return dbutil.TruncateText(s, maxWorkReason)
 }
 
 // gormExprIncrement is `attempts + 1` as an expression, so two drains racing cannot

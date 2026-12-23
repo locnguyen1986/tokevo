@@ -1096,3 +1096,24 @@ func TestBulkDiscountRefusesAnImpossibleDiscount(t *testing.T) {
 		}
 	}
 }
+
+// A key rotated while a call with its old secret is in flight stays active: the
+// provider refused the old secret.
+func TestARefusalOfTheOldSecretKeepsTheRotatedKey(t *testing.T) {
+	svc, repo := newTestService(t)
+	ctx := context.Background()
+	d, err := svc.Create(ctx, org, nil, CreateInput{Kind: KindAnthropic, Alias: "prod", APIKey: "good-key-rot-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := svc.Route(ctx, RouteRequest{OrgID: org, Model: "anthropic/claude-sonnet-5", Dialect: DialectMessages})
+	if err != nil || r == nil {
+		t.Fatalf("route: %+v %v", r, err)
+	}
+	c := repo.creds[d.Credential.ID]
+	c.Ciphertext, _, _ = fakeCipher{}.Encrypt("good-key-rot-2", aad(c.OrganizationID, c.PublicID))
+	svc.Observe(ctx, r, 401, `{"type":"error","error":{"type":"authentication_error"}}`)
+	if c.Status != StatusActive {
+		t.Fatalf("the new key is %s", c.Status)
+	}
+}
