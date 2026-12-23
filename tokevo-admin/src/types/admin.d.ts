@@ -123,17 +123,9 @@ interface ProviderModel {
   // Canonical pricing shape from the backend: a flexible Lines[] list where
   // each line carries a per-1K-tokens rate in micro-USD ($1 = 1_000_000 µUSD).
   // The admin UI flattens these to per-million-token rates for editing via
-  // flattenPricing() / buildPricingPayload() in provider-models-management.tsx.
+  // flattenPricing() in model-pricing.tsx.
   pricing: {
     lines?: PriceLine[];
-    // Legacy flat shape retained for older callers; populated by the FE
-    // converter when present so existing UI bits keep rendering. Prefer .lines.
-    prompt?: number;
-    completion?: number;
-    image?: number;
-    request?: number;
-    cache_creation?: number;
-    cache_read?: number;
   };
   // "manual" once an admin has set the price: native sync then leaves it alone.
   pricing_source?: "synced" | "manual";
@@ -230,7 +222,7 @@ interface OrganizationMember {
   internal_id: number;
   organization_id: number;
   user_id: number;
-  role: "admin" | "manager" | "member";
+  role: "admin" | "member";
   // Marks the org's single owner. The roster row still carries role "admin" —
   // ownership lives on the organization (owner_id) and in the RBAC owner
   // grant, so it is reported separately. Ownership is transferred from the
@@ -245,20 +237,6 @@ interface OrganizationMember {
   updated_at: string;
 }
 
-interface OrganizationRepository {
-  id: string;
-  internal_id: number;
-  organization_id: number;
-  installation_id?: number;
-  repo_full_name: string;
-  repo_owner: string;
-  repo_name: string;
-  default_branch?: string;
-  status: "active" | "unknown" | "permission_lost" | "removed";
-  created_at: string;
-  updated_at: string;
-}
-
 interface SyncProviderResponse {
   synced_models_count: number;
   discovered_models_count?: number;
@@ -266,89 +244,9 @@ interface SyncProviderResponse {
   message?: string;
 }
 
-interface BatchUpdateResponse {
-  updated_count: number;
-  message?: string;
-}
-
-// API Key Types
-interface ApiKey {
-  id: string;
-  name: string;
-  key?: string;
-  prefix?: string;
-  suffix?: string;
-  source?: string;
-  is_system?: boolean;
-  // Org the key is pinned to (omitted/0 = floating, follows the active org).
-  organization_id?: number;
-  created_at: string;
-  expires_at?: string;
-  revoked_at?: string;
-  last_used?: string;
-  status?: "active" | "revoked" | "expired";
-}
-
-interface CreateApiKeyRequest {
-  name: string;
-  // Optional: pin the key to a specific org the caller belongs to. When
-  // omitted, the backend falls back to the caller's active org. Backend
-  // validates membership and 403s if the caller is not a member.
-  organization_id?: number;
-}
-
-interface CreateApiKeyResponse {
-  id: string;
-  name: string;
-  key: string;
-  created_at: number;
-}
-
-interface ListApiKeysResponse {
-  items: ApiKey[];
-}
-
-// Usage Types
-interface UsageSummary {
-  model: string;
-  provider: string;
-  total_prompt_tokens: number;
-  total_completion_tokens: number;
-  total_tokens: number;
-  request_count: number;
-  estimated_cost_usd: string;
-  cache_read_tokens?: number;
-  cache_creation_tokens?: number;
-  source?: "proxy" | "otlp";
-}
-
 interface UsagePeriod {
   start_date: string;
   end_date: string;
-}
-
-interface UsageResponse {
-  period: UsagePeriod;
-  total_usage: UsageSummary;
-  by_model: UsageSummary[];
-  by_provider: UsageSummary[];
-}
-
-interface ActivityBucket {
-  bucket_time: string;
-  total_prompt_tokens: number;
-  total_completion_tokens: number;
-  total_tokens: number;
-  request_count: number;
-}
-
-interface DailyAggregate {
-  date: string;
-  total_prompt_tokens: number;
-  total_completion_tokens: number;
-  total_tokens: number;
-  request_count: number;
-  estimated_cost_usd: string;
 }
 
 interface AdminUsageSummary {
@@ -422,41 +320,6 @@ interface UserUsage {
   estimated_cost_usd?: string;
 }
 
-interface OrgUsageSummary {
-  organization_id: number;
-  organization_name: string;
-  /** True for the id-0 bucket: rows that carry no organization at all. */
-  unattributed?: boolean;
-  total_prompt_tokens: number;
-  total_completion_tokens: number;
-  total_tokens: number;
-  request_count: number;
-  estimated_cost_usd: string;
-  active_users: number;
-}
-
-interface OrgUsageResponse {
-  period: UsagePeriod;
-  organizations: OrgUsageSummary[];
-}
-
-// Statistics Types
-interface StatRow {
-  min: number;
-  mean: number;
-  max: number;
-}
-
-interface UsageStatistics {
-  period: UsagePeriod;
-  total_days: number;
-  total_periods: number;
-  granularity: string;
-  tokens_per_day: StatRow;
-  requests_per_day: StatRow;
-  active_users_per_day: StatRow;
-}
-
 // Daily Trends Types
 interface PlatformDailyTrend {
   date: string;
@@ -466,38 +329,6 @@ interface PlatformDailyTrend {
   request_count: number;
   active_users: number;
   estimated_cost_usd: string;
-}
-
-// Leaderboard Types
-interface UserDailyUsage {
-  date: string;
-  total_tokens: number;
-}
-
-interface LeaderboardEntry {
-  rank: number;
-  user_id: string;
-  email?: string;
-  username?: string;
-  total_prompt_tokens: number;
-  total_completion_tokens: number;
-  total_tokens: number;
-  request_count: number;
-  estimated_cost_usd?: string;
-  daily_avg_tokens: number;
-  /** Average tokens per request (total_tokens / request_count). */
-  avg_tokens_per_request?: number;
-  /** @deprecated Use avg_tokens_per_request. Kept while BE ships the alias. */
-  performance: number;
-  daily_usage?: UserDailyUsage[];
-}
-
-interface LeaderboardResponse {
-  period: UsagePeriod;
-  entries: LeaderboardEntry[];
-  total: number;
-  limit: number;
-  offset: number;
 }
 
 // Usage Limit Types
@@ -632,44 +463,6 @@ interface EffectiveLimitsResult {
   scope_kind: UsageLimitScopeKind;
   scope_id?: number | null;
   groups: EffectiveLimitGroup[];
-}
-
-// Platform Stats Types (for stats cards)
-interface PlatformStats {
-  period: UsagePeriod;
-  total_users: number;
-  total_tokens: number;
-  total_requests: number;
-  top_user_tokens: number;
-  top_user_id: string;
-  top_user_email?: string;
-}
-
-// Enhanced User Usage Detail Types (for user modal)
-interface DailyUsageDetail {
-  date: string;
-  total_tokens: number;
-  request_count: number;
-}
-
-interface UserUsageDetailEnhanced {
-  user_id: string;
-  email?: string;
-  username?: string;
-  joined_date?: string;
-  total_prompt_tokens: number;
-  total_completion_tokens: number;
-  total_tokens: number;
-  request_count: number;
-  days_active: number;
-  global_rank: number;
-  daily_avg_tokens: number;
-  peak_usage_day?: DailyUsageDetail;
-  most_used_model?: string;
-  last_updated: string;
-  by_model?: AdminUsageSummary[];
-  by_provider?: AdminUsageSummary[];
-  daily_usage?: DailyUsageDetail[];
 }
 
 // Platform settings (admin config). Editable rows are core-owned settings

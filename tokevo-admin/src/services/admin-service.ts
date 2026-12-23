@@ -239,12 +239,6 @@ export const providerManagementService = {
     return response;
   },
 
-  getProvider: async (publicId: string): Promise<Provider> => {
-    return fetchJsonWithAuth<Provider>(
-      `${TOKEVO_API_BASE_URL}v1/admin/providers/${publicId}`,
-    );
-  },
-
   createProvider: async (data: {
     name: string;
     vendor: string;
@@ -397,12 +391,6 @@ export const providerModelService = {
     );
   },
 
-  getProviderModel: async (publicId: string): Promise<ProviderModel> => {
-    return fetchJsonWithAuth<ProviderModel>(
-      `${TOKEVO_API_BASE_URL}v1/admin/models/provider-models/${publicId}`,
-    );
-  },
-
   updateProviderModel: async (
     publicId: string,
     data: Omit<Partial<ProviderModel>, "pricing" | "pricing_source" | "active">,
@@ -442,12 +430,6 @@ export const modelCatalogService = {
     const query = params ? buildQueryString(params) : "";
     return fetchJsonWithAuth<ListResponse<ModelCatalog>>(
       `${TOKEVO_API_BASE_URL}v1/admin/models/catalogs${query}`,
-    );
-  },
-
-  getModelCatalog: async (publicId: string): Promise<ModelCatalog> => {
-    return fetchJsonWithAuth<ModelCatalog>(
-      `${TOKEVO_API_BASE_URL}v1/admin/models/catalogs/${publicId}`,
     );
   },
 
@@ -652,56 +634,6 @@ export const catalogAdminService = {
 // API Key Management
 // ============================================================================
 
-export const apiKeyService = {
-  listApiKeys: async (
-    includeSystem = false,
-  ): Promise<ListApiKeysResponse> => {
-    const params = includeSystem ? "?include_system=true" : "";
-    return fetchJsonWithAuth<ListApiKeysResponse>(
-      `${TOKEVO_API_BASE_URL}auth/api-keys${params}`,
-    );
-  },
-
-  createApiKey: async (
-    data: CreateApiKeyRequest,
-  ): Promise<CreateApiKeyResponse> => {
-    return fetchJsonWithAuth<CreateApiKeyResponse>(
-      `${TOKEVO_API_BASE_URL}auth/api-keys`,
-      {
-        method: "POST",
-        body: JSON.stringify(data),
-      },
-    );
-  },
-
-  deleteApiKey: async (keyId: string): Promise<void> => {
-    const response = await fetchWithAuth(
-      `${TOKEVO_API_BASE_URL}auth/api-keys/${keyId}`,
-      { method: "DELETE" },
-    );
-    if (!response.ok) {
-      const errorJson = await response.json().catch(() => ({}));
-      throw new Error(
-        (errorJson as { message?: string }).message || "Failed to revoke API key",
-      );
-    }
-  },
-
-  permanentDeleteApiKey: async (keyId: string): Promise<void> => {
-    const response = await fetchWithAuth(
-      `${TOKEVO_API_BASE_URL}auth/api-keys/${keyId}?permanent=true`,
-      { method: "DELETE" },
-    );
-    if (!response.ok) {
-      const errorJson = await response.json().catch(() => ({}));
-      throw new Error(
-        (errorJson as { message?: string }).message ||
-          "Failed to delete API key",
-      );
-    }
-  },
-};
-
 // ============================================================================
 // Admin Check
 // ============================================================================
@@ -733,144 +665,9 @@ export const adminService = {
 // Usage Service
 // ============================================================================
 
-export const usageService = {
-  getMyUsage: async (
-    startDate: string,
-    endDate: string,
-  ): Promise<UsageResponse> => {
-    return fetchJsonWithAuth<UsageResponse>(
-      `${TOKEVO_API_BASE_URL}v1/usage/me?start_date=${startDate}&end_date=${endDate}`,
-    );
-  },
-
-  getMyDailyUsage: async (
-    startDate: string,
-    endDate: string,
-  ): Promise<DailyAggregate[]> => {
-    return fetchJsonWithAuth<DailyAggregate[]>(
-      `${TOKEVO_API_BASE_URL}v1/usage/me/daily?start_date=${startDate}&end_date=${endDate}`,
-    );
-  },
-
-  getMyActivityUsage: async (
-    startDate: string,
-    endDate: string,
-  ): Promise<ActivityBucket[]> => {
-    return fetchJsonWithAuth<ActivityBucket[]>(
-      `${TOKEVO_API_BASE_URL}v1/usage/me/activity?start_date=${startDate}&end_date=${endDate}`,
-    );
-  },
-};
-
 // ============================================================================
 // Admin Usage Service
 // ============================================================================
-
-export const adminUsageService = {
-  getPlatformUsage: async (
-    startDate: string,
-    endDate: string,
-    source?: "proxy" | "otlp",
-  ): Promise<PlatformUsageResponse> => {
-    const params = new URLSearchParams({ start_date: startDate, end_date: endDate });
-    if (source) params.set("source", source);
-    return fetchJsonWithAuth<PlatformUsageResponse>(
-      `${TOKEVO_API_BASE_URL}v1/usage?${params.toString()}`,
-    );
-  },
-
-  getUsageByOrganization: async (
-    startDate: string,
-    endDate: string,
-  ): Promise<OrgUsageResponse> => {
-    const params = new URLSearchParams({ start_date: startDate, end_date: endDate });
-    return fetchJsonWithAuth<OrgUsageResponse>(
-      `${TOKEVO_API_BASE_URL}v1/usage/by-organization?${params.toString()}`,
-    );
-  },
-
-  getPlatformStats: async (
-    startDate: string,
-    endDate: string,
-    internalOnly: boolean = false,
-  ): Promise<PlatformStats> => {
-    return fetchJsonWithAuth<PlatformStats>(
-      `${TOKEVO_API_BASE_URL}v1/usage/stats?start_date=${startDate}&end_date=${endDate}&internal_only=${internalOnly}`,
-    );
-  },
-
-  getAllUsersUsage: async (
-    startDate: string,
-    endDate: string,
-    limit: number = 20,
-    offset: number = 0,
-  ): Promise<AllUsersUsageResponse> => {
-    return fetchJsonWithAuth<AllUsersUsageResponse>(
-      `${TOKEVO_API_BASE_URL}v1/usage/users?start_date=${startDate}&end_date=${endDate}&limit=${limit}&offset=${offset}`,
-    );
-  },
-
-  getUserUsage: async (
-    userId: string,
-    startDate: string,
-    endDate: string,
-  ): Promise<UserUsageDetail> => {
-    return fetchJsonWithAuth<UserUsageDetail>(
-      `${TOKEVO_API_BASE_URL}v1/usage/users/${userId}?start_date=${startDate}&end_date=${endDate}`,
-    );
-  },
-
-  getUserUsageEnhanced: async (
-    userId: string,
-    startDate: string,
-    endDate: string,
-    internalOnly: boolean = false,
-  ): Promise<UserUsageDetailEnhanced> => {
-    return fetchJsonWithAuth<UserUsageDetailEnhanced>(
-      `${TOKEVO_API_BASE_URL}v1/usage/users/${userId}/enhanced?start_date=${startDate}&end_date=${endDate}&internal_only=${internalOnly}`,
-    );
-  },
-
-  getStatistics: async (
-    startDate: string,
-    endDate: string,
-    granularity?: string,
-  ): Promise<UsageStatistics> => {
-    const params = new URLSearchParams({ start_date: startDate, end_date: endDate });
-    if (granularity) params.set("granularity", granularity);
-    return fetchJsonWithAuth<UsageStatistics>(
-      `${TOKEVO_API_BASE_URL}v1/usage/statistics?${params.toString()}`,
-    );
-  },
-
-  getDailyTrends: async (
-    startDate: string,
-    endDate: string,
-    granularity?: string,
-    agentType?: string,
-  ): Promise<PlatformDailyTrend[]> => {
-    const params = new URLSearchParams({ start_date: startDate, end_date: endDate });
-    if (granularity) params.set("granularity", granularity);
-    if (agentType) params.set("agent_type", agentType);
-    return fetchJsonWithAuth<PlatformDailyTrend[]>(
-      `${TOKEVO_API_BASE_URL}v1/usage/trends/daily?${params.toString()}`,
-    );
-  },
-
-  getLeaderboard: async (
-    startDate: string,
-    endDate: string,
-    sortBy: "tokens" | "requests" | "daily_avg" | "performance" = "tokens",
-    limit: number = 10,
-    offset: number = 0,
-    internalOnly: boolean = false,
-    agentType: '' | 'claude' | 'minimax' | 'research' = '',
-  ): Promise<LeaderboardResponse> => {
-    return fetchJsonWithAuth<LeaderboardResponse>(
-      `${TOKEVO_API_BASE_URL}v1/usage/leaderboard?start_date=${startDate}&end_date=${endDate}&sort_by=${sortBy}&limit=${limit}&offset=${offset}&internal_only=${internalOnly}${agentType ? `&agent_type=${agentType}` : ''}`,
-    );
-  },
-};
 
 // ============================================================================
 // Usage Limit Service
@@ -980,12 +777,6 @@ export const inviteManagementService = {
     );
   },
 
-  getInvite: async (id: string): Promise<InviteRequest> => {
-    return fetchJsonWithAuth<InviteRequest>(
-      `${TOKEVO_API_BASE_URL}auth/admin/invites/${id}`,
-    );
-  },
-
   approveInvite: async (id: string, notes?: string): Promise<InviteRequest> => {
     return fetchJsonWithAuth<InviteRequest>(
       `${TOKEVO_API_BASE_URL}auth/admin/invites/${id}/approve`,
@@ -1016,17 +807,6 @@ export const inviteManagementService = {
   countPending: async (): Promise<{ count: number }> => {
     return fetchJsonWithAuth<{ count: number }>(
       `${TOKEVO_API_BASE_URL}auth/admin/invites/pending-count`,
-    );
-  },
-
-  // Upsert an approved invite for an email so a pre-assigned external user
-  // passes the Access Denied gate. Idempotent.
-  ensureApprovedInvite: async (
-    email: string,
-  ): Promise<{ id: string; email: string; status: string }> => {
-    return fetchJsonWithAuth<{ id: string; email: string; status: string }>(
-      `${TOKEVO_API_BASE_URL}auth/admin/invites/ensure-approved`,
-      { method: "POST", body: JSON.stringify({ email }) },
     );
   },
 };
@@ -1099,15 +879,6 @@ export const organizationActiveService = {
       `${ADMIN_ACTIVE_ORG}/members`,
     ),
 
-  upsertMember: async (
-    userId: string | number,
-    role: "admin" | "manager" | "member",
-  ): Promise<OrganizationMember> =>
-    fetchJsonWithAuth<OrganizationMember>(
-      `${ADMIN_ACTIVE_ORG}/members/${encodeURIComponent(String(userId))}`,
-      { method: "PUT", body: JSON.stringify({ role }) },
-    ),
-
   removeMember: async (userId: string | number): Promise<void> => {
     await fetchJsonWithAuth<void>(
       `${ADMIN_ACTIVE_ORG}/members/${encodeURIComponent(String(userId))}`,
@@ -1133,11 +904,6 @@ export const organizationActiveService = {
     }>(`${ADMIN_ACTIVE_ORG}/settings`, {
       method: "PUT",
       body: JSON.stringify(settings),
-    }),
-
-  backfillMembers: async (): Promise<{ created: number }> =>
-    fetchJsonWithAuth<{ created: number }>(`${ADMIN_ACTIVE_ORG}/backfill`, {
-      method: "POST",
     }),
 };
 
@@ -1234,13 +1000,6 @@ export const platformOrganizationsService = {
       { method: "POST" },
     ),
 
-  getFeatures: async (
-    id: number,
-  ): Promise<{ data: { features: Record<string, boolean> } }> =>
-    fetchJsonWithAuth<{ data: { features: Record<string, boolean> } }>(
-      `${ADMIN_ORGS}/${id}/features`,
-    ),
-
   updateFeatures: async (
     id: number,
     features: Record<string, boolean>,
@@ -1248,14 +1007,6 @@ export const platformOrganizationsService = {
     fetchJsonWithAuth<{ data: { features: Record<string, boolean> } }>(
       `${ADMIN_ORGS}/${id}/features`,
       { method: "PATCH", body: JSON.stringify({ features }) },
-    ),
-
-  // Per-org internal/housekeeping model (a ModelCatalog public_id; "" = env default).
-  getInternalModel: async (
-    id: number,
-  ): Promise<{ data: { internal_model: string } }> =>
-    fetchJsonWithAuth<{ data: { internal_model: string } }>(
-      `${ADMIN_ORGS}/${id}/internal-model`,
     ),
 
   updateInternalModel: async (

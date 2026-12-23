@@ -1,6 +1,6 @@
 // person-page.tsx — everything the platform knows about one person.
 //
-// Six tabs over one identity header. The activity timeline is the centre of
+// Five tabs over one identity header. The activity timeline is the centre of
 // it: five independent sources (logins, requests, Insights sessions, admin
 // actions, memberships) merged server-side into one descending list, because
 // an investigation is a question about time, not about tables.

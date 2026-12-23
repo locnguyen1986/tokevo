@@ -80,8 +80,7 @@ const reactConfig = {
 };
 
 /**
- * ESLint configuration for apps/web
- * This is a React + TypeScript web application
+ * ESLint configuration for the platform console (React + TypeScript)
  */
 export default [
   ...baseConfig,

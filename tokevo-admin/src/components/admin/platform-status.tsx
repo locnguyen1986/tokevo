@@ -97,7 +97,7 @@ function ago(iso: string | undefined, now: number): string {
 }
 
 export function PlatformStatus() {
-  // Nothing else in the console loads platform access, so this page must.
+  // Opening this page directly loads no platform access, so it does so itself.
   const loadPlatformAccess = usePlatformRbacStore((s) => s.loadPlatformAccess);
   const access = usePlatformRbacStore(settingsAccess);
   const accessError = usePlatformRbacStore((s) => s.lastError);

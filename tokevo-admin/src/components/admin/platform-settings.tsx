@@ -91,8 +91,8 @@ function savedMessage(entry: AdminConfigEntry): string {
 
 export function PlatformSettings() {
   const [view, setView] = useState("settings");
-  // Nothing else in the console loads platform access, so this page must, or
-  // the permission set stays empty and every operator is refused.
+  // Opening this page directly loads no platform access, so it does so itself;
+  // with an empty permission set every operator would be refused.
   const loadPlatformAccess = usePlatformRbacStore((s) => s.loadPlatformAccess);
   const access = usePlatformRbacStore(settingsAccess);
   const accessError = usePlatformRbacStore((s) => s.lastError);

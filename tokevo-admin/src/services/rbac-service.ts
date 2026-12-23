@@ -10,7 +10,7 @@ declare const TOKEVO_API_BASE_URL: string;
 
 export type ScopeKind = "platform" | "org";
 
-export type RoleName = "owner" | "admin" | "manager" | "member" | string;
+export type RoleName = "owner" | "admin" | "member" | string;
 
 export type PrincipalKind = "user" | "api_key";
 

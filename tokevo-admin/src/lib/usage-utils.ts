@@ -8,37 +8,7 @@ export type DateRangePreset = "15m" | "1h" | "4h" | "12h" | "24h" | "7d" | "14d"
 
 export type TimeGranularity = "minutes" | "hours" | "days";
 
-export interface DateRangePresetOption {
-  value: DateRangePreset;
-  label: string;
-  group: "realtime" | "days";
-}
-
-export const DATE_PRESETS: DateRangePresetOption[] = [
-  { value: "15m", label: "Last 15 mins", group: "realtime" },
-  { value: "1h", label: "Last hour", group: "realtime" },
-  { value: "4h", label: "Last 4 hours", group: "realtime" },
-  { value: "12h", label: "Last 12 hours", group: "realtime" },
-  { value: "24h", label: "Last 24 hours", group: "realtime" },
-  { value: "7d", label: "7 days", group: "days" },
-  { value: "14d", label: "14 days", group: "days" },
-  { value: "30d", label: "30 days", group: "days" },
-  { value: "90d", label: "90 days", group: "days" },
-  { value: "all", label: "All Time", group: "days" },
-];
-
 const ALL_TIME_START_DATE = "2020-01-01";
-
-export const CHART_COLORS = [
-  "#3b82f6", // blue
-  "#22c55e", // green
-  "#f59e0b", // amber
-  "#ef4444", // red
-  "#8b5cf6", // violet
-  "#ec4899", // pink
-  "#06b6d4", // cyan
-  "#f97316", // orange
-] as const;
 
 export function getDateRange(preset: DateRangePreset): {
   startDate: string;
@@ -104,82 +74,12 @@ export function formatTokens(n: number): string {
  * Parse a cost value that may arrive as a number, decimal-as-string ("0.000234"),
  * null, or undefined. Used by every analytics surface that reads
  * `estimated_cost_usd` off a token-usage payload. Centralised here so the
- * `parseFloat(value ?? "0")` pattern doesn't drift across 5+ call sites
- * (analytics-plan.md §E).
+ * `parseFloat(value ?? "0")` pattern doesn't drift across call
+ * sites.
  */
 export function parseCost(value: number | string | null | undefined): number {
   if (value == null) return 0;
   if (typeof value === "number") return Number.isFinite(value) ? value : 0;
   const parsed = parseFloat(value);
   return Number.isFinite(parsed) ? parsed : 0;
-}
-
-/**
- * Tokens per request. Shared formula so the BE field (avg_tokens_per_request)
- * and any FE-only computation use the same definition. Returns 0 for empty
- * inputs rather than NaN.
- */
-export function avgTokensPerRequest(totalTokens: number, requestCount: number): number {
-  if (!requestCount || requestCount <= 0) return 0;
-  return totalTokens / requestCount;
-}
-
-/**
- * Merge leaderboard entries that share the same email.
- * Users may have multiple user_ids that resolve to the same email.
- */
-export function mergeLeaderboardByEmail(entries: LeaderboardEntry[]): LeaderboardEntry[] {
-  const map = new Map<string, LeaderboardEntry>();
-  for (const e of entries) {
-    const key = e.email || e.user_id;
-    const existing = map.get(key);
-    if (existing) {
-      existing.total_tokens += e.total_tokens;
-      existing.total_prompt_tokens += e.total_prompt_tokens;
-      existing.total_completion_tokens += e.total_completion_tokens;
-      existing.request_count += e.request_count;
-      existing.daily_avg_tokens += e.daily_avg_tokens;
-      const avgPerReq = avgTokensPerRequest(existing.total_tokens, existing.request_count);
-      existing.avg_tokens_per_request = avgPerReq;
-      existing.performance = avgPerReq;
-      if (e.daily_usage) {
-        const usageMap = new Map<string, number>();
-        for (const d of [...(existing.daily_usage ?? []), ...e.daily_usage]) {
-          usageMap.set(d.date, (usageMap.get(d.date) ?? 0) + d.total_tokens);
-        }
-        existing.daily_usage = Array.from(usageMap.entries())
-          .sort(([a], [b]) => a.localeCompare(b))
-          .map(([date, total_tokens]) => ({ date, total_tokens }));
-      }
-      const existingCost = parseFloat(existing.estimated_cost_usd ?? "0");
-      const newCost = parseFloat(e.estimated_cost_usd ?? "0");
-      existing.estimated_cost_usd = (existingCost + newCost).toFixed(4);
-    } else {
-      map.set(key, { ...e });
-    }
-  }
-  return Array.from(map.values());
-}
-
-/**
- * Merge user usage entries that share the same email.
- */
-export function mergeUsersByEmail(users: UserUsageDetail[]): UserUsageDetail[] {
-  const map = new Map<string, UserUsageDetail>();
-  for (const u of users) {
-    const key = u.email || u.user_id;
-    const existing = map.get(key);
-    if (existing) {
-      existing.total_tokens += u.total_tokens;
-      existing.total_prompt_tokens += u.total_prompt_tokens;
-      existing.total_completion_tokens += u.total_completion_tokens;
-      existing.request_count += u.request_count;
-      const existingCost = parseFloat(existing.estimated_cost_usd ?? "0");
-      const newCost = parseFloat(u.estimated_cost_usd ?? "0");
-      existing.estimated_cost_usd = (existingCost + newCost).toFixed(4);
-    } else {
-      map.set(key, { ...u });
-    }
-  }
-  return Array.from(map.values());
 }

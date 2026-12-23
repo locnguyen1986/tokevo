@@ -35,7 +35,7 @@ export function IncidentControls({ entries }: { entries: AdminConfigEntry[] }) {
         </table>
       </div>
       <p className="text-sm text-muted-foreground">
-        AZ-29 billing-breaker reset and active-cooldown release are not available here.
+        Billing-breaker reset and active-cooldown release are not available here.
         Disabling cooldown enforcement does not delete active cooldowns. Money admission,
         usage budgets and traffic limits are separate controls; never bypass billing to clear a traffic incident.
       </p>
