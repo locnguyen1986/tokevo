@@ -61,8 +61,7 @@ func Load() (*Config, error) {
 		cfg.LogFormat = llmLogFormat
 	}
 
-	// Build provider entry from env vars
-	cfg.providerEntry = BuildProviderEntryFromEnv()
+	cfg.providerEntry = cfg.remoteProviderEntry()
 
 	// Dormant legacy constructors receive an ephemeral key when impersonation
 	// is disabled. Enabling impersonation requires explicit stable material.

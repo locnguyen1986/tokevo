@@ -86,7 +86,6 @@ var readonlyNames = map[string]bool{
 	"TOKEVO_CORE_DB_SCHEMA": true,
 	"TOKEVO_AUTH_URL":       true,
 	"TOKEVO_BILLING_URL":    true,
-	"TOKEVO_CORE_URL":       true,
 	// What provider sync writes. Switching to inbox mode is a
 	// deployment step ordered with the offerings backfill, so it is shown,
 	// not edited, and read only at startup.

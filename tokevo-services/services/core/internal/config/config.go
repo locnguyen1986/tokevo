@@ -629,11 +629,6 @@ type Config struct {
 	// to stay open. It is read per forward.
 	StreamEarlyCommitAfter time.Duration `env:"STREAM_EARLY_COMMIT_AFTER" envDefault:"30s"`
 
-	// Deprecated / migration compatibility placeholder:
-	// IMAGE_GENERATION_TIMEOUT is retired (the Images API is a passthrough dialect);
-	// retained as a no-op to tolerate legacy deployment environments.
-	ImageGenerationTimeout time.Duration `env:"IMAGE_GENERATION_TIMEOUT" envDefault:"120s"`
-
 	OAuthFrontendURL string `env:"OAUTH_FRONTEND_URL" envDefault:"http://localhost:3001"`
 
 	// Internal Access Control

@@ -12,7 +12,6 @@
   "TOKEVO_CORE_DELEGATION_AUDIENCE": "tokevo-core",
   "TOKEVO_CORE_DELEGATION_JWKS_URL": "http://tokevo-gateway:80/.well-known/tokevo-authz-jwks.json",
   "TOKEVO_CORE_HTTP_PORT": "8090",
-  "TOKEVO_CORE_IMAGE_GENERATION_TIMEOUT": "300s",
   "TOKEVO_CORE_INFERENCE_TRAFFIC_POLICY": "{\"organization\":{\"concurrent\":32},\"user\":{\"concurrent\":32},\"team\":{\"concurrent\":32},\"key\":{\"concurrent\":32},\"provider\":{\"concurrent\":32},\"account\":{\"concurrent\":32}}",
   "TOKEVO_CORE_JWT_ACCESS_TOKEN_TTL": "168h",
   "TOKEVO_CORE_JWT_REFRESH_TOKEN_TTL": "336h",
@@ -28,6 +27,5 @@
   "TOKEVO_CORE_PRICE_SOURCE": "legacy",
   "TOKEVO_CORE_REMOTE_LLM_ENABLED": "false",
   "TOKEVO_CORE_RUN_MODE": "core",
-  "TOKEVO_CORE_STREAM_TIMEOUT": "870s",
-  "TOKEVO_CORE_URL": "http://tokevo-core:8090"
+  "TOKEVO_CORE_STREAM_TIMEOUT": "870s"
 }

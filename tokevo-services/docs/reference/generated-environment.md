@@ -294,7 +294,6 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_GUARDRAILS_CLOAK_SECRET` | `TOKEVO_GUARDRAILS_CLOAK_SECRET` | string | yes | service default / unset | no |
 | `TOKEVO_CORE_HTTP_HOST` | `HTTP_HOST` | string | no |  | no |
 | `TOKEVO_CORE_HTTP_PORT` | `HTTP_PORT` | int | no | 8080 | no |
-| `TOKEVO_CORE_IMAGE_GENERATION_TIMEOUT` | `IMAGE_GENERATION_TIMEOUT` | duration | no | 120s | no |
 | `TOKEVO_CORE_IMPERSONATION_SIGNING_SECRET` | `TOKEVO_CORE_IMPERSONATION_SIGNING_SECRET` | string | yes | service default / unset | [{"key": "ADMIN_IMPERSONATION_ENABLED", "equals": "true"}] |
 | `TOKEVO_CORE_INFERENCE_COOLDOWN_MAX` | `INFERENCE_COOLDOWN_MAX` | duration | no | 60s | no |
 | `TOKEVO_CORE_INFERENCE_DIALECT_REFUSALS` | `INFERENCE_DIALECT_REFUSALS` | string | no | service default / unset | no |

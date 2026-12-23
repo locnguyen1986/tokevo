@@ -193,7 +193,6 @@ func TestCoreCatalogClassificationIsPinned(t *testing.T) {
 		"TOKEVO_CORE_SPEECH_RETRIES":                               "editable-hot",
 		"TOKEVO_CORE_SPEECH_VOICE":                                 "editable-hot",
 		"TOKEVO_CORE_DB_SCHEMA":                                    "readonly",
-		"TOKEVO_CORE_URL":                                          "readonly",
 		"TOKEVO_DELEGATION_AUDIENCE":                               "hidden",
 		"TOKEVO_DELEGATION_JWKS_URL":                               "hidden",
 		"TOKEVO_GITHUB_APPROVED_BINDINGS":                          "hidden",

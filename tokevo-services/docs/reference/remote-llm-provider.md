@@ -28,7 +28,7 @@ tokevo-gateway ──delegation JWT──> tokevo-core
 relay  ── OpenAI-compatible upstream ──> vLLM /v1  (OpenAI only)
 ```
 
-- **Provider** — created on startup by `config.BuildProviderEntryFromEnv` from
+- **Provider** — created on startup by core's configuration from
   `REMOTE_LLM_ENABLED` / `REMOTE_LLM_PROVIDER_URL` / `REMOTE_API_KEY`, as
   `"Remote LLM Provider"` (`kind=custom`). Its API key is stored in the auth
   service, not in core's row. The variables create the provider only when no
@@ -127,6 +127,7 @@ The remote provider is **opt-in**: nothing routes through one until you set, in
 `tokevo-services/.env` (not in the committed template):
 
 ```ini
+REMOTE_LLM_ENABLED=true          # already so in the template; false when unset
 REMOTE_LLM_PROVIDER_URL=<the provider's OpenAI-compatible /v1 base URL>
 REMOTE_API_KEY=<the bearer that provider expects>
 ```

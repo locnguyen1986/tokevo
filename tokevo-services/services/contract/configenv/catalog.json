@@ -4240,21 +4240,6 @@
     },
     {
       "service": "core",
-      "key": "IMAGE_GENERATION_TIMEOUT",
-      "type": "duration",
-      "default": "120s",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_IMAGE_GENERATION_TIMEOUT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_IMAGE_GENERATION_TIMEOUT"
-    },
-    {
-      "service": "core",
       "key": "TOKEVO_CORE_IMPERSONATION_SIGNING_SECRET",
       "type": "string",
       "default": null,
@@ -5902,8 +5887,7 @@
       "default": null,
       "required": false,
       "sources": [
-        "tokevo-services/services/core/internal/config/config.go",
-        "tokevo-services/services/core/internal/config/provider_configs.go"
+        "tokevo-services/services/core/internal/config/config.go"
       ],
       "runtime": "TOKEVO_CORE_REMOTE_API_KEY",
       "sensitive": true,
@@ -5918,8 +5902,7 @@
       "default": "false",
       "required": false,
       "sources": [
-        "tokevo-services/services/core/internal/config/config.go",
-        "tokevo-services/services/core/internal/config/provider_configs.go"
+        "tokevo-services/services/core/internal/config/config.go"
       ],
       "runtime": "TOKEVO_CORE_REMOTE_LLM_ENABLED",
       "sensitive": false,
@@ -5934,8 +5917,7 @@
       "default": null,
       "required": false,
       "sources": [
-        "tokevo-services/services/core/internal/config/config.go",
-        "tokevo-services/services/core/internal/config/provider_configs.go"
+        "tokevo-services/services/core/internal/config/config.go"
       ],
       "runtime": "TOKEVO_CORE_REMOTE_LLM_PROVIDER_URL",
       "sensitive": false,

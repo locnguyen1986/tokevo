@@ -2,7 +2,6 @@ package config
 
 import (
 	"net/url"
-	"os"
 	"strings"
 )
 
@@ -27,27 +26,17 @@ type EndpointConfig struct {
 	Priority int    `yaml:"priority"`
 }
 
-// BuildProviderEntryFromEnv reads REMOTE_LLM_ENABLED, REMOTE_LLM_PROVIDER_URL,
-// and REMOTE_API_KEY from environment and returns a single ProviderBootstrapEntry.
-// Returns nil if disabled or URL is empty.
-func BuildProviderEntryFromEnv() *ProviderBootstrapEntry {
-	enabled := strings.TrimSpace(os.Getenv("REMOTE_LLM_ENABLED"))
-	if enabled != "" && enabled != "true" && enabled != "1" {
+// remoteProviderEntry is the provider REMOTE_LLM_ENABLED, REMOTE_LLM_PROVIDER_URL
+// and REMOTE_API_KEY describe. Nil unless it is enabled and has a usable URL.
+func (c *Config) remoteProviderEntry() *ProviderBootstrapEntry {
+	if !c.RemoteLLMEnabled {
 		return nil
 	}
-
-	providerURL := strings.TrimSpace(os.Getenv("REMOTE_LLM_PROVIDER_URL"))
-	if providerURL == "" {
-		return nil
-	}
-
-	parsed, err := url.Parse(providerURL)
+	parsed, err := url.Parse(strings.TrimSpace(c.RemoteLLMProviderURL))
 	if err != nil || parsed.Host == "" {
 		return nil
 	}
 	normalizedURL := strings.TrimSuffix(parsed.String(), "/")
-
-	apiKey := strings.TrimSpace(os.Getenv("REMOTE_API_KEY"))
 
 	return &ProviderBootstrapEntry{
 		Name:     "Remote LLM Provider",
@@ -57,7 +46,7 @@ func BuildProviderEntryFromEnv() *ProviderBootstrapEntry {
 		Endpoints: []EndpointConfig{
 			{URL: normalizedURL, Weight: 1},
 		},
-		APIKey: apiKey,
+		APIKey: strings.TrimSpace(c.RemoteAPIKey),
 		Active: true,
 		Metadata: map[string]string{
 			"environment":            "remote",
