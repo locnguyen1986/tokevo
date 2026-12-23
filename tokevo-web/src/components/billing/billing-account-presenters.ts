@@ -160,7 +160,7 @@ export function cardRow(card: BillingPaymentMethod, now: Date = new Date()): Car
   const mm = String(month).padStart(2, "0");
   return {
     id: card.payment_method_id,
-    providerId: card.provider_payment_method_id || card.stripe_payment_method_id,
+    providerId: card.provider_payment_method_id,
     provider: card.provider || "stripe",
     label: cardLabel(card),
     expiry: !hasExpiry

@@ -46,7 +46,6 @@ type OpsWalletRow struct {
 	AutoTopupEnabled   bool
 	AutoTopupThreshold string
 	AutoTopupAmount    string
-	StripeCustomerID   string
 
 	CreatedAt time.Time
 	UpdatedAt time.Time

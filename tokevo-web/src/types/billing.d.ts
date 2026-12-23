@@ -175,10 +175,9 @@ interface BillingPaymentMethod {
   // The provider the card lives at, and its chargeable handle there (Stripe's
   // `pm_…`, Airwallex's consent `cst_…`). The adapter hands the handle back
   // after a setup confirms, and it is how the cards screen recognises the row
-  // it is waiting for. `stripe_payment_method_id` is the historical alias.
+  // it is waiting for.
   provider: BillingPaymentProvider;
   provider_payment_method_id: string;
-  stripe_payment_method_id: string;
   brand: string;
   last4: string;
   exp_month: number;

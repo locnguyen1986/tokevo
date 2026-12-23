@@ -29,7 +29,6 @@ import {
   billingAdminService,
   type ActivationState,
   type OpsWallet,
-  providerCustomers,
 } from "@/services/billing-admin-service";
 import { age, CapNotice, Gate, money, ReasonDialog, StateBadge, useBillingResource, when } from "./shared";
 
@@ -230,7 +229,7 @@ function WalletDetailDialog({ subject, onClose, onChanged }: { subject: string |
               <Fact label="Auto top-up" value={w.auto_topup_enabled ? `below ${money(w.auto_topup_threshold)} → ${money(w.auto_topup_amount)}` : "off"} />
               <Fact
                 label="Provider customer"
-                value={providerCustomers(w).map(([p, id]) => `${p}: ${id}`).join(", ") || "—"}
+                value={Object.entries(w.provider_customers ?? {}).map(([p, id]) => `${p}: ${id}`).join(", ") || "—"}
                 mono
               />
               <Fact label="Frozen" value={w.frozen ? `${when(w.frozen_at)} — ${w.frozen_reason || "no reason recorded"}` : "no"} />

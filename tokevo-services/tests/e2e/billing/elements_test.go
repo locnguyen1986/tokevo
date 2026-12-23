@@ -34,12 +34,9 @@ type billingConfig struct {
 
 type paymentMethod struct {
 	PaymentMethodID string `json:"payment_method_id"`
-	// Provider and ProviderPaymentMethodID are the multi-provider fields (MP-2);
-	// StripePaymentMethodID is the historical alias kept until the contract
-	// release.
+	// Provider and ProviderPaymentMethodID are the multi-provider fields (MP-2).
 	Provider                string `json:"provider"`
 	ProviderPaymentMethodID string `json:"provider_payment_method_id"`
-	StripePaymentMethodID   string `json:"stripe_payment_method_id"`
 	Brand                   string `json:"brand"`
 	Last4                   string `json:"last4"`
 	ExpMonth                int    `json:"exp_month"`
@@ -154,7 +151,7 @@ func attachCard(t *testing.T, number string) paymentMethod {
 	deadline := time.Now().Add(pollTimeout)
 	for time.Now().Before(deadline) {
 		for _, row := range listPaymentMethods(t) {
-			if row.StripePaymentMethodID == pm {
+			if row.ProviderPaymentMethodID == pm {
 				return row
 			}
 		}

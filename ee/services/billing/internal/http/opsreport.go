@@ -41,10 +41,7 @@ type opsWalletResponse struct {
 	AutoTopupEnabled   bool   `json:"auto_topup_enabled"`
 	AutoTopupThreshold string `json:"auto_topup_threshold"`
 	AutoTopupAmount    string `json:"auto_topup_amount"`
-	// StripeCustomerID is the historical alias (the mirror column) kept until
-	// the contract release; ProviderCustomers is one bound customer id
-	// per provider (MP-2), filled by the wallet read when the store can list them.
-	StripeCustomerID  string            `json:"stripe_customer_id,omitempty"`
+	// ProviderCustomers is one bound customer id per provider (MP-2), filled by the wallet read when the store can list them.
 	ProviderCustomers map[string]string `json:"provider_customers,omitempty"`
 
 	CreatedAt time.Time `json:"created_at"`
@@ -61,8 +58,8 @@ func opsWalletToDTO(w billing.OpsWalletRow) opsWalletResponse {
 		ReservedRefunds: w.ReservedRefunds, PurchasedPrincipal: w.PurchasedPrincipal,
 		LifetimeSettledSpend: w.LifetimeSettledSpend,
 		AutoTopupEnabled:     w.AutoTopupEnabled, AutoTopupThreshold: w.AutoTopupThreshold,
-		AutoTopupAmount: w.AutoTopupAmount, StripeCustomerID: w.StripeCustomerID,
-		CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
+		AutoTopupAmount: w.AutoTopupAmount,
+		CreatedAt:       w.CreatedAt, UpdatedAt: w.UpdatedAt,
 	}
 }
 

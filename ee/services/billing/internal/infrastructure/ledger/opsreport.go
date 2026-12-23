@@ -37,7 +37,6 @@ var opsWalletColumns = `
   COALESCE(w.auto_topup_enabled, false),
   COALESCE(w.auto_topup_threshold, 0)::text,
   COALESCE(w.auto_topup_amount, 0)::text,
-  COALESCE(w.stripe_customer_id, ''),
   w.created_at,
   w.updated_at`
 
@@ -51,7 +50,7 @@ func scanOpsWallet(row pgx.Row) (billing.OpsWalletRow, error) {
 		&r.ActivationState, &r.ActivationEffectiveAt, &r.FrozenAt, &r.FrozenReason, &r.Version,
 		&r.LedgerBalance, &r.Available, &r.OutstandingDebt, &r.ReservedAuthorizations, &r.ReservedRefunds,
 		&r.PurchasedPrincipal, &r.LifetimeSettledSpend,
-		&r.AutoTopupEnabled, &r.AutoTopupThreshold, &r.AutoTopupAmount, &r.StripeCustomerID,
+		&r.AutoTopupEnabled, &r.AutoTopupThreshold, &r.AutoTopupAmount,
 		&r.CreatedAt, &r.UpdatedAt,
 	)
 	return r, err

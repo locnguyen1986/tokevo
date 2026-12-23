@@ -38,7 +38,6 @@ const card = (over: Partial<BillingPaymentMethod> = {}): BillingPaymentMethod =>
   payment_method_id: "bpm_1",
   provider: "stripe",
   provider_payment_method_id: "pm_1",
-  stripe_payment_method_id: "pm_1",
   brand: "visa",
   last4: "4242",
   exp_month: 12,

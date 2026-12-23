@@ -892,8 +892,8 @@ column that already exists, and every Stripe row's key is unchanged.
   (service.go:704),
   since stored responses predate the field.
 - Deposit, payment-method and ops DTOs → add `provider`; `stripe_payment_method_id`
-  and `stripe_charge_id` stay and are duplicated as `provider_payment_method_id`
-  / `provider_charge_id`; the `stripe_*` keys are removed in the contract release.
+  and `stripe_charge_id` became `provider_payment_method_id` / `provider_charge_id`;
+  the `stripe_*` keys were sent beside them until 2.8.0.
 - Gateway: `gatewayRoutePolicies` gains **one** entry — `{Method: POST,
   ExactPath: "/v1/billing/webhooks/airwallex", Public: true, Service:
   ServiceBilling}` — beside the Stripe one, with the same justification comment.

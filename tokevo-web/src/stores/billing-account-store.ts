@@ -238,21 +238,9 @@ export const useBillingAccountStore = create<BillingAccountState>((set, get) => 
     async awaitCard(orgId, provider, providerPaymentMethodId) {
       for (let attempt = 0; attempt < CARD_POLL_ATTEMPTS; attempt++) {
         const cards = await get().loadCards(orgId, true);
-        // By (provider, handle) — a handle is unique only per provider (MP-2). The
-        // historical Stripe alias is read only for a Stripe setup, on a row that
-        // predates the provider fields.
-        const found = cards?.find((c) => {
-          if (c.provider) {
-            // A row that names its provider matches on (provider, handle) only.
-            return c.provider === provider && !!c.provider_payment_method_id &&
-              c.provider_payment_method_id === providerPaymentMethodId;
-          }
-          // A row with NO provider is a legacy Stripe row, and the only field
-          // that says so is the historical Stripe alias; its generic handle
-          // carries no provenance and is not consulted.
-          return provider === "stripe" && !!c.stripe_payment_method_id &&
-            c.stripe_payment_method_id === providerPaymentMethodId;
-        });
+        // By (provider, handle) — a handle is unique only per provider (MP-2).
+        const found = cards?.find((c) =>
+          c.provider === provider && !!c.provider_payment_method_id && c.provider_payment_method_id === providerPaymentMethodId);
         if (found) {
           openSetups.delete(orgId);
           return found;

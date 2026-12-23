@@ -101,11 +101,8 @@ export interface OpsWallet {
   auto_topup_enabled: boolean;
   auto_topup_threshold: string;
   auto_topup_amount: string;
-  // One customer id per provider the wallet is bound
-  // at. `stripe_customer_id` is the historical alias kept until the contract
-  // release; readers prefer the map and tolerate the old key.
+  // One customer id per provider the wallet is bound at.
   provider_customers?: Record<string, string>;
-  stripe_customer_id?: string;
   created_at: string;
   updated_at: string;
 }
@@ -235,7 +232,7 @@ export interface Dispute {
   state: string;
   provider_status: string;
   reason?: string;
-  stripe_charge_id: string;
+  provider_charge_id: string;
   livemode: boolean;
   amount: string;
   debited_amount: string;
@@ -301,13 +298,6 @@ export interface ReconcileRequest extends ReasonedAction {
   // not. At most one.
   checkout_session_id?: string;
   provider_payment_id?: string;
-}
-
-/** providerCustomers reads the per-provider customer map, tolerating the old key. */
-export function providerCustomers(w: { provider_customers?: Record<string, string>; stripe_customer_id?: string }): Array<[string, string]> {
-  const out = Object.entries(w.provider_customers ?? {});
-  if (out.length === 0 && w.stripe_customer_id) return [["stripe", w.stripe_customer_id]];
-  return out;
 }
 
 function requireReason<T extends ReasonedAction>(body: T): T {

@@ -120,13 +120,9 @@ type paymentMethodResponse struct {
 	PaymentMethodID string `json:"payment_method_id"`
 	// Provider names the adapter the card lives at (MP-11); a purchase naming
 	// this card is created there. ProviderPaymentMethodID is the chargeable
-	// handle; `stripe_payment_method_id` is the same value under the key the
-	// deployed client reads, kept until the contract release — and
-	// populated for a STRIPE card only, so a legacy reader never takes another
-	// provider's handle for a Stripe one.
+	// handle.
 	Provider                string    `json:"provider"`
 	ProviderPaymentMethodID string    `json:"provider_payment_method_id"`
-	StripePaymentMethodID   string    `json:"stripe_payment_method_id"`
 	Brand                   string    `json:"brand"`
 	Last4                   string    `json:"last4"`
 	ExpMonth                int       `json:"exp_month"`
@@ -135,21 +131,11 @@ type paymentMethodResponse struct {
 	AttachedAt              time.Time `json:"attached_at"`
 }
 
-// stripeAliasFor is the deprecated `stripe_*` wire value: the handle when the
-// object is Stripe's, empty otherwise.
-func stripeAliasFor(provider billing.ProviderName, handle string) string {
-	if provider == billing.ProviderStripe {
-		return handle
-	}
-	return ""
-}
-
 func paymentMethodToDTO(p billing.PaymentMethod) paymentMethodResponse {
 	return paymentMethodResponse{
 		PaymentMethodID:         p.PaymentMethodID,
 		Provider:                string(p.Provider),
 		ProviderPaymentMethodID: p.ProviderPaymentMethodID,
-		StripePaymentMethodID:   stripeAliasFor(p.Provider, p.ProviderPaymentMethodID),
 		Brand:                   p.Brand,
 		Last4:                   p.Last4,
 		ExpMonth:                p.ExpMonth,
