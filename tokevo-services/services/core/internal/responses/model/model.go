@@ -383,6 +383,7 @@ func BuildProviderWithModelsResponse(
 			Created:             model.CreatedAt.Unix(),
 			OwnedBy:             provider.DisplayName,
 			ModelDisplayName:    getModelDisplayName(model),
+			DisplayName:         getModelDisplayName(model),
 			Category:            model.Category,
 			CategoryOrderNumber: model.CategoryOrderNumber,
 			ModelOrderNumber:    model.ModelOrderNumber,

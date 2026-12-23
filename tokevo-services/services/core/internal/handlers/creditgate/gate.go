@@ -25,6 +25,7 @@ import (
 	"tokevo/core/internal/domain/usagetracking"
 	"tokevo/core/internal/handlers/usagelimitguard"
 	"tokevo/core/internal/infra/billing"
+	middlewares "tokevo/core/internal/middleware"
 )
 
 // Deps is the gate's dependency set. Every member is a domain interface or a
@@ -715,7 +716,7 @@ func (g *Gate) admitPriced(ctx context.Context, c *gin.Context, req Request) (Ti
 	case !dec.Proceed:
 		if dec.Refusal != nil {
 			g.log.Warn().Str("event", "billing_admission_refused").
-				Str("request_id", c.GetString("request_id")).
+				Str("request_id", middlewares.RequestIDFromContext(c)).
 				Str("billing_subject_id", subject).Str("model", req.ModelKey).
 				Str("code", dec.Refusal.Code).Str("reason", dec.Refusal.Detail).
 				Msg("billing admission refused")

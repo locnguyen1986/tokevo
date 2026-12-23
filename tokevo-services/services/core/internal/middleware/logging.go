@@ -33,7 +33,7 @@ func LoggingMiddleware(logger zerolog.Logger) gin.HandlerFunc {
 		}
 
 		// Add request ID if available
-		if requestID := c.GetString("request_id"); requestID != "" {
+		if requestID := RequestIDFromContext(c); requestID != "" {
 			logEvent = logEvent.Str("request_id", requestID)
 		}
 

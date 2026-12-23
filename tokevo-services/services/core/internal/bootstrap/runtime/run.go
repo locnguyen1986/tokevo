@@ -376,8 +376,7 @@ func (application *Application) Start(parent context.Context, mode Mode) {
 			pprofAddr = "127.0.0.1:6060"
 		}
 		eg.Go(func() error {
-			pprofSrv := &http.Server{Addr: pprofAddr, ReadHeaderTimeout: 10 * time.Second}
-			err := pprofSrv.ListenAndServe()
+			err := servePprof(ctx, pprofAddr)
 			if err != nil {
 				cancel()
 			}
@@ -504,6 +503,18 @@ func (application *Application) Start(parent context.Context, mode Mode) {
 		log.Error().Err(err).Msg("runtime exited with error")
 		os.Exit(1)
 	}
+}
+
+// servePprof serves the profiler until ctx ends. It closes at once: a profile
+// still being taken must not hold up the shutdown.
+func servePprof(ctx context.Context, addr string) error {
+	srv := &http.Server{Addr: addr, ReadHeaderTimeout: 10 * time.Second}
+	stop := context.AfterFunc(ctx, func() { _ = srv.Close() })
+	defer stop()
+	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
 }
 
 func nextOutcomeReconcileDelay(current time.Duration, failed bool) time.Duration {
