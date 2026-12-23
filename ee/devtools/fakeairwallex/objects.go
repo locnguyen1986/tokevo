@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -195,7 +196,7 @@ func (s *server) deliver(event map[string]any) map[string]any {
 		return res
 	}
 	ts := strconv.FormatInt(time.Now().UnixMilli(), 10)
-	req, err := http.NewRequest(http.MethodPost, s.webhookURL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, s.webhookURL, bytes.NewReader(body))
 	if err != nil {
 		res["error"] = err.Error()
 		return res

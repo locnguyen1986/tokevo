@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -33,7 +34,7 @@ func (s *server) deliver(event map[string]any) map[string]any {
 	fmt.Fprintf(mac, "%d.%s", ts, payload)
 	sig := fmt.Sprintf("t=%d,v1=%s", ts, hex.EncodeToString(mac.Sum(nil)))
 
-	req, err := http.NewRequest(http.MethodPost, s.webhookURL, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, s.webhookURL, bytes.NewReader(payload))
 	if err != nil {
 		return map[string]any{"delivered": false, "error": err.Error(), "event_id": event["id"]}
 	}

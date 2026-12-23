@@ -739,14 +739,15 @@ func TestReturnURLMustBeAnAbsoluteHTTPURL(t *testing.T) {
 
 func testPayPage(t *testing.T, e *env) {
 	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	post := func(path string) *http.Response {
+	// post answers the status and the Location header.
+	post := func(path string) (int, string) {
 		t.Helper()
 		resp, err := noFollow.Post(e.base+path, "application/x-www-form-urlencoded", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		resp.Body.Close()
-		return resp
+		return resp.StatusCode, resp.Header.Get("Location")
 	}
 	session := func(successURL, cancelURL string) string {
 		t.Helper()
@@ -765,9 +766,9 @@ func testPayPage(t *testing.T, e *env) {
 	if !strings.Contains(string(raw), "fakestripe-pay") {
 		t.Fatalf("pay page lacks the button: %s", raw)
 	}
-	resp := post("/pay/" + id + "/confirm")
-	want(t, "confirm redirect status", resp.StatusCode, 303)
-	loc, _ := url.Parse(resp.Header.Get("Location"))
+	code, location := post("/pay/" + id + "/confirm")
+	want(t, "confirm redirect status", code, 303)
+	loc, _ := url.Parse(location)
 	want(t, "confirm redirect host", loc.Host, "app.test")
 	want(t, "confirm redirect substitutes the session id", loc.Query().Get("session_id"), id)
 	first, second := e.next(), e.next()
@@ -776,9 +777,9 @@ func testPayPage(t *testing.T, e *env) {
 
 	// Cancel expires an open session and follows cancel_url.
 	id = session("http://app.test/done", "http://app.test/cancelled?from=fake")
-	resp = post("/pay/" + id + "/cancel")
-	want(t, "cancel redirect status", resp.StatusCode, 303)
-	loc, _ = url.Parse(resp.Header.Get("Location"))
+	code, location = post("/pay/" + id + "/cancel")
+	want(t, "cancel redirect status", code, 303)
+	loc, _ = url.Parse(location)
 	want(t, "cancel redirect host", loc.Host, "app.test")
 	want(t, "cancel redirect keeps query", loc.Query().Get("from"), "fake")
 	_, sess := e.get("/v1/checkout/sessions/" + id)
@@ -794,9 +795,9 @@ func testPayPage(t *testing.T, e *env) {
 		{"http://app.test/done", "cancelled", "cancel", "relative cancel_url"},
 	} {
 		id := session(bad.success, bad.cancel)
-		resp := post("/pay/" + id + "/" + bad.action)
-		want(t, bad.label+" status", resp.StatusCode, 400)
-		want(t, bad.label+" issues no Location", resp.Header.Get("Location"), "")
+		code, location := post("/pay/" + id + "/" + bad.action)
+		want(t, bad.label+" status", code, 400)
+		want(t, bad.label+" issues no Location", location, "")
 		if bad.action == "confirm" {
 			// The payment itself still happened — the webhooks went out before the
 			// redirect was refused — so drain them to keep the receiver in step.
@@ -807,7 +808,8 @@ func testPayPage(t *testing.T, e *env) {
 
 	// A session that is not there is a 404 on every leg, including the one
 	// markPaid answers for after the outer lookup released the lock.
-	want(t, "missing session confirm", post("/pay/cs_missing/confirm").StatusCode, 404)
+	code, _ = post("/pay/cs_missing/confirm")
+	want(t, "missing session confirm", code, 404)
 	if events, ok := e.s.markPaid("cs_missing"); ok || events != nil {
 		t.Fatalf("markPaid on a missing session: events=%v ok=%v", events, ok)
 	}

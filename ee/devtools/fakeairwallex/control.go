@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -61,10 +62,10 @@ func (s *server) controlPay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var events []map[string]any
-	switch {
-	case pi.Status == "SUCCEEDED":
+	switch pi.Status {
+	case "SUCCEEDED":
 		events = []map[string]any{s.eventJSON("payment_intent.succeeded", s.intentJSON(pi))}
-	case pi.Status == "CANCELLED":
+	case "CANCELLED":
 		s.mu.Unlock()
 		s.fail(w, http.StatusBadRequest, "invalid_status_for_operation", "the payment intent is cancelled")
 		return
@@ -385,7 +386,7 @@ func (s *server) payPage(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, ret, http.StatusSeeOther)
 			return
 		}
-		http.Redirect(w, r, r.URL.Path, http.StatusSeeOther)
+		http.Redirect(w, r, "/pay/"+url.PathEscape(pi.ID), http.StatusSeeOther)
 		return
 	}
 	status, amount, currency := pi.Status, decimal(pi.AmountMinor, pi.Currency), pi.Currency

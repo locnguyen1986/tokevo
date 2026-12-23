@@ -646,7 +646,7 @@ func (s *server) payPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res := s.deliverAll(events)
-		log.Printf("fakestripe: browser paid %s -> webhook %v", id, res["webhook_status"])
+		log.Printf("fakestripe: browser paid %q -> webhook %v", sess.ID, res["webhook_status"])
 		if sess.SuccessURL == "" {
 			writeJSON(w, res)
 			return
