@@ -320,6 +320,8 @@ Token rules:
 The live scope kinds are `platform`, `org`, `team` and `none`.
 
 - `organization_id` — include when known, especially for org-scoped and audit-sensitive requests.
+- **Nothing in the token comes from the request alone.** The organization is the one the credential resolved to, or the one auth's authorize answer names. The scope claims are filled only when auth was asked for a permission at that scope and allowed it. On a route without a permission check, an organization or team named in the query, path or body is not signed; the target service reads it from the request and applies its own membership check.
+- Purpose-based routes (`/v1/internal/*`) ask auth for `core-access` without the caller's scope, so an organization role cannot satisfy that check.
 - **A platform-scoped route mints with no org attribution at all.** When the matched route policy says `ScopePlatform`, the minter zeroes `organization_id` and the whole scope triple. Leaving the caller's active org on the token would make core's `orgscope` filters — which trust `Principal.OrgID` / `Scope.OrganizationID` unconditionally — silently exclude platform-wide rows the caller is entitled to see.
 - `team` scope resolves like the others: its roles and permissions are seeded.
 

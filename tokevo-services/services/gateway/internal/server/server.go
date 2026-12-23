@@ -282,7 +282,7 @@ func newRouterWithPlane(cfg Config, minter *delegation.Minter, jwks *delegation.
 	mount(router, "/v1/me/organizations", authProxy)
 	mount(router, "/v1/me/active-organization", authProxy)
 
-	// tokevo-billing (plan §4.1). Mounted only when TOKEVO_BILLING_URL
+	// tokevo-billing. Mounted only when TOKEVO_BILLING_URL
 	// is set: the money service is not part of every deployment yet, and
 	// advertising /v1/billing/* without an upstream would turn 404 into
 	// 502. Unlike core and auth the gateway does not gate its own
@@ -1028,7 +1028,7 @@ func (p *coreProxy) resolveIdentity(r *http.Request) (identityResponse, bool, er
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		// The MIRRORED refusal is replayed verbatim, before anything decides
-		// between 401 and 502 (A2b): it is Auth's own answer about a credential
+		// between 401 and 502: it is Auth's own answer about a credential
 		// that is valid and not yet usable, and it already carries the status,
 		// the code and the Retry-After. Classifying it ourselves would turn a
 		// "your org is still provisioning" into a flat "unauthorized".
@@ -1254,31 +1254,14 @@ func (p *coreProxy) mintCoreToken(
 		orgID = identity.organizationID()
 		snapshot = identity.RBACVersion
 	}
-	// Take the scope from authzReq, NOT from a fresh resolveRequestScope(r).
-	// authzReq has already been through gatewayAuthorizationRequest, which
-	// strips every request-derived scope field on a ScopeStatic route.
-	// Re-resolving here read the raw query and body again and put them back —
-	// so the strip protected the authorization check while the token minted
-	// from it still carried the caller's chosen organization. On an auth-only
-	// route (no permission, so auth is never consulted and authzResp is empty)
-	// that was the whole story: ?organization_id=<victim> reached Core's
-	// orgscope filter unchallenged.
-	scope := requestScope{
-		Kind:           authzReq.Scope.Kind,
-		ID:             authzReq.Scope.ID,
-		OrganizationID: authzReq.OrganizationID,
-		ParentTeamID:   authzReq.ParentTeamID,
-	}
-	// Order matters: the authoritative answer first. authzResp.OrganizationID
-	// is the org auth actually verified this request against.
+	// The scope and the organization come from the identity or from what Auth
+	// decided, never from the request alone (see signedScope).
+	scope := signedScope(authzReq, authzResp)
 	if orgID == 0 {
 		orgID = authzResp.OrganizationID
 	}
 	if orgID == 0 {
 		orgID = scope.OrganizationID
-	}
-	if orgID == 0 && scope.Kind == contract.ScopeOrg {
-		orgID = scope.ID
 	}
 	if snapshot == 0 {
 		snapshot = authzResp.SnapshotVersion
@@ -1286,26 +1269,14 @@ func (p *coreProxy) mintCoreToken(
 
 	// authzReq.Scope.Kind is resolved from the matched route policy
 	// (gatewayAuthorizationRequest / matchRoutePolicy), so it reflects what
-	// the route actually requires. resolveRequestScope(r) above only
-	// guesses from the request's own shape (query/path/body) and knows
-	// nothing about the policy table, so on its own it can't tell a
-	// platform-wide route from an org-scoped one lacking an org query
-	// param. A platform-scoped route must mint a platform-scoped token
+	// the route actually requires. A platform-scoped route must mint a platform-scoped token
 	// with NO org attribution at all — leaving the caller's active org on
 	// it would make Core's orgscope.* filters (which trust
 	// Principal.OrgID/Scope.OrganizationID unconditionally) silently
 	// exclude platform-wide resources whenever the caller's active org
 	// doesn't happen to own them.
-	scopeKind := scope.Kind
-	scopeID := scope.ID
-	scopeOrgID := scope.OrganizationID
-	scopeParentTeamID := scope.ParentTeamID
-	if authzReq.Scope.Kind == contract.ScopePlatform {
+	if scope.Kind == contract.ScopePlatform {
 		orgID = 0
-		scopeKind = contract.ScopePlatform
-		scopeID = 0
-		scopeOrgID = 0
-		scopeParentTeamID = 0
 	}
 
 	requestID := r.Header.Get("X-Request-ID")
@@ -1343,10 +1314,10 @@ func (p *coreProxy) mintCoreToken(
 		Permissions:         delegationPermissions(authzReq, authzResp),
 		Snapshot:            snapshot,
 		RequestID:           requestID,
-		ScopeKind:           string(scopeKind),
-		ScopeID:             scopeID,
-		ScopeOrganizationID: scopeOrgID,
-		ScopeParentTeamID:   scopeParentTeamID,
+		ScopeKind:           string(scope.Kind),
+		ScopeID:             scope.ID,
+		ScopeOrganizationID: scope.OrganizationID,
+		ScopeParentTeamID:   scope.ParentTeamID,
 		TTL:                 60 * time.Second,
 	})
 }
@@ -1420,7 +1391,7 @@ func (f *forwardMinter) ResolveIdentity(c *gin.Context) (identityResponse, bool)
 	// As in the core path: the credential verified, so the brute-force token
 	// it reserved at the edge is returned here rather than at response end.
 	markCredentialAccepted(c)
-	// The same class gate as the core proxy (A2a), so a downstream service mounted
+	// The same class gate as the core proxy, so a downstream service mounted
 	// through wrapServiceProxy inherits it rather than re-deriving it. It belongs on
 	// the RESOLUTION step: the class is a property of the credential, and refusing it
 	// before the authorize call means a management key never reaches Auth's
@@ -1455,28 +1426,13 @@ func (f *forwardMinter) Mint(
 	apiKeyID := identity.apiKeyID()
 	orgID := identity.organizationID()
 	snapshot := identity.RBACVersion
-	// Take the scope from authzReq, NOT from a fresh resolveRequestScope —
-	// identical reasoning to mintCoreToken, and this path had the same bug:
-	// gatewayAuthorizationRequest strips every request-derived scope field on a
-	// ScopeStatic route, and re-resolving here read the raw query and body back in,
-	// so the strip protected the authorization check while the token minted from it
-	// still carried the caller's chosen organization.
-	scope := requestScope{
-		Kind:           authzReq.Scope.Kind,
-		ID:             authzReq.Scope.ID,
-		OrganizationID: authzReq.OrganizationID,
-		ParentTeamID:   authzReq.ParentTeamID,
-	}
-	// Order matters: the authoritative answer first. authzResp.OrganizationID is the
-	// org auth actually verified this request against.
+	// As in mintCoreToken: never an organization the request merely named.
+	scope := signedScope(authzReq, authzResp)
 	if orgID == 0 {
 		orgID = authzResp.OrganizationID
 	}
 	if orgID == 0 {
 		orgID = scope.OrganizationID
-	}
-	if orgID == 0 && scope.Kind == contract.ScopeOrg {
-		orgID = scope.ID
 	}
 	if snapshot == 0 {
 		snapshot = authzResp.SnapshotVersion
@@ -1485,16 +1441,8 @@ func (f *forwardMinter) Mint(
 	// See mintCoreToken's comment: authzReq.Scope.Kind reflects the
 	// matched route policy, not a request-shape guess — a
 	// platform-scoped route must mint with no org attribution at all.
-	scopeKind := scope.Kind
-	scopeID := scope.ID
-	scopeOrgID := scope.OrganizationID
-	scopeParentTeamID := scope.ParentTeamID
-	if authzReq.Scope.Kind == contract.ScopePlatform {
+	if scope.Kind == contract.ScopePlatform {
 		orgID = 0
-		scopeKind = contract.ScopePlatform
-		scopeID = 0
-		scopeOrgID = 0
-		scopeParentTeamID = 0
 	}
 
 	// The token is about to assert orgID/snapshot downstream. Refuse if
@@ -1529,10 +1477,10 @@ func (f *forwardMinter) Mint(
 		Permissions:         delegationPermissions(authzReq, authzResp),
 		Snapshot:            snapshot,
 		RequestID:           requestID,
-		ScopeKind:           string(scopeKind),
-		ScopeID:             scopeID,
-		ScopeOrganizationID: scopeOrgID,
-		ScopeParentTeamID:   scopeParentTeamID,
+		ScopeKind:           string(scope.Kind),
+		ScopeID:             scope.ID,
+		ScopeOrganizationID: scope.OrganizationID,
+		ScopeParentTeamID:   scope.ParentTeamID,
 		TTL:                 60 * time.Second,
 	})
 	if err != nil {
@@ -1866,7 +1814,7 @@ func copyCredentialHeaders(dst, src http.Header) {
 	}
 }
 
-// corsMiddleware sets the gateway's CORS headers. A wildcard "*" origin is
+// corsMiddlewareWithMode sets the gateway's CORS headers. A wildcard "*" origin is
 // incompatible with credentialed requests (fetch `credentials: "include"`):
 // browsers reject "*" when cookies are sent, which broke the cookie-based
 // preview-login / refresh-token / logout calls cross-origin (web on :3001,
@@ -1874,14 +1822,8 @@ func copyCredentialHeaders(dst, src http.Header) {
 // add Access-Control-Allow-Credentials: true (+ Vary: Origin); any other
 // origin keeps the permissive non-credentialed wildcard so prod's existing
 // CORS posture is unchanged until CORS_ALLOWED_ORIGINS is set.
-// corsMiddleware keeps the historical permissive posture: an origin that is
-// not on the allowlist still receives the wildcard, non-credentialed grant.
-func corsMiddleware(allowedOrigins []string) gin.HandlerFunc {
-	return corsMiddlewareWithMode(allowedOrigins, false)
-}
-
-// corsMiddlewareWithMode adds the strict variant. In strict mode an
-// unlisted origin receives NO Access-Control-Allow-Origin at all, so the
+//
+// In strict mode an unlisted origin receives NO Access-Control-Allow-Origin at all, so the
 // browser refuses the response — which is what a public API edge should do
 // once its real origins are known. The permissive default stays so that
 // enabling GATEWAY_CORS_STRICT is an explicit deployment decision rather

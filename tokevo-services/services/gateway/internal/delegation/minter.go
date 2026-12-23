@@ -8,7 +8,7 @@
 //   - Key loading and rotation from the environment
 //
 // What does NOT live here:
-//   - Verification — that lives in pkg/authz/delegation/ so external
+//   - Verification — that lives in contract/authz/delegation/ so external
 //     consumers (today core, connector MCPs, tomorrow other binaries)
 //     can import without crossing internal/.
 //   - Revocation. The package header used to advertise a "Redis-backed
@@ -19,7 +19,7 @@
 //     here is real work, not a doc fix, and the comment claiming it was
 //     already done is how it stayed unnoticed.
 //
-// Plan §5.4 caps the lifetime at 300s; Mint defaults to 60s.
+// A token lives 60 seconds by default and never longer than 300.
 package delegation
 
 import (
@@ -50,14 +50,12 @@ type MintRequest struct {
 	Subject            string                      // numeric principal ID as string
 	Type               pkgdelegation.PrincipalType // user | api_key | service
 	Email              string                      // empty for non-user
-	OrganizationID     int64                       // numeric organization id
-	// Deprecated: use OrganizationID. Kept so transitional call sites compile.
-	OrgID       int64    // numeric org id
-	Audience    string   // tokevo-mcp, tokevo-llm-api, ...
-	Purpose     string   // mcp.connector.outbound, responses.tool-call, ...
-	Permissions []string // permissions the gateway already verified
-	Snapshot    int64    // rbac_meta.schema_version at issuance
-	RequestID   string   // mirrors X-Request-ID
+	OrganizationID     int64                       // the principal's verified organization; 0 for none, never defaulted from the scope
+	Audience           string                      // tokevo-mcp, tokevo-llm-api, ...
+	Purpose            string                      // mcp.connector.outbound, responses.tool-call, ...
+	Permissions        []string                    // permissions the gateway already verified
+	Snapshot           int64                       // rbac_meta.schema_version at issuance
+	RequestID          string                      // mirrors X-Request-ID
 
 	// APIKeyID is the canonical tokevo_auth.api_keys id (UUID) the caller
 	// authenticated with. Set it ONLY for Type == PrincipalAPIKey; Mint
@@ -66,7 +64,7 @@ type MintRequest struct {
 	APIKeyID string
 
 	// CredentialClass is the API key's class ("inference" | "management",
-	// A2a's api_keys.kind). Like APIKeyID it is valid ONLY for api_key
+	// api_keys.kind). Like APIKeyID it is valid ONLY for api_key
 	// principals, and Mint refuses the other combination for the same reason:
 	// a class on a session principal would let a downstream consumer believe
 	// it had verified something about a credential that has no class.
@@ -128,16 +126,6 @@ type MintRequest struct {
 	// silently degrade to NULL there, on one path and not the other.
 	PrincipalTeamID int64
 
-	// AdditionalAudiences widens the `aud` claim beyond Audience so the
-	// same token can be verified by more than one downstream service.
-	// Use case: a request that passes through one service before reaching
-	// Core — the first service verifies its own audience, the Core
-	// hop verifies with audience=tokevo-core, both succeed because aud
-	// is the union. The single-audience comment on VerifyOptions still
-	// holds — each verifier checks ONE audience; the minter just lists
-	// all eligible recipients up front.
-	AdditionalAudiences []string
-
 	// TTL is the desired token lifetime. Capped at MaxTTLSeconds.
 	// Zero means default (60 seconds).
 	TTL time.Duration
@@ -191,29 +179,15 @@ func (m *Minter) Mint(req MintRequest) (string, error) {
 	}
 
 	now := m.now().UTC()
-	organizationID := req.OrganizationID
-	if organizationID == 0 {
-		organizationID = req.OrgID
-	}
 	scopeOrganizationID := req.ScopeOrganizationID
 	if scopeOrganizationID == 0 && req.ScopeKind == "org" {
 		scopeOrganizationID = req.ScopeID
-	}
-	if organizationID == 0 {
-		organizationID = scopeOrganizationID
-	}
-	audience := jwt.ClaimStrings{req.Audience}
-	for _, extra := range req.AdditionalAudiences {
-		if extra == "" || extra == req.Audience {
-			continue
-		}
-		audience = append(audience, extra)
 	}
 	claims := pkgdelegation.Claims{
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    pkgdelegation.Issuer,
 			Subject:   req.Subject,
-			Audience:  audience,
+			Audience:  jwt.ClaimStrings{req.Audience},
 			ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
 			IssuedAt:  jwt.NewNumericDate(now),
 			NotBefore: jwt.NewNumericDate(now),
@@ -224,9 +198,9 @@ func (m *Minter) Mint(req MintRequest) (string, error) {
 		TokevoPrincipalEmail:          req.Email,
 		TokevoEmailVerified:           req.Type == pkgdelegation.PrincipalUser && req.EmailVerified,
 		TokevoOnboardingEligible:      req.Type == pkgdelegation.PrincipalUser && req.EmailVerified && req.OnboardingEligible,
-		TokevoPrincipalOrganizationID: organizationID,
+		TokevoPrincipalOrganizationID: req.OrganizationID,
 		TokevoPrincipalAPIKeyID:       strings.TrimSpace(req.APIKeyID),
-		// A2b: the class gate's input, and the subject the key is bound to.
+		// The class gate's input, and the subject the key is bound to.
 		TokevoPrincipalCredentialClass: strings.TrimSpace(req.CredentialClass),
 		TokevoBillingSubjectID:         strings.TrimSpace(req.BillingSubjectID),
 		// Manual agent classification, attribution only (contract/agentattr).
@@ -239,7 +213,7 @@ func (m *Minter) Mint(req MintRequest) (string, error) {
 		TokevoPrincipalServiceAccountID:   strings.TrimSpace(req.ServiceAccountID),
 		TokevoPrincipalCaptureCap:         strings.TrimSpace(req.CaptureCap),
 		TokevoPrincipalServiceAccountName: strings.TrimSpace(req.ServiceAccountName),
-		TokevoPrincipalOrgID:              organizationID,
+		TokevoPrincipalOrgID:              req.OrganizationID,
 		TokevoDelegationPurpose:           req.Purpose,
 		TokevoDelegationPermissions:       req.Permissions,
 		TokevoScopeKind:                   req.ScopeKind,
@@ -262,7 +236,7 @@ func (m *Minter) Mint(req MintRequest) (string, error) {
 
 func validateMintRequest(req MintRequest) error {
 	if grant := req.MCPGrant; grant != nil {
-		if req.Type != pkgdelegation.PrincipalUser || req.Audience != contract.AudienceCore || req.Purpose != contract.PurposeCoreAccess || len(req.AdditionalAudiences) != 0 || grant.ID == "" || grant.OrganizationID <= 0 || grant.OrganizationID != req.OrganizationID || !insightsaccess.ValidScopes(grant.Scopes) {
+		if req.Type != pkgdelegation.PrincipalUser || req.Audience != contract.AudienceCore || req.Purpose != contract.PurposeCoreAccess || grant.ID == "" || grant.OrganizationID <= 0 || grant.OrganizationID != req.OrganizationID || !insightsaccess.ValidScopes(grant.Scopes) {
 			return errors.New("delegation.Minter.Mint: invalid MCP grant binding")
 		}
 		for _, permission := range grant.Permissions {

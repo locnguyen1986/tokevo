@@ -236,7 +236,7 @@ func TestCORSStrict_ListedOriginStillWorks(t *testing.T) {
 func TestCORSDefault_KeepsWildcardFallback(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(corsMiddleware([]string{"https://app.example.com"}))
+	r.Use(corsMiddlewareWithMode([]string{"https://app.example.com"}, false))
 	r.GET("/x", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	w := httptest.NewRecorder()

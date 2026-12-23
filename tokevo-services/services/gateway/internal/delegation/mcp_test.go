@@ -23,7 +23,6 @@ func TestMCPGrantMintRestrictions(testContext *testing.T) {
 		func(request *MintRequest) { request.Type = pkgdelegation.PrincipalAPIKey },
 		func(request *MintRequest) { request.Type = pkgdelegation.PrincipalService },
 		func(request *MintRequest) { request.Audience = "tokevo-billing" },
-		func(request *MintRequest) { request.AdditionalAudiences = []string{"tokevo-billing"} },
 	} {
 		request := valid()
 		modify(&request)
