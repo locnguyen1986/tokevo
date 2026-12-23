@@ -677,3 +677,15 @@ func TestOwnerCannotReEnableAKeyAnOrganizationDisabled(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateHonoursTheExactMaximumLifetime(t *testing.T) {
+	repo := newFakeAPIKeyRepo().withOrg(testUser.ID, testOrgID, testOrgSubject)
+	svc := NewAPIKeyService(repo, APIKeyConfig{DefaultTTL: time.Hour, MaxTTL: 24 * time.Hour, KeyPrefix: "sk_test"})
+	created, err := svc.Create(context.Background(), CreateAPIKeyInput{User: testUser, Name: "longest", TTL: 24 * time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left := time.Until(created.Key.ExpiresAt); left < 23*time.Hour {
+		t.Fatalf("lifetime = %s, want 24h", left)
+	}
+}

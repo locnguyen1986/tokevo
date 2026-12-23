@@ -55,10 +55,10 @@ type APIKeyConfig struct {
 
 	// ProvisioningEnabled gates the personal-org path
 	// (ORG_PROVISIONING_ENABLED). Default FALSE, because auth can create a
-	// provisioning intent but only core can advance one, and core's driver is
-	// not implemented yet — so with it on and core absent, a zero-org user's
-	// first key is minted, answers 503 on every request, and is revoked by the
-	// reaper 15 minutes later. Off, the mint is refused up front instead.
+	// provisioning intent but only core's provisioning driver job can advance
+	// one: with it on and that job not running, a zero-org user's first key is
+	// minted, answers 503 on every request, and is revoked by the reaper 15
+	// minutes later. Off, the mint is refused up front instead.
 	ProvisioningEnabled bool
 
 	// BindingDeadline is the optional API_KEY_BINDING_DEADLINE: the instant
@@ -145,10 +145,6 @@ type CreateAPIKeyInput struct {
 	AgentLabel string
 }
 
-// Create mints a key. Every new key is BOUND to exactly one billing subject
-// or parked on a personal-org provisioning intent (contract PB-1/PB-4); there
-// is no code path here that produces a new unbound key, because the
-// grandfathered unbound population is closed (PB-1a) and may only shrink.
 // IsDefaultTeamMember reports whether userID may attribute a key in orgID to
 // teamID: an active same-organization membership carrying team.view, which is
 // the same predicate ValidateAPIKey re-applies on every authentication.
@@ -175,6 +171,10 @@ func (s *APIKeyService) IsDefaultTeamMember(ctx context.Context, userID, orgID, 
 	return membership.IsDefaultTeamMember(ctx, userID, orgID, teamID)
 }
 
+// Create mints a key. Every new key is BOUND to exactly one billing subject
+// or parked on a personal-org provisioning intent (contract PB-1/PB-4); there
+// is no code path here that produces a new unbound key, because the
+// grandfathered unbound population is closed (PB-1a) and may only shrink.
 func (s *APIKeyService) Create(ctx context.Context, in CreateAPIKeyInput) (CreatedAPIKey, error) {
 	if s == nil || s.repo == nil {
 		return CreatedAPIKey{}, ErrAuthDisabled
@@ -234,7 +234,7 @@ func (s *APIKeyService) Create(ctx context.Context, in CreateAPIKeyInput) (Creat
 		return CreatedAPIKey{}, err
 	}
 	ttl := s.defaultTTL
-	if in.TTL > 0 && in.TTL < s.maxTTL {
+	if in.TTL > 0 && in.TTL <= s.maxTTL {
 		ttl = in.TTL
 	} else if in.TTL > s.maxTTL {
 		ttl = s.maxTTL
@@ -317,7 +317,7 @@ func (s *APIKeyService) GetOrCreateSystem(ctx context.Context, user identity.Use
 	// System keys are inference-class: they are the credential core/CLI
 	// tooling calls the LLM dialects with. Being inference-capable, PB-1
 	// applies to them exactly as it does to any other key — they bind. This
-	// is a deliberate change from A2a, where the handlers zeroed the active
+	// is deliberate: the handlers must not zero the active
 	// org to keep system keys "floating" (following the owner's live active
 	// org at request time). A floating payer is precisely what PB-2 forbids,
 	// and PB-6's exemption covers service_tokens, which are not
@@ -376,7 +376,7 @@ func (s *APIKeyService) Get(ctx context.Context, user identity.User, keyID strin
 // SetDisabled flips a key's reversible disabled state and returns the
 // updated key.
 //
-// Semantics (billing plan A2a):
+// Semantics:
 //   - disabling is idempotent — disabling an already-disabled key succeeds
 //     and preserves the original disabled_at instant;
 //   - enabling clears disabled_at, and enabling an enabled key is a no-op
@@ -385,7 +385,7 @@ func (s *APIKeyService) Get(ctx context.Context, user identity.User, keyID strin
 //     terminal, so both directions return ErrRevoked.
 //
 // Authorization mirrors Revoke/Delete: the key owner only. Org-admin-initiated
-// disable is still not wired here. A2b gives every NEW key a stable org, so
+// disable is not wired here. Every NEW key has a stable org, so
 // "admin of the key's org" is now a well-defined subject for those — but the
 // grandfathered unbound population (PB-1a) has no org at all, so an org-admin
 // surface would silently cover part of the key estate and not the rest. It

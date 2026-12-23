@@ -2746,9 +2746,10 @@ func TestUnboundAPIKeyCountsSplitLegacyFromPostCutover(t *testing.T) {
 	ctx := context.Background()
 	uid := seedUser(t, store, "uuid-counts-1", "counts@example.com")
 
-	cutover, err := store.LegacyBindingCutover(ctx)
-	if err != nil {
-		t.Fatalf("LegacyBindingCutover: %v", err)
+	var cutover time.Time
+	if err := store.db.QueryRowContext(ctx,
+		`SELECT legacy_cutover_at FROM api_key_binding_policy WHERE id = 1`).Scan(&cutover); err != nil {
+		t.Fatalf("read binding policy: %v", err)
 	}
 	if cutover.IsZero() {
 		t.Fatal("migration 000015 must seed the binding-policy watermark row")
@@ -2799,5 +2800,43 @@ func TestUnboundAPIKeyCountsSplitLegacyFromPostCutover(t *testing.T) {
 	if legacyAfter != legacy || postAfter != post {
 		t.Errorf("a pending_org key moved the unbound counts: (%d,%d) -> (%d,%d)",
 			legacy, post, legacyAfter, postAfter)
+	}
+}
+
+// An agent's key has no user; revoking an organization's keys must cover it.
+func TestRevokeOrganizationKeysCoversAgentKeys(t *testing.T) {
+	store := openTestStore(t)
+	const subject = "org_00000000000000fa"
+	uid := seedUser(t, store, "uuid-agent-key", "agent-key@example.com")
+	orgID := seedOrgWithPublicID(t, store, subject, "Agent Co")
+	seedBoundKey(t, store, uid, orgID, subject, "sk_test_agent_co")
+	if _, err := store.db.ExecContext(ctx(), `
+WITH agent AS (INSERT INTO service_accounts (public_id, name, organization_id) VALUES ('svc_revoke', 'ci-runner', $1) RETURNING id)
+INSERT INTO api_keys (service_account_id, organization_id, name, prefix, suffix, hash, expires_at, billing_subject_id)
+SELECT id, $1, 'k', 'sk_test', 'tail', 'agent-key-hash', now() + interval '1 hour', $2 FROM agent`, orgID, subject); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := store.RevokeAPIKeysForOrganization(ctx(), orgID); err != nil || n != 2 {
+		t.Fatalf("revoked %d, %v; want both keys", n, err)
+	}
+}
+
+// The admin allowlist reads the verified flag, so a key's identity carries it.
+func TestAPIKeyIdentityCarriesEmailVerification(t *testing.T) {
+	store := openTestStore(t)
+	const subject = "org_00000000000000fb"
+	orgID := seedOrgWithPublicID(t, store, subject, "Verified Co")
+	for _, verified := range []bool{true, false} {
+		raw := "sk_test_verified_" + strconv.FormatBool(verified)
+		uid := seedUser(t, store, raw, raw+"@example.com")
+		if _, err := store.db.ExecContext(ctx(), `UPDATE users SET email_verified = $2 WHERE id = $1`, uid, verified); err != nil {
+			t.Fatal(err)
+		}
+		seedMembership(t, store, orgID, uid, "active")
+		seedBoundKey(t, store, uid, orgID, subject, raw)
+		got, ok, err := store.ValidateAPIKey(ctx(), raw)
+		if err != nil || !ok || got.EmailVerified != verified {
+			t.Fatalf("verified=%v: identity %v, ok=%v, err=%v", verified, got.EmailVerified, ok, err)
+		}
 	}
 }
