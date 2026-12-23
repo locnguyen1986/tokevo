@@ -187,7 +187,7 @@ SELECT t.id, t.public_id, t.name, t.parent_team_id,
        cardinality(t.ancestor_ids) AS depth
 FROM teams t
 WHERE t.organization_id = ?
-ORDER BY LOWER(`+teamAncestorNames+` || ' / ' || t.name), t.id`, orgID).Scan(&rows).Error; err != nil {
+ORDER BY LOWER(concat_ws(' / ', NULLIF(`+teamAncestorNames+`, ''), t.name)), t.id`, orgID).Scan(&rows).Error; err != nil {
 		return out, fmt.Errorf("org teams: %w", err)
 	}
 	for _, x := range rows {
