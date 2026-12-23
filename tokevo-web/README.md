@@ -10,7 +10,7 @@ From the repository root:
 pnpm install
 pnpm --filter @tokevo/web dev          # Vite dev server on :3001
 pnpm --filter @tokevo/web test         # vitest
-pnpm --filter @tokevo/web exec tsc -b  # type check
+pnpm --filter @tokevo/web build  # build, which also checks types
 pnpm --filter @tokevo/web build        # production build
 ```
 

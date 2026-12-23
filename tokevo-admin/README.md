@@ -8,7 +8,7 @@ origin.
 ```bash
 pnpm --filter @tokevo/admin dev      # :3003, against TOKEVO_API_BASE_URL
 pnpm --filter @tokevo/admin test
-pnpm --filter @tokevo/admin exec tsc -b  # type check
+pnpm --filter @tokevo/admin build  # build, which also checks types
 pnpm --filter @tokevo/admin build
 ```
 
