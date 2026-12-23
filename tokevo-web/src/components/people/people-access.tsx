@@ -36,6 +36,7 @@ import { EnableDialog, RoleDialog, TakeOutDialog, type TakeOutMode } from "./peo
 import {
   EMPTY_PEOPLE_FILTERS,
   MEMBER_LOCK_REASON,
+  PEOPLE_ROLES,
   assignableRoles,
   filterPeople,
   memberLock,
@@ -49,6 +50,7 @@ import {
   type PeopleRole,
 } from "@/components/admin/people-model";
 import { useLoaded, useTeamsDirectory } from "./people-data";
+import { RoleSelect } from "./role-select";
 
 // The access view of People › Members, for an organization's owner and admins:
 // change a member's role, disable or re-enable them here, or remove them. Who may
@@ -209,7 +211,7 @@ export function PeopleAccess({ orgId, orgName, onChanged }: { orgId: number; org
             <SelectContent>
               <SelectItem value="any">Role: Any</SelectItem>
               <SelectItem value="owner">Owner</SelectItem>
-              {(["admin", "billing_admin", "member"] as const).map((r) => <SelectItem key={r} value={r}>{organizationRoleLabels[r]}</SelectItem>)}
+              {PEOPLE_ROLES.map((r) => <SelectItem key={r} value={r}>{organizationRoleLabels[r]}</SelectItem>)}
             </SelectContent>
           </Select>
           <Select value={filters.status ?? "any"} onValueChange={(v) => set({ status: v === "any" ? null : (v as PeopleFilters["status"]) })}>
@@ -315,14 +317,7 @@ function PersonRow({ member: m, actor, roles, busy, onRole, onPending }: {
             <TooltipContent>{reason}</TooltipContent>
           </Tooltip>
         ) : (
-          <Select value={m.role} onValueChange={(v) => onRole(v as PeopleRole)} disabled={busy}>
-            <SelectTrigger aria-label={`Organization role for ${name}`} className="h-8 w-48 text-xs"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {(roles.includes(m.role) ? roles : [m.role, ...roles]).map((r) => (
-                <SelectItem key={r} value={r} disabled={!roles.includes(r)}>{organizationRoleLabels[r]}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <RoleSelect value={m.role} roles={roles} label={`Organization role for ${name}`} disabled={busy} onChange={onRole} className="h-8 w-48 text-xs" />
         )}
       </TableCell>
       <TableCell>

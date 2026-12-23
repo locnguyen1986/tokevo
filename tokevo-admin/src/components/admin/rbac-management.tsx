@@ -61,7 +61,9 @@ import {
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@tokevo/ui";
@@ -151,12 +153,7 @@ const AUDIT_ACTIONS = [
   "hierarchy.remove",
 ];
 
-type RBACManagementTab =
-  | "roles"
-  | "permissions"
-  | "assignments"
-  | "audit"
-  | "people";
+type RBACManagementTab = "roles" | "permissions" | "audit" | "people";
 
 type PrincipalUserInfo = {
   displayName: string;
@@ -166,6 +163,7 @@ type PrincipalUserInfo = {
 
 export function RBACManagement() {
   const [activeTab, setActiveTab] = useState<RBACManagementTab>("roles");
+  const [advanced, setAdvanced] = useState(false);
   const [focusedRoleID, setFocusedRoleID] = useState<number | null>(null);
 
   const openFocusedRole = (roleID: number) => {
@@ -181,15 +179,24 @@ export function RBACManagement() {
             Access Control
           </h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Centralized roles, permissions, and assignments. System roles are
-            seeded and read-only; assign them to people per organization or for
-            the whole platform.
+            {RBAC_COPY.page.subtitle}
           </p>
         </div>
+        <Button
+          variant="outline"
+          size="sm"
+          aria-expanded={advanced}
+          onClick={() => setAdvanced((open) => !open)}
+        >
+          {advanced ? RBAC_COPY.page.hideAdvanced : RBAC_COPY.page.showAdvanced}
+        </Button>
       </header>
 
-      <MyAccessBanner />
+      <AssignmentsTab />
 
+      {advanced && (
+      <section aria-label="Advanced" className="space-y-4">
+      <MyAccessBanner />
       <Tabs
         value={activeTab}
         onValueChange={(value) => setActiveTab(value as RBACManagementTab)}
@@ -197,7 +204,6 @@ export function RBACManagement() {
         <TabsList>
           <TabsTrigger value="roles">Roles</TabsTrigger>
           <TabsTrigger value="permissions">Permissions</TabsTrigger>
-          <TabsTrigger value="assignments">Assignments</TabsTrigger>
           <TabsTrigger value="audit">Audit</TabsTrigger>
           <TabsTrigger value="people">People</TabsTrigger>
         </TabsList>
@@ -208,9 +214,6 @@ export function RBACManagement() {
         <TabsContent value="permissions">
           <PermissionsTab onOpenRole={openFocusedRole} />
         </TabsContent>
-        <TabsContent value="assignments">
-          <AssignmentsTab />
-        </TabsContent>
         <TabsContent value="audit">
           <AuditTab />
         </TabsContent>
@@ -218,6 +221,8 @@ export function RBACManagement() {
           <PeopleTab />
         </TabsContent>
       </Tabs>
+      </section>
+      )}
     </div>
   );
 }
@@ -3000,6 +3005,20 @@ function PersonPicker({
   );
 }
 
+/** The two roles most people need; every other role is listed under Advanced. */
+function isStartingRole(role: RBACRole) {
+  return role.Name === "admin" || role.Name === "member";
+}
+
+function roleItem(role: RBACRole) {
+  return (
+    <SelectItem key={role.ID} value={String(role.ID)}>
+      {role.DisplayName}{" "}
+      <span className="text-muted-foreground">({role.Name})</span>
+    </SelectItem>
+  );
+}
+
 function AssignmentEditor({
   defaultScope,
   defaultScopeID,
@@ -3085,12 +3104,13 @@ function AssignmentEditor({
                 <SelectValue placeholder="— pick a role —" />
               </SelectTrigger>
               <SelectContent>
-                {roles.map((r) => (
-                  <SelectItem key={r.ID} value={String(r.ID)}>
-                    {r.DisplayName}{" "}
-                    <span className="text-muted-foreground">({r.Name})</span>
-                  </SelectItem>
-                ))}
+                {roles.filter(isStartingRole).map(roleItem)}
+                {roles.some((r) => !isStartingRole(r)) && (
+                  <SelectGroup>
+                    <SelectLabel>Advanced</SelectLabel>
+                    {roles.filter((r) => !isStartingRole(r)).map(roleItem)}
+                  </SelectGroup>
+                )}
               </SelectContent>
             </Select>
           </Field>
