@@ -143,6 +143,27 @@ func awayFromMinuteBoundary(t *testing.T, db *gorm.DB) {
 	}
 }
 
+// awayFromCooldownEnd waits out cooldowns about to end. The two schemas get
+// theirs a moment apart and are asked a moment apart, so one that ends between
+// the two acquires refuses in one and admits in the other with no bug in either.
+func awayFromCooldownEnd(t *testing.T, dbs ...*gorm.DB) {
+	t.Helper()
+	for {
+		var ending float64
+		for _, db := range dbs {
+			var left float64
+			if err := db.Raw(`SELECT COALESCE(MAX(s),0) FROM (SELECT EXTRACT(EPOCH FROM (cooldown_until-clock_timestamp())) AS s FROM inference_capacity_cooldowns) c WHERE s BETWEEN 0 AND 0.2`).Scan(&left).Error; err != nil {
+				t.Fatal(err)
+			}
+			ending = max(ending, left)
+		}
+		if ending == 0 {
+			return
+		}
+		time.Sleep(time.Duration(ending*float64(time.Second)) + 5*time.Millisecond)
+	}
+}
+
 func TestSetBasedAcquireMatchesTheStatementPerBucketOne(t *testing.T) {
 	legacyDB, currentDB := testDB(t), testDB(t)
 	legacy, current := New(legacyDB), New(currentDB)
@@ -174,6 +195,7 @@ func TestSetBasedAcquireMatchesTheStatementPerBucketOne(t *testing.T) {
 			}
 			tokens := int64(rng.Intn(120))
 			id := uuid.NewString()
+			awayFromCooldownEnd(t, legacyDB, currentDB)
 			awayFromMinuteBoundary(t, legacyDB)
 			a, errA := outcomeOf(legacyAcquire(legacy, ctx, id, buckets, tokens, time.Minute))
 			b, errB := outcomeOf(current.Acquire(ctx, id, buckets, tokens, time.Minute))
