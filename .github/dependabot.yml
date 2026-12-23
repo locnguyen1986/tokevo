@@ -2,8 +2,8 @@ version: 2
 
 # The golang and node build images are pinned by tag + digest (reproducible
 # builds), so something has to move the digests when upstream ships OS/toolchain
-# security patches. One grouped weekly PR keeps that from rotting. Scoped to
-# Docker only — the language ecosystems are covered by trivy.yml + govulncheck.yml.
+# security patches. One grouped weekly PR keeps that from rotting. The Go, npm,
+# Cargo and GitHub Actions entries below do the same for their own pins.
 updates:
   - package-ecosystem: docker
     directories:
@@ -34,7 +34,9 @@ updates:
   - package-ecosystem: gomod
     directories:
       - "/tokevo-services/services/*"
+      - "/tokevo-services/tests"
       - "/ee/services/*"
+      - "/ee/devtools/*"
     schedule:
       interval: weekly
     cooldown:
@@ -79,7 +81,10 @@ updates:
     commit-message:
       prefix: "chore(deps)"
   - package-ecosystem: github-actions
-    directory: "/"
+    # "/" covers the workflows only; a composite action needs its own entry.
+    directories:
+      - "/"
+      - "/.github/actions/*"
     schedule:
       interval: weekly
     groups:

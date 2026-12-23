@@ -1,7 +1,7 @@
 name: trivy
 
 # Repo-wide Trivy filesystem scan: vulnerable deps (SCA), secrets, and IaC
-# misconfig. Container images are scanned by the image job in ci.yml.
+# misconfig. Container images are built in ci.yml but not scanned.
 on:
   pull_request:
   push:
