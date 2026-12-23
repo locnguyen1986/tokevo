@@ -16,8 +16,9 @@ func TestPeekModelAgreesWithTheDecoderOrRefuses(t *testing.T) {
 	}{
 		{`{"model":"ghost/model","messages":[]}`, "ghost/model", true},
 		{`  {"messages":[{"role":"user","content":"a \"model\": \"x\" {[}"}],"model" : "late"}  `, "late", true},
-		{`{"Model":"folded"}`, "folded", true},
-		{`{"MODEL":"a","model":"b"}`, "b", true},                                 // the last one wins, as in the decoder walk
+		{`{"Model":"folded"}`, "", false},                                        // another key to the provider
+		{`{"model":"b","MODEL":"a"}`, "b", true},                                 // likewise ignored
+		{`{"model":"a","model":"b"}`, "b", true},                                 // the last one wins, as in the decoder walk
 		{`{"model":"a","x":{"model":"nested"},"y":[1,2,{"z":null}]}`, "a", true}, // nested keys are not top-level
 		{`{"model":" padded "}`, " padded ", true},
 		{`{"n":-1.5e3,"stream":true,"t":false,"u":null,"model":"m"}`, "m", true},
@@ -43,8 +44,8 @@ func TestPeekModelAgreesWithTheDecoderOrRefuses(t *testing.T) {
 		if ok != tc.ok || got != tc.want {
 			t.Fatalf("peekModel(%s) = (%q, %v), want (%q, %v)", tc.body, got, ok, tc.want, tc.ok)
 		}
-		if ok && json.Valid([]byte(tc.body)) && passthrough.ModelOf([]byte(tc.body)) != got {
-			t.Fatalf("peekModel(%s) = %q disagrees with ModelOf = %q", tc.body, got, passthrough.ModelOf([]byte(tc.body)))
+		if ok && json.Valid([]byte(tc.body)) && passthrough.ModelOfRequest(nil, []byte(tc.body)) != got {
+			t.Fatalf("peekModel(%s) = %q disagrees with ModelOf = %q", tc.body, got, passthrough.ModelOfRequest(nil, []byte(tc.body)))
 		}
 	}
 }
@@ -63,7 +64,7 @@ func FuzzPeekModel(f *testing.F) {
 		if !ok || !json.Valid([]byte(body)) {
 			return
 		}
-		if want := passthrough.ModelOf([]byte(body)); want != got {
+		if want := passthrough.ModelOfRequest(nil, []byte(body)); want != got {
 			t.Fatalf("peekModel(%q) = %q, ModelOf = %q", body, got, want)
 		}
 	})
@@ -90,7 +91,7 @@ func BenchmarkPeekModelVersusFullPath(b *testing.B) {
 		b.ReportAllocs()
 		b.SetBytes(int64(len(raw)))
 		for i := 0; i < b.N; i++ {
-			if !passthrough.IsJSONObject(raw) || passthrough.ModelOf(raw) != "ghost/model" {
+			if !passthrough.IsJSONObject(raw) || passthrough.ModelOfRequest(nil, raw) != "ghost/model" {
 				b.Fatal("full path")
 			}
 		}

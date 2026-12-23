@@ -467,6 +467,12 @@ func Forward(
 	adm.DeclaredMaxOutputTokens = largerLimit(adm.DeclaredMaxOutputTokens, shape.MaxOutputTokens)
 	adm.Choices = shape.Choices
 	adm.UnreadableCostField = shape.Unreadable
+	// A provider with a lenient decoder reads `"stream": "true"` or `1` as true
+	// and streams an answer that reports no usage, so it is refused.
+	if adm.EnsureStreamUsage && shape.StreamNotBoolean {
+		return true, platformerrors.NewError(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeValidation,
+			"stream must be a boolean", nil, "2c7e4f9a-5d13-4b86-a0e2-91c3d85b6f47")
+	}
 	// The session id the agent put in its own body (Claude Code's
 	// metadata.user_id, Codex's prompt_cache_key), read once here and handed
 	// to the recorder through the context so usagemeta does not walk the
@@ -528,8 +534,9 @@ func Forward(
 			}
 			body = rewritten
 		}
-	case adm.UpstreamModel != "" || (adm.EnsureStreamUsage && shape.Stream):
-		rewritten, rewriteErr := RewriteBody(raw, adm.UpstreamModel, adm.EnsureStreamUsage && shape.Stream)
+	case adm.UpstreamModel != "" || adm.EnsureStreamUsage:
+		// RewriteBody reads `stream` itself, off the bytes that go out.
+		rewritten, rewriteErr := RewriteBody(raw, adm.UpstreamModel, adm.EnsureStreamUsage)
 		if rewriteErr != nil {
 			return true, platformerrors.NewError(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeValidation,
 				"request body must be a single JSON object", rewriteErr, "6f1c2d3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f")
@@ -1219,8 +1226,13 @@ type bodyShape struct {
 	// body asked for SSE. Both are read for the same reason as the cost fields —
 	// the bytes are forwarded, not decoded — and neither is a cost field, so a
 	// missing or odd value here never makes the request unboundable.
+	//
+	// Their keys are matched exactly and the last occurrence wins, as a
+	// provider's own parser reads them.
 	Model  string
 	Stream bool
+	// StreamNotBoolean reports a `stream` that is neither a boolean nor null.
+	StreamNotBoolean bool
 
 	// Unreadable names a cost-bearing field that is PRESENT but could not be
 	// interpreted. It is not the same as absent, and treating it as absent was a real
@@ -1259,7 +1271,7 @@ type bodyShape struct {
 // provider does, so it takes the MAXIMUM over all occurrences, which is the only
 // value that bounds both readings.
 //
-// CASE-INSENSITIVELY, because encoding/json's own struct matching is: `MAX_TOKENS`
+// THE COST FIELDS CASE-INSENSITIVELY, because encoding/json's own struct matching is: `MAX_TOKENS`
 // bound a struct field and would silently vanish from an exact-match map, taking
 // the declared limit with it.
 //
@@ -1310,22 +1322,29 @@ func walkBodyShape(raw []byte, session *bodySessionScan) bodyShape {
 		}
 		session.observe(key, value)
 
+		// `model` and `stream` decide what is sent, so they are read exactly as
+		// the provider reads them: exact key, last occurrence.
+		switch key {
+		case "model":
+			var m string
+			if json.Unmarshal(value, &m) != nil {
+				m = ""
+			}
+			out.Model = m
+			continue
+		case "stream":
+			out.Stream = string(value) == "true"
+			if !out.Stream && string(value) != "false" && string(value) != "null" {
+				out.StreamNotBoolean = true
+			}
+			continue
+		}
+
 		// EqualFold, not ToLower, because encoding/json matches struct field names by
 		// UNICODE CASE FOLDING and this has to agree with it. They differ: a key
 		// spelled `max_tokenſ` (U+017F LONG S) binds a field tagged `max_tokens` under
 		// json's fold and survives ToLower unchanged, so a lowercase comparison would
 		// have missed a limit the provider's own decoder will honour.
-		if strings.EqualFold(key, "model") {
-			var m string
-			if json.Unmarshal(value, &m) == nil {
-				out.Model = m
-			}
-			continue
-		}
-		if strings.EqualFold(key, "stream") {
-			out.Stream = bytes.Equal(bytes.TrimSpace(value), []byte("true"))
-			continue
-		}
 		folded := foldCostField(key)
 		switch folded {
 		case "max_tokens", "max_completion_tokens", "max_output_tokens":
@@ -1481,8 +1500,9 @@ func IsJSONObjectRequest(c *gin.Context, raw []byte) bool {
 	return ok
 }
 
-// ModelOfRequest is ModelOf for the request's body, parsed at most once per
-// request (the model gate and the dialect handlers both ask).
+// ModelOfRequest is the caller's `model`, read from the raw body and parsed at
+// most once per request (the model gate and the dialect handlers both ask). It
+// is "" when the body is not an object or its `model` is not a string.
 func ModelOfRequest(c *gin.Context, raw []byte) string {
 	return shapeOf(c, raw).Model
 }

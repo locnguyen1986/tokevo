@@ -96,8 +96,13 @@ func TestParseImageRequest_TakesTheLargestCountAndRefusesAmbiguousForms(t *testi
 	if req, ok := ParseImageRequest([]byte(`{"model":"m","prompt":"p","n":10,"n":"1"}`)); ok {
 		t.Fatalf("a quoted n is unreadable, got %+v", req)
 	}
-	if req, ok := ParseImageRequest([]byte(`{"model":"m","prompt":"p","Stream":true}`)); !ok || !req.Stream {
-		t.Fatalf("stream must be read case-insensitively, got %+v ok=%v", req, ok)
+	if req, ok := ParseImageRequest([]byte(`{"model":"m","prompt":"p","Stream":true,"MODEL":"x"}`)); !ok || req.Stream || req.Model != "m" {
+		t.Fatalf("a differently cased key is unknown to the provider and must not be read, got %+v ok=%v", req, ok)
+	}
+	for _, body := range []string{`{"stream":true,"stream":false}`, `{"\u0073tream":true}`, `{"stream":"true"}`, `{"stream":1}`} {
+		if req, ok := ParseImageRequest([]byte(body)); !ok || !req.Stream {
+			t.Fatalf("%s may stream at the provider, got %+v ok=%v", body, req, ok)
+		}
 	}
 	if req, _ := ParseImageRequest([]byte(`{"model":"m","stream":false}`)); req.Stream {
 		t.Fatal("stream:false is not streaming")

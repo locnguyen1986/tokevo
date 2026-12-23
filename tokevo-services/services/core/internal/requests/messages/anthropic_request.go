@@ -5,6 +5,7 @@ package messagesrequests
 
 import (
 	"encoding/json"
+	"fmt"
 )
 
 // AnthropicMessagesRequest is the routing view of a /v1/messages body.
@@ -14,6 +15,26 @@ type AnthropicMessagesRequest struct {
 	// System is read for its first block so the Claude Pool can tell a Claude
 	// Code request from any other.
 	System AnthropicSystemPrompt `json:"system"`
+}
+
+// UnmarshalJSON reads both members by their exact key, the last occurrence
+// winning, as the provider reads the same bytes. Decoding into the struct
+// would also take `Model` for `model`, and route on a key the provider ignores.
+func (r *AnthropicMessagesRequest) UnmarshalJSON(data []byte) error {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil {
+		return err
+	}
+	*r = AnthropicMessagesRequest{}
+	if raw, ok := members["model"]; ok {
+		if err := json.Unmarshal(raw, &r.Model); err != nil {
+			return fmt.Errorf("model: %w", err)
+		}
+	}
+	if raw, ok := members["system"]; ok {
+		return json.Unmarshal(raw, &r.System)
+	}
+	return nil
 }
 
 // AnthropicSystemPrompt is a system prompt in either of the dialect's shapes:

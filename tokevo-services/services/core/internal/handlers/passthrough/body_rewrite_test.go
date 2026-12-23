@@ -30,13 +30,13 @@ func TestRewriteBody_LeavesAMatchingModelUntouched(t *testing.T) {
 }
 
 func TestRewriteBody_RewritesEveryTopLevelModelKey(t *testing.T) {
-	raw := []byte(`{"model":"a","x":{"model":"nested-stays"},"MODEL":"b"}`)
+	raw := []byte(`{"model":"a","x":{"model":"nested-stays"},"model":"b","MODEL":"other-key-stays"}`)
 	out, err := RewriteBody(raw, "z", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(out) != `{"model":"z","x":{"model":"nested-stays"},"MODEL":"z"}` {
-		t.Fatalf("duplicate/case-folded top-level keys must all be rewritten, nested ones never: %s", out)
+	if string(out) != `{"model":"z","x":{"model":"nested-stays"},"model":"z","MODEL":"other-key-stays"}` {
+		t.Fatalf("duplicate top-level keys must all be rewritten, nested and differently cased ones never: %s", out)
 	}
 }
 
@@ -127,11 +127,11 @@ func TestRewriteBody_EmptyObjectGainsStreamOptionsWithoutLeadingComma(t *testing
 }
 
 func TestParseBodyShape_ReadsModelAndStream(t *testing.T) {
-	shape := parseBodyShape([]byte(`{"MODEL":"pub/id","stream":true,"n":2}`))
+	shape := parseBodyShape([]byte(`{"model":"pub/id","MODEL":"other","stream":true,"Stream":false,"n":2}`))
 	if shape.Model != "pub/id" || !shape.Stream || shape.Choices != 2 {
 		t.Fatalf("got %+v", shape)
 	}
-	if ModelOf([]byte(`{"model": 12}`)) != "" {
+	if parseBodyShape([]byte(`{"model": 12}`)).Model != "" {
 		t.Fatal("a non-string model must read as absent")
 	}
 }

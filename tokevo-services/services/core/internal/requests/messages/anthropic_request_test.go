@@ -25,6 +25,9 @@ func TestSystemPrompt_IsBestEffort(t *testing.T) {
 		}
 	}
 	var req AnthropicMessagesRequest
+	if err := json.Unmarshal([]byte(`{"\u006dodel":"a","model":"m","Model":7,"MODEL":"x","meta":{"model":"y"}}`), &req); err != nil || req.Model != "m" {
+		t.Fatalf("only the last exact model key counts: %q %v", req.Model, err)
+	}
 	_ = json.Unmarshal([]byte(`{"model":"m","system":[{"type":"text","text":"first"}]}`), &req)
 	if len(req.System.Blocks) != 1 || req.System.Blocks[0].Text != "first" {
 		t.Fatalf("blocks: %+v", req.System)
