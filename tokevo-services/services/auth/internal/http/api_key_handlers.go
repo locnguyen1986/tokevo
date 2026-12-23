@@ -264,7 +264,6 @@ func handleInternalSystemAPIKey(c *gin.Context, authz *authorizer, svc *applicat
 func handleCreateAPIKey(c *gin.Context, authz *authorizer, svc *application.APIKeyService) {
 	user, caller, ok := currentUserIdentity(c, authz)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "user context missing"})
 		return
 	}
 	var req createAPIKeyRequest
@@ -327,7 +326,6 @@ func handleCreateAPIKey(c *gin.Context, authz *authorizer, svc *application.APIK
 func handleSystemAPIKey(c *gin.Context, authz *authorizer, svc *application.APIKeyService) {
 	user, ok := currentUser(c, authz)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "user context missing"})
 		return
 	}
 	var req systemAPIKeyRequest
@@ -391,7 +389,6 @@ func parseKeyIDsQuery(c *gin.Context) ([]string, bool) {
 func handleListAPIKeys(c *gin.Context, authz *authorizer, svc *application.APIKeyService) {
 	user, ok := currentUser(c, authz)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "user context missing"})
 		return
 	}
 	listAPIKeysFor(c, svc, user.ID)
@@ -430,7 +427,6 @@ func listAPIKeysFor(c *gin.Context, svc *application.APIKeyService, userID int64
 func handleDeleteAPIKey(c *gin.Context, authz *authorizer, svc *application.APIKeyService, keyID string) {
 	user, ok := currentUser(c, authz)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "user context missing"})
 		return
 	}
 	if !validAPIKeyID(c, keyID) {
@@ -454,7 +450,6 @@ func handleDeleteAPIKey(c *gin.Context, authz *authorizer, svc *application.APIK
 func handleGetAPIKey(c *gin.Context, authz *authorizer, svc *application.APIKeyService, keyID string) {
 	user, ok := currentUser(c, authz)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "user context missing"})
 		return
 	}
 	if !validAPIKeyID(c, keyID) {
@@ -474,7 +469,6 @@ func handleGetAPIKey(c *gin.Context, authz *authorizer, svc *application.APIKeyS
 func handleSetAPIKeyDisabled(c *gin.Context, authz *authorizer, svc *application.APIKeyService, keyID string, disabled bool) {
 	user, ok := currentUser(c, authz)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "user context missing"})
 		return
 	}
 	if !validAPIKeyID(c, keyID) {
@@ -495,7 +489,6 @@ func handleSetAPIKeyDisabled(c *gin.Context, authz *authorizer, svc *application
 func handleBindAPIKey(c *gin.Context, authz *authorizer, svc *application.APIKeyService, keyID string) {
 	user, ok := currentUser(c, authz)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "user context missing"})
 		return
 	}
 	if !validAPIKeyID(c, keyID) {
@@ -591,7 +584,7 @@ func writeAPIKeyError(c *gin.Context, err error) {
 			"code":  "agent_classification_unavailable",
 		})
 
-	// ── org binding (A2b) ────────────────────────────────────────────────
+	// ── org binding ──────────────────────────────────────────────────────
 	case errors.Is(err, apikey.ErrOrganizationRequired):
 		// The caller must name a payer; the service refuses to guess (PB-4).
 		// A stable code so a UI can react by prompting for an org rather than
@@ -620,7 +613,7 @@ func writeAPIKeyError(c *gin.Context, err error) {
 	case errors.Is(err, apikey.ErrOrgProvisioningPending):
 		// PP-2: 503 + Retry-After, deliberately not 402 and not 403. This is a
 		// platform-side provisioning delay that will most likely succeed, and
-		// per plan §4.3 the "buy more credits" answer is reserved for
+		// the "buy more credits" answer is reserved for
 		// confirmed insufficiency.
 		c.Header("Retry-After", provisioningRetryAfterSeconds)
 		c.JSON(http.StatusServiceUnavailable, gin.H{
@@ -678,12 +671,6 @@ func writeAPIKeyError(c *gin.Context, err error) {
 		// availability condition, not a client mistake, and it is retryable.
 		log.Warn().Err(err).Str("path", c.Request.URL.Path).Msg("api key endpoint unavailable: auth store not configured")
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "api key service unavailable"})
-	case errors.Is(err, apikey.ErrInvalidRequest):
-		// Plain field validation from the service (missing user, missing
-		// name). Explicitly mapped because handleCreateAPIKey now routes
-		// through here instead of answering 400 unconditionally, and without
-		// this branch a missing `name` would come back as a 500.
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	default:
 		log.Error().Err(err).Str("path", c.Request.URL.Path).Msg("api key request failed")
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to process api key request"})
@@ -697,6 +684,8 @@ func writeAPIKeyError(c *gin.Context, err error) {
 // wait far longer than the work takes.
 const provisioningRetryAfterSeconds = "5"
 
+// currentUser resolves the signed-in person, or writes the refusal and reports
+// false; the handler must then return.
 func currentUser(c *gin.Context, authz *authorizer) (identity.User, bool) {
 	user, _, ok := currentUserIdentity(c, authz)
 	return user, ok
@@ -707,20 +696,29 @@ func currentUser(c *gin.Context, authz *authorizer) (identity.User, bool) {
 // they are. A privileged mint uses this to require a human session rather than
 // accept an API key acting as its owner.
 func currentUserIdentity(c *gin.Context, authz *authorizer) (identity.User, identityResponse, bool) {
+	refuse := func(err error) {
+		if !writeProvisioningRefusal(c, err) {
+			writeIdentityFailure(c, err, "authentication required")
+		}
+	}
 	if authz == nil {
+		refuse(nil)
 		return identity.User{}, identityResponse{}, false
 	}
 	resp, ok, err := authz.storeIdentity(c.Request.Context(), c.Request.Header)
 	if err != nil || !ok {
+		refuse(err)
 		return identity.User{}, identityResponse{}, false
 	}
 	// An agent's backing principal is never a user of these routes, even if
 	// the dispatcher's guard were bypassed.
 	if resp.ServiceAccountID != "" {
+		refuse(nil)
 		return identity.User{}, identityResponse{}, false
 	}
 	id, err := strconv.ParseInt(resp.ID, 10, 64)
 	if err != nil || id == 0 {
+		refuse(nil)
 		return identity.User{}, identityResponse{}, false
 	}
 	return identity.User{

@@ -65,7 +65,7 @@ func handleServiceTokenRoutes(c *gin.Context, authz *authorizer, svc *applicatio
 }
 
 func handleIssueServiceToken(c *gin.Context, authz *authorizer, svc *application.ServiceTokenService) {
-	if !requirePlatformAdmin(c, authz) {
+	if _, ok := requirePlatformAdmin(c, authz); !ok {
 		return
 	}
 	var req issueServiceTokenRequest
@@ -97,7 +97,7 @@ func handleIssueServiceToken(c *gin.Context, authz *authorizer, svc *application
 }
 
 func handleListServiceTokens(c *gin.Context, authz *authorizer, svc *application.ServiceTokenService) {
-	if !requirePlatformAdmin(c, authz) {
+	if _, ok := requirePlatformAdmin(c, authz); !ok {
 		return
 	}
 	tokens, err := svc.List(c.Request.Context(), c.Query("service_name"), c.Query("audience"))
@@ -114,7 +114,7 @@ func handleListServiceTokens(c *gin.Context, authz *authorizer, svc *application
 }
 
 func handleRevokeServiceToken(c *gin.Context, authz *authorizer, svc *application.ServiceTokenService, tokenID string) {
-	if !requirePlatformAdmin(c, authz) {
+	if _, ok := requirePlatformAdmin(c, authz); !ok {
 		return
 	}
 	if err := svc.Revoke(c.Request.Context(), tokenID); err != nil {

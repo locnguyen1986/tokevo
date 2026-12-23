@@ -1012,7 +1012,7 @@ Auth validates membership before writing `active_organization_id`.
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/api/auth/preview-login` | 404 unless `PREVIEW_AUTH_MODE=local` |
-| POST | `/api/auth/refresh-token` | Reads the `refresh_token` cookie or body; rotates and re-sets the cookie |
+| POST | `/api/auth/refresh-token` | Reads the `refresh_token` in the body, or else the cookie; rotates and re-sets the cookie |
 | POST / GET | `/api/auth/logout` | |
 
 ## Sign-in methods
@@ -1254,6 +1254,9 @@ the external IdP.
 `GET /api/auth/internal/invites/approved?email=` answers a bare boolean and
 leaks no invite details — it backs core's internal/invited gate.
 
+The admin rows cover platform access requests only. Organization invitations
+never appear there; their own organization manages them.
+
 ## Provider API keys (service-token gated)
 
 | Method | Path | Required scope |
@@ -1349,6 +1352,11 @@ Plus, under `/api/auth/internal/principals/`:
 | PUT / PATCH / DELETE | `/api/auth/rbac/roles/{id}` |
 | GET / POST | `/api/auth/rbac/assignments` |
 | DELETE | `/api/auth/rbac/assignments/{publicId}` |
+
+`permissions` and `snapshot` need a valid credential; the rest need a platform
+administrator. Assignments are written at platform scope only: an org or team
+assignment answers `403 platform_scope_only`, because a platform role gives no
+access inside an organization. A filter that does not parse answers `400`.
 
 ---
 

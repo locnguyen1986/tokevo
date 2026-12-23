@@ -64,7 +64,7 @@ func TestEnsurePlatformOwnerByEmail(t *testing.T) {
 
 	alice, err := store.UpsertUser(ctx, identity.ExternalIdentity{
 		Provider: "test", Issuer: "test-idp", Subject: "alice",
-		Email: "alice@example.com", Name: "Alice", Username: "alice",
+		Email: "alice@example.com", EmailVerified: true, Name: "Alice", Username: "alice",
 	})
 	if err != nil {
 		t.Fatalf("upsert alice: %v", err)
@@ -74,7 +74,7 @@ func TestEnsurePlatformOwnerByEmail(t *testing.T) {
 	// cover every row so admin standing survives whichever the session hits.
 	aliceDup, err := store.UpsertUser(ctx, identity.ExternalIdentity{
 		Provider: "test", Issuer: "test-idp", Subject: "alice-duplicate",
-		Email: "Alice@Example.com", Name: "Alice Dup", Username: "alice2",
+		Email: "Alice@Example.com", EmailVerified: true, Name: "Alice Dup", Username: "alice2",
 	})
 	if err != nil {
 		t.Fatalf("upsert alice duplicate: %v", err)
@@ -105,6 +105,15 @@ func TestEnsurePlatformOwnerByEmail(t *testing.T) {
 		if !isAdmin {
 			t.Errorf("user %d should be platform admin after seed", id)
 		}
+	}
+
+	// An unverified address proves nothing about who holds it.
+	claimed := mustUser(t, store, "claims-bob", "bob@example.com")
+	if granted, err := store.EnsurePlatformOwnerByEmail(ctx, "bob@example.com"); err != nil || granted != 0 {
+		t.Fatalf("unverified seed = %d, %v, want 0", granted, err)
+	}
+	if isAdmin, err := store.IsPlatformAdmin(ctx, claimed.ID); err != nil || isAdmin {
+		t.Fatalf("unverified user admin = %v, %v", isAdmin, err)
 	}
 
 	// Unknown email: no rows, no error — operator hasn't logged in yet.

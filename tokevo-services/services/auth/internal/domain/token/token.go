@@ -26,11 +26,14 @@ type Pair struct {
 type Issuer struct {
 	signingKey []byte
 	issuer     string
+	audience   string
 	accessTTL  time.Duration
 	refreshTTL time.Duration
 }
 
-func NewIssuer(signingKey []byte, issuer string, accessTTL, refreshTTL time.Duration) (*Issuer, error) {
+// NewIssuer builds the issuer of Tokevo's own sessions. audience becomes the
+// aud claim of access tokens and must match what the identity store requires.
+func NewIssuer(signingKey []byte, issuer, audience string, accessTTL, refreshTTL time.Duration) (*Issuer, error) {
 	if len(signingKey) < 32 {
 		return nil, fmt.Errorf("signing key must be at least 32 bytes, got %d", len(signingKey))
 	}
@@ -43,7 +46,7 @@ func NewIssuer(signingKey []byte, issuer string, accessTTL, refreshTTL time.Dura
 	if refreshTTL <= 0 {
 		refreshTTL = 7 * 24 * time.Hour
 	}
-	return &Issuer{signingKey: signingKey, issuer: issuer, accessTTL: accessTTL, refreshTTL: refreshTTL}, nil
+	return &Issuer{signingKey: signingKey, issuer: issuer, audience: strings.TrimSpace(audience), accessTTL: accessTTL, refreshTTL: refreshTTL}, nil
 }
 
 func (i *Issuer) IssueAccessToken(user identity.User, roles []string, rbacVersion int64) (string, error) {
@@ -69,6 +72,9 @@ func (i *Issuer) issueAccessToken(user identity.User, roles []string, rbacVersio
 		"tokevo.token.policy_embedded":      false,
 		"tokevo.token.permission_embedded":  false,
 		"tokevo.token.organization_claimed": user.ActiveOrganizationID != 0,
+	}
+	if i.audience != "" {
+		claims["aud"] = i.audience
 	}
 	if user.Email != "" {
 		claims["email"] = user.Email

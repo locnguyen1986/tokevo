@@ -253,7 +253,7 @@ func parseIntQuery(c *gin.Context, key string, def int) int {
 }
 
 func handleListInvites(c *gin.Context, authz *authorizer, svc *application.InviteService) {
-	if !requirePlatformAdmin(c, authz) {
+	if _, ok := requirePlatformAdmin(c, authz); !ok {
 		return
 	}
 	status := invite.Status(strings.TrimSpace(c.Query("status")))
@@ -312,12 +312,8 @@ func handleListInvites(c *gin.Context, authz *authorizer, svc *application.Invit
 // gated; the admin/bulk-import UI calls it per external email alongside the
 // core team pre-add. Idempotent.
 func handleEnsureApprovedInvite(c *gin.Context, authz *authorizer, svc *application.InviteService) {
-	caller, ok := currentUser(c, authz)
+	caller, ok := requirePlatformAdmin(c, authz)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
-		return
-	}
-	if !requirePlatformAdmin(c, authz) {
 		return
 	}
 	var req struct {
@@ -337,7 +333,7 @@ func handleEnsureApprovedInvite(c *gin.Context, authz *authorizer, svc *applicat
 }
 
 func handleCountPendingInvites(c *gin.Context, authz *authorizer, svc *application.InviteService) {
-	if !requirePlatformAdmin(c, authz) {
+	if _, ok := requirePlatformAdmin(c, authz); !ok {
 		return
 	}
 	count, err := svc.CountPending(c.Request.Context())
@@ -351,7 +347,7 @@ func handleCountPendingInvites(c *gin.Context, authz *authorizer, svc *applicati
 func handleAdminInviteByID(c *gin.Context, authz *authorizer, svc *application.InviteService, id, sub string) bool {
 	switch {
 	case sub == "" && c.Request.Method == http.MethodGet:
-		if !requirePlatformAdmin(c, authz) {
+		if _, ok := requirePlatformAdmin(c, authz); !ok {
 			return true
 		}
 		row, err := svc.GetByID(c.Request.Context(), id)
@@ -363,7 +359,7 @@ func handleAdminInviteByID(c *gin.Context, authz *authorizer, svc *application.I
 		c.JSON(http.StatusOK, gin.H{"data": row})
 		return true
 	case sub == "" && c.Request.Method == http.MethodDelete:
-		if !requirePlatformAdmin(c, authz) {
+		if _, ok := requirePlatformAdmin(c, authz); !ok {
 			return true
 		}
 		if err := svc.Delete(c.Request.Context(), id); err != nil {
@@ -374,12 +370,8 @@ func handleAdminInviteByID(c *gin.Context, authz *authorizer, svc *application.I
 		c.Status(http.StatusNoContent)
 		return true
 	case sub == "approve" && c.Request.Method == http.MethodPost:
-		caller, ok := currentUser(c, authz)
+		caller, ok := requirePlatformAdmin(c, authz)
 		if !ok {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
-			return true
-		}
-		if !requirePlatformAdmin(c, authz) {
 			return true
 		}
 		var req approveInviteRequest
@@ -396,12 +388,8 @@ func handleAdminInviteByID(c *gin.Context, authz *authorizer, svc *application.I
 		c.JSON(http.StatusOK, gin.H{"data": row})
 		return true
 	case sub == "reject" && c.Request.Method == http.MethodPost:
-		caller, ok := currentUser(c, authz)
+		caller, ok := requirePlatformAdmin(c, authz)
 		if !ok {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
-			return true
-		}
-		if !requirePlatformAdmin(c, authz) {
 			return true
 		}
 		var req rejectInviteRequest

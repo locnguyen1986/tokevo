@@ -49,8 +49,11 @@ An empty allowlist fails closed for requests supplying browser origins and for
 cookie-selected refresh/logout. This is independent of global CORS and does not
 change bearer/API-key inference authentication.
 
-Refresh credential precedence remains cookie, then JSON `refresh_token`, then
-Authorization. A present cookie, including an empty one, selects cookie policy:
+Refresh credential precedence is JSON `refresh_token`, then the cookie, then
+Authorization. The customer app and the platform console can share one API host,
+and so one cookie, while signed in to different accounts; the token a client
+names in the body is therefore the one that is used. A present cookie, including
+an empty one, always selects cookie policy, whatever else the request carries:
 refresh/logout requires exactly one valid allowlisted `Origin`. Missing, `null`,
 malformed, duplicate and unapproved origins are refused before token validation,
 rotation, revocation or cookie mutation. Adding body/header credentials cannot
@@ -59,6 +62,13 @@ cookie remain supported. Preview and emailed-code start/verify validate any
 supplied origin and require one when a refresh cookie is present; rejection
 precedes identity/session creation or challenge redemption. Non-browser
 session-setting clients without cookies may omit Origin.
+
+Auth answers 401 only when it refuses the credential. When it cannot check one
+(its database or the identity provider's signing keys are unreachable) it answers
+`503` with `Retry-After`; clients keep the session and try again. Identity
+resolution and API-key validation follow the same rule with code
+`identity_unavailable`, so an outage neither signs people out nor counts as a
+failed attempt at the gateway's brute-force limit.
 
 Logout is POST-only on `/auth/logout` and `/api/auth/logout`. Other methods return
 405 with `Allow: POST`, never fall through to CoreCompat and do not revoke or

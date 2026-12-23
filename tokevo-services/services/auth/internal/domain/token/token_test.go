@@ -12,7 +12,7 @@ import (
 
 func TestPairExpirationMatchesSignedClaims(t *testing.T) {
 	key := []byte(strings.Repeat("x", 32))
-	issuer, err := NewIssuer(key, "test", time.Minute, 336*time.Hour)
+	issuer, err := NewIssuer(key, "test", "", time.Minute, 336*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

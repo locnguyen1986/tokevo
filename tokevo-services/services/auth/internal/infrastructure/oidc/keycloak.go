@@ -6,7 +6,7 @@
 // OAuth login in Tokevo is a token-passing flow: the browser redirects to
 // Keycloak, Keycloak issues an RS256 JWT, the SPA forwards it on every API
 // request in `Authorization: Bearer ...`. The "callback" lives entirely in
-// apps/web/src/lib/oauth.ts. Auth's job is to validate the resulting
+// tokevo-web/src/lib/oauth.ts. Auth's job is to validate the resulting
 // token, ensure a `tokevo_auth.users` row exists for the subject, and let
 // the rest of the identity machinery (RBAC, API keys, refresh tokens) treat
 // the principal like any other authenticated user.
@@ -59,6 +59,10 @@ type Claims struct {
 // ErrNotConfigured is returned when callers ask the validator to handle a
 // token but the validator was constructed in disabled state.
 var ErrNotConfigured = errors.New("oidc validator: not configured")
+
+// ErrKeysUnavailable means the provider's signing keys could not be fetched, so
+// the token was neither accepted nor refused.
+var ErrKeysUnavailable = errors.New("oidc validator: signing keys unavailable")
 
 // Config controls validator construction.
 type Config struct {
@@ -121,7 +125,7 @@ func (v *Validator) Validate(ctx context.Context, rawToken string) (Claims, erro
 	if v == nil {
 		return Claims{}, ErrNotConfigured
 	}
-	parser := jwt.NewParser(jwt.WithValidMethods([]string{"RS256"}))
+	parser := jwt.NewParser(jwt.WithValidMethods([]string{"RS256"}), jwt.WithLeeway(v.cfg.ClockSkew))
 	token, err := parser.Parse(rawToken, func(t *jwt.Token) (any, error) {
 		kid, ok := t.Header["kid"].(string)
 		if !ok || kid == "" {
@@ -130,7 +134,7 @@ func (v *Validator) Validate(ctx context.Context, rawToken string) (Claims, erro
 		key := v.getKey(kid)
 		if key == nil {
 			if err := v.refreshKeys(ctx); err != nil {
-				return nil, fmt.Errorf("refresh JWKS: %w", err)
+				return nil, fmt.Errorf("%w: %w", ErrKeysUnavailable, err)
 			}
 			key = v.getKey(kid)
 			if key == nil {
@@ -160,13 +164,6 @@ func (v *Validator) Validate(ctx context.Context, rawToken string) (Claims, erro
 	expires := numericTime(mapClaims["exp"])
 	issued := numericTime(mapClaims["iat"])
 	notBefore := numericTime(mapClaims["nbf"])
-	now := time.Now().UTC()
-	if !expires.IsZero() && now.After(expires.Add(v.cfg.ClockSkew)) {
-		return Claims{}, errors.New("oidc token expired")
-	}
-	if !notBefore.IsZero() && now.Add(v.cfg.ClockSkew).Before(notBefore) {
-		return Claims{}, errors.New("oidc token not yet valid")
-	}
 	if v.cfg.ClientID != "" {
 		azp := claimString(mapClaims["azp"])
 		if !audienceContains(mapClaims["aud"], v.cfg.ClientID) && azp != v.cfg.ClientID {

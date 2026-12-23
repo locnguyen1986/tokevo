@@ -199,7 +199,7 @@ type Identity struct {
 	//   - SESSION BEARER: the caller's active org. A session is not a
 	//     long-lived credential whose payer can be pinned at mint, and org
 	//     membership legitimately confers access to that org's shared credit
-	//     pool (plan §4.6). PB-5 is satisfied because the value comes from
+	//     pool. PB-5 is satisfied because the value comes from
 	//     server-side state (users.active_organization_id, writable only
 	//     through a membership-checked endpoint), not from anything the caller
 	//     puts on the request.
@@ -359,7 +359,7 @@ ORDER BY o.name, o.id`, userID, s.workspaceOrgID)
 // removal holds that row FOR UPDATE until it commits, so the switch waits, then
 // re-evaluates the predicate on the committed row (status 'disabled' or the row
 // gone) and refuses — it can no longer write an org that the disable's
-// endOrgSessionsTx has just cleared. Lock order matches the membership
+// clearActiveOrgTx has just cleared. Lock order matches the membership
 // transactions: memberships row, then users row. A personal org is a
 // membership like any other, so switching to it is unaffected.
 func (s *Store) SetActiveOrganization(ctx context.Context, userID, orgID int64) error {
@@ -387,7 +387,7 @@ SELECT 1 FROM memberships m
 JOIN organizations o ON o.id = m.organization_id
 WHERE m.user_id = $1 AND m.organization_id = $2
   AND m.status = 'active' AND m.deleted_at IS NULL
-  AND o.archived_at IS NULL
+  AND o.archived_at IS NULL AND o.deleted_at IS NULL
 FOR SHARE OF m`, userID, orgID).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotOrgMember
@@ -1325,12 +1325,16 @@ func (s *Store) restrictSessionWorkspace(ctx context.Context, out Identity) (Ide
 
 // identityFromOIDCBearer validates an RS256 OIDC token, ensures the subject
 // has a row in tokevo_auth.users (upserting on first hit), and returns the
-// canonical identity. Token validation failures map to ErrInvalidCredential.
+// canonical identity. Token validation failures map to ErrInvalidCredential;
+// signing keys that cannot be fetched do not, because nothing was validated.
 func (s *Store) identityFromOIDCBearer(ctx context.Context, rawToken string) (Identity, bool, error) {
 	if s == nil || s.oidc == nil {
 		return Identity{}, false, ErrUnsupportedCredential
 	}
 	claims, err := s.oidc.Validate(ctx, rawToken)
+	if errors.Is(err, oidc.ErrKeysUnavailable) {
+		return Identity{}, false, err
+	}
 	if err != nil {
 		return Identity{}, false, fmt.Errorf("%w: %w", ErrInvalidCredential, err)
 	}
@@ -1449,6 +1453,7 @@ SELECT
   u.subject,
   COALESCE(u.username, ''),
   COALESCE(u.email, ''),
+  u.email_verified,
   COALESCE(u.name, ''),
   COALESCE(u.picture, ''),
   -- Org resolution: when the key was minted with an explicit organization_id
@@ -1542,6 +1547,7 @@ LIMIT 1`, hash, s.workspaceOrgID)
 		&out.Subject,
 		&out.Username,
 		&out.Email,
+		&out.EmailVerified,
 		&out.Name,
 		&out.Picture,
 		&out.OrganizationID,

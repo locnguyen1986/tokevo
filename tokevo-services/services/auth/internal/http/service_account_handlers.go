@@ -223,7 +223,6 @@ type agentCaller struct {
 func withAgentCaller(c *gin.Context, authz *authorizer, svc *application.ServiceAccountService, next func(agentCaller)) {
 	user, ok := currentUser(c, authz)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "user context missing"})
 		return
 	}
 	if authz == nil || authz.store == nil {
@@ -232,9 +231,15 @@ func withAgentCaller(c *gin.Context, authz *authorizer, svc *application.Service
 	}
 	orgID := user.ActiveOrganizationID
 	if orgID <= 0 {
-		if identity, _, err := authz.storeIdentity(c.Request.Context(), c.Request.Header); err == nil {
-			orgID = authz.withDefaultActiveOrg(c.Request.Context(), identity).organizationID()
+		identity, _, err := authz.storeIdentity(c.Request.Context(), c.Request.Header)
+		if err == nil {
+			identity, err = authz.withDefaultActiveOrg(c.Request.Context(), identity)
 		}
+		if err != nil {
+			writeIdentityFailure(c, err, "authentication required")
+			return
+		}
+		orgID = identity.organizationID()
 	}
 	if orgID <= 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "no active organization", "code": "organization_required"})

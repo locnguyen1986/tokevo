@@ -128,7 +128,6 @@ func handleCreateCLISession(c *gin.Context, svc *application.CLILoginService) {
 
 func handleLookupCLISession(c *gin.Context, authz *authorizer, svc *application.CLILoginService) {
 	if _, ok := currentUser(c, authz); !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
 		return
 	}
 	userCode := clisession.NormalizeUserCode(c.Query("user_code"))
@@ -163,13 +162,16 @@ func handleApproveCLISession(c *gin.Context, authz *authorizer, svc *application
 		return
 	}
 	login, valid, loginErr := authz.storeIdentity(c.Request.Context(), c.Request.Header)
+	if loginErr != nil && !credentialRejected(loginErr) {
+		writeIdentityFailure(c, loginErr, "")
+		return
+	}
 	if loginErr != nil || !valid || (login.AuthMethod != "jwt" && login.AuthMethod != "oidc") {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "account login required"})
 		return
 	}
 	user, ok := currentUser(c, authz)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
 		return
 	}
 	var req approveCLISessionRequest

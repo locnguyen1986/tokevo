@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -136,6 +137,44 @@ func TestValidateRejectsExpired(t *testing.T) {
 	})
 	if _, err := v.Validate(context.Background(), token); err == nil || !strings.Contains(err.Error(), "expired") {
 		t.Fatalf("expected expired error, got %v", err)
+	}
+}
+
+func TestValidateAppliesTheClockAllowance(t *testing.T) {
+	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(jwksResponse(&key.PublicKey, "kid"))
+	}))
+	t.Cleanup(server.Close)
+	v, _ := NewValidator(Config{JWKSURL: server.URL, Issuer: "iss", ClockSkew: time.Minute})
+	for name, tc := range map[string]struct {
+		exp, nbf time.Duration
+		ok       bool
+	}{
+		"just expired":   {-30 * time.Second, -time.Hour, true},
+		"long expired":   {-2 * time.Minute, -time.Hour, false},
+		"starts shortly": {time.Hour, 30 * time.Second, true},
+		"starts later":   {time.Hour, 2 * time.Minute, false},
+	} {
+		token := signToken(t, key, "kid", jwt.MapClaims{"iss": "iss", "sub": "u",
+			"exp": time.Now().Add(tc.exp).Unix(), "nbf": time.Now().Add(tc.nbf).Unix()})
+		if _, err := v.Validate(context.Background(), token); (err == nil) != tc.ok {
+			t.Errorf("%s: err=%v, want accepted=%v", name, err, tc.ok)
+		}
+	}
+}
+
+// A provider that cannot be reached has not refused the token.
+func TestValidateReportsUnreachableKeys(t *testing.T) {
+	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(server.Close)
+	v, _ := NewValidator(Config{JWKSURL: server.URL, Issuer: "iss"})
+	token := signToken(t, key, "kid", jwt.MapClaims{"iss": "iss", "sub": "u", "exp": time.Now().Add(time.Hour).Unix()})
+	if _, err := v.Validate(context.Background(), token); !errors.Is(err, ErrKeysUnavailable) {
+		t.Fatalf("err = %v, want ErrKeysUnavailable", err)
 	}
 }
 

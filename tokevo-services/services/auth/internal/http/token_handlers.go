@@ -127,8 +127,8 @@ func handlePreviewLogin(c *gin.Context, svc *application.TokenService) {
 
 func handleRefresh(c *gin.Context, svc *application.TokenService) {
 	credentialCacheHeaders(c)
-	refreshToken, source := refreshTokenFromRequest(c)
-	if !sessionOriginAllowed(c, source == refreshSourceCookie) {
+	refreshToken := refreshTokenFromRequest(c)
+	if !sessionOriginAllowed(c, hasRefreshCookie(c)) {
 		return
 	}
 	if refreshToken == "" {
@@ -137,7 +137,7 @@ func handleRefresh(c *gin.Context, svc *application.TokenService) {
 	}
 	resp, err := svc.Refresh(c.Request.Context(), refreshToken)
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired refresh token"})
+		writeIdentityFailure(c, err, "invalid or expired refresh token")
 		return
 	}
 	setRefreshCookie(c, resp.RefreshToken, resp.RefreshExpiresAt)
@@ -146,8 +146,8 @@ func handleRefresh(c *gin.Context, svc *application.TokenService) {
 
 func handleLogout(c *gin.Context, svc *application.TokenService) {
 	credentialCacheHeaders(c)
-	refreshToken, source := refreshTokenFromRequest(c)
-	if !sessionOriginAllowed(c, source == refreshSourceCookie) {
+	refreshToken := refreshTokenFromRequest(c)
+	if !sessionOriginAllowed(c, hasRefreshCookie(c)) {
 		return
 	}
 	if err := svc.Logout(c.Request.Context(), refreshToken); err != nil && !errors.Is(err, application.ErrAuthDisabled) {
@@ -158,35 +158,27 @@ func handleLogout(c *gin.Context, svc *application.TokenService) {
 	c.JSON(http.StatusOK, gin.H{"status": "logged out"})
 }
 
-type refreshSource uint8
-
-const (
-	refreshSourceNone refreshSource = iota
-	refreshSourceCookie
-	refreshSourceBody
-	refreshSourceHeader
-)
-
-func refreshTokenFromRequest(c *gin.Context) (string, refreshSource) {
-	// A present cookie (even empty) cannot be bypassed by a body/header token.
-	if cookie, err := c.Cookie(refreshTokenCookieName); err == nil {
-		return strings.TrimSpace(cookie), refreshSourceCookie
-	}
+// refreshTokenFromRequest picks the refresh token to act on. An explicit body
+// token names the session the client means, so it wins: the cookie belongs to
+// the API host and can be another account's, left by a different app or an
+// earlier sign-in. A request that carries the cookie must pass the Origin
+// check whichever token is used (see sessionOriginAllowed).
+func refreshTokenFromRequest(c *gin.Context) string {
 	var body struct {
 		RefreshToken string `json:"refresh_token"`
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, passwordRequestMaxBytes)
 	if err := c.ShouldBindJSON(&body); err == nil && strings.TrimSpace(body.RefreshToken) != "" {
-		return strings.TrimSpace(body.RefreshToken), refreshSourceBody
+		return strings.TrimSpace(body.RefreshToken)
+	}
+	if cookie, err := c.Cookie(refreshTokenCookieName); err == nil {
+		return strings.TrimSpace(cookie)
 	}
 	header := strings.TrimSpace(c.GetHeader("Authorization"))
-	if header == "" {
-		return "", refreshSourceNone
-	}
 	if len(header) > len("Bearer ") && strings.EqualFold(header[:len("Bearer ")], "Bearer ") {
-		return strings.TrimSpace(header[len("Bearer "):]), refreshSourceHeader
+		return strings.TrimSpace(header[len("Bearer "):])
 	}
-	return header, refreshSourceHeader
+	return header
 }
 
 func setRefreshCookie(c *gin.Context, value string, expires time.Time) {

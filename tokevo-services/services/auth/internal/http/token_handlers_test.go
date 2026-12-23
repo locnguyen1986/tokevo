@@ -14,6 +14,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"tokevo/auth/internal/application"
 	"tokevo/auth/internal/domain/identity"
+	authpostgres "tokevo/auth/internal/repository/postgres"
 	"tokevo/contract/browserauth"
 )
 
@@ -21,6 +22,8 @@ type cookieSessionRepo struct {
 	user                                 identity.User
 	hashes                               map[string]int64
 	expiry                               time.Time
+	rotatedUser                          int64
+	validateErr                          error
 	upserts, validates, rotates, revokes int
 	storeErr, rotateErr, revokeErr       bool
 }
@@ -44,13 +47,17 @@ func (r *cookieSessionRepo) StoreRefreshToken(_ context.Context, id int64, hash 
 }
 func (r *cookieSessionRepo) ValidateRefreshToken(_ context.Context, hash string) (int64, error) {
 	r.validates++
+	if r.validateErr != nil {
+		return 0, r.validateErr
+	}
 	if id, ok := r.hashes[hash]; ok {
 		return id, nil
 	}
-	return 0, errors.New("not found")
+	return 0, authpostgres.ErrInvalidCredential
 }
 func (r *cookieSessionRepo) RotateRefreshToken(_ context.Context, id int64, oldHash, newHash string, expiry time.Time) error {
 	r.rotates++
+	r.rotatedUser = id
 	if r.rotateErr {
 		return errors.New("rotation unavailable")
 	}
@@ -116,17 +123,17 @@ func requireCredentialCache(t *testing.T, w *httptest.ResponseRecorder) {
 }
 
 func TestRefreshCredentialPrecedence(t *testing.T) {
-	for _, tc := range []struct {
-		cookie, body, header, want string
-		source                     refreshSource
-	}{
-		{"refresh_token=cookie", `{"refresh_token":"body"}`, "Bearer header", "cookie", refreshSourceCookie},
-		{"refresh_token=", `{"refresh_token":"body"}`, "Bearer header", "", refreshSourceCookie},
-		{"", `{"refresh_token":" body "}`, "Bearer header", "body", refreshSourceBody},
-		{"", `{}`, "Bearer header", "header", refreshSourceHeader},
-		{"", "invalid", "bEaReR header", "header", refreshSourceHeader},
-		{"", "", "raw-header", "raw-header", refreshSourceHeader},
-		{"", "", "", "", refreshSourceNone},
+	for _, tc := range []struct{ cookie, body, header, want string }{
+		{"refresh_token=cookie", `{"refresh_token":"body"}`, "Bearer header", "body"},
+		{"refresh_token=", `{"refresh_token":"body"}`, "Bearer header", "body"},
+		{"refresh_token=cookie", `{"refresh_token":" "}`, "Bearer header", "cookie"},
+		{"refresh_token=cookie", "invalid", "Bearer header", "cookie"},
+		{"refresh_token=", `{}`, "Bearer header", ""},
+		{"", `{"refresh_token":" body "}`, "Bearer header", "body"},
+		{"", `{}`, "Bearer header", "header"},
+		{"", "invalid", "bEaReR header", "header"},
+		{"", "", "raw-header", "raw-header"},
+		{"", "", "", ""},
 	} {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
@@ -134,9 +141,33 @@ func TestRefreshCredentialPrecedence(t *testing.T) {
 		c.Request.Header.Set("Content-Type", "application/json")
 		c.Request.Header.Set("Authorization", tc.header)
 		c.Request.Header.Set("Cookie", tc.cookie)
-		got, source := refreshTokenFromRequest(c)
-		if got != tc.want || source != tc.source {
-			t.Errorf("precedence got %q/%v want %q/%v", got, source, tc.want, tc.source)
+		if got := refreshTokenFromRequest(c); got != tc.want {
+			t.Errorf("%+v: got %q", tc, got)
+		}
+	}
+}
+
+// Two apps share the API host in one browser: the cookie is the other
+// account's, and each app sends its own token.
+func TestRefreshKeepsTheAccountTheClientNamed(t *testing.T) {
+	origin := []string{"https://app.example.com"}
+	for _, cookie := range []string{"other", "revoked"} {
+		svc, repo, token := cookieTestService(t)
+		if cookie == "other" {
+			resp, err := svc.IssueSession(context.Background(), identity.User{ID: 8})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cookie = resp.RefreshToken
+		}
+		handler := newAuthProxy(authProxyDeps{tokenSvc: svc, refreshPolicy: cookieTestPolicy(t, true)})
+		body := `{"refresh_token":"` + token + `"}`
+		if w := tokenRequest(t, handler, http.MethodPost, "/auth/refresh-token", body, "refresh_token="+cookie, nil); w.Code != http.StatusForbidden || repo.rotates != 0 {
+			t.Fatalf("a request carrying the cookie skipped the Origin check: %d", w.Code)
+		}
+		w := tokenRequest(t, handler, http.MethodPost, "/auth/refresh-token", body, "refresh_token="+cookie, origin)
+		if w.Code != http.StatusOK || repo.rotatedUser != 7 {
+			t.Fatalf("cookie=%.8s: status=%d rotated user=%d, want 200 and 7", cookie, w.Code, repo.rotatedUser)
 		}
 	}
 }
@@ -332,5 +363,24 @@ func TestAuthConfigCookiePolicyDefaultsAndValidation(t *testing.T) {
 	insecure := false
 	if _, err := NewRouter(context.Background(), Config{RefreshCookieSecure: &insecure}); err == nil {
 		t.Fatal("router accepted implicit insecure policy")
+	}
+}
+
+// An outage says nothing about the credential: 401 would sign the person out.
+func TestRefreshOutageIsNotARefusal(t *testing.T) {
+	for name, tc := range map[string]struct {
+		fail func(*cookieSessionRepo)
+		want int
+	}{
+		"lookup":   {func(r *cookieSessionRepo) { r.validateErr = errors.New("connection refused") }, http.StatusServiceUnavailable},
+		"rotation": {func(r *cookieSessionRepo) { r.rotateErr = true }, http.StatusServiceUnavailable},
+		"unknown":  {func(r *cookieSessionRepo) { clear(r.hashes) }, http.StatusUnauthorized},
+	} {
+		svc, repo, token := cookieTestService(t)
+		tc.fail(repo)
+		w := tokenRequest(t, newAuthProxy(authProxyDeps{tokenSvc: svc}), http.MethodPost, "/auth/refresh-token", `{"refresh_token":"`+token+`"}`, "", nil)
+		if w.Code != tc.want {
+			t.Errorf("%s: status=%d, want %d", name, w.Code, tc.want)
+		}
 	}
 }

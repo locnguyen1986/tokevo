@@ -43,7 +43,10 @@ func TestListPrincipalScopes(t *testing.T) {
 		t.Fatalf("org admin membership: %v", err)
 	}
 
-	// platform: seeded platform owner.
+	// platform: seeded platform owner, which needs a verified address.
+	if _, err := store.db.ExecContext(c, `UPDATE users SET email_verified = true WHERE id = $1`, platform.ID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := store.EnsurePlatformOwnerByEmail(c, platform.Email); err != nil {
 		t.Fatalf("platform seed: %v", err)
 	}

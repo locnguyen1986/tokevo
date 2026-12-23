@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +14,7 @@ import (
 
 	"tokevo/auth/internal/domain/appaccess"
 	"tokevo/auth/internal/domain/rbac"
+	"tokevo/auth/internal/domain/sso"
 	"tokevo/auth/internal/infrastructure/oidc"
 	authpostgres "tokevo/auth/internal/repository/postgres"
 	"tokevo/contract"
@@ -145,6 +145,9 @@ func (s *AppAccessService) Eligibility(ctx context.Context, rawToken, orgPublicI
 		return Eligibility{}, ErrAppUnavailable
 	}
 	claims, err := s.validator.Validate(ctx, rawToken)
+	if errors.Is(err, oidc.ErrKeysUnavailable) {
+		return Eligibility{}, fmt.Errorf("%w: %w", ErrAppUnavailable, err)
+	}
 	if err != nil {
 		return Eligibility{}, fmt.Errorf("%w: %w", ErrAppToken, err)
 	}
@@ -172,6 +175,12 @@ func (s *AppAccessService) Eligibility(ctx context.Context, rawToken, orgPublicI
 		// Keep the existing unusable-account denial reason; Status distinguishes
 		// suspension from deletion. Neither may expose organization grants.
 		out.Decision = deny(appaccess.ReasonAccountSuspended)
+		return out, nil
+	case errors.Is(err, sso.ErrRequired):
+		out.Account, out.Decision = EligibilityAccount{Status: "unknown"}, deny(appaccess.ReasonSSORequired)
+		return out, nil
+	case errors.Is(err, sso.ErrDomainMismatch):
+		out.Account, out.Decision = EligibilityAccount{Status: "unknown"}, deny(appaccess.ReasonSSODomainMismatch)
 		return out, nil
 	case errors.Is(err, authpostgres.ErrInvalidCredential):
 		return Eligibility{}, fmt.Errorf("%w: %w", ErrAppToken, err)
@@ -492,16 +501,6 @@ func pageLimit(limit int) int {
 // PruneEvents drops events past the retention window.
 func (s *AppAccessService) PruneEvents(ctx context.Context) (int64, error) {
 	return s.store.PruneEvents(ctx, s.now().Add(-s.cfg.EventRetention))
-}
-
-// ApplicationIDs lists registered application ids.
-func (s *AppAccessService) ApplicationIDs() []string {
-	ids := []string{}
-	for _, app := range s.cfg.Registry.All() {
-		ids = append(ids, app.ID)
-	}
-	slices.Sort(ids)
-	return ids
 }
 
 // AvailableApplication is an application the person may delegate to: it is

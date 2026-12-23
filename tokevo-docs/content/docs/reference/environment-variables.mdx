@@ -44,7 +44,7 @@ The gateway is the public backend listener; frontends have separate origins or p
 | `JWT_ACCESS_TOKEN_TTL` | `1h` | Access token lifetime |
 | `JWT_REFRESH_TOKEN_TTL` | `168h` | Refresh token lifetime |
 | `TOKEVO_AUTH_JWT_AUDIENCE` | — | Required audience claim, when set |
-| `SYSTEM_ADMIN_EMAIL` | — | Comma-separated emails seeded a `platform/owner` assignment on startup |
+| `SYSTEM_ADMIN_EMAIL` | — | Comma-separated emails seeded a `platform/owner` assignment on startup. The address must be verified |
 
 Auth runs its own migrations on boot regardless of `AUTO_MIGRATE`.
 
@@ -169,7 +169,7 @@ Redis is optional. Core uses it only to share Claude Pool credential affinity ac
 | `TOKEVO_AUTH_SERVICE_TOKEN` | `svc_tokevo_auth_service_token_dev` | Service token for core → auth calls. Change this in production. |
 | `TOKEVO_DELEGATION_JWKS_URL` | — | The gateway's JWKS endpoint, used to verify delegation tokens |
 | `TOKEVO_DELEGATION_AUDIENCE` | `tokevo-core` | Expected audience on delegation tokens |
-| `SYSTEM_ADMIN_EMAIL` | — | Comma-separated platform-owner emails |
+| `SYSTEM_ADMIN_EMAIL` | — | Comma-separated platform-owner emails; each address must be verified |
 | `ADMIN_IMPERSONATION_ENABLED` | `false` | Allow admin impersonation |
 
 Core refuses to start if `JWT_SIGNING_SECRET` or `KEYCLOAK_BASE_URL` is set, since token validation belongs to the auth service. Set them on auth instead.

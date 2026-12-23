@@ -51,7 +51,7 @@ The short names below are Compose inputs. A service run on its own reads `TOKEVO
 |---|---|
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DB_POSTGRESQL_WRITE_DSN` | Auth uses the shared DSN when `TOKEVO_AUTH_DB_DSN` is unset |
 | `MODEL_PROVIDER_SECRET` | Encrypts stored provider credentials. Keep it stable, or rotate it with the previous key set |
-| `SYSTEM_ADMIN_EMAIL` | Comma-separated platform owners, granted when auth starts |
+| `SYSTEM_ADMIN_EMAIL` | Comma-separated platform owners, granted when auth starts. The account's address must be verified |
 | `TOKEVO_CORE_URL`, `TOKEVO_AUTH_URL` | Service addresses |
 | `TOKEVO_DELEGATION_JWKS_URL` | The gateway's `/.well-known/tokevo-authz-jwks.json`. **If it is unset, core does not authenticate inbound requests**; it only logs a warning |
 

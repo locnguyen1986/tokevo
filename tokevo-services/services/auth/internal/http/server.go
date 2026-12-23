@@ -80,12 +80,11 @@ type Config struct {
 	// OrgProvisioningEnabled gates the personal-org path for zero-org users
 	// (ORG_PROVISIONING_ENABLED). Default FALSE.
 	//
-	// Auth can create a provisioning intent, but only core can advance one,
-	// and core's driver is not implemented yet. With this on and core absent, a
+	// Auth can create a provisioning intent, but only core's provisioning
+	// driver job can advance one. With this on and that job not running, a
 	// zero-org user's first key is minted, answers 503 on every request, and is
-	// revoked by the reaper when the deadline passes — a credential that was
-	// never going to work. Off, the mint is refused up front with a 503 that
-	// says so. Turn it on in the release that also ships core's driver.
+	// revoked by the reaper when the deadline passes. Off, the mint is refused
+	// up front with a 503 that says so. Set it the same way on auth and core.
 	OrgProvisioningEnabled bool
 
 	PreviewAuthMode    string
@@ -350,6 +349,7 @@ func NewRouter(ctx context.Context, cfg Config) (*gin.Engine, error) {
 		tokenSvc, err = application.NewTokenService(store, store, application.TokenConfig{
 			SigningSecret: cfg.JWTSecret,
 			Issuer:        cfg.JWTIssuer,
+			Audience:      cfg.JWTAudience,
 			AccessTTL:     cfg.AccessTTL,
 			RefreshTTL:    cfg.RefreshTTL,
 			AdminEmails:   cfg.AdminEmails,

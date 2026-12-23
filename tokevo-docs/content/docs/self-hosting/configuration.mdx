@@ -30,7 +30,7 @@ These ship with development defaults that are unsafe on a public deployment.
 | `AUTHZ_DELEGATION_KEY_ID` | Key ID published in the delegation JWKS. |
 | `TOKEVO_AUTH_ENCRYPTION_SECRET` | Encrypts credentials held by the auth service. |
 | `JWT_SIGNING_SECRET` | Session signing key on the auth service — minimum 32 characters. Do **not** set it on core; core refuses to start if it is present. |
-| `SYSTEM_ADMIN_EMAIL` | Comma-separated emails seeded as platform owners on startup. Without it nobody can administer a fresh deployment. |
+| `SYSTEM_ADMIN_EMAIL` | Comma-separated emails seeded as platform owners on startup. The address must be verified. Without it nobody can administer a fresh deployment. |
 
 ---
 
