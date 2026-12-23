@@ -182,7 +182,9 @@ docker compose -f ee/infra/docker/compose.yml logs tokevo-core | grep -i migrat
 docker compose -f ee/infra/docker/compose.yml logs tokevo-auth | grep -i migrat
 ```
 
-A `dirty` row in `schema_migrations` means a migration aborted mid-way; resolve it manually before restarting.
+A `dirty` row in `schema_migrations` means a migration did not finish. Each core migration is one transaction, so core sets the record back to the previous version and applies the migration again at the next start.
+
+The first migration has no previous version. Core applies it again only when its schema holds nothing but the `schema_migrations` table. With any other object there, core stops and its error gives the exact statements for the two repairs: start over, or record the right version. Check what the database holds before you choose one.
 
 ### Web app shows "Invalid configuration"
 

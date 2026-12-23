@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/golang-migrate/migrate/v4"
+	migratedb "github.com/golang-migrate/migrate/v4/database"
 	"github.com/golang-migrate/migrate/v4/database/postgres"
 	iofs "github.com/golang-migrate/migrate/v4/source/iofs"
 	"gorm.io/gorm"
@@ -123,11 +125,20 @@ func AutoMigrate(gormDB *gorm.DB, schema string) (err error) {
 	// for version N" instead of on the migration that actually failed. That is
 	// exactly how dev stayed down for 24 hours - a failure at 000074 was
 	// "recovered" to 000073, which does not exist.
-	if dirty {
-		targetVersion := 0
-		if prev, ok := previousMigrationVersion(versions, version); ok {
-			targetVersion = int(prev)
+	//
+	// Below the first migration there is no version to return to, so that case
+	// goes back to "nothing applied" and only when the schema is empty. A
+	// recorded 0 is the same state: no migration has that number.
+	prev, hasPrev := previousMigrationVersion(versions, version)
+	switch {
+	case err == nil && !hasPrev && (dirty || version == 0):
+		if resetErr := resetFirstMigration(conn, migrator, schema, version, dirty); resetErr != nil {
+			return resetErr
 		}
+		log.Warn().Msg("The first migration did not finish and left nothing behind; applying it again")
+		version, dirty = 0, false
+	case dirty:
+		targetVersion := int(prev)
 
 		log.Warn().
 			Uint("version", version).
@@ -180,6 +191,48 @@ func AutoMigrate(gormDB *gorm.DB, schema string) (err error) {
 		log.Info().Uint("version", finalVersion).Msg("Current migration version")
 	}
 
+	return nil
+}
+
+// resetFirstMigration records "no version" (NilVersion, not 0) so the first
+// migration runs again. Migrations run in one transaction each, so one that
+// failed leaves the schema empty. Anything found there means it may have been
+// committed without being recorded, or that the objects belong to somebody
+// else; neither can be told from here, so the operator decides.
+func resetFirstMigration(conn *sql.Conn, migrator *migrate.Migrate, schema string, version uint, dirty bool) error {
+	var objects int
+	var example sql.NullString
+	if err := conn.QueryRowContext(context.Background(), `
+SELECT count(*), min(name) FROM (
+    SELECT c.oid, c.relname::text AS name, 'pg_class'::regclass AS cat
+      FROM pg_class c
+     WHERE c.relnamespace = $1::regnamespace
+       AND c.relname NOT IN ('schema_migrations', 'schema_migrations_pkey')
+    UNION ALL
+    SELECT p.oid, p.proname::text, 'pg_proc'::regclass
+      FROM pg_proc p WHERE p.pronamespace = $1::regnamespace
+    UNION ALL
+    SELECT t.oid, t.typname::text, 'pg_type'::regclass
+      FROM pg_type t
+     WHERE t.typnamespace = $1::regnamespace AND t.typtype IN ('d', 'e', 'm', 'r')
+) o
+WHERE NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = o.cat AND d.objid = o.oid AND d.deptype = 'e')`,
+		schema).Scan(&objects, &example); err != nil {
+		return fmt.Errorf("check schema %s before retrying the first migration: %w", schema, err)
+	}
+	if objects > 0 {
+		return fmt.Errorf(
+			"schema_migrations in schema %[1]s records version %[2]d (dirty=%[3]t), so the first migration did not finish, "+
+				"but the schema already holds %[4]d object(s), for example %[5]q. Nothing was changed. "+
+				"If this is a new installation with no data to keep, run "+
+				"DROP SCHEMA %[1]s CASCADE; and start again. "+
+				"Otherwise back up the database, find out which migration the schema matches, and only then record it with "+
+				"TRUNCATE %[1]s.schema_migrations; INSERT INTO %[1]s.schema_migrations (version, dirty) VALUES (<version>, false);",
+			schema, version, dirty, objects, example.String)
+	}
+	if err := migrator.Force(migratedb.NilVersion); err != nil {
+		return fmt.Errorf("clear the unfinished first migration: %w", err)
+	}
 	return nil
 }
 

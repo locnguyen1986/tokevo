@@ -242,8 +242,7 @@ func ProvideKeycloakValidator(cfg *config.Config) (*auth.KeycloakValidator, erro
 // to the appropriate validator based on the signing algorithm.
 //
 // Includes the DelegationValidator so EdDSA-signed gateway-minted tokens
-// authenticate on inbound calls — without it, /v1/responses →
-// /v1/mcp tool dispatch fails with 401.
+// authenticate on inbound calls.
 func ProvideCompositeValidator(
 	keycloak *auth.KeycloakValidator,
 	jwt *auth.JWTValidator,
@@ -253,15 +252,9 @@ func ProvideCompositeValidator(
 }
 
 // ProvideDelegationValidator wires the inbound delegated-token verifier.
-// This binary serves both /v1/mcp (audience tokevo-mcp) and
-// the LLM-API surface (audience tokevo-llm-api — chat/responses/messages
-// + the task-agent callback). Tokens minted by any in-binary outbound
-// path (responsehandler, taskagenthandler, the connector MCP forwarder)
-// authenticate here.
-//
-// Audiences targeting other binaries (tokevo-image for media service,
-// tokevo-media for storage) are intentionally NOT on this list — those
-// are verified at the receiving service, never at the LLM-API binary.
+// This binary serves both /v1/mcp (audience tokevo-mcp) and the LLM-API
+// surface (audience tokevo-llm-api). A token for any other audience is
+// verified by the service it targets, never here.
 func ProvideDelegationValidator(
 	keys pkgdelegation.KeyResolver,
 	revocation pkgdelegation.RevocationChecker,
@@ -301,6 +294,7 @@ func ProvideDatabase(cfg *config.Config, log zerolog.Logger) (*gorm.DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	database.DB = db
 
 	// Run migrations if AUTO_MIGRATE is enabled
 	if cfg.AutoMigrate {
@@ -555,11 +549,6 @@ var InfrastructureProvider = wire.NewSet(
 	// Inbox-mode provider sync.
 	CatalogSyncProvider,
 
-	// Trust plane UI navigation cache
-
-	// Per-team disabled-model set cache (input side of the /v1/models
-	// intersection).
-
 	// Centralized RBAC: the auth service is the single RBAC store and
 	// engine. Core wires the auth-backed access reader, the permission
 	// middlewares that consume it, and the side-effect wiring that hooks
@@ -600,10 +589,6 @@ var InfrastructureProvider = wire.NewSet(
 	// Provider registry
 	inference.NewInferenceProviderWithPool,
 	ProvideTrafficLimit,
-
-	// Image generation service
-
-	// Document OCR service
 
 	// Media storage and configuration
 	ProvideMediaConfig,
