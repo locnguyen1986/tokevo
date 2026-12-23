@@ -259,8 +259,7 @@ func (a *API) PostStrand(c *gin.Context) {
 
 // writeOperation renders a truthful-state answer, refusal or not.
 func (a *API) writeOperation(c *gin.Context, res billing.OperationResult) {
-	logProblem(res.Code, res.Problem)
-	logAlert(res.Alert, res.Code, res.Problem, "authorization operation "+res.Code)
+	logRefusal(res.Alert, res.Code, res.Problem)
 	if res.NoStore {
 		c.Header("Cache-Control", "no-store")
 	}
@@ -268,9 +267,9 @@ func (a *API) writeOperation(c *gin.Context, res billing.OperationResult) {
 		// A refusal still reports the ACTUAL state, so the caller can see what
 		// billing holds without a second round trip. AZ-6b guarantees the state
 		// is unchanged by the refusal itself.
-		rule, detail := splitRule(res.Problem)
+		rule, _ := splitRule(res.Problem)
 		c.AbortWithStatusJSON(res.HTTPStatus, gin.H{
-			"error": errorBody{Code: res.Code, Message: detail, Rule: rule},
+			"error": errorBody{Code: res.Code, Message: refusedMessage, Rule: rule},
 			"state": string(res.State),
 			// The obligations survive a refusal on purpose (AZ-29a / AT-28f): a
 			// capped capture that fails validation still owes its breaker trip,
@@ -337,10 +336,10 @@ func (a *API) PostLateEvidence(c *gin.Context) {
 	}
 
 	logProblem(out.Outcome.Code, out.Outcome.Problem)
-	logAlert(out.Outcome.Alert, out.Outcome.Code, "AT-37", out.Outcome.Problem)
+	logAlert(out.Outcome.Alert, out.Outcome.Code, "AT-37", "late evidence "+out.Outcome.Code)
 	if out.Outcome.HTTPStatus >= 400 {
 		c.AbortWithStatusJSON(out.Outcome.HTTPStatus, errorEnvelope{Error: errorBody{
-			Code: out.Outcome.Code, Message: out.Outcome.Problem, Rule: "AT-37",
+			Code: out.Outcome.Code, Message: refusedMessage, Rule: "AT-37",
 		}})
 		return
 	}

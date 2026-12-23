@@ -129,9 +129,7 @@ func (o *OpsAPI) GetInbox(c *gin.Context) {
 			}
 		}
 	}
-	if secs := intQuery(c, "min_age_seconds", 0); secs > 0 {
-		q.MinAge = time.Duration(secs) * time.Second
-	}
+	q.MinAge = ageQuery(c)
 	events, err := o.Store.ListInboxEvents(c.Request.Context(), q)
 	if err != nil {
 		writeError(c, err)
@@ -170,8 +168,8 @@ func (o *OpsAPI) GetDeposits(c *gin.Context) {
 	// Go would filter rows the LIMIT had already discarded, so
 	// `?min_age_seconds=21600` over a backlog of young deposits answered with an
 	// empty list — indistinguishable from "nothing is stuck".
-	if secs := intQuery(c, "min_age_seconds", 0); secs > 0 {
-		q.CreatedBefore = now.Add(-time.Duration(secs) * time.Second)
+	if age := ageQuery(c); age > 0 {
+		q.CreatedBefore = now.Add(-age)
 	}
 	deps, err := o.Store.ListNonterminalDeposits(c.Request.Context(), q)
 	if err != nil {
@@ -422,9 +420,9 @@ func (o *OpsAPI) PostDepositClose(c *gin.Context) {
 // nothing, and would turn a real late payment into an abandoned one with an audit
 // trail saying it was handled.
 //
-// It un-parks, audits, and then re-reads the provider. It cannot create a
-// session: an operator asking about a payment is not authorising a new way to
-// pay.
+// It audits and then re-reads the provider; only a verified payment object
+// un-parks the deposit. It cannot create a session: an operator asking about a
+// payment is not authorising a new way to pay.
 func (o *OpsAPI) PostDepositReconcile(c *gin.Context) {
 	req, actor, ok := o.bindOpsAction(c, "this verb can move money, so it is audited")
 	if !ok {
@@ -503,9 +501,7 @@ func (o *OpsAPI) GetDisputes(c *gin.Context) {
 		Now:       now,
 		Limit:     intQuery(c, "limit", 100),
 	}
-	if secs := intQuery(c, "min_age_seconds", 0); secs > 0 {
-		q.MinAge = time.Duration(secs) * time.Second
-	}
+	q.MinAge = ageQuery(c)
 	rows, err := o.Disputes.ListDisputes(c.Request.Context(), q)
 	if err != nil {
 		writeError(c, err)
@@ -687,16 +683,21 @@ func (o *OpsAPI) PostFreezeOverride(c *gin.Context) {
 	})
 }
 
-// intQuery reads a bounded integer query parameter.
+// maxOpsQueryLimit bounds every ops list query. It is a defence-in-depth cap,
+// not a paging contract: the surface is already behind an ops token.
+const maxOpsQueryLimit = 1000
+
+// maxOpsQueryAge bounds `min_age_seconds`. It only has to be longer than any row
+// can be old and short enough not to overflow a duration.
+const maxOpsQueryAge = 10 * 365 * 24 * time.Hour
+
+// intQuery reads an integer query parameter that counts rows or days, clamped to
+// maxOpsQueryLimit.
 //
 // A malformed value falls back to the default rather than 422-ing. This is an
 // operator tool read from a browser address bar, and refusing the whole listing
 // because `limit=abc` was typed is unhelpful in a way a money endpoint's
 // strictness would not be — nothing here writes.
-// maxOpsQueryLimit bounds every ops list query. It is a defence-in-depth cap,
-// not a paging contract: the surface is already behind an ops token.
-const maxOpsQueryLimit = 1000
-
 func intQuery(c *gin.Context, name string, def int) int {
 	raw := strings.TrimSpace(c.Query(name))
 	if raw == "" {
@@ -706,12 +707,15 @@ func intQuery(c *gin.Context, name string, def int) int {
 	if err != nil || v < 0 {
 		return def
 	}
-	// CLAMPED. A malformed value already falls back to the default, but an
-	// arbitrarily large positive one passed straight through to the list queries.
-	// Low risk behind the ops token, and free to close: nothing on this surface
-	// has a legitimate reason to ask for more than a page of rows at a time.
-	if v > maxOpsQueryLimit {
-		return maxOpsQueryLimit
+	return min(v, maxOpsQueryLimit)
+}
+
+// ageQuery reads `min_age_seconds`. Absent, malformed and negative all mean "any
+// age".
+func ageQuery(c *gin.Context) time.Duration {
+	secs, err := strconv.ParseInt(strings.TrimSpace(c.Query("min_age_seconds")), 10, 64)
+	if err != nil || secs <= 0 {
+		return 0
 	}
-	return v
+	return time.Duration(min(secs, int64(maxOpsQueryAge/time.Second))) * time.Second
 }
