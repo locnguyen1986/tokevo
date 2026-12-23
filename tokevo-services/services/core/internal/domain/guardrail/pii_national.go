@@ -28,7 +28,7 @@ var (
 
 // classifyNationalDigits is classifyDigits' step for the country digit
 // entities, tried after cards and SSNs and before generic phone formats.
-func classifyNationalDigits(cand, digits string, plus bool, enabled map[string]bool, ctx func(string) bool) (string, float64, bool) {
+func classifyNationalDigits(cand, digits string, plus, part bool, enabled map[string]bool, ctx func(string) bool) (string, float64, bool) {
 	n := len(digits)
 	if enabled["us_itin"] {
 		if sm := reITIN.FindStringSubmatch(cand); sm != nil && validITINGroup(sm[1]) {
@@ -57,7 +57,8 @@ func classifyNationalDigits(cand, digits string, plus bool, enabled map[string]b
 		if reSGPhoneIntl.MatchString(compact) {
 			return "sg_phone", 0.8, true
 		}
-		if !plus && reSGPhoneLocal.MatchString(cand) && ctx("sg_phone") {
+		// two groups of four inside a longer row of numbers are rarely a phone
+		if !plus && reSGPhoneLocal.MatchString(cand) && !(part && strings.Contains(cand, " ")) && ctx("sg_phone") {
 			return "sg_phone", 0.3, true // + context boost
 		}
 	}

@@ -614,3 +614,40 @@ func TestStreamUnterminatedTailIsScreened(t *testing.T) {
 		t.Fatalf("unterminated tail relayed unscreened:\n%s", out)
 	}
 }
+
+func TestPIIBesideOtherNumbers(t *testing.T) {
+	c := mustCompile(t, piiPolicy(ActionMask, "email", "phone", "sg_phone", "credit_card", "iban", "us_ssn", "ip_address"))
+	mask := func(s string) string {
+		return c.Evaluate([]Span{{Text: s, Trust: TrustUser, Latest: true}}, EvalOptions{Stage: StageInput}).RewrittenText(0)
+	}
+	for in, want := range map[string]string{
+		"4111 1111 1111 1111 123":                 "[CREDIT_CARD] 123",
+		"4111111111111111 12/28":                  "[CREDIT_CARD] 12/28",
+		"12 4111-1111-1111-1111 123":              "12 [CREDIT_CARD] 123",
+		"3782 822463 10005 1234":                  "[CREDIT_CARD] 1234",
+		"536-22-8847 01/02/1990":                  "[US_SSN] 01/02/1990",
+		"8.8.8.8 53":                              "[IP_ADDRESS] 53",
+		"DE89370400440532013000 EUR":              "[IBAN] EUR",
+		"+44 20 7946 0958 2024 11":                "[PHONE] 2024 11",
+		"Email:john@acme.com":                     "Email:[EMAIL]",
+		"[mail](mailto:john@acme.com)":            "[mail](mailto:[EMAIL])",
+		"see https://acme.com, to/john@acme.com.": "see https://acme.com, to/[EMAIL].",
+	} {
+		if got := mask(in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+	for _, s := range []string{
+		"DE00370400440532013000 EUR",                 // check digits fail
+		"rows 4000 1200 1111 0000 3112 9500 2210",    // no card in the row
+		"contact 1200 9123 4567 8000",                // four-digit groups, not a phone
+		"1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17",  // a count
+		"4 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 22 33",      // Luhn passes, not written like a card
+		"ref 4111111111111111abc 12",                 // glued to a word
+		"https://user@acme.com/x http://a:b@acme.io", // credentials in a URL
+	} {
+		if got := mask(s); got != s {
+			t.Errorf("%q: false positive %q", s, got)
+		}
+	}
+}
