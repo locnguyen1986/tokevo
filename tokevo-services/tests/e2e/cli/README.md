@@ -1,6 +1,7 @@
 # Tokevo CLI end-to-end tests
 
-Install, command and setup tests for the `tokevo` CLI, in Bash (macOS, Linux) and PowerShell (Windows).
+Install, command and setup tests for the `tokevo` CLI, in Bash, for macOS and Linux. No suite covers the CLI on
+Windows; its Rust tests run there in CI.
 
 ## Quick start
 
@@ -12,18 +13,13 @@ From `tokevo-services/tests/e2e/cli`:
 ./run-tests.sh --list
 ```
 
-```powershell
-.\run-tests.ps1
-.\run-tests.ps1 -Suite commands
-```
-
 ## What is here
 
 | Path | Contents |
 |---|---|
-| `run-tests.sh`, `run-tests.ps1` | The runners |
+| `run-tests.sh` | The runner |
 | `install/` | Install checks |
-| `commands/` | One script per command: version, config, auth (live and against a mock API), launch (`run-test`), usage, log toggles, update; `orchestrate-test.sh` is Bash only |
+| `commands/` | One script per command: version, config, auth (live and against a mock API), launch (`run-test`), usage, log toggles, update, orchestrate |
 | `setup/` | The full setup flow |
 | `helpers/` | The test framework and the mock API server |
 
@@ -39,7 +35,7 @@ From `tokevo-services/tests/e2e/cli`:
 ## Sandboxing
 
 The suite never runs the CLI against your real home directory. The CLI always reads its config from
-the home directory, so `HOME` (and `USERPROFILE` on Windows) is redirected to a sandbox before any test
+the home directory, so `HOME` is redirected to a sandbox before any test
 runs. Without it, a test that runs `auth`, `config claude` or a log toggle would write your real
 `~/.tokevo/config.json`.
 
