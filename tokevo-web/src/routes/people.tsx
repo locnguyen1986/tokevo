@@ -3,7 +3,7 @@ import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { AppShell } from "@/components/workspace/app-shell";
 import { requirePeopleBeforeLoad } from "@/lib/admin-route-guard";
 
-// People — teams first, then members and (for administrators) invitations.
+// People: members (with invitations and access for administrators) and teams.
 // The directory is member-readable (org.members.view); usage columns and
 // administration are gated inside the page against the active organization.
 function PeopleRoot() {

@@ -495,3 +495,16 @@ for (const persona of ['owner', 'member'] as const) test(`${persona}: member dir
     await expect(page).toHaveURL(/people\/members\/7/);
   } else await expect(notice).toBeVisible();
 });
+
+test('People is one screen: access, usage and invitations', async ({ page }) => {
+  await fixture(page, 'owner');
+  await page.goto('/admin/organization/people');
+  await expect(page).toHaveURL(/\/people\/members$/);
+  await expect(page.getByRole('columnheader', { name: 'Organization role' })).toBeVisible();
+  await page.getByRole('radio', { name: 'Usage' }).click();
+  await expect(page.getByRole('columnheader', { name: 'Usage · selected period' })).toBeVisible();
+  await page.getByRole('button', { name: 'Invite people' }).click();
+  await expect(page.getByRole('textbox', { name: 'Email address to invite' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('textbox', { name: 'Email address to invite' })).toHaveCount(0);
+});

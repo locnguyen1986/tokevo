@@ -11,9 +11,9 @@ import {
   RadioGroupItem,
 } from "@tokevo/ui";
 
-import { organizationRoleHelp, organizationRoleLabels, teamPathLabel, type PeopleRole } from "./people-model";
+import { organizationRoleHelp, organizationRoleLabels, teamPathLabel, type PeopleRole } from "@/components/admin/people-model";
 
-// The confirm dialogs of Organization settings › People.
+// The confirm dialogs of People › Members.
 
 export type TakeOutMode = "disable" | "remove";
 

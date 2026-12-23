@@ -1,6 +1,6 @@
 # Organization invitations
 
-The customer People workspace groups Teams, Members and Invitations. Directory reads require `org.members.view`; invitation management requires `org.admin` in the acting organization. Platform standing does not grant tenant authority. Roles remain fixed: invitations offer Member, Administrator and Billing administrator; ownership uses the existing transfer path.
+The customer People page holds Members, with their invitations, and Teams. Directory reads require `org.members.view`; invitation management requires `org.admin` in the acting organization. Platform standing does not grant tenant authority. Roles remain fixed: invitations offer Member, Administrator and Billing administrator; ownership uses the existing transfer path.
 
 ## Delivery and pending teams
 

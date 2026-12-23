@@ -14,6 +14,7 @@ const MOVED: Record<string, string> = {
   "/admin/organization/general": "/admin/organization/settings",
   "/admin/organization/members": "/people/members",
   "/admin/organization/overview": "/",
+  "/admin/organization/people": "/people/members",
   "/admin/organization/teams": "/people/teams",
   "/admin/organization/usage": ORG_ANALYTICS,
   "/dashboard": "/account",
@@ -21,7 +22,8 @@ const MOVED: Record<string, string> = {
   "/dashboard/usage": "/settings/usage",
   "/leaderboard": ORG_LEADERBOARD,
   "/organization-usage": ORG_ANALYTICS,
-  "/people": "/people/teams",
+  "/people": "/people/members",
+  "/people/invitations": "/people/members?invite=1",
   "/profile": "/account",
   "/settings": "/account",
   "/settings/api-keys": "/account/api-keys",
@@ -46,7 +48,7 @@ export function legacyRedirect(pathname: string, search = "", hash = ""): string
     const consent = mcpConsentRedirect(query);
     if (consent) return consent;
   }
-  if (path === "/admin/organization/members" && fragment === "#invite") return "/people/invitations";
+  if (path === "/admin/organization/members" && fragment === "#invite") return "/people/members?invite=1";
   if (path === "/settings/activity") {
     const target = new URLSearchParams({ scope: "me" });
     const key = new URLSearchParams(query).get("api_key_id");

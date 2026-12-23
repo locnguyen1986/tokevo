@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
-import { Button, PageHeader, toast } from "@tokevo/ui";
+import { Button, toast } from "@tokevo/ui";
 import {
   Select,
   SelectContent,
@@ -13,8 +13,8 @@ import { organizationActiveService, organizationTeamsService } from "@/services/
 import type { OrgInvite, OrgTeam } from "@/services/admin-service";
 import { useOrganizationStore } from "@/stores/organization-store";
 import { PlatformPermissions, useOrgPermission } from "@/stores/platform-rbac-store";
-import { InvitationTeamPicker } from "./invitation-team-picker";
-import { invitationDelivery, invitationStatus, organizationRoleHelp, organizationRoleLabels } from "./people-model";
+import { InvitationTeamPicker } from "@/components/admin/invitation-team-picker";
+import { invitationDelivery, invitationStatus, organizationRoleHelp, organizationRoleLabels } from "@/components/admin/people-model";
 
 // Closed by core's organization_members CHECK and auth's invite
 // CHECK. manager was retired in both; offering it here would give
@@ -40,20 +40,11 @@ function errorText(e: unknown): string {
   return e instanceof Error ? e.message : "Something went wrong";
 }
 
-// OrganizationMembers is where members of the caller's ACTIVE organization are
-// INVITED (People › Invitations, via organizationActiveService). Changing a
-// member's role, disabling and removing members live in Organization settings
-// › People (organization-people-settings.tsx).
-//
-// Invitation is the organization's front door. Domain auto-enrollment only
-// ever targets the single default organization, and the platform invite flow
-// is an access request with no organization on it, so neither could grow any
-// other org; adding someone by user id was the only way, and an org admin
-// cannot reach the platform directory to discover one.
-//
-// The controls need org.admin in THIS organization. A platform grant does not
+// The invitations part of People › Members: the form when `open`, and the
+// invitations still waiting for an answer (all of them while the form is open).
+// It needs org.admin in the active organization; a platform grant does not
 // satisfy it, so a platform administrator sees no buttons the backend refuses.
-export function OrganizationMembers() {
+export function PeopleInvitations({ open, onClose }: { open: boolean; onClose: () => void }) {
   const activeOrganizationId = useOrganizationStore((s) => s.activeOrganizationId);
   const canManage = useOrgPermission(PlatformPermissions.OrgAdmin, activeOrganizationId);
   const mounted = useRef(true);
@@ -146,22 +137,20 @@ export function OrganizationMembers() {
     }
   };
 
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        as="h2"
-        title="Invitations"
-        description="Invite a person into this organization with the access they need."
-      />
+  const listed = open ? invites : invites.filter((inv) => invitationStatus(inv) !== "Accepted" && invitationStatus(inv) !== "Revoked");
+  if (!canManage || (!open && listed.length === 0 && !inviteError)) return null;
 
-      {!canManage && <p role="alert">An organization administrator can manage invitations.</p>}
-      {canManage && (
-        <div className="space-y-3 rounded-md border p-4">
-          <div>
-            <h2 className="font-medium">Invite someone</h2>
-            <p className="text-sm text-muted-foreground">
-              Only the invited email address can accept. Acceptance joins this organization with the selected role.
-            </p>
+  return (
+        <section aria-label="Invitations" className="space-y-3 rounded-md border p-4">
+          {open && <>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="font-medium">Invite someone</h2>
+              <p className="text-sm text-muted-foreground">
+                Only the invited email address can accept. Acceptance joins this organization with the selected role.
+              </p>
+            </div>
+            <Button variant="ghost" size="sm" onClick={onClose}>Close</Button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -206,6 +195,7 @@ export function OrganizationMembers() {
           <p className="text-sm text-muted-foreground">{organizationRoleHelp[inviteRole]}</p>
 
           {teamError ? <p role="alert" className="text-sm text-destructive">Teams could not be loaded: {teamError}. Reload to select teams, or invite without teams.</p> : <InvitationTeamPicker teams={teams} selected={teamIds} onChange={setTeamIds} disabled={inviteBusy} />}
+          </>}
           {inviteError && (
             <div role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
               {inviteError}
@@ -240,13 +230,13 @@ export function OrganizationMembers() {
             </div>
           )}
 
-          {invites.length === 0 && !inviteError && <p className="py-3 text-sm text-muted-foreground">No invitations yet. Create one above to bring someone into this organization.</p>}
-          {invites.length > 0 && (
+          {open && invites.length === 0 && !inviteError && <p className="py-3 text-sm text-muted-foreground">No invitations yet. Create one above to bring someone into this organization.</p>}
+          {listed.length > 0 && (
             <div className="rounded-md border">
               <div className="border-b bg-muted/30 px-4 py-2 text-xs font-medium text-muted-foreground">
-                Invitations
+                {open ? "Invitations" : "Waiting for an answer"}
               </div>
-              {invites.map((inv) => (
+              {listed.map((inv) => (
                 <div
                   key={inv.id}
                   className="flex flex-wrap items-center gap-3 border-b px-4 py-2 text-sm last:border-b-0"
@@ -286,9 +276,6 @@ export function OrganizationMembers() {
               ))}
             </div>
           )}
-        </div>
-      )}
-
-    </div>
+        </section>
   );
 }

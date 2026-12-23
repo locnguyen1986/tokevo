@@ -10,7 +10,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Input,
-  PageHeader,
   Select,
   SelectContent,
   SelectItem,
@@ -28,16 +27,12 @@ import {
   TooltipTrigger,
   toast,
 } from "@tokevo/ui";
-import { EmptyState, ErrorBanner } from "@tokevo/analytics";
+import { ErrorBanner } from "@tokevo/analytics";
 
 import { Pill } from "@/components/capture/capture-ui";
-import { useLoaded, useTeamsDirectory } from "@/components/people/people-data";
-import { OrganizationSettingsTabs } from "@/components/workspace/organization-settings-tabs";
 import { organizationActiveService, type MemberWriteResult } from "@/services/admin-service";
-import { useAuth } from "@/stores/auth-store";
 import { resolveActiveOrganization, useOrganizationStore } from "@/stores/organization-store";
-import { PlatformPermissions, useOrgPermission, usePlatformRbacStore } from "@/stores/platform-rbac-store";
-import { EnableDialog, RoleDialog, TakeOutDialog, type TakeOutMode } from "./organization-people-dialogs";
+import { EnableDialog, RoleDialog, TakeOutDialog, type TakeOutMode } from "./people-access-dialogs";
 import {
   EMPTY_PEOPLE_FILTERS,
   MEMBER_LOCK_REASON,
@@ -52,18 +47,13 @@ import {
   type PeopleFilters,
   type PeopleQuickFilter,
   type PeopleRole,
-} from "./people-model";
+} from "@/components/admin/people-model";
+import { useLoaded, useTeamsDirectory } from "./people-data";
 
-// Organization settings › People (/admin/organization/people): the
-// organization's member administration, for its owner and admins. Change a
-// member's role, disable or re-enable them in this organization, or remove
-// them. Who may act on whom is the shared rule in people-model.ts (memberLock),
-// which core enforces again in authorizeMemberMutation. Teams and usage stay
-// under People in the workspace. Contract: GET /v1/admin/active-org/members
-// ?include=teams, GET …/members/suspended, PUT/DELETE …/members/:user_id,
-// POST …/members/:user_id/disable|enable.
-
-export const PEOPLE_ADMIN_ONLY = "Only the owner or an admin can manage people";
+// The access view of People › Members, for an organization's owner and admins:
+// change a member's role, disable or re-enable them here, or remove them. Who may
+// act on whom is the shared rule in people-model.ts (memberLock), which core
+// enforces again in authorizeMemberMutation.
 
 /** How often the roster is re-read while a row's change is pending in auth. */
 const PENDING_POLL_MS = 2_000;
@@ -113,35 +103,7 @@ function errorText(e: unknown, fallback: string): string {
   return fallback;
 }
 
-export function OrganizationPeopleSettings() {
-  const organizations = useOrganizationStore((s) => s.organizations);
-  const activeOrganizationId = useOrganizationStore((s) => s.activeOrganizationId);
-  const org = resolveActiveOrganization(organizations, activeOrganizationId);
-  const orgId = org?.id;
-  const canManage = useOrgPermission(PlatformPermissions.OrgAdmin, orgId);
-  const rbacChecked = usePlatformRbacStore((s) => s.lastCheckedAt !== null);
-  const userId = useAuth((s) => s.user?.id);
-  // Remount per organization and identity so nothing from one leaks into the other.
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        as="h1"
-        title="People"
-        description={`Everyone in ${org?.name ?? "this organization"} and the access they hold. The owner and admins can change roles, disable or remove members; only the owner can change, disable or remove an admin. Teams and usage live under People in the workspace.`}
-      />
-      <OrganizationSettingsTabs active="people" />
-      {!rbacChecked ? (
-        <p role="status" className="text-sm text-muted-foreground">Checking access…</p>
-      ) : !canManage || !orgId ? (
-        <EmptyState title={PEOPLE_ADMIN_ONLY} description="The owner and admins of this organization change roles, disable and remove members here." />
-      ) : (
-        <PeopleDirectory key={`${userId}:${orgId}`} orgId={orgId} orgName={org?.name ?? "this organization"} />
-      )}
-    </div>
-  );
-}
-
-function PeopleDirectory({ orgId, orgName }: { orgId: number; orgName: string }) {
+export function PeopleAccess({ orgId, orgName, onChanged }: { orgId: number; orgName: string; onChanged: () => void }) {
   const roster = useLoaded(() => organizationActiveService.listMembers({ includeTeams: true }).then((r) => r.data ?? []), [orgId]);
   const suspended = useLoaded(() => organizationActiveService.listSuspendedMembers().then((r) => r.data ?? []), [orgId]);
   const teams = useTeamsDirectory(orgId);
@@ -193,6 +155,7 @@ function PeopleDirectory({ orgId, orgName }: { orgId: number; orgName: string })
       }
       setPending(null);
       roster.reload();
+      onChanged();
     } catch (e) {
       toast.error(errorText(e, failed));
     } finally {
@@ -276,7 +239,6 @@ function PeopleDirectory({ orgId, orgName }: { orgId: number; orgName: string })
             {roster.loading && !roster.data ? "Loading members…" : `${shown.length} of ${total} members match`}
             {selectedTeam && filters.includeSubTeams && subTeams.length ? ` · Team ${selectedTeam.name} includes ${subTeams.map((t) => t.name).join(", ")} (sub-team${subTeams.length > 1 ? "s" : ""})` : ""}
           </p>
-          <Button asChild size="sm" variant="outline"><Link to="/people/invitations">Invite people</Link></Button>
         </div>
         <div className="overflow-x-auto rounded-md border">
           <Table>
@@ -332,12 +294,12 @@ function PersonRow({ member: m, actor, roles, busy, onRole, onPending }: {
   const reason = lock ? MEMBER_LOCK_REASON[lock] : "";
   const roleLabel = m.is_owner ? "Owner" : organizationRoleLabels[m.role] ?? m.role;
   return (
-    <TableRow data-testid={`person-${m.user_id}`} aria-disabled={lock ? true : undefined} className={status !== "active" ? "text-muted-foreground" : undefined}>
+    <TableRow data-testid={`person-${m.user_id}`} data-locked={lock ? true : undefined} className={status !== "active" ? "text-muted-foreground" : undefined}>
       <TableCell>
         <div className="flex items-center gap-2">
           <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium">{initials(m)}</span>
           <div className="min-w-0">
-            <div className="truncate text-sm font-medium">{name}</div>
+            <Link to="/people/members/$userId" params={{ userId: String(m.user_id) }} className="block truncate text-sm font-medium underline-offset-2 hover:underline">{name}</Link>
             {m.email ? <div className="truncate text-xs text-muted-foreground">{m.email}</div> : null}
           </div>
         </div>
@@ -388,9 +350,6 @@ function PersonRow({ member: m, actor, roles, busy, onRole, onPending }: {
             <Button variant="ghost" size="icon" aria-label={`Actions for ${name}`} disabled={busy}><MoreVertical className="size-4" /></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" collisionPadding={8}>
-            <DropdownMenuItem asChild>
-              <Link to="/people/members/$userId" params={{ userId: String(m.user_id) }}>Open member page</Link>
-            </DropdownMenuItem>
             <DropdownMenuItem asChild>
               <Link to="/people/teams">Manage teams…</Link>
             </DropdownMenuItem>

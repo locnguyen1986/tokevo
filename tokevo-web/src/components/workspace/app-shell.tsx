@@ -123,7 +123,7 @@ export function AppShell({
       { id: "create-key", group: "Create", title: "Create API key", onSelect: () => void router.navigate({ to: API_KEYS_HREF, hash: "create-key" }) },
       ...(permissions.has(PlatformPermissions.OrgAdmin) ? [
         { id: "create-team", group: "Create", title: "Create team", onSelect: () => void router.navigate({ to: "/people/teams", search: { new: 1 } }) },
-        { id: "create-invitation", group: "Create", title: "Create invitation", onSelect: () => void router.navigate({ to: "/people/invitations" }) },
+        { id: "create-invitation", group: "Create", title: "Create invitation", onSelect: () => void router.navigate({ to: "/people/members", search: { invite: 1 } }) },
       ] : []),
       ...(permissions.has(PlatformPermissions.OrgUsageLimits) ? [
         { id: "set-budget", group: "Create", title: "Set budget", onSelect: () => void router.navigate({ to: "/admin/organization/limits", hash: "set-budget" }) },
