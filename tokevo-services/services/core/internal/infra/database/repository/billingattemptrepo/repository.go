@@ -1007,48 +1007,6 @@ func (r *PostgresRepository) RecordProviderOutcome(ctx context.Context, o billin
 	return nil
 }
 
-// AnnotateProvider records a child's outcome and evidence.
-func (r *PostgresRepository) AnnotateProvider(ctx context.Context, p *billingattempt.ProviderAttempt) error {
-	if p == nil {
-		return fmt.Errorf("billingattemptrepo: nil provider attempt")
-	}
-	if err := p.Validate(); err != nil {
-		return platformerrors.NewError(ctx,
-			platformerrors.LayerRepository,
-			platformerrors.ErrorTypeValidation,
-			"provider attempt is not well formed",
-			err,
-			"8b47f3d0-92c5-4a61-b7e8-15d0932ca64f")
-	}
-	res := r.conn(ctx).
-		Model(&dbschema.BillingAttemptProvider{}).
-		Where("execution_id = ? AND child_seq = ?", p.ExecutionID, p.ChildSeq).
-		Updates(map[string]any{
-			"provider_request_id": p.ProviderRequestID,
-			"evidence_kind":       string(p.EvidenceKind),
-			"rated_actual_known":  p.RatedActualKnown,
-			"rated_actual":        p.RatedActual,
-			"billable":            p.Billable,
-			"outcome":             p.Outcome,
-			"prompt_tokens":       p.PromptTokens,
-			"completion_tokens":   p.CompletionTokens,
-			"finished_at":         p.FinishedAt,
-		})
-	if res.Error != nil {
-		return platformerrors.NewError(ctx,
-			platformerrors.LayerRepository,
-			platformerrors.ErrorTypeInternal,
-			"failed to annotate a provider attempt",
-			res.Error,
-			"a3e05c71-4826-4f9d-b013-7ce5921d4b8f")
-	}
-	if res.RowsAffected == 0 {
-		return fmt.Errorf("billingattemptrepo: no provider child %d for attempt %s",
-			p.ChildSeq, p.ExecutionID)
-	}
-	return nil
-}
-
 // ListProviders returns an attempt's children in sequence order.
 func (r *PostgresRepository) ListProviders(ctx context.Context, executionID uuid.UUID) ([]billingattempt.ProviderAttempt, error) {
 	var rows []dbschema.BillingAttemptProvider

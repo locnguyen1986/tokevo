@@ -672,17 +672,6 @@ func (r *fakeRepo) RecordProviderOutcome(_ context.Context, o billingattempt.Pro
 	return nil
 }
 
-func (r *fakeRepo) AnnotateProvider(_ context.Context, p *billingattempt.ProviderAttempt) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	kids := r.children[p.ExecutionID]
-	if p.ChildSeq < 0 || p.ChildSeq >= len(kids) {
-		return fmt.Errorf("fake: no child %d", p.ChildSeq)
-	}
-	kids[p.ChildSeq] = *p
-	return nil
-}
-
 func (r *fakeRepo) ListProviders(_ context.Context, id uuid.UUID) ([]billingattempt.ProviderAttempt, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
