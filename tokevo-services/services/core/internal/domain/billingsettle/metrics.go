@@ -7,7 +7,7 @@ import (
 	"tokevo/core/internal/domain/billingattempt"
 )
 
-// ── Settlement outcome telemetry (billing plan §5, E2) ──────────────────────
+// ── Settlement outcome telemetry ──────────────────────
 //
 // WHY THIS FILE EXISTS: A DOWNGRADED CAPTURE WAS INVISIBLE.
 //

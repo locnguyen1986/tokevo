@@ -298,18 +298,3 @@ func TestAllEventKinds_CoversTheBS16Table(t *testing.T) {
 		"BS-18: scope.purge is an RBAC-cleanup instruction with no ordering guarantee relative "+
 			"to the org row, so it is not a lifecycle fact a financial consumer may act on")
 }
-
-// TestEmitAll_StopsAtTheFirstFailure: a partially-emitted merge is a fact
-// billing sees half of. The caller's transaction rolls back on the error, which
-// is what makes stopping safe.
-func TestEmitAll_StopsAtTheFirstFailure(t *testing.T) {
-	svc, repo := newService(&fakeVersions{next: map[string]uint64{}})
-	repo.appendErr = errors.New("append failed")
-
-	_, err := svc.EmitAll(context.Background(),
-		billingoutbox.OrgMerged(subjA, subjB, time.Now(), "admin"),
-		billingoutbox.OrgRenamed(subjB, "Acme", "acme"),
-	)
-	require.Error(t, err)
-	require.Empty(t, repo.appended)
-}

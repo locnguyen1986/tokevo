@@ -3,6 +3,7 @@ package billingsettle
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -14,9 +15,9 @@ import (
 	"tokevo/core/internal/domain/billingcharge"
 )
 
-// ── Row-level reconciliation (billing plan §4.4) ────────────────────────────
+// ── Row-level reconciliation ───────────────────────────────────────────────
 //
-// The invariant the plan asks for is "every SETTLED billable attempt ↔ exactly
+// The invariant is "every SETTLED billable attempt ↔ exactly
 // one resolution outcome". Half of that is the BILLING side's — a CAPTURE
 // corresponds to exactly one charge effect in the ledger, which is ADR-0003's own
 // invariant and is checked by billing's CheckWalletInvariants — and this is the
@@ -76,6 +77,9 @@ type Finding struct {
 	// the contract's own type — see Money.Validate on why that text is logged with
 	// its scale labelled instead.
 	Detail string
+	// awaitingDelivery marks the finding time alone may resolve: an envelope
+	// that is queued and not dead-lettered.
+	awaitingDelivery bool
 }
 
 // Report is one reconciliation pass.
@@ -267,6 +271,10 @@ type SettledRow struct {
 	UsageRollupShort bool
 }
 
+// deliveryGrace is how long a resolution envelope may wait for the charge
+// dispatcher, which runs every few seconds, before its absence is a finding.
+const deliveryGrace = time.Minute
+
 // Reconciler checks the settled watermark.
 type Reconciler struct {
 	repo  ReconcileRepository
@@ -306,10 +314,19 @@ func (r *Reconciler) Check(ctx context.Context) (Report, error) {
 	// first inconsistency, which is what makes the next pass re-examine it.
 	advanceTo, advanceID, stalled := at, id, false
 
+	now := r.clock.Now()
 	for i := range rows {
 		row := rows[i]
 		out.Checked++
 		found := checkRow(row)
+		if now.Sub(row.StateChangedAt) < deliveryGrace {
+			// The dispatcher may not have had its turn yet, so a missing delivery
+			// alone is not a finding. The row is not proved consistent either:
+			// hold the watermark so a later pass examines it again.
+			reported := len(found)
+			found = slices.DeleteFunc(found, func(f Finding) bool { return f.awaitingDelivery })
+			stalled = stalled || len(found) < reported
+		}
 		if len(found) == 0 {
 			if !stalled {
 				advanceTo, advanceID = row.StateChangedAt, &rows[i].ExecutionID
@@ -603,6 +620,7 @@ func checkRow(row SettledRow) []Finding {
 		default:
 			add("AT-19b", "the resolution envelope has not been delivered; the settlement is "+
 				"committed on this side and unknown on the other")
+			out[len(out)-1].awaitingDelivery = true
 		}
 		if row.ObservationPresent {
 			add("AT-4", "a billable settlement also wrote a shadow observation, so one attempt "+

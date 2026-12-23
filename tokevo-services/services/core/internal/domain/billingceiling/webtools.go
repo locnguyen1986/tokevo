@@ -41,6 +41,7 @@ func computeWebTools(in Input, lines map[domainmodel.PriceUnit]decimal.Decimal, 
 	} else {
 		q.Outcome = OutcomePriced
 	}
+	q.raiseHold(in.HoldFloor)
 	q.pricedUnits = Units{Requests: requests, WebSearches: in.Units.WebSearches}
 	q.PricingVersion = PricingVersionOf(in.Catalog.Lines)
 	q.Snapshot = snapshotOf(in, in.Config.safetyBP(), q)

@@ -459,7 +459,7 @@ into a wave of platform-absorbed releases.
 
 | Metric | Service | Page when |
 |---|---|---|
-| `tokevo_billing_reconcile_inconsistent` | core | **`-1` until the first pass runs**, so "never ran" is distinguishable from "found nothing". Anything `> 0` is a row whose resolution, envelope, observation and usage row do not agree. |
+| `tokevo_billing_reconcile_inconsistent` | core | **`-1` until the first pass runs**, so "never ran" is distinguishable from "found nothing". Anything `> 0` is a row whose resolution, envelope, observation and usage row do not agree. An envelope that is only waiting for the dispatcher counts once it is a minute old; until then the watermark waits for it. |
 | `tokevo_billing_reconcile_undelivered` | core | The reconciler's own view of outstanding envelopes — a cross-check on the outbox gauges from the other side. |
 | `tokevo_billing_reconcile_sweeps_total{kind,outcome}` | billing | Billing's background loops. `skipped_lock` is recorded for every loop and is normal under multiple replicas; `gauge_error` means the pass could not refresh its gauges. See [lock contention](billing-settlement-observability.md#53-lock-contention). |
 | `tokevo_billing_job_last_success_timestamp_seconds{job}` | billing | A job stopped completing clean passes. See [job liveness](billing-settlement-observability.md#5-job-liveness-billing). |

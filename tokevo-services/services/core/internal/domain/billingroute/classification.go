@@ -1,14 +1,12 @@
-// Package billingroute is the canonical producer table of the billing plan
-// §10, expressed as code, plus the rules that make it checkable.
+// Package billingroute is the canonical table of inference producers,
+// expressed as code, plus the rules that make it checkable.
 //
 // ADR-0002 AT-41: "Every producer of inference is enumerated and classified,
 // and the classification is CI-enforced: a new route that reaches a provider
 // without a billability classification MUST fail the build." The build failure
 // is the point. A route that reaches an upstream provider and nobody decided
 // whether it costs money is not a gap in a document — it is unmetered spend,
-// and the two gaps the plan already calls out (passthrough bypassing the
-// usage-limit guard, image generation wholly unmetered) both got in exactly
-// that way: by being added without the question being asked.
+// and it gets in by being added without the question being asked.
 //
 // The enforcement lives in conformance_test.go, which discovers
 // provider-reaching handler packages from the source tree rather than from this
@@ -63,7 +61,7 @@ const (
 type Admission string
 
 const (
-	// AdmissionCreditOrStatus is the §10 cell "credit authorization (ENFORCED)
+	// AdmissionCreditOrStatus is "credit authorization (ENFORCED)
 	// or status admission (SHADOW/FREE)". Which of the three admission kinds
 	// applies is a per-request property of the wallet's activation state
 	// (ADR-0002 AT-1), not of the route — the route only declares that it needs
@@ -111,7 +109,7 @@ const (
 type CrashSettlement string
 
 const (
-	// CrashFencedFinalizer is the §10 cell "fenced finalizer + billability
+	// CrashFencedFinalizer is "fenced finalizer + billability
 	// matrix" (ADR-0002 §5, §9).
 	CrashFencedFinalizer CrashSettlement = "fenced_finalizer_and_billability_matrix"
 
@@ -131,13 +129,13 @@ const (
 	// KindInHandlerForwarder is a producer with no route of its own. Passthrough
 	// is the case: handlers/passthrough.Forward is called from inside the chat,
 	// messages and responses handlers when the selected provider is flagged
-	// passthrough, so there is no path to classify — only a branch. §10 lists it
-	// as a producer anyway, and it must be classified anyway, because it is the
-	// branch that currently returns before the usage-limit guard runs.
+	// passthrough, so there is no path to classify — only a branch.
+	// It must be classified anyway, because it reaches
+	// a provider like any other.
 	KindInHandlerForwarder RouteKind = "in_handler_forwarder"
 )
 
-// Classification is one row of the §10 producer table.
+// Classification is one row of the producer table.
 type Classification struct {
 	Producer Producer
 	Kind     RouteKind

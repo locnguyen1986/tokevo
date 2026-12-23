@@ -698,7 +698,7 @@ func TestRegistry_MustLookupPanicsOnAnUnknownRoute(t *testing.T) {
 	_ = billingroute.MustLookup("POST", "/v1/nothing/here")
 }
 
-// TestRegistry_KnownRoutesResolve pins the §10 rows that C1 will look up.
+// TestRegistry_KnownRoutesResolve pins the inference routes.
 func TestRegistry_KnownRoutesResolve(t *testing.T) {
 	for _, tc := range []struct {
 		method, path string
@@ -728,8 +728,8 @@ func TestRegistry_KnownRoutesResolve(t *testing.T) {
 	}
 }
 
-// TestRegistry_OTLPIsUsageOnly pins the plan §10 row 2 cell explicitly, because
-// "OTLP = usage-only" is the one classification the plan states as a value
+// TestRegistry_OTLPIsUsageOnly pins the OTLP classification explicitly, because
+// "OTLP = usage-only" is the one classification the table states as a value
 // rather than as a rule.
 func TestRegistry_OTLPIsUsageOnly(t *testing.T) {
 	c := billingroute.MustLookup("POST", "/v1/metrics/:taskId/v1/logs")

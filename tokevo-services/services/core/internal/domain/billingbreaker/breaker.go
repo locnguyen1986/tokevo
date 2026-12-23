@@ -1,5 +1,5 @@
 // Package billingbreaker is the automated overage circuit breaker of ADR-0001
-// §8 (AZ-29) and the billing plan §4.3.
+// §8 (AZ-29).
 //
 // WHAT IT IS FOR. A credit authorization bounds one request's exposure. It does
 // not bound a MISPRICED ROUTE: if a (route, provider, pricing_version) triple
@@ -106,7 +106,7 @@ type State struct {
 	//
 	// It is a sum of REALIZED excesses, never of exposure bounds. Adding a
 	// ceiling here would overstate the loss for an outcome nobody has evidence
-	// for, which the plan's r4-6 note forbids in as many words.
+	// for, which must not happen.
 	ExcessTotal decimal.Decimal
 
 	// Reason is the first overage's description, kept verbatim.
@@ -240,9 +240,6 @@ func (b *Breaker) Trip(ctx context.Context, k Key, excess decimal.Decimal, reaso
 
 // TripEvent is the stable log event name an alert rule keys on.
 const TripEvent = "billing_overage_breaker_tripped"
-
-// RefusedEvent is emitted when an admission is refused by a tripped breaker.
-const RefusedEvent = "billing_overage_breaker_refused_admission"
 
 // Tripped reports whether admissions on this key must fail closed.
 //

@@ -146,20 +146,3 @@ func (s *Service) Emit(ctx context.Context, req EmitRequest) (*Event, error) {
 	}
 	return event, nil
 }
-
-// EmitAll appends several facts in order, stopping at the first failure.
-//
-// A merge is the case that needs it: it changes the FROM subject's state and
-// usually renames or updates the INTO subject, and the two facts must be durable
-// together with the merge itself or a consumer sees half of it.
-func (s *Service) EmitAll(ctx context.Context, reqs ...EmitRequest) ([]*Event, error) {
-	out := make([]*Event, 0, len(reqs))
-	for _, r := range reqs {
-		e, err := s.Emit(ctx, r)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, e)
-	}
-	return out, nil
-}

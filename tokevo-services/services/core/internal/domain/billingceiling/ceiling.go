@@ -234,7 +234,7 @@ type Config struct {
 // the default": Config is a plain struct, so a zero field is indistinguishable
 // from an unset one, and defaulting an unset margin to zero would silently remove
 // the protection for every caller that did not think about it. Only an explicit
-// negative can mean "I want the plan's bare formula".
+// negative can mean "I want the bare formula".
 const NoInputSafetyMargin int64 = -1
 
 // safetyBP resolves the configured margin. Negative disables it, zero takes the
@@ -290,8 +290,7 @@ const (
 	OutcomePriced Outcome = "priced"
 
 	// OutcomeFree: the catalog prices every unit this request consumes, and the
-	// total is exactly zero. That is a FREE MODEL, admitted per the plan §4.7 free
-	// column through FREE_STATUS_APPROVED — never through a zero-amount
+	// total is exactly zero. That is a FREE MODEL, admitted through FREE_STATUS_APPROVED — never through a zero-amount
 	// authorization, which AZ-27 refuses and which would bound nothing anyway.
 	OutcomeFree Outcome = "free"
 
@@ -707,18 +706,7 @@ func Compute(in Input) Quote {
 	} else {
 		q.Outcome = OutcomePriced
 	}
-	// THE HOLD COVERS THE DEAREST OFFERING THE ROUTER MAY PICK,
-	// whatever the serving offering charges: a free serving price is raised
-	// too (and becomes a priced hold), because a request admitted at nothing
-	// could still be served by a priced sibling. The snapshot keeps the
-	// serving lines, zero included, which the settlement rates at, and
-	// records the serving ceiling beside the raised amount.
-	if q.Outcome != OutcomeUnboundable && in.HoldFloor.GreaterThan(q.Amount) {
-		q.HoldRaisedFrom = q.Amount
-		q.HoldRaised = true
-		q.Amount = atCanonicalScale(in.HoldFloor)
-		q.Outcome = OutcomePriced
-	}
+	q.raiseHold(in.HoldFloor)
 
 	// The adjusted shape, recorded so a fallback can be re-priced against its own
 	// catalog for the SAME request.
@@ -786,6 +774,22 @@ func Compute(in Input) Quote {
 // which is the honest trade: a constant that drifts is caught, and a dependency that
 // should not exist is not created.
 var maxSettleableAmount = decimal.NewFromInt(math.MaxInt64).Div(decimal.New(1, 12))
+
+// raiseHold makes a bounded quote cover the dearest offering the router may
+// pick, whatever the serving offering charges: a free serving price is raised
+// too (and becomes a priced hold), because a request admitted at nothing could
+// still be served by a priced sibling. The snapshot keeps the serving lines,
+// zero included, which the settlement rates at, and records the serving ceiling
+// beside the raised amount, so call this before snapshotOf.
+func (q *Quote) raiseHold(floor decimal.Decimal) {
+	if q.Outcome == OutcomeUnboundable || !floor.GreaterThan(q.Amount) {
+		return
+	}
+	q.HoldRaisedFrom = q.Amount
+	q.HoldRaised = true
+	q.Amount = atCanonicalScale(floor)
+	q.Outcome = OutcomePriced
+}
 
 // MaxSettleableAmount exposes the bound so billingsettle can assert the two packages
 // agree. It is a function rather than an exported variable so nothing can reassign

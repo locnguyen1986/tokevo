@@ -15,7 +15,7 @@ import (
 	"tokevo/core/internal/domain/billingcharge"
 )
 
-// ── Operator repairs (billing plan §4.4) ────────────────────────────────────
+// ── Operator repairs ────────────────────────────────────
 //
 // Three verbs, and every one of them writes an AUDIT ROW IN THE SAME TRANSACTION
 // as the change it makes.

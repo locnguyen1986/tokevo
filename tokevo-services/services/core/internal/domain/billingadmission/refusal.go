@@ -6,7 +6,7 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// Refusal is a differentiated admission refusal (ADR-0001 §9, plan §4.3).
+// Refusal is a differentiated admission refusal (ADR-0001 §9).
 //
 // The distinction the vocabulary exists to preserve: 503 for unavailability,
 // never 402 (AZ-31). Telling a funded customer to buy credits because billing

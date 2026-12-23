@@ -43,6 +43,7 @@ func computeTranscription(in Input, lines map[domainmodel.PriceUnit]decimal.Deci
 	} else {
 		q.Outcome = OutcomePriced
 	}
+	q.raiseHold(in.HoldFloor)
 	q.pricedUnits = Units{Requests: in.Units.Requests, AudioInputSeconds: in.Units.AudioInputSeconds}
 	q.PricingVersion = PricingVersionOf(in.Catalog.Lines)
 	q.Snapshot = snapshotOf(in, in.Config.safetyBP(), q)

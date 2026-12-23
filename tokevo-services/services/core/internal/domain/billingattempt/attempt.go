@@ -28,7 +28,7 @@ import (
 	"tokevo/core/internal/domain/billingroute"
 )
 
-// Mode is the per-org activation state of the plan's §4.8 cutover machine. It
+// Mode is the per-org activation state of the cutover machine. It
 // is recorded on the attempt and immutable there (AT-2), which is what makes
 // "dispatch-time state never reclassifies" enforceable rather than aspirational.
 type Mode string
@@ -44,8 +44,7 @@ const (
 
 	// ModeEnforcing is the two-phase cutover window: effective_at is set beyond
 	// the maximum cache lifetime plus a clock-skew allowance, so no replica can
-	// still be treating stale SHADOW as authoritative when ENFORCED begins
-	// (plan §4.8, r4-1).
+	// still be treating stale SHADOW as authoritative when ENFORCED begins.
 	ModeEnforcing Mode = "ENFORCING"
 
 	// ModeEnforced requires a durable credit authorization before the provider
@@ -54,7 +53,7 @@ const (
 
 	// ModePausedClosed is the rollback state. It DRAINS: already-authorized
 	// attempts settle normally and no new paid admission is granted. It
-	// deliberately does not reclassify anything (plan §4.8).
+	// deliberately does not reclassify anything.
 	ModePausedClosed Mode = "PAUSED_CLOSED"
 )
 
@@ -72,22 +71,6 @@ func (m Mode) Valid() bool {
 	}
 	return false
 }
-
-// RequiresAuthorization reports whether a paid admission in this mode needs a
-// durable credit authorization.
-//
-// PAUSED_CLOSED returns true and is then refused upstream rather than admitted
-// without a hold: the rollback state stops NEW paid admission (plan §4.7), and
-// answering false here would silently convert every request in a rollback
-// window into an unbilled one.
-func (m Mode) RequiresAuthorization() bool {
-	return m == ModeEnforcing || m == ModeEnforced || m == ModePausedClosed
-}
-
-// WritesAttempts reports whether an attempt row is written at all. DISABLED is
-// the only mode that writes none — which is what makes the whole of C0 inert
-// until an operator turns it on.
-func (m Mode) WritesAttempts() bool { return m != ModeDisabled }
 
 // Attempt is one row of billing_attempts.
 //

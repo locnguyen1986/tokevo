@@ -353,7 +353,7 @@ type Observation struct {
 	RatedActualKnown bool
 	RatedActual      decimal.Decimal
 	// WouldHaveCharged is what a CREDIT_AUTHORIZED attempt with this evidence
-	// would have been debited. It is the number the plan §9 soak compares against,
+	// would have been debited. It is the number the shadow soak compares against,
 	// and it has nowhere else to live: the resolution row is CHECK-constrained to a
 	// zero charge for a shadow observation, which is correct and is the point.
 	WouldHaveCharged decimal.Decimal
