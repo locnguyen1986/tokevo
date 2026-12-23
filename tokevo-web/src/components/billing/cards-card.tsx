@@ -408,13 +408,13 @@ export function CardsCard({
                       </span>
                     )}
                     {row.isDefault && (
-                      <span className="ml-2 inline-flex items-center rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/30 dark:text-green-400">
+                      <span className="ml-2 inline-flex items-center rounded-full bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
                         Default
                       </span>
                     )}
                   </p>
                   <p
-                    className={`text-xs ${row.expired ? "text-red-700 dark:text-red-400" : "text-muted-foreground"}`}
+                    className={`text-xs ${row.expired ? "text-destructive" : "text-muted-foreground"}`}
                   >
                     {row.expiry}
                   </p>

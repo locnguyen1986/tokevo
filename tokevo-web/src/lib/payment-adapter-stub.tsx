@@ -83,7 +83,7 @@ function StubCardForm({ mode, provider, onReady }: CardFormProps) {
 
   return (
     <div className="space-y-2" data-testid="stub-card-form" data-intent={mode} data-provider={provider}>
-      <p className="text-xs text-amber-700 dark:text-amber-400">
+      <p className="text-xs text-warning">
         Test card form — this build talks to a fake payment provider ({provider}). Use{" "}
         <span className="font-mono">4242 4242 4242 4242</span>.
       </p>

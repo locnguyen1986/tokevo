@@ -542,7 +542,7 @@ export function BillingTab() {
             answer one, on this app's own origin, labelled "Add credit". What
             the pointer tells us is WHICH remedy applies; the control is ours.
           */}
-          {readRefusal.action === "top_up" && (
+          {readRefusal.action === "top_up" && !paymentsOff && (
             <a
               className="text-xs underline underline-offset-2"
               href={`#${ADD_CREDIT_ID}`}
@@ -633,6 +633,7 @@ export function BillingTab() {
         stale={staleBalance}
         active={wallet?.kind === "ok"}
         canManage={canManage}
+        paymentsOff={paymentsOff}
         elements={config?.card_entry === "elements"}
         adapters={adapters}
         adapterReady={adapterReady}
