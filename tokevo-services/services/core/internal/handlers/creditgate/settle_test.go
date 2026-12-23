@@ -520,3 +520,40 @@ func TestInvalidEvidenceDoesNotFallThroughToSettlement(t *testing.T) {
 	require.Zero(t, stubs.usage)
 	require.Zero(t, stubs.envelopes)
 }
+
+// progressEvidence hands every observation to the test.
+type progressEvidence struct {
+	kept chan billingsettle.SettleRequest
+}
+
+func (e progressEvidence) Remember(_ context.Context, _ uuid.UUID, req billingsettle.SettleRequest) (*billingsettle.SettleRequest, error) {
+	e.kept <- req
+	return &req, nil
+}
+func (progressEvidence) Recall(context.Context, uuid.UUID) (*billingsettle.SettleRequest, error) {
+	return nil, nil
+}
+
+// A running answer keeps what the provider has reported, rated like the final
+// report would be; the final report then settles as it always did.
+func TestRecordProgressKeepsTheUsageReportedSoFar(t *testing.T) {
+	r := buildRig(t, newPeer(), billing.CeilingAuthority)
+	evidence := progressEvidence{kept: make(chan billingsettle.SettleRequest, 2)}
+	gate := settlingGate(t, r, newSettleStubs(), evidence)
+	ticket := admitAndDispatch(t, r, gate)
+
+	gate.RecordProgress(context.Background(), ticket, settleOutcome())
+	progress := <-evidence.kept
+	require.True(t, progress.Provisional)
+	require.Equal(t, billingcontract.EvidencePartial, progress.Observed.EvidenceKind)
+	require.Equal(t, 100, progress.Observed.PromptTokens)
+
+	_, err := gate.Settle(context.Background(), ticket, settleOutcome())
+	require.NoError(t, err)
+	final := <-evidence.kept
+	require.False(t, final.Provisional)
+	require.True(t, final.Observed.RatedActual.Equal(progress.Observed.RatedActual), "both are rated from the same snapshot")
+
+	gate.RecordProgress(context.Background(), creditgate.Ticket{}, settleOutcome())
+	require.Empty(t, evidence.kept, "a request billing never admitted keeps nothing")
+}

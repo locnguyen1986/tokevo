@@ -184,12 +184,16 @@ func (f *Finalizer) finalizeOne(ctx context.Context, a *billingattempt.Attempt, 
 
 	// A complete live observation takes precedence over partial child evidence.
 	// Reuse the original outcome and request dimensions, but the newly claimed fence.
+	var progress *SettleRequest
 	if f.settler.deps.Evidence != nil {
 		req, err := f.settler.deps.Evidence.Recall(ctx, a.ExecutionID)
 		if err != nil {
 			out.Failed++
 			f.log.Error().Err(err).Str("execution_id", a.ExecutionID.String()).Msg("could not read durable settlement evidence")
 			return
+		}
+		if req != nil && req.Provisional {
+			progress, req = req, nil
 		}
 		if req != nil {
 			req.Attempt, req.Now = a, now
@@ -214,6 +218,14 @@ func (f *Finalizer) finalizeOne(ctx context.Context, a *billingattempt.Attempt, 
 		f.log.Warn().Err(err).Str("execution_id", a.ExecutionID.String()).
 			Msg("could not gather settlement evidence")
 		return
+	}
+
+	// What the provider had reported when the handler was lost. It is partial, so
+	// it is used only when nothing better was found, and only once the request can
+	// no longer be running: a stranded one may still settle with the final report.
+	if !observed.RatedActualKnown && progress != nil && (a.StaleAfter == nil || !now.Before(*a.StaleAfter)) {
+		observed, source = progress.Observed, "progress"
+		serving = servingIdentity{ProviderKey: progress.ServingProvider, PricingVersion: progress.ServingPricingVersion}
 	}
 
 	// 3. THE OUTCOME, derived from what the evidence says rather than from the

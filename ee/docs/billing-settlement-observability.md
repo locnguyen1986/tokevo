@@ -576,7 +576,8 @@ The customer sees it too: the caller-facing deposit view publishes `needs_attent
 
 The live settlement tail commits its typed observation to `billing_settlement_evidence` **before** it attempts the accounting transaction. The record holds the rated amount, outcome and usage dimensions, not prompts, provider credentials or a reusable settlement fence.
 
-- Repeated writes return the first observation. An ambient transaction is refused, so a later rollback cannot erase the evidence.
+- Repeated writes return the first final observation. An ambient transaction is refused, so a later rollback cannot erase the evidence.
+- While a credit-charged answer is still streaming, core also saves what the provider has reported so far, marked provisional, at most every ten seconds. Any later report replaces it. The finalizer charges from it only when core died before the final report, the request can no longer be running and the provider cannot be asked. The platform absorbs whatever came after that report. A provider that reports nothing before the last chunk (OpenAI's own schedule) leaves nothing to save, and that request is released when its evidence window ends.
 - If evidence storage is unavailable, the handler logs the failure and still makes one bounded attempt to commit the ordinary settlement. Invalid observations do not take this fallback. Evidence storage gets half the remaining persistence budget, so a storage timeout cannot double the tail.
 - The finalizer replays saved observations under its newly claimed fence. The ordinary atomic settlement still owns the resolution, usage, limit finalize and billing outbox: replay neither calls the model again nor creates a second charge. It runs before partial child evidence and before window expiry, because the saved observation is complete.
 - Evidence is kept with its parent attempt. There is no pruning job, so budget for one evidence row per attempt.

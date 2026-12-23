@@ -23,6 +23,9 @@ type usageScanner struct {
 	errBuf       bytes.Buffer
 	headCap      int
 	headBuf      bytes.Buffer
+	// progress reports the usage of a stream that is still running, nil when
+	// nobody asked for it.
+	progress *usageProgress
 	// lastOut and lastEnv memoize the most recent event's decode. Consecutive
 	// events usually project to identical bytes (generated text is replaced by
 	// null), and decoding identical bytes yields an identical envelope, so a
@@ -119,6 +122,7 @@ func (u *usageScanner) flushSSELine() {
 				u.ledger = newSSEUsageLedger()
 			}
 			u.ledger.add(env)
+			u.progress.observe(u.ledger, env)
 		}
 		// Keep only incomplete JSON for multi-line SSE data. A complete but
 		// invalid payload (including [DONE]) must not poison the next event.

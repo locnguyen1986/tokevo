@@ -136,6 +136,12 @@ type SettleRequest struct {
 	// refused). Empty takes the policy row's own wording.
 	ReleaseReasonHint string
 
+	// Provisional marks what a provider had reported while its answer was still
+	// running (Settler.RememberProgress). Only the finalizer settles from it, for
+	// a request whose handler never came back with the final report, and the final
+	// report replaces it.
+	Provisional bool `json:",omitempty"`
+
 	Now time.Time
 }
 

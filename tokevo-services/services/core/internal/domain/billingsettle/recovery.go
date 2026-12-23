@@ -6,6 +6,9 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+
+	"tokevo/contract/billingcontract"
+	"tokevo/core/internal/domain/billingattempt"
 )
 
 // ErrEvidenceUnavailable distinguishes a storage failure from an invalid request.
@@ -14,7 +17,8 @@ var ErrEvidenceUnavailable = errors.New("settlement evidence storage unavailable
 
 // SettlementEvidence keeps the live provider observation independently of the
 // settlement transaction. Remember is first-write-wins; replay cannot replace
-// the original observation with an estimate or a different outcome.
+// the original observation with an estimate or a different outcome. The one
+// exception is a provisional observation, which any later one replaces.
 type SettlementEvidence interface {
 	Remember(context.Context, uuid.UUID, SettleRequest) (*SettleRequest, error)
 	Recall(context.Context, uuid.UUID) (*SettleRequest, error)
@@ -58,4 +62,28 @@ func (s *Settler) Remember(ctx context.Context, req SettleRequest) (SettleReques
 	// current attempt and the current operation time, never the archived fence.
 	saved.Attempt, saved.Now = req.Attempt, req.Now
 	return *saved, nil
+}
+
+// RememberProgress keeps what the provider has reported for an answer that is
+// still running. A core that dies mid-answer leaves nothing else to charge from:
+// the finalizer settles from this as partial evidence (AT-39: accepted, then
+// failed, with known usage), and the platform absorbs what came after it.
+//
+// It validates nothing and decides nothing. Settle applies every rule when the
+// finalizer replays it, and Remember replaces it when the handler finishes.
+func (s *Settler) RememberProgress(ctx context.Context, a *billingattempt.Attempt, observed Observed,
+	provider, pricingVersion string) error {
+	if s == nil || s.deps.Evidence == nil || a == nil || !observed.RatedActualKnown {
+		return nil
+	}
+	observed.EvidenceKind = billingcontract.EvidencePartial
+	_, err := s.deps.Evidence.Remember(ctx, a.ExecutionID, SettleRequest{
+		Outcome:               OutcomeClientDisconnect,
+		Observed:              observed,
+		ServingProvider:       provider,
+		ServingPricingVersion: pricingVersion,
+		ReleaseReasonHint:     "finalizer_evidence_progress",
+		Provisional:           true,
+	})
+	return err
 }

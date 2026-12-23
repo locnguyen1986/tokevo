@@ -698,6 +698,13 @@ func Forward(
 
 			AbandonOnRejection: adm.AbandonOnRejection,
 			Output:             outputFilter,
+			OnUsage: func(u inference.PassthroughUsage) {
+				adm.Gate.RecordProgress(ctx, ticket, creditgate.SettleOutcome{
+					UsageKnown:   true,
+					PromptTokens: u.PromptTokens, CompletionTokens: u.CompletionTokens,
+					CacheReadTokens: u.CacheReadTokens, CacheWriteTokens: u.CacheWriteTokens, CacheWrite1hTokens: u.CacheWrite1hTokens,
+				})
+			},
 		})
 		// AFTER the call, and conditioned on it. Setting this before the forward
 		// meant a connection-level failure — DNS, refused connection, a TLS
