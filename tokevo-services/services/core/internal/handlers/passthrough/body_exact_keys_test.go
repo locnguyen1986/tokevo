@@ -39,9 +39,6 @@ func providerView(t *testing.T, body []byte) map[string]any {
 func TestForward_StreamsAreAlwaysMetered(t *testing.T) {
 	const forced = `"stream_options":{"include_usage":true}`
 	for _, tc := range []struct{ body, want string }{
-		{`{"model":"m","stream":true,"Stream":false}`, `{"model":"up","stream":true,"Stream":false,` + forced + `}`},
-		{`{"model":"m","stream":true,"STREAM":null}`, `{"model":"up","stream":true,"STREAM":null,` + forced + `}`},
-		{`{"model":"m","stream":true,"Stream_Options":{}}`, `{"model":"up","stream":true,"Stream_Options":{},` + forced + `}`},
 		{`{"model":"m","stream":true,"stream_options":{"Include_Usage":true}}`, `{"model":"up","stream":true,` + forced + `}`},
 		{`{"model":"m","\u0073tream":true}`, `{"model":"up","\u0073tream":true,` + forced + `}`},
 		{`{"model":"m","stream":true,"stream\u005foptions":{"include_usage":false}}`, `{"model":"up","stream":true,"stream\u005foptions":{"include_usage":true}}`},
@@ -51,12 +48,9 @@ func TestForward_StreamsAreAlwaysMetered(t *testing.T) {
 			`{"model":"up","stream":true,"x":{"stream":false,"stream_options":{"include_usage":true}},` + forced + `}`},
 		{"{ \"model\" : \"m\" ,\n\t\"stream\" : true }", "{ \"model\" : \"up\" ,\n\t\"stream\" : true ," + forced + "}"},
 		// Not a stream to the provider: nothing is added.
-		{`{"model":"m","Stream":true}`, `{"model":"up","Stream":true}`},
 		{`{"model":"m","stream":false,"stream_options":"odd"}`, `{"model":"up","stream":false,"stream_options":"odd"}`},
 		{`{"model":"m","x":{"stream":true}}`, `{"model":"up","x":{"stream":true}}`},
 		{`{"model":"m","stream":null}`, `{"model":"up","stream":null}`},
-		// The model is the exact key's; look-alikes are not touched.
-		{`{"Model":"other","model":"m","y":{"model":"n"}}`, `{"Model":"other","model":"up","y":{"model":"n"}}`},
 		{`{"\u006dodel":"m"}`, `{"\u006dodel":"up"}`},
 	} {
 		c, _ := newCtx(tc.body, true)
@@ -93,6 +87,24 @@ func TestForward_RefusesAStreamThatIsNotABoolean(t *testing.T) {
 		if _, err := Forward(c.Request.Context(), c, fwd, &domainmodel.Provider{}, "/chat/completions", nil,
 			Admission{UpstreamModel: "up", EnsureStreamUsage: true}); err == nil || fwd.got.Body != nil {
 			t.Fatalf("%s: forwarded %s, err %v", body, fwd.got.Body, err)
+		}
+	}
+}
+
+// A provider that folds key case would read these instead of the real key.
+func TestForward_RefusesLookAlikeKeys(t *testing.T) {
+	for _, body := range []string{
+		`{"model":"cheap","Model":"dear"}`, `{"MODEL":"dear"}`,
+		`{"model":"m","stream":false,"Stream":true}`, `{"model":"m","\u017ftream":true}`,
+		`{"model":"m","stream":true,"Stream_Options":{}}`,
+	} {
+		for _, metered := range []bool{true, false} {
+			c, _ := newCtx(body, true)
+			fwd := &requestRecorder{}
+			if _, err := Forward(c.Request.Context(), c, fwd, &domainmodel.Provider{}, "/chat/completions", nil,
+				Admission{UpstreamModel: "up", EnsureStreamUsage: metered}); err == nil || fwd.got.Body != nil {
+				t.Fatalf("%s: forwarded %s, err %v", body, fwd.got.Body, err)
+			}
 		}
 	}
 }

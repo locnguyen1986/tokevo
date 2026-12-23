@@ -467,6 +467,14 @@ func Forward(
 	adm.DeclaredMaxOutputTokens = largerLimit(adm.DeclaredMaxOutputTokens, shape.MaxOutputTokens)
 	adm.Choices = shape.Choices
 	adm.UnreadableCostField = shape.Unreadable
+	// A provider that folds key case would take this key for the real one, so the
+	// request could be priced for one model, or as unstreamed, and served as
+	// another.
+	if shape.LookAlikeKey != "" {
+		return true, platformerrors.NewError(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeValidation,
+			"unknown field "+strconv.Quote(shape.LookAlikeKey)+": model, stream and stream_options are lower case", nil,
+			"6b1f0c3e-8a72-4d59-9e34-d27c5a80f1b6")
+	}
 	// A provider with a lenient decoder reads `"stream": "true"` or `1` as true
 	// and streams an answer that reports no usage, so it is refused.
 	if adm.EnsureStreamUsage && shape.StreamNotBoolean {
@@ -1232,6 +1240,9 @@ type bodyShape struct {
 	Stream bool
 	// StreamNotBoolean reports a `stream` that is neither a boolean nor null.
 	StreamNotBoolean bool
+	// LookAlikeKey is a key that equals model, stream or stream_options only when
+	// letter case is ignored.
+	LookAlikeKey string
 
 	// Unreadable names a cost-bearing field that is PRESENT but could not be
 	// interpreted. It is not the same as absent, and treating it as absent was a real
@@ -1270,8 +1281,8 @@ type bodyShape struct {
 // provider does, so it takes the MAXIMUM over all occurrences, which is the only
 // value that bounds both readings.
 //
-// THE COST FIELDS CASE-INSENSITIVELY, because encoding/json's own struct matching is: `MAX_TOKENS`
-// bound a struct field and would silently vanish from an exact-match map, taking
+// THE COST FIELDS CASE-INSENSITIVELY, because encoding/json's own struct
+// matching is: `MAX_TOKENS` bound a struct field and would silently vanish from an exact-match map, taking
 // the declared limit with it.
 //
 // A body that is not a JSON object at all yields the zero shape and the ceiling
@@ -1336,6 +1347,12 @@ func walkBodyShape(raw []byte, session *bodySessionScan) bodyShape {
 			if !out.Stream && string(value) != "false" && string(value) != "null" {
 				out.StreamNotBoolean = true
 			}
+			continue
+		}
+
+		if key != "stream_options" &&
+			(strings.EqualFold(key, "model") || strings.EqualFold(key, "stream") || strings.EqualFold(key, "stream_options")) {
+			out.LookAlikeKey = key
 			continue
 		}
 

@@ -26,8 +26,8 @@ import (
 //     the shape the dialect itself defines.
 //
 // Keys are matched exactly, after JSON unescaping, because that is how
-// providers read them: `Stream` or `Stream_Options` is an unknown key, so it is
-// forwarded untouched and never stands in for the real one.
+// providers read them. Forward refuses a body with a look-alike key such as
+// `Stream`.
 //
 // Anything else — whitespace, key order, unknown fields, number formatting,
 // duplicate keys — is preserved, which is the whole point of forwarding the raw
