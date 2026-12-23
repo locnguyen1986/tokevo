@@ -28,7 +28,7 @@ export function ModelAttributesFields({
   onChange: (next: AttributesDraft) => void;
   publicIdLocked?: boolean;
 }) {
-  const text = (key: "public_id" | "display_name" | "family" | "context_length" | "max_completion_tokens" | "requires_feature_flag") =>
+  const text = (key: "public_id" | "display_name" | "family" | "context_length" | "max_completion_tokens") =>
     (e: React.ChangeEvent<HTMLInputElement>) => onChange({ ...draft, [key]: e.target.value });
 
   return (
@@ -80,13 +80,6 @@ export function ModelAttributesFields({
             value={draft.max_completion_tokens}
             onChange={text("max_completion_tokens")}
           />
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="model-flag">Requires feature flag</Label>
-          <Input id="model-flag" value={draft.requires_feature_flag} onChange={text("requires_feature_flag")} />
-          <p className="text-xs text-muted-foreground">
-            Checked only when a client reads this model from the public catalog, not for the model list or requests.
-          </p>
         </div>
       </div>
       <fieldset className="grid gap-2">

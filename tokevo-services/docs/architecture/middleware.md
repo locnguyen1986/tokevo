@@ -85,7 +85,7 @@ Resolves the principal. When the gateway's `AuthorizedRequest` is on the context
 
 `AuthMiddleware(validator, apiKeyService, logger, fallbackIssuer)`. Accessors: `PrincipalFromContext(c)`, `IsAPIKeyPrincipal(c)`, `GetUserIDFromContext(c)`, `AuditUserRef(c)`.
 
-Gin context values set: `principal`, `user_id`, `user_email`, `feature_flags`, `realm_roles`, `organization_id`.
+Gin context values set: `principal`, `user_id`, `user_email`, `realm_roles`, `organization_id`.
 
 It also re-writes identity onto the *request* headers for downstream in-process consumers: `X-Tokevo-Authz-Organization-ID`, `X-Principal-Id`, `X-Auth-Method`, `X-User-ID`, `X-User-Subject`, `X-User-Username`, `X-User-Email`, `X-Scopes`. Note the ordering contract: `StripAuthzHeaders` runs **before** this middleware, so a client cannot supply these — only the auth chain can. Handlers must still read `contract.AuthorizedRequest` rather than these headers (R11; `forbiddenheaderlint` enforces).
 
@@ -201,7 +201,6 @@ Bounded by `MaxRawBodyBytes` (32 MiB); a larger body answers `413`. Accessors: `
 |------|--------|---------|
 | `request_id.go` | `RequestID()`, `RequestIDFromContext(c)` | Generates/propagates `X-Request-ID` |
 | `trace_propagation.go` | `ExtractTraceparent()` | Pulls inbound W3C trace context onto the request context |
-| `feature_flags.go` | `FeatureEnabled(c, key)` | Feature-flag lookup helper (not a `gin.HandlerFunc`) |
 
 ---
 

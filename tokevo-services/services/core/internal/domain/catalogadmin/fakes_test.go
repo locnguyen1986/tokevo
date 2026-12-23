@@ -132,9 +132,6 @@ func (r catalogRepo) Update(_ context.Context, m *domainmodel.ModelCatalog) erro
 	if cp.Family == "" {
 		cp.Family = cur.Family
 	}
-	if cp.RequiresFeatureFlag == nil {
-		cp.RequiresFeatureFlag = cur.RequiresFeatureFlag
-	}
 	if !cp.SupportsImages {
 		cp.SupportsImages = cur.SupportsImages
 	}
@@ -174,8 +171,6 @@ func (r catalogRepo) UpdateEditableColumns(_ context.Context, m *domainmodel.Mod
 			cur.Extras = m.Extras
 		case domainmodel.ModelCatalogColumnStatus:
 			cur.Status = m.Status
-		case domainmodel.ModelCatalogColumnRequiresFeatureFlag:
-			cur.RequiresFeatureFlag = m.RequiresFeatureFlag
 		case domainmodel.ModelCatalogColumnSupportsImages:
 			cur.SupportsImages = m.SupportsImages
 		case domainmodel.ModelCatalogColumnSupportsEmbeddings:

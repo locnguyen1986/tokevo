@@ -253,7 +253,6 @@ func CreateApplication() (*Application, error) {
 	personHandler := adminusers.NewPersonHandler(persondirectoryService, rbacAdminClient, adminAuditLogger, accessReader)
 	captureService := infrastructure.ProvideCaptureService(config, db, organizationService, logger)
 	adminOrganizationHandler := adminusers.NewAdminOrganizationHandler(organizationService, userService, rbacAdminClient, adminAuditLogger, captureService)
-	featureFlagHandler := adminusers.NewFeatureFlagHandler(database, adminAuditLogger)
 	tokenIssuer, err := infrastructure.ProvideJWTIssuer(config)
 	if err != nil {
 		return nil, err
@@ -317,7 +316,7 @@ func CreateApplication() (*Application, error) {
 	opsClient := infrastructure.ProvideBillingOpsClient(config)
 	billingadminHandler := infrastructure.ProvideBillingAdminHandler(opsClient, logger)
 	userEmailLookup := routes.ProvideUserEmailLookup(userService)
-	adminRoute := admin.NewAdminRoute(config, adminModelRoute, adminProviderRoute, adminUserHandler, personHandler, adminOrganizationHandler, featureFlagHandler, impersonateHandler, orgInviteHandler, teamsHandler, usageHandler, inviteHandler, archiveHandler, adminconfigHandler, adminusersHandler, claudepooladminHandler, modelrouteradminHandler, orgcredentialsHandler, captureadminHandler, usagereportsHandler, guardrailadminHandler, orgdomainsHandler, orgssoHandler, platformstatusHandler, rbacMiddlewares, billingopsHandler, breakerHandler, billingadminHandler, authHandler, userEmailLookup)
+	adminRoute := admin.NewAdminRoute(config, adminModelRoute, adminProviderRoute, adminUserHandler, personHandler, adminOrganizationHandler, impersonateHandler, orgInviteHandler, teamsHandler, usageHandler, inviteHandler, archiveHandler, adminconfigHandler, adminusersHandler, claudepooladminHandler, modelrouteradminHandler, orgcredentialsHandler, captureadminHandler, usagereportsHandler, guardrailadminHandler, orgdomainsHandler, orgssoHandler, platformstatusHandler, rbacMiddlewares, billingopsHandler, breakerHandler, billingadminHandler, authHandler, userEmailLookup)
 	messagesHandler := messages.NewMessagesHandler(inferenceProvider, providerHandler, usagetrackingService, usagelimitsService, archiveService, gate, claudepoolService, router, orgcredentialService, virtualModelService)
 	messagesRoute := messages.NewMessagesRoute(messagesHandler, authHandler, logger)
 	systemoneHandler := systemone.NewHandler(inferenceProvider, providerHandler, usagetrackingService, usagelimitsService, archiveService, gate)

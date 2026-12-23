@@ -1,9 +1,5 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
   Alert,
   AlertDescription,
   AlertDialog,
@@ -27,9 +23,6 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
   Button,
-  ButtonGroup,
-  ButtonGroupSeparator,
-  ButtonGroupText,
   Card,
   CardContent,
   CardDescription,
@@ -75,34 +68,14 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
   Input,
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-  InputGroupText,
   Label,
-  Pagination,
-  PaginationContent,
-  PaginationEllipsis,
-  PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
   Popover,
   PopoverContent,
   PopoverTrigger,
   Progress,
   RadioGroup,
   RadioGroupItem,
-  ScrollArea,
   Select,
   SelectContent,
   SelectItem,
@@ -147,7 +120,6 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
-  AtSign,
   Bell,
   Bold,
   Calculator,
@@ -157,7 +129,6 @@ import {
   Inbox,
   Italic,
   LogOut,
-  Mail,
   Plus,
   Search,
   Settings,
@@ -692,7 +663,7 @@ function DesignSystemPage() {
           </Tabs>
         </Section>
 
-        {/* Popover / HoverCard / Tooltip */}
+        {/* Popover / Tooltip */}
         <Section title="Hover & focus surfaces">
           <TooltipProvider>
             <div className="flex flex-wrap gap-6">
@@ -707,20 +678,6 @@ function DesignSystemPage() {
                     <p className="text-muted-foreground text-xs">Width × height for the layer.</p>
                   </PopoverContent>
                 </Popover>
-              </div>
-              <div>
-                <p className="text-sm text-muted-foreground mb-3">HoverCard</p>
-                <HoverCard>
-                  <HoverCardTrigger className="underline-offset-4 hover:underline" asChild>
-                    <a href="#" className="text-sm">@example-org</a>
-                  </HoverCardTrigger>
-                  <HoverCardContent className="w-72 text-sm">
-                    <div className="font-semibold mb-1">Example Org</div>
-                    <p className="text-muted-foreground text-xs">
-                      Orchestration for human + agent + robot work.
-                    </p>
-                  </HoverCardContent>
-                </HoverCard>
               </div>
               <div>
                 <p className="text-sm text-muted-foreground mb-3">Tooltip</p>
@@ -759,77 +716,6 @@ function DesignSystemPage() {
               </CommandGroup>
             </CommandList>
           </Command>
-        </Section>
-
-        {/* Composition primitives */}
-        <Section title="Composition">
-          <div className="space-y-6">
-            <div>
-              <p className="text-sm text-muted-foreground mb-3">ButtonGroup</p>
-              <div className="flex flex-wrap gap-4">
-                <ButtonGroup>
-                  <Button variant="outline">Day</Button>
-                  <Button variant="outline">Week</Button>
-                  <Button variant="outline">Month</Button>
-                </ButtonGroup>
-                <ButtonGroup>
-                  <Button variant="outline">Previous</Button>
-                  <ButtonGroupText>Page 3 of 12</ButtonGroupText>
-                  <Button variant="outline">Next</Button>
-                </ButtonGroup>
-                <ButtonGroup>
-                  <Button variant="outline">Save</Button>
-                  <ButtonGroupSeparator />
-                  <Button variant="outline">Save as draft</Button>
-                </ButtonGroup>
-              </div>
-            </div>
-            <div>
-              <p className="text-sm text-muted-foreground mb-3">InputGroup</p>
-              <div className="grid grid-cols-2 gap-4 max-w-2xl">
-                <InputGroup>
-                  <InputGroupAddon>
-                    <Search />
-                  </InputGroupAddon>
-                  <InputGroupInput placeholder="Search docs…" />
-                </InputGroup>
-                <InputGroup>
-                  <InputGroupAddon>
-                    <AtSign />
-                    <InputGroupText>github.com/</InputGroupText>
-                  </InputGroupAddon>
-                  <InputGroupInput placeholder="username" />
-                </InputGroup>
-                <InputGroup>
-                  <InputGroupInput placeholder="Referral code" />
-                  <InputGroupAddon align="inline-end">
-                    <InputGroupButton>Apply</InputGroupButton>
-                  </InputGroupAddon>
-                </InputGroup>
-                <InputGroup>
-                  <InputGroupAddon>
-                    <Mail />
-                  </InputGroupAddon>
-                  <InputGroupInput type="email" placeholder="you@corp.test" />
-                </InputGroup>
-              </div>
-            </div>
-            <div>
-              <p className="text-sm text-muted-foreground mb-3">Field</p>
-              <div className="grid grid-cols-2 gap-4 max-w-2xl">
-                <Field>
-                  <FieldLabel htmlFor="ds-email">Email</FieldLabel>
-                  <Input id="ds-email" type="email" placeholder="you@corp.test" />
-                  <FieldDescription>We'll never share your email.</FieldDescription>
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="ds-email-bad">Email (invalid)</FieldLabel>
-                  <Input id="ds-email-bad" aria-invalid defaultValue="not-an-email" />
-                  <FieldError>Enter a valid email address.</FieldError>
-                </Field>
-              </div>
-            </div>
-          </div>
         </Section>
 
         {/* Empty state */}
@@ -906,31 +792,6 @@ function DesignSystemPage() {
           </div>
         </Section>
 
-        {/* Accordion */}
-        <Section title="Accordion">
-          <Accordion type="single" collapsible className="max-w-md">
-            <AccordionItem value="brand">
-              <AccordionTrigger>What is the brand?</AccordionTrigger>
-              <AccordionContent>
-                Blaze Orange on warm cream surfaces; dark mode is warm olive with
-                bumped orange for legibility.
-              </AccordionContent>
-            </AccordionItem>
-            <AccordionItem value="stack">
-              <AccordionTrigger>What stack does the DS use?</AccordionTrigger>
-              <AccordionContent>
-                Radix UI + CVA + Tailwind v4 + Storybook 9.
-              </AccordionContent>
-            </AccordionItem>
-            <AccordionItem value="consumers">
-              <AccordionTrigger>Who consumes @tokevo/ui?</AccordionTrigger>
-              <AccordionContent>
-                tokevo-web today; docs and platform consume tokens.css.
-              </AccordionContent>
-            </AccordionItem>
-          </Accordion>
-        </Section>
-
         {/* Breadcrumb */}
         <Section title="Breadcrumb">
           <Breadcrumb>
@@ -950,32 +811,6 @@ function DesignSystemPage() {
           </Breadcrumb>
         </Section>
 
-        {/* Pagination */}
-        <Section title="Pagination">
-          <Pagination>
-            <PaginationContent>
-              <PaginationItem>
-                <PaginationPrevious href="#" />
-              </PaginationItem>
-              <PaginationItem>
-                <PaginationLink href="#">1</PaginationLink>
-              </PaginationItem>
-              <PaginationItem>
-                <PaginationLink href="#" isActive>2</PaginationLink>
-              </PaginationItem>
-              <PaginationItem>
-                <PaginationLink href="#">3</PaginationLink>
-              </PaginationItem>
-              <PaginationItem>
-                <PaginationEllipsis />
-              </PaginationItem>
-              <PaginationItem>
-                <PaginationNext href="#" />
-              </PaginationItem>
-            </PaginationContent>
-          </Pagination>
-        </Section>
-
         {/* Radio group */}
         <Section title="Radio group">
           <RadioGroup defaultValue="opus-4-7" className="max-w-md">
@@ -992,18 +827,6 @@ function DesignSystemPage() {
               <Label htmlFor="dsm-r3">Claude Haiku 4.5</Label>
             </div>
           </RadioGroup>
-        </Section>
-
-        {/* Scroll area */}
-        <Section title="Scroll area">
-          <ScrollArea className="h-48 w-72 rounded-md border p-4">
-            <h4 className="mb-3 text-sm font-medium">Tags</h4>
-            <div className="space-y-1">
-              {Array.from({ length: 40 }).map((_, i) => (
-                <div key={i} className="text-xs">tag-{(i + 1).toString().padStart(2, "0")}</div>
-              ))}
-            </div>
-          </ScrollArea>
         </Section>
 
         {/* Table */}

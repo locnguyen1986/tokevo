@@ -36,7 +36,6 @@ type AdminRoute struct {
 	userHandler          *adminhandler.AdminUserHandler
 	personHandler        *adminhandler.PersonHandler
 	organizationHandler  *adminhandler.AdminOrganizationHandler
-	featureFlagHandler   *adminhandler.FeatureFlagHandler
 	impersonateHandler   *adminhandler.ImpersonateHandler
 	orgInviteHandler     *adminhandler.OrgInviteHandler
 	teamsHandler         *teamshandler.Handler
@@ -70,7 +69,6 @@ func NewAdminRoute(
 	userHandler *adminhandler.AdminUserHandler,
 	personHandler *adminhandler.PersonHandler,
 	organizationHandler *adminhandler.AdminOrganizationHandler,
-	featureFlagHandler *adminhandler.FeatureFlagHandler,
 	impersonateHandler *adminhandler.ImpersonateHandler,
 	orgInviteHandler *adminhandler.OrgInviteHandler,
 	teamsHandler *teamshandler.Handler,
@@ -102,7 +100,6 @@ func NewAdminRoute(
 		personHandler:        personHandler,
 		organizationHandler:  organizationHandler,
 		orgInviteHandler:     orgInviteHandler,
-		featureFlagHandler:   featureFlagHandler,
 		impersonateHandler:   impersonateHandler,
 		teamsHandler:         teamsHandler,
 		usageHandler:         usageHandler,
@@ -651,12 +648,6 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 		core.Register(http.MethodGet, "/guardrails/platform", poolPolicy, r.guardrailHandler.GetPlatform, poolMW...)
 		core.Register(http.MethodPut, "/guardrails/platform", poolPolicy, r.guardrailHandler.UpdatePlatform, poolMW...)
 	}
-
-	// Feature flag definitions (core)
-	core.Register(http.MethodGet, "/feature-flags", authPolicy, r.featureFlagHandler.ListFeatureFlags)
-	core.Register(http.MethodPost, "/feature-flags", authPolicy, r.featureFlagHandler.CreateFeatureFlag)
-	core.Register(http.MethodPatch, "/feature-flags/:id", authPolicy, r.featureFlagHandler.UpdateFeatureFlag)
-	core.Register(http.MethodDelete, "/feature-flags/:id", authPolicy, r.featureFlagHandler.DeleteFeatureFlag)
 
 	// Invite management (gateway)
 	gw.Register(http.MethodGet, "/invites", authPolicy, r.inviteHandler.ListInvites)

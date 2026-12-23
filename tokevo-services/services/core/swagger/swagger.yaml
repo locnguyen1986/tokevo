@@ -1154,8 +1154,6 @@ definitions:
         type: integer
       public_id:
         type: string
-      requires_feature_flag:
-        type: string
       supports_audio:
         type: boolean
       supports_browser:
@@ -1436,8 +1434,6 @@ definitions:
       notes:
         type: string
       public_id:
-        type: string
-      requires_feature_flag:
         type: string
       status:
         type: string
@@ -3056,9 +3052,6 @@ definitions:
         type: string
       reason:
         type: string
-      requires_feature_flag:
-        maxLength: 50
-        type: string
       supports_audio:
         type: boolean
       supports_browser:
@@ -3179,9 +3172,6 @@ definitions:
         type: string
       reason:
         type: string
-      requires_feature_flag:
-        maxLength: 50
-        type: string
       supports_audio:
         type: boolean
       supports_browser:
@@ -3223,8 +3213,6 @@ definitions:
       model_display_name:
         type: string
       notes:
-        type: string
-      requires_feature_flag:
         type: string
       supported_parameters:
         $ref: '#/definitions/model.SupportedParameters'
@@ -3992,6 +3980,16 @@ definitions:
       slug:
         type: string
     type: object
+  tokenusage.ActivityGranularity:
+    enum:
+    - 5min
+    - hour
+    - day
+    type: string
+    x-enum-varnames:
+    - Activity5Min
+    - ActivityHour
+    - ActivityDay
   tokenusage.ActivityPoint:
     properties:
       bucket_time:
@@ -4096,9 +4094,9 @@ definitions:
   tokenusage.AnalyticsSeries:
     properties:
       granularity:
-        type: string
+        $ref: '#/definitions/tokenusage.ActivityGranularity'
       group_by:
-        type: string
+        $ref: '#/definitions/tokenusage.BreakdownDimension'
       groups:
         items:
           $ref: '#/definitions/tokenusage.GroupedSeriesPoint'
@@ -4145,10 +4143,32 @@ definitions:
       total_tokens:
         type: integer
     type: object
+  tokenusage.BreakdownDimension:
+    enum:
+    - model
+    - provider
+    - api_key
+    - user
+    - team
+    - organization
+    - workload_class
+    - agent
+    - tag
+    type: string
+    x-enum-varnames:
+    - BreakdownModel
+    - BreakdownProvider
+    - BreakdownAPIKey
+    - BreakdownUser
+    - BreakdownTeam
+    - BreakdownOrganization
+    - BreakdownWorkloadClass
+    - BreakdownAgent
+    - BreakdownTag
   tokenusage.BreakdownPage:
     properties:
       dimension:
-        type: string
+        $ref: '#/definitions/tokenusage.BreakdownDimension'
       limit:
         type: integer
       offset:
@@ -4468,7 +4488,7 @@ definitions:
   tokenusage.ReliabilitySeries:
     properties:
       granularity:
-        type: string
+        $ref: '#/definitions/tokenusage.ActivityGranularity'
       points:
         items:
           $ref: '#/definitions/tokenusage.ReliabilityPoint'

@@ -30,7 +30,6 @@ function model(id: number, over: Partial<CatalogModel> = {}): CatalogModel {
     supports_video: false,
     supports_tools: false,
     supports_browser: false,
-    requires_feature_flag: null,
     lifecycle: "draft",
     created_at: "",
     updated_at: "",

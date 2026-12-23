@@ -26,17 +26,6 @@ interface Group {
   id: string;
   name: string;
   path?: string;
-  feature_flags?: string[];
-  created_at?: string;
-  updated_at?: string;
-}
-
-interface FeatureFlag {
-  id: string;
-  key: string;
-  name: string;
-  description?: string;
-  enabled?: boolean;
   created_at?: string;
   updated_at?: string;
 }
@@ -195,7 +184,6 @@ interface ModelCatalog {
   status?: string;
   family?: string;
   experimental?: boolean;
-  requires_feature_flag?: string | null;
   supports_images?: boolean;
   supports_embeddings?: boolean;
   supports_reasoning?: boolean;
@@ -527,7 +515,6 @@ interface CatalogModel {
   supports_video: boolean;
   supports_tools: boolean;
   supports_browser: boolean;
-  requires_feature_flag: string | null;
   lifecycle: CatalogLifecycle;
   created_at: string;
   updated_at: string;
@@ -608,7 +595,6 @@ interface CatalogModelAttributes {
   supports_tools?: boolean;
   supports_browser?: boolean;
   // "" clears it.
-  requires_feature_flag?: string;
 }
 
 interface CreateCatalogModelRequest extends CatalogModelAttributes {

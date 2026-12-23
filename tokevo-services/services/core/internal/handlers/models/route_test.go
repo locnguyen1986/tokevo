@@ -17,8 +17,7 @@ import (
 // A catalog the listing shows and requests may use is readable by its id too.
 func TestGetModelCatalogServesAnExperimentalModel(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	flag := "experimental_models"
-	row := &domainmodel.ModelCatalog{ID: 1, PublicID: "acme/new", Experimental: true, RequiresFeatureFlag: &flag}
+	row := &domainmodel.ModelCatalog{ID: 1, PublicID: "acme/new", Experimental: true}
 	route := &ModelRoute{modelCatalogHandler: catalogHandler(map[string]*domainmodel.ModelCatalog{row.PublicID: row}, &modelsByCatalog{rows: []*domainmodel.ProviderModel{servedBy(1, true, 100_000)}})}
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)

@@ -97,7 +97,7 @@ Pricing is stored as `MicroUSD int64` against a unit. Units:
 
 The vendor-neutral description: display name, description,
 `SupportedParameters`, `Architecture`, `Tags`, `ContextLength`, `Family`,
-`Experimental`, `RequiresFeatureFlag`, and the capability booleans
+`Experimental`, and the capability booleans
 `SupportsImages` / `Embeddings` / `Reasoning` / `Instruct` / `Audio` / `Video` /
 `Tools` / `Browser` (`supports_tools` defaults **true**, the rest false).
 
@@ -718,9 +718,7 @@ carry a [billable price](#billable-prices), its own or the model-wide rate of it
 key ([billing.md](../../../ee/docs/billing.md)). A draft's offering is hidden from
 inference, so it never fails that check.
 
-`experimental` and `requires_feature_flag` gating exists **only** on
-`GET /v1/models/catalogs/*modelPublicId`. It does not apply to `/v1/models` or
-to any inference route.
+`experimental` is a label. It limits no endpoint and no request.
 
 ### Model aliases
 
@@ -1340,9 +1338,7 @@ request; it carries no `pricing`.
 
 Wildcard param so ids containing `/` work. Answers only for a catalog
 `/v1/models` would list: 404 when the catalog is inactive or deleted, or when no
-active provider model under an active provider serves it. Also 404 when the
-catalog is `experimental` and the caller lacks the `experimental_models` feature
-flag, or when `requires_feature_flag` is set and the caller lacks that flag.
+active provider model under an active provider serves it.
 
 When the catalog row has no `context_length`, the response carries the
 **smallest** `token_limits.context_length` among those serving provider models,
@@ -1364,7 +1360,7 @@ See [api.md](./api.md) for the full path list. Behavioural notes:
 |---|---|
 | `GET /v1/admin/models/catalogs` | Paginated `{data, total, limit}`; filters `status`, `is_moderated`, `active`, the `supports_*` booleans, `family` |
 | `POST /v1/admin/models/catalogs/bulk-toggle` | Enables/disables **provider models** by catalog. Empty `catalog_ids` means all catalogs; `except_models` is capped at 1000 |
-| `PATCH /v1/admin/models/catalogs/*modelPublicId` | Sets status `updated`; display-name changes cascade to provider models; an empty `requires_feature_flag` clears it |
+| `PATCH /v1/admin/models/catalogs/*modelPublicId` | Sets status `updated`; display-name changes cascade to provider models |
 | `GET /v1/admin/models/provider-models` | Filters `provider_id`, `model_key`, `active`, `supports_images`, `search` |
 | `POST /v1/admin/models/provider-models/bulk-toggle` | `{enable, provider_id?, except_models[]}` |
 | `GET /v1/admin/models/aliases` | `{data[], total}` — every published alias; `shadowed` is true when a synced model now uses the alias as its id |

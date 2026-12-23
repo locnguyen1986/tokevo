@@ -2363,9 +2363,6 @@
         "public_id": {
           "type": "string"
         },
-        "requires_feature_flag": {
-          "type": "string"
-        },
         "supports_audio": {
           "type": "boolean"
         },
@@ -2783,9 +2780,6 @@
           "type": "string"
         },
         "public_id": {
-          "type": "string"
-        },
-        "requires_feature_flag": {
           "type": "string"
         },
         "status": {
@@ -5006,10 +5000,6 @@
         "reason": {
           "type": "string"
         },
-        "requires_feature_flag": {
-          "maxLength": 50,
-          "type": "string"
-        },
         "supports_audio": {
           "type": "boolean"
         },
@@ -5187,10 +5177,6 @@
         "reason": {
           "type": "string"
         },
-        "requires_feature_flag": {
-          "maxLength": 50,
-          "type": "string"
-        },
         "supports_audio": {
           "type": "boolean"
         },
@@ -5252,9 +5238,6 @@
           "type": "string"
         },
         "notes": {
-          "type": "string"
-        },
-        "requires_feature_flag": {
           "type": "string"
         },
         "supported_parameters": {
@@ -6299,6 +6282,19 @@
       },
       "type": "object"
     },
+    "tokenusage.ActivityGranularity": {
+      "enum": [
+        "5min",
+        "hour",
+        "day"
+      ],
+      "type": "string",
+      "x-enum-varnames": [
+        "Activity5Min",
+        "ActivityHour",
+        "ActivityDay"
+      ]
+    },
     "tokenusage.ActivityPoint": {
       "properties": {
         "bucket_time": {
@@ -6435,10 +6431,10 @@
     "tokenusage.AnalyticsSeries": {
       "properties": {
         "granularity": {
-          "type": "string"
+          "$ref": "#/definitions/tokenusage.ActivityGranularity"
         },
         "group_by": {
-          "type": "string"
+          "$ref": "#/definitions/tokenusage.BreakdownDimension"
         },
         "groups": {
           "items": {
@@ -6505,10 +6501,35 @@
       },
       "type": "object"
     },
+    "tokenusage.BreakdownDimension": {
+      "enum": [
+        "model",
+        "provider",
+        "api_key",
+        "user",
+        "team",
+        "organization",
+        "workload_class",
+        "agent",
+        "tag"
+      ],
+      "type": "string",
+      "x-enum-varnames": [
+        "BreakdownModel",
+        "BreakdownProvider",
+        "BreakdownAPIKey",
+        "BreakdownUser",
+        "BreakdownTeam",
+        "BreakdownOrganization",
+        "BreakdownWorkloadClass",
+        "BreakdownAgent",
+        "BreakdownTag"
+      ]
+    },
     "tokenusage.BreakdownPage": {
       "properties": {
         "dimension": {
-          "type": "string"
+          "$ref": "#/definitions/tokenusage.BreakdownDimension"
         },
         "limit": {
           "type": "integer"
@@ -6947,7 +6968,7 @@
     "tokenusage.ReliabilitySeries": {
       "properties": {
         "granularity": {
-          "type": "string"
+          "$ref": "#/definitions/tokenusage.ActivityGranularity"
         },
         "points": {
           "items": {

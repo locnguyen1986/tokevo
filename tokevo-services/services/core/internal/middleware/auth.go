@@ -213,9 +213,6 @@ func setPrincipal(c *gin.Context, principal domain.Principal) {
 	// expose commonly-used identity values for downstream handlers
 	c.Set("user_id", principal.ID)
 	c.Set("user_email", principal.Email)
-	if len(principal.FeatureFlags) > 0 {
-		c.Set("feature_flags", principal.FeatureFlags)
-	}
 	if len(principal.Roles) > 0 {
 		c.Set("realm_roles", principal.Roles)
 	}
@@ -474,7 +471,6 @@ func principalFromJWT(c *gin.Context, validator *authvalidator.CompositeValidato
 		Email:           claims.Email,
 		Name:            claims.Name,
 		Roles:           claims.Roles,
-		FeatureFlags:    claims.FeatureFlags,
 		Attributes:      claims.Attributes,
 		Scopes:          claims.Scopes,
 		Credentials:     credentials,

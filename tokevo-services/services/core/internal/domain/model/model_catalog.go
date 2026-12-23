@@ -80,7 +80,6 @@ type ModelCatalog struct {
 	Extras              map[string]any      `json:"extras,omitempty"`
 	Status              ModelCatalogStatus  `json:"status"`
 	Experimental        bool                `json:"experimental"`
-	RequiresFeatureFlag *string             `json:"requires_feature_flag,omitempty"` // Feature flag key required to access this model
 	// Capabilities (moved from provider_model)
 	SupportsImages     bool   `json:"supports_images"`
 	SupportsEmbeddings bool   `json:"supports_embeddings"`
@@ -110,24 +109,23 @@ func (m *ModelCatalog) Listed() bool {
 }
 
 type ModelCatalogFilter struct {
-	IDs                 *[]uint
-	PublicID            *string
-	IsModerated         *bool
-	Active              *bool
-	Status              *ModelCatalogStatus
-	LastSyncedAfter     *time.Time
-	LastSyncedBefore    *time.Time
-	Experimental        *bool
-	RequiresFeatureFlag *string
-	SupportsImages      *bool
-	SupportsEmbeddings  *bool
-	SupportsReasoning   *bool
-	SupportsInstruct    *bool
-	SupportsAudio       *bool
-	SupportsVideo       *bool
-	SupportsTools       *bool
-	SupportsBrowser     *bool
-	Family              *string
+	IDs                *[]uint
+	PublicID           *string
+	IsModerated        *bool
+	Active             *bool
+	Status             *ModelCatalogStatus
+	LastSyncedAfter    *time.Time
+	LastSyncedBefore   *time.Time
+	Experimental       *bool
+	SupportsImages     *bool
+	SupportsEmbeddings *bool
+	SupportsReasoning  *bool
+	SupportsInstruct   *bool
+	SupportsAudio      *bool
+	SupportsVideo      *bool
+	SupportsTools      *bool
+	SupportsBrowser    *bool
+	Family             *string
 }
 
 // The columns the old model-catalog PATCH may still write. Active and
@@ -144,7 +142,6 @@ const (
 	ModelCatalogColumnStatus              = "status"
 	ModelCatalogColumnExtras              = "extras"
 	ModelCatalogColumnExperimental        = "experimental"
-	ModelCatalogColumnRequiresFeatureFlag = "requires_feature_flag"
 	ModelCatalogColumnSupportsImages      = "supports_images"
 	ModelCatalogColumnSupportsEmbeddings  = "supports_embeddings"
 	ModelCatalogColumnSupportsReasoning   = "supports_reasoning"
@@ -161,7 +158,7 @@ var ModelCatalogEditableColumns = []string{
 	ModelCatalogColumnDisplayName, ModelCatalogColumnDescription, ModelCatalogColumnSupportedParameters,
 	ModelCatalogColumnArchitecture, ModelCatalogColumnTags, ModelCatalogColumnNotes, ModelCatalogColumnContextLength,
 	ModelCatalogColumnIsModerated, ModelCatalogColumnStatus, ModelCatalogColumnExtras, ModelCatalogColumnExperimental,
-	ModelCatalogColumnRequiresFeatureFlag, ModelCatalogColumnSupportsImages, ModelCatalogColumnSupportsEmbeddings,
+	ModelCatalogColumnSupportsImages, ModelCatalogColumnSupportsEmbeddings,
 	ModelCatalogColumnSupportsReasoning, ModelCatalogColumnSupportsInstruct, ModelCatalogColumnSupportsAudio,
 	ModelCatalogColumnSupportsVideo, ModelCatalogColumnSupportsTools, ModelCatalogColumnSupportsBrowser,
 	ModelCatalogColumnFamily,
