@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
+use super::setup_file::{self, Prices, SetupFile};
 use super::{Failure, Install};
 use crate::http::{http_request, is_loopback_url, HttpResponse};
 
@@ -18,6 +19,8 @@ const PRESETS: &str = include_str!("../../../scripts/onboard/presets.json");
 /// The bundled synthetic upstream (launcher.DemoPort).
 const DEMO_URL: &str = "http://127.0.0.1:18876/v1";
 const TIMEOUT: Duration = Duration::from_secs(90);
+/// How long one call waits in all for the request limit to let it through.
+const MAX_WAIT: Duration = Duration::from_secs(90);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Preset {
@@ -105,10 +108,12 @@ impl ProviderOptions {
 pub struct Plan {
     preset: Preset,
     base_url: String,
-    name: String,
+    pub(super) name: String,
     api_key: String,
-    models: Vec<String>,
+    pub(super) models: Vec<String>,
+    /// One price for every model, and prices for single models.
     price: Option<Price>,
+    pub(super) prices: Prices,
     suggested: bool,
     /// The caller asked for this provider, rather than getting the default.
     explicit: bool,
@@ -241,6 +246,7 @@ pub fn plan(
         api_key: api_key.trim().to_string(),
         models,
         price,
+        prices: Prices::new(),
         suggested: options.suggested,
         explicit: options.any(),
         detected: detected
@@ -277,14 +283,14 @@ fn usd_per_million(micro: u64) -> String {
 }
 
 /// Micro-USD per unit for each price line, cached input included when known.
-type Price = BTreeMap<String, u64>;
+pub(super) type Price = BTreeMap<String, u64>;
 
 const INPUT: &str = "per_1k_prompt_tokens";
 const OUTPUT: &str = "per_1k_completion_tokens";
 
 /// Input and output in USD per 1M tokens. Cached input has no line, so the
 /// server counts it at the input price.
-fn price_of(input: &str, output: &str) -> Result<Price, Failure> {
+pub(super) fn price_of(input: &str, output: &str) -> Result<Price, Failure> {
     Ok(Price::from([
         (INPUT.to_string(), micro_per_1k(input)?),
         (OUTPUT.to_string(), micro_per_1k(output)?),
@@ -322,6 +328,76 @@ fn listed_price(price: &Value) -> Option<Price> {
 /// The reason recorded with every catalog change made here.
 const REASON: &str = "tokevo CLI";
 
+const UNCHANGED: &str = "none";
+
+/// A provider that is ready to be saved.
+struct Checked<'a> {
+    plan: &'a Plan,
+    body: Value,
+    /// Its id, when it is already registered.
+    existing: Option<String>,
+    models: Vec<String>,
+    /// The ids they are expected to get in the catalog.
+    public_ids: Vec<String>,
+    prices: Vec<(Price, &'static str)>,
+    /// What the models in use cost now.
+    current: Prices,
+}
+
+struct Saved {
+    provider_id: String,
+    public_ids: Vec<String>,
+}
+
+impl Checked<'_> {
+    fn change(&self, model: &str, price: &Price) -> &'static str {
+        match self.current.get(model) {
+            Some(now) if now == price => UNCHANGED,
+            Some(_) => "repriced",
+            None => "added",
+        }
+    }
+
+    fn changes(&self) -> bool {
+        self.existing.is_none()
+            || self
+                .models
+                .iter()
+                .zip(&self.prices)
+                .any(|(model, (price, _))| self.change(model, price) != UNCHANGED)
+    }
+
+    fn expected(&self) -> Saved {
+        Saved {
+            provider_id: self.existing.clone().unwrap_or_default(),
+            public_ids: self.public_ids.clone(),
+        }
+    }
+
+    fn report(&self, saved: &Saved) -> Value {
+        let plan = self.plan;
+        let models: Vec<Value> = self
+            .models
+            .iter()
+            .zip(&self.prices)
+            .zip(&saved.public_ids)
+            .map(|((model, (price, source)), public)| {
+                json!({
+                    "model": public, "upstream_id": model, "price_source": source,
+                    "price_in_per_million": usd_per_million(price[INPUT]),
+                    "price_out_per_million": usd_per_million(price[OUTPUT]),
+                    "change": self.change(model, price),
+                })
+            })
+            .collect();
+        json!({
+            "provider": {"id": saved.provider_id, "name": plan.name, "preset": plan.preset.name, "base_url": plan.base_url,
+                "change": if self.existing.is_none() { "added" } else { UNCHANGED }},
+            "models": models,
+        })
+    }
+}
+
 /// A provider's name and whether it answered.
 pub(super) type ProviderAnswer = (String, Result<(), Failure>);
 
@@ -357,19 +433,38 @@ fn send(
         headers.push(("Content-Type".into(), "application/json".into()));
         headers.push(("Origin".into(), base.to_string()));
     }
-    http_request(
-        method,
-        &format!("{base}{path}"),
-        headers,
-        body.map(Value::to_string).as_deref(),
-        Some(TIMEOUT),
-    )
-    .map_err(|err| {
-        Failure::new(
-            format!("cannot reach {base}: {err}"),
-            "Start it with `tokevo up`, or pass --url",
+    let url = format!("{base}{path}");
+    let body = body.map(Value::to_string);
+    let mut waited = Duration::ZERO;
+    loop {
+        let response = http_request(
+            method,
+            &url,
+            headers.clone(),
+            body.as_deref(),
+            Some(TIMEOUT),
         )
-    })
+        .map_err(|err| {
+            Failure::new(
+                format!("cannot reach {base}: {err}"),
+                "Start it with `tokevo up`, or pass --url",
+            )
+        })?;
+        // The administrator's own request limit refuses before anything is done,
+        // so the same call can follow as soon as the server says.
+        let pause = Duration::from_secs(
+            response
+                .headers
+                .get("retry-after")
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(1),
+        );
+        if response.status != 429 || path == "/v1/chat/completions" || waited + pause > MAX_WAIT {
+            return Ok(response);
+        }
+        std::thread::sleep(pause);
+        waited += pause;
+    }
 }
 
 fn refused(what: &str, response: &HttpResponse) -> Failure {
@@ -459,21 +554,30 @@ impl Client {
         Ok(response.json_or_empty())
     }
 
-    /// The acting organization: the only one, or the first the user belongs to.
-    fn organization(&self) -> Result<Value, Failure> {
+    /// The organization to act in: the oldest shared one, else the person's own.
+    /// A new install gets a shared one, so that people can be invited to it: the
+    /// personal one appears a moment after the first sign-in.
+    fn organization(&self, new_install: bool) -> Result<Value, Failure> {
         self.call(
             "create your account in core",
             "POST",
             "/v1/me/bootstrap",
             Some(&json!({})),
         )?;
-        let list = || -> Result<Vec<Value>, Failure> {
-            Ok(items(
+        let find = || -> Result<Option<Value>, Failure> {
+            let mut all = items(
                 &self.call("list organizations", "GET", "/v1/me/organizations", None)?,
                 "organizations",
-            ))
+            );
+            let personal = |o: &Value| o["is_personal"] == true;
+            if new_install {
+                all.retain(|o| !personal(o));
+            }
+            Ok(all
+                .into_iter()
+                .min_by_key(|o| (personal(o), plain(&o["id"]).parse().unwrap_or(u64::MAX))))
         };
-        let mut found = list()?.into_iter().next();
+        let mut found = find()?;
         if found.is_none() {
             self.call(
                 "create organization",
@@ -483,7 +587,7 @@ impl Client {
             )?;
             // The directory is filled from core a moment later.
             for _ in 0..300 {
-                found = list()?.into_iter().next();
+                found = find()?;
                 if found.is_some() {
                     break;
                 }
@@ -505,6 +609,14 @@ impl Client {
     /// Register the provider (or re-sync it), price the models and switch
     /// them on. Returns the provider and its models. Safe to repeat.
     fn add_provider(&self, plan: &Plan) -> Result<Value, Failure> {
+        let checked = self.check_provider(plan)?;
+        let saved = self.save_provider(&checked)?;
+        Ok(checked.report(&saved))
+    }
+
+    /// Everything a provider needs before it is saved: it answers, it serves
+    /// the models and every model has a price.
+    fn check_provider<'a>(&self, plan: &'a Plan) -> Result<Checked<'a>, Failure> {
         let mut body = json!({
             "name": plan.name, "vendor": plan.preset.vendor, "base_url": plan.base_url,
             "api_key": plan.api_key, "active": true, "category": "llm",
@@ -612,7 +724,7 @@ impl Client {
             let listed = offered.iter().find(|m| &id_of(m) == model);
             let preset = plan.preset.models.iter().find(|m| &m.0 == model);
             let reference = listed.and_then(|m| listed_price(&m["reference_pricing"]));
-            let price = match (&plan.price, preset) {
+            let price = match (plan.prices.get(model).or(plan.price.as_ref()), preset) {
                 (Some(price), _) => Some((price.clone(), "given")),
                 _ if current.contains_key(model) => Some((current[model].clone(), "current")),
                 (None, Some(m)) => Some((price_of(&m.1, &m.2)?, "demo")),
@@ -646,10 +758,37 @@ impl Client {
             })?);
         }
         body["selected_model_ids"] = json!(models);
+        Ok(Checked {
+            plan,
+            body,
+            existing: found.map(|p| plain(&p["id"])),
+            public_ids: models
+                .iter()
+                .map(|model| {
+                    offered
+                        .iter()
+                        .find(|m| &id_of(m) == model)
+                        .and_then(|m| m["model_public_id"].as_str())
+                        .unwrap_or(model)
+                        .to_string()
+                })
+                .collect(),
+            models,
+            prices,
+            current,
+        })
+    }
 
-        let provider_id = match found {
-            Some(provider) => {
-                let id = provider["id"].as_str().unwrap_or("").to_string();
+    fn save_provider(&self, checked: &Checked) -> Result<Saved, Failure> {
+        let Checked {
+            plan,
+            body,
+            models,
+            prices,
+            ..
+        } = checked;
+        let provider_id = match &checked.existing {
+            Some(id) => {
                 self.call(
                     "update provider key",
                     "PATCH",
@@ -662,14 +801,14 @@ impl Client {
                     &format!("/v1/admin/providers/{id}/sync"),
                     Some(&json!({"auto_enable_new_models": true, "selected_model_ids": models})),
                 )?;
-                id
+                id.clone()
             }
             None => {
                 let created = self.call(
                     "register provider",
                     "POST",
                     "/v1/admin/providers",
-                    Some(&body),
+                    Some(body),
                 )?;
                 created["id"]
                     .as_str()
@@ -679,20 +818,131 @@ impl Client {
             }
         };
 
-        let mut added = Vec::new();
-        self.publish_discovered(&provider_id, &models, &prices)?;
-        for (model, (price, source)) in models.iter().zip(prices) {
-            let public = self.price_model(&provider_id, model, &price)?;
-            added.push(json!({
-                "model": public, "upstream_id": model, "price_source": source,
-                "price_in_per_million": usd_per_million(price[INPUT]),
-                "price_out_per_million": usd_per_million(price[OUTPUT]),
+        self.publish_discovered(&provider_id, models, prices)?;
+        let mut public_ids = Vec::new();
+        for (model, (price, _)) in models.iter().zip(prices) {
+            public_ids.push(self.price_model(&provider_id, model, price)?);
+        }
+        Ok(Saved {
+            provider_id,
+            public_ids,
+        })
+    }
+
+    /// Bring the install to what a setup file says. Every provider is checked
+    /// before the first one is saved; nothing outside the file is touched.
+    fn apply(
+        &self,
+        file: &SetupFile,
+        organization: &Value,
+        dry_run: bool,
+    ) -> Result<Map<String, Value>, Failure> {
+        let checked: Vec<Checked> = file
+            .providers
+            .iter()
+            .map(|plan| self.check_provider(plan))
+            .collect::<Result<_, _>>()?;
+        let mut changed = checked.iter().any(Checked::changes);
+        let mut providers = Vec::new();
+        for provider in &checked {
+            providers.push(provider.report(&match dry_run {
+                true => provider.expected(),
+                false => self.save_provider(provider)?,
             }));
         }
-        Ok(json!({
-            "provider": {"id": provider_id, "name": plan.name, "preset": plan.preset.name, "base_url": plan.base_url},
-            "models": added,
-        }))
+        let mut limits = Vec::new();
+        for (allocation, amount) in &file.limits {
+            let change = self.set_limit(organization, allocation, amount, dry_run)?;
+            changed |= change != UNCHANGED;
+            limits.push(json!({
+                "for": if *allocation == "per_user" { "each_person" } else { "organization" },
+                "usd_per_month": amount, "change": change,
+            }));
+        }
+        let mut result = Map::new();
+        result.insert("organization".into(), organization["name"].clone());
+        result.insert("changed".into(), json!(changed));
+        result.insert("providers".into(), json!(providers));
+        result.insert("limits".into(), json!(limits));
+        Ok(result)
+    }
+
+    /// The monthly limit that stops requests: of each person, or of the
+    /// organization as a whole. An existing one gets the new amount.
+    fn set_limit(
+        &self,
+        organization: &Value,
+        allocation: &str,
+        amount: &str,
+        dry_run: bool,
+    ) -> Result<&'static str, Failure> {
+        let base = "/v1/admin/active-org/usage-limits/policies";
+        let scope = format!("expected_organization_id={}", plain(&organization["id"]));
+        let policies = items(
+            &self.call("list limits", "GET", &format!("{base}?{scope}"), None)?,
+            "policies",
+        );
+        let unset = |p: &Value, key: &str| match &p[key] {
+            Value::Null => true,
+            Value::String(s) => s.is_empty(),
+            Value::Array(a) => a.is_empty(),
+            other => *other == json!(false),
+        };
+        let mine = policies.iter().find(|p| {
+            p["scope_kind"] == "organization"
+                && p["allocation"] == allocation
+                && p["window_kind"] == "calendar_month"
+                && p["enforcement_mode"] == "block"
+                && p["enabled"] == true
+                && !p["limit_usd"].is_null()
+                && [
+                    "exclude_org_key",
+                    "model_ids",
+                    "model_patterns",
+                    "provider",
+                    "model",
+                    "source",
+                    "tag_match",
+                    "tag_key",
+                ]
+                .iter()
+                .all(|key| unset(p, key))
+        });
+        let change = match mine {
+            Some(p) if setup_file::usd(&plain(&p["limit_usd"])).is_ok_and(|now| now == amount) => {
+                return Ok(UNCHANGED)
+            }
+            Some(_) => "updated",
+            None => "added",
+        };
+        if dry_run {
+            return Ok(change);
+        }
+        match mine {
+            Some(p) => self.call(
+                "change the limit",
+                "PATCH",
+                &format!("{base}/{}?{scope}", plain(&p["id"])),
+                Some(&json!({"limit_usd": amount})),
+            )?,
+            None => {
+                let name = match allocation {
+                    "per_user" => "Monthly limit per person",
+                    _ => "Monthly limit",
+                };
+                self.call(
+                    "add the limit",
+                    "POST",
+                    &format!("{base}?{scope}"),
+                    Some(&json!({
+                        "scope_kind": "organization", "scope_id": organization["id"], "allocation": allocation,
+                        "window_kind": "calendar_month", "time_zone": "UTC", "name": name,
+                        "limit_usd": amount, "enforcement_mode": "block", "enabled": true,
+                    })),
+                )?
+            }
+        };
+        Ok(change)
     }
 
     /// Every offering. The list answers 20 rows unless asked for more, so it is
@@ -1040,6 +1290,7 @@ pub(super) fn key_models(base: &str, key: &str) -> Result<Option<Vec<String>>, F
 pub fn onboard(
     install: &Install,
     plan: &Plan,
+    file: Option<&SetupFile>,
     say: &dyn Fn(&str),
 ) -> Result<Map<String, Value>, Failure> {
     let base = install.web_url();
@@ -1051,13 +1302,19 @@ pub fn onboard(
     };
     let mut key = saved.filter(|_| serving.is_some());
     let mut model = serving.and_then(|models| models.into_iter().next());
-    if key.is_none() || model.is_none() || plan.explicit {
+    if key.is_none() || model.is_none() || plan.explicit || file.is_some() {
         let client = Client::connect(None, install)?;
-        let organization = client.organization()?;
+        let served = client.served_model()?;
+        let organization = client.organization(key.is_none() && served.is_none())?;
+        if let Some(file) = file {
+            say("Applying the setup file");
+            result.extend(client.apply(file, &organization, false)?);
+        }
         // A lost key on an install that already serves models needs a key only.
-        let kept = match plan.explicit {
-            true => None,
-            false => client.served_model()?,
+        let kept = match (plan.explicit, file) {
+            (true, _) => None,
+            (false, Some(_)) => client.served_model()?,
+            (false, None) => served,
         };
         if kept.is_some() {
             model = kept;
@@ -1091,7 +1348,7 @@ pub fn onboard(
         }
     }
     let mut next = Vec::new();
-    if !plan.explicit {
+    if !plan.explicit && file.is_none() {
         for name in &plan.detected {
             next.push(format!(
                 "A key for '{name}' is set. Add it with the suggested models and prices: tokevo admin provider add --preset {name} --suggested"
@@ -1115,6 +1372,10 @@ pub fn onboard(
 pub enum AdminCommand {
     ProviderList,
     ProviderAdd(ProviderOptions),
+    Apply {
+        file: std::path::PathBuf,
+        dry_run: bool,
+    },
     ModelList,
     KeyList,
     KeyCreate(String),
@@ -1170,16 +1431,27 @@ fn execute(url: Option<&str>, install: &Install, command: &AdminCommand) -> Resu
         }
         _ => None,
     };
+    let file = match command {
+        AdminCommand::Apply { file, .. } => Some(setup_file::read(file)?),
+        _ => None,
+    };
     let client = Client::connect(url, install)?;
     match command {
         AdminCommand::ProviderList => {
             client.call("list providers", "GET", "/v1/admin/providers", None)
         }
         AdminCommand::ProviderAdd(_) => client.add_provider(planned.as_ref().expect("planned")),
+        AdminCommand::Apply { dry_run, .. } => {
+            let organization = client.organization(false)?;
+            let mut result = Map::from_iter([("ok".to_string(), json!(true))]);
+            let file = file.expect("read before signing in");
+            result.extend(client.apply(&file, &organization, *dry_run)?);
+            Ok(Value::Object(result))
+        }
         AdminCommand::ModelList => Ok(json!({"data": client.provider_rows()?})),
         AdminCommand::KeyList => client.call("list API keys", "GET", "/auth/api-keys", None),
         AdminCommand::KeyCreate(name) => {
-            let organization = client.organization()?;
+            let organization = client.organization(false)?;
             client.create_key(&organization, name)
         }
         AdminCommand::Api { method, path, data } => {
@@ -1493,6 +1765,133 @@ mod tests {
             read_price(&stored.lock().unwrap()).unwrap()["per_1k_cache_read_tokens"],
             300
         );
+    }
+
+    #[test]
+    fn applying_a_file_saves_nothing_when_one_provider_is_wrong() {
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let log = sent.clone();
+        let server = serve(move |r| {
+            let known = r.body.contains("one.example");
+            log.lock().unwrap().push(format!("{} {}", r.method, r.path));
+            match r.path.as_str() {
+                "/v1/admin/providers" => reply(200, json!({"data": []})),
+                "/v1/admin/providers/preview-models" if known => {
+                    reply(200, json!({"data": [{"provider_original_model_id": "m"}]}))
+                }
+                _ => reply(401, json!({"error": "invalid key"})),
+            }
+        });
+        let file = setup_file::parse(
+            "
+providers:
+  - {name: One, base_url: 'https://one.example/v1', models: {m: {input: 1, output: 2}}}
+  - {name: Two, base_url: 'https://two.example/v1', models: {m: {input: 1, output: 2}}}
+limits: {each_person: 50}
+",
+            &no_env,
+        )
+        .unwrap();
+        let err = client(&server.url)
+            .apply(&file, &json!({"id": 5, "name": "Acme"}), false)
+            .unwrap_err();
+        assert!(err.hint.contains("Nothing was saved"), "{}", err.hint);
+        assert!(!sent
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|call| call == "POST /v1/admin/providers" || call.contains("usage-limits")));
+    }
+
+    #[test]
+    fn a_limit_is_added_once_and_then_only_changed() {
+        // A budget for one model is somebody else's: it is never taken over.
+        let other = json!({"id": 1, "scope_kind": "organization", "allocation": "per_user", "enabled": true,
+            "window_kind": "calendar_month", "enforcement_mode": "block", "limit_usd": "5", "model_ids": ["x"]});
+        let policies = Arc::new(Mutex::new(vec![other]));
+        let stored = policies.clone();
+        let server = serve(move |r| {
+            let mut all = stored.lock().unwrap();
+            assert!(r.query.contains("expected_organization_id=5"));
+            match (r.method.as_str(), r.path.as_str()) {
+                ("GET", _) => reply(200, json!({"policies": *all})),
+                ("POST", _) => {
+                    let mut policy: Value = serde_json::from_str(&r.body).unwrap();
+                    policy["id"] = json!(2);
+                    all.push(policy);
+                    reply(201, json!({}))
+                }
+                ("PATCH", "/v1/admin/active-org/usage-limits/policies/2") => {
+                    let body: Value = serde_json::from_str(&r.body).unwrap();
+                    all[1]["limit_usd"] = json!(format!("{}.00", plain(&body["limit_usd"])));
+                    reply(200, json!({}))
+                }
+                other => panic!("unexpected {other:?}"),
+            }
+        });
+        let set = |amount: &str, dry_run: bool| {
+            client(&server.url)
+                .set_limit(&json!({"id": 5}), "per_user", amount, dry_run)
+                .unwrap()
+        };
+        assert_eq!(set("50", true), "added");
+        assert_eq!(
+            policies.lock().unwrap().len(),
+            1,
+            "a dry run writes nothing"
+        );
+        assert_eq!(set("50", false), "added");
+        assert_eq!(set("50", false), "none");
+        assert_eq!(set("60", false), "updated");
+        assert_eq!(set("60", false), "none");
+        assert_eq!(policies.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn the_same_organization_is_used_every_time() {
+        let personal = json!({"id": 1, "is_personal": true});
+        let (acme, beta) = (json!({"id": 10}), json!({"id": 9}));
+        for (listed, new_install, id, created) in [
+            (vec![&personal], false, 1, false),
+            (vec![&personal, &acme, &beta], false, 9, false),
+            (vec![&beta, &personal, &acme], true, 9, false),
+            (vec![&personal], true, 20, true),
+            (vec![], false, 20, true),
+        ] {
+            let listed: Vec<Value> = listed.into_iter().cloned().collect();
+            let listed = Mutex::new(listed);
+            let server = serve(move |r| {
+                let mut all = listed.lock().unwrap();
+                match (r.method.as_str(), r.path.as_str()) {
+                    ("GET", "/v1/me/organizations") => reply(200, json!({"data": *all})),
+                    ("POST", "/v1/organizations") => {
+                        assert!(created);
+                        all.push(json!({"id": 20}));
+                        reply(201, json!({}))
+                    }
+                    _ => reply(200, json!({})),
+                }
+            });
+            assert_eq!(
+                client(&server.url).organization(new_install).unwrap()["id"],
+                id
+            );
+        }
+    }
+
+    #[test]
+    fn a_call_over_the_request_limit_waits_and_continues() {
+        let calls = Arc::new(Mutex::new(0));
+        let count = calls.clone();
+        let server = serve(move |_| {
+            *count.lock().unwrap() += 1;
+            let first = *count.lock().unwrap() == 1;
+            let mut answer = reply(if first { 429 } else { 200 }, json!({"data": []}));
+            answer.headers.push(("Retry-After".into(), "0".into()));
+            answer
+        });
+        assert!(client(&server.url).provider_rows().unwrap().is_empty());
+        assert_eq!(*calls.lock().unwrap(), 2);
     }
 
     #[test]

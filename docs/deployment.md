@@ -128,6 +128,32 @@ about each problem. `--fix` makes only the repairs that lose nothing: start or r
 refused one, a first model when there is none, and private secret files. A taken port, a missing price or a
 provider that refuses its key is left to you.
 
+#### Setup file
+
+One YAML file can hold the providers, models, prices and monthly limits of an install. Apply it at the first start with
+`tokevo up --file tokevo.yaml`, or to any install, Docker and remote ones included, with
+`tokevo admin apply tokevo.yaml`:
+
+```yaml
+providers:
+  - preset: openai            # its key is read from OPENAI_API_KEY
+    suggested: true           # a few current models at list prices
+  - name: Local models
+    base_url: http://localhost:11434/v1
+    key_env: LOCAL_KEY        # optional: the variable that holds the key
+    models:                   # USD per 1M tokens; cached_input is optional
+      qwen3: {input: 0, output: 0}
+limits:                       # USD per calendar month (UTC); requests stop there
+  each_person: 50
+  organization: 1000
+```
+
+- Applying it again changes only what differs. What the file does not mention stays, and nothing is removed.
+- Every provider is asked for its models before the first one is saved. `--dry-run` stops there and prints the changes.
+- A model written without a price keeps its current one, or takes the provider's own. With `suggested: true` it can
+  also take the public list price. A model with no price is refused.
+- Keys never go in the file. The limits apply to the oldest shared organization of the administrator.
+
 To run a build of your own, build the web apps and the bundle as `.github/workflows/lite-bundle.yml`
 does, then `tokevo up --bundle dist/tokevo-lite-linux-x64.tar.gz`. An archive replaces a running Lite. With an
 unpacked directory a running Lite is left as it is and the command says that a restart is needed

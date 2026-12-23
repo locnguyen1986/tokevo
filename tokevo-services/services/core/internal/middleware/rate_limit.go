@@ -1,7 +1,9 @@
 package middlewares
 
 import (
+	"math"
 	"net"
+	"strconv"
 	"sync"
 	"time"
 
@@ -38,9 +40,9 @@ func newRateLimiter(limitPerMinute float64) *rateLimiter {
 	}
 }
 
-// allow refills the bucket for key and consumes one token, reporting whether
-// the request is permitted.
-func (rl *rateLimiter) allow(key string, now time.Time) bool {
+// take refills the bucket for key and consumes one token. It answers zero when
+// the request is permitted, otherwise how long until one is.
+func (rl *rateLimiter) take(key string, now time.Time) time.Duration {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 
@@ -56,10 +58,10 @@ func (rl *rateLimiter) allow(key string, now time.Time) bool {
 	bucket.lastRefill = now
 
 	if bucket.tokens < 1 {
-		return false
+		return time.Duration((1 - bucket.tokens) / rl.rate * float64(time.Second))
 	}
 	bucket.tokens -= 1
-	return true
+	return 0
 }
 
 // sweep evicts buckets that have been idle for at least idle AND have refilled
@@ -100,8 +102,8 @@ func RateLimitMiddleware(limitPerMinute float64) gin.HandlerFunc {
 	rl.startSweeper(rateSweepInterval)
 
 	return func(c *gin.Context) {
-		if !rl.allow(rateKey(c), time.Now()) {
-			c.Header("Retry-After", "60")
+		if wait := rl.take(rateKey(c), time.Now()); wait > 0 {
+			c.Header("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 			c.AbortWithStatusJSON(429, gin.H{
 				"error":   "rate_limited",
 				"message": "Too many requests",
