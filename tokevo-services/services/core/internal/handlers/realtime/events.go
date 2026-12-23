@@ -16,10 +16,21 @@ type envelope struct {
 	EventID string `json:"event_id,omitempty"`
 }
 
+// eventType reads the keys exactly, the last occurrence winning, as the
+// provider reads the same bytes: decoding into the struct would also take
+// `Type` for `type`, and let one frame be two different events.
 func eventType(raw []byte) (envelope, error) {
-	var e envelope
-	if err := json.Unmarshal(raw, &e); err != nil {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &members); err != nil {
 		return envelope{}, fmt.Errorf("realtime: an event must be a JSON object with a type: %w", err)
+	}
+	var e envelope
+	for key, into := range map[string]*string{"type": &e.Type, "event_id": &e.EventID} {
+		if v, ok := members[key]; ok {
+			if err := json.Unmarshal(v, into); err != nil {
+				return envelope{}, fmt.Errorf("realtime: an event's %s must be a string: %w", key, err)
+			}
+		}
 	}
 	return e, nil
 }
