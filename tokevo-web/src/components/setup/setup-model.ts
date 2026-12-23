@@ -66,14 +66,16 @@ export function typedPrice(lines: PriceLine[] | null): { input: string; output: 
  * lines. A changed input price moves the cached-input prices by the same
  * ratio, and a model with no known cached-input price counts cached input at
  * the input price: without a line it would be counted as free, and coding
- * tools read most of their input from cache.
+ * tools read most of their input from cache. Charges the page does not show
+ * (per request, per search, images, audio) stay as they are.
  */
 export function priceLines(known: PriceLine[] | null, input: number, output: number): PriceLine[] {
   const usd = (unit: string, amount: number): PriceLine => ({ unit, amount_micro_usd: amount, currency: "USD" });
   const wasInput = amountOf(known, INPUT_UNIT);
   if (wasInput === input && amountOf(known, OUTPUT_UNIT) === output && known) return known;
   const cache = (known ?? []).filter((line) => CACHE_UNITS.has(line.unit));
-  const lines = [usd(INPUT_UNIT, input), usd(OUTPUT_UNIT, output)];
+  const rest = (known ?? []).filter((line) => line.unit !== INPUT_UNIT && line.unit !== OUTPUT_UNIT && !CACHE_UNITS.has(line.unit));
+  const lines = [usd(INPUT_UNIT, input), usd(OUTPUT_UNIT, output), ...rest];
   if (input === 0) return lines;
   if (cache.length > 0 && wasInput) {
     return [...lines, ...cache.map((line) => usd(line.unit, Math.max(1, Math.round((line.amount_micro_usd * input) / wasInput))))];
@@ -90,7 +92,7 @@ export function samePrice(a: PriceLine[] | null | undefined, b: PriceLine[] | nu
 
 // ── Providers ────────────────────────────────────────────────────────────
 
-export interface ProviderPreset {
+interface ProviderPreset {
   id: string;
   label: string;
   vendor: string;
@@ -269,7 +271,7 @@ export function suggestedTeamName(email: string | null | undefined): string {
   return name.split("-").filter(Boolean).map((word) => word[0].toUpperCase() + word.slice(1)).join(" ");
 }
 
-/** The one-per-person monthly budget this page manages, if there is one. */
+/** The budget that stops each person's requests at a monthly amount, if there is one. */
 export function perPersonLimit(policies: UsageLimitPolicy[], organizationId: number): UsageLimitPolicy | undefined {
   return policies.find(
     (policy) =>
@@ -277,7 +279,10 @@ export function perPersonLimit(policies: UsageLimitPolicy[], organizationId: num
       Number(policy.organization_id ?? policy.scope_id) === organizationId &&
       policy.allocation === "per_user" &&
       policy.enabled &&
+      policy.enforcement_mode === "block" &&
+      policy.window_kind === "calendar_month" &&
       policy.limit_usd != null &&
+      !policy.exclude_org_key &&
       !(policy.model_ids?.length || policy.model_patterns?.length || policy.provider || policy.model || policy.source),
   );
 }
