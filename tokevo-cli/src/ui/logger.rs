@@ -23,7 +23,6 @@ pub fn log_error(msg: &str) {
     eprintln!("{} {}", style::red("\u{2717}"), msg);
 }
 
-#[allow(dead_code)] // kept for parity with lib/logger.ts
 pub fn log_dim(msg: &str) {
     println!("{}", style::dim(msg));
 }
@@ -36,7 +35,6 @@ pub fn set_debug_enabled(enabled: bool) {
     DEBUG_FORCED.store(enabled, Ordering::Relaxed);
 }
 
-#[allow(dead_code)] // kept for parity with lib/logger.ts
 pub fn is_debug_enabled() -> bool {
     DEBUG_FORCED.load(Ordering::Relaxed)
         || std::env::var_os("TOKEVO_DEBUG").is_some_and(|v| !v.is_empty())
@@ -45,7 +43,6 @@ pub fn is_debug_enabled() -> bool {
 // Writes to stderr (so it survives the stdout step tracker) and only when
 // debug mode is on. Never log secrets — log shapes/lengths/claims, not
 // token values.
-#[allow(dead_code)] // kept for parity with lib/logger.ts
 pub fn log_debug(msg: &str) {
     if !is_debug_enabled() {
         return;
@@ -58,9 +55,7 @@ pub fn log_debug(msg: &str) {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)] // Waiting mirrors the TS step states
 pub enum StepStatus {
-    Waiting,
     Active,
     Done,
     Failed,
@@ -73,7 +68,6 @@ struct StepEntry {
 
 fn format_step(entry: &StepEntry) -> String {
     match entry.status {
-        StepStatus::Waiting => format!("  {} {}", style::dim("○"), style::dim(&entry.msg)),
         StepStatus::Active => format!("  {} {}", style::yellow("◐"), entry.msg),
         StepStatus::Done => format!("  {} {}", style::green("●"), entry.msg),
         StepStatus::Failed => format!("  {} {}", style::red("✗"), entry.msg),

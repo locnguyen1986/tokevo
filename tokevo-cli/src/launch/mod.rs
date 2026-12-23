@@ -212,8 +212,7 @@ fn compute_compact_threshold(plan: &ClaudeEnvPlan) -> Option<i64> {
 #[allow(clippy::type_complexity)]
 pub struct ClaudeLaunchDeps<'a> {
     pub select_routed_model: Box<dyn Fn(&TokevoConfig) -> Result<Option<String>, String> + 'a>,
-    pub resolve_claude_pinned_version:
-        Box<dyn Fn(Option<&str>, Option<&str>) -> ResolvedClaudePin + 'a>,
+    pub resolve_claude_pinned_version: Box<dyn Fn(Option<&str>) -> ResolvedClaudePin + 'a>,
     pub ensure_claude_at_pinned_version: Box<dyn Fn(&EnsurePinOpts) -> ClaudePinStatus + 'a>,
     pub spawn_agent: Box<dyn FnMut(&str, &[String], &IndexMap<String, String>, &[String]) + 'a>,
     pub load_tokevo_config: Box<dyn Fn() -> Result<TokevoConfig, String> + 'a>,
@@ -237,9 +236,7 @@ pub fn default_claude_launch_deps<'a>() -> ClaudeLaunchDeps<'a> {
     let settings_for_prepare = settings.clone();
     ClaudeLaunchDeps {
         select_routed_model: Box::new(crate::claude::routing::select_launch_model),
-        resolve_claude_pinned_version: Box::new(|api_endpoint, override_version| {
-            resolve_claude_pinned_version(api_endpoint, override_version)
-        }),
+        resolve_claude_pinned_version: Box::new(resolve_claude_pinned_version),
         ensure_claude_at_pinned_version: Box::new(ensure_claude_at_pinned_version),
         spawn_agent: Box::new(move |command, passthrough, env, unset| {
             let plan =
@@ -289,8 +286,6 @@ pub fn default_claude_launch_deps<'a>() -> ClaudeLaunchDeps<'a> {
     }
 }
 
-/// The Tokevo router is the default. `--native` (Claude only) uses the local
-/// install's own auth and never touches the Tokevo API.
 /// What a launch does about a missing default model (see the first-use pick).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FirstUsePick {
@@ -367,10 +362,6 @@ fn unknown_tool_message(word: &str) -> String {
     )
 }
 
-/// Agents that send a catalog model on every request and fall back to the
-/// saved default when no --model is given. Claude Code and Claude Desktop pick
-/// from the catalog themselves, and Codex CLI keeps its own model selection
-/// when none is given (codex::overrides omits `model=`).
 /// The client release a launcher was reviewed against, for `--check`.
 fn reviewed_client(tool: Option<&str>) -> Option<&'static client_versions::ReviewedClient> {
     match tool? {
@@ -381,6 +372,8 @@ fn reviewed_client(tool: Option<&str>) -> Option<&'static client_versions::Revie
     }
 }
 
+/// Agents that need a catalog model: the saved default when no --model is
+/// given. Claude Code and Claude Desktop pick from the catalog themselves.
 /// Codex CLI is included: with no model it falls back to its own built-in
 /// default (`gpt-6.1-sol` since 0.159.1), an OpenAI id outside the catalog.
 fn needs_catalog_model(tool: &str) -> bool {
@@ -507,15 +500,16 @@ fn save_default_model(model: &str, launch_config: Option<&mut TokevoConfig>) {
     }
     // The TOKEVO_API_KEY/TOKEVO_BASE_URL bypass has no config file; the pick
     // then applies to this launch only.
-    if let Ok(mut saved) = crate::config::load_saved_tokevo_config() {
-        saved.default_model = model.to_string();
-        match crate::config::save_tokevo_config(&saved) {
+    if crate::config::config_exists() {
+        match crate::config::update_saved(|saved| saved.default_model = model.to_string()) {
             Ok(()) => log_success(&format!("Saved {model} as the default model")),
             Err(err) => log_warning(&format!("Could not save the default model: {err}")),
         }
     }
 }
 
+/// The Tokevo router is the default. `--native` (Claude only) uses the local
+/// install's own auth and never touches the Tokevo API.
 fn resolve_claude_launch_mode(opts: &ClaudeLaunchOptions) -> Result<ClaudeMode, String> {
     if opts.tokevo && opts.native {
         return Err("Choose only one Claude launch mode: Tokevo or native.".to_string());
@@ -592,13 +586,7 @@ pub fn launch_claude_tool(
     if !skip_pin {
         std::env::set_var("DISABLE_AUTOUPDATER", "1");
     }
-    let pin_config = (deps.load_tokevo_config)().ok();
-    let resolved_pin = (deps.resolve_claude_pinned_version)(
-        pin_config
-            .as_ref()
-            .map(|config| config.api_endpoint.as_str()),
-        opts.claude_version.as_deref(),
-    );
+    let resolved_pin = (deps.resolve_claude_pinned_version)(opts.claude_version.as_deref());
     let pin_status = (deps.ensure_claude_at_pinned_version)(&EnsurePinOpts {
         pinned_version: resolved_pin.version.clone(),
         skip: skip_pin,
@@ -932,6 +920,10 @@ fn cache_resolved_user_id(config: &TokevoConfig, user_id: &str) {
     // Identity belongs to the effective credential and server used by /auth/me.
     // Re-read disk after the request: an environment override or intervening
     // sign-in must never associate that identity with different saved credentials.
+    // A sign-in under way will replace the file; the id is found again later.
+    let Ok(_lock) = crate::organizations::lock() else {
+        return;
+    };
     if let Some(mut saved) = saved_config_for_update() {
         if saved.api_key != config.api_key || saved.api_endpoint != config.api_endpoint {
             return;
@@ -1140,7 +1132,7 @@ fn prefetch_launch_reads(
             .ok()
             .is_none_or(|v| v.trim().is_empty())
     {
-        crate::claude::pin::prefetch_manifest(Some(&config.api_endpoint));
+        crate::claude::pin::prefetch_manifest();
     }
     crate::launch::slug::prefetch_models_listing(
         &config.api_endpoint,
@@ -2231,7 +2223,7 @@ mod tests {
     fn make_deps<'a>(spy: &'a Spy, native_only: bool, advanced: bool) -> ClaudeLaunchDeps<'a> {
         ClaudeLaunchDeps {
             select_routed_model: Box::new(|_| Ok(None)),
-            resolve_claude_pinned_version: Box::new(|_, _| ResolvedClaudePin {
+            resolve_claude_pinned_version: Box::new(|_| ResolvedClaudePin {
                 version: "2.1.153".to_string(),
                 source: PinSource::Default,
             }),
@@ -2356,10 +2348,8 @@ mod tests {
         .unwrap();
 
         assert_eq!(spy.spawns.borrow().len(), 1);
-        // Config is loaded once, tolerantly, for Claude-version pin resolution
-        // (best-effort, for the manifest web URL). Native must never build the
-        // Tokevo plan or load config for it.
-        assert_eq!(*spy.loads.borrow(), 1);
+        // Native must never build the Tokevo plan or load config for it.
+        assert_eq!(*spy.loads.borrow(), 0);
         assert_eq!(*spy.planned_modes.borrow(), vec![ClaudeMode::Native]);
     }
 

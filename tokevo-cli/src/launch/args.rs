@@ -89,7 +89,7 @@ const REMOVED_FLAGS: [(&str, bool, &str); 9] = [
     ),
 ];
 
-#[allow(dead_code)] // exercised by the ported launch-command test spec
+#[cfg(test)]
 pub fn parse_claude_launch_args(tool: &str, command_args: &[String]) -> ParsedLaunchArgs {
     let without_tool: &[String] = match command_args.first() {
         Some(first) if first == tool => &command_args[1..],
@@ -249,7 +249,7 @@ fn parse_core(without_tool: &[String], extract_tool: bool) -> (Option<String>, P
     )
 }
 
-#[allow(dead_code)] // exercised by the ported launch-command test spec
+#[cfg(test)]
 pub fn get_passthrough_args(tool: &str, command_args: &[String]) -> Vec<String> {
     parse_claude_launch_args(tool, command_args).passthrough_args
 }
