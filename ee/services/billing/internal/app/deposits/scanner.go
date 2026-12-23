@@ -438,22 +438,16 @@ func reconcileBackoff(attempts int) time.Duration {
 // never becoming visible as stuck. The stuck query asks the opposite question —
 // what has been here too long, whatever its state — and it is the one an
 // operator needs.
-func (s *Service) SweepInbox(ctx context.Context, threshold time.Duration, limit int) (int, error) {
-	events, err := s.store.ListInboxEvents(ctx, billing.InboxQuery{
-		MinAge: threshold,
-		Now:    s.now(),
-		Limit:  limit,
-	})
+func (s *Service) SweepInbox(ctx context.Context, threshold time.Duration) (int, error) {
+	now := s.now()
+	count, first, err := s.store.InboxBacklog(ctx, now.Add(-threshold))
 	if err != nil {
 		return 0, err
 	}
 	var oldest time.Duration
-	now := s.now()
-	for _, ev := range events {
-		if age := ev.Age(now); age > oldest {
-			oldest = age
-		}
+	if count > 0 {
+		oldest = now.Sub(first)
 	}
-	s.AgeAlert("inbox", len(events), oldest, threshold)
-	return len(events), nil
+	s.AgeAlert("inbox", count, oldest, threshold)
+	return count, nil
 }

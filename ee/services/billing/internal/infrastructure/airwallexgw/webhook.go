@@ -129,8 +129,8 @@ func metadataLivemode(object json.RawMessage) (bool, bool) {
 	case "false":
 		return false, true
 	}
-	// Present but neither value: not ours, or corrupted. Reported as PRESENT with
-	// the band that cannot match (the caller refuses it), never silently as demo.
+	// Present but neither value: not ours, or corrupted. This function cannot say
+	// so; metadataLivemodeMalformed does, and the caller refuses it.
 	return false, false
 }
 

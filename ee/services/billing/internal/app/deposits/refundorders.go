@@ -103,8 +103,7 @@ type RefundDepositRequest struct {
 
 // RefundOutcome is what the verb did.
 type RefundOutcome struct {
-	Order  billing.RefundOrder
-	Wallet billing.Wallet
+	Order billing.RefundOrder
 	// Created is true when this call opened the order. False means an order already
 	// existed — a retry, or a second admin — and this call drove it forward instead.
 	Created bool
@@ -179,7 +178,7 @@ func (s *Service) RefundDeposit(ctx context.Context, req RefundDepositRequest) (
 		s.metrics.Refunds.WithLabelValues("refused").Inc()
 		return RefundOutcome{}, err
 	}
-	out := RefundOutcome{Order: res.Order, Wallet: res.Wallet, Created: res.Created}
+	out := RefundOutcome{Order: res.Order, Created: res.Created}
 	if res.Created {
 		s.metrics.Refunds.WithLabelValues("reserved").Inc()
 		log.Warn().

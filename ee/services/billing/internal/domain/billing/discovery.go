@@ -40,11 +40,21 @@ type DiscoveredDispute struct {
 // DisputeDiscovery is what one closed-window listing produced.
 type DisputeDiscovery struct {
 	Disputes []DiscoveredDispute
+	// Failures are listed items the adapter could not turn into facts. They are
+	// reported beside the good ones so one of them cannot hide the rest, and any
+	// of them keeps the watermark where it is.
+	Failures []DisputeDiscoveryFailure
 	// Complete is true when the window was listed to its end within the pass's
-	// page budget. False means the caller must NOT advance its watermark: the
+	// page and time budget. False means the caller must NOT advance its watermark: the
 	// window has items nobody saw.
 	Complete bool
 	Pages    int
+}
+
+// DisputeDiscoveryFailure names one listed dispute and why it has no facts.
+type DisputeDiscoveryFailure struct {
+	DisputeID string
+	Err       error
 }
 
 // DisputeDiscoverer is the optional adapter surface behind

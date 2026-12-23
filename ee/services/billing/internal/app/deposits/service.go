@@ -920,7 +920,7 @@ func (s *Service) replayResponse(ctx context.Context, claimed billing.PurchaseRe
 	}, nil
 }
 
-// successURL is where Stripe sends a customer who completed the checkout.
+// successURLFor is where Stripe sends a customer who completed the checkout.
 //
 // It carries `{CHECKOUT_SESSION_ID}`, which Stripe substitutes, and it
 // deliberately does NOT carry the capability token. The reason is a hard
@@ -944,11 +944,8 @@ func (s *Service) replayResponse(ctx context.Context, claimed billing.PurchaseRe
 // enumerable. Accepting two is not a weakening: each alone is sufficient
 // evidence of "you were sent here by the checkout we created", and requiring
 // both would break whichever flow the client did not choose.
-func (s *Service) successURL(depositID string) string {
-	return s.successURLFor(billing.ProviderCapabilities{HostedSessions: true}, depositID)
-}
-
-// successURLFor is the provider-aware form: the `{CHECKOUT_SESSION_ID}` query is
+//
+// The `{CHECKOUT_SESSION_ID}` query is
 // Stripe's substitution syntax and travels only to a provider with hosted
 // sessions. A provider without them (Airwallex) receives the bare, tokenless
 // callback as its intent `return_url` (plan §5.2). The callback then has no

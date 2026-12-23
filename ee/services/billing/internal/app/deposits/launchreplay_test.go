@@ -63,9 +63,6 @@ func TestSuccessURLCarriesStripesPlaceholderOnlyToASessionProvider(t *testing.T)
 		"https://api.example.test/v1/billing/checkout/success/dep_1" {
 		t.Fatalf("a provider without sessions must not receive Stripe's substitution syntax, got %q", got)
 	}
-	if s.successURL("dep_1") != s.successURLFor(billing.ProviderCapabilities{HostedSessions: true}, "dep_1") {
-		t.Fatal("successURL is the session-provider form")
-	}
 }
 
 func TestHostedLaunchSessionProvenanceIsNotPublished(t *testing.T) {

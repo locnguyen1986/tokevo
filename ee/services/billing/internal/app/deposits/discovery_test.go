@@ -24,6 +24,7 @@ type discoveringStripe struct {
 	complete bool
 	err      error
 	windows  [][2]time.Time
+	failures []billing.DisputeDiscoveryFailure
 }
 
 func (d *discoveringStripe) Capabilities() billing.ProviderCapabilities {
@@ -39,7 +40,8 @@ func (d *discoveringStripe) DiscoverDisputes(_ context.Context, from, to time.Ti
 	if d.err != nil {
 		return billing.DisputeDiscovery{}, d.err
 	}
-	return billing.DisputeDiscovery{Disputes: append([]billing.DiscoveredDispute(nil), d.items...), Complete: d.complete, Pages: 1}, nil
+	return billing.DisputeDiscovery{Disputes: append([]billing.DiscoveredDispute(nil), d.items...),
+		Failures: d.failures, Complete: d.complete, Pages: 1}, nil
 }
 
 func (d *discoveringStripe) set(items []billing.DiscoveredDispute, complete bool, err error) {

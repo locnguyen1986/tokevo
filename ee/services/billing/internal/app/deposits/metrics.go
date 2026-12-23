@@ -90,7 +90,7 @@ type Metrics struct {
 	// the numbers it reported when it was healthy. There is no threshold on a
 	// stale gauge that could tell the two apart. This timestamp can, and it is
 	// therefore the metric the staleness alert is keyed on (see
-	// ee/docs/billing.md §3.10).
+	// ee/docs/billing-settlement-observability.md §5).
 	//
 	// LABELLED BY JOB, and there are two families of label: the four LOOPS
 	// (`inbox-drain`, `deposit-scan-short`, `deposit-scan-full`, `auto-topup`),

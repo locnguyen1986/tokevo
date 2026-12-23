@@ -160,7 +160,7 @@ type loopSpec struct {
 	interval, atMostFor, atLeastFor time.Duration
 }
 
-// Run starts the loops and blocks until ctx is cancelled.
+// Run starts the loops and returns. They stop when ctx is cancelled.
 func (w *Worker) Run(ctx context.Context) {
 	go w.loop(ctx, loopSpec{
 		name: "billing:inbox-drain", job: jobInboxDrain, kind: "drain",
@@ -390,7 +390,7 @@ func (w *Worker) fullSweepOnce(ctx context.Context) error {
 	// The inbox stuck-count gauge. Published from the FULL sweep's lease because
 	// it is a read-only gauge refresh; see the note above on why it does not take
 	// a lease of its own.
-	if _, serr := w.svc.SweepInbox(ctx, w.cfg.StuckAfter, 500); serr != nil {
+	if _, serr := w.svc.SweepInbox(ctx, w.cfg.StuckAfter); serr != nil {
 		errs = append(errs, fmt.Errorf("inbox sweep: %w", serr))
 		log.Warn().Err(serr).Msg("could not refresh the stuck-inbox gauge")
 	} else {

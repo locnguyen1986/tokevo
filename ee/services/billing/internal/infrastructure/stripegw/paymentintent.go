@@ -97,7 +97,7 @@ func (g *Gateway) CreatePaymentIntent(ctx context.Context, in billing.CreatePaym
 		// deposit's anchor, so it is returned as a result the caller records.
 		var serr *stripe.Error
 		if errors.As(err, &serr) && serr.Type == stripe.ErrorTypeCard && serr.PaymentIntent != nil && serr.PaymentIntent.ID != "" {
-			out := paymentIntentToDomain(serr.PaymentIntent, g.Livemode())
+			out := paymentIntentToDomain(serr.PaymentIntent)
 			out.Declined = true
 			out.FailureCode = string(serr.Code)
 			if serr.DeclineCode != "" && serr.Code == stripe.ErrorCodeCardDeclined {
@@ -113,7 +113,7 @@ func (g *Gateway) CreatePaymentIntent(ctx context.Context, in billing.CreatePaym
 	if pi == nil || pi.ID == "" {
 		return billing.PaymentIntent{}, errors.New("stripegw: payment intent create returned no id")
 	}
-	return paymentIntentToDomain(pi, g.Livemode()), nil
+	return paymentIntentToDomain(pi), nil
 }
 
 // ReadPaymentIntent is the authoritative read of an intent-anchored deposit.
@@ -173,7 +173,7 @@ func (g *Gateway) ConfirmPaymentIntent(ctx context.Context, in billing.ConfirmPa
 	if err != nil {
 		return billing.PaymentIntent{}, providerError("retrieve payment intent", err)
 	}
-	return paymentIntentToDomain(pi, g.Livemode()), nil
+	return paymentIntentToDomain(pi), nil
 }
 
 // PaymentIntentStatusToState maps Stripe's intent status onto the domain's
@@ -206,7 +206,7 @@ func PaymentIntentStatusToPayment(status string) billing.PaymentStatus {
 	return PaymentIntentStatusToState(status).PaymentStatus()
 }
 
-func paymentIntentToDomain(pi *stripe.PaymentIntent, livemode bool) billing.PaymentIntent {
+func paymentIntentToDomain(pi *stripe.PaymentIntent) billing.PaymentIntent {
 	out := billing.PaymentIntent{
 		Provider:     billing.ProviderStripe,
 		ID:           pi.ID,
@@ -226,7 +226,6 @@ func paymentIntentToDomain(pi *stripe.PaymentIntent, livemode bool) billing.Paym
 	if pi.LatestCharge != nil {
 		out.LatestChargeID = pi.LatestCharge.ID
 	}
-	_ = livemode
 	return out
 }
 

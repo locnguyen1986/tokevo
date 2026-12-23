@@ -61,7 +61,6 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"tokevo/billing/internal/domain/billing"
-	"tokevo/billing/internal/domain/money"
 	"tokevo/contract/billingcontract"
 )
 
@@ -141,6 +140,8 @@ type Gateway struct {
 	baseURL     string
 	http        *http.Client
 	now         func() time.Time
+	// discoveryTimeout bounds one dispute discovery listing.
+	discoveryTimeout time.Duration
 
 	// token state, guarded by mu. refreshing is the single-flight latch.
 	mu         sync.Mutex
@@ -211,7 +212,8 @@ func New(cfg Config) (*Gateway, error) {
 	if cfg.IdempotencyWindow < 0 {
 		cfg.IdempotencyWindow = 0
 	}
-	g := &Gateway{cfg: cfg, baseURL: base, http: client, now: nowFn, activatedAt: nowFn()}
+	g := &Gateway{cfg: cfg, baseURL: base, http: client, now: nowFn, activatedAt: nowFn(),
+		discoveryTimeout: discoveryPassTimeout}
 
 	// The ONE login at boot. Its outcome is what distinguishes a configuration
 	// error from an outage (MP-12): a rejected credential can only mean the key
@@ -524,7 +526,7 @@ func (e *providerAPIError) Unwrap() error { return e.err }
 // One budget spans every page and supporting read, even for background callers.
 const providerReadTimeout = 20 * time.Second
 
-// providerError classifies a failure: a 4xx (other than 429) is a request that
+// providerError classifies a failure: a 4xx (other than 408, 409 and 429) is a request that
 // will fail identically forever and is TERMINAL; a 5xx, a 429 or a transport
 // error is retryable. Same shape and reasoning as the Stripe adapter's.
 func providerError(op string, status int, body []byte, cause error) error {
@@ -536,11 +538,14 @@ func providerError(op string, status int, body []byte, cause error) error {
 	if ae.Message != "" {
 		detail += " (" + ae.Message + ")"
 	}
-	// 408 (request timeout) and 429 are not verdicts: the provider may have
-	// committed the operation before answering, so they are AMBIGUOUS and
+	// 408 (request timeout), 409 (a conflicting request still in progress) and 429
+	// are not verdicts: the provider may have committed the operation before
+	// answering, or be about to, so they are AMBIGUOUS and
 	// retryable, and a money-moving caller parks on them under MP-10 exactly as
 	// on a transport failure.
-	if status >= 400 && status < 500 && status != http.StatusTooManyRequests && status != http.StatusRequestTimeout {
+	ambiguous := status == http.StatusRequestTimeout || status == http.StatusConflict ||
+		status == http.StatusTooManyRequests
+	if status >= 400 && status < 500 && !ambiguous {
 		return &providerAPIError{code: ae.Code, err: &billing.ProtocolError{
 			Code:    billing.CodeProviderUnavailable,
 			Status:  http.StatusBadGateway,
@@ -647,8 +652,6 @@ func verificationRefused(field, detail string) error {
 		Rule:    "MP-9", Terminal: true,
 	}
 }
-
-var _ = money.Parse
 
 // ActivatedAt is when this adapter booted. The dispute discovery pass uses it as
 // the first watermark (plan §5.7: "first run starts from the provider's

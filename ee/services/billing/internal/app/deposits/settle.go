@@ -757,7 +757,12 @@ func (s *Service) reconcileExisting(ctx context.Context, dep billing.Deposit) (b
 	return updated, nil
 }
 
-// parkAmbiguousConfirm is plan §5.8's recovery rule for a SEPARATE confirm
+// confirmInFlightGrace is how long after its request was persisted a separate
+// confirm is presumed still in flight (an HTTP call plus the drain's own
+// stamp), before a missing outcome counts as lost.
+const confirmInFlightGrace = 5 * time.Minute
+
+// parkAmbiguousConfirm is the recovery rule for a SEPARATE confirm
 // (MP-15) whose outcome was lost.
 //
 // The shape it looks for is exact: the deposit is anchored on an intent, the
@@ -775,11 +780,6 @@ func (s *Service) reconcileExisting(ctx context.Context, dep billing.Deposit) (b
 //
 // Inside a DOCUMENTED retention window a re-confirm under the same key is a
 // replay and the deposit is left to the ordinary path.
-// confirmInFlightGrace is how long after its request was persisted a separate
-// confirm is presumed still in flight (an HTTP call plus the drain's own
-// stamp), before a missing outcome counts as lost.
-const confirmInFlightGrace = 5 * time.Minute
-
 func (s *Service) parkAmbiguousConfirm(ctx context.Context, dep billing.Deposit, facts billing.ProviderPaymentFacts) (billing.Deposit, error) {
 	if dep.Parked() || facts.Paid || !dep.AnchoredOnPaymentIntent() || dep.ProviderPaymentID == "" {
 		return dep, nil

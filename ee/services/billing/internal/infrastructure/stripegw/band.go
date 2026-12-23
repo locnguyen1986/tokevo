@@ -169,18 +169,3 @@ func bandMismatchConsequence(declared, actual Band) string {
 	}
 	return "a test deployment holding a live key charges real customers"
 }
-
-// WebhookBandMatches is the SEPARATE per-event guard, kept distinct from the
-// boot check on purpose.
-//
-// The boot check proves the CREDENTIAL matches the deployment. This proves each
-// EVENT does. They are different facts: one Stripe account can deliver test-mode
-// events to an endpoint configured for live mode (a dashboard misconfiguration,
-// or a developer's test payment against a shared endpoint), and no amount of
-// key checking at boot detects that.
-func WebhookBandMatches(declared Band, eventLivemode bool) bool {
-	if eventLivemode {
-		return declared == BandLive
-	}
-	return declared == BandTest
-}

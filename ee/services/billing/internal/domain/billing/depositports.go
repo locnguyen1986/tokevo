@@ -97,8 +97,8 @@ type DepositStore interface {
 	// which is what keeps the alert an EVENT rather than a per-pass repetition.
 	ParkDeposit(ctx context.Context, cmd ParkDepositCommand) (dep Deposit, parkedNow bool, err error)
 	// RecordOperatorReconcile audits an operator's "re-read the provider now"
-	// action and un-parks the deposit, returning the row the caller should then
-	// reconcile.
+	// action and returns the row the caller should then reconcile. It does not
+	// un-park; see OperatorReconcileCommand.
 	//
 	// It is the recovery path for the two states the machine deliberately will
 	// not resolve on its own: a parked deposit, and a payment that settled after
@@ -138,6 +138,9 @@ type DepositStore interface {
 	// is no longer woken by a verdict.
 	FailInboxEvent(ctx context.Context, claim InboxClaim, reason string, nextAt time.Time,
 		blockedOnDepositID string) error
+	// InboxBacklog counts every unprocessed event received at or before `cutoff`
+	// and returns when the oldest arrived (zero when there is none).
+	InboxBacklog(ctx context.Context, cutoff time.Time) (count int, oldest time.Time, err error)
 	// ListInboxEvents backs the ops surface.
 	ListInboxEvents(ctx context.Context, q InboxQuery) ([]PaymentEvent, error)
 	// ReplayInboxEvent re-opens a non-processed event for immediate reprocessing

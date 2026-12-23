@@ -93,13 +93,18 @@ func (s *sweepStore) ListNonterminalDeposits(
 	return s.page, nil
 }
 
-func (s *sweepStore) ListInboxEvents(
-	_ context.Context, _ billing.InboxQuery) ([]billing.PaymentEvent, error) {
+func (s *sweepStore) InboxBacklog(_ context.Context, _ time.Time) (int, time.Time, error) {
 	s.inboxSeen++
-	if s.inboxErr != nil {
-		return nil, s.inboxErr
+	if s.inboxErr != nil || len(s.inbox) == 0 {
+		return 0, time.Time{}, s.inboxErr
 	}
-	return s.inbox, nil
+	oldest := s.inbox[0].ReceivedAt
+	for _, ev := range s.inbox {
+		if ev.ReceivedAt.Before(oldest) {
+			oldest = ev.ReceivedAt
+		}
+	}
+	return len(s.inbox), oldest, nil
 }
 
 func (s *sweepStore) RecordReconcileOutcome(
