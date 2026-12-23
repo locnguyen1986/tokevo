@@ -3,14 +3,14 @@
   "version": "0.1.0",
   "license": "MIT",
   "private": true,
-  "description": "end-to-end suite for Tokevo: the Playwright flows run against a stack, and their tester-army/e2e form (*.e2e.ts) that replays from a committed cache with no model.",
+  "description": "end-to-end suite for Tokevo: the Playwright flows run against a stack, and their tester-army/e2e form (*.e2e.ts) that replays a recording made first with record:e2e, with no model.",
   "type": "module",
   "scripts": {
     "test": "playwright test",
     "test:ui": "playwright test --ui",
     "test:contracts": "tsx --test contracts/identity.test.mjs",
     "typecheck": "tsc --noEmit",
-    "sweep": "node route-sweep.mjs",
+    "sweep": "tsx route-sweep.mjs",
     "test:e2e": "e2e run --config e2e.config.ts --strict-cache --exclude-tag judgment --retries 0",
     "record:e2e": "e2e run --config e2e.config.ts --exclude-tag judgment"
   },

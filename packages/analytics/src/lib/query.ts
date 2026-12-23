@@ -249,7 +249,9 @@ export function useAnalyticsQuery<T>(
         (error: Error) => {
           if (cancelled || entry.invalidated) return;
           setState((prev) => {
-            const keep = keepPrevious && (prev.key === cacheKey || (scope !== null && prev.scope === scope));
+            // Only this key's own earlier answer survives its failure: another
+            // key's data would be shown as the answer to this one.
+            const keep = keepPrevious && prev.key === cacheKey;
             return keep
               ? { key: cacheKey, scope, data: prev.data, error, source: prev.source, invalidated: prev.invalidated }
               : { key: cacheKey, scope, data: undefined, error };

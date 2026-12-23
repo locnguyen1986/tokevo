@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react";
-import { BRAND_ORANGE_A11Y } from "../../.storybook/a11y-overrides";
 import { Toaster, toast } from "./sonner";
 import { Button } from "./button";
 
@@ -13,7 +12,6 @@ export default meta;
 type Story = StoryObj<typeof Toaster>;
 
 export const Variants: Story = {
-  parameters: BRAND_ORANGE_A11Y,
   render: () => (
     <>
       <Toaster />

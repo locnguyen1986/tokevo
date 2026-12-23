@@ -261,13 +261,13 @@ function WorkspaceBody({
     if (simple && !SIMPLE_TABS.has(next.tab)) next.tab = "overview";
     return next;
   }, [state, source, hasMemberNavigation, memberDetail, enableEfficiency, hasPolicyContent, simple]);
-  const window = useMemo(() => resolveWindow(view.range, view.start, view.end, now()), [view.range, view.start, view.end, now]);
+  const [panelRefresh, setPanelRefresh] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a refresh moves a rolling window up to now, so its count re-resolves the window.
+  const window = useMemo(() => resolveWindow(view.range, view.start, view.end, now()), [view.range, view.start, view.end, now, panelRefresh]);
   const granularities = useMemo(() => granularitiesFor(window), [window]);
   const granularity = effectiveGranularity(window, view.granularity);
   const query: AnalyticsQuery = useMemo(() => ({ window, filters: view.filters }), [window, view.filters]);
   const { remember, labelFor, known } = useLabelRegistry(source);
-  const [breakdownOffset, setBreakdownOffset] = useState(0);
-  const [panelRefresh, setPanelRefresh] = useState(0);
   // Filters whose display name the page cannot derive locally and has not
   // learned from a breakdown yet.
   const unlabelled = SERVER_LABELLED.filter((key) => {
@@ -314,6 +314,11 @@ function WorkspaceBody({
   );
   const activeBy: BreakdownDimension = view.by ?? source.dimensions[0];
   const sort: BreakdownSort = view.sort;
+  // The page belongs to one ranked list: any other window, filter, dimension
+  // or order, wherever it was changed, starts at its first page.
+  const breakdownList = queryKey(source.key, "breakdown", query, activeBy, sort);
+  const [breakdownPage, setBreakdownPage] = useState({ list: breakdownList, offset: 0 });
+  const breakdownOffset = breakdownPage.list === breakdownList ? breakdownPage.offset : 0;
   const breakdown = useAnalyticsQuery(
     queryKey(source.key, "breakdown", query, activeBy, sort, BREAKDOWN_PAGE, breakdownOffset),
     async (signal) => {
@@ -388,7 +393,6 @@ function WorkspaceBody({
     const filters = { ...view.filters };
     if (value) filters[key] = value;
     else delete filters[key];
-    setBreakdownOffset(0);
     onStateChange({ filters });
   };
   const drill = (dimension: BreakdownDimension, row: BreakdownRow) => {
@@ -433,11 +437,9 @@ function WorkspaceBody({
         granularities={granularities}
         isFetching={isFetching}
         onRangeChange={(range) => {
-          setBreakdownOffset(0);
           onStateChange({ range, granularity: undefined });
         }}
         onCustomWindow={(start, end) => {
-          setBreakdownOffset(0);
           onStateChange({ range: "custom", start, end, granularity: undefined });
         }}
         onGranularityChange={(g) => onStateChange({ granularity: g })}
@@ -466,7 +468,6 @@ function WorkspaceBody({
         labelFor={chipLabel}
         onRemove={(key) => setFilter(key, undefined)}
         onClear={() => {
-          setBreakdownOffset(0);
           onStateChange({ filters: {} });
         }}
       />
@@ -730,7 +731,6 @@ function WorkspaceBody({
                 remember={remember}
                 onDrill={drill}
                 onViewAll={() => {
-                  setBreakdownOffset(0);
                   onStateChange({ tab: "breakdown", by: dimension });
                 }}
               />
@@ -754,7 +754,6 @@ function WorkspaceBody({
                 value={activeBy}
                 onValueChange={(v) => {
                   if (v) {
-                    setBreakdownOffset(0);
                     onStateChange({ by: v as BreakdownDimension });
                   }
                 }}
@@ -777,12 +776,11 @@ function WorkspaceBody({
                 whole={whole}
                 sort={sort}
                 onSortChange={(s) => {
-                  setBreakdownOffset(0);
                   onStateChange({ sort: s });
                 }}
                 labelFor={labelFor}
                 onDrill={drill}
-                onPage={setBreakdownOffset}
+                onPage={(offset) => setBreakdownPage({ list: breakdownList, offset })}
                 loading={breakdown.isLoading}
                 error={breakdown.error}
                 onRetry={breakdown.refetch}

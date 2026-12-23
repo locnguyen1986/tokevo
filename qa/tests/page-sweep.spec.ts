@@ -10,10 +10,10 @@
 // file. Dynamic routes ($id segments) need an object to point at and are left
 // to the flows that create one; the sign-in, OAuth callback and invitation
 // routes belong to the login flow.
-import { existsSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect } from '@playwright/test';
+import { staticRoutes } from '../routes';
 import { API_URL, BASE_URL, apiFor, authFile, credentialVar, loadState, watchServerErrors } from './fixtures';
 
 const ROUTES_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'tokevo-web', 'src', 'routes');
@@ -21,44 +21,7 @@ const ROUTES_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..',
 /** Routes another flow owns, or that start a ceremony instead of rendering a page. */
 const EXCLUDED = [/^\/login$/, /^\/auth(\/|$)/, /^\/invites(\/|$)/, /^\/cli\/authorize$/];
 
-/**
- * A TanStack file route as a URL path: `.` and `/` separate segments, a
- * trailing `_` only un-nests the layout, `index` is the parent path, and a
- * leading `_` is a pathless layout. Returns null for a dynamic route.
- */
-export function routePath(file: string): string | null {
-  const segments: string[] = [];
-  for (const raw of file.replace(/\.tsx$/, '').split(/[/.]/)) {
-    if (raw.startsWith('$')) return null;
-    const seg = raw.replace(/_$/, '');
-    if (seg === 'index' || seg.startsWith('_') || seg === '') continue;
-    segments.push(seg);
-  }
-  return `/${segments.join('/')}`;
-}
-
-function staticRoutes(): string[] {
-  if (!existsSync(ROUTES_DIR)) return [];
-  const files: string[] = [];
-  const walk = (dir: string) => {
-    for (const name of readdirSync(dir)) {
-      const full = path.join(dir, name);
-      if (statSync(full).isDirectory()) walk(full);
-      else if (name.endsWith('.tsx') && !/\.(test|spec|stories)\.tsx$/.test(name) && name !== '__root.tsx') {
-        files.push(path.relative(ROUTES_DIR, full).split(path.sep).join('/'));
-      }
-    }
-  };
-  walk(ROUTES_DIR);
-  const paths = new Set<string>();
-  for (const f of files) {
-    const p = routePath(f);
-    if (p && !EXCLUDED.some((re) => re.test(p))) paths.add(p);
-  }
-  return [...paths].sort();
-}
-
-const ROUTES = staticRoutes();
+const ROUTES = staticRoutes(ROUTES_DIR, EXCLUDED);
 
 /** Of these gateway paths, the ones that refuse the owner's credential because it is not a person's account login. */
 async function accountLoginOnly(paths: string[]): Promise<string[]> {

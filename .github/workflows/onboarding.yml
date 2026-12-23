@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'scripts/onboard/**'
+      - 'compose.yml'
+      - 'Makefile'
       - 'ee/infra/docker/Makefile'
       - 'ee/infra/docker/demo-upstream.yml'
       - 'ee/infra/docker/compose.yml'
@@ -32,4 +34,4 @@ jobs:
           shellcheck -S warning scripts/onboard/e2e.sh
       # The real fresh-stack run (scripts/onboard/e2e.sh) builds every image and
       # takes about 15 minutes, so it stays a local acceptance gate. See
-      # docs/onboarding.md, "Verifying the onboarding yourself".
+      # ee/docs/onboarding.md, "Verifying the onboarding yourself".

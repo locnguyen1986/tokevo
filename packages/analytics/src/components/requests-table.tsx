@@ -7,7 +7,7 @@ import { agentIdentityLabel, formatCurrency, formatDateTime, formatDuration, for
 import { routeReasonLabel } from "../lib/routing";
 import { EmptyState, ErrorBanner, TableSkeleton } from "./states";
 
-export const REQUESTS_PAGE_SIZE = 50;
+const REQUESTS_PAGE_SIZE = 50;
 
 function routeOf(routeKey: string): RouteFilter | undefined {
   return (JSON.parse(routeKey) as RouteFilter | null) ?? undefined;
@@ -79,6 +79,7 @@ export function useRequestsFeed(
     if (!cursor || !source.requests || isLoadingMore) return;
     const startedFor = latest.current;
     setLoadingMore(true);
+    setError(null);
     source
       .requests(query, { status: outcome === "all" ? undefined : outcome, limit: REQUESTS_PAGE_SIZE, cursor, route: routeOf(routeKey) })
       .then((page) => {

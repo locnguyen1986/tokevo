@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Area, AreaChart, CartesianGrid, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { cn } from "../lib/cn";
 import { formatActive } from "./format";
 import type { InsightsActivitySeries } from "./types";
@@ -44,7 +44,7 @@ export function TrendChart({ series, loading, height = 160, className }: { serie
     <div className={className} data-testid="insights-trend">
       <div style={{ height }}>
         <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+          <ComposedChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke="var(--border)" strokeWidth={1} />
             <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 10, fill: "var(--muted-foreground)" }} interval="preserveStartEnd" />
             <YAxis width={34} tickLine={false} axisLine={false} tick={{ fontSize: 10, fill: "var(--muted-foreground)" }} tickFormatter={(v: number) => `${v}h`} allowDecimals={false} />
@@ -64,7 +64,7 @@ export function TrendChart({ series, loading, height = 160, className }: { serie
             />
             {hasPrevious && <Line type="monotone" dataKey="previous" stroke="var(--muted-foreground)" strokeOpacity={0.55} strokeWidth={2} dot={false} isAnimationActive={false} connectNulls />}
             <Area type="monotone" dataKey="current" stroke="var(--chart-1)" strokeWidth={2} fill="var(--chart-1)" fillOpacity={0.08} dot={false} activeDot={{ r: 4, strokeWidth: 2, stroke: "var(--card)" }} isAnimationActive={false} />
-          </AreaChart>
+          </ComposedChart>
         </ResponsiveContainer>
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-4 text-[11px] text-muted-foreground">

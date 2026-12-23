@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { Button } from "@tokevo/ui";
 import { cn } from "../lib/cn";
@@ -108,7 +108,7 @@ function dayAnchor(date: string): string {
 
 // ── period ───────────────────────────────────────────────────────────────────
 
-function HighlightItem({ h, onDay }: { h: InsightsHighlight; onDay: (date: string) => void }) {
+function HighlightItem({ h, onDay }: { h: InsightsHighlight; onDay?: (date: string) => void }) {
   return (
     <li className="flex gap-2.5" data-testid="insights-digest-highlight">
       <span className="mt-[0.55rem] size-1.5 shrink-0 rounded-full bg-primary" aria-hidden />
@@ -120,10 +120,12 @@ function HighlightItem({ h, onDay }: { h: InsightsHighlight; onDay: (date: strin
             {h.who.map((w) => (
               <span key={w} className="rounded bg-muted px-1.5 py-px text-[11px] text-foreground/80">{w}</span>
             ))}
-            {h.days.map((d) => (
+            {h.days.map((d) => onDay ? (
               <button key={d} type="button" onClick={() => onDay(d)} className="rounded px-1 py-px text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground" title="Jump to this day">
                 {shortDay(d)}
               </button>
+            ) : (
+              <span key={d} className="px-1 py-px text-[11px] text-muted-foreground">{shortDay(d)}</span>
             ))}
           </span>
         ) : null}
@@ -133,7 +135,8 @@ function HighlightItem({ h, onDay }: { h: InsightsHighlight; onDay: (date: strin
 }
 
 /** The period's threads, always all of them: the server bounds them to six. */
-function HighlightList({ highlights, onDay }: { highlights: InsightsHighlight[]; onDay: (date: string) => void }) {
+/** Without `onDay` (no day list on the page) the day chips are plain text. */
+function HighlightList({ highlights, onDay }: { highlights: InsightsHighlight[]; onDay?: (date: string) => void }) {
   return (
     <ul className="space-y-1.5" data-testid="insights-digest-highlights">
       {highlights.map((h) => <HighlightItem key={h.title} h={h} onDay={onDay} />)}
@@ -263,7 +266,12 @@ const SHOWN_DAYS = 7;
 /** How many of the newest days start expanded. */
 const OPEN_DAYS = 2;
 
-function DayTimeline({ days, showPeople }: { days: InsightsDayLine[]; showPeople: boolean }) {
+function DayTimeline({ days, showPeople, jump }: {
+  days: InsightsDayLine[];
+  showPeople: boolean;
+  /** The day a highlight asked for; a new object for every click. */
+  jump: { date: string } | null;
+}) {
   const [showAll, setShowAll] = useState(false);
   const today = useMemo(() => localToday(), []);
   // The two newest days start open, and the newest day with text too when
@@ -274,6 +282,21 @@ function DayTimeline({ days, showPeople }: { days: InsightsDayLine[]; showPeople
     if (firstWithText) initial.add(firstWithText);
     return initial;
   });
+  // Lands on the asked-for day with its bullets open. A day behind "Show all"
+  // has no row yet, so the list expands first and the effect runs again.
+  const handled = useRef<{ date: string } | null>(null);
+  useEffect(() => {
+    if (!jump || handled.current === jump) return;
+    const index = days.findIndex((d) => d.date === jump.date);
+    if (index < 0) return;
+    if (index >= SHOWN_DAYS && !showAll) {
+      setShowAll(true);
+      return;
+    }
+    handled.current = jump;
+    setOpen((prev) => new Set(prev).add(jump.date));
+    document.getElementById(dayAnchor(jump.date))?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [jump, days, showAll]);
   const maxSessions = Math.max(0, ...days.map((d) => d.sessions));
   const shown = showAll ? days : days.slice(0, SHOWN_DAYS);
   const toggle = (date: string) => setOpen((prev) => {
@@ -322,6 +345,7 @@ export function DigestPanel({ title, digest, loading, fetching, error, onRegener
   compact?: boolean;
   className?: string;
 }) {
+  const [jump, setJump] = useState<{ date: string } | null>(null);
   const state = summaryStateOf(error);
   const busy = Boolean(fetching || regenerating);
   const headline = digest ? (digest.headline || digest.summary) : "";
@@ -336,13 +360,6 @@ export function DigestPanel({ title, digest, loading, fetching, error, onRegener
         headline ? `updated ${formatRelative(digest.generated_at)}` : null,
       ].filter(Boolean).join(" · ")
     : "AI digest of the sessions in this range";
-  const jumpTo = (date: string) => {
-    const row = document.getElementById(dayAnchor(date));
-    row?.scrollIntoView({ behavior: "smooth", block: "start" });
-    // Open the day it jumped to, so the reader lands on its bullets.
-    const toggle = row?.querySelector<HTMLButtonElement>('[data-testid="insights-digest-day-toggle"]');
-    if (toggle?.getAttribute("aria-expanded") === "false") toggle.click();
-  };
   return (
     <Panel
       title={<span className="flex items-center gap-2"><Sparkles className="size-4 text-primary" aria-hidden />{title}</span>}
@@ -383,14 +400,14 @@ export function DigestPanel({ title, digest, loading, fetching, error, onRegener
               {headline ? (
                 <div className="space-y-3">
                   <p className="text-[15px] font-medium leading-snug" data-testid="insights-digest-headline">{headline}</p>
-                  {highlights.length > 0 ? <HighlightList highlights={highlights} onDay={jumpTo} /> : null}
+                  {highlights.length > 0 ? <HighlightList highlights={highlights} onDay={compact ? undefined : (date) => setJump({ date })} /> : null}
                   <ThemeChips themes={digest.themes} onSelect={onThemeClick} />
                   <CoverageNote digest={digest} />
                 </div>
               ) : null}
               {days.length > 0 && !compact ? (
                 <div className={cn(headline && "border-t border-border pt-4")}>
-                  <DayTimeline days={days} showPeople={digest.scope_kind !== "member"} />
+                  <DayTimeline days={days} showPeople={digest.scope_kind !== "member"} jump={jump} />
                 </div>
               ) : null}
             </div>

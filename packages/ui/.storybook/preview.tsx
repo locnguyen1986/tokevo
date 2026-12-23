@@ -17,16 +17,9 @@ const preview: Preview = {
         date: /Date$/i,
       },
     },
-    // Storybook 9's addon-a11y test integration. `test: 'error'` fails CI
-    // on any axe violation; `'todo'` reports without failing; `'off'`
-    // disables entirely.
-    //
-    // `color-contrast` is enforced globally. The only known brand exception —
-    // Blaze Orange (#FF5C00) with white text — is scoped per-story via the
-    // shared `BRAND_ORANGE_A11Y` parameter (see `.storybook/a11y-overrides.ts`),
-    // applied to every story that renders the brand-orange surface (any default
-    // `<Button>`/`<Badge>`, plus the cursor-blink utility). All other
-    // components get full contrast checking in CI.
+    // `test: "error"` makes `test-storybook` fail on any axe violation, colour
+    // contrast included; "todo" reports without failing and "off" disables it.
+    // No workflow runs that command, so run it before changing this package.
     a11y: {
       test: "error",
     },

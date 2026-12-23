@@ -12,7 +12,12 @@ on:
       - "tokevo-cli/src/**"
       - "tokevo-cli/Cargo.lock"
       - "tokevo-services/services/**"
-      - "tokevo-web/public/llms.txt"
+      - "tokevo-services/tests/cmd/usagestub/**"
+      - "tokevo-web/**"
+      - "tokevo-admin/**"
+      - "tokevo-docs/**"
+      - "packages/**"
+      - "pnpm-lock.yaml"
       - ".github/scripts/up-smoke.sh"
       - ".github/workflows/lite-bundle.yml"
   workflow_call:

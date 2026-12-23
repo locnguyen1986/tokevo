@@ -1,4 +1,3 @@
-import type { Metric } from "../types";
 
 // Every colour is a design-system token. Series identity is fixed per metric
 // (requests are always chart-1, completion tokens always chart-2, …) so the
@@ -33,17 +32,6 @@ export const OTHER_KEY = "__other__";
 
 export function groupColor(index: number): string {
   return GROUP_COLORS[index % GROUP_COLORS.length];
-}
-
-export function metricColor(metric: Metric): string {
-  switch (metric) {
-    case "requests":
-      return SERIES_COLOR.requests;
-    case "tokens":
-      return SERIES_COLOR.prompt;
-    case "cost":
-      return SERIES_COLOR.cost;
-  }
 }
 
 /** Chrome shared by every chart: grid, axis and cursor come from the theme. */

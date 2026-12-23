@@ -219,9 +219,10 @@ export function CostToServePanel({
       {partial ? (
         <p className="text-xs text-muted-foreground max-w-prose">
           {formatPercent(1 - (coverage ?? 0), 0)} of requests in this window
-          used a model with no price lines in the catalog, so they are excluded
-          from estimated contribution. Add price lines under Models → Pricing to
-          cover them.
+          are excluded from estimated contribution. Either Tokevo charged
+          nothing for them (an organization&apos;s own provider key, or an
+          unbilled request), or their model has no complete price lines in the
+          catalog. Price lines are set under Models → Pricing.
         </p>
       ) : null}
     </section>

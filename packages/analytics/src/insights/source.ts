@@ -8,7 +8,6 @@ import {
   type InsightsMembersPage,
   type InsightsPage,
   type InsightsQuery,
-  type InsightsSession,
   type InsightsSessionSummary,
   type InsightsSource,
   type InsightsSummary,
@@ -76,7 +75,6 @@ export function createHttpInsightsSource(opts: HttpInsightsSourceOptions): Insig
         }),
         signal,
       );
-    source.session = (id, signal) => get<InsightsSession>(`/sessions/${encodeURIComponent(id)}`, null, signal);
     source.timeline = (id, signal) => get<InsightsTimeline>(`/sessions/${encodeURIComponent(id)}/timeline`, null, signal);
     source.members = (query, sort, tzOffset, signal) =>
       get<InsightsMembersPage>("/activity/members", params(query, { sort, tz_offset: tzOffset }), signal);

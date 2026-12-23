@@ -1,4 +1,4 @@
-// Route sweep: open every route of both front ends as a signed-in user, save a
+// Route sweep: open every static route of both front ends as a signed-in user, save a
 // full-page screenshot per route, and record what HTTP status alone cannot
 // show — console errors, failed requests, and permission banners in the page
 // text.
@@ -16,6 +16,8 @@
 import { chromium } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { staticRoutes } from './routes.ts';
 
 const SESSION = process.env.SESSION_TOKEN || '';
 const KEY = process.env.E2E_API_KEY || '';
@@ -36,27 +38,17 @@ const USER = {
 };
 fs.mkdirSync(OUT, { recursive: true });
 
-// Kept by hand: mirror tokevo-web/src/routes (TanStack file routes) and
-// tokevo-admin/src/routes when a page is added, or the sweep silently skips it.
-const WEB_ROUTES = [
-  '/', '/login', '/setup', '/cli', '/profile', '/leaderboard', '/analytics',
-  '/organization-usage', '/organizations/create', '/design-system',
-  '/account', '/account/api-keys', '/account/preferences',
-  '/settings', '/settings/api-keys', '/settings/billing', '/settings/usage', '/settings/economics',
-  '/settings/activity', '/settings/preferences', '/settings/privacy',
-  '/dashboard', '/dashboard/api-keys', '/dashboard/usage',
-  '/usage', '/usage/cost', '/usage/models', '/usage/users', '/usage/limits', '/usage/leaderboard',
-  '/admin', '/admin/organization', '/admin/organization/overview', '/admin/organization/general',
-  '/admin/organization/members', '/admin/organization/teams', '/admin/organization/api-keys',
-  '/admin/organization/limits', '/admin/organization/usage', '/admin/organization/analytics',
-  '/admin/organization/activity', '/admin/organization/settings',
-];
-const ADMIN_ROUTES = [
-  '/', '/organizations', '/people', '/invites', '/access-control', '/feature-flags',
-  '/settings', '/usage', '/usage-limits',
-  '/models', '/models/new', '/models/discovery', '/models/catalogs', '/models/pricing', '/models/providers',
-  '/models/provider-models',
-];
+// Pages are read from the apps' route files, so a new page is swept on the next
+// run. Pages that need an id in the path are not opened, nor are the ones that
+// start a sign-in instead of rendering.
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const CEREMONIES = [/^\/auth(\/|$)/, /^\/cli\/authorize$/];
+const WEB_ROUTES = staticRoutes(path.join(ROOT, 'tokevo-web/src/routes'), CEREMONIES);
+const ADMIN_ROUTES = staticRoutes(path.join(ROOT, 'tokevo-admin/src/routes'), CEREMONIES);
+if (!WEB_ROUTES.length || !ADMIN_ROUTES.length) {
+  console.error('no routes found; the sweep needs the tokevo-web and tokevo-admin sources beside qa/');
+  process.exit(2);
+}
 
 const session = {
   state: {

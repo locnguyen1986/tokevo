@@ -39,8 +39,6 @@ tokevo-web/.tanstack/
 tokevo-services/tools/tokevo/tokevo
 tokevo-services/**/coverage-*.out
 tokevo-services/coverage*.out
-tokevo-services/tests/e2e/playwright/playwright-report/
-tokevo-services/tests/e2e/playwright/test-results/
 
 
 # Tokevo history — per-session artifacts, not source

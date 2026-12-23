@@ -21,10 +21,10 @@ export function heatStep(share: number): number {
   return Math.min(5, 1 + Math.floor(share * 4.999));
 }
 
-export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 
-export function hourLabel(hour: number): string {
+function hourLabel(hour: number): string {
   return `${String(hour).padStart(2, "0")}:00`;
 }
 

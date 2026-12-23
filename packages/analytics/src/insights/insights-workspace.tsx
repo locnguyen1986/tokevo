@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Radio } from "lucide-react";
 import { ToggleGroup, ToggleGroupItem } from "@tokevo/ui";
 import type { DateWindow, FilterKey, RangePreset } from "../types";
@@ -6,7 +6,7 @@ import { insightsFilterKeys } from "./source";
 import { cn } from "../lib/cn";
 import { computeDelta, formatCurrency, formatInt, formatPercent } from "../lib/format";
 import { useAnalyticsQuery } from "../lib/query";
-import { defaultGranularity, granularitiesFor } from "../lib/ranges";
+import { defaultGranularity, granularitiesFor, resolveWindow } from "../lib/ranges";
 import { EmptyState, ErrorBanner, Panel } from "../components/states";
 import { KpiGrid, KpiTile } from "../components/kpi-tiles";
 import { RangeToolbar } from "../components/toolbar";
@@ -184,7 +184,7 @@ export function useInsightsData(source: InsightsSource, query: InsightsQuery, st
   const timeline = useAnalyticsQuery(
     loadTimeline && selectedSession ? `${source.key}|insights-timeline|${selectedSession}` : null,
     (signal) => (loadTimeline && selectedSession ? loadTimeline(selectedSession, signal) : Promise.reject(new Error("timeline unavailable"))),
-    { ttlMs: LIVE_REFRESH_MS, scope: source.key },
+    { ttlMs: LIVE_REFRESH_MS, keepPrevious: false, scope: source.key },
   );
   const sessionSummary = useAnalyticsQuery(
     loadSummary && options.summaries && selectedSession ? `${source.key}|insights-session-summary|${selectedSession}` : null,
@@ -199,28 +199,51 @@ export function useInsightsData(source: InsightsSource, query: InsightsQuery, st
   return { summary, live, list, timeline, sessionSummary, offset, setOffset, canListSessions };
 }
 
+/**
+ * The page's window, moved up to now by `advance`. The page resolves a range
+ * once, so "24 hours" would otherwise keep the end it had when it was opened.
+ * A new window from the page always wins over an advanced one.
+ */
+export function useAdvancingWindow(window: DateWindow, state: Pick<InsightsViewState, "range" | "start" | "end">): [DateWindow, () => void] {
+  const [advanced, setAdvanced] = useState<{ from: DateWindow; to: DateWindow } | null>(null);
+  const { range, start, end } = state;
+  const advance = useCallback(() => setAdvanced({ from: window, to: resolveWindow(range, start, end) }), [window, range, start, end]);
+  return [advanced?.from === window ? advanced.to : window, advance];
+}
+
 /** The digest query plus a regenerate action that swaps the cached answer. */
 export function useDigest(source: InsightsSource, query: InsightsQuery, tz: number, enabled: boolean) {
   const load = source.digest;
-  const [regen, setRegen] = useState(0);
+  // Set by regenerate and used up by the one request it starts: every other
+  // read, including a later range or filter, asks for the stored digest.
+  const forced = useRef<string | null>(null);
   const [regenerating, setRegenerating] = useState(false);
+  const key = load && enabled ? `${source.key}|insights-digest|${JSON.stringify([query, tz])}` : null;
   const digest = useAnalyticsQuery(
-    load && enabled ? `${source.key}|insights-digest|${JSON.stringify([query, tz, regen])}` : null,
-    (signal) => (load ? load(query, tz, regen > 0, signal) : Promise.reject(new Error("digest unavailable"))),
+    key,
+    (signal) => {
+      const regenerate = forced.current === key;
+      forced.current = null;
+      return load ? load(query, tz, regenerate, signal) : Promise.reject(new Error("digest unavailable"));
+    },
     { ttlMs: 5 * 60_000, keepPrevious: true, scope: source.key },
   );
+  const refetch = digest.refetch;
   useEffect(() => {
     if (!digest.isFetching) setRegenerating(false);
   }, [digest.isFetching]);
   const regenerate = useCallback(() => {
+    if (key === null) return;
+    forced.current = key;
     setRegenerating(true);
-    setRegen((n) => n + 1);
-  }, []);
+    refetch();
+  }, [key, refetch]);
   return { ...digest, regenerate, regenerating };
 }
 
-export function InsightsWorkspace({ source, window, state, onStateChange, depth = "simple", allowMemberGrain = true, onMemberClick, onTeamClick, singleMember, roster, teams, summaries = false, view = "overview", header, className }: InsightsWorkspaceProps) {
+export function InsightsWorkspace({ source, window: pageWindow, state, onStateChange, depth = "simple", allowMemberGrain = true, onMemberClick, onTeamClick, singleMember, roster, teams, summaries = false, view = "overview", header, className }: InsightsWorkspaceProps) {
   const activities = view === "activities";
+  const [window, advanceWindow] = useAdvancingWindow(pageWindow, state);
   const tz = useMemo(() => localTZOffset(), []);
   const query = useMemo<InsightsQuery>(() => ({ window, filters: state.filters }), [window, state.filters]);
   // The same window without the model, client and key filters. The digest
@@ -290,12 +313,12 @@ export function InsightsWorkspace({ source, window, state, onStateChange, depth 
     live.refetch();
     list.refetch();
     timeline.refetch();
-    if (advanced) {
-      series.refetch();
-      insights.refetch();
-      heatmap.refetch();
-    }
-  }, [summary.refetch, members.refetch, live.refetch, list.refetch, timeline.refetch, series.refetch, insights.refetch, heatmap.refetch, advanced]);
+    // A panel this view does not show has no query, and refetching it is a no-op.
+    series.refetch();
+    insights.refetch();
+    heatmap.refetch();
+    advanceWindow();
+  }, [summary.refetch, members.refetch, live.refetch, list.refetch, timeline.refetch, series.refetch, insights.refetch, heatmap.refetch, advanceWindow]);
   const select = useCallback((s: InsightsSession) => onStateChange({ session: s.id === state.session ? undefined : s.id }), [onStateChange, state.session]);
   const openMember = useCallback((m: { user_id: number; name: string; email: string }) => onMemberClick?.({ user_id: m.user_id, name: m.name, email: m.email }), [onMemberClick]);
   const openSessionMember = useCallback((s: InsightsSession) => onMemberClick?.({ user_id: s.user_id, name: s.user_name, email: s.user_email }), [onMemberClick]);
@@ -309,19 +332,24 @@ export function InsightsWorkspace({ source, window, state, onStateChange, depth 
     return [];
   }, [state.session, list.data, live.data]);
 
-  const fetching = summary.isFetching || members.isFetching || list.isFetching || (advanced && (series.isFetching || insights.isFetching));
+  const fetching = summary.isFetching || members.isFetching || list.isFetching || heatmap.isFetching || series.isFetching || insights.isFetching;
   const error = summary.error ?? members.error ?? list.error ?? live.error;
   const granularities = granularitiesFor(window);
   const s = summary.data;
   const prev = s?.previous ?? null;
   const missing = s?.members_without_telemetry ?? [];
+  // Under a filter the rows are only the people who match it, so everyone else
+  // would be named as silent: who sent nothing is answered only without one.
+  const f = state.filters;
+  const filtered = Boolean(f.model || f.apiKeyId || f.userId || f.teamId || f.client);
   // Roster members with no row: the directory minus everyone with telemetry.
   const silent = useMemo<SilentMember[]>(() => {
+    if (filtered) return [];
     const present = new Set((members.data?.members ?? []).map((m) => m.user_id));
     const fromRoster = (roster ?? []).filter((m) => !present.has(m.user_id));
     if (fromRoster.length > 0 || roster) return fromRoster;
     return missing.map((m) => ({ ...m }));
-  }, [roster, members.data, missing]);
+  }, [roster, members.data, missing, filtered]);
   const liveNames = (live.data?.sessions ?? []).map((x) => sessionDisplayName(x));
   const uniqueLive = Array.from(new Set(liveNames));
   const cacheHit = cacheHitRate(s?.reported_tokens);
@@ -391,6 +419,8 @@ export function InsightsWorkspace({ source, window, state, onStateChange, depth 
         ) : (
           <HourWeekdayHeatmap heatmap={heatmap.data} />
         )
+      ) : heatmap.error ? (
+        <ErrorBanner message="Could not load the heat map." onRetry={heatmap.refetch} />
       ) : heatmap.isLoading ? (
         <div className="h-40 animate-pulse rounded-md bg-muted" aria-hidden />
       ) : (
@@ -439,8 +469,8 @@ export function InsightsWorkspace({ source, window, state, onStateChange, depth 
         <KpiTile label="Live now" value={live.data ? formatInt(live.data.total) : s ? formatInt(s.live_now) : "—"} hint={uniqueLive.length ? uniqueLive.slice(0, 3).join(" · ") + (uniqueLive.length > 3 ? ` +${uniqueLive.length - 3}` : "") : "Seen in the last 5 min"} loading={summary.isLoading && live.isLoading} data-testid="insights-kpi-live" />
         <KpiTile
           label="Active members"
-          value={s ? (s.members_in_scope != null ? `${formatInt(s.members_with_telemetry)} / ${formatInt(s.members_in_scope)}` : roster ? `${formatInt(s.members_with_telemetry)} / ${formatInt(roster.length)}` : formatInt(s.members_with_telemetry)) : "—"}
-          hint={s ? (silent.length ? `${formatInt(silent.length)} sent no telemetry` : s.telemetry_coverage != null ? `${formatPercent(s.telemetry_coverage, 0)} of the roster sent telemetry` : "members with telemetry") : undefined}
+          value={s ? (filtered ? formatInt(s.members_with_telemetry) : s.members_in_scope != null ? `${formatInt(s.members_with_telemetry)} / ${formatInt(s.members_in_scope)}` : roster ? `${formatInt(s.members_with_telemetry)} / ${formatInt(roster.length)}` : formatInt(s.members_with_telemetry)) : "—"}
+          hint={s ? (silent.length ? `${formatInt(silent.length)} sent no telemetry` : filtered ? "members matching the filters" : s.telemetry_coverage != null ? `${formatPercent(s.telemetry_coverage, 0)} of the roster sent telemetry` : "members with telemetry") : undefined}
           delta={advanced && s && prev ? computeDelta(s.members_with_telemetry, prev.members_with_telemetry) : undefined}
           polarity="higher-is-good"
           loading={summary.isLoading}
@@ -494,10 +524,10 @@ export function InsightsWorkspace({ source, window, state, onStateChange, depth 
           {advanced ? (
             <div className={cn("grid gap-4", !summaries && "contents")} data-testid="insights-side-column">
               <Panel title="Active time, daily" description="This period against the previous one · hours" data-testid="insights-trend-panel">
-                <TrendChart series={series.data} loading={series.isLoading} />
+                {series.error && !series.data ? <ErrorBanner message="Could not load the trend." onRetry={series.refetch} /> : <TrendChart series={series.data} loading={series.isLoading} />}
               </Panel>
               {heatmapPanel}
-              <ByTeamPanel teams={insights.data?.by_team} loading={insights.isLoading} depth={depth} onTeamClick={onTeamClick ? (t: InsightsTeamStat) => onTeamClick({ team_id: t.team_id ?? 0, team_name: t.team_name }) : undefined} />
+              <ByTeamPanel teams={insights.data?.by_team} loading={insights.isLoading} error={Boolean(insights.error)} onRetry={insights.refetch} depth={depth} onTeamClick={onTeamClick ? (t: InsightsTeamStat) => onTeamClick({ team_id: t.team_id ?? 0, team_name: t.team_name }) : undefined} />
               {source.members ? <ByMemberPanel members={members.data?.members} loading={members.isLoading} depth={depth} onMemberClick={(m) => setPersonId(m.user_id)} /> : null}
             </div>
           ) : null}
@@ -512,7 +542,7 @@ export function InsightsWorkspace({ source, window, state, onStateChange, depth 
               ? `Working on “${theme}” in this range · click a person for their page`
               : search?.trim()
               ? `Matching “${search.trim()}” · click a person for their page`
-              : peopleTab === "silent"
+              : peopleTab === "silent" && !filtered
               ? "On the roster but nothing arrived in this range · click a person for their page"
               : advanced
                 ? "Everyone with telemetry in this range, most active first · click a person for their page, Details for a quick look"
@@ -521,8 +551,8 @@ export function InsightsWorkspace({ source, window, state, onStateChange, depth 
           bodyClassName="p-0"
           actions={
             <div className="flex flex-wrap items-center gap-2">
-              {silent.length > 0 || roster ? <PeopleTabs tab={peopleTab} onTabChange={setPeopleTab} counts={{ telemetry: members.data?.members.length, silent: silent.length }} /> : null}
-              {peopleTab === "telemetry" ? <PeopleSortControl sort={sort} onSortChange={(next) => onStateChange({ sort: next })} depth={depth} /> : null}
+              {!filtered && (silent.length > 0 || roster) ? <PeopleTabs tab={peopleTab} onTabChange={setPeopleTab} counts={{ telemetry: members.data?.members.length, silent: silent.length }} /> : null}
+              {peopleTab === "telemetry" || filtered ? <PeopleSortControl sort={sort} onSortChange={(next) => onStateChange({ sort: next })} depth={depth} /> : null}
             </div>
           }
           data-testid="insights-people"

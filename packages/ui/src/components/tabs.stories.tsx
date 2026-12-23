@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import { expect, userEvent, within } from "storybook/test";
-import { BRAND_ORANGE_A11Y } from "../../.storybook/a11y-overrides";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./tabs";
 import {
   Card,
@@ -24,10 +23,9 @@ type Story = StoryObj<typeof Tabs>;
 
 /**
  * Interaction test: clicking a tab activates it and swaps the visible panel.
- * Runs in the Storybook test-runner (axe + play) on every PR.
+ * `test-storybook` runs it, with the axe scan.
  */
 export const SwitchTabsInteraction: Story = {
-  parameters: BRAND_ORANGE_A11Y,
   render: () => (
     <Tabs defaultValue="account" className="w-96">
       <TabsList>
@@ -53,7 +51,6 @@ export const SwitchTabsInteraction: Story = {
 };
 
 export const Default: Story = {
-  parameters: BRAND_ORANGE_A11Y,
   render: () => (
     <Tabs defaultValue="account" className="w-96">
       <TabsList>

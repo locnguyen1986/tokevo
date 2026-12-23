@@ -1,6 +1,7 @@
 name: zizmor
 
-# Static analysis for `.github/workflows/**`. Fails the PR on any finding
+# Static analysis for the workflows, the composite actions and dependabot.yml.
+# Fails the PR on any finding
 # not silenced in `.github/zizmor.yml`.
 on:
   pull_request:
@@ -9,13 +10,7 @@ on:
       - ".github/actions/**"
       - ".github/zizmor.yml"
       - ".github/scripts/**"
-      # Every compose file, not only compose*.yml: compose.yml `include:`s
-      # infrastructure.yml, services-*.yml, apps-*.yml and observability.yml,
-      # and the suite runs `docker compose config` over all of them.
-      - "ee/infra/docker/*.yml"
-      - "ee/infra/docker/Makefile"
-      # setup-go below reads its Go version from here.
-      - "tokevo-services/services/core/go.mod"
+      - ".github/dependabot.yml"
   push:
     branches: [main]
     paths:
@@ -23,9 +18,7 @@ on:
       - ".github/actions/**"
       - ".github/zizmor.yml"
       - ".github/scripts/**"
-      - "ee/infra/docker/*.yml"
-      - "ee/infra/docker/Makefile"
-      - "tokevo-services/services/core/go.mod"
+      - ".github/dependabot.yml"
   workflow_dispatch:
 
 concurrency:
@@ -62,7 +55,7 @@ jobs:
       - name: zizmor (report)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: uvx zizmor@1.29.0 --config .github/zizmor.yml --format=plain .github/workflows | tee zizmor.txt
+        run: uvx zizmor@1.29.0 --config .github/zizmor.yml --format=plain .github | tee zizmor.txt
         continue-on-error: true
 
       - name: Build report markdown
@@ -71,7 +64,7 @@ jobs:
           {
             echo "## 🌈 zizmor — GitHub Actions audit"
             echo
-            echo "Static analysis of \`.github/workflows/**\` for common CI/CD security issues. The PR check fails on any finding not silenced in \`.github/zizmor.yml\`."
+            echo "Static analysis of \`.github\` (workflows, composite actions, Dependabot) for common CI/CD security issues. The PR check fails on any finding not silenced in \`.github/zizmor.yml\`."
             echo
             echo "<details><summary>Full report</summary>"
             echo
@@ -97,4 +90,4 @@ jobs:
       - name: zizmor (gate)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: uvx zizmor@1.29.0 --config .github/zizmor.yml --format=plain .github/workflows
+        run: uvx zizmor@1.29.0 --config .github/zizmor.yml --format=plain .github

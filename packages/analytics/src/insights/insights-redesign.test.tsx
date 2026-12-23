@@ -214,6 +214,22 @@ describe("DigestPanel", () => {
     fireEvent.click(screen.getByTestId("insights-digest-days-toggle"));
     expect(screen.getAllByTestId("insights-digest-day")).toHaveLength(10);
   });
+  it("lands on a highlight's day even when it is behind Show all", () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    const days = Array.from({ length: 10 }, (_, i) => ({ ...digest.by_day[1], date: `2026-09-${String(20 - i).padStart(2, "0")}` }));
+    const highlights = [{ title: "Old thread", detail: "", who: [], days: ["2026-09-12"] }];
+    const { rerender } = render(<DigestPanel title="t" digest={{ ...digest, highlights, by_day: days }} />);
+    fireEvent.click(screen.getByTitle("Jump to this day"));
+    const row = document.getElementById("insights-digest-day-2026-09-12");
+    expect(row).toBeTruthy();
+    expect(within(row as HTMLElement).getByTestId("insights-digest-day-body")).toBeTruthy();
+    expect(scroll).toHaveBeenCalledTimes(1);
+    // The compact digest has no day list, so its days are not links.
+    rerender(<DigestPanel title="t" digest={{ ...digest, highlights, by_day: days }} compact />);
+    expect(screen.queryByTitle("Jump to this day")).toBeNull();
+    expect(screen.getByTestId("insights-digest-highlight").textContent).toContain("12");
+  });
   it("opens the newest day with text too when the two newest have none", () => {
     const blank = { ...digest.by_day[2], headline: "", summary: "" };
     render(<DigestPanel title="t" digest={{ ...digest, by_day: [{ ...blank, date: "2026-09-17" }, { ...blank, date: "2026-09-16" }, { ...digest.by_day[1], date: "2026-09-15" }, { ...digest.by_day[1], date: "2026-09-14", headline: "Older.", summary: "Older." }] }} />);
@@ -433,6 +449,23 @@ describe("side panels", () => {
     expect(onSelect).toHaveBeenLastCalledWith("a");
     fireEvent.keyDown(sheet, { key: "Escape" });
     expect(onSelect).toHaveBeenLastCalledWith(undefined);
+  });
+  it("never lists one person's sessions under another when the read fails", async () => {
+    const source = {
+      key: "test-person-sheet-failure", title: "Acme", filterKeys: [],
+      sessions: async (q: { filters: { userId?: string } }) => {
+        if (q.filters.userId !== "1") throw new Error("boom");
+        return { period: { start_date: "", end_date: "" }, sessions: [session({ id: "x", repository: "first/only" })], total: 1, next_offset: null, warnings: [] };
+      },
+    } as unknown as InsightsSource;
+    const query = { window: { start: "2026-09-18", end: "2026-09-24" }, filters: {} };
+    const { rerender } = render(<PersonSheet member={member()} source={source} query={query} onClose={() => undefined} />);
+    await screen.findByText(/first\/only/);
+    rerender(<PersonSheet member={member({ user_id: 2, name: "Ann" })} source={source} query={query} onClose={() => undefined} />);
+    expect(screen.queryByText(/first\/only/)).toBeNull();
+    expect((await screen.findByRole("alert")).textContent).toContain("Could not load the sessions.");
+    expect(screen.queryByText(/first\/only/)).toBeNull();
+    expect(screen.queryByText("No sessions in this range.")).toBeNull();
   });
   it("shows a person's figures, what they work on and their latest sessions", async () => {
     const onOpenSession = vi.fn();

@@ -2,7 +2,6 @@ import type * as React from "react";
 import type { Meta, StoryObj } from "@storybook/react";
 import { AlertTriangle, Check, Cpu } from "lucide-react";
 
-import { BRAND_ORANGE_A11Y } from "../../.storybook/a11y-overrides";
 import { Badge } from "./badge";
 import { Button } from "./button";
 import {
@@ -256,7 +255,6 @@ export const AnimateShimmer: Story = {
 
 // `animate-cursor-blink` — small but useful for terminal-style UIs.
 export const AnimateCursorBlink: Story = {
-  parameters: BRAND_ORANGE_A11Y,
   render: () => (
     <div className="space-y-3">
       <p className="font-mono text-sm">

@@ -64,6 +64,8 @@ jobs:
           - tokevo-services/services/lite
           - tokevo-services/services/tools
           - tokevo-services/tests
+          - ee/devtools/fakeairwallex
+          - ee/devtools/fakestripe
           - ee/services/billing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -161,6 +163,13 @@ jobs:
         run: |
           pnpm --filter @tokevo/analytics test
           pnpm --filter @tokevo/analytics typecheck
+          pnpm --filter @tokevo/ui test
+          pnpm --filter @tokevo/ui typecheck
+      # The browser suites need a running stack; these two do not.
+      - name: Browser suite contracts
+        run: |
+          pnpm --filter @tokevo/qa test:contracts
+          pnpm --filter @tokevo/qa typecheck
       - name: Customer web
         run: |
           pnpm --filter @tokevo/web test

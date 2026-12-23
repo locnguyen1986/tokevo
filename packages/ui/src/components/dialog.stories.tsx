@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import { expect, screen, userEvent, waitFor, within } from "storybook/test";
-import { BRAND_ORANGE_A11Y } from "../../.storybook/a11y-overrides";
 import {
   Dialog,
   DialogClose,
@@ -28,7 +27,6 @@ type Story = StoryObj<typeof Dialog>;
  * Cancel closes it. Uses `screen` because the content mounts on document.body.
  */
 export const OpenCloseInteraction: Story = {
-  parameters: BRAND_ORANGE_A11Y,
   render: () => (
     <Dialog>
       <DialogTrigger asChild>
@@ -66,7 +64,6 @@ export const OpenCloseInteraction: Story = {
 };
 
 export const Default: Story = {
-  parameters: BRAND_ORANGE_A11Y,
   render: () => (
     <Dialog>
       <DialogTrigger asChild>

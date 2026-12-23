@@ -5,7 +5,7 @@
   "private": true,
   "description": "Tokevo design system. Brand tokens + React component library with Storybook documentation.",
   "type": "module",
-  "//sideEffects": "Only the CSS has import-time side effects; the JS is pure on import. This lets bundlers tree-shake the OTel packages out of apps that import only components.",
+  "//sideEffects": "Only the CSS has import-time side effects; the JS is pure on import. This lets bundlers drop the components an app does not import.",
   "sideEffects": [
     "**/*.css"
   ],
@@ -33,7 +33,7 @@
     "react": "catalog:",
     "react-dom": "catalog:"
   },
-  "//peerDependenciesMeta": "react/react-dom are marked optional so consumers that import only the CSS tokens ('@import \"@tokevo/ui/tokens.css\"') don't trip an unsatisfiable React peer. This is the same mechanism that makes pnpm INJECT the package into a consumer's node_modules instead of symlinking it — see the deps-stage `COPY packages/ts/ui/src` in the app Dockerfiles (e.g. ee/infra/docker/apps-web.Dockerfile) that depends on this. Do NOT remove `optional: true` without rethinking tokens-only consumption.",
+  "//peerDependenciesMeta": "react/react-dom are marked optional so consumers that import only the CSS tokens ('@import \"@tokevo/ui/tokens.css\"') don't trip an unsatisfiable React peer. This is the same mechanism that makes pnpm INJECT the package into a consumer's node_modules instead of symlinking it — see the deps-stage `COPY packages/ui/src` in the app Dockerfiles (e.g. ee/infra/docker/apps-web.Dockerfile) that depends on this. Do NOT remove `optional: true` without rethinking tokens-only consumption.",
   "peerDependenciesMeta": {
     "react": {
       "optional": true
@@ -75,7 +75,6 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
-    "@playwright/test": "^1.66.0",
     "@storybook/addon-a11y": "catalog:",
     "@storybook/addon-themes": "catalog:",
     "@storybook/react": "catalog:",
@@ -87,7 +86,6 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
-    "axe-playwright": "^2.2.2",
     "chromatic": "^17.0.0",
     "jsdom": "^31.3.0",
     "react": "catalog:",

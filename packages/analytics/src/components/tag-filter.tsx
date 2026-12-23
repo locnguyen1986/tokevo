@@ -7,7 +7,7 @@ import { formatCompact, formatCurrency } from "../lib/format";
 import { queryKey, useAnalyticsQuery } from "../lib/query";
 
 /** How many of the window's tags the picker offers before free text. */
-export const TAG_OPTIONS = 50;
+const TAG_OPTIONS = 50;
 
 // The ingest shape (usagemeta.NormalizeTag): lower-cased and trimmed, then
 // at most 64 characters of [a-z0-9._:/@-] starting with a letter or digit.

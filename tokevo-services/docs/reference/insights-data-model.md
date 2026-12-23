@@ -697,7 +697,8 @@ never across.
 whose only session is request-derived therefore counts as covered. `by_client`
 likewise counts request-derived sessions under the request's `client_name`.
 `telemetry_coverage = members_with_telemetry / roster size`, capped at 1, only
-when a roster is known.
+when a roster is known: a query narrowed to one team and not also by model, key,
+client or person.
 
 ## Schema reference
 

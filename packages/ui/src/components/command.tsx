@@ -9,7 +9,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from "@tokevo/ui";
+} from "./dialog";
 
 function Command({
   className,

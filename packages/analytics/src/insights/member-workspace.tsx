@@ -11,7 +11,7 @@ import { BarList, HourOfDayBars } from "./bars";
 import { DayCalendar } from "./heatmap";
 import { DigestPanel } from "./digest-panel";
 import { formatActive, formatLines, hourProfile, hourShare } from "./format";
-import { LiveNowStrip, type InsightsDepth, type InsightsViewState, useDigest, useInsightsData } from "./insights-workspace";
+import { LiveNowStrip, type InsightsDepth, type InsightsViewState, useAdvancingWindow, useDigest, useInsightsData } from "./insights-workspace";
 import { SessionSheet } from "./session-sheet";
 import { SessionsTable, shortModel } from "./sessions-table";
 import { localTZOffset } from "./source";
@@ -38,8 +38,9 @@ export interface InsightsMemberWorkspaceProps {
  * Simple shows the summary and the sessions; Advanced adds rhythm, tools,
  * models and the comparison against the previous period.
  */
-export function InsightsMemberWorkspace({ source, orgSource, window, state, onStateChange, depth = "simple", summaries = false, memberName, header, className }: InsightsMemberWorkspaceProps) {
+export function InsightsMemberWorkspace({ source, orgSource, window: pageWindow, state, onStateChange, depth = "simple", summaries = false, memberName, header, className }: InsightsMemberWorkspaceProps) {
   const tz = useMemo(() => localTZOffset(), []);
+  const [window, advanceWindow] = useAdvancingWindow(pageWindow, state);
   const query = useMemo<InsightsQuery>(() => ({ window, filters: state.filters }), [window, state.filters]);
   const advanced = depth === "advanced";
   const { summary, live, list, timeline, sessionSummary, offset, setOffset } = useInsightsData(source, query, state, tz, { summaries });
@@ -90,7 +91,8 @@ export function InsightsMemberWorkspace({ source, orgSource, window, state, onSt
       insights.refetch();
       orgSummary.refetch();
     }
-  }, [summary.refetch, live.refetch, list.refetch, timeline.refetch, calendar.refetch, hours.refetch, insights.refetch, orgSummary.refetch, advanced]);
+    advanceWindow();
+  }, [summary.refetch, live.refetch, list.refetch, timeline.refetch, calendar.refetch, hours.refetch, insights.refetch, orgSummary.refetch, advanced, advanceWindow]);
 
   const s = summary.data;
   const prev = s?.previous ?? null;
@@ -100,7 +102,7 @@ export function InsightsMemberWorkspace({ source, orgSource, window, state, onSt
   const morning = hourShare(profile, 6, 12);
   const toolTotal = insights.data?.by_tool.reduce((a, b) => a + b.count, 0) ?? 0;
   const modelTotal = insights.data?.by_model.reduce((a, b) => a + b.count, 0) ?? 0;
-  const error = summary.error ?? list.error;
+  const error = summary.error ?? list.error ?? hours.error ?? insights.error;
 
   return (
     <div className={cn("min-w-0 space-y-6", className)} data-testid="insights-member-workspace" data-depth={depth}>

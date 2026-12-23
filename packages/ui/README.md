@@ -20,7 +20,6 @@ packages/ui/
 ├── .storybook/
 │   ├── main.ts               ← Vite config + addons
 │   ├── preview.tsx           ← global parameters + theme decorator
-│   ├── a11y-overrides.ts     ← scoped brand-color exception
 │   ├── storybook.css         ← Storybook's Tailwind entry
 │   ├── manager.ts            ← shadcn-styled manager chrome
 │   └── manager-head.html     ← additional manager-side CSS
@@ -270,11 +269,11 @@ Small React primitives for the most common layout patterns. Use them instead of 
 
 ## A11y checks
 
-Run `test-storybook` before a PR that touches `packages/ui/**`: it runs an axe accessibility scan against all stories via `@storybook/test-runner` + addon-a11y. Current setting: **`parameters.a11y.test = 'error'`** in `.storybook/preview.tsx`, so any axe violation fails the run.
+Run `test-storybook` before a PR that touches `packages/ui/**`: it runs an axe accessibility scan against all stories via `@storybook/test-runner` + addon-a11y. Current setting: **`parameters.a11y.test = 'error'`** in `.storybook/preview.tsx`, so any axe violation fails the run. No workflow runs it.
 
-### Accepted brand-color exception (Blaze Orange)
+### Brand orange and contrast
 
-`color-contrast` is enforced globally. The primary button pairs in `tokens.css` are chosen to pass: `#B83E00` with white in light mode, `#FF5C00` with ink in dark mode. White text on `#FF5C00`, and the orange on its own light tint, stay below AA's 4.5:1. Stories that show such a pair opt out one by one with `BRAND_ORANGE_A11Y` (`.storybook/a11y-overrides.ts`). Never make orange the sole signal, and never set body copy on it.
+`color-contrast` is enforced globally. The primary button pairs in `tokens.css` are chosen to pass: `#B83E00` with white in light mode, `#FF5C00` with ink in dark mode. White text on `#FF5C00`, and the orange on its own light tint, stay below AA's 4.5:1, so do not use those pairs for text; no story is exempt from the check. The scan covers the light theme, the Storybook default. Never make orange the sole signal, and never set body copy on it.
 
 ### Per-story overrides
 

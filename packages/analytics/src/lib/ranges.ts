@@ -98,7 +98,7 @@ export function resolveWindow(
 }
 
 /** Absolute bounds of a window: date-only bounds span whole UTC days. */
-export function windowBounds(window: DateWindow): { start: Date; end: Date } {
+function windowBounds(window: DateWindow): { start: Date; end: Date } {
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/;
   const start = dateOnly.test(window.start)
     ? new Date(`${window.start}T00:00:00Z`)

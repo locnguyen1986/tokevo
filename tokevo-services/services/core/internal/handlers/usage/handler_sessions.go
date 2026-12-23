@@ -105,9 +105,15 @@ func sessionError(c *gin.Context, err error, msg string) {
 // when the query is narrowed to one team (the org-admin surface with a
 // team_id filter, or the team surface), nothing otherwise (the organization
 // roster is a directory read the usage surfaces deliberately do not make).
+// A query also narrowed by model, key, client or person reads only part of
+// what the members sent, so a member missing from it did not go silent: there
+// is no roster then either.
 // Nil keeps coverage "unavailable" rather than implying 100 %.
 func (h *UsageHandler) roster(c *gin.Context, s analyticsSurface, q tokenusage.AnalyticsQuery) clientsessions.Roster {
 	if (s.name != "team" && s.name != "org") || h.teamService == nil || q.Scope.OrganizationID == nil || q.Scope.TeamID == nil || *q.Scope.TeamID == 0 {
+		return nil
+	}
+	if q.Scope.Model != "" || q.Scope.APIKeyID != "" || q.Scope.Client != "" || q.Scope.UserID != "" {
 		return nil
 	}
 	var (
