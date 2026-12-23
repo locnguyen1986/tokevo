@@ -1,4 +1,4 @@
-import { fetchJsonWithAuth } from "@/lib/api-client";
+import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 import { notifyAdminWriteOccurred } from "@/stores/admin-store";
 
 // Sign-in methods — the typed surface at /v1/admin/sign-in-methods, gated by

@@ -6,8 +6,8 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/stores/auth-store";
 import { BrandLogo } from "@/components/brand-logo";
-import { snapshotAndCleanOAuthCallback } from "@/lib/oauth-callback";
-import { getAuthConfig } from "@/services/auth-config-service";
+import { snapshotAndCleanOAuthCallback } from "@tokevo/session/oauth-callback";
+import { getAuthConfig } from "@tokevo/session/auth-config";
 
 export const Route = createFileRoute("/auth/cli-callback")({
   component: CliCallbackPage,

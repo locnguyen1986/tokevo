@@ -1,4 +1,4 @@
-import { decodeJWT } from "@/lib/oauth";
+import { decodeJWT } from "@tokevo/session/oauth";
 import { useAuth } from "@/stores/auth-store";
 import { useOrganizationStore } from "@/stores/organization-store";
 import { useOrgFeaturesStore } from "@/stores/org-features-store";

@@ -11,13 +11,13 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("@/stores/auth-store", () => ({
   useAuth: (select: (store: unknown) => unknown) => select({ loginWithOAuth: mocks.login }),
 }));
-vi.mock("@/lib/oauth", async (original) => ({
-  ...await original<typeof import("./oauth")>(),
+vi.mock("@tokevo/session/oauth", async (original) => ({
+  ...await original<typeof import("@tokevo/session/oauth")>(),
   exchangeCodeForTokens: mocks.exchange,
 }));
 vi.mock("@tokevo/ui", () => ({ Button: ({ children }: { children: React.ReactNode }) => <button>{children}</button> }));
 
-import { storeOAuthState } from "./oauth";
+import { storeOAuthState } from "@tokevo/session/oauth";
 import { Route } from "../routes/auth.callback";
 
 const state = "s".repeat(32);

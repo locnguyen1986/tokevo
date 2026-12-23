@@ -1,4 +1,4 @@
-import type { IdentityProvider, LoginMethod } from "@/services/auth-config-service";
+import type { IdentityProvider, LoginMethod } from "@tokevo/session/auth-config";
 
 /**
  * The single identity provider a sign-in button can jump straight to, or null

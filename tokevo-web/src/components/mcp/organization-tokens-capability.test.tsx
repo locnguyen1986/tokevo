@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement, ReactNode } from "react";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@tokevo/session/api-client";
 import { CreateMcpTokenDialog } from "./organization-tokens";
 
 // DOM-free dialog harness: run its real loader and captured form handlers,
@@ -25,8 +25,8 @@ vi.mock("react", async (original) => ({
     }];
   },
 }));
-vi.mock("@/lib/api-client", async (original) => ({
-  ...await original<typeof import("@/lib/api-client")>(), fetchJsonWithAuth: mocks.fetch,
+vi.mock("@tokevo/session/api-client", async (original) => ({
+  ...await original<typeof import("@tokevo/session/api-client")>(), fetchJsonWithAuth: mocks.fetch,
 }));
 vi.mock("@/components/people/people-data", () => ({
   useLoaded: (load: () => Promise<unknown>) => { mocks.load = load; return { ...mocks.loaded, reload: vi.fn() }; },

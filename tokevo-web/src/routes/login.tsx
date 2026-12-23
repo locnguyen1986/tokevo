@@ -2,9 +2,9 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/stores/auth-store";
 import { URL_PARAM, URL_PARAM_VALUE, ROUTE } from "@/constants";
-import { buildIdpAuthUrl } from "@/lib/oauth";
-import { isInternalPath } from "@/lib/external-redirect";
-import { getAuthConfig, loginMethodsOf, type LoginMethod } from "@/services/auth-config-service";
+import { buildIdpAuthUrl } from "@tokevo/session/oauth";
+import { isInternalPath } from "@tokevo/session/redirects";
+import { getAuthConfig, loginMethodsOf, type LoginMethod } from "@tokevo/session/auth-config";
 import { soleIdentityProvider } from "@/hooks/use-login-methods";
 import { LoginForm } from "@/components/form/login";
 

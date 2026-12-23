@@ -4,7 +4,7 @@ import { RouterProvider, createRouter } from "@tanstack/react-router";
 
 import { routeTree } from "./routeTree.gen";
 import { RoutePending } from "./components/route-pending";
-import { installChunkReload } from "./lib/chunk-reload";
+import { installChunkReload } from "@tokevo/session/chunk-reload";
 import "./index.css";
 
 // Route components are code-split (autoCodeSplitting in vite.config.ts); a

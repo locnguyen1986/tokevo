@@ -10,7 +10,7 @@ import {
   MIN_PASSWORD_LENGTH,
   PasswordAuthError,
   resetPassword,
-} from "@/services/password-auth-service";
+} from "@tokevo/session/password-auth";
 
 export const Route = createFileRoute("/auth/reset-password")({
   component: ResetPasswordPage,

@@ -1,4 +1,4 @@
-import { ApiError, fetchWithAuth } from "@/lib/api-client";
+import { ApiError, fetchWithAuth } from "@tokevo/session/api-client";
 
 // Monthly usage reports for the active organization (Organization › Settings ›
 // Reports). Every route sits on the org-admin surface (`/v1/admin/active-org/

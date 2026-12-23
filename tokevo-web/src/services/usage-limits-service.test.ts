@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 const read = vi.fn();
 const write = vi.fn();
-vi.mock("@/lib/api-client", () => ({
+vi.mock("@tokevo/session/api-client", () => ({
   fetchJsonWithAuth: (...args: unknown[]) => read(...args),
   fetchJsonWithAuthShared: (...args: unknown[]) => read(...args),
   fetchWithAuth: (...args: unknown[]) => write(...args),

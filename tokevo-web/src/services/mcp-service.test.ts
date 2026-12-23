@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const fetchJsonWithAuth = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/api-client", () => ({ fetchJsonWithAuth }));
+vi.mock("@tokevo/session/api-client", () => ({ fetchJsonWithAuth }));
 import { DEFAULT_MCP_SCOPE, mcpService, parseMcpAuthorization, validMcpScopes, validMcpState, type McpConfiguration } from "./mcp-service";
 
 const configuration: McpConfiguration = { organization_id: 42, configured: true, enabled: true, resource: "https://api.example.test/v1/mcp", authorization_endpoint: "https://api.example.test/auth/mcp/authorize", scopes: ["tokevo.usage.read"], email_header: "X-Tokevo-User-Email" };

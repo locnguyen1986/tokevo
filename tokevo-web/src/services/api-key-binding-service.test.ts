@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Capture fetchJsonWithAuth so the URL, the method and the BODY are assertable
 // without a network. Mock before importing the service.
 const fetchJsonWithAuth = vi.fn();
-vi.mock("@/lib/api-client", () => ({
+vi.mock("@tokevo/session/api-client", () => ({
   fetchJsonWithAuth: (...args: unknown[]) => fetchJsonWithAuth(...args),
   fetchWithAuth: vi.fn(),
 }));

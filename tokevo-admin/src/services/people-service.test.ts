@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchJsonWithAuth = vi.fn(async (..._args: unknown[]) => ({ data: [], total: 0 }));
-vi.mock("@/lib/api-client", () => ({ fetchJsonWithAuth: (...a: unknown[]) => fetchJsonWithAuth(...a) }));
+vi.mock("@tokevo/session/api-client", () => ({ fetchJsonWithAuth: (...a: unknown[]) => fetchJsonWithAuth(...a) }));
 vi.mock("@/stores/admin-store", () => ({ notifyAdminWriteOccurred: vi.fn() }));
 
 import { peopleService } from "./people-service";

@@ -1,4 +1,4 @@
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@tokevo/session/api-client";
 import { applicationsService } from "@/services/applications-service";
 import type { OrganizationMcpScope } from "@/services/mcp-service";
 

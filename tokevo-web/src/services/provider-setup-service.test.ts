@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const call = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/api-client", () => ({ fetchJsonWithAuth: call }));
+vi.mock("@tokevo/session/api-client", () => ({ fetchJsonWithAuth: call }));
 import { existingFor, findModels, saveModels, type ProviderDraft } from "./provider-setup-service";
 
 const price = (input: number, output: number) => [

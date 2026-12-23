@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchJsonWithAuth = vi.fn();
-vi.mock("@/lib/api-client", async (importActual) => ({
-  ...(await importActual<typeof import("@/lib/api-client")>()),
+vi.mock("@tokevo/session/api-client", async (importActual) => ({
+  ...(await importActual<typeof import("@tokevo/session/api-client")>()),
   fetchJsonWithAuth: (...args: unknown[]) => fetchJsonWithAuth(...args),
 }));
 

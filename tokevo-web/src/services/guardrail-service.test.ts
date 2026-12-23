@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { fetchJson, fetchRaw } = vi.hoisted(() => ({ fetchJson: vi.fn(), fetchRaw: vi.fn() }));
-vi.mock("@/lib/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/api-client")>()),
+vi.mock("@tokevo/session/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tokevo/session/api-client")>()),
   fetchJsonWithAuth: (...args: unknown[]) => fetchJson(...args),
   fetchWithAuth: (...args: unknown[]) => fetchRaw(...args),
 }));
 
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@tokevo/session/api-client";
 import { downloadName, eventQuery, guardrailService, isFeatureDisabled, isVersionConflict } from "./guardrail-service";
 
 const call = (i = -1) => {

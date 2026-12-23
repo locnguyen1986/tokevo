@@ -163,6 +163,8 @@ jobs:
         run: |
           pnpm --filter @tokevo/analytics test
           pnpm --filter @tokevo/analytics typecheck
+          pnpm --filter @tokevo/session test
+          pnpm --filter @tokevo/session typecheck
           pnpm --filter @tokevo/ui test
           pnpm --filter @tokevo/ui typecheck
       # The browser suites need a running stack; these two do not.

@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { Check, TerminalSquare, X } from "lucide-react";
 import { useAuth } from "@/stores/auth-store";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@tokevo/session/api-client";
 import { isAllowedExternalRedirect } from "@/lib/external-redirect";
 import { cliCommandName } from "@/lib/cli-command";
 import { approvalOrganization, installationKey } from "@/lib/cli-approval";

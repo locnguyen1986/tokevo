@@ -1,4 +1,4 @@
-import { fetchJsonWithAuth, fetchWithAuth } from "@/lib/api-client";
+import { fetchJsonWithAuth, fetchWithAuth } from "@tokevo/session/api-client";
 import { apiOrigin } from "@/lib/api-origin";
 
 // Data capture, organization side: the active organization's capture

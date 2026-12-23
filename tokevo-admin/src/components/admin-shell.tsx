@@ -37,7 +37,7 @@ import {
 } from "@tokevo/ui";
 
 import { useAuth } from "@/stores/auth-store";
-import { useBillingEnabled } from "@/stores/deployment-store";
+import { useBillingEnabled } from "@tokevo/session/deployment-store";
 
 // The console's whole navigation, in one model the rail, the breadcrumbs and
 // the ⌘K palette all read from.

@@ -1,0 +1,31 @@
+{
+  "name": "@tokevo/session",
+  "version": "0.0.0",
+  "license": "MIT",
+  "private": true,
+  "description": "Sign-in, the signed-in session and the API client, shared by the customer app and the admin console.",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "files": [
+    "src/"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "catalog:",
+    "jsdom": "^31.3.0",
+    "react": "catalog:",
+    "typescript": "catalog:",
+    "vite": "^7.3.8",
+    "vitest": "^4.1.12",
+    "zustand": "^5.1.0"
+  }
+}

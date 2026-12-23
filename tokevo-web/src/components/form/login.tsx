@@ -6,8 +6,8 @@ import {
   DialogTitle,
 } from "@tokevo/ui";
 import { Google, Microsoft } from "@interfaces/svgs";
-import { buildIdpAuthUrl } from "@/lib/oauth";
-import { isInternalPath } from "@/lib/external-redirect";
+import { buildIdpAuthUrl } from "@tokevo/session/oauth";
+import { isInternalPath } from "@tokevo/session/redirects";
 import { bootstrapLogin } from "@/lib/post-login";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { useRouter } from "@tanstack/react-router";
@@ -19,8 +19,8 @@ import {
   loginMethodsOf,
   type IdentityProvider,
   type LoginMethod,
-} from "@/services/auth-config-service";
-import { emailActionsAllowed, emailKnownOff, usePasswordEmail } from "@/lib/password-email-probe";
+} from "@tokevo/session/auth-config";
+import { emailActionsAllowed, emailKnownOff, usePasswordEmail } from "@tokevo/session/password-email-probe";
 import {
   MIN_PASSWORD_LENGTH,
   PasswordAuthError,
@@ -32,7 +32,7 @@ import {
   startEmailCode,
   verifyEmailCode,
   type PasswordSession,
-} from "@/services/password-auth-service";
+} from "@tokevo/session/password-auth";
 import { ArrowLeft, Building2, Loader2, Mail } from "lucide-react";
 
 type View = "signin" | "signup" | "forgot" | "sent" | "code" | "sso";

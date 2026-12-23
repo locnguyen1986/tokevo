@@ -6,7 +6,7 @@ import {
   createHttpAnalyticsSource,
 } from "@tokevo/analytics";
 
-import { ApiError, fetchJsonWithAuth, fetchWithAuth } from "@/lib/api-client";
+import { ApiError, fetchJsonWithAuth, fetchWithAuth } from "@tokevo/session/api-client";
 
 declare const TOKEVO_API_BASE_URL: string;
 

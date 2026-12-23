@@ -1,4 +1,4 @@
-import { fetchJsonWithAuth, fetchJsonWithAuthShared, fetchWithAuth } from "@/lib/api-client";
+import { fetchJsonWithAuth, fetchJsonWithAuthShared, fetchWithAuth } from "@tokevo/session/api-client";
 
 declare const TOKEVO_API_BASE_URL: string;
 

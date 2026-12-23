@@ -1,4 +1,4 @@
-import { fetchJsonWithAuth } from "@/lib/api-client";
+import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 import { INPUT_UNIT, OUTPUT_UNIT, samePrice, type FoundModel, type PriceLine } from "@/components/setup/setup-model";
 
 // Adds a model provider with its prices from the customer app's setup page.

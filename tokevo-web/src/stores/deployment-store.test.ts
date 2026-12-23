@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const getAuthConfig = vi.fn();
-vi.mock("@/services/auth-config-service", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/services/auth-config-service")>()),
+vi.mock("@tokevo/session/auth-config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tokevo/session/auth-config")>()),
   getAuthConfig: () => getAuthConfig(),
 }));
 
-import { billingKnownDisabled, useDeploymentStore } from "./deployment-store";
+import { billingKnownDisabled, useDeploymentStore } from "@tokevo/session/deployment-store";
 import { BillingUnavailableError, billingService } from "@/services/billing-service";
 
 describe("deployment store: billing_enabled", () => {

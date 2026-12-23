@@ -14,7 +14,7 @@ import {
   PlatformPermissions,
   useOrgPermission,
 } from "@/stores/platform-rbac-store";
-import { useBillingAvailability, useBillingProbeFailed, useDeploymentStore } from "@/stores/deployment-store";
+import { useBillingAvailability, useBillingProbeFailed, useDeploymentStore } from "@tokevo/session/deployment-store";
 
 /**
  * The deployment decides first: on a deployment without the billing service

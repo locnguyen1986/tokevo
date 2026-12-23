@@ -42,7 +42,7 @@ import {
   type UpstreamHeaderRow,
 } from "./upstream-headers";
 import { endpointsText, parseEndpointsInput, providerAddressUpdate } from "./provider-endpoints";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@tokevo/session/api-client";
 import {
   EXA_MODES,
   MAX_FETCH_CHARACTERS_RANGE,

@@ -11,7 +11,8 @@ const usd = (input: number, output: number) => ({ lines: [
 async function fixture(page: Page, person: Person, models: string[] = []) {
   const state = { models, requests: [] as object[], sent: [] as { path: string; body: Record<string, unknown> }[], price: null as object | null, active: false };
   await page.addInitScript((welcome) => {
-    localStorage.setItem('auth-storage', JSON.stringify({ state: { user: { id: '7', name: 'Sam', email: 'sam@acme-labs.invalid', pro: false }, isAuthenticated: true, accessToken: 'synthetic-test-session', refreshToken: null, showOrganizationWelcome: welcome }, version: 0 }));
+    localStorage.setItem('auth-storage', JSON.stringify({ state: { user: { id: '7', name: 'Sam', email: 'sam@acme-labs.invalid', pro: false }, isAuthenticated: true, accessToken: 'synthetic-test-session', refreshToken: null }, version: 0 }));
+    if (welcome) localStorage.setItem('organization-welcome', JSON.stringify({ state: { pendingFor: '7' }, version: 0 }));
   }, person === 'newcomer');
   const org = person === 'newcomer' ? { id: 7, name: 'Personal', is_personal: true, role: 'owner' } : { id: 5, name: 'Acme', is_personal: false, role: person === 'member' ? 'member' : 'owner' };
   await page.route('**/*', async (route) => {

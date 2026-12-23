@@ -1,7 +1,7 @@
 import { redirect } from "@tanstack/react-router";
 import { resolveActiveOrganization, useOrganizationStore } from "@/stores/organization-store";
 import { orgPermissionOf, PlatformPermissions, usePlatformRbacStore } from "@/stores/platform-rbac-store";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@tokevo/session/api-client";
 import { useAuth } from "@/stores/auth-store";
 import { URL_PARAM } from "@/constants";
 

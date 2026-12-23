@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 const request = vi.fn();
-vi.mock("@/lib/api-client", () => ({ fetchJsonWithAuth: (...args: unknown[]) => request(...args) }));
+vi.mock("@tokevo/session/api-client", () => ({ fetchJsonWithAuth: (...args: unknown[]) => request(...args) }));
 import { organizationActiveService, type OrgInvite } from "./admin-service";
 import { invitationDelivery, invitationStatus } from "@/components/admin/people-model";
 declare const TOKEVO_API_BASE_URL: string;

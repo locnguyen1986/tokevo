@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { fetchAuth } = vi.hoisted(() => ({ fetchAuth: vi.fn() }));
-vi.mock("@/lib/api-client", () => ({
+vi.mock("@tokevo/session/api-client", () => ({
   fetchJsonWithAuth: vi.fn(),
   fetchWithAuth: (...args: unknown[]) => fetchAuth(...args),
 }));

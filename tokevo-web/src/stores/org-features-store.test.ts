@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const fetchJsonWithAuth = vi.fn();
-vi.mock("@/lib/api-client", () => ({ fetchJsonWithAuth: (url: string) => fetchJsonWithAuth(url) }));
+vi.mock("@tokevo/session/api-client", () => ({ fetchJsonWithAuth: (url: string) => fetchJsonWithAuth(url) }));
 
 import { useOrgFeaturesStore } from "./org-features-store";
 

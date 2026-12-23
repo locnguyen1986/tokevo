@@ -1,6 +1,6 @@
-import { fetchJsonWithAuth } from "@/lib/api-client";
+import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 import { notifyAdminWriteOccurred } from "@/stores/admin-store";
-import { billingKnownDisabled } from "@/stores/deployment-store";
+import { billingKnownDisabled } from "@tokevo/session/deployment-store";
 
 // The admin console's client for billing's operator surface, relayed by core
 // under /v1/admin/billing/ops. Core holds the ops token; the console never

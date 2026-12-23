@@ -1,4 +1,4 @@
-import { fetchJsonWithAuth } from "@/lib/api-client";
+import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 
 // Guardrails, platform side: the platform-wide enforcement lever and each
 // organization's content-free summary (counts, the default policy's name and

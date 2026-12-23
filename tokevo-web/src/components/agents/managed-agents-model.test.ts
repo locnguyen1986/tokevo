@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@tokevo/session/api-client";
 import type { ManagedAgent } from "@/services/agent-service";
 import type { OrgTeam } from "@/services/admin-service";
 import type { ToolRow } from "@tokevo/analytics";

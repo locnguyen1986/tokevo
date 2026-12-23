@@ -1,16 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const getAuthConfig = vi.fn();
-vi.mock("@/services/auth-config-service", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/services/auth-config-service")>()),
+vi.mock("@tokevo/session/auth-config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tokevo/session/auth-config")>()),
   getAuthConfig: () => getAuthConfig(),
 }));
 const fetchJsonWithAuth = vi.fn();
-vi.mock("@/lib/api-client", () => ({ fetchJsonWithAuth: (...args: unknown[]) => fetchJsonWithAuth(...args) }));
+vi.mock("@tokevo/session/api-client", () => ({ fetchJsonWithAuth: (...args: unknown[]) => fetchJsonWithAuth(...args) }));
 vi.mock("@/stores/admin-store", () => ({ notifyAdminWriteOccurred: vi.fn() }));
 
-import { billingKnownDisabled, useDeploymentStore } from "./deployment-store";
-import { billingEnabledOf } from "@/services/auth-config-service";
+import { billingKnownDisabled, useDeploymentStore } from "@tokevo/session/deployment-store";
+import { billingEnabledOf } from "@tokevo/session/auth-config";
 import { BillingUnavailableError, billingAdminService } from "@/services/billing-admin-service";
 
 describe("billing_enabled", () => {

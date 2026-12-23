@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Button, Label } from "@tokevo/ui";
 import { CodeBlock } from "@/components/common/code-block";
-import { fetchJsonWithAuth } from "@/lib/api-client";
+import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 import { apiOrigin, apiUrl } from "@/lib/api-origin";
 
 type Model = { id: string; model_display_name?: string };

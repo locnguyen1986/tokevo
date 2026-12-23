@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isAllowedExternalRedirect, isInternalPath } from "./external-redirect";
+import { isInternalPath } from "@tokevo/session/redirects";
+import { isAllowedExternalRedirect } from "./external-redirect";
 
 describe("isAllowedExternalRedirect", () => {
   it("accepts loopback HTTP URLs with an explicit port", () => {
