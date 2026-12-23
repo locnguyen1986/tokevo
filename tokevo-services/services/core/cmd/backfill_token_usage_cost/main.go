@@ -1,6 +1,6 @@
 // Package main is an offline backfill tool that recomputes
 // estimated_cost_usd for proxy-source token_usage rows using the current
-// (cache-aware) CostCalculator. OTLP-sourced rows are left alone because
+// (cache-aware) estimate. OTLP-sourced rows are left alone because
 // their cost is the upstream provider's billed amount, which the
 // in-process calculator can't reconstruct. Settled rows are left alone too:
 // they record what a customer was charged, and the database refuses to change
@@ -88,9 +88,8 @@ func main() {
 	// Price from the same catalog data_initializer.go registers at boot. The
 	// 5-minute DBSource cache is irrelevant for a one-shot tool but harmless.
 	src := pricing.NewDBSource(sqlProviderModelLookup{db: db, schema: *schema}, 0)
-	calc := tokenusage.NewCostCalculatorWith(pricing.AsPriceLookup(src))
 	log.Printf("pricing: provider_models.pricing (schema %s)", *schema)
-	stats := runBackfill(ctx, db, *schema, *batchSize, sinceTime, *dryRun, calc)
+	stats := runBackfill(ctx, db, *schema, *batchSize, sinceTime, *dryRun, src)
 
 	mode := "applied"
 	if *dryRun {
@@ -154,7 +153,7 @@ func runBackfill(
 	batchSize int,
 	since time.Time,
 	dryRun bool,
-	calc *tokenusage.CostCalculator,
+	prices tokenusage.PriceLookup,
 ) backfillStats {
 	stats := backfillStats{}
 
@@ -207,7 +206,9 @@ func runBackfill(
 			}
 			stats.scanned++
 			lastID = id
-			newCost := calc.Calculate(model, promptTokens, completionTokens, cacheCreate, cacheRead)
+			newCost := tokenusage.EstimateCost(prices, []string{model}, tokenusage.Tokens{
+				Prompt: promptTokens, Completion: completionTokens, CacheCreation: cacheCreate, CacheRead: cacheRead,
+			})
 			if newCost.Equal(oldCost) {
 				stats.unchanged++
 				continue

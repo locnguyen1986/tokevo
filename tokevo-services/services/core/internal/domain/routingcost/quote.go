@@ -10,9 +10,10 @@ import (
 
 	"github.com/shopspring/decimal"
 	"tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/price"
 )
 
-type Units map[model.PriceUnit]int64
+type Units = price.Units
 
 type Quote struct {
 	Amount       decimal.Decimal   `json:"amount_usd"`
@@ -28,59 +29,34 @@ func Calculate(pricing model.Pricing, units Units) Quote {
 	raw, _ := json.Marshal(pricing)
 	hash := sha256.Sum256(raw)
 	q := Quote{Currency: "USD", Version: hex.EncodeToString(hash[:]), Completeness: "complete", Missing: []model.PriceUnit{}}
-	rates := map[model.PriceUnit]model.MicroUSD{}
+	seen := map[model.PriceUnit]bool{}
 	invalid := false
 	for _, line := range pricing.Lines {
-		switch line.Unit {
-		case model.Per1KPromptTokens, model.Per1KCompletionTokens, model.Per1KCacheReadTokens, model.Per1KCacheCreationTokens,
-			model.Per1KCacheCreation1hTokens,
-			model.Per1KAudioInputTokens, model.Per1KAudioOutputTokens, model.Per1KAudioCacheReadTokens,
-			model.Per1KImageInputTokens, model.Per1KImageCacheReadTokens, model.Per1KAudioInputSeconds,
-			model.PerRequest, model.PerImage, model.PerWebSearch, model.PerInternalReasoning:
-		default:
-			invalid = true
-			continue
-		}
-		if (line.Currency != "" && !strings.EqualFold(line.Currency, "USD")) || line.Amount < 0 {
-			invalid = true
-			continue
-		}
-		if _, exists := rates[line.Unit]; exists {
+		foreign := line.Currency != "" && !strings.EqualFold(line.Currency, "USD")
+		if model.PriceLineRefusal(line) != "" || foreign || seen[line.Unit] {
 			invalid = true
 		}
-		rates[line.Unit] = line.Amount
+		seen[line.Unit] = true
 	}
 	for unit, count := range units {
 		if count < 0 {
 			invalid = true
+		}
+		if count <= 0 {
 			continue
 		}
-		if count == 0 {
-			continue
-		}
-		rate, exists := rates[unit]
+		rate, exists := price.Line(pricing.Lines, unit)
 		if !exists {
 			q.Missing = append(q.Missing, unit)
 			continue
 		}
-		amount := decimal.NewFromInt(int64(rate)).Mul(decimal.NewFromInt(count)).Shift(-6)
-		switch unit {
-		case model.Per1KPromptTokens, model.Per1KCompletionTokens, model.Per1KCacheReadTokens, model.Per1KCacheCreationTokens,
-			model.Per1KCacheCreation1hTokens,
-			model.Per1KAudioInputTokens, model.Per1KAudioOutputTokens, model.Per1KAudioCacheReadTokens,
-			model.Per1KImageInputTokens, model.Per1KImageCacheReadTokens, model.Per1KAudioInputSeconds:
-			amount = amount.Shift(-3)
-		case model.PerRequest, model.PerImage, model.PerWebSearch, model.PerInternalReasoning:
-		default:
-			invalid = true
-		}
-		q.Amount = q.Amount.Add(amount)
+		q.Amount = q.Amount.Add(price.Cost(unit, rate, count))
 	}
 	sort.Slice(q.Missing, func(i, j int) bool { return q.Missing[i] < q.Missing[j] })
 	if len(q.Missing) > 0 {
 		q.Completeness = "partial"
 	}
-	if len(rates) == 0 || invalid {
+	if len(pricing.Lines) == 0 || invalid {
 		q.Completeness = "unknown"
 	}
 	return q

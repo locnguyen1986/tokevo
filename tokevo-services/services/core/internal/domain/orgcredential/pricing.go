@@ -8,6 +8,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	domainmodel "tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/price"
 )
 
 // Internal prices use the catalog's own representation — integer micro-USD per
@@ -36,27 +37,8 @@ var priceUnits = []domainmodel.PriceUnit{
 
 var thousand = decimal.NewFromInt(1000)
 
-func lineAmount(p domainmodel.Pricing, unit domainmodel.PriceUnit) (domainmodel.MicroUSD, bool) {
-	for _, l := range p.Lines {
-		if l.Unit == unit {
-			return l.Amount, true
-		}
-	}
-	return 0, false
-}
-
 func perM(micro domainmodel.MicroUSD) string {
 	return decimal.NewFromInt(int64(micro)).Div(thousand).String()
-}
-
-// chargedAmount is the rate a token class is charged at: its own line, or the
-// input rate for a cache class without one (billingceiling.RateLines).
-func chargedAmount(p domainmodel.Pricing, unit domainmodel.PriceUnit) (domainmodel.MicroUSD, bool) {
-	a, ok := lineAmount(p, unit)
-	if !ok && (unit == domainmodel.Per1KCacheCreationTokens || unit == domainmodel.Per1KCacheReadTokens) {
-		a, _ = lineAmount(p, domainmodel.Per1KPromptTokens)
-	}
-	return a, ok
 }
 
 // PriceOf projects catalog lines onto the per-million API shape, each at the
@@ -70,7 +52,7 @@ func PriceOf(p *domainmodel.Pricing) *Price {
 	found := false
 	vals := make([]string, len(priceUnits))
 	for i, u := range priceUnits {
-		a, ok := chargedAmount(*p, u)
+		a, ok := price.Rate(p.Lines, u)
 		found = found || ok
 		vals[i] = perM(a)
 	}

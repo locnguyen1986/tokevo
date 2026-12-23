@@ -9,6 +9,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	domainmodel "tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/tokenusage"
 )
 
 type stubLookup struct {
@@ -75,8 +76,8 @@ func TestDBSource_MissIsUnpriced(t *testing.T) {
 	if ok {
 		t.Fatal("a model with no catalog row must be unpriced")
 	}
-	if basis != "fallback_estimate" || !got.PromptPrice.Equal(FallbackRate.PromptPrice) {
-		t.Errorf("miss = %+v (%s); want FallbackRate with basis fallback_estimate", got, basis)
+	if basis != "fallback_estimate" || !got.PromptPrice.Equal(tokenusage.FallbackPrice.PromptPrice) {
+		t.Errorf("miss = %+v (%s); want tokenusage.FallbackPrice with basis fallback_estimate", got, basis)
 	}
 }
 
@@ -171,8 +172,8 @@ func TestDBSource_InactiveRowsAreSkipped(t *testing.T) {
 	src := NewDBSource(stub, time.Minute)
 
 	got, _ := src.Lookup("x")
-	// Inactive row ignored, so the model is unpriced: FallbackRate.
-	if !got.PromptPrice.Equal(FallbackRate.PromptPrice) {
+	// Inactive row ignored, so the model is unpriced: tokenusage.FallbackPrice.
+	if !got.PromptPrice.Equal(tokenusage.FallbackPrice.PromptPrice) {
 		t.Errorf("expected fallback rate, got %s", got.PromptPrice)
 	}
 }

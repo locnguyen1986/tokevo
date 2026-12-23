@@ -7,6 +7,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	domainmodel "tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/price"
 )
 
 // ── Rating OBSERVED usage (ADR-0002 AT-27's rated_actual) ───────────────────
@@ -142,8 +143,7 @@ func RateFromSnapshot(snapshot []byte, obs Observed) (decimal.Decimal, error) {
 // a caller that holds a price rather than an admitted attempt: the catalog's
 // price preview re-rates past usage at a current and a proposed price.
 func RateLines(priceLines []domainmodel.PriceLine, obs Observed) (decimal.Decimal, error) {
-	lines, problem := collapse(priceLines)
-	if problem != "" {
+	if _, problem := collapse(priceLines); problem != "" {
 		return decimal.Zero, fmt.Errorf("billingceiling: %s", problem)
 	}
 
@@ -154,76 +154,44 @@ func RateLines(priceLines []domainmodel.PriceLine, obs Observed) (decimal.Decima
 				"cannot be rated", obs.CacheWrite1hTokens, obs.CacheWriteTokens)
 	}
 
+	// Each class at its own rate (price.Rate). A count nothing prices costs
+	// nothing, as a price without that line charges nothing for it; the voice
+	// classes are refused instead, because no catalog means to give them away.
+	// The ceiling prices the input side at the dearest rate present, so a
+	// fallback rate cannot settle above it.
 	total := decimal.Zero
-	// EACH TOKEN CLASS AT ITS OWN RATE, and a cache class without a line at the
-	// rate of what it would have been without the cache: a one-hour write at the
-	// ordinary cache-write rate, and any cache write or read at the prompt rate.
-	// Zero would make most of a long conversation free on a price that carries
-	// only a prompt and a completion line. A line that is present and zero is a
-	// decision, and it is kept. The ceiling prices the prompt side at the dearest
-	// input rate present, so no fallback here can settle above it.
-	//
-	// A price with only a cache line still rates uncached prompt tokens at zero,
-	// because there is no rate to fall back to.
-	for _, f := range []struct {
-		tokens int64
-		units  []domainmodel.PriceUnit
+	for _, c := range []struct {
+		unit    domainmodel.PriceUnit
+		count   int64
+		refused string
 	}{
-		{obs.PromptTokens, []domainmodel.PriceUnit{domainmodel.Per1KPromptTokens}},
-		{obs.CompletionTokens, []domainmodel.PriceUnit{domainmodel.Per1KCompletionTokens}},
-		{obs.CacheReadTokens, []domainmodel.PriceUnit{domainmodel.Per1KCacheReadTokens, domainmodel.Per1KPromptTokens}},
-		{obs.CacheWriteTokens - obs.CacheWrite1hTokens, []domainmodel.PriceUnit{domainmodel.Per1KCacheCreationTokens, domainmodel.Per1KPromptTokens}},
-		{obs.CacheWrite1hTokens, []domainmodel.PriceUnit{domainmodel.Per1KCacheCreation1hTokens, domainmodel.Per1KCacheCreationTokens, domainmodel.Per1KPromptTokens}},
+		{domainmodel.Per1KPromptTokens, obs.PromptTokens, ""},
+		{domainmodel.Per1KCompletionTokens, obs.CompletionTokens, ""},
+		{domainmodel.Per1KCacheReadTokens, obs.CacheReadTokens, ""},
+		{domainmodel.Per1KCacheCreationTokens, obs.CacheWriteTokens - obs.CacheWrite1hTokens, ""},
+		{domainmodel.Per1KCacheCreation1hTokens, obs.CacheWrite1hTokens, ""},
+		{domainmodel.Per1KAudioInputTokens, obs.AudioInputTokens, "audio input"},
+		{domainmodel.Per1KAudioCacheReadTokens, obs.AudioCacheReadTokens, "cached audio"},
+		{domainmodel.Per1KAudioOutputTokens, obs.AudioOutputTokens, "audio output"},
+		{domainmodel.Per1KImageInputTokens, obs.ImageInputTokens, "image input"},
+		{domainmodel.Per1KImageCacheReadTokens, obs.ImageCacheReadTokens, "cached image"},
+		{domainmodel.Per1KAudioInputSeconds, obs.AudioInputSeconds, ""},
+		{domainmodel.PerRequest, obs.Requests, ""},
+		{domainmodel.PerImage, obs.Images, ""},
+		{domainmodel.PerWebSearch, obs.WebSearches, ""},
+		{domainmodel.PerInternalReasoning, obs.ReasoningUnits, ""},
 	} {
-		if rate, ok := firstRate(lines, f.units); ok {
-			total = total.Add(perThousand(rate, f.tokens))
-		}
-	}
-	// THE VOICE CLASSES, and an absent cached or image line falls back to the
-	// matching uncached input rate rather than to zero, for the same reason the
-	// 1h cache write does: the ceiling priced the input side at the dearest
-	// rate present, so the fallback cannot push a settlement past its ceiling,
-	// while zero would make that class free on any catalog that omits it.
-	for _, f := range []struct {
-		tokens   int64
-		units    []domainmodel.PriceUnit
-		fallback string
-	}{
-		{obs.AudioInputTokens, []domainmodel.PriceUnit{domainmodel.Per1KAudioInputTokens}, "audio input"},
-		{obs.AudioCacheReadTokens, []domainmodel.PriceUnit{domainmodel.Per1KAudioCacheReadTokens, domainmodel.Per1KAudioInputTokens}, "cached audio"},
-		{obs.AudioOutputTokens, []domainmodel.PriceUnit{domainmodel.Per1KAudioOutputTokens}, "audio output"},
-		{obs.ImageInputTokens, []domainmodel.PriceUnit{domainmodel.Per1KImageInputTokens, domainmodel.Per1KPromptTokens}, "image input"},
-		{obs.ImageCacheReadTokens, []domainmodel.PriceUnit{domainmodel.Per1KImageCacheReadTokens, domainmodel.Per1KImageInputTokens, domainmodel.Per1KPromptTokens}, "cached image"},
-	} {
-		if f.tokens <= 0 {
+		if c.count <= 0 {
 			continue
 		}
-		rate, ok := firstRate(lines, f.units)
-		if !ok {
+		rate, ok := price.Rate(priceLines, c.unit)
+		if !ok && c.refused != "" {
 			return decimal.Zero, fmt.Errorf(
 				"billingceiling: the observed usage reports %d %s tokens and the pricing snapshot "+
 					"carries no line that prices them; settling them at zero would make them free",
-				f.tokens, f.fallback)
+				c.count, c.refused)
 		}
-		total = total.Add(perThousand(rate, f.tokens))
-	}
-	if obs.AudioInputSeconds > 0 {
-		if rate, ok := lines[domainmodel.Per1KAudioInputSeconds]; ok {
-			total = total.Add(perThousand(rate, obs.AudioInputSeconds))
-		}
-	}
-	for _, f := range []struct {
-		unit  domainmodel.PriceUnit
-		count int64
-	}{
-		{domainmodel.PerRequest, obs.Requests},
-		{domainmodel.PerImage, obs.Images},
-		{domainmodel.PerWebSearch, obs.WebSearches},
-		{domainmodel.PerInternalReasoning, obs.ReasoningUnits},
-	} {
-		if rate, ok := lines[f.unit]; ok {
-			total = total.Add(perUnit(rate, f.count))
-		}
+		total = total.Add(price.Cost(c.unit, rate, c.count))
 	}
 
 	// ROUNDED THE SAME WAY A CEILING IS, and the direction matters differently
@@ -235,16 +203,6 @@ func RateLines(priceLines []domainmodel.PriceLine, obs Observed) (decimal.Decima
 	// pinning matters as much: a value carrying more than 12 digits would be
 	// refused by the settlement's own conversion.
 	return atCanonicalScale(total), nil
-}
-
-// firstRate is the rate of the first unit the price has a line for.
-func firstRate(lines map[domainmodel.PriceUnit]decimal.Decimal, units []domainmodel.PriceUnit) (decimal.Decimal, bool) {
-	for _, u := range units {
-		if rate, ok := lines[u]; ok {
-			return rate, true
-		}
-	}
-	return decimal.Zero, false
 }
 
 // linesFromDTO turns the snapshot's canonical lines back into price lines.

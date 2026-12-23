@@ -17,6 +17,7 @@ import (
 	"tokevo/core/internal/domain/billingsettle"
 	"tokevo/core/internal/domain/inferencemetrics"
 	domainmodel "tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/price"
 	"tokevo/core/internal/domain/pricesource"
 	"tokevo/core/internal/domain/routingcost"
 	"tokevo/core/internal/domain/usagelimits"
@@ -405,36 +406,23 @@ func (tk *ticket) event(u settledUsage) usagetracking.UsageEvent {
 	return e
 }
 
-// rateLines prices reported usage at the provider model's lines.
+// rateLines prices reported usage at the provider model's lines, with the
+// fallbacks the charge itself uses.
 func rateLines(pm *domainmodel.ProviderModel, u settledUsage) (decimal.Decimal, bool) {
 	if pm == nil || len(pm.Pricing.Lines) == 0 {
 		return decimal.Zero, false
 	}
-	units := routingcost.Units{
-		domainmodel.Per1KPromptTokens:      u.turn.TextInput,
-		domainmodel.Per1KCacheReadTokens:   u.turn.TextCached,
-		domainmodel.Per1KCompletionTokens:  u.turn.TextOutput,
-		domainmodel.Per1KAudioInputTokens:  u.turn.AudioInput,
-		domainmodel.Per1KAudioOutputTokens: u.turn.AudioOutput,
-		domainmodel.Per1KImageInputTokens:  u.turn.ImageInput,
-		domainmodel.Per1KAudioInputSeconds: u.seconds,
-	}
-	// The cached classes fall back to their uncached rate, as rating does.
-	addOr := func(primary, fallback domainmodel.PriceUnit, n int64) {
-		if n <= 0 {
-			return
-		}
-		for _, l := range pm.Pricing.Lines {
-			if l.Unit == primary {
-				units[primary] += n
-				return
-			}
-		}
-		units[fallback] += n
-	}
-	addOr(domainmodel.Per1KAudioCacheReadTokens, domainmodel.Per1KAudioInputTokens, u.turn.AudioCached)
-	addOr(domainmodel.Per1KImageCacheReadTokens, domainmodel.Per1KImageInputTokens, u.turn.ImageCached)
-	q := routingcost.Calculate(pm.Pricing, units)
+	q := routingcost.Calculate(price.Charged(pm.Pricing), price.Units{
+		domainmodel.Per1KPromptTokens:         u.turn.TextInput,
+		domainmodel.Per1KCacheReadTokens:      u.turn.TextCached,
+		domainmodel.Per1KCompletionTokens:     u.turn.TextOutput,
+		domainmodel.Per1KAudioInputTokens:     u.turn.AudioInput,
+		domainmodel.Per1KAudioCacheReadTokens: u.turn.AudioCached,
+		domainmodel.Per1KAudioOutputTokens:    u.turn.AudioOutput,
+		domainmodel.Per1KImageInputTokens:     u.turn.ImageInput,
+		domainmodel.Per1KImageCacheReadTokens: u.turn.ImageCached,
+		domainmodel.Per1KAudioInputSeconds:    u.seconds,
+	})
 	if q.Completeness == "unknown" {
 		return decimal.Zero, false
 	}

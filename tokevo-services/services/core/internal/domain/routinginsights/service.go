@@ -504,7 +504,7 @@ func (s *Service) classifierCost(rows []ClassifierRow) *decimal.Decimal {
 		if !ok {
 			return nil
 		}
-		total = total.Add(tokenusage.CalculateWithPrice(rate, int(r.InputTokens), 0, 0, 0))
+		total = total.Add(rate.Cost(tokenusage.Tokens{Prompt: int(r.InputTokens)}))
 	}
 	return &total
 }

@@ -25,18 +25,18 @@ func TestCacheCreationSplit(t *testing.T) {
 	}
 }
 
-// TestCalculateWithPriceTTL: a price without a 1h rate costs 1h writes like 5m
+// TestCostSplitsOneHourWrites: a price without a 1h rate costs 1h writes like 5m
 // writes; a price with one uses it for the 1h part only.
-func TestCalculateWithPriceTTL(t *testing.T) {
+func TestCostSplitsOneHourWrites(t *testing.T) {
 	price := cachedPrice() // 5m write $3.75/M
-	flatCost := CalculateWithPrice(price, 10, 5, 1_000_000, 0)
-	if got := CalculateWithPriceTTL(price, 10, 5, 1_000_000, 400_000, 0); !got.Equal(flatCost) {
+	flatCost := price.Cost(Tokens{Prompt: 10, Completion: 5, CacheCreation: 1_000_000})
+	if got := price.Cost(Tokens{Prompt: 10, Completion: 5, CacheCreation: 1_000_000, CacheCreation1h: 400_000}); !got.Equal(flatCost) {
 		t.Fatalf("without a 1h rate: %s, want %s", got, flatCost)
 	}
 
 	oneHour := decimal.RequireFromString("0.000006")
 	price.CacheCreation1hPrice = &oneHour
-	got := CalculateWithPriceTTL(price, 0, 0, 1_000_000, 400_000, 0)
+	got := price.Cost(Tokens{CacheCreation: 1_000_000, CacheCreation1h: 400_000})
 	// 600k x $3.75/M + 400k x $6/M = 2.25 + 2.40
 	want := decimal.RequireFromString("4.65")
 	if !got.Round(9).Equal(want) {
