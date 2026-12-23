@@ -29,6 +29,14 @@ Disabled or deleted accounts cannot rotate. Clients must serialize refreshes
 for one session and retain the successful replacement; a consumed token cannot
 be retried. Losing the successful response requires sign-in again.
 
+The customer app keeps one session for all its tabs. One tab at a time refreshes
+it, held by a browser lock (Web Locks, or a short lease in local storage where
+those are missing), and the other tabs take over the new pair. A refresh result
+is used only if the session it started from is still the current one, so a late
+answer never signs anyone in or out of another session. The app signs out only
+when the refresh endpoint answers 400, 401 or 403. When it is offline, or the
+endpoint answers 429 or 5xx, the session stays and the app tries again.
+
 ## Refresh cookies and browser origins
 
 Auth's self-issued sessions (preview, refresh and emailed-code verification) use

@@ -8,7 +8,6 @@ import {
   exchangeGoogleCode,
   linkGoogleAccount,
   GoogleLinkError,
-  isAllowedExternalRedirect,
 } from "@/lib/oauth";
 import { bootstrapLogin, SSOLoginRefused } from "@/lib/post-login";
 import {
@@ -29,31 +28,9 @@ function OAuthCallbackPage() {
   const processingRef = useRef(false);
 
   const finish = useCallback(async (tokens: OAuthTokenResponse, redirectUrl?: string) => {
-    let bootstrapDestination = redirectUrl;
-    try {
-      bootstrapDestination = localStorage.getItem("auth-redirect") || bootstrapDestination;
-    } catch { /* ignore */ }
-    await bootstrapLogin(tokens.access_token, { returnTo: bootstrapDestination });
+    await bootstrapLogin(tokens.access_token, { returnTo: redirectUrl });
     loginWithOAuth(tokens);
-
-    if (redirectUrl && isAllowedExternalRedirect(redirectUrl)) {
-      const target = new URL(redirectUrl);
-      target.searchParams.set("token", btoa(`Bearer ${tokens.access_token}`));
-      window.location.href = target.toString();
-      return;
-    }
-
-    let finalRedirect = "/";
-    try {
-      const savedRedirect = localStorage.getItem("auth-redirect");
-      if (savedRedirect && savedRedirect.startsWith("/")) {
-        finalRedirect = savedRedirect;
-        localStorage.removeItem("auth-redirect");
-      } else if (redirectUrl && redirectUrl.startsWith("/")) {
-        finalRedirect = redirectUrl;
-      }
-    } catch { /* ignore */ }
-    await navigate({ to: finalRedirect });
+    await navigate({ to: redirectUrl ?? "/" });
   }, [loginWithOAuth, navigate]);
 
   useEffect(() => {

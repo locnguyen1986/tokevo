@@ -2,7 +2,8 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/stores/auth-store";
 import { URL_PARAM, URL_PARAM_VALUE, ROUTE } from "@/constants";
-import { buildIdpAuthUrl, isAllowedExternalRedirect } from "@/lib/oauth";
+import { buildIdpAuthUrl } from "@/lib/oauth";
+import { isInternalPath } from "@/lib/external-redirect";
 import { getAuthConfig, loginMethodsOf, type LoginMethod } from "@/services/auth-config-service";
 import { soleIdentityProvider } from "@/hooks/use-login-methods";
 import { LoginForm } from "@/components/form/login";
@@ -14,7 +15,6 @@ export const Route = createFileRoute("/login")({
 function LoginRoute() {
   const navigate = useNavigate();
   const isAuthenticated = useAuth((state) => state.isAuthenticated);
-  const accessToken = useAuth((state) => state.accessToken);
   // Prevents double OAuth redirect in React Strict Mode (effect fires twice in dev)
   const hasInitiatedOAuthRef = useRef(false);
   // null = not resolved yet. The IdP redirect below must not fire until this
@@ -87,27 +87,9 @@ function LoginRoute() {
       return;
     }
 
-    // Handle external redirect (e.g., http://localhost:19999)
-    if (redirectUrl && isAllowedExternalRedirect(redirectUrl)) {
-      if (!accessToken) {
-        return;
-      }
-      const bearerToken = `Bearer ${accessToken}`;
-      const encodedToken = btoa(bearerToken);
-      const target = new URL(redirectUrl);
-      target.searchParams.set("token", encodedToken);
-      window.location.href = target.toString();
-      return;
-    }
-
-    // Handle internal redirect (e.g., /dashboard)
-    if (redirectUrl && redirectUrl.startsWith("/")) {
-      navigate({ to: redirectUrl });
-      return;
-    }
-
-    navigate({ to: "/" });
-  }, [accessToken, isAuthenticated, navigate, loginType, redirectUrl, authMode, methods]);
+    // Only a path of this application: the session never leaves this origin.
+    navigate({ to: isInternalPath(redirectUrl) ? redirectUrl : "/" });
+  }, [isAuthenticated, navigate, loginType, redirectUrl, authMode, methods]);
 
   if (isAuthenticated || authMode === "preview_local") return null;
 
