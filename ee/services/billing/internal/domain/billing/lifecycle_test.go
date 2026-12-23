@@ -109,23 +109,6 @@ func TestDrainLifecycleDoesNotSwallowAHandlerError(t *testing.T) {
 	}
 }
 
-// TestNoopSourceProducesNothing pins the stub's contract. It is the source wired
-// until A0 Q5 lands, and its whole job is to produce nothing while being visible.
-func TestNoopSourceProducesNothing(t *testing.T) {
-	src := NoopLifecycleSource{}
-	if src.Name() == "" {
-		t.Fatal("the stub must name itself so an operator can tell it from a quiet outbox")
-	}
-	n, err := DrainLifecycle(context.Background(), src,
-		StoreLifecycleHandler{Store: &stubStore{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n != 0 {
-		t.Fatalf("the stub delivered %d events", n)
-	}
-}
-
 type fakeSource struct{ events []LifecycleEvent }
 
 func (fakeSource) Name() string { return "fake" }

@@ -2,8 +2,7 @@ package ledger
 
 // External refunds, and the dispute queries the ops surface reads (B4a).
 //
-// Split out of disputes.go to keep both files inside the 800-line rule. The seam
-// is the ECONOMIC EVENT rather than a line count: a chargeback is money the
+// The seam with disputes.go is the ECONOMIC EVENT: a chargeback is money the
 // provider took while we argue about it, and a refund is money we agreed to give
 // back. They share the reversal shape (txn.applyReversal) and almost nothing
 // else — their own keys, their own aggregate on the deposit, and only one of them
@@ -25,15 +24,9 @@ import (
 // InternalRefundExists reports whether one of OUR refund orders already accounts
 // for a provider refund object.
 //
-// B4a has no refund flow of its own, so the only place this can be answered from
-// is the ledger: a `refund_debit` effect whose payload names the provider refund
-// id. The query is written now, against a table that exists, so B4b's saga has an
-// obligation it can satisfy — and so that the obligation is visible in code
-// rather than living in a comment.
-//
-// If B4b does NOT write `provider_refund_id` into that payload, its own refunds
-// will look external to this path and be reversed a second time. That is the
-// reason this is a query and not a `return false`.
+// The answer is in the ledger: a refund order's `refund_debit` effect names the
+// provider refund id in its payload. An effect written without that id would look
+// external here and be reversed a second time.
 func (s *Store) InternalRefundExists(ctx context.Context, providerRefundID string) (bool, error) {
 	if strings.TrimSpace(providerRefundID) == "" {
 		return false, billing.ErrInvalidRequest("a provider refund id is required")
@@ -49,7 +42,6 @@ SELECT EXISTS (
 	return exists, nil
 }
 
-// SettleDispute is the dispute settlement command. See billing.DisputeStore.
 // ApplyExternalRefund reverses one provider refund object we did not issue.
 //
 // Same reversal SHAPE as a dispute — revoke the reversed deposit's own lots
@@ -317,11 +309,9 @@ func (s *Store) ApplyExternalRefund(ctx context.Context, cmd billing.ExternalRef
 		// genuine platform loss if it was lost. Nothing is decided while both answers
 		// are still possible.
 		//
-		// Only the refund side needs this. A DISPUTE truncated by a refund is
-		// correctly booking loss (a refund is a decision, never given back), and two
-		// disputes cannot hold one charge at once: Stripe opens a second only after
-		// the first is resolved, by which time the exposure it releases is already
-		// back.
+		// A DISPUTE truncated by a refund correctly books loss, because a refund is a
+		// decision and is never given back. A dispute truncated by another open
+		// dispute waits for the same reason as this refund; see SettleDispute.
 		if refunded > dep.ReversibleExposure {
 			held, herr := t.exposureHeldByOpenDisputes(ctx, dep.DepositID, "")
 			if herr != nil {

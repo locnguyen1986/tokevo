@@ -457,7 +457,7 @@ UPDATE refund_orders SET
   provider_refund_id     = coalesce(provider_refund_id, $2),
   provider_refund_status = $3,
   -- The MAPPED state beside the raw word (MP-7). NULL when the adapter mapped
-  -- nothing, which every reader treats as in flight; the 000019 trigger fills
+  -- nothing, which every reader treats as in flight; the table's trigger fills
   -- it for a Stripe row written by a binary that maps nothing.
   refund_state           = nullif($5,''),
   last_attempt_at        = $4
@@ -627,14 +627,6 @@ func (t *txn) refundReservationHeld(ctx context.Context, depositID string) (bill
 	return o, true, nil
 }
 
-// refundOrderClaiming returns the order that owns a provider refund object, if
-// any.
-//
-// It is the DEFINITIVE form of B4a's `InternalRefundExists`, and it is available
-// earlier: the id is bound as soon as the provider answers, while the ledger effect
-// appears only once the refund has settled. Both are kept — the effect payload
-// because B4a's query reads it and that contract stands, this column because it
-// closes the window between the provider's answer and the settlement.
 // stripeRefundState maps Stripe's four refund words onto the domain state for a
 // row that predates the `refund_state` column. Anything else is the empty state
 // (in flight). It is the store's copy of the schema backfill rule, not a second
@@ -653,6 +645,12 @@ func stripeRefundState(raw string) billing.RefundState {
 	return ""
 }
 
+// refundOrderClaiming returns the order that owns a provider refund object, if
+// any.
+//
+// It answers earlier than `InternalRefundExists`: the id is bound as soon as the
+// provider answers, while the ledger effect appears only once the refund has
+// settled. This closes the window between the two.
 func (t *txn) refundOrderClaiming(ctx context.Context, providerRefundID string) (billing.RefundOrder, bool, error) {
 	if strings.TrimSpace(providerRefundID) == "" {
 		return billing.RefundOrder{}, false, nil

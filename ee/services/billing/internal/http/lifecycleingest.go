@@ -16,28 +16,14 @@ import (
 
 // The org-lifecycle INGEST route (A0 BS-16).
 //
-// WHY THIS FILE EXISTS, AND WHY IT IS NOT NEW BEHAVIOUR. The consumer was
-// complete before this: `billing.StoreLifecycleHandler` validates the subject id
-// at the boundary (BS-2), refuses a self-merge (LG-28b) and delegates to
-// `Store.ApplyLifecycleEvent`, which applies BS-11's transition table and
-// BS-16's idempotency key. What was missing was a SOURCE — the service wired
-// `NoopLifecycleSource`, whose own comment says "swapping the stub for the real
-// outbox reader is the only change this needs when Q5 lands".
+// Core emits into `billing_lifecycle_outbox` and POSTs each fact here
+// (core/internal/infra/billing/lifecycle_sender.go);
+// `billing.StoreLifecycleHandler` validates and applies it.
 //
-// Q5 has landed, and core has been emitting into `billing_lifecycle_outbox` and
-// POSTing to `/internal/v1/subjects/lifecycle` since C0
-// (core/internal/infra/billing/lifecycle_sender.go). Billing did not serve that
-// path, so every fact core produced 404'd and stayed in the backlog forever —
-// which means NO org ever got a billing subject or a wallet through the
-// intended path. The producer and the consumer were built to the same contract
-// and never connected.
-//
-// A PUSH ROUTE RATHER THAN A PULL READER. The `LifecycleSource` interface was
-// written for a reader that polls core's table, which would need billing to hold
-// a connection to core's schema — a cross-service database read the
-// microservices split forbids (R12). Core already has the outbox, the dispatcher,
-// the backoff, the ordering and the lag SLO; the honest shape is for billing to
-// answer the POST that machinery already makes.
+// A PUSH ROUTE RATHER THAN A PULL READER: polling core's table would need billing
+// to hold a connection to core's schema, a cross-service database read the
+// service split forbids. Core already has the outbox, the dispatcher, the backoff,
+// the ordering and the lag SLO.
 //
 // THE STATUS CODES ARE THE RETRY CONTRACT. Core's dispatcher treats 2xx as
 // delivered and anything else as "leave it in the backlog", and it has NO

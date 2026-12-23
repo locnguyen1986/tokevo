@@ -146,6 +146,7 @@ func stampDisputeProvider(d *billing.Dispute, provider string) error {
 	return nil
 }
 
+// SettleDispute is the dispute settlement command. See billing.DisputeStore.
 func (s *Store) SettleDispute(ctx context.Context, cmd billing.SettleDisputeCommand) (billing.SettleDisputeResult, error) {
 	if cmd.Facts.DisputeID == "" {
 		return billing.SettleDisputeResult{}, billing.ErrInvalidRequest("a dispute settlement must name its dispute")

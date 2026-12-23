@@ -1,10 +1,7 @@
 package billing
 
 import (
-	"net/http"
 	"time"
-
-	"tokevo/contract/billingcontract"
 )
 
 // The freeze, and the several things that can hold it at once (plan §4.7, §5
@@ -261,43 +258,4 @@ type FreezeResult struct {
 	// tell them apart cannot log the second one, and an unlogged suppression is a
 	// customer trading against a live chargeback with no record of who allowed it.
 	Suppressed bool
-}
-
-// ErrFreezeStillHeld is the refusal a release gets when the named hold is not
-// the last one and the caller asked for the freeze to be gone.
-//
-// It is not used by the ordinary dispute path — which releases its own hold and
-// is content to leave the wallet frozen for somebody else's — but by an operator
-// asking "clear this freeze" and being told what is still holding it.
-func ErrFreezeStillHeld(subjectID string, remaining int) *ProtocolError {
-	return &ProtocolError{
-		Code: CodeFreezeHoldHeld, Status: http.StatusConflict,
-		Message: "the wallet for " + subjectID + " is still held by " + itoa(remaining) +
-			" other freeze hold(s); release them or use an audited override",
-		Rule: "B4a-freeze-holds", Alert: billingcontract.AlertNone,
-	}
-}
-
-// itoa is a local, allocation-free integer formatter. The domain package
-// deliberately imports nothing beyond the standard library and the projection.
-func itoa(v int) string {
-	if v == 0 {
-		return "0"
-	}
-	neg := v < 0
-	if neg {
-		v = -v
-	}
-	var buf [12]byte
-	i := len(buf)
-	for v > 0 {
-		i--
-		buf[i] = byte('0' + v%10)
-		v /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
 }
