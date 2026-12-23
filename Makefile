@@ -24,9 +24,7 @@ ONBOARD_LITE := python3 scripts/onboard/onboard.py --lite
 # Progress goes to stderr, so `make -s start ARGS="--preset demo --json"` prints
 # only onboarding's JSON document. Every step is safe to repeat.
 start: ## Set up, start and onboard Tokevo Lite in one step (ARGS="--preset openai ..."; default: demo)
-	@[ -e .env ] || ADMIN_EMAIL="$(or $(ADMIN_EMAIL),admin@tokevo.local)" bash scripts/setup.sh >&2
-	@docker compose up -d --build >&2
-	@$(ONBOARD_LITE) $(or $(ARGS),--preset demo --yes)
+	@ADMIN_EMAIL="$(ADMIN_EMAIL)" bash scripts/start.sh $(ARGS)
 
 onboard: ## Register a provider, price its models, create an API key and prove one request
 	@$(ONBOARD_LITE) $(ARGS)

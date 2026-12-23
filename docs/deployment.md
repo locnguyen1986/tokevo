@@ -23,7 +23,8 @@ make onboard                             # provider, prices, API key and one pro
 ```
 
 `make start` runs all three, by default with a demo provider that returns fixed text; do not use that
-default for a real deployment. `make doctor` diagnoses the result. `make setup` never overwrites an
+default for a real deployment. A step that fails names the reason and the next step, and with `--json`
+prints them as `error` and `hint`. `make doctor` diagnoses the result. `make setup` never overwrites an
 existing `.env`. To manage the values yourself, set the variables listed at the top of
 [`compose.yml`](../compose.yml) instead.
 

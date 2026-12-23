@@ -2,14 +2,18 @@
 
 Run: python3 -m unittest discover -s scripts/onboard/tests -p 'test_*.py'
 """
+import contextlib
 import io
 import json
 import os
+import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fakegateway import FakeGateway  # noqa: E402
@@ -402,6 +406,63 @@ class OnboardFlowTest(unittest.TestCase):
         with self.assertRaises(onboard.OnboardError) as cm, Quiet():
             ob.run_onboarding()
         self.assertIn("--provider-name", cm.exception.hint)
+
+
+class FailureTest(unittest.TestCase):
+    """Every failure names its reason and the next step, on stderr and as JSON."""
+
+    def run_main(self, error, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(onboard.Onboarder, "run_onboarding", side_effect=error), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = onboard.main(["--lite", "--preset", "demo", *argv])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_json_failure_is_also_readable_in_the_log(self):
+        code, out, err = self.run_main(onboard.OnboardError("the price is wrong", "fix the price"), "--json")
+        self.assertEqual((code, json.loads(out)), (1, {"ok": False, "error": "the price is wrong", "hint": "fix the price"}))
+        self.assertIn("the price is wrong", err)
+        self.assertIn("fix the price", err)
+
+    def test_unexpected_failure_has_a_reason_and_a_next_step(self):
+        code, out, _ = self.run_main(KeyError("offering_id"), "--json")
+        answer = json.loads(out)
+        self.assertEqual(code, 1)
+        self.assertIn("KeyError: 'offering_id'", answer["error"])
+        self.assertEqual(answer["hint"], "run: make doctor")
+
+
+class StartTest(unittest.TestCase):
+    """scripts/start.sh with a stand-in docker."""
+
+    def start(self, docker):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        (tmp / "scripts").mkdir()
+        shutil.copy(onboard.REPO / "scripts/start.sh", tmp / "scripts")
+        (tmp / ".env").write_text("")
+        fake = tmp / "docker"
+        fake.write_text("#!/bin/sh\n" + docker)
+        fake.chmod(0o755)
+        r = subprocess.run(["bash", str(tmp / "scripts/start.sh"), "--preset", "demo", "--json"], capture_output=True, text=True,
+                           env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"})
+        self.assertEqual(r.returncode, 1)
+        answer = json.loads(r.stdout)
+        self.assertFalse(answer["ok"])
+        self.assertIn(answer["error"], r.stderr)
+        self.assertIn(answer["hint"], r.stderr)
+        return answer
+
+    def test_docker_not_running(self):
+        self.assertIn("not running", self.start('[ "$1" = info ] && exit 1; exit 0')["error"])
+
+    def test_port_in_use(self):
+        answer = self.start('[ "$2" = up ] && { echo "Bind for 127.0.0.1:8080 failed: port is already allocated" >&2; exit 1; }; exit 0')
+        self.assertIn("TOKEVO_LITE_WEB_HOST_PORT", answer["hint"])
+
+    def test_build_failure_quotes_docker(self):
+        answer = self.start('[ "$2" = up ] && { echo "failed to solve: pnpm exited with 1" >&2; exit 17; }; exit 0')
+        self.assertIn("failed to solve: pnpm exited with 1", answer["error"])
 
 
 class ComposePathTest(unittest.TestCase):
