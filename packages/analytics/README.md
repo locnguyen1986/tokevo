@@ -14,15 +14,26 @@ builds one from a base path and the app's authenticated `fetchJson`.
 - `tokevo-web` mounts the caller, team and organization levels
   (`/v1/usage/me/analytics`, `/v1/usage/teams/:teamId/analytics`,
   `/v1/admin/active-org/usage/analytics` or the member view).
-- `tokevo-admin` mounts the platform level (`/v1/admin/analytics`), which is
-  the only cross-organization surface — the Platform → Organization wall keeps
-  it out of the customer app.
+- `tokevo-admin` mounts the platform level (`/v1/admin/analytics`), the
+  only cross-organization surface. The Platform → Organization wall keeps it out
+  of the customer app.
 
 Styling uses design-system tokens only (`var(--chart-N)`, semantic Tailwind
 colors); nothing here hardcodes a hex value, and charts run with entrance
 animation off so the page paints its final state at once.
 
-## Tool insights
+## Commands
+
+```bash
+pnpm --filter @tokevo/analytics typecheck
+pnpm --filter @tokevo/analytics lint
+pnpm --filter @tokevo/analytics test
+```
+
+The Insights views (client sessions, not billing evidence) are in `src/insights`; their data model is in the
+[Insights reference](../../tokevo-services/docs/reference/insights-data-model.md).
+
+## Tools tab
 
 The shared workspace's Tools tab calls the current surface's `/tools` endpoint.
 It uses the same organization/team/member/key filters and cache namespace as the

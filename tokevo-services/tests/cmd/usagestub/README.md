@@ -8,13 +8,8 @@ database, or stores request bodies. Bind it to loopback for local runs:
 go run ./cmd/usagestub -addr 127.0.0.1:9876
 ```
 
-The isolated dev Compose service may retain its container-facing invocation:
-
-```sh
-go run ./cmd/usagestub -addr :9876
-```
-
-Do not point this command at a deployed or public endpoint. The performance
+Run it from `tokevo-services/tests`. The Compose `demo` profile runs it as `usagestub:9876`.
+Do not expose it on a public address. The performance
 manifest accepts only literal loopback `http://` endpoints and the Python tools
 reject inherited credential/provider/proxy settings.
 
@@ -49,13 +44,12 @@ measurements, billing prices or customer records.
 - `POST /v1/images/generations` and `/v1/images/edits`: bounded JSON and
   multipart edit requests with synthetic base64 output and exact usage.
 - The Images streaming form and Responses persistence endpoints are deliberately
-  not part of this minimal slice and fail explicitly rather than emulating a
+  not implemented and fail explicitly rather than emulating a
   different protocol.
 
 Request bodies are bounded to 2 MiB. Streams observe request cancellation and
 write failures. Messages cache fields and Responses reasoning fields are native
 wire details; zero is explicit and is never rewritten as missing.
 
-The coordinator owns serial validation. The command's regression and native
-unit tests are in this directory; do not use this stub for real inference or
+The unit tests are in this directory. Do not use this stub for real inference or
 provider/financial calls.

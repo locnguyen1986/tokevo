@@ -1,11 +1,10 @@
-# Tokevo HTTP API Reference
+# HTTP API reference
 
-The live HTTP surface of the Tokevo router, by service and by family.
-
-Tokevo is an AI API router. Everything below is one of: LLM inference in some
-API dialect, the provider/model catalog that backs it, the identity + RBAC that
-gates it, the metering that bills it, or the media state that hangs off it.
-Project management, agent orchestration and chat-bot routes are out of scope.
+The routes of the gateway, core and auth services: who may call them and where each feature is documented.
+Request and response shapes are in the generated OpenAPI files,
+[`services/core/swagger`](../../services/core/swagger/swagger.json) and
+[`services/auth/swagger`](../../services/auth/swagger/swagger.json), and in the page linked from each
+section. The auth file covers only part of auth's routes.
 
 ## How routes are registered
 
@@ -50,10 +49,10 @@ auth routes; the tables below were read off those switches.
 admits it. RBAC has no other scope and no `user` scope.
 
 Do not confuse this with the **usage-limit** hierarchy, which is a separate
-model — `platform → organization → user`, with the literal string
+model over platform, organization, team, user and agent, with the literal string
 `organization`. See [usage-metering.md](./usage-metering.md).
 
-**FROZEN** marks `RoutePolicy.Frozen: true` — the §3 stable public API. Path,
+**FROZEN** marks `RoutePolicy.Frozen: true` — the stable public API. Path,
 method, request/response shape, accepted `Authorization` shapes and SSE event
 names are immutable. `services/core/internal/bootstrap/httpserver/routes/v1/frozen_api_pin_test.go`
 pins the method+path matrix and fails CI on drift.
@@ -70,7 +69,7 @@ Public listener, default `:8080` (`HTTP_PORT`), metrics `:9092`
 | Method | Path | Auth | Notes |
 |---|---|---|---|
 | GET | `/healthz` | none | Always 200; liveness is never gated on a peer |
-| GET | `/readyz` | none | 503 unless core's `/healthz` answers (`serviceruntime.PeerReady`) |
+| GET | `/readyz` | none | 503 unless core and auth both answer `/readyz` |
 | GET | `/healthcheck` | none | Legacy always-200 alias |
 | GET | `/.well-known/tokevo-authz-jwks.json` | none | Public keys for the gateway delegation JWT; core fetches this via `TOKEVO_DELEGATION_JWKS_URL` |
 
@@ -104,8 +103,13 @@ method.
 
 | Method | Match | Kind |
 |---|---|---|
-| any | `/swagger` | prefix |
-| any | `/api/swagger` | prefix |
+| any | `/swagger`, `/api/swagger` | prefix |
+| POST | `/v1/auth/oidc/token` (sign-in code exchange; the code and PKCE verifier are the proof) | exact |
+| GET | `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/v1/mcp` | exact |
+| POST | `/auth/mcp/register`, `/api/auth/mcp/register` | exact |
+| POST | `/v1/integrations/github/webhook` (HMAC, checked in core) | exact |
+| POST | `/v1/billing/webhooks/stripe`, `/v1/billing/webhooks/airwallex` (signature, checked in billing) | exact |
+| GET | `/v1/billing/checkout/` | prefix |
 | GET | `/v1/auth-config` | exact |
 | GET | `/v1/status` | exact |
 | GET | `/v1/version` | exact |
@@ -127,6 +131,11 @@ target.
 | PUT | `/v1/me/active-organization` | auth |
 | POST | `/v1/me/bootstrap` | core |
 | GET | `/v1/me/org-provider-models` | core |
+| GET | `/v1/me/mcp-activity` | core |
+| any | `/v1/me/captures` (management-class, active organization) | core |
+| any | `/v1/invites/` (no organization scope: the caller is not a member yet) | core |
+| any | `/v1/usage/me`, `/v1/usage/limits/`, `/v1/usage/teams/`, `/v1/usage/active-org` | core |
+| GET | `/v1/agent-pool/launch-auth` | core |
 
 ### Permission-gated
 
@@ -144,7 +153,22 @@ target.
 | `/v1/admin/active-org/model-prices` | `org.models.manage`, management-class | org (static) |
 | `/v1/admin/active-org/byok/usage` (GET, exact) | `org.billing.view`, management-class | org (static) |
 | `/v1/admin/active-org/byok/budget-usage` (GET, exact) | `org.usage_limits.manage`, management-class | org (static) |
+| `/v1/admin/active-org/members`, `/teams`, `/teams/*`, `/team-kinds` (GET) | `org.members.view` | org (static) |
+| `/v1/admin/active-org/members/` (POST: disable, enable) | `org.admin`, management-class | org (static) |
+| `/v1/admin/active-org/usage-limits/webhook` | `org.usage_limits.manage`, management-class | org (static) |
+| `/v1/admin/active-org/usage-report*` | `org.admin`, management-class | org (static) |
+| `/v1/admin/active-org/capture-*`, `/captures*` | `org.admin`, management-class | org (static) |
+| `/v1/admin/active-org/guardrail*` | `org.admin`, management-class | org (static) |
 | `/v1/admin/active-org` | `org.admin` | org (static) |
+| `/v1/outcomes`, `/v1/workload-runs*` (POST) | `org.outcomes.report` | org (static) |
+| `/v1/outcomes/{id}/verify` (POST) | `org.outcomes.verify`, management-class | org (static) |
+| `/v1/workload-experiments` (POST) | `org.outcomes.report`, management-class | org (static) |
+| `/v1/workload-experiments/*` (POST) | `org.outcomes.verify`, management-class | org (static) |
+| `/v1/integrations/github` | `org.admin`, management-class | org (static) |
+| `/v1/billing` (GET, HEAD) | `org.billing.view` | org (static) |
+| `/v1/billing` (other methods) | `org.billing.manage`, management-class | org (static) |
+| `/v1/admin/config`, `/status`, `/traffic-policy`, `/audio-settings`, `/sign-in-methods` | `admin.settings.manage` | platform (static) |
+| `/v1/admin/analytics` | `admin.workspace.manage` | platform (static) |
 | `/v1/admin/users` | `admin.users.manage` | platform (static) |
 | `/v1/admin/directory` | `admin.users.manage` | platform (static) |
 | `/v1/admin/audit` | `admin.users.manage` | platform (static) |
@@ -171,6 +195,7 @@ platform operators without tenant grants do not gain access to team internals.
 | GET | `/v1/models` |
 | GET | `/v1/generation` (exact) |
 | GET | `/v1/generations` (exact) |
+| GET | `/v1/outcomes`, `/v1/workload-runs/`, `/v1/workload-experiments` (management-class) |
 
 Core's repository layer isolates rows by the caller's active organization, so
 the gateway pins the org scope and forwards an authenticated request.
@@ -223,7 +248,7 @@ All `apikey-or-jwt`, scope `none`, `Frozen: true`. These accept both
 | POST | `/v1/messages` | Anthropic messages |
 | POST | `/v1/messages/count_tokens` | Anthropic token counting |
 | POST | `/v1/responses` | OpenAI responses |
-| GET | `/v1/responses` | Not served. A WebSocket upgrade (`Upgrade: websocket`) gets `426` with code `websocket_not_supported`, so Codex falls back to HTTPS at once; any other GET gets the same `404` as before |
+| GET | `/v1/responses` | Not served. A WebSocket upgrade (`Upgrade: websocket`) gets `426` with code `websocket_not_supported`, so Codex falls back to HTTPS at once; any other GET gets `404` |
 | GET | `/v1/responses/:response_id` | |
 | DELETE | `/v1/responses/:response_id` | |
 | POST | `/v1/responses/:response_id/cancel` | |
@@ -349,6 +374,11 @@ public URL. See [media.md](./media.md).
 | Method | Path | Auth |
 |---|---|---|
 | POST | `/v1/me/bootstrap` | auth-only |
+| GET | `/v1/me/org-provider-models` | auth-only ([byok.md](byok.md#api)) |
+| GET | `/v1/me/mcp-activity` | auth-only ([mcp-observability.md](mcp-observability.md)) |
+| GET | `/v1/me/captures/summary`, `/exports`, `/exports/preview`, `/exports/:exportId`, `/exports/:exportId/files/*fileName` | auth-only, own data ([data-capture.md](data-capture.md)) |
+| POST | `/v1/me/captures/exports` | auth-only, own data |
+| GET | `/v1/agent-pool/launch-auth` | auth-only |
 | GET | `/v1/me/org-features` | auth-only — registered only when the org-features handler is wired |
 | GET | `/v1/me/permissions` | auth-only |
 
@@ -363,6 +393,34 @@ Mounted at the `/v1` root, **not** under `/admin`: any authenticated user can
 create an org (landing as its owner) and list the orgs they belong to. Rate
 limited to 100.
 
+## `/v1/invites` — joining an organization
+
+`GET /v1/invites/:token` shows an invitation and `POST /v1/invites/:token/accept` joins. Both need a
+signed-in caller; the single-use token and the recipient's own address are the authorization.
+
+## `/v1/mcp` — the Insights MCP server
+
+See [insights-mcp.md](insights-mcp.md).
+
+## `/v1` — outcomes, runs and comparisons
+
+| Method | Path |
+|---|---|
+| POST, GET | `/v1/outcomes` ([value-outcomes.md](value-outcomes.md)) |
+| POST | `/v1/outcomes/:outcomeId/verify` |
+| POST | `/v1/workload-runs`, `/v1/workload-runs/:runId/end` |
+| GET | `/v1/workload-runs/:runId` |
+| POST | `/v1/workload-experiments`, `/v1/workload-experiments/:experimentId/promote` |
+| GET | `/v1/workload-experiments/:experimentId` |
+| GET, POST | `/v1/integrations/github` |
+| GET | `/v1/integrations/github/evidence` |
+
+All but the first row are described in [token-economics.md](token-economics.md).
+
+## `/v1/billing` — the billing service
+
+Served by billing when the full version is deployed. See [the billing documentation](../../../ee/docs/billing.md).
+
 ## `/v1/usage` — caller-facing
 
 All `auth-only`.
@@ -371,35 +429,57 @@ All `auth-only`.
 |---|---|
 | GET | `/v1/usage/me` |
 | GET | `/v1/usage/me/daily` |
-| GET | `/v1/usage/me/activity` — v2: adds `estimated_cost_usd` per bucket and `granularity=5min\|hour\|day`, `model`, `provider`, `api_key_id` filters (`api_key_id=none` = unattributed) |
+| GET | `/v1/usage/me/activity` — per-bucket `estimated_cost_usd`; `granularity=5min\|hour\|day`, `model`, `provider`, `api_key_id` filters (`api_key_id=none` = unattributed) |
 | GET | `/v1/usage/me/requests` — recent generations, cursor-paginated (`limit`, `cursor`, `model`, `provider`, `status=success\|error`, `api_key_id`, date range) |
 | GET | `/v1/usage/me/keys` — per-API-key aggregates (requests, tokens, cost, errors, last-used); the null key groups unattributed traffic |
 | GET | `/v1/usage/me/keys/:apiKeyId` — single-key drilldown: totals, daily series, recent generations; `none` = unattributed |
-| GET | `/v1/usage/limits/current` |
+| GET | `/v1/usage/me/teams` |
+| GET | `/v1/usage/limits/current`, `/v1/usage/limits/mine` |
 | GET | `/v1/usage/active-org` |
 | GET | `/v1/usage/active-org/trends/daily` |
 | GET | `/v1/usage/active-org/members` |
 
 The member-facing `/v1/usage/active-org`, `/v1/usage/active-org/trends/daily`, `/v1/usage/active-org/members` and `/v1/usage/active-org/analytics/*` answer only for an organization whose `member_usage_transparency` feature resolves on (`PATCH /v1/admin/organizations/:id/features`). It is **on by default**: an organization that wants these figures restricted to its administrators stores an explicit `false`, and then gets 403 on these routes while the customer app offers its members no Organization scope. Until September 2026 the same routes were open to every member of the platform default organization with no switch at all; the switch was added defaulted off, and it was deliberately flipped back on with the opt-out as the control.
 
-The analytics families under `/v1/usage/me/analytics/*`, `/v1/usage/teams/:teamId/analytics/*`, `/v1/usage/active-org/analytics/*` and the admin mount `/v1/admin/active-org/usage/analytics/*` additionally accept `agent_id` (`none` = unassigned) as a filter and `by=agent` as a breakdown / split dimension; both read the fact table and are bounded to 92-day windows. Request rows carry `agent_type`, `agent_id` and `agent_revision` as recorded at admission. See [analytics.md](../architecture/analytics.md#agent-attribution-september-2026).
+### The analytics family
+
+The same reads mount on five surfaces: `/v1/usage/me/analytics`, `/v1/usage/teams/:teamId/analytics`,
+`/v1/usage/active-org/analytics`, `/v1/admin/active-org/usage/analytics` and `/v1/admin/analytics` (platform).
+
+| `GET <surface>/…` | Notes |
+|---|---|
+| `summary`, `series`, `breakdown` | totals, grouped series, one dimension ([usage-metering.md](usage-metering.md)) |
+| `reliability`, `reliability/series` | errors and latency |
+| `value` | spend against outcomes ([value-outcomes.md](value-outcomes.md)) |
+| `tools`, `routing` | see below |
+| `export/focus` | exists in source, not a verified feature ([focus-export.md](focus-export.md)) |
+| `requests` | me and organization admin only |
+| `cost-to-serve` | organization admin and platform only |
+| `activity/summary`, `activity/heatmap` | Insights: organization admin and platform, when the feature is on |
+| `sessions`, `sessions/:sessionId[/timeline\|/summary]`, `activity/members`, `activity/series`, `activity/insights`, `activity/digest`, `POST activity/digest/regenerate` | Insights: organization admin only ([insights-data-model.md](insights-data-model.md)) |
+
+`tools` reports routed usage, adoption and supplemental client activity separately, over at most 92 days, with
+money as decimal strings.
+
+`routing` is the `tokevo/auto` report: tier and model mix, decision reasons, classifier health, savings against
+the strongest tier, kind of work by model, follow-up corrections by the previous route, and error, truncation and
+latency per tier and model. It covers at most 92 days with `granularity=hour|day`. The `requests` listings accept
+`routed=true`, `route_tier` and `route_reason`. See [models.md](models.md#auto-routing-tokevoauto).
+
+The analytics families under `/v1/usage/me/analytics/*`, `/v1/usage/teams/:teamId/analytics/*`, `/v1/usage/active-org/analytics/*` and the admin mount `/v1/admin/active-org/usage/analytics/*` additionally accept `agent_id` (`none` = unassigned) as a filter and `by=agent` as a breakdown / split dimension; both read the fact table and are bounded to 92-day windows. Request rows carry `agent_type`, `agent_id` and `agent_revision` as recorded at admission. See [analytics.md](../architecture/analytics.md#agent-attribution).
 
 Every analytics family that offers `by=tag` (the four above and the platform mount `/v1/admin/analytics/*`) also accepts `tag` (one `X-Tokevo-Tag` label, normalised like ingest; `none` = untagged) as a filter. It reads the fact table, is bounded to 92-day windows, and is refused by the value, sessions and digest reads. Request rows carry `tags`. See [tags.md](tags.md#analytics).
 
-The caller's own Insights reads are mounted next to the me family (September 2026, `MeInsightsSurface`): `GET /v1/usage/me/analytics/activity/summary`, `/activity/heatmap`, `/activity/digest`, `/sessions`, `/sessions/:sessionId`, `/sessions/:sessionId/timeline` and `/sessions/:sessionId/summary`. The scope is pinned server-side to the caller inside the gateway-asserted active organization; `user_id` and `team_id` filters are refused with 400, the organization's `insights` switch still answers 403 `insights_disabled`, and the digest is the caller's member digest. Members, series, advanced insights and regenerate stay on the organization-admin mount only.
+The caller's own Insights reads: `GET /v1/usage/me/analytics/activity/summary`, `/activity/heatmap`, `/activity/digest`, `/sessions`, `/sessions/:sessionId`, `/sessions/:sessionId/timeline` and `/sessions/:sessionId/summary`. The scope is pinned server-side to the caller inside the gateway-asserted active organization; `user_id` and `team_id` filters are refused with 400, the organization's `insights` switch still answers 403 `insights_disabled`, and the digest is the caller's member digest. Members, series, advanced insights and regenerate stay on the organization-admin mount only.
 
-`GET /v1/generation?id=<request_id>` (auth-only, owner-scoped) returns one
-generation's request-grade detail — tokens, cost, latency, TTFT, status,
-error class, finish reason — the OpenRouter `/api/v1/generation` shape.
-
-## `/v1/generation` — the billing parity reads
+## `/v1/generation` — one generation
 
 All `auth-only`, org-scoped in the repository's WHERE clause.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/v1/generation?id=<execution_id>` | one generation; **404** (never 403) when it is not the caller's |
-| GET | `/v1/generations?client_request_id=<v>&limit=<n>` | the A0 EX-5 correlation search; always a list, `200 []` when empty |
+| GET | `/v1/generation?id=<execution_id>` | one generation's tokens, cost, latency, TTFT, status, error class and finish reason; **404** (never 403) when it is not the caller's |
+| GET | `/v1/generations?client_request_id=<v>&limit=<n>` | find generations by your own correlation id; always a list, `200 []` when empty |
 
 Full field reference and semantics:
 [billing-parity-surfaces.md](../../../ee/docs/billing-parity-surfaces.md).
@@ -429,7 +509,8 @@ email domain is listed in `INTERNAL_EMAIL` gets in. Scope: platform (static).
 
 Public 308 redirects (`Deprecation: true`, `Sunset: Tue, 01 Dec 2026 00:00:00
 GMT`, `Link: </v1/usage>; rel="successor-version"`), mounted before auth so any
-stale client learns the new path. Redirect targets keep the internal-email gate.
+stale client learns the new path. Redirect targets keep the internal-email gate. The sunset date has passed,
+but the redirects are still registered.
 
 | Method | Path | → |
 |---|---|---|
@@ -464,17 +545,6 @@ key, never URL IDs or client labels. Invalid auth returns 401; persistence failu
 returns retryable 503. See [client telemetry](client-telemetry.md) for bounds,
 partial success, replay identity and retention.
 
-Each existing analytics surface also exposes `GET <surface>/tools` with the same
-scope policy and a maximum 92-day window. It reports routed usage, adoption and
-supplemental activity separately; money is decimal strings.
-
-`GET <surface>/routing` is the `tokevo/auto` routing report — tier and model
-mix, decision reasons, classifier health, savings against the strongest tier, kind of work × model, follow-up corrections by the previous route,
-and error, truncation and latency per tier and model — on every analytics
-surface, same scope policy, 92-day windows, `granularity=hour|day`. The
-`/requests` listings accept `routed=true`, `route_tier` and `route_reason`. See
-[models.md](models.md#auto-routing-tokevoauto).
-
 ## `/v1/internal` — gateway → core only
 
 `RequireCoreAccessPurpose()` rejects anything whose gateway-minted JWT does not
@@ -488,6 +558,8 @@ carry `purpose=core-access`. The gateway matches the `/v1/internal/` prefix as
 | POST | `/v1/internal/sessions/rotate` |
 | POST | `/v1/internal/sessions/sweep` |
 | GET | `/v1/internal/domain-mappings/:domain` |
+| GET | `/v1/internal/runtime-config/:service` |
+| POST | `/v1/internal/environment-report` |
 
 Internal key minting sits on the public router because the handler terminates
 the Keycloak token itself:
@@ -543,6 +615,20 @@ the gateway permission from the table in the Gateway section, plus
 | PUT | `/v1/admin/models/router/platform` |
 | PUT / DELETE | `/v1/admin/models/router/organizations/:organizationId` |
 | POST | `/v1/admin/models/router/preview` |
+| GET | `/v1/admin/models/manage/discovery` |
+| POST | `/v1/admin/models/manage/discovery/:discoveredId/cost-decision`, `/ignore` |
+| GET / POST | `/v1/admin/models/manage/models` |
+| GET / PATCH | `/v1/admin/models/manage/models/:modelId` |
+| POST | `/v1/admin/models/manage/models/:modelId/lifecycle`, `/offerings` |
+| PUT | `/v1/admin/models/manage/models/:modelId/offering-order` |
+| GET / POST | `/v1/admin/models/manage/models/:modelId/prices` |
+| POST | `/v1/admin/models/manage/models/:modelId/prices/preview` |
+| PATCH | `/v1/admin/models/manage/offerings/:offeringId` |
+| PUT | `/v1/admin/models/manage/offerings/:offeringId/price` |
+| GET / POST | `/v1/admin/models/manage/offerings/:offeringId/costs` |
+| DELETE | `/v1/admin/models/manage/offerings/:offeringId/costs/manual`, `/sell-override` |
+
+The `manage` routes are the console's Models area; see [models.md](models.md).
 
 The `router` routes carry the typed permission in core as well as at the
 gateway (`AuthzPermission`, `admin.models.manage`, platform scope).
@@ -566,12 +652,10 @@ wildcard so the wildcard cannot swallow them.
 
 ### People directory
 
-`GET /v1/admin/users` is the directory list. It keeps the older contract —
-`limit`, `offset`, `search`, `ids`, and every field the previous DTO carried —
-and adds the columns the console shows: organization (with the personal-org
+`GET /v1/admin/users` is the directory list. It takes `limit`, `offset`, `search`,
+`ids` and `enabled`, and returns the columns the console shows: organization (with the personal-org
 marker), derived status, logins in the window, API-key counts, metered usage
-with a seven-day series, and the 24-hour failure rate. `enabled` is now
-honoured; it was previously accepted and ignored.
+with a seven-day series, and the 24-hour failure rate.
 
 Additional parameters: `activity` (`active_today`, `idle_14d`,
 `never_logged_in`, `never_requested`, `errors_24h`), `org_id`,
@@ -613,7 +697,7 @@ applied in SQL before pagination:
 
 | Method | Path | Answers |
 |---|---|---|
-| GET | `/v1/admin/users/:id` | Identity, memberships (core's own and auth's mirror, reported separately so a sync gap is visible), metered usage, daily series and breakdown. Previously `501`. |
+| GET | `/v1/admin/users/:id` | Identity, memberships (core's own and auth's mirror, reported separately so a sync gap is visible), metered usage, daily series and breakdown. |
 | GET | `/v1/admin/users/:id/api-keys` | Keys the person owns: identity and lifecycle instants, never a hash. Forwarded from auth. |
 | GET | `/v1/admin/users/:id/sessions` | Credential leases, in-flight CLI device logins, and core's durable login history. |
 | POST | `/v1/admin/users/:id/sessions/revoke` | Revokes every live lease. Audited; refuses self-targeting. API keys are unaffected — suspend the account for those. |
@@ -627,18 +711,7 @@ applied in SQL before pagination:
 Login history lives in core's `login_events`, appended by
 `POST /v1/me/bootstrap` and de-duplicated within a 30-minute window, so
 "logins" counts distinct returns rather than page loads. Origins are stored as
-a truncated SHA-256 digest, never as addresses. History begins when the
-migration ran; there is nothing to backfill from, because `users.last_login_at`
-keeps only the newest instant.
-
-## Singleton organization — REMOVED
-
-The `/v1/admin/organization/*` family (settings, backfill, members) is gone. It
-was platform-scoped yet read and wrote a single organization's internals, which
-the Platform → Organization wall retires. Every route had an org-scoped twin
-under [`/v1/admin/active-org/*`](#active-org-org-scope--no-requireadmin), which
-is now the only member/settings surface. A platform operator reaches an
-organization's internals by impersonating its owner (below).
+a truncated SHA-256 digest, never as addresses.
 
 ## Multi-org (platform, `admin.workspace.manage`)
 
@@ -661,6 +734,16 @@ or settings.
 | GET / PUT | `/v1/admin/organizations/:id/byok` |
 | DELETE | `/v1/admin/organizations/:id/byok/credentials/:credId` |
 | GET | `/v1/admin/byok/organizations` |
+| GET | `/v1/admin/organizations/:id/capture` |
+| PUT | `/v1/admin/organizations/:id/capture-settings` |
+| GET | `/v1/admin/organizations/:id/guardrails`, `/v1/admin/guardrails/organizations` |
+| GET / PUT | `/v1/admin/guardrails/platform` |
+| GET / PUT | `/v1/admin/organizations/:id/claude-pool` ([claude-pool-operations.md](claude-pool-operations.md)) |
+| GET | `/v1/admin/organizations/:id/claude-pool/summary` |
+| GET / POST | `/v1/admin/organizations/:id/claude-pool/credentials` |
+| POST | `/v1/admin/organizations/:id/claude-pool/credentials/:credentialId/pause`, `/resume`, `/revoke` |
+
+A platform operator reaches an organization's internals only by impersonating its owner (below).
 
 `POST /v1/admin/organizations` (create) **requires** `owner_email` — an
 organization with no owner cannot be administered by anyone once platform
@@ -675,8 +758,8 @@ the organization has no owner to become.
 
 ## Active org (org scope — no `RequireAdmin`)
 
-Gateway gate: `org.usage_limits.manage` for everything under
-`/v1/admin/active-org/usage*` except the Insights reads under `/v1/admin/active-org/usage/analytics/activity*` and `/sessions*`, which need `org.admin`; the gateway table's bring-your-own-key rows (`provider-credentials`, `byok-templates`, `model-prices`, `byok/*`; see [byok.md](./byok.md#api)); `org.admin` for the rest. Handlers re-check that
+Gateway gate: the rows in [the table above](#permission-gated). In short, `org.usage_limits.manage` for everything under
+`/v1/admin/active-org/usage*` except the Insights reads under `/v1/admin/active-org/usage/analytics/activity*` and `/sessions*` and the usage reports, which need `org.admin`; `org.members.view` to read members, teams and team kinds; the gateway table's bring-your-own-key rows (`provider-credentials`, `byok-templates`, `model-prices`, `byok/*`; see [byok.md](./byok.md#api)); `org.admin` for the rest. Handlers re-check that
 every touched policy targets the active org, one of its teams or members, or one
 of its agents (checked against auth's service-principal directory), and apply
 hierarchy clamping. Agent policies (`scope_kind: "agent"`) also accept
@@ -690,7 +773,12 @@ hierarchy clamping. Agent policies (`scope_kind: "agent"`) also accept
 | POST | `/v1/admin/active-org/usage-limits/windows/:windowId/reset` (optional body `{"note"}`; logged) |
 | POST | `/v1/admin/active-org/usage-limits/windows/:windowId/extend` (body `{"amount_usd", "note"?}`; 409 for a closed window or a rolling / non-USD budget) |
 | GET | `/v1/admin/active-org/usage-limits/policies/:policyId/adjustments` (extend/reset log, newest first) |
-| GET | `/v1/admin/active-org/usage-limits/effective` |
+| GET | `/v1/admin/active-org/usage-limits/policies/:policyId/breakdown`, `/events` |
+| GET | `/v1/admin/active-org/usage-limits/effective`, `/workspace` |
+| PUT | `/v1/admin/active-org/usage-limits/settings` |
+| GET / PUT | `/v1/admin/active-org/usage-limits/webhook` ([budget-webhooks.md](budget-webhooks.md)) |
+| GET / POST | `/v1/admin/active-org/usage-reports`, and `GET …/:reportId[/report.html\|/report.zip]` ([usage-reports.md](usage-reports.md)) |
+| GET / PUT | `/v1/admin/active-org/usage-report-settings` |
 | GET | `/v1/admin/active-org/usage` |
 | GET | `/v1/admin/active-org/usage/trends/daily` |
 | GET | `/v1/admin/active-org/usage/members` |
@@ -704,6 +792,19 @@ hierarchy clamping. Agent policies (`scope_kind: "agent"`) also accept
 | POST | `/v1/admin/active-org/domains/:domainId/verify` |
 | PATCH / DELETE | `/v1/admin/active-org/domains/:domainId` |
 | GET / PUT / DELETE | `/v1/admin/active-org/sso` ([enterprise SSO](enterprise-sso.md)) |
+| GET / POST | `/v1/admin/active-org/invites` |
+| DELETE | `/v1/admin/active-org/invites/:invite_id` |
+| POST | `/v1/admin/active-org/invites/:invite_id/deliver` |
+| PATCH | `/v1/admin/active-org/invites/:invite_id/teams` |
+| GET / POST | `/v1/admin/active-org/teams`, `/team-kinds` |
+| PATCH / DELETE | `/v1/admin/active-org/teams/:teamId`, `/team-kinds/:kindId` |
+| GET | `/v1/admin/active-org/teams/:teamId/members`, `/delete-impact` |
+| PUT / DELETE | `/v1/admin/active-org/teams/:teamId/members/:userId` |
+| POST | `/v1/admin/active-org/teams/:teamId/archive`, `/unarchive`, `/move`, `/transfer-ownership` |
+| * | `/v1/admin/active-org/guardrails*`, `/guardrail-settings*` ([guardrails.md](guardrails.md)) |
+| * | `/v1/admin/active-org/capture-settings`, `/capture-destination*`, `/captures*` ([data-capture.md](data-capture.md)) |
+| * | `/v1/admin/active-org/provider-credentials*`, `/byok*`, `/model-prices*` ([byok.md](byok.md#api)) |
+| GET | `/v1/admin/active-org/mcp-activity` ([mcp-observability.md](mcp-observability.md)) |
 
 Member writes (role change, remove, disable, enable) follow one rule in core
 (`authorizeMemberMutation`): the owner row is refused (400, transfer
@@ -749,7 +850,7 @@ auth then:
   organization and clears it as the member's active organization.
 
 Account-level sessions are **not** revoked: the person stays signed in and
-keeps working in their personal and other organizations (decision D3). An
+keeps working in their personal and other organizations. An
 owner whose membership is disabled no longer counts toward any owner floor.
 While the membership is disabled, no key of that member bound to that
 organization validates, whatever the key's own state, and the owner's
@@ -801,17 +902,19 @@ Thin forwarders onto the auth service, which owns `tokevo_auth.invite_requests`.
 
 | Method | Path |
 |---|---|
-| GET | `/v1/admin/config` |
+| GET | `/v1/admin/config`, `/v1/admin/config/environment` |
 | POST | `/v1/admin/config/reload-env` |
 | PATCH | `/v1/admin/config/:key` |
 | DELETE | `/v1/admin/config/:key/override` |
 | GET | `/v1/admin/status` |
 | GET / PUT | `/v1/admin/traffic-policy` |
 | DELETE | `/v1/admin/traffic-policy/override` |
+| GET / PUT | `/v1/admin/sign-in-methods` |
+| DELETE | `/v1/admin/sign-in-methods/override` |
 | GET / POST | `/v1/admin/domain-mappings` |
 | DELETE | `/v1/admin/domain-mappings/:id` |
 
-The `config`, `status` and `traffic-policy` routes carry the typed permission `admin.settings.manage` in core and at the gateway. `traffic-policy` edits `INFERENCE_TRAFFIC_POLICY` and `INFERENCE_COOLDOWN_MAX` as structured fields (limits, overrides, `enforce` switches), validated by the admission parser and applied online; its `DELETE …/override` resets both to the deployment value.
+The `config`, `status`, `traffic-policy` and `sign-in-methods` routes carry the typed permission `admin.settings.manage` in core and at the gateway. `traffic-policy` edits `INFERENCE_TRAFFIC_POLICY` and `INFERENCE_COOLDOWN_MAX` as structured fields (limits, overrides, `enforce` switches), validated by the admission parser and applied online; its `DELETE …/override` resets both to the deployment value.
 
 ## Usage limits — platform tier (platform)
 
@@ -829,6 +932,12 @@ The `config`, `status` and `traffic-policy` routes carry the typed permission `a
 | GET | `/v1/admin/archives` |
 | GET | `/v1/admin/archives/:request_id` |
 | GET | `/v1/admin/archives/:request_id/payload` |
+
+## Billing operations (platform, `admin.workspace.manage`)
+
+`GET /v1/admin/billing/settlements/:execution_id` and `POST …/repair` read and repair one settlement.
+`/v1/admin/billing/ops/*` covers wallets, deposits, refund orders, disputes, fee schedules, the webhook inbox and
+the report. See [the billing documentation](../../../ee/docs/billing.md).
 
 ## RBAC administration (org scope, `org.admin`)
 
@@ -906,6 +1015,24 @@ Auth validates membership before writing `active_organization_id`.
 | POST | `/api/auth/refresh-token` | Reads the `refresh_token` cookie or body; rotates and re-sets the cookie |
 | POST / GET | `/api/auth/logout` | |
 
+## Sign-in methods
+
+`GET /api/auth/signin-methods` says which are on.
+
+| Paths under `/api/auth` | Method |
+|---|---|
+| `/google/start`, `/google/token`, `/google/link` | Google |
+| `/email-code/start`, `/email-code/verify` | One-time code by email |
+| `/password/login`, `/register`, `/forgot`, `/reset`, `/verify-email`, `/verify-email/resend`, `/capabilities` | Password |
+| `/sso/discover` | Finds an organization's identity provider ([enterprise-sso.md](enterprise-sso.md)) |
+
+## Applications and MCP
+
+| Paths under `/api/auth` | Documented in |
+|---|---|
+| `/apps/eligibility`, `/apps/organization`, `/apps/directory-tokens`, `/apps/delegations`, `/directory/v1/members`, `/directory/v1/events` | [connected-applications.md](connected-applications.md) |
+| `/mcp/authorize`, `/token`, `/register`, `/config`, `/identity`, `/clients/*`, `/connections`, `/organization-settings`, `/service-tokens` | [insights-mcp.md](insights-mcp.md) |
+
 ## CLI login (browser approval)
 
 | Method | Path |
@@ -914,6 +1041,7 @@ Auth validates membership before writing `active_organization_id`.
 | GET | `/auth/cli/sessions/lookup` |
 | POST | `/auth/cli/sessions/approve` |
 | POST | `/auth/cli/sessions/token` |
+| POST | `/auth/cli/api-keys` (creates the CLI's API key) |
 
 ## API keys
 
@@ -974,16 +1102,14 @@ target. The `/auth/internal/` alias is also supported.
 | `inference` (default) | The LLM dialects — `/v1/chat/completions`, `/v1/messages`, `/v1/responses`, `/v1/images/*`, `/v1/audio/*`, `/v1/realtime*`, `/v1/systemone`, `/v1/web_search`, `/v1/web_fetch` |
 | `management` | Control plane only. The **gateway** refuses it on the inference routes with 403 + code `management_key_on_inference_route` |
 
-Omitting `kind` yields `inference`, which is also what every key minted before
-key classes existed carries. `/api/auth/identity` surfaces the resolved class
+Omitting `kind` yields `inference`. `/api/auth/identity` surfaces the resolved class
 as `key_class` (plus the canonical `api_key_id`) so the gateway can enforce
 class routing and mint the `tokevo.principal.api_key_id` delegation claim.
 
 An API-key caller whose identity carries **no** class is also refused on the
-inference routes, with code `api_key_class_unverified` — an upgraded auth
-always reports a class, so an absent one means version skew and is failed
-closed. Auth must therefore be deployed before the gateway, and no management
-key issued until the enforcing gateway is live; see
+inference routes, with code `api_key_class_unverified`: auth always reports a
+class, so a missing one means mismatched versions. Deploy auth before the
+gateway; see
 [url-pattern.md](../architecture/url-pattern.md).
 
 ### Reversible disable vs. revoke
@@ -991,6 +1117,7 @@ key issued until the enforcing gateway is live; see
 | | Column | Reversible | Effect |
 |---|---|---|---|
 | Disable | `disabled_at` | **Yes** — `/enable` clears it | Every credential path refuses the key exactly like revoked/expired; `last_used_at` is NOT updated by a refused attempt |
+| Revoke (`DELETE`) | `revoked_at` | No — terminal | Same refusal, but `/enable` returns **409**; only `DELETE ?permanent=true` remains |
 
 `last_used_at` means "used within the last `API_KEY_LAST_USED_INTERVAL`"
 (auth, default `5m`). An accepted key is stamped at most once per key per
@@ -998,17 +1125,15 @@ interval. The UPDATE only matches a row whose stamp is older than the interval,
 and each auth replica remembers in a bounded map which keys it stamped
 recently. `0` restores a write on every validation. A refused key is never
 stamped.
-| Revoke (`DELETE`) | `revoked_at` | No — terminal | Same refusal, but `/enable` returns **409**; only `DELETE ?permanent=true` remains |
 
 Disabling is idempotent and preserves the original `disabled_at` instant. Both
 endpoints are owner-scoped and return the updated key resource; `status`
 reports `active` / `disabled` / `expired` / `revoked`, with the terminal states
 taking precedence.
 
-### Organization binding (A2b)
+### Organization binding
 
-Every key minted since organization binding binds to exactly **one**
-billing subject, and the binding is **immutable** — enforced by a database
+Every new key binds to exactly **one** billing subject, and the binding is **immutable** — enforced by a database
 trigger, not by convention. Full rules:
 [billing-subject-contract.md](../../../ee/docs/billing-subject-contract.md) §3.
 
@@ -1041,12 +1166,10 @@ Every key resource carries:
 "never, by grandfather" (free models only). Collapsing them would either brick
 new keys or grant grandfathered ones an admission they should not have.
 
-**Legacy keys and the migration window.** Keys that predate organization binding keep
-working as free-models-only, and are **excluded from billing enrollment** —
+**Unbound keys.** Keys that predate organization binding are free-models-only and are **excluded from billing enrollment** —
 they never produce a credit authorization and are never counted in an
-enrollment or activation cohort (contract PB-3). The admission gate that
-enforces the free-models-only half lands in billing phase C1; until then such a
-key is marked but unrestricted. They surface `unbound: true`, and **changing any
+enrollment or activation cohort (contract PB-3). The credit gate applies that
+limit when billing is enforced. They surface `unbound: true`, and **changing any
 of their other properties is refused** with 409 `api_key_binding_required`
 until they are bound via `POST /api/auth/api-keys/{id}/bind`
 (`{"organization_id": N}`). Binding an already-bound key is 409
@@ -1058,7 +1181,7 @@ trap a user with a credential they can neither use nor turn off:
 
 | Operation | On an unbound key | Why |
 |---|---|---|
-| `POST .../{id}/bind` | allowed | the way out of the window |
+| `POST .../{id}/bind` | allowed | the way out |
 | `DELETE .../{id}` | allowed (after revoke) | never trap a credential |
 | revoke | allowed | terminal off switch |
 | `POST .../{id}/disable` | allowed | **reversible** off switch — turning a key off must never require attaching it to a payer |
@@ -1084,7 +1207,9 @@ into a 401, so a caller is never told to replace a key that is fine.
 
 The `/internal/org-provisioning-intents/*` endpoints are the seam **core**
 drives (list actionable intents, then transition each as its facts become
-durable). Core-side org creation is **not implemented** — see
+durable). Core's driver runs only with `ORG_PROVISIONING_ENABLED=true` on core and
+auth (default `false`); with it off, auth refuses the first key instead of creating
+one that would never work. See
 [billing-subject-contract.md](../../../ee/docs/billing-subject-contract.md) §2.3
 for the full handshake, the response-code table and the org-deletion ordering
 requirement.
@@ -1148,8 +1273,20 @@ for provider secrets; core never persists them.
 | POST | `/api/auth/internal/organizations/{id}/members` |
 | DELETE | `/api/auth/internal/organizations/{id}/members/{userId}` |
 
-Core calls these from its organization flows via the auth-sync outbox, so org
+Core calls these, and the team routes under `/api/auth/internal/teams/{id}`
+(`owner`, `members`, `members/{userId}`), through the auth-sync outbox, so org
 tenancy and the RBAC grants it implies are written exactly once, here.
+
+## Other internal routes (service-token gated)
+
+| Path under `/api/auth/internal` | Use |
+|---|---|
+| `/users/directory`, `/users/directory/platform-roles`, `/users/directory/platform-role-names` | The People page |
+| `/users/{id}/api-keys`, `/sessions`, `/sessions/revoke`, `/organizations` | One person's keys, sessions and memberships |
+| `/org-invites*` | Organization invitations |
+| `/sso-connections/{orgId}[/domains/{domain}]` | [Enterprise SSO](enterprise-sso.md) |
+| `/idp-sync/status`, `/idp-sync/run` | Identity provider sync |
+| `/environment-report` | Settings reported for the console |
 
 ## Scope purge (service-token gated)
 
@@ -1212,19 +1349,6 @@ Plus, under `/api/auth/internal/principals/`:
 | PUT / PATCH / DELETE | `/api/auth/rbac/roles/{id}` |
 | GET / POST | `/api/auth/rbac/assignments` |
 | DELETE | `/api/auth/rbac/assignments/{publicId}` |
-
----
-
-# Dead surfaces
-
-Registered code paths that can no longer work. Do not build on them; they are
-awaiting removal.
-
-## Vestigial values
-
-- The `AuthzWebhookHMAC`, `AuthzSlackSignature`, `AuthzWebhookToken` and
-  `AuthzQueryToken` values in `contract.AuthorizationKind` — no route
-  registers them.
 
 ---
 

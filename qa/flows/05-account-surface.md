@@ -22,7 +22,7 @@ signed-in person has it. Billing has its own permission gate.
 | --- | --- | --- |
 | Profile | `/account` | "Profile" |
 | Preferences | `/account/preferences` | any heading |
-| Budgets & limits | `/settings/usage` | "Budgets & limits" |
+| Budgets & limits | `/settings/usage` | "Your budgets" |
 
 **Expected results:**
 - The URL stays on the page.

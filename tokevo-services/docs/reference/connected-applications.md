@@ -12,7 +12,6 @@ Code:
 - [AppAccessService](../../services/auth/internal/application/app_access_service.go)
 - [HTTP handlers](../../services/auth/internal/http/app_access_handlers.go)
 - [store](../../services/auth/internal/repository/postgres/app_access.go)
-- auth migration `000046_application_access`
 
 ## Registering an application
 
@@ -160,16 +159,15 @@ It names `acting_for`, `delegation_id` and `application_id`. The gateway checks 
 - `403 delegation_scope`: the delegation shares no scope with the token.
 - `400 actor_conflict`: both actor headers were sent.
 
-**Intentional tightening and migration.** Application-bound tokens no longer fall back to organization-wide authority when actor headers are omitted. Update those callers to send `X-Tokevo-Act-For` and obtain the member's consent before deploying; email-only app callers must migrate too. Disabling the application revokes these tokens permanently; re-enabling requires a newly issued token and fresh consent. Explicit organization/service tokens with no `application_id` retain organization mode and the existing opt-in legacy email behavior. Do not remove `application_id` from a delegated integration to evade consent.
+**Application-bound and unbound tokens.** An application-bound token has no organization-wide authority: its callers must send `X-Tokevo-Act-For` and hold the member's consent. Disabling the application revokes these tokens permanently; re-enabling requires a newly issued token and fresh consent. Explicit organization/service tokens with no `application_id` keep organization mode and the opt-in legacy email behavior. Do not remove `application_id` from a delegated integration to evade consent.
 
-**The legacy email path.** For unbound service tokens only, naming a member in `X-Tokevo-User-Email` is now a per-organization switch, `legacy_email_actor` (`PUT /auth/mcp/organization-settings`, org.admin):
-- It is **on** for every organization that already held MCP service tokens when the switch was introduced, so existing integrations keep working.
-- Every other organization starts with it **off**, and a token's email request answers `403 email_actor_disabled`.
+**The legacy email path.** For unbound service tokens only, naming a member in `X-Tokevo-User-Email` is a per-organization switch, `legacy_email_actor` (`PUT /auth/mcp/organization-settings`, org.admin):
+- It is **off** by default, and while it is off a token's email request answers `403 email_actor_disabled`.
 - Turn it off once callers send delegations. The identity-domain alias fallback applies only on this path.
 
 ## Re-keying an account by email
 
-When a sign-in arrives under a new issuer and subject, auth may move an existing account to it by verified email. That is how realm switches and pre-Keycloak accounts converge on one account. It now happens only when both hold:
+When a sign-in arrives under a new issuer and subject, auth may move an existing account to it by verified email. That is how realm switches and accounts created under an earlier issuer converge on one account. It happens only when both hold:
 - exactly one live account has that verified email;
 - that account's issuer is listed in `TOKEVO_AUTH_REBIND_FROM_ISSUERS`.
 
@@ -185,7 +183,7 @@ An account under any other issuer is never taken over by an email match; the sig
 
 `compose.keycloak.yml` registers `example-app` (secret `local-dev-only-example-app`). Two redirects are allowed:
 
-- `http://localhost:5199/callback`, for the plan's stand-in client;
+- `http://localhost:5199/callback`, for a stand-in client;
 - `http://localhost:8099/v1/auth/tokevo/callback`, for an example-app server running locally in Tokevo identity mode.
 
 Point that server at the realm, at `http://localhost:8080` and at an organization's `org_…` id, with a directory token issued under Settings → Applications.

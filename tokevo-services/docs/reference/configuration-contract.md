@@ -19,22 +19,18 @@ service-owned. Credentials never have generated defaults.
 | Area | Result |
 |---|---|
 | Startup | Each binary resolves its own names before constructing services. Conflicting aliases, misplaced credentials, unknown service-prefixed names, malformed typed values and missing required inputs fail with name-only diagnostics. |
-| Local Compose | Explicit service variables replace shared-file injection. Frontend and PostgreSQL containers also stop inheriting backend credentials. Canonical port overrides reach healthchecks, bindings and peer URLs. |
+| Local Compose | Explicit service variables replace shared-file injection. Frontend and PostgreSQL containers do not inherit backend credentials. Canonical port overrides reach healthchecks, bindings and peer URLs. |
 | Obsolete configuration | Retired settings no longer appear in core's config or admin registry. The exact retirement list is [tracked separately](../../config/retired-keys.json). Active `REMOTE_LLM_ENABLED`, `REMOTE_LLM_PROVIDER_URL` and `REMOTE_API_KEY` remain. |
 | Admin settings | `GET /v1/admin/config` lists the core settings the catalog makes visible (`domain/adminconfig`): sensitive, retired and security/financial keys are never returned, and boot-structural and observability keys are read-only. Editable writes are validated and audited. Hot keys apply on next use without a restart: image defaults, model sync, OAuth frontend URL, `INFERENCE_TRAFFIC_POLICY`, `INFERENCE_COOLDOWN_MAX`, `STREAM_KEEPALIVE_INTERVAL`, `STREAM_IDLE_TIMEOUT`, `STREAM_EARLY_COMMIT_AFTER` and the gateway rate-limit knobs. Other editable keys apply at the next core boot. Credentials and security/financial policy are deployment-owned. Unknown rows are never returned by the settings API. |
 | Stored overrides | Startup deletes only reviewed retired keys and known deployment credentials, in an idempotent transaction with 5-second lock and 30-second statement limits. No credential values are copied into an ordinary audit table. Unknown keys are hidden but retained for review. |
 | Encryption | Current/previous decryption supports existing legacy provider records and migrated Claude Pool records. An offline provider rekey command supports dry-run verification, atomic apply and keyring rollback. No key or stored ciphertext is changed automatically. |
 
-The override retirement uses a typed repository operation rather than a numbered
-schema migration: it changes only rows in an existing table. This also avoids
-reserving a number across concurrent migration PRs. Its successful execution is
-required before claiming stored credential copies have been removed. A failed
-startup sync is logged and retried on the next startup; API filtering applies
-even if cleanup has not yet succeeded. Backups may still contain historical
-values and remain subject to the normal retention/access policy.
+A failed startup cleanup of stored overrides is logged and retried on the next
+startup; API filtering applies even while cleanup has not succeeded. Backups may
+still contain historical values and follow the normal retention and access policy.
 
-The old `contract/configloader` package is frozen for compatibility, with no
-binary consumer found. It is not an alternative source of defaults. Removing
+The old [`contract/configloader`](../../services/contract/configloader/README.md)
+package is frozen; no binary imports it. It is not an alternative source of defaults. Removing
 that exported package requires checking external tooling first.
 
 ## Auth browser-session policy
@@ -49,8 +45,7 @@ allowlist containing only HTTP localhost/loopback origins; production forbids it
 Custom frontend origins must be configured with the release, without trailing
 slashes or callback paths. Empty origins fail closed for browser cookie use.
 See [session security](session-security.md) for credential precedence, Origin,
-cache, expiry and POST-only logout behavior. No live configuration or session
-mutation is implied by the repository profile changes.
+cache, expiry and POST-only logout behavior.
 
 ## Validation
 

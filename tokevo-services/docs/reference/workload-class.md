@@ -2,11 +2,9 @@
 
 A request header a caller sets to say what **kind of work** a request was, so
 analytics can compare cost per outcome across classes of work and not only
-across models. Recorded on the usage fact (`token_usage.workload_class`,
-migration `000090`), grouped in every analytics breakdown and activity split,
-and open in vocabulary until the Tokenomics Foundation publishes the Big-T
-taxonomy — at which point adopting it is a documentation change and a mapping
-on the client, not a migration.
+across models. Recorded on the usage fact (`token_usage.workload_class`) and
+grouped in every analytics breakdown and activity split. The vocabulary is
+open: any label of the right shape is accepted.
 
 ## Sending it
 
@@ -27,12 +25,12 @@ Rules, enforced by the collector and pinned by the column's CHECK:
 | Lower-cased and trimmed | `Reasoning` and `reasoning` must not be two classes. |
 | `^[a-z0-9][a-z0-9._:/-]{0,63}$` — at most 64 characters | Bounded, indexable, safe in a URL and a CSV. |
 | Anything else is **dropped**, not rejected | The request still serves and meters; the class is NULL. A malformed tag must never fail an inference call or a usage batch. |
+| At most 200 distinct labels per organization per UTC day; later ones are stored as `other` | Bounds the number of groups. |
 | Absent → NULL | Shown as "No workload class" in breakdowns. |
 
 ## The starter vocabulary
 
-Until the Big-T tiers exist, this set covers most routing decisions and is what
-the docs and examples use. It is a suggestion, not a validation list.
+A suggestion, not a validation list.
 
 | Class | Use it for |
 |---|---|
@@ -46,14 +44,6 @@ Sub-classes are yours: `agentic/code-review`, `standard/support-chat`,
 `simple/embeddings-prep`. The breakdown groups on the exact string, so pick a
 convention and keep it.
 
-## When Big-T publishes
-
-The Foundation's framework will classify "the token and related AI cost
-complexity of workloads ahead of model routing". When its tiers are named,
-either send them directly (`big-t:tier-2`) or keep your own classes and map
-them in your reporting; the column does not care which. This page will be
-updated with the mapping the day the tiers are published.
-
 ## Reading it back
 
 - **Analytics** — every surface's *Breakdown* and *Activity → Split by* offer
@@ -63,14 +53,11 @@ updated with the mapping the day the tiers are published.
   not clickable into a chip.
 - **API** — `GET …/analytics/breakdown?by=workload_class` and
   `GET …/analytics/series?group_by=workload_class` on any analytics surface.
-- **Per request** — `GET /v1/generation?id=<execution_id>` carries the class
-  on the metering record (follow-up once the read model is regenerated).
-- **FOCUS export** — appears under `Tags.workload_class` once the export and
-  this column are both on `main`.
+
+The [FOCUS export](focus-export.md) does not carry the class.
 
 ## What it is not
 
 It is not a routing input. Tokevo does not pick a model from the class; the
 class records what the caller said the work was, so the cost of that work can
-be compared afterwards. Routing on it is exactly what the Big-T framework is
-meant to standardise, and is deliberately left until it does.
+be compared afterwards.

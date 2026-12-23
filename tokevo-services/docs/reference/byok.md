@@ -12,20 +12,20 @@ Guides: `tokevo-docs/content/docs/getting-started/bring-your-own-key/` (organiza
 
 | Table (core) | Purpose |
 |---|---|
-| `org_provider_credentials` | One row per key. The secret is AES-256-GCM encrypted with the Claude Pool cipher (HKDF per key id), with AAD `org_credential:org:{org}:cred:{public_id}`, so a ciphertext cannot be moved to another org or row. It is write-only: only `secret_hint` (e.g. `sk-ant-…4f2a`) is ever returned. `status` is `active`, `disabled` or `invalid`. `upstream_headers` (jsonb, migration `000003`) holds the key's optional extra request headers (see [Upstream headers](#upstream-headers)). |
+| `org_provider_credentials` | One row per key. The secret is AES-256-GCM encrypted with the Claude Pool cipher (HKDF per key id), with AAD `org_credential:org:{org}:cred:{public_id}`, so a ciphertext cannot be moved to another org or row. It is write-only: only `secret_hint` (e.g. `sk-ant-…4f2a`) is ever returned. `status` is `active`, `disabled` or `invalid`. `upstream_headers` (jsonb) holds the key's optional extra request headers (see [Upstream headers](#upstream-headers)). |
 | `org_credential_models` | The **alias template** result per key: a Tokevo catalog id (`anthropic/claude-sonnet-5`) → the upstream id the provider expects (`claude-sonnet-5`), plus `enabled` and the verified `access`. |
 | `org_credential_events` | Per-key event feed (created, tested, rotated, disabled, auto-disabled, models updated). |
 | `org_model_prices` | Owner-managed internal price per catalog id. Append-only versions; the latest row with `superseded_at IS NULL` wins. `source` is `discount` (an exact per-line discount stored as lines) or `custom`. No row means Tokevo's list price; a model with no list price is then metered at $0 through a key until the owner sets `custom` rates (a discount needs a list price). |
 | `org_byok_settings` | `precedence` (`org_first` default, `org_only`, `platform_first`), `fee_bps` (0; see Known limits), `allow_fallback` (platform switch) and `allowed_kinds`. |
-| `response_routes` | Migration `000120` adds `org_credential_id` (FK `fk_response_routes_org_credential`, `ON DELETE CASCADE`) and makes `provider_id` nullable; `ck_response_routes_one_owner` requires exactly one of the two. Both constraints are added `NOT VALID` so the file's ACCESS EXCLUSIVE lock never covers a scan, and `000122` validates them in its own transaction. A Responses object an org key minted is routed by its key. |
-| `usage_limit_policies` | Migration `000121` adds `exclude_org_key boolean NOT NULL DEFAULT false`: a policy that leaves key-served requests out. |
-| `token_usage` | New columns `org_credential_id` and `list_cost_usd`. New `cost_basis` value `byok_internal`. `credential_source` is `org_key` for a key-served row and `org_key_fallback` for a platform-served row after the org key failed. |
+| `response_routes` | `org_credential_id` (deleted with its key) or `provider_id` names the owner; `ck_response_routes_one_owner` requires exactly one of the two. A Responses object an org key minted is routed by its key. |
+| `usage_limit_policies` | `exclude_org_key` (default `false`) marks a policy that leaves key-served requests out. |
+| `token_usage` | `org_credential_id` and `list_cost_usd`; `cost_basis` is `byok_internal` for a key-served row. `credential_source` is `org_key` for a key-served row and `org_key_fallback` for a platform-served row after the org key failed. |
 
 **Feature flag:** `byok` (organization feature, default off). A platform admin enables it per org.
 Every customer route except delete answers `403 {"code":"byok_disabled"}` while it is off; `GET /v1/me/org-provider-models` answers `200` with `byok_enabled: false`, and `/v1/models` lists no key-served models.
 
 **Permissions:**
-- `org.providers.manage` (auth `000031`, granted to owner and admin) gates keys, mappings, routing
+- `org.providers.manage` (granted to owner and admin) gates keys, mappings, routing
   and templates.
 - `org.models.manage` gates internal prices.
 - Both are management-class only, so an inference API key (`sk_live_…`) can never read or change
@@ -301,7 +301,7 @@ PUT /v1/admin/organizations/:id/byok        { fee_bps?: 0, allow_fallback?, allo
 DELETE /v1/admin/organizations/:id/byok/credentials/:credId   → 204 (erases the secret; works with the flag off)
 ```
 
-The `byok` flag itself is set through the existing `PATCH /v1/admin/organizations/:id/features`.
+The `byok` flag itself is set through `PATCH /v1/admin/organizations/:id/features`.
 
 ## Local testing
 
@@ -322,7 +322,7 @@ Two walks run against it:
 ## Known limits
 
 - **Platform fee.** `org_byok_settings.fee_bps` exists, but nothing charges a fee on key-served
-  requests (the plan defers it), so the console shows it read-only and the API accepts only `0`. The
+  requests, so the console shows it read-only and the API accepts only `0`. The
   billing page's fee row always reads 0%.
 - **ZDR attestation.** Not built: Tokevo has no zero-data-retention concept to attest against.
 - **Providers.** Anthropic and OpenAI only.

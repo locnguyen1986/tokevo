@@ -2,8 +2,8 @@
 
 MCP is on by default for a personal account. In a shared organization an
 administrator must enable it in **Organization settings → Insights & usage MCP**
-before members can connect; the switch defaults off there. Disabling revokes its connections; after re-enabling, run login
-again to give fresh consent. This connector does not use your
+before members can connect; the switch defaults off there. Disabling revokes its
+connections; after re-enabling, run login again to give fresh consent. This connector does not use your
 inference API key or change any coding-client provider configuration.
 
 ## Connect
@@ -45,7 +45,6 @@ that format. Use an absolute executable path if the client's PATH cannot find
 Tokevo. Preserve other servers/settings; do not replace the whole client file.
 The bridge implements newline-delimited MCP stdio and Streamable HTTP protocol
 versions `2025-11-25` / `2025-06-18`. It performs no automatic client installation.
-Named commercial client versions have not been certified by this change.
 
 Ask the client to call `tokevo_get_access` with your `user_email` first, then
 ask for your usage or insights. Every tool requires that caller email. To query
@@ -96,5 +95,5 @@ initialize, discovery and notifications. Use the bridge if custom headers are
 unsupported. The connection organization does not follow browser workspace
 switches. Reconnect explicitly to change it.
 
-See the delivery plan and
+Operators: see the
 [operator reference](../../tokevo-services/docs/reference/insights-mcp.md).

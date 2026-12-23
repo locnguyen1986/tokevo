@@ -1,6 +1,6 @@
 # ADR-0001 — Credit-authorization protocol and failure lattice
 
-> **Status:** PROPOSED — ratification blocks billing PRs **B2** and **C0**.
+> **Status:** IMPLEMENTED and frozen: the billing code is checked against this document.
 > **Date:** 2026-08-23
 > **Related:** billing plan v4.1 §4.2 (`credit_authorizations`), §4.3 (admission), §4.7 (truth table), decision **D3** · [ADR-0002](./0002-attempt-admission-settlement.md) · [ADR-0003](./0003-ledger-grants-debt.md) · [A0 subject contract](../billing-subject-contract.md)
 > **Executable projection:** `services/contract/billingcontract/authorization.go`

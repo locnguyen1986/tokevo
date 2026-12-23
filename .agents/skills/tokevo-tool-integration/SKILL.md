@@ -62,9 +62,15 @@ authorized, use the existing review workflow, address actionable findings and
 CI, and record unresolved external validation honestly. Do not infer
 authorization to merge or deploy from a launcher change.
 
-For Windows installation/runtime work, read
-[the machine validation procedure](../../../tokevo-cli/docs/windows-client-validation.md).
-Test native loader behavior and a second launch after client-written settings
+On Windows, also read
+[the launcher's Windows notes](../../../tokevo-cli/docs/launch-command.md#windows).
+Test a fresh launch, a repeat launch, an endpoint and key change, and normal
+cleanup, with both CLI flags and desktop activation: launching an app that is
+already running does not show that it loaded the test configuration. Use an
+empty workspace and disposable client homes, and stop only processes the test
+created. The Jan installer runs without `-AddToPath`; Jan resolves `config.toml`
+through the Known Folder profile and ignores `USERPROFILE`, so back that file up
+before a real run and use a fake `jan` in tests. Test native loader behavior and a second launch after client-written settings
 normalization. Test a changed endpoint/key using dummy credentials and controlled
 servers before live keys; a reused daemon may ignore a new temporary overlay.
 Do not equate a zero process exit code with API success. Preserve native subcommand

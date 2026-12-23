@@ -6,7 +6,7 @@ Runtime configuration is environment variables named `TOKEVO_<SERVICE>_<SETTING>
 
 ```bash
 make setup        # from tokevo-services/: copies config/env.dev.example to .env
-                  # and generates the local billing/provider secrets it needs
+                  # and generates any missing local secrets
 ```
 
 From the repository root, `make ee-setup` does the same and `make ee-up-dev` brings the stack up.
@@ -25,11 +25,11 @@ From the repository root, `make ee-setup` does the same and `make ee-up-dev` bri
 | `retired-keys.json` | Retired override keys that startup deletes from stored settings. |
 | `claude-native-prices.json` | Verified Claude list prices used by native model discovery ([claude-native-models](../docs/reference/claude-native-models.md)). |
 
-Per-service examples also live beside each service: `services/<service>/.env.example`. The shared `.env.shared.example` holds only Compose interpolation inputs; do not inject it into a service wholesale.
+Per-service examples also live beside each service: `services/<service>/.env.example`, and `ee/services/billing/.env.example` for billing. The shared `.env.shared.example` holds only Compose interpolation inputs; do not inject it into a service wholesale.
 
 ## Rules
 
 - Never commit `.env` or any real secret. Add new variables to the dev example with a documented way to obtain them.
 - Add a new core setting through the service config reader, then regenerate the catalog: `python3 scripts/configuration/catalog.py` from the repository root (CI checks for drift, and boot refuses unknown `TOKEVO_CORE_*` names). Add a pass-through in `ee/infra/docker/services-core.yml` and update [docs/reference/env.md](../docs/reference/env.md).
 - Shell environment variables override `.env`; clear stale `POSTGRES_*` / `DB_*` variables when a service cannot connect.
-- Secrets that must stay stable across restarts (`APIKEY_SECRET`, `MODEL_PROVIDER_SECRET`, `AUTHZ_DELEGATION_PRIVATE_KEY`): rotating them invalidates API keys, stored provider credentials or gateway-signed tokens. See [docs/deployment.md](../docs/deployment.md).
+- Keep `MODEL_PROVIDER_SECRET` and `AUTHZ_DELEGATION_PRIVATE_KEY` stable across restarts. Replacing the first without the previous key makes stored provider credentials unreadable; replacing the second invalidates tokens the gateway has signed. See [docs/deployment.md](../docs/deployment.md).

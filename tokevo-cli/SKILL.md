@@ -47,7 +47,7 @@ are independent of inference keys and require deployment enablement.
 | `tokevo org list` / `org current` / `org switch <name-or-id>` | List saved organization credentials, show the active payer, or switch the payer for new launches (also `tokevo switch <name-or-id>`); running clients keep theirs. |
 | `tokevo status` | Show local config plus a live API probe: API URL, credentials, build version, reachability, auth status, latency, model count, local Claude auth, newer CLI release. The model reads `none yet (chosen at first launch)` until an agent's first launch saves one. Option: `--timeout-ms <ms>`. |
 | `tokevo version` | Show CLI version. |
-| `tokevo update` | Update CLI to the latest version. Downloads the binary named in the release manifest (`manifest.json` in the latest GitHub Release of `locnguyen1986/tokevo`, or at `TOKEVO_RELEASES_URL`), verifies the manifest's SHA-256 checksum, and refuses to install anything that is not strictly newer. Options: `--force` (install what the manifest serves even if not newer — reinstall/rollback). On Windows, the update is staged and applied after the process exits. |
+| `tokevo update` | Update CLI to the latest version. Downloads the binary named in the release manifest (`manifest.json` in the latest GitHub Release of `locnguyen1986/tokevo`, or at `TOKEVO_RELEASES_URL`), verifies the manifest's SHA-256 checksum, and refuses to install anything that is not strictly newer. Options: `--force` (install what the manifest serves even if not newer — reinstall/rollback). On Windows, running sessions keep their version until they exit. |
 | `tokevo up` | Run Tokevo Lite on this machine without Docker: downloads it once with its own PostgreSQL, starts it on localhost in the background, sets up a provider, prices and an API key, and prints them. Safe to repeat. `--json` prints one object (`ok`, `api_base_url`, `api_key`, `model`, `console_url`, `credentials_file`, `next`; on failure `error` and `hint`). Without provider options it uses a demo provider with synthetic replies. Provider options: `--preset demo\|openai\|anthropic\|openrouter\|compatible`, `--base-url <url>`, `--name <name>`, `--api-key-env <var>`, `--models <id,...>`, `--price-in <usd>`, `--price-out <usd>` (USD per 1M tokens). Others: `--upgrade` (latest release), `--bundle <path>`. Linux and macOS. Data: `~/.tokevo/lite`, `/var/lib/tokevo` for root, or `TOKEVO_LITE_HOME`. |
 | `tokevo down` | Stop the Tokevo Lite that `tokevo up` started; its data is kept. Option: `--json`. |
 | `tokevo admin` | Administer a Tokevo install; always prints JSON. `provider list`, `provider add` (the provider options above; the key is read from the environment), `model list`, `key list`, `key create <name>`, `api <METHOD> <path> [--data <json>]` for any endpoint in `<url>/openapi.json`. Signs in with `TOKEVO_ADMIN_TOKEN`, else `TOKEVO_LITE_ADMIN_EMAIL` and `TOKEVO_LITE_ADMIN_PASSWORD`, else the administrator `tokevo up` created. Option: `--url <url>` for another install. |
@@ -86,6 +86,7 @@ Claude auth and strips every Tokevo env var.
 | `tokevo launch claude --no-pin-claude` | Skip Claude Code version pinning; launch whatever `claude` is installed. |
 | `tokevo launch claude --no-install-skills` | Skip installing the global `tokevo-cli` Claude skill (`~/.claude/skills/tokevo-cli/`). |
 | `tokevo launch <agent> --tag <tag>` | Label every request and OTLP export of this launch (`X-Tokevo-Tag`), for any agent; repeatable or a comma list. Without it `TOKEVO_TAG`, then the saved `default_tags`, apply. Lower-cased; values not matching `[a-z0-9][a-z0-9._:/@-]{0,63}` are dropped with a warning; at most 16. |
+| `tokevo launch <agent> --no-capture` | Ask the organization's data capture to skip this launch; honoured only when it allows member opt-out. `--capture=metadata` keeps the usage row and omits content. |
 | `tokevo launch codex` | Launch Codex using per-run Tokevo provider overrides, preserving the existing home, sessions, MCP and skills; credentials stay in the child environment and out of the commands Codex runs. Warns if the installed Codex is older than the supported floor (never blocks). |
 | `tokevo launch opencode` | Launch OpenCode against the router using a process-local `OPENCODE_CONFIG_CONTENT` overlay; preserve project files and inline JSON/JSONC settings. |
 | `tokevo launch copilot --model <catalog-id>` | Launch Copilot CLI with Tokevo Responses and optional authenticated OTLP traces/metrics; preserve GitHub auth and client permissions. |
@@ -127,8 +128,10 @@ self-updater is frozen for the session so the pin holds.
 
 | Command | Description |
 |---------|-------------|
-| `tokevo usage` | View token consumption and billing. Options: `--period day\|week\|month` (default: month). |
+| `tokevo usage` | View token usage and its cost, which is not a wallet debit. Options: `--period day\|week\|month` (default: month), `--json`. |
 | `tokevo usage limits` | View the current five-hour usage-limit windows. Options: `--provider`, `--model`, `--source`, `--organization-id`, `--json`. |
+| `tokevo run begin --external-id <id> --workload <name> --acceptance <definition>` | Start a tracked workload run on the server; `run show --id <uuid>` reads it and `run end --id <uuid> --state completed\|failed` closes it. |
+| `tokevo outcome record --file <path>` | Record a workload outcome from a JSON file. |
 | `tokevo disable-log` | Disable API request logging. Options: `--session` (this shell only), `--permanent` (default). |
 | `tokevo enable-log` | Re-enable API request logging. |
 
@@ -214,12 +217,9 @@ config path, installer download details and launch bookkeeping steps.
 | "No credits yet" or "wallet is frozen" after login | Requests are refused; add credits or resolve the freeze at `<web>/settings/billing`. |
 | "Organization: not recorded for this login" | Run `tokevo auth` to choose which organization is billed. |
 
-Windows launch validation: select native or batch shims, not npm's extensionless
-Unix scripts. Recheck installed versions and actual routed execution after client
-upgrades, including repeat launch, daemon lifetime, endpoint changes and key
-rotation. The repository's `tokevo-cli/docs/windows-client-validation.md` records
-the tested versions and remaining server/account blockers; zero exit status can
-still contain an API error.
+On Windows, reopen the terminal after an installer adds a PATH entry. `--version` or
+`--help` working does not prove inference, and some clients exit 0 after an API
+error: check the client's output and `tokevo usage`.
 
 Desktop relaunch and restore preserve unrelated Codex settings and Claude desktop
 preferences. Conflicting managed routing/credential settings still require

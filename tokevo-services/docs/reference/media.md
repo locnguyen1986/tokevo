@@ -1,4 +1,4 @@
-# Media and Images
+# Media and images
 
 File ingest and serving, and the Images API passthrough.
 
@@ -52,9 +52,7 @@ and `infrastructure/database/backfill.go` insert that supplied ID unchanged.
 Session validation reads the stored active organization; API-key validation
 prefers the key's bound organization (legacy unbound keys fall back to the owner's
 active organization). Gateway delegation and core verification preserve that
-numeric ID. This is a current source invariant, not proof that historical or
-custom identity stores are aligned; operators must verify that alignment before
-rollout. Numeric scope IDs are never substitutes for the opaque billing subject.
+numeric ID. Numeric scope IDs are never substitutes for the opaque billing subject.
 
 For owners, auth resolves a personal API key to its user and an agent key to its
 service account's backing user (`principal_user_id`), not the creator or key ID.
@@ -62,16 +60,14 @@ Core's `RequireAuth` resolves that delegated ID against core `users`, explicitly
 provisions missing supported delegated users at the same ID, and writes the
 resolved core user ID into `AuthorizedRequest` before media runs. Existing rows
 are accepted by numeric ID; this is not a cross-store identity comparison.
-There is **no automated identity-alignment preflight**: operators must check
-historical/custom stores for mismatched IDs before rollout. A foreign key proves
+Nothing checks automatically that the two stores agree; check it yourself if you
+import identities from another system. A foreign key proves
 that a row exists, not that the two stores associate it with the same identity.
 
-Migration `000141_media_owner_scope` adds the scope columns and replaces the
-global hash uniqueness index with a scoped lookup index. Existing rows remain
-unscoped and inaccessible: historical `created_by` values were caller-controlled
-and cannot justify a backfill. Operators may recover old objects only through
-a separately reviewed provenance-based procedure. Concurrent identical uploads
-may create separate objects; dedup is an optimization, not authorization.
+Rows without scope columns are inaccessible. Never infer their owner from
+`created_by`, which older callers controlled; recover such objects only through a
+reviewed provenance check. Concurrent identical uploads may create separate
+objects: deduplication is an optimization, not authorization.
 
 ### MIME, size and retention
 
@@ -96,9 +92,8 @@ immediate use and retries rather than returning a nearly expired ID. A dedup hit
 keeps its original deadline; it does not promise a fresh full retention period.
 With an hour or less remaining, ingest uploads a new object with a new ID/storage
 key and the full `MEDIA_RETENTION_DAYS` (default 30) measured after upload. The
-old copy's deadline and read access are unchanged. The non-unique scoped index
-from `000141` permits these copies without a schema change. There is still no
-storage reaper: expiry prevents serving but does not physically delete bytes.
+old copy's deadline and read access are unchanged. There is no storage
+reaper: expiry prevents serving but does not physically delete bytes.
 
 ### URLs and compatibility
 
@@ -110,7 +105,7 @@ media group, after authentication populates the principal and `AuthorizedRequest
 it is not part of the public/root route group. `MEDIA_PROXY_DOWNLOAD=false`
 returns this owner-protected URL rather than bytes on the normal read endpoint.
 
-Raw public S3 URLs are no longer emitted, even when `MEDIA_S3_URL_ENABLED` is set.
+Raw public S3 URLs are never returned, even when `MEDIA_S3_URL_ENABLED` is set.
 `MEDIA_S3_PUBLIC_ENDPOINT` and `MEDIA_S3_PRESIGN_TTL` do not grant read access.
 There is no anonymous sharing or signing/presigning implementation in media.
 Workflows requiring third-party access must not rely on guessed IDs or public
@@ -118,10 +113,7 @@ buckets; explicit, expiring sharing requires a separate reviewed feature.
 
 **Deployment requirement:** keep media buckets/local directories private and
 purge old public CDN caches. Application authorization cannot revoke previously
-published object URLs or external one-year caches. Deploy migration and all core
-replicas together; old binaries do not enforce the new scope. The migration's
-down file is intentionally a no-op, so rollback cannot silently discard ownership.
-Use a forward fix, not an old media-serving binary, after deployment.
+published object URLs or external one-year caches.
 
 ## Media endpoints
 
@@ -188,9 +180,8 @@ refusals from operational failures:
 | 500 | Deduplication lookup, storage upload or metadata persistence failed; remote fetching is unconfigured or failed unexpectedly |
 | 502 | Remote dependency failed to connect/respond/read, or returned a non-2xx status other than a refused redirect |
 
-The existing early request-body/form validation errors stay 400; the explicit
-multipart file-size refusal stays 413. Missing owner/organization scope remains
-403, before ingest runs. These statuses do not change the successful response.
+Request-body and form validation errors are 400, an oversized multipart file is
+413, and a missing owner or organization scope is 403, before ingest runs.
 
 Shared ingest failures retain the generic top-level `error` string and add the
 standard diagnostic envelope:
@@ -278,7 +269,7 @@ prefix.
 `StorageProvider` is hardcoded to the literal `"s3"` **even when the local
 backend is active**, so the persisted column misreports on local deployments.
 
-Environment variables are listed in [env.md](./generated-environment.md#core).
+Environment variables are listed in [generated-environment.md](./generated-environment.md#core).
 `MEDIA_LOCAL_STORAGE_BASE_URL` is stored on `LocalStorage.baseURL` and logged,
 but never used to build a URL. Returned URLs always use the authenticated media
 handler, never the raw storage endpoint.
@@ -367,41 +358,18 @@ too, unconditionally: the Images API is not a frozen route and its clients
 are the OpenAI SDKs (`refusaldialect.ForPath`). Provider errors are relayed as
 the provider sent them, once; there is no retry.
 
-## Vestigial
-
-- **`MEDIA_S3_PRESIGN_TTL`**, **`MEDIA_S3_URL_ENABLED`** and
-  **`MEDIA_S3_PUBLIC_ENDPOINT`** do not enable public serving.
-- **`MEDIA_LOCAL_STORAGE_BASE_URL`** is stored and logged, never used to build
-  a URL (see Storage backends).
-
-`handlers/media`, `handlers/image`, `domain/media` and `infra/storage` contain
-no MCP image tools, visual rendering, or image provider client of Tokevo's own.
-
 ## Operational notes
 
-1. Existing unscoped objects are quarantined; never infer ownership from the old user_id.
-2. Public buckets/CDNs must be made private/purged by the operator before rollout.
-3. Retention is enforced on reads, but physical deletion remains an operational task.
-4. Remote ingestion cannot contact private endpoints or follow redirects.
-5. Both storage backends still boot healthy while disabled and fail at first use.
-6. Bounded uploads still buffer and base64-encode content; size concurrent uploads appropriately.
-7. Shared ingest failures carry UUID/request diagnostics and distinguish 4xx refusals
-   from 5xx operational faults; early validation and read errors retain their bare shape.
-8. Inference passthrough does not follow upstream redirects, preventing server-side
-   replay of provider credentials and prompts to another origin. Before early stream
-   commitment, it preserves the upstream 3xx status, `Location` header and body rather
-   than converting them to a 502. This deliberately preserves the passthrough response
-   contract; it does not prevent a downstream client from following the redirect.
-   After early stream commitment, the existing 200/SSE response cannot change status
-   or headers; a late non-stream response uses the existing stream-synthesis path
-   (an ordinary redirect body produces an SSE error). Resty provider model-listing
-   clients (stored-key discovery and explicit-key previews) also stop at the initial
-   response without following redirects. Model listing rejects 3xx as an upstream
-   failure, not an empty catalog, so sync cannot deactivate models on a redirect.
-   Ordinary successful listings and upstream 4xx/5xx handling are unchanged. Before rollout,
-   operators must verify that every configured provider endpoint is its final
-   official URL, not a redirecting alias.
-   That deployed configuration check has not been performed as part of this source change.
+1. Expiry stops serving; deleting the bytes is an operator task.
+2. A storage backend that is not configured boots healthy and fails at first use.
+3. Uploads are bounded, but they are buffered and base64-encoded in memory. Size
+   concurrent uploads for that.
+4. Forwarding does not follow upstream redirects, so provider credentials and prompts
+   are never replayed to another origin. Before the stream starts, the client gets the
+   upstream's 3xx status, `Location` and body; after it, the redirect body becomes an
+   SSE error. Model listing treats a 3xx as a failure, not an empty catalog, so sync
+   cannot deactivate models. Configure each provider with its final official URL, not
+   a redirecting alias.
 
 ## Related
 

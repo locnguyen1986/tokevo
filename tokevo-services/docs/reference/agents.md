@@ -1,10 +1,5 @@
 # Agents on service accounts
 
-> **Status:** implemented on branch `feat/agents-service-accounts`. Auth migration
-> `000032_service_account_agents`; no core migration.
-> Verified against the local Docker stack: an agent key served inference end to end and its usage
-> landed on the agent (and on its team for a team-owned agent).
-
 An **agent** is a service account an organization owns. It has its own inference API keys, an
 owning team or the organization itself, and its own usage. It keeps working when the person who
 created it leaves, because nothing about it belongs to that person.
@@ -22,19 +17,17 @@ and only those. Other members see the list read-only.
 
 | Piece | Where | Notes |
 |---|---|---|
-| Agent | `tokevo_auth.service_accounts` (000020, extended by 000032 and 000033) | `public_id` (`sa_` + hex), `name` (slug, unique among live agents of the org), `description`, `team_id` (NULL = organization-owned; fixed at creation), `revision` (edit CAS), `disabled_at`, `deleted_at`, `created_by`, `capture_mode` (`inherit` · `metadata_only` · `off`, 000033) |
+| Agent | `tokevo_auth.service_accounts` | `public_id` (`sa_` + hex), `name` (slug, unique among live agents of the org), `description`, `team_id` (NULL = organization-owned; fixed at creation), `revision` (edit CAS), `disabled_at`, `deleted_at`, `created_by`, `capture_mode` (`inherit` · `metadata_only` · `off`) |
 | Backing principal | `tokevo_auth.users` row, `principal_kind = 'service'` | `issuer = 'tokevo:service-account'`, `subject = public_id`, no email. Linked by `service_accounts.principal_user_id`. **No membership and no role assignment**, so it is never in a member list, never counts toward the owner floor and can never be made owner. No identity provider issues that issuer, so nobody signs in as it |
-| Agent key | `tokevo_auth.api_keys` | `user_id` NULL, `service_account_id` set, `team_id` = the agent's container (000020 single-owner CHECK and container triggers unchanged). `ck_api_keys_service_inference`: inference class only, and no 000028 personal-key classification (`agent_type` NULL), so an agent's usage never folds into a personal-key agent group |
-| Usage | `token_usage.user_id` = the backing principal | No schema change to usage. `team_id` carries the agent's team, `api_key_id` the key, `client_name` the observed client; the `agent_*` columns stay NULL |
+| Agent key | `tokevo_auth.api_keys` | `user_id` NULL, `service_account_id` set, `team_id` = the agent's container (`ck_api_keys_single_owner`). `ck_api_keys_service_inference`: inference class only, and no personal-key classification (`agent_type` NULL), so an agent's usage never folds into a personal-key agent group |
+| Usage | `token_usage.user_id` = the backing principal | `team_id` carries the agent's team, `api_key_id` the key, `client_name` the observed client; the `agent_*` columns stay NULL |
 
 ### Why a backing principal
 
-000020 introduced keys with no user owner, but every request path downstream assumes a numeric
-user: `ValidateAPIKey` joins `users`, core admits only a mirrored user, `token_usage.user_id` is
+An agent key has no user owner, but every request path downstream assumes a numeric user: `ValidateAPIKey` joins `users`, core admits only a mirrored user, `token_usage.user_id` is
 NOT NULL and part of the rollup key, analytics casts it to `BIGINT`, budgets key on
 `Subject.UserID` and traffic buckets on `user:<org>:<id>`. Giving each agent one backing row keeps
-all of those working per agent, with no change to the usage tables, while the key itself keeps
-the 000020 shape.
+all of those working per agent.
 
 ## Request path
 
@@ -107,8 +100,7 @@ the 000020 shape.
 | Create an agent owned by **team T**; manage it | `org.agents.manage`, or `team.admin` at T | org owner, org admin, T's owner, T's admin |
 | See usage figures | `org.usage_limits.manage` on the org surface; for T's agents, membership of T on the team surface | owner, admin, billing_admin; T's owners and admins for T's agents |
 
-There is no delegated agent role (an earlier draft had an `agent_manager`; it was dropped so
-authority follows the owner). The rule lives in `serviceaccount.Authority`: the HTTP layer builds it
+There is no delegated agent role: authority follows the owner. The rule lives in `serviceaccount.Authority`: the HTTP layer builds it
 from the caller's snapshot (`org.agents.manage` at the active org, plus every `team:<id>` bucket
 holding `team.admin`, narrowed to that org's teams by `TeamsInOrganization`, because team ids are
 global), and the application service refuses any write, key or activity read on an agent whose
@@ -140,7 +132,7 @@ audited in `rbac_audit_log` with `target_kind = 'service_account'`.
 
 ## Lifecycle rules
 
-- **Owner is fixed.** `service_accounts.team_id` and `organization_id` are immutable (000020
+- **Owner is fixed.** `service_accounts.team_id` and `organization_id` are immutable (database
   triggers). To move an agent, create a new one and revoke the old one's keys.
 - **Creator leaves.** Nothing changes for the agent. Its page notes that the creator left.
 - **Disable** sets `disabled_at` on the agent and its backing principal in one transaction; every
@@ -151,15 +143,14 @@ audited in `rbac_audit_log` with `target_kind = 'service_account'`.
 
 ## Customer app
 
-`/agents` (Workspace → Agents, unchanged place and path):
+`/agents` (Workspace → Agents):
 
 - `?tab=managed` (default): the agent list with KPIs, search, owner and status filters, and row
   actions; `?new=1` opens the **New agent** sheet (name, purpose, owner, first key), which
   ends on the one-time secret. The list's **Clients** column reads the tools report
   (`/v1/admin/active-org/usage/analytics/tools?user_id=<principal>`) for each agent that made calls
   in the period.
-- `?tab=personal`: the previous Agents view, usage grouped by the agent label people set on their
-  own keys.
+- `?tab=personal`: usage grouped by the agent label people set on their own keys.
 - `/agents/sa_…`: Overview (facts, **Clients seen** for the selected period and usage pinned to the
   agent), and for managers Keys, Activity and Settings (`?section=`). Settings carries **Data capture**
   (the agent's ceiling; turning it Off is confirmed, and an org admin may purge the agent's records in
@@ -175,25 +166,19 @@ Code: `tokevo-web/src/components/agents/*` (`managed-agents*.ts(x)`, `create-age
 `agent-dialogs.tsx`, `managed-agent-detail.tsx`), `tokevo-web/src/services/agent-service.ts`,
 `PlatformPermissions.OrgAgentsManage` in both apps' RBAC stores.
 
-## Not in this release
+## Limits
 
-- Per-agent rate limits. Agent keys run at the per-key traffic default. Per-agent **budgets**
-  exist since core `000148`, including allowances per request-tag value for the agent's own end
+- No per-agent rate limits: agent keys run at the per-key traffic default. Per-agent **budgets**
+  exist, including allowances per request-tag value for the agent's own end
   users ([agent budgets by request tag](../architecture/usage-budgets.md#agent-budgets-by-request-tag)).
-- Sub-team inheritance for team admins, a department as owner, spend accounts.
-- Revocation of delegation tokens already minted when an agent is disabled: new requests are
-  refused at once, an in-flight delegation lives out its 60-second TTL.
+- No sub-team inheritance for team admins, and a department cannot own an agent.
+- Disabling an agent refuses new requests at once; an in-flight delegation lives out its 60-second TTL.
 
 ## Tests
 
-- The auth service tests are `migrate_000032_test.go` (grants, inference-only and unclassified CHECK, no runtime
-  columns, slug names, deleted names free, down/up), `service_account_integration_test.go` (the whole lifecycle through the router: member
-  403, the authority matrix (team lead creates and manages in their own team only, never an
-  organization agent, another team or a team they lead in another org; another team's lead and a
-  member are refused every write), agent key identity and team, account routes refused, cross-org 404,
-  creator leaves, disable/enable, revision CAS, keys, activity, delete,
-  no memberships or assignments on service principals), `service_account_service_test.go`,
-  `domain/serviceaccount` unit tests (`Authority`), updated catalog counts in `admin_seed_test.go`.
+- auth: `http/service_account_integration_test.go` (the whole lifecycle and the authority matrix through the router),
+  `application/service_account_service_test.go`, `domain/serviceaccount` (`Authority`),
+  `repository/postgres/service_account_key_test.go` and `admin_seed_test.go` (catalog counts).
 - gateway: `minter_service_account_test.go`.
 - core: `app_user_service_account_test.go`, `internal_email_agent_test.go`.
 - web: `managed-agents-model.test.ts`.

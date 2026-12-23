@@ -143,7 +143,8 @@ person and no agent, so it keeps working when people or agents change.
 For an organization-only token, in a client that accepts HTTP MCP servers:
 
 ```sh
-claude mcp add --transport http tokevo https://gateway.example.test/v1/mcp   --header "Authorization: Bearer $TOKEVO_MCP_TOKEN"
+claude mcp add --transport http tokevo https://gateway.example.test/v1/mcp \
+  --header "Authorization: Bearer $TOKEVO_MCP_TOKEN"
 ```
 
 An organization-only token's tools read the whole organization by default, or one

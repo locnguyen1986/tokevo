@@ -1,23 +1,12 @@
-# Billing settlement observability (core) — the signals and their alerts
+# Billing signals and alerts
 
-Core's half of the money path: the settle transaction, the three C2 settlement
-loops, and the AT-19 charge outbox. Billing's own deposit sweeps are the sibling
-document, [billing-deposit-sweep-observability.md](./billing-deposit-sweep-observability.md);
-the operator entry point for the whole subsystem is [billing.md](./billing.md).
+What the money path measures, the alert rules, and what to do when one fires. Sections 1 to 4 are core's half (settlement, the charge outbox, margin); sections 5 to 7 are the billing service's deposit loops; section 8 is the recovery procedure when settlement failures block admission.
+
+[billing.md §3](./billing.md#3-signals-and-what-each-one-means) is the index of every billing metric, and the [activation runbook §13.5](./billing-activation-runbook.md#135-alert-rules) is the minimum alert list for a deployment.
 
 **Two registries, so every rule must name the service.** Core's series are on
-`tokevo-core:9091`, billing's on `tokevo-billing:9094`. One metric name appears
-on both with a different label set — see the warning under §3.
-
-> **Why this document exists.** Two real money defects were found in one session
-> by driving a browser against a real stack: pay-as-you-go charged nothing
-> (`SetResult` consumed the response body, so every non-streaming completion
-> looked unevidenced), and saved-card purchases 404'd. **Neither would have paged
-> anyone.** That is the finding. Everything below is the instrumentation that
-> would have caught the first one, plus the two failure modes the instrumentation
-> itself had.
-
----
+`tokevo-core:9091`, billing's on `tokevo-billing:9094`. Two similar names exist on
+the two sides with different label sets: see the warning under section 3.
 
 ## 1. The charge-outbox backlog, and why `-1` is a value
 
@@ -28,8 +17,8 @@ on both with a different label set — see the warning under §3.
 | `tokevo_billing_charge_outbox_dead_lettered` | core | Resolutions parked as undeliverable. Above zero needs an audited operator redrive. |
 
 ```promql
-tokevo_billing_charge_outbox_pending >= 500                for: 10m   # throughput
-tokevo_billing_charge_outbox_oldest_seconds >= 900         for: 5m    # one stuck row
+tokevo_billing_charge_outbox_pending > 100                 for: 10m   # throughput
+tokevo_billing_charge_outbox_oldest_seconds > 900          for: 5m     # one stuck row
 tokevo_billing_charge_outbox_dead_lettered >= 1            for: 5m    # needs a human
 ```
 
@@ -43,14 +32,10 @@ alert on the count alone fires on the first and misses the other two.
 **A negative reading on any of the three is not a count. It means the query
 behind that figure did not answer.**
 
-It is published deliberately. These gauges used to be left at their **zero
-value** when the count failed, so a single transient database error *silently
-resolved every money-is-outstanding alert on the outbox*. A deployment holding a
-thousand undelivered resolutions reported nothing pending, nothing old and
-nothing dead-lettered — indistinguishable from a system that had finished its
-work. The alarm went quiet at exactly the moment nobody could read the queue.
-That is the worst available failure mode for a money gauge, and it was reachable
-from one dropped connection.
+It is published deliberately. A gauge left at zero when its query fails *silently
+resolves every money-is-outstanding alert on the outbox*: a deployment holding a
+thousand undelivered resolutions would report nothing pending, nothing old and
+nothing dead-lettered, at exactly the moment nobody can read the queue.
 
 All three figures are counts or ages, so they are non-negative by construction
 and a negative value cannot be confused with a real one. The same convention
@@ -62,33 +47,24 @@ three.** `tokevo_billing_reconcile_undelivered`,
 `tokevo_billing_attempts_uncertain` and `tokevo_billing_breaker_work_pending`
 are `-1` at boot and `-1` on any pass that could not read them — a finalizer
 sweep that fails to list its attempts, a breaker-work drain or depth read that
-fails, and a pass that PANICS before it publishes, which the recovery path now
-covers as well. Each loop publishes the sentinel from a deferred check rather
+fails, and a pass that PANICS before it publishes. Each loop publishes the sentinel from a deferred check rather
 than from the error branch alone, so there is no exit from a pass that leaves a
 gauge holding the previous pass's figure. Alert on `< 0 for 5m` for each of
 them exactly as for the outbox figures below.
 
-> **The repo-wide rule, and why the two services apply it differently.** The
-> rule is *unknown is never published as zero*. How a series marks "unknown"
-> follows from whether the job that writes it publishes a liveness stamp:
->
-> | Process | Marker | Because |
-> |---|---|---|
-> | core (this document) | the series itself goes to `-1` | Core's settlement loops publish **no per-job liveness stamp**. A skipped write would therefore be indistinguishable from a healthy reading; the sentinel is the only in-band way to say "unmeasured". Every threshold rule carries `>= 0` as a consequence. |
-> | billing ([deposit-sweep observability](./billing-deposit-sweep-observability.md) §2, §4) | the gauge **keeps its last value** and `tokevo_billing_job_last_success_timestamp_seconds{job}` stops advancing | Every billing pass stamps liveness on a clean run, so staleness is observable out of band for **all** of that job's gauges at once — including ones (an age, a distinct-wallet count) whose alert rules are `> N and count > 0` and would have to be rewritten around a sentinel. |
->
-> This was reviewed and **ratified rather than converged**: switching core to the
-> retained-value form would need a liveness stamp on each settlement loop and a
-> rewrite of the `>= 0` rules above, and switching billing to `-1` would put a
-> negative age into rules that compare ages. Neither buys anything the other
-> marker does not already provide. What is forbidden is **mixing the two inside
-> one process**: a rule author must be able to tell from the service which marker
-> a series uses. A new core gauge whose query can fail uses `-1` and documents the
-> `>= 0` guard; a new billing gauge skips the write and relies on its job's stamp.
-> If core ever gains a per-loop liveness stamp, that is the moment to converge on
-> the retained-value form — and to update both notes together.
+**The rule for both services is *unknown is never published as zero*; the marker differs.**
 
-**Skipping the write instead would not do.** The gauge would hold its last
+| Process | Marker | Because |
+|---|---|---|
+| core | the series itself goes to `-1` | Core's settlement loops publish **no per-job liveness stamp**, so a skipped write would look like a healthy reading. Every threshold rule must exclude negative values as a consequence. |
+| billing (sections 5 to 7) | the gauge **keeps its last value** and `tokevo_billing_job_last_success_timestamp_seconds{job}` stops advancing | Every billing pass stamps liveness on a clean run, so staleness is observable for **all** of that job's gauges at once, including ages, where a sentinel would put a negative age into rules written as `> N and count > 0`. |
+
+**Do not mix the two inside one process**: a rule author must be able to tell from
+the service which marker a series uses. A new core gauge whose query can fail uses
+`-1`; a new billing gauge skips the write and relies on its job's stamp. Converge on
+the retained-value form only if core gains a per-loop liveness stamp.
+
+**Skipping the write in core would not do.** The gauge would hold its last
 *healthy* value with nothing anywhere saying it was stale, so "the outbox is
 genuinely empty" and "nobody has been able to read it for an hour" would again
 look identical on the dashboard. A sentinel is scrapable; a missing write is not.
@@ -103,7 +79,7 @@ tokevo_billing_charge_outbox_oldest_seconds < 0            for: 5m
 tokevo_billing_charge_outbox_dead_lettered < 0             for: 5m
 ```
 
-**Write every threshold rule so a negative value cannot satisfy it.** The `>=`
+**Write every threshold rule so a negative value cannot satisfy it.** The `>`
 forms above are safe. A `< N` or `== 0` rule on any of these series must carry
 `>= 0` as well, or it fires on the sentinel and gets muted — which would
 reintroduce the original defect through the alert file instead of the code.
@@ -119,25 +95,16 @@ figure=pending | oldest_pending_age | dead_lettered
 
 Each figure is a separate query and **each is logged independently** — two
 healthy readings alongside one failure is an ordinary result, and the log says
-which one failed. Only the pending count used to be logged, so a failure of the
-age or dead-letter query published a sentinel with no explanation anywhere. It is
-almost always a database or connection-pool problem rather than a billing one;
+which one failed. It is almost always a database or connection-pool problem rather than a billing one;
 fix that and the next pass (5s) republishes a real figure.
 
 ### 1.2 The dead-letter series has exactly one writer
 
 `tokevo_billing_charge_outbox_dead_lettered` is written by the **dispatcher
-only**. The reconciler used to publish it too — one gauge, two writers, on
-different cadences (5s versus 60s behind a flag), so the value was whichever loop
-ran last, and a reconciler pass whose own count came back stale could overwrite
-the dispatcher's reading of a real backlog. The dispatcher owns it, and it is the
-loop that is not optional.
-
-The reconciler's own view of the depth is not lost: it rides on the pass log line
-as `dead_lettered=`, which is what a cross-check from the other side should be —
-not a gauge somebody else is already setting.
-
----
+only**. The reconciler runs on a different cadence behind a flag, so a second
+writer would let a stale count overwrite the dispatcher's reading of a real
+backlog. The reconciler reports its own view of the depth on its pass log line as
+`dead_lettered=`.
 
 ## 2. Settlement outcomes — is the platform actually charging for anything
 
@@ -152,11 +119,8 @@ cannot read usage it was in fact sent — and the resolution row, the envelope a
 the reconciler all agree with each other, because the record is internally
 perfect. The reconciler calls it consistent, and it is.
 
-That is precisely what shipped: resty's `SetResult` consumed the response body,
-every successful non-streaming completion settled as
-`RELEASE / no_provider_evidence`, and the platform served for free with
-`loss_kind = EXPOSURE_ONLY` on every row until somebody drove a browser at a real
-stack.
+The effect is that the platform serves for free with `loss_kind = EXPOSURE_ONLY`
+on every row, and nothing else in the system disagrees.
 
 | Metric | Service | Meaning |
 |---|---|---|
@@ -172,7 +136,7 @@ find a discrepancy that is purely an artefact of the metric. That spends the
 credibility of the one number an operator has. The idempotent replay path
 (`Stored: true`) emits nothing either: it settled nothing.
 
-`settled_charge_usd_total` is denominated in the deployment's single configured
+`tokevo_billing_settled_charge_usd_total` is denominated in the deployment's single configured
 currency, which is USD. A multi-currency deployment needs a labelled sibling
 rather than a re-reading of this series.
 
@@ -203,7 +167,7 @@ reads `absent` or `partial`.
 
 | Outcome | Downgrade means | Verdict |
 |---|---|---|
-| `provider_success` | The provider served the **whole** request and reported nothing. | **Suspicious.** Either that provider never reports usage (rare, and flat per route) or core is failing to *read* usage it was sent. This is the shape of the shipped defect. |
+| `provider_success` | The provider served the **whole** request and reported nothing. | **Suspicious.** Either that provider never reports usage (rare, and flat per route) or core is failing to *read* usage it was sent. |
 | `client_disconnect` | The stream was cancelled or dropped and the provider's final usage frame never arrived. AT-21 settles independently of client delivery. | **Lawful, and routine.** Core settles on disconnect, so this is ordinary production traffic. |
 | `provider_error_after_work` | The provider failed after doing work and reported nothing. | **Lawful.** Usage is often unavailable for the same reason the request failed. |
 | `safety_kill_after_work` | We stopped the stream; usage was not obtainable. | **Lawful.** |
@@ -287,8 +251,7 @@ would page forever. The rate is the alert; the line is how you find the route.
 2. **One provider, one route, sustained** — core is failing to *read* the usage
    that provider sends, not the provider failing to send it. Compare the
    streaming and non-streaming paths for that provider: they parse usage
-   separately and have diverged before, which is exactly how the shipped defect
-   survived (the streaming path was correct). Every request on that route is
+   separately, so one can break while the other stays correct. Every request on that route is
    being served for free until it is fixed.
 3. **Spread across providers, starting at a deploy** — a change to a shared usage
    decoder or to the settlement request assembly. Check what that deploy touched
@@ -304,11 +267,9 @@ would page forever. The rate is the alert; the line is how you find the route.
 AT-39's default rule is the whole point: a charge the platform cannot evidence is
 a charge it cannot defend to the customer.
 
----
-
 ## 3. Settlement loop health — a loop that is alive and doing nothing
 
-The three C2 settlement loops (charge dispatcher, finalizer, reconciler) plus the
+The three settlement loops (charge dispatcher, finalizer, reconciler) plus the
 breaker-work drain run **inside the process that serves gateway traffic**. An
 unrecovered panic in one of their goroutines takes core down with every in-flight
 request — because one settlement row was malformed. So each pass is wrapped: the
@@ -327,7 +288,7 @@ The counter is what makes that a number instead of an exercise in log archaeolog
 
 > **Name collision, on purpose distinct.** This is **not**
 > `tokevo_billing_job_panics_total{job}`, which is the *billing* service's
-> counter for its deposit loops (see the sibling document). Different process,
+> counter for its deposit loops (section 5). Different process,
 > different registry, different label. Do not aggregate the two, and name the
 > service in every rule.
 
@@ -365,8 +326,7 @@ the row stopped, then `POST .../repair` with
 the pass. The finalizer, the reconciler and the breaker-work drain have **no such
 verb** — a row that panics one of those needs the code fixed, and the panic value
 plus the stack is what says which field was not what the code assumed. Do not
-reach for SQL to clean up the row: a settlement resolution is immutable by trigger
-(core migration `000060`), an attempt's fence token is what keeps two writers
+reach for SQL to clean up the row: a settlement resolution is immutable by trigger, an attempt's fence token is what keeps two writers
 apart, and a hand-edit leaves no audit row.
 
 Cross-check with §1: a crash-looping dispatcher shows here as a panic rate **and**
@@ -377,12 +337,8 @@ one of the two means the other rule is misconfigured.
 
 `Stop()` cancels the context every pass derives from, so a pass that begins after
 shutdown starts aborts at once instead of running out its timeout — up to five
-minutes on the finalizer. Before this, the pass contexts were rooted at
-`context.Background()` and `Stop()` could not cancel them at all: a shutdown left
-them running. If core starts taking minutes to exit, that wiring is the first
+minutes on the finalizer. If core starts taking minutes to exit, that wiring is the first
 thing to check.
-
----
 
 ## 4. Negative catalog margin
 
@@ -434,14 +390,185 @@ docker run --rm --entrypoint /bin/promtool \
   test rules billing-margin.test.yml
 ```
 
-## 5. Known gaps
+## 5. Job liveness (billing)
 
-- **Closed: a settled row whose token figures were discarded.** Two halves,
-  both landed. `commit.go` no longer overwrites the usage row's token columns
-  from a report it did not rate — a refused or absent report keeps the figures
-  the provider gave, and the usage-limit reservation is finalized at the
-  headline pair rather than at zero. And `Observed` carries the image and
-  web-search counts, which is what made the charge-without-usage detector in §2
-  buildable without paging on every picture.
-- **No dedicated gauge for reaper strands.** Unchanged by this work; see
-  [billing.md](./billing.md) §3.3.
+A billing gauge that is not written **keeps its last value**, so a pass that stopped, a pass that died and a healthy pass look identical on a dashboard. The liveness stamp is what separates them. Each pass runs independently: one failing query does not stop the others.
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `tokevo_billing_job_last_success_timestamp_seconds{job}` | gauge | Unix time at which that job last completed a **clean** pass. |
+| `tokevo_billing_job_panics_total{job}` | counter | Background cycles that panicked and were recovered. Never expected. |
+
+`job` takes two families:
+
+| Family | Labels | Cadence (default) | Stamps when |
+|---|---|---|---|
+| The **loops** | `inbox-drain` | 10s | the whole cycle returned no error |
+| | `deposit-scan-short` | 60s | " |
+| | `deposit-scan-full` | 15m | " (all the passes below succeeded) |
+| | `auto-topup` | 30s | " |
+| The **passes** inside the full sweep | `deposit-sweep` | 15m | that query answered and its gauges published |
+| | `inbox-sweep` | 15m | " |
+| | `dispute-sweep` | 15m | " |
+| | `dispute-discovery` | 15m | the discovery pass completed; it is stamped also when no configured provider supports listing disputes |
+| | `refund-order-sweep` | 15m | " |
+
+Both families exist because "the cycle ran" and
+"the dispute gauges are fresh" are different facts — and the second one is what an
+operator needs when a gauge is holding a value.
+
+### 5.1 The alerts
+
+```promql
+# STALENESS — the 15-minute jobs.
+# `max by (job)` is not optional: the work runs under a ShedLock lease, so on N
+# replicas exactly one instance stamps per tick and the others are correctly
+# idle. A per-instance rule pages for every replica that lost the race.
+(time() - max by (job) (tokevo_billing_job_last_success_timestamp_seconds{job=~"deposit-sweep|inbox-sweep|dispute-sweep|dispute-discovery|refund-order-sweep|deposit-scan-full"})) > 3600
+  for: 10m
+
+# STALENESS — the fast loops (10s to 60s intervals).
+(time() - max by (job) (tokevo_billing_job_last_success_timestamp_seconds{job=~"inbox-drain|deposit-scan-short|auto-topup"})) > 600
+  for: 10m
+
+# NEVER RAN. The series is ABSENT until the first clean pass, so the rules above
+# cannot fire on it — absence has to be its own alert.
+absent(tokevo_billing_job_last_success_timestamp_seconds{job="deposit-sweep"})
+  for: 30m
+
+# A RECOVERED PANIC. Any increment is a bug in this service.
+increase(tokevo_billing_job_panics_total[15m]) > 0
+```
+
+The thresholds are deliberately many multiples of each job's interval: a lease
+lost to a peer, a slow provider and a rolling restart all skip ticks legitimately.
+
+**Do not** alert on `absent()` for `auto-topup` unless the deployment has the
+saved-card ports. The loop is not started at
+all when the store does not implement them, and the series is legitimately
+missing.
+
+### 5.2 What to do
+
+| Symptom | Read as | Action |
+|---|---|---|
+| One pass stale, siblings fresh | one broken query | The billing pod's log carries the reason: the loop logs `billing background job failed` with `job=`, and the full sweep logs a line per failed pass (`the deposit reconcile sweep failed; the remaining passes still ran`, `could not refresh the open-dispute gauges`, …). The other passes' gauges are current, so read them for blast radius. |
+| Every job stale at once | the database, or the lease table | Check billing's `/readyz` and the `shedlock` table. Nothing in the deposit machinery is running: payments are not being reconciled and webhooks are not being applied, though nothing is being lost — the inbox and the sweep are both catch-up designs. |
+| Stale with nothing in the log | the work is happening elsewhere, or nowhere | Confirm exactly one replica is winning the lease. `tokevo_billing_reconcile_sweeps_total{outcome="skipped_lock"}` rising on **every** replica with no other outcome anywhere is a lease nobody released. |
+| `tokevo_billing_job_panics_total` rising | a poisoned row | The recovery log line is `PAGE: a billing background cycle panicked` and it carries the stack. The cycle was abandoned and the loop continues, so the row is still there and will be tried again on the next tick — the panic will repeat until the row is dealt with. |
+
+### 5.3 Lock contention
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `tokevo_billing_reconcile_sweeps_total{kind,outcome}` | counter | One increment per sweep-cycle outcome. |
+
+- `kind` is `short`, `full` and `disputes` for the sweeps, plus `drain` and `auto-topup`, which record only `skipped_lock`.
+- `outcome` for the two deposit scans is `ok`, `partial` (some deposits failed), `gauge_error` (the gauge aggregate could not be read, so the gauges keep their previous values), `partial_gauge_error` (both) or `error`. The dispute sweep records `closed`, `repaired`, `unchanged` or `failed` per dispute.
+- `outcome=skipped_lock` means another replica held the lease. The loop wrapper records it for every loop.
+
+```promql
+# Lock contention is NORMAL on N replicas. What is not normal is a scan that only
+# ever skips: nobody is doing the work. Only the two scans record a success
+# outcome here, so the rule must be limited to them.
+sum by (kind) (increase(tokevo_billing_reconcile_sweeps_total{kind=~"short|full",outcome="skipped_lock"}[1h]))
+  > 0
+  unless sum by (kind) (increase(tokevo_billing_reconcile_sweeps_total{kind=~"short|full",outcome!="skipped_lock"}[1h])) > 0
+```
+
+Prefer the staleness rule of 5.1 as the page and treat this one as the explanation:
+`skipped_lock` everywhere with no other outcome anywhere means a stale lease row, not a
+broken query.
+
+## 6. Nonterminal deposits
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `tokevo_billing_deposits_nonterminal` | gauge | Deposits the provider has not had its last word on. **No `LIMIT`.** Excludes parked and manually closed rows. |
+| `tokevo_billing_deposits_oldest_nonterminal_age_seconds` | gauge | Age of the oldest such deposit, measured from `created_at` — how long a customer has been waiting. |
+
+Both come from one aggregate query (`DepositGauges`), never from the sweep's page: the page is
+ordered by backoff deadline, so the oldest deposits sort last and a `LIMIT` would drop them.
+
+```promql
+# The age is what pages. The count alone cannot: ten young deposits are healthy
+# and one three-day-old deposit is not.
+tokevo_billing_deposits_oldest_nonterminal_age_seconds > 21600     # TOKEVO_BILLING_STUCK_ALERT_HOURS
+  and tokevo_billing_deposits_nonterminal > 0
+  for: 15m
+```
+
+**A failed aggregate publishes nothing.** The gauges keep their last values, the
+pass returns an error, and its `last_success_timestamp_seconds` therefore does not
+advance. Publishing zeroes instead would silently resolve every
+money-is-outstanding alert, which is indistinguishable from the problem being
+fixed. The staleness signal in section 5 is what makes the retained value safe: it is the
+"something saying this figure is old" that a skipped write otherwise lacks.
+
+**What to do:** `GET /internal/v1/ops/deposits?min_age_seconds=21600` — the ops
+listing is ordered **oldest-first**, which is the opposite of the sweep's backoff
+order and is the ordering the symptom lives in. A nonterminal deposit is a payment
+whose outcome we do not know yet; the sweep will keep asking, so age is the
+signal, not depth.
+
+## 7. Parked deposits
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `tokevo_billing_deposits_parked` | gauge | Deposits the machine handed to an operator and nobody has closed. No sweep will visit them again, by design. |
+| `tokevo_billing_deposits_oldest_parked_age_seconds` | gauge | Seconds since the oldest still-parked deposit was **parked** — how long a payment has been waiting for a person. |
+
+```promql
+# Something is in the queue, and has been long enough not to be a blip.
+tokevo_billing_deposits_parked > 0
+  for: 15m
+# Nobody has worked the queue in a day.
+tokevo_billing_deposits_oldest_parked_age_seconds > 86400
+  for: 15m
+```
+
+Parking takes a deposit out of every automatic sweep, because only a person can
+change its condition. The two pairs (section 6 and this one) **partition** the unfinished deposits, so
+**both** have to be alerted on to cover the set: `nonterminal` is what the machine
+is still working on, `parked` is what it has stopped working on. A manual close
+takes a row off the parked gauge, which is what keeps it a queue rather than a
+running total of everything that ever needed attention.
+
+The **arrival** is still `tokevo_billing_checkout_redrives_parked_total` plus the
+park's own log line; these gauges are the **standing depth**. Nothing logs per pass
+about a parked deposit, deliberately.
+
+**What to do:** `GET /internal/v1/ops/deposits` — the ops listing includes parked
+rows (parking must not mean hiding) and puts `parked_at` and `park_reason` first.
+Every automatic park happens to a deposit with **no recorded session**, so the
+recovery is to find the session at Stripe (by customer, amount and time — a
+crashed create may have left one whose response we lost) and offer it to
+`POST /internal/v1/ops/deposits/{depositId}/reconcile` as `checkout_session_id`.
+It is re-read through our own credential and must carry that deposit's product
+binding before anything is written; any failure leaves the deposit parked, unbound
+and uncredited. A **manual close is not payment recovery** — it credits nothing
+and turns a recoverable payment into an abandoned one with paperwork.
+
+The customer sees it too: the caller-facing deposit view publishes `needs_attention` (always present) and `needs_attention_since` (the park time), because a park is not a payment status and the row would otherwise show `pending` forever. The park **reason** stays on the ops view: it is machine text about our own idempotency window and provider bookkeeping.
+
+## 8. Recovering admission after settlement failures
+
+`503 billing_unavailable` can mean that the organization's unsettled authorization count reached `TOKEVO_BILLING_MAX_IN_FLIGHT_PER_SUBJECT` (default 64), even when billing is healthy and the organization has available credit. Core logs `billing_admission_refused` with the request ID and the internal reason; the public response stays generic and must not expose internal billing details.
+
+### 8.1 What makes recovery possible
+
+The live settlement tail commits its typed observation to `billing_settlement_evidence` **before** it attempts the accounting transaction. The record holds the rated amount, outcome and usage dimensions, not prompts, provider credentials or a reusable settlement fence.
+
+- Repeated writes return the first observation. An ambient transaction is refused, so a later rollback cannot erase the evidence.
+- If evidence storage is unavailable, the handler logs the failure and still makes one bounded attempt to commit the ordinary settlement. Invalid observations do not take this fallback. Evidence storage gets half the remaining persistence budget, so a storage timeout cannot double the tail.
+- The finalizer replays saved observations under its newly claimed fence. The ordinary atomic settlement still owns the resolution, usage, limit finalize and billing outbox: replay neither calls the model again nor creates a second charge. It runs before partial child evidence and before window expiry, because the saved observation is complete.
+- Evidence is kept with its parent attempt. There is no pruning job, so budget for one evidence row per attempt.
+
+### 8.2 Procedure
+
+1. Watch `billing_admission_refused`, settlement failures, the uncertain backlog and resolution-outbox delivery. Confirm that the reported count falls below the admission cap, and that billing releases the reservations after delivery.
+2. Allow the normal stale-request and finalizer cycle to replay saved observations. Confirm one resolution and one usage row per execution, with the same customer charge.
+3. Where neither saved nor obtainable provider evidence exists, the evidence window (`TOKEVO_BILLING_EVIDENCE_WINDOW`, default 24 hours from dispatch) must expire before the finalizer issues its audited discretionary release. Check `evidence_window_until` for each pending attempt, then confirm `billing_settlement_discretionary_release` and successful outbox delivery. Those releases charge the customer zero and record platform exposure.
+4. Do not fabricate usage, delete reservations, change attempt states directly, shorten existing evidence deadlines, or disable billing to clear the backlog. Raising the count cap only adds temporary headroom and can accumulate more exposure; it is not the repair.
+
+`token_usage.estimated_cost_usd` and its partitions must be `numeric(24,12)`: at a smaller scale the usage row rounds the charge and AT-30 correctly rejects the settlement transaction. Reconciliation compares exact decimal values and stored microseconds, so a difference it reports is real.

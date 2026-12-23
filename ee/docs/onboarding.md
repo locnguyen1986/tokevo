@@ -1,8 +1,7 @@
 # Onboarding the full version
 
 Three commands take a clean clone to a working Tokevo: a provider registered and priced, an organization, an
-API key, and one chat plus one streamed request proven in the usage data. Every screenshot below was taken from a
-real run of the scripts on a fresh, isolated stack.
+API key, and one chat plus one streamed request proven in the usage data.
 
 ```bash
 git clone https://github.com/locnguyen1986/tokevo.git && cd tokevo
@@ -23,13 +22,13 @@ On Windows use WSL or Git Bash; the onboarding scripts are not ported to native 
 
 Runs, in order: `make ee-setup` (writes `tokevo-services/.env` and generates the per-checkout secrets), a
 read-only preflight of the `.env` and the host ports, an image build, `make ee-up-dev` (Postgres and Redis,
-auth and core so their migrations create the schemas, the dev service token seed, a restart of both), and every
+auth and core so their migrations create the schemas, the dev service token seed, a recreate of both), and every
 service in `COMPOSE_PROFILES` (default `api,web,admin,demo`: gateway, billing, customer app, admin console, docs
 and the demo upstream). Export `COMPOSE_PROFILES` to choose your own set. It ends by checking the containers and
-the gateway; `make ee-health` is the same check and now fails when auth or core is down.
+the gateway; `make ee-health` repeats that check.
 
-The first build takes about 10 minutes on 4 cores and is unattended; later runs reuse the Docker cache.
-Measured timings are in [Timings](#timings).
+The first build takes about 10 minutes on 4 cores and is unattended; later runs reuse the Docker cache
+and take under a minute once the images exist.
 
 ## 2. `make ee-onboard`
 
@@ -42,7 +41,7 @@ make ee-onboard ARGS="--preset demo --yes"         # no prompts, no external acc
 ```
 
 Each step prints one line: `[ok]` (did it), `[skip]` (already done), `[warn]` or `[fail]` with the fix. The run ends
-with a summary box (URLs, the key, a curl, OpenAI SDK and CLI snippets):
+with a summary box (URLs, the key, a curl, OpenAI SDK and CLI snippets).
 
 The new API key is printed **once**, on a terminal, and saved to `.tokevo-onboard/credentials.env` (mode 0600,
 directory 0700, git-ignored) together with `TOKEVO_BASE_URL`. When stdout is not a terminal the key is only in the
@@ -55,6 +54,7 @@ file unless you pass `--show-key`.
 | `demo` | the bundled `usagestub` (`http://usagestub:9876/v1`, vendor `custom`) | nothing | **Synthetic replies**, not a model. Fixed usage per request: 13 prompt tokens (3 are cache reads) and 7 completion tokens, priced at the demo rate of $1000 / $2000 per 1M tokens, so each request meters exactly $0.024. |
 | `openai` | `https://api.openai.com/v1`, vendor `openai` | `OPENAI_API_KEY`, `--models`, prices | One provider per vendor: a second OpenAI endpoint needs the `compatible` preset. |
 | `anthropic` | `https://api.anthropic.com/v1`, vendor `anthropic` | `ANTHROPIC_API_KEY`, `--models`, prices | Same. |
+| `openrouter` | `https://openrouter.ai/api/v1`, vendor `openrouter` | `OPENROUTER_API_KEY`, `--models`, prices | Choose it at the prompt or with `ONBOARD_PRESET=openrouter`; the `--preset` flag does not accept it. |
 | `compatible` | your `--base-url` (vLLM, Ollama, LiteLLM, another gateway), vendor `custom` | `--base-url`, `--models`, prices; a key if the endpoint needs one | Several are allowed; give each its own `--provider-name`. Core calls the URL from inside the Compose network: `localhost` there is the container, so use a service name or `host.docker.internal`. |
 
 `presets.json` keeps prices only for `demo`. Real providers change prices and model ids, so you supply both:
@@ -63,8 +63,7 @@ leave a model unpriced, because an unpriced model is costed at an invented fallb
 would make the first usage number a lie. Prices are stored as micro-USD per 1K tokens (`usd_per_million x 1000`);
 a price finer than that is rejected.
 
-Using a real provider (the key is typed hidden, or read from the environment; this run registered an
-OpenAI-compatible endpoint, listed its models, priced one and proved it with a chat and a stream):
+Using a real provider (the key is typed hidden, or read from the environment):
 
 ```bash
 export OPENAI_API_KEY=...              # read from the environment, never from argv; or --api-key-stdin
@@ -92,6 +91,7 @@ Flags win over environment variables; every prompt has a flag.
 | `--org NAME` | `ONBOARD_ORG` | `Tokevo Local` (the only existing organization is reused when no name is given) |
 | `--gateway URL` | `GATEWAY_URL` | `http://localhost:<gateway port from the .env>` |
 | `--token JWT` | `TOKEVO_ADMIN_TOKEN` | preview sign-in. Prefer the variable: argv is visible in `ps`. |
+| `--key-name NAME` | | `onboard` |
 | `--reset-key` | | reuse the saved key while it works |
 | `--show-key` | | print a new key only on a terminal |
 | `--yes` | `CI=1` | prompt when stdin is a terminal |
@@ -112,21 +112,7 @@ a second run makes no create call, reuses a saved key that still works, and just
 - **Key**: `.tokevo-onboard/credentials.env` is reused while `GET /v1/models` accepts it. A key's secret cannot be
   recovered, so if the file is lost a new key named `onboard-<timestamp>` is minted. `--reset-key` forces one.
 
-### What the screens show afterwards
-
-Customer app (`http://localhost:3001`): signed in, the organization, the key and the metered request.
-
-| | |
-|---|---|
-|  |  |
-|  | |
-
-Admin console (`http://localhost:3003`): the provider, the model with its price and the platform status.
-
-| | |
-|---|---|
-|  |  |
-|  | |
+Afterwards the customer app (`http://localhost:3001`) shows the organization, the key and the metered request; the platform console (`http://localhost:3003`) shows the provider, the priced model and the platform status.
 
 ## 3. `make ee-doctor`
 
@@ -145,8 +131,6 @@ Read-only, exits non-zero on any `FAIL`, and prints the fix for everything that 
 | `billing` | what status reports for billing (disabled by default) |
 | `credentials` | `.tokevo-onboard/credentials.env` is 0600 and its key still works |
 
-A deliberate failure, `tokevo-core` stopped, names the container and the fix:
-
 Run a subset with `ARGS="--only containers,ports"`.
 
 ## Point the `tokevo` CLI at your gateway
@@ -159,10 +143,8 @@ set -a; . .tokevo-onboard/credentials.env; set +a
 tokevo launch claude --model <id from /v1/models> --no-pin-claude      # or codex | opencode | pi
 ```
 
-`tokevo launch claude` is verified end to end (one prompt, metered, visible in Analytics): see
-[Launch Claude Code against your local stack](../../docs/launch-claude-local.md) for the exact commands, what leaves your machine
-(`TOKEVO_DISABLE_AUTO_UPDATE=1`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`), the model mapping and a troubleshooting
-table. `tokevo usage` and, from this branch, `tokevo status` read the pair. `TOKEVO_BASE_URL` is the **gateway**
+[Claude Code against a local stack](../../tokevo-cli/docs/claude-code.md#against-a-local-stack) has the full commands, what leaves your
+machine and a troubleshooting table. `tokevo usage` and `tokevo status` read the pair too. `TOKEVO_BASE_URL` is the **gateway**
 origin (default `http://localhost:8080`), not the web app. The interactive `tokevo auth --api-url http://localhost:8080`
 (browser approval) works for a default-port stack; the CLI treats any loopback base as a local stack, honours an explicit
 four-digit `8xxx` port as the gateway and otherwise assumes `8080` and web `3001`. For any other gateway port use the
@@ -210,8 +192,6 @@ and the services read each other by Compose name, so:
 | the customer app shows "Personal account setup is unavailable. Please retry account setup." | personal-organization provisioning is off on the base stack (`ORG_PROVISIONING_ENABLED`); onboarding creates the organization explicitly, so the app works | ignore it, or enable provisioning on core and auth (the billing override does) |
 | the customer app calls a remote API host | `API_PUBLIC_URL` in an old `.env` is baked into the web image | set it to your gateway origin and `make ee-reload S=web` |
 | `metering mismatch` (demo) or usage not visible | ingestion is asynchronous; a mismatch means the price or the ingest path is wrong | `make ee-doctor`; a timeout alone is only a warning |
-| `make ee-down` left containers running (older checkouts) | `down` only handled the active profiles | fixed: it now uses every profile |
-
 
 ## Billing-enforced stacks
 
@@ -221,8 +201,8 @@ no wallet answers `503 billing_unavailable` and an empty wallet answers `402` on
 at the smoke test with that explanation; it does not move money. Price models before starting core in `AUTHORITY`
 mode (core refuses to boot with servable models unpriced), provision the wallet with
 `make -C ee/infra/docker billing-dev-provision`, enrol it with `billing-dev-enroll`, and deposit through the
-customer app (fakestripe completes the payment). The billing runbook is in
-[tokevo-services/docs](../../tokevo-services/docs/README.md).
+customer app (fakestripe completes the payment). For a real deployment follow the
+[activation runbook](billing-activation-runbook.md).
 
 ## What onboarding does, call by call
 
@@ -245,7 +225,7 @@ All calls go through the gateway. `onboard.py` is the executable version of this
 ## Verifying the onboarding yourself
 
 `scripts/onboard/e2e.sh` is the acceptance test. It builds a completely isolated stack (own Compose project and
-network, fresh volumes, a throwaway env file, host ports 49000-49999 only), then runs `make start`, onboarding,
+network, fresh volumes, a throwaway env file, host ports 49000-49999 only), then runs `make ee-start`, onboarding,
 an idempotent rerun, independent curl assertions, the metering check, the doctor, a doctor failure with core
 stopped, and a refused unreachable provider, and removes only its own project. Unit tests need nothing:
 
@@ -256,34 +236,3 @@ bash scripts/onboard/e2e.sh            # about 5 minutes with a warm cache, abou
 
 Optional hooks `E2E_REAL_BASE_URL`, `E2E_REAL_KEY_ENV`, `E2E_REAL_MODEL`, `E2E_REAL_PRICE_IN/OUT` also onboard one
 real OpenAI-compatible endpoint; that spends real money, keep it tiny.
-
-## Design notes: questions settled while building this
-
-| Question | Answer |
-|---|---|
-| Does `POST /v1/organizations` as the preview user leave a usable organization, and does the key mint take the id from `GET /v1/me/organizations`? | Yes. The creator becomes owner. The auth-side list is filled asynchronously (a few seconds), so onboarding polls it; the key is minted with that list's numeric `id`. |
-| Does vendor `custom` with the stub work? | Yes: discovery, sync, plain and streamed chat. The demo uses `custom` because the existing billing seed's vendor `openai` would block registering a real OpenAI provider later. |
-| Is `POST /v1/me/bootstrap` required first? | No: organization creation returned 201 without it on a fresh database. It stays as an idempotent call. A different step is required: the platform-admin grant needs one `tokevo-auth` restart after the first sign-in (see troubleshooting); this was not in the proposal. |
-| Which URL does the CLI need? | The gateway origin, via `TOKEVO_BASE_URL`; see [Point the CLI](#point-the-tokevo-cli-at-your-gateway). Both `--api-url` examples in the repo work for default ports. |
-| Can a price be zero? | Yes. A zero price populates the offering's billing price and the model is served, so `--price-in 0 --price-out 0` is the honest way to onboard a free self-hosted model. |
-| `/v1/usage/me` shape | `total_usage.request_count`, `total_prompt_tokens`, `total_completion_tokens`, `cache_read_tokens`, `estimated_cost_usd` (a decimal string). The stub's 13 prompt tokens meter as 10 billable plus 3 cache reads, so a demo request costs $0.024, not $0.027. |
-| Does the `api_only` template hide pages in the customer app? | The customer app shows Analytics, the API keys page and the organization pages for an `api_only` organization (screenshots above). |
-| Do the demo service and the billing override both define `usagestub`? | They merge by service name (profiles are unioned, the override adds the published port). The demo service lives in the base project (`demo-upstream.yml`, profile `demo`) rather than an overlay, so `down` and `--remove-orphans` treat it like every other service. |
-
-Defects found and fixed along the way: `make ee-health` ignored auth and core; `make ee-down` and
-`down-clean` skipped services whose profile was not active; the Compose network name and the database host port could
-not be changed without breaking the stack (`TOKEVO_NETWORK_NAME`, `POSTGRES_HOST_PORT`); `make ee-setup`
-could only write `tokevo-services/.env` (`ENV_FILE`).
-
-## Timings
-
-Measured on a 4-core, 15 GB machine with a warm Docker build cache (a cold build adds roughly 10 minutes):
-
-| Step | Wall clock | Notes |
-|---|---|---|
-| Image build (`docker compose build`) | 61 s warm cache (e2e); within the 5 m 46 s below on a clean copy | the first build on a machine with no cache is the slow, unattended part |
-| `make ee-start` on a clean copy of the tree (setup, preflight, build of every changed layer, migrate, seed, start) | 5 m 46 s | measured from a fresh export of the repository with no `.env`; most layers came from the local build cache |
-| `make ee-start` once images exist | about 45-50 s | database, migrations, seed, restart, every service healthy |
-| `make ee-onboard` (demo preset, includes one auth restart on a fresh database) | about 8 s non-interactive | typing the prompts is the rest |
-| `make ee-onboard` rerun | about 3 s | creates nothing |
-| `scripts/onboard/e2e.sh` end to end | about 2 minutes with a warm cache | 18 assertions |

@@ -1,0 +1,180 @@
+# Software architecture document
+
+How Tokevo is built, why it is built that way, and what must stay true. Read this first; the linked documents have the detail.
+The structure follows [arc42](https://arc42.org).
+
+## 1. Purpose and goals
+
+Tokevo puts one API in front of many AI model providers. A client sends an OpenAI or Anthropic request with a Tokevo key.
+Tokevo checks who is asking and what they may spend, forwards the request to a provider, and records what it cost.
+
+| Goal | What it means here |
+|---|---|
+| Fidelity | A provider sees the client's request, and the client sees the provider's answer. Tokevo changes only what [ADR-0009](adr/0009-forward-requests-unchanged.md) names. |
+| Correct accounts | Every request has one usage record with exact decimal money. A retry never charges twice. |
+| Isolation | One organization never sees another's data. Running the platform gives no access inside an organization. |
+| Easy to run | Tokevo Lite starts with one command and needs only PostgreSQL. |
+| Usable by agents | Every setup step works without questions and answers in JSON. |
+
+Not goals: project management, running agents on the server, executing model tool calls, and storing conversations unless an
+organization turns on data capture.
+
+## 2. Constraints
+
+- The three inference API families are [frozen](../tokevo-services/docs/architecture/url-pattern.md): paths, authentication, bodies and event names do not change.
+- The root is MIT-licensed Tokevo Lite. Nothing outside `ee/` imports from `ee/`.
+- PostgreSQL is the only required dependency. Redis, S3, Keycloak and observability are optional.
+- Migrations only move forward. Production never depends on a down-migration.
+
+## 3. Context
+
+```mermaid
+flowchart LR
+  people[People in a browser] --> tokevo
+  tools[Coding tools and SDKs] --> tokevo
+  cli[tokevo CLI] --> tokevo
+  tokevo[Tokevo] --> providers[Model providers]
+  tokevo --> db[(PostgreSQL)]
+  tokevo -. optional .-> idp[Google or an OIDC/SAML identity provider]
+  tokevo -. optional .-> store[S3 storage, Redis, mail, webhooks]
+  pay[Payment providers] <-. full version .-> tokevo
+```
+
+## 4. Building blocks
+
+```mermaid
+flowchart TB
+  web[tokevo-web<br/>customer app] --> gw
+  admin[tokevo-admin<br/>platform console] --> gw
+  client[CLI, tools, SDKs] --> gw
+  gw[gateway<br/>only public API] -->|identity, authorize| auth
+  gw -->|60 s signed token| core
+  gw -->|60 s signed token| billing
+  core -->|access snapshots, membership changes| auth
+  core -->|credit holds and charges| billing
+  core --> providers[Model providers]
+  auth --- adb[(tokevo_auth)]
+  core --- cdb[(llm_api)]
+  billing[billing<br/>full version only] --- bdb[(tokevo_billing)]
+```
+
+| Block | Technology | Owns | Does not do |
+|---|---|---|---|
+| [gateway](../tokevo-services/services/gateway) | Go | The public API, credential checks, route permissions, signed tokens | Touch a database |
+| [auth](../tokevo-services/services/auth) | Go | People, sessions, API keys, invitations, roles and permissions | Handle model requests |
+| [core](../tokevo-services/services/core) | Go | Models, prices, routing, forwarding, usage, limits, guardrails, background jobs | Decide roles, or hold money |
+| [billing](../ee/services/billing) | Go | Prepaid credit, the ledger, payment providers | Contact a model provider |
+| [lite](../tokevo-services/services/lite) | Go | Starting gateway, auth and core together, and serving the web apps | Contain business rules |
+| [contract](../tokevo-services/services/contract) | Go library | Types and rules shared between services | Depend on a service |
+| [tokevo-web](../tokevo-web), [tokevo-admin](../tokevo-admin) | React | The customer app; the platform console | Replace backend checks: hiding a button is not authorization |
+| [tokevo-cli](../tokevo-cli) | Rust | Sign-in, starting coding tools, `tokevo up`, administration from a terminal | Hold provider keys |
+| [packages](../packages) | TypeScript | Shared interface components and analytics views | |
+
+Inside a Go service, handlers call domain packages and infrastructure implements the interfaces the domain defines. Import checks
+(`tokevo-services/services/tools/depguard`) fail the build when a package crosses a boundary.
+
+## 5. How a request runs
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant G as Gateway
+  participant A as Auth
+  participant K as Core
+  participant P as Provider
+  C->>G: POST /v1/messages with an API key
+  G->>A: Who is this? Is the route allowed?
+  A-->>G: Identity, organization, permissions
+  Note over G: Drops the key, signs a 60-second token
+  G->>K: Same body, signed token
+  Note over K: Model and price, guardrails, limits, credit hold
+  K->>P: Same body, provider's model name and key
+  P-->>K: Answer or stream
+  K-->>C: Answer or stream, through the gateway
+  Note over K: Counts tokens, records usage, settles the hold
+```
+
+Three details that surprise people:
+
+- A client that disconnects does not cancel the accounting. The provider already did the work.
+- With `stream: true`, core starts the answer itself if the provider is silent for 30 seconds, so proxies keep the connection open.
+- Credit holds happen only in the full version, and only for organizations where billing is active. Lite skips that step.
+
+Other flows: [sign-in and tokens](../tokevo-services/docs/architecture/auth.md), [membership changes](../tokevo-services/docs/architecture/auth-single-source-of-truth.md),
+[credit authorization](../ee/docs/adr/0001-credit-authorization-protocol.md), [settlement](../ee/docs/adr/0002-attempt-admission-settlement.md).
+
+## 6. Deployment
+
+| | Tokevo Lite | Full version |
+|---|---|---|
+| Start | `tokevo up`, or `make start` with Docker | `make ee-start` |
+| Processes | One launcher with gateway, auth and core as child processes | One container per service and app |
+| Database | PostgreSQL, bundled by `tokevo up` | PostgreSQL |
+| Also runs | Nothing else | Billing, Redis; optional Keycloak and observability |
+| Public ports | 8080 app and API, 8081 console | 8080 API, 3001 app, 3003 console, 3000 docs |
+
+Both editions run the same gateway, auth and core programs. See the [deployment guide](deployment.md).
+
+## 7. Rules that hold everywhere
+
+**Identity and access.** Only the gateway accepts a caller's credential. Services behind it accept only its signed token. Auth is the one
+place that stores roles. Permissions exist at platform, organization and team level, and a platform role never satisfies an
+organization check ([ADR-0010](adr/0010-one-access-store-and-a-platform-wall.md)).
+
+**Money.** Amounts are exact decimals, never floating point. Usage cost, spending limits and prepaid credit are three separate
+systems: a limit can stop a request, but only the ledger moves credit.
+
+**Data ownership.** Each service has its own schema and is its only writer. Services exchange data over HTTP or through durable
+outbox tables, never through each other's tables.
+
+**Secrets.** Provider keys are encrypted at rest and never returned by an API. API keys are stored as SHA-256 hashes and passwords as argon2id.
+
+**Evidence.** Captured content, request tags, guardrail events and client telemetry never grant access and never set a price
+([ADR-0013](adr/0013-labels-are-not-evidence.md)).
+
+**Errors.** Backend errors carry a unique id made where they happen, so a report leads to one line of code. A credit refusal is `402`;
+an outage is `503`. They are never swapped.
+
+**Configuration.** Every setting is named `TOKEVO_<SERVICE>_<SETTING>`. Unknown names and conflicting values stop startup
+([contract](../tokevo-services/docs/reference/configuration-contract.md)).
+
+**Observability.** Services write structured logs, Prometheus metrics on a private port, and OpenTelemetry traces.
+`GET /v1/status` gives a public summary ([platform status](../tokevo-services/docs/reference/platform-status.md)).
+
+## 8. Quality scenarios
+
+| Situation | Expected result | Checked by |
+|---|---|---|
+| A fresh machine runs `tokevo up` | A working key and one real metered request, no questions | `.github/scripts/up-smoke.sh` |
+| A handler changes a frozen route | The build fails | `verify-frozen-api-handlers.sh`, `frozen_api_pin_test.go` |
+| A package crosses a boundary | The build fails | `depguard`, `scripts/ci/verify-*.sh` |
+| A payment or charge message arrives twice | One effect | Unique ledger keys, billing database tests |
+| Every administrator tries to leave | The last owner is refused with `owner_floor` | Auth database tests |
+| A platform operator opens an organization's data | Refused | Auth and gateway policy tests |
+
+## 9. Decisions
+
+The [decision records](adr/README.md) say what was decided, why, and what was rejected.
+
+## 10. Risks and limits
+
+| Risk or limit | Effect | Handling |
+|---|---|---|
+| Two price sources exist (`legacy` and `offerings`) | Two code paths until the move is complete | `shadow` compares them before switching ([ADR-0011](adr/0011-prices-are-confirmed-and-versioned.md)) |
+| Realtime voice reads legacy prices only | It does not follow a switch to `offerings` | Documented in [voice](../tokevo-services/docs/reference/voice.md) |
+| Fallback inside a request covers only the Messages API | Other APIs use the first available model of a virtual model | [ADR-0005](adr/0005-virtual-models-fallback.md) |
+| Lite runs on one machine | No failover | Back up the database and data volume; use the full version to scale |
+| Suggested prices come from a public list | They can differ from a contract price | An administrator confirms every price |
+
+## 11. Words used in this repository
+
+| Term | Meaning |
+|---|---|
+| Provider | A service that runs models, such as OpenAI, or your own server |
+| Offering | One model at one provider, with its own cost and price |
+| Model id | The name a client sends |
+| Virtual model | A name that stands for an ordered list of models |
+| Usage limit | A budget that stops requests |
+| Wallet | An organization's prepaid credit, full version only |
+| Delegation token | The gateway's signed, 60-second statement of who is asking and what is allowed |
+| Bring your own key | An organization's own provider key: metered, never charged |

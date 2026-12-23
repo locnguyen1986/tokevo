@@ -63,9 +63,8 @@ prompt carries up to `max_context_chars` of previous-run context (100,000 by
 default), which does not fit in one argument on Linux (128 KiB) or in a Windows
 command line (32,767 characters, or 8,191 through cmd.exe for npm's
 `claude.cmd`). On Windows `claude` is looked up through `PATH` and `PATHEXT`,
-so npm's `claude.cmd` shim is found. These Windows paths are covered by unit
-tests of the lookup logic that run on every platform. They have not been run
-on Windows.
+so npm's `claude.cmd` shim is found. The Windows lookup
+is unit-tested on every platform but has not been run on Windows.
 
 Each agent run is one Claude Code conversation with an id the orchestrator
 assigns (`--session-id`). A retry after a transient failure or a timeout

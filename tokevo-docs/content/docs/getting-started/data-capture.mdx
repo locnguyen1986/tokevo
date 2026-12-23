@@ -49,38 +49,20 @@ Add a lifecycle rule on your bucket matching the retention as a backstop.
 
 Tags are the labels your team filters, searches and exports by. [Request tags](/getting-started/tags) covers every place they are used. Decide a convention before you start collecting; a useful one names the experiment, the task and the environment, for example `exp:grasp-v3`, `task:pick-and-place`, `robot:ur5`.
 
-### From `tokevo launch`
+Send tags with `tokevo launch --tag` or the `X-Tokevo-Tag` header:
 
 ```bash
-# One launch, two tags
 tokevo launch claude --tag exp:grasp-v3 --tag task:pick-and-place
 
-# Comma list works too
-tokevo launch codex --tag=exp:grasp-v3,robot:ur5
-
-# Tag every launch from this machine by default
-tokevo config set-tag team:robotics
-tokevo config clear-tag
-```
-
-Without `--tag` the launcher uses `TOKEVO_TAG` (comma list), then the saved default tags. The first source present wins; they are not merged on the client. Every agent `tokevo launch` starts (Claude Code, Cowork, Codex, Copilot, Jan Agent, Pi, Oh My Pi, OpenCode, Droid) sends the same tags on every request it makes.
-
-### From your own client
-
-Send the `X-Tokevo-Tag` header on any request to `/v1/chat/completions`, `/v1/messages` or `/v1/responses`. Repeat the header or send a comma list.
-
-```bash
 curl https://<gateway>/v1/chat/completions \
   -H "Authorization: Bearer $TOKEVO_API_KEY" \
   -H "X-Tokevo-Tag: exp:grasp-v3, task:pick-and-place" \
   -d '{"model": "anthropic/claude-sonnet-5", "messages": [{"role": "user", "content": "..."}]}'
 ```
 
-Tags are normalised on the server: split on commas, trimmed, lower-cased, kept only when they match `^[a-z0-9][a-z0-9._:/@-]{0,63}$`, de-duplicated, sorted, at most 16. Anything else is dropped, never rejected; the request still serves and the record counts the dropped values in `tags_rejected`. Tags are labels, never authorization, routing or pricing, and providers never see them.
+A malformed tag is dropped, not refused; the record counts the dropped values in `tags_rejected`. The [Request tags](/getting-started/tags) guide has the format rules, the CLI defaults and how to read cost per tag in Analytics.
 
-Tags also appear in **Analytics** as a **Tags** breakdown, so you can see requests, tokens and cost per experiment without opening a single record. To narrow the whole Analytics page to one experiment, pick it from the **Tag** button next to the date range, or click its row in the breakdown: usage figures, charts and request lists then count only the requests carrying that tag. **Untagged** narrows to the requests without one. The tag filter covers windows of up to 92 days; the **Value** tab and Tools client activity are unavailable under it. See [Filter by tag](/getting-started/usage-and-spending#filter-by-tag).
-
-Analytics reads the tags each request was sent with. The **default tags** set on the Data capture settings page are added to capture records only, so they don't appear in Analytics; to label work for Analytics, send the tag with the request (for example `tokevo launch --tag exp-42`).
+The **default tags** set on the Data capture settings page are added to capture records only, so they don't appear in Analytics. To label work for Analytics, send the tag with the request.
 
 ## 4. What gets recorded, and when
 

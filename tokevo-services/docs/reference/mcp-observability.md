@@ -28,10 +28,10 @@ the last successful snapshot with an error and its original update time.
 Only requests reaching the MCP handler with verified actor/organization claims
 enter tenant history. Earlier gateway or unauthenticated refusals remain in
 operational logs, where no unverified organization is inferred. OAuth and
-connection-management HTTP operations also remain operational events. History
-starts after this revision is deployed; old stdout records are not backfilled.
+connection-management HTTP operations also remain operational events. Stdout
+records are never backfilled into history.
 
-Core migration `000142_mcp_access_history` persists normalized metadata only.
+Core table `mcp_access_history` holds normalized metadata only.
 Records use auth-owned actor IDs, avoiding an incorrect foreign key into core's
 separate user table. Responses omit stored organization IDs per row and assert
 the acting organization at the page level. No tokens, email addresses, tool
@@ -138,4 +138,4 @@ Alert tests are in
 [`mcp.test.yml`](../../../ee/infra/docker/observability/tests/mcp.test.yml).
 From that directory, run `promtool test rules mcp.test.yml`.
 Service tests exercise protocol success/errors and ensure access fields omit
-sensitive content. No live Grafana instance or deployment was changed.
+sensitive content.

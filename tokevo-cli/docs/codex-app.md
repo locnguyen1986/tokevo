@@ -1,85 +1,38 @@
 # Codex App through Tokevo
 
-Plan: use the official custom Responses provider configuration, retain the real
-Codex home and account files, provide a credential helper and reversible setup.
+Save an account with `tokevo auth`, then run `tokevo launch codex-app --model <catalog-id>`. An environment-only login is not enough, because the desktop app reads the saved key.
 
-Reviewed version: `OpenAI.Codex` 26.1103.7773.0, pinned on 2026-11-10 without
-re-reading its bundle (as was 26.1007.9446.0 on 2026-10-15). The last bundle review covered the Windows package
-26.930.2377.0 and the 26.915 build installed here, whose bundled CLI (the process that reads
-`config.toml`) is 0.155.0-alpha.9.2; the macOS 26.928 build bundles 0.159.2
-(2026-10-02). The launch compares the installed package version
-(`Get-AppxPackage`, or `CFBundleShortVersionString` of the `com.openai.codex`
-bundle) with that review and warns only below 26.901, the oldest build
-validated on Windows; it never blocks. Every key the launcher writes is accepted
-by 0.155.0-alpha.9.2, 0.159.2 and 0.160.0, and the published configuration
-schema equals the one at `rust-v0.160.0`.
+On macOS the launcher opens the `com.openai.codex` bundle, named ChatGPT.app (the classic ChatGPT app is `com.openai.chat`). On Windows it uses the installed `OpenAI.Codex` package identity, displayed as ChatGPT; the Beta package `OpenAI.CodexBeta` is not matched. Set `TOKEVO_CODEX_APP` to an absolute executable path for a nonstandard installation.
 
-Authenticate a saved account with `tokevo auth`, then run
-`tokevo launch codex-app --model <catalog-id>`. On macOS the launcher opens the
-`com.openai.codex` bundle, now named ChatGPT.app (the classic ChatGPT app is
-`com.openai.chat`); on Windows it uses the installed `OpenAI.Codex` package
-identity, displayed as ChatGPT. The Beta package `OpenAI.CodexBeta` is not
-matched.
-Set `TOKEVO_CODEX_APP` to an absolute desktop executable path for a nonstandard
-installation. New tasks in a running app pick up the provider and model on their
-own; telemetry settings apply only after the app fully quits and reopens (the
-exporter is built at start). A key rotation while the app runs therefore leaves
-OTLP on the old key until the restart. Tokevo does not terminate active tasks.
-No desktop restart was performed in tests.
+The reviewed version is `OpenAI.Codex` 26.1103.7773.0 and the oldest supported one is 26.901.6511.0. The launch compares the installed version, warns below the floor and never blocks (`src/launch/client_versions.rs`).
 
-The shared `CODEX_HOME/config.toml` (default `~/.codex/config.toml`) selects the
-separate provider `tokevo-app`. This also changes the default for plain Codex CLI
-and the Codex IDE extension until restored; their requests carry the app's
-`X-Client-Name`, and the server relabels a request whose Codex User-Agent names
-the other Codex client (`clientidentity.Reconcile`). Existing MCP, approvals, sessions, skills and `auth.json` remain.
-The [official configuration schema](https://developers.openai.com/codex/config-schema.json)
-supports custom provider command-backed authentication. The helper reads the saved
-Tokevo key and checks the configured endpoint, band and SHA-256 key fingerprint.
-It refuses a replacement key after key rotation or account changes, preventing
-inference from silently switching accounts while OTLP still uses the old key.
-Run the launcher again after those changes. The native provider may cache the
-previous token for up to five minutes; this is not instant credential revocation.
-It performs no network request or update. Environment-only accounts must first be
-saved through authentication. Keep the installed Tokevo executable at its path.
+New tasks in a running app pick up the provider and model on their own. Telemetry settings apply only after the app fully quits and reopens, so a key rotation leaves OTLP on the old key until then. Tokevo does not terminate active tasks.
 
-The `tokevo-app` provider table carries the same bounded retries as the CLI
-launch (`request_max_retries = 1`, `stream_max_retries = 2`,
-`stream_idle_timeout_ms = 300000`), so a credit refusal costs three POSTs rather
-than six. The CLI also turns off `features.unbounded_connection_retries`, but
-that feature is global to Codex: setting it in the shared `config.toml` would
-change every other provider the user runs too. The app therefore keeps Codex's
-endless "Reconnecting... waiting for network" loop when the gateway refuses or
-resets connections; quit the task or the app to stop it. Codex 0.160.0 still has
-no per-provider control for that loop. From 0.158 the bundled CLI also waits
-out a response's `Retry-After` before re-sending (see the CLI guide); the
-0.155 line in the 26.915 build does not yet.
+## What it changes
 
-Desktop processes may not inherit terminal variables, so OTLP authentication is
-stored in the private user TOML. The official exporter schema accepts string
-headers, with no command-backed credential field; model-provider auth helpers
-cannot be used for exporters. Treat the TOML and restore journal as credentials.
-Reconfiguration keeps the original baseline backup and does not back up managed
-settings. Successful restore removes the journal and matching backup.
-Logs and metrics use distinct per-user endpoints and the trace exporter is `none`;
-prompt text (`otel.log_user_prompt`) is exported only while the organization's
-Insights prompt-summaries switch is on. `otel.log_agent_responses` and
-`otel.log_guardian_assessments` (Codex 0.158+, final answers and reviewer text)
-are owned and pinned to `false`; the 0.155 line ignores them.
-The startup process clears inherited OTLP endpoint/header/protocol and exporter
-overrides, which otherwise could supersede the private TOML. That reaches only a
-direct `TOKEVO_CODEX_APP` launch: a Start-menu (`shell:AppsFolder`) or
-`open -b` activation does not pass the launcher's environment, so a persisted
-user-level `OTEL_EXPORTER_OTLP_*HEADERS` variable still extends the TOML
-headers there. It cannot change the environment of an already running app or a
-separately started OS service.
-These exporters require the companion server telemetry ingestion implementation;
-older servers reject unsupported signals. Server inference metering is separate.
+The launcher edits the shared `CODEX_HOME/config.toml` (default `~/.codex/config.toml`) and selects a separate provider, `tokevo-app`. This also changes the default for plain Codex CLI and the Codex IDE extension until restored. Their requests carry the app's `X-Client-Name`, and the server relabels a request whose Codex User-Agent names the other Codex client (`clientidentity.Reconcile`). Existing MCP, approvals, sessions, skills and `auth.json` remain.
 
-Run `tokevo launch codex-app --restore` to undo the managed settings. Relaunch
-and restore accept TOML formatting changes and preserve unrelated preferences,
-MCP entries and permissions. Conflicts in the model, selected provider, Tokevo
-provider definition or managed telemetry fields stop the launch and offer an
-interactive reconcile instead of an error:
+**Credentials.** The provider authenticates through a command: a helper that reads the saved Tokevo key and checks the endpoint, band and SHA-256 key fingerprint. It refuses a replaced key, so inference cannot silently switch accounts while OTLP still uses the old key; run the launcher again after a rotation or account change. Codex may cache the previous token for up to five minutes. The helper makes no network request. Keep the installed `tokevo` executable at its path.
+
+**Retries.** The provider table has the same bounds as the [CLI launch](codex-cli.md#retries). The CLI also turns off `features.unbounded_connection_retries`, but that feature is global to Codex and would change the user's other providers, so the app keeps its endless "Reconnecting..." loop when the gateway refuses connections. Quit the task or the app to stop it.
+
+**Background models and window.** `memories.extract_model` and `memories.consolidation_model` use the launch model. `model_context_window` and `model_auto_compact_token_limit` come from the catalog, and are left unset when it has no context length. The Guardian auto-review mode always requests `codex-auto-review`.
+
+**Telemetry.** Desktop processes may not inherit terminal variables and the exporter schema has no command-backed credential, so OTLP authentication is stored in the private TOML. Treat the TOML and the restore journal as credentials. Logs and metrics use per-user endpoints and the trace exporter is `none`. `otel.log_user_prompt` follows the organization's Insights prompt-summaries switch; `otel.log_agent_responses` and `otel.log_guardian_assessments` are pinned to `false`. Inherited OTLP overrides are cleared only for a direct `TOKEVO_CODEX_APP` launch: a Start-menu or `open -b` activation does not pass the launcher's environment, so a persisted user-level `OTEL_EXPORTER_OTLP_*HEADERS` variable still extends the TOML headers there.
+
+## Models
+
+An explicit model and the saved default both resolve against the catalog, and an unknown model is rejected before anything is written. When the catalog is unreachable, the launch warns and continues. Use the full catalog id, such as `openai/example-model`.
+
+The app's picker lists Codex's built-in OpenAI models, not Tokevo's catalog, because Codex expects its own `{"models":[...]}` format and logs `failed to decode models response`. Picking one sends its bare id, which Tokevo serves as the catalog's one model carrying it under a vendor namespace ([bare model ids](../../tokevo-services/docs/reference/models.md#bare-model-ids)); one the catalog does not carry answers 404 `model not found`. Choose any other catalog model with `--model`. A pick in the app is written into the owned `model` key, which the next launch reports as drift.
+
+Existing tasks keep their own model ID. Select the catalog id in the task, or start a new task after fully reopening the app.
+
+## Restore and conflicts
+
+`tokevo launch codex-app --restore` undoes the managed settings offline. Relaunch and restore accept TOML formatting changes and preserve unrelated preferences, MCP entries and permissions. With no unrelated edits, restore returns the exact original TOML; a config reset to only Tokevo-owned values gets the full recorded baseline back. A successful restore removes the journal and the matching backup.
+
+Edits to the model, selected provider, Tokevo provider definition or managed telemetry fields stop the launch and offer to reconcile:
 
 ```
 ⚠ Codex settings changed since launch; restore or reconcile those edits before reconfiguring
@@ -88,69 +41,14 @@ interactive reconcile instead of an error:
     No — leave every file untouched and exit
 ```
 
-Accepting gives the managed values back to their recorded baseline (journal
-`original`, else `config.toml.tokevo-backup`, else by stripping only the values
-Tokevo owns), configures again so the fresh journal records a true original, and
-launches. Other providers, MCP entries, approval policy and every other setting
-survive; declining exits having written nothing. `--restore` offers the same
-prompt when drift blocks it. Non-interactive sessions keep a hard, actionable
-error; set `TOKEVO_AUTO_RECONCILE=1` to authorize the repair unattended. With no
-unrelated edits, restore retains the exact original TOML.
-This operation works offline without requiring the previous API account. Missing
-or malformed journals cannot be replaced by treating managed settings as the
-original. Unknown backup edits are preserved for manual reconciliation. Restore
-can be retried if settings were restored but cleanup was interrupted: the journal
-records the exact restored content before writing it. Missing or replaced files
-are not accepted merely because they contain no managed keys; recovery files are
-retained until the original or recorded restored content is present.
+Accepting returns the managed values to their baseline (the journal's `original`, else `config.toml.tokevo-backup`, else by stripping only the values Tokevo owns), configures again and launches. Everything else survives. Declining writes nothing. `--restore` offers the same prompt when drift blocks it. Noninteractive sessions get an error instead; `TOKEVO_AUTO_RECONCILE=1` authorizes the repair unattended.
 
-A custom `CODEX_HOME` with bundle/Start-menu launch is not desktop-verified: those
-launch mechanisms may not inherit it. Use the default home, or launch a fully
-closed desktop process directly through `TOKEVO_CODEX_APP` so it inherits the
-configured environment; actual desktop behavior remains a live validation item.
+Managed settings are never adopted as the original when the journal is missing or malformed, and unknown backup edits are kept for manual reconciliation. Restore can be retried after an interrupted cleanup: the journal records the exact restored content before writing it, and recovery files are kept until the original or that recorded content is present.
 
-Local tests verify TOML parsing, comments/settings preservation, provider/auth
-shape, signal paths, startup construction and exact restore. No live API, app UI
-or OTLP ingestion was tested. Cloud tasks and account-hosted features are governed
-by the app's own account capabilities; local custom-provider support does not
-establish that every hosted feature can use a third-party model. New local tasks
-use the configured defaults; existing tasks, explicit model selections and
-higher-precedence native configuration retain their own routing behavior.
+## Limits
 
-Both an explicit model and the saved default resolve against the available catalog.
-A known catalog rejects unknown models before writing desktop settings; when the
-catalog is unreachable, the existing warning-and-launch behavior remains.
-Use the full returned ID, such as `openai/example-model`, not a native vendor alias.
-Existing tasks are not rewritten: select the catalog ID in the task or start a
-new task after fully reopening the app.
+- A custom `CODEX_HOME` may not reach the app through a bundle or Start-menu launch, and this is not verified on a desktop. Use the default home, or launch a fully closed app through `TOKEVO_CODEX_APP`.
+- In the app's WSL mode the Linux CLI reads the same `config.toml` but cannot run the Windows `tokevo.exe` helper, so every turn fails. Use the Windows agent mode (not live-verified).
+- Cloud tasks and account-hosted features depend on the app's own account and may not use a custom provider.
 
-The app's picker lists Codex's built-in OpenAI models, not Tokevo's catalog.
-Because the provider authenticates through a command, Codex asks
-`GET /v1/models?client_version=…` for its own `{"models":[…]}` catalog format;
-Tokevo's OpenAI-shaped list does not parse (Codex logs `failed to decode
-models response`), so the picker falls back to its built-in list. Picking one
-sends that bare id (for example `gpt-6-astra`), which Tokevo serves as the
-catalog's one model carrying it under a vendor namespace (`openai/gpt-6-astra`;
-see [bare model ids](../../tokevo-services/docs/reference/models.md#bare-model-ids)).
-A built-in the catalog does not carry still answers 404 `model not found`. The
-picker never offers Tokevo's other models (Claude and the rest): choose those
-with `tokevo launch codex-app --model`. A pick is written into the owned
-`model` key, which the next launch reports as drift. A `model_catalog_json`
-would replace the list, but every entry must embed Codex's full base
-instructions, so the launcher does not write one.
-
-The launch also sets the background roles and window Codex otherwise takes from
-its built-in list: `memories.extract_model` and `memories.consolidation_model`
-use the launch model, and `model_context_window` /
-`model_auto_compact_token_limit` come from the catalog's context length, as in the
-CLI launch (left unset when the catalog has none, so a previous model's window
-never carries over). All four are owned and returned to the baseline on restore.
-The Guardian auto-review mode picks `codex-auto-review` from Codex's built-in
-list and has no setting to change it.
-
-In the app's WSL mode the Linux CLI reads the same `config.toml` but cannot run
-the Windows `tokevo.exe` credential helper, so every turn fails; use the
-Windows agent mode with Tokevo (not live-verified).
-
-A config reset to only Tokevo-owned values has no live user preferences to retain;
-restore recovers the full recorded baseline in that case.
+Reference: [configuration schema](https://developers.openai.com/codex/config-schema.json).

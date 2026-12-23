@@ -1,13 +1,12 @@
 # Oh My Pi through Tokevo
 
-Plan: merge a Tokevo provider into Oh My Pi's model registry, select it for
-primary and background model roles, and preserve the existing agent home.
-
 Install [Oh My Pi](https://omp.sh) and put its `omp` executable on PATH.
 Run `tokevo launch oh-my-pi --model <catalog-id>`. Native arguments after `--`
 remain available, including resume, RPC, thinking and `--profile`.
 
-The launcher follows the current [models contract](https://github.com/can1357/oh-my-pi/blob/main/docs/models.md):
+## Registry and paths
+
+The launcher follows the [models contract](https://github.com/can1357/oh-my-pi/blob/main/docs/models.md):
 `models.yml`, then `models.yaml`, then the legacy `models.json`, in the active
 agent directory. `OMP_PROFILE`/`PI_PROFILE`, `OMP_CONFIG_DIR`/`PI_CONFIG_DIR`, and
 the default profile's `OMP_CODING_AGENT_DIR`/`PI_CODING_AGENT_DIR` are respected.
@@ -23,10 +22,12 @@ in a working-directory `.env` require a corresponding explicitly exported
 Bun-specific mode/local dotenv files. Unresolved directory-variable interpolation
 in parsed dotenv files is rejected; export concrete paths before launching.
 
+## Provider and overlay
+
 Provider `tokevo` uses authenticated Responses at the configured server's `/v1`.
 The API key is the bare environment-variable name `TOKEVO_API_KEY`, which the
 client resolves from the child environment before treating it as a literal. Existing unrelated providers and model
-metadata are retained. The selected model's API is pinned to Responses, and stale
+metadata are retained. Context windows and other model tuning remain intact. The selected model's API is pinned to Responses, and stale
 routing/header overrides are cleared from its entry and the provider overrides.
 A temporary settings overlay selects the Tokevo model for
 all model roles, including background titles, planning and compaction helpers;
@@ -49,16 +50,11 @@ array from a lower settings layer, so the `disabledProviders` list omp would
 otherwise use is carried into the overlay first: the project's (`.omp/config.yml`
 over `.omp/settings.json` in the working directory) when it sets one, else the
 user's global one. A provider the user configured in the model registry stays
-enabled. The list is a denylist checked against omp
-18.1.21; recheck it when omp adds providers.
+enabled. The list is a denylist; recheck it when omp adds providers.
 
-Traced locally with omp 18.1.21 against a mock server, one `omp -p` start on a
-fresh home went from connections to `:11434`, `:1234`, `127.0.0.1:8080` and
-seven third-party discovery hosts to none of those. One request to
-`catalog.stencil.so` remains on every start, cold or warm: every provider on
-omp's shared models.dev layer (27 built-in plus 6 catalog-only providers at
-18.1.21) revalidates that catalog without a key, so removing it would mean
-hiding nearly every built-in provider. That trade-off is not made here.
+One request to `catalog.stencil.so` remains on every start: omp's shared
+models.dev layer revalidates that catalog without a key, and removing it would
+mean hiding nearly every built-in provider.
 
 The first original registry is retained beside the file with `.tokevo-backup`
 appended. Restore it with Oh My Pi closed. Invalid YAML/schema containers are
@@ -66,11 +62,13 @@ rejected before writes. The temporary overlay is removed after normal process ex
 can leave the private directory behind. Legacy JSON is parsed and written strictly
 as JSON; the client may subsequently migrate it to YAML.
 
-**Long prompt-cache retention (opt-in, off by default).** Set
+## Long prompt-cache retention
+
+This is off by default. Set
 `"omp_cache_retention_long": true` in `~/.tokevo/config.json` and the launch
 sets `PI_CACHE_RETENTION=long` for the child and
 `compat.supportsLongPromptCacheRetention: true` on the selected Tokevo model
-entry. Both are needed: omp 18.1.21 sends `prompt_cache_retention: "24h"` on a
+entry. Both are needed: omp sends `prompt_cache_retention: "24h"` on a
 Responses request only when that compat flag is set, which it detects on its
 own for `api.openai.com` and no other host, so the environment variable alone
 changes nothing on the wire for the Tokevo provider. Opting out removes the
@@ -80,18 +78,14 @@ check how that upstream prices retained caches first. `tokevo config show`
 reports it. A fresh-credential `tokevo auth` rebuilds the config and turns the
 opt-in off again.
 
-The Tokevo server meters inference; the OTLP log export described below is
-supplemental activity. Tools, reasoning, images and upstream-hosted features depend on model
-support. Local tests cover YAML precedence, preservation, role selection,
-credential indirection and invalid configuration; live inference remains untested.
+## Telemetry
+
+The Tokevo server meters inference; omp's OTLP log export is supplemental
+activity. Tools, reasoning, images and upstream-hosted features depend on model
+support.
 
 With a telemetry identity, the launcher points omp's OTLP log exporter at the
 user's telemetry endpoint over `http/protobuf` and sets
 `OTEL_EXPORTER_OTLP_COMPRESSION=gzip`, clearing any inherited
 `OTEL_EXPORTER_OTLP_LOGS_COMPRESSION` that would override it; the server's OTLP
-ingest accepts `Content-Encoding: gzip`. A local omp 18.1.21 run against a mock
-sent its `/v1/logs` export with `Content-Encoding: gzip` with the variable and
-without the header otherwise.
-
-Selected model-level routing overrides are cleared so stale base URLs or keys
-cannot bypass Tokevo. Context windows and other model tuning remain intact.
+ingest accepts `Content-Encoding: gzip`.

@@ -1,8 +1,6 @@
 # `@tokevo/ui`
 
-> Tokevo's design system. Shared brand tokens + a React component library, documented in Storybook, consumed by every app in this repository.
-
-This package is the single source of truth for visual language across `tokevo-web`, `tokevo-admin`, `tokevo-docs` and `packages/analytics`. Tokens are CSS — usable from any framework. Components are React — used directly by `tokevo-web` and `docs`.
+Tokevo's design system: shared brand tokens (CSS) and a React component library, documented in Storybook. `tokevo-web`, `tokevo-admin` and `packages/analytics` use it.
 
 ---
 
@@ -16,11 +14,14 @@ packages/ui/
 │   │   ├── utils.ts          ← cn() helper (clsx + tailwind-merge)
 │   │   └── use-mobile.ts     ← useIsMobile hook
 │   ├── tokens/
-│   │   └── tokens.css        ← brand colors, radii, dark mode, keyframes
+│   │   ├── _tokens.generated.css ← token values; do not edit
+│   │   └── tokens.css        ← imports them; accessibility overrides, utilities, keyframes
 │   └── index.ts              ← barrel export
 ├── .storybook/
 │   ├── main.ts               ← Vite config + addons
 │   ├── preview.tsx           ← global parameters + theme decorator
+│   ├── a11y-overrides.ts     ← scoped brand-color exception
+│   ├── storybook.css         ← Storybook's Tailwind entry
 │   ├── manager.ts            ← shadcn-styled manager chrome
 │   └── manager-head.html     ← additional manager-side CSS
 └── package.json
@@ -182,7 +183,7 @@ pnpm --filter @tokevo/web run build            # tokevo-web still builds (the ap
 
 ## Tokens
 
-Tokens are the **lowest layer** of the design system. Components reference them via Tailwind utilities (`bg-primary`, `text-foreground`, `border-input`) which map to CSS variables in `src/tokens/tokens.css`.
+Tokens are the **lowest layer** of the design system. Components reference them via Tailwind utilities (`bg-primary`, `text-foreground`, `border-input`) which map to CSS variables. The values live in `src/tokens/_tokens.generated.css`; `src/tokens/tokens.css` imports it and holds overrides and utilities. The generator is not in this repository, so make changes in `tokens.css`.
 
 ### Conventions
 
@@ -191,7 +192,7 @@ Tokens are the **lowest layer** of the design system. Components reference them 
 | `--background` / `--foreground` | App surface + text |
 | `--card` / `--card-foreground` | Card surfaces |
 | `--popover` / `--popover-foreground` | Floating surfaces (Popover, DropdownMenu) |
-| `--primary` / `--primary-foreground` | Brand action color (brand orange) |
+| `--primary` / `--primary-foreground` | Brand action color: `#B83E00` with white text in light mode, `#FF5C00` with ink text in dark mode |
 | `--secondary` / `--secondary-foreground` | Secondary surfaces |
 | `--muted` / `--muted-foreground` | Less prominent text/surfaces |
 | `--accent` / `--accent-foreground` | Hover states |
@@ -200,7 +201,7 @@ Tokens are the **lowest layer** of the design system. Components reference them 
 | `--border` / `--input` | Borders + form input outlines |
 | `--ring` | Focus ring |
 | `--sidebar-*` | App sidebar surfaces |
-| `--chart-1` … `--chart-5` | Data viz palette |
+| `--chart-1` … `--chart-8` | Data viz palette |
 | `--radius` | Base radius (other sizes are calc'd from this) |
 | `--card-glass`, `--card-glass-border`, `--card-glass-shadow`, `--card-glass-highlight` | Glassmorphism surface composition (see Utilities section below) |
 
@@ -210,7 +211,7 @@ Tokens are the **lowest layer** of the design system. Components reference them 
 2. Add the corresponding `.dark` override in the same file.
 3. Add to consumer apps' `@theme inline` blocks if it needs to become a Tailwind utility (e.g. `--color-my-new: var(--my-new);` to expose `bg-my-new`).
 
-Light mode is mostly `oklch(L C H)` for perceptually-uniform color math. Dark mode uses a mix: `oklch()` for semantic colors (`--destructive`, `--success`, `--warning`, `--info`, chart palette), `hsl(...)` for warm-tinted surfaces and the brand, and `#hex` for the dark olive anchors. The mix is historical — when adding a new token, match whichever format neighboring tokens in the same block use rather than introducing a third pairing inside a single semantic group.
+Match the color format that neighboring tokens in the same block use.
 
 ---
 
@@ -235,6 +236,12 @@ Light mode is mostly `oklch(L C H)` for perceptually-uniform color math. Dark mo
 
 **When to reach for `text-eyebrow`:** panel headers in dashboards, sidebar group labels, settings-page subsection headers, table-section dividers. **Not** for body copy or primary titles — it's a tight typographic accent, easy to overuse.
 
+### Interaction
+
+| Class | Purpose |
+|---|---|
+| `interactive-brightness` | Brightness change on hover and press, from `--state-hover-brightness` and `--state-active-brightness`; disabled elements are skipped. |
+
 ### Animations
 
 | Class | Purpose |
@@ -247,7 +254,7 @@ Light mode is mostly `oklch(L C H)` for perceptually-uniform color math. Dark mo
 
 ## Layout primitives
 
-Four small React primitives codifying the most common layout patterns (vertical stack, wrapping horizontal flex, max-width centered wrapper, CSS grid). They consolidate the inline `flex flex-col gap-*` / `max-w-7xl mx-auto` patterns every consumer was rolling by hand.
+Small React primitives for the most common layout patterns. Use them instead of inline `flex flex-col gap-*` or `max-w-7xl mx-auto` classes.
 
 | Component | Purpose | Notable variants |
 |---|---|---|
@@ -257,7 +264,7 @@ Four small React primitives codifying the most common layout patterns (vertical 
 | `<Grid>` | CSS grid wrapper. `cols` variant covers 1, 2, 3, 4, 6, 12 — for arbitrary column counts or per-breakpoint responsiveness, pass `grid-cols-*` classes via `className` (they merge cleanly). | `gap`, `cols` (default 1) |
 | `<SectionRail>` + `<SectionRailItem>` | Secondary-navigation rail for settings-style two-column layouts. Vertical at `lg+`, horizontal scrollable below. `<SectionRailItem asChild>` lets consumers render a `<button>` (state-driven section switching) or a `<Link>` (route-driven). Used inside dialogs (e.g. `SettingsDialog`) or inside `<SidebarInset>` for page-level settings. | `active` prop on each item; `asChild` for the underlying element |
 
-The four flex/grid primitives use the same `gap` scale (`none`/`xs`/`sm`/`md`/`lg`/`xl`) so spacing stays consistent when combining them. `SectionRail` composes alongside them — the rail handles itself; the outer two-column layout is plain Tailwind (or `<Cluster align="start">` if you want to use the layout primitive). See the Storybook stories under `Components/Stack`, `Components/Cluster`, `Components/Container`, `Components/Grid`, `Components/SectionRail` for visual examples and the `PageWrapper`/`SettingsSection`/`Dashboard`/`Realistic` realistic-usage stories for canonical compositions.
+`Stack`, `Cluster` and `Grid` use the same `gap` scale (`none`/`xs`/`sm`/`md`/`lg`/`xl`) so spacing stays consistent when combining them. `SectionRail` composes alongside them — the rail handles itself; the outer two-column layout is plain Tailwind (or `<Cluster align="start">` if you want to use the layout primitive). See the Storybook stories under `Components/Stack`, `Components/Cluster`, `Components/Container`, `Components/Grid`, `Components/SectionRail` for visual examples and the `PageWrapper`/`SettingsSection`/`Dashboard`/`Realistic` realistic-usage stories for canonical compositions.
 
 ---
 
@@ -267,7 +274,7 @@ Run `test-storybook` before a PR that touches `packages/ui/**`: it runs an axe a
 
 ### Accepted brand-color exception (Blaze Orange)
 
-`color-contrast` is **enforced globally** — not disabled at the preview level. The one accepted deviation is Blaze Orange (`#FF5C00`): white text on it is 3.10:1, below AA's 4.5:1. The hex is non-negotiable and white-on-orange can't reach 4.5:1, so we keep the brand look and scope the exception per-story via `BRAND_ORANGE_A11Y` (`.storybook/a11y-overrides.ts`). Guardrails: never make orange the sole signal, reserve solid orange for large/bold text + icons + short labels (these pass 3:1), and no body copy on orange.
+`color-contrast` is enforced globally. The primary button pairs in `tokens.css` are chosen to pass: `#B83E00` with white in light mode, `#FF5C00` with ink in dark mode. White text on `#FF5C00`, and the orange on its own light tint, stay below AA's 4.5:1. Stories that show such a pair opt out one by one with `BRAND_ORANGE_A11Y` (`.storybook/a11y-overrides.ts`). Never make orange the sole signal, and never set body copy on it.
 
 ### Per-story overrides
 
@@ -301,18 +308,6 @@ A Chromatic visual-regression scan is available through `pnpm --filter @tokevo/u
 
 ## Gotchas / FAQ
 
-### Do I need `import * as React` in every file?
-
-**No.** This package uses the automatic JSX runtime (`@vitejs/plugin-react` in Storybook, `jsx: "react-jsx"` in `tsconfig.json`), so JSX compiles without `React` in scope. Import from React only when you actually reference it:
-
-- `import type * as React` — when you use only React *types* (`React.ComponentProps`, `React.ReactNode`).
-- `import * as React` — when you call React APIs directly (`React.useState`, `React.useEffect`, `React.forwardRef`).
-- nothing — when the file uses neither.
-
-The Biome linter enforces this: a bare, unused `import * as React` is reported as an unused import.
-
-> Historical note: earlier Storybook setups in this repo *did* require the namespace import, because the transform emitted `React.createElement(...)`. That's no longer true under the automatic runtime — verified by rendering every story (`test-storybook`). If you're updating an old example that still has the bare import, drop it.
-
 ### Why is `react`/`react-dom` marked optional in `peerDependenciesMeta`?
 
 So a consumer that imports only the CSS tokens (`@import "@tokevo/ui/tokens.css"`) can do so without pnpm flagging an unsatisfiable React peer. This is intentional — see the `//peerDependenciesMeta` comment in `package.json`. Don't remove `optional: true` without rethinking tokens-only consumption.
@@ -324,7 +319,7 @@ So a consumer that imports only the CSS tokens (`@import "@tokevo/ui/tokens.css"
 ### When should I add a new primitive vs. compose existing ones in my app?
 
 - **Add to `@tokevo/ui`** if: the primitive is a generic UI shape (button, card, dialog, etc.) with no app-specific business logic. Multiple apps would plausibly use it.
-- **Keep in your app** if: the component knows about your app's domain (e.g. `chain-of-thought` is in tokevo-web because it understands AI reasoning step semantics, not because of its visual design).
+- **Keep in your app** if: the component knows about your app's domain.
 
 Rule of thumb: if a designer would draw it the same way regardless of which Tokevo product you're in, it belongs in `@tokevo/ui`.
 

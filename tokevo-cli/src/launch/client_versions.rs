@@ -43,7 +43,7 @@ pub const CODEX_CLI_PINNED_VERSION: &str = CODEX_CLI.reviewed;
 /// The `OpenAI.Codex` desktop package (shown as ChatGPT). Its bundled CLI is
 /// what reads `config.toml`: 26.915 bundles 0.155.0-alpha.9.2, the macOS
 /// 26.928 build bundles 0.159.2. The floor is the oldest build validated on
-/// Windows (`docs/windows-client-validation.md`). Bundle last reviewed at
+/// Windows. Bundle last reviewed at
 /// 26.930.2377.0; 26.1007.9446.0 (2026-10-15) and 26.1103.7773.0 (2026-11-10)
 /// were pinned without a re-review.
 pub const CODEX_APP: ReviewedClient = ReviewedClient {

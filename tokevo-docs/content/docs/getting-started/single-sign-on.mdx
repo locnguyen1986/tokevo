@@ -20,7 +20,7 @@ Personal accounts cannot claim domains. Switch to a shared organization first.
 Some domains are refused:
 
 - **Public mailbox providers** such as `gmail.com`, `outlook.com` or `icloud.com`. Nobody can prove control of them.
-- **A domain another organization has already verified.** A domain belongs to one organization at a time. If you believe you own a domain someone else verified, contact Tokevo support.
+- **A domain another organization has already verified.** A domain belongs to one organization at a time. If you believe you own a domain someone else verified, contact your Tokevo operator.
 
 <DocScreenshot src="/docs/images/guides/org-domains/claimed-elsewhere.jpg" alt="The Verified domains panel refusing acme.test with the error 'another organization has already verified this domain'" caption="Another organization already verified acme.test." width={1104} height={208} />
 
@@ -59,9 +59,6 @@ The metadata URL must be reachable over **https** from the public internet. Toke
 
 On the sign-in page, people choose **Continue with single sign-on**, enter their work email and select **Continue**. Tokevo finds your organization's connection from the domain and sends them to your identity provider, with their address already filled in.
 
-<div className="grid gap-4 sm:grid-cols-2">
-</div>
-
 <DocScreenshot src="/docs/images/guides/enterprise-sso/idp-sign-in.jpg" alt="The identity provider's sign-in page titled Acme corporate IdP (local test fixture) with alice@acme.test prefilled" caption="The identity provider's own page, here a local test provider. Tokevo never sees the password." width={560} height={500} compact />
 
 After signing in at your provider, a new person gets their personal account and, if auto-join is on for their domain, a membership in your organization, exactly as with any other sign-in.
@@ -76,7 +73,7 @@ Tokevo accepts an address from your identity provider only if it is on one of th
 
 Turn on **Require single sign-on** to make your identity provider the only way in for the covered domains. Password, emailed code, Google and Microsoft sign-ins are refused for those addresses, and sessions people started with them stop working. Anyone who tries is offered **Continue with single sign-on** instead.
 
-The requirement applies to your admins too. Test a sign-in through your provider before turning it on. If your provider later becomes unavailable, contact Tokevo support to switch the requirement off.
+The requirement applies to your admins too. Test a sign-in through your provider before turning it on. If your provider later becomes unavailable, ask your Tokevo operator to switch the requirement off.
 
 Requiring single sign-on governs sign-in. API keys members already issued keep working until they are revoked, the member is removed or suspended, or (if your operator runs directory sync) the account is disabled in your directory.
 

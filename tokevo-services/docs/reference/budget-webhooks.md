@@ -1,7 +1,7 @@
 # Budget threshold webhooks
 
-Scope: the signed outbound webhook slice of the budget-alert notifications. Email delivery remains
-independent. Chat adapters, inbox, CLI channels and quiet hours are not included.
+Tokevo can send a signed HTTPS request when a budget passes a threshold. Email alerts are
+independent of it. There are no chat adapters, inbox or quiet hours.
 
 ## Configure
 
@@ -17,7 +17,7 @@ PUT accepts exactly `url`, `secret` and `enabled`. Each update must supply a
 32–256 byte secret (use a cryptographically generated value), and creates a new
 endpoint revision. GET and PUT responses never contain the secret or ciphertext.
 The endpoint accepts only HTTPS on port 443, without userinfo, query or fragment.
-Configuration is API-only in this slice; no settings page is introduced.
+Configuration is API-only: there is no settings page.
 
 Storage uses the existing rotation-aware AES-GCM cipher, with AAD binding the
 secret to the organization and endpoint revision. A real
@@ -33,8 +33,8 @@ an operator warning and do not silently overwrite or remove unreadable secrets.
 ## Delivery contract
 
 The core schema holds one webhook endpoint per organization. A new budget-threshold
-outbox insert atomically enqueues a separate webhook row when enabled; existing
-historical events are not backfilled. Email and webhook retries are independent.
+outbox insert atomically enqueues a separate webhook row when enabled; earlier
+events are not backfilled. Email and webhook retries are independent.
 The payload contains `type=budget.threshold`, event/org/policy IDs as strings,
 threshold, dimension, exact decimal-string used/limit, and occurrence/period
 timestamps. It contains no member names, addresses, prompts or signing secrets.
@@ -83,5 +83,3 @@ PostgreSQL 18 database. Never configure a local-IP production escape hatch.
 Run the core `notifywebhook`, `notificationwebhookrepo`, usage-handler and budget
 alert packages with `-race`; set `TOKEVO_CORE_TEST_DB_DSN` only to a disposable
 database. Gateway route-policy tests pin the tenant permission.
-
-These checks are not staging, production delivery or browser acceptance.

@@ -14,7 +14,7 @@ prices (`token_usage.estimated_cost_usd`); it is not a wallet debit and the repo
 | HTML and CSV rendering | [`domain/usagereport/render`](../../services/core/internal/domain/usagereport/render/) |
 | Repository (report rows, settings, monthly reads) | [`infra/database/repository/usagereportrepo`](../../services/core/internal/infra/database/repository/usagereportrepo/) |
 | HTTP handlers | [`handlers/usagereports`](../../services/core/internal/handlers/usagereports/) |
-| Tables | core migrations `000132_org_usage_reports`, `000144_usage_report_delivery_claims` (scheduled slot, announcement lease, delivery set) and `000146_pipeline_attempts_and_link_cursor` (generation attempt counter) |
+| Tables | `org_usage_reports` (reports, scheduled slot, leases, attempt counter, delivery set) and `org_usage_report_settings`, in the core baseline migration |
 | Customer page | [`tokevo-web/src/components/admin/usage-reports-page.tsx`](../../../tokevo-web/src/components/admin/usage-reports-page.tsx) |
 | Console switch | `usage_reports` in [`tokevo-admin/src/components/admin/organization-admin.tsx`](../../../tokevo-admin/src/components/admin/organization-admin.tsx) |
 
@@ -59,14 +59,13 @@ election); the claims below are what keep replicas from doing the same work twic
   report ends `failed` under the lease it holds, so a build that hangs or panics is not reclaimed and rebuilt on every lease
   expiry.
 - **Bounded attempts.** A worker that *dies* mid-build (killed, out of memory, a deploy) leaves the row `running` until its
-  lease expires, and the next claim takes it over. Every claim counts one attempt in `generate_attempts` (000146), in the same
+  lease expires, and the next claim takes it over. Every claim counts one attempt in `generate_attempts`, in the same
   statement that leases the row, so a death mid-build still uses one. After five attempts
   (`usagereport.maxGenerateAttempts`) the next claim does not lease the row: it marks it `failed` with the error "report
   generation abandoned after 5 attempts: no attempt recorded a result before its lease expired", clears the lease and sets
   `finished_at`. Clearing the lease fences out the last holder, so a late `Finish` or `Fail` from it records nothing. The
   failure then follows the usual rules: it frees the one-per-month index, a scheduled report keeps its `schedule_month` slot
-  and is not rescheduled, and an admin can generate the month again by hand. Rows that were `running` when 000146 was applied
-  start at one attempt.
+  and is not rescheduled, and an admin can generate the month again by hand.
 - **Panics.** Each phase of a job tick (schedule, announce, generate) recovers its own panic, so a panic in one phase does
   not stop the others in that tick, and the loop keeps running. A notifier that panics mid-attempt ends that attempt with an
   error. The attempt is still recorded with the recipients it reached before the panic and its lease is released, so the
@@ -125,10 +124,6 @@ The report carries no prompt or response content and no capture data.
 - Unit: `go test ./internal/domain/usagereport/... ./internal/handlers/usagereports/` (month arithmetic, model merging,
   reconciliation, "Not recorded", top-N folding, brief, request/regenerate/fail, schedule and email paths, rendering, CSV
   formula-injection guard, handler gating); gateway `TestUsageReportRoutesNeedOrgAdmin`.
-- Postgres: `TOKEVO_TEST_DATABASE_URL=… go test ./internal/infra/database/migrationtest/ -run 'Test000132|Test000144|Test000146|TestUsageReport'`
-  (migration up/down/up, the 000144 backfill of the scheduled slot, a month read from real rows, lease fence, dedup index,
-  schedule candidates, recipients, single email). The `usagereportrepo` `TestP5Report*` fixtures (opt-in,
-  `TOKEVO_TEST_ALLOW_PIPELINE_FIXTURES=1` against a disposable `tokevo_perf531_tests` or `perf_*` database) drive
-  overlapping schedulers and notifiers, the announcement lease fence, per-recipient retries, the generation attempt cap
-  (`TestP5ReportReclaimIsCappedAtMaxAttempts`, `TestP5ReportAbandonedScheduledReportKeepsItsSlot`) and rune-safe error
-  truncation against PostgreSQL; `migrationtest` `Test000146` covers the counter's migration.
+- Postgres: the `TestP5Report*` fixtures in `usagereportrepo` cover overlapping schedulers and notifiers, the lease fences,
+  per-recipient retries, the attempt cap and error truncation. They are opt-in: set `TOKEVO_TEST_ALLOW_PIPELINE_FIXTURES=1`
+  and `TOKEVO_TEST_DATABASE_URL` to a disposable `tokevo_perf531_tests` or `perf_*` database.

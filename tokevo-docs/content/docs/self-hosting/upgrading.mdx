@@ -3,7 +3,7 @@ title: Upgrading
 description: Review migrations and deploy compatible gateway, core, auth, billing and customer app versions.
 ---
 
-Choose a reviewed revision of the repository and build your images from it. These docs do not designate an example tag as a published release.
+Choose a reviewed revision of the repository and build your images from it.
 
 ## Before upgrading
 
@@ -23,13 +23,13 @@ make ee-health
 
 The reload target rebuilds images and recreates containers. Production environments should use their reviewed image/deployment pipeline rather than treating an unreviewed pull from main as a release process.
 
-The customer budget/invitation/key changes require the corresponding auth/core/gateway versions. Purchase review requires the billing quote endpoint and customer app together. Keep per-organization billing activation under the operator's explicit rollout procedure.
+Deploy the services and the web apps from the same revision: they share internal contracts. Keep per-organization billing activation under the operator's explicit rollout procedure.
 
 ## Database migrations
 
-Core auto-migrates when `AUTO_MIGRATE=true`. Auth and billing migrate their own schemas on boot independently of that setting. Files live under `tokevo-services/services/{core,auth,billing}/migrations/`.
+Core auto-migrates when `AUTO_MIGRATE=true`. Auth and billing migrate their own schemas on boot independently of that setting. Files live under `tokevo-services/services/core/migrations/`, `tokevo-services/services/auth/migrations/` and `ee/services/billing/migrations/`.
 
-Each service ships a single baseline migration, `000001_baseline`, that a fresh install applies; later schema changes are added as numbered migrations after it. Migrations attach their `tokevo.*` function settings best-effort: a migration role without `SET ON PARAMETER` (typical on managed PostgreSQL) completes with a warning instead of failing.
+Each service starts from a baseline migration, `000001_baseline`, followed by numbered migrations. Migrations attach their `tokevo.*` function settings best-effort: a migration role without `SET ON PARAMETER` (typical on managed PostgreSQL) completes with a warning instead of failing.
 
 Budget alerts are recorded without any configuration. To email them, set `TOKEVO_NOTIFICATION_SMTP_HOST`, `_PORT`, `_FROM` and, for an authenticated relay, `_USERNAME` and `_PASSWORD` (which require TLS), plus `TOKEVO_NOTIFICATION_APP_URL` for links. Deploy the gateway with core so browsers can read the `X-Tokevo-Budget-*` headers.
 

@@ -20,15 +20,15 @@ flowchart LR
 ## CLI behavior
 
 ```sh
-tokevo-stag auth                  # Approve an organization in the browser
-tokevo-stag auth --org 42         # Request a particular organization
-tokevo-stag org list
-tokevo-stag org current
-tokevo-stag org switch "Acme"    # Name, slug or numeric ID
-tokevo-stag switch 42             # Shortcut
-tokevo-stag auth --org 42 --team 7          # Attribute this key to team 7 (numeric id)
-tokevo-stag auth-token --stdin --org 42
-tokevo-stag auth logout           # Revoke/remove the active saved credential
+tokevo auth                       # Approve an organization in the browser
+tokevo auth --org 42         # Request a particular organization
+tokevo org list
+tokevo org current
+tokevo org switch "Acme"    # Name, slug or numeric ID
+tokevo switch 42             # Shortcut
+tokevo auth --org 42 --team 7          # Attribute this key to team 7 (numeric id)
+tokevo auth-token --stdin --org 42
+tokevo auth logout           # Revoke/remove the active saved credential
 ```
 
 One membership is selected automatically. Multiple memberships require a choice;
@@ -86,8 +86,8 @@ proof that a particular executable or physical machine made the request.
 
 The existing key inventory displays source, installation, client name, payer,
 expiry and last use, with source and lifecycle filters. Legacy keys stay usable
-and retain their recorded source; their installation is unknown. No migration
-revokes them or infers provenance from their name.
+and retain their recorded source; their installation is unknown. Nothing
+infers provenance from their name.
 
 | Auth environment setting | Default | Scope |
 |---|---:|---|
@@ -103,10 +103,10 @@ advisory lock, rotation, issuance event and key insert share one transaction.
 ## Capacity across servers and keys
 
 Multiple servers and keys are supported. Extra keys never multiply the shared
-user-in-organization, team or organization allowance. Caller limits protect all
-six generation routes: Chat Completions, Messages, Responses, System One, image generation
-and image edits. Model-list, identity, login and resource reads do not consume
-generation capacity; this change introduces no model-list cache. Neither does a
+user-in-organization, team or organization allowance. Caller limits protect
+every generation route: Chat Completions, Messages, Responses, System One, images, audio,
+Realtime, web search and web fetch. Model-list, identity, login and resource reads do not consume
+generation capacity. Neither does a
 text generation that names a model nothing can serve. The model gate resolves
 the model before traffic-guard and exempts the request from it, and the
 handler answers 404 (see [models.md](../reference/models.md#resolution-cache-and-the-model-gate)).
@@ -163,8 +163,7 @@ PostgreSQL locks all relevant scopes in sorted order and checks/inserts leases
 atomically across replicas. One admission is four round trips whatever the
 number of scopes (`trafficlimitrepo.Acquire`): BEGIN, one
 statement taking the sorted advisory locks, one set-based statement that reads
-every scope, decides and writes only when nothing refused, and COMMIT. It was
-six statements per scope (20 for three scopes, 26 for four). The locks stay a
+every scope, decides and writes only when nothing refused, and COMMIT. The locks are a
 statement of their own so the decision reads a snapshot taken after they are
 granted. A 90-second lease renews every 20 seconds; losing
 renewal cancels the upstream before the lease expires. Client disconnects retain
@@ -186,24 +185,19 @@ also update enrolled sibling credentials across organizations.
 
 Billing remains evidence-based. Post-dispatch outcome writes have a separate
 15-second persistence timeout, preserving completed evidence after client
-cancellation. Unknown outcomes still go to the existing fenced finalizer; this
-change never releases credit holds using inferred zero usage or direct SQL.
+cancellation. Unknown outcomes still go to the fenced finalizer, which never
+releases a hold on inferred zero usage.
 
 ## Infrastructure rollout and local verification
 
-1. Apply auth migration 26 and core migration 96 using the migration role. Both
-   add tables/columns; no existing credential or wallet is changed. New runtime
-   table grants follow existing application-writer grants.
-2. Roll all auth and core replicas, with the same capacity policy on every core
-   replica and one shared core database/schema. Old replicas do not enforce these
-   controls; complete the backend rollout before shipping the updated CLI/web.
-3. Set a shared `capacity_group` on aliases of the staging gateway, and choose
-   provider/account limits with infrastructure. Keep gateway/provider state on its
-   existing persistent volumes. No new cache or queue service is required.
-4. Deploy web and CLI, then test login with one and multiple organizations,
+1. Run every core replica with the same capacity policy and one shared core
+   database and schema. No cache or queue service is required.
+2. Set a shared `capacity_group` on providers that are aliases of one upstream, and
+   choose provider and account limits below the upstream contract.
+3. Test login with one and multiple organizations,
    switching back without minting, expiry/recovery, and two independent servers
    sending simultaneous requests. Check payer/usage in the existing dashboards.
-5. Verify 429/503/422 responses, replica termination, streamed cancellation and
+4. Verify 429/503/422 responses, replica termination, streamed cancellation and
    recovered capacity. Watch existing request/error telemetry and billing
    reconciliation; avoid interpreting 402 as an overload response.
 
@@ -212,5 +206,4 @@ HTTP account approval/provenance, shared capacity/rate/cooldown transactions,
 actual forwarding to a mock upstream, canceled billing dispatch, CLI subprocess
 switching and environment isolation. DB tests require `TOKEVO_AUTH_TEST_DB_DSN`
 and `TOKEVO_CORE_TEST_DB_DSN`. Run core DB packages with `go test -p 1 ./...` on
-an isolated pgvector database: the existing test migrations install an extension
-in each temporary schema and cannot run those migrations concurrently.
+an isolated database.

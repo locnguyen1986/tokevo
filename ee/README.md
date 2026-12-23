@@ -8,7 +8,7 @@ This directory adds what turns it into the full, multi-service version.
 | [`services/billing/`](services/billing) | The billing service: prepaid wallets, deposits, cards, auto top-up, refunds and disputes, credit authorizations and an append-only ledger |
 | [`infra/docker/`](infra/docker) | The Compose stack that runs gateway, core, auth, billing, web, admin and docs as separate containers, with Redis, Keycloak and observability options |
 | [`devtools/`](devtools) | Local stand-ins for the payment providers, and a script that walks the payment flows |
-| [`docs/`](docs) | Onboarding, billing reference, runbooks and decision records |
+| [`docs/`](docs/README.md) | Onboarding, billing reference, runbooks and decision records |
 
 The full version runs the same gateway, core, auth and frontends as Lite; they live outside `ee/`.
 The apps ask the deployment whether billing exists and hide it when it does not. Nothing outside
@@ -32,8 +32,6 @@ The customer app is on `http://localhost:3001`, the console on `http://localhost
 
 ## Documentation
 
-- [Onboarding](docs/onboarding.md) and [deployment](../docs/deployment.md)
-- [Billing reference](docs/billing.md), [customer billing](docs/customer-billing.md) and [customer-visible billing fields](docs/billing-parity-surfaces.md)
-- Operations: [activation](docs/billing-activation-runbook.md), [settlement recovery](docs/billing-settlement-recovery.md), [settlement metrics](docs/billing-settlement-observability.md), [deposit sweep metrics](docs/billing-deposit-sweep-observability.md), [Airwallex setup](docs/airwallex-setup-runbook.md)
-- Contracts: [billing subject](docs/billing-subject-contract.md), [internal status](docs/billing-internal-status-contract.md)
-- Decisions: [credit authorization](docs/adr/0001-credit-authorization-protocol.md), [admission and settlement](docs/adr/0002-attempt-admission-settlement.md), [ledger, grants and debt](docs/adr/0003-ledger-grants-debt.md), [multiple payment providers](docs/adr/0006-multi-provider-billing.md)
+- [Documentation index](docs/README.md): onboarding, billing reference, runbooks, contracts and decisions
+- [Billing agent guide](services/billing/AGENTS.md): the rules for changing the billing service
+- [Architecture](../docs/architecture.md) and [deployment](../docs/deployment.md) for the whole system

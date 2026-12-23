@@ -103,7 +103,7 @@ Setting a password ends that person's existing sessions. After 10 wrong password
 
 | Variable | Default | Description |
 |---|---|---|
-| `LITE_POSTGRES_SUPERUSER_PASSWORD` | none, required | Compose only: the PostgreSQL superuser's password (user `LITE_POSTGRES_SUPERUSER`, default `postgres`), used only to create Lite's database role on the first start |
+| `LITE_POSTGRES_SUPERUSER_PASSWORD` | none, required | Compose only: the PostgreSQL superuser's password (user `LITE_POSTGRES_SUPERUSER`, default `postgres`), used only to create Lite's two database roles on the first start |
 | `LITE_POSTGRES_AUTH_USER` / `LITE_POSTGRES_AUTH_PASSWORD` | `lite_auth` / none, required | Compose only: the role the auth service connects as; it owns only auth's schema |
 | `LITE_POSTGRES_CORE_USER` / `LITE_POSTGRES_CORE_PASSWORD` | `lite_core` / none, required | Compose only: the role the core service connects as; it owns only core's schema |
 | `TOKEVO_LITE_DB_HOST`, `_PORT`, `_NAME`, `_SSLMODE`, `_AUTH_USER`, `_AUTH_PASSWORD`, `_CORE_USER`, `_CORE_PASSWORD` | set by the Compose file; port `5432`, sslmode `disable` | The database as separate parts, with one login for the auth service and one for core, so a password may contain any character. A shared `TOKEVO_LITE_DB_USER` / `_PASSWORD` is used for a service whose own login is unset. |

@@ -1,9 +1,9 @@
 # ADR-0005 — Virtual models with in-request fallback
 
-> **Status:** PROPOSED
+> **Status:** IMPLEMENTED for `POST /v1/messages`
 > **Date:** 2026-12-15
 > **Supersedes / Superseded by:** —
-> **Related:** [models.md](../reference/models.md) (direct requests, "no silent retry", `tokevo/auto`) · [remote-llm-provider.md](../reference/remote-llm-provider.md) (byte-for-byte forwarding) · [byok.md](../reference/byok.md) (org-key fallback) · [ADR-0002](../../../ee/docs/adr/0002-attempt-admission-settlement.md) (attempt lifecycle)
+> **Related:** [models.md](../../tokevo-services/docs/reference/models.md) (direct requests, "no silent retry", `tokevo/auto`) · [remote-llm-provider.md](../../tokevo-services/docs/reference/remote-llm-provider.md) (byte-for-byte forwarding) · [byok.md](../../tokevo-services/docs/reference/byok.md) (org-key fallback) · [ADR-0002](../../ee/docs/adr/0002-attempt-admission-settlement.md) (attempt lifecycle)
 
 Normative keywords per RFC 2119. Rules carry stable ids (`VM-n`).
 

@@ -3,21 +3,11 @@ title: Insights
 description: See who is coding through Tokevo right now, and when your organization, a team or one person works, from the telemetry coding tools already send.
 ---
 
-Open **Insights** (formerly Pulse) to see coding-tool activity as sessions: who is working right now, how long each session has run, what it produced, and a heat map of when your organization or team works.
+Open **Insights** to see coding-tool activity as sessions: who is working right now, how long each session has run, what it produced, and a heat map of when your organization or team works.
 
 Insights is an **administrator view** and an **organization opt-in**. It appears for the organization's owners and administrators (`org.admin`), not billing administrators, who read spend in Analytics but not who worked on what, and only after a platform administrator has switched the organization's **Insights** feature on in the platform console (Organizations → Features). Switching it off hides Insights, Activities, the People panels and Home's session blocks, makes the server refuse the Insights routes immediately, and removes the organization from the platform operators' cross-organization Insights aggregate; nothing is deleted, and switching it back on shows the same data.
 
 Insights is built from two things `tokevo launch` sets up: the OpenTelemetry stream coding tools send, and the requests the same tools make through Tokevo. Nothing else is installed, hooked or polled. A tool that is not launched through Tokevo, or whose owner has opted out, sends no telemetry, and Insights says so rather than showing zero activity.
-
-## Reconciliation gaps
-
-The session reconciliation panel shows **usage without telemetry** as a share of
-sessions with linked metered requests, and **telemetry without usage** as a share
-of sessions with accepted client telemetry. Each percentage includes its counts
-for the selected filters and overlapping session window. An empty denominator
-is unavailable, not zero. Reconciliation runs in the background and can lag;
-telemetry-only work is not necessarily an error. These figures are not wallet
-debits or billing discrepancies.
 
 ## Which tools send what
 
@@ -89,6 +79,16 @@ Team and member pages under **People** carry a compact Insights panel with a lin
 - Metered figures appear within about two minutes of a request; the client-reported ones as soon as the tool exports.
 - **Telemetry coverage** compares members with any session to the roster where the roster is known (a team). Missing telemetry is missing coverage, never zero work.
 - Heat maps colour **active minutes**: the minutes of session spans that overlapped each hour, in your browser's time zone.
+
+## Reconciliation gaps
+
+The session reconciliation panel shows **usage without telemetry** as a share of
+sessions with linked metered requests, and **telemetry without usage** as a share
+of sessions with accepted client telemetry. Each percentage includes its counts
+for the selected filters and overlapping session window. An empty denominator
+is unavailable, not zero. Reconciliation runs in the background and can lag;
+telemetry-only work is not necessarily an error. These figures are not wallet
+debits or billing discrepancies.
 
 ## Turning it off
 

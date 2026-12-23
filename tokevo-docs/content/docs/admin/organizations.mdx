@@ -28,7 +28,7 @@ The browser's active organization controls active-org management APIs. Existing 
 
 Query and mutation payloads use the identifiers specified by each endpoint. Do not substitute an organization public ID for a numeric ID or derive a payer from a display name.
 
-The member roster, the People directory and its member count, and the team and budget pickers list only accounts that can act. A member whose account a platform administrator has suspended is left out; their membership and role are kept, and they reappear when the account is re-activated. An organization administrator can still list such members, flagged `"suspended": true`, at `GET /v1/admin/active-org/members/suspended`, and can remove them or change their role through the member routes. The web app does not show suspended members.
+The member roster, the People directory and its member count, and the team and budget pickers list only accounts that can act. A member whose account a platform administrator has suspended is left out; their membership and role are kept, and they reappear when the account is re-activated. An organization administrator can still list such members, flagged `"suspended": true`, at `GET /v1/admin/active-org/members/suspended`, and can remove them or change their role through the member routes. In the web app they appear only under **Organization › Settings › People**, as **Account suspended**.
 
 ## Organization roles
 
@@ -59,7 +59,7 @@ Organizations add members by email domain only after proving the domain with a D
 
 ## Usage limits
 
-Budgets independently match platform, organization, team and user policies. Organization-managed team/member policies remain anchored to that organization. Applicable parent constraints still apply. Calendar-month windows start at 00:00 UTC on the first day; fixed durations preserve their own semantics.
+Budgets independently match platform, organization, team, user and agent policies. Organization-managed team/member policies remain anchored to that organization. Applicable parent constraints still apply. Calendar-month windows start at 00:00 UTC on the first day; fixed durations preserve their own semantics.
 
 Team budgets govern attributed traffic, not every call by every person in the roster. Budgets, wallet credit and request-cost analytics are separate. See [Budgets and limits](/getting-started/budgets-and-limits).
 
@@ -69,4 +69,4 @@ Platform authority does not confer authority inside each organization. Cross-ten
 
 Where configured, an authorized operator can use the audited organization-owner impersonation workflow to act through an owner's session. It requires `ADMIN_IMPERSONATION_ENABLED` and an available owner; it is not a general platform-to-tenant permission fallback.
 
-The organization Access control and account Sessions pages remain placeholders, not complete editors. Model/provider access-policy evaluation is not integrated into inference. Customer documentation must not promise these as working controls.
+The customer app has no organization Access control page and no account Sessions page. Model/provider access policies do not restrict direct inference; only the `tokevo/auto` router filters its candidates through them.

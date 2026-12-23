@@ -17,9 +17,9 @@ tokevo launch codex --model YOUR_MODEL_ID --check
 
 ## Command not found or Windows error 193
 
-Reopen your terminal after installation and verify that the CLI and required client executable are on PATH. Oh My Pi, Jan Agent and desktop apps must be installed separately. Other CLI adapters can install their supported npm package when missing.
+Reopen your terminal after installation and verify that the CLI and required client executable are on PATH. Oh My Pi and desktop apps must be installed separately. The other launchers install their client when it is missing; on Windows with the Jan desktop app, install [Jan Agent](/getting-started/coding-agents/jan-agent) yourself.
 
-Current Tokevo resolves Windows npm batch shims rather than their extensionless Unix scripts. If an older CLI reports error 193, update the matching deployment's CLI with `tokevo update`, then retry. An executable starting successfully does not prove model inference works.
+If the CLI reports Windows error 193, update it with `tokevo update`, then retry. An executable starting successfully does not prove model inference works.
 
 ## Authentication or account mismatch
 
@@ -77,6 +77,7 @@ tokevo launch claude-desktop --restore
 ```
 
 Restore works offline and refuses conflicting user edits. Keep backups private and reconcile settings manually if necessary. Droid and Oh My Pi have file backups, not these desktop restore commands; follow their specific guides.
+
 ## Missing agent activity or unexpected usage
 
 Server-recorded inference is the usage authority. Optional client logs, metrics and traces are separate activity and never an extra token charge. Not every client has an exporter. Missing telemetry does not prove zero tool use; unknown attribution stays in request totals.

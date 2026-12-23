@@ -1,200 +1,70 @@
-# Tokevo Deployment Guide
+# Backend deployment reference
 
-For `INFERENCE_TRAFFIC_POLICY` and the backend-first CLI rollout, see [organization credentials and capacity](architecture/cli-credentials-and-capacity.md#infrastructure-rollout-and-local-verification).
+Ports, settings and operations for the backend services of the **full version**. The procedures for Tokevo Lite, the full version and Kubernetes are in the [deployment guide](../../docs/deployment.md). Compose files, profiles, ports, images and dashboards are described in [infra.md](reference/infra.md), and every variable in [env.md](reference/env.md) and the [generated catalog](reference/generated-environment.md).
 
-Tokevo ships Docker Compose wiring (`ee/infra/docker`) for local development and single-host deployment. The repository does not include a Kubernetes chart; this guide covers Compose and the configuration any deployment needs.
+For `INFERENCE_TRAFFIC_POLICY`, see [organization credentials and capacity](architecture/cli-credentials-and-capacity.md#infrastructure-rollout-and-local-verification).
 
-> **Read [reference/env.md](./reference/env.md) alongside this document.** The authoritative variable list is `services/core/internal/config/config.go`, plus `LoadConfig()` in `services/gateway/internal/server/server.go` and `services/auth/internal/http/server.go`. When any doc disagrees with those, the code wins.
+## Services and exposure
 
-## Architecture
+| Service | HTTP | Metrics | Database schema | Exposure |
+|---|---|---|---|---|
+| `tokevo-gateway` | 8080 | 9092 | None | **The only public backend service** |
+| `tokevo-core` | 8090 | 9091 | `llm_api` | Private |
+| `tokevo-auth` | 8092 | 9093 | `tokevo_auth` | Private |
+| `tokevo-billing` | 8093 | 9094 | `tokevo_billing` | Private. Does not start without a DSN |
 
-Four Go services:
+- In Compose, change ports with `GATEWAY_HTTP_PORT`, `CORE_HTTP_PORT`, `AUTH_HTTP_PORT`, `BILLING_HTTP_PORT` and the matching `*_METRICS_PORT`. Outside Compose, set each service's own `HTTP_PORT` and `METRICS_PORT`; core's built-in default is 8080, not 8090.
+- PostgreSQL and Redis publish ports on `127.0.0.1` only (`POSTGRES_BIND_ADDR`, `REDIS_BIND_ADDR`). Widen them only on an isolated network with your own credentials and a `REDIS_PASSWORD`.
+- Redis is optional: it shares Claude Pool affinity between core replicas, and core uses it only when `TOKEVO_CORE_REDIS_URL` is set.
+- Billing's fail-closed settings are in the [deployment guide](../../docs/deployment.md#billings-fail-closed-configuration).
 
-| Service | Port | Metrics | Purpose | Schema |
-|---------|------|---------|---------|--------|
-| `tokevo-gateway` | 8080 (published) | 9092 (published) | The only public listener. Identity + authorization against auth, delegation-JWT minting, JWKS, reverse proxy to core/auth/billing. | — (stateless) |
-| `tokevo-core` | 8090 (`expose:` only) | 9091 | Router handlers, provider/model catalog, media, metering, background jobs. | `llm_api` |
-| `tokevo-auth` | 8092 (`expose:` only) | 9093 | Identity, sessions, API keys, service tokens, invites, the RBAC store. | `tokevo_auth` |
-| `tokevo-billing` | 8093 (`expose:` only) | 9094 | Credit grants, credit authorizations, the append-only ledger, the explicit debt account, Stripe effects. Refuses to boot without a DSN; `/readyz` fails until its schema is migrated. | `tokevo_billing` |
+## Start and stop
 
-The gateway is the only API service with a host port. Core, auth and billing are reachable on the compose network only — that is the security posture, not an oversight. The database and cache also publish host ports, but on `127.0.0.1` only, for host tools (`POSTGRES_BIND_ADDR` / `REDIS_BIND_ADDR` override it); widen them only on an isolated network with nondefault credentials and a `REDIS_PASSWORD`.
-
-Every port is overridable from `.env`: `GATEWAY_HTTP_PORT`, `GATEWAY_METRICS_PORT`, `CORE_HTTP_PORT`, `CORE_METRICS_PORT`, `AUTH_HTTP_PORT`, `AUTH_METRICS_PORT`, `BILLING_HTTP_PORT`, `BILLING_METRICS_PORT`. These are **Compose-level indirection** — each fragment maps them onto the plain `HTTP_PORT` / `METRICS_PORT` the binaries actually read. Outside Compose (Kubernetes, a native process) you set `HTTP_PORT` and `METRICS_PORT` directly, and note that core's Go default for `HTTP_PORT` is `8080` — the 8090 above comes from `services-core.yml`, not from the binary.
-
-> Two billing knobs are **fail-closed and have no fallback**. `TOKEVO_BILLING_URL` unset means the gateway does not mount `/v1/billing/*` at all. The core-facing `/internal/v1/*` money surface has its own secret (comma-separated so a rotation can hold two, each ≥32 chars); unset means those routes are not registered — an unauthenticated endpoint that moves customer money is worse than a missing one. `TOKEVO_DELEGATION_PERMISSIVE_REVOCATION` is a **dev/CI-only** opt-in: a production deployment must wire a real revocation checker instead.
-
-Infrastructure and apps:
-
-| Service | Port | Purpose |
-|---------|------|---------|
-| `api-db` (PostgreSQL 18) | 5432 (loopback) | Primary database — hosts the `llm_api`, `tokevo_auth` and `tokevo_billing` schemas |
-| `redis` | 6379 (loopback) | Optional: shares Claude Pool credential affinity across core replicas; Compose starts it; core uses it only when `TOKEVO_CORE_REDIS_URL` is set (`redis:6379`). `REDIS_PASSWORD` enables `requirepass` and reaches core as its Redis password |
-| `web` | 3001 | Customer React SPA |
-| `admin` | 3003 | Platform/tenant admin console (separate origin, separate image, its own OAuth callback) |
-| `docs` | 3000 | Fumadocs documentation site |
-| `prometheus` | 9090 | Metrics collection |
-| `grafana` | `${GRAFANA_PORT}` | Dashboards |
-| `jaeger` | 16686 | Distributed tracing UI |
-| `otel-collector` | 4317 / 4318 | OTel collection |
-| `pyroscope` | 4040 | Continuous profiling |
-
-## Prerequisites
-
-- Docker Engine 24+ with the Compose plugin
-- `make`
-- 8 GB RAM allocated to Docker
-- Network access to pull public images
-
-## Quick Start
+From the repository root:
 
 ```bash
-git clone https://github.com/locnguyen1986/tokevo.git && cd tokevo
-
-make ee-setup        # creates tokevo-services/.env from config/env.dev.example
-vi tokevo-services/.env  # fill in the required secrets — see below
-
-make ee-up-dev       # fresh-DB-safe bring-up
-# or, against an already-migrated database:
-make ee-up
+make ee-setup          # creates tokevo-services/.env and generates local secrets
+make ee-up-dev         # first start on an empty database
+make ee-up             # later starts
+make ee-health
+make ee-logs S=tokevo-core
+make ee-reload S="tokevo-gateway tokevo-core tokevo-auth tokevo-billing"   # rebuild the Go services
+make ee-down           # keeps volumes
 ```
 
-`tokevo-up-dev` exists because a fresh database needs an ordered bring-up: infrastructure first, then wait for core's `AUTO_MIGRATE` to create the schema, then seed the local dev service token that provider bootstrap writes through, then start the rest. `tokevo-up` skips that and is only safe once the schema exists.
+`ee-up-dev` exists because an empty database needs an order: infrastructure, core's migrations, the local service token, then the rest. `make ee-start` runs the whole first start, including setup. More targets are in [infra.md](reference/infra.md#make-targets).
 
-## Docker Compose Profiles
+## Settings files
 
-`ee/infra/docker/compose.yml` includes nine fragments and selects services by profile:
+| File | Purpose |
+|---|---|
+| `tokevo-services/.env` | Your active Compose settings; never committed |
+| `tokevo-services/config/` | Development and production templates, and the list of secrets; see [config/README.md](../config/README.md) |
+| `tokevo-services/.env.shared.example` | Compose interpolation inputs |
+| `tokevo-services/services/{gateway,auth,core}/.env.example`, `ee/services/billing/.env.example` | One example per service |
 
-| Profile | Services |
-|---------|----------|
-| `infra` | `api-db`, `redis` |
-| `api` | `api-db`, `redis`, `tokevo-gateway`, `tokevo-core`, `tokevo-auth`, `tokevo-billing` |
-| `admin` | `admin` |
-| `web` | `web`, `docs` |
-| `docs` | `docs` |
-| `monitoring` | `prometheus`, `grafana`, `jaeger`, `otel-collector`, `pyroscope` |
-| `full` | everything above |
+The short names below are Compose inputs. A service run on its own reads `TOKEVO_<SERVICE>_<SETTING>` ([contract](reference/configuration-contract.md)).
 
-```bash
-# Backend only
-COMPOSE_PROFILES=api docker compose -f ee/infra/docker/compose.yml up -d
+### Settings every deployment needs
 
-# Backend + frontend
-COMPOSE_PROFILES=api,web docker compose -f ee/infra/docker/compose.yml up -d
+| Setting | Notes |
+|---|---|
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DB_POSTGRESQL_WRITE_DSN` | Auth uses the shared DSN when `TOKEVO_AUTH_DB_DSN` is unset |
+| `MODEL_PROVIDER_SECRET` | Encrypts stored provider credentials. Keep it stable, or rotate it with the previous key set |
+| `SYSTEM_ADMIN_EMAIL` | Comma-separated platform owners, granted when auth starts |
+| `TOKEVO_CORE_URL`, `TOKEVO_AUTH_URL` | Service addresses |
+| `TOKEVO_DELEGATION_JWKS_URL` | The gateway's `/.well-known/tokevo-authz-jwks.json`. **If it is unset, core does not authenticate inbound requests**; it only logs a warning |
 
-# Everything
-COMPOSE_PROFILES=full docker compose -f ee/infra/docker/compose.yml up -d
-```
+### Also needed in production
 
-Or use the Makefile (targets live in `ee/infra/docker/Makefile`):
+| Setting | Notes |
+|---|---|
+| `AUTHZ_DELEGATION_PRIVATE_KEY` | A persistent Ed25519 key: `openssl genpkey -algorithm ED25519 \| openssl base64 -A`. Without it the gateway makes a new key on every start |
+| `KEYCLOAK_ENABLED`, `KEYCLOAK_BASE_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID` | Sign-in; see [auth.md](architecture/auth.md#obtaining-a-user-session) |
+| `CORS_ALLOWED_ORIGINS` | The exact browser origins |
+| `MEDIA_STORAGE_BACKEND=s3` and `MEDIA_S3_*` | Media storage |
 
-```bash
-COMPOSE_PROFILES=infra make ee-up      # infra only
-COMPOSE_PROFILES=infra,api make ee-up  # + API services
-make ee-up                             # COMPOSE_PROFILES from .env
-make ee-monitoring                     # observability stack
-make ee-down                           # stop and remove containers, keep volumes
-make ee-down-clean                     # stop and remove containers AND volumes
-```
-
-## Secret Configuration
-
-Start from `tokevo-services/config/env.dev.example` (local) or `config/env.prod.example` (production); `make ee-setup` copies the dev one to `tokevo-services/.env`. `config/secrets.env.example` documents every secret.
-
-### Required in all environments
-
-```bash
-# PostgreSQL
-POSTGRES_USER=tokevo
-POSTGRES_PASSWORD=<strong-password>          # 20+ chars
-POSTGRES_DB=tokevo
-DB_POSTGRESQL_WRITE_DSN=postgres://...       # core; auth falls back to this if TOKEVO_AUTH_DB_DSN is unset
-
-# Schemas (defaults shown)
-TOKEVO_CORE_DB_SCHEMA=llm_api
-TOKEVO_AUTH_DB_SCHEMA=tokevo_auth
-
-# Encryption for stored provider credentials
-MODEL_PROVIDER_SECRET=<32-random-bytes>
-
-# API-key hashing
-APIKEY_SECRET=<32-random-hex-bytes>
-
-# Platform owners — comma-separated emails get a durable platform/owner assignment at auth startup
-SYSTEM_ADMIN_EMAIL=admin@example.com
-
-# Service wiring
-TOKEVO_CORE_URL=http://tokevo-core:8090
-TOKEVO_AUTH_URL=http://tokevo-auth:8092
-TOKEVO_DELEGATION_AUDIENCE=tokevo-core
-TOKEVO_DELEGATION_JWKS_URL=http://tokevo-gateway:8080/.well-known/tokevo-authz-jwks.json
-```
-
-`TOKEVO_DELEGATION_JWKS_URL` is **not optional in any real deployment**: if it is unset, core does not mount `AcceptGatewayJWT` at all and logs a warning instead of authenticating inbound requests.
-
-### Required in production
-
-```bash
-# Gateway delegation key (Ed25519). Ephemeral in dev, MUST be persistent in prod.
-# Generate with: openssl genpkey -algorithm ED25519 | openssl base64 -A
-AUTHZ_DELEGATION_PRIVATE_KEY=<ed25519-private-key-base64>
-
-# Keycloak OIDC (enables RS256 token validation)
-KEYCLOAK_ENABLED=true
-KEYCLOAK_BASE_URL=https://your-keycloak
-KEYCLOAK_REALM=tokevo
-KEYCLOAK_CLIENT_ID=tokevo-client
-# KEYCLOAK_JWKS_URL and KEYCLOAK_ISSUER are auto-derived from BASE_URL + REALM; set them to override.
-
-# Browser origins allowed to send credentialed requests to the gateway
-CORS_ALLOWED_ORIGINS=https://app.example.com
-
-# Media storage
-MEDIA_STORAGE_BACKEND=s3
-MEDIA_S3_ENDPOINT=https://s3.us-west-2.amazonaws.com
-MEDIA_S3_REGION=us-west-2
-MEDIA_S3_BUCKET=tokevo-media
-MEDIA_S3_ACCESS_KEY_ID=<aws-access-key>
-MEDIA_S3_SECRET_ACCESS_KEY=<aws-secret>
-```
-
-## Environment Files Reference
-
-```
-tokevo-services/
-├── .env.shared.example          ← shared runtime template
-├── .env                         ← your active config (gitignored)
-├── config/
-│   ├── README.md                ← variable catalog
-│   ├── defaults.yaml            ← base defaults
-│   ├── env.dev.example          ← local development template
-│   ├── env.prod.example         ← production template
-│   ├── secrets.env.example      ← every required secret, documented
-│   ├── generated/               ← per-service binary env examples
-│   ├── policy.json              ← reviewed configuration exceptions
-│   ├── retired-keys.json        ← retired override keys
-│   └── schema/                  ← JSON schemas for config validation
-└── services/
-    ├── gateway/.env.example
-    ├── auth/.env.example
-    ├── billing/.env.example
-    └── core/.env.example
-```
-
-## Service URLs
-
-| Service | Internal URL | Host URL (dev) |
-|---------|-------------|----------------|
-| Gateway | `http://tokevo-gateway:8080` | `http://localhost:8080` |
-| Core | `http://tokevo-core:8090` | — internal only |
-| Auth | `http://tokevo-auth:8092` | — internal only |
-| Web | `http://web:3001` | `http://localhost:3001` |
-| Docs | `http://docs:3000` | `http://localhost:3000` |
-| Prometheus | — | `http://localhost:9090` |
-| Grafana | — | `http://localhost:${GRAFANA_PORT}` |
-| Jaeger | — | `http://localhost:16686` |
-| Pyroscope | — | `http://localhost:4040` |
-
-## Native Development (dev-full mode)
+## Running one service natively
 
 To debug one service with a local debugger, layer in the dev-full override:
 
@@ -205,122 +75,53 @@ docker compose \
   up -d
 ```
 
-This sets dev logging and build arguments. It does **not** add a `host.docker.internal` mapping (the `dev-full.yml` that did is not referenced by any target), so add your own `extra_hosts` entry if a container must reach a host process. Stop the container you want to replace and run it natively:
+This sets dev logging and build arguments. It does **not** add a `host.docker.internal` mapping, so add your own `extra_hosts` entry if a container must reach a host process. Stop the container you want to replace and run it natively:
 
 ```bash
 docker compose -f ee/infra/docker/compose.yml stop tokevo-core
-cd tokevo-services/services/core && go run ./cmd/core
+cd tokevo-services/services/core && go run ./cmd/core   # with its TOKEVO_CORE_* settings
 ```
 
 The native process connects to Postgres and Redis through their loopback-published host ports.
 
-## Health Checks
+## Health
 
-Every service exposes `/healthz` (liveness — never depends on a peer) and `/readyz` (readiness — the gateway's checks core's `/healthz`, core's checks the DB).
+Every service answers `/healthz` (the process is alive) and `/readyz` (it can serve). The gateway's `/readyz` checks core's and auth's `/readyz`, and answers `503` while either is down or while it is shutting down; `GATEWAY_READYZ_PEERS` changes the list, and billing is not in it by default. Core's and auth's check their database.
 
-```bash
-make ee-health
+Metrics worth an alert: `tokevo_peer_reachable`, `tokevo_peer_reachable_age_seconds` and `tokevo_gateway_jwks_last_refresh_seconds_ago`. Dashboards and rules are in [infra.md](reference/infra.md#observability).
 
-docker compose -f ee/infra/docker/compose.yml ps
-docker compose -f ee/infra/docker/compose.yml logs -f tokevo-gateway
-```
+## Migrations and backups
 
-Verified behaviour: stop core, and the gateway's `/healthz` stays 200 while `/readyz` flips to 503 with `{"status":"not_ready", ...}`. Restart core and readiness recovers.
+All services migrate when they start; see [database migrations](../../docs/deployment.md#database-migrations).
 
-## Observability
+> **Back up before upgrading**: `make -C ee/infra/docker db-backup`. Migrations only move forward, so a rollback means restoring a dump.
 
 ```bash
-make ee-monitoring
-```
-
-- **Prometheus** `http://localhost:9090` — scrapes `tokevo-gateway:9092`, `tokevo-core:9091`, `tokevo-auth:9093`, `tokevo-billing:9094`, `pyroscope:4040`. Config: `ee/infra/docker/observability/prometheus.yml`.
-- **Grafana** `http://localhost:${GRAFANA_PORT}` — set `GF_SECURITY_ADMIN_USER` and `GF_SECURITY_ADMIN_PASSWORD` before first boot; defaults must never be used outside local dev. Datasources and three dashboards (usage analytics, the inference path, MCP access) are provisioned; Prometheus alert rules for billing margin and MCP access are committed under `ee/infra/docker/observability/rules/` (see [mcp-observability](reference/mcp-observability.md)), and no Alertmanager routing is shipped. Per-service panels filter on `exported_service`, not `service` (see the [infra reference](reference/infra.md#grafana)).
-- **Jaeger** `http://localhost:16686` — one trace spans gateway → core.
-- **Pyroscope** `http://localhost:4040`.
-
-Tokevo-specific metrics: `tokevo_runtime_mode`, `tokevo_peer_reachable`, `tokevo_peer_reachable_age_seconds`, `tokevo_gateway_jwks_last_refresh_seconds_ago`.
-
-Enable profiling per service:
-
-```bash
-PYROSCOPE_ENABLED=true
-PYROSCOPE_SERVER_ADDRESS=http://pyroscope:4040
-```
-
-## Database Migrations
-
-**Core** runs its migrations on startup when `AUTO_MIGRATE=true` (the default), before the HTTP server accepts traffic. **Auth** runs its migrations on every startup unconditionally — deliberately not configurable, because the old opt-in allowed a binary newer than the schema it queried.
-
-```bash
-# Migration status
 make -C ee/infra/docker db-console
-#   \dn                                     -- schemas
-#   SELECT version, dirty FROM llm_api.schema_migrations ORDER BY version DESC LIMIT 5;
-#   SELECT version, dirty FROM tokevo_auth.schema_migrations ORDER BY version DESC LIMIT 5;
-
-# Run auth migrations out of band
-make -C tokevo-services/services/auth migrate
+#   SELECT version, dirty FROM llm_api.schema_migrations;
+#   SELECT version, dirty FROM tokevo_auth.schema_migrations;
+make -C tokevo-services/services/auth migrate   # run auth's migrations by hand
 ```
 
-> **Back up before upgrading.** Migrations run automatically on boot and are monotone: production never relies on a down-migration, so a rollback means restoring a dump. Take a full dump (`make -C ee/infra/docker db-backup`) before deploying a new image.
->
-> A provider deleted after minting `/v1/responses` ids leaves those ids answering 404 (the stored response lived on that provider's account); the daily `response_routes` reaper removes the rows after `RESPONSE_ROUTE_RETENTION_DAYS`.
+Deleting a provider makes the `/v1/responses` ids it created answer 404, because the stored responses live in that provider's account.
 
-## Common Commands
+## Production checklist
 
-```bash
-make ee-up            # start (COMPOSE_PROFILES from .env)
-make ee-stop          # stop, keep containers
-make ee-down          # remove containers, keep volumes
-make ee-down-clean    # remove containers AND volumes
-make ee-logs          # tail all logs
-make ee-reload        # rebuild images and recreate containers
-make ee-reload S="tokevo-gateway tokevo-core tokevo-auth tokevo-billing"  # rebuild just the Go services
-make ee-reload S=web
+The repository publishes no container images and no Kubernetes chart. Build images from your checkout (`make ee-build-all`) and deploy all four services from the same Git ref; mixed versions are not supported.
 
-docker compose -f ee/infra/docker/compose.yml build --pull tokevo-core
-docker compose -f ee/infra/docker/compose.yml up -d tokevo-core
-docker compose -f ee/infra/docker/compose.yml exec tokevo-core sh
-docker compose -f ee/infra/docker/compose.yml restart tokevo-gateway
-
-make -C ee/infra/docker db-console   # psql
-make -C ee/infra/docker db-backup    # dump
-make -C ee/infra/docker db-reset     # drop and recreate
-```
-
-## Production Deployment
-
-The repository ships Compose wiring only; it does not publish container images, release workflows or a Kubernetes chart. Build the images from your own checkout (`make ee-build-all`) and deploy them with your own tooling. Any deployment must model **four** services — gateway, auth, core, billing — and preserve the gateway as the only ingress; billing stays cluster-private. **Cross-version mixing (gateway @ vA, core @ vB) is not supported**; deploy the four service images from the same Git ref.
-
-### Production checklist
-
-- [ ] `POSTGRES_PASSWORD` unique, 20+ chars, in a secret manager (never the local `tokevo` / `jan_password` fixtures)
-- [ ] PostgreSQL and Redis are not published beyond loopback (`POSTGRES_BIND_ADDR` / `REDIS_BIND_ADDR` unset or `127.0.0.1`); a reachable Redis has `REDIS_PASSWORD` set
-- [ ] `AUTHZ_DELEGATION_PRIVATE_KEY` is a persistent Ed25519 key (not the dev ephemeral)
-- [ ] `TOKEVO_DELEGATION_JWKS_URL` is set and reachable from core — otherwise core does not authenticate inbound requests at all
-- [ ] `APIKEY_SECRET` and `MODEL_PROVIDER_SECRET` are stable — rotating them invalidates existing API keys and stored provider credentials
+- [ ] `POSTGRES_PASSWORD` is unique, at least 20 characters, and in a secret manager; no value from the development template is used
+- [ ] PostgreSQL and Redis are not published beyond loopback; a reachable Redis has `REDIS_PASSWORD`
+- [ ] `AUTHZ_DELEGATION_PRIVATE_KEY` is a persistent Ed25519 key
+- [ ] `TOKEVO_DELEGATION_JWKS_URL` is set and reachable from core
+- [ ] `TOKEVO_DELEGATION_PERMISSIVE_REVOCATION` is not set
+- [ ] `MODEL_PROVIDER_SECRET` is stable and backed up
 - [ ] `KEYCLOAK_ENABLED=true` with the production realm
 - [ ] `CORS_ALLOWED_ORIGINS` lists exactly the production browser origins
 - [ ] `SYSTEM_ADMIN_EMAIL` lists the real platform owners
-- [ ] Web-search provider keys are production-scoped
-- [ ] `MEDIA_S3_*` credentials are bucket-scoped (no cross-bucket IAM)
-- [ ] Core and auth are **not** published to the host or the internet — gateway only
-- [ ] Observability stack deployed and receiving data
-- [ ] `LOG_LEVEL=info` and `LOG_FORMAT=json`
+- [ ] `MEDIA_S3_*` credentials are limited to one bucket
+- [ ] Core, auth and billing are not reachable from the host or the internet
+- [ ] Metrics and logs are collected; `LOG_LEVEL=info`, `LOG_FORMAT=json`
 - [ ] A database dump exists from before each upgrade
-
-### Key differences from development
-
-| Setting | Development | Production |
-|---------|-------------|------------|
-| `LOG_LEVEL` | `debug` | `info` |
-| `LOG_FORMAT` | `console` | `json` |
-| `AUTHZ_DELEGATION_PRIVATE_KEY` | Ephemeral (generated at boot) | Persistent Ed25519 key |
-| `KEYCLOAK_ENABLED` | `false` | `true` |
-| `CORS_ALLOWED_ORIGINS` | localhost:3000/3001 defaults | explicit production origins |
-| Database | Single container | Managed Postgres (RDS, Cloud SQL, …) |
-| Media storage | `local` | `s3` |
-| Core / auth exposure | compose network | cluster-private, NetworkPolicy-enforced |
 
 ## Troubleshooting
 
@@ -334,7 +135,7 @@ grep POSTGRES tokevo-services/.env
 unset POSTGRES_USER POSTGRES_PASSWORD DB_DSN DATABASE_URL DB_POSTGRESQL_WRITE_DSN
 ```
 
-### 401 Unauthorized after a restart
+### 401 after a restart
 
 In dev, `AUTHZ_DELEGATION_PRIVATE_KEY` is unset, so the gateway generates a new ephemeral keypair on every boot and core's cached JWKS no longer verifies the tokens.
 
@@ -391,17 +192,3 @@ API_PUBLIC_URL=https://api.example.com \
   docker compose -f ee/infra/docker/compose.yml build web
 docker compose -f ee/infra/docker/compose.yml up -d web
 ```
-
-## Further Reading
-
-- [Environment Configuration](./reference/env.md) — the variable map
-- [Infrastructure](./reference/infra.md) — Compose layout and networking
-- [Authentication & Delegation](./architecture/auth.md) — the token flows
-- [Microservices Architecture](./architecture/microservices.md) — service boundaries
-- [RBAC](./architecture/rbac.md) — the permission model and post-deploy verification queries
-- Rollouts — operational runbooks (see `docs/rollouts/`)
-
-## Client telemetry and tool analytics
-
-See [the canonical client telemetry contract](reference/client-telemetry.md) for setup, scope,
-retention, metric definitions and deployment validation requirements.

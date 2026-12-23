@@ -1,15 +1,17 @@
-# FOCUS export — Tokevo spend in the FinOps open specification
+# FOCUS export
 
-> This page documents the source contract. FOCUS remains deferred from verified
-> product scope; no deployed export or external FinOps-tool compatibility is
-> asserted here. Usage costs must not be equated with wallet debits.
+Usage as a [FOCUS](https://focus.finops.org) dataset, the FinOps Foundation's
+open billing-data format.
 
-`GET …/analytics/export/focus` on every analytics surface returns the surface's
-usage for a window as a **FOCUS** dataset — the FinOps Foundation's open
-billing-data specification (https://focus.finops.org) that FinOps tooling
-already ingests for cloud bills. A finance team pulls Tokevo spend beside AWS
-and Azure with no custom adapter, and the Tokenomics Foundation names FOCUS as
-the substrate its AI cost telemetry will build on.
+> **Not a verified feature.** The route and the console button exist in the
+> source, but nobody has verified the export against FinOps tools. Do not
+> describe it as a shipped capability. Its costs are usage costs, not wallet
+> debits.
+
+`GET …/analytics/export/focus` on every analytics surface returns that
+surface's usage for a window. The code is
+`services/core/internal/domain/focus/` and
+`handlers/usage/handler_export_focus.go`.
 
 ```
 GET /v1/usage/active-org/analytics/export/focus?start_date=2026-09-01&end_date=2026-09-30
@@ -61,21 +63,14 @@ the same window diff cleanly.
 
 - **It does not invent a billing invoice.** `InvoiceId` is absent; the charge is
   the platform's price as metered, not a settled invoice line. When an
-  organization is `ENFORCED`, the settled charge lives in billing and will be
-  the figure to reconcile against.
-- **It does not read the fact table.** The daily rollups are what the rest of
-  analytics trusts for windows this size, and an export over a year of raw
-  rows is a batch job, not a request.
-- **It carries neither `workload_class` nor `provider_cost_usd` yet.** Both
-  are fact-table columns (000090, 000089) and the rollups this export reads
-  do not have them — the rollup keys are frozen. `x_ProviderCost` therefore
-  stays empty and no workload tag is emitted until a fact-table export (a
-  bounded window, the same span rule as reliability) is added; see the plan's
-  follow-ups.
+  organization is `ENFORCED`, reconcile against the settled charge in billing.
+- **It does not read the fact table.** It reads the daily rollups, like the rest
+  of analytics for long windows.
+- **It carries neither `workload_class` nor `provider_cost_usd`.** Both exist
+  only on the fact table, so `x_ProviderCost` is empty and no workload tag is
+  emitted.
 
-## Loading it
-
-Most FinOps tools accept a FOCUS CSV directly. For a quick check:
+## Checking a file
 
 ```bash
 curl -sS -H "Authorization: Bearer $TOKEVO_KEY" \

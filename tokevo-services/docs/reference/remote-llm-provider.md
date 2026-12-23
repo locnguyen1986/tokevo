@@ -39,7 +39,7 @@ relay  ── OpenAI-compatible upstream ──> vLLM /v1  (OpenAI only)
 - **Model catalogs** — upserted alongside each provider model.
 
 That is legacy sync, the default. With `TOKEVO_CORE_CATALOG_SYNC_MODE=inbox`
- the cron records the relay's models in the Discovery inbox: a model the
+the cron records the relay's models in the Discovery inbox: a model the
 relay lists that has no model in the catalog yet is not served until an admin
 creates it (or maps the row to an existing one), activates the offering with a
 sell price and takes the model live. Inbox sync never publishes, activates or
@@ -50,73 +50,27 @@ Separately, a price the relay reports for a mapped offering is appended as a
 synced cost version. See
 [sync modes](models.md#sync-modes).
 
-All three are editable in the admin UI under **Model Management**:
-Overview → Providers → Provider Models → Model Catalogs.
+All three are edited in the platform console under **Models**.
 
 ### Model ids are not rewritten
 
-`NormalizeModelKey` used to prefix an unrecognized bare model id with
-`unknown/`, so a catalogue synced from the self-hosted relay advertised
-`unknown/tokevo-1-preview` while callers could only ask for
-`tokevo-1-preview` — a guaranteed 404. Bare ids whose vendor cannot be inferred
-are now left alone. Ids that already carry an owner (`minimaxai/minimax-m3`) and
-recognized families (`claude-*`, `gpt-*`, `gemini-*`) are unchanged.
+A bare id whose vendor cannot be inferred, such as `tokevo-1-preview`, is kept as
+is. So are ids that already carry an owner (`minimaxai/minimax-m3`) and recognized
+families (`claude-*`, `gpt-*`, `gemini-*`).
 
 ### Pricing vs routing
 
-Migration `000055` seeds an **inactive** `Tokevo (in-house)` provider carrying
-an active `provider_models` row for `tokevo-1-preview`, purely so
-`pricing.DBSource` has an admin-editable rate. It has no `base_url`.
+The core baseline migration seeds an **inactive** `Tokevo (in-house)` provider with
+a `provider_models` row for `tokevo-1-preview`, so `pricing.DBSource` has a rate an
+admin can edit. It has no `base_url`. Selection drops models of inactive providers
+before ranking (`filterServableProviderModels`), so requests go to the live provider
+and only pricing reads the seeded rate.
 
-Selection now filters candidates by *provider* activity before ranking
-(`filterServableProviderModels`); without that, `selectBestProvider` picked the
-pricing stub — it is the only candidate with a price — and inference failed with
-`provider has no endpoints configured`. Routing uses the live provider; pricing
-still reads the stub's rate. Verified: 2015 prompt + 45 completion tokens billed
-`$0.000560` = 2015 × $0.25/1M + 45 × $1.25/1M.
+## Forwarding
 
-## Byte-for-byte forwarding
-
-Core does not rewrite a request on its way to any provider — no model-id swap
-folded into a struct, no inline-system folding, no Anthropic-only field
-stripping, no computer-use tool rewriting, no server-tool interception, no
-context-window pre-check. There is no per-provider flag for this any more
-(`Provider.IsPassthrough()` and its `metadata` key are gone): every provider —
-the remote LLM provider included — is forwarded to byte-for-byte,
-unconditionally, on `/v1/messages`, `/v1/chat/completions` and `/v1/responses`.
-
-- The **exact request bytes** go upstream, with exactly two edits: the `model`
-  value is replaced by the provider's own model id, and a streaming Chat
-  Completions body gets `stream_options.include_usage` set. Everything else —
-  including fields Tokevo's own request types do not even model — survives
-  intact.
-- The **exact response bytes** come back, streamed, with the upstream's status
-  code and headers mirrored. An upstream 429 arrives as that 429, body
-  included, and nothing retries the request against a different provider. The
-  opt-in exception is a request that names a [virtual model](./models.md#virtual-models),
-  which falls back down its chain before the response starts.
-- The caller's own credential (`Authorization`, `X-API-Key`, `Cookie`) is
-  stripped and replaced with the provider's; hop-by-hop headers are dropped.
-  Everything else — `anthropic-version`, `anthropic-beta`, custom headers — is
-  forwarded as sent. Which headers are kept on purpose, and why, is in
-  [models.md](./models.md).
-- A provider's **upstream headers** (below) are set after the caller's
-  headers are copied and replace any caller value of the same name.
-- **Token usage is still recorded**, read-only, by tee'ing the response past a
-  scanner as it streams. Both wire shapes are understood, including Anthropic's
-  split of `input_tokens` (message_start) and `output_tokens` (message_delta).
-
-Honoured on `/v1/messages`, `/v1/chat/completions` and `/v1/responses`.
-
-### What is still recorded
-
-Forwarding byte-for-byte does not mean unmetered. Usage-limit reservations
-(spend caps) are taken and discharged the same as for any other producer, and
-request archives capture the forwarded request bytes and a bounded slice of
-the provider's response for chat, messages and responses alike, when archival
-is enabled. Rows land with `source = "proxy"` — the route's own billing
-classification, not a bare `"passthrough"` tag, now that this is the only path
-every request takes.
+The remote provider is forwarded to byte-for-byte like every other provider: see
+[models.md](models.md#byte-for-byte-forwarding). Its rows in `token_usage` have
+`source = "proxy"`, and spend caps and request archives apply as usual.
 
 ### Who can point a provider somewhere
 
@@ -157,26 +111,7 @@ header name to value. A PATCH replaces the whole set, and `{}` clears it.
   - A set holds at most 16 headers. Values are printable ASCII up to 1,024
     characters.
 
-  Values are stored in plain text in `providers.upstream_headers` (migration
-  `000003`) and returned to admins.
-
-### When it does not engage
-
-Forwarding fails **closed**. If the raw body was not captured — no
-`CaptureRawBody` on the route, or a body past `MaxRawBodyBytes` (32 MiB) — core
-logs a warning and refuses the request rather than forwarding a body it does
-not have. There is no other path left to fall back to.
-
-## The `exposed_models` tables are intentionally dormant
-
-`exposed_models` and `exposed_model_targets` still exist in the schema, but **no Go code
-reads them** — routing resolves through `provider_models`. They are left in place
-rather than dropped because dropping rows is not reversible and the tables cost
-nothing dormant. Any doc comment that still describes "exposed_models as the
-curation layer" is describing history, not current behaviour.
-
-The `ExposedModelTarget*` Go types are gone; what remains is a migration dropping
-the two tables.
+  Values are stored in plain text in `providers.upstream_headers` and returned to admins.
 
 ## Running the stack locally against a remote provider
 
@@ -207,7 +142,7 @@ startup, and a keyed provider on a virgin database cannot be bootstrapped (see
 below) — so any environment that boots from the template on a fresh volume,
 CI included, would fail to start.
 
-`tokevo-up-dev` exists because a **brand-new database cannot boot the provider
+`ee-up-dev` exists because a **brand-new database cannot boot the provider
 bootstrap**, and the ordering is not obvious:
 
 1. Core stores the provider API key in auth, which needs a service token with
@@ -219,9 +154,9 @@ bootstrap**, and the ordering is not obvious:
 3. Production mints service tokens through an admin endpoint that requires a
    logged-in platform admin — which you cannot have until the stack is up.
 
-So `tokevo-up-dev` starts infra, runs
-`tokevo-services/scripts/seed-dev-service-token.sh`, then starts the rest. That
-script is idempotent and **dev-only**; it seeds the system organization, the dev
+So `ee-up-dev` starts infra, starts auth and core so they migrate, runs
+`tokevo-services/scripts/seed-dev-service-token.sh`, then recreates auth and core.
+`make ee-up` starts the rest. The script is idempotent and **dev-only**; it seeds the system organization, the dev
 service token, and (on a re-run after your first login) mirrors the dev account
 into core plus an owner membership.
 
@@ -283,6 +218,6 @@ the whole budget goes to `thinking` and `content` comes back empty with
 
 ## Related
 
-- Provider/catalog chain and passthrough internals: [models.md](./models.md)
+- Provider and catalog chain, forwarding: [models.md](./models.md)
 - Compose topology and profiles: [infra.md](./infra.md)
 - `REMOTE_LLM_*` and the rest: [env.md](./env.md)

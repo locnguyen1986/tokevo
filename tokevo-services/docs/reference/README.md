@@ -1,55 +1,73 @@
 # Reference
 
-Feature surfaces and config catalogs for the Tokevo router. No tutorials — just
-facts. Each file is the authoritative source for that subsystem.
+What each part of the backend does and how to configure it. For the reasons behind the design, read
+[the architecture documents](../architecture/overview.md); for the rules, read [AGENTS.md](../../AGENTS.md).
 
-Tokevo is an AI API router: LLM routing and proxying across API dialects, a
-provider/model catalog, API-key auth, token capture, pricing and cost, usage
-analytics and limits, orgs/users/RBAC, media and request archives.
-
-## Files
+## API, settings and infrastructure
 
 | File | What it covers |
 |---|---|
-| [api.md](./api.md) | The live HTTP surface, by service and family. Frozen endpoints, auth shapes, gateway policy table, and the routes that are registered but dead. |
-| [env.md](./env.md) | Every environment variable with its type, real default, and which of the four binaries reads it. |
-| [infra.md](./infra.md) | Docker Compose layout, service ports, profiles, database schemas, observability assets. |
-| [models.md](./models.md) | Providers, provider models, model catalogs, sync, and byte-for-byte forwarding — every dialect, every provider, unconditionally. |
-| [usage-metering.md](./usage-metering.md) | Token capture, OTLP ingest, usage limits, pricing and cost, analytics endpoints. |
-| [billing-activation-runbook.md](../../../ee/docs/billing-activation-runbook.md) | Turning billing on: the flags-off deploy, per-org SHADOW, the ENFORCED canary, the two-phase cutover, `PAUSED_CLOSED` rollback, the restore/replay drill, and the deployment-repo handoff. |
-| [billing-parity-surfaces.md](../../../ee/docs/billing-parity-surfaces.md) | The customer-visible billing surfaces — `usage.cost`, `execution_id`, `client_request_id`, `GET /v1/generation` — and the known gaps between them and the parity target. |
-| [billing.md](../../../ee/docs/billing.md) | **The operator's entry point for billing.** Every `TOKEVO_BILLING_*` knob grouped by the decision it makes, every alert signal and what it means, and the refusal truth table support reads. |
-| [billing-deposit-sweep-observability.md](../../../ee/docs/billing-deposit-sweep-observability.md) | The deposit sweep's background loops and the alerts on them: per-job liveness timestamps (the signal that survives a gauge holding a stale value), recovered cycle panics, lock contention, and the parked-deposit queue. |
-| [billing-settlement-observability.md](../../../ee/docs/billing-settlement-observability.md) | **Core's half of the money path.** The charge-outbox backlog gauges and why `-1` means unknown rather than empty, the settlement-outcome counters that make a downgraded CAPTURE visible (and which outcomes make a downgrade lawful), and the settlement loops' panic counter. Every metric with its alert expression. |
-| [usage-partitioning.md](./usage-partitioning.md) | Monthly `token_usage` RANGE partitions, the partition-maintenance and retention job, and the shape consequences of partitioning. |
-| [media.md](./media.md) | Media ingest and serving, S3/local storage, image generation. |
-| [remote-llm-provider.md](./remote-llm-provider.md) | Self-hosted inference as a provider: the provider → provider model → catalog chain, byte-for-byte forwarding, and running the stack locally against a remote provider. |
+| [api.md](api.md) | Every route family of the gateway, core and auth, and who may call it |
+| [env.md](env.md) | How settings work and the ones that need explaining |
+| [generated-environment.md](generated-environment.md) | Every environment variable, generated from the code. Do not edit by hand |
+| [configuration-contract.md](configuration-contract.md) | How settings are named, owned and validated |
+| [infra.md](infra.md) | Compose files, ports, profiles, database schemas |
+| [platform-status.md](platform-status.md) | The status page and the public status endpoint |
+| [operator-incident-controls.md](operator-incident-controls.md) | What on-call can change during an incident, and how |
 
-## Conventions
+## Models and inference
 
-Route counts, table counts and schema counts are deliberately absent. They go
-stale within a release and nobody notices. Where a number matters it is stated
-next to the thing it describes and can be re-derived from the cited file.
+| File | What it covers |
+|---|---|
+| [models.md](models.md) | Providers, models, offerings, prices, sync, routing and forwarding |
+| [remote-llm-provider.md](remote-llm-provider.md) | Self-hosted inference as a provider, and running the stack against one |
+| [claude-native-models.md](claude-native-models.md) | Letting Claude Code choose its own model |
+| [claude-pool-operations.md](claude-pool-operations.md) | Operating the shared Claude credential pool |
+| [byok.md](byok.md) | Organizations that bring their own provider key |
+| [stream-lifetime.md](stream-lifetime.md) | Timeouts, client disconnects and reservation length |
+| [media.md](media.md) | Files, storage and the Images API |
+| [voice.md](voice.md) | Transcription, speech and Realtime |
+| [web-search.md](web-search.md) | Web search and fetch |
 
-Each file carries a **Vestigial** or **Dead surfaces** section listing code that
-is still registered or still parsed but can no longer work. Those entries are
-verified, not suspected — treat them as a removal backlog, not as documentation
-of behaviour.
+## Usage, cost and value
 
-## When you need more than "what exists"
+| File | What it covers |
+|---|---|
+| [usage-metering.md](usage-metering.md) | Token capture, limits, pricing, rollups and analytics |
+| [usage-partitioning.md](usage-partitioning.md) | Monthly partitions, retention and replay protection |
+| [usage-reports.md](usage-reports.md) | The monthly report an organization downloads |
+| [budget-webhooks.md](budget-webhooks.md) | Budget alerts sent to a webhook |
+| [tags.md](tags.md) | Request tags |
+| [workload-class.md](workload-class.md) | The kind-of-work label |
+| [value-outcomes.md](value-outcomes.md) | Reporting outcomes and the Value view |
+| [token-economics.md](token-economics.md) | Runs, verified outcomes, GitHub evidence and workload comparisons |
+| [focus-export.md](focus-export.md) | The FOCUS export: in the source, not a verified feature |
 
-Reference docs are flat and factual, aimed at "what exists" and "how do I
-configure X". For "why is it built this way" or "how does X interact with Y",
-see [../architecture/](../architecture/).
+## Insights and client telemetry
 
-## Related
+| File | What it covers |
+|---|---|
+| [client-telemetry.md](client-telemetry.md) | What coding tools report, its bounds and retention |
+| [insights-data-model.md](insights-data-model.md) | Sessions, the join to usage, and every Insights formula |
+| [insights-mcp.md](insights-mcp.md) | The Insights MCP server |
+| [mcp-observability.md](mcp-observability.md) | MCP activity, metrics and logs |
 
-- Rules contract: [../../AGENTS.md](../../AGENTS.md)
-- Architecture trunk: [../architecture/overview.md](../architecture/overview.md)
+## Organizations, access and data
 
-## Client telemetry and tool analytics
+| File | What it covers |
+|---|---|
+| [agents.md](agents.md) | Agents (service accounts) and their keys |
+| [connected-applications.md](connected-applications.md) | Applications that use Tokevo accounts |
+| [enterprise-sso.md](enterprise-sso.md) | An organization's own identity provider |
+| [organization-domains.md](organization-domains.md) | Verified domains |
+| [session-security.md](session-security.md) | Browser sign-in state and local sessions |
+| [guardrails.md](guardrails.md) | Screening and masking policies |
+| [data-capture.md](data-capture.md) | Recording and exporting requests |
 
-See [the canonical client telemetry contract](client-telemetry.md) for setup, scope,
-retention, metric definitions and deployment validation requirements, and
-[the Insights data model and calculations](insights-data-model.md) for the
-adapter registry, the launch id, the usage↔session join and every Insights formula.
+## Billing
+
+Billing belongs to the full version. Start with [the billing guide](../../../ee/docs/billing.md), then:
+
+- [activation runbook](../../../ee/docs/billing-activation-runbook.md);
+- [customer-visible cost and generation reads](../../../ee/docs/billing-parity-surfaces.md);
+- [settlement alerts](../../../ee/docs/billing-settlement-observability.md).

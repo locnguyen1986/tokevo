@@ -5,7 +5,7 @@ PKCE verifier and intended redirect stay in tab-scoped session storage, never
 in the authorization URL. A transaction expires after ten minutes and is
 consumed once. Unsolicited, mismatched, malformed or replayed callbacks fail
 closed without consuming a different pending flow. Storage loss requires
-restarting sign-in. Flows started before this change must also restart.
+restarting sign-in.
 
 Auth and core issue local access JWTs with `type=access`. Both auth's identity
 resolver and core's HS256 validator require expiry and reject every other
@@ -13,14 +13,11 @@ explicit purpose, including through core's composite validator. Auth enforces it
 configured issuer and audience; core enforces its configured issuer on the
 legacy local-validation path. In the normal gateway-delegated deployment,
 `AcceptGatewayJWT` verifies the gateway's EdDSA delegation first, so local HMAC
-validation is not the ordinary ingress path. The HS256 hardening covers the
-conditional legacy path when delegation verification is not configured and the
-presented token has a compatible local signing key and issuer; it is not a claim
-of a demonstrated production bypass.
+validation is not the ordinary ingress path. It applies only when delegation verification is not
+configured and the token has a compatible local signing key and issuer.
 
-Existing untyped access JWTs remain accepted only with the issuer's
-`tokevo.token.lightweight=true` marker until their existing expiry. Untyped
-third-party HMAC JWTs are no longer accepted. API keys and external RS256 OIDC
+An untyped access JWT is accepted only with the issuer's
+`tokevo.token.lightweight=true` marker. Untyped third-party HMAC JWTs are refused. API keys and external RS256 OIDC
 tokens retain their separate paths. Local refresh JWTs never authorize resource
 requests, including after logout.
 
@@ -74,7 +71,7 @@ refusals for these routes, `/v1/auth/oidc/token` and Auth's MCP OAuth routes
 (`/auth/mcp/`), each with or without the `/api` prefix, so responses that never
 reach Auth or Core are not cacheable either.
 
-### Local HTTP and rollout
+### Local HTTP and proxies
 
 Local Compose defaults remain secure. For an explicitly HTTP-only local browser
 setup, set `TOKEVO_AUTH_REFRESH_COOKIE_SECURE=false` **and** configure only local
@@ -89,14 +86,7 @@ valid. Duplicate, list-shaped, malformed or untrusted forwarded schemes fail
 closed. Configure the real ingress peer networks rather than caller-provided
 forwarded client addresses. This does not change auth's cookie Secure policy.
 
-This does not revoke already-issued access JWTs or introduce refresh-family
-revocation. Access tokens keep their configured expiry; the remaining lifecycle,
-logging and dependency work stays tracked in the open lifecycle work. No migration, global key rotation or production
-session invalidation is performed.
+## Limits
 
-Local regressions cover exact origins, credential-source precedence, denial
-without session effects, POST-only logout, issuance/deletion attributes, aligned
-JWT/persistence/cookie expiry, persistence failures, credential cache headers,
-OIDC forwarding/errors and trusted-peer HSTS. Existing PostgreSQL rotation tests
-cover races, rollback and disabled accounts when their isolated DB fixture is
-configured. Source/local-test evidence is not deployment or live IdP verification.
+Logout and refresh rotation do not revoke access JWTs already issued: they keep
+their configured expiry. There is no refresh-family revocation.

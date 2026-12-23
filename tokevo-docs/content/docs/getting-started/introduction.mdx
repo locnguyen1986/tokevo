@@ -36,7 +36,7 @@ Available models, login methods, payment options and service terms depend on the
 
 A gateway authenticates and authorizes the request. Core selects the upstream provider, applies usage limits and coordinates credit admission and settlement when billing is enforced. Auth owns identities, sessions, keys and permissions. Billing owns prepaid wallets, holds, payments and the ledger.
 
-Tokevo forwards provider-native requests rather than translating between dialects. It substitutes the upstream model identifier and requests usage details for streaming Chat Completions. Client tool calls remain the client's responsibility; provider-hosted tools remain the provider's.
+Tokevo forwards provider-native requests rather than translating between dialects. It substitutes the upstream model identifier and requests usage details for streaming Chat Completions; when your organization's [guardrails](/getting-started/guardrails) mask or cloak a match, the matched text is replaced too. Client tool calls remain the client's responsibility; provider-hosted tools remain the provider's.
 
 ## Start here
 

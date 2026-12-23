@@ -1,4 +1,4 @@
-# Authentication & Delegation
+# Authentication and delegation
 
 Authentication, authorization, and the cross-service delegation token the gateway uses to call core. Three services participate: **tokevo-gateway** terminates the caller, **tokevo-auth** validates the credential and answers the authorization question, **tokevo-core** trusts only a gateway-minted delegation JWT.
 
@@ -10,7 +10,7 @@ Tokevo supports three authentication methods at the public edge:
 
 | Method | Token Format | Use Case |
 |--------|--------------|----------|
-| JWT Bearer | `Authorization: Bearer <jwt>` | User authentication — Auth-issued HS256 (preview/local) or Keycloak RS256 (Google, Microsoft, email and password; see [Obtaining a User Session](#obtaining-a-user-session)) |
+| JWT Bearer | `Authorization: Bearer <jwt>` | User authentication: a token issued by auth (HS256: Tokevo Lite's local sign-in, emailed codes, preview stacks) or by Keycloak (RS256). See [Obtaining a user session](#obtaining-a-user-session) |
 | API Key | `X-API-Key: sk_...` or `Authorization: Bearer sk_...` | Service/API access |
 | Delegation Token | `Authorization: Bearer <jws>` (gateway → service hop) | Cross-service calls only — never client-facing |
 
@@ -122,9 +122,11 @@ Auth-issued access JWTs stay lightweight. They do **not** carry ACL lists, org/r
 
 `tokevo.principal.organization_id` is only the active/default organization context. Gateway must still check permission for the route scope.
 
-## Obtaining a User Session
+## Obtaining a user session
 
-Interactive user sessions are Keycloak RS256 token pairs, except two kinds tokevo-auth issues itself as HS256 pairs: preview stacks, and the emailed one-time code (Keycloak has no passwordless sign-in). Clients pick the refresh endpoint from the token's own `alg` — `/auth/refresh-token` for HS256, core's `/v1/auth/oidc/token` for RS256 — because one deployment holds both kinds. The clients render the sign-in options core advertises on `GET /v1/auth-config` as `login_methods`, in order; a backend without the field means Google only.
+**Tokevo Lite** uses the local password directory (`PasswordDirectory` = `local`): auth stores an argon2id hash and issues its own HS256 sessions, optionally with Google sign-in. Setup is in the [deployment guide](../../../docs/deployment.md#tokevo-lite). The rest of this section describes the **full version**, where Keycloak holds the accounts.
+
+Interactive user sessions there are Keycloak RS256 token pairs, except two kinds tokevo-auth issues itself as HS256 pairs: preview stacks, and the emailed one-time code (Keycloak has no passwordless sign-in). Clients pick the refresh endpoint from the token's own `alg` — `/auth/refresh-token` for HS256, core's `/v1/auth/oidc/token` for RS256 — because one deployment holds both kinds. The clients render the sign-in options core advertises on `GET /v1/auth-config` as `login_methods`, in order; a backend without the field means Google only.
 
 | Method | Path | Who talks to Keycloak |
 |---|---|---|
@@ -143,13 +145,13 @@ Core settings: `LOGIN_METHODS` (default `google`; values `google`, `microsoft`, 
 The platform console's **Sign-in methods** page (`/sign-in-methods`, typed `GET`/`PUT`/`DELETE /v1/admin/sign-in-methods`, permission `admin.settings.manage`) turns each method on or off without a restart. Two rules decide what is live:
 
 - **Env is the default and the ceiling.** `PASSWORD_LOGIN_ENABLED`, `EMAIL_CODE_LOGIN_ENABLED` and `SELF_SIGNUP_ENABLED` supply each switch's default. A method is *built* whenever the deployment can serve it (Keycloak and its service client, SMTP, `JWT_SIGNING_SECRET`, the encryption secret), and one it cannot serve is reported `available: false` with the missing piece, and refused with 409 `not_configured` if the console tries to enable it. An env switch that is on while its dependencies are missing is still a boot failure.
-- **Auth owns and enforces the switches.** Overrides live in `tokevo_auth.signin_settings` (auth migration `000036`; one row per switch, a CHECK limits the keys to `password`, `email_code`, `self_signup`, no row means the env default). Core cannot be a source of truth here because tokevo-auth holds no credential to call core, so core writes through auth's service-token-gated `GET`/`PUT`/`DELETE /api/auth/internal/signin-settings`. Both sign-in services consult one `SignInPolicy` on every request (5-second cache, invalidated on write, last-known value on a database error), so turning a method off also stops redemption of codes and links already sent.
+- **Auth owns and enforces the switches.** Overrides live in `tokevo_auth.signin_settings` (one row per switch, a CHECK limits the keys to `password`, `email_code`, `self_signup`, no row means the env default). Core cannot be a source of truth here because tokevo-auth holds no credential to call core, so core writes through auth's service-token-gated `GET`/`PUT`/`DELETE /api/auth/internal/signin-settings`. Both sign-in services consult one `SignInPolicy` on every request (5-second cache, invalidated on write, last-known value on a database error), so turning a method off also stops redemption of codes and links already sent.
 
 A save writes whichever halves it touches: the auth half first (it can refuse for configuration reasons), then the provider list as `LOGIN_METHODS`. It refuses a result with no way in (409 `no_sign_in_method`); self sign-up alone is not a way in. It cannot know whether a provider button is backed by a working realm, so "at least one on" is the strongest guard it can give. The audit record names the changed switches and their new on/off value; a reset removes every override. If the auth service does not answer, the page shows the email methods as unavailable and the provider buttons remain editable. Timing differs by half: the email switches are read from auth's database on every request (a 5-second cache, dropped on write), so they change at once on every replica; the provider list is a core setting, which the replica that handled the save applies at once and other core replicas pick up on the settings poller's next tick (up to 30 seconds).
 
 ### Email and password (tokevo-auth `/auth/password/*`)
 
-Keycloak stays the credential store: Tokevo never stores or hashes a password. tokevo-auth signs in with the **browser's public client** (`KEYCLOAK_CLIENT_ID`), so the refresh token is redeemable through core's existing token proxy, and administers accounts with a separate **confidential service client** (`KEYCLOAK_SERVICE_CLIENT_ID` / `_SECRET`) whose service account holds realm-management `manage-users`, `view-users` and `query-users`.
+With the Keycloak directory, Keycloak is the credential store: Tokevo does not store or hash a password. tokevo-auth signs in with the **browser's public client** (`KEYCLOAK_CLIENT_ID`), so the refresh token is redeemable through core's existing token proxy, and administers accounts with a separate **confidential service client** (`KEYCLOAK_SERVICE_CLIENT_ID` / `_SECRET`) whose service account holds realm-management `manage-users`, `view-users` and `query-users`.
 
 Password registration preserves a supplied surname. When the name has no surname, the normalized email's local part (before `@`, including any plus tag) supplies the surname for Keycloak profile compatibility. An empty optional name also uses that local part as the first name. This is a profile placeholder, not evidence of a legal name or verified identity; email ownership still requires the confirmation link and password. Existing accounts and their profiles are never changed by a repeated signup.
 
@@ -213,7 +215,7 @@ Auth settings: `EMAIL_CODE_LOGIN_ENABLED` (the default for the switch), which ne
 
 `tokevo_auth.users.disabled_at` is the one suspension flag. While it is set, every credential path refuses the account on its next request: API keys and CLI keys (`ValidateAPIKey`), HS256 sessions and refresh rotation, and Keycloak bearers (the OIDC path upserts the profile, then refuses). Core's People pages read it through auth's `GET /api/auth/internal/users/disabled`.
 
-Since auth migration `000044`, `users.disabled_source` records who set it: `admin` for an operator's deactivate (`POST /api/auth/internal/users/{id}/deactivate`, behind the console's suspend action), `idp_sync` for the lifecycle sync below, and `NULL` for suspensions made before the column and by the agent (service-account) paths. An operator's deactivate writes `admin` even over a sync suspension, and re-activating clears both columns.
+`users.disabled_source` records who set it: `admin` for an operator's deactivate (`POST /api/auth/internal/users/{id}/deactivate`, behind the console's suspend action), `idp_sync` for the lifecycle sync below, and `NULL` for suspensions made by the agent (service-account) paths. An operator's deactivate writes `admin` even over a sync suspension, and re-activating clears both columns.
 
 ### Directory lifecycle sync
 
@@ -240,10 +242,9 @@ A user deleted in Keycloak and recreated with the same email is a **new** Tokevo
 **Known gaps.**
 
 - Core's `login_events` is written by core's bootstrap and auth has no path to it, so the sync is recorded in auth's `rbac_audit_log` and run table, not in the People login history.
-- A delegation JWT already minted by the gateway lives until it expires (60 seconds). Nothing on `main` publishes delegation revocations yet; that is not built yet. Suspension already stops the next gateway request, so the window is one delegation lifetime.
-- The console has no sync status card yet; use the status route or the metrics.
-- The sync sees what Keycloak sees. An LDAP-federated account removed from LDAP normally reads as missing, because Keycloak re-validates imported users against LDAP on lookup (an unreachable LDAP surfaces as a 5xx, so as an outage; not yet verified against a live LDAP), but an account brokered from Google or Microsoft keeps its Keycloak state when the upstream account is disabled; disable it in Keycloak, or use SCIM once phase 2 exists.
-- Phase 2 (SCIM push) is not implemented.
+- A delegation JWT already minted by the gateway lives until it expires (60 seconds). Nothing publishes delegation revocations. Suspension stops the next gateway request, so the window is one delegation lifetime.
+- The console has no sync status card; use the status route or the metrics.
+- The sync sees what Keycloak sees. An LDAP-federated account removed from LDAP normally reads as missing, because Keycloak re-validates imported users against LDAP on lookup (an unreachable LDAP surfaces as a 5xx, so as an outage; not yet verified against a live LDAP), but an account brokered from Google or Microsoft keeps its Keycloak state when the upstream account is disabled; disable it in Keycloak, because Tokevo has no SCIM endpoint.
 
 Settings (all tokevo-auth, prefixed `TOKEVO_AUTH_` at runtime): `IDP_SYNC_ENABLED` (default off; boot fails if it is on without the Keycloak settings and service client, `KEYCLOAK_ISSUER` and the database), `IDP_SYNC_INTERVAL` (default `5m`, minimum `30s`; the first run is 20 seconds after boot), `IDP_SYNC_BATCH_SIZE` (100), `IDP_SYNC_REQUESTS_PER_SECOND` (20; `0` is unthrottled), `IDP_SYNC_MAX_SUSPENSIONS_PER_RUN` (25; `0` turns the absolute cap off) and `IDP_SYNC_MAX_SUSPENSION_PERCENT` (10; `0` turns it off) and `IDP_SYNC_RUN_TIMEOUT` (`2h`; one sweep reads every candidate before writing, so it must cover candidates ÷ `IDP_SYNC_REQUESTS_PER_SECOND` — 144,000 accounts at the defaults — and a run that hits it changes nothing and records `failed`). [`compose.keycloak.yml`](../../../ee/infra/docker/compose.keycloak.yml) turns the sync on locally with a one-minute interval.
 
@@ -256,36 +257,13 @@ API keys are detected by prefix:
 
 Both `X-API-Key` header and `Authorization: Bearer sk_*` are supported.
 
-`apikey.Service.ValidateAPIKey()` checks:
+Auth validates the key: it must exist, match the stored hash, be unexpired and not revoked or disabled, and its owner must be active. Behind the gateway, core never sees the key; `apikey.Service.ValidateAPIKey` in core serves the routes that receive one directly (telemetry ingest). It asks auth first and falls back to core's own table.
 
-1. Key exists in database
-2. Key is not expired
-3. Key is not revoked
-4. Key matches the hashed value
-
-Returns `UserInfo`:
-
-```go
-type UserInfo struct {
-    UserID       string
-    Email        string
-    Username     string
-    Subject      string
-    APIKeyID     string
-    APIKeySource string  // "internal", "user_created", etc.
-    IsSystem     bool
-    AuthMethod   string
-}
-```
-
-API key authentication sets `AuthMethod = AuthMethodAPIKey`. RBAC snapshots handle API keys differently:
-
-- `LoadUserAccess(ctx, userID, isAPIKey=true)` skips permission cache for API keys
-- Some routes explicitly disallow API key authentication
+An API key's permissions in core come from `NewAPIKeySnapshotForOrg`, not from the owner's full access. An unbound key gets the fixed Member set. A key bound to an organization gets the Member set plus its owner's standing in that one organization. Platform standing never reaches a key this way.
 
 ### Agent keys (service accounts)
 
-An organization's agent authenticates with keys it holds itself. Such a key keeps the auth `000020` shape: `api_keys.user_id` is NULL, `service_account_id` names the agent and `team_id` its fixed container. `ValidateAPIKey` resolves it through the agent's **backing principal** (`service_accounts.principal_user_id`, a `users` row with `principal_kind = 'service'`), so `Identity.ID` stays numeric and every downstream user-keyed path works unchanged. Validation also refuses the key while its agent is disabled or deleted. The identity carries `service_account_id`; the gateway mints it as `tokevo.principal.service_account_id`, and core admits the agent's emailless principal on that claim without running the person bootstrap hooks.
+An organization's agent authenticates with keys it holds itself. On such a key `api_keys.user_id` is NULL, `service_account_id` names the agent and `team_id` its fixed container. `ValidateAPIKey` resolves it through the agent's **backing principal** (`service_accounts.principal_user_id`, a `users` row with `principal_kind = 'service'`), so `Identity.ID` stays numeric and every downstream user-keyed path works unchanged. Validation also refuses the key while its agent is disabled or deleted. The identity carries `service_account_id`; the gateway mints it as `tokevo.principal.service_account_id`, and core admits the agent's emailless principal on that claim without running the person bootstrap hooks.
 
 Agent keys are inference keys only (`ck_api_keys_service_inference`), and the auth dispatcher refuses them on every account route with `403 service_account_forbidden` — they reach only `/api/auth/authorize`, the identity endpoint and API-key validation. The backing principal has no membership and no role assignment. Full reference: [Agents on service accounts](../reference/agents.md).
 
@@ -295,7 +273,7 @@ For cross-service communication, Gateway mints short-lived Ed25519-signed delega
 
 ### When Delegation Is Used
 
-- **Gateway → core** on every forwarded request. This is the only path that matters day to day.
+- **Gateway → core** and **gateway → billing**, on every forwarded request.
 - The gateway's refresh-token reaper self-mints a token to call core's `POST /v1/internal/sessions/sweep`.
 - `mintForward(audience, purpose)` exists on the gateway's core proxy for minting a token aimed at a different audience. It fails closed: identity-resolution error or an anonymous caller returns 401 rather than minting.
 
@@ -332,7 +310,7 @@ For cross-service communication, Gateway mints short-lived Ed25519-signed delega
 Token rules:
 
 - `iss` is always `tokevo-gateway`.
-- `aud` is the target service — `tokevo-core` for everything the gateway forwards to core.
+- `aud` is the target service: `tokevo-core` or `tokevo-billing`.
 - TTL is short: 60 seconds by default, 300 seconds production hard cap.
 - Scope represents **the request**, not the user's entire access.
 - Permissions are route-specific — exactly what the matched policy required and auth approved.
@@ -343,7 +321,7 @@ The live scope kinds are `platform`, `org`, `team` and `none`.
 
 - `organization_id` — include when known, especially for org-scoped and audit-sensitive requests.
 - **A platform-scoped route mints with no org attribution at all.** When the matched route policy says `ScopePlatform`, the minter zeroes `organization_id` and the whole scope triple. Leaving the caller's active org on the token would make core's `orgscope` filters — which trust `Principal.OrgID` / `Scope.OrganizationID` unconditionally — silently exclude platform-wide rows the caller is entitled to see.
-- The `tokevo.scope.parent_team_id` claim and the `team` / `project` scope kinds exist in the wire format and in the gateway's generic scope resolver. **`team` is live**: its roles and permissions are seeded, so a team-scope check resolves. `project` is not — nothing is seeded at it, so do not add a route policy that produces it.
+- `team` scope resolves like the others: its roles and permissions are seeded.
 
 ### Purposes and Audiences
 
@@ -351,11 +329,13 @@ The live scope kinds are `platform`, `org`, `team` and `none`.
 
 | Constant | Value | Status |
 |---|---|---|
-| `AudienceCore` | `tokevo-core` | ✅ live — every gateway → core request |
-| `PurposeCoreAccess` | `core-access` | ✅ live |
-| `PurposeResponsesToolCall` | `responses.tool-call` | ✅ accepted by core's `AcceptGatewayJWT` |
-| `AudienceMCP`, `AudienceMedia`, `AudienceImage`, `AudienceLLMAPI` | `tokevo-mcp`, `tokevo-media`, `tokevo-image`, `tokevo-llm-api` | ❌ no service listens on these audiences any more |
-| `PurposeMCPConnectorOutbound`, `PurposeMediaScan`, `PurposeImageGenerate`, `PurposeChatOutbound`, `PurposeTaskAgentOutbound` | — | ❌ dead vocabulary from the removed feature set |
+| `AudienceCore` | `tokevo-core` | Every gateway → core request |
+| `AudienceBilling` | `tokevo-billing` | Every gateway → billing request |
+| `PurposeCoreAccess` | `core-access` | Requests to core |
+| `PurposeBillingAccess` | `billing-access` | Requests to billing |
+| `PurposeResponsesToolCall` | `responses.tool-call` | Accepted by core's `AcceptGatewayJWT` |
+
+The other audiences and purposes in that file (MCP, media, image, LLM API, task agent) have no listener; do not use them.
 
 Core's `AcceptGatewayJWT` accepts audience `tokevo-core` and purpose ∈ `{core-access, responses.tool-call}`; everything else is a 401.
 
@@ -373,7 +353,7 @@ Service validates JWT signature, issuer, audience, scope, permission, expiration
 
 Core's `JWKSClient` reads `TOKEVO_DELEGATION_JWKS_URL`, refreshes every 5 minutes, and lazily refreshes on an unknown `kid`. The initial refresh at boot is non-fatal (the background path retries), but if `TOKEVO_DELEGATION_JWKS_URL` is **unset**, `AcceptGatewayJWT` is not mounted at all and core logs a warning — never run a deployment in that state. The JWKS document is non-sensitive by design: public keys only.
 
-Revocation is permissive today (`permissiveRevocation` in `bootstrap/runtime/run.go`). The 60-second TTL is what bounds blast radius; a fail-closed revocation checker without a shared revocation set would block all traffic on any outage.
+Core does not check revocation (`permissiveRevocation` in `bootstrap/runtime/run.go`): the 60-second lifetime bounds a leaked token. Billing checks a snapshot of its own `delegation_revocations` table and fails closed when it cannot read it; nothing writes that table, so the set is empty.
 
 ### Service Behavior
 
@@ -406,20 +386,20 @@ Route middleware to reach for:
 
 | Helper | Gates on |
 |---|---|
-| `RequirePermission(perm)` | the caller's active organization |
+| `RequirePermission(perm)` | the caller's active organization, or the platform scope for `admin.*` and `platform.*` permissions. A permission verified in the delegation token also satisfies it |
 | `RequireOrgPermission(perm, orgIDFn)` | an explicitly resolved organization |
 | `RequireScopePermission(kind, param, perm)` | an entity scope read from a path param |
 
-`RequireTeamPermission`, `RequireStrictTeamPermission` and `RequireProjectPermission` no longer exist. `RequireOrgRole` / `RequireScopeRole` are deprecated role-name gates — they miss delegated capabilities and must not gain new callers.
+`RequireOrgRole` / `RequireScopeRole` are deprecated role-name gates — they miss delegated capabilities and must not gain new callers.
 
 ### Platform Admin Check
 
-Platform-level admin is checked via permissions (not role strings):
+Platform admin is checked by permission, not by role name:
 
 ```go
 func IsCentralPlatformAdmin(snap *rbac.Snapshot) bool {
     bucket := snap.Permissions["platform:"]
-    return bucket[PermAdminUsersManage] || bucket[PermAdminWorkspaceManage]
+    return bucket[rbac.PermAdminUsersManage] || bucket[rbac.PermAdminWorkspaceManage]
 }
 ```
 
@@ -434,16 +414,8 @@ After authentication:
 | `user_email` | `string` | Principal email |
 | `feature_flags` | `[]string` | Feature flags |
 | `realm_roles` | `[]string` | Realm roles (transition) |
-| `rbac_snapshot` | `*rbac.Snapshot` | RBAC permissions cache |
-
-After RBAC middleware:
-
-| Key | Type | Description |
-|-----|------|-------------|
-| `rbac_resolved_project_id` | `uint` | Vestigial — set/read only by `SetResolvedProjectContext` / `ResolvedProjectIDFromContext`, which no live route calls. |
-| `rbac_resolved_project_org_id` | `uint` | Same. |
-
-The `rbac_resolved_team` / `rbac_resolved_team_id` keys are gone with the team scope.
+| `organization_id` | `uint` | Active organization |
+| `rbac_snapshot` | `*rbac.Snapshot` | RBAC permissions, set by `LoadAccessIntoContext` |
 
 ## Error Responses
 

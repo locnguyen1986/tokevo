@@ -14,7 +14,7 @@ tokevo launch claude-desktop --check
 tokevo launch claude-desktop
 ```
 
-The command was named `tokevo launch claude-cowork` before; that name still works and prints a note. The first command checks local configuration offline. The second saves a Tokevo third-party deployment profile and opens Claude. Fully quit and reopen Claude if it is already running; active tasks are not terminated.
+`tokevo launch claude-cowork` is an alias that prints a note. The first command checks local configuration offline. The second saves a Tokevo third-party deployment profile and opens Claude. Fully quit and reopen Claude if it is already running; active tasks are not terminated.
 
 **Choose your model inside Claude.** Cowork fetches eligible models from the configured Tokevo gateway's authenticated `/v1/models` endpoint. The launcher rejects `--model` and does not apply your saved CLI model default.
 
@@ -44,4 +44,4 @@ Restore works offline and checks for changes before restoring files. Fully reope
 - For a nonstandard app executable, use an absolute `TOKEVO_CLAUDE_DESKTOP` path. A custom `TOKEVO_CLAUDE_DESKTOP_DATA` selects configuration files; it does not move the app's data directory.
 - Subscription, hosted connectors and remote features retain Claude's own deployment requirements.
 
-The launcher targets Claude Desktop 5.11492.5 (verified on Windows: model discovery plus Chat and Cowork requests through Tokevo) and supports 2.7032.0 or newer; a launch warns on an older build and never blocks. The recorded Windows check (Claude Desktop 1.46388.4) verified profile loading and catalog access, but the test catalog had no eligible Claude model. Successful Cowork inference is not established by that check. See [troubleshooting](/getting-started/coding-agents/troubleshooting).
+The launcher targets Claude Desktop 5.11492.5 (verified on Windows: model discovery plus Chat and Cowork requests through Tokevo) and supports 2.7032.0 or newer; a launch warns on an older build and never blocks. See [troubleshooting](/getting-started/coding-agents/troubleshooting).

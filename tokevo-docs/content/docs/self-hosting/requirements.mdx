@@ -40,7 +40,7 @@ Production:
 |-------------|----------|-------|
 | PostgreSQL 18 | Yes | Bundled as the `api-db` container (`postgres:18`) |
 | Redis | No | Optional. Bundled as the `redis` container; core uses it only to share Claude Pool credential affinity across replicas (`REDIS_URL`) |
-| At least one LLM provider API key | Yes | Configured through the admin API once the stack is up |
+| At least one LLM provider API key | Yes | Added on the setup page or in the platform console once the stack is up |
 | S3-compatible storage | Production only | For media and request archives. MinIO works. |
 | An OIDC provider (Keycloak) | No | Optional. Not started by the base Compose stack — point at an existing installation, or use the `compose.keycloak.yml` override or preview login for local development. |
 

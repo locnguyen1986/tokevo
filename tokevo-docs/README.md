@@ -2,6 +2,21 @@
 
 The public site introduces Tokevo to customers and explains daily tasks. Backend contracts remain in [the service docs](../tokevo-services/docs/README.md).
 
+## Quick start
+
+From the repository root:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm --filter @tokevo/docs build
+pnpm --filter @tokevo/docs types:check
+pnpm --filter @tokevo/docs dev
+```
+
+A production build initializes the generated MDX module on a fresh checkout; run it before the standalone type check if `.source/server.ts` has not been generated yet.
+
+The default local introduction is `http://localhost:3000/docs/getting-started/introduction`. For a separate preview after building, use `pnpm --filter @tokevo/docs exec next start -p 33004`.
+
 ## Customer introduction and sharing
 
 Share these paths on the actual documentation deployment origin. The Next.js app uses `/docs` as its base path. A source page does not establish that a production deployment has the latest release.
@@ -29,7 +44,7 @@ Pages provide Copy link, Copy Markdown and source links for reuse. Share public 
 
 ## Editing and validation
 
-Public navigation uses Docs and API Reference. Self-Hosting and Reference are omitted from the top tabs and root sidebar tree; their source pages and direct URLs remain available. Optional media endpoints and the API configuration page are likewise reachable directly but omitted from the main sidebar.
+Public navigation uses Docs and API Reference. Self-Hosting and Reference are omitted from the top tabs and root sidebar tree; their source pages and direct URLs remain available. Optional media endpoints are likewise reachable directly but omitted from the main sidebar.
 
 Coding Agents contains guides for all 11 launch integrations, plus shared installation and troubleshooting pages. Keep its `meta.json`, directory table and the sidebar icon lists in `app/layout.tsx` aligned with the tool registry (`BUILTIN_TOOLS` in `tokevo-cli/src/launch/mod.rs`, `SUPPORTED` in `tokevo-cli/src/launch/external.rs`) and the client guides under `tokevo-cli/docs/`. Commands use the `tokevo` binary spelling. Guides describe launch and configuration, not live inference tests: preserve the distinction between startup, routing and successful completion when updating compatibility claims.
 
@@ -58,28 +73,9 @@ curl -fsS http://127.0.0.1:18081/docs/ | head -c 200
 docker stop tokevo-docs-check
 ```
 
-
-From the repository root:
-
-```bash
-pnpm install --frozen-lockfile
-pnpm --filter @tokevo/docs build
-pnpm --filter @tokevo/docs types:check
-pnpm --filter @tokevo/docs dev
-```
-
-A production build initializes the generated MDX module on a fresh checkout; run it before the standalone type check if `.source/server.ts` has not been generated yet.
-
-The default local introduction is `http://localhost:3000/docs/getting-started/introduction`. For a separate preview after building, use `pnpm --filter @tokevo/docs exec next start -p 33004`.
-
 - Content is MDX in `content/docs`; `meta.json` files set navigation order. Preserve existing slugs where practical.
 - MDX links and `Card` hrefs use paths such as `/getting-started/quick-start`: Next links apply the `/docs` base path. Public image URLs include `/docs/images/`.
 - Tie customer language to current page labels. Trace capabilities through routes, service clients, backend permissions, handlers and persistence before changing a claim.
 - Check links, anchors, metadata and examples. Build and inspect pages, sidebar, search, sharing controls and narrow layouts. Record browser observations separately from code review.
-- Historical plans and ADRs describe decisions at their time. They do not override current routes, migrations or executable configuration.
 
-Customer guides include product screenshots and responsive diagrams. See visual maintenance and capture provenance for the components, capture rules, screenshot sources and verification limits.
-
-## Scope
-
-The guides cover workspace navigation, fixed roles, invitation delivery and pending teams, team budgets, calendar-month windows, key attribution, unified usage and reviewed credit purchases. FOCUS export is deferred from the verified scope. Payment and email delivery depend on each deployment's configuration; see the business map for observation limits.
+Payment and email delivery depend on each deployment's configuration, so guides must not promise them. FOCUS export is not a verified capability; do not document it as one.

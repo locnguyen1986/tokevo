@@ -88,8 +88,8 @@ provider as it is spoken (a call does not pass through Tokevo at all), and a
 file transcription forwards the recording as uploaded. So for a key a policy
 applies to, `/v1/realtime` (WebSocket and calls) and `/v1/audio/transcriptions`
 answer **403 `guardrail_policy_unsupported`** unless the policy has
-**`allow_unscreened_voice`** on (`guardrail_policies.allow_unscreened_voice`,
-core `000149`; versioned, so a revert restores it). On, they are served
+**`allow_unscreened_voice`** on (`guardrail_policies.allow_unscreened_voice`;
+versioned, so a revert restores it). On, they are served
 unscreened: no match, mask or event for the audio; a transcription's text
 `prompt` is still screened. Off is the default, and a `PUT` that omits the
 field turns it off. `/v1/audio/speech` sends text and is screened like any
@@ -202,8 +202,8 @@ disables cloak).
   addresses are not detected; no NER model is wired in.
 - Measured on keyword-dense text with secrets and seven PII entities on one
   4-vCPU core: about 0.8–1 ms for 4 KiB (`BenchmarkInput4K`) and 35–40 ms for
-  256 KiB (`BenchmarkInput256K`). The plan's 2 ms-per-256 KiB target is not met;
+  256 KiB (`BenchmarkInput256K`);
   the generic API-key rule over code is the main cost.
 - Streamed output can only be cut, not recalled; PEM blocks longer than the
   256-byte holdback are caught on input but not reliably in streamed output.
-- There is no team scope and no platform baseline policy yet.
+- There is no team scope and no platform baseline policy.

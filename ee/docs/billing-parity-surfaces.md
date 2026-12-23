@@ -1,33 +1,21 @@
-# Billing parity surfaces — `usage.cost`, `execution_id`, `/v1/generation`
+# What customers see of billing
 
-The customer-facing half of billing: what a caller can see about what one
-generation cost, and where. Plan §4.6 / §5 row C3a.
+What a caller can learn about the cost of a generation, and how an organization buys and reviews credit. No endpoint in sections 1 to 4 moves money; the writers are [ADR-0002](adr/0002-attempt-admission-settlement.md) (admission and settlement) and the billing service's money API ([ADR-0001](adr/0001-credit-authorization-protocol.md)).
 
-Everything here is a READ. No endpoint on this page moves money; the writers are
-[ADR-0002](adr/0002-attempt-admission-settlement.md) (admission and
-settlement) and the billing service's own money API
-([ADR-0001](adr/0001-credit-authorization-protocol.md)).
+## 1. `usage.cost` — the customer charge
 
----
-
-## 1. `usage.cost` — the customer charge, now body-only for images
-
-**AT-30** originally read *"Public `usage.cost` = `customer_charge`, in every
-dialect, including the final SSE frame."* That merge survives only for
-`POST /v1/images/*` now. Chat completions, Anthropic messages and the Responses
-dialect are forwarded to the provider byte-for-byte (the faithful-router work —
-see [architecture/overview.md, "Request fidelity"](../../tokevo-services/docs/architecture/overview.md#request-fidelity)):
-nothing is merged into their response bodies any more, streaming or not, because
-merging a field into a body is exactly the transformation byte-for-byte
-forwarding exists not to do. The settled generation id instead rides the
+**AT-30**: public `usage.cost` equals `customer_charge`. It is in a response body only for
+`POST /v1/images/*`. Chat completions, Anthropic messages and the Responses
+dialect are forwarded byte-for-byte
+([request fidelity](../../tokevo-services/docs/architecture/overview.md#request-fidelity)),
+so nothing is merged into their bodies, streaming or not. The generation id rides the
 `X-Tokevo-Execution-Id` response header on all three, and the charge is read
-back through `GET /v1/generation` (below).
+back through `GET /v1/generation` (section 4).
 
 `cost` is **what the customer was debited**, not what the generation cost the
 platform. On a capped capture those diverge — AT-28d makes the charge
 `min(rated_actual, authorized_amount)` and books the excess as platform loss — so
-the rated figure never appears as `cost`. That is still true of every
-generation's *settlement*; only its exposure in a response body changed.
+the rated figure never appears as `cost`.
 
 ### The members (images; and the shape `GET /v1/generation` returns)
 
@@ -77,25 +65,9 @@ parses `usage.cost` as a number) *and* exact digits, with no float anywhere in
 our path. What a given client's decoder does with those digits is the client's
 choice; ours is not to have thrown them away first.
 
-### Per dialect
-
-| Dialect | Where the charge is exposed |
-|---|---|
-| `POST /v1/chat/completions` | Not in the body, streaming or not. `X-Tokevo-Execution-Id` header; `GET /v1/generation` carries the charge. |
-| `POST /v1/messages` | Not in the body, streaming or not. `X-Tokevo-Execution-Id` header; `GET /v1/generation` carries the charge. |
-| `POST /v1/responses` | Not in the body, streaming or not. `X-Tokevo-Execution-Id` header; `GET /v1/generation` carries the charge. |
-| `POST /v1/images/*` | `usage.cost`, in the body (images do not stream) |
-
-**None of the three forwarded dialects carries a cost member, deliberately.**
-Byte-for-byte forwarding is their entire contract; adding a member would make
-them transforming endpoints with a misleading name — the same reasoning that
-used to set passthrough apart from the other three is now why all four agree.
-The `X-Tokevo-Execution-Id` header carries the generation id, and
-`GET /v1/generation` carries the charge.
-
 ## 2. `execution_id` — the canonical generation id
 
-A0 EX-1: server-minted, one per attempt, never caller-suppliable (EX-2), and the
+[EX-1](billing-subject-contract.md#4-execution_id-request_id-client_request_id): server-minted, one per attempt, never caller-suppliable (EX-2), and the
 join between the metering half and the money half (EX-3).
 
 It is published two ways:
@@ -103,12 +75,11 @@ It is published two ways:
 - **`X-Tokevo-Execution-Id`**, a response header, set at **admission** — before
   any byte of any body — so it is present on a stream from the first frame and on
   a byte-for-byte forward. This is the only channel available to chat
-  completions, messages and responses, none of which compose a response body
-  any more.
+  completions, messages and responses, whose bodies core does not compose.
 - **`execution_id`**, a top-level member on `/v1/images/*`, the one dialect
   whose response body core still composes.
 
-It is a **new** member rather than a reuse of `id`. OpenRouter can return its
+It is separate from `id`. OpenRouter can return its
 generation id *as* the OpenAI `id` because it mints that id itself; here `id` is
 the upstream provider's own value (chat), the Anthropic message id (messages), or
 the Responses object's public id that `GET /v1/responses/{id}` takes. Collapsing
@@ -118,7 +89,7 @@ the two would destroy a fact in order to publish a different one.
 
 ## 3. `client_request_id` — the caller's own correlation value
 
-A0 EX-5: **optional, non-unique, never a key**, never an idempotency token, never
+EX-5: **optional, non-unique, never a key**, never an idempotency token, never
 an input to a money decision.
 
 Send it as **`X-Client-Request-Id`** on any inference request. It is read once,
@@ -163,12 +134,9 @@ inference API key's delegation does not carry a billing permission, so gating on
 one would make the endpoint unreachable from the only credential with a reason to
 call it.
 
-It discloses nothing new. On `/v1/images/*` the charge was already in the
-`usage.cost` of the response that same credential received; on chat completions,
-messages and responses that credential received the `execution_id` off the
-`X-Tokevo-Execution-Id` header instead — this is the lookup that turns it into a
-figure, and either way it is the durable, correctable copy of one number, scoped
-to the caller's own organization. Wallet balances and org-wide aggregates live on
+It discloses nothing new: the same credential already received the charge (images) or the
+`execution_id` (the forwarded dialects), and the answer is scoped to the caller's own
+organization. Wallet balances and org-wide aggregates live on
 `/v1/billing/credits`, which **is** `org.billing.view`.
 
 ### 404, never 403
@@ -242,167 +210,42 @@ The list endpoint answers `{"data": [...], "has_more": bool}`. An empty result i
 a successful `200` with `[]`, never `null` and never a `404`: "no generation
 carried that correlation value" is a definite answer to a search.
 
-### `corrected` is not emitted
+### Limits
 
-Plan §4.6 lists the status vocabulary as "pending/final/corrected". Core cannot
-honestly emit the third: AT-38 forbids revising a resolution, and a correction is
-a **new linked effect on the billing side** (AT-37d, ADR-0003 LG-18) that core
-holds no record of. When the billing service's late-evidence corrections are
-mirrored back into core, `corrected` is the value that carries them — and the
-vocabulary is closed precisely so that adding it is a visible change.
+- **`corrected` is not emitted.** AT-38 forbids revising a resolution, and a correction is a **new linked effect on the billing side** (AT-37d, ADR-0003 LG-18) that core holds no record of. The vocabulary is closed so that adding the value is a visible change.
+- **The correlation search sees only billing attempts.** `client_request_id` lives on `billing_attempts`, and a fully `DISABLED` deployment creates none, so `GET /v1/generations` returns an empty list there. `SHADOW` organizations do get attempt rows.
 
 ---
 
-## 5. Known gaps (stack notes)
+## 5. Balance, history and the acting organization
 
-> **D2 found an eleventh, and it is the launch blocker.** Nothing mints the
-> `tokevo.billing.subject_id` claim, so every customer-facing `/v1/billing/*`
-> route answers `503 principal_provisioning` — see
-> [the activation runbook §1.1](./billing-activation-runbook.md#11-closed-tokevobillingsubject_id-is-minted-the-ratification-question-is-recorded).
-> It could only be found by running the two chains together, which is what D2's
-> integration merge is for: each is internally consistent and the join between
-> them is missing. Core does not go through the gateway, so inference billing is
-> unaffected; the balance, the purchase and the history are not reachable.
->
-> **D2 status.** Five of these are now closed and the entries below are kept
-> with what actually shipped, because a gap that was recorded and then silently
-> vanished teaches nobody why the shape is what it is. **Closed:** 4 and 9 (the
-> caller-facing deposit list), 6 (the live-stack CI scripts), 7 (the currency and
-> the fee-schedule bounds), 10 (the acting-organization assertion). **Still
-> open:** 1 (the correlation search sees only attempts), 5 (`corrected` is not a
-> status core can emit), 8 (the checkout origin allow-list, which is
-> configuration by design and not a defect).
+- `GET /v1/billing/credits` publishes the balance fields, `activation_state`, the freeze state, `currency` and `purchase`: the active fee schedule's bounds (minimum and maximum principal in major and minor units, the minimum fee, the minor-unit scale, the rounding mode, and the rate as the exact rational `fee_rate_numerator` / `fee_rate_denominator`). `purchase` is **omitted** when no schedule covers the currency, and the web app then refuses to quote rather than falling back to its own numbers.
+- `GET /v1/billing/deposits` is the purchase history: scoped to the verified subject, keyset-paginated on `(created_at, deposit_id)`, with the same row as the single read. A failed read (403/503) must never render as "no purchases".
+- **The acting organization is asserted.** The gateway sets `X-Tokevo-Organization-Id` on authenticated `/v1/billing/*` responses from the same value it mints into the delegation JWT, strips it on ingress and from every upstream response, and lists it in `Access-Control-Expose-Headers`. The web app fails **closed** when it disagrees with the active organization and **soft** when it is absent, because a gateway may legitimately not send it (see the [activation runbook §4](billing-activation-runbook.md#4-funding-ui-live)).
+- **The checkout origin is configuration.** The web app refuses to navigate to a checkout URL whose origin is not in `TOKEVO_CHECKOUT_ORIGINS` ([billing.md §2.10](billing.md#210-web-build-time)).
 
-1. **The correlation search sees only billing attempts.** `client_request_id`
-   lives on `billing_attempts` (plan §4.4), and a fully `DISABLED` deployment
-   creates no attempts — so `GET /v1/generations` returns an empty list there.
-   `SHADOW` orgs *do* get attempt rows, so the plan §9 rollout (SHADOW first) is
-   unaffected. Closing it properly means a `client_request_id` column on
-   `token_usage`, which is a schema change with a write-path change behind it.
+---
 
-2. **`GET /v1/billing/credits` is billing-side.** Its response already carries
-   the full plan §4.6 field list — `ledger_balance`, `available`, `reserved`,
-   `outstanding_debt`, `purchased_principal`, `lifetime_settled_spend`,
-   `version`, `as_of` — plus `activation_state`, `frozen`, `frozen_at` and
-   `frozen_reason` (B4a). Nothing is missing; no core-side change was needed.
+## 6. Buying credit
 
-3. **The 402 top-up pointer named a path that does not exist.** Plan §4.6 writes
-   the balance read as `/v1/credits`, and C1 took that spelling literally — but
-   the billing service mounts its gateway-facing surface under `/v1/billing`, and
-   the gateway routes nothing to `/v1/credits`. Fixed here: the pointers are now
-   `/v1/billing/credits` and `/v1/billing/deposits`.
+Billing & credits in the customer app names the active organization and shows its available prepaid credit. Usage cost in analytics is a separate request-reporting figure; budgets do not purchase or move credit.
 
-4. **CLOSED IN D2 — there was no caller-facing deposit LIST** (billing-side).
-   `GET /v1/billing/deposits` now exists: subject-scoped from the verified
-   delegation identity, keyset-paginated on `(created_at, deposit_id)`, and
-   returning the same support-grade row the single read publishes. It is a NEW
-   query rather than the ops one widened — `ListNonterminalDeposits` selects on
-   the sweep's eligibility, so a credited purchase is exactly what it excludes,
-   and building the customer surface on it would have produced a history that is
-   emptiest when everything has worked. The original note follows.
+1. Enter the credit amount and choose a saved card or a new card.
+2. Review the server-calculated credit, processing fee, tax and total payment, with the organization that receives the credit.
+3. Confirm the saved-card payment, enter a new card, or continue to hosted checkout, according to the deployment's payment surface.
+4. The return page reads the authoritative purchase and then refreshes credit. Pending payments are checked every five seconds for up to two minutes, with a manual **Refresh payment status** afterward. Parked purchases stop automatic polling and show their support recovery state.
 
-   The billing-side gap as recorded: The billing
-   service publishes `POST /v1/billing/deposits` and `GET /v1/billing/deposits/:id`;
-   listing exists only on the operator surface (`/internal/v1/ops/deposits`,
-   behind its own service token). A customer-facing purchase history therefore
-   cannot be complete: D1's screen lists the purchases THAT BROWSER started, from
-   a local record, and says so in the UI. Closing it means one gateway-facing
-   list endpoint scoped to the caller's subject — the ops query already exists,
-   so it is a route and a DTO rather than new machinery.
+Changing the amount, card selection, save-card preference or organization requires another review. Reviews and card-entry state are scoped to the billing store's organization and identity generation, so a late quote cannot populate another context.
 
-5. **`corrected` is not a status core can emit.** Plan §4.6 lists
-   "pending/final/corrected"; AT-38 makes the resolution immutable and a
-   correction is a new linked effect on the BILLING side (AT-37d, ADR-0003
-   LG-18), which core holds no record of. Emitting it would mean deriving it from
-   a table that does not exist here. The vocabulary is closed so that adding it
-   is a visible change; the work is mirroring billing's late-evidence corrections
-   back into core.
+Tokevo receipts are downloaded through an authenticated, organization-checked request and saved as self-contained HTML; no session token is placed in a receipt URL. Provider receipt links keep their separate external destination.
 
-6. **CLOSED IN D2 — the frozen-API integration scripts needed a live stack.**
-   Both were run against the compose stack brought up on D2's branch with the
-   billing service in it, and both are green. The original note follows.
+### Quote and review contract
 
-   The gap as recorded:
-   `scripts/ci/frozen-api-pin.sh` and `scripts/ci/sse-flush-test.sh` probe a
-   running gateway (`make up-full`) and cannot run in a worktree without one.
-   What they assert — that the three frozen paths are reachable and that the
-   gateway→core hop streams rather than buffers — is covered here by
-   `verify-frozen-api-handlers.sh` (green), the route-manifest lint (green), the
-   in-process path/method pin, and the new response-shape pin. They should be run
-   on the branch's first CI pass.
+`GET /v1/billing/deposit-quote?amount=25&currency=USD` requires `org.billing.view`. It creates no deposit or provider object. It returns `quote` (exact decimal strings and minor units), `review_id`, `replayed`, and `deposit_id` when recovering an existing purchase. The payer comes from verified delegation claims; there is no caller-selected payer parameter.
 
-### D1 (web UI) notes
+- An optional `client_operation_key` reads the original immutable quote for that organization's operation before consulting today's fee schedule, so a lost creation response can be recovered without repricing. A different principal amount or currency for that operation is a purchase-key conflict.
+- `POST /v1/billing/deposits` accepts an optional `reviewed_quote_id`; the customer app sends the reviewed value. It binds the payer, fee schedule, currency and exact economic terms, excluding quote time. It is an optimistic comparison, not an authentication token.
+- On a new purchase claim, a mismatch returns HTTP 422 `reviewed_quote_changed` before commit or any provider call; the transaction rolls back both the deposit and the claim. An existing operation keeps the original idempotency and replay path and the immutable provider request body.
+- Omitting the field is allowed (existing API clients and unattended auto top-up do). The backend's authorization applies either way.
 
-The billing screen sits on the branch stacked above this one. Three gaps it
-found and could not close there:
-
-7. **CLOSED IN D2 — `GET /v1/billing/credits` did not publish its currency.**
-   It now carries `currency`, and `purchase`: the ACTIVE fee schedule's bounds —
-   min/max principal in major and minor units, the minimum fee, the minor-unit
-   scale, the rounding mode, and the rate as the exact rational
-   (`fee_rate_numerator`/`fee_rate_denominator`) rather than as a lossy decimal.
-   `purchase` is OMITTED when no schedule covers the currency, and the web app
-   refuses to quote rather than falling back — a client validating against
-   numbers the service will reject is worse than one that says it cannot price a
-   purchase right now. The build-time `TOKEVO_BILLING_CURRENCY`,
-   `TOKEVO_BILLING_MIN_AMOUNT` and `TOKEVO_BILLING_MAX_AMOUNT` are gone.
-   `TOKEVO_CHECKOUT_ORIGINS` stays — see gap 8; it is a security control, not a
-   display setting. The original note follows.
-
-   The gap as recorded: Every amount on
-   that response is denominated in the billing service's single configured
-   `Config.Currency` (default USD) implicitly. The UI therefore takes the unit —
-   and the fee schedule's bounds — from build-time configuration
-   (`TOKEVO_BILLING_CURRENCY`, `TOKEVO_BILLING_MIN_AMOUNT`,
-   `TOKEVO_BILLING_MAX_AMOUNT`), defaulting to the shipped defaults, and prefers
-   a currency a response actually carries (`deposit.quote.currency`) over the
-   setting. A deployment that sells in another currency must set them or it
-   renders the right digits under the wrong symbol. Closing it properly is one
-   field on the credits DTO.
-
-8. **The checkout redirect origin is configuration, not contract.** The web app
-   refuses to navigate to a checkout URL whose origin is not allow-listed
-   (`TOKEVO_CHECKOUT_ORIGINS`, defaulting to Stripe's hosted checkout). An
-   unrestricted `https` target would be an open redirect out of an authenticated
-   origin. A deployment that changes payment provider must set that build-time
-   value or purchases will refuse to open — deliberately: a provider change is
-   made on purpose, an open redirect is not.
-
-9. **CLOSED IN D2 — no caller-facing deposit list meant no complete history**
-   (see gap 4). The screen now reads the server list. The "could not read" versus
-   "does not exist" distinction is kept: a 403/503 sweep must never render as "no
-   purchases". The original note follows.
-
-   The gap as recorded: The
-   screen lists the purchases that BROWSER started, from a local record, and says
-   so in the UI. It also distinguishes a purchase it could not READ from one that
-   does not exist, so a 403/503 sweep never renders as "no purchases".
-
-10. **CLOSED IN D2 — no response echoed the ACTING organization.** The gateway
-    now sets `X-Tokevo-Organization-Id` on `/v1/billing/*` responses from the
-    same value it mints into the delegation JWT, read after the platform-scope
-    zeroing and after `verifyDecisionBinding` — so it is the number the token
-    asserts and not a second resolution that could disagree. It is stripped on
-    ingress and from every upstream response (ReverseProxy copies headers
-    additively, so an upstream that also set it would leave a client choosing),
-    and it is in `Access-Control-Expose-Headers` or a cross-origin browser could
-    not read it. The web app fails CLOSED on disagreement and SOFT on absence:
-    absence means an older gateway, and failing closed on it would break every
-    deployment that predates the header. This is the stronger of the two forms
-    the note named — it fails the REQUEST rather than the interpretation. The
-    original note follows.
-
-    The gap as recorded: The gateway derives the
-    caller's organization server-side and no billing response names it, so a
-    client cannot verify which tenant a read or a purchase was scoped to. The
-    active organization is a per-session server value that another tab (or
-    another device) can change, and `switchOrganization` moves it before the
-    page reloads. The web app therefore narrows the window rather than closing
-    it: it refuses to issue anything while a switch is in progress, re-confirms
-    the active organization with the server immediately before creating a
-    deposit, and refuses to open a checkout it cannot attribute (raising
-    `UnverifiedPurchaseScope` with the deposit id instead of guessing). Closing
-    it properly is one field — `organization_id` on the credits and deposit
-    responses, or an `X-Tokevo-Organization-Id` assertion the gateway rejects
-    on mismatch, which is the stronger form because it fails the REQUEST rather
-    than the interpretation.
+Deploy the billing service and the customer app together for quote review. Browser checks: [customer QA setup](../../qa/CUSTOMER_UX.md).

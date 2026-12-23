@@ -1,16 +1,16 @@
 # Verified organization domains
 
 An organization proves it controls an email domain before Tokevo trusts that
-domain on its behalf. Today the one consumer is **email-domain auto-join**: a
+domain on its behalf. Two features use it: [enterprise single sign-on](enterprise-sso.md)
+and **email-domain auto-join**, where a
 person who signs in with a verified address on a domain an organization has
 verified, with auto-join on, becomes a `member` of that organization alongside
-their personal account (see the onboarding plan).
+their personal account.
 
 Source: [domain](../../services/core/internal/domain/orgdomain/),
 [repository](../../services/core/internal/infra/database/repository/organizationrepo/domains.go),
 [HTTP](../../services/core/internal/handlers/orgdomains/handler.go),
-[re-check job](../../services/core/internal/infra/jobs/org_domain_recheck_job.go),
-core migration `000147_organization_domains`.
+[re-check job](../../services/core/internal/infra/jobs/org_domain_recheck_job.go).
 
 ## Lifecycle
 
@@ -18,7 +18,7 @@ core migration `000147_organization_domains`.
 |---|---|---|
 | `pending` | Added; waiting for the DNS record | never |
 | `verified` (`dns_txt`) | The TXT record was found | when the admin turns it on |
-| `verified` (`legacy`) | Carried over by `000147` from the pre-verification allow-list | kept on as it was |
+| `verified` (`legacy`) | Carried over from an allow-list that predates verification | kept on as it was |
 
 1. An `org.admin` adds a domain. Tokevo normalizes it (an address or URL is
    reduced to its domain), refuses IP addresses, single-label names, public
@@ -43,9 +43,9 @@ claims on one domain; the first to verify wins and the other gets
 ## Re-verification
 
 Every core replica runs the re-check job. A `dns_txt` domain is looked up again
-every `ORG_DOMAIN_RECHECK_INTERVAL` (default `24h`; `0` turns the job off). A
+every `TOKEVO_CORE_ORG_DOMAIN_RECHECK_INTERVAL` (default `24h`; `0` turns the job off). A
 missing record starts a grace clock shown as **Record missing**; if it is still
-missing after `ORG_DOMAIN_RECHECK_GRACE` (default `72h`), the domain returns to
+missing after `TOKEVO_CORE_ORG_DOMAIN_RECHECK_GRACE` (default `72h`), the domain returns to
 `pending` and auto-join turns off. Legacy domains are not re-checked; verifying
 one by DNS converts it to `dns_txt`.
 
@@ -62,11 +62,10 @@ member. Remove people from the Members page.
 | PATCH | `/v1/admin/active-org/domains/:id` `{"auto_join"}` | `409 domain_not_verified` before verification |
 | DELETE | `/v1/admin/active-org/domains/:id` | `204`; members stay |
 
-`GET /v1/admin/active-org/settings` still reports `allowed_email_domains`, now
+`GET /v1/admin/active-org/settings` reports `allowed_email_domains`,
 derived as the verified domains with auto-join on, and `PUT` with that field
 switches auto-join for verified domains only, refusing an unverified one. The
-old `organizations.allowed_email_domains` column is no longer read or written;
-`000147` keeps it so a rollback has its pre-upgrade data.
+`organizations.allowed_email_domains` column decides nothing.
 
 ## Settings
 
