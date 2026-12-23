@@ -7,7 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	domain "tokevo/core/internal/domain/websearch"
+	domain "tokevo/core/internal/domain/content/websearch"
 )
 
 // DeepSeek is the adapter for DeepSeek's Search and Fetch APIs

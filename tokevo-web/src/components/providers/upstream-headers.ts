@@ -11,7 +11,7 @@ export interface UpstreamHeaderRow {
 export const MAX_UPSTREAM_HEADERS = 16;
 
 // Names Tokevo sets itself; mirrors reservedUpstreamHeaders in
-// tokevo-services/services/core/internal/domain/credentialsource/headers.go.
+// tokevo-services/services/core/internal/domain/routing/credentialsource/headers.go.
 const RESERVED = new Set(
   [
     "authorization",

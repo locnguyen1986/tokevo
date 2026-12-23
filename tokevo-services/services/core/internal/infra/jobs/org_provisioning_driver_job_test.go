@@ -13,7 +13,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"tokevo/contract/billingcontract"
-	"tokevo/core/internal/domain/orgprovisioning"
+	"tokevo/core/internal/domain/people/orgprovisioning"
 )
 
 func testJobLogger() zerolog.Logger { return zerolog.New(io.Discard) }

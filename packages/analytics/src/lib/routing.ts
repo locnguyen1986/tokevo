@@ -1,4 +1,4 @@
-// The `tokevo/auto` routing vocabulary (core domain/modelrouter), read as
+// The `tokevo/auto` routing vocabulary (core domain/routing/modelrouter), read as
 // sentence fragments. One place, so the request detail and the routing report
 // say the same thing about the same decision.
 

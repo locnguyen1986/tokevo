@@ -54,11 +54,11 @@ var gatewayOwnedPrefixes = []string{
 	"core/internal/gateway/",
 	"core/internal/infra/auth/",
 	"core/internal/infra/router/",
-	"core/internal/domain/apikey/",
+	"core/internal/domain/people/apikey/",
 	// AcceptGatewayJWT middleware reads the gateway-minted delegation
 	// JWT off the Authorization header. This is the one
 	// place inside core handlers that legitimately reads it.
-	"core/internal/handlers/middleware/accept_gateway_jwt",
+	"core/internal/handlers/platform/middleware/accept_gateway_jwt",
 }
 
 // scanRoots restricts the walker to the trees that hold core-side

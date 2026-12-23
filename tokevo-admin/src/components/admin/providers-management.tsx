@@ -92,7 +92,7 @@ const CATEGORIES = [
 ];
 
 // Category-specific metadata keys — must match backend provider metadata keys
-// in tokevo-services/services/core/internal/domain/model/provider.go.
+// in tokevo-services/services/core/internal/domain/catalog/model/provider.go.
 const METADATA_KEY_EMBEDDING_MODEL = "model";
 const METADATA_KEY_EMBEDDING_DIMENSION = "dimension";
 // Regular expression over listed upstream ids that every sync skips

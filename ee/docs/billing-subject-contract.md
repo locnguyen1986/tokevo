@@ -2,7 +2,7 @@
 
 This contract says who is billed for a request: the identifier of the payer, how a personal organization is provisioned, how a credential is bound to a payer, and which request identifiers exist. It applies to core, auth, billing and the gateway.
 
-The parts are implemented in `services/core/internal/domain/{billingoutbox,organization,orgprovisioning}`, `services/auth/internal/{domain/orgprovisioning,application,http,repository/postgres}`, `ee/services/billing/internal/domain/billing` and `services/contract/billingcontract` (`services/` is under `tokevo-services/`). Obligations that are not met yet are listed in [section 6](#6-ratification-questions-and-open-obligations).
+The parts are implemented in `services/core/internal/domain/{billing/billingoutbox,people/organization,people/orgprovisioning}`, `services/auth/internal/{domain/orgprovisioning,application,http,repository/postgres}`, `ee/services/billing/internal/domain/billing` and `services/contract/billingcontract` (`services/` is under `tokevo-services/`). Obligations that are not met yet are listed in [section 6](#6-ratification-questions-and-open-obligations).
 
 Companions: [ADR-0001](adr/0001-credit-authorization-protocol.md) · [ADR-0002](adr/0002-attempt-admission-settlement.md) · [ADR-0003](adr/0003-ledger-grants-debt.md)
 
@@ -21,7 +21,7 @@ Tokevo has **two** organization tables with **independent** `BIGSERIAL` sequence
 | core (`llm_api`) | `organizations` | `id bigint` (own sequence) | `public_id varchar(32) UNIQUE` | `archived_at timestamptz` |
 | auth (`tokevo_auth`) | `organizations` | `id bigserial` (own sequence) | `public_id text UNIQUE` | `archived_at`, `deleted_at` |
 
-Replication is core → auth, one direction, via `auth_sync_outbox` carrying `org.upsert` with the payload `{id, public_id, slug, name, archived_at}` (`services/core/internal/domain/authsync/event.go`). The two numeric `id` columns agree **only** because auth's mirror rows are written with core's `id` explicitly; nothing in the schema enforces it, and nothing would detect a divergence.
+Replication is core → auth, one direction, via `auth_sync_outbox` carrying `org.upsert` with the payload `{id, public_id, slug, name, archived_at}` (`services/core/internal/domain/people/authsync/event.go`). The two numeric `id` columns agree **only** because auth's mirror rows are written with core's `id` explicitly; nothing in the schema enforces it, and nothing would detect a divergence.
 
 So money **MUST NOT** be keyed on a number whose meaning depends on which of two independently-sequenced tables you happened to read.
 
@@ -35,7 +35,7 @@ So money **MUST NOT** be keyed on a number whose meaning depends on which of two
 ```
 billing_subject_id  ::=  core organizations.public_id
 ```
-a string of the form `org_` + 16 lowercase hex characters (`services/core/internal/domain/organization/organization.go`: `PublicIDPrefix = "org_"`, `NewPublicID` = prefix + the first 16 hex chars of a UUIDv4). It is the **only organization identifier** that may appear in a financial row — financial rows of course also carry their own keys, amounts, and the other identifiers of §4.3.
+a string of the form `org_` + 16 lowercase hex characters (`services/core/internal/domain/people/organization/organization.go`: `PublicIDPrefix = "org_"`, `NewPublicID` = prefix + the first 16 hex chars of a UUIDv4). It is the **only organization identifier** that may appear in a financial row — financial rows of course also carry their own keys, amounts, and the other identifiers of §4.3.
 
 **BS-2.** Billing storage **MUST** treat `billing_subject_id` as an opaque, case-sensitive string of at most 64 bytes. Billing **MUST NOT** parse it, derive a numeric id from it, or assume the `org_` prefix beyond validating a non-empty match of `^org_[0-9a-f]{16}$` at the ingress boundary.
 
@@ -300,7 +300,7 @@ The grant is **two rows**, and both must be locked: the `rbac_assignments` row *
 
 ### 2.3 The handshake between core and auth
 
-Core's driver is `services/core/internal/domain/orgprovisioning` (job `org_provisioning_driver_job.go`). It runs only when `ORG_PROVISIONING_ENABLED=true` on **both** core and auth; the default is `false`.
+Core's driver is `services/core/internal/domain/people/orgprovisioning` (job `org_provisioning_driver_job.go`). It runs only when `ORG_PROVISIONING_ENABLED=true` on **both** core and auth; the default is `false`.
 
 **Division of ownership.** Core owns `organizations` and mints `public_id` (PP-1); auth owns the credential. Auth therefore records an *intent* — a durable statement that a personal org is needed — and core drives it. Auth **MUST NOT** create an org row or mint a `public_id`, and contains no code that could.
 
@@ -415,7 +415,7 @@ The gateway mints the Ed25519 delegation JWT (`services/contract/authz/delegatio
 
 **PB-9.** Core **MUST** treat `tokevo.billing.subject_id` as fail-closed for enforced orgs: if the claim is absent on a route classified as billable while the subject's activation state is `ENFORCED`, the request **MUST** be refused `503` (state unknown), never admitted as free and never admitted as unbilled.
 
-> **How PB-9 is satisfied.** When the claim is absent there is no subject to look an activation state up for, so the implementation reads the DEPLOYMENT's activation ceiling (`CeilingAuthority`). `handlers/creditgate/gate.go` `principal()` reads `contract.Principal.BillingSubjectID` and, when it is empty, returns the unbound-principal sentinel; `unattributable()` answers 503 `principal_provisioning` for a PAID request under AUTHORITY and serves a free model, or anything under SHADOW, unbilled. **No wallet is debited in either arm.** `handlers/generation/handler.go` `scopeOf()` reads the same claim, so no attempt row is readable by a caller without one.
+> **How PB-9 is satisfied.** When the claim is absent there is no subject to look an activation state up for, so the implementation reads the DEPLOYMENT's activation ceiling (`CeilingAuthority`). `handlers/inference/creditgate/gate.go` `principal()` reads `contract.Principal.BillingSubjectID` and, when it is empty, returns the unbound-principal sentinel; `unattributable()` answers 503 `principal_provisioning` for a PAID request under AUTHORITY and serves a free model, or anything under SHADOW, unbilled. **No wallet is debited in either arm.** `handlers/inference/generation/handler.go` `scopeOf()` reads the same claim, so no attempt row is readable by a caller without one.
 >
 > **The org-id → subject translation MUST NOT be re-introduced on any payer path** (PB-8). Auth resolves the subject through an admissibility subquery that requires a live `ACTIVE` membership (`sessionIdentityColumns`, `postgres/store.go`) and leaves the numeric claim alone, so a user removed from the organization they were last active in keeps the numeric scope and loses only the subject. A fallback to the numeric id would charge an org they no longer belong to. The port that performs the translation survives in the gate for one purpose: naming, in a `billing.payer_claim_absent` WARN, the wallet such a fallback would have debited, so an operator can size the affected population before raising the activation ceiling.
 

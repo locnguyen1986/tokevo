@@ -13,8 +13,8 @@ import (
 
 	"tokevo/core/internal/application/audit"
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/query"
+	"tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/platform/query"
 )
 
 type fakeProviderRepo struct {

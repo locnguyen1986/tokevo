@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"tokevo/core/internal/domain/billingcharge"
+	"tokevo/core/internal/domain/billing/billingcharge"
 )
 
 // ── E1 at the exposition end ────────────────────────────────────────────────

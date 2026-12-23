@@ -8,7 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"tokevo/core/internal/domain/inferencemetrics"
+	"tokevo/core/internal/domain/routing/inferencemetrics"
 )
 
 func admissionEngine(handler gin.HandlerFunc) *gin.Engine {

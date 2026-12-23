@@ -13,7 +13,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"tokevo/core/internal/domain/capture"
+	"tokevo/core/internal/domain/content/capture"
 )
 
 func newLocal(t *testing.T) *LocalStore {

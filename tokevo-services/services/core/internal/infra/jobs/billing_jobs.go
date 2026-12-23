@@ -9,8 +9,8 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"tokevo/core/internal/domain/billingadmission"
-	"tokevo/core/internal/domain/billingoutbox"
+	"tokevo/core/internal/domain/billing/billingadmission"
+	"tokevo/core/internal/domain/billing/billingoutbox"
 )
 
 // ── Admission reaper ────────────────────────────────────────────────────────

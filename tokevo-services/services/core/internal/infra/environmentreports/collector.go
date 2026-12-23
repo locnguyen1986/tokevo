@@ -11,7 +11,7 @@ import (
 
 	"tokevo/contract/configenv"
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/adminconfig"
+	"tokevo/core/internal/domain/platform/adminconfig"
 )
 
 const MaxReportBytes = 1 << 20

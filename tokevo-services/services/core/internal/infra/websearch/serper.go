@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	domain "tokevo/core/internal/domain/websearch"
+	domain "tokevo/core/internal/domain/content/websearch"
 )
 
 // Serper is the adapter for Serper's Google results (https://serper.dev):

@@ -11,10 +11,10 @@ import (
 
 	"tokevo/contract/utils/platformerrors"
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/claudepool"
-	"tokevo/core/internal/domain/credentialsource"
-	domainmodel "tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/trafficlimit"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/limits/trafficlimit"
+	"tokevo/core/internal/domain/routing/claudepool"
+	"tokevo/core/internal/domain/routing/credentialsource"
 	"tokevo/core/internal/infra/auth"
 	"tokevo/core/internal/infra/router"
 	httpclients "tokevo/core/internal/utils/httpclients"
@@ -125,7 +125,7 @@ func (ip *InferenceProvider) createRestyClient(ctx context.Context, provider *do
 }
 
 // createRestyClientWithKey builds the upstream client. cred selects the secret and
-// its scheme (domain/credentialsource): nil means the provider row's own key in
+// its scheme (domain/routing/credentialsource): nil means the provider row's own key in
 // its native per-kind header; a Claude Pool credential arrives as SchemeBearer.
 func (ip *InferenceProvider) createRestyClientWithKey(ctx context.Context, provider *domainmodel.Provider, cred *credentialsource.Credential) (*resty.Client, string, error) {
 	clientName := fmt.Sprintf("%sClient", provider.PublicID)

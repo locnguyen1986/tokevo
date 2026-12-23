@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	domain "tokevo/core/internal/domain/orgcredential"
+	domain "tokevo/core/internal/domain/routing/orgcredential"
 )
 
 func TestCheckModelEscapesTheUpstreamID(t *testing.T) {

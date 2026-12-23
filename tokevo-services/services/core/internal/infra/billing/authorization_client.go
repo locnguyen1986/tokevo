@@ -24,7 +24,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"tokevo/contract/billingcontract"
-	"tokevo/core/internal/domain/billingadmission"
+	"tokevo/core/internal/domain/billing/billingadmission"
 )
 
 // ClientConfig is the transport configuration.

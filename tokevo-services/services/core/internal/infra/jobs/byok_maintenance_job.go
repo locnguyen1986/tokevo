@@ -6,7 +6,7 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"tokevo/core/internal/domain/orgcredential"
+	"tokevo/core/internal/domain/routing/orgcredential"
 )
 
 // BYOKMaintenanceJob keeps organizations' own provider keys healthy in the

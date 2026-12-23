@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tokevo/contract/billingcontract"
-	"tokevo/core/internal/domain/billingsettle"
+	"tokevo/core/internal/domain/billing/billingsettle"
 )
 
 // The final report replaces what was kept while the answer was running, and

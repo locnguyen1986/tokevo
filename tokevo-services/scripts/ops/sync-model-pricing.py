@@ -15,7 +15,7 @@ cost calculator reports as Completeness "unknown", which is a different and wors
 thing than a wrong price.
 
 THE UNIT IS MICRO-USD PER 1K TOKENS, and getting it wrong is a 1000x billing
-error, so it is spelled out here once. domain/routingcost/quote.go computes
+error, so it is spelled out here once. domain/catalog/routingcost/quote.go computes
 per-1K units as amount * count * 1e-6 * 1e-3 USD. OpenRouter publishes USD PER
 TOKEN. Therefore:
 

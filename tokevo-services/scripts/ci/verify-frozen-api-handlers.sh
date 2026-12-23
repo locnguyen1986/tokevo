@@ -18,9 +18,9 @@ if ! grep -q 'Frozen\s*bool' services/contract/registry.go 2>/dev/null \
 fi
 
 route_files=(
-  services/core/internal/handlers/chat/completion_route.go
-  services/core/internal/handlers/messages/route.go
-  services/core/internal/handlers/responses/route.go
+  services/core/internal/handlers/inference/chat/completion_route.go
+  services/core/internal/handlers/inference/messages/route.go
+  services/core/internal/handlers/inference/responses/route.go
 )
 
 violations=0

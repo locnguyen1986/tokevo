@@ -24,12 +24,12 @@ import (
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 
-	"tokevo/core/internal/domain/authsync"
-	"tokevo/core/internal/domain/organization"
+	"tokevo/core/internal/domain/people/authsync"
+	"tokevo/core/internal/domain/people/organization"
 	"tokevo/core/internal/infra/billing"
 	"tokevo/core/internal/infra/database"
-	"tokevo/core/internal/infra/database/repository/authsyncoutboxrepo"
-	"tokevo/core/internal/infra/database/repository/organizationrepo"
+	"tokevo/core/internal/infra/database/repository/people/authsyncoutboxrepo"
+	"tokevo/core/internal/infra/database/repository/people/organizationrepo"
 	"tokevo/core/internal/infra/database/transaction"
 )
 

@@ -7,9 +7,9 @@ import (
 	"testing"
 
 	"tokevo/contract"
-	"tokevo/core/internal/domain/inferencemetrics"
-	domainmodel "tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/trafficlimit"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/limits/trafficlimit"
+	"tokevo/core/internal/domain/routing/inferencemetrics"
 )
 
 // The unknown-model replay against the REAL dialect

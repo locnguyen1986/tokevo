@@ -30,7 +30,7 @@ GORM schema structs live in `services/core/internal/infra/database/dbschema/` an
 | `org_provider_credentials`, `org_credential_models`, `org_model_prices`, `org_byok_settings` | [Bring your own key](../reference/byok.md). |
 | `claude_pool_*` | [Claude Pool](../reference/claude-pool-operations.md) credentials and organization settings. |
 
-Every provider is forwarded to the same way: `handlers/passthrough` + `infra/inference` forward the request body byte-for-byte and stream the response back untransformed for chat completions, messages and responses alike.
+Every provider is forwarded to the same way: `handlers/inference/passthrough` + `infra/inference` forward the request body byte-for-byte and stream the response back untransformed for chat completions, messages and responses alike.
 
 ### Chat surface
 
@@ -47,7 +47,7 @@ Every provider is forwarded to the same way: `handlers/passthrough` + `infra/inf
 | `token_usage_5min`, `token_usage_daily` | Rollups behind the analytics endpoints. |
 | `billing_*` | Core's half of settlement: attempts, outboxes, observations and repairs ([settlement](./microservices.md#billing-settlement-core-owned)). |
 | `inference_capacity_*` | Shared concurrency, rate and cooldown state ([capacity](./cli-credentials-and-capacity.md#capacity-across-servers-and-keys)). |
-| `usage_limit_policies` | Limit policy. `scope_kind ∈ {platform, organization, team, user, agent}`. Team/user policies are organization-anchored; `AncestorChain` (`domain/usagelimits/hierarchy.go`) walks `team/user → organization → platform`, not department-parent ancestry. Legacy unanchored user policies match across organization contexts and are clamped by policies of each organization the user belongs to, plus platform policies. **This is not the RBAC scope model; see [rbac.md](./rbac.md).** |
+| `usage_limit_policies` | Limit policy. `scope_kind ∈ {platform, organization, team, user, agent}`. Team/user policies are organization-anchored; `AncestorChain` (`domain/limits/usagelimits/hierarchy.go`) walks `team/user → organization → platform`, not department-parent ancestry. Legacy unanchored user policies match across organization contexts and are clamped by policies of each organization the user belongs to, plus platform policies. **This is not the RBAC scope model; see [rbac.md](./rbac.md).** |
 | `usage_limit_windows` | Counters per policy, subject and period. |
 | `usage_limit_reservations` | In-flight reservations so concurrent requests cannot both slip under a limit. |
 | `usage_limit_window_adjustments`, `budget_events`, `notification_*` | Extend and reset log, alerts and their delivery ([budgets](./usage-budgets.md)). |

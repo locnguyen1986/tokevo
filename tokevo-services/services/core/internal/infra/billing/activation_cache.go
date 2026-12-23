@@ -8,9 +8,9 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"tokevo/core/internal/domain/billingadmission"
-	"tokevo/core/internal/domain/billingattempt"
-	"tokevo/core/internal/domain/billingoutbox"
+	"tokevo/core/internal/domain/billing/billingadmission"
+	"tokevo/core/internal/domain/billing/billingattempt"
+	"tokevo/core/internal/domain/billing/billingoutbox"
 )
 
 // SubjectSnapshotSource is the read the cache is built on. It is an interface so

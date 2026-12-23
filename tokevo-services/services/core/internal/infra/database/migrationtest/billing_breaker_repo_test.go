@@ -10,9 +10,9 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
-	"tokevo/core/internal/domain/billingbreaker"
-	"tokevo/core/internal/domain/billingroute"
-	"tokevo/core/internal/infra/database/repository/billingbreakerrepo"
+	"tokevo/core/internal/domain/billing/billingbreaker"
+	"tokevo/core/internal/domain/billing/billingroute"
+	"tokevo/core/internal/infra/database/repository/billing/billingbreakerrepo"
 	"tokevo/core/internal/infra/database/transaction"
 )
 

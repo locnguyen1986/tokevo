@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/capture"
+	"tokevo/core/internal/domain/content/capture"
 	"tokevo/core/internal/infra/capturestore"
 )
 

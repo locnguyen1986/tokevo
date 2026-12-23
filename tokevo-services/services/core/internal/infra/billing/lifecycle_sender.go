@@ -12,7 +12,7 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"tokevo/core/internal/domain/billingoutbox"
+	"tokevo/core/internal/domain/billing/billingoutbox"
 )
 
 // lifecyclePath is billing's org-lifecycle ingest endpoint.

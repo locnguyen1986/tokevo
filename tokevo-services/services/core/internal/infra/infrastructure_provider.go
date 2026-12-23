@@ -14,43 +14,43 @@ import (
 	"tokevo/contract/dbutil"
 	"tokevo/core/internal/application/audit"
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/analytics/pricing"
-	"tokevo/core/internal/domain/apikey"
-	"tokevo/core/internal/domain/authsync"
-	"tokevo/core/internal/domain/authz"
-	"tokevo/core/internal/domain/budgetalerts"
-	"tokevo/core/internal/domain/claudepool"
-	"tokevo/core/internal/domain/insightlink"
-	"tokevo/core/internal/domain/insightsummary"
-	"tokevo/core/internal/domain/media"
-	"tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/modelrouter"
-	"tokevo/core/internal/domain/notificationwebhook"
-	"tokevo/core/internal/domain/organization"
-	"tokevo/core/internal/domain/orgcredential"
-	"tokevo/core/internal/domain/orgprovisioning"
-	"tokevo/core/internal/domain/responseroute"
-	"tokevo/core/internal/domain/signinsettings"
-	"tokevo/core/internal/domain/team"
-	"tokevo/core/internal/domain/tokenusage"
-	"tokevo/core/internal/domain/user"
-	"tokevo/core/internal/domain/userbootstrap"
-	"tokevo/core/internal/handlers/models"
+	"tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/content/media"
+	"tokevo/core/internal/domain/insights/insightlink"
+	"tokevo/core/internal/domain/insights/insightsummary"
+	"tokevo/core/internal/domain/limits/budgetalerts"
+	"tokevo/core/internal/domain/people/apikey"
+	"tokevo/core/internal/domain/people/authsync"
+	"tokevo/core/internal/domain/people/authz"
+	"tokevo/core/internal/domain/people/organization"
+	"tokevo/core/internal/domain/people/orgprovisioning"
+	"tokevo/core/internal/domain/people/signinsettings"
+	"tokevo/core/internal/domain/people/team"
+	"tokevo/core/internal/domain/people/user"
+	"tokevo/core/internal/domain/people/userbootstrap"
+	"tokevo/core/internal/domain/platform/notificationwebhook"
+	"tokevo/core/internal/domain/routing/claudepool"
+	"tokevo/core/internal/domain/routing/modelrouter"
+	"tokevo/core/internal/domain/routing/orgcredential"
+	"tokevo/core/internal/domain/routing/responseroute"
+	"tokevo/core/internal/domain/usage/analytics/pricing"
+	"tokevo/core/internal/domain/usage/tokenusage"
+	"tokevo/core/internal/handlers/catalog/models"
 	"tokevo/core/internal/infra/auth"
 	"tokevo/core/internal/infra/billing"
 	claudepoolinfra "tokevo/core/internal/infra/claudepool"
 	"tokevo/core/internal/infra/crontab"
 	"tokevo/core/internal/infra/database"
 	"tokevo/core/internal/infra/database/repository"
-	"tokevo/core/internal/infra/database/repository/authsyncoutboxrepo"
-	"tokevo/core/internal/infra/database/repository/billinggenerationrepo"
-	"tokevo/core/internal/infra/database/repository/budgetalertrepo"
-	"tokevo/core/internal/infra/database/repository/guardrailrepo"
-	"tokevo/core/internal/infra/database/repository/insightlinkrepo"
-	"tokevo/core/internal/infra/database/repository/insightsummaryrepo"
-	"tokevo/core/internal/infra/database/repository/notificationwebhookrepo"
-	"tokevo/core/internal/infra/database/repository/orgcredentialrepo"
-	"tokevo/core/internal/infra/database/repository/usagereportrepo"
+	"tokevo/core/internal/infra/database/repository/billing/billinggenerationrepo"
+	"tokevo/core/internal/infra/database/repository/content/guardrailrepo"
+	"tokevo/core/internal/infra/database/repository/insights/insightlinkrepo"
+	"tokevo/core/internal/infra/database/repository/insights/insightsummaryrepo"
+	"tokevo/core/internal/infra/database/repository/limits/budgetalertrepo"
+	"tokevo/core/internal/infra/database/repository/people/authsyncoutboxrepo"
+	"tokevo/core/internal/infra/database/repository/platform/notificationwebhookrepo"
+	"tokevo/core/internal/infra/database/repository/routing/orgcredentialrepo"
+	"tokevo/core/internal/infra/database/repository/usage/usagereportrepo"
 	"tokevo/core/internal/infra/database/transaction"
 	"tokevo/core/internal/infra/inference"
 	"tokevo/core/internal/infra/insightsummarizer"
@@ -533,23 +533,23 @@ var InfrastructureProvider = wire.NewSet(
 	ProvideServicePrincipalNamesJob,
 	ProvideOrgCredentialService,
 	ProvideUsagePartitionJob,
-	// Data capture (domain/capture)
+	// Data capture (domain/content/capture)
 	ProvideCaptureService,
 	ProvideRequestPromptService,
 	ProvideCaptureUploader,
 	ProvideCaptureRetention,
 	ProvideCaptureManifester,
 	ProvideCaptureExporter,
-	// Guardrails (domain/guardrail)
+	// Guardrails (domain/content/guardrail)
 	guardrailrepo.NewRepository,
 	ProvideGuardrailService,
 	ProvideOrgDomainService,
 	ProvideSSOClient,
-	// Web search and fetch (handlers/websearch).
+	// Web search and fetch (handlers/inference/websearch).
 	ProvideWebSearchService,
 	ProvideWebFetchHostGuard,
 	ProvideOrgDomainRecheckJob,
-	// Monthly usage reports (domain/usagereport)
+	// Monthly usage reports (domain/usage/usagereport)
 	usagereportrepo.NewRepository,
 	ProvideUsageReportService,
 	ProvideUsageReportJob,
@@ -658,7 +658,7 @@ func ProvidePricingDBSource(svc *model.ProviderModelService) *pricing.DBSource {
 	return pricing.NewDBSource(svc, 0)
 }
 
-// ProvideOrgCredentialService builds bring your own key (domain/orgcredential):
+// ProvideOrgCredentialService builds bring your own key (domain/routing/orgcredential):
 // its repository, the Claude Pool cipher under the same key (a nil cipher when
 // none is configured, which refuses writes), the side-effect-free prober and
 // the endpoint policy.

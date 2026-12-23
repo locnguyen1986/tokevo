@@ -9,10 +9,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"tokevo/core/internal/domain/credentialsource"
-	"tokevo/core/internal/domain/inferencemetrics"
-	domainmodel "tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/trafficlimit"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/limits/trafficlimit"
+	"tokevo/core/internal/domain/routing/credentialsource"
+	"tokevo/core/internal/domain/routing/inferencemetrics"
 )
 
 // The series that the passthrough forward produces.

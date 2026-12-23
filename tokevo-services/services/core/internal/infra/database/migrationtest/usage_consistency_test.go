@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"tokevo/core/internal/domain/tokenusage"
-	"tokevo/core/internal/infra/database/repository/tokenusagerepo"
+	"tokevo/core/internal/domain/usage/tokenusage"
+	"tokevo/core/internal/infra/database/repository/usage/tokenusagerepo"
 
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"

@@ -10,8 +10,8 @@ import (
 	"gorm.io/gorm"
 
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/core/internal/domain/catalogadmin"
-	domainmodel "tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/catalog/catalogadmin"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
 // longKey is a routing name longer than a model id (64 characters), which

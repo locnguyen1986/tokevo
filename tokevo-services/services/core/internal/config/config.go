@@ -79,7 +79,7 @@ type Config struct {
 	// UnknownModelRejectTTL is how long the model gate keeps the 404 it
 	// recorded for an (organization, route, model) that nothing can serve, so
 	// a repeat is answered before the body is validated or parsed and before
-	// the user load (handlers/modelgate). Every replay still
+	// the user load (handlers/inference/modelgate). Every replay still
 	// re-checks the catalog resolution and the organization's own keys, so a
 	// model that becomes servable stops being refused as soon as the resolution
 	// cache sees it. 0 turns the replay off; the answer is then the handler's
@@ -407,10 +407,10 @@ type Config struct {
 	// An unbounded count is an unbounded cost, which AZ-27 refuses rather than
 	// authorizes. The Images API is forwarded byte-for-byte, so a count over the
 	// cap cannot be clamped: it makes the request unboundable, which a charged
-	// organization sees as 422 (handlers/image).
+	// organization sees as 422 (handlers/inference/image).
 	BillingMaxImagesPerRequest int64 `env:"TOKEVO_BILLING_MAX_IMAGES_PER_REQUEST" envDefault:"10"`
 
-	// Realtime (handlers/realtime): the OpenAI Realtime surface over WebSocket
+	// Realtime (handlers/inference/realtime): the OpenAI Realtime surface over WebSocket
 	// and WebRTC. RealtimeEnabled is the feature switch; with it off the
 	// routes answer 404. A session (WebSocket or WebRTC call) is closed after
 	// RealtimeMaxSessionSeconds, and a WebSocket session with no frame in
@@ -429,7 +429,7 @@ type Config struct {
 	// dials before its client names one; empty tries the built-in list.
 	RealtimeTranscriptionModel string `env:"TOKEVO_CORE_REALTIME_TRANSCRIPTION_MODEL" envDefault:""`
 
-	// Speech (POST /v1/audio/speech, handlers/realtime/speech.go): text read
+	// Speech (POST /v1/audio/speech, handlers/inference/realtime/speech.go): text read
 	// aloud by a Realtime model. SpeechModel serves a request that names an
 	// OpenAI TTS model (tts-1, gpt-4o-mini-tts) or none; SpeechFallbackModel,
 	// when set, gets a sentence the default model would not read back
@@ -490,11 +490,11 @@ type Config struct {
 	// Model Provider
 	ModelProviderSecretPrevious string `env:"MODEL_PROVIDER_SECRET_PREVIOUS"`
 	// ModelProviderSecret (default DefaultModelProviderSecret) also keys the
-	// routing-only session hashes (domain/sessionrouting derives its own key from it), so no second
+	// routing-only session hashes (domain/routing/sessionrouting derives its own key from it), so no second
 	// secret has to be shared across replicas.
 	ModelProviderSecret string `env:"MODEL_PROVIDER_SECRET" envDefault:"dev-only-model-provider-secret"`
 
-	// ── Bring your own key (domain/orgcredential) ────────────────────────────
+	// ── Bring your own key (domain/routing/orgcredential) ────────────────────────────
 	// Organization provider keys are encrypted with the Claude Pool cipher key
 	// above (TOKEVO_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY, AAD bound to the org and
 	// row); without it keys cannot be stored and BYOK answers 503 on writes.
@@ -506,7 +506,7 @@ type Config struct {
 	BYOKAllowEndpointOverride bool   `env:"TOKEVO_BYOK_ALLOW_ENDPOINT_OVERRIDE" envDefault:"false"`
 	BYOKEndpointOverrides     string `env:"TOKEVO_BYOK_ENDPOINT_OVERRIDES"`
 
-	// ── Claude Pool (domain/claudepool) ──────────────────────────────────────
+	// ── Claude Pool (domain/routing/claudepool) ──────────────────────────────────────
 	// ClaudePoolEnabled is the platform switch. Off (the default) means the pool
 	// does not exist: the selector is never consulted, the admin API answers 404.
 	ClaudePoolEnabled bool `env:"TOKEVO_CLAUDE_POOL_ENABLED" envDefault:"false"`
@@ -687,7 +687,7 @@ type Config struct {
 	// export downloads through its own authenticated routes instead.
 	CaptureLocalStoragePath string `env:"CAPTURE_LOCAL_STORAGE_PATH"`
 	// TOKEVO_GUARDRAILS_CLOAK_SECRET derives every organization's guardrail
-	// cloak key (domain/guardrail): stand-ins are HMAC(secret, org, version).
+	// cloak key (domain/content/guardrail): stand-ins are HMAC(secret, org, version).
 	// Empty disables cloak — rules that ask for it mask instead. Changing it
 	// changes every stand-in (one prompt-cache miss per conversation).
 	GuardrailsCloakSecret string `env:"TOKEVO_GUARDRAILS_CLOAK_SECRET"`

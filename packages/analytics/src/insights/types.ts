@@ -1,7 +1,7 @@
 import type { DateWindow, FilterKey } from "../types";
 
 // Insights: coding-tool sessions reconstructed from the nonbilling client
-// telemetry stream. Shapes mirror services/core domain/clientsessions.
+// telemetry stream. Shapes mirror services/core domain/insights/clientsessions.
 
 export type InsightsGrain = "hour_weekday" | "member_hour" | "day";
 

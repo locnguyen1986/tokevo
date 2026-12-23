@@ -7,7 +7,7 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"tokevo/core/internal/domain/user"
+	"tokevo/core/internal/domain/people/user"
 )
 
 type ServicePrincipalNamesJob struct {

@@ -33,7 +33,7 @@ Every customer route except delete answers `403 {"code":"byok_disabled"}` while 
 
 ## Templates
 
-Templates are versioned JSON embedded in core (`internal/domain/orgcredential/templates/*.json`).
+Templates are versioned JSON embedded in core (`internal/domain/routing/orgcredential/templates/*.json`).
 Each one names the official endpoint, the dialects the kind speaks (Anthropic `messages`, `count_tokens`; OpenAI `chat`, `responses`) and
 `models[]`: `{catalog_id, upstream, recommended, claude_tier?, codex_default?}`. The verification probe is per kind in `infra/orgcredential/prober.go`, not in the template: Anthropic `POST /messages/count_tokens`, OpenAI `GET /models/{id}`.
 

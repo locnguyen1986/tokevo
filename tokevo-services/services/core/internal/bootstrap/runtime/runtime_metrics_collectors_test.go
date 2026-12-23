@@ -9,7 +9,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 
-	"tokevo/core/internal/domain/capture"
+	"tokevo/core/internal/domain/content/capture"
 )
 
 type syntheticCaptureSnapshotSource struct {

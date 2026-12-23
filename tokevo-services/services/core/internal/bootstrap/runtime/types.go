@@ -7,15 +7,15 @@ import (
 	"gorm.io/gorm"
 
 	"tokevo/core/internal/bootstrap/httpserver"
-	"tokevo/core/internal/domain/billingadmission"
-	"tokevo/core/internal/domain/billingoutbox"
-	"tokevo/core/internal/domain/billingsettle"
-	"tokevo/core/internal/domain/guardrail"
-	"tokevo/core/internal/domain/outcome"
-	"tokevo/core/internal/domain/usagereport"
+	"tokevo/core/internal/domain/billing/billingadmission"
+	"tokevo/core/internal/domain/billing/billingoutbox"
+	"tokevo/core/internal/domain/billing/billingsettle"
+	"tokevo/core/internal/domain/content/guardrail"
+	"tokevo/core/internal/domain/insights/outcome"
+	"tokevo/core/internal/domain/usage/usagereport"
 
-	"tokevo/core/internal/domain/capture"
-	"tokevo/core/internal/domain/usagetracking"
+	"tokevo/core/internal/domain/content/capture"
+	"tokevo/core/internal/domain/usage/usagetracking"
 	"tokevo/core/internal/infra/crontab"
 	"tokevo/core/internal/infra/jobs"
 )
@@ -40,7 +40,7 @@ type Application struct {
 	// BudgetAlertJob drains the notification outbox budget thresholds fill.
 	BudgetAlertJob *jobs.BudgetAlertJob
 	// Data capture: the Stage 1 writer (CaptureService), Stage 2 uploader
-	// and the retention sweep (domain/capture).
+	// and the retention sweep (domain/content/capture).
 	CaptureService   *capture.Service
 	CaptureUploader  *capture.Uploader
 	CaptureRetention *capture.Retention

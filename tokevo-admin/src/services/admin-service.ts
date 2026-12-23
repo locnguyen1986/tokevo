@@ -1013,7 +1013,7 @@ export const platformOrganizationsService = {
 
 
 // ── Claude Pool (platform admin) ─────────────────────────────────────────────
-// Mirrors services/core/internal/handlers/claudepooladmin. The pool is a
+// Mirrors services/core/internal/handlers/routing/claudepooladmin. The pool is a
 // server-side credential source: admins register Claude setup-tokens for an
 // organization and core serves that org's Anthropic traffic on them through
 // the ordinary metered /v1/messages funnel. Members never see any of this.

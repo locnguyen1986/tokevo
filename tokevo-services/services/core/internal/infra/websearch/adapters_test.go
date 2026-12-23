@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	domainmodel "tokevo/core/internal/domain/model"
-	domain "tokevo/core/internal/domain/websearch"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	domain "tokevo/core/internal/domain/content/websearch"
 )
 
 // recorder is a fake provider: it records the last request and answers with

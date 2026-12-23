@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
 type AddProviderRequest struct {

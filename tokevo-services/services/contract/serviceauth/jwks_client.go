@@ -1,6 +1,6 @@
 // Package serviceauth provides reusable gateway-JWT inbound auth for
 // downstream peer services. Core has its
-// own copy under internal/handlers/middleware because depguard blocks
+// own copy under internal/handlers/platform/middleware because depguard blocks
 // cross-service internal imports; this shared package serves the
 // new peer services that have no such fence.
 //
@@ -28,7 +28,7 @@ import (
 // JWKSClient resolves a JWS `kid` header to an Ed25519 public key by
 // fetching /.well-known/tokevo-authz-jwks.json from the gateway and
 // caching the result. Mirrors core's JWKSClient (services/core/internal/
-// handlers/auth/jwks_client.go) so the verify semantics stay identical
+// handlers/platform/auth/jwks_client.go) so the verify semantics stay identical
 // across services.
 type JWKSClient struct {
 	url             string

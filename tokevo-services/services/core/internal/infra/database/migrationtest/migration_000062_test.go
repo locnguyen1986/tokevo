@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tokevo/contract/billingcontract"
-	"tokevo/core/internal/domain/billingattempt"
+	"tokevo/core/internal/domain/billing/billingattempt"
 )
 
 // Test000062_ClaimBlocksDispatchAtTheDatabase runs against the real predicate.

@@ -11,15 +11,15 @@ import (
 
 	"tokevo/contract/dbutil"
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/capture"
-	"tokevo/core/internal/domain/organization"
+	"tokevo/core/internal/domain/content/capture"
+	"tokevo/core/internal/domain/people/organization"
 	"tokevo/core/internal/infra/capturestore"
 	claudepoolinfra "tokevo/core/internal/infra/claudepool"
 	"tokevo/core/internal/infra/database"
-	"tokevo/core/internal/infra/database/repository/capturerepo"
+	"tokevo/core/internal/infra/database/repository/content/capturerepo"
 )
 
-// ProvideCaptureService builds data capture (domain/capture): a DEDICATED
+// ProvideCaptureService builds data capture (domain/content/capture): a DEDICATED
 // small connection pool — on CAPTURE_DB_DSN when set, on the core DSN
 // otherwise — so capture can never take a connection from settlement or the
 // usage writer; the platform bucket from ARCHIVE_S3_* (or, when no bucket is

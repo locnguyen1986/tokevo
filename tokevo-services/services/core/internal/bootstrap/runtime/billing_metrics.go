@@ -5,7 +5,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	"tokevo/core/internal/domain/billingsettle"
+	"tokevo/core/internal/domain/billing/billingsettle"
 	"tokevo/core/internal/infra/jobs"
 )
 

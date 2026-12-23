@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"tokevo/core/internal/domain/inferencemetrics"
+	"tokevo/core/internal/domain/routing/inferencemetrics"
 )
 
 func TestStreamLifetimeCountsTheExchangeDeadline(t *testing.T) {

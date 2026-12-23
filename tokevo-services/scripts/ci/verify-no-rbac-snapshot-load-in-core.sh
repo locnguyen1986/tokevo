@@ -7,7 +7,7 @@
 # Any other reader inside internal/core/* would be a re-introduction of
 # the dual-cache anti-pattern.
 #
-# Exception: services/core/internal/handlers/rbac/handler.go
+# Exception: services/core/internal/handlers/people/rbac/handler.go
 # hosts MyPermissions, the user-facing endpoint the frontend hits to gate
 # UI affordances. It legitimately needs the full snapshot.
 set -euo pipefail
@@ -23,13 +23,13 @@ fi
 # rbacService.LoadUserAccess(...). Filter out the legitimate caller and
 # obvious comment lines.
 matches=$(grep -rnE 'LoadUserAccess\s*\(' services/core/internal/handlers --include='*.go' 2>/dev/null \
-  | grep -v '^services/core/internal/handlers/internalapi/' \
-  | grep -v '^services/core/internal/handlers/rbac/handler.go:' \
+  | grep -v '^services/core/internal/handlers/platform/internalapi/' \
+  | grep -v '^services/core/internal/handlers/people/rbac/handler.go:' \
   | grep -vE ':[0-9]+:\s*//' \
   || true)
 
 if [ -n "$matches" ]; then
-  echo "✗ ${name}: LoadUserAccess called outside services/core/internal/handlers/internalapi/"
+  echo "✗ ${name}: LoadUserAccess called outside services/core/internal/handlers/platform/internalapi/"
   echo "$matches"
   exit 1
 fi

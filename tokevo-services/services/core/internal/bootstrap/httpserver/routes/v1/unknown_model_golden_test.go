@@ -18,15 +18,15 @@ import (
 	"github.com/rs/zerolog"
 
 	"tokevo/contract"
-	domainmodel "tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/query"
-	"tokevo/core/internal/domain/trafficlimit"
-	"tokevo/core/internal/handlers/chat"
-	"tokevo/core/internal/handlers/messages"
-	"tokevo/core/internal/handlers/modelgate"
-	model "tokevo/core/internal/handlers/models"
-	response "tokevo/core/internal/handlers/responses"
-	"tokevo/core/internal/handlers/systemone"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/limits/trafficlimit"
+	"tokevo/core/internal/domain/platform/query"
+	model "tokevo/core/internal/handlers/catalog/models"
+	"tokevo/core/internal/handlers/inference/chat"
+	"tokevo/core/internal/handlers/inference/messages"
+	"tokevo/core/internal/handlers/inference/modelgate"
+	response "tokevo/core/internal/handlers/inference/responses"
+	"tokevo/core/internal/handlers/inference/systemone"
 )
 
 // The golden unknown-model test for model-first resolution. It runs the REAL dialect handlers behind the real /v1

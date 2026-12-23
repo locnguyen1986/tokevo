@@ -3,10 +3,10 @@ package infrastructure
 import (
 	"context"
 
-	"tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/orgcredential"
-	"tokevo/core/internal/domain/pricesource"
-	"tokevo/core/internal/domain/routingcost"
+	"tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/catalog/pricesource"
+	"tokevo/core/internal/domain/catalog/routingcost"
+	"tokevo/core/internal/domain/routing/orgcredential"
 )
 
 // ModelKeyRows reads the active rows serving a model key

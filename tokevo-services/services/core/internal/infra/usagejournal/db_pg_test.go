@@ -27,12 +27,12 @@ import (
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 
-	"tokevo/core/internal/domain/tokenusage"
-	"tokevo/core/internal/domain/usagelimits"
-	"tokevo/core/internal/domain/usagetracking"
+	"tokevo/core/internal/domain/limits/usagelimits"
+	"tokevo/core/internal/domain/usage/tokenusage"
+	"tokevo/core/internal/domain/usage/usagetracking"
 	"tokevo/core/internal/infra/database"
-	"tokevo/core/internal/infra/database/repository/tokenusagerepo"
-	"tokevo/core/internal/infra/database/repository/usagelimitsrepo"
+	"tokevo/core/internal/infra/database/repository/limits/usagelimitsrepo"
+	"tokevo/core/internal/infra/database/repository/usage/tokenusagerepo"
 	"tokevo/core/internal/infra/database/transaction"
 )
 

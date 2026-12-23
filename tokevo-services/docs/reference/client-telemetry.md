@@ -110,7 +110,7 @@ is intended; those collectors have a separate operational role.
 ## Adapter registry and the launch id
 
 Every client's vocabulary is a **table** in
-`services/core/internal/domain/clienttelemetry/adapters.go`; the parser stores the
+`services/core/internal/domain/insights/clienttelemetry/adapters.go`; the parser stores the
 client's own name in `name` and the canonical meaning in `kind`, and every fold,
 timeline and insight query reads `kind`. An unmapped name in a known namespace is
 kept with `kind = unknown` and folds nothing.
@@ -129,7 +129,7 @@ rows ([the fold](insights-data-model.md#the-session-fold-clientsessionsfold)):
 one row per (organization, user, `session.id`). It expires with the events
 (93 days).
 
-The read side (`domain/clientsessions`, `handlers/usage/handler_sessions.go`)
+The read side (`domain/insights/clientsessions`, `handlers/usage/usage/handler_sessions.go`)
 mounts on the organization-admin surface in full, on the caller's own me mount and, aggregates only, on the platform surface:
 
 ```
@@ -182,7 +182,7 @@ partial `(user_id, session_id, occurred_at)` index.
 Beside the client's own `reported_*` figures, a session carries `metered_*`
 figures: a projection of `token_usage` maintained by the `insights-link` job, with
 the join tier in `link_quality`
-([the reconciler](insights-data-model.md#the-reconciler-insights-link-job-domaininsightlink)).
+([the reconciler](insights-data-model.md#the-reconciler-insights-link-job-domaininsightsinsightlink)).
 Nothing in this path writes to `token_usage`, pricing, quota finalization or billing.
 
 Missing telemetry is missing coverage, never zero activity: a member whose tool

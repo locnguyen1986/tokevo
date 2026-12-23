@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"sync"
 
-	"tokevo/core/internal/domain/billingadmission"
-	"tokevo/core/internal/domain/billingbreaker"
-	"tokevo/core/internal/domain/billingroute"
-	"tokevo/core/internal/domain/organization"
+	"tokevo/core/internal/domain/billing/billingadmission"
+	"tokevo/core/internal/domain/billing/billingbreaker"
+	"tokevo/core/internal/domain/billing/billingroute"
+	"tokevo/core/internal/domain/people/organization"
 )
 
 // OrgReader is the narrow read the subject resolver needs. Declared here rather

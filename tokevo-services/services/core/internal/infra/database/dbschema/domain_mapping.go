@@ -3,7 +3,7 @@ package dbschema
 import (
 	"time"
 
-	"tokevo/core/internal/domain/domainmapping"
+	"tokevo/core/internal/domain/people/domainmapping"
 	"tokevo/core/internal/infra/database"
 )
 

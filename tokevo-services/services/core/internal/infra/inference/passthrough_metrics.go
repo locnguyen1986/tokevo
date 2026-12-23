@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/http/httptrace"
 
-	"tokevo/core/internal/domain/inferencemetrics"
+	"tokevo/core/internal/domain/routing/inferencemetrics"
 )
 
 // streamEndReason names why a stream the client was reading ended

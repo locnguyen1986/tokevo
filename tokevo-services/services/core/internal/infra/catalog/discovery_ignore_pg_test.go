@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"tokevo/core/internal/domain/catalogadmin"
-	domainmodel "tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/catalog/catalogadmin"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 	"tokevo/core/internal/infra/database/transaction"
 )
 

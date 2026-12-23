@@ -9,7 +9,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"tokevo/contract/serviceaccount"
-	"tokevo/core/internal/domain/user"
+	"tokevo/core/internal/domain/people/user"
 )
 
 type nameRefreshDirectory func(context.Context, uint) ([]serviceaccount.PrincipalName, error)

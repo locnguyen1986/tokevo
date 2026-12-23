@@ -6,8 +6,8 @@ import (
 	"errors"
 
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/core/internal/domain/catalogadmin"
-	"tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/catalog/catalogadmin"
+	"tokevo/core/internal/domain/catalog/model"
 	"tokevo/core/internal/infra/database/transaction"
 )
 

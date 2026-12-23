@@ -1,4 +1,4 @@
-// Package jevclassifier answers domain/modelrouter's tier question with a
+// Package jevclassifier answers domain/routing/modelrouter's tier question with a
 // TypeSafe Jev System One call (POST /systemone on a provider of kind `jev`).
 //
 // The call is the ordinary provider forward every /v1 dialect makes —
@@ -19,9 +19,9 @@ import (
 	"time"
 
 	"tokevo/contract/utils/platformerrors"
-	domainmodel "tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/modelrouter"
-	"tokevo/core/internal/domain/trafficlimit"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/limits/trafficlimit"
+	"tokevo/core/internal/domain/routing/modelrouter"
 	"tokevo/core/internal/infra/inference"
 )
 

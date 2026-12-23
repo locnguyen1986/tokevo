@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/signinsettings"
+	"tokevo/core/internal/domain/people/signinsettings"
 )
 
 // SignInSettingsClient is the HTTP implementation of signinsettings.Client: it reads and writes the auth service's sign-in overrides.

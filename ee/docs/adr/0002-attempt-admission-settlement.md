@@ -489,7 +489,7 @@ Both of the first two are **downward** against the settled rated amount of 80. M
 
 ### 10. Producer coverage
 
-**AT-41.** Every producer of inference is enumerated and classified, and the classification is **CI-enforced**: a new route that reaches a provider without a billability classification **MUST** fail the build (plan §10). The known gaps this closes are the two the plan calls out in the current tree: **passthrough bypasses the usage-limit guard seam** (`handlers/chat/chat_handler.go`'s passthrough branch returns before the guard) and **image generation is wholly unmetered**.
+**AT-41.** Every producer of inference is enumerated and classified, and the classification is **CI-enforced**: a new route that reaches a provider without a billability classification **MUST** fail the build (plan §10). The known gaps this closes are the two the plan calls out in the current tree: **passthrough bypasses the usage-limit guard seam** (`handlers/inference/chat/chat_handler.go`'s passthrough branch returns before the guard) and **image generation is wholly unmetered**.
 
 | Producer | Admission | Charges | Usage key | Crash settlement |
 |---|---|---|---|---|

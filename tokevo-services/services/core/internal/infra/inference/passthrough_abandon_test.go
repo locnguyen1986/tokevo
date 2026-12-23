@@ -7,8 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"tokevo/core/internal/domain/credentialsource"
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/routing/credentialsource"
 )
 
 // TestForwardPassthrough_AbandonsAnOrgKeyRejectionUnwritten is bring your own

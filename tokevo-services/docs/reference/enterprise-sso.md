@@ -11,7 +11,7 @@ Source: [auth domain](../../services/auth/internal/domain/sso/sso.go),
 [auth service](../../services/auth/internal/application/sso_service.go),
 [auth HTTP](../../services/auth/internal/http/sso_handlers.go),
 [Keycloak admin calls](../../services/auth/internal/infrastructure/keycloakdir/identity_providers.go),
-[core admin routes](../../services/core/internal/handlers/orgsso/handler.go).
+[core admin routes](../../services/core/internal/handlers/people/orgsso/handler.go).
 
 ## How it fits together
 

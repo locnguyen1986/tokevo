@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/core/internal/domain/catalogadmin"
-	domainmodel "tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/catalog/catalogadmin"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
 // Legacy discovery stored a price that carries both text rates and a unit

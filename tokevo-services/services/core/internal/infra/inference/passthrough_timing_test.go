@@ -14,8 +14,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace/noop"
 
-	"tokevo/core/internal/domain/credentialsource"
-	"tokevo/core/internal/domain/inferencemetrics"
+	"tokevo/core/internal/domain/routing/credentialsource"
+	"tokevo/core/internal/domain/routing/inferencemetrics"
 )
 
 func detects(endpoint inferencemetrics.Endpoint, stream string) bool {

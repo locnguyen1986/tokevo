@@ -1,4 +1,4 @@
-// Package platformstatus collects the evidence domain/platformstatus
+// Package platformstatus collects the evidence domain/platform/platformstatus
 // evaluates: stored environment reports, live probes of the peer services and
 // the identity provider, and a few catalog counts.
 package platformstatus
@@ -17,9 +17,9 @@ import (
 
 	"tokevo/contract/configenv"
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/adminconfig"
-	domain "tokevo/core/internal/domain/platformstatus"
-	"tokevo/core/internal/domain/signinsettings"
+	"tokevo/core/internal/domain/people/signinsettings"
+	"tokevo/core/internal/domain/platform/adminconfig"
+	domain "tokevo/core/internal/domain/platform/platformstatus"
 	"tokevo/core/internal/infra/database/dbschema"
 )
 

@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/authsync"
+	"tokevo/core/internal/domain/people/authsync"
 )
 
 // payloadFor builds a minimally valid payload for one kind so route() can

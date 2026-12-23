@@ -7,9 +7,9 @@ import (
 	"strings"
 
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/core/internal/domain/credentialsource"
-	domainmodel "tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/sessionrouting"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/routing/credentialsource"
+	"tokevo/core/internal/domain/routing/sessionrouting"
 )
 
 // RealtimeUpstream is what a realtime session needs to reach its provider: the

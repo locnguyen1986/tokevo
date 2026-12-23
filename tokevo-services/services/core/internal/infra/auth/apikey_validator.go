@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"tokevo/core/internal/domain/apikey"
+	"tokevo/core/internal/domain/people/apikey"
 )
 
 const (

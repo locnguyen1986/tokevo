@@ -13,9 +13,9 @@ import (
 
 	"github.com/lib/pq"
 
-	"tokevo/core/internal/domain/catalogadmin"
-	domainmodel "tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/routingcost"
+	"tokevo/core/internal/domain/catalog/catalogadmin"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/catalog/routingcost"
 )
 
 // tables qualifies table names with the validated schema.

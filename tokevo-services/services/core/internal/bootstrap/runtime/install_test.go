@@ -7,12 +7,12 @@ import (
 	"testing"
 
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/adminconfig"
-	"tokevo/core/internal/domain/analytics/pricing"
-	"tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/offeringprice"
-	"tokevo/core/internal/domain/query"
-	"tokevo/core/internal/domain/tokenusage"
+	"tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/catalog/offeringprice"
+	"tokevo/core/internal/domain/platform/adminconfig"
+	"tokevo/core/internal/domain/platform/query"
+	"tokevo/core/internal/domain/usage/analytics/pricing"
+	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
 // storedProviders is a provider table: FindByFilter honours Active and Kind.

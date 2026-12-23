@@ -9,11 +9,11 @@ import (
 	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
 
-	"tokevo/core/internal/domain/billingbreaker"
-	"tokevo/core/internal/domain/billingroute"
-	"tokevo/core/internal/domain/billingsettle"
-	"tokevo/core/internal/domain/tokenusage"
-	"tokevo/core/internal/domain/usagelimits"
+	"tokevo/core/internal/domain/billing/billingbreaker"
+	"tokevo/core/internal/domain/billing/billingroute"
+	"tokevo/core/internal/domain/billing/billingsettle"
+	"tokevo/core/internal/domain/limits/usagelimits"
+	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
 // ── The settle transaction's seams onto the pre-existing machinery ───────────

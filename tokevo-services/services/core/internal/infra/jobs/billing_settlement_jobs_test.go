@@ -13,10 +13,10 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/shopspring/decimal"
 
-	"tokevo/core/internal/domain/billingattempt"
-	"tokevo/core/internal/domain/billingcharge"
-	"tokevo/core/internal/domain/billingroute"
-	"tokevo/core/internal/domain/billingsettle"
+	"tokevo/core/internal/domain/billing/billingattempt"
+	"tokevo/core/internal/domain/billing/billingcharge"
+	"tokevo/core/internal/domain/billing/billingroute"
+	"tokevo/core/internal/domain/billing/billingsettle"
 )
 
 // ── E3: the three settlement loops run inside the process serving traffic ───

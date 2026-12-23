@@ -435,7 +435,7 @@ var gatewayRoutePolicies = []gatewayRoutePolicy{
 		ScopeKind: contract.ScopeOrg, ScopeSource: contract.ScopeStatic, KeyClass: contract.KeyClassManagement},
 
 	// ── Media and files: the upload traffic class ───────────────────────
-	// Core registers these AuthzAuthOnly + ScopeNone (handlers/media/route.go),
+	// Core registers these AuthzAuthOnly + ScopeNone (handlers/inference/media/route.go),
 	// and these rows mirror that exactly — they add no authorization, they
 	// name the TRAFFIC shape. Without them these paths fall through to the
 	// NoRoute proxy, classForRequest finds no match and returns classControl,
@@ -477,7 +477,7 @@ var gatewayRoutePolicies = []gatewayRoutePolicy{
 	//
 	// The rows do NOT close the handler side on their own: the gateway forwards
 	// query strings untouched, so the parameter still arrives at core. It is
-	// handled where it is read — handlers/usage/limits.go currentStatusOrg, which
+	// handled where it is read — handlers/usage/usage/limits.go currentStatusOrg, which
 	// validates a nomination against the caller's memberships.
 	//
 	// # WHY FIVE PREFIXES AND NOT ONE `/v1/usage`
@@ -600,7 +600,7 @@ var gatewayRoutePolicies = []gatewayRoutePolicy{
 	{Service: contract.ServiceCore, PathPrefix: "/v1/messages", KeyClass: contract.KeyClassInference, Class: classInference},
 	{Service: contract.ServiceCore, PathPrefix: "/v1/responses", KeyClass: contract.KeyClassInference, Class: classInference},
 	{Service: contract.ServiceCore, PathPrefix: "/v1/images", KeyClass: contract.KeyClassInference, Class: classInference},
-	// The OpenAI voice surfaces (core handlers/audio, handlers/realtime).
+	// The OpenAI voice surfaces (core handlers/inference/audio, handlers/inference/realtime).
 	// Transcription is an inference upload (32 MiB cap covers OpenAI's 25 MB
 	// file limit); a realtime session holds a WebSocket for minutes, so it has
 	// its own class. A browser's tkrt_ token is verified in realtime.go before
@@ -608,9 +608,9 @@ var gatewayRoutePolicies = []gatewayRoutePolicy{
 	{Service: contract.ServiceCore, PathPrefix: "/v1/audio", KeyClass: contract.KeyClassInference, Class: classInference},
 	{Service: contract.ServiceCore, PathPrefix: "/v1/realtime", KeyClass: contract.KeyClassInference, Class: classRealtime},
 	// TypeSafe Jev System One (POST /v1/systemone): a fourth billable dialect,
-	// forwarded by core's handlers/systemone. Same class gate as the others.
+	// forwarded by core's handlers/inference/systemone. Same class gate as the others.
 	{Service: contract.ServiceCore, PathPrefix: "/v1/systemone", KeyClass: contract.KeyClassInference, Class: classInference},
-	// Web search and fetch (core handlers/websearch): one billed call to a
+	// Web search and fetch (core handlers/inference/websearch): one billed call to a
 	// search provider each. Same class gate, so a management key cannot buy
 	// searches either.
 	{Service: contract.ServiceCore, PathPrefix: "/v1/web_search", KeyClass: contract.KeyClassInference, Class: classInference},

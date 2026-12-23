@@ -54,7 +54,7 @@ inference, and the link job may lag. They are never proof of a wallet debit.
 
 ## Identity at the edge (the request side)
 
-`usagemeta.Collect` (`handlers/usagemeta/usagemeta.go`) stamps three labels on the usage event, and both `token_usage`
+`usagemeta.Collect` (`handlers/inference/usagemeta/usagemeta.go`) stamps three labels on the usage event, and both `token_usage`
 writers store them: the bypass writer (`usagetracking.buildTokenUsage`: billing DISABLED, BYOK and other
 `ChargeExempt` requests) and the settlement writer (`infra/billing.SettlementUsageWriter`: every admitted request, SHADOW
 included). They never affect authorization, pricing or quota.
@@ -125,7 +125,7 @@ clients, the User-Agent wins (`clientidentity.Reconcile`).
 
 ## The telemetry side: adapter registry
 
-`domain/clienttelemetry/{kind.go,adapter.go,adapters.go}`. Every client is a **table** (`Adapter`): namespaces, name →
+`domain/insights/clienttelemetry/{kind.go,adapter.go,adapters.go}`. Every client is a **table** (`Adapter`): namespaces, name →
 kind rules, short names, session keys, token-type spellings and prompt attributes. Adding a client is adding a table. A
 name is looked up in the client's table, then in the union of all tables, which also serves a label with no table.
 
@@ -287,7 +287,7 @@ Metric points never feed the event counters, so a client that sends an event and
 `source` is `otel` for a row the fold creates and `api` for one the reconciler creates. It becomes `mixed` when the other
 side arrives, and returns to `otel` when the last link disappears.
 
-## The reconciler (`insights-link` job, `domain/insightlink`)
+## The reconciler (`insights-link` job, `domain/insights/insightlink`)
 
 Runs every `TOKEVO_INSIGHTS_LINK_INTERVAL` on every core replica. A tick takes `pg_try_advisory_lock`
 (`insightlinkrepo.Exclusive`) and is skipped when another replica holds it. A panic is returned as the tick's error. One

@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	domain "tokevo/core/internal/domain/claudepool"
+	domain "tokevo/core/internal/domain/routing/claudepool"
 )
 
-// Validator implements domain/claudepool.TokenValidator with one cheap
+// Validator implements domain/routing/claudepool.TokenValidator with one cheap
 // count_tokens call against Anthropic, using the Claude Code identity block so
 // the call is shaped exactly like the traffic the pool will serve.
 type Validator struct {

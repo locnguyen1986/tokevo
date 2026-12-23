@@ -1,4 +1,4 @@
-// Wire types for the usage analytics API (core: handlers/usage/handler_analytics.go)
+// Wire types for the usage analytics API (core: handlers/usage/usage/handler_analytics.go)
 // and the kit's own vocabulary. Field names mirror the JSON exactly; money
 // arrives as a decimal string and is parsed at the edge (see lib/format).
 

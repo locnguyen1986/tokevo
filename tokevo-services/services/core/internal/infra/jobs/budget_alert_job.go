@@ -6,7 +6,7 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"tokevo/core/internal/domain/budgetalerts"
+	"tokevo/core/internal/domain/limits/budgetalerts"
 )
 
 // BudgetAlertJob drains the notification outbox that budget threshold

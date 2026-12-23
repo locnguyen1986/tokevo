@@ -13,7 +13,7 @@ The design rules behind usage capture and analytics. The routes, columns, prices
 
 ## One query family, five surfaces
 
-Personal, team, organization-member, organization-admin and platform analytics share the same queries. `tokenusage.AnalyticsScope` holds the filters, and each surface in `services/core/internal/handlers/usage/handler_analytics.go` declares its scope, its allowed filters and dimensions, and whether individual requests are visible.
+Personal, team, organization-member, organization-admin and platform analytics share the same queries. `tokenusage.AnalyticsScope` holds the filters, and each surface in `services/core/internal/handlers/usage/usage/handler_analytics.go` declares its scope, its allowed filters and dimensions, and whether individual requests are visible.
 
 - Team analytics require being on the team's roster.
 - The member view of an organization depends on its `member_usage_transparency` feature.

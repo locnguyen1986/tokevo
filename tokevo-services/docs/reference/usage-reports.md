@@ -10,10 +10,10 @@ prices (`token_usage.estimated_cost_usd`); it is not a wallet debit and the repo
 
 | Piece | Where |
 |---|---|
-| Domain (builder, service, schedule, notifier, job) | [`domain/usagereport`](../../services/core/internal/domain/usagereport/) |
-| HTML and CSV rendering | [`domain/usagereport/render`](../../services/core/internal/domain/usagereport/render/) |
-| Repository (report rows, settings, monthly reads) | [`infra/database/repository/usagereportrepo`](../../services/core/internal/infra/database/repository/usagereportrepo/) |
-| HTTP handlers | [`handlers/usagereports`](../../services/core/internal/handlers/usagereports/) |
+| Domain (builder, service, schedule, notifier, job) | [`domain/usage/usagereport`](../../services/core/internal/domain/usage/usagereport/) |
+| HTML and CSV rendering | [`domain/usage/usagereport/render`](../../services/core/internal/domain/usage/usagereport/render/) |
+| Repository (report rows, settings, monthly reads) | [`infra/database/repository/usage/usagereportrepo`](../../services/core/internal/infra/database/repository/usage/usagereportrepo/) |
+| HTTP handlers | [`handlers/usage/usagereports`](../../services/core/internal/handlers/usage/usagereports/) |
 | Tables | `org_usage_reports` (reports, scheduled slot, leases, attempt counter, delivery set) and `org_usage_report_settings`, in the core baseline migration |
 | Customer page | [`tokevo-web/src/components/admin/usage-reports-page.tsx`](../../../tokevo-web/src/components/admin/usage-reports-page.tsx) |
 | Console switch | `usage_reports` in [`tokevo-admin/src/components/admin/organization-admin.tsx`](../../../tokevo-admin/src/components/admin/organization-admin.tsx) |
@@ -121,7 +121,7 @@ The report carries no prompt or response content and no capture data.
 
 ## Verification
 
-- Unit: `go test ./internal/domain/usagereport/... ./internal/handlers/usagereports/` (month arithmetic, model merging,
+- Unit: `go test ./internal/domain/usage/usagereport/... ./internal/handlers/usage/usagereports/` (month arithmetic, model merging,
   reconciliation, "Not recorded", top-N folding, brief, request/regenerate/fail, schedule and email paths, rendering, CSV
   formula-injection guard, handler gating); gateway `TestUsageReportRoutesNeedOrgAdmin`.
 - Postgres: the `TestP5Report*` fixtures in `usagereportrepo` cover overlapping schedulers and notifiers, the lease fences,

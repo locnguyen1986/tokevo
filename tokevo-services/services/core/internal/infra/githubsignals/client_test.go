@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"tokevo/core/internal/domain/outcome"
+	"tokevo/core/internal/domain/insights/outcome"
 )
 
 func TestSnapshotHeadChecksAndIdempotentNeutralCheck(t *testing.T) {

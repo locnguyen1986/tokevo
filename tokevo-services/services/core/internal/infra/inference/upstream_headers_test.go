@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"testing"
 
-	"tokevo/core/internal/domain/credentialsource"
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/routing/credentialsource"
 )
 
 // A credential's configured headers go out with it and replace a caller's value

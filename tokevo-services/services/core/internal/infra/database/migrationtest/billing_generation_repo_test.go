@@ -12,14 +12,14 @@ import (
 	"gorm.io/gorm"
 
 	"tokevo/contract/billingcontract"
-	"tokevo/core/internal/domain/billingattempt"
-	"tokevo/core/internal/domain/billinggeneration"
-	"tokevo/core/internal/domain/billingroute"
-	"tokevo/core/internal/domain/billingsettle"
+	"tokevo/core/internal/domain/billing/billingattempt"
+	"tokevo/core/internal/domain/billing/billinggeneration"
+	"tokevo/core/internal/domain/billing/billingroute"
+	"tokevo/core/internal/domain/billing/billingsettle"
 	"tokevo/core/internal/infra/billing"
-	"tokevo/core/internal/infra/database/repository/billingattemptrepo"
-	"tokevo/core/internal/infra/database/repository/billinggenerationrepo"
-	"tokevo/core/internal/infra/database/repository/billingsettlerepo"
+	"tokevo/core/internal/infra/database/repository/billing/billingattemptrepo"
+	"tokevo/core/internal/infra/database/repository/billing/billinggenerationrepo"
+	"tokevo/core/internal/infra/database/repository/billing/billingsettlerepo"
 	"tokevo/core/internal/infra/database/transaction"
 )
 

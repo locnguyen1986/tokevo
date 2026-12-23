@@ -16,12 +16,12 @@ import (
 
 	"tokevo/contract"
 	"tokevo/contract/billingcontract"
-	"tokevo/core/internal/domain/billingadmission"
-	"tokevo/core/internal/domain/trafficlimit"
-	"tokevo/core/internal/domain/usagelimits"
-	"tokevo/core/internal/handlers/creditgate"
-	"tokevo/core/internal/handlers/refusaldialect"
-	"tokevo/core/internal/handlers/trafficguard"
+	"tokevo/core/internal/domain/billing/billingadmission"
+	"tokevo/core/internal/domain/limits/trafficlimit"
+	"tokevo/core/internal/domain/limits/usagelimits"
+	"tokevo/core/internal/handlers/inference/creditgate"
+	"tokevo/core/internal/handlers/inference/refusaldialect"
+	"tokevo/core/internal/handlers/inference/trafficguard"
 	"tokevo/core/internal/testhelpers/refusalgolden"
 )
 

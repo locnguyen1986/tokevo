@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"tokevo/core/internal/config"
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
 func previewsOf(ids ...string) []domainmodel.ProviderModelPreview {

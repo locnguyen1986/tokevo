@@ -16,7 +16,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/core/internal/domain/outcome"
+	"tokevo/core/internal/domain/insights/outcome"
 )
 
 type Client struct {

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
 // The legacy provider-model response carries the numeric offering id the

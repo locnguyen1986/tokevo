@@ -15,8 +15,8 @@ import (
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 
-	"tokevo/core/internal/domain/billingadmission"
-	"tokevo/core/internal/domain/billingattempt"
+	"tokevo/core/internal/domain/billing/billingadmission"
+	"tokevo/core/internal/domain/billing/billingattempt"
 	"tokevo/core/internal/infra/billing"
 )
 

@@ -80,6 +80,23 @@ Two details to know:
 
 Core does not start without `TOKEVO_DELEGATION_JWKS_URL`, the address of the gateway's keys. Its listener (`bootstrap/httpserver/http_server.go`) answers 401 to any request without a delegation token from the gateway, whatever its path. Core checks no session or API key itself, except the key a telemetry exporter sends, which it asks auth about.
 
+#### Areas of core
+
+Core's domain packages, handlers and repositories are grouped by area. A package is at `domain/<area>/<package>/`, `handlers/<area>/<package>/` or `infra/database/repository/<area>/<package>/`, and `make lint` refuses one anywhere else.
+
+| Area | What it holds |
+|---|---|
+| `inference` | Handlers of the generation routes, and what they share: admission, forwarding, metering. Handlers only |
+| `catalog` | Providers, models, offerings and prices |
+| `routing` | `tokevo/auto`, session affinity, whose key a request uses |
+| `usage` | Usage rows, analytics, reports, FOCUS export |
+| `limits` | Usage limits, traffic limits, budget alerts |
+| `billing` | Admission, ceilings, settlement and the outbox to the billing service |
+| `insights` | Client telemetry, sessions, summaries, outcomes |
+| `content` | Data capture, guardrails, media, web search |
+| `people` | Users, organizations, teams, invitations, roles and the sync to auth |
+| `platform` | Platform settings, status, notifications and the gateway's token check |
+
 ### 4. Delegation token
 
 The gateway loads an Ed25519 key from `AUTHZ_DELEGATION_PRIVATE_KEY`, or creates a temporary one in development, and publishes the public key at `/.well-known/tokevo-authz-jwks.json`. Core refreshes that document every five minutes. Core accepts audience `tokevo-core` with purpose `core-access` or `responses.tool-call`; billing accepts audience `tokevo-billing` with purpose `billing-access`. Core does not check a revocation list: the 60-second lifetime is the bound.
@@ -101,13 +118,13 @@ Billing is not one of the gateway's default peers, so a billing outage affects o
 
 | Route | Handler | Notes |
 |---|---|---|
-| `POST /v1/chat/completions` | `handlers/chat` | |
-| `POST /v1/messages` | `handlers/messages` | The Claude Pool may supply the credential |
-| `POST /v1/messages/count_tokens` | `handlers/messages` | Forwarded, but not admitted or metered: it is not a generation |
-| `POST /v1/responses` | `handlers/responses` | The provider's response id is recorded in `response_routes` |
-| `GET`, `DELETE`, `POST .../cancel`, `GET .../input_items` on `/v1/responses/:response_id` | `handlers/responses` | Forwarded to the provider that created the id. An unknown id and another caller's id both answer `404` |
+| `POST /v1/chat/completions` | `handlers/inference/chat` | |
+| `POST /v1/messages` | `handlers/inference/messages` | The Claude Pool may supply the credential |
+| `POST /v1/messages/count_tokens` | `handlers/inference/messages` | Forwarded, but not admitted or metered: it is not a generation |
+| `POST /v1/responses` | `handlers/inference/responses` | The provider's response id is recorded in `response_routes` |
+| `GET`, `DELETE`, `POST .../cancel`, `GET .../input_items` on `/v1/responses/:response_id` | `handlers/inference/responses` | Forwarded to the provider that created the id. An unknown id and another caller's id both answer `404` |
 
-Each handler resolves the model to a provider and calls `handlers/passthrough.Forward`. Tokevo stores no response objects and does not replay a `previous_response_id` chain; the provider holds that state. `GET /v1/responses` exists only to answer a WebSocket upgrade with `426`, so Codex falls back to HTTPS at once.
+Each handler resolves the model to a provider and calls `handlers/inference/passthrough.Forward`. Tokevo stores no response objects and does not replay a `previous_response_id` chain; the provider holds that state. `GET /v1/responses` exists only to answer a WebSocket upgrade with `426`, so Codex falls back to HTTPS at once.
 
 Other inference surfaces have their own references: [images and media](../reference/media.md), [voice](../reference/voice.md), [web search and fetch](../reference/web-search.md) and [System One](../reference/api.md#v1--system-one-typesafe-jev).
 
@@ -132,13 +149,13 @@ Reading usage never changes delivery. Core decodes Brotli, gzip and deflate alon
 
 ### The forward
 
-`handlers/passthrough` takes the captured body and the response writer; `infra/inference` picks the endpoint and the provider key. A route must run `CaptureRawBody` first. If the body was not captured, or is over 32 MiB, `Forward` sends nothing and the caller returns its own error, because an empty upstream request would be worse than a refusal.
+`handlers/inference/passthrough` takes the captured body and the response writer; `infra/inference` picks the endpoint and the provider key. A route must run `CaptureRawBody` first. If the body was not captured, or is over 32 MiB, `Forward` sends nothing and the caller returns its own error, because an empty upstream request would be worse than a refusal.
 
 Usage is recorded from the tokens scanned out of the answer. When the provider reports none, nothing is recorded: zeros would look like a measurement.
 
 ### Claude Pool
 
-For an eligible Messages request, the pool may use a pooled subscription token instead of the provider key (`domain/claudepool`). Eligible means that the first system block is Claude Code's identity line, or that the model is a Haiku model. The pool never rewrites a body to make it eligible.
+For an eligible Messages request, the pool may use a pooled subscription token instead of the provider key (`domain/routing/claudepool`). Eligible means that the first system block is Claude Code's identity line, or that the model is a Haiku model. The pool never rewrites a body to make it eligible.
 
 - An organization chooses only the order of pool and provider key (`claude_pool_org_settings.credential_order`).
 - When a pooled credential is refused (`401`, `403` or a real `429`) before anything was sent to the client, the same bytes are retried on the next credential, at most `TOKEVO_CLAUDE_POOL_MAX_RETRIES` times.
@@ -162,7 +179,7 @@ Auth holds the only role store and computes every permission. The gateway asks a
 - Who writes what, and how membership reaches auth: [auth-single-source-of-truth.md](./auth-single-source-of-truth.md).
 - Gates available to route code: [middleware.md](./middleware.md#rbac).
 
-Usage limits use a separate hierarchy (`platform`, `organization`, `team`, `user`, `agent`) and never grant access ([usage-budgets.md](./usage-budgets.md)). `domain/accesspolicy` is read only by the `tokevo/auto` router; it blocks nothing in direct inference.
+Usage limits use a separate hierarchy (`platform`, `organization`, `team`, `user`, `agent`) and never grant access ([usage-budgets.md](./usage-budgets.md)). `domain/routing/accesspolicy` is read only by the `tokevo/auto` router; it blocks nothing in direct inference.
 
 ## Code structure in core
 
@@ -261,9 +278,9 @@ All services use `contract/serviceruntime` for metrics, OpenTelemetry traces and
 | Role engine | [`services/auth/internal/domain/rbac/`](../../services/auth/internal/domain/rbac/) |
 | Core start-up and jobs | [`services/core/internal/bootstrap/runtime/run.go`](../../services/core/internal/bootstrap/runtime/run.go) |
 | Core `/v1` routes | [`services/core/internal/bootstrap/httpserver/routes/v1/v1_route.go`](../../services/core/internal/bootstrap/httpserver/routes/v1/v1_route.go) |
-| Core's token check | [`services/core/internal/handlers/middleware/accept_gateway_jwt.go`](../../services/core/internal/handlers/middleware/accept_gateway_jwt.go) |
-| Forwarding | [`services/core/internal/handlers/passthrough/`](../../services/core/internal/handlers/passthrough/), [`services/core/internal/infra/inference/`](../../services/core/internal/infra/inference/) |
-| Core's internal routes | [`services/core/internal/handlers/internalapi/`](../../services/core/internal/handlers/internalapi/) |
+| Core's token check | [`services/core/internal/handlers/platform/middleware/accept_gateway_jwt.go`](../../services/core/internal/handlers/platform/middleware/accept_gateway_jwt.go) |
+| Forwarding | [`services/core/internal/handlers/inference/passthrough/`](../../services/core/internal/handlers/inference/passthrough/), [`services/core/internal/infra/inference/`](../../services/core/internal/infra/inference/) |
+| Core's internal routes | [`services/core/internal/handlers/platform/internalapi/`](../../services/core/internal/handlers/platform/internalapi/) |
 | Billing routes | [`ee/services/billing/internal/http/server.go`](../../../ee/services/billing/internal/http/server.go) |
 | Ledger operations | [`ee/services/billing/internal/infrastructure/ledger/store.go`](../../../ee/services/billing/internal/infrastructure/ledger/store.go) |
 | Billing protocol checks | [`services/contract/billingcontract/`](../../services/contract/billingcontract/) |

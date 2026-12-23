@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"testing"
 
-	"tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/sessionrouting"
+	"tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/routing/sessionrouting"
 )
 
 func replicas(n int) model.EndpointList {

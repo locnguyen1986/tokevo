@@ -7,12 +7,12 @@ import (
 	"github.com/google/wire"
 
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/analytics/pricing"
-	"tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/offeringprice"
-	"tokevo/core/internal/domain/pricesource"
+	"tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/catalog/offeringprice"
+	"tokevo/core/internal/domain/catalog/pricesource"
+	"tokevo/core/internal/domain/usage/analytics/pricing"
 	"tokevo/core/internal/infra/catalog"
-	"tokevo/core/internal/infra/database/repository/modelrepo"
+	"tokevo/core/internal/infra/database/repository/catalog/modelrepo"
 )
 
 // CatalogSyncProvider wires inbox-mode provider sync.

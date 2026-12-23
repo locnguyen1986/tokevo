@@ -9,8 +9,8 @@ import (
 
 	"tokevo/contract"
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/core/internal/domain/authz"
-	"tokevo/core/internal/domain/rbac"
+	"tokevo/core/internal/domain/people/authz"
+	"tokevo/core/internal/domain/people/rbac"
 	"tokevo/core/internal/responses"
 )
 

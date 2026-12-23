@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
 // dialect is the wire shape a provider speaks. Two are enough for the routed

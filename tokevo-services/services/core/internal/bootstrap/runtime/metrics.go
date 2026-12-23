@@ -20,14 +20,14 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"tokevo/contract/serviceruntime"
-	"tokevo/core/internal/domain/authsync"
-	"tokevo/core/internal/domain/inferencemetrics"
-	"tokevo/core/internal/domain/jobmetrics"
-	"tokevo/core/internal/domain/mcpactivity"
-	"tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/usagetracking"
-	coreauth "tokevo/core/internal/handlers/auth"
-	"tokevo/core/internal/handlers/insightsmcp"
+	"tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/insights/mcpactivity"
+	"tokevo/core/internal/domain/people/authsync"
+	"tokevo/core/internal/domain/platform/jobmetrics"
+	"tokevo/core/internal/domain/routing/inferencemetrics"
+	"tokevo/core/internal/domain/usage/usagetracking"
+	"tokevo/core/internal/handlers/insights/insightsmcp"
+	coreauth "tokevo/core/internal/handlers/platform/auth"
 )
 
 // promRegistry is the per-process registry. We deliberately do NOT use

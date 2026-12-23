@@ -3,7 +3,7 @@ package modelresponses
 import (
 	"time"
 
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
 // ModelAliasResponse is one alias row as the admin API renders it.

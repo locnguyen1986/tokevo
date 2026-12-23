@@ -9,9 +9,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	domainmodel "tokevo/core/internal/domain/model"
-	handlermodels "tokevo/core/internal/handlers/models"
-	"tokevo/core/internal/infra/database/repository/modelrepo"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	handlermodels "tokevo/core/internal/handlers/catalog/models"
+	"tokevo/core/internal/infra/database/repository/catalog/modelrepo"
 	"tokevo/core/internal/infra/database/transaction"
 	"tokevo/core/internal/infra/inference"
 	requestmodels "tokevo/core/internal/requests/models"

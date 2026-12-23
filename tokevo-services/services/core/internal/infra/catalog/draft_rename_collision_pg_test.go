@@ -8,8 +8,8 @@ import (
 	"gorm.io/gorm"
 
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/core/internal/domain/catalogadmin"
-	domainmodel "tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/catalog/catalogadmin"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
 // draftWithOffering creates a draft model publicID and one offering of it

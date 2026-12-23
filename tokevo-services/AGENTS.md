@@ -58,8 +58,8 @@ Zustand updates return new objects: `set(state => ({ ...state, x: y }))`.
 - Scopes are `platform`, `org` and `team`, and nothing else. Usage limits have their own, separate scopes.
 - Roles are fixed: `owner`, `admin`, `member`, and `billing_admin` at organization scope. There is no `manager` role, and custom roles are refused with `role_model_frozen`.
 - Platform standing never satisfies an organization check, and that rule has no setting. Decide which side a new admin route belongs to: `/v1/admin/organizations/*` for the platform, `/v1/admin/active-org/*` for an organization.
-- `/v1/admin/rbac` is reachable from both sides, so its handlers must authorize each target (`handlers/rbac/authority.go`).
-- A new permission needs a place that enforces it, a row in an auth migration, a constant in `services/core/internal/domain/rbac/permissions.go`, and an entry in both apps' stores.
+- `/v1/admin/rbac` is reachable from both sides, so its handlers must authorize each target (`handlers/people/rbac/authority.go`).
+- A new permission needs a place that enforces it, a row in an auth migration, a constant in `services/core/internal/domain/people/rbac/permissions.go`, and an entry in both apps' stores.
 
 Reference: [roles and permissions](docs/architecture/rbac.md).
 
@@ -89,7 +89,7 @@ A migration that copies user references joins through `{{SCHEMA}}.users`, so a d
 | Behaviour | When | Pinned by |
 |---|---|---|
 | Refusals in the route's own error format | `TOKEVO_CORE_INFERENCE_DIALECT_REFUSALS` names the route; off by default | `routes/v1/refusal_golden_test.go` |
-| `426` for a WebSocket upgrade on `GET /v1/responses` | Always, so Codex falls back to HTTPS at once | `handlers/responses/websocket_upgrade_test.go` |
+| `426` for a WebSocket upgrade on `GET /v1/responses` | Always, so Codex falls back to HTTPS at once | `handlers/inference/responses/websocket_upgrade_test.go` |
 | Core starts a silent stream | A `stream: true` provider sends no headers within `STREAM_EARLY_COMMIT_AFTER` (30 s; `0` turns it off) | `infra/inference/passthrough_commit_test.go` |
 
 Reference: [URL rules](docs/architecture/url-pattern.md).
@@ -112,7 +112,7 @@ Reference: [service boundaries](docs/architecture/microservices.md).
 
 ## Common tasks
 
-**Add a domain entity.** Write the entity, service and repository interface in `internal/domain/<name>/`; the database type in `internal/infra/database/dbschema/` with pointers where zero is a real value; the migration; the repository with `EtoD`/`DtoE` conversions; then the handler and route. Run `make -C services wire` and `make gormgen swagger lint`.
+**Add a domain entity.** Write the entity, service and repository interface in `internal/domain/<area>/<name>/` ([areas](docs/architecture/overview.md#areas-of-core)); the database type in `internal/infra/database/dbschema/` with pointers where zero is a real value; the migration; the repository with `EtoD`/`DtoE` conversions; then the handler and route. Run `make -C services wire` and `make gormgen swagger lint`.
 
 **Add an endpoint.** Write the `RoutePolicy`, register the route, add the gateway entry, validate input, call the domain service, return errors through `responses.HandleError`, and annotate for the API document.
 
@@ -129,15 +129,15 @@ Reference: [service boundaries](docs/architecture/microservices.md).
 | Auth routes and role engine | `services/auth/internal/http/`, `services/auth/internal/domain/rbac/` |
 | Core start-up and jobs | `services/core/internal/bootstrap/runtime/` |
 | Core routes | `services/core/internal/bootstrap/httpserver/routes/v1/` |
-| Token check in core | `services/core/internal/handlers/middleware/accept_gateway_jwt.go` |
-| Request forwarding | `services/core/internal/handlers/passthrough/`, `services/core/internal/infra/inference/` |
-| Automatic routing | `services/core/internal/domain/modelrouter/`, `handlers/modelroute/` |
-| Bring your own key | `services/core/internal/domain/orgcredential/`, `handlers/byokroute/` |
-| Usage and analytics | `services/core/internal/domain/{usagetracking,analytics,usageretention}/` |
+| Token check in core | `services/core/internal/handlers/platform/middleware/accept_gateway_jwt.go` |
+| Request forwarding | `services/core/internal/handlers/inference/passthrough/`, `services/core/internal/infra/inference/` |
+| Automatic routing | `services/core/internal/domain/routing/modelrouter/`, `handlers/inference/modelroute/` |
+| Bring your own key | `services/core/internal/domain/routing/orgcredential/`, `handlers/inference/byokroute/` |
+| Usage and analytics | `services/core/internal/domain/usage/{usagetracking,analytics,usageretention}/` |
 | Shared route and token types | `services/contract/registry.go`, `services/contract/authz/delegation/` |
 | Lite launcher | `services/lite/internal/launcher/` |
 
-`domain/accesspolicy` is not used by direct inference; only the `tokevo/auto` router reads it.
+`domain/routing/accesspolicy` is not used by direct inference; only the `tokevo/auto` router reads it.
 
 ## Before you finish
 

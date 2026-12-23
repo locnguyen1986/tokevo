@@ -6,7 +6,7 @@ import (
 
 	"tokevo/contract"
 	"tokevo/core/internal/application/audit"
-	"tokevo/core/internal/domain/catalogadmin"
+	"tokevo/core/internal/domain/catalog/catalogadmin"
 )
 
 // AuditSink writes catalog admin entries to the admin audit log. Like the

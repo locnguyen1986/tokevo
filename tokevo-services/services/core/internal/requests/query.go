@@ -5,7 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/core/internal/domain/query"
+	"tokevo/core/internal/domain/platform/query"
 )
 
 func GetCursorPaginationFromQuery(reqCtx *gin.Context, findByLastID func(string) (*uint, error)) (*query.Pagination, error) {

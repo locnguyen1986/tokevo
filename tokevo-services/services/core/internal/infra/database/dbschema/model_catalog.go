@@ -5,7 +5,7 @@ import (
 
 	"gorm.io/datatypes"
 
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 	"tokevo/core/internal/infra/database"
 )
 

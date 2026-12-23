@@ -7,8 +7,8 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"tokevo/core/internal/domain/insightlink"
-	"tokevo/core/internal/domain/jobmetrics"
+	"tokevo/core/internal/domain/insights/insightlink"
+	"tokevo/core/internal/domain/platform/jobmetrics"
 )
 
 // InsightsLinkJob runs the Insights reconciler on a short cadence: new metered rows

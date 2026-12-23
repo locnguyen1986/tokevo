@@ -17,16 +17,16 @@ function source(rel: string): string {
 
 describe("the price editor's conflict codes match the backend", () => {
   it("uses the catalog admin's stale-version code", () => {
-    expect(source("domain/catalogadmin/service.go")).toContain(`"${STALE_SELL_VERSION_CODE}"`);
+    expect(source("domain/catalog/catalogadmin/service.go")).toContain(`"${STALE_SELL_VERSION_CODE}"`);
   });
 
   it("uses the catalog admin's stale-upstream code (expected_upstream_model_id)", () => {
-    const svc = source("domain/catalogadmin/service.go");
+    const svc = source("domain/catalog/catalogadmin/service.go");
     expect(svc).toContain(`ErrStaleUpstreamCode = "${STALE_UPSTREAM_CODE}"`);
   });
 
   it("uses the price repository's ErrPriceVersionConflict codes", () => {
-    const repo = source("infra/database/repository/modelrepo/offering_price_repository.go");
+    const repo = source("infra/database/repository/catalog/modelrepo/offering_price_repository.go");
     expect(repo).toContain("ErrPriceVersionConflict");
     for (const code of PRICE_VERSION_CONFLICT_CODES) {
       expect(repo).toContain(`"${code}"`);

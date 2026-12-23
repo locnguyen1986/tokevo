@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"tokevo/core/internal/domain/authz"
+	"tokevo/core/internal/domain/people/authz"
 )
 
 // TestAccessClientCacheBounds pins the eviction policy: the caches never

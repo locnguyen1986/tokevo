@@ -7,7 +7,7 @@ import (
 	decimal "github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
 func boolptr(b bool) *bool { return &b }

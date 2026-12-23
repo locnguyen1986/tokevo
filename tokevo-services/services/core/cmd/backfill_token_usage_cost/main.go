@@ -39,9 +39,9 @@ import (
 	"github.com/shopspring/decimal"
 
 	"tokevo/contract/dbutil"
-	"tokevo/core/internal/domain/analytics/pricing"
-	domainmodel "tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/tokenusage"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/usage/analytics/pricing"
+	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
 func main() {

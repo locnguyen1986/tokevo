@@ -4,7 +4,7 @@
 > **Supersedes / Superseded by:** —
 > **Related:** [Value and outcomes](../../tokevo-services/docs/reference/value-outcomes.md)
 
-Core owns a narrow economic-evidence adapter under `domain/outcome` and
+Core owns a narrow economic-evidence adapter under `domain/insights/outcome` and
 `infra/githubsignals`. It
 reads PR, commit and check metadata and writes a neutral `Tokevo cost` check.
 It cannot edit code, post comments, open PRs or launch agents.

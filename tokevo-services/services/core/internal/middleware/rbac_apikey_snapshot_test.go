@@ -9,8 +9,8 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"tokevo/core/internal/domain"
-	"tokevo/core/internal/domain/authz"
-	"tokevo/core/internal/domain/rbac"
+	"tokevo/core/internal/domain/people/authz"
+	"tokevo/core/internal/domain/people/rbac"
 )
 
 // fakeAccess answers PermissionSnapshot with one owner map, or an error.

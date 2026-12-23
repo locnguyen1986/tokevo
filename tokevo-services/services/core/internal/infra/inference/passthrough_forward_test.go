@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"tokevo/core/internal/domain/credentialsource"
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/routing/credentialsource"
 )
 
 // newPassthroughProvider builds a custom-kind provider pointed at ts with the

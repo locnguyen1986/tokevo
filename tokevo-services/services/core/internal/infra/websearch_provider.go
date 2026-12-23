@@ -1,8 +1,8 @@
 package infrastructure
 
 import (
-	domainmodel "tokevo/core/internal/domain/model"
-	domainwebsearch "tokevo/core/internal/domain/websearch"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	domainwebsearch "tokevo/core/internal/domain/content/websearch"
 	infrawebsearch "tokevo/core/internal/infra/websearch"
 )
 

@@ -1,7 +1,7 @@
 package requestmodels
 
 import (
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
 // The requests of the catalog admin area, /v1/admin/models/manage.

@@ -10,8 +10,8 @@ open billing-data format.
 
 `GET …/analytics/export/focus` on every analytics surface returns that
 surface's usage for a window. The code is
-`services/core/internal/domain/focus/` and
-`handlers/usage/handler_export_focus.go`.
+`services/core/internal/domain/usage/focus/` and
+`handlers/usage/usage/handler_export_focus.go`.
 
 ```
 GET /v1/usage/active-org/analytics/export/focus?start_date=2026-09-01&end_date=2026-09-30

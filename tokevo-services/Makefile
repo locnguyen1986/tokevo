@@ -291,8 +291,8 @@ depguard-check:
 billingclass-check:
 	@echo "Running billing route/funnel classification conformance..."
 	@cd $(CORE_DIR) && go test -count=1 \
-		./internal/domain/billingroute/... \
-		./internal/domain/usagetracking/...
+		./internal/domain/billing/billingroute/... \
+		./internal/domain/usage/usagetracking/...
 	@echo "  Billing classification conformance clean"
 
 split-shell-lints:

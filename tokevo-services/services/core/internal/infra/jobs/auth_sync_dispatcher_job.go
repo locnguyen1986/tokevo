@@ -6,7 +6,7 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"tokevo/core/internal/domain/authsync"
+	"tokevo/core/internal/domain/people/authsync"
 )
 
 // AuthSyncDispatcherJob drains the auth-sync outbox on a short tick so

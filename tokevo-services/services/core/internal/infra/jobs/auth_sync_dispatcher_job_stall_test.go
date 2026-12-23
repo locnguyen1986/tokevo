@@ -11,7 +11,7 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"tokevo/core/internal/domain/authsync"
+	"tokevo/core/internal/domain/people/authsync"
 )
 
 // captureLogger returns a logger writing JSON lines into buf so the test can

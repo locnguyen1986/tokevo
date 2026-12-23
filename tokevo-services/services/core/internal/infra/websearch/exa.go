@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	domain "tokevo/core/internal/domain/websearch"
+	domain "tokevo/core/internal/domain/content/websearch"
 )
 
 // Exa is the adapter for Exa (https://docs.exa.ai/reference/search,

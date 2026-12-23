@@ -15,7 +15,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"tokevo/core/internal/domain/credentialsource"
+	"tokevo/core/internal/domain/routing/credentialsource"
 )
 
 const (

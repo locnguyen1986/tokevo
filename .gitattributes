@@ -6,7 +6,7 @@
 # keeps review attention on the source that actually produces them — the
 # `Env("NAME")` / `os.Getenv("NAME")` reads the generator scans.
 tokevo-services/services/contract/configenv/catalog.json linguist-generated=true
-tokevo-services/services/core/internal/domain/adminconfig/retired.go linguist-generated=true
+tokevo-services/services/core/internal/domain/platform/adminconfig/retired.go linguist-generated=true
 tokevo-services/config/generated/*.env.example linguist-generated=true
 tokevo-services/docs/reference/generated-environment.md linguist-generated=true
 

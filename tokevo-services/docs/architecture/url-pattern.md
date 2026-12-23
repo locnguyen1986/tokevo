@@ -191,7 +191,7 @@ Three rules govern the claim, and each closes a specific hole:
   platform-scoped request is still paid for by somebody.
 
 **Unbound keys.** A key without a payer still authenticates. Core's credit gate
-(`services/core/internal/handlers/creditgate`) refuses it for a **paid** request when
+(`services/core/internal/handlers/inference/creditgate`) refuses it for a **paid** request when
 billing runs in authority mode. In every other mode, and for free models, the request
 proceeds unbilled and still counts against usage limits. The gateway never refuses it.
 Owners bind such a key with
@@ -276,8 +276,8 @@ Routes marked `Frozen: true` in `RoutePolicy` are the stable public API surface.
 
 | Route family | Handler |
 |---|---|
-| `POST /v1/chat/completions` | `services/core/internal/handlers/chat/completion_route.go` |
-| `POST /v1/messages`, `POST /v1/messages/count_tokens` | `services/core/internal/handlers/messages/route.go` |
-| `/v1/responses*` | `services/core/internal/handlers/responses/route.go` |
+| `POST /v1/chat/completions` | `services/core/internal/handlers/inference/chat/completion_route.go` |
+| `POST /v1/messages`, `POST /v1/messages/count_tokens` | `services/core/internal/handlers/inference/messages/route.go` |
+| `/v1/responses*` | `services/core/internal/handlers/inference/responses/route.go` |
 
 Two guards hold the line: `routes/v1/frozen_api_pin_test.go` pins the shape, and `scripts/ci/verify-frozen-api-handlers.sh` fails if a handler file loses its `Frozen: true` marker.

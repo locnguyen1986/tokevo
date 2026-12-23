@@ -106,7 +106,7 @@ func scanCallSites(root string, constants map[string]string) ([]callSite, error)
 			return nil
 		}
 		rel := filepath.ToSlash(mustRel(root, path))
-		if rel == "core/internal/domain/rbac/manifest.go" {
+		if rel == "core/internal/domain/people/rbac/manifest.go" {
 			return nil
 		}
 		file, err := parser.ParseFile(fset, path, nil, 0)

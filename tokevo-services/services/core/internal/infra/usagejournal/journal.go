@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"tokevo/core/internal/domain/usagetracking"
+	"tokevo/core/internal/domain/usage/usagetracking"
 )
 
 // Journal stores no prompts, responses or credentials. Its directory must be

@@ -15,12 +15,12 @@ import (
 	"tokevo/contract/utils/crypto"
 	"tokevo/contract/utils/platformerrors"
 	"tokevo/core/internal/config"
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 
 	"github.com/rs/zerolog/log"
 )
 
-// AuthServiceKeyMarker and SystemOrgID are re-exported from domain/model, their
+// AuthServiceKeyMarker and SystemOrgID are re-exported from domain/catalog/model, their
 // canonical owner, so the client and the domain share one source of truth without
 // the domain having to import this infra package.
 const (

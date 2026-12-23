@@ -54,6 +54,6 @@ jobs:
         run: >-
           go -C tokevo-services/services/core test -count=1
           ./cmd/provider-rekey
-          ./internal/domain/adminconfig
+          ./internal/domain/platform/adminconfig
           ./internal/infra/providerrekey
-          ./internal/infra/database/repository/adminconfigrepo
+          ./internal/infra/database/repository/platform/adminconfigrepo

@@ -6,8 +6,8 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"tokevo/core/internal/domain/insightsummary"
-	"tokevo/core/internal/domain/jobmetrics"
+	"tokevo/core/internal/domain/insights/insightsummary"
+	"tokevo/core/internal/domain/platform/jobmetrics"
 )
 
 type insightsSummaryWorker interface {

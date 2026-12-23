@@ -5,7 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	adminmodel "tokevo/core/internal/handlers/models"
+	adminmodel "tokevo/core/internal/handlers/catalog/models"
 )
 
 // TestPeopleAdministrationRoutesAreRegistered pins the people-administration routes on the

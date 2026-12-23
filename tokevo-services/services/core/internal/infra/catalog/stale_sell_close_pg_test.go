@@ -9,8 +9,8 @@ import (
 	"gorm.io/gorm"
 
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/core/internal/domain/catalogadmin"
-	domainmodel "tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/catalog/catalogadmin"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
 // overriddenOffering is a live model "acme/o" with one active offering, a

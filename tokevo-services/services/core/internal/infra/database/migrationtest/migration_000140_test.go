@@ -12,8 +12,8 @@ import (
 	gormpostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
-	"tokevo/core/internal/domain/capture"
-	"tokevo/core/internal/infra/database/repository/capturerepo"
+	"tokevo/core/internal/domain/content/capture"
+	"tokevo/core/internal/infra/database/repository/content/capturerepo"
 )
 
 // the schema: a member exports only the requests they sent. A session two people

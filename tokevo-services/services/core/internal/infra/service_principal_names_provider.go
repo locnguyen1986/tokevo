@@ -4,7 +4,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/user"
+	"tokevo/core/internal/domain/people/user"
 	"tokevo/core/internal/infra/auth"
 	"tokevo/core/internal/infra/jobs"
 )

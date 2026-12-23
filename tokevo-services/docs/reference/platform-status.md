@@ -26,7 +26,7 @@ A report counts as configuration evidence for an hour (adminconfig's staleness r
 
 ## Status rules
 
-`domain/platformstatus.Evaluate` is a pure function of that evidence. Each feature rule returns `enabled` and records checks. A check is either `config` (a setting is present or valid) or `live` (a probe, a peer comparison or stored state).
+`domain/platform/platformstatus.Evaluate` is a pure function of that evidence. Each feature rule returns `enabled` and records checks. A check is either `config` (a setting is present or valid) or `live` (a probe, a peer comparison or stored state).
 
 | Status | Meaning |
 |---|---|
@@ -76,12 +76,12 @@ When auth is down, the console cannot load (every signed-in request needs auth),
 
 ## Adding or changing a feature
 
-1. Add a `definition` to `definitions` in `services/core/internal/domain/platformstatus/features.go`, in its group's section. Read settings through the `evalCtx` helpers (`flag`, `value`, `set`, `require`, `want`, `unsafe`, `probe`, `pair`) using **runtime names** (`TOKEVO_<SVC>_…`). Return `No` early when the feature is off, so its required settings do not show as failures.
+1. Add a `definition` to `definitions` in `services/core/internal/domain/platform/platformstatus/features.go`, in its group's section. Read settings through the `evalCtx` helpers (`flag`, `value`, `set`, `require`, `want`, `unsafe`, `probe`, `pair`) using **runtime names** (`TOKEVO_<SVC>_…`). Return `No` early when the feature is off, so its required settings do not show as failures.
 2. `TestEverySettingIsInTheCatalog` fails if a quoted setting name is not in `contract/configenv/catalog.json`. A typo would otherwise read as "unset" and report a false outage.
 3. Add a scenario to `status_test.go` for the misconfiguration the rule exists to catch.
 4. A feature joins the public summary only when it is on the request path. Edit `publicComponents` in `evaluate.go`.
 
-New live probes belong in the collector, with a 2 s bound. Name them in `domain/platformstatus/status.go`.
+New live probes belong in the collector, with a 2 s bound. Name them in `domain/platform/platformstatus/status.go`.
 
 ## Limits
 

@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/orgdomain"
+	"tokevo/core/internal/domain/people/orgdomain"
 )
 
 const ssoConnectionsPath = "/api/auth/internal/sso-connections/"

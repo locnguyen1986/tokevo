@@ -1,4 +1,4 @@
-// Package claudepool holds the infrastructure behind domain/claudepool: the
+// Package claudepool holds the infrastructure behind domain/routing/claudepool: the
 // at-rest cipher for pooled secrets and the upstream token validator.
 package claudepool
 
@@ -16,7 +16,7 @@ import (
 	"golang.org/x/crypto/hkdf"
 
 	legacycrypto "tokevo/contract/utils/crypto"
-	domain "tokevo/core/internal/domain/claudepool"
+	domain "tokevo/core/internal/domain/routing/claudepool"
 )
 
 // KeyConfig is the rotation-aware key set from env.
@@ -36,7 +36,7 @@ type KeyConfig struct {
 	LegacySecretPrevious string
 }
 
-// Cipher implements domain/claudepool.Cipher: AES-256-GCM with a key derived
+// Cipher implements domain/routing/claudepool.Cipher: AES-256-GCM with a key derived
 // per key id by HKDF-SHA256 from the configured secret, AAD binding the
 // ciphertext to its organization. Wire format: base64(nonce || ciphertext).
 type Cipher struct {

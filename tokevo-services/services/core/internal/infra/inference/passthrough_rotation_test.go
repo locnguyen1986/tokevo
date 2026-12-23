@@ -11,7 +11,7 @@ import (
 
 	"tokevo/contract/utils/crypto"
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/credentialsource"
+	"tokevo/core/internal/domain/routing/credentialsource"
 )
 
 // TestForwardPassthrough_RotatesCredentialOnRejection is the Claude Pool's

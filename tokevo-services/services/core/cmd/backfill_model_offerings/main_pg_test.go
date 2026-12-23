@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tokevo/contract/dbutil"
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 	"tokevo/core/internal/infra/database"
 )
 

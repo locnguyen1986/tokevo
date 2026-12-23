@@ -1,6 +1,6 @@
 // Package realtimestore holds the shared state the realtime handlers keep
 // across replicas: single-use ephemeral tokens, the open WebRTC calls and the
-// lease naming which replica settles each call (handlers/realtime). Redis when
+// lease naming which replica settles each call (handlers/inference/realtime). Redis when
 // REDIS_URL is set; a per-process map otherwise, which is correct for one
 // replica only.
 package realtimestore

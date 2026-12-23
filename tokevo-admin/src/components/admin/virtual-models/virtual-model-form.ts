@@ -1,7 +1,7 @@
 import type { VirtualModel, VirtualModelInput } from "@/services/virtual-models-service";
 
 // Mirrors the backend rules in
-// tokevo-services/services/core/internal/domain/model/virtual_model.go.
+// tokevo-services/services/core/internal/domain/catalog/model/virtual_model.go.
 export const MAX_CANDIDATES = 8;
 export const DEFAULT_FALLBACK_ON = [429, 500, 502, 503, 504, 529];
 export const ALLOWED_FALLBACK_ON: { status: number; label: string }[] = [

@@ -11,7 +11,7 @@ import (
 	pkgdelegation "tokevo/contract/authz/delegation"
 )
 
-// The OpenAI Realtime surface (core's handlers/realtime) brings two things no
+// The OpenAI Realtime surface (core's handlers/inference/realtime) brings two things no
 // other route has: a WebSocket that lives for minutes, and a browser
 // credential.
 //
@@ -29,7 +29,7 @@ import (
 
 const (
 	realtimeTokenPrefix = "tkrt_"
-	// realtimeEphemeralHeader is core's handlers/realtime.EphemeralHeader:
+	// realtimeEphemeralHeader is core's handlers/inference/realtime.EphemeralHeader:
 	// set only here, stripped from every inbound request.
 	realtimeEphemeralHeader = "X-Tokevo-Realtime-Ephemeral"
 	subprotocolKeyPrefix    = "openai-insecure-api-key."

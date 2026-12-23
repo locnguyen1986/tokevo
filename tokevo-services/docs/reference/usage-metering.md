@@ -76,14 +76,14 @@ from the live reconciliation watermark; its cursor is shared across replicas.
 
 ### `UsageEvent` — the normalized payload
 
-`domain/usagetracking/entity.go`. The construction sites:
+`domain/usage/usagetracking/entity.go`. The construction sites:
 
 | Site | Covers |
 |---|---|
-| `handlers/passthrough/passthrough.go` (`RecordUsage`) | Every forwarded dialect: chat completions, messages, responses, images, transcriptions and System One |
-| `handlers/realtime/meter.go` | Realtime turns, their input transcriptions, and speech |
-| `handlers/websearch/handler.go` | `/v1/web_search` and `/v1/web_fetch` |
-| `handlers/usagelimitguard/guard.go`, `infra/billing/limit_reserver.go` | Estimates only, never recorded |
+| `handlers/inference/passthrough/passthrough.go` (`RecordUsage`) | Every forwarded dialect: chat completions, messages, responses, images, transcriptions and System One |
+| `handlers/inference/realtime/meter.go` | Realtime turns, their input transcriptions, and speech |
+| `handlers/inference/websearch/handler.go` | `/v1/web_search` and `/v1/web_fetch` |
+| `handlers/inference/usagelimitguard/guard.go`, `infra/billing/limit_reserver.go` | Estimates only, never recorded |
 
 `normalize()` defaults `Source` to `"proxy"`, sets `TotalTokens = input + output + cacheRead + cacheCreation`,
 defaults `CreatedAt` to now, and computes the cost unless `HasExplicitCost` is set. An explicit zero is stored
@@ -138,7 +138,7 @@ The writer emits `tokevo_usage_requests_total{source,status_class}`, `tokevo_usa
 `tokevo_usage_time_to_first_token_ms`, `tokevo_usage_writer_queue_depth`, `tokevo_usage_writer_flush_rows` and
 `tokevo_usage_events_dropped_total{reason}` (`queue_full` | `write_failed`).
 
-The inference path (`domain/inferencemetrics`) adds these. Labels come from fixed lists; anything else is
+The inference path (`domain/routing/inferencemetrics`) adds these. Labels come from fixed lists; anything else is
 `other`.
 
 | Series | Labels | Counts |
@@ -153,7 +153,7 @@ The inference path (`domain/inferencemetrics`) adds these. Labels come from fixe
 
 #### Request-stage timing
 
-Where an inference request spends its time (`domain/inferencemetrics/stages.go`). No tenant, user, key, request
+Where an inference request spends its time (`domain/routing/inferencemetrics/stages.go`). No tenant, user, key, request
 or model id is ever a label.
 
 | Series | Labels | Observes |
@@ -187,7 +187,7 @@ and `.status_class`. No `traceparent` is sent to a provider.
 
 #### Core job freshness
 
-`domain/jobmetrics` exports `tokevo_core_job_last_run_timestamp_seconds`,
+`domain/platform/jobmetrics` exports `tokevo_core_job_last_run_timestamp_seconds`,
 `tokevo_core_job_last_success_timestamp_seconds` and `tokevo_core_job_last_run_duration_seconds` by `job`
 (`insights_summary`, `insights_link`, `usage_report`). They are per replica, 0 until the first run, and only the
 replica that owns the jobs updates them. Alert when `time() - last_success` exceeds a few intervals while
@@ -197,7 +197,7 @@ The local dashboard is `ee/infra/docker/observability/grafana/provisioning/dashb
 
 ## The `token_usage` table
 
-The GORM model `domain/tokenusage/model.go` (`TokenUsage`) is the column list. The table is managed by
+The GORM model `domain/usage/tokenusage/model.go` (`TokenUsage`) is the column list. The table is managed by
 migrations, so there is no `dbschema` struct. The columns whose meaning is not obvious:
 
 | Column | Meaning |
@@ -325,7 +325,7 @@ quota consumption. See the [client telemetry reference](client-telemetry.md).
 
 ## Usage limits
 
-`domain/usagelimits/`, enforced from `handlers/usagelimitguard/`. Persistence and validation rules are in
+`domain/limits/usagelimits/`, enforced from `handlers/inference/usagelimitguard/`. Persistence and validation rules are in
 [usage budgets](../architecture/usage-budgets.md); read them before changing the tables.
 
 ### Hierarchy
@@ -388,7 +388,7 @@ At runtime the lowest matching limit wins. `MaxLimitUSDExclusive` is 10^6 and `M
 
 ### Enforcement point
 
-**There is no usage-limit middleware.** The **credit gate** (`handlers/creditgate`), which every producer calls before
+**There is no usage-limit middleware.** The **credit gate** (`handlers/inference/creditgate`), which every producer calls before
 it contacts a provider, takes the reservation. With billing on it joins the transaction that writes the attempt; with
 billing off it stands alone. `Ticket.ReservationGroupID` is the same either way, so producers never branch on billing.
 The estimate is one request, `ceil(runes / 4)` tokens and `usagetracking.EstimateCost`.
@@ -450,7 +450,7 @@ Under `PRICE_SOURCE=legacy` and `shadow` prices come from `provider_models.prici
 versioned offering prices ([models.md](models.md#price-source-price_source)). How to change a price is in
 [models.md](models.md#writing-prices).
 
-`provider_models.pricing` holds `{lines: [{unit, amount_micro_usd, currency}]}`. `domain/analytics/pricing.DBSource`
+`provider_models.pricing` holds `{lines: [{unit, amount_micro_usd, currency}]}`. `domain/usage/analytics/pricing.DBSource`
 reads it with a 5-minute in-process cache and is installed at boot by `tokenusage.SetDefaultPriceLookup`
 (`bootstrap/runtime/data_initializer.go`). Admission uses the same instance, so an edit reaches the estimate and the
 credit ceiling together. A process that skips that call prices nothing.
@@ -465,7 +465,7 @@ cost = PromptPrice·prompt + CompletionPrice·completion
 - **A model without a price** falls back to $3 / $6 per 1M (`FallbackPrice`) with a `fallback_pricing_used` warning and
   `cost_basis = fallback_estimate`. A charged request never uses it: boot readiness (`pricing.CheckReadiness`)
   deactivates unpriced rows under AUTHORITY, and admission answers 422 `not_safely_billable`.
-- **Cache fallback** (`domain/price`, the one calculator behind estimates, charges and routing quotes): cache reads and writes without a
+- **Cache fallback** (`domain/catalog/price`, the one calculator behind estimates, charges and routing quotes): cache reads and writes without a
   line cost the prompt rate, and one-hour writes use the cache-write line first. A line set to zero is free.
 - Any other class without a line costs nothing, so give a model every line it should charge for.
 - `CacheSavings` is `(PromptPrice − CacheReadPrice) × tokens` when the model has a non-zero cache-read rate, summed on
@@ -475,7 +475,7 @@ cost = PromptPrice·prompt + CompletionPrice·completion
 
 ### Repository queries
 
-`infra/database/repository/tokenusagerepo/`. The table a read uses decides what it can answer:
+`infra/database/repository/usage/tokenusagerepo/`. The table a read uses decides what it can answer:
 
 | Reads from | Used by |
 |---|---|
@@ -493,7 +493,7 @@ endpoint always reads `proxy`, `passthrough` and `image`.
 
 ## Endpoints
 
-Full paths are in [api.md](./api.md). The caller's own reads (`handlers/usage/route.go`, `RequireAuth` only) are
+Full paths are in [api.md](./api.md). The caller's own reads (`handlers/usage/usage/route.go`, `RequireAuth` only) are
 limited to the caller, and every range to 366 days.
 
 - `GET /v1/generation?id=<execution_id>`: one generation's record. The id is the `X-Tokevo-Execution-Id` response
@@ -505,7 +505,7 @@ limited to the caller, and every range to 366 days.
 
 ### Usage analytics
 
-`handlers/usage/handler_analytics.go` mounts one handler family at five levels (`analyticsSurface`). Filters narrow
+`handlers/usage/usage/handler_analytics.go` mounts one handler family at five levels (`analyticsSurface`). Filters narrow
 *inside* the scope. A filter a level does not honour is a 400, never ignored.
 
 | Level | Mount | Gate | Filters beyond `model`, `provider`, `tag` | Dimensions beyond model, provider, `workload_class`, `tag` | Requests |

@@ -6,7 +6,7 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"tokevo/core/internal/domain/responseroute"
+	"tokevo/core/internal/domain/routing/responseroute"
 )
 
 // ResponseRouteReaperJob prunes response_routes — the index that remembers

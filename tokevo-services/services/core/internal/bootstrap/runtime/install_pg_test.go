@@ -12,16 +12,16 @@ import (
 	"gorm.io/gorm"
 
 	"tokevo/contract/dbutil"
-	"tokevo/core/internal/domain/adminconfig"
-	"tokevo/core/internal/domain/analytics/pricing"
-	"tokevo/core/internal/domain/catalogadmin"
-	"tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/offeringprice"
-	"tokevo/core/internal/domain/pricesource"
+	"tokevo/core/internal/domain/catalog/catalogadmin"
+	"tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/catalog/offeringprice"
+	"tokevo/core/internal/domain/catalog/pricesource"
+	"tokevo/core/internal/domain/platform/adminconfig"
+	"tokevo/core/internal/domain/usage/analytics/pricing"
 	infrastructure "tokevo/core/internal/infra"
 	"tokevo/core/internal/infra/catalog"
 	"tokevo/core/internal/infra/database"
-	"tokevo/core/internal/infra/database/repository/modelrepo"
+	"tokevo/core/internal/infra/database/repository/catalog/modelrepo"
 	"tokevo/core/internal/infra/database/transaction"
 )
 

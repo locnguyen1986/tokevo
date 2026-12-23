@@ -8,8 +8,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"tokevo/core/internal/domain/authsync"
-	"tokevo/core/internal/domain/organization"
+	"tokevo/core/internal/domain/people/authsync"
+	"tokevo/core/internal/domain/people/organization"
 )
 
 // MemberFactOutbox is the part of the auth-sync outbox MemberFactSync needs:

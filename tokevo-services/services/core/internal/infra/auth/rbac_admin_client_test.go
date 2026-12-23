@@ -13,7 +13,7 @@ import (
 
 	"tokevo/contract/utils/platformerrors"
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/rbac"
+	"tokevo/core/internal/domain/people/rbac"
 )
 
 // recordedRequest captures one request the fake auth server saw.
