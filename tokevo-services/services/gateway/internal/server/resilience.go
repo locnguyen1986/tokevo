@@ -250,7 +250,16 @@ func (t *resilientTransport) RoundTrip(req *http.Request) (*http.Response, error
 	var lastErr error
 	for attempt := 0; attempt < attempts; attempt++ {
 		if attempt > 0 {
+			// A retry is a fresh admission: it needs its own verdict on the
+			// breaker's state and, if it becomes the trial, its own permit.
+			// It is asked for only when an attempt will use it, because a
+			// permit nobody records or abandons leaves the circuit
+			// refusing every later request.
+			if allowed, permit = t.breaker.allow(); !allowed {
+				break
+			}
 			if !t.prepareRetry(req, attempt) {
+				t.breaker.abandon(permit)
 				break
 			}
 		}
@@ -315,11 +324,6 @@ func (t *resilientTransport) RoundTrip(req *http.Request) (*http.Response, error
 		// slot; returning without telling the breaker anything leaves it held
 		// forever and no further probe is ever admitted.
 		t.breaker.record(false, permit)
-		// A retry is a fresh admission: it needs its own verdict on the
-		// breaker's state and, if it becomes the trial, its own permit.
-		if allowed, permit = t.breaker.allow(); !allowed {
-			break
-		}
 	}
 	if attempts > 1 && lastErr != nil {
 		metricRetries.WithLabelValues(t.service, "exhausted").Inc()
