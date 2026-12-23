@@ -41,7 +41,7 @@
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "jsdom": "^31.3.0",
-    "lucide-react": "^1.92.0",
+    "lucide-react": "^1.93.0",
     "react": "catalog:",
     "react-dom": "catalog:",
     "recharts": "^2.15.4",
