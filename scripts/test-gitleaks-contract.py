@@ -166,9 +166,14 @@ def main():
                     if rule["id"] == "generic-api-key" and value in ("idempotency-1", "RC.API_KEY_SCOPE_MISSING.v1", "JWT_SIGNING_SECRET=", "TOKEVO_DELEGATION_JWKS_URL="):
                         changed = value + "Q7m4Z9x2"
                     write(near, name, content(rule["id"], changed))
-                    # The default scanner deduplicates overlapping PAT/generic
-                    # detections. A changed PAT assignment is caught by PAT first.
-                    detecting_rule = "github-pat" if rule["id"] == "generic-api-key" and value.startswith("gh" + "p_") else rule["id"]
+                    # The default scanner deduplicates overlapping detections: a
+                    # changed PAT or AWS key is caught by its own rule first.
+                    detecting_rule = rule["id"]
+                    if rule["id"] == "generic-api-key":
+                        if value.startswith("gh" + "p_"):
+                            detecting_rule = "github-pat"
+                        elif value.startswith("AK" + "IA"):
+                            detecting_rule = "aws-access-token"
                     expected.add((name, detecting_rule))
                     count += 1
         assert scan(binary, CONFIG, safe, base / "safe.json") == set(), "known fixtures must be allowed"

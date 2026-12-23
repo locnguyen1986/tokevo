@@ -691,6 +691,8 @@ mod tests {
             vec!["config", "user.email", "t@t.t"],
             vec!["config", "user.name", "t"],
             vec!["config", "commit.gpgsign", "false"],
+            // Git for Windows would turn "\n" into "\r\n" on checkout.
+            vec!["config", "core.autocrlf", "false"],
         ] {
             git(dir.path(), &args).unwrap();
         }
