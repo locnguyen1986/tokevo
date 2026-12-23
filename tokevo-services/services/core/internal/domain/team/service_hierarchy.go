@@ -113,30 +113,6 @@ func (s *Service) CreateTeamWithStructure(ctx context.Context, organizationID, o
 	return created, nil
 }
 
-// SetKind relabels a team. A label change touches nothing else: not the
-// roster, not the sub-teams, not any budget.
-func (s *Service) SetKind(ctx context.Context, organizationID, teamID, kindID uint) (*Team, error) {
-	t, err := s.GetTeam(ctx, organizationID, teamID)
-	if err != nil {
-		return nil, err
-	}
-	if kindID == 0 {
-		return nil, validationError(ctx, "kind is required", "a3b4c5d6-e7f8-4a9b-8c0d-1e2f3a4b5c15")
-	}
-	k, err := s.resolveKind(ctx, organizationID, kindID, "")
-	if err != nil {
-		return nil, err
-	}
-	if t.KindID == k.ID {
-		return t, nil
-	}
-	if err := s.store.SetTeamKind(ctx, t.ID, k.ID); err != nil {
-		return nil, err
-	}
-	t.KindID = k.ID
-	return t, nil
-}
-
 // MoveTeam places a team (and its whole subtree) under newParent, or at the
 // root when newParent is nil. Refuses cycles, cross-organization parents,
 // archived parents and anything deeper than MaxDepth. Attribution is

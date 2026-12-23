@@ -198,7 +198,7 @@ func (s *Service) archiveFailedCreate(ctx context.Context, teamID uint, stage st
 }
 
 // UpdateTeam renames or re-describes a team.
-func (s *Service) UpdateTeam(ctx context.Context, organizationID, teamID uint, name, description *string) (*Team, error) {
+func (s *Service) UpdateTeam(ctx context.Context, organizationID, teamID uint, name, description *string, kindID *uint) (*Team, error) {
 	t, err := s.GetTeam(ctx, organizationID, teamID)
 	if err != nil {
 		return nil, err
@@ -218,8 +218,27 @@ func (s *Service) UpdateTeam(ctx context.Context, organizationID, teamID uint, n
 		}
 		t.Description = desc
 	}
-	if err := s.store.UpdateTeam(ctx, t); err != nil {
-		return nil, err
+	kind := t.KindID
+	if kindID != nil {
+		if *kindID == 0 {
+			return nil, validationError(ctx, "kind is required", "a3b4c5d6-e7f8-4a9b-8c0d-1e2f3a4b5c15")
+		}
+		k, err := s.resolveKind(ctx, organizationID, *kindID, "")
+		if err != nil {
+			return nil, err
+		}
+		kind = k.ID
+	}
+	if name != nil || description != nil {
+		if err := s.store.UpdateTeam(ctx, t); err != nil {
+			return nil, err
+		}
+	}
+	if kind != t.KindID {
+		if err := s.store.SetTeamKind(ctx, t.ID, kind); err != nil {
+			return nil, err
+		}
+		t.KindID = kind
 	}
 	return t, nil
 }

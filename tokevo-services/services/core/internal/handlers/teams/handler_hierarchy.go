@@ -7,7 +7,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/core/internal/domain/team"
 	"tokevo/core/internal/responses"
 )
 
@@ -242,5 +241,3 @@ func (h *Handler) ArchiveKind(c *gin.Context) {
 	}
 	c.Status(http.StatusNoContent)
 }
-
-var _ = team.MaxDepth
