@@ -1139,7 +1139,11 @@ func (e identityRefusal) Error() string {
 // answers of their own, and blindly forwarding a status the gateway does not
 // understand is how an auth-side 500 would start reaching callers verbatim.
 var passthroughIdentityCodes = map[string]bool{
-	"email_mismatch": true,
+	// The session is genuine but its organization requires its own identity
+	// provider: the client must send the person there, not to a new password.
+	"sso_required":        true,
+	"sso_domain_mismatch": true,
+	"email_mismatch":      true,
 	// A service token asked to act for someone who is not a live member of
 	// its organization: the token is fine, so this is no 401.
 	"member_not_found": true,
@@ -1390,6 +1394,11 @@ func (p *coreProxy) mintForward(audience, purpose string) *forwardMinter {
 // reaches Auth's /authorize nor the upstream service.
 func (f *forwardMinter) ResolveIdentity(c *gin.Context) (identityResponse, bool) {
 	identity, ok, err := f.proxy.resolveIdentity(c.Request)
+	// Auth's own answer about a usable credential goes to the caller as it is,
+	// exactly as on the core path.
+	if writeIdentityRefusal(c, err) {
+		return identityResponse{}, false
+	}
 	if err != nil {
 		event := log.Warn().Err(err).Str("path", c.Request.URL.Path).Str("audience", f.audience)
 		var idErr identityError
