@@ -32,11 +32,12 @@ Without options the provider is a demo that returns synthetic text. Say so when 
 People can do this on the setup page, `<base_url>/setup`. From a terminal, keys come from the environment, never from an argument:
 
 ```bash
+tokevo admin provider add --preset openai --suggested
 tokevo admin provider add --preset openai --models <id> --price-in <usd per 1M> --price-out <usd per 1M>
 tokevo admin provider add --base-url http://localhost:11434/v1 --models <id> --price-in 0 --price-out 0
 ```
 
-Presets: `openai`, `anthropic`, `openrouter`, `compatible`. Leave the prices out when the provider lists its own (OpenRouter does); otherwise take them from the provider's pricing page. Never guess a price: it becomes the cost the user sees. The command also publishes the models; a provider added in the console leaves them in Models > Discovery until someone does.
+Presets: `openai`, `anthropic`, `openrouter`, `compatible`. `--suggested` adds a few current models at the provider's own or public list prices. Report the `models` it prints, with `price_source`, so the user can compare them with what they pay; without the flag the command names them and changes nothing. `--api-key-env <VAR>` without `--preset` recognises OpenAI, Anthropic and OpenRouter from the key. Otherwise take prices from the provider's pricing page. Never guess a price: it becomes the cost the user sees. The command also publishes the models; a provider added in the console leaves them in Models > Discovery until someone does.
 
 ## Anything else
 

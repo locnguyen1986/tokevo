@@ -10331,6 +10331,19 @@ const docTemplate = `{
                 }
             }
         },
+        "clientsessions.Grain": {
+            "type": "string",
+            "enum": [
+                "hour_weekday",
+                "member_hour",
+                "day"
+            ],
+            "x-enum-varnames": [
+                "GrainHourWeekday",
+                "GrainMemberHour",
+                "GrainDay"
+            ]
+        },
         "clientsessions.Heatmap": {
             "type": "object",
             "properties": {
@@ -10342,7 +10355,7 @@ const docTemplate = `{
                     }
                 },
                 "grain": {
-                    "type": "string"
+                    "$ref": "#/definitions/clientsessions.Grain"
                 },
                 "max_active_minutes": {
                     "type": "integer"
@@ -11521,6 +11534,24 @@ const docTemplate = `{
                 }
             }
         },
+        "model.ModelCatalogStatus": {
+            "type": "string",
+            "enum": [
+                "init",
+                "filled",
+                "updated"
+            ],
+            "x-enum-comments": {
+                "ModelCatalogStatusFilled": "may update from Provider like OpenRouter",
+                "ModelCatalogStatusInit": "default status when creating entry",
+                "ModelCatalogStatusUpdated": "manually updated by admin (cannot be auto-updated anymore"
+            },
+            "x-enum-varnames": [
+                "ModelCatalogStatusInit",
+                "ModelCatalogStatusFilled",
+                "ModelCatalogStatusUpdated"
+            ]
+        },
         "model.PriceLine": {
             "type": "object",
             "properties": {
@@ -11533,9 +11564,58 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "unit": {
-                    "type": "string"
+                    "$ref": "#/definitions/model.PriceUnit"
                 }
             }
+        },
+        "model.PriceUnit": {
+            "type": "string",
+            "enum": [
+                "per_1k_prompt_tokens",
+                "per_1k_completion_tokens",
+                "per_1k_cache_creation_tokens",
+                "per_1k_cache_creation_1h_tokens",
+                "per_1k_cache_read_tokens",
+                "per_request",
+                "per_image",
+                "per_web_search",
+                "per_internal_reasoning",
+                "per_1k_audio_input_tokens",
+                "per_1k_audio_output_tokens",
+                "per_1k_audio_cache_read_tokens",
+                "per_1k_image_input_tokens",
+                "per_1k_image_cache_read_tokens",
+                "per_1k_audio_input_seconds"
+            ],
+            "x-enum-comments": {
+                "Per1KAudioCacheReadTokens": "nolint:gosec // G101: price unit identifier, not a credential",
+                "Per1KAudioInputTokens": "nolint:gosec // G101: price unit identifier, not a credential",
+                "Per1KAudioOutputTokens": "nolint:gosec // G101: price unit identifier, not a credential",
+                "Per1KCacheCreation1hTokens": "nolint:gosec // G101: price unit identifier, not a credential",
+                "Per1KCacheCreationTokens": "nolint:gosec // G101: price unit identifier, not a credential",
+                "Per1KCacheReadTokens": "nolint:gosec // G101: price unit identifier, not a credential",
+                "Per1KCompletionTokens": "nolint:gosec // G101: price unit identifier, not a credential",
+                "Per1KImageCacheReadTokens": "nolint:gosec // G101: price unit identifier, not a credential",
+                "Per1KImageInputTokens": "nolint:gosec // G101: price unit identifier, not a credential",
+                "Per1KPromptTokens": "nolint:gosec // G101: price unit identifier, not a credential"
+            },
+            "x-enum-varnames": [
+                "Per1KPromptTokens",
+                "Per1KCompletionTokens",
+                "Per1KCacheCreationTokens",
+                "Per1KCacheCreation1hTokens",
+                "Per1KCacheReadTokens",
+                "PerRequest",
+                "PerImage",
+                "PerWebSearch",
+                "PerInternalReasoning",
+                "Per1KAudioInputTokens",
+                "Per1KAudioOutputTokens",
+                "Per1KAudioCacheReadTokens",
+                "Per1KImageInputTokens",
+                "Per1KImageCacheReadTokens",
+                "Per1KAudioInputSeconds"
+            ]
         },
         "model.Pricing": {
             "type": "object",
@@ -12084,7 +12164,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "status": {
-                    "type": "string"
+                    "$ref": "#/definitions/model.ModelCatalogStatus"
                 },
                 "supported_parameters": {
                     "$ref": "#/definitions/model.SupportedParameters"
@@ -12439,7 +12519,7 @@ const docTemplate = `{
                     "description": "UnratedUnits are priced units stored usage cannot reconstruct; the\ntotals leave out what they cost.",
                     "type": "array",
                     "items": {
-                        "type": "string"
+                        "$ref": "#/definitions/model.PriceUnit"
                     }
                 },
                 "unreported_rows": {
@@ -12517,6 +12597,10 @@ const docTemplate = `{
                 "reference_pricing_source": {
                     "description": "ReferencePricingSource is \"provider\" (the provider's own list, in USD per\ntoken) or \"public_list\" (the configured public price list).",
                     "type": "string"
+                },
+                "suggested": {
+                    "description": "Suggested marks the models to start with.",
+                    "type": "boolean"
                 },
                 "supports_audio": {
                     "type": "boolean"

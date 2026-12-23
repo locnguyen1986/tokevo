@@ -126,20 +126,22 @@ type ProviderModelPreviewResponse struct {
 	ReferencePricing *domainmodel.Pricing `json:"reference_pricing,omitempty"`
 	// ReferencePricingSource is "provider" (the provider's own list, in USD per
 	// token) or "public_list" (the configured public price list).
-	ReferencePricingSource string                   `json:"reference_pricing_source,omitempty"`
-	TokenLimits            *domainmodel.TokenLimits `json:"token_limits,omitempty"`
-	Family                 *string                  `json:"family,omitempty"`
-	SupportsImages         bool                     `json:"supports_images"`
-	SupportsEmbeddings     bool                     `json:"supports_embeddings"`
-	SupportsReasoning      bool                     `json:"supports_reasoning"`
-	SupportsInstruct       bool                     `json:"supports_instruct"`
-	SupportsAudio          bool                     `json:"supports_audio"`
-	SupportsVideo          bool                     `json:"supports_video"`
-	SupportsTools          bool                     `json:"supports_tools"`
-	SupportsBrowser        bool                     `json:"supports_browser"`
-	AlreadySynced          bool                     `json:"already_synced"`
-	Active                 bool                     `json:"active"`
-	ProviderModelPublicID  *string                  `json:"provider_model_public_id,omitempty"`
+	ReferencePricingSource string `json:"reference_pricing_source,omitempty"`
+	// Suggested marks the models to start with.
+	Suggested             bool                     `json:"suggested"`
+	TokenLimits           *domainmodel.TokenLimits `json:"token_limits,omitempty"`
+	Family                *string                  `json:"family,omitempty"`
+	SupportsImages        bool                     `json:"supports_images"`
+	SupportsEmbeddings    bool                     `json:"supports_embeddings"`
+	SupportsReasoning     bool                     `json:"supports_reasoning"`
+	SupportsInstruct      bool                     `json:"supports_instruct"`
+	SupportsAudio         bool                     `json:"supports_audio"`
+	SupportsVideo         bool                     `json:"supports_video"`
+	SupportsTools         bool                     `json:"supports_tools"`
+	SupportsBrowser       bool                     `json:"supports_browser"`
+	AlreadySynced         bool                     `json:"already_synced"`
+	Active                bool                     `json:"active"`
+	ProviderModelPublicID *string                  `json:"provider_model_public_id,omitempty"`
 }
 
 type ProviderModelPreviewListResponse struct {
@@ -437,6 +439,7 @@ func BuildProviderModelPreviewListResponse(previews []domainmodel.ProviderModelP
 			Pricing:                 preview.Pricing,
 			ReferencePricing:        preview.ReferencePricing,
 			ReferencePricingSource:  preview.ReferencePricingSource,
+			Suggested:               preview.Suggested,
 			TokenLimits:             preview.TokenLimits,
 			Family:                  preview.Family,
 			SupportsImages:          preview.SupportsImages,

@@ -12,7 +12,7 @@ After your first sign-in, Tokevo opens **Set up your team**. Everything needed t
 | Step | Who sees it |
 |---|---|
 | **Name your team.** Skip it if you work alone. | Personal accounts |
-| **Add your models.** Choose a provider, paste its key, tick models and check their prices. | Platform administrators |
+| **Add your models.** Paste a provider key. Tokevo recognises the provider and suggests models with their prices; you check and confirm them. | Platform administrators |
 | **Connect a tool.** One command installs the CLI, signs you in and opens Claude Code, Codex or OpenCode. **Your own code** creates a key; **Let an agent do it** gives you a prompt to paste. | Everyone |
 | **Invite your people.** Paste email addresses and choose a monthly limit for each person. | Organization administrators |
 
@@ -38,9 +38,9 @@ When no price for cached input is known, cached input counts at the input price 
 
 ### Advanced
 
-Turn on **Advanced** for a provider that is not on the first screen:
+Some keys, such as DeepSeek's and Mistral's, do not show whose they are. Choose the provider in the list that appears under the key. Turn on **Advanced** for:
 
-- **Provider** and **API address**: Google Gemini, Mistral, Groq, DeepSeek, xAI, Together AI, DeepInfra, Perplexity, or **Something else** for any OpenAI-compatible or Anthropic-compatible address the Tokevo server can reach.
+- **Provider** and **API address**: a proxy or regional endpoint of a known provider, or **Something else** for any OpenAI-compatible or Anthropic-compatible address the Tokevo server can reach.
 - **Upstream headers** the provider asks for, such as a workspace ID.
 - **Model IDs** for a provider that cannot list its models. Tokevo then cannot check the key until the first request.
 

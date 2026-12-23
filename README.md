@@ -50,8 +50,11 @@ environment:
 
 ```bash
 export OPENAI_API_KEY=...
-tokevo admin provider add --preset openai --models MODEL_ID --price-in USD_PER_1M --price-out USD_PER_1M
+tokevo admin provider add --preset openai --suggested
 ```
+
+`--suggested` adds a few current models at their public list prices and prints both. Give your own with `--models`,
+`--price-in` and `--price-out` (USD per 1M tokens).
 
 The customer app is at `http://localhost:8080` and the platform console at `http://localhost:8081`.
 `tokevo doctor --fix` finds and repairs what is wrong. `tokevo down` stops everything and keeps the data.

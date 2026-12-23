@@ -6,6 +6,7 @@
 // The provider, price and key flow is the one scripts/onboard/onboard.py runs
 // for the Docker install; both read scripts/onboard/presets.json.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde_json::{json, Map, Value};
@@ -25,6 +26,7 @@ pub struct Preset {
     pub vendor: String,
     pub base_url: Option<String>,
     pub key_env: Option<String>,
+    pub key_prefixes: Vec<String>,
     pub key_required: bool,
     pub fixed_key: Option<String>,
     pub price_help: String,
@@ -47,6 +49,12 @@ pub fn presets() -> Vec<Preset> {
                 text(v, "base_url")
             },
             key_env: text(v, "key_env"),
+            key_prefixes: v["key_prefixes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|p| p.as_str().map(str::to_string))
+                .collect(),
             key_required: v["key_required"].as_bool().unwrap_or(false),
             fixed_key: text(v, "api_key"),
             price_help: text(v, "price_help").unwrap_or_default(),
@@ -75,6 +83,8 @@ pub struct ProviderOptions {
     pub models: Vec<String>,
     pub price_in: Option<String>,
     pub price_out: Option<String>,
+    /// Accept the models and prices the server suggests where none are given.
+    pub suggested: bool,
 }
 
 impl ProviderOptions {
@@ -86,6 +96,7 @@ impl ProviderOptions {
             || !self.models.is_empty()
             || self.price_in.is_some()
             || self.price_out.is_some()
+            || self.suggested
     }
 }
 
@@ -97,7 +108,8 @@ pub struct Plan {
     name: String,
     api_key: String,
     models: Vec<String>,
-    price: Option<(u64, u64)>,
+    price: Option<Price>,
+    suggested: bool,
     /// The caller asked for this provider, rather than getting the default.
     explicit: bool,
     /// Presets whose key is set in the environment but were not chosen.
@@ -130,6 +142,27 @@ pub fn plan(
         })?,
         None if options.base_url.is_some() => {
             all.iter().find(|p| p.name == "compatible").expect("preset")
+        }
+        None if options.api_key_env.is_some() => {
+            let var = options.api_key_env.as_deref().unwrap_or_default();
+            let key = env(var).unwrap_or_default();
+            let whose = |p: &&Preset| {
+                p.key_prefixes
+                    .iter()
+                    .any(|prefix| key.trim().starts_with(prefix))
+            };
+            all.iter().find(whose).ok_or_else(|| {
+                if key.is_empty() {
+                    return Failure::new(
+                        format!("{var} is not set"),
+                        format!("export {var}=..., and pass --preset or --base-url if the key does not name its provider"),
+                    );
+                }
+                Failure::new(
+                    format!("the key in {var} does not say which provider it is from"),
+                    format!("Pass --preset ({}) or --base-url", names().join(", ")),
+                )
+            })?
         }
         None if options.any() => match detected.as_slice() {
             [one] => one,
@@ -185,7 +218,7 @@ pub fn plan(
         ));
     }
     let price = match (&options.price_in, &options.price_out) {
-        (Some(input), Some(output)) => Some((micro_per_1k(input)?, micro_per_1k(output)?)),
+        (Some(input), Some(output)) => Some(price_of(input, output)?),
         (None, None) => None,
         _ => {
             return Err(Failure::new(
@@ -208,6 +241,7 @@ pub fn plan(
         api_key: api_key.trim().to_string(),
         models,
         price,
+        suggested: options.suggested,
         explicit: options.any(),
         detected: detected
             .iter()
@@ -242,26 +276,47 @@ fn usd_per_million(micro: u64) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-fn price_body(price: (u64, u64)) -> Value {
-    json!({"lines": [
-        {"unit": "per_1k_prompt_tokens", "amount_micro_usd": price.0, "currency": "USD"},
-        {"unit": "per_1k_completion_tokens", "amount_micro_usd": price.1, "currency": "USD"},
-    ]})
+/// Micro-USD per unit for each price line, cached input included when known.
+type Price = BTreeMap<String, u64>;
+
+const INPUT: &str = "per_1k_prompt_tokens";
+const OUTPUT: &str = "per_1k_completion_tokens";
+
+/// Input and output in USD per 1M tokens. Cached input has no line, so the
+/// server counts it at the input price.
+fn price_of(input: &str, output: &str) -> Result<Price, Failure> {
+    Ok(Price::from([
+        (INPUT.to_string(), micro_per_1k(input)?),
+        (OUTPUT.to_string(), micro_per_1k(output)?),
+    ]))
 }
 
-/// The prompt and completion price of a price object, when it has both.
-fn read_price(price: &Value) -> Option<(u64, u64)> {
-    let line = |unit: &str| {
-        price["lines"]
-            .as_array()?
-            .iter()
-            .find(|l| l["unit"] == unit)?["amount_micro_usd"]
-            .as_u64()
-    };
-    Some((
-        line("per_1k_prompt_tokens")?,
-        line("per_1k_completion_tokens")?,
-    ))
+fn price_body(price: &Price) -> Value {
+    let lines: Vec<Value> = price
+        .iter()
+        .map(|(unit, micro)| json!({"unit": unit, "amount_micro_usd": micro, "currency": "USD"}))
+        .collect();
+    json!({ "lines": lines })
+}
+
+/// The lines of a price object, when it has both an input and an output price.
+fn read_price(price: &Value) -> Option<Price> {
+    let lines: Price = price["lines"]
+        .as_array()?
+        .iter()
+        .filter_map(|l| {
+            Some((
+                l["unit"].as_str()?.to_string(),
+                l["amount_micro_usd"].as_u64()?,
+            ))
+        })
+        .collect();
+    (lines.contains_key(INPUT) && lines.contains_key(OUTPUT)).then_some(lines)
+}
+
+/// A price a listing states. Zero both ways is as often "unknown" as "free".
+fn listed_price(price: &Value) -> Option<Price> {
+    read_price(price).filter(|p| p[INPUT] > 0 || p[OUTPUT] > 0)
 }
 
 /// The reason recorded with every catalog change made here.
@@ -498,47 +553,99 @@ impl Client {
             let more = if list.len() > 30 { ", ..." } else { "" };
             format!("{}{more}", list[..list.len().min(30)].join(", "))
         };
-        if plan.models.is_empty() {
-            return Err(Failure::new(
-                format!(
-                    "{} serves {} models; say which to expose",
-                    plan.preset.label,
-                    ids.len()
-                ),
-                format!("Pass --models id1,id2. It offers: {}", some(&ids)),
-            ));
-        }
-        let missing: Vec<&String> = plan.models.iter().filter(|m| !ids.contains(m)).collect();
+        let suggestions: Vec<&Value> = offered
+            .iter()
+            .filter(|m| m["suggested"] == json!(true))
+            .collect();
+        let models = match (plan.models.is_empty(), plan.suggested) {
+            (false, _) => plan.models.clone(),
+            (true, true) if !suggestions.is_empty() => {
+                suggestions.iter().map(|m| id_of(m)).collect()
+            }
+            _ => {
+                return Err(Failure::new(
+                    format!(
+                        "{} serves {} models; say which to expose",
+                        plan.preset.label,
+                        ids.len()
+                    ),
+                    match suggestions.is_empty() {
+                        true => format!("Pass --models id1,id2. It offers: {}", some(&ids)),
+                        false => format!(
+                            "Pass --suggested to add {}, or choose with --models id1,id2. It offers: {}",
+                            suggestions
+                                .iter()
+                                .map(|m| describe(&id_of(m), m))
+                                .collect::<Vec<_>>()
+                                .join(", "),
+                            some(&ids)
+                        ),
+                    },
+                ))
+            }
+        };
+        let missing: Vec<&String> = models.iter().filter(|m| !ids.contains(m)).collect();
         if !missing.is_empty() {
             return Err(Failure::new(
                 format!("the provider does not list {missing:?}"),
                 format!("It offers: {}", some(&ids)),
             ));
         }
+        // A model already in use keeps its price unless one is given: repeating
+        // the command must not undo what an administrator set.
+        let current: BTreeMap<String, Price> = match found {
+            Some(provider) => self
+                .active_rows()?
+                .iter()
+                .filter(|r| r["provider_id"] == provider["id"])
+                .filter_map(|r| {
+                    Some((
+                        r["provider_original_model_id"].as_str()?.to_string(),
+                        read_price(&r["pricing"])?,
+                    ))
+                })
+                .collect(),
+            None => BTreeMap::new(),
+        };
         let mut prices = Vec::new();
-        for model in &plan.models {
+        for model in &models {
             let listed = offered.iter().find(|m| &id_of(m) == model);
             let preset = plan.preset.models.iter().find(|m| &m.0 == model);
-            let price = match (plan.price, preset) {
-                (Some(price), _) => Some((price, "given")),
-                (None, Some(m)) => Some(((micro_per_1k(&m.1)?, micro_per_1k(&m.2)?), "demo")),
+            let reference = listed.and_then(|m| listed_price(&m["reference_pricing"]));
+            let price = match (&plan.price, preset) {
+                (Some(price), _) => Some((price.clone(), "given")),
+                _ if current.contains_key(model) => Some((current[model].clone(), "current")),
+                (None, Some(m)) => Some((price_of(&m.1, &m.2)?, "demo")),
                 (None, None) => listed
-                    .and_then(|m| read_price(&m["pricing"]))
-                    // A listing of zero for both is as often "unknown" as "free".
-                    .filter(|p| *p != (0, 0))
-                    .map(|p| (p, "provider")),
+                    .and_then(|m| listed_price(&m["pricing"]))
+                    .map(|p| (p, "provider"))
+                    .or_else(|| {
+                        let source = match listed?["reference_pricing_source"].as_str() {
+                            Some("provider") => "provider",
+                            _ => "public_list",
+                        };
+                        let price = reference.clone().filter(|_| plan.suggested)?;
+                        Some((price, source))
+                    }),
             };
             prices.push(price.ok_or_else(|| {
+                let suggestion = reference.as_ref().map_or(String::new(), |_| {
+                    format!(
+                        "Pass --suggested to accept {}, or give your own. ",
+                        describe(model, listed.expect("it has a price"))
+                    )
+                });
                 Failure::new(
                     format!("no price for {model}"),
                     format!(
-                        "Pass --price-in and --price-out (USD per 1M tokens; 0 for a self-hosted model). Prices: {}. \
+                        "{suggestion}Pass --price-in and --price-out (USD per 1M tokens; 0 for a self-hosted model). Prices: {}. \
                          An unpriced model would be reported at an invented rate, so none is left unpriced.",
                         plan.preset.price_help
                     ),
                 )
             })?);
         }
+        body["selected_model_ids"] = json!(models);
 
         let provider_id = match found {
             Some(provider) => {
@@ -553,14 +660,11 @@ impl Client {
                     "sync provider models",
                     "POST",
                     &format!("/v1/admin/providers/{id}/sync"),
-                    Some(
-                        &json!({"auto_enable_new_models": true, "selected_model_ids": plan.models}),
-                    ),
+                    Some(&json!({"auto_enable_new_models": true, "selected_model_ids": models})),
                 )?;
                 id
             }
             None => {
-                body["selected_model_ids"] = json!(plan.models);
                 let created = self.call(
                     "register provider",
                     "POST",
@@ -575,19 +679,19 @@ impl Client {
             }
         };
 
-        let mut models = Vec::new();
-        self.publish_discovered(&provider_id, &plan.models, &prices)?;
-        for (model, (price, source)) in plan.models.iter().zip(prices) {
-            let public = self.price_model(&provider_id, model, price)?;
-            models.push(json!({
+        let mut added = Vec::new();
+        self.publish_discovered(&provider_id, &models, &prices)?;
+        for (model, (price, source)) in models.iter().zip(prices) {
+            let public = self.price_model(&provider_id, model, &price)?;
+            added.push(json!({
                 "model": public, "upstream_id": model, "price_source": source,
-                "price_in_per_million": usd_per_million(price.0),
-                "price_out_per_million": usd_per_million(price.1),
+                "price_in_per_million": usd_per_million(price[INPUT]),
+                "price_out_per_million": usd_per_million(price[OUTPUT]),
             }));
         }
         Ok(json!({
             "provider": {"id": provider_id, "name": plan.name, "preset": plan.preset.name, "base_url": plan.base_url},
-            "models": models,
+            "models": added,
         }))
     }
 
@@ -663,7 +767,7 @@ impl Client {
         &self,
         provider_id: &str,
         models: &[String],
-        prices: &[((u64, u64), &str)],
+        prices: &[(Price, &str)],
     ) -> Result<(), Failure> {
         let rows = self.provider_rows()?;
         let offered = |model: &str| {
@@ -733,7 +837,7 @@ impl Client {
                     &format!("{manage}/models"),
                     Some(&json!({
                         "public_id": public, "discovered_model_id": found["id"],
-                        "default_price": price_body(*price), "reason": REASON,
+                        "default_price": price_body(price), "reason": REASON,
                     })),
                 )?,
             };
@@ -756,7 +860,7 @@ impl Client {
         &self,
         provider_id: &str,
         model: &str,
-        price: (u64, u64),
+        price: &Price,
     ) -> Result<String, Failure> {
         let mine = |row: &Value| {
             row["provider_id"] == provider_id && row["provider_original_model_id"] == model
@@ -808,7 +912,7 @@ impl Client {
         let model_id = plain(&entry["id"]);
         let reason = REASON;
         let before = read_price(&row["pricing"]);
-        if before != Some(price) {
+        if before.as_ref() != Some(price) {
             self.call(
                 "price model",
                 "POST",
@@ -836,7 +940,7 @@ impl Client {
         let follows = cost["source"] != "synced"
             && before.is_some()
             && read_price(&cost["price"]) == before
-            && before != Some(price);
+            && before.as_ref() != Some(price);
         if uncosted || follows {
             self.call(
                 "set model cost",
@@ -866,7 +970,7 @@ impl Client {
             .into_iter()
             .find(|r| mine(r))
             .and_then(|r| read_price(&r["pricing"]));
-        if priced != Some(price) {
+        if priced.as_ref() != Some(price) {
             return Err(Failure::new(
                 format!("{public} did not take its price"),
                 "Set it in the console under Models",
@@ -888,6 +992,20 @@ impl Client {
             return Err(Failure::new("the new API key came without its secret", ""));
         }
         Ok(created)
+    }
+}
+
+/// A model with its suggested price, for a message.
+fn describe(id: &str, listed: &Value) -> String {
+    let price =
+        listed_price(&listed["pricing"]).or_else(|| listed_price(&listed["reference_pricing"]));
+    match price {
+        Some(p) => format!(
+            "{id} ({} in, {} out)",
+            usd_per_million(p[INPUT]),
+            usd_per_million(p[OUTPUT])
+        ),
+        None => format!("{id} (no price known)"),
     }
 }
 
@@ -976,12 +1094,12 @@ pub fn onboard(
     if !plan.explicit {
         for name in &plan.detected {
             next.push(format!(
-                "A key for '{name}' is set. Add it: tokevo admin provider add --preset {name} --models <id>"
+                "A key for '{name}' is set. Add it with the suggested models and prices: tokevo admin provider add --preset {name} --suggested"
             ));
         }
         if next.is_empty() && plan.preset.name == "demo" && result.contains_key("provider") {
             next.push(
-                "Replies are synthetic until you add a provider: export OPENAI_API_KEY=... && tokevo admin provider add --preset openai --models <id> --price-in <usd> --price-out <usd>"
+                "Replies are synthetic until you add a provider: export OPENAI_API_KEY=... && tokevo admin provider add --preset openai --suggested"
                     .to_string(),
             );
         }
@@ -1032,7 +1150,7 @@ fn execute(url: Option<&str>, install: &Install, command: &AdminCommand) -> Resu
             if !options.any() {
                 return Err(Failure::new(
                     "say which provider to add",
-                    "Pass --preset, for example --preset openai --models <id>",
+                    "Pass --preset, for example --preset openai --suggested",
                 ));
             }
             Some(plan(options, &|name| std::env::var(name).ok())?)
@@ -1134,7 +1252,7 @@ mod tests {
         let chosen = plan(&options, &openai_env).unwrap();
         assert_eq!(chosen.preset.name, "openai");
         assert_eq!(chosen.api_key, "sk-provider");
-        assert_eq!(chosen.price, Some((1000, 2000)));
+        assert_eq!(chosen.price, Some(price_of("1", "2").unwrap()));
         assert!(plan(&options, &no_env).is_err());
         let both = |name: &str| {
             ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"]
@@ -1252,7 +1370,7 @@ mod tests {
             ("POST", "/v1/admin/providers") => reply(200, json!({"id": "prov_1"})),
             ("POST", "/v1/admin/providers/preview-models") => reply(
                 200,
-                json!({"data": [{"provider_original_model_id": "m", "pricing": price_body((300, 700))}]}),
+                json!({"data": [{"provider_original_model_id": "m", "pricing": price_body(&price_of("0.3", "0.7").unwrap())}]}),
             ),
             ("GET", "/v1/admin/models/provider-models") => reply(
                 200,
@@ -1286,6 +1404,95 @@ mod tests {
         assert_eq!(added["models"][0]["price_source"], "provider");
         assert_eq!(added["models"][0]["price_in_per_million"], "0.3");
         assert!(!added.to_string().contains("sk-provider"));
+    }
+
+    #[test]
+    fn a_key_names_its_provider_or_nothing_is_sent() {
+        let with = |key: &'static str| {
+            let options = ProviderOptions {
+                api_key_env: Some("KEY".into()),
+                suggested: true,
+                ..Default::default()
+            };
+            plan(&options, &|name| (name == "KEY").then(|| key.to_string()))
+        };
+        for (key, preset) in [
+            ("sk-proj-x", "openai"),
+            ("sk-ant-api03-x", "anthropic"),
+            ("sk-or-v1-x", "openrouter"),
+        ] {
+            assert_eq!(with(key).unwrap().preset.name, preset);
+        }
+        for key in ["sk-0123456789abcdef", "x", ""] {
+            assert!(with(key).unwrap_err().hint.contains("--preset"), "{key}");
+        }
+    }
+
+    #[test]
+    fn suggestions_are_offered_first_and_taken_only_when_accepted() {
+        let public = json!({"lines": [
+            {"unit": INPUT, "amount_micro_usd": 3000}, {"unit": OUTPUT, "amount_micro_usd": 15000},
+            {"unit": "per_1k_cache_read_tokens", "amount_micro_usd": 300},
+        ]});
+        let stored = Arc::new(Mutex::new(Value::Null));
+        let saved = stored.clone();
+        let server = serve(move |r| match (r.method.as_str(), r.path.as_str()) {
+            ("GET", "/v1/admin/providers") => reply(200, json!({"data": []})),
+            ("POST", "/v1/admin/providers/preview-models") => reply(
+                200,
+                json!({"data": [
+                    {"provider_original_model_id": "m", "suggested": true, "reference_pricing": public, "reference_pricing_source": "public_list"},
+                    {"provider_original_model_id": "other", "suggested": false},
+                ]}),
+            ),
+            ("POST", "/v1/admin/providers") => {
+                let body: Value = serde_json::from_str(&r.body).unwrap();
+                assert_eq!(body["selected_model_ids"], json!(["m"]));
+                reply(200, json!({"id": "prov_1"}))
+            }
+            ("GET", "/v1/admin/models/provider-models") => reply(
+                200,
+                json!({"data": [{"id": "pm_1", "provider_id": "prov_1", "provider_original_model_id": "m",
+                    "model_public_id": "openai/m", "pricing": *saved.lock().unwrap()}]}),
+            ),
+            ("GET", "/v1/admin/models/manage/models") => reply(200, json!({"data": [{"id": 7}]})),
+            ("GET", "/v1/admin/models/manage/models/7") => reply(
+                200,
+                json!({"model": {"id": 7}, "offerings": [{"id": 9, "public_id": "pm_1", "active": true, "cost": {"source": "synced"}}]}),
+            ),
+            ("POST", "/v1/admin/models/manage/models/7/prices") => {
+                let body: Value = serde_json::from_str(&r.body).unwrap();
+                *saved.lock().unwrap() = body["price"].clone();
+                reply(200, json!({}))
+            }
+            other => panic!("unexpected {other:?}"),
+        });
+        let mut options = ProviderOptions {
+            preset: Some("openai".into()),
+            ..Default::default()
+        };
+        let add = |options: &ProviderOptions| {
+            client(&server.url).add_provider(&plan(options, &openai_env).unwrap())
+        };
+        let refused = add(&options).unwrap_err();
+        assert!(
+            refused.hint.contains("--suggested to add m (3 in, 15 out)"),
+            "{}",
+            refused.hint
+        );
+        options.models = vec!["m".into()];
+        assert!(add(&options).unwrap_err().hint.contains("--suggested"));
+        assert!(stored.lock().unwrap().is_null());
+
+        options.models.clear();
+        options.suggested = true;
+        let added = add(&options).unwrap();
+        assert_eq!(added["models"][0]["price_source"], "public_list");
+        // The cached-input price comes along: most of a coding tool's input is cached.
+        assert_eq!(
+            read_price(&stored.lock().unwrap()).unwrap()["per_1k_cache_read_tokens"],
+            300
+        );
     }
 
     #[test]

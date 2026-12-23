@@ -415,6 +415,7 @@ type ProviderModelPreview struct {
 	Pricing                 Pricing      `json:"pricing"`
 	ReferencePricing        *Pricing     `json:"reference_pricing,omitempty"`
 	ReferencePricingSource  string       `json:"reference_pricing_source,omitempty"`
+	Suggested               bool         `json:"suggested"`
 	TokenLimits             *TokenLimits `json:"token_limits,omitempty"`
 	Family                  *string      `json:"family,omitempty"`
 	SupportsImages          bool         `json:"supports_images"`

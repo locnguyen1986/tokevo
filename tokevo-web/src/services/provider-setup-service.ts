@@ -51,6 +51,7 @@ interface PreviewRow {
   pricing?: Pricing;
   reference_pricing?: Pricing;
   reference_pricing_source?: string;
+  suggested?: boolean;
 }
 interface OfferingRow {
   id: string;
@@ -152,14 +153,16 @@ export async function findModels(draft: ProviderDraft): Promise<{ models: FoundM
   const models = rows<PreviewRow>(answer, "models").map((row): FoundModel => {
     const id = row.provider_original_model_id;
     const current = inUse.get(id);
-    if (current) return { id, name: row.model_display_name || id, lines: current, priceSource: "current" };
+    const suggested = row.suggested === true;
+    if (current) return { id, name: row.model_display_name || id, lines: current, priceSource: "current", suggested };
     const own = knownLines(row.pricing);
-    const suggested = own ? null : knownLines(row.reference_pricing);
+    const reference = own ? null : knownLines(row.reference_pricing);
     return {
       id,
       name: row.model_display_name || id,
-      lines: own ?? suggested,
-      priceSource: own ? "provider" : !suggested ? "none" : row.reference_pricing_source === "provider" ? "provider" : "public_list",
+      suggested,
+      lines: own ?? reference,
+      priceSource: own ? "provider" : !reference ? "none" : row.reference_pricing_source === "provider" ? "provider" : "public_list",
     };
   });
   return { models, existing };

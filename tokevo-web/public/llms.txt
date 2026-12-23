@@ -23,7 +23,7 @@ OpenAI and Anthropic SDKs work unchanged with the base URL and key set.
 The `tokevo` command prints JSON for each of these. It signs in with `TOKEVO_ADMIN_TOKEN`, or with `TOKEVO_LITE_ADMIN_EMAIL` and `TOKEVO_LITE_ADMIN_PASSWORD`.
 
 - `tokevo admin --url <this host> provider list`
-- `tokevo admin --url <this host> provider add --preset openai --models <id> --price-in <usd> --price-out <usd>`: the provider key is read from the environment, never from an argument
+- `tokevo admin --url <this host> provider add --preset openai --suggested`: adds a few current models at list prices, or your choice with `--models`, `--price-in` and `--price-out`. The provider key is read from the environment, never from an argument
 - `tokevo admin --url <this host> key create <name>`
 - `tokevo admin --url <this host> api <METHOD> <path> --data '<json>'`: any endpoint in the OpenAPI description
 
