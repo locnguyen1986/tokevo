@@ -72,6 +72,7 @@ bound organization, never a header.
   written without a space. An email address inside a URL is not reported.
 - Scores follow Presidio's model (context words add 0.35); `threshold`
   defaults to 0.5, so a bare 9- or 12-digit run needs a context word.
+  The service reads 0 as "not set"; the editor accepts 0.05 to 1.
 
 ## What is scanned
 

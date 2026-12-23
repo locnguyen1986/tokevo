@@ -23,7 +23,7 @@ import { EmptyState, ErrorBanner, formatCompact, formatCurrency } from "@tokevo/
 import { useLoaded, useOrgMembers } from "@/components/people/people-data";
 import { CAPTURE_MODE_LABEL, captureService, type CaptureListQuery, type CaptureRow, type CaptureSummary } from "@/services/capture-service";
 import { CaptureGate } from "./capture-gate";
-import { CAPTURE_RANGES, clockTime, formatMs, initials, parseRange, parseTagList, personLabel, rangeWindow, rowMarkers, stopLabel, type CaptureRange } from "./capture-model";
+import { CAPTURE_RANGES, captureTimeFormat, formatMs, initials, parseRange, parseTagList, personLabel, rangeWindow, rowMarkers, stopLabel, type CaptureRange } from "./capture-model";
 import { CaptureRecordDrawer } from "./capture-record-drawer";
 import { ExportDialog } from "./capture-export-dialog";
 import { InsightsTabs, Pill, StatusPill, TagChips, TagInput } from "./capture-ui";
@@ -118,7 +118,7 @@ function CapturesBody({ orgId, orgName, search, onSearch }: { orgId: number | un
         <StatCard label="Failed / partial" value={summary ? formatCompact(summary.failed) : "—"} hint="kept as first-class rows" loading={list.loading && !summary} />
       </div>
       {list.error ? <ErrorBanner message={`Could not load captured records: ${list.error}`} onRetry={list.reload} /> : null}
-      <CapturesTable rows={list.rows} loading={list.loading} onOpen={(id) => onSearch({ record: id })} />
+      <CapturesTable rows={list.rows} loading={list.loading} onOpen={(id) => onSearch({ record: id })} timeFormat={captureTimeFormat(parseRange(search.range))} />
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
         <span>
           Showing {list.rows.length.toLocaleString("en-US")}{summary ? ` of ${summary.records.toLocaleString("en-US")}` : ""} · search uses the first user turn and last assistant text
@@ -192,7 +192,7 @@ function SearchBox({ value, onCommit }: { value: string; onCommit: (q: string) =
   );
 }
 
-function CapturesTable({ rows, loading, onOpen, timeFormat = clockTime }: { rows: CaptureRow[]; loading: boolean; onOpen: (executionId: string) => void; timeFormat?: (iso: string) => string }) {
+function CapturesTable({ rows, loading, onOpen, timeFormat }: { rows: CaptureRow[]; loading: boolean; onOpen: (executionId: string) => void; timeFormat: (iso: string) => string }) {
   if (!rows.length) {
     return loading ? <p role="status" className="text-sm text-muted-foreground">Loading captured records…</p> : <EmptyState title="No captured records match" description="Widen the time range or clear a filter. Records appear within a minute of the request." />;
   }

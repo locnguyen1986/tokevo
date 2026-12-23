@@ -46,7 +46,11 @@ export function CaptureSettingsPage() {
   // Keyed by the load it patched, so a reload's answer supersedes it.
   const [patch, setPatch] = useState<{ base: CaptureOverview; value: CaptureOverview } | null>(null);
   const ov = patch && patch.base === overview.data ? patch.value : overview.data;
-  const setPatched = (value: CaptureOverview) => overview.data && setPatch({ base: overview.data, value });
+  // Each write changes its own part of the newest value: two saves may overlap.
+  const change = (part: Partial<CaptureOverview>) => {
+    const base = overview.data;
+    if (base) setPatch((p) => ({ base, value: { ...(p?.base === base ? p.value : base), ...part } }));
+  };
 
   const mode = ov?.feature_enabled ? ov.settings.mode : "off";
   return (
@@ -73,8 +77,8 @@ export function CaptureSettingsPage() {
         <SettingsBody
           overview={ov}
           orgId={access.orgId}
-          onSettings={(settings) => setPatched({ ...ov, settings })}
-          onDestination={(destination) => setPatched({ ...ov, destination, destination_kind: destination ? "org" : "platform" })}
+          onSettings={(settings) => change({ settings })}
+          onDestination={(destination) => change({ destination, destination_kind: destination ? "org" : "platform" })}
           reload={overview.reload}
         />
       )}

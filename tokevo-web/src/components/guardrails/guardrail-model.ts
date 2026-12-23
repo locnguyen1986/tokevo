@@ -355,6 +355,9 @@ export function collectOrgKeys(a: Pick<AgentAssignments, "agents" | "unassigned"
 export const RULE_ID = /^[a-z][a-z0-9_-]{0,47}$/;
 export const CUSTOM_NAME = /^[a-z][a-z0-9_]{0,31}$/;
 
+/** The service reads a threshold of 0 as "not set" and uses its default, 0.5. */
+export const MIN_THRESHOLD = 0.05;
+
 /** The local checks the engine would refuse anyway, said before a round trip. */
 export function validateRule(rule: GuardrailRule, takenIds: string[]): string | null {
   if (!RULE_ID.test(rule.id)) return "The rule id must start with a letter and use lowercase letters, digits, - or _ (48 at most).";
@@ -367,7 +370,7 @@ export function validateRule(rule: GuardrailRule, takenIds: string[]): string | 
         if (!c.pattern.trim()) return `Custom entity “${c.name}” needs a pattern.`;
       }
       const t = rule.threshold ?? 0.5;
-      if (!(t >= 0 && t <= 1)) return "The threshold is between 0 and 1.";
+      if (!(t >= MIN_THRESHOLD && t <= 1)) return `The threshold is between ${MIN_THRESHOLD} and 1.`;
       return null;
     }
     case "keyword":
