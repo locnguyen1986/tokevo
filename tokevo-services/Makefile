@@ -67,11 +67,11 @@ else
 	    echo "  WARNING: no openssl and no /dev/urandom; set TOKEVO_BILLING_INTERNAL_TOKENS by hand (openssl rand -hex 32) or billing leaves /internal/v1 unregistered"; \
 	  fi; \
 	fi
-	@# The provider-side secrets compose.billing-dev.yml requires (Stripe's and
+	@# The provider-side secrets compose.dev.yml requires (Stripe's and
 	@# Airwallex's webhook secrets, the binding secret, the ops token). Same
 	@# reasoning as the internal token: generated per checkout, never committed.
 	@# The Claude Pool cipher key also encrypts organizations' own provider keys
-	@# (bring your own key); compose.byok-dev.yml requires it.
+	@# (bring your own key); compose.dev.yml requires it.
 	@for pair in "TOKEVO_BILLING_STRIPE_WEBHOOK_SECRET:whsec_" "TOKEVO_BILLING_AIRWALLEX_WEBHOOK_SECRET:" "TOKEVO_BILLING_DEPOSIT_BINDING_SECRETS:" "TOKEVO_BILLING_OPS_TOKENS:" "TOKEVO_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY:"; do \
 	  var=$${pair%%:*}; prefix=$${pair#*:}; \
 	  if grep -q "^$$var=." "$(ENV_FILE)" 2>/dev/null; then \
@@ -81,7 +81,7 @@ else
 	    if [ -n "$$tok" ]; then \
 	      printf '%s=%s%s\n' "$$var" "$$prefix" "$$tok" >> "$(ENV_FILE)"; echo "  $$var generated"; \
 	    else \
-	      echo "  WARNING: could not generate $$var; set it by hand (openssl rand -hex 32) before using compose.billing-dev.yml"; \
+	      echo "  WARNING: could not generate $$var; set it by hand (openssl rand -hex 32) before using compose.dev.yml"; \
 	    fi; \
 	  fi; \
 	done
@@ -338,7 +338,7 @@ test-e2e-boundary:
 
 # The customer-facing money path: gateway -> delegation JWT -> billing ->
 # fakestripe -> signed webhook -> inbox drain -> ledger. Needs a stack brought
-# up with compose.billing-dev.yml (make -C ../ee/infra/docker
+# up with compose.dev.yml (make -C ../ee/infra/docker
 # up-billing-dev) and a session: TEST_ACCESS_TOKEN, or TEST_PREVIEW_LOGIN=1
 # against a preview-auth stack. Skips loudly when the deposit surface is not
 # mounted (plain stack, no Stripe key) or fakestripe is unreachable.
@@ -400,7 +400,7 @@ test-e2e-billing:
 # test-e2e-billing is deliberately not in it: it needs the billing dev override.
 # Bring your own key: add a key → serve → internal price → auto-disable →
 # fallback → org_only 503, against a stack brought up with
-# compose.byok-dev.yml (make -C ../ee/infra/docker up-byok-dev). Set
+# compose.dev.yml (make -C ../ee/infra/docker up-billing-dev). Set
 # FALLBACK_PROVIDER to a platform provider pointed at byokstub to run the
 # fallback legs; see tests/e2e/byok/README.md.
 test-e2e-byok:

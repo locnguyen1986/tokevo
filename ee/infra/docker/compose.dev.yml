@@ -1,61 +1,29 @@
-# Billing DEV override: the whole money path on a laptop, with no Stripe account.
+# Development overlay: local stand-ins, so nothing leaves this machine.
 #
-#   docker compose -f compose.yml -f compose.preview.yml -f compose.billing-dev.yml ...
-#   (or: make -C ee/infra/docker up-billing-dev)
+#   make -C ee/infra/docker up-billing-dev
 #
-# What it changes, and why each change is confined to this file:
+# fakestripe and fakeairwallex take payments, byokstub is Anthropic and OpenAI for an
+# organization's own keys, usagestub answers model calls, and mailpit receives the mail
+# (http://localhost:8025). `--profile capture` adds MinIO buckets for data capture.
 #
-#   * a `fakestripe` service (ee/devtools/fakestripe) answers the Stripe calls
-#     billing makes, signs webhooks the way Stripe does, and serves a browser
-#     page at /pay/<session> so the web app's checkout redirect has somewhere
-#     to land. It is NOT a Stripe simulator; it implements what this codebase
-#     reads.
-#   * billing gets a TEST-band key and is pointed at the fake through
-#     TOKEVO_BILLING_STRIPE_BASE_URL — the one variable stripegw refuses on the
-#     live band, so this file cannot be turned on in production by accident.
-#   * a `fakeairwallex` service (ee/devtools/fakeairwallex) does the same for
-#     the SECOND payment provider: billing gets a
-#     demo-environment credential pointed at it through
-#     TOKEVO_BILLING_AIRWALLEX_BASE_URL (refused on the live band too), so the
-#     provider matrix — Stripe AND Airwallex purchases, cards, disputes,
-#     refunds — runs on one stack. The DEFAULT provider stays `stripe`; a
-#     purchase cannot name its provider (MP-5), so the Airwallex half runs
-#     after `make billing-dev-default PROVIDER=airwallex` recreates billing
-#     with the other default (and `PROVIDER=stripe` puts it back).
-#   * core runs at TOKEVO_BILLING_MODE=AUTHORITY so an ENFORCED wallet is
-#     actually charged and an empty one actually answers 402. AUTHORITY means
-#     billing is CONSULTED for every org: an org whose wallet does not exist yet
-#     gets 503 billing_unavailable on PAID models until someone reads its
-#     balance once (GET /v1/billing/credits provisions lazily) or its org.created
-#     lifecycle fact arrives. Set TOKEVO_BILLING_MODE_DEV=SHADOW to observe
-#     without charging, or DISABLED to switch the consultation off.
-#     AUTHORITY deactivates, at boot, any active provider-model row with no
-#     catalog pricing (core would otherwise invent a cost); the model then
-#     answers 404 like an unknown one, for every org. SHADOW only logs such
-#     rows and keeps serving them. 422 not_safely_billable is for a model that
-#     loses its price after boot, and only for an ENFORCED org. Core still
-#     REFUSES TO BOOT when no servable row is priced at all ("none of the ...
-#     has catalog pricing"): `make billing-dev-seed-provider` prices every
-#     usagestub model.
-#   * the personal-org provisioning driver is switched on in auth and core, so a
-#     zero-org user gets a personal organization (billing plan A2b/Q5).
+# Core runs at billing mode AUTHORITY: an organization with no wallet gets 503 on paid
+# models until its balance is read once. TOKEVO_BILLING_MODE_DEV=SHADOW observes without
+# charging; DISABLED turns billing off. See ee/docs/billing.md, "Development stack".
 #
-# Secrets come from tokevo-services/.env and are REQUIRED (`:?`), not
-# defaulted: `make -C tokevo-services setup` generates every one of them per
-# checkout. A committed value that authenticates is a credential whatever the
-# comment beside it says — the internal-token default was removed from
-# services-billing.yml for exactly that reason, and this file does not
-# reintroduce one.
-#
-# Ports published here (billing 8093/9094, fakestripe 12111) exist for the
-# payment-flow walk and the e2e suites; the base file keeps billing
-# cluster-private on purpose.
+# Never deploy this file. Its secrets come from tokevo-services/.env and are required, not
+# defaulted, and every port it publishes is loopback only: the stand-ins' control routes
+# have no authentication and can credit a wallet.
+volumes:
+  capture-minio-data:
 
 services:
   fakestripe:
     build:
       context: ../../../
-      dockerfile: ee/infra/docker/devtools-fakestripe.Dockerfile
+      dockerfile: ee/infra/docker/stand-in.Dockerfile
+      args:
+        SOURCE: ee/devtools/fakestripe
+        PACKAGE: .
     restart: unless-stopped
     command:
       - -addr
@@ -83,7 +51,10 @@ services:
   fakeairwallex:
     build:
       context: ../../../
-      dockerfile: ee/infra/docker/devtools-fakeairwallex.Dockerfile
+      dockerfile: ee/infra/docker/stand-in.Dockerfile
+      args:
+        SOURCE: ee/devtools/fakeairwallex
+        PACKAGE: .
     restart: unless-stopped
     command:
       - -addr
@@ -109,30 +80,66 @@ services:
       retries: 20
     profiles: ["api", "full"]
 
-  # A deterministic OpenAI-shaped upstream (tests/cmd/usagestub) so PAID
-  # inference can run through the credit gate with no real provider key:
-  # "usagestub-mini" answers with fixed usage, "usagestub-error" always 500s.
-  # Register it as a provider and price its model with
-  # `make billing-dev-seed-provider`; the 402 → top-up → 200 e2e depends on it.
-  usagestub:
+  byokstub:
     build:
       context: ../../../
-      dockerfile: infra/docker/usagestub.Dockerfile
+      dockerfile: ee/infra/docker/stand-in.Dockerfile
+      args:
+        SOURCE: tokevo-services/tests
+        PACKAGE: ./cmd/byokstub
     restart: unless-stopped
-    command: ["-addr", ":9876"]
+    command: ["-addr", ":9877"]
+    ports:
+      - "127.0.0.1:${BYOKSTUB_PORT:-9877}:9877"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9877/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    profiles: ["api", "full"]
+
+  # "usagestub-mini" answers with fixed usage, "usagestub-error" always answers 500.
+  # `make billing-dev-seed-provider` registers and prices both.
+  usagestub:
     ports:
       - "127.0.0.1:${USAGESTUB_PORT:-9876}:9876"
+    profiles: ["api", "full"]
+
+  mailpit:
+    image: axllent/mailpit:v1.32.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
+    profiles: ["api", "full"]
+
+  capture-minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: tokevo
+      MINIO_ROOT_PASSWORD: tokevo-capture-dev
+    ports:
+      - "127.0.0.1:19000:9000"
+      - "127.0.0.1:19001:9001"
+    volumes:
+      - capture-minio-data:/data
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:9876/v1/models"]
+      test: ["CMD", "mc", "ready", "local"]
       interval: 5s
       timeout: 3s
       retries: 20
-    profiles: ["api", "full"]
+    profiles: ["capture"]
 
-  # The web app, built for THIS stack: API at the local gateway, the stub
-  # Stripe Elements adapter (talks to fakestripe instead of js.stripe.com),
-  # and fakestripe's loopback origin allow-listed for checkout redirects.
-  # Dev/CI only — a production image never sets TOKEVO_STRIPE_ADAPTER.
+  capture-minio-init:
+    image: minio/mc:RELEASE.2025-04-16T18-13-26Z
+    depends_on:
+      capture-minio:
+        condition: service_healthy
+    entrypoint: >
+      sh -c "mc alias set local http://capture-minio:9000 tokevo tokevo-capture-dev &&
+             mc mb -p local/tokevo-capture && mc mb -p local/org-capture && echo buckets-ready"
+    profiles: ["capture"]
+
   web:
     build:
       args:
@@ -150,12 +157,15 @@ services:
         TOKEVO_FAKEAIRWALLEX_URL: ${FAKEAIRWALLEX_PUBLIC_URL:-http://localhost:12112}
         TOKEVO_CHECKOUT_ORIGINS: ${TOKEVO_CHECKOUT_ORIGINS:-stripe=http://localhost:12111,airwallex=http://localhost:12112}
 
+  tokevo-gateway:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
   tokevo-billing:
     ports:
       - "127.0.0.1:${TOKEVO_BILLING_HTTP_PORT:-${BILLING_HTTP_PORT:-8093}}:${TOKEVO_BILLING_HTTP_PORT:-${BILLING_HTTP_PORT:-8093}}"
       - "127.0.0.1:${TOKEVO_BILLING_METRICS_PORT:-${BILLING_METRICS_PORT:-9094}}:${TOKEVO_BILLING_METRICS_PORT:-${BILLING_METRICS_PORT:-9094}}"
     environment:
-      TOKEVO_ENVIRONMENT: ${TOKEVO_ENVIRONMENT:-dev}
       TOKEVO_BILLING_STRIPE_SECRET_KEY: ${TOKEVO_BILLING_STRIPE_SECRET_KEY:-sk_test_fakestripe_dev_only_key_0000000000000000}
       TOKEVO_BILLING_DEPLOYMENT_BAND: test
       TOKEVO_BILLING_STRIPE_BASE_URL: ${TOKEVO_BILLING_STRIPE_BASE_URL:-http://fakestripe:12111}
@@ -175,19 +185,36 @@ services:
         condition: service_healthy
       fakeairwallex:
         condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
   tokevo-core:
     environment:
-      TOKEVO_ENVIRONMENT: ${TOKEVO_ENVIRONMENT:-dev}
       TOKEVO_CORE_BILLING_MODE: ${TOKEVO_CORE_BILLING_MODE:-${TOKEVO_BILLING_MODE_DEV:-AUTHORITY}}
       TOKEVO_CORE_BILLING_URL: ${TOKEVO_CORE_BILLING_URL:-${TOKEVO_BILLING_URL:-http://tokevo-billing:8093}}
       TOKEVO_CORE_BILLING_SERVICE_TOKEN: ${TOKEVO_CORE_BILLING_SERVICE_TOKEN:-${TOKEVO_BILLING_INTERNAL_TOKENS:?run `make -C tokevo-services setup` to generate the billing internal token}}
       TOKEVO_CORE_ORG_PROVISIONING_ENABLED: "true"
+      TOKEVO_CORE_BYOK_ALLOW_ENDPOINT_OVERRIDE: "true"
+      TOKEVO_CORE_BYOK_ENDPOINT_OVERRIDES: ${TOKEVO_BYOK_ENDPOINT_OVERRIDES-anthropic=http://byokstub:9877/v1,openai=http://byokstub:9877/v1}
+      TOKEVO_CORE_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY: ${TOKEVO_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY:?run `make -C tokevo-services setup` to generate the provider-key encryption key}
+      TOKEVO_CORE_PREVIEW_AUTH_MODE: ${PREVIEW_AUTH_MODE:-local}
     depends_on:
+      byokstub:
+        condition: service_healthy
       tokevo-billing:
         condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
   tokevo-auth:
     environment:
-      TOKEVO_ENVIRONMENT: ${TOKEVO_ENVIRONMENT:-dev}
       TOKEVO_AUTH_ORG_PROVISIONING_ENABLED: "true"
+      TOKEVO_AUTH_PREVIEW_AUTH_MODE: ${PREVIEW_AUTH_MODE:-local}
+      TOKEVO_AUTH_SYSTEM_ADMIN_EMAIL: "${SYSTEM_ADMIN_EMAIL:-},${PREVIEW_AUTH_EMAIL:-preview@tokevo.local}"
+      TOKEVO_AUTH_INVITATION_SMTP_HOST: mailpit
+      TOKEVO_AUTH_INVITATION_SMTP_PORT: "1025"
+      TOKEVO_AUTH_INVITATION_SMTP_FROM: "Tokevo <noreply@tokevo.local>"
+      TOKEVO_AUTH_INVITATION_SMTP_REQUIRE_TLS: "false"
+      TOKEVO_AUTH_INVITATION_APP_URL: http://localhost:${WEB_PORT:-3001}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

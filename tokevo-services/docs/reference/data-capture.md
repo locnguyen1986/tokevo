@@ -331,7 +331,7 @@ destination), `CAPTURE_RETENTION_INTERVAL`, `CAPTURE_PLATFORM_QUOTA_BYTES`,
 development only, see [Organization buckets](#organization-buckets)). See
 [generated-environment.md](generated-environment.md).
 
-Locally, `ee/infra/docker/compose.capture.yml` (`--profile capture`) runs
+Locally, `ee/infra/docker/compose.dev.yml` (`--profile capture`) runs
 MinIO with a platform bucket and an organization bucket; set
 `CAPTURE_DESTINATION_ALLOW_PRIVATE_ENDPOINTS=true` to point an organization
 destination at `http://capture-minio:9000`.

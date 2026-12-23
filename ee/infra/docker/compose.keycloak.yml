@@ -4,7 +4,7 @@
 # account is needed to run it.
 #
 #   docker compose -f compose.yml -f compose.keycloak.yml --profile api --profile web up -d
-#   (add it AFTER compose.preview.yml when both are listed: this file turns
+#   (add it AFTER compose.dev.yml when both are listed: this file turns
 #   preview mode back off)
 #
 # What it starts and changes:

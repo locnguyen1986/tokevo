@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7-labs
 # The platform-administrator console (its own origin).
-# Build context is the monorepo root (see ee/infra/docker/apps-admin.yml).
+# Build context is the monorepo root (see ee/infra/docker/compose.yml).
 #
 # Deliberately a separate image from the customer app: the two have different
 # audiences and different blast radii, and this one ships neither the chat

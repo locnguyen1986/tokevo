@@ -11,7 +11,7 @@
 // binary closes that gap by answering the Airwallex calls airwallexgw makes.
 //
 // IT IS NOT AN AIRWALLEX SIMULATOR. It implements the fields this codebase
-// reads and nothing else, and it is wired only into compose.billing-dev.yml.
+// reads and nothing else, and it is wired only into compose.dev.yml.
 // Point a TEST-BAND billing service at it with TOKEVO_BILLING_AIRWALLEX_BASE_URL
 // (env demo); airwallexgw refuses that variable on the live band, so it cannot
 // be turned on in production by configuration.

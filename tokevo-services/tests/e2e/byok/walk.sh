@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bring your own key, end to end against a running stack with
-# compose.byok-dev.yml (byokstub fakes Anthropic and OpenAI):
+# compose.dev.yml (byokstub fakes Anthropic and OpenAI):
 #
 #   add a key → it serves → metered at the internal price, charged nothing →
 #   the key is revoked upstream → auto-disabled → fallback to Tokevo →

@@ -28,6 +28,6 @@ Per-service examples also live beside each service: `services/<service>/.env.exa
 ## Rules
 
 - Never commit `.env` or any real secret. Add new variables to the dev example with a documented way to obtain them.
-- Add a new core setting through the service config reader, then regenerate the catalog: `python3 scripts/configuration/catalog.py` from the repository root (CI checks for drift, and boot refuses unknown `TOKEVO_CORE_*` names). Add a pass-through in `ee/infra/docker/services-core.yml` and update [docs/reference/env.md](../docs/reference/env.md).
+- Add a new core setting through the service config reader, then regenerate the catalog: `python3 scripts/configuration/catalog.py` from the repository root (CI checks for drift, and boot refuses unknown `TOKEVO_CORE_*` names). Add a pass-through in `ee/infra/docker/compose.yml` and update [docs/reference/env.md](../docs/reference/env.md).
 - Shell environment variables override `.env`; clear stale `POSTGRES_*` / `DB_*` variables when a service cannot connect.
 - Keep `MODEL_PROVIDER_SECRET` and `AUTHZ_DELEGATION_PRIVATE_KEY` stable across restarts. Replacing the first without the previous key makes stored provider credentials unreadable; replacing the second invalidates tokens the gateway has signed. See [docs/deployment.md](../docs/deployment.md).

@@ -23,44 +23,36 @@ Each binary reads its port from `TOKEVO_<SERVICE>_HTTP_PORT` and
 
 ## Compose layout
 
-`ee/infra/docker/compose.yml` is an `include:` list and
-nothing else.
+`ee/infra/docker/compose.yml` holds every service. A service starts when one of its profiles is
+active (`infra`, `api`, `demo`, `web`, `admin`, `docs`, `monitoring`, `full`).
 
-| Fragment | Services |
+| Services | Profiles |
 |---|---|
-| `infrastructure.yml` | `api-db` (PostgreSQL), `redis` |
-| `services-core.yml` | `tokevo-core` |
-| `services-auth.yml` | `tokevo-auth` |
-| `services-billing.yml` | `tokevo-billing` |
-| `services-gateway.yml` | `tokevo-gateway` |
-| `demo-upstream.yml` | `usagestub`, the synthetic provider |
-| `apps-web.yml` | `web` |
-| `apps-admin.yml` | `admin` |
-| `apps-docs.yml` | `docs` |
-| `observability.yml` | `prometheus`, `pyroscope`, `jaeger`, `otel-collector`, `grafana` |
+| `api-db` (PostgreSQL), `redis` | `infra`, `api`, `full` |
+| `tokevo-gateway`, `tokevo-core`, `tokevo-auth`, `tokevo-billing` | `api`, `full` |
+| `usagestub`, the synthetic provider | `demo` |
+| `web` / `admin` / `docs` | `web` / `admin` / `docs`, `web`; all in `full` |
+| `prometheus`, `pyroscope`, `jaeger`, `otel-collector`, `grafana` | `monitoring`, `full` |
 
 Project name comes from the Makefile (`COMPOSE_PROJECT_NAME ?= tokevo`, passed
 as `-p tokevo`); Docker's directory-name fallback happens to be `tokevo` too.
 `container_name:` is never set, so containers are named `tokevo-<service>-1`.
 
-Networking: `infrastructure.yml` names the `default` network
-`${TOKEVO_NETWORK_NAME:-tokevo_default}`. Set the variable to run a second stack. There is no other network; every service joins `default`.
+Networking: the `default` network is named
+`${TOKEVO_NETWORK_NAME:-tokevo_default}`. There is no other network; every service joins `default`.
 
-Named volumes (two): `api-db-data`, `redis-data`.
+Named volumes: `api-db-data`, `redis-data`, `usage-journal`.
 
 ### Overlay files
 
 | File | Applied by | Effect |
 |---|---|---|
-| `compose.dev-full.yml` | `make dev-full` | Sets `TOKEVO_ENVIRONMENT=dev` on gateway/core/auth, `debug` / `console` logging on core, maps `host.docker.internal` to the host in the four API containers, and re-declares the `web` build arg |
-| `compose.preview.yml` | `make start-preview` | Forces `PREVIEW_AUTH_MODE=local` and appends `preview@tokevo.local` to `SYSTEM_ADMIN_EMAIL` on core and auth |
-| `compose.isolated.local.yml` | manual (`-f`) | Runs a **second, isolated stack** (project `tokevo-an`). Renames the default network and remaps the db/redis host ports (still loopback-only). Needed because a second project joining `tokevo_default` hijacks the `api-db` alias — Docker DNS round-robins between the two Postgres containers |
-| `compose.billing-dev.yml` | `make up-billing-dev` | Fake Stripe and Airwallex, billing on a test band, core in `AUTHORITY` mode |
-| `compose.byok-dev.yml` | `make up-byok-dev` | `byokstub` as a fake Anthropic and OpenAI for organization keys |
-| `compose.capture.yml` | manual (`-f`, `--profile capture`) | MinIO buckets for [data capture](data-capture.md) |
+| `compose.dev.yml` | `make up-billing-dev` | Local stand-ins, so nothing leaves the machine: fake Stripe and Airwallex with billing on a test band, `byokstub` as Anthropic and OpenAI for organization keys, Mailpit for mail, and MinIO buckets for [data capture](data-capture.md) with `--profile capture`. Core runs in `AUTHORITY` mode, sign-in is the local preview login, and the API containers reach the host as `host.docker.internal` |
 | `compose.keycloak.yml` | manual (`-f`) | A local Keycloak realm and a stand-in corporate identity provider |
-| `compose.mcp.local.json` | manual (`-f`) | Local settings for the [Insights MCP](insights-mcp.md) |
-| `compose.customer-ux.yml`, `compose.ci-images.yml` | QA and CI | Browser QA; prebuilt images |
+
+To run a second stack beside the first, give it a project name (`COMPOSE_PROJECT_NAME`) and its own
+`TOKEVO_NETWORK_NAME`, `POSTGRES_HOST_PORT`, `REDIS_PORT` and `GATEWAY_HTTP_PORT`. Two projects on one
+network both answer to `api-db`, and Docker sends each connection to either database.
 
 ## Service ports
 
@@ -179,7 +171,7 @@ The gateway has no database.
 Volume: `api-db-data:/var/lib/postgresql` (the parent directory, not
 `/var/lib/postgresql/data`). There are no init scripts.
 
-`infrastructure.yml` resolves `POSTGRES_USER`, `POSTGRES_DB` and `POSTGRES_PASSWORD` from the
+`compose.yml` resolves `POSTGRES_USER`, `POSTGRES_DB` and `POSTGRES_PASSWORD` from the
 same inputs as the service DSNs. A shell variable overrides `.env`, so clear stale ones before
 the first start: the volume keeps the superuser it was created with.
 
@@ -236,7 +228,7 @@ default), `Pyroscope` (`grafana-pyroscope-datasource`,
 `http://pyroscope:4040`), `Jaeger` (`http://jaeger:16686`).
 
 Three dashboards are provisioned from `provisioning/dashboards/` (mounted by
-`observability.yml`, folder `Tokevo`): `tokevo-usage-analytics.json` (the
+`compose.yml`, folder `Tokevo`): `tokevo-usage-analytics.json` (the
 usage writer's series), `tokevo-inference-path.json` (stream ends, rejects
 by stage, cooldown parks, upstream connection reuse, gateway stream aborts and
 per-upstream latency) and `tokevo-mcp.json` (MCP access). The inference dashboard takes its
@@ -275,7 +267,7 @@ The repo-root `Makefile` delegates the common ones as `make ee-<target>` (`make 
 | `db-console` / `db-backup` / `db-restore FILE=…` | psql / pg_dump helpers |
 | `wait-migrations` | `tokevo-services/scripts/wait-for-migrations.sh` |
 | `dev-service-token` | `tokevo-services/scripts/seed-dev-service-token.sh` |
-| `start-preview` / `verify-preview` | Bring up with `compose.preview.yml`, then assert `/v1/auth-config` reports `preview_local`, `POST /auth/preview-login` mints a token, and CORS echoes credentials |
+| `up-billing-dev` / `down-billing-dev` | The stack with `compose.dev.yml`; the other `billing-dev-*` targets act on it |
 | `health-check` / `wait-api` | Containers and gateway answer / wait for the gateway |
 
 To re-run core's migrations, restart it: `make ee-restart S=tokevo-core`.

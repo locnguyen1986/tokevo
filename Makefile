@@ -47,7 +47,7 @@ logs: ## Follow Tokevo Lite logs
 # ── Tokevo full version ─────────────────────────────────────────────────────
 # ee-<target> runs <target> in ee/infra/docker; the common ones are listed here.
 EE_ALIASES := ee-start ee-onboard ee-doctor ee-down ee-down-clean ee-stop ee-reload ee-restart \
-	ee-logs ee-dev-service-token ee-up-dev ee-start-preview ee-build-all
+	ee-logs ee-dev-service-token ee-up-dev ee-build-all
 
 .PHONY: $(EE_ALIASES) ee-setup ee-up ee-health ee-monitoring
 

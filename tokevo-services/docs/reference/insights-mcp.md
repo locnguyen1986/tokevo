@@ -48,25 +48,21 @@ all five settings for dev, staging and production, with matching gateway/app
 origins. They cannot enable an organization's MCP access. Deployment environment overrides
 still take precedence.
 
-### Local JSON configuration
+### Local settings
 
-[`compose.mcp.local.json`](../../../ee/infra/docker/compose.mcp.local.json)
-is a Docker Compose override containing all five non-secret MCP settings. It
-configures auth, gateway and core with `http://localhost:8080` as the gateway origin
-and `http://localhost:3001` as the customer app origin. From the repository root,
-after the normal local setup, use:
+Add these to `tokevo-services/.env`, then run `make ee-reload`. Change the ports if yours differ;
+auth's and the gateway's public URLs must match.
 
 ```sh
-docker compose --env-file tokevo-services/.env -f ee/infra/docker/compose.yml -f ee/infra/docker/compose.mcp.local.json --profile full up -d --build
+TOKEVO_GATEWAY_MCP_PUBLIC_URL=http://localhost:8080
+TOKEVO_AUTH_MCP_PUBLIC_URL=http://localhost:8080
+TOKEVO_AUTH_MCP_APP_URL=http://localhost:3001
+TOKEVO_AUTH_MCP_CLIENTS=[]
+TOKEVO_CORE_MCP_ALLOWED_ORIGINS=http://localhost:3001
 ```
 
-Edit the JSON if your local ports differ; auth and gateway public URLs must match.
-This override takes precedence over the base Compose MCP environment entries.
-Database credentials, signing keys and other existing local settings remain in
-the ignored `.env`; the JSON contains no secrets. A verified account and live
-organization membership are required before authorizing a connection. Enable
-MCP in the organization's settings after starting the stack; JSON does not opt
-organizations in.
+A verified account and a live organization membership are required before authorizing a connection.
+Turn MCP on in the organization's settings after starting the stack; these settings do not do that.
 
 The built-in public client `tokevo-cli` permits only
 `http://127.0.0.1:<valid-port>/callback`. An operator may configure other

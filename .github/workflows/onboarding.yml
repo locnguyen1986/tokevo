@@ -6,7 +6,6 @@ on:
       - 'compose.yml'
       - 'Makefile'
       - 'ee/infra/docker/Makefile'
-      - 'ee/infra/docker/demo-upstream.yml'
       - 'ee/infra/docker/compose.yml'
       - '.github/workflows/onboarding.yml'
   push:

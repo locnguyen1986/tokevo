@@ -17,7 +17,7 @@ With the local stack:
 ```bash
 cd ee/infra/docker
 docker compose --env-file ../../../tokevo-services/.env -p tokevo \
-  -f compose.yml -f compose.preview.yml --profile admin up -d admin
+  -f compose.yml --profile admin up -d admin
 ```
 
 The `admin` service listens on `ADMIN_PORT` (default 3003).

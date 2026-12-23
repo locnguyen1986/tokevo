@@ -36,7 +36,7 @@ with the web image built against the local gateway:
 
 ```sh
 cd ee/infra/docker
-C="docker compose --env-file ../../../tokevo-services/.env -p tokevo -f compose.yml -f compose.preview.yml"
+C="docker compose --env-file ../../../tokevo-services/.env -p tokevo -f compose.yml"
 API_PUBLIC_URL=http://localhost:8080/ $C --profile web build web
 $C --profile api --profile web up -d
 ```
