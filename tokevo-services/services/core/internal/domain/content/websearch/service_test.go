@@ -30,11 +30,11 @@ func (f fakeSource) DecryptProviderAPIKey(context.Context, *domainmodel.Provider
 
 type nopClient struct{}
 
-func (nopClient) Search(context.Context, Endpoint, SearchRequest) (*SearchResponse, error) {
-	return &SearchResponse{}, nil
+func (nopClient) Search(context.Context, Endpoint, SearchQuery) (*SearchResults, error) {
+	return &SearchResults{}, nil
 }
-func (nopClient) Fetch(context.Context, Endpoint, FetchRequest) (*FetchResponse, error) {
-	return &FetchResponse{}, nil
+func (nopClient) Fetch(context.Context, Endpoint, FetchQuery) (*FetchedPage, error) {
+	return &FetchedPage{}, nil
 }
 
 type allClients struct{}

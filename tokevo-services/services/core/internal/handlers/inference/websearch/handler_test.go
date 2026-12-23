@@ -21,21 +21,21 @@ import (
 
 // fakeClient answers every call with what the test set.
 type fakeClient struct {
-	search    *domain.SearchResponse
-	fetch     *domain.FetchResponse
+	search    *domain.SearchResults
+	fetch     *domain.FetchedPage
 	err       error
-	lastQuery domain.SearchRequest
-	lastFetch domain.FetchRequest
+	lastQuery domain.SearchQuery
+	lastFetch domain.FetchQuery
 	calls     int
 }
 
-func (f *fakeClient) Search(_ context.Context, _ domain.Endpoint, req domain.SearchRequest) (*domain.SearchResponse, error) {
+func (f *fakeClient) Search(_ context.Context, _ domain.Endpoint, req domain.SearchQuery) (*domain.SearchResults, error) {
 	f.calls++
 	f.lastQuery = req
 	return f.search, f.err
 }
 
-func (f *fakeClient) Fetch(_ context.Context, _ domain.Endpoint, req domain.FetchRequest) (*domain.FetchResponse, error) {
+func (f *fakeClient) Fetch(_ context.Context, _ domain.Endpoint, req domain.FetchQuery) (*domain.FetchedPage, error) {
 	f.calls++
 	f.lastFetch = req
 	return f.fetch, f.err
@@ -126,7 +126,7 @@ func code(out map[string]any) string {
 
 func TestSearch_Success(t *testing.T) {
 	h := newHarness(t, domainmodel.ProviderDeepSeekSearch, nil)
-	h.client.search = &domain.SearchResponse{Results: []domain.Result{
+	h.client.search = &domain.SearchResults{Results: []domain.Result{
 		{Title: "a", URL: "https://a.example"}, {Title: "b", URL: "https://b.example"}, {Title: "c", URL: "https://c.example"},
 	}}
 	w, out := h.post("/v1/web_search", `{"query":"  llm router ","max_results":2,"include_domains":["GitHub.com"],
@@ -161,7 +161,7 @@ func TestSearch_Success(t *testing.T) {
 
 func TestSearch_DefaultResultCountIsCappedByProvider(t *testing.T) {
 	h := newHarness(t, domainmodel.ProviderDeepSeekSearch, nil)
-	h.client.search = &domain.SearchResponse{Results: []domain.Result{{URL: "https://a.example"}}}
+	h.client.search = &domain.SearchResults{Results: []domain.Result{{URL: "https://a.example"}}}
 	if w, _ := h.post("/v1/web_search", `{"query":"x"}`); w.Code != http.StatusOK {
 		t.Fatalf("status %d", w.Code)
 	}
@@ -172,7 +172,7 @@ func TestSearch_DefaultResultCountIsCappedByProvider(t *testing.T) {
 
 func TestSearch_NoResultsIsNotCharged(t *testing.T) {
 	h := newHarness(t, domainmodel.ProviderDeepSeekSearch, nil)
-	h.client.search = &domain.SearchResponse{}
+	h.client.search = &domain.SearchResults{}
 	w, out := h.post("/v1/web_search", `{"query":"nothing matches this"}`)
 	if w.Code != http.StatusOK || len(out["results"].([]any)) != 0 {
 		t.Fatalf("an empty answer is a 200 with no results: %d %v", w.Code, out)
@@ -250,7 +250,7 @@ func TestSearch_SelectionErrors(t *testing.T) {
 
 func TestFetch_Success(t *testing.T) {
 	h := newHarness(t, domainmodel.ProviderDeepSeekSearch, nil)
-	h.client.fetch = &domain.FetchResponse{URL: "https://example.com/a", Title: "A", Content: "# A", Truncated: true}
+	h.client.fetch = &domain.FetchedPage{URL: "https://example.com/a", Title: "A", Content: "# A", Truncated: true}
 	w, out := h.post("/v1/web_fetch", `{"url":"https://example.com/a","max_characters":1500}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", w.Code, w.Body)
@@ -268,7 +268,7 @@ func TestFetch_Success(t *testing.T) {
 
 func TestFetch_DefaultSizeIsProviderMaximum(t *testing.T) {
 	h := newHarness(t, domainmodel.ProviderDeepSeekSearch, nil)
-	h.client.fetch = &domain.FetchResponse{URL: "https://example.com", Content: "x"}
+	h.client.fetch = &domain.FetchedPage{URL: "https://example.com", Content: "x"}
 	h.post("/v1/web_fetch", `{"url":"https://example.com"}`)
 	if h.client.lastFetch.MaxCharacters != 2000 {
 		t.Fatalf("got %d", h.client.lastFetch.MaxCharacters)

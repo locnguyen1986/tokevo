@@ -187,7 +187,7 @@ func (h *Handler) Search(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, fmt.Sprintf("query must be at most %d characters", domain.MaxQueryChars), "invalid_request")
 		return
 	}
-	req := domain.SearchRequest{Query: query, IncludeContent: body.IncludeContent, ProviderOptions: body.ProviderOptions}
+	req := domain.SearchQuery{Query: query, IncludeContent: body.IncludeContent, ProviderOptions: body.ProviderOptions}
 	var problem string
 	if req.IncludeDomains, problem = domains("include_domains", body.IncludeDomains); problem != "" {
 		writeError(c, http.StatusBadRequest, problem, "invalid_request")
@@ -240,7 +240,7 @@ func (h *Handler) Search(c *gin.Context) {
 	if !call.admit() {
 		return
 	}
-	var answer *domain.SearchResponse
+	var answer *domain.SearchResults
 	err := call.dispatch(func(ctx context.Context) error {
 		var err error
 		answer, err = sel.Client.Search(ctx, sel.Endpoint, req)
@@ -309,7 +309,7 @@ func (h *Handler) Fetch(c *gin.Context) {
 	if !ok {
 		return
 	}
-	req := domain.FetchRequest{URL: target.String(), MaxCharacters: sel.Settings.MaxFetchChars}
+	req := domain.FetchQuery{URL: target.String(), MaxCharacters: sel.Settings.MaxFetchChars}
 	if body.MaxCharacters != nil {
 		if *body.MaxCharacters > sel.Settings.MaxFetchChars {
 			writeError(c, http.StatusUnprocessableEntity, fmt.Sprintf(
@@ -332,7 +332,7 @@ func (h *Handler) Fetch(c *gin.Context) {
 	if !call.admit() {
 		return
 	}
-	var page *domain.FetchResponse
+	var page *domain.FetchedPage
 	err = call.dispatch(func(ctx context.Context) error {
 		var err error
 		page, err = sel.Client.Fetch(ctx, sel.Endpoint, req)

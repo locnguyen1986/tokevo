@@ -18,8 +18,8 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// SearchRequest is a search after validation, in the provider-neutral shape.
-type SearchRequest struct {
+// SearchQuery is a search after validation, in the provider-neutral shape.
+type SearchQuery struct {
 	Query           string
 	MaxResults      int
 	IncludeDomains  []string
@@ -46,19 +46,19 @@ type Result struct {
 	SiteName    string     `json:"site_name,omitempty"`
 }
 
-// SearchResponse is what an adapter found.
-type SearchResponse struct {
+// SearchResults is what an adapter found.
+type SearchResults struct {
 	Results []Result
 }
 
-// FetchRequest is a fetch after validation.
-type FetchRequest struct {
+// FetchQuery is a fetch after validation.
+type FetchQuery struct {
 	URL           string
 	MaxCharacters int
 }
 
-// FetchResponse is one fetched page, as Markdown or plain text.
-type FetchResponse struct {
+// FetchedPage is one fetched page, as Markdown or plain text.
+type FetchedPage struct {
 	URL       string
 	Title     string
 	Content   string
@@ -74,8 +74,8 @@ type Endpoint struct {
 
 // Client is one provider kind's adapter.
 type Client interface {
-	Search(ctx context.Context, ep Endpoint, req SearchRequest) (*SearchResponse, error)
-	Fetch(ctx context.Context, ep Endpoint, req FetchRequest) (*FetchResponse, error)
+	Search(ctx context.Context, ep Endpoint, req SearchQuery) (*SearchResults, error)
+	Fetch(ctx context.Context, ep Endpoint, req FetchQuery) (*FetchedPage, error)
 }
 
 // Clients finds the adapter of a provider kind.
