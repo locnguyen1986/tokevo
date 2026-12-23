@@ -65,7 +65,11 @@ The response always contains an array in `data`. A correlation value can match m
 
 ## Tag requests
 
-Send `X-Tokevo-Tag` on inference requests to label them, for example by experiment or batch: `X-Tokevo-Tag: exp-42, task:pick-and-place`. Repeat the header or separate tags with commas. Tags are lower-cased, must match `^[a-z0-9][a-z0-9._:/@-]{0,63}$`, and at most 16 are kept per request; a malformed tag is dropped without failing the request. Tags are not sent to the provider. In Analytics, group by **Tag**: a request with two tags counts under both, so tag rows do not add up to the total. To narrow analytics to one tag, pass `tag=exp-42` (or `tag=none` for untagged requests) on the me, team, organization or platform analytics endpoints; it covers windows of up to 92 days, and a longer window returns 400. The value, sessions and Insights digest endpoints reject `tag` with 400, and tool insights mark client activity unavailable under it. Only the tags sent with the request count: data capture default tags are not on usage records. Tags never affect routing, pricing or access. The one exception is limits on an [agent's own budgets](/getting-started/budgets-and-limits#budgets-for-an-agents-own-users): on that agent's keys a budget may require a tag or give each tag value its own allowance, and such a budget refuses a request without exactly one well-formed tag for its key with 400 `budget_tag_required`. The [Request tags](/getting-started/tags) guide covers analytics, data capture and agent budgets in one place.
+Send `X-Tokevo-Tag` on inference requests to label them, for example `X-Tokevo-Tag: exp-42, task:pick-and-place`. [Request tags](/getting-started/tags) has the format rules. Tags are not sent to the provider and never affect routing, pricing or access.
+
+On the me, team, organization and platform analytics endpoints, pass `tag=exp-42` (or `tag=none` for untagged requests) to narrow to one tag, or `by=tag` to group. A request with two tags counts under both, so tag rows do not add up to the total. The filter covers windows of up to 92 days; a longer window returns 400. The value, sessions and Insights digest endpoints reject `tag` with 400, and tool insights mark client activity unavailable under it.
+
+The one place tags affect whether a request runs is an [agent's own budgets](/getting-started/tags#tags-in-agent-budgets), which can refuse a request with 400 `budget_tag_required`.
 
 ## Limits and failures
 

@@ -1,6 +1,6 @@
 # Middleware
 
-The HTTP middleware in the four Tokevo services. Two chains matter: the **gateway** chain (thin, and the only place a raw caller credential is ever seen) and the **core** chain (everything else).
+The HTTP middleware of the gateway and core.
 
 | Where | Path |
 |---|---|
@@ -10,23 +10,30 @@ The HTTP middleware in the four Tokevo services. Two chains matter: the **gatewa
 
 ---
 
-## Gateway Chain
+## Gateway chain
 
-The gateway does not use gin middleware for most of its work; the logic lives in `coreProxy.handler`. In order:
+`NewRouter` in `server.go` mounts these for every request, in order: MCP monitoring, no-cache headers on credential routes, CORS, client-IP resolution, IP access control, security headers, stripping of spoofable headers, request metrics, concurrency limits, the edge rate limit, and the body cap. Limits and defaults are in [gateway-runtime.md](./gateway-runtime.md).
 
-1. **`corsMiddleware(allowedOrigins)`** — mounted with `router.Use`. Echoes an allowlisted `Origin` plus `Access-Control-Allow-Credentials: true` and `Vary: Origin`; any other origin gets the permissive non-credentialed `*`. A wildcard origin is incompatible with `fetch(credentials: "include")`, which is why the allowlist exists at all. `OPTIONS` short-circuits with 204. Configure with `CORS_ALLOWED_ORIGINS` (local-dev default: `http://localhost:3000`, `http://localhost:3001` and their `127.0.0.1` forms).
-2. **OTLP ingest bypass** — `POST` paths ending `/v1/logs`, `/v1/metrics` or `/v1/traces` under `/v1/metrics/` or `/v1/telemetry/users/` are forwarded verbatim. Core validates the runner's OTLP key; auth would 401 it, and the gateway must not mint over it.
-3. **Credential gate** — no `Authorization` and no `X-API-Key`, and the path is not `Public` in the route-policy table → 401.
-4. **Identity resolution** — `GET {AUTH}/api/auth/identity`, copying `Authorization`, `X-API-Key`, `Cookie` and `X-Request-ID` through with canonical header keys.
-5. **Authorization** — `matchRoutePolicy(method, path)` yields the required permission and scope kind; a non-empty permission means a call to auth's authorize endpoint. 403 → `permission denied`, 401 → `unauthorized`, anything else → 502 `authorization unavailable`.
-6. **Mint + strip** — an Ed25519 delegation JWT replaces `Authorization`; `X-API-Key` and `Cookie` are deleted.
-7. **`stripUpstreamCORSHeaders`** on the response — removes the six `Access-Control-*` headers the upstream set, so only the gateway's CORS contributes. Without it browsers see duplicate `Access-Control-Allow-Origin` and fail the request.
+CORS echoes an allowlisted `Origin` with `Access-Control-Allow-Credentials: true`. Other origins get a non-credentialed `*`, or nothing in strict mode. A wildcard cannot be used with `fetch(credentials: "include")`, which is why the allowlist exists. Set it with `CORS_ALLOWED_ORIGINS`.
 
-The reverse proxy runs with `FlushInterval = -1` (immediate flush, required for SSE) and a `ResponseHeaderTimeout` of 5 minutes by default (`GATEWAY_RESPONSE_HEADER_TIMEOUT`).
+`coreProxy.handler` then handles requests for core and billing:
+
+1. `OPTIONS` answers `204`.
+2. **Telemetry ingest bypass.** `POST` paths ending `/v1/logs`, `/v1/metrics` or `/v1/traces` under `/v1/metrics/` or `/v1/telemetry/users/` are rate limited and forwarded with the caller's own key, which core validates.
+3. **Realtime client secrets** are resolved for the Realtime routes ([voice](../reference/voice.md)).
+4. **Unmatched routes** follow `GATEWAY_POLICY_UNMATCHED`.
+5. **Credential gate.** No credential on a route that is not `Public` answers `401`.
+6. **Identity.** `GET {AUTH}/api/auth/identity`. Rejected is `401`, unavailable is `502`, and the two `org_provisioning_*` answers pass through.
+7. **Principal rate limits** and the per-key not-found budget.
+8. **Key class** ([url-pattern.md](./url-pattern.md#key-class-keyclass)).
+9. **Authorization** for the matched policy's permission and scope. A required scope that is missing answers `400`, a refusal `403`, an outage `502`.
+10. **Mint and strip.** The delegation token replaces `Authorization`; `X-API-Key`, `Cookie` and caller scope headers are removed.
+
+On the response, `stripUpstreamHeaders` removes the upstream's `Access-Control-*` headers, because browsers reject a duplicate `Access-Control-Allow-Origin`. The proxy flushes immediately, as SSE requires, and waits 5 minutes for response headers by default (`GATEWAY_RESPONSE_HEADER_TIMEOUT`).
 
 ---
 
-## Core Chain
+## Core chain
 
 Built in `services/core/internal/bootstrap/httpserver/http_server.go`. Two gin engines: `gw` (bound to the port) and `core` (reached only through `gw`'s `NoRoute` fallback).
 
@@ -37,13 +44,14 @@ Built in `services/core/internal/bootstrap/httpserver/http_server.go`. Two gin e
 
 **`gw` engine, in order:**
 
-3. `middleware.RequestID()`
-4. `middleware.LoggingMiddleware(logger)`
-5. `middleware.CORSMiddlewareWithConfig(cfg.CORSExtraOrigins)`
-6. `middleware.StripAuthzHeaders()`
-7. `AcceptGatewayJWT(...)` — prepended by the runtime at boot in core mode.
-8. On the `protected` group: `middleware.AuthMiddleware(...)` → `middleware.PopulateAuthorizedRequest()` → (when an invite checker is configured) `middleware.EnrichPrincipalEmail(lookup)` → `middleware.RequireInternalOrInvited(checker)`.
-9. Per-route: `RequireAdmin`, `Require*Permission`, `CaptureRawBody`, `RequireOrgFeature`, … as the route policy demands.
+3. `middleware.InferenceAdmissionClock()`, which starts the clock for the admission-stage metrics.
+4. `middleware.RequestID()`
+5. The Insights MCP HTTP observer, then `middleware.LoggingMiddleware(logger)`
+6. `middleware.CORSMiddlewareWithConfig(cfg.CORSExtraOrigins)`
+7. `middleware.StripAuthzHeaders()`
+8. `AcceptGatewayJWT(...)`, added by the runtime at boot.
+9. On the `protected` group: `middleware.AuthMiddleware(...)` → `middleware.PopulateAuthorizedRequest()` → (when an invite checker is configured) `middleware.EnrichPrincipalEmail(lookup)` → `middleware.RequireInternalOrInvited(checker)`.
+10. Per route: `RequireAdmin`, `Require*Permission`, `CaptureRawBody`, `RequireOrgFeature`, … as the route policy demands.
 
 **`core` engine:**
 
@@ -57,17 +65,17 @@ Built in `services/core/internal/bootstrap/httpserver/http_server.go`. Two gin e
 
 **File:** `services/core/internal/handlers/middleware/accept_gateway_jwt.go`
 
-Core's **only** inbound authentication. Verifies the gateway-minted Ed25519 delegation token: signature against the JWKS the gateway publishes, accepted audience (`TOKEVO_DELEGATION_AUDIENCE`, default `tokevo-core`), allowed purposes (`core-access`, `responses.tool-call`), and expiry. Verified claims are projected onto `contract.AuthorizedRequest`; the outcome is recorded on the span.
+Core's inbound authentication for everything except telemetry ingest. Verifies the gateway-minted Ed25519 delegation token: signature against the JWKS the gateway publishes, accepted audience (`TOKEVO_DELEGATION_AUDIENCE`, default `tokevo-core`), allowed purposes (`core-access`, `responses.tool-call`), and expiry. Verified claims are projected onto `contract.AuthorizedRequest`; the outcome is recorded on the span.
 
 Mounted by `runtime.Run` only when `TOKEVO_DELEGATION_JWKS_URL` is set. **If it is unset, the middleware is not mounted and core logs a warning** — never deploy in that state.
 
-Revocation is permissive today (`permissiveRevocation`); the 60-second token TTL is what bounds blast radius.
+Core does not check revocation; see [auth.md](./auth.md#verification).
 
 ### AuthMiddleware
 
 **File:** `middleware/auth.go`
 
-Resolves the principal. Priority order:
+Resolves the principal. When the gateway's `AuthorizedRequest` is on the context, that is the principal. Otherwise, in priority order:
 
 | Method | Header | Validation |
 |--------|--------|------------|
@@ -112,7 +120,7 @@ Context key: `rbac_snapshot` (`*rbac.Snapshot`).
 | Middleware | Purpose |
 |------------|---------|
 | `LoadAccessIntoContext()` | Builds the per-request snapshot from tokevo-auth, version-pinned by the delegation JWT's `rbac_version` |
-| `RequirePermission(perm)` | Gate on a permission in the caller's active organization |
+| `RequirePermission(perm)` | Gate on a permission in the caller's active organization, or at platform scope for `admin.*` and `platform.*`. A permission verified in the delegation token also satisfies it |
 | `RequireOrgPermission(perm, orgIDFn)` | Gate on an org-scoped permission for an explicitly resolved org |
 | `RequireScopePermission(kind, param, perm)` | Gate on an entity scope read from a path param |
 | `RequireOrgRole(role, orgIDFn)` | **Deprecated** — role-name gate; misses custom roles |
@@ -130,7 +138,8 @@ Team routes are gated through the ordinary org-scoped middleware above; there is
 
 1. the `admin` role in the principal's `Roles` slice (auth mints this for `SYSTEM_ADMIN_EMAIL` operators),
 2. `is_admin: true` in the principal's `Attributes`,
-3. platform-admin standing on the request snapshot (`IsCentralPlatformAdmin`).
+3. platform-admin standing on the request snapshot (`IsCentralPlatformAdmin`),
+4. a verified `admin.*` permission in the delegation token.
 
 **No email-list check in core** — `SYSTEM_ADMIN_EMAIL` is auth's concern. In development, `ADMIN_BYPASS=true` or `DISABLE_ADMIN_AUTH=true` bypasses the gate; in production it is never allowed.
 
@@ -172,7 +181,7 @@ Configured via `INTERNAL_EMAIL` (comma-separated domains). There is no built-in 
 
 `CaptureRawBody` reads the request body, stashes it on the context, and restores a re-readable body. **Required on the chat completions, messages and responses routes** — `handlers/passthrough.Forward` fails closed (returns `handled=false`, and the caller renders its own error) when the raw body was never captured, because forwarding an uncaptured body would send an empty request upstream.
 
-Bounded by `MaxRawBodyBytes` (32 MiB). Accessor: `RawBody(c) ([]byte, bool)`.
+Bounded by `MaxRawBodyBytes` (32 MiB); a larger body answers `413`. Accessors: `RawBody(c)` and `RawBodyTooLarge(c)`.
 
 ### CORSMiddlewareWithConfig
 
@@ -184,7 +193,7 @@ Bounded by `MaxRawBodyBytes` (32 MiB). Accessor: `RawBody(c) ([]byte, bool)`.
 
 **File:** `middleware/rate_limit.go`
 
-`RateLimitMiddleware(limitPerMinute float64)` — token bucket keyed by principal ID (preferred) or client IP. Returns 429 with `Retry-After: 60` when the bucket is empty.
+`RateLimitMiddleware(limitPerMinute float64)` — rolling window keyed by principal ID (preferred) or client IP. Answers 429 with `Retry-After` when the window is full.
 
 ### LoggingMiddleware
 
@@ -215,7 +224,7 @@ type RBACMiddlewares struct {
 }
 ```
 
-Regenerate with `make -C services wire`.
+Regenerate with `make -C tokevo-services wire`.
 
 ---
 

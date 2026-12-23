@@ -139,6 +139,8 @@ Both are MIT licensed. A hosted version is planned at [tokevo.dev](https://tokev
 | [`packages/`](packages) | Shared design system and analytics UI |
 | [`ee/`](ee) | The full version: billing and the multi-service stack |
 | [`qa/`](qa) | Browser end-to-end suites |
+| [`docs/`](docs) | Architecture, decisions and deployment |
+| [`scripts/`](scripts) | Setup, release and security scripts |
 
 ## How it fits together
 
@@ -152,12 +154,13 @@ client ──▶ gateway ──▶ core ──▶ model providers
 The gateway is the only public API. It resolves the caller through auth, replaces the caller's credential
 with a short-lived signed token and forwards the request. Core routes and meters it. In Lite, one
 launcher runs gateway, core and auth in a single container. The
-[architecture overview](tokevo-services/docs/architecture/overview.md) has the detail.
+[architecture document](docs/architecture.md) has the detail.
 
 ## Documentation
 
+- [Architecture](docs/architecture.md) and [decision records](docs/adr/README.md)
 - [Deployment](docs/deployment.md)
-- [Coding agents and the CLI](tokevo-cli/README.md), including [Claude Code against a local stack](docs/launch-claude-local.md)
+- [Coding agents and the CLI](tokevo-cli/README.md)
 - [Backend reference](tokevo-services/docs/README.md)
 - [Full version](ee/README.md)
 

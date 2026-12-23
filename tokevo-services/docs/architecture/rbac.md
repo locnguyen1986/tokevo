@@ -1,10 +1,4 @@
-# RBAC Architecture
-
-Department nesting is not RBAC inheritance. A role at one team does not grant
-authority at its descendants; auth does not read core's team tree. Model/provider
-access-policy precedence and department-budget placement are separate unresolved
-product decisions, recorded in department follow-ups.
-The current behavior is noninheritance, not an approved future parent-policy rule.
+# RBAC architecture
 
 Tokevo's centralized role/permission engine. The store and the engine live in **tokevo-auth**: eight `rbac_*` tables in the `tokevo_auth` schema, one SQL permission resolution (recursive role closure + entity-attached grants), and a service-token-gated internal API that the gateway and core consume. Core keeps RBAC *types* (`Scope`, `Snapshot`, permission constants) and per-request `Can()` checks, but resolves nothing locally — every snapshot comes from auth.
 
@@ -22,7 +16,7 @@ For the cross-service ownership picture (who owns, who reads, who writes), see [
 
 Those three are the whole RBAC hierarchy. A principal (user, API key, or service) holds assignments *at* one of them; "user" is not itself a scope.
 
-> **Don't confuse this with usage limits.** `usage_limit_policies.scope_kind` is a separate policy model with `platform`, `organization`, anchored `team` and `user` scopes (`services/core/internal/domain/usagelimits/model.go`). Current team budgets share one counter across attributed requests; see [usage-budgets.md](./usage-budgets.md). RBAC and usage limits share the word "scope" and nothing else.
+> **Don't confuse this with usage limits.** `usage_limit_policies.scope_kind` is a separate policy model with `platform`, `organization`, `team`, `user` and `agent` scopes (`services/core/internal/domain/usagelimits/model.go`). Current team budgets share one counter across attributed requests; see [usage-budgets.md](./usage-budgets.md). RBAC and usage limits share the word "scope" and nothing else.
 
 **Platform, org and team are the only scopes.** Tokevo is a router with no per-entity resources to scope to. Do not add other scope kinds, and do not add `platform.projects.*`, `platform.teams.*`, `*.mcp_tools.manage` or `*.agent_pool.manage` style permissions.
 
@@ -42,7 +36,7 @@ assignments only reach the people *in* the team. It reads `org.admin` at the
 Platform → Organization wall holds: platform standing buys nothing, and admin
 of some *other* org buys nothing.
 
-There is **no automatic inheritance between scopes.** A platform admin is not implicitly an org admin.
+There is **no automatic inheritance between scopes.** A platform admin is not implicitly an org admin. Teams can be nested in core, but a role at one team gives nothing at its child teams: auth does not read core's team tree.
 
 ---
 
@@ -58,7 +52,7 @@ System roles are `owner` / `admin` / `member`, seeded at `platform`, `org` and `
 | — | `billing_admin` | — | **Org scope only.** Read organization usage and manage spend limits: exactly `org.billing.view`, `org.billing.manage`, `org.usage_limits.manage`. No members, settings or model config. Not a rank in the hierarchy — it is a lateral delegation role, deliberately not "admin minus something". |
 | 0 (legacy storage) | custom | 0 | Legacy definitions may exist; creating custom or derived roles is rejected with `409 role_model_frozen`. |
 
-> **There is no `manager` role.** It would have been "admin minus the resource pages" with no user story behind it. `billing_admin` covers the one delegation case it was reached for. Core's `organization.Role` does not declare it; use `AtLeastAdmin()`. Do not reintroduce it.
+> **There is no `manager` role.** `billing_admin` covers the one delegation case. Core's `organization.Role` does not declare it; use `AtLeastAdmin()`. Do not reintroduce it.
 >
 > Note `team_members` keeps `owner`/`admin`/`member` only — no team-scope `billing_admin`, because a team has no separate billing surface and adding one there would be a name with no mechanism behind it.
 >
@@ -93,11 +87,11 @@ All tables live in the **`tokevo_auth` schema**, created and seeded (system role
 | `principal_id` | `TEXT` | Auth principal id (string on the wire; core converts at the client boundary) |
 | `role_id` | `BIGINT` | FK to `rbac_role_definitions`. Still the **source of truth** — the FK, the `NOT NULL` and the uniqueness indexes live on this column |
 | `role_code` | `TEXT` | Kept in step by a trigger that always derives it from `role_id`. A **projection nobody may hand-write**; it exists so a later (destructive) migration can drop the FK once readers and writers are converted. Do not write it directly |
-| `scope_kind` | `TEXT` | `platform`, `org` or `team` in practice (the CHECK still allows the dead PM kinds; nothing writes them) |
+| `scope_kind` | `TEXT` | `platform`, `org` or `team` (CHECK-enforced) |
 | `scope_id` | `BIGINT` | `NULL` for `platform` (CHECK-enforced nullability pairing) |
 | `organization_id` | `BIGINT` | Denormalized org context for per-org custom roles |
 | `granted_by_user_id` | `BIGINT` | Who granted this assignment |
-| `granted_at` / `expires_at` | `TIMESTAMPTZ` | Expiry optional; expired rows are inert and swept periodically. **The sweep respects the owner floor** — rows matched by `sweepOwnerFloorGuard` are skipped and reported, because an expiring sole Owner has no revoke transaction for the floor to intercept. the store refuses to set an expiry on an Owner or platform-admin assignment |
+| `granted_at` / `expires_at` | `TIMESTAMPTZ` | Expiry optional; expired rows are inert and swept periodically. **The sweep respects the owner floor** — rows matched by `sweepOwnerFloorGuard` are skipped and reported, because an expiring sole Owner has no revoke transaction for the floor to intercept. The store refuses to set an expiry on an Owner or platform-admin assignment |
 
 `rbac_role_definitions` and `rbac_permission_catalog` keep the familiar shape (`public_id`, `name`, `display_name`/`description`, `scope_kind`, `is_system` / `resource` + `action`). Natural keys — `(scope_kind, name)` for roles, `name` for permissions — let the seed converge idempotently.
 
@@ -122,7 +116,7 @@ The result is the snapshot map `scopeKey → permission → true` plus the `rbac
 
 - **Gateway** holds no snapshot cache. Permission routes call auth's authorize endpoint on every request; the response's `rbac_version` is stamped into the delegation JWT as `tokevo.snapshot.version`.
 - **Core** caches what it reads from auth in `infra/auth.AccessClient` (in-memory, singleflight-guarded): permission snapshots keyed by user, scope-access answers keyed by `(user, scope kind, permission)`. A cached entry is **exact** when its `rbac_version` ≥ the version in the request's delegation JWT — policy can only change by bumping the version. Version-less callers (background jobs) fall back to a short TTL. On an auth outage the client serves the last good answer: revocations may apply late, grants are never invented.
-- **Per request**, `middleware.LoadAccessIntoContext` builds the `*rbac.Snapshot` (anonymous → empty snapshot; API-key principals → a fixed Member-equivalent snapshot) and stores it on the gin/request context. `Snapshot.Can(scope, permission)` is an O(1) map lookup.
+- **Per request**, `middleware.LoadAccessIntoContext` builds the `*rbac.Snapshot` (anonymous → empty snapshot; API-key principals → the key snapshot described in [auth.md](./auth.md#api-key-authentication)) and stores it on the gin/request context. `Snapshot.Can(scope, permission)` is an O(1) map lookup.
 
 ### Invalidation
 
@@ -183,8 +177,6 @@ CREATE TABLE IF NOT EXISTS rbac_scope_role_grants (
 );
 ```
 
-The `'team'` value in the CHECK is load-bearing: the team scope is live.
-
 ### API endpoints
 
 | Action | Endpoint |
@@ -195,7 +187,7 @@ The `'team'` value in the CHECK is load-bearing: the team scope is live.
 
 ### Validation
 
-- `scope_kind` must be `platform` or `org`; platform grants must omit `scope_id`, org grants must include it.
+- `scope_kind` must be `platform` or `org` on core's public route (auth's internal API also accepts `team`); platform grants must omit `scope_id`, the others must include it.
 - `role_id` must exist and the role's `scope_kind` must match the grant scope.
 - Duplicates (same role + same scope) are rejected.
 
@@ -203,7 +195,7 @@ The `'team'` value in the CHECK is load-bearing: the team scope is live.
 
 - A scope role grant is inherited only by principals who hold a **live direct assignment** at that scope (the UNION clause in the snapshot SQL).
 - Platform-attached roles apply to every authenticated user automatically.
-- API-key principals collapse to core's fixed API-key snapshot path and do not inherit the user's RBAC graph.
+- API keys use core's key snapshot ([auth.md](./auth.md#api-key-authentication)) and do not inherit scope role grants.
 
 ---
 
@@ -229,7 +221,7 @@ The `'team'` value in the CHECK is load-bearing: the team scope is live.
 
 **The `platform` branch is not literally an Owner floor.** It counts assignments carrying `admin.users.manage` / `admin.workspace.manage` / `org.admin`, so the last platform Owner *may* be revoked while an Admin remains. That is the intended recovery semantic — you cannot lock every operator out of a deployment — but it is not what "at least one healthy Owner" says. 
 
-Adding a fifth way to change an owner assignment means adding a fifth floor check.
+A new way to change an owner assignment needs its own floor check.
 
 **Never write `rbac_assignments` directly** — not in core (it has no such table) and not with raw SQL against auth. Go through the admin API or the membership-sync endpoints so floor checks, audit, and version bumps fire.
 
@@ -343,9 +335,9 @@ Permissions follow `<scope>.<resource>.<action>`:
 
 ---
 
-## Role Authoring Flow
+## Role administration routes
 
-Public URL shapes unchanged; every method forwards through the `RBACAdmin` port to auth's internal API.
+Every method forwards through the `RBACAdmin` port to auth's internal API.
 
 | Action | Endpoint |
 |---|---|
@@ -365,7 +357,7 @@ The role model is fixed. Custom/derived-role creation returns `409 role_model_fr
 
 ## Web Admin Flows
 
-Customer People lives at `/people/teams`, `/people/members` and `/people/invitations`; `/admin/organization/members` and `/admin/organization/teams` redirect there. Team structure writes (create under a parent, move, retype, archive, delete) need `org.admin`, and team roles stay on one node. Members with `org.members.view` can read their active organization's directory and team rosters. Both rosters list live users only — a soft-deleted account (`users.deleted_at`) is excluded at the repository, and core `000102` removed the rows that pointed at one — the organization roster also leaves out accounts auth has suspended (`org.admin` lists them, flagged `suspended`, at `GET /v1/admin/active-org/members/suspended`), and the directory resolves member profiles in one batched read per request. Invitations, role changes, team creation and membership writes still require `org.admin`. Inside that gate, organization role changes, removal and the per-organization disable / enable (core `000157`, auth `000048`) go through core's `authorizeMemberMutation`: only the owner changes, disables or removes an admin or promotes to admin (403 `owner_required`), nobody acts on themselves, and the owner row moves only by transfer. A disabled membership is no membership in auth: its `status` is `disabled`, the RBAC resolvers skip the org-scope grants at that organization and team-scope grants under it (rows kept for re-enable), and the member's keys bound to that organization are disabled with a reason so re-enable restores only those. Disable/enable reach auth as STATE facts without a role, so they never overwrite a role changed concurrently. Disabling revokes the sessions recorded against that organization and clears it as the active organization; account-level sessions stay valid for the person's other organizations. Core answers each write 200 only after auth applied its fact, 202 `pending` when auth did not acknowledge it within 5 s, 409 with auth's code when auth refused it. Named teams are checked against the active organization in core; platform standing supplies neither permission. Billing administrators keep billing/limit access without people-management or directory access.
+Customer People lives at `/people/teams`, `/people/members` and `/people/invitations`; `/admin/organization/members` and `/admin/organization/teams` redirect there. Team structure writes (create under a parent, move, retype, archive, delete) need `org.admin`, and team roles stay on one node. Members with `org.members.view` can read their active organization's directory and team rosters. Both rosters list live users only — a soft-deleted account (`users.deleted_at`) is excluded at the repository. The organization roster also leaves out accounts auth has suspended (`org.admin` lists them, flagged `suspended`, at `GET /v1/admin/active-org/members/suspended`), and the directory resolves member profiles in one batched read per request. Invitations, role changes, team creation and membership writes still require `org.admin`. Inside that gate, organization role changes, removal and the per-organization disable / enable go through core's `authorizeMemberMutation`: only the owner changes, disables or removes an admin or promotes to admin (403 `owner_required`), nobody acts on themselves, and the owner row moves only by transfer. A disabled membership is no membership in auth: its `status` is `disabled`, the RBAC resolvers skip the org-scope grants at that organization and team-scope grants under it (rows kept for re-enable), and the member's keys bound to that organization are disabled with a reason so re-enable restores only those. Disable/enable reach auth as STATE facts without a role, so they never overwrite a role changed concurrently. Disabling revokes the sessions recorded against that organization and clears it as the active organization; account-level sessions stay valid for the person's other organizations. Core answers each write 200 only after auth applied its fact, 202 `pending` when auth did not acknowledge it within 5 s, 409 with auth's code when auth refused it. Named teams are checked against the active organization in core; platform standing supplies neither permission. Billing administrators keep billing/limit access without people-management or directory access.
 
 Cross-tenant administration remains in `tokevo-admin`; no custom-role editor is promised by the customer app.
 
@@ -431,9 +423,9 @@ UI gates use **permission strings** from `PlatformPermissions` in `tokevo-web/sr
 
 ## Adding a New Scope Kind
 
-`platform`, `org` and `team` are the only live principal scopes. Adding one is rare — `team` is the most recent scope and followed exactly the steps below. Adding a scope requires:
+`platform`, `org` and `team` are the only live principal scopes. Adding one needs a real product need, and requires:
 
-1. Extend the CHECK constraints on `rbac_role_definitions.scope_kind`, `rbac_permission_catalog.scope_kind`, `rbac_assignments.scope_kind` and `rbac_scope_role_grants.scope_kind` in an **auth** migration (note that some of the retired kinds are already permitted by those constraints — do not take that as licence to reuse them).
+1. Extend the CHECK constraints on `rbac_role_definitions.scope_kind`, `rbac_permission_catalog.scope_kind`, `rbac_assignments.scope_kind` and `rbac_scope_role_grants.scope_kind` in an **auth** migration.
 2. Accept the new kind in auth's domain validation (`services/auth/internal/domain/rbac/admin.go` → `validScopeKinds`).
 3. Add `ScopeXxx` to `services/core/internal/domain/rbac/entity.go` and to `services/contract/principal.go` + `AllScopeKinds()`.
 4. Seed the system roles and permissions in the auth migration; bump `rbac_meta.schema_version`.

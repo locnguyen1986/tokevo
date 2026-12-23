@@ -1,8 +1,7 @@
 # Tags — `X-Tokevo-Tag`
 
 A request header a caller sets to **label** requests: an experiment, a task, a
-batch, a dataset split. Recorded on the usage fact (`token_usage.tags`,
-migration `000126`), available as the `tag` dimension in every analytics
+batch, a dataset split. Recorded on the usage fact (`token_usage.tags`), available as the `tag` dimension in every analytics
 breakdown and activity split, and carried on every data capture record
 ([data-capture.md](data-capture.md)) so captured traffic can be searched and
 exported by tag.
@@ -24,7 +23,7 @@ inference call the launched agent makes (and on its OTLP exports as the
 resource attribute `tokevo.tags`). `TOKEVO_TAG=a,b` and the config field
 `default_tags` (`tokevo config set-tag`) are the fallbacks, in that order.
 
-`Tokevo-Tag` (no `X-` prefix) is accepted as an alias for one release.
+`Tokevo-Tag` (no `X-` prefix) is accepted as an alias.
 
 ## Rules
 
@@ -54,7 +53,7 @@ tag; `tag=none` selects untagged requests. One tag per query.
 |---|---|
 | Normalised like ingest (`usagemeta.NormalizeTag`); a value that is not a tag is a 400 | `Exp-42` finds the rows stored as `exp-42`; a typo never silently matches nothing. |
 | Fact-table read, windows up to 92 days (`MaxReliabilitySpan`), like `agent_id` | No rollup carries tags; the 400 names the bound. The UI skips the reads past it and offers "Use last 90 days". |
-| Predicate `tags @> ARRAY[$tag]`, untagged `tags IS NULL` | Containment, so a GIN index could serve it if one is ever built `CONCURRENTLY` (000129); there is none today. |
+| Predicate `tags @> ARRAY[$tag]`, untagged `tags IS NULL` | Containment. No index serves it, so the scope and the window bound the scan. |
 | Narrows inside the surface's scope, never widens it | Accepted on the me, team, organization (admin and member) and platform surfaces — every surface that offers `by=tag`. |
 | `by=tag` under `tag=X` lists X's co-occurring tags | The filter is on the request; the breakdown unnests the matching requests' tags, so X itself is 100%. |
 | Refused where the data has no tags | Value (outcomes), client sessions and Insights digests return 400; the Tools report keeps inference rows and marks client activity unavailable. |

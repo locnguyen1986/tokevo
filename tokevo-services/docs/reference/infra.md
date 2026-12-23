@@ -1,11 +1,12 @@
 # Infrastructure Reference
 
 Docker Compose topology, service ports, networking, storage and observability
-for the Tokevo router. Everything below was read out of
-`ee/infra/docker/` at the repo root.
+for the full version. The files are in `ee/infra/docker/`; Tokevo Lite uses the root
+`compose.yml` ([deployment](../../../docs/deployment.md)).
 
-Tokevo ships **four Go binaries** built from four peer modules under
-`tokevo-services/services/`, plus two support modules:
+The full version runs **four Go binaries**. Gateway, core and auth are modules under
+`tokevo-services/services/`; billing is `ee/services/billing`. The Lite launcher
+(`tokevo-services/services/lite`) runs the first three in one container and is not used here.
 
 | Module | Binary | Listener | Metrics | Exposure |
 |---|---|---|---|---|
@@ -16,14 +17,14 @@ Tokevo ships **four Go binaries** built from four peer modules under
 | `tokevo/contract` | *(library)* | — | — | Shared registrar, service runtime, authz contract, `billingcontract` |
 | `tokevo/tools` | *(lint binaries)* | — | — | `routemanifest`, `rbacmanifest`, `depguard`, `forbiddenheaderlint`, `swaggermerge` |
 
-Each binary reads its own port from `HTTP_PORT` / `METRICS_PORT`; compose maps
-`GATEWAY_HTTP_PORT`, `CORE_HTTP_PORT`, `AUTH_HTTP_PORT`, `BILLING_HTTP_PORT` and
-the matching `*_METRICS_PORT` onto them so one `.env` can retune all four.
+Each binary reads its port from `TOKEVO_<SERVICE>_HTTP_PORT` and
+`TOKEVO_<SERVICE>_METRICS_PORT`; compose also accepts the short
+`GATEWAY_HTTP_PORT`-style names, so one `.env` can retune all four.
 
 ## Compose layout
 
 `ee/infra/docker/compose.yml` is an `include:` list and
-nothing else. No `name:`, no top-level `services:`, `networks:` or `volumes:`.
+nothing else.
 
 | Fragment | Services |
 |---|---|
@@ -32,6 +33,7 @@ nothing else. No `name:`, no top-level `services:`, `networks:` or `volumes:`.
 | `services-auth.yml` | `tokevo-auth` |
 | `services-billing.yml` | `tokevo-billing` |
 | `services-gateway.yml` | `tokevo-gateway` |
+| `demo-upstream.yml` | `usagestub`, the synthetic provider |
 | `apps-web.yml` | `web` |
 | `apps-admin.yml` | `admin` |
 | `apps-docs.yml` | `docs` |
@@ -41,8 +43,8 @@ Project name comes from the Makefile (`COMPOSE_PROJECT_NAME ?= tokevo`, passed
 as `-p tokevo`); Docker's directory-name fallback happens to be `tokevo` too.
 `container_name:` is never set, so containers are named `tokevo-<service>-1`.
 
-Networking: `infrastructure.yml` renames the `default` network to
-`tokevo_default`. There is no other network; every service joins `default`.
+Networking: `infrastructure.yml` names the `default` network
+`${TOKEVO_NETWORK_NAME:-tokevo_default}`. Set the variable to run a second stack. There is no other network; every service joins `default`.
 
 Named volumes (two): `api-db-data`, `redis-data`.
 
@@ -53,10 +55,15 @@ Named volumes (two): `api-db-data`, `redis-data`.
 | `compose.dev-full.yml` | `make dev-full` | Sets `TOKEVO_ENVIRONMENT=dev` on gateway/core/auth, `debug` / `console` logging on core, and re-declares the `web` build arg |
 | `compose.preview.yml` | `make start-preview` | Forces `PREVIEW_AUTH_MODE=local` and appends `preview@tokevo.local` to `SYSTEM_ADMIN_EMAIL` on core and auth |
 | `compose.isolated.local.yml` | manual (`-f`) | Runs a **second, isolated stack** (project `tokevo-an`). Renames the default network and remaps the db/redis host ports (still loopback-only). Needed because a second project joining `tokevo_default` hijacks the `api-db` alias — Docker DNS round-robins between the two Postgres containers |
-| `dev-full.yml` | *nothing* | **Orphaned.** Not in the `include:` list and not referenced by any target. An older variant that added `extra_hosts: host.docker.internal` |
+| `compose.billing-dev.yml` | `make up-billing-dev` | Fake Stripe and Airwallex, billing on a test band, core in `AUTHORITY` mode |
+| `compose.byok-dev.yml` | `make up-byok-dev` | `byokstub` as a fake Anthropic and OpenAI for organization keys |
+| `compose.capture.yml` | manual (`-f`, `--profile capture`) | MinIO buckets for [data capture](data-capture.md) |
+| `compose.keycloak.yml` | manual (`-f`) | A local Keycloak realm and a stand-in corporate identity provider |
+| `compose.mcp.local.json` | manual (`-f`) | Local settings for the [Insights MCP](insights-mcp.md) |
+| `compose.customer-ux.yml`, `compose.ci-images.yml` | QA and CI | Browser QA; prebuilt images |
 
-Because `dev-full.yml` is dead, dev-full mode currently has **no**
-`host.docker.internal` mapping.
+`make dev-full` adds no `host.docker.internal` mapping. `dev-full.yml` has one, but no
+target uses that file; only `scripts/configuration/check_compose.py` renders it.
 
 ## Service ports
 
@@ -67,7 +74,7 @@ Because `dev-full.yml` is dead, dev-full mode currently has **no**
 | `tokevo-core` | *(none)* | `expose: ${CORE_HTTP_PORT:-8090}`, `${CORE_METRICS_PORT:-9091}` | |
 | `tokevo-auth` | *(none)* | `expose: ${AUTH_HTTP_PORT:-8092}`, `${AUTH_METRICS_PORT:-9093}` | |
 | `tokevo-billing` | *(none)* | `expose: ${BILLING_HTTP_PORT:-8093}`, `${BILLING_METRICS_PORT:-9094}` | Metrics scraped by the `tokevo-billing` job in `observability/prometheus.yml` |
-| `api-db` | `${POSTGRES_BIND_ADDR:-127.0.0.1}:${POSTGRES_PORT:-5432}` | `5432` | Loopback-bound by default |
+| `api-db` | `${POSTGRES_BIND_ADDR:-127.0.0.1}:${POSTGRES_HOST_PORT:-5432}` | `5432` | Loopback-bound by default |
 | `redis` | `${REDIS_BIND_ADDR:-127.0.0.1}:${REDIS_PORT:-6379}` | `6379` | Loopback-bound by default; `REDIS_PASSWORD` enables `requirepass` |
 | `web` | `${WEB_PORT:-3001}` | `3001` | |
 | `admin` | `${ADMIN_PORT:-3003}` | `3003` | |
@@ -78,8 +85,8 @@ Because `dev-full.yml` is dead, dev-full mode currently has **no**
 | `otel-collector` | `${OTEL_GRPC_PORT:-4317}`, `${OTEL_HTTP_PORT:-4318}` | `4317`, `4318` | |
 | `grafana` | `${GRAFANA_PORT:-3002}` | `3000` | |
 
-`POSTGRES_PORT` also feeds the *container-side* DSN defaults, so overriding it
-changes the in-network connection string, not just the host binding.
+Move the database host port with `POSTGRES_HOST_PORT`. `POSTGRES_PORT` is the port inside
+the service DSNs, so changing it breaks auth and core.
 
 The database and cache publish on loopback only, so host tools still reach
 `localhost:5432` and `localhost:6379` but other machines cannot.
@@ -99,7 +106,7 @@ jaeger ──> otel-collector
 prometheus, pyroscope, jaeger ──> grafana
 ```
 
-`web` and `docs` have no `depends_on`.
+`tokevo-billing` waits for a healthy `api-db`. `web` and `docs` have no `depends_on`.
 
 Healthchecks: core and auth `curl -fsS .../healthz` (10s / 5s / 20 retries);
 gateway the same with 10 retries; `api-db` `pg_isready`; `redis` `redis-cli
@@ -114,9 +121,11 @@ is set); `web` `wget --spider /health`; `docs` a `node -e fetch(...)` probe.
 | `infra` | `api-db`, `redis` |
 | `api` | `api-db`, `redis`, `tokevo-core`, `tokevo-auth`, `tokevo-billing`, `tokevo-gateway` |
 | `web` | `web`, `docs` |
+| `admin` | `admin` |
 | `docs` | `docs` |
+| `demo` | `usagestub` |
 | `monitoring` | `prometheus`, `pyroscope`, `jaeger`, `otel-collector`, `grafana` |
-| `full` | everything above |
+| `full` | everything above except the demo upstream |
 
 ## Images
 
@@ -131,7 +140,7 @@ is set); `web` `wget --spider /health`; `docs` a `node -e fetch(...)` probe.
 | `admin` | build root + `apps-admin.Dockerfile` |
 | `web` | build root + `apps-web.Dockerfile` (`node:22-slim` → `nginx:alpine`) |
 | `docs` | build root + `apps-docs.Dockerfile` (`node:22-slim`) |
-| observability | `prom/prometheus`, `grafana/pyroscope`, `jaegertracing/all-in-one`, `otel/opentelemetry-collector-contrib`, `grafana/grafana` — all `:latest` |
+| observability | `prom/prometheus`, `grafana/pyroscope`, `jaegertracing/all-in-one`, `otel/opentelemetry-collector-contrib`, `grafana/grafana`: Prometheus is pinned (`v3.13.2`), the others are `:latest` |
 
 The Go service Dockerfiles (core, auth, gateway, billing) and the dev-only stub
 images share one builder, `golang:1.26.12-bookworm` pinned by its multi-arch index
@@ -142,7 +151,7 @@ files; move the two together. The runtime is `debian:bookworm-slim`, running as
 
 ## Database
 
-One PostgreSQL instance, one database, **three schemas** (`llm_api` for core, `tokevo_auth` for auth, `tokevo_billing` for billing; the table below covers core and auth).
+One PostgreSQL instance, one database, **three schemas**: `llm_api` for core, `tokevo_auth` for auth and `tokevo_billing` for billing (the table below covers core and auth).
 
 | | Core | Auth |
 |---|---|---|
@@ -159,20 +168,20 @@ postgres://${POSTGRES_USER:-tokevo}:${POSTGRES_PASSWORD:-tokevo}@${POSTGRES_HOST
 
 Database name is `tokevo`. Auth's migrator does `CREATE SCHEMA IF NOT EXISTS`
 and substitutes `{{SCHEMA}}` in migration bodies, tracking state in
-`<schema>.schema_migrations`; core's does the same for `llm_api`. Auth also
-reads `TOKEVO_AUTH_BACKFILL_SOURCE_SCHEMA` (default `llm_api`) for cross-schema
-backfills, which only works because both schemas share a database.
+`<schema>.schema_migrations`; core's does the same for `llm_api`. The separate
+`auth-backfill` command reads `TOKEVO_AUTH_BACKFILL_SOURCE_SCHEMA` (default `llm_api`), which
+only works because both schemas share a database.
 
-Gateway has no DSN at all and runs with `AUTO_MIGRATE=false`.
+The gateway has no database.
 
 Volume: `api-db-data:/var/lib/postgresql` (the parent directory, not
 `/var/lib/postgresql/data`). `./init-db:/docker-entrypoint-initdb.d:ro` is
-mounted but **the directory does not exist on disk**, so Docker creates it empty
-— there are no init scripts.
+mounted, but the directory is not in the repository, so Docker creates it empty:
+there are no init scripts.
 
-`infrastructure.yml` deliberately keeps `POSTGRES_USER` / `POSTGRES_DB` /
-`POSTGRES_PASSWORD` out of the `environment:` block: a stray shell env var would
-override `.env` and initialise the cluster with the wrong superuser.
+`infrastructure.yml` resolves `POSTGRES_USER`, `POSTGRES_DB` and `POSTGRES_PASSWORD` from the
+same inputs as the service DSNs. A shell variable overrides `.env`, so clear stale ones before
+the first start: the volume keeps the superuser it was created with.
 
 ## Redis
 
@@ -185,8 +194,8 @@ replica. Compose starts Redis, but core connects only when
 `TOKEVO_CORE_REDIS_URL` is set (`redis:6379` for the Compose service). Setting
 `REDIS_PASSWORD` makes the server require it (`requirepass`, also used by the
 healthcheck), and Compose passes the same value to core as
-`TOKEVO_CORE_REDIS_PASSWORD`. There is
-no RBAC Redis cache any more, and delegation revocation reads each service's own
+`TOKEVO_CORE_REDIS_PASSWORD`. RBAC
+snapshots are not cached in Redis, and delegation revocation reads each service's own
 `delegation_revocations` table.
 
 ## Observability
@@ -290,20 +299,7 @@ It starts nothing else: bring the rest of a profile up afterwards with `up-full`
 
 ## Kubernetes
 
-No Kubernetes configuration lives in this repository: model the four services and two frontends as described in [docs/deployment.md](../deployment.md). Everything under `infra/` is Docker Compose.
-
-## Known drift
-
-Facts, not aspirations — these are live mismatches between the committed
-defaults and the shipped example env files:
-
-1. `prometheus.yml` scrapes `tokevo-gateway:9092`, but a `.env` that sets
-   `GATEWAY_METRICS_PORT=9093` moves the target and the job goes stale.
-2. `observability.yml` defaults `GRAFANA_PORT` to `3002` while
-   `.env.shared.example` ships `GRAFANA_PORT=3331`; `3002` also collides with a
-   `DOCS_PORT=3002` override.
-3. `dev-full.yml` is unreferenced dead code.
-4. `./init-db` is mounted but does not exist.
+No Kubernetes configuration lives in this repository: model the four services and two frontends as described in [docs/deployment.md](../deployment.md).
 
 ## Related
 
@@ -312,8 +308,3 @@ defaults and the shipped example env files:
 - Service boundaries and the gateway → core hop:
   [../architecture/microservices.md](../architecture/microservices.md)
 - Deployment procedure: [../deployment.md](../deployment.md)
-
-## Client telemetry and tool analytics
-
-See [the canonical client telemetry contract](client-telemetry.md) for setup, scope,
-retention, metric definitions and deployment validation requirements.

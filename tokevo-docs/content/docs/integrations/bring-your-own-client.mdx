@@ -5,7 +5,7 @@ description: Use any OpenAI- or Anthropic-compatible client or SDK with Tokevo
 
 Tokevo exposes OpenAI Chat Completions and Responses routes and Anthropic-compatible `/v1/messages`. Point a compatible client at your Tokevo endpoint and use a model exposed by that deployment. API dialect and model/provider capabilities determine which client features work.
 
-This is the flagship way to use Tokevo: keep your code, swap the base URL and the key.
+Keep your code; change the base URL and the key.
 
 ## What you get
 
@@ -33,7 +33,7 @@ client = OpenAI(
 )
 
 response = client.chat.completions.create(
-    model="claude-sonnet-4-6",
+    model="YOUR_MODEL_ID",
     messages=[{"role": "user", "content": "Hello"}]
 )
 ```
@@ -47,7 +47,7 @@ const client = new OpenAI({
 });
 
 const response = await client.chat.completions.create({
-  model: "claude-sonnet-4-6",
+  model: "YOUR_MODEL_ID",
   messages: [{ role: "user", content: "Hello" }],
 });
 ```
@@ -63,7 +63,7 @@ client = Anthropic(
 )
 
 message = client.messages.create(
-    model="claude-sonnet-4-6",
+    model="anthropic/claude-sonnet-5",
     max_tokens=1024,
     messages=[{"role": "user", "content": "Hello"}]
 )
@@ -109,43 +109,4 @@ These are routing constraints, not limitations of the underlying models.
 
 ## Launch coding clients
 
-After `tokevo auth`, run `tokevo launch <tool> --model <catalog-id>`.
-Supported tool names are `claude`, `opencode`, `deepseek-harness`,
-`codex-app`, `codex`, `copilot`, `droid`, `oh-my-pi`, `jan-agent`, and
-`claude-desktop` (formerly `claude-cowork`, still accepted); legacy `pi` is also retained. The selected model must support
-the client's API dialect and required tools, streaming, images or reasoning.
-The launcher preserves native client permissions, extensions and sessions.
-Hosted/account features retain the client's own requirements.
-
-Plain `tokevo launch claude` uses Claude's default model selection through
-Tokevo. Explicit `--model` selects catalog routing. `--native` uses local Claude
-authentication and is outside Tokevo metering. Extra client options follow `--`.
-Claude uses a private per-run settings overlay; OpenCode uses an inline overlay;
-Codex CLI keeps the user's real home and instructions. Desktop adapters persist
-configuration: `tokevo launch codex-app --restore` or
-`tokevo launch claude-desktop --restore` restores prior files offline, refusing
-conflicting edits. Fully quit/reopen the desktop app yourself to load changes.
-Cowork applies a Claude-3p profile, which is what switches current Claude Desktop into its third-party deployment, and records the deployment mode in both regular Claude and Claude-3p configuration.
-Run `tokevo launch claude-desktop` without `--model`: its native picker discovers
-eligible Claude models from the configured gateway's authenticated `/v1/models`.
-Tokevo removes the old fixed list and context preference. An empty eligible
-catalog needs a Claude-capable server route; no fallback model is forced. Use
-`tokevo launch claude-desktop --check` for offline diagnostics. Existing tasks may
-retain their saved model; select a discovered model or start a new task.
-
-Use `tokevo launch <tool> --model <catalog-id> --check` to inspect local setup
-without network, installation, writes or execution. It does not certify model,
-server or client compatibility. Droid installs from its official npm package when missing. Oh My Pi, Jan Agent and desktop apps must already be installed. See the [complete client guides](https://github.com/locnguyen1986/tokevo/blob/main/tokevo-cli/docs/launch-command.md) for setup and native-feature limits.
-
-Routed inference uses Tokevo authentication, usage limits and metering.
-Optional client telemetry is separate nonbilling activity. The Tools analytics
-tab shows attribution coverage, including unknown clients; Copilot inference
-attribution can remain unknown even when its OTLP activity is labelled.
-See [Usage and spending](/getting-started/usage-and-spending) and the
-[usage API](/developers/api-reference/usage). No client label changes access or pricing.
-
-Client installation is separate from runtime compatibility. The
-[Windows validation matrix](https://github.com/locnguyen1986/tokevo/blob/main/tokevo-cli/docs/windows-client-validation.md)
-records startup checks and API/account blockers. A temporary configuration must remain valid for the whole
-client runtime, including background processes; do not substitute another provider
-identity to make a configuration appear supported.
+To run a coding client such as Claude Code, Codex, OpenCode or Copilot, use `tokevo launch` instead of configuring it by hand. [Coding agents](/getting-started/coding-agents) lists every supported client with its guide.

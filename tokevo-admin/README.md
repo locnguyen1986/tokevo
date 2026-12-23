@@ -1,20 +1,50 @@
 # tokevo-admin — the platform-administrator console
 
-A separate single-page application for platform operators, served from its own
-origin. It is not a section of the customer app; it is a
-different application with a different audience.
+A separate single-page application (`@tokevo/admin`) for platform operators, served from its own
+origin.
+
+## Running it
+
+```bash
+pnpm --filter @tokevo/admin dev      # :3003, against TOKEVO_API_BASE_URL
+pnpm --filter @tokevo/admin test
+pnpm --filter @tokevo/admin exec tsc -b  # type check
+pnpm --filter @tokevo/admin build
+```
+
+With the local stack:
+
+```bash
+cd ee/infra/docker
+docker compose --env-file ../../../tokevo-services/.env -p tokevo \
+  -f compose.yml -f compose.preview.yml --profile admin up -d admin
+```
+
+The `admin` service listens on `ADMIN_PORT` (default 3003).
+
+## What is here
+
+| Section | Pages |
+|---|---|
+| Tenants | Organizations (with ownership assignment, transfer and audited impersonate-owner), bring your own key, directory, invites, access control |
+| Models | Discovery, providers, provider models, catalogs, pricing, auto router, virtual models |
+| Usage | Analytics, usage limits |
+| Billing | Wallets, deposits, payment events, refunds and disputes, fee schedules |
+| Platform | Status, guardrails, feature flags, platform settings, sign-in methods, audio, traffic limits |
+
+**What is not here:** anything scoped to a single organization. Members and
+settings belong to that organization's own admins and live in the customer
+app. A platform operator who needs to act inside an organization uses
+*Impersonate owner*, which is audited.
 
 ## Why it is separate
 
-The [Platform → Organization wall](../tokevo-services/docs/architecture/rbac.md)
-made platform standing insufficient for organization-scoped work. Once the two
-audiences stopped sharing a surface, there was no reason for them to keep
-sharing a bundle, an origin, or a session.
+Platform standing does not grant organization-scoped work (the
+[Platform → Organization wall](../tokevo-services/docs/architecture/rbac.md)), so the two
+audiences share no surface. A separate application gives three things:
 
-Splitting buys three things:
-
-**A smaller attack surface.** The console ships no end-user API-key
-management and, deliberately, no inference client: an administrative surface has
+**A smaller attack surface.** The console can list API keys but not create or
+revoke them, and it ships no inference client: an administrative surface has
 no reason to be able to run inference, and shipping the client would put that
 capability into the most privileged bundle in the product.
 
@@ -44,35 +74,6 @@ The backend remains the boundary. Every `/v1/admin/*` call is authorized
 server-side regardless of what the client decides — this gate is about not
 handing an administrative surface, or a session for it, to someone who cannot
 use it.
-
-## What is here
-
-Organizations (with ownership assignment, transfer, and audited
-impersonate-owner), the cross-org directory, access control, invites, the model
-catalog (providers, provider models, catalogs, pricing), usage, usage limits,
-feature flags, and platform settings.
-
-**What is not here:** anything scoped to a single organization. Members and
-settings belong to that organization's own admins and live in the customer
-app. A platform operator who needs to act inside an organization uses
-*Impersonate owner*, which is audited.
-
-## Running it
-
-```bash
-pnpm --filter @tokevo/admin dev      # :3003, against TOKEVO_API_BASE_URL
-pnpm --filter @tokevo/admin build
-```
-
-With the local stack:
-
-```bash
-cd ee/infra/docker
-docker compose --env-file ../../../tokevo-services/.env -p tokevo \
-  -f compose.yml -f compose.preview.yml --profile admin up -d admin
-```
-
-The `admin` service listens on `ADMIN_PORT` (default 3003).
 
 ## Shared code
 

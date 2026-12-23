@@ -2,9 +2,7 @@
 
 These commands use **synthetic disposable databases only**. Do not point the
 fixtures at a deployment, mirror or customer database. No provider or payment
-request is needed. The review baseline is
-`606feda060948e0e569d181643265f317fa88a5b`; the new implementation is the scoped
-working-tree change recorded in the delivering PR.
+request is needed.
 
 ## Automated checks
 
@@ -30,11 +28,11 @@ are covered. Screenshots go to ignored `todos/screenshots/insights-mcp-ui-*.png`
 
 The repository's root `fmt` recipe can invoke gofmt on overlapping directories
 and fail with “size changed during reading.” Format unique changed Go files
-instead; do not fix unrelated files or the Makefile as part of this feature.
+instead.
 
 ## Real local services
 
-Use separate scratch containers (loopback-bound; no production volume):
+Use separate scratch containers (loopback-bound; no production volume). `local-stack.mjs` expects this core container name:
 
 ```sh
 docker run -d --name tokevo-mcp-test-20261008 -p 127.0.0.1:55439:5432 -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=tokevo_mcp_test postgres:18
@@ -93,8 +91,7 @@ new `/tmp/tokevo-mcp-keyring-home-*` directory, create a private mode-0700
 `XDG_RUNTIME_DIR`, then start `gnome-keyring-daemon --unlock --components=secrets`
 inside `dbus-run-session`. Feed a synthetic keyring passphrase on stdin, not argv.
 Run `node qa/mcp/cli-stack.mjs` from that same private session. Never run it with
-your real HOME/keyring. The review downloaded/extracted Ubuntu's keyring runtime
-under `/tmp`; it did not install packages or alter the user's credential store.
+your real HOME/keyring.
 
 This verifies real CLI OAuth, loopback callback validation, native Secret Service
 storage, protocol-clean stdio reads through the three services, missing/spoofed
@@ -109,11 +106,10 @@ samples in an explicitly labeled acceptance viewer. It is not a product screen.
 - Real local service checks do not certify a deployed reverse proxy, TLS/CORS or
   external OAuth client registration. Every organization remains default-off until its own administrator opts in.
 - CLI transport, callback binding, token checks, refresh serialization and
-  credential-store failures have local tests; isolated Linux Secret Service was
-  exercised end-to-end. Native macOS Keychain/Windows Credential Manager prompts
+  credential-store failures have local tests, and `cli-stack.mjs` covers the Linux
+  Secret Service. Native macOS Keychain/Windows Credential Manager prompts
   and named desktop MCP clients still need their own machine validation.
-- Browser screenshots are synthetic API fixtures; the original HTML design
-  preview remains a mockup. The local response samples are real service responses
+- Browser screenshots are synthetic API fixtures. The local response samples are real service responses
   over synthetic data. Neither is a screenshot of customer records.
 - Cross-replica cancellation notifications are best-effort; hard deadlines and
   HTTP cancellation remain. Rate limits are per process, not globally coordinated.

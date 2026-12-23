@@ -53,7 +53,7 @@ acceptance checks. Record deployment-specific prerequisites with the test result
 
 ## Invitation fixture
 
-As the disposable owner in UX Atlas, open People > Invitations, create an invitation for `ux-recipient@example.invalid`, select Research, edit the pending invitation to also select Engineering, and open its local link as the recipient fixture. Accept and open the organization. Inspect Mailpit at `http://localhost:38025`; all messages remain local. Run `./qa/scripts/check-customer-ux-invitations.ps1` to check delivery evidence, recipient/team memberships and negative permission cases. The script selects a completed Atlas invitation with a retained Mailpit message, resolves its recipient from the roster, and expects foreign team3; it never prints the link credential.
+As the disposable owner in UX Atlas, open People > Invitations, create an invitation for `ux-recipient@example.invalid`, select Research, edit the pending invitation to also select Engineering, and open its local link as the recipient fixture. Accept and open the organization. Inspect Mailpit at `http://localhost:38025`; all messages remain local. Run `./qa/scripts/check-customer-ux-invitations.ps1` to check delivery evidence, recipient/team memberships and negative permission cases. The script selects a completed Atlas invitation with a retained Mailpit message, resolves its recipient from the roster, and expects foreign team 3; it never prints the link credential.
 
 See [invitation configuration and recovery](../tokevo-services/docs/architecture/organization-invitations.md). Full database tests use disposable schemas via `TOKEVO_AUTH_TEST_DB_DSN` against local port 35432; obtain credentials from the ignored local configuration without printing them.
 
@@ -61,22 +61,29 @@ See [invitation configuration and recovery](../tokevo-services/docs/architecture
 
 Run `./qa/scripts/check-customer-ux-budgets.ps1` after refreshing fixture sessions. It verifies owner/billing-admin budget reads, member denial, foreign-team refusal, stale-organization rejection and minimal target metadata. The browser fixtures include a shared calendar-month team budget and a fixed 30-day member threshold. Review and save both modes, edit optional caps back to blank, attempt a child above an organization parent, and inspect the confirmation before delete/reset.
 
-Core migration tests must use a separate disposable database (for this stack, `tokevo_ux_tests`), never the running app database. Set `TOKEVO_TEST_DATABASE_URL` from the ignored local configuration in memory, then run `go test ./internal/infra/database/migrationtest -run 'Test000092|TestBudgetTeam' -count=1` from `tokevo-services/services/core`. The harness recreates `llm_api`.
+Core migration tests must use a separate disposable database (for this stack, `tokevo_ux_tests`), never the running app database. Set `TOKEVO_TEST_DATABASE_URL` from the ignored local configuration in memory, then run `go test ./internal/infra/database/migrationtest -run TestBudgetTeam -count=1` from `tokevo-services/services/core`. The harness recreates `llm_api`.
 
 At 320 and 390 CSS pixels inspect nested scroll containers as well as document width. A page can conceal horizontal overflow inside an `overflow-y-auto` ancestor. Reset browser device and network overrides after verification. See [budget semantics](../tokevo-services/docs/architecture/usage-budgets.md).
 
-
-## Final customer journey matrix
+## Customer journey fixtures
 
 See [the automated suite](README.md#complete-disposable-customer-journeys) for
-session-token setup and the opt-in command. Create fixture organizations UX Atlas
-(id1), UX Borealis(id2), the personal account(id3), and teams Atlas Research(id1),
-Atlas Engineering(id2), Borealis Private(id3), Atlas Browser Journey(id4). Member2
-belongs to team4. The receipt check requires a fake-provider USD10 credit purchase
-with total10.80 under Atlas; IDs are disposable and must not be copied from production.
+session-token setup and the opt-in command. It expects these IDs, which are disposable:
+
+| Fixture | ID |
+|---|---|
+| Organization UX Atlas | 1 |
+| Organization UX Borealis | 2 |
+| Personal account | 3 |
+| Team Atlas Research | 1 |
+| Team Atlas Engineering | 2 |
+| Team Borealis Private | 3 |
+| Team Atlas Browser Journey, with member 2 | 4 |
+
+The receipt check requires a fake-provider USD 10 credit purchase, total 10.80, under Atlas.
 
 `check-customer-ux-key-membership.ps1` creates a temporary member key attributed
-to team4, removes its member through the API, verifies403 after auth outbox
+to team 4, removes its member through the API, verifies 403 after auth outbox
 synchronization, then restores the member and revokes the key. Membership changes
 are mirrored asynchronously; this check does not claim instant revocation at the
 core response boundary. New invitation identities in the browser suite have no
@@ -85,9 +92,8 @@ The suite also exercises the explicit Open organization retry while membership
 mirroring completes. All email remains in Mailpit; it is restarted in a finally block.
 
 Primary button contrast is measured from rendered foreground/background colors in
-both themes, including hover. Reflow checks cover320/390CSS pixels and named controls.
+both themes, including hover. Reflow checks cover 320 and 390 CSS pixels and named controls.
 These are focused accessibility checks, not a conformance certification or a human
-usability study. Shared color overrides live in root packages/ui/src/tokens/tokens.css; upstream
-generated tokens remain unchanged because their generator is not in this checkout.
+usability study.
 
 Mailpit keeps its local message database in the project-owned mailpit-data volume so delivery-failure restarts retain prior evidence.

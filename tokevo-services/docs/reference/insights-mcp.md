@@ -6,11 +6,9 @@ existing analytics/session repositories. There is no model/tool execution loop.
 
 ## Configure a deployment
 
-Deploy auth, gateway and core together; auth applies `000039_mcp_read_grants`,
-`000040_mcp_organization_settings` and `000047_mcp_clients`. Without a settings
-row, MCP is **on** for a personal organization (`organizations.is_personal`) and
-**off** for a shared one, including existing organizations; an explicit row always
-decides. An owner/admin switches it at **Organization settings → MCP**
+Deploy auth, gateway and core together. Without a settings row, MCP is **on** for a
+personal organization (`organizations.is_personal`) and **off** for a shared one; an
+explicit row always decides. An owner/admin switches it at **Organization settings → MCP**
 (`/admin/organization/mcp`) or from the consent page, using `org.admin` at that
 organization. Platform standing does not grant access to this switch.
 
@@ -29,7 +27,7 @@ fields answer back; a field left out keeps its value. See
 `GET /auth/mcp/config?organization_id=...` returns the same organization-bound
 state plus connection metadata. Lists and revocation remain available while off.
 
-There are no service-level `MCP_ENABLED` switches. The remaining deployment
+MCP has no deployment-wide on/off switch. The deployment
 settings describe transport endpoints, clients and browser origins:
 
 | Service | Setting | Value |
@@ -160,10 +158,7 @@ MCP credentials are rejected on normal APIs, and normal credentials on MCP.
 
 A server-side consumer (a Slack bot, a scheduled report) cannot complete a browser
 consent, so an organization's administrator gives it an MCP service token instead.
-The token belongs to the **organization**, not to a person or an agent (auth
-`000041`, organization-owned since `000043`; design records
-mcp-service-tokens.md and
-mcp-organization-tokens.md).
+The token belongs to the **organization**, not to a person or an agent.
 
 | | Person's grant | Service token |
 |---|---|---|
@@ -199,9 +194,8 @@ mcp-organization-tokens.md).
   `owner: "organization"` and the token's `token_name`. The gateway refuses any other
   shape and mints the same core delegation as a person's grant; the minter rejects an
   email, an agent beside the organization, a malformed label or a summaries scope on a
-  service grant. Core skips the email check only for that grant. For one release the
-  gateway and core still accept the agent-owned grant `000041` issued, so a pod mid-deploy
-  is not refused; auth no longer answers one.
+  service grant. Core skips the email check only for that grant. The
+  gateway and core also still accept an agent-owned grant shape that auth no longer issues.
 - **Stop.** Revoke the token, let it expire, archive or delete the organization, or turn
   MCP off for the organization (which revokes every token in the same transaction as
   grants). No agent's lifecycle affects it. An agent inference key is still refused on
@@ -221,8 +215,8 @@ permissions. The grant names `acting_for`, `delegation_id` and `application_id`;
 and core check them against the header on every message. See
 [connected applications](connected-applications.md#delegation-and-the-mcp-resource).
 
-**By email (legacy).** Since auth `000046` this path is the organization switch
-`legacy_email_actor`, on only for organizations that held service tokens before; elsewhere an
+**By email (legacy).** This path is the organization switch
+`legacy_email_actor`, off by default; while it is off an
 email request answers `403 email_actor_disabled`.
 
 A trusted server-side caller that knows who it is answering — a Slack assistant reads
@@ -254,9 +248,33 @@ that member, so "my usage" means theirs:
   organization_token, token_name, …}}`. Rate limits and `mcp_access_history.actor_id` are the member's, so
   one caller serving many people does not share one bucket.
 
-A consumer such as example-app registers the endpoint as a remote MCP server with a
-bearer from its environment (`auth_kind: bearer_env`); no OAuth or custom header is
+A consumer registers the endpoint as a remote MCP server with a
+bearer token from its environment; no OAuth or custom header is
 needed. Everyone who can see what that consumer posts sees the data its token reads.
+
+### Identity domains
+
+One person can hold addresses on several domains of one directory: in Google
+Workspace, an alias domain makes `x@example.com` deliver to `x@example.org`. A caller that
+knows the person by one address (a chat integration reports `x@example.com`) and an account made with
+the other (`x@example.org`) would otherwise never meet. Organization settings → MCP →
+**Same people on these domains** (`mcp_organization_settings.identity_domains`)
+lists those domains:
+
+- **Exact first.** An address a live member has exactly is that member.
+- **Then the same name on another listed domain**, only when the address's own
+  domain is listed, and only if exactly one live member answers. Two answers are a
+  guess and are refused (`member_not_found`). An empty list (the default) matches
+  exactly only.
+- **The grant says so.** `on_behalf_of` is the member's own address and
+  `requested_as` the one asked for. The gateway, minter and core accept the header
+  only as one of the two, and `requested_as` only with the member's local part on
+  another domain. The envelope reports `actor.via.requested_as`.
+- **Not the enrollment list.** Auto-enrollment domains say who may join; these say
+  which names are one person. List a domain here only when a name is the same person
+  on every listed domain, as with an alias domain, never a secondary domain where
+  `x@` may be someone else. The tab offers the enrollment domains as a starting
+  point, nothing more. Empty, or two to ten domains; `org.admin` only.
 
 ## Data and limits
 
@@ -265,12 +283,11 @@ including gateway refusals and protocol/tool errors. See
 [MCP monitoring and access logs](mcp-observability.md) for the Grafana dashboard,
 safe log fields, correlation, metrics and alert rules. The organization MCP page
 also shows persisted activity: organization admins see all members in that org;
-other members see only their own calls. The history tables must exist (they are part of the core schema) before
-using history. Logging does not change tool authorization or billing.
+other members see only their own calls. Logging does not change tool authorization or billing.
 
-The 11 tools and DTO/filter contracts are in the
-cross-project plan.
-The implementation uses official Go MCP SDK v1.8.0, JSON Streamable HTTP, and
+The tools and the filters each accepts are the `toolSpecs` table in
+`services/core/internal/handlers/insightsmcp/handler.go`.
+The implementation uses the official Go MCP SDK, JSON Streamable HTTP, and
 negotiated versions `2025-11-25` / `2025-06-18`. No SSE GET or resumable sessions:
 authenticated GET/DELETE return 405; notifications return 202.
 
@@ -312,33 +329,9 @@ sensitive content at the client. Revocation cannot recall data already returned.
 Enable a synthetic canary after checking email spoofing, each role, feature-off,
 grant revocation, auth outages and the same data through Analytics. Keep the
 platform/org wall, normal account eligibility, key classes and invitation gates.
-Disable the three flags and revoke grants to roll back access; do not roll back
-financial data or remove migration tables. Usage ingestion, billing and insights
+To roll back access, switch MCP off in each organization, which revokes its grants and
+service tokens; do not roll back financial data or remove tables. Usage ingestion, billing and insights
 generation continue independently.
 
 [Local acceptance instructions](../../../qa/mcp/README.md) distinguish real local
 service tests, synthetic browser fixtures and unverified deployment/client steps.
-
-### Identity domains
-
-One person can hold addresses on several domains of one directory: in Google
-Workspace, an alias domain makes `x@example.com` deliver to `x@example.org`. A caller that
-knows the person by one address (a chat integration reports `x@example.com`) and an account made with
-the other (`x@example.org`) would otherwise never meet. Organization settings → MCP →
-**Same people on these domains** (`mcp_organization_settings.identity_domains`)
-lists those domains:
-
-- **Exact first.** An address a live member has exactly is that member.
-- **Then the same name on another listed domain**, only when the address's own
-  domain is listed, and only if exactly one live member answers. Two answers are a
-  guess and are refused (`member_not_found`). An empty list (the default) matches
-  exactly only.
-- **The grant says so.** `on_behalf_of` is the member's own address and
-  `requested_as` the one asked for. The gateway, minter and core accept the header
-  only as one of the two, and `requested_as` only with the member's local part on
-  another domain. The envelope reports `actor.via.requested_as`.
-- **Not the enrollment list.** Auto-enrollment domains say who may join; these say
-  which names are one person. List a domain here only when a name is the same person
-  on every listed domain, as with an alias domain, never a secondary domain where
-  `x@` may be someone else. The tab offers the enrollment domains as a starting
-  point, nothing more. Empty, or two to ten domains; `org.admin` only.

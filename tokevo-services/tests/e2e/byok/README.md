@@ -1,6 +1,6 @@
-# Bring your own key: end-to-end walks
+# Bring your own key: end-to-end walk
 
-Two walks, one stack. Both run against `compose.byok-dev.yml`, which adds `byokstub`
+`walk.sh` tests organization provider keys end to end. It runs against `compose.byok-dev.yml`, which adds `byokstub`
 (`tests/cmd/byokstub`) as a fake Anthropic and OpenAI and points core's
 `TOKEVO_BYOK_ENDPOINT_OVERRIDES` at it. No real provider account is involved.
 

@@ -42,28 +42,9 @@ An agent's key often lives on a server that serves people of its own: a public p
 - **Only requests tagged** limits the budget to requests carrying every tag you list, for example `tier:guest`.
 - **A separate budget per tag value** with a **tag key** such as `user` gives every `user:` value its own allowance: `user:u_1`, `user:g_7`, and so on.
 
-For example, for an agent behind a public page:
+Tags only divide what the agent may already spend: every budget still applies, and a wrong tag cannot raise the agent's total. On any other key, tags remain labels. A request that a per-value budget applies to must carry exactly one well-formed tag for its key; otherwise it is refused with **400** `budget_tag_required`.
 
-| Budget | Settings |
-|---|---|
-| Agent cap | All of the agent's requests, one shared $150 a day |
-| Guest pool | Tagged `tier:guest`, one shared $5 a day |
-| Each guest | Tagged `tier:guest`, separate per `user`, $0.25 a day |
-| Each client | Tagged `tier:client`, separate per `user`, $20 a day |
-
-The server then sends, on every request:
-
-```http
-X-Tokevo-Tag: app:drive,tier:guest,user:g_4f2a
-```
-
-- Tags only divide what the agent may already spend. Every budget still applies, so a wrong tag cannot raise the agent's total.
-- A request that a per-value budget applies to must carry exactly one well-formed tag for its key. Otherwise it is refused with **400** `budget_tag_required`, never charged to a shared pool.
-- Use an identifier for each person that stays stable across their visits (for a guest, a signed cookie rather than a per-request token). A new identifier starts a new allowance, which is why a shared pool should cap the total.
-- These budgets read tags only on the agent's own keys. On any other key, tags remain labels for analytics.
-- Allowances per tag value do not send alerts; put alerts on the agent's shared budgets.
-
-See [Request tags](/getting-started/tags#tags-in-agent-budgets) for the refusal reasons and tips for agent servers.
+See [Tags in agent budgets](/getting-started/tags#tags-in-agent-budgets) for an example set of budgets, the refusal reasons and tips for agent servers.
 
 ## Alerts
 

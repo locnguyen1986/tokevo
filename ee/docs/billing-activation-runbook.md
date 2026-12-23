@@ -4,7 +4,7 @@ The procedure for turning billing on: the flags-off deploy, the
 per-org rollout, the canary, the rollback, and the disaster drill that has to
 pass before real money moves.
 
-This is plan §9 made executable. Read [billing.md](./billing.md) for the knobs
+Read [billing.md](./billing.md) for the knobs
 and the alert vocabulary; this page assumes them.
 
 Before activation, install the
@@ -21,8 +21,6 @@ usage-maintenance boundary or payment-provider activation gates below.
 > formality: the first is the only rehearsal of the worst day, and the second is
 > the only test of the production topology.
 
----
-
 ## 1. What ships, and in what state
 
 Billing is two halves that meet at the contract package and at the wire.
@@ -31,73 +29,18 @@ Billing is two halves that meet at the contract package and at the wire.
 
 **The metering half (core + web):** the billing-subject and billability contract, key classes, mandatory org binding, org lifecycle facts, the core foundation (precision, `execution_id`, attempts, route conformance), live admission (CreditGate, the truth table, ceilings, the breaker), the internal status contract, settlement with the resolution outbox and reconciler, `usage.cost` / `/v1/generation` / the credits surfaces, and the web UI.
 
-A fresh install gets the whole schema from each service's `000001_baseline` migration, including the usage-maintenance boundary installer of section 2. The migration numbers cited below (`000064`, `000077`, `000079`, `000080`, `000081`, `000087`, …) are the historical names of that boundary and rollup work; they matter when you read an older database's history, and are not files in the current tree.
+A fresh install gets the whole schema from each service's `000001_baseline` migration, including the usage-maintenance boundary installer of section 2. Code comments cite older migration numbers (`000064`, `000077`, `000080`, `000087`, …): they name parts of that baseline and are not files in the current tree.
 
 **Everything lands flags-off.** `TOKEVO_BILLING_MODE=DISABLED` is the default
 and no deployment sets otherwise until §5.
 
-### 1.1 CLOSED: `tokevo.billing.subject_id` is minted; the ratification question is recorded
+### 1.1 Where `tokevo.billing.subject_id` comes from
 
-**Status: CLOSED as a blocker (verified on the live stack 2026-09-02).** An earlier
-revision of this section reported that nothing minted the payer claim and that
-every customer-facing `/v1/billing/*` route answered `503 principal_provisioning`.
-That was true when the two chains were first run together and is no longer true
-on `main`. What changed, where it lives, and what was observed:
+- **The gateway mints the claim** (`delegation.MintRequest.BillingSubjectID`, `gateway/internal/delegation/minter.go`) from auth's identity response, with **no fallback** to the numeric `tokevo.principal.organization_id`: an absent subject means "unbound", never "guess the org" (BS-3 / PB-8).
+- **Auth sources the value from its `organizations.public_id`.** For a session it is `sessionBillingSubject` (`auth/internal/repository/postgres/store.go`): the active org's `public_id`, and only while the caller holds an ACTIVE membership in a non-archived, non-deleted org. For an API key it is the key's immutable `billing_subject_id` (PB-2).
+- **The billing subject is CORE's `public_id`** (BS-1). Auth holds a mirror: every org write in core enqueues an `org.upsert` event that carries `public_id`, and auth's `SyncOrganizationMirror` upserts it. Core's admission does not consult auth: it resolves numeric org id to `public_id` from its own table.
 
-- **The gateway mints the claim.** `delegation.MintRequest.BillingSubjectID`
-  becomes the `tokevo.billing.subject_id` claim in
-  `gateway/internal/delegation/minter.go`. The gateway fills it from auth's
-  identity response (`identityResponse.BillingSubjectID` in
-  `gateway/internal/server/server.go`), with **no fallback** to the numeric
-  `tokevo.principal.organization_id` — BS-3 / PB-8 still hold: an absent
-  subject means "unbound", never "guess the org".
-- **Auth sources the value from its `organizations.public_id`.** For a session
-  credential it is `sessionBillingSubject`
-  (`auth/internal/repository/postgres/store.go`): the active org's `public_id`,
-  and only while the caller still holds an ACTIVE membership in a non-archived,
-  non-deleted org — a former member cannot keep charging an org they left. For an
-  API key it is the key's immutable `billing_subject_id` (PB-2), with the bound
-  org's `public_id` as the read for keys bound before the column existed.
-- **Observed:** `GET /v1/billing/credits` → `200` through the gateway with a
-  session bearer; `/v1/billing/ping` → `200`. The deposit routes answer `404`
-  only when billing has no Stripe key configured (presence gates mounting — R12),
-  which is a configuration fact, not this defect.
-
-**The ratification question, answered honestly rather than assumed.** The
-earlier text asked: *whose `public_id` is the billing subject — core's or auth's?*
-A0 D1 makes it the CORE organization's `public_id` (BS-1, minted once, immutable).
-What the gateway actually mints is **auth's copy** of that value. The two are
-equal by construction of the outbox mirror, not by a shared table:
-
-- core mints `public_id` exactly once on INSERT and never rewrites it;
-- every org write enqueues an `org.upsert` event whose payload carries `public_id`,
-  and auth's `SyncOrganizationMirror` (`auth/internal/repository/postgres/org_sync.go`)
-  upserts it with `public_id = EXCLUDED.public_id` — so a mirror row that ever
-  disagreed is overwritten by the next sync of that org;
-- core's own admission path does not consult auth at all: it resolves numeric org
-  id → `public_id` from its own table (`core/internal/infra/billing/subject_resolver.go`).
-
-**What would break if they diverged.** The gateway-borne customer surface
-(balance, deposits, history, receipts) would read and fund the wallet auth
-names, while admission and settlement — which go core → billing directly with
-a service token — would authorize and debit the wallet core names. A customer
-would top up a wallet their inference never draws from, and their inference
-would be refused for insufficient credit against a wallet nobody can see. No
-money would be lost, but every dollar would be in the wrong place. The
-personal-org handshake has a check at exactly one moment — auth's PP-3
-activation read-back refuses `subject_divergence` if the driver-reported
-subject disagrees with the mirror — and ordinary organizations have no
-continuous check at all.
-
-How divergence could arise, given the mechanism above: a hand-edit of either
-table, or an `org.upsert` for a renamed/archived org that never delivered
-(the outbox is retrying and records permanent rejections in
-`auth_sync_outbox.last_error`, so a stuck row is visible). It cannot arise from
-normal operation, because the value is written once and mirrored verbatim.
-
-**What remains open (not a launch blocker):** a periodic reconciliation that
-compares `public_id` across core's and auth's `organizations` tables and pages
-on any mismatch. Until it exists, the check is manual:
+**What would break if the two copies diverged.** The customer surface (balance, deposits, history, receipts) would read and fund the wallet auth names, while admission and settlement, which go core → billing directly, would debit the wallet core names. A customer would top up a wallet their inference never draws from. Normal operation cannot cause this, because the value is written once and mirrored verbatim; a hand-edit of either table can. The personal-org handshake checks it once (auth's PP-3 read-back refuses `subject_divergence`). Nothing checks ordinary organizations continuously, so run this query before activation and after any manual change. It must return no rows:
 
 ```sql
 -- core (llm_api) vs auth (tokevo_auth) on the same instance
@@ -107,11 +50,7 @@ FULL OUTER JOIN tokevo_auth.organizations a ON a.id = c.id
 WHERE c.public_id IS DISTINCT FROM a.public_id;
 ```
 
-An empty result is the ratification holding in practice. **Owner of the
-reconciliation job:** A0 follow-up. **Gate:** none — §4 (funding UI live)
-is unblocked by this section.
-
----
+An `org.upsert` that was never delivered shows here as a missing row; `auth_sync_outbox.last_error` has the reason.
 
 ## 2. The usage-maintenance role boundary
 
@@ -127,10 +66,8 @@ the guards, their conservation log and the tables were all owned by that same ro
 write is undeclared or reduces a total, which aborts the caller's transaction. So
 an aggregate that is missing rows is **never** explained by that guard quietly
 dropping them: either the write was refused loudly, or the write was never
-attempted. (A settlement's own row missing both aggregates — plan finding B2 — is the
-second case: `CreateForSettlement` writes `token_usage` and touches no rollup
-itself, so no guard fires. The `token_usage_settled_rollup_fold` trigger closes
-it.)
+attempted. A settlement's own row is folded by the `token_usage_settled_rollup_fold`
+trigger; the reconciler reports a row that never folded as `B2` (§2.5).
 
 The schema ships the half a
 migration can ship: a `SECURITY DEFINER` merge procedure, a declaration that is only
@@ -151,8 +88,8 @@ SELECT llm_api.usage_maintenance_boundary_installed('<runtime role>');
 ```
 
 `false` means the boundary is not installed. That is the expected state of a
-fresh deployment and it is **not** a reason to delay the C-chain — but it is a
-reason not to call the settlement migration released.
+fresh deployment. Billing works without it, but do not treat the usage tables as a
+protected financial record until it is `true`.
 
 **Gate on the predicate, never on a migration number.** `SELECT
 llm_api.usage_maintenance_boundary_installed('<runtime role>')` asks the live
@@ -243,33 +180,13 @@ inventory is in the database:
 SELECT unnest(llm_api.usage_maintenance_definer_functions());
 ```
 
-`000080` shipped four entries — `merge_legacy_user_usage(text,text)` plus the three
-trigger writers `update_token_usage_5min()`, `update_token_usage_daily()` and
-`correct_token_usage_rollups()`. `000087` added a fifth,
-`token_usage_settled_rollup_fold()`. (`update_token_usage_5min()` and
-`update_token_usage_daily()` have no trigger attached any more: `000064` dropped
-their triggers and their bodies, `000076` re-created the bodies, and they stay in
-the inventory so a re-attached trigger cannot arrive as a `SECURITY INVOKER` one.)
+It lists the owner-executed functions: the partition, team-attribution and identity-guard functions, `merge_legacy_user_usage(text,text)` and the rollup writers. `update_token_usage_5min()` and `update_token_usage_daily()` have no trigger attached; they stay in the inventory so a re-attached trigger cannot arrive as a `SECURITY INVOKER` one.
 
 `record_usage_batch(jsonb)` is owner-executed too, but is deliberately **not** in
-that inventory: it is declared `SECURITY DEFINER` in `000080`/`000081` itself, and
-the runtime calls it directly, so it must keep an `EXECUTE` grant that the
-inventory's `REVOKE … FROM PUBLIC` pass exists to remove. It is instead covered by
-`usage_maintenance_guard_functions()` — ownership, the pinned `search_path`, and the
-no-unexpected-overload gate.
-
-> **Gap worth knowing before you read the report as a green light.** Since `000080`,
-> `record_usage_batch(jsonb)` is the only writer of `token_usage` on the request
-> path — but `hot_path_intact` checks the runtime's `EXECUTE` on
-> **`merge_legacy_user_usage`**, not on `record_usage_batch`. The installer grants
-> the latter, and nothing in the report re-checks it. So a later `REVOKE EXECUTE ON
-> FUNCTION llm_api.record_usage_batch(jsonb)` leaves every check green while every
-> usage write fails. Add it to whatever you monitor:
->
-> ```sql
-> SELECT has_function_privilege(
->     '<runtime role>', 'llm_api.record_usage_batch(jsonb)', 'EXECUTE');  -- true
-> ```
+that inventory: the runtime calls it directly, so it must keep an `EXECUTE` grant that the
+inventory's `REVOKE … FROM PUBLIC` pass exists to remove. It is covered by
+`usage_maintenance_guard_functions()` (ownership, the pinned `search_path`, and the
+no-unexpected-overload gate), and `hot_path_intact` checks the runtime's `EXECUTE` on it.
 
 **What the report checks, and why each one is there.** Read it once, so that when
 it goes false you know what it is telling you.
@@ -285,11 +202,11 @@ it goes false you know what it is telling you.
 | `runtime_holds_no_maintenance` | a maintenance verb came back — **including at column level**, which `has_table_privilege` cannot see, so this is the check that catches a well-meaning `GRANT UPDATE (user_id) …` added months later |
 | `usage_tables_owned_by_boundary` · `usage_guards_present_and_owned` | ownership drifted, or a guard was dropped |
 | `no_unexpected_guard_overloads` | somebody created a function wearing a guard's name |
-| `owner_executed_functions_are_pathsafe` | one of the entries in `usage_maintenance_definer_functions()` — **five** after `000087`: the four trigger writers and the merge procedure — lost `SECURITY DEFINER`, lost its pinned `search_path`, or gained a PUBLIC execute grant. The check compares a catalog count against `array_length(…)`, so it also fails when a listed function is *absent* |
+| `owner_executed_functions_are_pathsafe` | one of the entries in `usage_maintenance_definer_functions()` lost `SECURITY DEFINER`, lost its pinned `search_path`, or gained a PUBLIC execute grant. The check compares a catalog count against `array_length(…)`, so it also fails when a listed function is *absent* |
 | `usage_guard_triggers_intact` | a guard trigger was dropped, disabled, re-enabled as ORDINARY rather than `ALWAYS` (an ordinary trigger stops firing under `session_replication_role = 'replica'`), rebound to a different event, or given a `WHEN` clause — an enabled `AFTER INSERT WHEN (false)` trigger of the right name and function satisfies "it exists" completely while never running on the verb it guards |
 | `no_unexpected_usage_triggers` | something else is attached to a protected table. A trigger needs only the table's `TRIGGER` privilege plus `EXECUTE` — **not** schema `CREATE` — and PostgreSQL runs it with the privileges of whoever MODIFIES the table, so it executes inside the maintenance owner's context every time a definer writer touches the aggregate |
 | `runtime_holds_no_maintenance` · `guard_signatures_are_distinct` · `merge_declares_the_window` | the single capability predicate disagrees with the granular checks; the guard list repeats a signature; the merge procedure lost its window declaration |
-| `hot_path_intact` | the boundary was drawn one verb too wide and the request path is broken — including a lost `EXECUTE` on `record_usage_batch(jsonb)`, the hot-path writer, which the report only started checking in `000088` |
+| `hot_path_intact` | the boundary was drawn one verb too wide and the request path is broken — including a lost `EXECUTE` on `record_usage_batch(jsonb)`, the hot-path writer |
 
 ### 2.3 The cost, and the migration window
 
@@ -355,11 +272,9 @@ errors describe the symptom and not the cure.
 Owner: **DBA / infra**. Not shippable in a migration; see
 [microservices.md § the usage-maintenance window](../../tokevo-services/docs/architecture/microservices.md#the-usage-maintenance-window--a-release-dependency).
 
----
-
 ### 2.5 Repairing the usage rollups as the maintenance owner
 
-A database that settled requests under older code can carry five-minute and
+A database can carry five-minute and
 daily buckets that are **short of their own sealed source rows** — the
 settlement's row never folded, so the customer saw each charge in the request
 list and never in the Spend total. The reconciler reports that condition as a
@@ -372,19 +287,19 @@ never shrinks a bucket).
 verb is a route. The tool is `cmd/repair_settled_usage_rollups`, and it must run
 **as the usage-maintenance owner**: either connect as that role, or connect as
 the DDL role that is a member of it and pass `-set-role`, which issues `SET ROLE`
-before anything runs. Dry run first — it is the default:
+before anything runs. Run it from `tokevo-services`. Dry run first — it is the default:
 
 ```bash
 # list the shortfall in the window; writes nothing
 go run ./services/core/cmd/repair_settled_usage_rollups \
     -dsn "$DDL_DSN" -schema llm_api \
-    -from 2026-01-01T00:00:00Z -to 2026-09-01T00:00:00Z \
+    -from <start, RFC 3339> -to <end, RFC 3339> \
     -set-role tokevo_usage_maintenance
 
 # repair, then re-read the window; the second list must be empty
 go run ./services/core/cmd/repair_settled_usage_rollups \
     -dsn "$DDL_DSN" -schema llm_api \
-    -from 2026-01-01T00:00:00Z -to 2026-09-01T00:00:00Z \
+    -from <start, RFC 3339> -to <end, RFC 3339> \
     -set-role tokevo_usage_maintenance -apply
 ```
 
@@ -442,29 +357,14 @@ Verify:
 - [ ] Dashboards and alert rules are live **now**, while everything reads zero.
       An alert first seen on activation day is an alert nobody has calibrated.
 
-> **Why these two checks are staging-only, and what has actually been run.**
-> Both scripts drive a *live gateway*, so neither can be satisfied from a
-> developer checkout — they are listed here rather than in CI for that reason.
-> What has been verified in-repo, and what it does and does not cover:
->
-> | Verified in-repo | Still owed to this checklist |
-> |---|---|
-> | Every handler's response shape, via the frozen-API handler lint and the golden shape tests (stream and non-stream, per dialect) | That the *deployed* gateway serves those shapes — proxy buffering, header rewriting and TLS termination are outside the Go tests |
-> | SSE framing: one final usage frame, `[DONE]` preserved, CRLF and whitespace boundaries, no sentinel mid-event | That flushing survives the real reverse-proxy chain end to end |
->
-> A local compose bring-up was attempted for this branch and abandoned
-> deliberately: on a host already running another stack, `api-db` resolved to
-> two containers on the shared network, and forcing the point risked the
-> unrelated stack. Run these two scripts on staging, where the gateway is the
-> only one, before ticking the boxes above.
-
----
+Both scripts drive a *live gateway*. CI covers the handlers' response shapes and SSE framing (the frozen-API handler lint and the golden shape tests), not the deployed proxy chain: buffering, header rewriting and TLS termination are what these two runs prove. Run them on staging first.
 
 ## 4. Funding UI live
 
-Now, and only now, give billing a payment credential.
+Now, and only now, give billing a payment credential **and** name the default provider. Without `TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER` billing drops every provider credential at load and no deposit route exists.
 
 ```
+TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER=stripe   # the payments switch
 TOKEVO_BILLING_STRIPE_SECRET_KEY=sk_test_...     # test band first
 TOKEVO_BILLING_DEPLOYMENT_BAND=test
 TOKEVO_BILLING_STRIPE_WEBHOOK_SECRET=whsec_...
@@ -474,13 +374,16 @@ TOKEVO_BILLING_CHECKOUT_APP_RETURN_URL=https://<web>/settings/billing
 ```
 
 The band is verified against the key prefix at boot and a mismatch is fatal in
-both directions.
+both directions. A production environment with a default provider refuses any band
+but `live`, so do the test-band purchases on staging. For Airwallex, follow the
+[Airwallex setup runbook](airwallex-setup-runbook.md).
 
-Seed a fee schedule before the first purchase — a currency with no covering
+The baseline seeds one fee schedule, `launch-usd-v1` for USD. Review it, and seed one
+for any other currency before the first purchase: a currency with no covering
 schedule is a **refusal**, never a default, so a missing row is a 503 on every
 purchase rather than a mispriced one.
 
-**§4.7 permits funding ahead of enforcement**, and that is the point of doing it
+**Funding ahead of enforcement is allowed**, and that is the point of doing it
 here: an org may deposit while `DISABLED` or `SHADOW`, so nobody is enrolled into
 enforcement with an empty wallet.
 
@@ -504,11 +407,9 @@ Verify:
       resolved yet), and a platform-scoped route (which mints with no org
       attribution at all, and "0" would be a value a client had to interpret).
 
-**No real card funds before B4a is deployed** — dispute ingestion, freeze and
-the debt account. Taking money you cannot correctly reverse is the one
+**No real card funds until dispute ingestion is proven**: a test-band chargeback must
+freeze the wallet and move the debt account. Taking money you cannot correctly reverse is the one
 irreversible mistake on this page.
-
----
 
 ## 5. Per-org SHADOW, from a declared cutoff
 
@@ -535,10 +436,7 @@ Verify:
       SHADOW resolves to an observation and is never debited later; a CAPTURE
       envelope from a SHADOW attempt is a bug, not a backlog.
 - [ ] Latency: the admission RTT is on the request path. Measure p99 against the
-      pre-billing baseline. This is the number that decides whether spending
-      buckets (phase 2) are needed.
-
----
+      pre-billing baseline. A regression here reaches every enrolled customer.
 
 ## 6. ≥1 week of green reconciliation at the watermark
 
@@ -564,8 +462,6 @@ This is a **gate**, not an observation window.
       enforcement would turn into money.
 
 **Record the numbers.** "It looked fine" is not the artefact this gate produces.
-
----
 
 ## 7. The internal ENFORCED canary
 
@@ -600,7 +496,7 @@ not availability.
 
 - [ ] Requests keep being authorized and settled. Settlement is a core
       transaction and does not depend on delivery.
-- [ ] `charge_outbox_pending` and `charge_outbox_oldest_seconds` rise and page.
+- [ ] `tokevo_billing_charge_outbox_pending` and `tokevo_billing_charge_outbox_oldest_seconds` rise and page.
 - [ ] Restore connectivity: the backlog drains, and each resolution is applied
       **exactly once** despite redelivery.
 - [ ] Drive one row to the DLQ. Then repair it through the audited route:
@@ -629,7 +525,7 @@ not availability.
 - [ ] A deposit concurrent with heavy spend: no lost update, no negative
       available.
 - [ ] Two settlements racing the same `charge_event_id`: exactly one capture.
-- [ ] `MAX_IN_FLIGHT_PER_SUBJECT` and `MAX_EXPOSURE_PER_SUBJECT` refuse at the
+- [ ] `TOKEVO_BILLING_MAX_IN_FLIGHT_PER_SUBJECT` and `TOKEVO_BILLING_MAX_EXPOSURE_PER_SUBJECT` refuse at the
       bound rather than at the balance.
 
 ### 7.5 Exit criteria
@@ -638,8 +534,6 @@ not availability.
 - [ ] Reconciliation green over the canary period, watermark advancing.
 - [ ] Every alert that should have fired **did**, and reached a human.
 - [ ] The restore/replay drill (§9) has been rehearsed.
-
----
 
 ## 8. Two-phase cutover: `ENFORCING(effective_at)` → `ENFORCED`
 
@@ -652,6 +546,8 @@ DISABLED → SHADOW → ENFORCING(effective_at, epoch) → ENFORCED
                                                         → ENFORCED | SHADOW | DISABLED
 ```
 
+The verb is `POST /internal/v1/ops/wallets/{billingSubjectId}/activation` with `{"state","effective_at","reason"}`, or the wallet page of the platform console. `ENFORCED` is refused unless the wallet is `ENFORCING` with a past `effective_at`; `force: true` overrides that rule and is audited.
+
 **Phase 1 — announce.** Set `ENFORCING` with an `effective_at` **beyond the
 maximum cache lifetime plus the clock-skew allowance**:
 
@@ -661,7 +557,7 @@ effective_at ≥ now + TOKEVO_BILLING_ACTIVATION_LEASE_TTL
                    + a margin you can defend
 ```
 
-Every cache entry carries an authority-issued `valid_until` (AZ r4-1). Past it, a
+Every cache entry carries an authority-issued `valid_until`. Past it, a
 replica **synchronously verifies or fails closed**.
 
 **Phase 2 — enter.** `ENFORCED` is entered only after replicas have **acked the
@@ -683,8 +579,6 @@ Per org:
 - [ ] `ENFORCED`.
 - [ ] Watch for one full billing cycle before the next org.
 
----
-
 ## 9. The DB restore / replay drill
 
 **Rehearse this before real funds. It is the only rehearsal of the worst day.**
@@ -693,18 +587,21 @@ The scenario: the billing database is lost or corrupted and must be restored to 
 point in time. Everything after that point has to be reconstructed from sources
 outside it — Stripe's ledger, and core's resolution outbox.
 
-### 9.1 Freeze the wallets first
+### 9.1 Stop new paid admission first
 
-Before any recovery step, freeze every affected wallet.
+Before any recovery step, move every affected organization to `PAUSED_CLOSED` (§10).
 
 **Recovery is a window in which balances are wrong.** A wallet restored to
 yesterday shows credit that was spent today, and authorizing against it spends
-money twice. Freezing refuses inference while keeping balances visible and
-deposits accepted — which is exactly the §4.7 freeze semantics, reused.
+money twice. `PAUSED_CLOSED` refuses new paid requests, lets authorized attempts
+drain, and keeps balances visible.
 
-- [ ] Freeze, with a reason naming the incident.
-- [ ] Set `TOKEVO_BILLING_MODE=PAUSED_CLOSED` semantics for affected orgs (see
-      §10): no new paid admission; authorized attempts drain.
+- [ ] Set `PAUSED_CLOSED` through the activation verb, with a reason naming the
+      incident. The global `TOKEVO_BILLING_MODE` does not accept this value: it is a
+      per-organization state.
+
+There is no operator verb that places a freeze: freezes come from disputes, and the
+only manual verb, `freeze-override`, releases them.
 
 ### 9.2 PITR into an ISOLATED instance
 
@@ -749,15 +646,17 @@ Core's `billing_charge_outbox` is the other authority, and it is undamaged
 - [ ] Reconcile end to end: every settled attempt ↔ exactly one resolution ↔ one
       capture-or-release effect.
 
-### 9.5 Cut over and unfreeze
+### 9.5 Cut over and resume
 
 - [ ] Compare the replayed instance against the corrupt original **and** against
       Stripe's balance report. Three sources; two agreeing is not enough when the
       third is the customer's money.
 - [ ] Reconciliation green on the replayed instance, watermark advancing.
+- [ ] Set `PAUSED_CLOSED` on the affected wallets in the replayed instance too: the
+      restore brought back their old activation state.
 - [ ] Point billing at it.
-- [ ] Unfreeze, one org at a time, checking balances.
-- [ ] Return affected orgs from `PAUSED_CLOSED` to `ENFORCED`.
+- [ ] Return affected orgs from `PAUSED_CLOSED` to `ENFORCED`, one org at a time,
+      checking balances.
 
 ### 9.6 What the drill must produce
 
@@ -765,10 +664,8 @@ Not "we did it". A written record of: the restore point, the replay window, the
 number of Stripe events and outbox envelopes replayed, the number of duplicates
 correctly refused, the wall-clock duration of each phase, and every discrepancy
 found with its resolution. **The duration is the number that matters** — it is
-how long customers cannot infer, and it is the input to whether the freeze
-semantics are good enough.
-
----
+how long customers cannot infer, and it is the input to whether pausing
+is good enough.
 
 ## 10. Rollback = `PAUSED_CLOSED`
 
@@ -793,39 +690,31 @@ Do **not** roll back by setting `TOKEVO_BILLING_MODE=DISABLED` globally as a
 first move. It is the blunt instrument and it costs the per-org distinction;
 `PAUSED_CLOSED` per org is the designed path.
 
----
+## 11. Organization changes made while billing was off
 
-## 11. The OFF-period lifecycle-loss prerequisite
+**A genuine pre-activation step.**
 
-**C0's note, and a genuine pre-activation step.**
+Core emits org lifecycle facts (created, renamed, archived, unarchived) to billing on
+its own outbox. While `TOKEVO_BILLING_JOBS_ENABLED` is `false`, its default under
+`TOKEVO_BILLING_MODE=DISABLED`, those facts are **not produced**, and turning the
+flag on resumes future events without reconstructing the missed ones. An org
+created, renamed or archived in that period leaves billing with no record of it.
 
-Core emits org lifecycle facts (create, rename, delete, membership) to billing on
-its own outbox. While billing is `DISABLED`, those facts are **not produced** —
-the outbox is fed by the org write path under the billing wiring. So an org
-created, renamed or deleted during the OFF period leaves billing with no record
-of it.
-
-Activating over that gap means billing's view of an org is whatever it last heard,
-which for an org that never existed to it is nothing. `ProvisionWallet` will
-create a wallet on first read, so the failure is not loud: it is a wallet with no
-lifecycle provenance, and a deleted org that still bills.
-
-**Activation must therefore either snapshot org state, or fail closed.**
+Activating over that gap is not loud: a wallet is created on the first balance read,
+so the result is a wallet with no lifecycle provenance, and an archived org that
+still bills. **Activation must therefore either snapshot org state, or fail closed.**
 
 ### 11.1 The pre-activation snapshot
 
-Not implemented as a verb, and specified here rather than guessed at, because it
-is one command and its correct shape depends on the deployment's org population.
-Run it **after** the flags-off deploy (§3) and **before** any org moves to SHADOW
+There is no verb for this. Run it **after** the flags-off deploy (§3) and **before** any org moves to SHADOW
 (§5).
 
 **Step 1 — what core has:**
 
 ```sql
 -- Against the CORE database.
-SELECT public_id, id, name, deleted_at, created_at, updated_at
+SELECT public_id, id, name, archived_at, created_at, updated_at
   FROM llm_api.organizations
- WHERE deleted_at IS NULL
  ORDER BY public_id;
 ```
 
@@ -844,12 +733,11 @@ things:
 - **In core, not in billing** → an org billing has never heard of. Provision a
   wallet for it before enrolment, so the wallet's creation is a deliberate act
   with a record rather than a side effect of the first balance read.
-- **In billing, not in core (or `deleted_at` set in core)** → an org that was
-  deleted during the OFF period. **Do not delete the wallet.** A wallet is never
-  cascade-deleted; the lifecycle is tombstone / freeze / manual transfer, audited.
-  Freeze it with a reason naming this reconciliation, and resolve each one by
-  hand — a wallet with a balance belonging to a deleted org is a finance
-  question, not a cleanup.
+- **In billing, not in core (or `archived_at` set in core)** → an org that was
+  archived or removed during the OFF period. **Do not delete the wallet.** A wallet
+  is never cascade-deleted. Keep it `DISABLED` or `PAUSED_CLOSED` with a reason naming
+  this reconciliation, and resolve each one by hand: a wallet with a balance
+  belonging to an archived org is a finance question, not a cleanup.
 
 **Step 4 — record the reconciliation.** The list of orgs in each direction, and
 what was done with each. This is the artefact that lets a later "why does this
@@ -867,8 +755,6 @@ normally and the gap does not reopen. It reopens on any subsequent OFF period �
 so a rollback all the way to `DISABLED` (§10) puts this step back on the path to
 re-activation.
 
----
-
 ## 12. Staged enrollment
 
 After the canary:
@@ -884,15 +770,13 @@ After the canary:
 Between every batch:
 
 - [ ] Reconciliation green, watermark advancing.
-- [ ] `breaker_work_pending` at `0`.
+- [ ] `tokevo_billing_breaker_work_pending` at `0`.
 - [ ] No unexplained 402/503 rate change.
 - [ ] Support has seen no "I was charged wrong" ticket that turned out to be true.
 
 Note: **clamped limits change request semantics** (`max_tokens`, image `n`,
 choices). Release-note it, and keep it opt-in per org until that org is
 `ENFORCED`.
-
----
 
 ## 13. Deployment handoff
 
@@ -926,9 +810,13 @@ TOKEVO_BILLING_OPS_TOKENS
 TOKEVO_BILLING_STRIPE_SECRET_KEY
 TOKEVO_BILLING_STRIPE_WEBHOOK_SECRET
 TOKEVO_BILLING_DEPOSIT_BINDING_SECRETS
+TOKEVO_BILLING_AIRWALLEX_CLIENT_ID      # with Airwallex
+TOKEVO_BILLING_AIRWALLEX_API_KEY
+TOKEVO_BILLING_AIRWALLEX_WEBHOOK_SECRET
 ```
 
-And on **core**: `TOKEVO_BILLING_SERVICE_TOKEN`. And on **gateway**:
+And on **core**: `TOKEVO_BILLING_SERVICE_TOKEN` and `TOKEVO_BILLING_OPS_TOKEN` (one of
+billing's `TOKEVO_BILLING_OPS_TOKENS`, for the platform console). And on **gateway**:
 `TOKEVO_BILLING_URL` — its presence is what mounts `/v1/billing/*`.
 
 `TOKEVO_DELEGATION_PERMISSIVE_REVOCATION` must be **absent** in production. It is
@@ -939,8 +827,8 @@ a dev/CI opt-in and setting it disables a fail-closed check.
 | Job | Where | Note |
 |---|---|---|
 | `billing-migrate` | billing | Optional: runs the same migrations ahead of a rollout |
-| the inbox drain, the short scan, the full sweep, the dispute sweep, the refund sweep | **in-process** in billing | Not CronJobs. They hold leases and coordinate through the database; running them as separate pods would need the same leases and buy nothing. |
-| `billing-charge-dispatcher`, `billing-settlement-finalizer`, `billing-settlement-reconciler` | **in-process** in core | Likewise. They start in every deployment, including billing-disabled ones. |
+| the inbox drain, the short scan, the full sweep (deposits, inbox, disputes, dispute discovery, refunds), auto top-up | **in-process** in billing | Not CronJobs. They hold leases and coordinate through the database; running them as separate pods would need the same leases and buy nothing. |
+| the charge dispatcher, the settlement finalizer, the reconciler | **in-process** in core | Likewise. They start in every deployment, including billing-disabled ones. |
 
 Both services are therefore safe to run with multiple replicas: every loop claims
 work with an expiring, fenced claim.
@@ -948,9 +836,10 @@ work with an expiring, fenced claim.
 ### 13.4 Ingress
 
 - `/v1/billing/*` → **gateway only**. Billing is never directly reachable.
-- `POST /v1/billing/webhooks/stripe` must be reachable from Stripe, through the
-  gateway, **without** authentication — it is authenticated by the Stripe
-  signature over the raw body plus a livemode/band guard. The ingress must not
+- `POST /v1/billing/webhooks/stripe` and `POST /v1/billing/webhooks/airwallex` must be
+  reachable from the provider, through the gateway, **without** authentication: each is
+  authenticated by the provider's signature over the raw body plus a band guard. The
+  ingress must not
   strip or normalize the request body before it reaches billing, or every
   signature fails.
 - `GET /v1/billing/checkout/*` must be reachable by a browser top-level
@@ -959,8 +848,9 @@ work with an expiring, fenced claim.
 
 ### 13.5 Alert rules
 
-Alert on **age** as well as **depth**; a count alone will not fire on one stuck
-row.
+The minimum set. Expressions with their reasons, liveness alerts for the billing jobs and
+the remedies are in [signals and alerts](billing-settlement-observability.md). Alert on **age** as
+well as **depth**; a count alone will not fire on one stuck row.
 
 | Alert | Expression | Severity |
 |---|---|---|
@@ -971,6 +861,11 @@ row.
 | Reconciler never ran | `tokevo_billing_reconcile_inconsistent == -1` for 1h *after* enabling it | warn |
 | Stranded / uncertain | `tokevo_billing_attempts_uncertain > 0` for 1h | page |
 | Breaker owed | `tokevo_billing_breaker_work_pending > 0` for 15m | page |
+| Outbox unmeasured | `tokevo_billing_charge_outbox_pending < 0` for 5m | warn |
+| Settlement loop panics | `rate(tokevo_billing_settlement_job_panics_total[10m]) > 0.05` for 10m | page |
+| Negative margin | the shipped [`billing-margin.yml`](../infra/docker/observability/rules/billing-margin.yml) rule | warn |
+| Billing job stale | see [job liveness](billing-settlement-observability.md#51-the-alerts) | page |
+| Deposits parked | `tokevo_billing_deposits_parked > 0` for 15m | warn |
 | Inbox stuck | `tokevo_billing_inbox_stuck_events > 0` | page |
 | Deposit ageing | `tokevo_billing_deposits_oldest_nonterminal_age_seconds > 21600` | warn |
 | Refund ageing | `tokevo_billing_refund_oldest_in_flight_seconds > 3600` | warn |
@@ -991,39 +886,18 @@ One board, four rows: **money in** (deposits, credited, disputes, refunds),
 **plumbing** (outbox depth and age, inbox, reconciliation, watermark), and
 **admission** (402/403/422/503 rates by code, admission p99).
 
----
-
 ## 14. Launch checklist
 
-**In-repo and done:**
-
-- [x] Both halves built and migrations in place (one baseline per service; billing and core apply theirs on boot)
-- [x] The usage-maintenance boundary installer, with permission tests (`Test000080_*`) that run as the runtime role. The
-      migration having applied is **not** the boundary being installed: that is the
-      DBA row below, and the only correct check for it is
-      `llm_api.usage_maintenance_boundary_installed('<runtime role>')`
-- [x] The caller-facing deposit list
-- [x] `currency` and the fee-schedule bounds on the credits DTO
-- [x] The acting-organization assertion
-- [x] This runbook and [billing.md](./billing.md)
-
-**Blocking, and owned by another phase:**
-
-- [x] **A2b + A0:** mint `tokevo.billing.subject_id` (§1.1) — CLOSED. The
-      gateway mints it from auth's `organizations.public_id`, `GET
-      /v1/billing/credits` answers 200 on a live stack (2026-09-02). Still open
-      from that section, not blocking: the core↔auth `public_id` reconciliation
-      job.
-
-**Owner / DBA / deployment / finance — not shippable from this repository:**
+None of these can be shipped from this repository.
 
 - [ ] **DBA:** create `tokevo_usage_maintenance` and run the installer (§2)
 - [ ] **DBA:** decide the migration-role arrangement (§2.3) and write it down
-- [ ] **Owner:** ratify A0 and the three ADRs (plan §7 risk 1)
+- [ ] **Owner:** accept the [billing subject contract](billing-subject-contract.md), its open
+      obligations, and the ADRs
 - [ ] **Finance:** ratify the fee schedule, the rounding, and the fee/tax refund
-      treatment (plan D4)
+      treatment
 - [ ] **Finance:** ratify the refund-after-debt rule — a deposit that repaid any
-      debt is not eligible for the 24h unused refund (plan §3, r4-4)
+      debt is not eligible for the 24h unused refund
 - [ ] **Deployment:** the billing service, its env, its jobs, its alert rules
       (§13)
 - [ ] **Ops:** the restore/replay drill, rehearsed, with its written record (§9)

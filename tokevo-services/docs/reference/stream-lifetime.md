@@ -35,6 +35,3 @@ minimum age (maximum duration plus one-minute clock skew). This deliberately
 trades slower abandoned-hold recovery for not stranding a live generation.
 Deployments that retain a ten-minute reservation must lower `STREAM_TIMEOUT`
 to ten minutes too. See [billing clocks](../../../ee/docs/billing.md#22-core--the-attempt-clock).
-
-This does not raise the production edge limit or prove a deployed 15-minute
-stream settles. The deployment acceptance gate and a staging connection-reuse observation remain open, and the edge configuration is owned elsewhere.

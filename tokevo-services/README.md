@@ -1,185 +1,49 @@
-<p align="center">
-  <img src="./assets/banner.png" alt="Tokevo" width="100%" />
-</p>
+# Tokevo backend
 
-<p align="center">
-  <strong>An open-source AI API router.</strong>
-</p>
+The Go services behind Tokevo: a gateway, an identity service, the model router and the launcher that runs them together as Tokevo Lite.
 
-<p align="center">
-  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go" /></a>
-  <a href="../tokevo-docs/content/docs"><img src="https://img.shields.io/badge/docs-in%20this%20repo-8B5CF6" /></a>
-</p>
+## Quick start
 
----
-
-Tokevo puts one authenticated, metered API in front of many upstream model providers. Point an OpenAI or Anthropic SDK at it and route to any configured model — with streaming, per-key auth, token accounting, cost computation, usage limits, and full observability. Self-host with Docker.
-
-Repository-wide working rules are in [AGENTS.md](../AGENTS.md).
-
-## Repository Layout
-
-This directory (`tokevo-services`) is the Go backend of the `locnguyen1986/tokevo` repository. Billing, which only the full version runs, lives in [`ee/services/billing`](../ee/services/billing):
-
-| Module | Import path | Builds |
-|---|---|---|
-| `services/gateway` | `tokevo/gateway` | `tokevo-gateway` (`:8080`) — the only public listener |
-| `services/core` | `tokevo/core` | `tokevo-core` (`:8090`) — business logic, the `llm_api` schema, jobs |
-| `services/auth` | `tokevo/auth` | `tokevo-auth` (`:8092`) — identity, API keys, the RBAC store |
-| `ee/services/billing` | `tokevo/billing` | `tokevo-billing` (`:8093`) — credit grants, credit authorizations, the append-only ledger |
-| `services/lite` | `tokevo/lite` | `tokevo-lite` — runs gateway, core and auth in one container |
-| `services/contract` | `tokevo/contract` | *(library)* wire types every service imports, plus `billingcontract` |
-| `services/tools` | `tokevo/tools` | *(build-time lints)* depguard, routemanifest, forbiddenheaderlint, rbacmanifest, swaggermerge |
-
-Sibling projects at the repo root: `tokevo-web` (customer/org app), `tokevo-admin` (platform console), `tokevo-docs` (public docs), `tokevo-cli` (Rust CLI with local orchestration), `packages/ui` (design system), `packages/analytics` (shared usage analytics), `qa` (browser/API flows), and `ee/infra/docker` (Compose wiring).
-
-See [docs/architecture/microservices.md](./docs/architecture/microservices.md) for the service split and its boundary rules.
-
-## Features
-
-- **Multi-dialect API** — OpenAI `/v1/chat/completions`, Anthropic `/v1/messages`, OpenAI Responses `/v1/responses`, all with SSE streaming
-- **Request fidelity** — provider-native forwarding with upstream model substitution and, for streaming Chat Completions, `stream_options.include_usage=true`; other body bytes are preserved and token counts are scanned from responses
-- **Anthropic server tools travel untouched** — `web_search` / `web_fetch` declarations on `/v1/messages` are forwarded exactly as sent; Tokevo does not intercept or execute them
-- **Web search and fetch as plain API calls** — `POST /v1/web_search` and `POST /v1/web_fetch` call a web search provider configured on the console (Serper, Exa, DeepSeek) in one Tokevo request shape, billed per successful call; they never touch a model request ([reference](docs/reference/web-search.md))
-- **Client-side tool calling** — `/v1/responses` returns `function_call` items to the client; the provider that served the request owns `previous_response_id` chaining and replays the turn itself — there is no server-side tool loop on Tokevo's side
-- **Provider & model catalog** — providers, provider models, model catalogs and exposed models, managed through the admin API with encrypted upstream credentials
-- **Usage metering** — per-call token capture (including from passthrough streams and OTLP ingest), pricing, cost computation, daily rollups, analytics endpoints
-- **Usage limits** — policies at platform / organization / user scope with rolling windows and in-flight reservations
-- **Prepaid billing** — wallets, grants, admission-time authorizations, append-only ledger and debt; Stripe deposits, purchase history/receipts, saved cards, auto top-up, operator refunds and disputes are implemented behind configuration gates. Core's process mode defaults to `DISABLED`; `SHADOW` observes and `AUTHORITY` honors per-org activation
-- **Analytics** — request-grade capture (latency, streaming TTFT, outcome status, error class, finish reason, API-key attribution), a batched rollup writer, and monthly `token_usage` partitions with a retention job
-- **Responses continuity** — an org-isolated routing index sends response-ID operations to the original provider; Tokevo does not persist conversation content or rewrite prompts
-- **Media & images** — upload/retrieval using configured object or local storage, image API routes, and optional request archives
-- **Multi-provider support** — Anthropic, OpenAI, Azure OpenAI, Google, Mistral, Groq, Cohere, Ollama, Bedrock, OpenRouter, Together, DeepInfra, and any OpenAI-compatible endpoint
-- **Enterprise auth** — Keycloak OIDC (RS256) + self-signed JWT (HS256) + API keys (`sk_*`)
-- **Centralized RBAC** — auth owns platform/org/team permissions, `owner`/`admin`/`member` plus org-only `billing_admin`, custom roles, inheritance, time-bound grants, owner-floor checks and audit; platform standing does not imply org authority
-- **Full observability** — OpenTelemetry traces across the gateway → core hop, Prometheus metrics per service, Pyroscope profiles, structured zerolog output
-- **CLI** — `tokevo launch` points Claude Code, Codex, OpenCode or Pi at the gateway; local `orchestrate` runs in the Rust client, not in the backend
-
-## Quick Start
-
-**Prerequisites:** Docker & Docker Compose, Git, 8 GB RAM
-
-From the repository root:
+Run Tokevo Lite from the repository root, as the [main README](../README.md#quickstart) describes. For the services as separate containers, with billing:
 
 ```bash
-make ee-start               # setup, build and start the stack
-# or, on a fresh database:
-make ee-setup && make ee-up-dev
+make ee-start     # set up, build and start
+make ee-health    # check every service
 ```
 
-**Services:**
+## What is here
 
-| What | Where |
+| Path | What it is |
 |---|---|
-| Web UI | http://localhost:3001 |
-| Admin console | http://localhost:3003 |
-| Docs | http://localhost:3000 |
-| API gateway (the only public listener) | http://localhost:8080 |
-| API docs | http://localhost:8080/swagger/ |
-| Gateway metrics | http://localhost:9092/metrics |
-| Core (cluster-private) | `tokevo-core:8090`, metrics `:9091` |
-| Auth (cluster-private) | `tokevo-auth:8092`, metrics `:9093` |
-| Billing (cluster-private) | `tokevo-billing:8093`, metrics `:9094` |
-| Grafana | `make ee-monitoring`, then the port in your `.env` (`GRAFANA_PORT`) |
+| [`services/gateway`](services/gateway) | `tokevo-gateway`: the only public API. Checks credentials and permissions, then forwards |
+| [`services/core`](services/core) | `tokevo-core`: models, prices, forwarding, usage, limits and background jobs |
+| [`services/auth`](services/auth) | `tokevo-auth`: people, sessions, API keys and roles |
+| [`services/lite`](services/lite) | `tokevo-lite`: starts the three above and serves the web apps |
+| [`services/contract`](services/contract) | Types and rules the services share |
+| [`services/tools`](services/tools) | Build-time checks for routes, imports and headers |
+| [`config`](config/README.md) | Setting policy and example files |
+| [`tests`](tests) | End-to-end suites and the stand-in model provider |
+| [`docs`](docs/README.md) | Architecture and reference |
 
-**Verify:**
+Billing, which only the full version runs, is in [`ee/services/billing`](../ee/services/billing).
 
-```bash
-make ee-health
-```
+## Commands
 
-**First API call:**
+Run these in `tokevo-services/`.
 
 ```bash
-export TOKEVO_API_KEY="sk_live_your_key"
-curl -X POST http://localhost:8080/v1/chat/completions \
-  -H "X-API-Key: $TOKEVO_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"YOUR_EXPOSED_MODEL_ID","messages":[{"role":"user","content":"Hello!"}],"max_tokens":256,"stream":true}'
+make fmt lint test       # format, repository checks, unit tests
+make build               # gateway, core, auth and billing
+make swagger-all         # regenerate the API documents
+make gormgen             # regenerate database query code
+make -C services wire    # regenerate dependency injection
+make test-e2e-all        # end-to-end suites against a running stack
 ```
 
-See [the documentation](../tokevo-docs/content/docs) for the full setup guide and API reference.
+## Configuration
 
-## Tech Stack
+Settings are named `TOKEVO_<SERVICE>_<SETTING>`, for example `TOKEVO_GATEWAY_HTTP_PORT`. See the [configuration contract](docs/reference/configuration-contract.md) and the [generated list of settings](docs/reference/generated-environment.md).
 
-**Backend:** Go 1.26 · Gin · PostgreSQL 18 · Redis · GORM · Wire (DI) · Zerolog · OpenTelemetry · Pyroscope
+## How it fits
 
-**Frontend:** React 19 · TypeScript · rolldown-vite · TanStack Router · Tailwind CSS 4 · Zustand v5 · shadcn/ui
-
-**Docs:** Next.js + Fumadocs (MDX)
-
-**CLI:** Rust (Cargo)
-
-**Auth:** Keycloak OIDC (RS256, optional) · Self-signed JWT (HS256) · API keys
-
-**Infrastructure:** Docker Compose · Prometheus · Grafana · Jaeger · Pyroscope
-
-## Architecture
-
-Four service binaries:
-
-```
-                     ┌──────────────────────────────┐
-   client ──────────▶│  tokevo-gateway :8080        │  the only public listener
-   Bearer <JWT|sk_*> │  metrics :9092               │
-                     │  · resolve identity → auth   │
-                     │  · authorize route  → auth   │
-                     │  · mint Ed25519 delegation   │
-                     │  · publish JWKS              │
-                     └──┬──────────┬────────────┬───┘
-                        │          │            │
-  Bearer <delegation>   │          │            │  aud=tokevo-billing
-  aud=tokevo-core       │          │            │  purpose=billing-access
-  60s TTL               │          │  /api/auth/*, /auth/*,
-                        │          │  /v1/me/{identity,organizations,
-                        ▼          ▼            ▼        active-organization}
-        ┌──────────────────────┐ ┌─────────────────┐ ┌────────────────────┐
-        │ tokevo-core   :8090  │ │ tokevo-auth     │ │ tokevo-billing     │
-        │ metrics :9091        │▶│          :8092  │ │            :8093   │
-        │ cluster-private      │ │ metrics :9093   │ │ metrics :9094      │
-        │ handlers · DB · jobs │ │ identity ·      │ │ credits · ledger · │
-        │                      │ │   RBAC store    │ │ authorizations     │
-        └──────────────────────┘ └─────────────────┘ └────────────────────┘
-            llm_api schema        tokevo_auth schema  tokevo_billing schema
-```
-
-The gateway is the only public listener. It resolves the caller's identity and the authorization decision against `tokevo-auth`, mints a short-lived (60s) Ed25519 delegation token, **strips the raw caller credential**, and proxies to core. Core's only inbound authentication is `AcceptGatewayJWT`, which verifies that token against the gateway's published JWKS — core never sees an API key or a user JWT. The schema-owning core binary runs migrations on boot via `AUTO_MIGRATE=true`; the stateless gateway scales independently.
-
-Inside core, Clean Architecture applies:
-
-```
-HTTP handlers & routes (internal/handlers, internal/bootstrap/httpserver)
-  ↓
-Domain services & business logic (internal/domain)
-  ↓
-Repositories & infrastructure (internal/infra)
-```
-
-Domain packages never import HTTP or database packages. **Nine depguard fences plus five shell lints** (`make lint`) hold the shape at the import level: gateway-side code can't import core handlers; core handlers can't import gateway internals, the auth internals or the delegation verifier; domain stays infrastructure-neutral; a product-scope fence keeps project-management, automation, bot and agent-pool packages out of core; and billing's Stripe SDK, adapter and domain-purity fences. The "no DB driver in gateway-side code" rule is one of the shell lints, not a depguard fence. All three grandfather lists are at zero entries.
-
-Authorization runs through a centralized RBAC engine owned by `tokevo-auth`: every protected route gates on a typed permission, the gateway checks it at the edge before minting, and core re-checks against an auth-supplied snapshot with exact `rbac_version` invalidation.
-
-Deep-dive: [docs/architecture/overview.md](./docs/architecture/overview.md). Rules for new code: [AGENTS.md](./AGENTS.md).
-
-## Common Commands
-
-```bash
-make setup          # create .env from config/env.dev.example, scaffold dirs
-make build          # build gateway + core + auth + billing
-make test           # short unit tests across all modules
-make lint           # go vet + route manifest + forbidden-header + depguard + billing-class + swagger checks + 5 shell lints
-make fmt            # gofmt every module
-make swagger-all    # regenerate and merge the OpenAPI documents
-make -C services wire   # regenerate Wire DI
-make test-e2e-all   # auth + delegation + boundary + usage suites
-
-# Billing's DB-backed suite: migration up/down/up drill + the ADR-0003 §8
-# worked examples. Needs a real Postgres.
-make -C ee/services/billing test-db TOKEVO_BILLING_TEST_DB_DSN=…
-```
-
-## Tech Stack — Frontend note
-
-Two React apps live at the repo root: `tokevo-web` (customer) and `tokevo-admin` (platform/tenant
-operations console). They have separate origins, separate Docker images and separate OAuth callbacks.
-Shared primitives and design tokens come from the root `packages/ui` (`@tokevo/ui`).
+Read the [architecture document](../docs/architecture.md) first, and [AGENTS.md](AGENTS.md) before you change code.

@@ -17,7 +17,7 @@ lives on `token_usage`; join on `execution_id`.
 | Organization admin (`org.admin`) | Web → Settings → Data capture | Mode (`off` · `metadata_only` · `full`), images, redaction, raw SSE, default tags, retention, member opt-out, member self-export, require-tag, destination bucket. |
 | Member | `tokevo launch` | Sees a recording notice. `--no-capture` (honoured when the org allows opt-out) or `--capture=metadata` (always honoured). |
 | Member | Web → Account → Captured data | Their own counts and, when the organization sets `member_self_export` and the mode is `full`, exports of the requests they sent (see [Members' own exports](#members-own-exports)). |
-| Agent manager (`org.agents.manage`, or `team.admin` at the agent's team) | Web → Agents → *agent* → Settings / New agent | The agent's own ceiling: `inherit` · `metadata_only` · `off` (auth `service_accounts.capture_mode`, 000033). Lowers only; see below. |
+| Agent manager (`org.agents.manage`, or `team.admin` at the agent's team) | Web → Agents → *agent* → Settings / New agent | The agent's own ceiling: `inherit` · `metadata_only` · `off` (auth `service_accounts.capture_mode`). Lowers only; see below. |
 
 A feature or settings change takes effect within 30 s (`CAPTURE_POLICY_TTL`):
 the per-request decision is cached per organization, and the replica that took
@@ -42,8 +42,7 @@ mode    = X-Tokevo-Capture: metadata  ⇒ metadata_only (content_omitted = true)
 
 ### An agent's ceiling
 
-`agent_cap` is the calling agent's own setting (auth `service_accounts.capture_mode`,
-migration 000033). `ValidateAPIKey` reads it live with an agent key, the gateway
+`agent_cap` is the calling agent's own setting (auth `service_accounts.capture_mode`). `ValidateAPIKey` reads it live with an agent key, the gateway
 signs it into the delegation JWT as `tokevo.principal.capture_cap` (only beside
 `tokevo.principal.service_account_id`; `inherit` is the claim's absence) and core
 reads it in `accept_gateway_jwt` into `Principal.CaptureCap`. `capturehook.Begin`
@@ -164,8 +163,8 @@ presigns, deletes and writes alike):
   so concurrent starts settle on one owner). If any platform evidence already
   exists (a capture record, export, session or block stored with the
   `platform` provider, or a pending platform upload in the outbox), the owner
-  is `s3`, whatever the bucket is called, because the platform store was
-  S3-only before Tokevo Lite. Otherwise the configured backend is claimed.
+  is `s3`, whatever the bucket is called, because rows older than this table
+  can only have come from S3. Otherwise the configured backend is claimed.
   A local directory is claimed only after it has been initialized
   successfully, so a failed local start leaves no claim behind. A missing row
   is thus claimed, never treated as permission to start either backend.
@@ -209,8 +208,8 @@ between backends, which is a manual operator step:
    `TOKEVO_CORE_CAPTURE_LOCAL_STORAGE_PATH`), then start core again.
 
 Records, blocks and export parts are gzip bytes stored as `application/gzip`
-with `Cache-Control: no-transform` and **no `Content-Encoding`**. Objects
-written before 2026-10-01 carried `Content-Encoding: gzip`; a proxy in front
+with `Cache-Control: no-transform` and **no `Content-Encoding`**. Older
+objects may carry `Content-Encoding: gzip`; a proxy in front
 of an S3-compatible origin (Cloudflare, for one) decodes such an object for a
 reader that does not accept gzip, which is what the AWS SDK declares on every
 GetObject, so core received plain JSON under a `.json.gz` key. `Gunzip`
@@ -348,8 +347,7 @@ organization's destination under `exports/<id>/`, with `README.md` (a Hugging
 Face dataset card: licence placeholder, tags, size, Personal and Sensitive
 Information, source data producers, unavailable fields) and `manifest.json`
 written **last**. A record the export selected but could not read back from the
-bucket is left out and counted: `skipped` on the export row (core migration
-000130), in `manifest.json` and on the Exports page, with the first 20 logged at
+bucket is left out and counted: `skipped` on the export row, in `manifest.json` and on the Exports page, with the first 20 logged at
 warn. An export whose every record was unreadable **fails** with the cause
 rather than finishing `done` with an empty dataset.
 
@@ -368,7 +366,7 @@ Filters (flags): `resolved_only`, `max_turns`, `max_tokens`, `drop_limit_exits`,
 when the organization has prompt summaries on.
 
 The export row carries `scope` (`org` or `self`) and, for `self`,
-`subject_user_id` (core migration 000140; a CHECK keeps the two consistent).
+`subject_user_id` (a CHECK keeps the two consistent).
 The administrator's list shows every export with its scope and the requester's
 email (`created_by_email`).
 
@@ -420,7 +418,7 @@ like `/v1/usage/me`.
   holds one member's requests. Create and read (download links) are audit-logged.
 - **Rolling deploys.** A self export's request JSON names a placeholder user
   (`member-self-export`), and the subject lives only in `subject_user_id`. So a
-  worker from before 000140 that claims the job during a rollout or rollback
+  worker from before self exports existed that claims the job during a rollout or rollback
   selects nothing and writes an empty dataset rather than an organization-wide
   one. Current code ignores the placeholder and never returns it.
 

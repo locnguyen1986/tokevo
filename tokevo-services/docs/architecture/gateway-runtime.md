@@ -14,7 +14,7 @@ Configuration names and startup aliases are listed in the
 | Body deadlines | Control/public/billing bodies use the control timeout; inference/ingest use the inference timeout; uploads use twice the inference timeout. These are request-read deadlines, not response deadlines. |
 | Concurrency | A global 2,000-request ceiling contains a separate 500-request inference ceiling. Saturation returns 503. Health probes remain outside admission control. |
 | Rate limits | Off by default; observe records breaches without refusing; enforce returns 429 with `RateLimit-*` and `Retry-After`. Anonymous IP, failed-credential IP, key, session, organization, billing mutations and ingest have distinct rules. Unidentified API keys never fall through to session limits. |
-| State | Token buckets and breakers are process-local. Limits are **per replica**, not cluster-wide: distributing requests across replicas can multiply aggregate admission. Shared Redis enforcement is not implemented. Saturated bucket maps honor the configured open/closed fail mode and retain depleted buckets. |
+| State | Token buckets and breakers are process-local. Limits are **per replica**, not cluster-wide: distributing requests across replicas can multiply aggregate admission. Saturated bucket maps honor the configured open/closed fail mode and retain depleted buckets. |
 | Upstreams | Core, auth and billing proxies use pooled transports and resilience. Only replayable GET/HEAD/OPTIONS requests may retry; billable POSTs never retry. Half-open breaker probes are serialized and released on cancellation. Client body failures do not count as upstream failures. |
 | Errors | Oversize bodies return 413; body-read deadlines return 408; unavailable upstreams and open breakers return 503; upstream timeouts return 504; other transport failures return 502. |
 | Readiness | Core and auth `/readyz` are checked concurrently, with short-lived caching and coalesced probes. Billing is excluded by default so its outage does not remove the entire gateway from rotation. Unknown peer names fail startup. |
@@ -51,7 +51,7 @@ body refusals, shedding, unmatched routes and ephemeral signing keys, plus
 (`client_gone` when the caller hung up, `upstream_reset` when the upstream
 truncated a response the caller was still reading). Route labels
 use policy patterns, and unexpected HTTP methods collapse to `other`; credentials
-and tenant identifiers are not metric labels. No identity-cache metric is shipped.
+and tenant identifiers are not metric labels.
 
 ## Rollout
 
@@ -66,7 +66,7 @@ deployed; per-replica limits still have to be divided by the replica count.
 
 Listener, body, transport and readiness protections are active without enabling
 rate limiting. They can change responses for slow, oversized or unavailable
-traffic. This document describes source behavior, not a production rollout claim.
+traffic.
 
 ## Local verification
 
@@ -76,7 +76,7 @@ From the repository root:
 go -C tokevo-services/services/gateway test ./...
 go -C tokevo-services/services/gateway test -race ./...
 make -C tokevo-services lint test
-python scripts/configuration/catalog.py --check
+python3 scripts/configuration/catalog.py --check
 docker build -f ee/infra/docker/services-gateway.Dockerfile -t tokevo-gateway:local .
 ```
 

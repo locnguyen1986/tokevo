@@ -41,7 +41,7 @@ A web search provider is an ordinary `providers` row: category `web_search`,
 kind `serper`, `exa` or `deepseek_search` (vendor strings of the same names),
 `base_url`, and the API key stored in auth like any provider key. A web search
 kind outside the `web_search` category, or an LLM kind inside it, is refused on
-save. No migration was needed: `providers.category` is a plain `varchar(20)`.
+save.
 
 Everything else is provider metadata, edited on the console's Providers page
 and validated on every save (`ParseWebSearchSettings`):
@@ -72,7 +72,7 @@ and validated on every save (`ParseWebSearchSettings`):
   of the search price, which one per-search price cannot express.
 - **Serper fetch is off by default.** Serper publishes no API reference; the
   scrape shape (`POST https://scrape.serper.dev {"url","includeMarkdown"}`) is
-  the one Tokevo's earlier client used. Verify it with a funded key before
+  unconfirmed. Verify it with a funded key before
   enabling it. A Serper `400 {"message":"Not enough credits"}` is reported as
   `502 upstream_error`, not as the caller's mistake.
 

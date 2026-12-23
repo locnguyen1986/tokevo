@@ -1,4 +1,4 @@
-# URL Pattern & Route Registration
+# URL patterns and route registration
 
 > **Reference**: `services/contract/registry.go`, `services/contract/manifest.go`, `services/contract/principal.go`, `services/gateway/internal/server/route_policies.go`
 
@@ -20,7 +20,7 @@ Companions on the same registrar:
 
 A `Registrar` is obtained per-router via `contract.NewRegistrar(router, engine, service, …)`. Never hardcode `*gin.Engine` — let the caller hand you the correct registrar and the correct `contract.Service` tag.
 
-> **`tokevo-auth` is the exception.** It does not use the registrar. `serviceruntime.MountProxy` catches five prefixes (`/api/auth`, `/auth`, `/v1/me/identity`, `/v1/me/organizations`, `/v1/me/active-organization`) and `newAuthProxy` in `services/auth/internal/http/server.go` dispatches with a hand-rolled method+prefix switch. Auth routes therefore never appear in the route manifest, and the rules below do not apply to them.
+> **`tokevo-auth` is the exception.** It does not use the registrar. `serviceruntime.MountProxy` catches `/api/auth`, `/auth`, the two OAuth discovery documents, `/v1/me/identity`, `/v1/me/organizations` and `/v1/me/active-organization`, and `newAuthProxy` in `services/auth/internal/http/server.go` dispatches with a hand-rolled method+prefix switch. Auth routes therefore never appear in the route manifest, and the rules below do not apply to them.
 
 ## RoutePolicy Fields
 
@@ -28,32 +28,32 @@ Every registered route carries a `RoutePolicy` literal. Zero-values are a **boot
 
 ### AuthzKind
 
-How the gateway authorizes the route today.
+How the route is authorized.
 
-| Value | Meaning | In use? |
-|-------|---------|---------|
-| `AuthzNone` | Explicit public route, no auth | ✅ |
-| `AuthzAuthOnly` | Standard JWT/API-key, no RBAC permission gate | ✅ (most routes) |
-| `AuthzPermission` | RBAC permission check required | ✅ |
-| `AuthzInternalEmail` | Internal-email gate (the platform `/v1/usage/*` surface) | ✅ |
-| `AuthzAPIKeyOrJWT` | FROZEN public-API surface — do not change | ✅ (`/v1/chat/completions`, `/v1/messages*`, `/v1/responses*`) |
-| `AuthzOTLPAPIKey` | OTLP API key verified inside core | ✅ (OTLP ingest) |
-| `AuthzWebhookHMAC`, `AuthzSlackSignature`, `AuthzWebhookToken`, `AuthzQueryToken`, `AuthzPublicID` | Reserved kinds (webhook, Slack signature, SSE token, public ID) | ❌ **no registered route uses these.** The constants still exist in `contract`; treat them as dead vocabulary and do not introduce new users. |
+| Value | Meaning |
+|-------|---------|
+| `AuthzNone` | Explicit public route, no auth |
+| `AuthzAuthOnly` | Standard JWT/API-key, no RBAC permission gate. Most routes |
+| `AuthzPermission` | RBAC permission check required |
+| `AuthzInternalEmail` | Internal-email gate (the platform `/v1/usage/*` surface) |
+| `AuthzAPIKeyOrJWT` | FROZEN public-API surface, do not change: `/v1/chat/completions`, `/v1/messages*`, `/v1/responses*` |
+| `AuthzOTLPAPIKey` | OTLP API key verified inside core (telemetry ingest) |
+| `AuthzWebhookHMAC`, `AuthzSlackSignature`, `AuthzWebhookToken`, `AuthzQueryToken`, `AuthzPublicID` | Unused. No registered route has these kinds; do not introduce new users |
 
-`TargetAuthzKind` holds the post-migration goal and equals `AuthzKind` once migration completes. With `nonstandard_auth.txt` at zero entries, every live route already has `TargetAuthzKind == AuthzKind`.
+`TargetAuthzKind` must equal `AuthzKind` on every route, because `nonstandard_auth.txt` has no entries.
 
 ### ScopeKind
 
 The resource scope that gates authorization. **The live RBAC scopes are `platform`, `org` and `team` only.**
 
-| Value | Meaning | In use by a route policy? |
-|-------|---------|---------------------------|
-| `ScopeNone` | No scope (public and unscoped routes) | ✅ |
-| `ScopePlatform` | Platform-wide | ✅ |
-| `ScopeOrg` | Organization | ✅ |
-| `ScopeTeam` | Team | ❌ No route policy sets it. It survives inside the gateway's generic scope resolver (`resolveRequestScope`, which reads `team_id` from query, path and body), which never matches a policed route today. |
+| Value | Meaning |
+|-------|---------|
+| `ScopeNone` | No scope (public and unscoped routes) |
+| `ScopePlatform` | Platform-wide |
+| `ScopeOrg` | Organization |
+| `ScopeTeam` | Team. No route policy uses it; auth and core check team permissions in their handlers |
 
-Roles and catalog entries are seeded at team scope, and `SyncTeamOwner` / `SyncTeamMember` write live `('team', id)` assignments, so a policy naming `ScopeTeam` would authorize against real rows. There are no other scope kinds.
+There are no other scope kinds.
 
 ### ScopeSource
 
@@ -62,9 +62,9 @@ Where the gateway finds the scope ID at request time.
 | Value | Extraction strategy |
 |-------|---------------------|
 | `ScopeNotApplicable` | No per-request scope ID (only valid when `ScopeKind == ScopeNone`) |
-| `ScopeStatic` | No per-request scope ID — the scope is implied by the caller's active org, or the route is platform-wide. What every live org- and platform-scoped policy uses. |
+| `ScopeStatic` | No per-request scope ID — the scope is implied by the caller's active org, or the route is platform-wide. Nearly every org- and platform-scoped policy uses it. |
 | `ScopeFromPath` | `ScopeParam` names a path token |
-| `ScopeFromBody` | `ScopeParam` names a JSON field on the request body; the gateway buffers and restores the body |
+| `ScopeFromBody` | `ScopeParam` names a JSON field on the request body; the gateway buffers and restores the body. Used by `PUT /auth/mcp/organization-settings` |
 | `ScopeFromResource` | `ScopeParam` holds a different entity's ID; `ScopeResolver` names a registered resolver |
 
 ### ScopeParam
@@ -77,18 +77,18 @@ only a `Content-Type` containing `application/json` or `+json` is read, at
 most 1 MiB is buffered (a larger body is forwarded untouched with no scope),
 and the top-level `organization_id`/`organizationId`/`org_id`/`orgId`,
 `team_id`/`teamId` and `project_id`/`projectId` keys are read in one pass
-without decoding the body. The pass keeps the old
-`map[string]any` decode's semantics exactly: invalid JSON anywhere, or a
+without decoding the body. The semantics are those of a
+`map[string]any` decode: invalid JSON anywhere, or a
 number anywhere too large for a float64, gives no scope; the last duplicate
 key wins; a zero value falls through to the next spelling; a number counts
 only when its float64 value is integral (`1e3` and `1.0` do, a negative
 number passes); a string is trimmed and parsed, a negative string is 0, an
 overflowing digit string saturates. `scope_scan_corpus_test.go` pins these
-against the old implementation with an adversarial corpus and a fuzz target.
+with an adversarial corpus and a fuzz target.
 
 ### Permission
 
-Required when `AuthzKind == AuthzPermission`. Holds the RBAC permission string — one of the surviving catalog entries (e.g. `"org.admin"`, `"admin.models.manage"`, `"org.usage_limits.manage"`). See [rbac.md](./rbac.md) for the full list.
+Required when `AuthzKind == AuthzPermission`. Holds the RBAC permission string — one of the catalog entries (e.g. `"org.admin"`, `"admin.models.manage"`, `"org.usage_limits.manage"`). See [rbac.md](./rbac.md) for the full list.
 
 ## The Gateway Half
 
@@ -108,18 +108,21 @@ Orthogonal to RBAC. `Permission` answers *"may this principal do this?"*;
 Values match `tokevo_auth.api_keys.kind` and the
 `key_class` field of the `/api/auth/identity` payload:
 
-- `contract.KeyClassInference` — the billable LLM dialects (`/v1/chat/`,
-  `/v1/messages`, `/v1/responses`, `/v1/images`, `/v1/systemone`, plus the byte-for-byte
-  passthrough core forwards from inside those same handlers).
+- `contract.KeyClassInference`: routes that buy inference or web search (`/v1/chat/`,
+  `/v1/messages`, `/v1/responses`, `/v1/images`, `/v1/audio`, `/v1/realtime`,
+  `/v1/systemone`, `/v1/web_search`, `/v1/web_fetch`).
+- `contract.KeyClassManagement`: control-plane routes an inference key must not reach,
+  such as billing mutations, organization provider keys and prices, captures,
+  guardrails, usage reports and budget webhooks.
 - zero value (`KeyClassUnset`) — no class restriction; any credential class that
   passes authentication and RBAC may call the route.
 
 On a classed route, an **API-key** principal must present exactly the class the
-route admits. Management, unrecognized *and absent* are all refused with
+route admits. The wrong class, an unrecognized one *and an absent one* are refused with
 **403**, before the authorize call and before any proxying — a refusal costs
-zero upstream hits. Two stable codes distinguish the cases:
-`management_key_on_inference_route` (auth named the class and it is the wrong
-one) and `api_key_class_unverified` (auth named no class at all).
+zero upstream hits. Three stable codes distinguish the cases:
+`management_key_on_inference_route`, `inference_key_on_management_route`, and
+`api_key_class_unverified` (auth named no class at all).
 
 **Non**-API-key callers — session bearers, service tokens — carry no class by
 construction and are never gated.
@@ -163,9 +166,7 @@ Also orthogonal, and deliberately **not** a route-table field. `Permission` and
 gateway *carries*. It reads `billing_subject_id` off the `/api/auth/identity`
 payload and mints it as the `tokevo.billing.subject_id` delegation claim
 (contract [BS-1/PB-7](../../../ee/docs/billing-subject-contract.md)); core lands it on
-`contract.Principal.BillingSubjectID`. The admission decision that consumes it
-is core's billing gate, which arrives in plan phase **C1** — until then the
-claim is carried and recorded, and nothing is refused on it.
+`contract.Principal.BillingSubjectID`, where core's credit gate reads it.
 
 Three rules govern the claim, and each closes a specific hole:
 
@@ -191,15 +192,11 @@ Three rules govern the claim, and each closes a specific hole:
   exclude platform-wide resources) but leaves the subject in place. A
   platform-scoped request is still paid for by somebody.
 
-**Unbound keys (the A2b migration window).** A key minted before auth migration
-`000015` carries no payer. It keeps authenticating — the gateway does not refuse
-it, and auth does not either — and it is **classified** as ineligible for paid
-inference and excluded from billing enrollment
-(`billingcontract.BindingAdmitsPaidInference` / `BindingEnrollable`; plan
-§4.7's "legacy unbound key" row). Note the tense: those predicates are contract
-*classification*, not current runtime enforcement. Nothing refuses a paid model
-for an unbound key today; the refusal begins at **C1**, and it lands in core's
-billing gate, never in the gateway. Owners close the window with
+**Unbound keys.** A key without a payer still authenticates. Core's credit gate
+(`services/core/internal/handlers/creditgate`) refuses it for a **paid** request when
+billing runs in authority mode. In every other mode, and for free models, the request
+proceeds unbilled and still counts against usage limits. The gateway never refuses it.
+Owners bind such a key with
 `POST /api/auth/api-keys/{id}/bind`, which picks an org from their own
 memberships; the binding is immutable afterwards (PB-2 — moving a key between
 orgs is revoke-and-recreate, not an update).
@@ -221,9 +218,8 @@ auth-side status keeps its existing gateway answer.
 classes — nothing enforces it, because every ordering degrades safely. Roll
 **auth** first (it owns the column and the identity field), then the gateway. A
 new gateway in front of an old auth sees no subject and mints no claim, which
-reads as "unbound" — ineligible for paid inference once C1 lands, never a wrong
-payer. Personal-org provisioning stays off until core's driver ships
-(`ORG_PROVISIONING_ENABLED`, default `false`).
+reads as "unbound", never as a wrong payer. Personal-organization provisioning is
+controlled by `ORG_PROVISIONING_ENABLED` (default `false`) in auth and core.
 
 ## Path Parameter Naming
 
@@ -259,7 +255,7 @@ Location: <new path>
 Example (Go handler):
 ```go
 c.Header("Deprecation", "true")
-c.Header("Sunset", "Sat, 01 Nov 2026 00:00:00 GMT")
+c.Header("Sunset", "<RFC1123 date>")
 c.Header("Location", "/v1/usage/stats")
 c.Redirect(http.StatusPermanentRedirect, "/v1/usage/stats")
 ```
@@ -289,8 +285,3 @@ Routes marked `Frozen: true` in `RoutePolicy` are the stable public API surface.
 | `/v1/responses*` | `services/core/internal/handlers/responses/route.go` |
 
 Two guards hold the line: `routes/v1/frozen_api_pin_test.go` pins the shape, and `scripts/ci/verify-frozen-api-handlers.sh` fails if a handler file loses its `Frozen: true` marker.
-
-## Client telemetry and tool analytics
-
-See [the canonical client telemetry contract](../reference/client-telemetry.md) for setup, scope,
-retention, metric definitions and deployment validation requirements.

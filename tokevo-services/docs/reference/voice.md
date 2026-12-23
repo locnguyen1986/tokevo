@@ -23,7 +23,7 @@ Not served: `/v1/audio/translations` (retiring and reports no usage), `/v1/realt
 
 ## Pricing units
 
-Migration-free: pricing lines are rows of `provider_models.pricing`.
+Pricing lines are entries of `provider_models.pricing`.
 
 | Unit | Meaning |
 |---|---|
@@ -125,9 +125,8 @@ Per session (`session.go`):
 Every row of a session carries `client_session_id` = the WebSocket session id
 (`sess_tk_…`) or the WebRTC call id (`rtc_…`). Its `request_id` is the turn's
 own execution id, not the HTTP request's: every turn runs under one upgrade
-request, and `token_usage` keeps `request_id` unique until it is partitioned
-(000071), so a shared id kept the first turn's row and dropped the rest as
-replays. The same holds for each sentence attempt of a speech request. The
+request, so a shared request id would make later turns look like replays of the
+first. The same holds for each sentence attempt of a speech request. The
 HTTP request id the client saw is kept in `upstream_request_id`, as
 passthrough keeps it, so a row still joins the gateway's logs.
 
@@ -147,7 +146,7 @@ limit, 404 budget and key-class gate as any credential, and forwards it with
 `X-Tokevo-Realtime-Ephemeral` (stripped from ingress). A non-`tkrt_` value
 in the subprotocol is refused; `tkrt_` on any other route is refused, and the
 bare JWT is no credential at the edge (the gateway resolves bearers through
-auth, which refuses it — verified live). Core then consumes the record; a
+auth, which refuses it). Core then consumes the record; a
 registered client secret that reaches core without the gateway's mark is used
 up and refused, so it never opens a session without its single-use binding.
 
@@ -172,7 +171,7 @@ How a control channel ends decides what happens to the call:
 | Ended by | Then |
 |---|---|
 | The 15-minute expiry, or a turn billing refuses | Hung up, then forgotten; the browser would otherwise go on being served unmetered |
-| The channel dropping (including after a hangup) | Attached again after 1 s by the same replica, with the same session, so turns in flight keep their tickets and settle from the `response.done` the new channel delivers. OpenAI answers 404 for a call that ended (verified live): that call is forgotten |
+| The channel dropping (including after a hangup) | Attached again after 1 s by the same replica, with the same session, so turns in flight keep their tickets and settle from the `response.done` the new channel delivers. OpenAI answers 404 for a call that ended: that call is forgotten |
 | An attach failing any other way (blip, 5xx, timeout) | Retried up to 5 times, then left to a sweep; a call is never hung up for a failure of ours |
 | Replica drain or lost lease | Handed over (below) |
 
@@ -281,12 +280,6 @@ OpenAI's speech endpoint, whose TTS models shut down on 2027-01-06.
    closing SSE event (`speech.audio.done` or `error`) carries all of them in
    `execution_ids`.
 
-Measured on 2026-11-03 against OpenAI: with the tags, 30/30 sentences read
-verbatim on `gpt-realtime-2.1` and 29/30 on `-mini` (the miss is what the
-check and retry are for); about $0.027 per minute of speech on `-mini` and
-$0.10 on `gpt-realtime-2.1` (20 audio tokens per second; `speed` does not
-change it).
-
 ## Settings
 
 All thirteen audio settings are **hot**: `handlers/realtime` reads them from
@@ -332,17 +325,11 @@ Nothing is served until the catalog has the models:
 1. An `openai`-kind (or `custom` OpenAI-shaped) provider whose key may call
    the Realtime and transcription APIs.
 2. Its synced provider models activated and priced from OpenAI's list rates —
-   `gpt-realtime-2.1` / `gpt-realtime-2.1-mini` with all eight token lines
+   `gpt-realtime-2.1` / `gpt-realtime-2.1-mini` with the token lines
    above plus `token_limits.context_length` (the turn ceiling's input bound;
    128,000 is assumed when absent), and `gpt-transcribe` (plus any realtime
    transcription model a session may name) with `per_1k_audio_input_seconds`.
-   Set them in the console's model pages or `PATCH
-   /v1/admin/models/provider-models/:id`.
+   Set prices in the console's Models area; the provider-model `PATCH` refuses
+   a price change (409).
 3. Redis configured for core when it runs more than one replica (tokens and
    WebRTC calls must be visible to every replica).
-
-Verified end to end on a local AUTHORITY stack with an ENFORCED wallet
-(2026-11-02): transcription in every served format, WebSocket sessions with
-VAD and explicit turns, client secrets, WebRTC calls with an API key and a
-client secret, 402 for an unfunded organization, the official Python and
-Node SDKs, and a core restart during a WebRTC call (both turns settled once).

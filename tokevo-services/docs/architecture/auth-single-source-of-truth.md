@@ -1,6 +1,6 @@
 # Auth as the Single Source of Truth
 
-How authorization state is owned, read, and written after the single-store cutover. tokevo-auth holds the only RBAC store and the only permission engine; the gateway enforces at the edge; core consumes — it never resolves policy itself.
+How authorization state is owned, read and written. tokevo-auth holds the only RBAC store and the only permission engine; the gateway enforces at the edge; core consumes — it never resolves policy itself.
 
 For the full RBAC data model and developer workflows, see [rbac.md](./rbac.md). For the delegation JWT wire format, see [auth.md](./auth.md).
 
@@ -8,7 +8,7 @@ For the full RBAC data model and developer workflows, see [rbac.md](./rbac.md). 
 
 ## Ownership Matrix
 
-> **RBAC scopes: `platform`, `org` and `team`, and nothing else.** `team` is an organization's grouping of its own members, with a router-only permission set (`team.view`, `team.members.view`, `team.usage.view`, `team.admin`, `team.transfer_ownership`) and core's own `teams` table. (The separate `platform` → `organization` → `user` hierarchy you may see in the codebase belongs to **usage limits**, not RBAC.)
+> **RBAC scopes: `platform`, `org` and `team`, and nothing else.** `team` is an organization's grouping of its own members, with a router-only permission set (`team.view`, `team.members.view`, `team.usage.view`, `team.admin`, `team.transfer_ownership`) and core's own `teams` table. (Usage limits have their own scope kinds, unrelated to these.)
 
 | Concern | tokevo-auth | tokevo-gateway | tokevo-core |
 |---|---|---|---|
@@ -44,15 +44,16 @@ business write → authsync.Recorder.Enqueue (auth_sync_outbox)
 
 Event kinds → auth endpoints (`domain/authsync/event.go`):
 
-| Kind | Endpoint | Live caller in core? |
+| Kind | Endpoint | Sent by |
 |---|---|---|
-| `org.upsert` | `POST /api/auth/internal/organizations` | ✅ `OutboxSyncAdapter.SyncOrganization` |
-| `org.member.upsert` / `org.member.remove` | `POST` / `DELETE /api/auth/internal/organizations/{id}/members[/{userId}]` | ✅ `OutboxSyncAdapter.MirrorOrgRole` / `MirrorOrgRoleRemoval` |
-| `team.owner.upsert` | `POST /api/auth/internal/teams/{id}/owner` | ✅ `OutboxSyncAdapter.MirrorTeamOwner` — seeds the team's Owner, the one write the owner floor admits into a scope that has none yet |
-| `team.member.upsert` / `team.member.remove` | `POST` / `DELETE /api/auth/internal/teams/{id}/members[/{userId}]` | ✅ `OutboxSyncAdapter.MirrorTeamRole` / `MirrorTeamMemberRemoval` |
-| `scope.purge` | `POST /api/auth/internal/scopes/purge` | ✅ `OutboxSyncAdapter.PurgeScope`, called by `team.Service.DeleteTeam` before the row is dropped — a surviving assignment at `('team', N)` would hand a reissued team id the old team's grants. (`PurgeProjectScope` remains uncalled.) |
+| `org.upsert` | `POST /api/auth/internal/organizations` | `OutboxSyncAdapter.SyncOrganization` |
+| `org.member.upsert` / `org.member.remove` | `POST` / `DELETE /api/auth/internal/organizations/{id}/members[/{userId}]` | `OutboxSyncAdapter.MirrorOrgRole` / `MirrorOrgRoleRemoval` |
+| `team.owner.upsert` | `POST /api/auth/internal/teams/{id}/owner` | `OutboxSyncAdapter.MirrorTeamOwner` — seeds the team's Owner, the one write the owner floor admits into a scope that has none yet |
+| `team.member.upsert` / `team.member.remove` | `POST` / `DELETE /api/auth/internal/teams/{id}/members[/{userId}]` | `OutboxSyncAdapter.MirrorTeamRole` / `MirrorTeamMemberRemoval` |
+| `org.archived` / `org.unarchived` / `org.deleted` / `org.merged` | `POST /api/auth/internal/organizations/lifecycle/{kind}` | The organization service. These are facts applied at least once and idempotently |
+| `scope.purge` | `POST /api/auth/internal/scopes/purge` | `OutboxSyncAdapter.PurgeScope`, called by `team.Service.DeleteTeam` before the row is dropped — a surviving assignment at `('team', N)` would hand a reissued team id the old team's grants. |
 
-**Ordering & failure semantics:** one dispatcher per core process; a transient failure (network, 5xx) backs off (5s doubling to a 5min cap) and **stops the cycle**, so later events for the same aggregate can never overtake a stuck one. Permanent rejections (4xx — validation, `409 owner_floor`) wrap `authsync.ErrPermanent`: they are recorded in `auth_sync_outbox.last_error` and skipped, keeping the queue moving.
+**Ordering & failure semantics:** one dispatcher per core process; a transient failure (network, 5xx) backs off (5s doubling to a 5min cap) and **stops the cycle**, so later events for the same aggregate can never overtake a stuck one. A `401` or `403` is treated as transient, because a rotated service token is fixable. Other 4xx answers (validation, `409 owner_floor`) wrap `authsync.ErrPermanent`: they are recorded in `auth_sync_outbox.last_error` and skipped, keeping the queue moving.
 
 Auth-side semantics (`repository/postgres/membership_sync.go`): replace-at-scope (one role per principal per scope), owners never demoted by routine member sync, last-healthy-Owner removal refused with `409 owner_floor` (R8), scope purge drops every assignment at a dead scope, every write bumps `rbac_meta.schema_version` and lands an audit row.
 
@@ -71,7 +72,7 @@ Auth's RBAC schema (`rbac_permission_catalog`, `rbac_role_definitions`, `rbac_ro
 ## Invariants
 
 - **Single writer.** Only tokevo-auth writes RBAC state. Core's admin handlers forward; the organization service enqueues. There is no second channel.
-- **Owner floor (R8).** Enforced in auth's store methods for platform/org/team scopes; surfaces as `409` with code `owner_floor`. Four enforcement sites: membership removal (`removePrincipalAtScope`), the internal RBAC revoke path (`Store.Revoke`), roster role replacement (`SyncMembershipMirror` — an `owner` → `member` roster edit is a demotion the floor must see), and the expiry sweep (`sweepOwnerFloorGuard`, because an expiring sole Owner has no revoke transaction to intercept). Ownership moves only through the atomic promote-then-demote transfer (`POST /api/auth/internal/rbac/transfer-ownership`; platform ownership is seed-only). This is not optional for teams: `SyncTeamMember` deliberately leaves a current owner untouched **and returns success**, so a promote-then-demote through the member path silently skips the demote and leaves two owners in auth against one in core.
+- **Owner floor (R8).** Enforced in auth's store methods for platform/org/team scopes; surfaces as `409` with code `owner_floor`. The five enforcement sites are listed in [rbac.md](./rbac.md#owner-floor-enforcement). Ownership moves only through the atomic promote-then-demote transfer (`POST /api/auth/internal/rbac/transfer-ownership`; platform ownership is seed-only). This is not optional for teams: `SyncTeamMember` deliberately leaves a current owner untouched **and returns success**, so a promote-then-demote through the member path silently skips the demote and leaves two owners in auth against one in core.
 - **`rbac_version` invalidation.** Every policy mutation bumps `rbac_meta.schema_version`; the version rides in every delegation JWT (`tokevo.snapshot.version`) and in every internal read response, so consumer caches invalidate exactly, not by guesswork. TTLs only bound the version-less paths.
 - **Audited.** Every policy mutation (assignment, grant, hierarchy edge, membership sync, scope purge) lands in `rbac_audit_log`. Expired grants are swept by auth's expiry sweeper.
 - **No core fallback.** Core has no RBAC tables and no engine. `TOKEVO_AUTH_ENABLE_CORE_COMPAT` survives only as an auth-side legacy proxy flag for unmatched `/api/auth/*` routes.

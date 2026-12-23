@@ -1,7 +1,6 @@
 # Insights data model and calculations
 
-Source-reviewed against core migration 000110 and the later changes that joined labels onto settled rows and added the `jan-agent` table (2026-09-29). This is the calculation reference for every figure
-Insights shows: where it comes from, the exact formula, and what it must never be
+This is the calculation reference for every figure Insights shows: where it comes from, the exact formula, and what it must never be
 confused with. Update this file in the same PR as any change to the parser, the
 fold, the reconciler or the read queries.
 
@@ -21,8 +20,6 @@ counters are used when a session overlaps the selected window; counters are not
 prorated. Accepted telemetry may legitimately have no inference. The background
 link job may lag, and unprojected requests are not in these denominators. The
 figures are observational, never a second ledger or proof of wallet debits.
-Production targets, measured production p95 and redaction sign-off remain open
-as open work; adding these metrics does not claim that acceptance.
 
 ## The one contract
 
@@ -87,7 +84,7 @@ because the evidence is the whole `SettleRequest`. Two kinds of row carry none:
 a row the finalizer writes with no durable evidence
 (`source = 'settlement_finalizer'`, outside the link set anyway), and a settled
 row written before the settlement writer carried them (see
-[Known gaps](#known-gaps-and-next-steps)). They are labels only: bounded,
+[Known gaps](#known-gaps)). They are labels only: bounded,
 shape-checked, never authorization, pricing or quota inputs.
 
 | Column | Where it comes from | Bound |
@@ -117,9 +114,9 @@ body, a malformed body, or a value over the bound yields nothing.
 ### Derived conversation id (`ConversationFor`)
 
 An agent run outside `tokevo launch` (a harness configured by hand, a script
-on a member's key) often sends no session id and no launch id. Before 000150
-its requests fell to the window tier and a gap session merged every
-conversation it ran side by side into one row. Agents resend their whole
+on a member's key) often sends no session id and no launch id. Without a derived
+id its requests would fall to the window tier, where a gap session merges every
+conversation run side by side into one row. Agents resend their whole
 history on every turn, so the **opening turn** is constant within one
 conversation and differs between conversations:
 
@@ -351,9 +348,9 @@ encoder, not yet observed on a live band; confirm them in
 
 | Name | Kind | Jan semantics |
 |---|---|---|
-| `jan_agent.user_prompt` | user_prompt | one per top-level run started with a prompt (a subagent run emits none; the Jan OTLP-fixes PR stops a continue or resume from re-emitting it); `prompt` attribute only under `OTEL_LOG_USER_PROMPTS` |
+| `jan_agent.user_prompt` | user_prompt | one per top-level run started with a prompt (a subagent run emits none); `prompt` attribute only under `OTEL_LOG_USER_PROMPTS` |
 | `jan_agent.api_request` | api_request | one per completed inference call, main run or subagent; carries `execution_id`, not a response request id, so it never matches the `request` tier |
-| `jan_agent.api_error` | api_error | **every run-terminating error**, including runs with no request in flight, until Jan emits run-level failures as their own event (the optional `jan_agent.run_error` of the Jan OTLP-fixes PR) |
+| `jan_agent.api_error` | api_error | **every run-terminating error**, including runs with no request in flight |
 | `jan_agent.tool_result` | tool_result | **includes refused calls** (`decision=reject`, ERROR severity when the result is an error); read `Attrs["decision"]` to separate them |
 | `jan_agent.tool_decision` | tool_decision | one per tool call after it finished, **including config auto-accepts** (`decision_source=config`), not only a person's choice |
 | `jan_agent.compaction` | compaction | |
@@ -367,8 +364,8 @@ encoder, not yet observed on a live band; confirm them in
 Jan's other counters (`jan_agent.prompt.count`, `.api_request.count`,
 `.tool.count`, `.compaction.count`, `.telemetry.dropped`) restate its log
 events and stay unmapped: sampled as `unknown`, never folded. Metrics fold only
-under delta temporality and with `session.id` on every point, which the Jan
-OTLP-fixes PR adds (capability `otlp-delta`); the launcher exports metrics only
+under delta temporality and with `session.id` on every point (Jan capability
+`otlp-delta`); the launcher exports metrics only
 when the probe reports it.
 
 **Spans** (any client): `SpanKind(gen_ai.operation.name)` — `chat`,
@@ -424,7 +421,7 @@ the text parts of the **last** `role: user` message, joined with newlines;
 the older `{role, content}` string shape is accepted too), `gen_ai.prompt`.
 Trimmed and cut to `MaxPromptLength` = 16 384 bytes on a rune boundary. The
 ingest service blanks it unless the organization's `insights_prompt_summaries`
-switch is on at that moment (000109 rules unchanged).
+switch is on at that moment.
 
 **Request prompts.** A session with a derived conversation id has
 no telemetry to carry prompts. For an organization with
@@ -489,7 +486,7 @@ Runs at ingest, in the same transaction as the event insert, over the rows the
 insert **actually stored** (`ON CONFLICT DO NOTHING RETURNING id`), so a
 replay folds nothing. Events with an empty `session_id` contribute nothing.
 Row identity: `RowID = hex(sha256("<org id>|<user id>|<session id>"))`. An event
-without `Kind` (written before 000110) is classified from its name on the way
+without `Kind` (an old row) is classified from its name on the way
 through (`clienttelemetry.KindOf`).
 
 | Column | Formula |
@@ -590,7 +587,7 @@ fingerprint of the opted-in organization ids.
   off changes the fingerprint, so its whole window is backfilled on the next
   tick.
 
-Steps 2 and 3 are unchanged; step 2 is bounded by the 48-hour lookback, not by
+Step 2 is bounded by the 48-hour lookback, not by
 the cursor. `BenchmarkP5LinkRunOnceProfile` measures each phase (`cold`,
 `steady` right after a cold tick, `quiet` with the floor promoted, `rescan`,
 `reevaluate`). The `TestP5LinkCursor*Postgres` tests prove the no-miss cases
@@ -688,9 +685,9 @@ never across.
 | **series** sessions and prompts per day | counted on the session's **start** day (`started_at` shifted by `tz_offset`) |
 | By-team | per team: distinct members, sessions, `SUM(active_seconds)`, `SUM(prompts)`, `SUM(metered_cost_usd)` |
 | Session detail ledgers | **Metered by the gateway**: the six `metered_*` figures plus `metered_cost_usd`; **Client-reported**: the four `reported_*_tokens` and `reported_cost_usd` |
-| Timeline buckets | per minute over the session's own events: `prompts`, `api_requests`, `api_errors`, `tool_results` by kind on logs and traces, `events` = all; a pre-000110 row (`kind = 'unknown'`) matches by its name tail (`name LIKE '%.<kind>'`) |
+| Timeline buckets | per minute over the session's own events: `prompts`, `api_requests`, `api_errors`, `tool_results` by kind on logs and traces, `events` = all; an old row with `kind = 'unknown'` matches by its name tail (`name LIKE '%.<kind>'`) |
 | Insights by model / by tool | events of the sessions in scope, joined through the session row: `api_request`-kind events grouped by `model`; `tool_result`-kind events grouped by `attrs->>'tool_name'`; top 12 |
-| Insights reliability (API only) | counts by kind (`api_error`, `api_retries_exhausted`, `api_refusal`, `compaction`, `subagent_completed`, `skill_activated`), with the name-tail fallback for pre-000110 rows |
+| Insights reliability (API only) | counts by kind (`api_error`, `api_retries_exhausted`, `api_refusal`, `compaction`, `subagent_completed`, `skill_activated`), with the name-tail fallback for old rows |
 | Length / prompts distributions (API only) | sessions bucketed by `active_seconds` and `prompts` on the fixed edges in `clientsessions.LengthBuckets` / `PromptBuckets` |
 | Heat maps | each session's span, clipped to the window and shifted by `tz_offset`, cut into hour slots; a cell's `active_minutes` is the overlap in minutes, `sessions` the distinct sessions touching it |
 | Live | `now − last_seen_at ≤ 5 min` |
@@ -714,7 +711,7 @@ when a roster is known.
 
 Indexes: `token_usage_client_session (client_session_id, created_at) WHERE
 client_session_id IS NOT NULL`; `token_usage_launch (launch_id, created_at)
-WHERE launch_id IS NOT NULL`. `record_usage_batch(jsonb)` is redefined with the
+WHERE launch_id IS NOT NULL`. `record_usage_batch(jsonb)` carries the
 three columns in both its INSERT list and its `jsonb_to_recordset` record type
 (the batch writer's `batchInsertColumns` is pinned by position in
 `batch_columns_test.go`).
@@ -761,7 +758,7 @@ WHERE api_key_id IS NOT NULL`. CHECK `client_sessions_source_kind`.
 Indexes: `session_usage_links_session (session_row_id) WHERE session_row_id IS
 NOT NULL`; `session_usage_links_stale (usage_created_at, linked_at)`.
 
-`insights_link_cursor` (000146): `id` smallint PK (always 1), `scan_floor`,
+`insights_link_cursor`: `id` smallint PK (always 1), `scan_floor`,
 `pending_floor` bigint, `pending_at` timestamptz, `optin_fingerprint` text
 (MD5 hex), `full_scan_at`, `updated_at`. The runtime role that writes
 `session_usage_links` is granted it; never PUBLIC.
@@ -769,8 +766,8 @@ NOT NULL`; `session_usage_links_stale (usage_created_at, linked_at)`.
 `telemetry_vocabulary_samples` — PK `(client_name, signal, name)`, plus `kind`,
 `seen`, `first_seen_at`, `last_seen_at`; ≤ 64 rows per (client, signal).
 
-Runtime grants copy the explicit `token_usage` INSERT+SELECT grantees onto the
-two new tables (same rule as 000095/000108); never PUBLIC.
+`session_usage_links` and `telemetry_vocabulary_samples` are granted to the
+explicit `token_usage` INSERT+SELECT grantees; never PUBLIC.
 
 ## Configuration
 
@@ -822,25 +819,13 @@ directory per launch, so neither carries a stale id); the
 request- and session-tier joins still separate them, and only the launch-tier
 fallback merges them.
 
-## Known gaps and next steps
+## Known gaps
 
-- **Settled rows written before the settlement writer carried the join labels
-  stay unlinked.** Until `billingsettle.UsageRow` gained `launch_id`,
-  `client_session_id` and `upstream_request_id`, every settled row (billing on,
-  SHADOW included, in every environment) had all three NULL: it could link at
-  the `window` tier or fall into gap sessionization, never at `request`,
-  `session` or `launch`. Settled rows are sealed and the labels are request
-  facts, so those rows are never back-filled. Durable evidence stored by a
-  binary from before the fix also replays without them.
-- **Behaviour change on billing bands when the labels reached settled rows.**
-  A client without telemetry now gets real client sessions instead of
-  30-minute `api:` gap sessions: request-derived rows keyed on its own
-  `client_session_id` (`session` tier: Claude Code's `metadata.user_id`, Codex's
-  `prompt_cache_key`, an SDK's `X-Session-Id`), or on `launch:<launch_id>`
-  (`launch` tier: a launched Droid or DeepSeek Harness). Telemetry sessions that
-  were linked by `window` move up to `request`, `session` or `launch`. This is
-  the behaviour bypass bands always had; it is intended and more correct, not a
-  regression.
+- **Some settled rows carry no join labels** (`launch_id`, `client_session_id`,
+  `upstream_request_id` all NULL): rows older than the settlement writer that
+  records them, and replays of durable evidence stored by such a binary. They
+  link at the `window` tier or fall into gap sessionization, never at `request`,
+  `session` or `launch`. Settled rows are sealed, so they are never back-filled.
 - **Cumulative-only SDKs.** A client that exports cumulative sums or
   histograms (the OTel default when the temporality preference is not honoured)
   folds no tokens, cost, lines or active time. Check
@@ -852,10 +837,8 @@ fallback merges them.
 - **Copilot and OMP names are best knowledge, not observed.** Confirm
   them against `telemetry_vocabulary_samples` on a live band and adjust the
   tables in `adapters.go`; an unmapped name stays kind `unknown` and folds
-  nothing, it does not break ingest. Codex's table was re-derived from codex-rs
-  source on 2026-10-02 (0.155.0-alpha.9.2 and 0.160.0), not from a live band.
-- **Codex rows before 2026-10-02** booked tokens to `launch:<id>` sessions and
-  left conversation rows at zero reported tokens; history is not rewritten.
+  nothing, it does not break ingest. Codex's table is derived from codex-rs
+  source, not from a live band.
 - **Non-passthrough inference paths** get `client_session_id` from headers, or
   from the body only when the route captured the raw body
   (`middlewares.RawBody`); the passthrough path always parses it.
@@ -866,13 +849,10 @@ fallback merges them.
 - **Launch-tier ambiguity.** One launch id can hold several telemetry sessions
   (`/clear` in Claude Code); a request without a session id is placed by window
   containment, then nearest start.
-- **Jan Agent traffic recorded before a band knows the `jan-agent` label.**
-  Exports are classified at ingest, so they stay name `other`, client
-  `unknown`, and fold nothing, for good. Request rows keep `client_name` NULL,
-  so the Tools panel (`clientExpr` reads the column) groups them as unknown
-  for good; only the Insights reconciler still reads their stored
-  `Jan-Agent/<ver>` User-Agent (`insightlink.Request.client`). Every band must
-  run this server version before a Jan nightly sends `Jan-Agent/<ver>`.
+- **An export classified before its label existed stays unknown.** Exports are
+  classified at ingest: a client whose table is added later keeps its old
+  events as name `other`, client `unknown`, folding nothing. Deploy the server
+  before a client starts sending a new label.
 - **Jan Agent semantics differ from the kind names in four places**
   (`api_error` includes run-level errors, `active_time` is run wall time,
   `tool_result` includes refusals, `tool_decision` includes config
@@ -882,11 +862,3 @@ fallback merges them.
 - **Vocabulary drift** is expected: new client versions rename events. The
   sampler bounds what is recorded; a new name needs a table entry, a test in
   `adapter_test.go`, and a line in the tables above.
-
-## Local performance evidence
-
-The reproducible session-list and heat-map benchmark uses synthetic projections
-in disposable PostgreSQL, not customer records. The day-grain heat map expands
-daily slots directly; hourly grains retain hourly expansion. See the
-measurement and remaining capacity gates.
-Local latency samples are not production p95 or reconciliation-quality evidence.

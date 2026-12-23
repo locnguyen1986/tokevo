@@ -1,6 +1,6 @@
 # ADR-0002 — Attempt / admission / settlement state machine
 
-> **Status:** PROPOSED — ratification blocks billing PRs **B2** and **C0**.
+> **Status:** IMPLEMENTED and frozen: the billing code is checked against this document.
 > **Date:** 2026-08-23
 > **Related:** billing plan v4.1 §4.4 (core pipeline), §4.7 (admission truth table), §10 (producer table), decisions **D3**, **D5** · [ADR-0001](./0001-credit-authorization-protocol.md) · [ADR-0003](./0003-ledger-grants-debt.md) · [A0 subject contract](../billing-subject-contract.md)
 > **Executable projection:** `services/contract/billingcontract/attempt.go`

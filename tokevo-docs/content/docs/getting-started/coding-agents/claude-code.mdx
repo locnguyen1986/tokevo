@@ -23,9 +23,7 @@ description: Run Claude Code through the Tokevo API router, or with native Claud
 tokevo auth
 ```
 
-`tokevo auth` opens your browser and asks you to approve the login. It then checks that you are ready to send requests: how many models your account can use, your organization's credits (with a link to add some when an enforced wallet is empty), and whether Claude Code is installed. Login finishes by printing the commands to start an agent (`tokevo launch claude`, `tokevo launch codex`) and a link to these guides; it never starts an agent itself.
-
-Login does not ask for a default model. Claude Code picks from the catalog at launch, and Codex CLI keeps its own model selection unless you pass `--model`. Agents that need a saved model (OpenCode, Pi, Copilot CLI, DeepSeek Harness, Droid, Oh My Pi, Jan Agent and Codex App) ask the first time you launch them in a terminal and remember the choice. Without a terminal, or when the model catalog can't be read, they launch without a default and print how to pass `--model <catalog-id>`. Set `TOKEVO_DEBUG=1` to see the API key suffix, the config path and the installer's download details; `tokevo launch --debug` (or the same variable) shows every launch step.
+`tokevo auth` opens your browser and asks you to approve the login, then checks that you are ready to send requests. See [What happens after you approve](/getting-started/coding-agents/setup#what-happens-after-you-approve).
 
 ## Launch modes
 
@@ -49,7 +47,7 @@ tokevo launch claude --tokevo        # Explicitly request router mode
 
 The `--model` value resolves against the catalog (`minimaxai/minimax-m2.7`, `minimax-m2.7`, and `minimax` can all resolve to the same model; an ambiguous prefix opens a picker). Per-launch overrides never change your saved config.
 
-The word after `tokevo launch` is always a tool name. The older `tokevo launch <model-slug>` shortcut is removed: `tokevo launch minimax` now fails with `Unknown tool 'minimax'` before anything runs, so use `tokevo launch claude --model minimax` instead.
+The word after `tokevo launch` is always a tool name. `tokevo launch minimax` fails with `Unknown tool 'minimax'`; use `tokevo launch claude --model minimax`.
 
 ### Native Claude mode
 

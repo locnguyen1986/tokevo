@@ -1,11 +1,12 @@
-# Data Model
+# Data model
 
-Two schemas on one PostgreSQL instance in the default topology:
+Three schemas, on one PostgreSQL instance by default. Tokevo Lite has only the first two.
 
 | Schema | Owner | Env override | Migrations |
 |---|---|---|---|
 | `llm_api` | tokevo-core | `TOKEVO_CORE_DB_SCHEMA` | `services/core/migrations/` (golang-migrate, run on boot when `AUTO_MIGRATE=true`) |
 | `tokevo_auth` | tokevo-auth | `TOKEVO_AUTH_DB_SCHEMA` | `services/auth/migrations/` (always run on boot) |
+| `tokevo_billing` | tokevo-billing | `TOKEVO_BILLING_DB_SCHEMA` | `ee/services/billing` (run on boot; plain SQL, no GORM). See the [billing reference](../../../ee/docs/billing.md) |
 
 Core resolves the schema through a connection-level `search_path`, so GORM models normally carry no schema prefix. Migration SQL writes `{{SCHEMA}}.table_name`; `SchemaTemplateFS` (`services/core/internal/infra/database/migrate_template_fs.go`) substitutes the configured schema at load time.
 
@@ -19,19 +20,23 @@ GORM schema structs live in `services/core/internal/infra/database/dbschema/` an
 
 | Table | Purpose |
 |---|---|
-| `providers` | One row per upstream provider. `kind` (openai, anthropic, azure_openai, …), `category` (`llm` or `image`), `base_url`, `endpoints` (jsonb), `encrypted_api_key` + `api_key_hint`, `active`, `is_moderated`, `last_synced_at` (every sync), `misses_counted_at` (the last sync that claimed the inbox miss count), `metadata`. `organization_id` is nullable and vestigial — providers are a platform-admin resource; the column is a leftover from migration 000038's never-shipped per-org experiment. |
+| `providers` | One row per upstream provider. `kind` (openai, anthropic, azure_openai, …), `category` (`llm` or `image`), `base_url`, `endpoints` (jsonb), `encrypted_api_key` + `api_key_hint`, `active`, `is_moderated`, `last_synced_at` (every sync), `misses_counted_at` (the last sync that claimed the inbox miss count), `metadata`. `organization_id` is nullable and vestigial — these are the platform's providers. An organization's own keys are in `org_provider_credentials`. |
 | `provider_models` | A model as offered by one provider: provider FK, upstream model id, display name, capability flags, pricing inputs, active flag. |
 | `model_catalogs` | The catalog entry a client sees, decoupled from any one provider. |
-| `exposed_models` | Which catalog entries are exposed, and to whom. |
-| `models` | Legacy model table still mapped by `dbschema/model.go`. |
+| `model_aliases` | Other names for a catalog model. |
+| `model_sell_prices`, `offering_costs` | Versioned prices and costs ([ADR-0011](../../../docs/adr/0011-prices-are-confirmed-and-versioned.md)). |
+| `provider_discovered_models` | Models found by a sync, before an administrator adds them. |
+| `model_router_policies`, `access_policies` | `tokevo/auto` routing and access policy. |
+| `org_provider_credentials`, `org_credential_models`, `org_model_prices`, `org_byok_settings` | [Bring your own key](../reference/byok.md). |
+| `claude_pool_*` | [Claude Pool](../reference/claude-pool-operations.md) credentials and organization settings. |
 
-Every provider is forwarded to the same way: `handlers/passthrough` + `infra/inference` forward the request body byte-for-byte and stream the response back untransformed for chat completions, messages and responses alike. There is no per-provider flag any more.
+Every provider is forwarded to the same way: `handlers/passthrough` + `infra/inference` forward the request body byte-for-byte and stream the response back untransformed for chat completions, messages and responses alike.
 
 ### Chat surface
 
 | Table | Purpose |
 |---|---|
-| `response_routes` | An id → provider index for the `/v1/responses` dialect Tokevo forwards the Responses object graph rather than storing it; this table remembers only which provider minted a given response id, so a later retrieve/delete/cancel/input-items request for that id is forwarded to the same provider. |
+| `response_routes` | An id → provider index for the `/v1/responses` dialect. Tokevo forwards the Responses object graph rather than storing it; this table remembers only which provider minted a given response id, so a later retrieve/delete/cancel/input-items request for that id is forwarded to the same provider. |
 | `media_objects` | Uploaded media metadata; bytes live in S3/MinIO or local storage. |
 | `request_archives` | Archived request/response payloads, surfaced through `/v1/admin/archives`. |
 
@@ -39,24 +44,27 @@ Every provider is forwarded to the same way: `handlers/passthrough` + `infra/inf
 
 | Table | Purpose |
 |---|---|
-| `token_usage` | One row per metered call. It carries request-grade attribution and cost; it has no project-management attribution columns. |
-| `token_usage_daily` | Daily rollup backing the analytics endpoints. |
-| `usage_limit_policies` | Limit policy. `scope_kind ∈ {platform, organization, team, user}`. Team/user policies are organization-anchored; `AncestorChain` (`domain/usagelimits/hierarchy.go`) walks `team/user → organization → platform`, not department-parent ancestry. Legacy unanchored user policies match across organization contexts and are clamped by policies of each organization the user belongs to, plus platform policies. **This is not the RBAC scope model; see [rbac.md](./rbac.md).** |
-| `usage_limit_windows` | Rolling window counters per policy. |
+| `token_usage` | One row per metered call. It carries request-grade attribution and cost, and is [partitioned by month](../reference/usage-partitioning.md). It is **not** in the AutoMigrate registry: a new column needs an explicit migration. |
+| `token_usage_5min`, `token_usage_daily` | Rollups behind the analytics endpoints. |
+| `billing_*` | Core's half of settlement: attempts, outboxes, observations and repairs ([settlement](./microservices.md#billing-settlement-core-owned)). |
+| `inference_capacity_*` | Shared concurrency, rate and cooldown state ([capacity](./cli-credentials-and-capacity.md#capacity-across-servers-and-keys)). |
+| `usage_limit_policies` | Limit policy. `scope_kind ∈ {platform, organization, team, user, agent}`. Team/user policies are organization-anchored; `AncestorChain` (`domain/usagelimits/hierarchy.go`) walks `team/user → organization → platform`, not department-parent ancestry. Legacy unanchored user policies match across organization contexts and are clamped by policies of each organization the user belongs to, plus platform policies. **This is not the RBAC scope model; see [rbac.md](./rbac.md).** |
+| `usage_limit_windows` | Counters per policy, subject and period. |
 | `usage_limit_reservations` | In-flight reservations so concurrent requests cannot both slip under a limit. |
+| `usage_limit_window_adjustments`, `budget_events`, `notification_*` | Extend and reset log, alerts and their delivery ([budgets](./usage-budgets.md)). |
+| `capture_*`, `guardrail_*`, `client_*`, `insights_*`, `usage_outcomes`, `workload_*`, `github_*` | Capture, guardrails, client telemetry, insights and outcomes; see the [reference index](../reference/README.md). |
 
 ### Identity, tenancy, config
 
 Team hierarchy is a reporting structure, not an inherited budget or permission
 tree. Current-subtree reporting may regroup old usage after a move; the stored
-usage attribution is unchanged. See department follow-ups
-for the tested roll-up contract and decisions still awaiting owner acceptance.
+usage attribution is unchanged.
 
 | Table | Purpose |
 |---|---|
 | `users` | Core-side **profile**, keyed by the same id auth mints. Auth is the id authority; core self-heals a missing row via `user.Service.ProvisionByID`. |
 | `organizations`, `organization_members` | Tenancy. `organization_id` is the top-level tenant boundary — do not add a `tenant_id`. A roster row is only a seat while its user is live: every roster read joins `users.deleted_at IS NULL`, and no roster row points at a soft-deleted account (a recorded `organizations.owner_id` is left for the ownership-transfer path). |
-| `teams`, `team_members` | An organization's grouping of its own members (core). A team may have a `parent_team_id` (five levels at most, materialized `ancestor_ids`) and carries a `kind_id` into `team_kinds` (system Department / Sub-department / Team plus per-organization labels); names are unique among live siblings, `(organization_id, parent, slug)`; `owner_id` mirrors `organizations.owner_id`, and the RBAC owner floor for the matching `team` scope lives in tokevo-auth. **Not** the dropped `pm_teams` — see [rbac.md](./rbac.md#the-team-scope). |
+| `teams`, `team_members` | An organization's grouping of its own members (core). A team may have a `parent_team_id` (five levels at most, materialized `ancestor_ids`) and carries a `kind_id` into `team_kinds` (system Department / Sub-department / Team plus per-organization labels); names are unique among live siblings, `(organization_id, parent, slug)`; `owner_id` mirrors `organizations.owner_id`, and the RBAC owner floor for the matching `team` scope lives in tokevo-auth. See [rbac.md](./rbac.md#the-team-scope). |
 | `api_keys` | Pre-split keys. Auth owns `tokevo_auth.api_keys` and is canonical; core's table is the fallback for keys minted before the split. |
 | `refresh_tokens` | Session refresh tokens; swept by the gateway's reaper through `/v1/internal/sessions/sweep`. |
 | `invite_requests` | Legacy core-side invites. Auth owns the canonical `tokevo_auth.invite_requests`; when `AUTH_SERVICE_URL` + token are set, the internal/invited gate reads auth instead. |
@@ -78,7 +86,11 @@ Full reference: [rbac.md](./rbac.md) and [auth-single-source-of-truth.md](./auth
 | `service_tokens` | Service-to-service credentials for the `/api/auth/internal/*` surface. |
 | `invite_requests` | Canonical invites. |
 | `cli_login_sessions` | Browser-approval CLI login. |
-| `rbac_role_definitions` | Roles at `platform` or `org` scope. |
+| `service_accounts` | [Agents](../reference/agents.md) and their backing principals. |
+| `provider_api_keys` | Encrypted provider keys. |
+| `sso_*`, `signin_settings`, `email_login_challenges`, `idp_sync_runs`, `local_*` | Sign-in methods and directory sync. |
+| `mcp_*`, `application_delegations`, `directory_tokens`, `identity_events` | MCP access and [connected applications](../reference/connected-applications.md). |
+| `rbac_role_definitions` | Roles at `platform`, `org` or `team` scope. |
 | `rbac_permission_catalog` | Permission names, `scope.resource.action`. |
 | `rbac_role_grants` | Role → permission junction. |
 | `rbac_role_hierarchy` | RBAC1 inheritance edges (DAG, cycle-checked). |
@@ -108,7 +120,7 @@ RBAC concepts:
 
 ### Schema history
 
-Each service starts from one `000001_baseline` migration that creates the whole current schema (core, auth and billing alike). It replaced a long chain of earlier migrations, so references elsewhere in the docs to numbers such as core `000043` or auth `000013` describe that history and are not files in the tree. New schema changes are forward migrations numbered after the baseline.
+Each service starts from one `000001_baseline` migration that creates the whole current schema (core, auth and billing alike). Migration numbers above the current files, cited in some comments and runbooks, describe the history before the baseline. New schema changes are forward migrations numbered after the baseline.
 
 ---
 
@@ -135,11 +147,4 @@ func UserDtoE(u *user.User) *User { ... }
 
 One package per aggregate under `services/core/internal/infra/database/repository/`:
 
-```
-adminconfigrepo    apikeyrepo    archiverepo         authsyncoutboxrepo
-domainmappingrepo  inviterepo    mediarepo           modelrepo
-organizationrepo   responserepo  tokenusagerepo
-usagelimitsrepo    userrepo
-```
-
-Each implements an interface **defined in the domain package** (`services/core/internal/domain/<name>/repository.go`) — depguard fence 5 keeps the dependency pointing that way.
+Each implements an interface **defined in the domain package** (`services/core/internal/domain/<name>/repository.go`) — `depguard` keeps the dependency pointing that way.

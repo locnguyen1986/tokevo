@@ -1,0 +1,56 @@
+# Architecture decision records
+
+One record per decision that later work must respect. The [architecture document](../architecture.md) shows how they fit together.
+
+| ADR | Decision | Status |
+|---|---|---|
+| [0001](../../ee/docs/adr/0001-credit-authorization-protocol.md) | Hold credit before contacting a provider, and what happens when each step fails | IMPLEMENTED, frozen |
+| [0002](../../ee/docs/adr/0002-attempt-admission-settlement.md) | How an attempt is admitted, tracked and settled | IMPLEMENTED, frozen |
+| [0003](../../ee/docs/adr/0003-ledger-grants-debt.md) | Ledger, grants, debt and refund equations | IMPLEMENTED except two operations, frozen |
+| [0004](0004-github-economic-evidence.md) | Read GitHub evidence to relate cost to accepted work | IMPLEMENTED, off by default |
+| [0005](0005-virtual-models-fallback.md) | Virtual models that fall back inside one request | IMPLEMENTED for Messages |
+| [0006](../../ee/docs/adr/0006-multi-provider-billing.md) | More than one payment provider | ACCEPTED, implemented |
+| [0007](0007-two-editions-one-codebase.md) | Two editions, one codebase | IMPLEMENTED |
+| [0008](0008-separate-services-by-trust.md) | Separate services by trust and ownership | IMPLEMENTED |
+| [0009](0009-forward-requests-unchanged.md) | Forward requests unchanged in the caller's API format | IMPLEMENTED |
+| [0010](0010-one-access-store-and-a-platform-wall.md) | One access store, with a wall between platform and organizations | IMPLEMENTED |
+| [0011](0011-prices-are-confirmed-and-versioned.md) | Prices are exact, confirmed by a person and versioned | IMPLEMENTED |
+| [0012](0012-one-command-setup.md) | One command to a working system, for people and agents | IMPLEMENTED |
+| [0013](0013-labels-are-not-evidence.md) | Labels and captured content are never evidence for money or access | IMPLEMENTED |
+
+Billing decisions live in [`ee/docs/adr/`](../../ee/docs/adr); numbers are shared. The billing code is checked against ADR-0001 to
+ADR-0003 through [`services/contract/billingcontract/`](../../tokevo-services/services/contract/billingcontract/).
+
+## Convention
+
+- **File:** `NNNN-kebab-case-title.md`. Take the next number and never reuse or renumber one.
+- **Status:** `PROPOSED`, `IMPLEMENTED` (the code follows it, but the maintainers have not separately ratified it), `ACCEPTED` (ratified by the maintainers), `SUPERSEDED by ADR-NNNN` or `REJECTED`.
+- **Changing a decision:** write a new ADR and mark the old one superseded. Clarifications and status updates are fine in place.
+- **Wording:** `MUST`, `MUST NOT`, `SHOULD` and `MAY` as in RFC 2119. Rules that code or tests cite carry a stable id.
+- **Scope:** say what must be true. Table layouts, intervals and tuning belong in code and reference documents.
+
+## Template
+
+```markdown
+# ADR-NNNN — <Title>
+
+> **Status:** PROPOSED
+> **Date:** YYYY-MM-DD
+> **Supersedes / Superseded by:** —
+> **Related:** <links>
+
+## Context
+Why a decision is needed.
+
+## Decision
+What we do, stated so that code can be checked against it.
+
+## Invariants
+Numbered and individually testable.
+
+## Consequences
+What becomes easy, what becomes hard, and what is ruled out.
+
+## Alternatives considered
+Each with the reason it was rejected.
+```

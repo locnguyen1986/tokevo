@@ -2,9 +2,9 @@
 
 How to register Airwallex as a **second** payment provider on a Tokevo
 deployment that already takes card payments through Stripe — and what that does
-and does not change. Read [../reference/billing.md](billing.md) §2.7
+and does not change. Read [billing.md](billing.md) §2.7
 for the operator model (one port, N adapters, MP-1..MP-16) and
-[../reference/env.md](../../tokevo-services/docs/reference/env.md) for every knob's exact contract; this
+[env.md](../../tokevo-services/docs/reference/env.md) for every knob's exact contract; this
 runbook is the ordered procedure.
 
 > **What this runbook does NOT do.** It does not make Airwallex the default
@@ -13,27 +13,21 @@ runbook is the ordered procedure.
 > recorded on its row (MP-4). New purchases using a saved card use that card's
 > provider; other new purchases use `TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER`,
 > which stays `stripe`. Switching the
-> default is a separate, gated change (multi-provider plan §10 Q1/Q2) with its
+> default is a separate, gated change ([ADR-0006](adr/0006-multi-provider-billing.md) open questions Q1 and Q2) with its
 > own procedure; this runbook ends one step before it.
 
 ## 0. Before you start — the one knob every deployment needs first
 
 `TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER` is **the payments switch**, and it is
 never inferred (MP-5). While it is unset, billing ignores every payment credential
-and the deposit surface stays off. A Stripe-only deployment upgraded to the
-multi-provider billing service **takes no payments** until it names its default:
+and the deposit surface stays off, a Stripe-only deployment included:
 
 ```
 TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER=stripe
 ```
 
 Set this on the Stripe-only deployment first and deploy it. Only then add a
-second provider. (On an existing database the upgrade from a Stripe-only schema runs a bounded
-write pause on `deposits`, `payment_methods` and `refund_orders` while six unique
-indexes build, then a brief read/write lock to replace the refund CHECK without
-scanning, and validates the audit CHECK in its own transaction afterwards. A fresh
-install gets the final schema from `ee/services/billing/migrations/000001_baseline.up.sql`.
-Schedule an in-place upgrade accordingly.)
+second provider.
 
 ## 1. Prerequisites
 
@@ -65,7 +59,7 @@ Leave these at their defaults unless you know why not:
 | Knob | Default | Leave it because |
 |---|---|---|
 | `TOKEVO_BILLING_AIRWALLEX_BASE_URL` | empty (= the environment's API base) | Only the local dev stack points it at `ee/devtools/fakeairwallex`. It is refused on the `live` band. |
-| `TOKEVO_BILLING_AIRWALLEX_IDEMPOTENCY_WINDOW_HOURS` | `0` = unknown | Airwallex does not document `request_id` retention (plan §10 Q1). At `0` a create whose response was lost is **parked** for an operator, never re-driven; a nonzero value is an assertion you are making on Airwallex's behalf and is logged loudly at boot. |
+| `TOKEVO_BILLING_AIRWALLEX_IDEMPOTENCY_WINDOW_HOURS` | `0` = unknown | Airwallex does not document `request_id` retention (Q1). At `0` a create whose response was lost is **parked** for an operator, never re-driven; a nonzero value is an assertion you are making on Airwallex's behalf and is logged loudly at boot. |
 | `TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER` | (your existing `stripe`) | See the box at the top. |
 
 Deploy. At boot the log shows the registered providers and the Airwallex login;
@@ -82,9 +76,7 @@ The service cannot compare secrets held by other deployments at boot.
 
 Airwallex's [official verification steps](https://www.airwallex.com/docs/developer-tools/webhooks/listen-for-webhook-events#check-webhook-signatures)
 specify `hex(HMAC-SHA256(subscription_secret, x-timestamp + raw_body))`.
-Preserve the timestamp text and raw body exactly. Positive real-subscription
-delivery evidence, separate from fake signatures and bad-signature tests, is
-recorded in the sandbox validation report.
+Preserve the timestamp text and raw body exactly.
 
 In Airwallex → Developer → Webhooks, add a notification URL:
 
@@ -144,8 +136,8 @@ Stripe. To exercise a real Airwallex purchase before any switch, use a
 
 ## 5. What is deliberately not enabled
 
-These are open questions in the plan (§10) and the implementation fails closed
-on each; do not work around them with configuration:
+These wait on the open questions of [ADR-0006](adr/0006-multi-provider-billing.md),
+and the implementation fails closed on each; do not work around them with configuration:
 
 | Behaviour | Status |
 |---|---|
@@ -198,7 +190,6 @@ local tunnel; preview login and operator endpoints must remain local.
 An account-scoped sandbox API key needs Payment Acceptance write and Payment
 Disputes read access. Store the webhook subscription's signing secret locally;
 a generated fake-provider secret cannot authenticate actual Airwallex events.
-This was verified with webhook API version `2026-08-21`.
 
 Card saving uses the separate **Add a card** flow. The pinned SDK's consent-only
 flow needs `recurringOptions` with the verification currency; `payment_consent`
@@ -230,9 +221,7 @@ After testing auto top-up, turn it off for the test organization. A webhook-only
 tunnel must keep running while pending events are being delivered; update the
 sandbox subscription before reusing a changed tunnel URL.
 
-The 2026-09-06 validation report
-records the observed results, including eventual refund settlement. This
-isolated sandbox test does not clear the production rollout gates above.
+A sandbox run does not clear the production rollout gates of section 5.
 
 ## 7. Rolling back
 
@@ -245,10 +234,10 @@ created, or accept that those rows wait.
 
 ## Related
 
-- Operator model and every knob: [../reference/billing.md](billing.md) §2.7–2.9a
-- Env contract: [../reference/env.md](../../tokevo-services/docs/reference/env.md)
-- The plan, its rules and open questions: [multi-provider billing](adr/0006-multi-provider-billing.md)
-- Turning billing on at all: [../reference/billing-activation-runbook.md](billing-activation-runbook.md)
+- Operator model and every knob: [billing.md](billing.md) §2.7–2.9a
+- Env contract: [env.md](../../tokevo-services/docs/reference/env.md)
+- The decision, its rules (MP-n) and open questions: [multi-provider billing](adr/0006-multi-provider-billing.md)
+- Turning billing on at all: [billing-activation-runbook.md](billing-activation-runbook.md)
 
 ## Compatibility notes for a later default-provider change
 
@@ -272,7 +261,7 @@ cards continue to route to their own provider.
 `TOKEVO_BILLING_CHECKOUT_RETURN_BASE_URL` is trusted deployment configuration;
 request parameters and webhook payloads must never override it. Airwallex's
 `HostedSessions` and `ServerMintedCheckoutURL` capabilities remain false. The
-unresolved hosted callback design (plan Q3) blocks Airwallex hosted checkout
+unresolved hosted callback design (Q3) blocks Airwallex hosted checkout
 activation, including production; the implemented Airwallex flow uses Elements.
 
 Airwallex has no customer-level default-card mirror (`ProviderDefaultCard=false`).

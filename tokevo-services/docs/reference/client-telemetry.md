@@ -1,16 +1,8 @@
 # Client telemetry, tool adoption and governance
 
-Deploy the backend schema before enabling new client signals or the Tools UI. No live deployment, database,
-desktop client or inference validation is claimed. See the
-research and implementation plan.
+What Tokevo records about coding clients, what each figure proves, and how OTLP exports are accepted. Formulas, joins and the session model are in the [Insights data model](insights-data-model.md).
 
 ## Three independent measures
-
-Cline and Goose are no longer supported integrations. Their labels and aliases
-normalize to `unknown`, including historical inference grouping; their stored
-usage, costs and activity are not deleted. Goose-specific event names use the
-generic `other` classification. Standard OTLP and inference API compatibility,
-authorization and billing behavior are unchanged.
 
 | Measure | Evidence | Interpretation |
 |---|---|---|
@@ -26,12 +18,11 @@ A client label does not attest an executable. A credential owner may represent
 several operators. A model requesting a tool call does not prove execution.
 Client tool executions exclude unobserved provider-hosted actions. Installs,
 launches, seats, successful tasks and developer productivity cannot be inferred.
+Labels of clients Tokevo does not support, Cline and Goose included, normalize to `unknown`.
 
-The old OTLP log importer wrote `source=otlp` into usage/rollups, potentially
-counting client reports alongside inference. It did not make another wallet debit
-or quota settlement. The new importer never calls pricing, token usage, quota
-finalization or billing. Historical rollups are not rewritten: general historical
-views may still contain old imports. Tools uses authoritative raw sources only.
+The OTLP importer never calls pricing, token usage, quota finalization or billing.
+Historical rollups may still contain rows from an importer that wrote
+`source=otlp`; Tools reads authoritative raw sources only.
 
 ## Claude Pool and server-first metering
 
@@ -42,21 +33,15 @@ health observations are not additional billable requests. OTLP remains enabled
 where the Claude client supports it and supplies authenticated, sanitized activity
 for those sessions; it is never a fallback authority for prices or token usage.
 
-Usage intake rejects legacy `source=otlp` events before journal writes, pricing,
-usage persistence or reservation finalization. This prevents future callers from
-reintroducing the removed dual-source import. The obsolete OTLP-authority selector
-has been removed. A local regression records one pooled server inference event,
-then rejects OTLP intake, retry, batch and durable replay paths without another
-usage row or quota finalization. Existing tests also cover pool credential rotation
-and single outcome observation. Database/production ledger reconciliation remains
-unverified locally.
+Usage intake rejects `source=otlp` events before journal writes, pricing,
+usage persistence or reservation finalization.
 
 Journal files can survive an upgrade. Legacy OTLP entries encountered during replay
 are retained without acknowledgment, usage writes or quota finalization and emit
 `usage_journal_nonbilling_telemetry_retained` with the journal ID. The journal rotates
 past retained entries so valid server evidence continues to settle. Operators must
 reconcile those entries against server evidence; do not resend them as inference
-usage or blindly clear the journal. This change does not rewrite historical rows.
+usage or blindly clear the journal.
 
 ## Report contract
 
@@ -98,8 +83,7 @@ These are HTTP OTLP endpoints, not gRPC listeners. Send standard protobuf
 (`application/x-protobuf`) or JSON (`application/json`), optionally gzip.
 Core validates `X-API-Key` or bearer credentials, strips them, and derives
 organization, owner, team and key from the authenticated principal. URL IDs and
-resource attributes never grant scope; the task path is compatibility routing,
-not a resurrected PM task service.
+resource attributes never grant scope; the task path is compatibility routing.
 
 Missing credentials and failed credential validation return 401; a missing authentication service or failed persistence returns 503 (persistence includes `Retry-After: 5`). Limits are 10 MiB compressed
 and decompressed and 2,000 records. Invalid/unsupported records receive standard
@@ -110,12 +94,11 @@ when replayed with enriched attributes. Inserts are atomic across a batch.
 
 Sanitization omits prompt content, tool arguments/results, log bodies, credentials
 and arbitrary attributes. It retains bounded client/operation/model metadata,
-status, timing and sanitized metric data/temporality. Since core migration
-000108 it also retains the client-declared session identity (bounded to 64
+status, timing and sanitized metric data/temporality. It also retains the client-declared session identity (bounded to 64
 label-shaped characters) and an ALLOWLIST of low-cardinality attributes
 (`start_type`, `terminal.type`, `app.entrypoint`, `app.version`,
 `vcs.repository.name`, `type` / `token_type` / `gen_ai.token.type`,
-`tool_name` / `gen_ai.tool.name`, `decision`); since 000110 the canonical
+`tool_name` / `gen_ai.tool.name`, `decision`), the canonical
 `kind`, the launch id, and the bounded prompt / request references the client
 recorded (see the adapter registry below). Every other attribute
 is still dropped before persistence, and no identity grants scope. The daily maintenance job
@@ -127,46 +110,24 @@ is intended; those collectors have a separate operational role.
 ## Adapter registry and the launch id
 
 Every client's vocabulary is a **table** in
-`services/core/internal/domain/clienttelemetry/adapters.go`: the namespaces it
-writes, its record names mapped onto one canonical `Kind` (`user_prompt`,
-`api_request`, `api_error`, `tool_result`, `tool_decision`, `token_usage`,
-`cost`, `lines_of_code`, `commit`, `pull_request`, `active_time`, …), its
-session identity chain, its token-type spellings and where it puts prompt
-text. The parser classifies every record through the registry
-(`AdapterFor(client)`, falling back to the union of all tables for an
-undeclared client), stores the client's own name in `name` and the canonical
-meaning in `kind`, and every fold, timeline and insight query reads `kind`.
-Supporting Claude Code, Cowork, Codex CLI/App, Copilot CLI, Oh My Pi, Pi,
-OpenCode and Jan Agent is therefore nine tables and one parser. A table may set
-`IgnoreSpanOps` (only Jan Agent does): its spans are stored as kind `span`
-whatever their GenAI operation, because its log events already count the same
-prompts, requests and tools. A name in a known namespace
-that no table maps is kept with `kind = unknown` and folds nothing; the names
-each client actually sends are recorded (never values) in
-`telemetry_vocabulary_samples`, bounded to 64 per client and signal.
+`services/core/internal/domain/clienttelemetry/adapters.go`; the parser stores the
+client's own name in `name` and the canonical meaning in `kind`, and every fold,
+timeline and insight query reads `kind`. An unmapped name in a known namespace is
+kept with `kind = unknown` and folds nothing.
 
-Session identity is read through a chain (`session.id`, `conversation.id`,
-`gen_ai.conversation.id`, `thread.id`, …, on the record then the resource). A
-client that reports no identity at all (Oh My Pi) folds into
-`launch:<launch id>`: `tokevo launch` mints one random launch id per process
-and sends it as the `X-Tokevo-Launch-Id` header on **both** the OTLP exports
-and the agent's inference requests (plus the `tokevo.launch.id` resource
-attribute), and the request side builds its own `launch:<id>` session under the
-same name, so the two meet. The full identity, fold, join and rollup rules —
-and every formula behind a Insights figure — are in
-[insights-data-model.md](insights-data-model.md).
+`tokevo launch` mints one random launch id per process and sends it as
+`X-Tokevo-Launch-Id` on both the OTLP exports and the inference requests, so the
+two sides meet even for a client that reports no session identity.
+
+The tables, the session identity chain, the fold, the join tiers and every
+formula are in [insights-data-model.md](insights-data-model.md#the-telemetry-side-adapter-registry).
 
 ## Client sessions (Insights)
 
-Core migration 000108 adds `client_sessions`, a projection folded AT INGEST from
-the accepted telemetry rows of one export: one row per (organization, user,
-`session.id`) with first/last report, the client, allowlisted attributes, the
-models seen, event counts (prompts, API requests, errors, tool results and
-decisions) and the delta-temporality counters the client reported (lines of
-code, commits, pull requests, tokens, cost, active time). Cumulative exports are
-never summed. Replays fold nothing because only rows the event insert actually
-stored (`ON CONFLICT DO NOTHING RETURNING id`) are folded, in the same
-transaction. The projection expires with the events (93 days).
+`client_sessions` is a projection folded at ingest from the accepted telemetry
+rows ([the fold](insights-data-model.md#the-session-fold-clientsessionsfold)):
+one row per (organization, user, `session.id`). It expires with the events
+(93 days).
 
 The read side (`domain/clientsessions`, `handlers/usage/handler_sessions.go`)
 mounts on the organization-admin surface in full, on the caller's own me mount and, aggregates only, on the platform surface:
@@ -191,7 +152,7 @@ heat maps only — no sessions list, detail, timeline or `member_hour` grain
 across tenants. The team and organization-member surfaces do not carry
 Insights: a member's session timing is an administrator's view, not a
 colleague's figure. The one member-facing mount is the caller's own
-(`MeInsightsSurface`, since Home v2): `/v1/usage/me/analytics/activity/summary`,
+(`MeInsightsSurface`): `/v1/usage/me/analytics/activity/summary`,
 `/activity/heatmap`, `/activity/digest` and `/sessions*`, pinned to the caller in
 the gateway-asserted active organization, with `user_id` / `team_id` refused and
 no members, series, insights or regenerate route; Home's "Your day so far" and
@@ -216,24 +177,11 @@ hour slots from the projection alone, so a 92-day organization map is one index
 range scan; a session's per-minute timeline reads its own events through the
 partial `(user_id, session_id, occurred_at)` index.
 
-**Metered figures are a projection of `token_usage`, joined by evidence.**
 Beside the client's own `reported_*` figures, a session carries `metered_*`
-(requests, the four token classes, total tokens, cost): the sums over the
-`token_usage` rows the `insights-link` job (core 000110, every two minutes)
-linked to it, recorded in `session_usage_links` with the tier that joined
-them — `request` (the request id the client saw on its response and recorded
-in its telemetry), `session` (the session id the agent sent in its request
-body or headers), `launch` (the launch id from `tokevo launch`), `window`
-(owner, key and time window, the old rule, kept as the last resort), or
-`none`. `link_quality` and `attribution.method` name the best tier; for a
-window-matched session `attribution.overlapping` marks an upper bound when
-another session of the same owner and key overlapped. Where a member's tool
-sent no telemetry at all but the requests named a known client, the job builds
-a **request-derived** session (`source = "api"`) from the requests alone: a
-row with metered figures and no prompts, tools or active time, which becomes
-`mixed` if telemetry for the same session id arrives later. The read side
-never joins `token_usage` itself, and nothing in this path writes to
-`token_usage`, pricing, quota finalization or billing.
+figures: a projection of `token_usage` maintained by the `insights-link` job, with
+the join tier in `link_quality`
+([the reconciler](insights-data-model.md#the-reconciler-insights-link-job-domaininsightlink)).
+Nothing in this path writes to `token_usage`, pricing, quota finalization or billing.
 
 Missing telemetry is missing coverage, never zero activity: a member whose tool
 is not launched through Tokevo, or who opted out, has no session, and every
@@ -242,7 +190,7 @@ not rank people and must not be used to.
 
 ### People, trend and insights
 
-The Insights redesign adds three member-dimension reads to the organization-admin
+Three member-dimension reads mount on the organization-admin
 surface (never the platform surface, which has no member dimension):
 
 ```
@@ -272,17 +220,16 @@ table, joined through the session row so the scope stays on
 `client_sessions`), the client's reliability events (api_error,
 api_retries_exhausted, api_refusal, compaction, subagent_completed,
 skill_activated), and two fixed-edge distributions (sessions by active length,
-prompts per session). `activity/summary` now also carries `api_errors`,
+prompts per session). `activity/summary` also carries `api_errors`,
 `reported_cost_usd`, `attributed_cost_usd`, `reported_tokens` and `previous`
 (the same totals over the previous window, or null outside retention).
 
 Active time is apportioned onto days by the share of each session's clipped
 span that fell on the day; it is the client's `active_time.total` sum, not
-wall time. Metered cost across a scope (`attributed_cost_usd`, kept under its
-old JSON name) is `SUM(metered_cost_usd)` over the sessions in scope, an upper
+wall time. Metered cost across a scope (`attributed_cost_usd`) is `SUM(metered_cost_usd)` over the sessions in scope, an upper
 bound only where window-matched sessions of one owner overlapped on one key.
 
-### Prompt summaries (core 000109, organization opt-in)
+### Prompt summaries (organization opt-in)
 
 `insights_prompt_summaries` (`organization.FeatureInsightsPromptSummaries`, **off by
 default**, independent of `insights`) lets Insights answer "what was this person
@@ -320,8 +267,7 @@ working on". The chain, end to end:
    provider already holds. Organizations
    without a chosen model use `TOKEVO_INSIGHTS_SUMMARY_MODEL` when set (routed
    the same way); when `TOKEVO_INSIGHTS_SUMMARY_BASE_URL`, `_API_KEY` and
-   `_MODEL` are all set they go to that external endpoint instead (the
-   original shape). With none of these an organization is left out of the
+   `_MODEL` are all set they go to that external endpoint instead. With none of these an organization is left out of the
    sweep and its summary routes answer 503 `summaries_unavailable`; the call
    is not metered in `token_usage`. The model gets the prompts in order (each cut to 1,500
    chars, 60,000 per call), the tools that followed each, and the session's
@@ -330,8 +276,7 @@ working on". The chain, end to end:
    are deleted in the same write. Captures older than
    `TOKEVO_INSIGHTS_SUMMARY_CAPTURE_RETENTION` (72 h) are swept unsummarised.
 
-   Session generation uses durable `insights_summary_claims` ownership (core
-   migration 000143), shared by the job and direct summarisation calls. Each
+   Session generation uses durable `insights_summary_claims` ownership, shared by the job and direct summarisation calls. Each
    acquisition has a new UUID token and an increasing per-session fence. A
    one-minute lease renews every 20 seconds, but cannot extend beyond five
    minutes from acquisition. Independent replicas skip live claims; completion,
@@ -351,7 +296,7 @@ working on". The chain, end to end:
    remain pending for a later summary that folds the previous history. The
    retention sweep has its own 15-second budget, independent of generation's
    budget. Claim metadata holds no prompt text and is neither authorization nor
-   billing evidence. Prompt, capture and digest limits remain unchanged.
+   billing evidence.
 4. Digests are generated on read from the session summaries in scope —
    organization, one member (`user_id`), or one team (`team_id`) — in two
    cached layers, both keyed by the reader's UTC
@@ -381,7 +326,7 @@ working on". The chain, end to end:
    `stale: true`, and with nothing cached the response still carries every
    counter plus an `error` sentence instead of failing the request. The
    response's `fresh` flag says whether the period text was written by this
-   call; `summary` repeats `headline` for readers built before highlights.
+   call; `summary` repeats `headline`.
 
 ```
 GET  <surface>/sessions/:sessionId/summary
@@ -406,7 +351,7 @@ Use existing authenticated organization/team/user/key attribution, usage limits,
 rate controls and credit admission to govern consumption. RBAC answers who may
 act, limits cap usage, and billing settles money. These remain separate systems.
 Client labels must not select an organization, grant privileges, bypass a budget,
-or change pricing. No tool surcharge or client-specific enforcement was added.
+or change pricing.
 
 Compare request/token/cost shares with coverage first. Investigate unexpected
 volume, 429s, errors or cost per request within the relevant organization and key.
@@ -414,22 +359,13 @@ Do not automatically revoke users or rank productivity from these measures.
 Client shell/filesystem/MCP permissions and enterprise egress controls remain
 client responsibilities; Tokevo adds no server-side tool execution.
 
-For an added client or version, use the repository integration and telemetry
-maintenance skills. Verify supported headers/exporters, native settings
+For an added client or version, follow the
+[tool integration](../../../.agents/skills/tokevo-tool-integration/SKILL.md) and
+[tool telemetry](../../../.agents/skills/tokevo-tool-telemetry/SKILL.md) skills. Verify supported headers/exporters, native settings
 precedence, model roles, secrets, caller scope and error coverage before enabling
-new labels or changing metrics. Model compatibility and live metering remain
-release validation tasks on an authorized test deployment.
+new labels or changing metrics.
 
-## Validation evidence
-
-Local Go lint/tests/build and focused parser, replay, auth-scope, denominator and exact cost tests passed. PostgreSQL migration/ACL/atomicity/grouping-query tests require
-`TOKEVO_CORE_TEST_DB_DSN` and were skipped locally; no Docker or database was
-started. Shared analytics: 56 tests and typecheck passed; customer web: 416 tests; admin: 19 tests; both apps passed production/TypeScript builds. Rust: 262 unit tests, 9 process tests, strict Clippy and formatting passed. The offline Bash launch suite passed 41 checks with 7 live checks skipped; the broader Git Bash suite has
-installer/orchestration failures and is not reported as fully passing. See PR
-check results for Linux/Windows CI. Repository `make fmt` hits a Windows recursive
-gofmt race; changed Go files were formatted directly.
-
-## Primary evidence
+## External references
 
 [OpenTelemetry GenAI metrics](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-metrics.md)
 and [spans](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-spans.md)
@@ -443,5 +379,5 @@ support explicit cost units, attribution coverage and denominators.
 [Unbounded Consumption](https://genai.owasp.org/llmrisk/llm102025-unbounded-consumption/)
 support server-authoritative scope, least authority and consumption controls.
 [NIST AI RMF Core](https://airc.nist.gov/airmf-resources/airmf/5-sec-core/)
-supports documented evidence limits and monitoring. The implementation choices
-above are our application of these sources, not compliance certification.
+supports documented evidence limits and monitoring. None of this is a compliance
+certification.

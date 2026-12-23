@@ -1,10 +1,11 @@
 # Documentation
 
-| Document | What it covers |
+| I want to | Read |
 |---|---|
-| [deployment.md](deployment.md) | Running Tokevo Lite and the full version: configuration, backups, Kubernetes notes, migrations |
-| [launch-claude-local.md](launch-claude-local.md) | Pointing Claude Code at a local stack |
-| [Full version](../ee/README.md) | Billing, the multi-service stack and their runbooks |
-| [Backend](../tokevo-services/docs/README.md) | Architecture, API and configuration reference |
-| [CLI](../tokevo-cli/README.md) | The `tokevo` command |
-| [Customer guides](../tokevo-docs/content/docs) | The source of the documentation site |
+| Understand how Tokevo is built | [Architecture](architecture.md) |
+| Know why it is built that way | [Decision records](adr/README.md) |
+| Run it on a server | [Deployment](deployment.md) |
+| Use it as a customer | [Customer guides](../tokevo-docs/content/docs), the source of the documentation site |
+| Change the backend | [Backend documentation](../tokevo-services/docs/README.md) |
+| Run or change billing | [Full version](../ee/README.md) |
+| Use or change the command line | [CLI](../tokevo-cli/README.md) |

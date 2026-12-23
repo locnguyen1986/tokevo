@@ -1,7 +1,6 @@
 # Operator incident controls
 
-Scope: operator incident controls. This is a source-verified runbook, not
-evidence of a production incident exercise. On-call uses the platform console,
+What on-call can change during an incident, and how to do it safely. On-call uses the platform console,
 not an organization's settings page. Platform standing grants no tenant authority.
 
 ## First response
@@ -28,7 +27,7 @@ not an organization's settings page. Platform standing grants no tenant authorit
 | Silent provider stream | Platform settings; `STREAM_IDLE_TIMEOUT` | Ends upstream silence. Zero disables this protection; client keep-alives are not provider activity. |
 | Edge idle disconnect | `STREAM_KEEPALIVE_INTERVAL`, `STREAM_EARLY_COMMIT_AFTER` | A supported SSE dialect can emit keep-alives/early headers. Disabling keep-alives also disables early commit; neither raises the edge's absolute timeout. |
 | Runaway generation | `STREAM_TIMEOUT` | Whole-exchange backstop; restart-class. Must align with billing reservation lifetime and the actual edge policy before rollout. |
-| AZ-29 pricing overage breaker | Billing escalation, not a traffic switch | Investigate `(producer, provider, pricing_version)` and excess evidence. The domain has `Breaker.Clear`, but no supported admin reset route exists in this version. Do not issue ad-hoc financial-table writes. |
+| AZ-29 pricing overage breaker | Billing escalation, not a traffic switch | Investigate `(producer, provider, pricing_version)` and excess evidence. The domain has `Breaker.Clear`, but no supported admin reset route exists. Do not issue ad-hoc financial-table writes. |
 
 ## Authorization, audit and verification
 
@@ -47,16 +46,16 @@ verification. Restore the recorded prior values when the incident ends; do not
 use “reset all to environment” as a narrow rollback.
 
 Record before/after state, approver, audit evidence, affected scope, verification,
-and rollback time in the incident record. Notification delivery is not automatic
-in this version: notify on-call through the established channel and record it.
+and rollback time in the incident record. Notification delivery is not automatic:
+notify on-call through the established channel and record it.
 
-## Explicitly unfinished
+## What does not exist
 
-- Audited AZ-29 reset route/action with required human reason and financial review.
-- Scoped active-cooldown release with concurrency/race coverage.
-- Durable notification-outbox integration.
-- Complete cross-service switch inventory and production reset acceptance.
+- A reset route or action for the AZ-29 breaker.
+- A way to release one active cooldown.
+- Automatic incident notification.
+- One inventory of the switches of every service.
 
-The summary page and this runbook do not claim those operations exist. Billing
+Billing
 activation and financial rollback follow the
 [billing activation runbook](../../../ee/docs/billing-activation-runbook.md), not traffic toggles.

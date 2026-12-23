@@ -1,15 +1,10 @@
 # Value — linking AI spend to what it produced
 
-Tokevo meters cost precisely. Until now it had no record of what the spend
-*bought*. The Tokenomics Foundation's first roadmap item is to define "value"
-and link token spend to business outcomes; this surface is Tokevo's half of
-that link.
-
 An **outcome** is a business event your own tooling reports — a merged pull
 request, a closed ticket, a completed agent task, a deploy — together with the
 generations that produced it (their `execution_id`s) or the window of usage
-that did. Tokevo attributes the metered spend to the outcome when it is
-reported and stores it. The analytics **Value** view then answers:
+that did. Tokevo attributes the metered spend to the outcome
+and stores it. The analytics **Value** view then answers:
 
 - **Spend per outcome** — the window's whole metered spend ÷ outcomes.
 - **Cost per KLOC** — spend ÷ thousands of lines changed, when the reports
@@ -20,7 +15,7 @@ reported and stores it. The analytics **Value** view then answers:
   merged PR cost" and "what does a tier-3 task cost" are both one row.
 
 ```
-POST /v1/outcomes                         report one (idempotent on external_id)
+POST /v1/outcomes                         report one (needs org.outcomes.report; idempotent on external_id)
 GET  /v1/outcomes                         the credential's own reports
 GET  {surface}/analytics/value            the value view at every analytics scope
 ```
@@ -33,6 +28,9 @@ own spend), `/v1/usage/teams/:teamId/analytics/value`,
 value view adds no new permission. The consoles show it as the **Value** tab of
 every analytics page.
 
+To group requests into runs, verify an outcome or compare two workloads, see
+[token-economics.md](token-economics.md).
+
 ## Reporting an outcome
 
 ```bash
@@ -44,28 +42,31 @@ curl -sS -X POST https://gateway.example.com/v1/outcomes \
     "source": "github_action",
     "external_id": "github:acme/router#165",
     "repo": "acme/router",
-    "ref": "refs/pull/123/merge",
-    "title": "feat(core,analytics): FOCUS 1.2 export",
-    "url": "#165",
+    "ref": "refs/pull/165/merge",
+    "title": "feat(core): add the export",
+    "url": "https://github.com/acme/router/pull/165",
     "metrics": { "loc_added": 1200, "loc_deleted": 80, "files_changed": 23, "tests_added": 9 },
     "execution_ids": ["6c2f9b84-5d31-4e70-bf16-83a4c9e07d52", "0b7d3a15-4e28-49c6-9f03-2d61b8a5e7c4"],
     "occurred_at": "2026-09-05T10:41:00Z"
   }'
 ```
 
-`201` with `{"data": {…outcome…}, "created": true}`; a repeated report of the
-same `(kind, external_id)` answers `200` with `"created": false` and the row
-updated in place.
+`201` with `{"data": {…outcome…}, "created": true}`. Repeating the same report
+answers `200` with `"created": false` and the stored row. A **changed** report
+of the same `(kind, external_id)` needs `expected_revision` (the stored
+`revision`) and `revision_reason` (≤ 512 chars), or it answers `409`. It keeps
+the earlier revision and resets any verification of the outcome.
 
 | Field | Meaning |
 |---|---|
 | `kind` | required; lower snake case up to 32 chars. Documented kinds: `pr_merged`, `commit`, `task_completed`, `ticket_closed`, `review_completed`, `deploy`, `custom`. Any other name matching the shape is accepted and shown as is. |
 | `source` | who reported: `github_action`, `gitlab_ci`, `cli`, `api` (default). |
-| `external_id` | the idempotency key inside `(organization, kind)`: `github:owner/repo#165`, `jira:PROJ-42`, a task id. Omit it and every report appends. |
+| `external_id` | the idempotency key inside `(organization, reporter, kind)`, where the reporter is the key or user: `github:owner/repo#165`, `jira:PROJ-42`, a task id. Omit it and every report appends. |
 | `repo`, `ref`, `title`, `url` | display metadata (≤ 256/256/512/1024 chars; `url` must be http(s)). |
-| `workload_class` | optional Big-T alignment tag, same shape as the `X-Tokevo-Workload-Class` request header (`^[a-z0-9][a-z0-9._:/-]{0,63}$`). Lets the value view compare cost per outcome across workload classes. |
+| `workload_class` | optional [workload class](workload-class.md), same shape as the `X-Tokevo-Workload-Class` request header (`^[a-z0-9][a-z0-9._:/-]{0,63}$`). Lets the value view compare cost per outcome across workload classes. |
 | `metrics` | a flat object of numbers, ≤ 32 keys, keys `^[a-z][a-z0-9_]{0,63}$`. See the vocabulary below. |
-| `execution_ids` | ≤ 500 UUIDs — the `execution_id` of every inference response (also the `X-Tokevo-Execution-Id` header). **Preferred linkage.** |
+| `execution_ids` | ≤ 500 UUIDs — the `execution_id` of every inference response (also the `X-Tokevo-Execution-Id` header). Each must already be metered under the reporting key or user, or the report answers `409`. |
+| `run_ids` | ≤ 100 [runs](token-economics.md#runs) of the reporter, instead of `execution_ids` or `window`. Works while usage is still arriving. |
 | `window` | `{"start": …, "end": …}` RFC 3339, ≤ 31 days: the reporter's own usage in that interval. For tooling that did not keep execution ids. |
 | `occurred_at` | defaults to now; may not be in the future. |
 
@@ -80,18 +81,21 @@ attribution usage metering itself trusts.
 
 | Linkage | What is summed | Bounds |
 |---|---|---|
-| `execution_ids` | `estimated_cost_usd`, `total_tokens` and the row count of `token_usage` rows with those `execution_id`s **in the reporter's organization** | rows between 31 days before `occurred_at` and one day after it. Executions outside that lookback are not attributed. |
+| `execution_ids` | `estimated_cost_usd`, `total_tokens` and the row count of `token_usage` rows with those `execution_id`s **in the reporter's organization** | ≤ 500 executions |
 | `window` | the reporter's own rows — by `api_key_id` when the reporter is a key, else by `user_id` — in `[start, end)` | the window, ≤ 31 days |
+| `run_ids` | every execution linked to those runs, failed attempts included | — |
 | none | nothing; the outcome counts but its cost is unknown | — |
 
-The result is stored as `attribution` (`executions` / `window` / `none`),
-`attributed_cost_usd`, `attributed_tokens`, `attributed_requests`. It is
-computed **once, at report time**; a later re-price of usage does not revise
-it (re-report to recompute — the upsert replaces the attribution).
+The result is stored as `attribution` (`executions`, `runs`, `window` or
+`none`), `attributed_cost_usd`, `attributed_tokens` and `attributed_requests`.
 
-Two reports naming overlapping executions each attribute the full cost of the
-overlap. The value view's `attributed_share` can therefore exceed 1 if
-reporters double-count; keep one report per unit of work.
+- **Execution and run linkage is trusted.** An execution or a run belongs to
+  one outcome only; naming it in a second outcome answers `409`. The figures
+  are refreshed when more usage arrives, and a revision adds to what earlier
+  revisions linked.
+- **Window linkage is exploratory.** The figures are stored on the outcome,
+  but the value view leaves them out of every attributed total. The outcome
+  itself still counts.
 
 ### Metrics vocabulary
 
@@ -144,12 +148,15 @@ GET /v1/admin/active-org/usage/analytics/value?start_date=2026-09-01&end_date=20
   the bill.
 - `cost_per_outcome` / `cost_per_kloc` inside `by_kind` divide that kind's
   **attributed** cost, so kinds are comparable with each other.
+- `attributed_share` can exceed 1 when an outcome in the window was produced by
+  executions before it.
 - A ratio whose divisor is zero is `null`, never `0`.
 - `previous_*` are the same figures for the preceding window of equal length,
   for the deltas the console shows.
 - Filters: the surface's `team_id`, `user_id`, `api_key_id` and (platform)
-  `organization_id` narrow both spend and outcomes. `model` and `provider`
-  are **refused (400)**: an outcome is produced by a workflow, not one model.
+  `organization_id` narrow both spend and outcomes. `model`, `provider`
+  and `tag` are **refused (400)**: an outcome is produced by a workflow, not one
+  model.
 
 ## GitHub Action
 
@@ -192,11 +199,11 @@ jobs:
             -d "$body"
 ```
 
-The window linkage attributes the key's usage between the PR's opening and its
-merge. When your agent keeps the `execution_id`s it received (the Tokevo CLI
-and the OpenAI-compatible SDKs expose them on every response), pass those as
-`execution_ids` instead for exact attribution — and drop `window`, since a
-report carries one linkage.
+The window linkage records the key's usage between the PR's opening and its
+merge, as exploratory evidence only. For attributed cost, have your agent keep
+the `execution_id`s or the run id and send `execution_ids` or `run_ids` instead
+of `window`. The [GitHub evidence adapter](token-economics.md#github-evidence)
+does this from commit trailers.
 
 ## Reading your own reports
 
@@ -210,25 +217,10 @@ API key, the user's when called with a session — newest first, `{"data": [...]
 
 ## What it deliberately does not do
 
-- **It is not a column on `token_usage`.** The rollups' conflict keys are
-  frozen, and a usage row cannot know at write time which future outcome it
-  belongs to. `usage_outcomes` is a separate fact with its
-  own indexes; the value view joins nothing on the hot path.
-- **It does not infer outcomes.** Tokevo will not guess from a `client_name`
-  or a header that something was merged; the reporter states it. The GitHub
-  Action above is the reference reporter; a `tokevo outcome record` CLI
-  command is the planned follow-up.
-- **It does not re-attribute.** Attribution is a snapshot at report time.
+- **It is not a column on `token_usage`.** A usage row cannot know at write time
+  which outcome it will belong to, so `usage_outcomes` is a separate table.
+- **It does not infer outcomes.** Tokevo does not guess from a `client_name` or
+  a header that something was merged; the reporter states it, with the API or
+  `tokevo outcome record --file report.json`.
 - **Members see their own value; admins see the organization's.** The same
   scope walls as the rest of the analytics family.
-
-## Schema
-
-`usage_outcomes` (000091): `organization_id`, `team_id`, `user_id`,
-`api_key_id`, `kind`, `source`, `external_id`, `repo`, `ref`, `title`, `url`,
-`workload_class`, `metrics jsonb`, `execution_ids uuid[]`, `window_start`,
-`window_end`, `attribution`, `attributed_cost_usd numeric(24,12)`,
-`attributed_tokens`, `attributed_requests`, `occurred_at`, `created_at`,
-`updated_at`. Unique partial index on `(organization_id, kind, external_id)
-WHERE external_id IS NOT NULL`; CHECK constraints mirror the API's shape rules
-so a bypassing writer cannot store what the API refuses.

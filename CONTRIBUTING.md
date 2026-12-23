@@ -27,7 +27,8 @@ make start ADMIN_EMAIL=you@example.com   # Tokevo Lite
 ```
 
 Work on billing or the multi-service stack starts with `make ee-start`; see [ee/README.md](ee/README.md).
-[AGENTS.md](AGENTS.md) maps the repository.
+[AGENTS.md](AGENTS.md) maps the repository, the [architecture document](docs/architecture.md)
+shows how the parts fit, and the [decision records](docs/adr/README.md) say why.
 
 ## Before you open a pull request
 
@@ -53,7 +54,7 @@ These are enforced by CI and reviewers; the reasons are in [AGENTS.md](AGENTS.md
   bodies or SSE event names.
 - Authorization lives in the auth service. UI gates supplement, never replace, backend checks.
 - Money is a decimal string and moves only through typed billing operations, with idempotency.
-- Database migrations are monotone: pick the next number, merge in ascending order, and never
+- Database migrations only move forward: pick the next number, merge in ascending order, and never
   edit a migration that has shipped in a release.
 - Never commit secrets, `.env` files, customer data or real payment data.
 

@@ -113,19 +113,7 @@ Expose backend traffic through the gateway. Core, auth and billing are private i
 
 ## Media storage
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `MEDIA_STORAGE_BACKEND` | `s3` | `s3` or `local` |
-| `MEDIA_S3_ENDPOINT` | `https://s3.example.com` | S3-compatible endpoint |
-| `MEDIA_S3_BUCKET` | — | Bucket name |
-| `MEDIA_S3_ACCESS_KEY_ID` | — | Access key |
-| `MEDIA_S3_SECRET_ACCESS_KEY` | — | Secret key |
-| `MEDIA_S3_REGION` | `us-west-2` | Region |
-| `MEDIA_LOCAL_STORAGE_PATH` | — | Filesystem path when the backend is `local` |
-| `MEDIA_LOCAL_STORAGE_BASE_URL` | — | Base URL for locally stored media |
-| `MEDIA_MAX_BYTES` | `52428800` | Maximum file size (50 MB) |
-| `MEDIA_PUBLIC_URL` | `http://localhost:8080` | Public-facing URL for media |
-| `MEDIA_RETENTION_DAYS` | `30` | Days before media is deleted |
+Media goes to S3-compatible storage by default (`MEDIA_STORAGE_BACKEND=s3`). Set `MEDIA_S3_ENDPOINT`, `MEDIA_S3_BUCKET`, `MEDIA_S3_ACCESS_KEY_ID`, `MEDIA_S3_SECRET_ACCESS_KEY`, `MEDIA_S3_REGION` and `MEDIA_PUBLIC_URL`. To store files on disk instead, set `MEDIA_STORAGE_BACKEND=local` with `MEDIA_LOCAL_STORAGE_PATH` and `MEDIA_LOCAL_STORAGE_BASE_URL`. Size, retention and download options are in [Environment variables](/reference/environment-variables).
 
 ---
 
@@ -133,12 +121,7 @@ Expose backend traffic through the gateway. Core, auth and billing are private i
 
 Off by default. When enabled, request and response payloads are written to S3 for audit and replay. Core reads these as `TOKEVO_CORE_ARCHIVE_*`; the Compose file forwards only the `ARCHIVE_S3_*` connection settings, so set the others with their `TOKEVO_CORE_` prefix.
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `ARCHIVE_ENABLED` | `false` | Enable archiving |
-| `ARCHIVE_S3_BUCKET` | — | Bucket name |
-| `ARCHIVE_S3_REGION` | `us-west-2` | Region |
-| `ARCHIVE_COMPRESSION` | `true` | Compress payloads |
+To turn it on, set `TOKEVO_CORE_ARCHIVE_ENABLED=true` and the bucket. See [Request archives](/reference/environment-variables#request-archives) for every option.
 
 ---
 
@@ -175,7 +158,7 @@ Billing runs privately on port `8093`, owns the `tokevo_billing` schema and runs
 | `TOKEVO_BILLING_CHECKOUT_APP_RETURN_URL` | billing | Customer app destination after the callback |
 | `TOKEVO_BILLING_OPS_TOKENS` | billing | Server-held credentials for internal operations; never expose to browsers |
 
-This is an onboarding summary, not the full activation procedure. Configure service trust, provider band, webhooks, redirects, fee policy and organization activation together. Read the repository's `ee/docs/billing.md`, `env.md` and `billing-activation-runbook.md` before an enforced rollout.
+This is an onboarding summary, not the full activation procedure. Configure service trust, provider band, webhooks, redirects, fee policy and organization activation together. Read the repository's `ee/docs/billing.md`, `ee/docs/billing-activation-runbook.md` and `tokevo-services/docs/reference/env.md` before an enforced rollout.
 
 Use payment test mode and local test services for development. Verify quote review, a completed test purchase, credit settlement, receipt access and pending-payment recovery before opening purchases to customers. See [Credits and billing](/getting-started/credits-and-billing) for the customer workflow.
 
@@ -185,7 +168,7 @@ Billing talks to payment providers through one port with one adapter per provide
 
 | Variable | Service | Purpose |
 |---|---|---|
-| `TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER` | billing | `stripe` or `airwallex`. **Required whenever any payment credential is set** — a Stripe-only deployment must set `stripe` before upgrading, or billing refuses to boot |
+| `TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER` | billing | `stripe` or `airwallex`. **Required whenever any payment credential is set** — billing refuses to boot without it, also when Stripe is the only provider |
 | `TOKEVO_BILLING_AIRWALLEX_CLIENT_ID` / `TOKEVO_BILLING_AIRWALLEX_API_KEY` | billing | The Airwallex API credential, set together. Registers the Airwallex adapter; does not change the default |
 | `TOKEVO_BILLING_AIRWALLEX_ENV` | billing | `demo` or `prod`. Checked against the deployment band at boot: `prod` requires `live`, `demo` requires `test` |
 | `TOKEVO_BILLING_AIRWALLEX_WEBHOOK_SECRET` | billing | Enables the signature-verified webhook route `POST /v1/billing/webhooks/airwallex` |
@@ -200,7 +183,7 @@ Point an Airwallex webhook subscription at `https://<gateway>/v1/billing/webhook
 | `LOG_FORMAT` | `console` | `console` or `json` — use `json` in production |
 | `ENVIRONMENT` | `dev` | Deployment band, for example `dev`, `stag` or `prod` |
 | `OTEL_ENABLED` | `false` | Enable OTLP trace and metric export |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | — | Collector endpoint |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://otel-collector:4318` | Collector endpoint |
 
 See [Observability](/developers/developer-guide/observability).
 

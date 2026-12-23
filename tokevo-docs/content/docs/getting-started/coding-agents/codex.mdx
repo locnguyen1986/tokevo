@@ -28,7 +28,7 @@ Use Codex's own supported arguments after `--`; for resuming a session, use the 
 tokevo launch codex -- resume
 ```
 
-Without a saved or explicit Tokevo model, an interactive launch asks you to pick one from the catalog and saves it. Codex's own default model is an OpenAI id Tokevo does not list. Without a terminal, the launch warns and Codex keeps its own selection. Codex's background memory roles use the launch model. `--model-selection` is a Claude-only option and is rejected here.
+An interactive launch without a model opens the catalog picker with your saved default highlighted; the choice applies to that session only. When you have no saved default, or it is no longer in the catalog, the choice is also saved as your default. Codex's own default model is an OpenAI id Tokevo does not list, so without a terminal pass `--model` or save a default first. When the catalog can be read, a launch without a terminal refuses a saved default the catalog does not list, and any launch refuses an unlisted model taken from Codex's own configuration. Codex's background memory roles use the launch model. `--model-selection` is a Claude-only option and is rejected here.
 
 ## Metering and client activity
 
@@ -36,4 +36,4 @@ Inference uses the authenticated Tokevo API and server usage metering. Codex OTL
 
 `tokevo launch codex --check` is an offline configuration inspection. It does not call the server, install a client, write settings or run Codex. `tokevo status` performs live reachability checks; `tokevo usage` reads recorded usage.
 
-Codex App is a separate launcher with persistent configuration and offline restore. See the [Codex App guide](/getting-started/coding-agents/codex-app) and [Troubleshooting agents](/getting-started/coding-agents/troubleshooting). Hosted/cloud features retain the client's account requirements. Configuration tests do not certify live compatibility. The recorded Windows run (Codex 0.153.4, September 2026) reached Responses but encountered an output-bound refusal; inspect the actual response and server usage after your first request. From Codex 0.158, a retryable error that carries `Retry-After` makes Codex wait that long before each retry, so a temporary refusal can hold a turn for tens of seconds.
+Codex App is a separate launcher with persistent configuration and offline restore. See the [Codex App guide](/getting-started/coding-agents/codex-app) and [Troubleshooting agents](/getting-started/coding-agents/troubleshooting). Hosted/cloud features retain the client's account requirements. Configuration tests do not certify live compatibility. Inspect the actual response and server usage after your first request. From Codex 0.158, a retryable error that carries `Retry-After` makes Codex wait that long before each retry, so a temporary refusal can hold a turn for tens of seconds.

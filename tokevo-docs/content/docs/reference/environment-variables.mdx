@@ -7,6 +7,8 @@ Tokevo is configured entirely through environment variables. In the shipped Dock
 
 Defaults below are the values compiled into each service. Deployment templates override some of them — where that matters it is called out.
 
+Most names below are short aliases. Each service also reads a prefixed name, such as `TOKEVO_GATEWAY_HTTP_PORT` or `TOKEVO_CORE_ARCHIVE_ENABLED`; the [generated catalog](https://github.com/locnguyen1986/tokevo/blob/main/tokevo-services/docs/reference/generated-environment.md) maps every pair.
+
 For production-focused guidance, see [Configuration](/self-hosting/configuration).
 
 ---
@@ -62,6 +64,8 @@ The base Compose stack does not start Keycloak: point these at an existing insta
 | `TOKEVO_AUTH_PASSWORD_LOGIN_ENABLED` | `false` | Default for Tokevo's email and password sign-in; a platform admin can override it in the console. Needs the Keycloak settings and the service client. |
 | `TOKEVO_AUTH_EMAIL_CODE_LOGIN_ENABLED` | `false` | Default for sign-in by emailed one-time code; overridable in the console. Also needs `KEYCLOAK_ISSUER`, `JWT_SIGNING_SECRET` and SMTP. |
 | `TOKEVO_AUTH_SELF_SIGNUP_ENABLED` | `false` | Default for self-service sign-up; overridable in the console. Needs SMTP. |
+| `TOKEVO_CORE_LOGIN_METHODS` | `google` | Read by core. Provider buttons, in order: `google`, `microsoft`, or `none`; overridable in the console. |
+| `TOKEVO_CORE_OIDC_PUBLIC_URL` | base URL | Read by core. Keycloak address advertised to browsers |
 | `TOKEVO_AUTH_KEYCLOAK_BASE_URL` | — | Keycloak address the auth service uses |
 | `TOKEVO_AUTH_KEYCLOAK_REALM` | — | Realm the auth service administers |
 | `TOKEVO_AUTH_KEYCLOAK_SERVICE_CLIENT_ID` | — | Confidential client for account administration |
@@ -77,8 +81,6 @@ See [Connected applications](/admin/connected-applications).
 | `TOKEVO_AUTH_APP_ELIGIBILITY_TTL` | `5m` | Longest an eligibility answer stays valid |
 | `TOKEVO_AUTH_IDENTITY_EVENT_RETENTION` | `720h` | How long the change feed keeps events; an older cursor answers `410 cursor_expired` |
 | `TOKEVO_AUTH_REBIND_FROM_ISSUERS` | `https://github.com,pending://*` | Issuers an account may be moved away from by verified email; a trailing `*` is a prefix. Any other issuer never takes over an account by email. |
-| `TOKEVO_CORE_LOGIN_METHODS` | `google` | Provider buttons, in order: `google`, `microsoft`, or `none`. Editable and hot in Platform settings. |
-| `TOKEVO_CORE_OIDC_PUBLIC_URL` | base URL | Keycloak address advertised to browsers |
 
 ### Organization domains and single sign-on
 
@@ -224,7 +226,6 @@ See [Guardrails (platform)](/admin/guardrails).
 | `MEDIA_S3_ACCESS_KEY_ID` | — | Access key |
 | `MEDIA_S3_SECRET_ACCESS_KEY` | — | Secret key |
 | `MEDIA_S3_USE_PATH_STYLE` | `true` | Use path-style URLs |
-| `MEDIA_S3_PRESIGN_TTL` | `168h` | Presigned URL lifetime |
 | `MEDIA_LOCAL_STORAGE_PATH` | — | Filesystem path when the backend is `local` |
 | `MEDIA_LOCAL_STORAGE_BASE_URL` | — | Base URL for locally stored media |
 | `MEDIA_MAX_BYTES` | `52428800` | Maximum file size (50 MB) |
@@ -235,6 +236,8 @@ See [Guardrails (platform)](/admin/guardrails).
 | `MEDIA_REMOTE_FETCH_TIMEOUT` | `15s` | Timeout when ingesting media by URL |
 
 ### Request archives
+
+The Compose file forwards only the `ARCHIVE_S3_*` connection settings. Set the others with their `TOKEVO_CORE_` prefix, for example `TOKEVO_CORE_ARCHIVE_ENABLED`.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -267,11 +270,11 @@ Shared logging variables are used across services; exporter and profiling suppor
 | `LOG_FORMAT` | `console` | `console` or `json` |
 | `OTEL_ENABLED` | `false` | Enable OTLP export and DB/Redis instrumentation |
 | `OTEL_SERVICE_NAME` | per service | Service name reported in traces |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | — | OTLP collector endpoint |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://otel-collector:4318` | OTLP collector endpoint |
 | `OTEL_EXPORTER_OTLP_HEADERS` | — | Additional OTLP headers |
 | `OTEL_TRACES_SAMPLER_ARG` | `1.0` | Trace sample ratio |
 | `PYROSCOPE_ENABLED` | `false` | Enable continuous profiling |
-| `PYROSCOPE_SERVER_ADDRESS` | — | Pyroscope server address |
+| `PYROSCOPE_SERVER_ADDRESS` | `http://pyroscope:4040` | Pyroscope server address |
 | `PPROF_ENABLED` | `false` | Expose Go pprof endpoints |
 | `PPROF_ADDR` | — | Address for the pprof listener |
 

@@ -1,6 +1,6 @@
-# Billing — the operator's entry point
+# Billing reference for operators
 
-This is the page to open when billing is on fire, when an alert fires, or when
+This is the page to open when an alert fires or when
 support asks "why was this customer refused". It collates the knobs, the
 signals and the refusal vocabulary. It does not restate the protocol: for
 *why* the system is shaped this way, read the ADRs.
@@ -8,8 +8,6 @@ signals and the refusal vocabulary. It does not restate the protocol: for
 To turn billing ON for the first time, or for a customer, go to the
 [activation runbook](./billing-activation-runbook.md) instead — this page
 assumes it is already running.
-
----
 
 ## 1. The shape, in one paragraph
 
@@ -27,25 +25,23 @@ a token costs.
   [ADR-0002 attempt / admission / settlement](adr/0002-attempt-admission-settlement.md) ·
   [ADR-0003 ledger, grants, debt](adr/0003-ledger-grants-debt.md)
 - Who gets billed: [billing-subject-contract.md](billing-subject-contract.md)
-- What billing owes core: [billing-internal-status-contract.md](billing-internal-status-contract.md)
+- The admission pre-flight read: [billing-internal-status-contract.md](billing-internal-status-contract.md)
 - The settlement half, in prose: [microservices.md § Billing settlement](../../tokevo-services/docs/architecture/microservices.md#billing-settlement-core-owned)
-- Customer credit purchases: [review and payment recovery](./customer-billing.md)
-- Customer-visible surfaces: [billing-parity-surfaces.md](./billing-parity-surfaces.md)
+- What customers see, including credit purchases: [billing-parity-surfaces.md](./billing-parity-surfaces.md)
+- Alert rules and what to do: [billing-settlement-observability.md](./billing-settlement-observability.md)
 - Metering and pricing underneath it: [usage-metering.md](../../tokevo-services/docs/reference/usage-metering.md)
-
----
 
 ## 2. Every knob
 
-Defaults are the ones the binaries actually apply. `env.md` is the canonical
-per-variable reference; this table is grouped by the decision an operator
-makes with it.
+Defaults are the ones the binaries actually apply. [env.md](../../tokevo-services/docs/reference/env.md)
+leads to the generated catalog of every variable; this section is grouped by the
+decision an operator makes.
 
 ### 2.1 Core — the activation ceiling
 
 | Variable | Default | What it decides |
 |---|---|---|
-| `TOKEVO_BILLING_MODE` | `DISABLED` | The **ceiling** on what billing's per-org answer may mean here, never an assertion about any org. `DISABLED` = billing is not consulted. `SHADOW` = consulted, and the answer is capped at SHADOW (an org billing calls ENFORCED is observed, never charged) — the §9 soak gate. `AUTHORITY` = the answer is used verbatim; **this is the setting under which money moves.** The per-org state names (`ENFORCING`/`ENFORCED`/`PAUSED_CLOSED`) are refused at boot: a blanket ENFORCED would enrol every org at once. |
+| `TOKEVO_BILLING_MODE` | `DISABLED` | The **ceiling** on what billing's per-org answer may mean here, never an assertion about any org. `DISABLED` = billing is not consulted. `SHADOW` = consulted, and the answer is capped at SHADOW (an org billing calls ENFORCED is observed, never charged): the soak setting of the [activation runbook](billing-activation-runbook.md#5-per-org-shadow-from-a-declared-cutoff). `AUTHORITY` = the answer is used verbatim; **this is the setting under which money moves.** The per-org state names (`ENFORCING`/`ENFORCED`/`PAUSED_CLOSED`) are refused at boot: a blanket ENFORCED would enrol every org at once. |
 | `TOKEVO_BILLING_URL` | *(none)* | The billing peer. No default, deliberately — a default URL makes a missing configuration look like a working one. Core refuses to boot above `DISABLED` without it. |
 | `TOKEVO_BILLING_SERVICE_TOKEN` | *(none)* | Core's credential for billing's `/internal/v1/*`. Same rule. |
 | `TOKEVO_BILLING_OPS_TOKEN` | *(none)* | Core's credential for billing's operator surface, relayed to the admin console under `/v1/admin/billing/ops`. A separate secret from the admission token, on purpose. |
@@ -53,7 +49,7 @@ makes with it.
 | `TOKEVO_BILLING_HTTP_TIMEOUT` | `3s` | One admission call. It is on the request path **before** the provider is contacted, so it is also the worst case admission adds to latency. |
 | `TOKEVO_BILLING_ACTIVATION_LEASE_TTL` | `30s` | The activation cache's bound, and the ceiling a status lease is checked against (AZ-35). A lease may not outlive the activation entry. |
 
-**Unpriced models at boot.** Under `SHADOW` or `AUTHORITY`, core checks every servable provider-model row for a catalog price at boot, by the units admission requires of its dialect (`AdmissionBillable`; see [models.md](../../tokevo-services/docs/reference/models.md#model-visibility)): a row inference can route (active, not paused, on an active provider, of a listed live model or of none; a draft's offering activated before launch is neither counted nor deactivated, see [models.md](../../tokevo-services/docs/reference/models.md#model-visibility)). `AUTHORITY` deactivates each active unpriced row (audited as `provider_model.deactivate_unpriced`), so it answers 404 like an unknown model for every organization, and it stays inactive after it is priced until re-activated. Since #666 both happen in the console's Models area, not on the provider-model PATCH, which refuses a price or activation change with 409: set the model's sell price (`POST /v1/admin/models/manage/models/:modelId/prices`, or `PUT /v1/admin/models/manage/offerings/:offeringId/price` for an offering with no model), then activate the offering (`PATCH /v1/admin/models/manage/offerings/:offeringId` with `"active": true`). `SHADOW` only logs such rows. Boot still fails when no servable row is priced at all, or the catalog cannot be read. Rows are judged in two phases: a row with a price of its own on that tariff alone, then an empty-price row against the key's rows that remain priced, so an empty-price row never lends its key a rate and the verdicts do not depend on row order ([models.md](../../tokevo-services/docs/reference/models.md#model-visibility)). A model that loses its price while core runs is refused `422 not_safely_billable` for an `ENFORCED` organization.
+**Unpriced models at boot.** Under `SHADOW` or `AUTHORITY`, core checks every servable provider-model row for a catalog price at boot, by the units admission requires of its dialect (`AdmissionBillable`; see [models.md](../../tokevo-services/docs/reference/models.md#model-visibility)): a row inference can route (active, not paused, on an active provider, of a listed live model or of none; a draft's offering activated before launch is neither counted nor deactivated, see [models.md](../../tokevo-services/docs/reference/models.md#model-visibility)). `AUTHORITY` deactivates each active unpriced row (audited as `provider_model.deactivate_unpriced`), so it answers 404 like an unknown model for every organization, and it stays inactive after it is priced until re-activated. Both happen in the console's Models area, not on the provider-model PATCH, which refuses a price or activation change with 409: set the model's sell price (`POST /v1/admin/models/manage/models/:modelId/prices`, or `PUT /v1/admin/models/manage/offerings/:offeringId/price` for an offering with no model), then activate the offering (`PATCH /v1/admin/models/manage/offerings/:offeringId` with `"active": true`). `SHADOW` only logs such rows. Boot still fails when no servable row is priced at all, or the catalog cannot be read. Rows are judged in two phases: a row with a price of its own on that tariff alone, then an empty-price row against the key's rows that remain priced, so an empty-price row never lends its key a rate and the verdicts do not depend on row order ([models.md](../../tokevo-services/docs/reference/models.md#model-visibility)). A model that loses its price while core runs is refused `422 not_safely_billable` for an `ENFORCED` organization.
 
 ### 2.2 Core — the attempt clock
 
@@ -91,14 +87,7 @@ Unset or zero uses 1,024; negative values fail startup. This changes the reserve
 not the token price or actual settlement. Snapshot values record the allowance
 used for each request; fallback repricing does not apply it a second time.
 
-For the staging Opus incident, a 29-token input estimate reserved for 37 tokens;
-the upstream reported 133 input tokens and one output token. At the recorded
-prices, actual cost was `$0.000690000000` against a `$0.000256250000` ceiling.
-The resulting `messages.create` breaker affected every model sharing that
-provider and price version. Recovery requires deploying the estimator repair,
-reviewing the affected triple, then using the audited `billingbreaker.Clear`
-operation with the responsible actor. Preserve the trip history. Do not change
-correct catalog prices, delete breaker rows, or disable billing to re-enable it.
+**Recovering from a tripped breaker.** A breaker trip affects every model that shares the `(route, provider, pricing version)` triple. Deploy the fix for whatever made the settlement exceed its ceiling, review the affected triple, then clear it with the audited domain operation `billingbreaker.Clear` and the responsible actor. No route or command exposes that operation yet ([incident controls](../../tokevo-services/docs/reference/operator-incident-controls.md)). Preserve the trip history. Do not change correct catalog prices, delete breaker rows, or disable billing to re-enable the route.
 
 | Variable | Default | What it decides |
 |---|---|---|
@@ -106,7 +95,7 @@ correct catalog prices, delete breaker rows, or disable billing to re-enable it.
 | `TOKEVO_BILLING_MAX_IN_FLIGHT_PER_SUBJECT` | `64` | Cap on unsettled authorizations per subject. `0` disables. |
 | `TOKEVO_BILLING_MAX_EXPOSURE_PER_SUBJECT` | `"250"` | Cap on the SUM of ceilings per subject. A decimal **string**, because it is money — a float env value would put a rounding error into a figure compared against `numeric(24,12)` sums. Empty or `0` disables. |
 | `TOKEVO_BILLING_MAX_IMAGES_PER_REQUEST` | `10` | `/v1/images/*` validates nothing about `n`, so an unbounded count is an unbounded cost. The gate **clamps** rather than rejecting. `0` does **not** disable it. |
-| `TOKEVO_BILLING_MAX_WEB_SEARCHES_PER_REQUEST` | `5` | The `per_web_search` bound for a request that declares server-side search without its own limit. Ignored for a model with no `per_web_search` price line. Nothing in core sets `WebSearchEnabled` any more — `/v1/messages` forwards Anthropic's server-tool declarations untouched instead of intercepting them — so this knob currently has no live trigger; it stays wired for a provider dialect that bills search server-side. `POST /v1/web_search` does not use it: each call declares exactly one search ([web-search.md](../../tokevo-services/docs/reference/web-search.md)). |
+| `TOKEVO_BILLING_MAX_WEB_SEARCHES_PER_REQUEST` | `5` | The `per_web_search` bound for a request that declares server-side search without its own limit. Ignored for a model with no `per_web_search` price line. Nothing in core sets `WebSearchEnabled` (`/v1/messages` forwards Anthropic's server-tool declarations untouched), so this knob has no live trigger; it stays wired for a provider dialect that bills search server-side. `POST /v1/web_search` does not use it: each call declares exactly one search ([web-search.md](../../tokevo-services/docs/reference/web-search.md)). |
 | `TOKEVO_BILLING_MAX_CHOICES_PER_REQUEST` | `8` | Caps OpenAI `n`. Chat completions, messages and responses are all forwarded byte-for-byte and **cannot clamp it** (the bytes are the customer's), so above the cap a request becomes UNBOUNDABLE → 422 for an org that needs a bounded ceiling, served unchanged for DISABLED/SHADOW/unenrolled. `0` disables. |
 
 ### 2.3a Core — 1h and 5m cache writes
@@ -146,8 +135,7 @@ that model offline on the old replica. The order is:
 2. Watch `tokevo_usage_tokens_total{kind="cache_creation_1h"}` to see the 1h
    population, and confirm `tokevo_billing_breaker_work_pending` is flat.
 3. Only then add `per_1k_cache_creation_1h_tokens` lines (2x base input at
-   Anthropic list price) to the models served by metered upstreams. This PR adds
-   none.
+   Anthropic list price) to the models served by metered upstreams.
 4. After the lines land, `tokevo_billing_breaker_work_pending` should stay flat;
    a rise means a settlement exceeded its ceiling and needs review before
    `billingbreaker.Clear`.
@@ -156,14 +144,13 @@ The 1h client opt-ins (the Tokevo CLI's Claude Code `promptCacheTtl` and omp
 `PI_CACHE_RETENTION=long`) are off by default and should be offered only after
 step 1.
 
-### 2.4 Core — the three loops
+### 2.4 Core — the background loops
 
-All three start in **every** deployment, billing-disabled ones included: a job
-that only runs once billing is enabled is a job nobody has seen run, and
-activation day is the worst time to discover a wiring mistake.
+The charge dispatcher, the finalizer and the reconciler loop start in **every** deployment, billing-disabled ones included, so a wiring mistake shows before activation day. The admission reaper and the lifecycle-outbox dispatcher follow `TOKEVO_BILLING_JOBS_ENABLED`; while it is off they only check every five minutes whether durable work is waiting, and drain it if so.
 
 | Variable | Default | What it decides |
 |---|---|---|
+| `TOKEVO_BILLING_JOBS_ENABLED` | `false` | Lifecycle emission, the lifecycle dispatcher and the admission reaper. **Any mode above `DISABLED` forces it on.** Organization changes made while it is off leave no durable fact for billing ([runbook §11](billing-activation-runbook.md#11-organization-changes-made-while-billing-was-off)). Setting it `true` with mode `DISABLED` rehearses the emit and drain round trip. |
 | `TOKEVO_BILLING_CHARGE_DISPATCH_INTERVAL` | `5s` | Charge-outbox drain cadence. |
 | `TOKEVO_BILLING_CHARGE_DISPATCH_BATCH` | `50` | Rows per pass. |
 | `TOKEVO_BILLING_CHARGE_CLAIM_LEASE` | `2m` | Dispatch claim exclusivity. **Must exceed `TOKEVO_BILLING_HTTP_TIMEOUT`** — boot-checked. |
@@ -173,7 +160,7 @@ activation day is the worst time to discover a wiring mistake.
 | `TOKEVO_BILLING_FINALIZER_INTERVAL` | `30s` | Abandoned-attempt sweep cadence. |
 | `TOKEVO_BILLING_FINALIZER_BATCH` | `50` | Attempts per pass. |
 | `TOKEVO_BILLING_FINALIZER_LEASE` | `2m` | Fence-claim exclusivity. Must exceed `TOKEVO_BILLING_HTTP_TIMEOUT` — boot-checked. |
-| `TOKEVO_BILLING_RECONCILE_ENABLED` | `false` | Row-level reconciliation. **Off by default and ON is a §9 gate** — the ≥1wk green run is measured here. |
+| `TOKEVO_BILLING_RECONCILE_ENABLED` | `false` | Row-level reconciliation. **Off by default; turning it on is an [activation gate](billing-activation-runbook.md#6-1-week-of-green-reconciliation-at-the-watermark).** |
 | `TOKEVO_BILLING_RECONCILE_INTERVAL` | `1m` | Pass cadence, forward from the watermark. |
 | `TOKEVO_BILLING_RECONCILE_BATCH` | `500` | Settled attempts per pass. |
 | `TOKEVO_BILLING_OUTBOX_DISPATCH_INTERVAL` | `5s` | The **lifecycle** outbox (org facts to billing), not the charge outbox. |
@@ -188,15 +175,27 @@ activation day is the worst time to discover a wiring mistake.
 | `TOKEVO_BILLING_DB_MAX_CONNS` | `16` | Every money operation holds a wallet row lock, so this is the real concurrency bound. |
 | `TOKEVO_DELEGATION_JWKS_URL` | *(empty)* | The gateway's JWKS. **Unset ⇒ `/v1/billing/*` is not registered at all** — a 404, not an unauthenticated 200. |
 | `TOKEVO_BILLING_DELEGATION_AUDIENCE` | `tokevo-billing` | Expected `aud`. Blank is a boot error. |
-| `TOKEVO_DELEGATION_PERMISSIVE_REVOCATION` | *(off)* | **Dev/CI only.** There is no revocation checker yet, so the verifier fails closed without this opt-in. Never set it in production. |
+| `TOKEVO_DELEGATION_PERMISSIVE_REVOCATION` | *(off)* | **Dev/CI only.** `1` replaces the strict revocation checker (a snapshot of billing's `delegation_revocations`, which fails closed when unreadable) with a permissive stub. Production refuses to boot with it. |
 | `TOKEVO_BILLING_INTERNAL_TOKENS` | *(empty, csv)* | Core-facing `/internal/v1/*` money API. ≥32 chars each. Unset ⇒ routes absent. |
-| `TOKEVO_BILLING_OPS_TOKENS` | *(empty, csv)* | `/internal/v1/ops/*` — the operator surface: the verbs (stuck inbox, replay, provider re-read, manual close, refund, activation, freeze) and the read surface (`/report` for the whole book, `/wallets` and `/wallets/{subject}`, `/fee-schedules`). ≥32 chars each. |
+| `TOKEVO_BILLING_OPS_TOKENS` | *(empty, csv)* | `/internal/v1/ops/*` — the operator surface: the verbs (stuck inbox, replay, provider re-read, manual close, refund, activation, freeze override) and the read surface (`/report` for the whole book, `/wallets` and `/wallets/{subject}`, `/fee-schedules`). ≥32 chars each. |
+
+### 2.5a Billing service — the status surface
+
+These bound the [internal status read](billing-internal-status-contract.md). The three `PEER` variables mirror what core accepts, so billing can refuse to boot with bounds core would reject.
+
+| Variable | Default | What it decides |
+|---|---|---|
+| `TOKEVO_BILLING_ACTIVATION_TTL_SECONDS` | `90` | Lifetime of an activation entry. |
+| `TOKEVO_BILLING_STATUS_LEASE_TTL_SECONDS` | `30` | Lifetime of a status lease. |
+| `TOKEVO_BILLING_PEER_CLOCK_SKEW_SECONDS` | `60` | Core's `TOKEVO_BILLING_CLOCK_SKEW`. |
+| `TOKEVO_BILLING_PEER_LEASE_CEILING_SECONDS` | `30` | Core's `TOKEVO_BILLING_ACTIVATION_LEASE_TTL`. |
+| `TOKEVO_BILLING_PEER_DELIVERY_ALLOWANCE_SECONDS` | `5` | Time allowed for the answer to reach core. |
 
 ### 2.6 Billing service — money and the replay horizon
 
 | Variable | Default | What it decides |
 |---|---|---|
-| `TOKEVO_BILLING_CURRENCY` | `USD` | The one currency this deployment sells credit in. **Published on `GET /v1/billing/credits`** since D2, so a client no longer has to assume it. |
+| `TOKEVO_BILLING_CURRENCY` | `USD` | The one currency this deployment sells credit in. **Published on `GET /v1/billing/credits`**, so a client never has to assume it. |
 | `TOKEVO_BILLING_REPLAY_HORIZON_HOURS` | `720` (30d) | State-creating operations older than this are refused `410 outside_replay_horizon`. |
 | `TOKEVO_BILLING_TOMBSTONE_RETENTION_HOURS` | `9600` (400d) | **Must be ≥ the replay horizon or billing refuses to boot** (AZ-I10): a tombstone that expires inside the replay window turns a replayed cancel into a new authorization. |
 | `TOKEVO_BILLING_CLOCK_SKEW_SECONDS` | `120` | Future-epoch allowance (AZ-20). |
@@ -206,7 +205,7 @@ activation day is the worst time to discover a wiring mistake.
 ### 2.7 Billing service — payment providers and the deposit flow
 
 The deposit flow talks to payment providers through **one port with N adapters**
-(`ee/docs/adr/0006-multi-provider-billing.md`, MP-1). Two adapters exist: Stripe and
+([ADR-0006](adr/0006-multi-provider-billing.md), MP-1). Two adapters exist: Stripe and
 Airwallex. The surface is enabled when **any** credential is present; each
 adapter is registered by its own credential; every stored row carries the
 `provider` that created it and is routed back to that adapter — never to the
@@ -217,7 +216,7 @@ purchases and NEW saved-card setups go, and it must be named explicitly.
 callback (`GET /v1/billing/checkout/success/:depositId`) authorises by the
 one-shot capability token or by the `session_id` Stripe substitutes into the
 URL. Airwallex has no session; it appends the intent id to the return URL under
-a parameter name that is plan §10 **Q3, still open**, so the callback has no
+a parameter name that is not confirmed ([ADR-0006](adr/0006-multi-provider-billing.md) open question **Q3**), so the callback has no
 credential it can verify for an Airwallex return and **refuses it** (invalid
 capability) — it never accepts one. An Airwallex intent's `return_url` is the
 bare, tokenless callback (no Stripe placeholder). The customer app launches the
@@ -227,7 +226,7 @@ callback in practice; the fallback is added when Q3 is answered.
 
 | Variable | Default | What it decides |
 |---|---|---|
-| `TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER` | *(none)* | **The payments switch.** Unset ⇒ payments are off: billing drops every Stripe and Airwallex credential at load, whatever the secret store holds, and the production boot check needs no live band. Set ⇒ `stripe` or `airwallex`, and it must be a configured provider. **MP-5: never inferred.** Published as `default_provider` on `GET /v1/billing/config`. Moving a deployment to `airwallex` is a separate change gated on plan §10 Q1/Q2. |
+| `TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER` | *(none)* | **The payments switch.** Unset ⇒ payments are off: billing drops every Stripe and Airwallex credential at load, whatever the secret store holds, and the production boot check needs no live band. Set ⇒ `stripe` or `airwallex`, and it must be a configured provider. **MP-5: never inferred.** Published as `default_provider` on `GET /v1/billing/config`. Moving a deployment to `airwallex` is a separate change gated on ADR-0006 Q1/Q2. |
 | `TOKEVO_BILLING_STRIPE_SECRET_KEY` | *(empty)* | `sk_`/`rk_`. Registers the Stripe adapter when a default provider is set. **No credential of any provider, or no default provider ⇒ the entire deposit surface is unregistered** — no checkout, no callbacks, no webhook. Credits and the money API still serve. |
 | `TOKEVO_BILLING_DEPLOYMENT_BAND` | *(none, no default)* | `test` or `live`, verified against the key prefix **at boot**. A mismatch either direction is fatal. In production, a set default provider additionally requires `live`. |
 | `TOKEVO_BILLING_STRIPE_WEBHOOK_SECRET` | *(empty)* | `whsec_`. Presence gates mounting the webhook route. |
@@ -245,21 +244,21 @@ callback in practice; the fallback is added when Q3 is answered.
 | `TOKEVO_BILLING_AIRWALLEX_ENV` | *(none — required with a credential)* | `demo` or `prod`. Airwallex has no `livemode`, so this declares the band and is checked against `TOKEVO_BILLING_DEPLOYMENT_BAND` at boot: `prod` ⇔ `live`, otherwise boot is refused (MP-8). Every intent and consent we create carries `tokevo_livemode` in its metadata and every event is checked against it before storage. Published as `providers.airwallex.env` — the only thing the drop-in needs. |
 | `TOKEVO_BILLING_AIRWALLEX_WEBHOOK_SECRET` | *(empty)* | HMAC secret. Presence gates mounting `POST /v1/billing/webhooks/airwallex` (signature over `x-timestamp` ‖ body, 5-minute tolerance). |
 | `TOKEVO_BILLING_AIRWALLEX_BASE_URL` | *(empty = the env's API base)* | Redirects the adapter to `ee/devtools/fakeairwallex`. Refused on the `live` band. |
-| `TOKEVO_BILLING_AIRWALLEX_IDEMPOTENCY_WINDOW_HOURS` | `0` = **unknown** | The `request_id` retention this deployment asserts. Airwallex does not document one (plan §10 Q1); unknown means a crashed create is **parked**, never re-driven (MP-10). |
+| `TOKEVO_BILLING_AIRWALLEX_IDEMPOTENCY_WINDOW_HOURS` | `0` = **unknown** | The `request_id` retention this deployment asserts. Airwallex does not document one (ADR-0006 Q1); unknown means a crashed create is **parked**, never re-driven (MP-10). |
 
 What differs between the two adapters, and why it is not a code path in the
 service but a **capability** the adapter declares (MP-13):
 
 | Capability | Stripe | Airwallex | Consequence in billing |
 |---|---|---|---|
-| hosted sessions / server-minted checkout URL | yes | no | every Airwallex purchase anchors on a PaymentIntent. A `checkout`-mode purchase mints no URL: the response carries `hosted_launch {intent_id, client_secret}` and the browser launches Airwallex's hosted page itself through the SDK (plan §5.2); the callback credential for its return is plan §10 Q3 (see the redirect-leg note above) |
+| hosted sessions / server-minted checkout URL | yes | no | every Airwallex purchase anchors on a PaymentIntent. A `checkout`-mode purchase mints no URL: the response carries `hosted_launch {intent_id, client_secret}` and the browser launches Airwallex's hosted page itself through the SDK; the callback credential for its return is ADR-0006 Q3 (see the redirect-leg note above) |
 | provider receipt URL | yes | no | `receipt_url` is empty; the Tokevo receipt is always published (MP-14) |
 | customer-level default card | yes | no | `payment_methods.is_default` is Tokevo's, mirrored to Stripe only |
 | `livemode` on events | yes | no | Airwallex events are band-checked through our own `tokevo_livemode` metadata |
 | separate confirm | no | yes | the confirm request body is persisted before the call (MP-15); a merchant-triggered confirm that comes back `REQUIRES_CUSTOMER_ACTION` is a **decline** |
 | dispute listing by time | no | yes | the closed-window **discovery pass** runs for Airwallex only (§2.8) |
 | pausable cards | no | yes | a `PAUSED` consent stays attached and is refused `card_unusable` |
-| save a card during a payment | yes | no | `save_payment_method: true` on an Airwallex purchase is refused 422 until plan §10 Q4 is answered |
+| save a card during a payment | yes | no | `save_payment_method: true` on an Airwallex purchase is refused 422 until ADR-0006 Q4 is answered |
 
 The Airwallex adapter maps every raw status onto the domain's enumerations
 (MP-7) and every amount crosses the port as **integer minor units** parsed from
@@ -268,8 +267,8 @@ never rounded (MP-9). `payment_intent.payment_failed`, `payment_attempt.*_failed
 and `payment_intent.cancelled` are **re-read requests** (MP-16): the event says
 "look again", the authoritative read says what happened.
 
-Airwallex refund `SUCCEEDED` maps to the terminal refund success state; the
-earlier adapter's `SETTLED` spelling remains accepted for replay compatibility.
+Airwallex refund `SUCCEEDED` maps to the terminal refund success state;
+`SETTLED` is also accepted, for replay compatibility.
 Dispute `reason` is an object whose `type` supplies the local reason. Dispute
 lists return `page_after`; the next request sends that cursor as `page`, and a
 null or empty cursor ends the listing. See the provider's
@@ -293,12 +292,12 @@ does not make the overall list complete.
 | `TOKEVO_BILLING_SCAN_SHORT_LIMIT` | `100` | Rows per short scan. |
 | `TOKEVO_BILLING_SWEEP_FULL_SECONDS` | `900` | The correctness pass — every nonterminal deposit. |
 | `TOKEVO_BILLING_SWEEP_FULL_LIMIT` | `500` | Rows per full sweep. |
-| `TOKEVO_BILLING_TERMINAL_GRACE_HOURS` | `72` | Late-settlement revisit window for FAILED/CANCELLED deposits that were never credited. It exists because the monotone rank permits FAILED → SUCCEEDED (a declined card is retried, an expired session settles asynchronously), and before it only a webhook could act on that. Negative disables; `0` takes the default. |
+| `TOKEVO_BILLING_TERMINAL_GRACE_HOURS` | `72` | Late-settlement revisit window for FAILED/CANCELLED deposits that were never credited. It exists because the monotone rank permits FAILED → SUCCEEDED (a declined card is retried, an expired session settles asynchronously), and otherwise only a webhook could act on that. Negative disables; `0` takes the default. |
 | `TOKEVO_BILLING_STUCK_ALERT_HOURS` | `6` | The age at which a nonterminal deposit error-logs and moves the stuck gauges. |
-| `TOKEVO_BILLING_AUTOTOPUP_INTERVAL_SECONDS` | `30` | The auto top-up job's cadence, under its own ShedLock lease. It also sizes the idempotency **bucket**: every attempt for one wallet inside one interval presents the same `client_operation_key` (`autotopup:<wallet>:<bucket>`), so a crash or a second replica is a replay, never a second charge. The lease is not renewed, so a pass that outlives it can overlap the next replica's pass in a different bucket; the purchase claim therefore also refuses a second auto top-up while one for the wallet is still in flight, under the wallet row lock every auto top-up claim takes. The job runs only when the store implements the saved-card and auto top-up ports (migrations 000012/000013). |
+| `TOKEVO_BILLING_AUTOTOPUP_INTERVAL_SECONDS` | `30` | The auto top-up job's cadence, under its own ShedLock lease. It also sizes the idempotency **bucket**: every attempt for one wallet inside one interval presents the same `client_operation_key` (`autotopup:<wallet>:<bucket>`), so a crash or a second replica is a replay, never a second charge. The lease is not renewed, so a pass that outlives it can overlap the next replica's pass in a different bucket; the purchase claim therefore also refuses a second auto top-up while one for the wallet is still in flight, under the wallet row lock every auto top-up claim takes. The job runs only when the store implements the saved-card and auto top-up ports. |
 | `TOKEVO_BILLING_AUTOTOPUP_MAX_FAILURES` | `2` | Consecutive **declines** after which a wallet's policy is switched off with the provider's decline code as `disabled_reason` (`card_declined`, `authentication_required`, …). A provider outage is not a decline and does not count. Re-enabling resets the count. One refusal bypasses the count: if the fee schedule is tightened after a policy was set so the stored amount is no longer sellable, the job switches the policy off on the first pass with `disabled_reason: amount_not_purchasable` (ours, not the provider's) rather than refusing it every interval forever; the remedy is a new amount. |
 
-**The dispute discovery pass** (multi-provider plan §5.7) has no variable of its
+**The dispute discovery pass** has no variable of its
 own: it rides the full sweep's lease and runs for every provider whose adapter
 declares `DisputeListingByTime` (Airwallex; Stripe has no such listing). It lists
 a **closed window** of the provider's disputes by update time — from the
@@ -316,7 +315,7 @@ watermark's first value is the adapter's boot time. Signals:
 `tokevo_billing_dispute_discovery_watermark_age_seconds{provider}` (alert when
 it exceeds `2 × TOKEVO_BILLING_SWEEP_FULL_SECONDS + 7 days`), and the
 `dispute-discovery` row of `tokevo_billing_job_last_success_timestamp_seconds`.
-Cursor completeness is the provider's promise, unverified (plan §10 Q11); the
+Cursor completeness is the provider's promise, unverified (ADR-0006 Q11); the
 pass is defence in depth behind the webhook, not a guarantee.
 
 ### 2.9 Gateway
@@ -374,19 +373,18 @@ Each entry is `origin` or `provider=origin`. A prefixed entry applies to that
 provider only, so a dual-provider deployment names both hosted origins without
 letting a URL produced by one provider open on the other's origin (MP-4):
 `stripe=https://checkout.stripe.com,airwallex=https://…`. A bare entry applies
-to every provider **except Airwallex**, whose hosted-page origins are plan §10
-Q3 and are admitted only when named for it explicitly. The dev stack uses
+to every provider **except Airwallex**, whose hosted-page origins are not confirmed
+(ADR-0006 Q3) and are admitted only when named for it explicitly. The dev stack uses
 `stripe=http://localhost:12111,airwallex=http://localhost:12112` for the fakes.
 
-The currency and the purchase bounds are **no longer build-time**: since D2 the
-web app reads them from `GET /v1/billing/credits`.
-
----
+The web app reads the currency and the purchase bounds from `GET /v1/billing/credits` at run time.
 
 ## 3. Signals, and what each one means
 
 Core's metrics are on core's registry (`tokevo-core:9091`); billing's are on
 its own (`tokevo-billing:9094`). Two registries, so an alert has to name which.
+Alert expressions, the `-1` convention and the remedies are in
+[signals and alerts](billing-settlement-observability.md).
 
 ### 3.1 Outbox lag — a resolution the customer's hold is waiting on
 
@@ -412,8 +410,9 @@ peer configured", not "is billing switched on", precisely so that a rollback to
 | Metric | Service | Page when |
 |---|---|---|
 | `tokevo_billing_inbox_stuck_events` | billing | Any event older than `TOKEVO_BILLING_STUCK_ALERT_HOURS` is unprocessed. |
-| `tokevo_billing_deposits_nonterminal` | billing | Standing depth of payments the provider has not had its last word on. |
+| `tokevo_billing_deposits_nonterminal` | billing | Standing depth of payments the provider has not had its last word on, from a dedicated aggregate. Parked deposits are excluded. |
 | `tokevo_billing_deposits_oldest_nonterminal_age_seconds` | billing | The age signal, for the same reason the outbox has one. |
+| `tokevo_billing_deposits_parked` · `tokevo_billing_deposits_oldest_parked_age_seconds` | billing | Payments handed to an operator that nobody has closed. See [parked deposits](billing-settlement-observability.md#7-parked-deposits). |
 | `tokevo_billing_inbox_events_total{outcome}` | billing | Traffic shape; `outcome` separates applied from deduped from refused. |
 | `tokevo_billing_payment_verification_refused_total{field}` | billing | A provider object that did not verify against the deposit. `field` names which fact disagreed. Never expected in steady state. |
 
@@ -445,17 +444,15 @@ into a wave of platform-absorbed releases.
 |---|---|---|
 | `tokevo_billing_reconcile_inconsistent` | core | **`-1` until the first pass runs**, so "never ran" is distinguishable from "found nothing". Anything `> 0` is a row whose resolution, envelope, observation and usage row do not agree. |
 | `tokevo_billing_reconcile_undelivered` | core | The reconciler's own view of outstanding envelopes — a cross-check on the outbox gauges from the other side. |
-| `tokevo_billing_reconcile_sweeps_total{kind,outcome}` | billing | Billing's deposit sweeps. `outcome=skipped_lock` is normal under multiple replicas. |
+| `tokevo_billing_reconcile_sweeps_total{kind,outcome}` | billing | Billing's background loops. `skipped_lock` is recorded for every loop and is normal under multiple replicas; `gauge_error` means the pass could not refresh its gauges. See [lock contention](billing-settlement-observability.md#53-lock-contention). |
+| `tokevo_billing_job_last_success_timestamp_seconds{job}` | billing | A job stopped completing clean passes. See [job liveness](billing-settlement-observability.md#5-job-liveness-billing). |
 
-> **Rule `B2` (added with the settled-rollup repair).** The reconciler also asks,
-> for every settled row, whether the row's own five-minute bucket is **short of
-> its sealed source rows** — the signature of a settlement whose fold never
-> happened, which is every credit-gated request on a database that settled
-> before `000087`. A hit pins the watermark like any other finding. The remedy is
-> not SQL by hand: run `cmd/repair_settled_usage_rollups` as the
-> usage-maintenance owner (activation runbook §2.5), which adds exactly the
-> shortfall the rule reports and nothing else.
-
+> **Rule `B2`.** The reconciler also asks, for every settled row, whether the row's
+> own five-minute bucket is **short of its sealed source rows**: the signature of a
+> settlement whose fold never happened. A hit pins the watermark like any other
+> finding. The remedy is not SQL by hand: run `cmd/repair_settled_usage_rollups` as
+> the usage-maintenance owner ([activation runbook §2.5](billing-activation-runbook.md#25-repairing-the-usage-rollups-as-the-maintenance-owner)),
+> which adds exactly the shortfall the rule reports and nothing else.
 
 **The watermark only advances past rows it proved consistent.** One unrepaired
 row therefore pins the cursor and the alarm keeps firing. That is the difference
@@ -470,8 +467,10 @@ progress** until it is repaired. A pinned watermark plus a flat
 | `tokevo_billing_breaker_work_pending` | core | AZ-29 trips owed and not yet discharged. The per-row page fires when one trip fails; only the depth says whether the backlog is draining — **and every row is a route that may be mispriced and is still serving.** |
 | `tokevo_billing_reversal_platform_loss_exposure_total` | billing | An exposure **bound** — what could be lost. |
 | `tokevo_billing_reversal_platform_loss_total` | billing | **Realized** loss. |
+| `tokevo_billing_external_refund_platform_loss_total` | billing | **Realized** loss from refunds issued outside our refund flow. At-most-once: a crash can drop an increment. |
+| `tokevo_billing_negative_margin_total` · `tokevo_billing_negative_margin_usd_total` | core | Captures whose catalog provider cost exceeded the charge. See [negative catalog margin](billing-settlement-observability.md#4-negative-catalog-margin). |
 
-**Never sum the last two.** `loss_amount`, `loss_estimate` and `exposure_bound`
+**Never sum the exposure bound with realized loss.** `loss_amount`, `loss_estimate` and `exposure_bound`
 are distinct tagged meanings throughout this system, and aggregating an estimate
 as realized loss is how a finance number becomes fiction. They are separate
 metrics for that reason and not by accident.
@@ -494,6 +493,7 @@ metrics for that reason and not by accident.
 | `tokevo_billing_disputes_oldest_open_age_seconds` | billing | A dispute has evidence deadlines; age is the signal. |
 | `tokevo_billing_wallets_frozen_by_dispute` | billing | Frozen orgs — each is a customer who cannot infer. |
 | `tokevo_billing_disputes_total{outcome}` | billing | Won/lost/opened shape. |
+| `tokevo_billing_dispute_discovery_truncated_total{provider,reason}` · `tokevo_billing_dispute_discovery_watermark_age_seconds{provider}` · `tokevo_billing_dispute_discovery_items_total{provider,outcome}` | billing | The [discovery pass](#28-billing-service--the-sweeps) for providers that list disputes by time. |
 
 ### 3.8 The grace-revisit / late-settlement pair
 
@@ -515,8 +515,8 @@ too short.
 | `tokevo_billing_metadata_recoveries_total{outcome}` | billing | A deposit resolved through Stripe metadata rather than through our own unique column. Metadata is a cross-check, never the identity index — a rising rate means the authoritative resolution is failing. |
 | `tokevo_billing_candidate_sessions_total{outcome}` | billing | Candidate-session resolution during recovery. |
 | `tokevo_billing_checkout_redrives_parked_total` | billing | A checkout the machine refused to re-drive and handed to an operator. Every one needs a human; parking takes the row out of the automatic loop, so nobody else will pick it up. |
-
----
+| `tokevo_billing_autotopup_runs_total{outcome}` | billing | Auto top-up attempts. |
+| `tokevo_billing_autotopup_disabled_wallets` | billing | Wallets whose auto top-up the job switched off after repeated declines. |
 
 ## 4. The error-envelope truth table (support-grade)
 
@@ -585,7 +585,7 @@ Every body, flat and dialect, is pinned as a golden file under
 
 | Code | HTTP | Retryable | What actually happened | What support tells the customer |
 |---|---|---|---|---|
-| `insufficient_credit` | **402** | no | Confirmed insufficient available credit **or** `outstanding_debt > 0`. Debt is not a separate code: a wallet in debt refuses free models too (plan §4.7). | "Add funds." If they insist they have a balance, check `reserved` — `available = ledger_balance − reserved`, and a large in-flight hold can make a funded wallet refuse. |
+| `insufficient_credit` | **402** | no | Confirmed insufficient available credit **or** `outstanding_debt > 0`. Debt is not a separate code: a wallet in debt refuses free models too. | "Add funds." If they insist they have a balance, check `reserved` — `available = ledger_balance − reserved`, and a large in-flight hold can make a funded wallet refuse. |
 | `billing_frozen` | **403** | no | The wallet is frozen pending review of a payment dispute. | "A payment on this account is disputed; inference is refused until it is resolved. Your balance is still visible and you can still deposit — deposits repay debt first." |
 | `billing_unavailable` | **503** | **yes** | Billing is unreachable, the activation state is unknown, a status lease expired, an authorize hit a cancellation tombstone (AZ-8), **or the AZ-29 overage breaker is tripped for this route/provider/pricing-version.** | "This is **not** a statement about your balance. Retry shortly." Never suggest topping up. |
 | `not_safely_billable` | **422** | no | The request shape cannot be given a bounded charged ceiling — an unclampable `n` on passthrough, an unbounded image count, a model with no usable price line. | The **one** code whose `Detail` is shown to the caller, because it describes the caller's fixable request rather than our infrastructure. Read the message; it names the parameter. |
@@ -607,11 +607,10 @@ waiting.** The refusal is raised whenever the delegation token carries no
 
 The two are told apart from core's logs, not from the response: the gate emits
 `billing.payer_claim_absent` at WARN with the principal, the numeric
-organization, and the subject the pre-C1 fallback would have charged. **A 503
+organization, and the subject a numeric-id fallback would have charged. **A 503
 with that log line beside it is cause 2.** The same credential on
 `GET /v1/billing/credits` gets the same code from billing's own resolver, so the
-two services agree — before C1 they did not, and core charged a wallet billing
-refused to name.
+two services agree.
 
 Under a **SHADOW** activation ceiling, and for **free** models under any
 ceiling, an unbound credential is served *unbilled* rather than refused — PB-3
@@ -630,8 +629,6 @@ wrong with the balance) and not 422 (nothing is wrong with the request); it is
 `billing_unavailable` is being returned for one route/model only, check
 `tokevo_billing_breaker_work_pending` and the breaker table before chasing
 connectivity.
-
----
 
 ## 5. Reading a customer's state
 
@@ -658,18 +655,14 @@ reason a purchase is refund-ineligible. "The provider says this expired, we
 credited nothing, and a human closed it" is three facts, and a consumer that can
 only see one cannot tell a stuck payment from an abandoned one.
 
----
-
 ## 6. Things that will bite you
 
 - **A `503 principal_provisioning` on `/v1/billing/*` means the caller has no
   billing subject — not that the claim is unminted.** The gateway mints
   `tokevo.billing.subject_id` from auth's `organizations.public_id`
   (`sessionBillingSubject` for sessions, the key's immutable binding for API
-  keys), and `GET /v1/billing/credits` answers 200 on a live stack; the earlier
-  "nothing mints the claim" launch blocker is closed — see
-  [the runbook §1.1](./billing-activation-runbook.md#11-closed-tokevobillingsubject_id-is-minted-the-ratification-question-is-recorded).
-  So a 503 here is one of three real states: a session whose active org the
+  keys); see [the runbook §1.1](./billing-activation-runbook.md#11-where-tokevobillingsubject_id-comes-from).
+  A 503 here is one of three real states: a session whose active org the
   caller is no longer an ACTIVE member of (auth deliberately returns no subject —
   a former member must not keep charging an org they left); a zero-org user whose
   personal org is still `pending` (`POST /v1/me/bootstrap` reports it, and the
@@ -688,13 +681,11 @@ only see one cannot tell a stuck payment from an abandoned one.
   It does reach the breaker: if a failed interaction alone exceeded the hold, its
   `(route, provider, pricing_version)` triple owes a trip. The cost stays
   queryable on `billing_attempt_providers`.
-- **`corrected` is not a status core can emit.** Plan §4.6 lists
-  pending/final/corrected; a correction is a linked effect on the **billing**
-  side, which core holds no record of. The vocabulary is closed so that adding it
-  is a visible change.
+- **`corrected` is not a status core can emit.** A correction is a linked effect
+  on the **billing** side, which core holds no record of.
 - **The correlation search sees only billing attempts.** A fully `DISABLED`
   deployment creates no attempts, so `GET /v1/generations` is empty there.
-  `SHADOW` orgs do get attempt rows, so the §9 rollout is unaffected.
+  `SHADOW` orgs do get attempt rows, so a SHADOW rollout can be searched.
 - **The usage-maintenance role boundary is a deployment step.** The schema
   ships the `SECURITY DEFINER` merge procedure and the owner-context guard, but a
   migration running as the application role cannot create a role it may not
@@ -703,5 +694,5 @@ only see one cannot tell a stuck payment from an abandoned one.
   `tokevo.usage_maintenance` is still effectively a bearer flag. See the
   [runbook](./billing-activation-runbook.md#2-the-usage-maintenance-role-boundary).
 
-For precision failures and unsettled-request admission limits, see the
-[settlement recovery runbook](billing-settlement-recovery.md).
+For precision failures and unsettled-request admission limits, see
+[recovering admission after settlement failures](billing-settlement-observability.md#8-recovering-admission-after-settlement-failures).

@@ -1,6 +1,6 @@
 # ADR-0003 — Ledger, grants, debt and refund equations
 
-> **Status:** PROPOSED — ratification blocks billing PRs **B2**, **B4a**, **B4b**.
+> **Status:** IMPLEMENTED and frozen, except LG-20 operations 13 and 14 (merge transfer and manual adjustment), which are not built.
 > **Date:** 2026-08-23
 > **Related:** billing plan v4.1 §4.2 (data model + equations), §4.5 (purchases/fees/refunds/disputes), §3 (parity matrix, refund-after-debt rule), decisions **D4**, **D6** · [ADR-0001](./0001-credit-authorization-protocol.md) · [ADR-0002](./0002-attempt-admission-settlement.md) · [A0 subject contract](../billing-subject-contract.md)
 > **Executable projection:** `services/contract/billingcontract/ledger.go`

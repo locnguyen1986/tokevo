@@ -42,6 +42,8 @@ Create and use the credential for the intended environment. A local docs preview
 
 For the [Quickstart](/developers/developer-guide/quickstart) Python and JavaScript examples, set `TOKEVO_BASE_URL` when using a self-hosted or local gateway. In curl examples, replace `https://gateway.example.com` with your gateway address.
 
+Some clients append `/v1` themselves. Check the client's base-URL setting so the final request path contains `/v1` only once.
+
 ## Manage keys
 
 Give each integration a recognizable key name. Use the expiry shown by the workspace, and rotate keys before they expire.

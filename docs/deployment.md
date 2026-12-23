@@ -64,7 +64,7 @@ never passes and Lite does not start, so remove that volume and start again with
 superuser keeps both databases; `PUBLIC` loses `CREATE` on `public` and `CONNECT` on the `postgres` maintenance database,
 and neither role has any right on the other's schema. Nothing crosses the schema boundary: core
 reaches auth's data only through auth's HTTP API. The extra privileges are the minimum the
-migrations need, found by running them as these roles on PostgreSQL 18. `CREATE` on the database
+migrations need. `CREATE` on the database
 is needed because both services run `CREATE SCHEMA IF NOT EXISTS`, which PostgreSQL authorizes
 before it looks for the schema; it lets a role create new schemas, never touch another role's.
 The local initializer also grants `SET` on the two custom usage parameters. Managed PostgreSQL
@@ -74,8 +74,7 @@ permit the maintenance declaration on the merge function. Lite never receives th
 password and does not enable billing.
 
 The script runs only on an empty volume. A volume created by an earlier Compose file keeps the roles
-it was created with (in the first version, a single superuser role shared by both services) until
-you move the data to a newly initialized volume.
+it was created with until you move the data to a newly initialized volume.
 
 All three database passwords have no default: every `docker compose` command for this file needs
 them, so keep them in a secret manager or a mode-0600 `.env` file rather than typing them on the
@@ -127,7 +126,6 @@ To run a build of your own, build the web apps and the bundle as `.github/workfl
 does, then `tokevo up --bundle dist/tokevo-lite-linux-x64.tar.gz`.
 
 ### What differs from the full stack
-
 
 | Area | Lite behaviour |
 |---|---|
@@ -257,6 +255,8 @@ install without that line, because it is older or was started with every secret 
 stays on `legacy` for both. To switch it, price every model it serves, set both variables and
 restart; core refuses to start and names the models if one has no price. Remove both to go back.
 
+#### Generated secrets
+
 First boot generates the signing and encryption secrets into `/data/secrets/lite.env` (mode
 0600), holding a kernel lock on `lite.env.lock` so concurrent starts agree on one set. The secrets
 directory must resolve inside the data directory, and `lite.env` and its lock must be regular files,
@@ -278,6 +278,7 @@ the old ones unreadable. A missing `lite.env` alone does not prove a new install
 generating any key, Lite waits for the database (up to `TOKEVO_LITE_START_TIMEOUT`) and asks auth
 (`auth-local-user install-status`). If the database already belongs to an install, Lite refuses to
 start and asks you to restore `lite.env` or supply every secret as its `TOKEVO_LITE_*` variable.
+
 On every start Lite also binds the database to its secret set, identified by a SHA-256
 fingerprint of the secrets (never the secrets themselves). The auth migrations and that claim are
 one step, `auth-local-user migrate-and-claim`, run in a single process under one PostgreSQL
@@ -294,6 +295,8 @@ before `lite.env` is written or the database is claimed. The `tokevo-lite user` 
 read-only (`auth-local-user check-keyring`) and change accounts only on `match`, refusing a database that is
 unclaimed (`none`), not yet migrated (`absent`) or claimed by other secrets (`mismatch`).
 
+#### First administrator
+
 The first-administrator bootstrap runs whenever `TOKEVO_LITE_ADMIN_EMAIL` is set. After the first
 start the password may be removed: auth's completion record lets the bootstrap succeed without it.
 On a fresh install an empty password is refused and Lite does not start, so it never runs without
@@ -301,6 +304,8 @@ an owner. For `TOKEVO_LITE_ADMIN_PASSWORD` without `TOKEVO_LITE_ADMIN_EMAIL`, Li
 (`auth-local-user bootstrap-status`) on every start: once the first administrator exists
 (`complete`) the leftover password is ignored with a warning; until then (`none` or `pending`) Lite
 refuses to start, including on automatic restarts. It never blocks the account commands.
+
+#### Backup and restore
 
 Back up the whole `lite-data` volume together with PostgreSQL, and restore them together. The
 volume holds both the secrets file (losing it signs everyone out and makes stored provider keys
@@ -310,6 +315,8 @@ the secrets Lite generated: any secret supplied externally as a `TOKEVO_LITE_*` 
 it, so the database and volume alone are not a complete backup. Keep the original values of external
 secrets in a recoverable secret store and supply the same values when you restore; Lite refuses to
 start without them, and a new value cannot decrypt the restored data.
+
+#### Shutdown and network
 
 On `docker compose stop`, the launcher drains HTTP for up to 25 seconds and stops its services
 within a 40-second total budget; Compose's `stop_grace_period` is 60 seconds.
@@ -382,8 +389,8 @@ schema is migrated.
 ## Database migrations
 
 Core, auth and billing each own a schema in PostgreSQL and migrate on boot. Core is gated by
-`AUTO_MIGRATE` (default `true`); auth and billing always migrate, because an opt-in once let
-a binary run against an older schema than it queried. Billing takes a cluster-wide advisory
+`AUTO_MIGRATE` (default `true`); auth and billing always migrate, so a binary never runs against
+an older schema than it queries. Billing takes a cluster-wide advisory
 lock while it does.
 
 Each service ships one baseline migration (`000001_baseline`) for a fresh install; later

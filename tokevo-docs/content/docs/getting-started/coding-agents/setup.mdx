@@ -69,11 +69,11 @@ Guides for every agent: https://github.com/locnguyen1986/tokevo/tree/main/tokevo
 
 ## Choose and launch an agent
 
-Open the [agent directory](/getting-started/coding-agents) and follow your client's guide. Install desktop apps, Oh My Pi and Jan Agent separately. Other supported CLI launchers can install their package when missing; npm-based clients need a working Node.js/npm installation.
+Open the [agent directory](/getting-started/coding-agents) and follow your client's guide. Install desktop apps and Oh My Pi separately. The other launchers install their client when it is missing; npm-based clients need a working Node.js/npm installation.
 
 For a catalog model, use the interactive picker or replace `YOUR_MODEL_ID` with an exact model ID from your deployment. The picker groups models under headings (Claude, Codex, OpenAI, DeepSeek, Gemini, Jan, then other vendors) and shows each model's display name and context window. An ID ending in a tag such as `[1m]` is an alias your administrator published, marked `alias`.
 
-With no saved default model, the first interactive launch of OpenCode, Pi or another agent that needs one asks you to choose and saves your pick. It asks again when your saved default is no longer in the model catalog. Codex CLI keeps its own model selection instead. Without a terminal, pass `--model` explicitly; most agents stop with `Select a model with --model <catalog-id>` when they have none.
+With no saved default model, the first interactive launch of an agent that needs one (every agent except Claude Code and Cowork) asks you to choose and saves your pick. It asks again when your saved default is no longer in the model catalog. Codex CLI also opens the picker on every interactive launch without `--model`, for that session only. Without a terminal, pass `--model` explicitly; most agents stop with `Select a model with --model <catalog-id>` when they have none.
 
 ```bash
 tokevo launch codex --model

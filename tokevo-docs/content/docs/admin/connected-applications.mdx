@@ -44,7 +44,7 @@ An admin creates an MCP token under **Organization settings › MCP** and choose
 
 If this deployment has no registered applications, an admin can still explicitly choose **No application (organization only)**. This is never selected automatically, and other failures to load connected applications block token creation until a successful retry.
 
-The application's server sends the member's Tokevo account id in `X-Tokevo-Act-For` with that token. Organizations that already used MCP tokens before this release may still name a member by email (`X-Tokevo-User-Email`). Turn **Let tokens act for a member named by email** off once your servers send `X-Tokevo-Act-For`. In a new organization it starts off.
+The application's server sends the member's Tokevo account id in `X-Tokevo-Act-For` with that token. Some organizations still allow naming a member by email (`X-Tokevo-User-Email`). Turn **Let tokens act for a member named by email** off once your servers send `X-Tokevo-Act-For`. In a new organization it starts off.
 
 ## For application developers
 

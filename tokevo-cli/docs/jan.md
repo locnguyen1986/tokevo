@@ -1,9 +1,11 @@
 # Jan Agent through Tokevo
 
-Plan: start Jan's coding agent (`tokevo launch jan-agent`; the binary is `jan`,
+`tokevo launch jan-agent` starts Jan's coding agent (the binary is `jan`,
 [janhq/jan](https://github.com/janhq/jan)) on its built-in `tokevo` provider,
 with this CLI's key, band and attribution headers supplied at run time. Nothing
 is written to Jan's files, so there is nothing to restore.
+
+## Install
 
 When no Jan Agent is found, the launcher installs it with the official
 [Jan Agent](https://www.jan.ai/docs/agent/quickstart) installer (the latest
@@ -110,7 +112,7 @@ inference and telemetry, so the `window` fallback links too.
   memory.
 - A launched thread saves `tokevo/<id>`. A later native `jan -c` resumes it on
   your native `tokevo` entry and key; on a home with none, pass `--model`.
-- Until Jan's MCP credential scrub ships, stdio MCP servers inherit the
+- Stdio MCP servers inherit the
   launch environment, including the key in `OTEL_EXPORTER_OTLP_HEADERS`. The
   same OS user can already read that key in `~/.tokevo/config.json`.
 - `jan cli agent rpc` (the ADK runtime) is not started by the launcher: RPC

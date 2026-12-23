@@ -1,8 +1,8 @@
 # DeepSeek Harness through Tokevo
 
 Run `tokevo launch deepseek-harness --model <catalog-id> -- --port 3081`.
-Tokevo installs `@deepseek-ai/dsh@0.2.2-rc.1` (the pinned release, npm
-`latest`; DeepSeek publishes only release candidates) if needed and invokes its `dsh web` command.
+Tokevo installs `@deepseek-ai/dsh@0.2.2-rc.1` (the pinned release;
+DeepSeek publishes only release candidates) if needed and invokes its `dsh web` command.
 The launch name is `deepseek-harness`; the executable retains its upstream name.
 
 Harness has no terminal UI (the npm package ships web, headless, SDK and ACP
@@ -11,6 +11,8 @@ last line is Harness's own `dsh web: <url>`. Before starting it the launcher
 says so and names the port (`--port` or 3080); in an SSH session
 (`SSH_CONNECTION`/`SSH_CLIENT`/`SSH_TTY`), where upstream only prints the URL,
 it also prints the `ssh -L` forward to use.
+
+## Configuration
 
 Harness 0.1.7 and later keep settings as id-keyed entries in profile patch
 files and no longer read `settings.yaml`. The launch passes a private temporary
@@ -33,6 +35,8 @@ route. The overlay is removed on exit and never written to the member's files;
 while the launch runs, Harness refuses Settings/Models page edits to those two
 entries ("overridden by a home patch or command-line overlay").
 
+## Request labels and telemetry
+
 The provider headers carry `X-Client-Name: deepseek-harness` and the launch's
 `X-Tokevo-Launch-Id` (plus tags and capture mode), and Harness forwards them on
 every inference request, so the server groups a launch's requests by its launch
@@ -49,11 +53,6 @@ replaced by an unimplemented Tokevo search endpoint. User-defined alternate
 provider routes are outside Tokevo metering. Tokevo meters API inference;
 Harness client OTLP export is not configured by this launcher.
 
-Local checks verify YAML round trips, layer precedence, provider/model
-capability preservation, malformed-settings and expression rejection, secret
-exclusion and cleanup. A local run of `@deepseek-ai/dsh` 0.2.2-rc.1 with the
-generated overlay against a mock endpoint showed both headers on every Chat
-Completions request; no server or billing test was run.
 See the [upstream provider contract](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/llm/llm-pi-ai/README.md).
 
 Upstream's [OTLP session plugin](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/session/session-telemetry-otel/README.md)

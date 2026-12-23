@@ -95,7 +95,7 @@ the intended organization and active-organization usage authority.
 | Figure | Answers |
 |---|---|
 | **Usage cost** | What cost was reported for the selected requests and time range? |
-| **Budget remaining** | How much capacity is left under the applicable usage-limit policy and window? |
+| **Remaining** budget | How much capacity is left under the applicable usage-limit policy and window? |
 | **Available credit** | What can the organization's wallet fund now, after reservations? |
 
 Reported request cost is not proof of a settled wallet debit. Billing can be disabled or observing; requests may still be settling. Provider catalog pricing is explanatory data, not a wallet transaction. Use **Billing & credits** for credit and settled wallet totals.
@@ -134,8 +134,6 @@ usage-limit decisions and intermediate provider retries are not included in this
 
 An empty view may reflect the audience, period or filters. A failed load should offer an error and recovery action; do not treat it as zero. Usage collection and settlement can complete asynchronously.
 
-Older Billing Spend bookmarks lead to this workspace with their caller audience and date range preserved. FOCUS export is outside this customer onboarding guide's verified scope.
-
 A request that named `tokevo/auto` shows the model that served it with an `auto` badge. Its details say which tier served and why. The **Auto routing** tab (Advanced view) sums those decisions; see [Read the routing report](/getting-started/auto-routing/report).
 
 See [Budgets and limits](/getting-started/budgets-and-limits), [Credits and billing](/getting-started/credits-and-billing) and the [Usage API](/developers/api-reference/usage).
@@ -155,7 +153,6 @@ are supplemental and may be missing; they never add another usage charge. A
 metric sample is not a task or an extra billable request. Provider and tag filters
 hide client activity because it cannot prove which routed provider handled a
 request or which tags it carried.
-General historical views may retain old OTLP imports; Tools excludes those imports.
 
 Use these measures to investigate consumption and reliability, then apply existing
 organization, team, user or key controls. They are not productivity scores or
