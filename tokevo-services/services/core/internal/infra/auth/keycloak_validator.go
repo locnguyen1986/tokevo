@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"golang.org/x/sync/singleflight"
 )
 
 // KeycloakValidator validates Keycloak-issued RS256 JWT tokens using JWKS public keys.
@@ -25,7 +26,9 @@ type KeycloakValidator struct {
 
 	mu        sync.RWMutex
 	keys      map[string]*rsa.PublicKey
-	fetchedAt time.Time
+	fetchedAt time.Time // when the last fetch ended, whatever its result
+	fetchErr  error     // its error, nil after a success
+	refresh   singleflight.Group
 
 	httpClient *http.Client
 }
@@ -72,7 +75,7 @@ func NewKeycloakValidator(jwksURL, issuer, clientID string, clockSkew time.Durat
 
 // Validate parses and validates a Keycloak JWT token, returning principal claims.
 func (v *KeycloakValidator) Validate(ctx context.Context, rawToken string) (*PrincipalClaims, error) {
-	parser := jwt.NewParser(jwt.WithValidMethods([]string{"RS256"}))
+	parser := jwt.NewParser(jwt.WithValidMethods([]string{"RS256"}), jwt.WithLeeway(v.clockSkew))
 
 	token, err := parser.Parse(rawToken, func(token *jwt.Token) (interface{}, error) {
 		kid, ok := token.Header["kid"].(string)
@@ -118,18 +121,9 @@ func (v *KeycloakValidator) Validate(ctx context.Context, rawToken string) (*Pri
 		return nil, errors.New("sub claim missing")
 	}
 
-	// Validate expiry with clock skew
 	expires := jwtNumericTime(mapClaims["exp"])
 	issued := jwtNumericTime(mapClaims["iat"])
 	notBefore := jwtNumericTime(mapClaims["nbf"])
-
-	now := time.Now().UTC()
-	if !expires.IsZero() && now.After(expires.Add(v.clockSkew)) {
-		return nil, errors.New("keycloak token expired")
-	}
-	if !notBefore.IsZero() && now.Add(v.clockSkew).Before(notBefore) {
-		return nil, errors.New("keycloak token not yet valid")
-	}
 
 	// Validate audience if clientID is configured
 	if v.clientID != "" {
@@ -209,34 +203,63 @@ func (v *KeycloakValidator) getKey(kid string) *rsa.PublicKey {
 	return v.keys[kid]
 }
 
-// refreshKeys fetches the JWKS endpoint and updates the cached keys.
-// Keys are refreshed at most once per minute to avoid excessive fetching.
-func (v *KeycloakValidator) refreshKeys(ctx context.Context) error {
-	v.mu.RLock()
-	if time.Since(v.fetchedAt) < time.Minute {
-		v.mu.RUnlock()
-		return nil
-	}
-	v.mu.RUnlock()
+// Any unauthenticated caller can present an unknown key id, so the key endpoint
+// is asked at most once per interval, sooner again after a failure.
+const (
+	jwksRefreshInterval = time.Minute
+	jwksRetryInterval   = 10 * time.Second
+)
 
+// refreshKeys updates the cached keys unless they were just fetched or just
+// failed to be. Concurrent callers share one request, which does not end when
+// the caller that started it disconnects.
+func (v *KeycloakValidator) refreshKeys(ctx context.Context) error {
+	_, err, _ := v.refresh.Do("jwks", func() (any, error) {
+		v.mu.Lock()
+		wait := jwksRefreshInterval
+		if v.fetchErr != nil {
+			wait = jwksRetryInterval
+		}
+		if time.Since(v.fetchedAt) < wait {
+			err := v.fetchErr
+			v.mu.Unlock()
+			return nil, err
+		}
+		v.mu.Unlock()
+
+		keys, err := v.fetchKeys(context.WithoutCancel(ctx))
+
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		v.fetchedAt, v.fetchErr = time.Now(), err
+		if err == nil {
+			v.keys = keys
+		}
+		return nil, err
+	})
+	return err
+}
+
+// fetchKeys reads the signing keys from the JWKS endpoint.
+func (v *KeycloakValidator) fetchKeys(ctx context.Context) (map[string]*rsa.PublicKey, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, v.jwksURL, nil)
 	if err != nil {
-		return fmt.Errorf("create JWKS request: %w", err)
+		return nil, fmt.Errorf("create JWKS request: %w", err)
 	}
 
 	resp, err := v.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("fetch JWKS: %w", err)
+		return nil, fmt.Errorf("fetch JWKS: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("JWKS endpoint returned status %d", resp.StatusCode)
+		return nil, fmt.Errorf("JWKS endpoint returned status %d", resp.StatusCode)
 	}
 
 	var jwks jwksResponse
 	if err := json.NewDecoder(resp.Body).Decode(&jwks); err != nil {
-		return fmt.Errorf("decode JWKS response: %w", err)
+		return nil, fmt.Errorf("decode JWKS response: %w", err)
 	}
 
 	keys := make(map[string]*rsa.PublicKey, len(jwks.Keys))
@@ -253,15 +276,10 @@ func (v *KeycloakValidator) refreshKeys(ctx context.Context) error {
 	}
 
 	if len(keys) == 0 {
-		return errors.New("no valid RSA signing keys found in JWKS")
+		return nil, errors.New("no valid RSA signing keys found in JWKS")
 	}
 
-	v.mu.Lock()
-	v.keys = keys
-	v.fetchedAt = time.Now()
-	v.mu.Unlock()
-
-	return nil
+	return keys, nil
 }
 
 // parseRSAPublicKey constructs an RSA public key from base64url-encoded N and E values.
