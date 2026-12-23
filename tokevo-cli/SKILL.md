@@ -62,7 +62,7 @@ are independent of inference keys and require deployment enablement.
 | `tokevo config set-tag <tag>...` | Save default tags every launch sends as `X-Tokevo-Tag` (comma lists allowed; replaces the saved set; kept across `tokevo auth`). |
 | `tokevo config clear-tag` | Remove the saved default launch tags. |
 | `tokevo config claude` | Persist Tokevo routing/auth into the shell profile, leaving Claude models unpinned. Options: `--remove` (undo), `--model-selection` (explicitly pick and pin Tokevo models per tier). |
-| `tokevo config vscode` | Generate VS Code configuration files (`.vscode/`) for the current workspace. Options: `--dry-run`, `--force`, `--agents <list>` (claude,copilot,codex,opencode). |
+| `tokevo config vscode` | Generate VS Code configuration files (`.vscode/`) for the current workspace. Options: `--dry-run`, `--force`, `--agents <list>` (claude,copilot,codex,opencode). Existing settings, comments and your own instruction files are kept; a file that is not valid JSON stops the command; `--force` replaces the files. |
 
 ### Launch AI Agents (`tokevo launch`)
 

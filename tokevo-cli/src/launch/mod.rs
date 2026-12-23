@@ -1590,23 +1590,23 @@ pub fn run(raw_args: &[String]) -> ! {
         "pi" => {
             let mut config = probed_config.unwrap_or_else(load_config_or_exit);
             ensure_telemetry_identity(&mut config);
-            let install = adapter::agent_install(adapter::AgentName::Pi);
-            let pi_command =
-                ensure_agent_installed(install.pkg, &[install.bin], Some(install.version));
-
             let pi_model = launch_opts
                 .model
                 .clone()
                 .unwrap_or_else(|| config.default_model.clone());
+            if pi_model.trim().is_empty() {
+                exit_with("Select a Pi model with --model or configure a default model");
+            }
+            let install = adapter::agent_install(adapter::AgentName::Pi);
+            let pi_command =
+                ensure_agent_installed(install.pkg, &[install.bin], Some(install.version));
             let configure = || -> Result<std::path::PathBuf, String> {
                 let pi_home = ensure_pi_home_dir().map_err(|err| err.to_string())?;
                 // Tokevo /v1/ uses the openai-responses format.
                 let tokevo_base_url =
                     format!("{}/v1/", normalize_api_endpoint(&config.api_endpoint));
-                write_pi_models_json(&pi_home, &tokevo_base_url, &pi_model)
-                    .map_err(|err| err.to_string())?;
-                write_pi_settings_json(&pi_home, "tokevo", &pi_model)
-                    .map_err(|err| err.to_string())?;
+                write_pi_models_json(&pi_home, &tokevo_base_url, &pi_model)?;
+                write_pi_settings_json(&pi_home, "tokevo", &pi_model)?;
                 Ok(pi_home)
             };
             match configure() {

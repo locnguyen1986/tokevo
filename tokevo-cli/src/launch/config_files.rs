@@ -1,4 +1,5 @@
 //! Strict reads and atomic writes for client configuration.
+use jsonc_parser::cst::{CstInputValue, CstObject, CstRootNode};
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::Path;
@@ -58,6 +59,79 @@ pub fn read_object(path: &Path) -> Result<Value, String> {
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(json!({})),
         Err(e) => Err(format!("Cannot read {}: {e}", path.display())),
+    }
+}
+
+/// JSON as editors and Node tools accept it in their settings files: comments
+/// and trailing commas, but no JSON5 extensions and no missing commas.
+pub fn jsonc_options() -> jsonc_parser::ParseOptions {
+    jsonc_parser::ParseOptions {
+        allow_comments: true,
+        allow_loose_object_property_names: false,
+        allow_trailing_commas: true,
+        allow_missing_commas: false,
+        allow_single_quoted_strings: false,
+        allow_hexadecimal_numbers: false,
+        allow_unary_plus_numbers: false,
+        allow_bare_decimal_point_numbers: false,
+        allow_extended_string_escapes: false,
+        allow_non_finite_numbers: false,
+    }
+}
+
+/// The text of a person's settings file after `edit`, with their comments,
+/// order and formatting kept. A missing or empty file starts as `{}`. A file
+/// that cannot be read or parsed is an error that names it, never an empty
+/// object: writing that back would erase the file.
+pub fn edited_object(
+    path: &Path,
+    edit: impl FnOnce(&CstObject) -> Result<(), String>,
+) -> Result<String, String> {
+    let raw = match std::fs::read_to_string(path) {
+        Ok(raw) if !raw.trim().is_empty() => raw,
+        Ok(_) => "{\n}\n".to_string(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "{\n}\n".to_string(),
+        Err(e) => return Err(format!("Cannot read {}: {e}", path.display())),
+    };
+    let root = CstRootNode::parse(&raw, &jsonc_options()).map_err(|_| {
+        format!(
+            "{} is not valid JSON, so it was left untouched. Correct it and try again.",
+            path.display()
+        )
+    })?;
+    let object = root
+        .object_value()
+        .ok_or_else(|| format!("{} must contain an object", path.display()))?;
+    edit(&object).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(root.to_string())
+}
+
+/// Set a property to `value`, touching the text only when it changes.
+pub fn set_property(object: &CstObject, name: &str, value: &Value) {
+    match object.get(name) {
+        Some(property) => {
+            if property.to_serde_value().as_ref() != Some(value) {
+                property.set_value(cst_value(value));
+            }
+        }
+        None => {
+            object.append(name, cst_value(value));
+        }
+    }
+}
+
+pub fn cst_value(value: &Value) -> CstInputValue {
+    match value {
+        Value::Null => CstInputValue::Null,
+        Value::Bool(value) => CstInputValue::Bool(*value),
+        Value::Number(value) => CstInputValue::Number(value.to_string()),
+        Value::String(value) => CstInputValue::String(value.clone()),
+        Value::Array(items) => CstInputValue::Array(items.iter().map(cst_value).collect()),
+        Value::Object(map) => CstInputValue::Object(
+            map.iter()
+                .map(|(name, value)| (name.clone(), cst_value(value)))
+                .collect(),
+        ),
     }
 }
 
@@ -162,6 +236,42 @@ fn is_private(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn an_edit_keeps_comments_and_refuses_what_it_cannot_parse() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        let add = |object: &CstObject| {
+            set_property(object, "added", &json!({"a": [1, "b", null, true]}));
+            set_property(object, "size", &json!(2));
+            Ok(())
+        };
+        let created = edited_object(&file, add).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&created).unwrap(),
+            json!({"added": {"a": [1, "b", null, true]}, "size": 2})
+        );
+
+        std::fs::write(
+            &file,
+            "{\n  // mine\n  \"size\": 2, /* two */\n  \"theme\": \"dark\",\n}\n",
+        )
+        .unwrap();
+        let edited = edited_object(&file, add).unwrap();
+        for part in ["// mine", "\"size\": 2, /* two */", "\"theme\": \"dark\""] {
+            assert!(edited.contains(part), "{part}: {edited}");
+        }
+        std::fs::write(&file, &edited).unwrap();
+        assert_eq!(edited_object(&file, add).unwrap(), edited, "stable");
+
+        for broken in ["{\"a\": }", "[]", "not json"] {
+            std::fs::write(&file, broken).unwrap();
+            let error = edited_object(&file, add).unwrap_err();
+            assert!(error.contains("settings.json"), "{error}");
+        }
+        std::fs::write(&file, [0xff, 0xfe]).unwrap();
+        assert!(edited_object(&file, add).is_err());
+    }
+
     #[test]
     fn strict_objects_and_private_atomic_files() {
         let dir = private_temp("tokevo-config-test-").unwrap();

@@ -4,9 +4,10 @@
 use std::path::{Path, PathBuf};
 
 use indexmap::IndexMap;
+use jsonc_parser::cst::CstInputValue;
 use serde_json::{json, Map, Value};
 
-use super::telemetry;
+use super::{config_files, telemetry};
 use crate::claude::runtime::build_otel_exporter_env;
 use crate::config::TokevoConfig;
 use crate::platform::home_dir;
@@ -58,30 +59,15 @@ pub fn ensure_pi_home_dir() -> std::io::Result<PathBuf> {
     Ok(dir)
 }
 
-fn read_json_object(path: &Path) -> Map<String, Value> {
-    if !path.exists() {
-        return Map::new();
-    }
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
-        .and_then(|value| match value {
-            Value::Object(map) => Some(map),
-            _ => None,
-        })
-        .unwrap_or_default()
-}
-
 /// Merge the tokevo provider entry into ~/.pi/agent/models.json without
-/// clobbering other providers.
+/// clobbering other providers or the person's comments.
 ///
 /// Pi's models.json schema: `reasoning` is a boolean flag (does the model emit
 /// reasoning/thinking?), NOT an effort string. `apiKey` is the *name* of the
 /// env var Pi reads at runtime — NOT a "$VAR" literal (a "$" prefix makes Pi
 /// send the literal string as the bearer token → 401).
-pub fn write_pi_models_json(pi_home: &Path, base_url: &str, model: &str) -> std::io::Result<()> {
+pub fn write_pi_models_json(pi_home: &Path, base_url: &str, model: &str) -> Result<(), String> {
     let file = pi_home.join("models.json");
-    let mut existing = read_json_object(&file);
     let mut model_entry = Map::new();
     model_entry.insert("id".to_string(), Value::String(model.to_string()));
     if model.contains("reasoning") || model.contains("r1") {
@@ -96,49 +82,48 @@ pub fn write_pi_models_json(pi_home: &Path, base_url: &str, model: &str) -> std:
         "headers": Value::Object(headers),
         "models": [Value::Object(model_entry)],
     });
-    let mut providers = match existing.remove("providers") {
-        Some(Value::Object(map)) => map,
-        _ => Map::new(),
-    };
-    providers.insert("tokevo".to_string(), tokevo_entry);
-    existing.insert("providers".to_string(), Value::Object(providers));
-    write_if_changed(
-        &file,
-        serde_json::to_string_pretty(&Value::Object(existing)).expect("pi models serialize"),
-    )
+    let content = config_files::edited_object(&file, |root| {
+        let providers = match root.get("providers") {
+            Some(property) => property
+                .object_value()
+                .ok_or("\"providers\" must be an object")?,
+            None => root
+                .append("providers", CstInputValue::Object(Vec::new()))
+                .object_value()
+                .ok_or("\"providers\" must be an object")?,
+        };
+        config_files::set_property(&providers, "tokevo", &tokevo_entry);
+        Ok(())
+    })?;
+    write_if_changed(&file, content)
 }
 
 pub fn write_pi_settings_json(
     pi_home: &Path,
     default_provider: &str,
     default_model: &str,
-) -> std::io::Result<()> {
+) -> Result<(), String> {
     let file = pi_home.join("settings.json");
-    let mut existing = read_json_object(&file);
-    existing.insert(
-        "defaultProvider".to_string(),
-        Value::String(default_provider.to_string()),
-    );
-    existing.insert(
-        "defaultModel".to_string(),
-        Value::String(default_model.to_string()),
-    );
-    write_if_changed(
-        &file,
-        serde_json::to_string_pretty(&Value::Object(existing)).expect("pi settings serialize"),
-    )
+    let content = config_files::edited_object(&file, |root| {
+        config_files::set_property(root, "defaultProvider", &json!(default_provider));
+        config_files::set_property(root, "defaultModel", &json!(default_model));
+        Ok(())
+    })?;
+    write_if_changed(&file, content)
 }
 
-/// Pi's files are plain writes (no backup, no private mode). An identical
-/// file is left alone so Pi's watcher is not woken for nothing. Pi resolves
+/// Pi's files are replaced atomically, through a symlink to the file it names.
+/// An identical file is left alone so Pi's watcher is not woken for nothing. Pi resolves
 /// `$VAR` header templates but throws when the variable is unset, so a native
 /// start would fail on an env reference; models.json keeps the literal launch
 /// id and still changes every launch, while settings.json is now stable.
-fn write_if_changed(file: &Path, content: String) -> std::io::Result<()> {
+fn write_if_changed(file: &Path, content: String) -> Result<(), String> {
     if std::fs::read(file).is_ok_and(|old| old == content.as_bytes()) {
         return Ok(());
     }
-    std::fs::write(file, content)
+    let target = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    config_files::write_private(&target, content.as_bytes())
+        .map_err(|err| format!("Cannot write {}: {err}", target.display()))
 }
 
 // ── OpenCode process-local configuration ──────────────────────────
@@ -190,23 +175,11 @@ pub fn merge_opencode_launch_config(
     if model.trim().is_empty() {
         return Err("Select an OpenCode model with --model or configure a default model".into());
     }
-    // Match OpenCode's JSONC parser: comments and trailing commas are allowed,
-    // but JSON5 extensions and missing commas are not.
-    let parse_options = jsonc_parser::ParseOptions {
-        allow_comments: true,
-        allow_loose_object_property_names: false,
-        allow_trailing_commas: true,
-        allow_missing_commas: false,
-        allow_single_quoted_strings: false,
-        allow_hexadecimal_numbers: false,
-        allow_unary_plus_numbers: false,
-        allow_bare_decimal_point_numbers: false,
-        allow_extended_string_escapes: false,
-        allow_non_finite_numbers: false,
-    };
     let mut existing = match inline.filter(|s| !s.trim().is_empty()) {
-        Some(raw) => jsonc_parser::parse_to_serde_value::<Value>(raw, &parse_options)
-            .map_err(|_| "OPENCODE_CONFIG_CONTENT must be valid JSON or JSONC".to_string())?,
+        Some(raw) => {
+            jsonc_parser::parse_to_serde_value::<Value>(raw, &config_files::jsonc_options())
+                .map_err(|_| "OPENCODE_CONFIG_CONTENT must be valid JSON or JSONC".to_string())?
+        }
         None => json!({}),
     };
     if !existing.is_object() {
@@ -225,7 +198,7 @@ pub fn merge_opencode_launch_config(
         }
     }
     merge(&mut existing, build_opencode_config(endpoint, model));
-    super::config_files::set_client_header(
+    config_files::set_client_header(
         &mut existing["provider"]["tokevo"]["options"],
         "headers",
         "opencode",
@@ -353,6 +326,40 @@ mod tests {
             .unwrap();
         write_pi_settings_json(dir.path(), "tokevo", "some/model").unwrap();
         assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), old);
+    }
+
+    #[test]
+    fn pi_files_with_comments_keep_everything_and_broken_ones_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
+        let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+        write(
+            "models.json",
+            "{\n  // my own provider\n  \"providers\": {\n    \"mine\": { \"baseUrl\": \"https://x/\" },\n  },\n}\n",
+        );
+        write("settings.json", "{\n  \"theme\": \"dark\", // night\n}\n");
+        write_pi_models_json(dir.path(), "https://g/v1/", "m/x").unwrap();
+        write_pi_settings_json(dir.path(), "tokevo", "m/x").unwrap();
+        let models = read("models.json");
+        assert!(models.contains("// my own provider"), "{models}");
+        assert!(models.contains("\"mine\""), "{models}");
+        assert!(models.contains("\"tokevo\""), "{models}");
+        let settings = read("settings.json");
+        assert!(
+            settings.contains("\"theme\": \"dark\", // night"),
+            "{settings}"
+        );
+        assert!(settings.contains("\"defaultModel\": \"m/x\""), "{settings}");
+
+        for broken in ["{\"providers\": ", "{\"providers\": []}"] {
+            write("models.json", broken);
+            let err = write_pi_models_json(dir.path(), "https://g/v1/", "m/x").unwrap_err();
+            assert!(err.contains("models.json"), "{err}");
+            assert_eq!(read("models.json"), broken);
+        }
+        write("settings.json", "{oops");
+        assert!(write_pi_settings_json(dir.path(), "tokevo", "m/x").is_err());
+        assert_eq!(read("settings.json"), "{oops");
     }
 
     #[test]

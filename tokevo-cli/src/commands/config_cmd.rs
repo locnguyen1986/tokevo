@@ -13,6 +13,7 @@ use crate::commands::auth::mask_key;
 use crate::config::{
     config_file, load_saved_tokevo_config, load_tokevo_config, save_tokevo_config, TokevoConfig,
 };
+use crate::launch::config_files;
 use crate::launch::telemetry::{normalize_tags, resolve_attribution, Attribution, MAX_TAGS};
 use crate::platform::{ensure_dir, get_shell_name, get_shell_profile};
 use crate::ui::logger::{log_error, log_info, log_success, log_warning};
@@ -22,78 +23,82 @@ use crate::ui::style;
 
 // ── VS Code config helpers ──────────────────────────────────────────
 
-fn read_json_file(file_path: &Path) -> Map<String, Value> {
-    if !file_path.exists() {
-        return Map::new();
+/// The text of a VS Code file with `incoming` merged in: new keys are added,
+/// arrays gain the entries they lack, and everything already there, comments
+/// included, stays. `force` replaces the file.
+fn merged_json_file(
+    file_path: &Path,
+    incoming: &Map<String, Value>,
+    force: bool,
+) -> Result<String, String> {
+    if force {
+        return Ok(format!(
+            "{}\n",
+            serde_json::to_string_pretty(incoming).expect("json serializes")
+        ));
     }
-    match std::fs::read_to_string(file_path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
-    {
-        Some(Value::Object(map)) => map,
-        _ => {
-            log_warning(&format!(
-                "Could not parse {}, treating as empty",
-                file_path.display()
-            ));
-            Map::new()
+    config_files::edited_object(file_path, |object| {
+        for (key, value) in incoming {
+            let Some(property) = object.get(key) else {
+                object.append(key, config_files::cst_value(value));
+                continue;
+            };
+            if let (Some(array), Value::Array(items)) = (property.array_value(), value) {
+                let existing = array.elements();
+                for item in items {
+                    if !existing
+                        .iter()
+                        .any(|e| e.to_serde_value().as_ref() == Some(item))
+                    {
+                        array.append(config_files::cst_value(item));
+                    }
+                }
+            }
         }
-    }
+        Ok(())
+    })
 }
 
-fn write_json_file(file_path: &Path, data: &Map<String, Value>, dry_run: bool) {
-    let json = format!(
-        "{}\n",
-        serde_json::to_string_pretty(&Value::Object(data.clone())).expect("json serializes")
-    );
+fn write_workspace_file(file_path: &Path, content: &str, dry_run: bool) -> Result<(), String> {
     if dry_run {
         println!(
             "{}",
             style::dim(&format!("[dry-run] {}:", file_path.display()))
         );
-        println!("{json}");
-        return;
+        println!("{content}");
+        return Ok(());
     }
     if let Some(dir) = file_path.parent() {
         ensure_dir(dir);
     }
-    let _ = std::fs::write(file_path, json);
+    std::fs::write(file_path, content)
+        .map_err(|err| format!("Cannot write {}: {err}", file_path.display()))?;
     log_success(&format!("Wrote {}", file_path.display()));
+    Ok(())
 }
 
-fn merge_array_unique(existing: &[Value], incoming: &[Value]) -> Vec<Value> {
-    let mut seen: Vec<String> = existing.iter().map(|v| v.to_string()).collect();
-    let mut merged = existing.to_vec();
-    for item in incoming {
-        let key = item.to_string();
-        if !seen.contains(&key) {
-            merged.push(item.clone());
-            seen.push(key);
+/// Write a file derived from AGENTS.md, but not over one that says something
+/// else, unless it was generated here (`marker`) or `force` is given.
+fn write_generated_file(
+    file_path: &Path,
+    content: &str,
+    marker: Option<&str>,
+    dry_run: bool,
+    force: bool,
+) -> Result<(), String> {
+    if !force && file_path.exists() {
+        let existing = std::fs::read_to_string(file_path)
+            .map_err(|err| format!("Cannot read {}: {err}", file_path.display()))?;
+        let ours = existing == content || marker.is_some_and(|marker| existing.starts_with(marker));
+        if !ours {
+            log_warning(&format!(
+                "{} already exists and differs. Kept it; use --force to replace it.",
+                file_path.display()
+            ));
+            return Ok(());
         }
     }
-    merged
-}
-
-pub fn merge_json_objects(
-    existing: &Map<String, Value>,
-    incoming: &Map<String, Value>,
-) -> Map<String, Value> {
-    let mut result = existing.clone();
-    for (key, value) in incoming {
-        match result.get(key) {
-            None => {
-                result.insert(key.clone(), value.clone());
-            }
-            Some(Value::Array(existing_items)) if value.is_array() => {
-                let merged =
-                    merge_array_unique(existing_items, value.as_array().expect("checked is_array"));
-                result.insert(key.clone(), Value::Array(merged));
-            }
-            // Existing scalar/object keys are preserved (not overwritten).
-            Some(_) => {}
-        }
-    }
-    result
+    write_workspace_file(file_path, content, dry_run)
 }
 
 // ── config show ─────────────────────────────────────────────────────
@@ -502,11 +507,21 @@ pub fn run_config_claude(remove: bool, model_selection: bool) {
         }
     };
 
+    let write_profile = |content: &str| {
+        if let Err(err) = std::fs::write(&profile_file, content) {
+            log_error(&format!(
+                "Could not write {}: {err}",
+                profile_file.display()
+            ));
+            std::process::exit(1);
+        }
+    };
+
     if remove {
         let existing = read_profile();
         if profile_file.exists() && existing.contains("# tokevo-config-start") {
             let cleaned = remove_tokevo_block(&existing);
-            let _ = std::fs::write(&profile_file, cleaned);
+            write_profile(&cleaned);
             log_success(&format!(
                 "Removed Tokevo env vars from {}",
                 profile_file.display()
@@ -604,7 +619,7 @@ pub fn run_config_claude(remove: bool, model_selection: bool) {
     if let Some(dir) = profile_file.parent() {
         ensure_dir(dir);
     }
-    let _ = std::fs::write(&profile_file, format!("{cleaned}\n{block}\n"));
+    write_profile(&format!("{cleaned}\n{block}\n"));
 
     let key_preview = mask_key(&cfg.api_key);
 
@@ -662,6 +677,13 @@ pub fn run_config_claude(remove: bool, model_selection: bool) {
 // ── config vscode ───────────────────────────────────────────────────
 
 pub fn run_config_vscode(dry_run: bool, force: bool, agents: &str) {
+    if let Err(err) = configure_vscode(dry_run, force, agents) {
+        log_error(&err);
+        std::process::exit(1);
+    }
+}
+
+fn configure_vscode(dry_run: bool, force: bool, agents: &str) -> Result<(), String> {
     let agents_list: Vec<String> = agents
         .split(',')
         .map(|agent| agent.trim().to_lowercase())
@@ -671,10 +693,9 @@ pub fn run_config_vscode(dry_run: bool, force: bool, agents: &str) {
     let valid_agents = ["all", "claude", "copilot", "codex", "opencode"];
     for agent in &agents_list {
         if !valid_agents.contains(&agent.as_str()) {
-            log_error(&format!(
+            return Err(format!(
                 "Unknown agent: {agent}. Valid: claude, copilot, codex, opencode"
             ));
-            std::process::exit(1);
         }
     }
     let includes = |agent: &str| include_all || agents_list.iter().any(|a| a == agent);
@@ -685,6 +706,10 @@ pub fn run_config_vscode(dry_run: bool, force: bool, agents: &str) {
         style::bold("Configuring VS Code for AI development...")
     );
     println!();
+
+    // Every merge comes before the first write, so a file that cannot be read
+    // stops the command with nothing changed.
+    let mut files: Vec<(PathBuf, String)> = Vec::new();
 
     // 1. .vscode/extensions.json
     let mut recommendations: Vec<Value> = Vec::new();
@@ -699,13 +724,8 @@ pub fn run_config_vscode(dry_run: bool, force: bool, agents: &str) {
         let ext_path = PathBuf::from(".vscode").join("extensions.json");
         let mut incoming = Map::new();
         incoming.insert("recommendations".to_string(), Value::Array(recommendations));
-        if force {
-            write_json_file(&ext_path, &incoming, dry_run);
-        } else {
-            let existing = read_json_file(&ext_path);
-            let merged = merge_json_objects(&existing, &incoming);
-            write_json_file(&ext_path, &merged, dry_run);
-        }
+        let content = merged_json_file(&ext_path, &incoming, force)?;
+        files.push((ext_path, content));
     }
 
     // 2. .vscode/settings.json
@@ -725,59 +745,41 @@ pub fn run_config_vscode(dry_run: bool, force: bool, agents: &str) {
             Value::Bool(true),
         );
     }
-    {
-        let settings_path = PathBuf::from(".vscode").join("settings.json");
-        if force {
-            write_json_file(&settings_path, &settings, dry_run);
-        } else {
-            let existing = read_json_file(&settings_path);
-            let merged = merge_json_objects(&existing, &settings);
-            write_json_file(&settings_path, &merged, dry_run);
-        }
+    let settings_path = PathBuf::from(".vscode").join("settings.json");
+    let content = merged_json_file(&settings_path, &settings, force)?;
+    files.push((settings_path, content));
+    for (path, content) in &files {
+        write_workspace_file(path, content, dry_run)?;
     }
 
     // 3. .github/copilot-instructions.md (from AGENTS.md)
     if includes("copilot") {
         let agents_path = PathBuf::from("AGENTS.md");
         if agents_path.exists() {
-            let content = std::fs::read_to_string(&agents_path).unwrap_or_default();
-            let header = "<!-- Generated by tokevo config vscode from AGENTS.md -->\n\n";
-            let output_path = PathBuf::from(".github").join("copilot-instructions.md");
-            if dry_run {
-                println!(
-                    "{}",
-                    style::dim(&format!("[dry-run] {}:", output_path.display()))
-                );
-                println!("{header}{content}");
-            } else {
-                ensure_dir(Path::new(".github"));
-                let _ = std::fs::write(&output_path, format!("{header}{content}"));
-                log_success(&format!("Wrote {}", output_path.display()));
-            }
+            let content = read_agents_file(&agents_path)?;
+            const HEADER: &str = "<!-- Generated by tokevo config vscode from AGENTS.md -->";
+            write_generated_file(
+                &PathBuf::from(".github").join("copilot-instructions.md"),
+                &format!("{HEADER}\n\n{content}"),
+                Some(HEADER),
+                dry_run,
+                force,
+            )?;
         } else {
             log_info("No AGENTS.md found. Skipping .github/copilot-instructions.md");
         }
     }
 
     // 4. .codex/AGENTS.md (copy for Codex CLI discovery)
-    if includes("codex") {
-        let agents_path = PathBuf::from("AGENTS.md");
-        if agents_path.exists() {
-            let output_path = PathBuf::from(".codex").join("AGENTS.md");
-            if dry_run {
-                println!(
-                    "{}",
-                    style::dim(&format!(
-                        "[dry-run] {}: (copy of AGENTS.md)",
-                        output_path.display()
-                    ))
-                );
-            } else {
-                ensure_dir(Path::new(".codex"));
-                let _ = std::fs::copy(&agents_path, &output_path);
-                log_success(&format!("Wrote {}", output_path.display()));
-            }
-        }
+    let agents_path = PathBuf::from("AGENTS.md");
+    if includes("codex") && agents_path.exists() {
+        write_generated_file(
+            &PathBuf::from(".codex").join("AGENTS.md"),
+            &read_agents_file(&agents_path)?,
+            None,
+            dry_run,
+            force,
+        )?;
     }
 
     println!();
@@ -795,6 +797,11 @@ pub fn run_config_vscode(dry_run: bool, force: bool, agents: &str) {
         );
     }
     println!();
+    Ok(())
+}
+
+fn read_agents_file(path: &Path) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|err| format!("Cannot read {}: {err}", path.display()))
 }
 
 #[cfg(test)]
@@ -929,26 +936,43 @@ mod tests {
     }
 
     #[test]
-    fn merges_json_objects_preserving_existing_keys_and_uniquing_arrays() {
-        let existing = match json!({
-            "recommendations": ["a", "b"],
-            "keep": "existing",
-        }) {
-            Value::Object(map) => map,
-            _ => unreachable!(),
+    fn a_vscode_merge_keeps_existing_values_and_comments() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        std::fs::write(
+            &file,
+            "{\n  // mine\n  \"list\": [\"a\", \"b\"],\n  \"keep\": \"existing\",\n}\n",
+        )
+        .unwrap();
+        let Value::Object(incoming) = json!({"list": ["b", "c"], "keep": "incoming", "new": 1})
+        else {
+            unreachable!()
         };
-        let incoming = match json!({
-            "recommendations": ["b", "c"],
-            "keep": "incoming",
-            "new": 1,
-        }) {
-            Value::Object(map) => map,
-            _ => unreachable!(),
+        let text = merged_json_file(&file, &incoming, false).unwrap();
+        assert!(text.contains("// mine"), "{text}");
+        let merged: Value =
+            jsonc_parser::parse_to_serde_value(&text, &config_files::jsonc_options()).unwrap();
+        assert_eq!(
+            merged,
+            json!({"list": ["a", "b", "c"], "keep": "existing", "new": 1})
+        );
+        std::fs::write(&file, "{ broken").unwrap();
+        assert!(merged_json_file(&file, &incoming, false).is_err());
+        assert!(merged_json_file(&file, &incoming, true).is_ok());
+    }
+
+    #[test]
+    fn a_generated_file_does_not_replace_the_persons_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("copilot-instructions.md");
+        let write = |content: &str, force| {
+            write_generated_file(&file, content, Some("<!-- ours -->"), false, force).unwrap();
+            std::fs::read_to_string(&file).unwrap()
         };
-        let merged = merge_json_objects(&existing, &incoming);
-        assert_eq!(merged["recommendations"], json!(["a", "b", "c"]));
-        assert_eq!(merged["keep"], "existing");
-        assert_eq!(merged["new"], 1);
+        std::fs::write(&file, "my rules").unwrap();
+        assert_eq!(write("<!-- ours -->\none", false), "my rules");
+        assert_eq!(write("<!-- ours -->\none", true), "<!-- ours -->\none");
+        assert_eq!(write("<!-- ours -->\ntwo", false), "<!-- ours -->\ntwo");
     }
 
     #[test]
