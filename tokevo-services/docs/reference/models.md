@@ -261,7 +261,10 @@ format) or `public_list` (the list at `TOKEVO_CORE_REFERENCE_PRICES_URL`, read a
 for OpenAI, Anthropic, Google, Mistral, Cohere and Perplexity). No key or model id is sent to that
 list. A suggestion is never saved and never bills until an administrator confirms it as a price.
 
-The customer app's `/setup` page uses these calls, for callers with `admin.models.manage` in the
+`suggested` marks the models to start with: every chat model of a list with at most four, otherwise the
+newest priced model of up to four families that coding tools use (`domain/model/suggested_models.go`).
+
+The customer app's `/setup` page and `tokevo admin provider add` use these calls, for callers with `admin.models.manage` in the
 platform scope.
 
 ## Prices and offerings

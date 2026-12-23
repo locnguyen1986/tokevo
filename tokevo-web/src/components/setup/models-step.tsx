@@ -7,18 +7,16 @@ import { UpstreamHeadersEditor } from "@/components/providers/upstream-headers-e
 import { headersFromRows, upstreamHeadersError, type UpstreamHeaderRow } from "@/components/providers/upstream-headers";
 import { findModels, saveModels, type ExistingProvider, type ProviderDraft } from "@/services/provider-setup-service";
 import {
-  EASY_SOURCES,
   PROVIDER_PRESETS,
   microPer1K,
   normalizeAddress,
   orderModels,
   parseModelIds,
   presetOf,
+  presetOfKey,
   priceLines,
   providerProblem,
-  suggestedModels,
   typedPrice,
-  type EasySource,
   type FoundModel,
 } from "./setup-model";
 import { Choice, FIELD, Note, Problem, Step } from "./setup-ui";
@@ -88,9 +86,10 @@ export function ModelsStep({ catalog, demoOnly, canAdd, canBringKeys, onSaved }:
 }
 
 function AddProvider({ intro, onCancel, onSaved }: { intro: string | null; onCancel?: () => void; onSaved: () => Promise<void> }) {
-  const [source, setSource] = useState<EasySource>("openrouter");
+  const [source, setSource] = useState<"key" | "own">("key");
   const [advanced, setAdvanced] = useState(false);
-  const [presetId, setPresetId] = useState("google");
+  // In the simple form, empty until the person corrects or fills in the provider.
+  const [presetId, setPresetId] = useState("");
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const [secret, setSecret] = useState("");
@@ -101,10 +100,16 @@ function AddProvider({ intro, onCancel, onSaved }: { intro: string | null; onCan
   const [found, setFound] = useState<{ draft: ProviderDraft; label: string; rows: Row[]; existing?: ExistingProvider } | null>(null);
 
   const own = !advanced && source === "own";
-  const preset = presetOf(advanced ? presetId : own ? "custom" : source);
+  const recognised = presetOfKey(secret);
+  const chosenId = presetId || (advanced ? "google" : recognised?.id ?? "");
+  const preset = presetOf(own ? "custom" : chosenId);
   const label = advanced ? preset.label : own ? "Your server" : preset.label;
 
   function draft(): ProviderDraft | string {
+    if (!advanced && !own) {
+      if (!secret.trim()) return "Paste a key from your model provider.";
+      if (!chosenId) return "Choose the provider this key is from.";
+    }
     const url = normalizeAddress(address.trim() || preset.baseUrl);
     if (!url) return "Enter the full API address, starting with http:// or https://.";
     if (!secret.trim() && preset.vendor !== "custom") return `Paste your ${preset.label} key.`;
@@ -119,7 +124,7 @@ function AddProvider({ intro, onCancel, onSaved }: { intro: string | null; onCan
       baseUrl: url,
       apiKey: secret.trim(),
       headers: advanced ? headersFromRows(headers) : {},
-      modelIds: advanced ? parseModelIds(ids) : [],
+      modelIds: parseModelIds(advanced ? ids : preset.unlisted ?? ""),
     };
   }
 
@@ -137,7 +142,7 @@ function AddProvider({ intro, onCancel, onSaved }: { intro: string | null; onCan
         return;
       }
       const inUse = models.filter((model) => model.priceSource === "current").map((model) => model.id);
-      const ticked = [...new Set([...inUse, ...(next.modelIds.length > 0 ? next.modelIds : suggestedModels(models))])];
+      const ticked = [...new Set([...inUse, ...(next.modelIds.length > 0 ? next.modelIds : models.filter((model) => model.suggested).map((model) => model.id))])];
       const rows = orderModels(models, ticked).map((model): Row => {
         const price = typedPrice(model.lines);
         const free = own && !model.lines;
@@ -158,6 +163,7 @@ function AddProvider({ intro, onCancel, onSaved }: { intro: string | null; onCan
     setIds("");
     setHeaders([]);
     setProblem(null);
+    setPresetId("");
   }
 
   if (found) {
@@ -176,36 +182,27 @@ function AddProvider({ intro, onCancel, onSaved }: { intro: string | null; onCan
       <form onSubmit={find} noValidate className="space-y-4" aria-busy={busy}>
         {!advanced ? (
           <>
-            <div role="group" aria-label="Where your models come from" className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-              {EASY_SOURCES.map((option) => (
-                <Choice
-                  key={option.id}
-                  on={option.id === source}
-                  disabled={busy}
-                  title={option.id === "own" ? "Your own server" : presetOf(option.id).label}
-                  sub={option.sub}
-                  onClick={() => { setSource(option.id); reset(); }}
-                />
-              ))}
+            <div role="group" aria-label="Where your models come from" className="grid gap-2 sm:grid-cols-2">
+              <Choice on={!own} disabled={busy} title="A provider key" sub="OpenAI, Anthropic, OpenRouter and more" onClick={() => { setSource("key"); reset(); }} />
+              <Choice on={own} disabled={busy} title="Your own server" sub="Ollama, vLLM or a gateway" onClick={() => { setSource("own"); reset(); }} />
             </div>
             {own ? (
               <Field id="setup-address" label="Server address" value={address} onChange={setAddress} placeholder="http://192.168.1.20:11434/v1" disabled={busy} />
             ) : null}
-            <Field id="setup-key" label={own ? "API key, if it needs one" : `${label} key`} value={secret} onChange={setSecret} secret placeholder={own ? "Optional" : "Paste the key"} disabled={busy} />
+            <Field id="setup-key" label={own ? "API key, if it needs one" : "API key"} value={secret} onChange={(value) => { setSecret(value); setPresetId(""); }} secret placeholder={own ? "Optional" : "Paste the key"} disabled={busy} />
+            {!own && secret.trim() ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="setup-provider">{recognised ? "Provider, recognised from the key" : "Which provider is this key from?"}</Label>
+                <ProviderSelect value={chosenId} disabled={busy} onChange={setPresetId} options={PROVIDER_PRESETS.filter((option) => option.baseUrl)} />
+              </div>
+            ) : null}
           </>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="setup-provider">Provider</Label>
-              <select
-                id="setup-provider"
-                className="h-11 w-full min-w-0 rounded-md border border-input bg-card px-3 text-base outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm"
-                value={presetId}
-                disabled={busy}
-                onChange={(event) => { setPresetId(event.target.value); reset(); setIds(presetOf(event.target.value).unlisted ?? ""); }}
-              >
-                {PROVIDER_PRESETS.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
-              </select>
+              <ProviderSelect value={chosenId} disabled={busy} options={PROVIDER_PRESETS}
+                onChange={(id) => { reset(); setPresetId(id); setIds(presetOf(id).unlisted ?? ""); }} />
             </div>
             <Field id="setup-name" label="Name" value={name} onChange={setName} placeholder={preset.id === "custom" ? "My provider" : preset.label} disabled={busy} />
             <div className="sm:col-span-2">
@@ -221,7 +218,11 @@ function AddProvider({ intro, onCancel, onSaved }: { intro: string | null; onCan
             <div className="sm:col-span-2"><UpstreamHeadersEditor rows={headers} onChange={setHeaders} disabled={busy} /></div>
           </div>
         )}
-        <Note>{advanced ? "Tokevo checks the provider before it saves anything. The key is stored encrypted and never shown again." : EASY_SOURCES.find((option) => option.id === source)?.note}</Note>
+        <Note>
+          {own
+            ? "Any OpenAI-compatible address the Tokevo server can reach. If Tokevo runs in Docker, localhost means its container; use host.docker.internal or the machine’s address."
+            : "Tokevo asks the provider for its models and suggests a few with their prices. You confirm before anything is saved. The key is stored encrypted and never shown again."}
+        </Note>
         {problem ? <Problem>{problem}</Problem> : null}
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" size="lg" className="h-11" disabled={busy}>
@@ -235,10 +236,25 @@ function AddProvider({ intro, onCancel, onSaved }: { intro: string | null; onCan
         <Switch id="setup-advanced" checked={advanced} disabled={busy} onCheckedChange={(on) => { setAdvanced(on); reset(); }} />
         <Label htmlFor="setup-advanced" className="block cursor-pointer leading-snug">
           <span className="font-semibold">Advanced</span>{" "}
-          <span className="font-normal text-muted-foreground">Another provider, a custom address, extra headers or model IDs</span>
+          <span className="font-normal text-muted-foreground">A custom address, extra headers or model IDs</span>
         </Label>
       </div>
     </Step>
+  );
+}
+
+function ProviderSelect({ value, options, disabled, onChange }: { value: string; options: typeof PROVIDER_PRESETS; disabled: boolean; onChange: (id: string) => void }) {
+  return (
+    <select
+      id="setup-provider"
+      className="h-11 w-full min-w-0 rounded-md border border-input bg-card px-3 text-base outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm"
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      {value ? null : <option value="" disabled>Choose a provider</option>}
+      {options.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+    </select>
   );
 }
 

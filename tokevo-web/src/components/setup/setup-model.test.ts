@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   agentPrompt, defaultTool, envSnippet, isDemoModel, launchCommand, microPer1K, normalizeAddress, orderModels, parseEmails, parseModelIds,
-  perPersonLimit, priceLines, providerProblem, requestCost, samePrice, suggestedModels, suggestedTeamName, toolWarning, typedPrice, usdPerMillion,
+  perPersonLimit, presetOfKey, priceLines, providerProblem, requestCost, samePrice, suggestedTeamName, toolWarning, typedPrice, usdPerMillion,
   type FoundModel, type PriceLine,
 } from "./setup-model";
 
@@ -57,14 +57,12 @@ describe("providers", () => {
     for (const bad of ["api.example.com", "ftp://x.io", "https://user:pw@x.io", "https://x.io/?key=1", "http://"]) expect(normalizeAddress(bad)).toBeNull();
   });
   it("splits typed model ids", () => expect(parseModelIds("a, b\nb;c  ")).toEqual(["a", "b", "c"]));
-  it("ticks a few current models for coding, and every model of a short list", () => {
-    const ids = ["anthropic/claude-sonnet-4", "anthropic/claude-sonnet-4.5", "anthropic/claude-opus-4.1", "openai/gpt-5", "openai/gpt-5-mini", "openai/text-embedding-3-large", "google/gemini-2.5-pro-preview"];
-    const ticked = suggestedModels(ids.map((id) => found(id)));
-    expect(ticked).toContain("anthropic/claude-sonnet-4.5");
-    expect(ticked).not.toContain("anthropic/claude-sonnet-4");
-    expect(ticked).not.toContain("openai/text-embedding-3-large");
-    expect(ticked).not.toContain("google/gemini-2.5-pro-preview");
-    expect(suggestedModels([found("qwen", null), found("nomic-embed-text", null)])).toEqual(["qwen"]);
+  it("recognises a provider only from a key that names it", () => {
+    const id = (key: string) => presetOfKey(key)?.id ?? null;
+    expect(["sk-or-v1-x", "sk-proj-x", " sk-svcacct-x ", ["sk-abc", "def"].join("T3BlbkFJ"), "sk-ant-api03-x", "AIzaSyx", "gsk_x", "xai-x", "tgp_v1_x", "pplx-x"].map(id))
+      .toEqual(["openrouter", "openai", "openai", "openai", "anthropic", "google", "groq", "xai", "togetherai", "perplexity"]);
+    // DeepSeek and many gateways use a plain sk- key: that one is never sent on a guess.
+    expect(["sk-0123456789abcdef0123456789abcdef", "0123456789", "", "my-sk-ant-x"].map(id)).toEqual([null, null, null, null]);
   });
   it("lists ticked models first and unpriced ones after priced ones", () => {
     expect(orderModels([found("a", null), found("b"), found("z")], ["z"]).map((m) => m.id)).toEqual(["z", "b", "a"]);

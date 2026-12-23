@@ -14,6 +14,8 @@ export interface FoundModel {
   /** The provider's price, or a suggestion to confirm. Null when unknown. */
   lines: PriceLine[] | null;
   priceSource: "current" | "provider" | "public_list" | "none";
+  /** The server recommends starting with it. */
+  suggested?: boolean;
 }
 
 export const INPUT_UNIT = "per_1k_prompt_tokens";
@@ -99,33 +101,35 @@ interface ProviderPreset {
   baseUrl: string;
   /** Model ids this provider serves but does not list. */
   unlisted?: string;
+  /** How this provider's keys start, when that names it and nobody else. */
+  key?: RegExp;
 }
 
-export const EASY_SOURCES = [
-  { id: "openrouter", sub: "One key, most vendors", note: "The quickest start: OpenRouter reports a price for each model, so there is nothing to type." },
-  { id: "openai", sub: "Your OpenAI key", note: "OpenAI does not report prices. Tokevo suggests the public list price and you confirm it." },
-  { id: "anthropic", sub: "Your Anthropic key", note: "Anthropic does not report prices. Tokevo suggests the public list price and you confirm it." },
-  { id: "own", sub: "Ollama, vLLM, a gateway", note: "Any OpenAI-compatible address the Tokevo server can reach. If Tokevo runs in Docker, localhost means its container; use host.docker.internal or the machine’s address." },
-] as const;
-export type EasySource = (typeof EASY_SOURCES)[number]["id"];
-
 export const PROVIDER_PRESETS: ProviderPreset[] = [
-  { id: "openrouter", label: "OpenRouter", vendor: "openrouter", baseUrl: "https://openrouter.ai/api/v1" },
-  { id: "openai", label: "OpenAI", vendor: "openai", baseUrl: "https://api.openai.com/v1" },
-  { id: "anthropic", label: "Anthropic", vendor: "anthropic", baseUrl: "https://api.anthropic.com/v1" },
-  { id: "google", label: "Google Gemini", vendor: "google", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai" },
+  { id: "openrouter", label: "OpenRouter", vendor: "openrouter", baseUrl: "https://openrouter.ai/api/v1", key: /^sk-or-/ },
+  { id: "openai", label: "OpenAI", vendor: "openai", baseUrl: "https://api.openai.com/v1", key: /^sk-(?:proj|svcacct|admin)-|^sk-.*T3BlbkFJ/ },
+  { id: "anthropic", label: "Anthropic", vendor: "anthropic", baseUrl: "https://api.anthropic.com/v1", key: /^sk-ant-/ },
+  { id: "google", label: "Google Gemini", vendor: "google", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", key: /^AIza/ },
   { id: "mistral", label: "Mistral", vendor: "mistral", baseUrl: "https://api.mistral.ai/v1" },
-  { id: "groq", label: "Groq", vendor: "groq", baseUrl: "https://api.groq.com/openai/v1" },
+  { id: "groq", label: "Groq", vendor: "groq", baseUrl: "https://api.groq.com/openai/v1", key: /^gsk_/ },
   { id: "deepseek", label: "DeepSeek", vendor: "custom", baseUrl: "https://api.deepseek.com/v1" },
-  { id: "xai", label: "xAI", vendor: "custom", baseUrl: "https://api.x.ai/v1" },
-  { id: "togetherai", label: "Together AI", vendor: "togetherai", baseUrl: "https://api.together.xyz/v1" },
+  { id: "xai", label: "xAI", vendor: "custom", baseUrl: "https://api.x.ai/v1", key: /^xai-/ },
+  { id: "togetherai", label: "Together AI", vendor: "togetherai", baseUrl: "https://api.together.xyz/v1", key: /^tgp_v1_/ },
   { id: "deepinfra", label: "DeepInfra", vendor: "deepinfra", baseUrl: "https://api.deepinfra.com/v1/openai" },
-  { id: "perplexity", label: "Perplexity", vendor: "perplexity", baseUrl: "https://api.perplexity.ai", unlisted: "sonar, sonar-pro" },
+  { id: "perplexity", label: "Perplexity", vendor: "perplexity", baseUrl: "https://api.perplexity.ai", unlisted: "sonar, sonar-pro", key: /^pplx-/ },
   { id: "custom", label: "Something else", vendor: "custom", baseUrl: "" },
 ];
 
 export function presetOf(id: string): ProviderPreset {
   return PROVIDER_PRESETS.find((preset) => preset.id === id) ?? PROVIDER_PRESETS[PROVIDER_PRESETS.length - 1];
+}
+
+/**
+ * The provider a key belongs to, or null when its form does not say. A guess
+ * would send the key to the wrong company, so the person chooses instead.
+ */
+export function presetOfKey(key: string): ProviderPreset | null {
+  return PROVIDER_PRESETS.find((preset) => preset.key?.test(key.trim())) ?? null;
 }
 
 /** An http(s) address without credentials, trailing slash or query; null when it is not one. */
@@ -146,34 +150,9 @@ export function parseModelIds(raw: string): string[] {
   return [...new Set(raw.split(/[\s,;]+/).filter(Boolean))];
 }
 
-// ── Which models to tick first ───────────────────────────────────────────
+// ── The order of the list ────────────────────────────────────────────────
 
 const NOT_FOR_CHAT = /embed|whisper|tts|audio|realtime|transcri|speech|image|dall-?e|imagen|veo|sora|moderation|rerank|guard|live|search/i;
-const NOT_FIRST = /preview|beta|:free|:extended|:thinking|\d{8}$|\d{4}-\d{2}-\d{2}$|latest$|instruct|base$/i;
-const FAMILIES = [
-  /claude-?(?:[\d.-]*)sonnet|claude-sonnet/i, /claude-?(?:[\d.-]*)opus|claude-opus/i, /claude-?(?:[\d.-]*)haiku|claude-haiku/i,
-  /gpt-[\d.]+-codex$/i, /gpt-[\d.]+$/i, /gpt-[\d.]+-mini$/i, /gemini-[\d.]+-pro$/i, /gemini-[\d.]+-flash$/i,
-  /deepseek-(?:v[\d.]+|chat)$/i, /devstral|codestral|mistral-large/i, /qwen[\d.]*-?coder/i, /llama-[\d.]+-70b/i,
-];
-const MAX_SUGGESTED = 4;
-const TICK_ALL_UP_TO = 4;
-
-/**
- * The ids to tick when the list first appears: everything for a short list,
- * otherwise the newest priced model of a few families coding tools use.
- */
-export function suggestedModels(models: FoundModel[]): string[] {
-  const chat = models.filter((model) => !NOT_FOR_CHAT.test(model.id));
-  if (chat.length <= TICK_ALL_UP_TO) return chat.map((model) => model.id);
-  const usable = chat.filter((model) => model.lines && !NOT_FIRST.test(model.id));
-  const newestFirst = (a: FoundModel, b: FoundModel) => b.id.localeCompare(a.id, "en", { numeric: true });
-  const picked: string[] = [];
-  for (const family of FAMILIES) {
-    const best = usable.filter((model) => family.test(model.id) && !picked.includes(model.id)).sort(newestFirst)[0];
-    if (best && picked.length < MAX_SUGGESTED) picked.push(best.id);
-  }
-  return picked.length > 0 ? picked : usable.slice(0, 3).map((model) => model.id);
-}
 
 /** Ticked first, then priced, then by name; chat models before the rest. */
 export function orderModels(models: FoundModel[], ticked: string[]): FoundModel[] {

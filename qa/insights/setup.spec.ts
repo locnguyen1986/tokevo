@@ -39,8 +39,8 @@ async function fixture(page: Page, person: Person, models: string[] = []) {
     if (path === '/v1/admin/providers' && !post) return send({ data: [] });
     if (path === '/v1/admin/providers') return send({ id: 'prov_1' });
     if (path === '/v1/admin/providers/preview-models') return send({ data: [
-      { provider_original_model_id: 'priced', pricing: usd(3000, 15000) },
-      { provider_original_model_id: 'unpriced', pricing: { lines: null } },
+      { provider_original_model_id: 'priced', suggested: true, pricing: usd(3000, 15000) },
+      { provider_original_model_id: 'unpriced', suggested: true, pricing: { lines: null } },
     ] });
     if (path === '/v1/admin/models/provider-models') return send({ data: [{ id: 'pm_1', provider_id: 'prov_1', provider_original_model_id: 'priced', model_public_id: 'acme/priced', pricing: state.price ?? { lines: null } }] });
     if (path === '/v1/admin/models/manage/models') return send({ data: [{ id: 1, public_id: 'acme/priced' }] });
@@ -62,8 +62,12 @@ test('an administrator adds priced models and sees the first request arrive', as
   await expect(page.getByRole('heading', { name: 'Get your team working' })).toBeVisible();
   const models = page.getByTestId('setup-models');
   await models.getByRole('button', { name: 'Find models' }).click();
-  await expect(models.getByRole('alert')).toHaveText('Paste your OpenRouter key.');
-  await models.getByLabel('OpenRouter key').fill('synthetic');
+  await expect(models.getByRole('alert')).toHaveText('Paste a key from your model provider.');
+  await models.getByLabel('API key').fill('synthetic');
+  await models.getByRole('button', { name: 'Find models' }).click();
+  await expect(models.getByRole('alert')).toHaveText('Choose the provider this key is from.');
+  await models.getByLabel('API key').fill('sk-or-synthetic');
+  await expect(models.getByLabel('Provider, recognised from the key')).toHaveValue('openrouter');
   await models.getByRole('button', { name: 'Find models' }).click();
 
   // A model without a price cannot be saved: its use would be counted as free.
@@ -71,7 +75,7 @@ test('an administrator adds priced models and sees the first request arrive', as
   await models.getByRole('checkbox', { name: /unpriced/ }).click();
   await models.getByRole('button', { name: 'Use 1 model' }).click();
   await expect(models.getByText('1 model ready')).toBeVisible();
-  expect(state.sent.find((call) => call.path === '/v1/admin/providers')?.body).toMatchObject({ vendor: 'openrouter', api_key: 'synthetic', selected_model_ids: ['priced'] });
+  expect(state.sent.find((call) => call.path === '/v1/admin/providers')?.body).toMatchObject({ vendor: 'openrouter', api_key: 'sk-or-synthetic', selected_model_ids: ['priced'] });
 
   const receipt = page.getByTestId('setup-receipt');
   await expect(receipt).toContainText('Waiting for your first request');

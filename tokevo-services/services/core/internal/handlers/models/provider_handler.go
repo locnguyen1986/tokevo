@@ -176,6 +176,7 @@ func (providerHandler *ProviderHandler) PreviewProviderModels(addProviderRequest
 	}
 
 	providerHandler.inferenceProvider.SuggestReferencePrices(ctx, provider, previews)
+	domainmodel.SuggestModels(previews)
 	response := modelresponses.BuildProviderModelPreviewListResponse(previews)
 	return &response, nil
 }
@@ -209,6 +210,7 @@ func (providerHandler *ProviderHandler) PreviewProviderModelsForProvider(ctx con
 	}
 
 	providerHandler.inferenceProvider.SuggestReferencePrices(ctx, provider, previews)
+	domainmodel.SuggestModels(previews)
 	response := modelresponses.BuildProviderModelPreviewListResponse(previews)
 	return &response, nil
 }

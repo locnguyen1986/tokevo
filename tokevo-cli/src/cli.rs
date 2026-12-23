@@ -598,6 +598,10 @@ fn provider_args(command: Command) -> Command {
         )
         .arg(value_arg("price-in", "usd", "Input price, USD per 1M tokens (0 for a self-hosted model)"))
         .arg(value_arg("price-out", "usd", "Output price, USD per 1M tokens"))
+        .arg(flag(
+            "suggested",
+            "Accept suggested models and public list prices where you give none",
+        ))
 }
 
 fn provider_options(matches: &clap::ArgMatches) -> crate::lite::admin::ProviderOptions {
@@ -616,6 +620,7 @@ fn provider_options(matches: &clap::ArgMatches) -> crate::lite::admin::ProviderO
             .collect(),
         price_in: text("price-in"),
         price_out: text("price-out"),
+        suggested: matches.get_flag("suggested"),
     }
 }
 
@@ -633,7 +638,7 @@ again is safe: it starts what is stopped and keeps what exists.
 Examples:
   tokevo up                                # Demo provider, ready to call
   tokevo up --json                         # The same, for scripts and agents
-  OPENAI_API_KEY=... tokevo up --preset openai --models <id> --price-in 2.5 --price-out 10
+  OPENAI_API_KEY=... tokevo up --suggested  # With OpenAI, suggested models and list prices
   tokevo up --base-url http://localhost:11434/v1 --models <id> --price-in 0 --price-out 0
   tokevo up --upgrade                      # Move to the latest release
   tokevo down                              # Stop it; data is kept
@@ -669,6 +674,7 @@ TOKEVO_LITE_ADMIN_PASSWORD, else the administrator `tokevo up` created.
 
 Examples:
   tokevo admin provider list
+  tokevo admin provider add --preset anthropic --suggested
   tokevo admin provider add --preset anthropic --models <id> --price-in 3 --price-out 15
   tokevo admin key create ci
   tokevo admin api GET /v1/admin/status
