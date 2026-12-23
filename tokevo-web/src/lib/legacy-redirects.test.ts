@@ -10,7 +10,7 @@ describe("legacyRedirect", () => {
     ["/dashboard/", "", "", "/account"],
     ["/settings/api-keys", "?team=t1", "create-key", "/account/api-keys?team=t1#create-key"],
     ["/admin/organization/teams", "", "create-team", "/people/teams#create-team"],
-    ["/admin/organization/members", "", "invite", "/people/invitations"],
+    ["/admin/organization/members", "", "invite", "/people/members?invite=1"],
     ["/admin/organization/members", "", "", "/people/members"],
     ["/settings/activity", "?api_key_id=k1", "", "/analytics?scope=me&key=k1"],
     ["/settings/integrations/mcp", "?client_id=c&state=0012", "", "/mcp/authorize?client_id=c&state=0012"],

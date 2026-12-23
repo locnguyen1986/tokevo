@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { orgPermissionOf } from "@/stores/platform-rbac-store";
-import { ACCOUNT_APPLICATIONS_HREF, ACCOUNT_HREF, AGENTS_HREF, MCP_SETTINGS_HREF, API_KEYS_HREF, BILLING_HREF, CAPTURED_DATA_HREF, GUARDRAILS_HREF, ORGANIZATION_SETTINGS_HREF, ORGANIZATION_SETTINGS_TABS, PEOPLE_HREF, PEOPLE_SETTINGS_HREF, PROVIDERS_HREF, USAGE_REPORTS_HREF, accountSections, breadcrumbsFor, isNavActive, visibleAccountSections, visibleSections, visibleSettingsTabs } from "./nav-model";
+import { ACCOUNT_APPLICATIONS_HREF, ACCOUNT_HREF, AGENTS_HREF, MCP_SETTINGS_HREF, API_KEYS_HREF, BILLING_HREF, CAPTURED_DATA_HREF, GUARDRAILS_HREF, ORGANIZATION_SETTINGS_HREF, ORGANIZATION_SETTINGS_TABS, PEOPLE_HREF, PROVIDERS_HREF, USAGE_REPORTS_HREF, accountSections, breadcrumbsFor, isNavActive, visibleAccountSections, visibleSections, visibleSettingsTabs } from "./nav-model";
 const items = (permissions: string[]) => visibleSections({ permissions: new Set(permissions) }).flatMap((s) => s.items);
 const group = (permissions: string[], id: string) => visibleSections({ permissions: new Set(permissions) }).find((s) => s.id === id)?.items ?? [];
 describe("customer navigation authority", () => {
@@ -163,18 +163,7 @@ describe("customer navigation authority", () => {
     expect(breadcrumbsFor(USAGE_REPORTS_HREF, "Acme", admin)).toEqual([
       { label: "Acme", href: "/" }, { label: "Settings", href: ORGANIZATION_SETTINGS_HREF }, { label: "Reports" },
     ]);
-    expect(ORGANIZATION_SETTINGS_TABS.map((t) => t.id)).toEqual(["general", "people", "mcp", "applications", "data-capture", "reports", "guardrails"]);
-  });
-  it("shows the People tab right after General, only to the owner and admins", () => {
-    // org.admin in the active organization: the owner and admins hold it.
-    expect(visibleSettingsTabs({}, { canManagePeople: true }).map((t) => t.id).slice(0, 2)).toEqual(["general", "people"]);
-    expect(visibleSettingsTabs({}, { canManagePeople: false }).map((t) => t.id)).not.toContain("people");
-    expect(visibleSettingsTabs({}).map((t) => t.id)).not.toContain("people");
-    expect(ORGANIZATION_SETTINGS_TABS.find((t) => t.id === "people")?.to).toBe(PEOPLE_SETTINGS_HREF);
-    const admin = visibleSections({ permissions: new Set(["org.admin"]), features: {} });
-    expect(breadcrumbsFor(PEOPLE_SETTINGS_HREF, "Acme", admin)).toEqual([
-      { label: "Acme", href: "/" }, { label: "Settings", href: ORGANIZATION_SETTINGS_HREF }, { label: "People" },
-    ]);
+    expect(ORGANIZATION_SETTINGS_TABS.map((t) => t.id)).toEqual(["general", "mcp", "applications", "data-capture", "reports", "guardrails"]);
   });
   it("shows the Guardrails tab only when the organization's feature resolves on", () => {
     expect(visibleSettingsTabs(undefined).map((t) => t.id)).toEqual(["general", "mcp", "applications", "data-capture", "reports"]);

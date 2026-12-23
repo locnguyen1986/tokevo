@@ -20,9 +20,7 @@ import {
   queryKey,
   useAnalyticsQuery,
 } from "@tokevo/analytics";
-import { OrganizationMembers } from "@/components/admin/organization-members";
 import { activeMembersOnly, peopleActor } from "@/components/admin/people-model";
-import { PEOPLE_SETTINGS_HREF } from "@/components/workspace/nav-model";
 import { formatIdList, parseIdList, searchAsStrings, tidySearch, type SearchRecord } from "@/lib/search-record";
 import { useOrgUsageAuthority } from "@/lib/usage-authority";
 import { organizationTeamsService, type OrgTeam } from "@/services/admin-service";
@@ -36,13 +34,15 @@ import { resolveActiveOrganization, useOrganizationStore } from "@/stores/organi
 import { useAdvanced } from "@/stores/ui-preferences-store";
 import { DetailModeToggle } from "@/components/workspace/detail-mode-toggle";
 import { MembersTable } from "./members-table";
+import { PeopleAccess } from "./people-access";
+import { PeopleInvitations } from "./people-invitations";
 import { PeriodBar, periodSearch, periodWindow, readPeriod } from "./period-bar";
 import { allUserRows, figuresFrom, formatUnitCost, indexBreakdown, noUsageAttributedToAnyTeam, shareOf, useMyTeams, useOrgAgentDirectory, useOrgMembers, useTeamKinds, useTeamRosters, useTeamsDirectory } from "./people-data";
 import { useTeamMembership } from "./team-membership";
 import { type TeamSortKey, effectiveSort, nextSort, readSort, sortSearch, sortTeams } from "./teams-sort";
 import { ROSTER_PAGE, type TeamRowAction, TeamsTable } from "./teams-table";
 
-// People — Teams first, Members second, Invitations for administrators.
+// People: Members (with invitations and access for administrators) and Teams.
 //
 // Every control lives in the URL (period, expanded teams, Top 10, the
 // Advanced selection), so back navigation from a detail page restores the
@@ -51,7 +51,7 @@ import { ROSTER_PAGE, type TeamRowAction, TeamsTable } from "./teams-table";
 // organization usage authority, checked here against the active organization
 // and never inferred from directory visibility.
 
-type Tab = "teams" | "members" | "invitations";
+type Tab = "teams" | "members";
 
 // The series groups the top teams and folds the rest into one "Other" band, so
 // this is a legend budget, not a row limit.
@@ -97,7 +97,10 @@ function ScopedPeople({ tab }: { tab: Tab }) {
   const teamView: "structure" | "flat" = search.view === "flat" ? "flat" : "structure";
   // Flat view only: narrow to one node and everything beneath it.
   const under = search.under ? Number(search.under) : null;
-  const selected = advanced ? search.selected : undefined;
+  // Administrators land on who has which access; usage is one click away.
+  const accessView = tab === "members" && canManage && search.view !== "usage" && search.view !== "top10";
+  const inviting = tab === "members" && canManage && Boolean(search.invite);
+  const selected = advanced && !accessView ? search.selected : undefined;
   const linkSearch: SearchRecord = useMemo(() => tidySearch({ ...periodSearch(period), ...(search.expanded ? { expanded: search.expanded } : {}) }), [period.range, period.start, period.end, search.expanded]);
 
   const setSearch = useCallback((patch: Record<string, string | undefined>) => {
@@ -342,9 +345,8 @@ function ScopedPeople({ tab }: { tab: Tab }) {
     breakdownTotal: teamUsage.data?.total ?? 0,
   });
   const tabs: { id: Tab; label: string; to: string }[] = [
-    { id: "teams", label: "Teams", to: "/people/teams" },
     { id: "members", label: "Members", to: "/people/members" },
-    ...(canManage ? [{ id: "invitations" as Tab, label: "Invitations", to: "/people/invitations" }] : []),
+    { id: "teams", label: "Teams", to: "/people/teams" },
   ];
 
   const panel = advanced && selected ? (
@@ -369,13 +371,20 @@ function ScopedPeople({ tab }: { tab: Tab }) {
       <PageHeader
         as="h1"
         title="People"
-        description={`${org?.name ?? "This organization"} · Teams are organized as a structure: departments contain sub-departments and teams. Expand a node to see its sub-teams and members. Usage follows the selected period; progress is a current snapshot.`}
+        description={tab === "members"
+          ? `Everyone in ${org?.name ?? "this organization"}${canManage ? ": invite people, change what they can do, and see what they use." : "."}`
+          : `${org?.name ?? "This organization"} · Departments contain sub-departments and teams. Expand one to see its members. Usage follows the selected period; progress is a current snapshot.`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <DetailModeToggle />
             {canManage && tab === "teams" ? (
               <Button size="sm" onClick={() => setNewTeamParent(null)}>
                 <Plus className="size-4" aria-hidden />New team
+              </Button>
+            ) : null}
+            {canManage && tab === "members" && !inviting ? (
+              <Button size="sm" onClick={() => setSearch({ invite: "1" })}>
+                <Plus className="size-4" aria-hidden />Invite people
               </Button>
             ) : null}
           </div>
@@ -415,7 +424,7 @@ function ScopedPeople({ tab }: { tab: Tab }) {
           </Link>
         ))}
       </nav>
-      {tab !== "invitations" ? (
+      {!accessView ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <PeriodBar period={period} onChange={(next) => setSearch({ range: next.range === "7d" ? undefined : next.range, start: next.range === "custom" ? next.start : undefined, end: next.range === "custom" ? next.end : undefined })} />
           <div className="flex flex-wrap items-center gap-3">
@@ -451,7 +460,7 @@ function ScopedPeople({ tab }: { tab: Tab }) {
         </div>
       ) : null}
       {authority.rbacUnavailable ? <ErrorBanner message="Could not load your permissions, so usage columns are unavailable until they are." onRetry={authority.retry} /> : null}
-      {tab !== "invitations" && authority.rbacReady && !canViewUsage ? (
+      {authority.rbacReady && !canViewUsage ? (
         <p className="text-sm text-muted-foreground" role="status">
           You can see the directory. Usage figures need organization usage access; your own usage is on <Link to="/analytics" search={{ scope: "me" }} className="underline">Analytics</Link>.
         </p>
@@ -564,14 +573,16 @@ function ScopedPeople({ tab }: { tab: Tab }) {
         <div className={panel ? "grid gap-6 2xl:grid-cols-[minmax(0,1fr)_22rem]" : ""}>
           <div className="min-w-0 space-y-3">
             {members.error ? <ErrorBanner message="Members could not be loaded." onRetry={members.reload} /> : null}
-            {canManage ? (
-              <p className="text-sm text-muted-foreground">
-                Roles, disabling and removing members are in Organization settings.{" "}
-                <Link to={PEOPLE_SETTINGS_HREF} className="font-medium text-foreground underline underline-offset-4">Manage access</Link>
-              </p>
+            {canManage ? <PeopleInvitations open={inviting} onClose={() => setSearch({ invite: undefined })} /> : null}
+            {canManage && canViewUsage ? (
+              <ToggleGroup type="single" variant="segmented" size="sm" value={accessView ? "access" : "usage"} onValueChange={(v) => { if (v) setSearch({ view: v === "access" ? undefined : v }); }} aria-label="Members view">
+                <ToggleGroupItem value="access">Access</ToggleGroupItem>
+                <ToggleGroupItem value="usage">Usage</ToggleGroupItem>
+              </ToggleGroup>
             ) : null}
+            {accessView && org ? <PeopleAccess orgId={org.id} orgName={org.name} onChanged={members.reload} /> : null}
             {members.loading && !members.data ? <p role="status" className="text-sm text-muted-foreground">Loading members…</p> : null}
-            {members.data ? (
+            {!accessView && members.data ? (
               <MembersTable
                 members={activeMembersOnly(members.data)}
                 directory={members.data}
@@ -582,7 +593,7 @@ function ScopedPeople({ tab }: { tab: Tab }) {
                 usageComplete={memberUsageComplete}
                 totals={summary.data?.current}
                 top10={top10}
-                onToggleTop10={(next) => setSearch({ view: next ? "top10" : undefined })}
+                onToggleTop10={(next) => setSearch({ view: next ? "top10" : canManage ? "usage" : undefined })}
                 advanced={advanced}
                 linkSearch={linkSearch}
                 selected={selected}
@@ -595,12 +606,7 @@ function ScopedPeople({ tab }: { tab: Tab }) {
           {panel}
         </div>
       ) : null}
-
-      {tab === "invitations" ? (
-        canManage ? <OrganizationMembers /> : <p role="alert" className="text-sm">An organization administrator can manage invitations.</p>
-      ) : null}
-
-      {tab !== "invitations" ? (
+      {!accessView ? (
         <p className="text-xs text-muted-foreground">
           Work progress, current sessions and blockers are Not reported: no work-reporting source is connected to this organization. Usage cost is the reported cost of requests, separate from wallet charges.
         </p>

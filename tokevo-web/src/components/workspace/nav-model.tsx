@@ -35,23 +35,16 @@ export const MCP_SETTINGS_HREF = "/admin/organization/mcp";
 const APPLICATIONS_HREF = "/admin/organization/applications";
 const CAPTURES_HREF = "/insights/captures";
 export const GUARDRAILS_HREF = "/admin/organization/guardrails";
-export const PEOPLE_SETTINGS_HREF = "/admin/organization/people";
 interface SettingsTab {
   id: string;
   label: string;
   to: string;
   /** Organization feature that has to resolve ON for the tab to show. */
   feature?: string;
-  /**
-   * Shown only to the active organization's owner and admins (org.admin in
-   * that organization). Core re-checks who may act on whom.
-   */
-  peopleAdmin?: boolean;
 }
 /** The Organization settings pages, joined by tabs under the page header. */
 export const ORGANIZATION_SETTINGS_TABS: SettingsTab[] = [
   { id: "general", label: "General", to: ORGANIZATION_SETTINGS_HREF },
-  { id: "people", label: "People", to: PEOPLE_SETTINGS_HREF, peopleAdmin: true },
   { id: "mcp", label: "MCP", to: MCP_SETTINGS_HREF },
   { id: "applications", label: "Applications", to: APPLICATIONS_HREF },
   { id: "data-capture", label: "Data capture", to: DATA_CAPTURE_SETTINGS_HREF },
@@ -61,15 +54,12 @@ export const ORGANIZATION_SETTINGS_TABS: SettingsTab[] = [
 
 /**
  * The settings tabs the organization's resolved features allow; an unknown map
- * hides gated tabs. People shows only when the caller is the owner or an admin
- * of the active organization (canManagePeople), and stays hidden while that is
- * unknown.
+ * hides gated tabs.
  */
 export function visibleSettingsTabs(
   features: Readonly<Record<string, boolean>> | undefined,
-  access: { canManagePeople?: boolean } = {},
 ): SettingsTab[] {
-  return ORGANIZATION_SETTINGS_TABS.filter((t) => featureOn(features, t.feature) && (!t.peopleAdmin || access.canManagePeople === true));
+  return ORGANIZATION_SETTINGS_TABS.filter((t) => featureOn(features, t.feature));
 }
 export const PEOPLE_HREF = "/people";
 export const AGENTS_HREF = "/agents";
@@ -110,7 +100,7 @@ const navSections: NavSection[] = [{
     { id: "analytics", title: "Analytics", href: "/analytics", icon: BarChart3, hint: "Overview, costs, reliability and requests", keywords: ["usage", "cost", "spend", "reliability", "requests"] },
     { id: "insights", title: "Insights", href: "/insights", icon: Activity, hint: "Who is coding right now, and when your teams work", keywords: ["live", "sessions", "activity", "heat map", "heatmap", "claude code", "codex", "telemetry"], permissions: [PlatformPermissions.OrgAdmin], feature: "insights" },
     { id: "activities", title: "Activities", href: "/activities", icon: ListChecks, hint: "Every coding session in range, newest first", keywords: ["sessions", "activity", "timeline", "claude code", "codex", "history"], permissions: [PlatformPermissions.OrgAdmin], feature: "insights" },
-    { id: "people", title: "People", href: PEOPLE_HREF, icon: Users, hint: "Teams first, then members and invitations", keywords: ["team", "member", "roster", "invite"], permissions: [PlatformPermissions.OrgMembersView] },
+    { id: "people", title: "People", href: PEOPLE_HREF, icon: Users, hint: "Members, invitations, roles and teams", keywords: ["team", "member", "roster", "invite", "role", "access"], permissions: [PlatformPermissions.OrgMembersView] },
     { id: "agents", title: "Agents", href: AGENTS_HREF, icon: Bot, hint: "Agents your organization owns: their keys, owner and usage", keywords: ["claude code", "codex", "opencode", "api key", "attribution", "service account", "bot", "ci"] },
   ],
 }, {
@@ -124,7 +114,7 @@ const navSections: NavSection[] = [{
     // models its keys serve; the page itself degrades to that read-only view
     // without org.providers.manage.
     { id: "providers", title: "Providers", href: PROVIDERS_HREF, icon: KeyRound, hint: "Your own provider keys, their models and internal prices", keywords: ["byok", "bring your own key", "anthropic", "openai", "provider key", "internal price"], feature: "byok" },
-    { id: "organization-settings", title: "Settings", href: ORGANIZATION_SETTINGS_HREF, icon: Settings, hint: "Enrollment domains, MCP connections, GitHub delivery evidence, data capture, monthly reports and guardrails", keywords: ["organization", "mcp", "applications", "example-app", "directory token", "delegation", "integrations", "oauth", "service token", "domain", "enrollment", "github", "data capture", "recording", "s3", "bucket", "retention", "report", "monthly report", "usage report", "export", "pdf", "csv", "guardrails", "pii", "secrets", "redact", "mask", "cloak", "block"], permissions: [PlatformPermissions.OrgAdmin], aliases: [PEOPLE_SETTINGS_HREF, MCP_SETTINGS_HREF, APPLICATIONS_HREF, DATA_CAPTURE_SETTINGS_HREF, USAGE_REPORTS_HREF, GUARDRAILS_HREF] },
+    { id: "organization-settings", title: "Settings", href: ORGANIZATION_SETTINGS_HREF, icon: Settings, hint: "Enrollment domains, MCP connections, GitHub delivery evidence, data capture, monthly reports and guardrails", keywords: ["organization", "mcp", "applications", "example-app", "directory token", "delegation", "integrations", "oauth", "service token", "domain", "enrollment", "github", "data capture", "recording", "s3", "bucket", "retention", "report", "monthly report", "usage report", "export", "pdf", "csv", "guardrails", "pii", "secrets", "redact", "mask", "cloak", "block"], permissions: [PlatformPermissions.OrgAdmin], aliases: [MCP_SETTINGS_HREF, APPLICATIONS_HREF, DATA_CAPTURE_SETTINGS_HREF, USAGE_REPORTS_HREF, GUARDRAILS_HREF] },
   ],
 }, {
   id: "help", label: "Help", items: [
@@ -197,7 +187,7 @@ export function isNavActive(pathname: string, href: string, search?: Record<stri
 // correctly. The Account area is rooted at Account, not at the organization:
 // nothing on it belongs to the organization.
 const INSIGHTS_SCOPES: Record<string, string> = { me: "My sessions", team: "Team", org: "Organization" };
-const PEOPLE_TABS: Record<string, string> = { teams: "Teams", members: "Members", invitations: "Invitations" };
+const PEOPLE_TABS: Record<string, string> = { teams: "Teams", members: "Members" };
 const PROVIDERS_TABS: Record<string, string> = { keys: "Keys", prices: "Models & prices", activity: "Activity", routing: "Routing" };
 const ANALYTICS_TABS: Record<string, string> = { overview: "Overview", costs: "Costs", breakdown: "Breakdown", reliability: "Reliability", requests: "Requests", value: "Value", tools: "Tools", leaderboard: "Leaderboard", efficiency: "Efficiency", policies: "Budgets & policies" };
 
@@ -214,8 +204,6 @@ export function breadcrumbsFor(pathname: string, orgName: string | null | undefi
   if (item.id === "limits") {
     if (pathMatches(pathname, "/settings/economics", false)) crumbs.push({ label: "Workload efficiency" });
     else if (pathMatches(pathname, "/settings/runs", false)) crumbs.push({ label: "Workload efficiency", href: "/settings/economics" }, { label: "Run" });
-  } else if (item.id === "organization-settings" && pathMatches(pathname, PEOPLE_SETTINGS_HREF, false)) {
-    crumbs.push({ label: "People" });
   } else if (item.id === "organization-settings" && pathMatches(pathname, MCP_SETTINGS_HREF, false)) {
     crumbs.push({ label: "MCP" });
   } else if (item.id === "organization-settings" && pathMatches(pathname, DATA_CAPTURE_SETTINGS_HREF, false)) {
@@ -228,8 +216,8 @@ export function breadcrumbsFor(pathname: string, orgName: string | null | undefi
     if (policy) crumbs.push({ label: policy === "new" ? "New guardrail" : "Policy" });
   } else if (item.id === "people") {
     const parts = pathname.replace(/\/+$/, "").split("/");
-    const segment = parts[2] ?? "teams";
-    crumbs.push({ label: PEOPLE_TABS[segment] ?? "Teams" });
+    const segment = parts[2] ?? "members";
+    crumbs.push({ label: PEOPLE_TABS[segment] ?? "Members" });
     if (segment === "teams" && parts[4] === "settings") crumbs.push({ label: "Settings" });
   } else if (item.id === "providers") {
     const tab = typeof locationSearch.tab === "string" ? locationSearch.tab : undefined;

@@ -53,7 +53,7 @@ acceptance checks. Record deployment-specific prerequisites with the test result
 
 ## Invitation fixture
 
-As the disposable owner in UX Atlas, open People > Invitations, create an invitation for `ux-recipient@example.invalid`, select Research, edit the pending invitation to also select Engineering, and open its local link as the recipient fixture. Accept and open the organization. Inspect Mailpit at `http://localhost:38025`; all messages remain local. Run `./qa/scripts/check-customer-ux-invitations.ps1` to check delivery evidence, recipient/team memberships and negative permission cases. The script selects a completed Atlas invitation with a retained Mailpit message, resolves its recipient from the roster, and expects foreign team 3; it never prints the link credential.
+As the disposable owner in UX Atlas, open People > Invite people, create an invitation for `ux-recipient@example.invalid`, select Research, edit the pending invitation to also select Engineering, and open its local link as the recipient fixture. Accept and open the organization. Inspect Mailpit at `http://localhost:38025`; all messages remain local. Run `./qa/scripts/check-customer-ux-invitations.ps1` to check delivery evidence, recipient/team memberships and negative permission cases. The script selects a completed Atlas invitation with a retained Mailpit message, resolves its recipient from the roster, and expects foreign team 3; it never prints the link credential.
 
 See [invitation configuration and recovery](../tokevo-services/docs/architecture/organization-invitations.md). Full database tests use disposable schemas via `TOKEVO_AUTH_TEST_DB_DSN` against local port 35432; obtain credentials from the ignored local configuration without printing them.
 

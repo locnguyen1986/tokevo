@@ -3,19 +3,18 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { OrganizationPeopleSettings, PEOPLE_ADMIN_ONLY } from "./organization-people-settings";
+import { PeopleAccess } from "./people-access";
 import { useAuth } from "@/stores/auth-store";
 import { useOrganizationStore } from "@/stores/organization-store";
-import { usePlatformRbacStore } from "@/stores/platform-rbac-store";
 
-// Organization settings › People rendered in jsdom with the services
+// The access view of People › Members rendered in jsdom with the services
 // and the Radix primitives replaced by plain elements, so the test drives the
-// page's own logic: who sees the tab, which rows are locked, and which
+// page's own logic: which rows are locked, and which
 // endpoint each action calls.
 
 const mocks = vi.hoisted(() => ({
   listMembers: vi.fn(), listSuspended: vi.fn(), upsert: vi.fn(), remove: vi.fn(), disable: vi.fn(), enable: vi.fn(),
-  teams: vi.fn(), canAdmin: { value: true }, success: vi.fn(), error: vi.fn(), info: vi.fn(),
+  teams: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn(), changed: vi.fn(),
 }));
 
 vi.mock("@/services/admin-service", async (original) => ({
@@ -25,15 +24,6 @@ vi.mock("@/services/admin-service", async (original) => ({
     removeMember: mocks.remove, disableMember: mocks.disable, enableMember: mocks.enable,
   },
   organizationTeamsService: { list: mocks.teams },
-}));
-vi.mock("@/stores/platform-rbac-store", async (original) => ({
-  ...await original<typeof import("@/stores/platform-rbac-store")>(),
-  useOrgPermission: () => mocks.canAdmin.value,
-}));
-vi.mock("@/stores/org-features-store", async (original) => ({
-  ...await original<typeof import("@/stores/org-features-store")>(),
-  useOrgFeatures: () => ({ features: {} }),
-  useOrgFeaturesStore: (sel: (s: { load: () => Promise<void> }) => unknown) => sel({ load: async () => {} }),
 }));
 vi.mock("@tanstack/react-router", async (original) => ({
   ...await original<typeof import("@tanstack/react-router")>(),
@@ -98,7 +88,7 @@ const IDP_SUBJECT = "5f0c2b1e-8d4a-4c6e-9b7f-2a1d3e4f5a6b";
 async function render(asUser: number, rows: OrganizationMember[] = roster) {
   useAuth.setState({ user: { id: IDP_SUBJECT, name: "Caller", email: "caller@example.com" } });
   mocks.listMembers.mockResolvedValue({ data: rows.map((r) => ({ ...r, is_self: r.user_id === asUser })) });
-  await act(async () => root.render(<OrganizationPeopleSettings />));
+  await act(async () => root.render(<PeopleAccess orgId={42} orgName="Acme" onChanged={mocks.changed} />));
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 }
 const personRow = (id: number) => host.querySelector(`[data-testid="person-${id}"]`) as HTMLElement | null;
@@ -120,10 +110,8 @@ async function chooseIn(select: HTMLSelectElement, value: string) {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.canAdmin.value = true;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   useOrganizationStore.setState({ organizations: [org], activeOrganizationId: 42, isSwitching: false });
-  usePlatformRbacStore.setState({ lastCheckedAt: Date.now(), lastError: null });
   mocks.listMembers.mockResolvedValue({ data: roster });
   mocks.listSuspended.mockResolvedValue({ data: [row(9, "Sam", "member", { suspended: true })] });
   mocks.teams.mockResolvedValue({ data: teams });
@@ -132,68 +120,50 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
 
-describe("Settings › People tab visibility", () => {
-  it("shows the People tab and the directory to the owner and to an admin", async () => {
-    for (const user of [1, 2]) {
-      await render(user);
-      expect([...host.querySelectorAll("a")].map((a) => a.textContent)).toContain("People");
-      expect(personRow(5)).not.toBeNull();
-    }
-    expect(mocks.listMembers).toHaveBeenCalledWith({ includeTeams: true });
-  });
-  it("hides the tab from a member and shows the notice on a deep link", async () => {
-    mocks.canAdmin.value = false;
-    await render(5);
-    expect([...host.querySelectorAll("a")].map((a) => a.textContent)).not.toContain("People");
-    expect(host.textContent).toContain(PEOPLE_ADMIN_ONLY);
-    expect(mocks.listMembers).not.toHaveBeenCalled();
-  });
-});
-
-describe("Settings › People rows", () => {
+describe("People › Members access rows", () => {
   it("locks admin rows for an admin with the owner-only reason, never the owner row or your own", async () => {
     await render(2);
-    expect(personRow(3)!.getAttribute("aria-disabled")).toBe("true");
+    expect(personRow(3)!.getAttribute("data-locked")).toBe("true");
     expect(personRow(3)!.textContent).toContain("Only the owner can change an admin");
     expect(personRow(3)!.querySelector("select")).toBeNull();
     expect((await menuItem(3, "Disable…")).disabled).toBe(true);
-    expect(personRow(1)!.getAttribute("aria-disabled")).toBe("true");
-    expect(personRow(2)!.getAttribute("aria-disabled")).toBe("true");
+    expect(personRow(1)!.getAttribute("data-locked")).toBe("true");
+    expect(personRow(2)!.getAttribute("data-locked")).toBe("true");
     // A member row stays editable, and an admin cannot offer the admin role.
-    expect(personRow(5)!.getAttribute("aria-disabled")).toBeNull();
+    expect(personRow(5)!.getAttribute("data-locked")).toBeNull();
     const adminOption = personRow(5)!.querySelector("option[value=admin]");
     expect(adminOption === null || (adminOption as HTMLOptionElement).disabled).toBe(true);
   });
   it("lets the owner change an admin", async () => {
     await render(1);
-    expect(personRow(3)!.getAttribute("aria-disabled")).toBeNull();
+    expect(personRow(3)!.getAttribute("data-locked")).toBeNull();
     await chooseIn(personRow(3)!.querySelector("select")!, "member");
     expect(mocks.upsert).toHaveBeenCalledExactlyOnceWith(3, "member");
   });
   it("shows platform-suspended accounts read-only with their pill", async () => {
     await render(1);
     expect(personRow(9)!.textContent).toContain("Account suspended (platform)");
-    expect(personRow(9)!.getAttribute("aria-disabled")).toBe("true");
+    expect(personRow(9)!.getAttribute("data-locked")).toBe("true");
   });
 });
 
-describe("Settings › People with a Keycloak login (UUID auth-store id)", () => {
+describe("People access with a Keycloak login (UUID auth-store id)", () => {
   it("lets the owner edit every non-owner row although the auth-store id is not numeric", async () => {
     await render(1);
-    for (const id of [2, 3, 5, 6]) expect(personRow(id)!.getAttribute("aria-disabled"), `row ${id}`).toBeNull();
+    for (const id of [2, 3, 5, 6]) expect(personRow(id)!.getAttribute("data-locked"), `row ${id}`).toBeNull();
     expect(host.textContent).not.toContain("Only the owner or an admin can manage people");
     expect((await menuItem(5, "Disable…")).disabled).toBe(false);
   });
   it("locks only the admin rows (and owner/self) for an admin", async () => {
     await render(2);
-    expect(personRow(3)!.getAttribute("aria-disabled")).toBe("true");
-    expect(personRow(5)!.getAttribute("aria-disabled")).toBeNull();
-    expect(personRow(6)!.getAttribute("aria-disabled")).toBeNull();
+    expect(personRow(3)!.getAttribute("data-locked")).toBe("true");
+    expect(personRow(5)!.getAttribute("data-locked")).toBeNull();
+    expect(personRow(6)!.getAttribute("data-locked")).toBeNull();
     expect((await menuItem(6, "Remove…")).disabled).toBe(false);
   });
 });
 
-describe("Settings › People pending changes", () => {
+describe("People access pending changes", () => {
   it("shows a distinct Pending state for a row auth has not applied and re-reads the roster", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
@@ -217,7 +187,7 @@ describe("Settings › People pending changes", () => {
   });
 });
 
-describe("Settings › People filters", () => {
+describe("People access filters", () => {
   it("filters by team including sub-teams through their ancestor paths", async () => {
     await render(1);
     const teamSelect = host.querySelector("[data-select-label=Team]")!.closest("select") ?? [...host.querySelectorAll("select")][0];
@@ -233,7 +203,7 @@ describe("Settings › People filters", () => {
   });
 });
 
-describe("Settings › People actions call the right endpoints", () => {
+describe("People access actions call the right endpoints", () => {
   it("changes a member's role inline", async () => {
     await render(2);
     await chooseIn(personRow(5)!.querySelector("select")!, "billing_admin");
