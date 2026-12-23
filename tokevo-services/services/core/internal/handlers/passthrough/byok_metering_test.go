@@ -60,6 +60,17 @@ func TestApplyBYOKMetersAtTheInternalPrice(t *testing.T) {
 	}
 }
 
+// A price without cache lines meters cached input at its input rate, instead of
+// leaving the whole request without a figure.
+func TestApplyBYOKMetersCachedInputWithoutALineAtTheInputRate(t *testing.T) {
+	e := usagetracking.UsageEvent{}
+	usage := &inference.PassthroughUsage{Found: true, PromptTokens: 1000, CompletionTokens: 500, CacheReadTokens: 2000, CacheWriteTokens: 1000}
+	applyBYOK(&e, &BYOKMetering{OrgCredentialID: 9, InternalPricing: linesPerK(1600, 8000)}, "", usage)
+	if got := e.CostUSD.String(); got != "0.0104" {
+		t.Fatalf("internal cost: %s", got) // 4000×1.6e-6 + 500×8e-6
+	}
+}
+
 func TestForwardGateRequestIsChargeExemptOnlyForBYOK(t *testing.T) {
 	if forwardGateRequest(Admission{ModelKey: "m"}, nil).ChargeExempt {
 		t.Fatal("a platform forward must be charged")

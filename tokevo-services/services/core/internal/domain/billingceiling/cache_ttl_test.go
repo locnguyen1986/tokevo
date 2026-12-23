@@ -61,6 +61,41 @@ func TestRate_ASnapshotFrozenBeforeTheSplitPricesOneHourWritesAtTheCacheWriteRat
 		"with no 1h line, a 1h write costs exactly what a 5m write does")
 }
 
+// TestRate_CachedInputWithoutALineCostsThePromptRate: a price with only a prompt
+// and a completion line charges every cache class as uncached input, the ceiling
+// still covers it, and a line set to zero stays free.
+func TestRate_CachedInputWithoutALineCostsThePromptRate(t *testing.T) {
+	catalog := billingceiling.Catalog{
+		Lines: []domainmodel.PriceLine{
+			line(domainmodel.Per1KPromptTokens, 3000),
+			line(domainmodel.Per1KCompletionTokens, 15000),
+		},
+		MaxCompletionTokens: 8192,
+		ContextLength:       200000,
+	}
+	q := billingceiling.Compute(billingceiling.Input{
+		Dialect: billingceiling.DialectPassthrough,
+		Catalog: catalog,
+		Units:   billingceiling.Units{InputTokens: 200_010, MaxOutputTokens: tokens(0), Requests: 1},
+		Config:  noSafety(),
+	})
+	require.True(t, q.Boundable(), q.Problem)
+
+	obs := billingceiling.Observed{
+		PromptTokens: 10, CacheReadTokens: 100_000, CacheWriteTokens: 100_000, CacheWrite1hTokens: 40_000,
+	}
+	got, err := billingceiling.RateFromSnapshot(q.Snapshot, obs)
+	require.NoError(t, err)
+	// 200010 tokens at $3 per million.
+	require.Equal(t, "0.600030000000", got.StringFixed(12))
+	require.False(t, got.GreaterThan(q.Amount), "settlement %s is above the ceiling %s", got, q.Amount)
+
+	free, err := billingceiling.RateLines(append(catalog.Lines,
+		line(domainmodel.Per1KCacheReadTokens, 0), line(domainmodel.Per1KCacheCreationTokens, 0)), obs)
+	require.NoError(t, err)
+	require.Equal(t, "0.000030000000", free.StringFixed(12), "a cache line set to zero is a decision")
+}
+
 // TestRate_OneHourWritesSettleAtTheOneHourLine: with a 1h line, the 1h part
 // settles at its own rate and the rest of the writes at the 5m rate.
 func TestRate_OneHourWritesSettleAtTheOneHourLine(t *testing.T) {

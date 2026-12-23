@@ -76,6 +76,27 @@ func RateUsage(dialect billingceiling.Dialect, pricing *domainmodel.Pricing, usa
 	return quote.Amount, true
 }
 
+// withCacheRates adds the cache lines a price leaves out at its prompt rate,
+// which is what a billed charge falls back to (billingceiling.RateLines). It is
+// for a price somebody is charged or reported at. The cost to serve does not use
+// it: what a provider bills for cached input it did not price is unknown.
+func withCacheRates(pricing domainmodel.Pricing) *domainmodel.Pricing {
+	for _, prompt := range pricing.Lines {
+		if prompt.Unit != domainmodel.Per1KPromptTokens {
+			continue
+		}
+		lines := append([]domainmodel.PriceLine(nil), pricing.Lines...)
+		for _, unit := range []domainmodel.PriceUnit{domainmodel.Per1KCacheReadTokens, domainmodel.Per1KCacheCreationTokens} {
+			if !hasLine(&pricing, unit) {
+				lines = append(lines, domainmodel.PriceLine{Unit: unit, Amount: prompt.Amount, Currency: prompt.Currency})
+			}
+		}
+		pricing.Lines = lines
+		break
+	}
+	return &pricing
+}
+
 func hasLine(pricing *domainmodel.Pricing, unit domainmodel.PriceUnit) bool {
 	for _, line := range pricing.Lines {
 		if line.Unit == unit {

@@ -2028,11 +2028,11 @@ func applyBYOK(e *usagetracking.UsageEvent, m *BYOKMetering, dialect billingceil
 	if usage == nil {
 		return
 	}
-	if cost, ok := RateUsage(dialect, &m.InternalPricing, usage); ok {
+	if cost, ok := RateUsage(dialect, withCacheRates(m.InternalPricing), usage); ok {
 		e.CostUSD = cost
 	}
 	if m.ListPricing != nil {
-		if list, ok := RateUsage(dialect, m.ListPricing, usage); ok {
+		if list, ok := RateUsage(dialect, withCacheRates(*m.ListPricing), usage); ok {
 			e.ListCostUSD = &list
 		}
 	}

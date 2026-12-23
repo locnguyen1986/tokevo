@@ -86,7 +86,7 @@ routable.
 
 Pricing is stored as `MicroUSD int64` against a unit. Units:
 `per_1k_prompt_tokens`, `per_1k_completion_tokens`,
-`per_1k_cache_creation_tokens`, `per_1k_cache_creation_1h_tokens` (one-hour cache writes; a catalog without it prices them at the 5m rate), `per_1k_cache_read_tokens`, `per_request`,
+`per_1k_cache_creation_tokens`, `per_1k_cache_creation_1h_tokens` (one-hour cache writes; a catalog without it prices them at the 5m rate), `per_1k_cache_read_tokens` (cached input without a cache line costs the prompt rate; a line set to zero is free), `per_request`,
 `per_image`, `per_web_search`, `per_internal_reasoning`, and the voice units
 `per_1k_audio_input_tokens`, `per_1k_audio_cache_read_tokens`,
 `per_1k_audio_output_tokens`, `per_1k_image_input_tokens`,

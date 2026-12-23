@@ -836,8 +836,8 @@ tools), `tokenusage` prices nothing.
 
 ```
 cost = PromptPrice·prompt + CompletionPrice·completion
-     + CacheCreationPrice·cacheCreation   (only when the rate is non-zero)
-     + CacheReadPrice·cacheRead           (only when the rate is non-zero)
+     + CacheCreationPrice·cacheCreation
+     + CacheReadPrice·cacheRead
 ```
 
 All arithmetic uses `shopspring/decimal`. A model the catalog does not price
@@ -847,11 +847,13 @@ that rate: boot readiness (`pricing.CheckReadiness`) deactivates unpriced rows
 under AUTHORITY, and admission refuses a credit-authorized request for an
 unpriced model with 422 `not_safely_billable`.
 
-A token class without a price line costs nothing, in this estimate and in a
-billed charge alike (`billingceiling.RateLines`): with only a prompt and a
-completion line, cache reads and ordinary cache writes are free, and with only a
-cache line the uncached prompt is free. One-hour cache writes fall back to the
-ordinary cache-write rate. Give a model every line it should charge for.
+Cached input without a price line of its own costs the prompt rate, in this
+estimate and in a billed charge alike (`billingceiling.RateLines`): cache reads
+and cache writes fall back to the prompt line, and one-hour cache writes to the
+ordinary cache-write line first. A cache line set to zero is kept, so setting it
+to zero is how to give cached input away. Every other token class without a line
+costs nothing: with only a cache line the uncached prompt is free. Give a model
+every line it should charge for.
 
 `RecordUsage` computes cost only when `EstimatedCostUSD.IsZero()`, the event did
 not carry an explicit cost **and**

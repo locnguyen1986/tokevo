@@ -209,8 +209,8 @@ func scaleByPrice(listUSD string, list, price domainmodel.Pricing) string {
 	}
 	var listSum, priceSum int64
 	for _, u := range priceUnits {
-		a, _ := lineAmount(list, u)
-		b, _ := lineAmount(price, u)
+		a, _ := chargedAmount(list, u)
+		b, _ := chargedAmount(price, u)
 		listSum += int64(a)
 		priceSum += int64(b)
 	}

@@ -9,9 +9,8 @@ import (
 )
 
 // Rate is the per-token price pair for one model, including Anthropic-style
-// prompt-cache rates. Zero CacheCreationPrice / CacheReadPrice mean "this
-// provider doesn't charge separately for cache tokens" — cache tokens are
-// then ignored, matching legacy non-cache-aware behaviour.
+// prompt-cache rates. A price without a cache line carries the prompt rate in
+// CacheCreationPrice / CacheReadPrice; zero means the price sets that line to zero.
 type Rate struct {
 	PromptPrice        decimal.Decimal
 	CompletionPrice    decimal.Decimal
@@ -31,6 +30,8 @@ type Source interface {
 // FallbackRate is the conservative $3/$6 per 1M tokens used when a model is
 // not in the catalog. Surfacing it lets callers log/alert when it kicks in.
 var FallbackRate = Rate{
-	PromptPrice:     decimal.NewFromFloat(0.000003),
-	CompletionPrice: decimal.NewFromFloat(0.000006),
+	PromptPrice:        decimal.NewFromFloat(0.000003),
+	CompletionPrice:    decimal.NewFromFloat(0.000006),
+	CacheCreationPrice: decimal.NewFromFloat(0.000003),
+	CacheReadPrice:     decimal.NewFromFloat(0.000003),
 }
