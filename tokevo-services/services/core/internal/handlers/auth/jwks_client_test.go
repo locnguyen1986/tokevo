@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -172,4 +173,33 @@ func TestJWKSClient_StaleKeyIsServedWhileAnotherRequestRefreshes(t *testing.T) {
 	}
 	close(release)
 	<-done
+}
+
+// A service can start before the gateway. Its first fetch fails, and the first
+// request, moments later, must still be accepted.
+func TestJWKSClient_AcceptsTheFirstRequestAfterAFailedStart(t *testing.T) {
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var up atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if !up.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"keys":[{"kid":"k1","kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":%q}]}`, base64.RawURLEncoding.EncodeToString(pub))
+	}))
+	defer srv.Close()
+	client, err := NewJWKSClient(srv.URL, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Refresh(context.Background()); err == nil {
+		t.Fatal("the gateway is down, so the first fetch must fail")
+	}
+	up.Store(true)
+	if _, err := client.PublicKey("k1"); err != nil {
+		t.Fatalf("first request after the gateway came up: %v", err)
+	}
 }

@@ -102,13 +102,14 @@ func (c *JWKSClient) PublicKey(kid string) (ed25519.PublicKey, error) {
 			return key, nil
 		}
 	} else {
+		arrived := time.Now()
 		c.refreshMu.Lock()
 		// Another request may have fetched while this one waited.
-		if key, known, _, sinceAttempt = c.lookup(kid); known {
+		if key, known, _, _ = c.lookup(kid); known {
 			c.refreshMu.Unlock()
 			return key, nil
 		}
-		if sinceAttempt < unknownKeyInterval {
+		if c.tooSoon(arrived) {
 			c.refreshMu.Unlock()
 			return nil, pkgdelegation.ErrUnknownKey
 		}
@@ -123,6 +124,19 @@ func (c *JWKSClient) PublicKey(kid string) (ed25519.PublicKey, error) {
 		return key, nil
 	}
 	return nil, pkgdelegation.ErrUnknownKey
+}
+
+// tooSoon reports that a kid that is still unknown must not cause a fetch yet.
+// Before the first successful fetch the interval does not apply: a service that
+// starts ahead of the gateway would refuse the first requests for no reason.
+// Requests that waited for a fetch then share its result.
+func (c *JWKSClient) tooSoon(arrived time.Time) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.lastSync.IsZero() {
+		return c.lastAttempt.After(arrived)
+	}
+	return time.Since(c.lastAttempt) < unknownKeyInterval
 }
 
 func (c *JWKSClient) lookup(kid string) (key ed25519.PublicKey, known bool, sinceSync, sinceAttempt time.Duration) {
