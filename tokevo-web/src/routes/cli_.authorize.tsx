@@ -360,7 +360,7 @@ function CliAuthorizePage() {
     case "approved":
       return (
         <Shell>
-          <div className="mb-4 text-3xl text-green-500">✓</div>
+          <div className="mb-4 text-3xl text-success">✓</div>
           <h1 className="mb-2 text-[28px] font-medium text-[#030302] leading-tight">
             CLI authorized
           </h1>
@@ -389,7 +389,7 @@ function CliAuthorizePage() {
     case "error":
       return (
         <Shell>
-          <div className="mb-4 text-4xl text-red-500">✕</div>
+          <div className="mb-4 text-4xl text-destructive">✕</div>
           <h1 className="mb-3 text-[28px] font-medium text-[#030302] leading-tight">
             CLI authorization failed
           </h1>

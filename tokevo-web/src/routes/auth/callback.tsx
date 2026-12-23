@@ -136,12 +136,12 @@ function OAuthCallbackPage() {
   if (error) {
     return (
       <div className="flex h-screen items-center justify-center">
-        <div className="max-w-md rounded-lg border border-red-200 bg-red-50 p-6 text-center">
-          <h1 className="mb-2 text-xl font-semibold text-red-900">
+        <div className="max-w-md rounded-lg border border-destructive/30 bg-destructive/10 p-6 text-center">
+          <h1 className="mb-2 text-xl font-semibold text-foreground">
             Authentication Failed
           </h1>
-          <p className="mb-4 text-sm text-red-700">{error}</p>
-          <p className="text-xs text-red-600">Redirecting to home page...</p>
+          <p className="mb-4 text-sm text-destructive">{error}</p>
+          <p className="text-xs text-muted-foreground">Redirecting to home page...</p>
         </div>
       </div>
     );
