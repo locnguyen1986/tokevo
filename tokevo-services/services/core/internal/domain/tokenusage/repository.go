@@ -36,24 +36,18 @@ type Repository interface {
 	// CreateForSettlement stores the row the AT-17 settle transaction owns, ADOPTING
 	// an existing row for the same execution_id instead of failing on it.
 	//
-	// It exists for one upgrade path, and without it that path is a permanent hold.
-	// PR C1 shipped admission WITHOUT settlement: its producers wrote the usage row
-	// from a fire-and-forget goroutine and left the attempt at PROVIDER_ACCEPTED for
-	// C2 to resolve. So on the day C2 deploys, every one of those attempts already has
-	// a usage row carrying its execution id — and a plain INSERT hits the unique index,
-	// rolls the whole settlement back, and does so again on every finalizer pass
-	// forever. The customer's credit is never released.
+	// A usage row can exist before its attempt settles. A plain INSERT would then hit
+	// the unique index, roll the whole settlement back, and do so again on every
+	// finalizer pass, so the customer's credit would never be released.
 	//
 	// ON CONFLICT IT UPDATES THE COST AND NOTHING ELSE. AT-30 makes `usage.cost` the
-	// customer charge, and the legacy row holds an analytics ESTIMATE — so the money
+	// customer charge, and the existing row holds an analytics ESTIMATE — so the money
 	// column must be corrected. Every other column is the request handler's own
 	// observation, which is strictly better than anything a settlement could
 	// reconstruct after the fact, so it is left alone.
 	//
-	// The rollups are NOT corrected, and cannot be: they are maintained by INSERT
-	// triggers, so adopting a row leaves the legacy estimate in the 5-minute and daily
-	// buckets. That is a known, bounded analytics discrepancy on pre-C2 rows only; the
-	// alternative — refusing to settle — is a customer's credit held indefinitely.
+	// The rollups follow: trg_correct_token_usage_rollups applies the difference to the
+	// 5-minute and daily buckets.
 	CreateForSettlement(ctx context.Context, usage *TokenUsage) error
 
 	// CreateBatchWithRollups stores many usage records in one statement and

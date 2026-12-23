@@ -151,7 +151,12 @@ func (s *Service) ReportWithActivity(ctx context.Context, q tokenusage.Analytics
 	} else if !includeActivity {
 		report.Warnings = append(report.Warnings, "Client activity is withheld: separate insights consent, scope authority and organization enablement are required.")
 	} else {
-		report.Warnings = append(report.Warnings, "Client activity is unavailable with a provider filter because telemetry cannot verify the routed provider.")
+		if q.Scope.Provider != "" {
+			report.Warnings = append(report.Warnings, "Client activity is unavailable with a provider filter because telemetry cannot verify the routed provider.")
+		}
+		if q.Scope.Tag != "" {
+			report.Warnings = append(report.Warnings, "Client activity is unavailable with a tag filter because telemetry does not carry request tags.")
+		}
 	}
 	return report, nil
 }

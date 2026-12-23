@@ -1660,7 +1660,7 @@ func safeToEvaluate(lit string) bool {
 //
 // The body is exactly the bytes that will be sent upstream, so its size is the one
 // thing this layer knows without parsing, and the same characters-over-four
-// heuristic the metered paths use (usagelimits.EstimateJSONTokens) turns it into a
+// heuristic the metered paths use (usagelimits.EstimateJSONStringTokens) turns it into a
 // figure comparable with theirs. It is an ESTIMATE and inherits the same caveat as
 // theirs. This figure remains useful for usage-limit estimates. Billing also
 // receives the raw byte count and applies its own envelope allowance and safety

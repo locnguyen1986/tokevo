@@ -265,16 +265,11 @@ func ImageOutputTokens(quality string) int64 {
 	}
 }
 
-// ImagesTokenReservation is the TPM budget for an Images API body: the bytes
-// of its text fields plus n × ImageOutputTokens(quality). boundary is the
-// Content-Type header's multipart boundary for OpenAI's edits form and ""
-// for the JSON generations body.
-func ImagesTokenReservation(raw []byte, boundary string) int64 {
-	return PlanImagesReservation(raw, boundary).For(raw)
-}
-
-// PlanImagesReservation is ImagesTokenReservation's plan, reusable for the
-// rewritten body the forward sends (ReservationPlan).
+// PlanImagesReservation is the TPM budget of an Images API body: the bytes of
+// its text fields plus n × ImageOutputTokens(quality). boundary is the
+// Content-Type header's multipart boundary for OpenAI's edits form and "" for
+// the JSON generations body. The plan is reusable for the rewritten body the
+// forward sends (ReservationPlan).
 func PlanImagesReservation(raw []byte, boundary string) ReservationPlan {
 	var req ImageRequest
 	var ok bool

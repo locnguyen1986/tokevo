@@ -2,12 +2,9 @@ package usagelimits
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/shopspring/decimal"
 )
 
 type Service struct {
@@ -41,11 +38,11 @@ func (s *Service) CreatePolicy(ctx context.Context, policy *Policy) (*PolicyWrit
 	return &PolicyWriteResult{Policy: created, Warnings: s.childrenWarnings(ctx, *created)}, nil
 }
 
-func (s *Service) UpdatePolicy(ctx context.Context, id int64, patch PolicyUpdate) (*PolicyWriteResult, error) {
+func (s *Service) UpdatePolicy(ctx context.Context, id int64, patch PolicyPatch) (*PolicyWriteResult, error) {
 	if s == nil || s.repo == nil {
 		return nil, nil
 	}
-	updated, err := s.repo.UpdatePolicy(ctx, id, patch.toRepositoryPatch())
+	updated, err := s.repo.UpdatePolicy(ctx, id, patch)
 	if err != nil {
 		return nil, err
 	}
@@ -216,38 +213,6 @@ func (s *Service) CurrentStatus(ctx context.Context, req CheckRequest) (*CheckRe
 	return s.repo.CurrentStatus(ctx, req)
 }
 
-type PolicyUpdate struct {
-	ScopeKind        *ScopeKind
-	ScopeID          **uint
-	Allocation       *Allocation
-	WindowKind       *WindowKind
-	WindowSeconds    *int
-	RollingDays      **int
-	StartsAt         **time.Time
-	EndsAt           **time.Time
-	TimeZone         *string
-	ModelIDs         *[]string
-	ModelPatterns    *[]string
-	Name             **string
-	LimitUSD         **decimal.Decimal
-	LimitRequests    **int64
-	LimitTotalTokens **int64
-	Provider         **string
-	Model            **string
-	Source           **string
-	ExcludeOrgKey    *bool
-	Enabled          *bool
-	EnforcementMode  *EnforcementMode
-	AlertThresholds  *[]int64
-	Description      **string
-	TagMatch         *[]string
-	TagKey           **string
-}
-
-func (p PolicyUpdate) toRepositoryPatch() PolicyPatch {
-	return PolicyPatch(p)
-}
-
 func normalizePolicy(policy *Policy) {
 	if policy == nil {
 		return
@@ -286,21 +251,10 @@ func normalizeMatch(match Match) Match {
 	return match
 }
 
-func EstimateJSONTokens(v any) int64 {
-	if s, ok := v.(string); ok {
-		return EstimateJSONStringTokens(s)
-	}
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return 0
-	}
-	return EstimateTextTokens(string(raw))
-}
-
-// EstimateJSONStringTokens is EstimateJSONTokens(string(s)) without building
-// the encoded string: it counts the characters json.Marshal would produce for
-// s (the quotes, its escapes and its U+FFFD replacements) and rounds them
-// exactly as EstimateTextTokens does. A request body is estimated in one pass
+// EstimateJSONStringTokens estimates the tokens of s sent as a JSON string, at
+// four characters per token, rounded up. It counts the characters json.Marshal
+// would produce for s (the quotes, its escapes and its U+FFFD replacements)
+// without building the encoded string. A request body is estimated in one pass
 // with no copy of it.
 func EstimateJSONStringTokens[T string | []byte](s T) int64 {
 	// The encoded form starts and ends with a quote, so it is never empty and
@@ -352,20 +306,4 @@ func jsonStringChars[T string | []byte](s T) int {
 		i += size
 	}
 	return n
-}
-
-func EstimateTextTokens(text string) int64 {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return 0
-	}
-	chars := len([]rune(text))
-	tokens := int64(chars / 4)
-	if chars%4 != 0 {
-		tokens++
-	}
-	if tokens < 1 {
-		tokens = 1
-	}
-	return tokens
 }

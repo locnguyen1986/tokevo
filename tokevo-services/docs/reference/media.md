@@ -334,7 +334,7 @@ shapes; the image parts of an edit count no text.
   own (`usage.input_tokens` / `output_tokens`) or zero. The row's `source` is
   `image`, its `provider` the serving provider, its `model` the catalog id.
 - **Traffic limits.** An image body has no `max_tokens`, so under a TPM policy
-  it would be refused as unbounded. `trafficlimit.ImagesTokenReservation`
+  it would be refused as unbounded. `trafficlimit.PlanImagesReservation`
   bounds it instead: the text bytes plus `n × ImageOutputTokens(quality)`
   (OpenAI's largest published per-image output counts: low 408, medium 1584,
   high/auto 6240). Traffic-guard admits the multipart edits form on this

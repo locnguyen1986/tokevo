@@ -171,8 +171,8 @@ func bindPolicyPatch(c *gin.Context) (usageLimitPolicyPatchRequest, bool) {
 	return req, true
 }
 
-func (r usageLimitPolicyPatchRequest) toUpdate() usagelimits.PolicyUpdate {
-	update := usagelimits.PolicyUpdate{
+func (r usageLimitPolicyPatchRequest) toUpdate() usagelimits.PolicyPatch {
+	update := usagelimits.PolicyPatch{
 		ScopeKind:       r.ScopeKind,
 		Allocation:      r.Allocation,
 		WindowKind:      r.WindowKind,
@@ -361,7 +361,7 @@ func (h *UsageHandler) UpdateUsageLimitPolicy(c *gin.Context) {
 		return
 	}
 	merged := *existing
-	usagelimits.ApplyPatch(&merged, usagelimits.PolicyPatch(update))
+	usagelimits.ApplyPatch(&merged, update)
 	if !h.platformAgentTargetOK(c, merged) {
 		return
 	}

@@ -282,13 +282,19 @@ type Repository interface {
 	ListCredentials(ctx context.Context, orgID uint) ([]Credential, error)
 	GetCredential(ctx context.Context, orgID uint, publicID string) (*Credential, error)
 	CreateCredential(ctx context.Context, c *Credential, models []Model) error
-	UpdateCredential(ctx context.Context, c *Credential) error
+	// UpdateSettings writes the fields of in that are set, and never the
+	// secret: a rotation running at the same time must not be undone.
+	UpdateSettings(ctx context.Context, id int64, in UpdateInput, actor *uint) error
+	// RotateSecret writes the secret columns of c, clears the last error and
+	// re-enables an invalid key. It leaves the settings UpdateSettings owns.
+	RotateSecret(ctx context.Context, c *Credential) error
 	SoftDeleteCredential(ctx context.Context, orgID uint, id int64) error
 	// ListForRekey is up to limit stored keys sealed under a key id other than
 	// current but one this server can still open.
 	ListForRekey(ctx context.Context, current string, decryptable []string, limit int) ([]Credential, error)
-	// UpdateCiphertext re-seals a key's secret.
-	UpdateCiphertext(ctx context.Context, id int64, ciphertext, keyID string) error
+	// UpdateCiphertext re-seals a key's secret, unless it is no longer the one
+	// sealed as from: it was rotated meanwhile.
+	UpdateCiphertext(ctx context.Context, id int64, from, ciphertext, keyID string) error
 	// ActiveCredentialsAfter is up to limit active keys, across organizations,
 	// with an id above afterID, by id.
 	ActiveCredentialsAfter(ctx context.Context, afterID int64, limit int) ([]Credential, error)

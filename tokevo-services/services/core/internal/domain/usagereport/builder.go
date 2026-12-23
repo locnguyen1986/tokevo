@@ -91,7 +91,8 @@ func (b *Builder) Build(ctx context.Context, orgID uint, m Month, now time.Time,
 }
 
 func (b *Builder) summary(snap *Snapshot, org OrgInfo, m, prevM Month, cur, prev Totals) {
-	days := decimal.NewFromInt(int64(m.Days()))
+	// A month-to-date report covers the days so far, not the whole month.
+	days := decimal.NewFromFloat(m.elapsedDays(snap.GeneratedAt))
 	prevDays := decimal.NewFromInt(int64(prevM.Days()))
 	s := Summary{
 		CostUSD:           cur.CostUSD,

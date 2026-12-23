@@ -86,14 +86,6 @@ func TestPricingVersionIsStableAndDistinct(t *testing.T) {
 	}
 }
 
-func TestCostOfMatchesCatalogArithmetic(t *testing.T) {
-	// $2/M input, $10/M output: 1000 in + 500 out = 0.002 + 0.005.
-	p := pricing(2000, 10000)
-	if got := CostOf(&p, 1000, 500, 0, 0).String(); got != "0.007" {
-		t.Fatalf("cost: %s", got)
-	}
-}
-
 func TestTemplatesLoadAndMapOntoCatalogIDs(t *testing.T) {
 	a, ok := TemplateFor(KindAnthropic)
 	if !ok || !a.Speaks(DialectMessages) || a.Speaks(DialectChat) {
@@ -1040,5 +1032,67 @@ func TestAReReadAskedForWhileOneRunsIsNotDropped(t *testing.T) {
 	req := RouteRequest{OrgID: org, Model: "anthropic/claude-sonnet-5", Dialect: DialectMessages, PlatformRoutable: true}
 	if _, err := svc.Route(ctx, req); err == nil || errors.Is(err, ErrNoServableKey) {
 		t.Fatalf("after the lifting write's re-read, a failed lookup is served on Tokevo, got %v", err)
+	}
+}
+
+// An edit and a rotation each write only what they change, so whichever commits
+// last leaves the other in place.
+func TestAnEditAndARotationDoNotUndoEachOther(t *testing.T) {
+	svc, repo := newTestService(t)
+	ctx := context.Background()
+	d, err := svc.Create(ctx, org, nil, CreateInput{Kind: KindAnthropic, Alias: "before", APIKey: "good-key-race-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, pid := d.Credential.ID, d.Credential.PublicID
+	rename := func(alias string) error {
+		_, err := svc.Update(ctx, org, nil, pid, UpdateInput{Alias: &alias})
+		return err
+	}
+	rotate := func(key string) error {
+		_, err := svc.Rotate(ctx, org, nil, pid, key)
+		return err
+	}
+	secret := func() string {
+		c := repo.creds[id]
+		plain, err := svc.decrypt(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return plain
+	}
+
+	repo.beforeWrite = func() {
+		if err := rotate("good-key-race-2"); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := rename("after"); err != nil {
+		t.Fatal(err)
+	}
+	if got := secret(); got != "good-key-race-2" || repo.creds[id].Alias != "after" {
+		t.Fatalf("a rename restored the old secret: %q, alias %q", got, repo.creds[id].Alias)
+	}
+
+	repo.beforeWrite = func() {
+		if err := rename("renamed during rotation"); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := rotate("good-key-race-3"); err != nil {
+		t.Fatal(err)
+	}
+	if got := secret(); got != "good-key-race-3" || repo.creds[id].Alias != "renamed during rotation" {
+		t.Fatalf("a rotation undid the rename: %q, alias %q", got, repo.creds[id].Alias)
+	}
+}
+
+func TestBulkDiscountRefusesAnImpossibleDiscount(t *testing.T) {
+	svc, _ := newTestService(t)
+	for _, bps := range []int{-1, 10001, 20000} {
+		n, err := svc.BulkDiscount(context.Background(), org, nil, "", bps)
+		if !errors.As(err, new(*InputError)) || n != 0 {
+			t.Fatalf("discount %d: %d, %v; want an input error", bps, n, err)
+		}
 	}
 }

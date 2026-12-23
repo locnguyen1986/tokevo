@@ -108,7 +108,7 @@ func Middleware(service *trafficlimit.Service) gin.HandlerFunc {
 			tokens = planReservation(c, c.FullPath(), nil).For(nil)
 		} else if counts {
 			// An Images API edit is OpenAI's multipart form, bounded from its
-			// own fields (trafficlimit.ImagesTokenReservation); every other
+			// own fields (trafficlimit.PlanImagesReservation); every other
 			// generation is JSON or unbounded.
 			contentType := c.ContentType()
 			readable := contentType == "application/json" ||

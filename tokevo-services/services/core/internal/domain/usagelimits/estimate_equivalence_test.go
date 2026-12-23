@@ -46,9 +46,6 @@ func checkEstimate(t testing.TB, s string) {
 	if got := jsonStringChars([]byte(s)); got != utf8.RuneCount(raw) {
 		t.Fatalf("chars([]byte %q) = %d, json.Marshal has %d runes", s, got, utf8.RuneCount(raw))
 	}
-	if got := EstimateJSONTokens(s); got != want {
-		t.Fatalf("EstimateJSONTokens(%q) = %d, want %d", s, got, want)
-	}
 	if got := EstimateJSONStringTokens(s); got != want {
 		t.Fatalf("EstimateJSONStringTokens(%q) = %d, want %d", s, got, want)
 	}
@@ -94,16 +91,6 @@ func TestEstimateJSONStringTokensMatchesMarshal(t *testing.T) {
 		n++
 	}
 	t.Logf("%d estimate comparisons", n)
-}
-
-// Non-string values keep the marshal path; the dispatch must not change them.
-func TestEstimateJSONTokensNonStringUnchanged(t *testing.T) {
-	type named string
-	for _, v := range []any{nil, 1, 3.5, true, []string{"a<b", "\xff"}, map[string]any{"k": "\u2028"}, named("<x>"), []byte("raw\xff"), json.RawMessage(`{"a":1}`), func() {}} {
-		if got, want := EstimateJSONTokens(v), legacyEstimateJSONTokens(v); got != want {
-			t.Fatalf("EstimateJSONTokens(%#v) = %d, want %d", v, got, want)
-		}
-	}
 }
 
 func FuzzEstimateJSONStringTokensMatchesMarshal(f *testing.F) {

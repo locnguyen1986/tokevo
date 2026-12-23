@@ -471,14 +471,6 @@ func (s *Service) PinnedForKind(ctx context.Context, orgID uint, kind string) bo
 	return false
 }
 
-// IsRejection is the set of org-key answers the request path abandons rather
-// than relays: the key or the account cannot serve, and nothing has been
-// written to the client yet.
-func IsRejection(status int) bool {
-	return status == http.StatusUnauthorized || status == http.StatusForbidden ||
-		status == http.StatusTooManyRequests || status >= http.StatusInternalServerError
-}
-
 // Observe records what the upstream said about a route's key.
 func (s *Service) Observe(ctx context.Context, r *Route, status int, errorBody string) {
 	if r == nil || status == 0 {

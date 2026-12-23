@@ -93,8 +93,8 @@ func TestDefaultLookup_PricesNothingBeforeBootstrap(t *testing.T) {
 		if _, ok := DefaultPriceLookup().Lookup(model); ok {
 			t.Errorf("default lookup priced %q; only the DB catalog may price a model", model)
 		}
-		if got, want := CalculateCost(model, 1_000_000, 1_000_000, 0, 0), decimal.NewFromInt(9); !got.Equal(want) {
-			t.Errorf("CalculateCost(%s) = %s; want the fallback %s", model, got, want)
+		if got, want := NewCostCalculator().Calculate(model, 1_000_000, 1_000_000, 0, 0), decimal.NewFromInt(9); !got.Equal(want) {
+			t.Errorf("Calculate(%s) = %s; want the fallback %s", model, got, want)
 		}
 	}
 	if _, ok := NewCostCalculatorWith(nil).lookup.Lookup("gpt-4o"); ok {
@@ -106,7 +106,7 @@ func TestCalculateCost_DelegatesToCalculator(t *testing.T) {
 	t.Cleanup(func() { SetDefaultPriceLookup(nil) })
 	SetDefaultPriceLookup(fixturePrices())
 	want := NewCostCalculatorWith(fixturePrices()).Calculate("flat-model", 100, 200, 0, 0)
-	got := CalculateCost("flat-model", 100, 200, 0, 0)
+	got := NewCostCalculator().Calculate("flat-model", 100, 200, 0, 0)
 	if !got.Equal(want) {
 		t.Errorf("CalculateCost = %s; want %s (must delegate to CostCalculator)", got, want)
 	}
@@ -202,7 +202,7 @@ func TestSetDefaultPriceLookup_RoundTrip(t *testing.T) {
 	}}
 	SetDefaultPriceLookup(stub)
 
-	got := CalculateCost("test-model", 1_000_000, 1_000_000, 0, 0)
+	got := NewCostCalculator().Calculate("test-model", 1_000_000, 1_000_000, 0, 0)
 	want := decimal.NewFromInt(300)
 	if !got.Equal(want) {
 		t.Errorf("stub-priced cost = %s; want %s", got, want)

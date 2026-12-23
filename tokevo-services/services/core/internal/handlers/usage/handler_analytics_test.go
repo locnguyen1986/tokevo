@@ -64,9 +64,6 @@ func (f *fakeTeamStore) GetTeamByID(_ context.Context, id uint) (*team.Team, err
 	cp := *t
 	return &cp, nil
 }
-func (f *fakeTeamStore) GetTeamByPublicID(context.Context, string) (*team.Team, error) {
-	return nil, nil
-}
 func (f *fakeTeamStore) CreateTeam(context.Context, *team.Team) error      { return nil }
 func (f *fakeTeamStore) UpdateTeam(context.Context, *team.Team) error      { return nil }
 func (f *fakeTeamStore) SetTeamArchived(context.Context, uint, bool) error { return nil }
@@ -96,9 +93,6 @@ func (f *fakeTeamStore) ListTeamsForUser(_ context.Context, orgID, userID uint) 
 }
 func (f *fakeTeamStore) UpsertTeamMember(context.Context, *team.Member) error { return nil }
 func (f *fakeTeamStore) RemoveTeamMember(context.Context, uint, uint) error   { return nil }
-func (f *fakeTeamStore) CountTeamMembersWithRole(context.Context, uint, team.Role) (int64, error) {
-	return 0, nil
-}
 func (f *fakeTeamStore) CountMembersByTeam(context.Context, []uint) (map[uint]int, error) {
 	return map[uint]int{}, nil
 }

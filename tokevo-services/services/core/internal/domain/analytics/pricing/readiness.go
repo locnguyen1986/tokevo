@@ -80,7 +80,7 @@ func (r ReadinessReport) CatalogMissing() bool {
 //
 // "SERVABLE" MIRRORS THE ROUTING PREDICATE: an ACTIVE provider-model under an
 // ACTIVE provider, for every principal. API-key requests used to resolve inactive
-// rows too (SelectProviderModelForModelPublicIDIncludingInactive, plan §5.6), and
+// rows too (SelectProviderModelForModelPublicIDIncludingInactive), and
 // this check then had to count inactive rows as servable. The inference handlers
 // now resolve active rows only, so an inactive row cannot be reached and is not
 // counted.

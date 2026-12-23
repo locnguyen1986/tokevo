@@ -81,30 +81,25 @@ func PeriodBounds(policy Policy, now time.Time) (time.Time, time.Time) {
 			return *policy.StartsAt, *policy.EndsAt
 		}
 	case WindowRolling:
-		start := localDayStart(now, policy.Location())
-		return start, start.AddDate(0, 0, 1)
+		return localDay(now, policy.Location(), 0), localDay(now, policy.Location(), 1)
 	default:
 		// values not listed above need no handling here
 	}
 	if IsCalendarKind(kind) {
-		local := now.In(policy.Location())
-		var start time.Time
+		loc := policy.Location()
+		local := now.In(loc)
 		switch kind {
 		case WindowCalendarWeek:
 			// Weeks start on Monday (ISO 8601).
 			offset := (int(local.Weekday()) + 6) % 7
-			start = time.Date(local.Year(), local.Month(), local.Day()-offset, 0, 0, 0, 0, local.Location())
-			return start, start.AddDate(0, 0, 7)
+			return localDay(now, loc, -offset), localDay(now, loc, 7-offset)
 		case WindowCalendarQuarter:
 			month := time.Month((int(local.Month())-1)/3*3 + 1)
-			start = time.Date(local.Year(), month, 1, 0, 0, 0, 0, local.Location())
-			return start, start.AddDate(0, 3, 0)
+			return dayStart(local.Year(), month, 1, loc), dayStart(local.Year(), month+3, 1, loc)
 		case WindowCalendarYear:
-			start = time.Date(local.Year(), time.January, 1, 0, 0, 0, 0, local.Location())
-			return start, start.AddDate(1, 0, 0)
+			return dayStart(local.Year(), time.January, 1, loc), dayStart(local.Year()+1, time.January, 1, loc)
 		default:
-			start = time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, local.Location())
-			return start, start.AddDate(0, 1, 0)
+			return dayStart(local.Year(), local.Month(), 1, loc), dayStart(local.Year(), local.Month()+1, 1, loc)
 		}
 	}
 	return now, now.Add(time.Duration(policy.WindowSeconds) * time.Second)
@@ -118,7 +113,7 @@ func RollingRangeStart(policy Policy, now time.Time) time.Time {
 	if policy.RollingDays != nil && *policy.RollingDays > 0 {
 		days = *policy.RollingDays
 	}
-	return localDayStart(now, policy.Location()).AddDate(0, 0, -(days - 1))
+	return localDay(now, policy.Location(), 1-days)
 }
 
 // ActiveAt reports whether a date-range policy covers now. Every other kind is
@@ -133,12 +128,23 @@ func (p Policy) ActiveAt(now time.Time) bool {
 	return !now.Before(*p.StartsAt) && now.Before(*p.EndsAt)
 }
 
-// localDayStart is midnight of now's day in loc. AddDate on a local midnight
-// stays on local midnights across DST changes, so a 23 h or 25 h day is still
-// exactly one bucket.
-func localDayStart(now time.Time, loc *time.Location) time.Time {
+// localDay is the start of the day offset days from now's day in loc. Each day
+// is resolved on its own, so a 23 h or 25 h day is still exactly one bucket.
+func localDay(now time.Time, loc *time.Location, offset int) time.Time {
 	local := now.In(loc)
-	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+	return dayStart(local.Year(), local.Month(), local.Day()+offset, loc)
+}
+
+// dayStart is the first instant of a calendar day in loc. Where clocks go
+// forward at midnight that day has no 00:00 and time.Date answers an hour of
+// the day before; the day then starts at the change itself.
+func dayStart(year int, month time.Month, day int, loc *time.Location) time.Time {
+	t := time.Date(year, month, day, 0, 0, 0, 0, loc)
+	if noon := time.Date(year, month, day, 12, 0, 0, 0, loc); t.Day() != noon.Day() {
+		_, change := t.ZoneBounds()
+		return change
+	}
+	return t
 }
 
 // samePeriod reports whether two policies of the same kind count usage over
@@ -184,7 +190,7 @@ func SummarizeRolling(policy Policy, buckets []Window, now time.Time) RollingSum
 		Used:        Amount{CostUSD: decimal.Zero},
 		Reserved:    Amount{CostUSD: decimal.Zero},
 		PeriodStart: start,
-		PeriodEnd:   localDayStart(now, policy.Location()).AddDate(0, 0, 1),
+		PeriodEnd:   localDay(now, policy.Location(), 1),
 	}
 	release := decimal.Zero
 	for _, bucket := range buckets {

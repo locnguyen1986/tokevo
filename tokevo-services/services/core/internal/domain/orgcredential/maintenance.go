@@ -43,7 +43,7 @@ func (s *Service) Rekey(ctx context.Context, limit int) (int, error) {
 		if err != nil {
 			return done, err
 		}
-		if err := s.repo.UpdateCiphertext(ctx, c.ID, ct, kid); err != nil {
+		if err := s.repo.UpdateCiphertext(ctx, c.ID, c.Ciphertext, ct, kid); err != nil {
 			return done, err
 		}
 		s.invalidate(c.OrganizationID, c.PublicID)

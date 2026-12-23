@@ -105,6 +105,45 @@ func TestRepositoryRoundTripsPostgres(t *testing.T) {
 		t.Fatalf("an invalid key is returned with its status: %+v", cands)
 	}
 
+	// A rotation writes the secret and re-enables the key; it leaves the
+	// settings. An edit writes only the fields it names, never the secret.
+	alias, disabled, active, hdr := "renamed", orgcredential.StatusDisabled, orgcredential.StatusActive, map[string]string{"X-A": "1"}
+	if err := repo.UpdateSettings(ctx, c.ID, orgcredential.UpdateInput{Alias: &alias, Status: &active, UpstreamHeaders: &hdr}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := repo.GetCredential(ctx, orgID, "opc_test1"); got.Status != orgcredential.StatusInvalid || got.Alias != "renamed" || got.Ciphertext != "ct" {
+		t.Fatalf("an edit must not re-enable a rejected key or touch its secret: %+v", got)
+	}
+	rotated := *c // the row as it was read before the edit above
+	rotated.Ciphertext, rotated.SecretHint = "ct2", "hint2"
+	if err := repo.RotateSecret(ctx, &rotated); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := repo.GetCredential(ctx, orgID, "opc_test1"); got.Status != orgcredential.StatusActive || got.InvalidReason != nil ||
+		got.Ciphertext != "ct2" || got.Alias != "renamed" || got.UpstreamHeaders["X-A"] != "1" {
+		t.Fatalf("after rotation: %+v", got)
+	}
+	if err := repo.UpdateSettings(ctx, c.ID, orgcredential.UpdateInput{Status: &disabled, UpstreamHeaders: &map[string]string{}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := repo.GetCredential(ctx, orgID, "opc_test1"); got.Status != orgcredential.StatusDisabled || got.Ciphertext != "ct2" ||
+		got.Alias != "renamed" || len(got.UpstreamHeaders) != 0 {
+		t.Fatalf("after disabling: %+v", got)
+	}
+	// Re-sealing a secret that was rotated meanwhile changes nothing.
+	if err := repo.UpdateCiphertext(ctx, c.ID, "ct", "stale", "v2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.UpdateCiphertext(ctx, c.ID, "ct2", "resealed", "v2"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := repo.GetCredential(ctx, orgID, "opc_test1"); got.Ciphertext != "resealed" || got.KeyID != "v2" {
+		t.Fatalf("after re-sealing: %+v", got)
+	}
+	if err := repo.UpdateSettings(ctx, c.ID, orgcredential.UpdateInput{Status: &active}, nil); err != nil {
+		t.Fatal(err)
+	}
+
 	// The budget split and the platform-route check run against the real schema.
 	if _, err := repo.BudgetSplit(ctx, orgID); err != nil {
 		t.Fatalf("budget split: %v", err)

@@ -161,3 +161,24 @@ func TestComparableAncestorNeedsTheSamePeriod(t *testing.T) {
 		t.Fatalf("different zones are independent: %+v", got)
 	}
 }
+
+// Every instant falls inside the window it opens, including the days whose
+// midnight a clock change skips (Santiago, Havana) or repeats.
+func TestPeriodBoundsHoldNowAcrossMidnightClockChanges(t *testing.T) {
+	for _, zone := range []string{"America/Santiago", "America/Havana", "Asia/Beirut", "Europe/Berlin"} {
+		for _, kind := range []WindowKind{WindowRolling, WindowCalendarWeek, WindowCalendarMonth} {
+			policy := Policy{WindowKind: kind, RollingDays: days(7), TimeZone: zone}
+			var prevStart, prevEnd time.Time
+			for now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC); now.Year() < 2028; now = now.Add(30 * time.Minute) {
+				start, end := PeriodBounds(policy, now)
+				if start.After(now) || !end.After(now) {
+					t.Fatalf("%s %s at %s: window [%s, %s) does not hold it", zone, kind, now, start, end)
+				}
+				if !prevEnd.IsZero() && !start.Equal(prevStart) && !start.Equal(prevEnd) {
+					t.Fatalf("%s %s at %s: window starts %s, the one before ended %s", zone, kind, now, start, prevEnd)
+				}
+				prevStart, prevEnd = start, end
+			}
+		}
+	}
+}

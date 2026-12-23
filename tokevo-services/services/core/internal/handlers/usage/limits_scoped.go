@@ -170,7 +170,7 @@ func (h *UsageHandler) updateScopedPolicy(c *gin.Context, contains policyContain
 	// one out of reach.
 	update := req.toUpdate()
 	merged := *existing
-	usagelimits.ApplyPatch(&merged, usagelimits.PolicyPatch(update))
+	usagelimits.ApplyPatch(&merged, update)
 	for _, candidate := range []usagelimits.Policy{*existing, merged} {
 		inScope, err := contains(c.Request.Context(), candidate)
 		if err != nil {

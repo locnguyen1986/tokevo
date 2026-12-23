@@ -40,16 +40,16 @@ func estimateFixtureBody(size int) []byte {
 
 var estimateBenchSizes = []int{4 << 10, 50 << 10, 118 << 10, 256 << 10}
 
-// BenchmarkEstimateJSONTokensBody measures the estimate exactly as the
+// BenchmarkEstimateJSONStringTokensBody measures the estimate exactly as the
 // passthrough call site invokes it on a captured request body.
-func BenchmarkEstimateJSONTokensBody(b *testing.B) {
+func BenchmarkEstimateJSONStringTokensBody(b *testing.B) {
 	for _, size := range estimateBenchSizes {
 		raw := estimateFixtureBody(size)
 		b.Run(fmt.Sprintf("%dKiB", size>>10), func(b *testing.B) {
 			b.SetBytes(int64(len(raw)))
 			b.ReportAllocs()
 			for b.Loop() {
-				if EstimateJSONTokens(string(raw)) <= 0 {
+				if EstimateJSONStringTokens(raw) <= 0 {
 					b.Fatal("zero estimate")
 				}
 			}

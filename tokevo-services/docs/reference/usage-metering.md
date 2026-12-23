@@ -128,7 +128,8 @@ persisted cursor is shared across replicas and restarts.
 
 `normalize()` defaults `Source` to `"proxy"`, derives
 `TotalTokens = input + output + cacheRead + cacheCreation`, defaults `CreatedAt`
-to now, and computes cost unless `HasExplicitCost` is set.
+to now, and computes cost unless `HasExplicitCost` is set. An explicit zero, such
+as a free internal price, is stored as zero.
 
 The batch writer (or `Service.Record` on the sync path) then fills in the
 organization and persists via `tokenusage.Service.RecordUsageBatch`. The
@@ -556,7 +557,7 @@ not what was authorized. A response with images is evidence even without a
 `usage` block. The token figures on the row are the provider's own
 (`usage.input_tokens` / `output_tokens`) or zero; the `source` is `image`.
 
-Under a TPM policy an image body is bounded by `trafficlimit.ImagesTokenReservation`
+Under a TPM policy an image body is bounded by `trafficlimit.PlanImagesReservation`
 (text bytes + `n × ImageOutputTokens(quality)`) at both the traffic guard and
 the provider capacity reservation, so it is neither refused as unbounded nor
 counted at zero.
@@ -846,7 +847,14 @@ that rate: boot readiness (`pricing.CheckReadiness`) deactivates unpriced rows
 under AUTHORITY, and admission refuses a credit-authorized request for an
 unpriced model with 422 `not_safely_billable`.
 
-`RecordUsage` computes cost only when `EstimatedCostUSD.IsZero()` **and**
+A token class without a price line costs nothing, in this estimate and in a
+billed charge alike (`billingceiling.RateLines`): with only a prompt and a
+completion line, cache reads and ordinary cache writes are free, and with only a
+cache line the uncached prompt is free. One-hour cache writes fall back to the
+ordinary cache-write rate. Give a model every line it should charge for.
+
+`RecordUsage` computes cost only when `EstimatedCostUSD.IsZero()`, the event did
+not carry an explicit cost **and**
 `shouldSkipAutomaticCostCalculation` is false — that guard returns true for
 `Source == "otlp" && Provider == "codex"`, because Codex reports zero cost
 explicitly and recomputing would invent charges. This guard remains for legacy rows; the current inference intake rejects OTLP before pricing, and client activity never calls this usage service.

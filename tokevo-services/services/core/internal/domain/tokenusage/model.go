@@ -129,6 +129,10 @@ type TokenUsage struct {
 	OrgCredentialID *int64           `gorm:"column:org_credential_id"`
 	ListCostUSD     *decimal.Decimal `gorm:"column:list_cost_usd;type:decimal(24,12)"`
 	CreatedAt       time.Time        `gorm:"column:created_at;autoCreateTime"`
+	// CostIsExplicit says the producer priced the row, so a zero
+	// EstimatedCostUSD is the price (an organization's free internal price)
+	// and not a missing one. Not stored.
+	CostIsExplicit bool `gorm:"-"`
 }
 
 // TableName returns the table name for TokenUsage
@@ -395,11 +399,11 @@ type LeaderboardEntry struct {
 	TotalTokens           int64   `json:"total_tokens"`
 	RequestCount          int64   `json:"request_count"`
 	DailyAvgTokens        float64 `json:"daily_avg_tokens"`
-	// AvgTokensPerRequest = total_tokens / request_count. The honest name for
-	// what was previously called "performance".
+	// AvgTokensPerRequest = total_tokens / request_count. Performance
+	// carries the same figure.
 	AvgTokensPerRequest float64 `json:"avg_tokens_per_request"`
-	// Deprecated: alias for AvgTokensPerRequest. Drop after v2.6 (target: 2026-09-01),
-	// once every FE client has migrated.
+	// Deprecated: alias for AvgTokensPerRequest, kept for API clients that
+	// still read it.
 	Performance      float64          `json:"performance"`
 	EstimatedCostUSD decimal.Decimal  `json:"estimated_cost_usd"`
 	DailyUsage       []UserDailyUsage `json:"daily_usage,omitempty"`
@@ -648,16 +652,6 @@ func (c *CostCalculator) CalculateAny(
 		}
 	}
 	return c.Calculate(primary, promptTokens, completionTokens, cacheCreationTokens, cacheReadTokens)
-}
-
-// CalculateCost calculates estimated cost for token usage including cache tokens.
-// Deprecated: Use CostCalculator.Calculate() for testable, injectable cost calculation.
-func CalculateCost(
-	model string,
-	promptTokens, completionTokens int,
-	cacheCreationTokens, cacheReadTokens int,
-) decimal.Decimal {
-	return NewCostCalculator().Calculate(model, promptTokens, completionTokens, cacheCreationTokens, cacheReadTokens)
 }
 
 // CalculateCostForModels prices with the first candidate model id the default

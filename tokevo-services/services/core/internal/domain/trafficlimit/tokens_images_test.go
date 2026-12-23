@@ -10,7 +10,7 @@ import (
 // refuses it; the images estimator bounds it from the image count and the
 // requested quality instead, at both layers (the inbound route and the
 // upstream suffix).
-func TestImagesTokenReservation_BoundsFromTheImageCount(t *testing.T) {
+func TestPlanImagesReservation_BoundsFromTheImageCount(t *testing.T) {
 	body := []byte(`{"model":"openai/gpt-image-2","prompt":"a lighthouse at blue hour","n":2,"quality":"medium"}`)
 	want := int64(len(body)) + 2*ImageOutputTokens("medium")
 	for _, path := range []string{"/v1/images/generations", ImagesGenerationsPath, "/v1/images/edits", ImagesEditsPath} {
@@ -23,7 +23,7 @@ func TestImagesTokenReservation_BoundsFromTheImageCount(t *testing.T) {
 	}
 	// Absent n and quality: one image at the high figure.
 	one := []byte(`{"model":"m","prompt":"p"}`)
-	if got := ImagesTokenReservation(one, ""); got != int64(len(one))+ImageOutputTokens("") {
+	if got := PlanImagesReservation(one, "").For(one); got != int64(len(one))+ImageOutputTokens("") {
 		t.Fatalf("defaults: got %d", got)
 	}
 	if ImageOutputTokens("low") >= ImageOutputTokens("medium") || ImageOutputTokens("medium") >= ImageOutputTokens("high") || ImageOutputTokens("auto") != ImageOutputTokens("high") {
@@ -37,9 +37,9 @@ func TestImagesTokenReservation_BoundsFromTheImageCount(t *testing.T) {
 	}
 }
 
-func TestImagesTokenReservation_RefusesWhatItCannotBound(t *testing.T) {
+func TestPlanImagesReservation_RefusesWhatItCannotBound(t *testing.T) {
 	for _, raw := range []string{`{"model":"m","n":0}`, `{"model":"m","n":"two"}`, `{"model":"m","n":129}`, `not json`, ``} {
-		if got := ImagesTokenReservation([]byte(raw), ""); got != -1 {
+		if got := PlanImagesReservation([]byte(raw), "").For([]byte(raw)); got != -1 {
 			t.Fatalf("%q: got %d, want unbounded", raw, got)
 		}
 	}
@@ -64,7 +64,7 @@ func TestParseImageRequest_ReadsTheMultipartEditsForm(t *testing.T) {
 	if want := int64(len("openai/gpt-image-2") + len("replace the sky") + len("3") + len("low")); req.TextBytes != want {
 		t.Fatalf("text bytes exclude the image: got %d want %d", req.TextBytes, want)
 	}
-	if got := ImagesTokenReservation(raw, w.Boundary()); got != req.TextBytes+3*ImageOutputTokens("low") {
+	if got := PlanImagesReservation(raw, w.Boundary()).For(raw); got != req.TextBytes+3*ImageOutputTokens("low") {
 		t.Fatalf("multipart reservation: got %d", got)
 	}
 	// The boundary is the header's, never the body's: a preamble carrying a
@@ -76,7 +76,7 @@ func TestParseImageRequest_ReadsTheMultipartEditsForm(t *testing.T) {
 	if _, ok := ParseMultipartImageRequest(withPreamble, "decoy"); ok {
 		t.Fatal("the body's own first line is not a boundary this layer honours")
 	}
-	if ImagesTokenReservation(raw, "") != -1 {
+	if PlanImagesReservation(raw, "").For(raw) != -1 {
 		t.Fatal("a multipart body without its header boundary is unbounded, never guessed from its first line")
 	}
 	if Estimator("/v1/images/edits") != "images" || Estimator("/v1/systemone") != "systemone" || Estimator("/v1/chat/completions") != "tokens" {
