@@ -268,7 +268,7 @@ export async function bootstrapLogin(accessToken: string, options: BootstrapOpti
         };
       }
       if (personal.state === "failed" || personal.state === "unavailable") {
-        return recover(`Personal account setup is ${personal.state}. Please retry account setup.`, personal.state === "unavailable");
+        return recover(`Personal account setup ${personal.state === "unavailable" ? "is unavailable" : "failed"}. Please retry account setup.`, personal.state === "unavailable");
       }
       if (personal.state === "active" && personal.organization_id) {
         const personalOrganizationId = personal.organization_id;

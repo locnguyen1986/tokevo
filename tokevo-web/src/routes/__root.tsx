@@ -349,7 +349,7 @@ function RootLayout() {
     <ThemeProvider forcedTheme={location.pathname === "/" && !isAuthenticated ? "light" : undefined}>
         {/* Impersonation Banner */}
         <ImpersonationBanner />
-        {hasAccess === true && repairError?.token === accessToken && <div role="alert" className="flex flex-wrap items-center gap-3 border-b p-4">
+        {hasAccess === true && repairError?.token === accessToken && <div role="alert" className="sticky top-0 z-20 flex flex-wrap items-center gap-3 border-b bg-background p-4">
           <span>{repairError.message}</span>
           {!needsSetup && <Button variant="outline" onClick={retryAccountSetup} disabled={repairPending === accessToken}>Retry account setup</Button>}
         </div>}
