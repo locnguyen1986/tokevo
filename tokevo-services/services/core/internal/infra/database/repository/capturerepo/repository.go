@@ -126,8 +126,11 @@ func (r *Repository) GetSettings(ctx context.Context, orgID uint) (capture.Setti
 	return rows[0].domain(), nil
 }
 
+// UpsertSettings saves the policy. A shorter retention also applies to the
+// records already stored; a longer one does not extend them.
 func (r *Repository) UpsertSettings(ctx context.Context, s capture.Settings) (capture.Settings, error) {
-	err := r.db.WithContext(ctx).Exec(`
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(`
 INSERT INTO org_capture_settings (organization_id, mode, images, raw_sse, retention_days, member_opt_out_allowed,
     member_self_export, require_tag, redact, default_tags, updated_by, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())
@@ -136,8 +139,14 @@ ON CONFLICT (organization_id) DO UPDATE SET mode = EXCLUDED.mode, images = EXCLU
     member_self_export = EXCLUDED.member_self_export,
     require_tag = EXCLUDED.require_tag, redact = EXCLUDED.redact, default_tags = EXCLUDED.default_tags,
     updated_by = EXCLUDED.updated_by, updated_at = now()`,
-		s.OrganizationID, string(s.Mode), string(s.Images), s.RawSSE, s.RetentionDays, s.MemberOptOutAllowed,
-		s.MemberSelfExport, s.RequireTag, s.Redact, pq.StringArray(s.DefaultTags), s.UpdatedBy).Error
+			s.OrganizationID, string(s.Mode), string(s.Images), s.RawSSE, s.RetentionDays, s.MemberOptOutAllowed,
+			s.MemberSelfExport, s.RequireTag, s.Redact, pq.StringArray(s.DefaultTags), s.UpdatedBy).Error; err != nil {
+			return err
+		}
+		// Blocks go by the current retention, so records must not outlive it.
+		return tx.Exec(`UPDATE capture_records SET expires_at = created_at + (? * interval '1 day')
+ WHERE organization_id = ? AND expires_at > created_at + (? * interval '1 day')`, s.RetentionDays, s.OrganizationID, s.RetentionDays).Error
+	})
 	if err != nil {
 		return capture.Settings{}, err
 	}
@@ -278,7 +287,7 @@ RETURNING o.id, o.execution_id, o.organization_id, o.destination, o.object_key, 
 	return out, nil
 }
 
-func (r *Repository) CompleteOutbox(ctx context.Context, row capture.OutboxRow, shas []string, sizes map[string]int) error {
+func (r *Repository) CompleteOutbox(ctx context.Context, row capture.OutboxRow, shas []string, sizes map[string]int, known map[string]bool) error {
 	i := row.Index
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		err := tx.Exec(`
@@ -293,14 +302,14 @@ VALUES (?, ?, NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NUL
     ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?, ?, ?, NULLIF(?, ''),
     ?, ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), to_tsvector('simple', ?),
-    ?, now(), ?)
+    ?, now(), LEAST(?::timestamptz, ?::timestamptz + ((SELECT retention_days FROM org_capture_settings WHERE organization_id = ?) * interval '1 day')))
 ON CONFLICT (execution_id) DO NOTHING`,
 			i.ExecutionID, i.OrganizationID, i.UserID, i.TeamID, i.APIKeyID, i.LaunchID, i.ClientSessionID, i.RunID,
 			i.Route, i.Dialect, i.ModelRequested, i.ModelUpstream, i.Provider, i.ClientName, i.WorkloadClass, pq.StringArray(i.Tags), i.TagsRejected, string(i.CaptureMode),
 			i.Status, i.UpstreamStatus, i.ErrorClass, i.FinishReason, i.Stream, i.Partial, i.Truncated, i.ContentOmitted, i.ReassemblyError,
 			i.PromptTokens, i.CompletionTokens, i.CacheReadTokens, i.CacheCreationTokens, i.DurationMS, i.TTFTMS, i.RequestBytes,
 			i.ResponseBytes, i.Redactions, i.BlockCount, i.StorageProvider, i.Bucket, i.ObjectKey, i.StoredBytes, i.PreviewText, i.PreviewText,
-			i.CreatedAt, i.ExpiresAt).Error
+			i.CreatedAt, i.ExpiresAt, i.CreatedAt, i.OrganizationID).Error
 		if err != nil {
 			return err
 		}
@@ -317,9 +326,20 @@ ON CONFLICT (execution_id) DO NOTHING`,
 				sb.WriteString("(?, ?, ?, ?)")
 				args = append(args, row.OrganizationID, row.Destination, h, sizes[h])
 			}
-			sb.WriteString(` ON CONFLICT (organization_id, storage_provider, sha256) DO UPDATE SET last_seen = now()`)
-			if err := tx.Exec(sb.String(), args...).Error; err != nil {
+			sb.WriteString(` ON CONFLICT (organization_id, storage_provider, sha256) DO UPDATE
+    SET last_seen = GREATEST(capture_blocks.last_seen, EXCLUDED.last_seen)
+ RETURNING sha256, (xmax = 0) AS inserted`)
+			var written []struct {
+				Sha256   string
+				Inserted bool
+			}
+			if err := tx.Raw(sb.String(), args...).Scan(&written).Error; err != nil {
 				return err
+			}
+			for _, w := range written {
+				if w.Inserted && known[w.Sha256] {
+					return fmt.Errorf("%w: %s", capture.ErrBlockGone, w.Sha256)
+				}
 			}
 		}
 		return tx.Exec(`DELETE FROM capture_outbox WHERE id = ?`, row.ID).Error
@@ -397,11 +417,12 @@ type indexKeyRow struct {
 	ObjectKey       string
 	CreatedAt       time.Time
 	ExpiresAt       time.Time
+	UploadedAt      time.Time
 }
 
 func (k indexKeyRow) domain() capture.IndexRow {
 	return capture.IndexRow{ExecutionID: k.ExecutionID, OrganizationID: k.OrganizationID, StorageProvider: k.StorageProvider,
-		ObjectKey: k.ObjectKey, CreatedAt: k.CreatedAt, ExpiresAt: k.ExpiresAt}
+		ObjectKey: k.ObjectKey, CreatedAt: k.CreatedAt, ExpiresAt: k.ExpiresAt, UploadedAt: k.UploadedAt}
 }
 
 // Expired walks expired records in (expires_at, execution_id) order after the
@@ -420,42 +441,151 @@ func (r *Repository) Expired(ctx context.Context, now time.Time, after capture.R
 	return out, err
 }
 
+// DeleteRecords deletes the rows and, in the same transaction, folds the
+// sessions they belonged to again, so a session never shows a deleted record's
+// title or totals. A session with no record left is EmptySessions' work.
 func (r *Repository) DeleteRecords(ctx context.Context, ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	return r.db.WithContext(ctx).Exec(`DELETE FROM capture_records WHERE execution_id = ANY(?)`, pq.StringArray(ids)).Error
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var touched []struct {
+			OrganizationID uint
+			SessionKey     string
+		}
+		if err := tx.Raw(`DELETE FROM capture_records WHERE execution_id = ANY(?) RETURNING organization_id, session_key`, pq.StringArray(ids)).
+			Scan(&touched).Error; err != nil {
+			return err
+		}
+		if len(touched) == 0 {
+			return nil
+		}
+		orgs, keys := make(pq.Int64Array, len(touched)), make(pq.StringArray, len(touched))
+		for i, t := range touched {
+			orgs[i], keys[i] = int64(t.OrganizationID), t.SessionKey //nolint:gosec // G115: database IDs are positive identity values far below 2^63
+		}
+		return tx.Exec(foldSessionsSQL(`SELECT DISTINCT * FROM unnest(?::bigint[], ?::text[]) AS u(organization_id, session_key)`), orgs, keys).Error
+	})
+}
+
+// DeleteStaged deletes staged records by the identity their index row carries.
+func (r *Repository) DeleteStaged(ctx context.Context, scope capture.PurgeScope) (int64, error) {
+	res := r.db.WithContext(ctx).Exec(`DELETE FROM capture_outbox
+ WHERE organization_id = ? AND (?::text = '' OR index_row->>'user_id' = ?)
+   AND (index_row->>'created_at')::timestamptz >= ? AND (index_row->>'created_at')::timestamptz < ?`,
+		scope.OrganizationID, scope.UserID, scope.UserID, scope.From, scope.To)
+	return res.RowsAffected, res.Error
+}
+
+// RecordsOutside walks (uploaded_at, execution_id) downwards.
+func (r *Repository) RecordsOutside(ctx context.Context, scope capture.PurgeScope, provider string, from, to time.Time, after capture.RecordCursor, limit int) ([]capture.IndexRow, error) {
+	where, args := "", []any{scope.OrganizationID, provider, from, to, scope.UserID, scope.UserID, scope.From, scope.To}
+	if !after.At.IsZero() {
+		where = " AND (uploaded_at, execution_id) < (?::timestamptz, ?)"
+		args = append(args, after.At, after.ID)
+	}
+	var rows []indexKeyRow
+	err := r.db.WithContext(ctx).Raw(`SELECT execution_id, organization_id, storage_provider, object_key, created_at, expires_at, uploaded_at
+  FROM capture_records
+ WHERE organization_id = ? AND storage_provider = ? AND uploaded_at BETWEEN ? AND ?
+   AND NOT ((?::text = '' OR COALESCE(user_id, '') = ?) AND created_at >= ? AND created_at < ?)`+where+`
+ ORDER BY uploaded_at DESC, execution_id DESC LIMIT ?`, append(args, limit)...).Scan(&rows).Error
+	out := make([]capture.IndexRow, 0, len(rows))
+	for _, k := range rows {
+		out = append(out, k.domain())
+	}
+	return out, err
+}
+
+type blockRow struct {
+	OrganizationID  uint
+	StorageProvider string
+	Sha256          string
+	FirstSeen       time.Time
+	LastSeen        time.Time
+}
+
+func storedBlocks(rows []blockRow) []capture.StoredBlock {
+	out := make([]capture.StoredBlock, 0, len(rows))
+	for _, b := range rows {
+		out = append(out, capture.StoredBlock{OrganizationID: b.OrganizationID, StorageProvider: b.StorageProvider, SHA256: b.Sha256,
+			FirstSeen: b.FirstSeen, LastSeen: b.LastSeen})
+	}
+	return out
+}
+
+func (r *Repository) StoredBlocks(ctx context.Context, orgID uint, provider string, shas []string) ([]capture.StoredBlock, error) {
+	if len(shas) == 0 {
+		return nil, nil
+	}
+	var rows []blockRow
+	err := r.db.WithContext(ctx).Raw(`SELECT organization_id, storage_provider, sha256, first_seen, last_seen FROM capture_blocks
+ WHERE organization_id = ? AND storage_provider = ? AND sha256 = ANY(?)`, orgID, provider, pq.StringArray(shas)).Scan(&rows).Error
+	return storedBlocks(rows), err
+}
+
+// RemoveBlock holds the row while the objects go. An upload that already
+// decided to reuse the block waits for the lock and then inserts the row anew,
+// which CompleteOutbox answers with ErrBlockGone.
+func (r *Repository) RemoveBlock(ctx context.Context, b capture.StoredBlock, deleteObjects func() error) (bool, error) {
+	removed := false
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var held []string
+		if err := tx.Raw(`SELECT sha256 FROM capture_blocks
+ WHERE organization_id = ? AND storage_provider = ? AND sha256 = ? AND last_seen = ? FOR UPDATE`,
+			b.OrganizationID, b.StorageProvider, b.SHA256, b.LastSeen).Scan(&held).Error; err != nil || len(held) == 0 {
+			return err
+		}
+		if err := deleteObjects(); err != nil {
+			return err
+		}
+		removed = true
+		return tx.Exec(`DELETE FROM capture_blocks WHERE organization_id = ? AND storage_provider = ? AND sha256 = ?`,
+			b.OrganizationID, b.StorageProvider, b.SHA256).Error
+	})
+	return removed && err == nil, err
+}
+
+// EmptySessions walks sessions without a record in primary-key order.
+func (r *Repository) EmptySessions(ctx context.Context, orgID uint, after capture.EmptySession, limit int) ([]capture.EmptySession, error) {
+	where, args := "", []any{after.OrganizationID, after.SessionKey}
+	if orgID != 0 {
+		where, args = " AND s.organization_id = ?", append(args, orgID)
+	}
+	var rows []struct {
+		OrganizationID  uint
+		SessionKey      string
+		StorageProvider string
+		ManifestKey     string
+	}
+	err := r.db.WithContext(ctx).Raw(`SELECT s.organization_id, s.session_key, s.storage_provider, COALESCE(s.manifest_key, '') AS manifest_key
+  FROM capture_sessions s
+ WHERE (s.organization_id, s.session_key) > (?, ?)`+where+`
+   AND NOT EXISTS (SELECT 1 FROM capture_records r WHERE r.organization_id = s.organization_id AND r.session_key = s.session_key)
+ ORDER BY s.organization_id, s.session_key LIMIT ?`, append(args, limit)...).Scan(&rows).Error
+	out := make([]capture.EmptySession, 0, len(rows))
+	for _, s := range rows {
+		out = append(out, capture.EmptySession(s))
+	}
+	return out, err
+}
+
+func (r *Repository) DeleteEmptySession(ctx context.Context, orgID uint, key string) error {
+	return r.db.WithContext(ctx).Exec(`DELETE FROM capture_sessions s WHERE s.organization_id = ? AND s.session_key = ?
+   AND NOT EXISTS (SELECT 1 FROM capture_records r WHERE r.organization_id = s.organization_id AND r.session_key = s.session_key)`, orgID, key).Error
 }
 
 // StaleBlocks walks stale blocks in primary-key order after the given block,
 // so blocks kept after a failed object delete do not hide the rest.
-func (r *Repository) StaleBlocks(ctx context.Context, now time.Time, after capture.StaleBlock, limit int) ([]capture.StaleBlock, error) {
-	var rows []struct {
-		OrganizationID  uint
-		StorageProvider string
-		Sha256          string
-	}
-	err := r.db.WithContext(ctx).Raw(`SELECT b.organization_id, b.storage_provider, b.sha256 FROM capture_blocks b
+func (r *Repository) StaleBlocks(ctx context.Context, now time.Time, after capture.StoredBlock, limit int) ([]capture.StoredBlock, error) {
+	var rows []blockRow
+	err := r.db.WithContext(ctx).Raw(`SELECT b.organization_id, b.storage_provider, b.sha256, b.first_seen, b.last_seen FROM capture_blocks b
   LEFT JOIN org_capture_settings s ON s.organization_id = b.organization_id
  WHERE b.last_seen < ?::timestamptz - (COALESCE(s.retention_days, 90) * interval '1 day')
    AND (b.organization_id, b.storage_provider, b.sha256) > (?, ?, ?)
  ORDER BY b.organization_id, b.storage_provider, b.sha256
  LIMIT ?`, now, after.OrganizationID, after.StorageProvider, after.SHA256, limit).Scan(&rows).Error
-	out := make([]capture.StaleBlock, 0, len(rows))
-	for _, b := range rows {
-		out = append(out, capture.StaleBlock{OrganizationID: b.OrganizationID, StorageProvider: b.StorageProvider, SHA256: b.Sha256})
-	}
-	return out, err
-}
-
-func (r *Repository) DeleteBlocks(ctx context.Context, blocks []capture.StaleBlock) error {
-	for _, b := range blocks {
-		if err := r.db.WithContext(ctx).Exec(`DELETE FROM capture_blocks WHERE organization_id = ? AND storage_provider = ? AND sha256 = ?`,
-			b.OrganizationID, b.StorageProvider, b.SHA256).Error; err != nil {
-			return err
-		}
-	}
-	return nil
+	return storedBlocks(rows), err
 }
 
 // RecordsInRange walks one organization's records created in [from, to) in

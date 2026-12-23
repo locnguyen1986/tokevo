@@ -91,7 +91,7 @@ capture-retention: rows + objects + blocks past retention; Purge on demand
   once per organization as content-addressed blocks (sha256 of canonical JSON,
   **after** redaction). A record references them; the detail view and exports
   rehydrate. Canonical JSON reorders keys: the store is lossless, not byte-exact.
-* **Images and documents** inline as base64 become `{"$tokevo_blob": sha, ...}`
+* **Images and documents** inline as base64, in the prompt or the reply, become `{"$tokevo_blob": sha, ...}`
   sidecars (`images: sidecar`), are dropped with a marker (`drop`) or kept
   (`inline`).
 
@@ -113,6 +113,21 @@ inference call beyond one channel send and a capped buffer.
 
 **Staged** = the row is in `capture_outbox` (durable). **Captured** = the object
 is in the bucket and the `capture_records` row exists.
+
+**A purge covers its own scope.** It removes the records of the date range (and
+person), the staged and dead-letter rows still in `capture_outbox`, the prompt
+blocks and media no surviving record of the organization references, and the
+sessions and manifests left without a record. Content another record still uses
+stays. To decide that, the purge reads the surviving envelopes whose time falls
+in a block's first-to-last-seen window, so it takes longer in a large
+organization. Finished exports are copies and are not changed; delete them from
+the bucket.
+
+**Retention applies to what is stored.** Lowering an organization's retention
+shortens the expiry of its stored records in the same transaction, and a staged
+record takes the retention in force when it is uploaded; raising it does not
+extend stored records. Each sweep also removes, in bounded batches,
+sessions that no longer have a record, with their manifests.
 
 **Deletion is object-first.** Retention and purge delete the object, then the
 index row — only for objects that are gone (deleted, or already absent: a 404
@@ -347,8 +362,12 @@ organization's destination under `exports/<id>/`, with `README.md` (a Hugging
 Face dataset card: licence placeholder, tags, size, Personal and Sensitive
 Information, source data producers, unavailable fields) and `manifest.json`
 written **last**. A record the export selected but could not read back from the
-bucket is left out and counted: `skipped` on the export row, in `manifest.json` and on the Exports page, with the first 20 logged at
-warn. An export whose every record was unreadable **fails** with the cause
+bucket is left out and counted: `skipped` on the export row, in `manifest.json`
+and on the Exports page, with the first 20 logged at warn. A record with a
+prompt block that could not be read is written with a `$tokevo_missing_block`
+marker in its place and counted there too. Each record is read from the bucket
+it was written to, so an export taken after a change of destination covers the
+earlier records. An export whose every record was unreadable **fails** with the cause
 rather than finishing `done` with an empty dataset.
 
 | Format | Files | Shape |
@@ -361,7 +380,9 @@ rather than finishing `done` with an empty dataset.
 
 Filters (flags): `resolved_only`, `max_turns`, `max_tokens`, `drop_limit_exits`,
 `one_per_task` (by `task:*` tag), `strip_ephemeral_system`. Media: `ref`
-(typed `tokevo-blob:<sha>` references), `inline` (data URIs), `omit`.
+(typed `tokevo-blob:<sha>` references), `inline` (data URIs with the recorded
+media type), `omit`; for images in Anthropic and OpenAI chat messages. `native`
+writes the stored envelope and ignores the setting.
 `annotations: true` attaches the Insights session summary (machine-generated)
 when the organization has prompt summaries on.
 

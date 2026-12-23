@@ -66,6 +66,14 @@ func (r *handlerRepo) DeleteRecords(_ context.Context, ids []string) error {
 	return nil
 }
 
+func (r *handlerRepo) DeleteStaged(context.Context, capture.PurgeScope) (int64, error) { return 0, nil }
+func (r *handlerRepo) StoredBlocks(context.Context, uint, string, []string) ([]capture.StoredBlock, error) {
+	return nil, nil
+}
+func (r *handlerRepo) EmptySessions(context.Context, uint, capture.EmptySession, int) ([]capture.EmptySession, error) {
+	return nil, nil
+}
+
 type handlerStore struct {
 	putErr    error
 	failKeys  map[string]bool

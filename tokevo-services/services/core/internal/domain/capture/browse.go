@@ -161,6 +161,7 @@ type BrowseRepository interface {
 	FoldSessions(ctx context.Context, since time.Time) (int64, error)
 	DueManifests(ctx context.Context, limit int) ([]SessionRow, []uint, error)
 	Facets(ctx context.Context, orgID uint, from, to time.Time) (Facets, error)
+	// MarkManifest records a written manifest; ErrNotFound when the session is gone.
 	MarkManifest(ctx context.Context, orgID uint, sessionKey, key string) error
 
 	CreateExport(ctx context.Context, e Export) error
@@ -259,7 +260,7 @@ func (s *Service) Record(ctx context.Context, orgID uint, executionID string, pr
 	if err != nil {
 		return Detail{}, err
 	}
-	env, err := s.loadEnvelope(ctx, store, orgID, row.ObjectKey, newBlockCache())
+	env, _, err := s.loadEnvelope(ctx, store, orgID, row.ObjectKey, newBlockCache())
 	if err != nil {
 		return Detail{}, err
 	}
@@ -276,41 +277,32 @@ type blockCache struct {
 
 func newBlockCache() *blockCache { return &blockCache{m: map[string][]byte{}} }
 
-func (s *Service) loadEnvelope(ctx context.Context, store ObjectStore, orgID uint, key string, cache *blockCache) (map[string]any, error) {
+// loadEnvelope reads one record's object and rebuilds its request. missing is
+// how many prompt blocks could not be read; Join marks each in the request.
+func (s *Service) loadEnvelope(ctx context.Context, store ObjectStore, orgID uint, key string, cache *blockCache) (env map[string]any, missing int, err error) {
 	gz, err := store.Get(ctx, key)
 	if err != nil {
-		return nil, fmt.Errorf("read record object: %w", err)
+		return nil, 0, fmt.Errorf("read record object: %w", err)
 	}
 	raw, err := Gunzip(gz)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	var env map[string]any
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	if err := dec.Decode(&env); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	req, _ := env["request"].(map[string]any)
 	if req == nil {
-		return env, nil
+		return env, 0, nil
 	}
-	body, ok := req["body"].(map[string]any)
-	if !ok || body["fields"] == nil {
-		return env, nil
-	}
-	var split SplitRequest
-	b, _ := json.Marshal(body)
-	if err := json.Unmarshal(b, &split); err != nil {
-		return env, nil
-	}
-	refs := append([]string{}, split.SystemRefs...)
-	refs = append(refs, split.MessageRefs...)
-	if split.ToolsRef != "" {
-		refs = append(refs, split.ToolsRef)
+	split, ok := storedSplit(env)
+	if !ok {
+		return env, 0, nil
 	}
 	blocks := map[string][]byte{}
-	for _, ref := range refs {
+	for _, ref := range split.refs() {
 		cache.mu.Lock()
 		cached, hit := cache.m[ref]
 		cache.mu.Unlock()
@@ -320,22 +312,21 @@ func (s *Service) loadEnvelope(ctx context.Context, store ObjectStore, orgID uin
 		}
 		gzb, err := store.Get(ctx, BlockKey(store.Prefix(), orgID, ref))
 		if err != nil {
+			missing++
 			continue
 		}
-		if plain, err := Gunzip(gzb); err == nil {
-			blocks[ref] = plain
-			cache.mu.Lock()
-			cache.m[ref] = plain
-			cache.mu.Unlock()
+		plain, err := Gunzip(gzb)
+		if err != nil {
+			missing++
+			continue
 		}
-	}
-	// Split stored fields with UseNumber lost on the Marshal round trip above;
-	// keep the original decoded fields.
-	if fields, ok := body["fields"].(map[string]any); ok {
-		split.Fields = fields
+		blocks[ref] = plain
+		cache.mu.Lock()
+		cache.m[ref] = plain
+		cache.mu.Unlock()
 	}
 	req["body"] = Join(split, blocks)
-	return env, nil
+	return env, missing, nil
 }
 
 // Sessions lists trajectories.

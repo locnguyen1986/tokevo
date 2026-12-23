@@ -127,6 +127,8 @@ type IndexRow struct {
 	PreviewText         string    `json:"preview_text,omitempty"`
 	CreatedAt           time.Time `json:"created_at"`
 	ExpiresAt           time.Time `json:"expires_at"`
+	// UploadedAt is when the record's row was written; set on rows read back.
+	UploadedAt time.Time `json:"-"`
 }
 
 // Built is a record ready for the outbox.
@@ -169,6 +171,11 @@ func BlockKey(prefix string, orgID uint, sha string) string {
 // BlobKey is where a hoisted image or document lives.
 func BlobKey(prefix string, orgID uint, sha string) string {
 	return joinKey(prefix, fmt.Sprintf("org=%d/blobs/%s/%s", orgID, sha[:2], sha))
+}
+
+// ManifestKey is where a session's manifest lives.
+func ManifestKey(prefix string, orgID uint, sessionKey string) string {
+	return joinKey(prefix, fmt.Sprintf("org=%d/sessions/%s.manifest.json", orgID, Hash([]byte(sessionKey))[:32]))
 }
 
 func joinKey(prefix, rest string) string {
@@ -248,7 +255,9 @@ func Build(ev Event, prefix, bucket string) (Built, error) {
 				f, n = RedactValue(f)
 				redactions += n
 			}
-			f, _ = HoistMedia(f, settings.Images)
+			var replyBlobs []Blob
+			f, replyBlobs = HoistMedia(f, settings.Images)
+			blobs = append(blobs, replyBlobs...)
 			final = f
 		}
 	}
@@ -475,9 +484,6 @@ func Gunzip(b []byte) ([]byte, error) {
 
 // IsGzip reports whether b starts with the gzip magic number.
 func IsGzip(b []byte) bool { return len(b) >= 2 && b[0] == 0x1f && b[1] == 0x8b }
-
-// GzipJSON is gzipJSON for callers outside the package.
-func GzipJSON(v any) ([]byte, error) { return gzipJSON(v) }
 
 func nz(s string) any {
 	if s == "" {
