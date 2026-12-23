@@ -41,6 +41,7 @@ import {
   upstreamHeadersError,
   type UpstreamHeaderRow,
 } from "./upstream-headers";
+import { endpointsText, parseEndpointsInput, providerAddressUpdate } from "./provider-endpoints";
 import { ApiError } from "@/lib/api-client";
 import {
   EXA_MODES,
@@ -91,7 +92,7 @@ const CATEGORIES = [
 ];
 
 // Category-specific metadata keys — must match backend provider metadata keys
-// in services/internal/domain/model/provider.go.
+// in tokevo-services/services/core/internal/domain/model/provider.go.
 const METADATA_KEY_EMBEDDING_MODEL = "model";
 const METADATA_KEY_EMBEDDING_DIMENSION = "dimension";
 // Regular expression over listed upstream ids that every sync skips
@@ -142,25 +143,6 @@ function errorMessage(err: unknown, fallback: string): string {
     return err.message;
   }
   return fallback;
-}
-
-function parseEndpointsInput(input: string): Endpoint[] {
-  if (!input.trim()) {
-    return [];
-  }
-  try {
-    const parsed = JSON.parse(input);
-    if (Array.isArray(parsed)) {
-      return parsed;
-    }
-    return [{ url: input }];
-  } catch {
-    return input
-      .split(/[\n,]/)
-      .map((url) => url.trim())
-      .filter((url) => url)
-      .map((url) => ({ url }));
-  }
 }
 
 const BADGE_CLASS = "px-2 py-0.5 text-xs rounded-full";
@@ -562,83 +544,44 @@ export function ProvidersManagement() {
       toast.error(headersError);
       return;
     }
+    const address = providerAddressUpdate(providerToEdit, formData);
+    if (address.error !== undefined) {
+      toast.error(address.error);
+      return;
+    }
 
     try {
       setIsSubmitting(true);
 
-      // Parse endpoints - supports JSON array, newline-separated, or comma-separated
-      let endpoints: Endpoint[] | undefined;
-      if (formData.endpoints.trim()) {
-        try {
-          const parsed = JSON.parse(formData.endpoints);
-          if (Array.isArray(parsed)) {
-            endpoints = parsed;
-          } else {
-            endpoints = [{ url: formData.endpoints }];
-          }
-        } catch {
-          endpoints = formData.endpoints
-            .split(/[\n,]/)
-            .map((url) => url.trim())
-            .filter((url) => url)
-            .map((url) => ({ url }));
-        }
-      }
-
-      const updateData: Record<string, unknown> = {
+      // The type and category are fixed at creation; the backend changes neither.
+      const updateData: Parameters<typeof providerManagementService.updateProvider>[1] = {
         name: formData.name,
-        vendor: formData.vendor,
-        category: formData.category || undefined,
         active: formData.active,
+        ...address,
       };
 
-      if (formData.base_url) {
-        updateData.base_url = formData.base_url;
-      }
-      if (endpoints && endpoints.length > 0) {
-        updateData.endpoints = endpoints;
-      }
       if (formData.api_key) {
         updateData.api_key = formData.api_key;
       }
       // The whole set is sent: the backend replaces it, and {} clears it.
       updateData.upstream_headers = headersFromRows(formData.upstream_headers);
-      // Build metadata object with optional fields
-      const metadata: Record<string, string> = {};
-      if (formData.description) {
-        metadata.description = formData.description;
-      }
-      if (formData.sync_exclude_pattern.trim()) {
-        metadata[METADATA_KEY_SYNC_EXCLUDE] = formData.sync_exclude_pattern.trim();
-      }
-      if (formData.sync_keep_unlisted_pattern.trim()) {
-        metadata[METADATA_KEY_SYNC_KEEP] = formData.sync_keep_unlisted_pattern.trim();
+      // The backend replaces metadata wholesale, so merge onto what is stored to
+      // keep keys this form does not manage. Blank values (a cleared pattern, an
+      // unchecked default flag) are dropped by the backend, which removes them.
+      const managed: Record<string, string> = { description: formData.description };
+      if (formData.category === WEB_SEARCH_CATEGORY) {
+        Object.assign(managed, webSearchMetadataFromForm(formData.web_search, formData.vendor));
+      } else {
+        managed[METADATA_KEY_SYNC_EXCLUDE] = formData.sync_exclude_pattern.trim();
+        managed[METADATA_KEY_SYNC_KEEP] = formData.sync_keep_unlisted_pattern.trim();
       }
       if (formData.category === "embedding") {
-        if (formData.embedding_model) {
-          metadata[METADATA_KEY_EMBEDDING_MODEL] = formData.embedding_model;
-        }
-        if (formData.embedding_dimension) {
-          metadata[METADATA_KEY_EMBEDDING_DIMENSION] = formData.embedding_dimension;
-        }
+        managed[METADATA_KEY_EMBEDDING_MODEL] = formData.embedding_model;
+        managed[METADATA_KEY_EMBEDDING_DIMENSION] = formData.embedding_dimension;
       }
-      if (formData.category === WEB_SEARCH_CATEGORY) {
-        // The backend replaces metadata wholesale, so merge onto what is
-        // stored to keep keys this form does not manage. Blank values (an
-        // unchecked default flag, a cleared description) are dropped by the
-        // backend, which removes those keys.
-        updateData.metadata = mergeMetadata(providerToEdit.metadata, {
-          description: formData.description,
-          ...webSearchMetadataFromForm(formData.web_search, formData.vendor),
-        });
-      } else if (Object.keys(metadata).length > 0) {
-        updateData.metadata = metadata;
-      }
+      updateData.metadata = mergeMetadata(providerToEdit.metadata, managed);
 
-      await providerManagementService.updateProvider(
-        providerToEdit.id,
-        updateData as Parameters<typeof providerManagementService.updateProvider>[1]
-      );
+      await providerManagementService.updateProvider(providerToEdit.id, updateData);
       setEditDialogOpen(false);
       setProviderToEdit(null);
       resetForm();
@@ -664,9 +607,7 @@ export function ProvidersManagement() {
       vendor: provider.vendor,
       category: provider.category || "llm",
       base_url: provider.base_url || "",
-      endpoints: provider.endpoints
-        ? provider.endpoints.map((e) => e.url).join("\n")
-        : "",
+      endpoints: endpointsText(provider),
       api_key: "",
       description: metadata?.description || "",
       active: provider.active,
@@ -762,14 +703,12 @@ export function ProvidersManagement() {
       ...prev,
       vendor,
       base_url: baseUrlForVendorChange(prev.base_url, vendor),
-      // New providers pick up the type's capability default (Serper starts
-      // with fetch off); an existing provider keeps its stored settings.
-      web_search: editDialogOpen
-        ? prev.web_search
-        : {
-            ...prev.web_search,
-            supportsFetch: defaultWebSearchForm(vendor).supportsFetch,
-          },
+      // A new provider picks up the type's capability default (Serper starts
+      // with fetch off).
+      web_search: {
+        ...prev.web_search,
+        supportsFetch: defaultWebSearchForm(vendor).supportsFetch,
+      },
     }));
   }
 
@@ -1296,7 +1235,8 @@ export function ProvidersManagement() {
                 id="web_search_vendor"
                 value={formData.vendor}
                 onChange={(e) => handleWebSearchVendorChange(e.target.value)}
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                disabled={editDialogOpen}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm disabled:opacity-50"
               >
                 <option value="" disabled>
                   Select a web search provider
@@ -1311,10 +1251,12 @@ export function ProvidersManagement() {
             </div>
             ) : (
             <div className="grid gap-2">
-              <label className="text-sm font-medium">
+              <label htmlFor="provider_vendor" className="text-sm font-medium">
                 Vendor <span className="text-destructive">*</span>
               </label>
               <Input
+                id="provider_vendor"
+                disabled={editDialogOpen}
                 value={formData.vendor}
                 onChange={(e) =>
                   setFormData({ ...formData, vendor: e.target.value })
@@ -1334,11 +1276,13 @@ export function ProvidersManagement() {
             )}
 
             <div className="grid gap-2">
-              <label className="text-sm font-medium">Category</label>
+              <label htmlFor="provider_category" className="text-sm font-medium">Category</label>
               <select
+                id="provider_category"
                 value={formData.category}
                 onChange={(e) => handleCategoryChange(e.target.value)}
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                disabled={editDialogOpen}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm disabled:opacity-50"
               >
                 {CATEGORIES.map((cat) => (
                   <option key={cat.value} value={cat.value}>
@@ -1346,11 +1290,18 @@ export function ProvidersManagement() {
                   </option>
                 ))}
               </select>
+              {editDialogOpen && (
+                <p className="text-xs text-muted-foreground">
+                  The type and category are set when a provider is added. To change
+                  them, add a new provider.
+                </p>
+              )}
             </div>
 
             <div className="grid gap-2">
-              <label className="text-sm font-medium">Base URL</label>
+              <label htmlFor="provider_base_url" className="text-sm font-medium">Base URL</label>
               <Input
+                id="provider_base_url"
                 value={formData.base_url}
                 onChange={(e) =>
                   setFormData({ ...formData, base_url: e.target.value })
@@ -1371,10 +1322,11 @@ export function ProvidersManagement() {
 
             {!isWebSearchForm && (
             <div className="grid gap-2">
-              <label className="text-sm font-medium">
+              <label htmlFor="provider_endpoints" className="text-sm font-medium">
                 Endpoints (one per line or JSON array)
               </label>
               <textarea
+                id="provider_endpoints"
                 value={formData.endpoints}
                 onChange={(e) =>
                   setFormData({ ...formData, endpoints: e.target.value })
