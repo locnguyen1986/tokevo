@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+
+	"tokevo/contract/billingcontract"
 )
 
 func testLogger() zerolog.Logger { return zerolog.New(io.Discard) }
@@ -21,14 +23,14 @@ type fakeIntents struct {
 	byID           map[string]*Intent
 	order          []string
 	applied        []TransitionRequest
-	failWith       map[State]error // error to return for a transition INTO this state
+	failWith       map[billingcontract.ProvisioningState]error // error to return for a transition INTO this state
 	listErr        error
 	// transitionErr, when set, is returned by every Transition call.
 	transitionErr error
 }
 
 func newFakeIntents(intents ...Intent) *fakeIntents {
-	f := &fakeIntents{byID: map[string]*Intent{}, failWith: map[State]error{}}
+	f := &fakeIntents{byID: map[string]*Intent{}, failWith: map[billingcontract.ProvisioningState]error{}}
 	for i := range intents {
 		copied := intents[i]
 		f.byID[copied.ID] = &copied
@@ -37,7 +39,7 @@ func newFakeIntents(intents ...Intent) *fakeIntents {
 	return f
 }
 
-func (f *fakeIntents) List(_ context.Context, state State, _ int) ([]Intent, error) {
+func (f *fakeIntents) List(_ context.Context, state billingcontract.ProvisioningState, _ int) ([]Intent, error) {
 	if f.listErr != nil {
 		return nil, f.listErr
 	}
@@ -77,7 +79,7 @@ func (f *fakeIntents) Transition(_ context.Context, id string, req TransitionReq
 	if req.ExpectedVersion > 0 && req.ExpectedVersion != intent.StateVersion {
 		return Intent{}, ErrVersionConflict
 	}
-	if err := CheckTransition(intent.State, req.State, req.Reason); err != nil {
+	if err := billingcontract.CheckProvisioningTransition(intent.State, req.State, req.Reason); err != nil {
 		return Intent{}, fmt.Errorf("%w: %w", ErrTransitionNotPermitted, err)
 	}
 	intent.State = req.State
@@ -92,18 +94,18 @@ func (f *fakeIntents) Transition(_ context.Context, id string, req TransitionReq
 	return *intent, nil
 }
 
-func (f *fakeIntents) state(id string) State {
+func (f *fakeIntents) state(id string) billingcontract.ProvisioningState {
 	if intent := f.byID[id]; intent != nil {
 		return intent.State
 	}
-	return StateUnset
+	return billingcontract.ProvisioningUnset
 }
 
-func (f *fakeIntents) reason(id string) Reason {
+func (f *fakeIntents) reason(id string) billingcontract.ProvisioningFailureReason {
 	if intent := f.byID[id]; intent != nil {
 		return intent.Reason
 	}
-	return ReasonNone
+	return billingcontract.ReasonNone
 }
 
 // fakeProvisioner mimics core's org surfaces, including the slug-keyed
@@ -191,7 +193,7 @@ func requestedIntent(id string) Intent {
 	return Intent{
 		ID:           id,
 		OwnerUserID:  42,
-		State:        StateRequested,
+		State:        billingcontract.ProvisioningRequested,
 		DeadlineAt:   time.Date(2026, 8, 23, 12, 0, 0, 0, time.UTC),
 		StateVersion: 1,
 	}
@@ -219,7 +221,7 @@ func TestHappyPathReachesActiveInOneCycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunOnce: %v", err)
 	}
-	if got := intents.state("intent-1"); got != StateActive {
+	if got := intents.state("intent-1"); got != billingcontract.ProvisioningActive {
 		t.Fatalf("state = %q, want ACTIVE", got)
 	}
 	if orgs.creates != 1 {
@@ -287,7 +289,7 @@ func TestRetryReusesTheOrgTheIntentAlreadyNames(t *testing.T) {
 	if orgs.creates != 1 {
 		t.Errorf("creates = %d, want 1 (the retry must reuse)", orgs.creates)
 	}
-	if got := intents.state("intent-1"); got != StateActive {
+	if got := intents.state("intent-1"); got != billingcontract.ProvisioningActive {
 		t.Errorf("state = %q, want ACTIVE", got)
 	}
 }
@@ -306,10 +308,10 @@ func TestIntentNamingAMissingOrgFailsRatherThanReminting(t *testing.T) {
 	if _, err := driver.RunOnce(context.Background()); err != nil {
 		t.Fatalf("RunOnce: %v", err)
 	}
-	if got := intents.state("intent-1"); got != StateFailed {
+	if got := intents.state("intent-1"); got != billingcontract.ProvisioningFailed {
 		t.Fatalf("state = %q, want FAILED", got)
 	}
-	if got := intents.reason("intent-1"); got != ReasonCoreInsert {
+	if got := intents.reason("intent-1"); got != billingcontract.ReasonCoreInsert {
 		t.Errorf("reason = %q, want core_insert", got)
 	}
 	if orgs.creates != 0 {
@@ -327,15 +329,15 @@ func TestCoreInsertFailureFailsTheIntent(t *testing.T) {
 	if _, err := driver.RunOnce(context.Background()); err != nil {
 		t.Fatalf("RunOnce: %v", err)
 	}
-	if got, want := intents.state("intent-1"), StateFailed; got != want {
+	if got, want := intents.state("intent-1"), billingcontract.ProvisioningFailed; got != want {
 		t.Fatalf("state = %q, want %q", got, want)
 	}
-	if got := intents.reason("intent-1"); got != ReasonCoreInsert {
+	if got := intents.reason("intent-1"); got != billingcontract.ReasonCoreInsert {
 		t.Errorf("reason = %q, want core_insert", got)
 	}
 	// core_insert is NOT a revoking reason: PP-6 lets an operator retry it,
 	// and the key has to survive that.
-	if RevokesKey(StateFailed, ReasonCoreInsert) {
+	if billingcontract.ProvisioningRevokesKey(billingcontract.ProvisioningFailed, billingcontract.ReasonCoreInsert) {
 		t.Error("FAILED(core_insert) must not revoke the key")
 	}
 }
@@ -354,10 +356,10 @@ func TestDeadlineClosesTheIntentAsTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunOnce: %v", err)
 	}
-	if got := intents.state("intent-1"); got != StateFailed {
+	if got := intents.state("intent-1"); got != billingcontract.ProvisioningFailed {
 		t.Fatalf("state = %q, want FAILED", got)
 	}
-	if got := intents.reason("intent-1"); got != ReasonTimeout {
+	if got := intents.reason("intent-1"); got != billingcontract.ReasonTimeout {
 		t.Fatalf("reason = %q, want timeout", got)
 	}
 	if orgs.creates != 0 {
@@ -366,7 +368,7 @@ func TestDeadlineClosesTheIntentAsTimeout(t *testing.T) {
 	if stats.Failed != 1 {
 		t.Errorf("stats.Failed = %d, want 1", stats.Failed)
 	}
-	if !RevokesKey(StateFailed, ReasonTimeout) {
+	if !billingcontract.ProvisioningRevokesKey(billingcontract.ProvisioningFailed, billingcontract.ReasonTimeout) {
 		t.Error("FAILED(timeout) must revoke the key (PP-5)")
 	}
 }
@@ -375,7 +377,7 @@ func TestDeadlineClosesTheIntentAsTimeout(t *testing.T) {
 // intent from any non-terminal state, or a stuck PROVISIONED_BOTH would answer
 // 503 forever.
 func TestDeadlineClosesFromEveryPolledState(t *testing.T) {
-	for _, state := range []State{StateRequested, StateProvisionedCore, StateProvisionedBoth} {
+	for _, state := range []billingcontract.ProvisioningState{billingcontract.ProvisioningRequested, billingcontract.ProvisioningCore, billingcontract.ProvisioningBoth} {
 		t.Run(string(state), func(t *testing.T) {
 			expired := requestedIntent("intent-1")
 			expired.State = state
@@ -388,7 +390,7 @@ func TestDeadlineClosesFromEveryPolledState(t *testing.T) {
 			if _, err := driver.RunOnce(context.Background()); err != nil {
 				t.Fatalf("RunOnce: %v", err)
 			}
-			if got := intents.state("intent-1"); got != StateFailed {
+			if got := intents.state("intent-1"); got != billingcontract.ProvisioningFailed {
 				t.Errorf("state = %q, want FAILED", got)
 			}
 		})
@@ -399,7 +401,7 @@ func TestDeadlineClosesFromEveryPolledState(t *testing.T) {
 // KEEPS the intent in PROVISIONED_CORE and alerts on age — it does not fail it.
 func TestPendingAuthSyncHoldsTheIntentInProvisionedCore(t *testing.T) {
 	intent := requestedIntent("intent-1")
-	intent.State = StateProvisionedCore
+	intent.State = billingcontract.ProvisioningCore
 	intent.OrganizationID = 500
 	intent.BillingSubjectID = "org_00000000000001f4"
 	intents := newFakeIntents(intent)
@@ -411,7 +413,7 @@ func TestPendingAuthSyncHoldsTheIntentInProvisionedCore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunOnce: %v", err)
 	}
-	if got := intents.state("intent-1"); got != StateProvisionedCore {
+	if got := intents.state("intent-1"); got != billingcontract.ProvisioningCore {
 		t.Fatalf("state = %q, want it held at PROVISIONED_CORE", got)
 	}
 	if stats.Skipped != 1 {
@@ -427,7 +429,7 @@ func TestPendingAuthSyncHoldsTheIntentInProvisionedCore(t *testing.T) {
 // exact corruption BS-3 exists to prevent.
 func TestPublicIDDivergenceIsAHardStop(t *testing.T) {
 	intent := requestedIntent("intent-1")
-	intent.State = StateProvisionedCore
+	intent.State = billingcontract.ProvisioningCore
 	intent.OrganizationID = 500
 	intent.BillingSubjectID = "org_00000000000001f4"
 	intents := newFakeIntents(intent)
@@ -438,10 +440,10 @@ func TestPublicIDDivergenceIsAHardStop(t *testing.T) {
 	if _, err := driver.RunOnce(context.Background()); err != nil {
 		t.Fatalf("RunOnce: %v", err)
 	}
-	if got := intents.state("intent-1"); got != StateFailed {
+	if got := intents.state("intent-1"); got != billingcontract.ProvisioningFailed {
 		t.Fatalf("state = %q, want FAILED", got)
 	}
-	if got := intents.reason("intent-1"); got != ReasonPublicIDDivergence {
+	if got := intents.reason("intent-1"); got != billingcontract.ReasonPublicIDDivergence {
 		t.Errorf("reason = %q, want public_id_divergence", got)
 	}
 }
@@ -455,12 +457,12 @@ func TestPublicIDDivergenceIsAHardStop(t *testing.T) {
 // operator who un-archives the org can retry under PP-6.
 func TestArchivedOrgClosesTheIntentPerItsState(t *testing.T) {
 	for _, tc := range []struct {
-		from       State
-		wantState  State
+		from       billingcontract.ProvisioningState
+		wantState  billingcontract.ProvisioningState
 		wantRevoke bool
 	}{
-		{StateProvisionedCore, StateFailed, false},
-		{StateProvisionedBoth, StateBlocked, true},
+		{billingcontract.ProvisioningCore, billingcontract.ProvisioningFailed, false},
+		{billingcontract.ProvisioningBoth, billingcontract.ProvisioningBlocked, true},
 	} {
 		t.Run(string(tc.from), func(t *testing.T) {
 			intent := requestedIntent("intent-1")
@@ -479,11 +481,11 @@ func TestArchivedOrgClosesTheIntentPerItsState(t *testing.T) {
 			if got := intents.state("intent-1"); got != tc.wantState {
 				t.Fatalf("state = %q, want %q", got, tc.wantState)
 			}
-			if got := intents.reason("intent-1"); got != ReasonSubjectNotAdmissible {
+			if got := intents.reason("intent-1"); got != billingcontract.ReasonSubjectNotAdmissible {
 				t.Errorf("reason = %q, want subject_not_admissible", got)
 			}
-			if got := RevokesKey(tc.wantState, ReasonSubjectNotAdmissible); got != tc.wantRevoke {
-				t.Errorf("RevokesKey(%q) = %v, want %v", tc.wantState, got, tc.wantRevoke)
+			if got := billingcontract.ProvisioningRevokesKey(tc.wantState, billingcontract.ReasonSubjectNotAdmissible); got != tc.wantRevoke {
+				t.Errorf("billingcontract.ProvisioningRevokesKey(%q) = %v, want %v", tc.wantState, got, tc.wantRevoke)
 			}
 		})
 	}
@@ -493,7 +495,7 @@ func TestArchivedOrgClosesTheIntentPerItsState(t *testing.T) {
 // gone. Not admissible, and no retry fixes it.
 func TestMissingCoreRowBlocksTheIntent(t *testing.T) {
 	intent := requestedIntent("intent-1")
-	intent.State = StateProvisionedBoth
+	intent.State = billingcontract.ProvisioningBoth
 	intent.OrganizationID = 500
 	intent.BillingSubjectID = "org_00000000000001f4"
 	intents := newFakeIntents(intent)
@@ -502,7 +504,7 @@ func TestMissingCoreRowBlocksTheIntent(t *testing.T) {
 	if _, err := driver.RunOnce(context.Background()); err != nil {
 		t.Fatalf("RunOnce: %v", err)
 	}
-	if got := intents.state("intent-1"); got != StateBlocked {
+	if got := intents.state("intent-1"); got != billingcontract.ProvisioningBlocked {
 		t.Errorf("state = %q, want BLOCKED", got)
 	}
 }
@@ -512,7 +514,7 @@ func TestMissingCoreRowBlocksTheIntent(t *testing.T) {
 // stays 503, which is the honest answer.
 func TestUnreadableBillingProjectionHoldsAtProvisionedBoth(t *testing.T) {
 	intent := requestedIntent("intent-1")
-	intent.State = StateProvisionedBoth
+	intent.State = billingcontract.ProvisioningBoth
 	intent.OrganizationID = 500
 	intent.BillingSubjectID = "org_00000000000001f4"
 	intents := newFakeIntents(intent)
@@ -524,7 +526,7 @@ func TestUnreadableBillingProjectionHoldsAtProvisionedBoth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunOnce: %v", err)
 	}
-	if got := intents.state("intent-1"); got != StateProvisionedBoth {
+	if got := intents.state("intent-1"); got != billingcontract.ProvisioningBoth {
 		t.Fatalf("state = %q, want it held", got)
 	}
 	if stats.Skipped != 1 {
@@ -536,7 +538,7 @@ func TestUnreadableBillingProjectionHoldsAtProvisionedBoth(t *testing.T) {
 // not admissible, so the key must never activate against it.
 func TestNonAdmissibleSubjectBlocksActivation(t *testing.T) {
 	intent := requestedIntent("intent-1")
-	intent.State = StateProvisionedBoth
+	intent.State = billingcontract.ProvisioningBoth
 	intent.OrganizationID = 500
 	intent.BillingSubjectID = "org_00000000000001f4"
 	intents := newFakeIntents(intent)
@@ -547,7 +549,7 @@ func TestNonAdmissibleSubjectBlocksActivation(t *testing.T) {
 	if _, err := driver.RunOnce(context.Background()); err != nil {
 		t.Fatalf("RunOnce: %v", err)
 	}
-	if got := intents.state("intent-1"); got != StateBlocked {
+	if got := intents.state("intent-1"); got != billingcontract.ProvisioningBlocked {
 		t.Errorf("state = %q, want BLOCKED", got)
 	}
 }
@@ -560,7 +562,7 @@ func TestNonAdmissibleSubjectBlocksActivation(t *testing.T) {
 // which is a legal edge from every polled state.
 func TestAuthRefusesTheTransition(t *testing.T) {
 	intents := newFakeIntents(requestedIntent("intent-1"))
-	intents.failWith[StateProvisionedCore] = fmt.Errorf("%w: nope", ErrTransitionNotPermitted)
+	intents.failWith[billingcontract.ProvisioningCore] = fmt.Errorf("%w: nope", ErrTransitionNotPermitted)
 	orgs := newFakeProvisioner()
 
 	driver := newTestDriver(intents, orgs, &fakeSyncProbe{}, nil)
@@ -571,15 +573,15 @@ func TestAuthRefusesTheTransition(t *testing.T) {
 	if stats.PermanentDrops != 1 {
 		t.Errorf("stats.PermanentDrops = %d, want 1", stats.PermanentDrops)
 	}
-	if got := intents.state("intent-1"); got != StateFailed {
+	if got := intents.state("intent-1"); got != billingcontract.ProvisioningFailed {
 		t.Fatalf("state = %q, want FAILED — a permanent refusal must be durably closed", got)
 	}
-	if got := intents.reason("intent-1"); got != ReasonAuthPermanent {
+	if got := intents.reason("intent-1"); got != billingcontract.ReasonAuthPermanent {
 		t.Errorf("reason = %q, want auth_permanent", got)
 	}
 	// FAILED(auth_permanent) must NOT revoke the key: PP-6 lets an operator
 	// retry it once the driver bug is fixed.
-	if RevokesKey(StateFailed, ReasonAuthPermanent) {
+	if billingcontract.ProvisioningRevokesKey(billingcontract.ProvisioningFailed, billingcontract.ReasonAuthPermanent) {
 		t.Error("FAILED(auth_permanent) must not revoke the key")
 	}
 
@@ -599,16 +601,16 @@ func TestAuthRefusesTheTransition(t *testing.T) {
 // the reason must name the corruption rather than a generic failure.
 func TestSubjectDivergenceIsQuarantinedAsPublicIDDivergence(t *testing.T) {
 	intents := newFakeIntents(requestedIntent("intent-1"))
-	intents.failWith[StateProvisionedCore] = fmt.Errorf("%w: two answers", ErrSubjectDivergence)
+	intents.failWith[billingcontract.ProvisioningCore] = fmt.Errorf("%w: two answers", ErrSubjectDivergence)
 
 	driver := newTestDriver(intents, newFakeProvisioner(), &fakeSyncProbe{}, nil)
 	if _, err := driver.RunOnce(context.Background()); err != nil {
 		t.Fatalf("RunOnce: %v", err)
 	}
-	if got := intents.state("intent-1"); got != StateFailed {
+	if got := intents.state("intent-1"); got != billingcontract.ProvisioningFailed {
 		t.Fatalf("state = %q, want FAILED", got)
 	}
-	if got := intents.reason("intent-1"); got != ReasonPublicIDDivergence {
+	if got := intents.reason("intent-1"); got != billingcontract.ReasonPublicIDDivergence {
 		t.Errorf("reason = %q, want public_id_divergence", got)
 	}
 }
@@ -623,7 +625,7 @@ func TestSubjectDivergenceIsQuarantinedAsPublicIDDivergence(t *testing.T) {
 // the "absence of an error" gate PP-3 forbids.
 func TestAuthPermanentRejectionOfTheSyncEventsFailsTheIntent(t *testing.T) {
 	intent := requestedIntent("intent-1")
-	intent.State = StateProvisionedCore
+	intent.State = billingcontract.ProvisioningCore
 	intent.OrganizationID = 500
 	intent.BillingSubjectID = "org_00000000000001f4"
 	intents := newFakeIntents(intent)
@@ -634,10 +636,10 @@ func TestAuthPermanentRejectionOfTheSyncEventsFailsTheIntent(t *testing.T) {
 	if _, err := driver.RunOnce(context.Background()); err != nil {
 		t.Fatalf("RunOnce: %v", err)
 	}
-	if got := intents.state("intent-1"); got != StateFailed {
+	if got := intents.state("intent-1"); got != billingcontract.ProvisioningFailed {
 		t.Fatalf("state = %q, want FAILED", got)
 	}
-	if got := intents.reason("intent-1"); got != ReasonAuthPermanent {
+	if got := intents.reason("intent-1"); got != billingcontract.ReasonAuthPermanent {
 		t.Errorf("reason = %q, want auth_permanent", got)
 	}
 }
@@ -683,7 +685,7 @@ func TestIncompleteOrgHoldsTheIntentInsteadOfFailingIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunOnce: %v", err)
 	}
-	if got := intents.state("intent-1"); got != StateRequested {
+	if got := intents.state("intent-1"); got != billingcontract.ProvisioningRequested {
 		t.Fatalf("state = %q, want it held at REQUESTED", got)
 	}
 	if stats.Skipped != 1 {
@@ -699,7 +701,7 @@ func TestIncompleteOrgHoldsTheIntentInsteadOfFailingIt(t *testing.T) {
 // view.
 func TestVersionConflictIsReReadNotRetried(t *testing.T) {
 	intents := newFakeIntents(requestedIntent("intent-1"))
-	intents.failWith[StateProvisionedCore] = fmt.Errorf("%w: raced", ErrVersionConflict)
+	intents.failWith[billingcontract.ProvisioningCore] = fmt.Errorf("%w: raced", ErrVersionConflict)
 
 	driver := newTestDriver(intents, newFakeProvisioner(), &fakeSyncProbe{}, nil)
 	stats, err := driver.RunOnce(context.Background())
@@ -745,7 +747,7 @@ func TestListFailureEndsTheCycle(t *testing.T) {
 // "backlog drained", which would advance the intent on no evidence.
 func TestSyncProbeFailureEndsTheCycle(t *testing.T) {
 	intent := requestedIntent("intent-1")
-	intent.State = StateProvisionedCore
+	intent.State = billingcontract.ProvisioningCore
 	intent.OrganizationID = 500
 	intent.BillingSubjectID = "org_00000000000001f4"
 	intents := newFakeIntents(intent)
@@ -756,7 +758,7 @@ func TestSyncProbeFailureEndsTheCycle(t *testing.T) {
 	if _, err := driver.RunOnce(context.Background()); err == nil {
 		t.Fatal("expected the cycle to fail when the sync probe fails")
 	}
-	if got := intents.state("intent-1"); got != StateProvisionedCore {
+	if got := intents.state("intent-1"); got != billingcontract.ProvisioningCore {
 		t.Errorf("state = %q, want it held", got)
 	}
 }
@@ -766,7 +768,7 @@ func TestSyncProbeFailureEndsTheCycle(t *testing.T) {
 // database error.
 func TestCoreReadBackFailureEndsTheCycle(t *testing.T) {
 	intent := requestedIntent("intent-1")
-	intent.State = StateProvisionedCore
+	intent.State = billingcontract.ProvisioningCore
 	intent.OrganizationID = 500
 	intent.BillingSubjectID = "org_00000000000001f4"
 	intents := newFakeIntents(intent)
@@ -777,7 +779,7 @@ func TestCoreReadBackFailureEndsTheCycle(t *testing.T) {
 	if _, err := driver.RunOnce(context.Background()); err == nil {
 		t.Fatal("expected the cycle to fail when the core read-back fails")
 	}
-	if got := intents.state("intent-1"); got != StateProvisionedCore {
+	if got := intents.state("intent-1"); got != billingcontract.ProvisioningCore {
 		t.Errorf("state = %q, want it held", got)
 	}
 	if len(intents.applied) != 0 {
@@ -802,21 +804,21 @@ func TestUnconfiguredDriverIsANoOp(t *testing.T) {
 // to be deliberate. Auth enforces the same table; a divergence here would mean
 // the driver sends commands auth answers 422.
 func TestTransitionTableMatchesTheContract(t *testing.T) {
-	want := map[State][]State{
-		StateRequested:       {StateProvisionedCore, StateFailed},
-		StateProvisionedCore: {StateProvisionedBoth, StateFailed},
-		StateProvisionedBoth: {StateActive, StateBlocked, StateFailed},
-		StateActive:          {StateBlocked},
-		StateBlocked:         {},
-		StateFailed:          {StateRequested, StateAbandoned},
-		StateAbandoned:       {},
+	want := map[billingcontract.ProvisioningState][]billingcontract.ProvisioningState{
+		billingcontract.ProvisioningRequested: {billingcontract.ProvisioningCore, billingcontract.ProvisioningFailed},
+		billingcontract.ProvisioningCore:      {billingcontract.ProvisioningBoth, billingcontract.ProvisioningFailed},
+		billingcontract.ProvisioningBoth:      {billingcontract.ProvisioningActive, billingcontract.ProvisioningBlocked, billingcontract.ProvisioningFailed},
+		billingcontract.ProvisioningActive:    {billingcontract.ProvisioningBlocked},
+		billingcontract.ProvisioningBlocked:   {},
+		billingcontract.ProvisioningFailed:    {billingcontract.ProvisioningRequested, billingcontract.ProvisioningAbandoned},
+		billingcontract.ProvisioningAbandoned: {},
 	}
-	for _, state := range AllStates() {
+	for _, state := range billingcontract.AllProvisioningStates() {
 		expected, ok := want[state]
 		if !ok {
 			t.Fatalf("state %q has no expectation — a new state must declare its edges", state)
 		}
-		for _, to := range AllStates() {
+		for _, to := range billingcontract.AllProvisioningStates() {
 			legal := false
 			for _, candidate := range expected {
 				if candidate == to {
@@ -824,23 +826,23 @@ func TestTransitionTableMatchesTheContract(t *testing.T) {
 					break
 				}
 			}
-			reason := ReasonNone
-			if to == StateFailed || to == StateBlocked || to == StateAbandoned {
-				reason = ReasonTimeout
+			reason := billingcontract.ReasonNone
+			if to == billingcontract.ProvisioningFailed || to == billingcontract.ProvisioningBlocked || to == billingcontract.ProvisioningAbandoned {
+				reason = billingcontract.ReasonTimeout
 			}
-			err := CheckTransition(state, to, reason)
+			err := billingcontract.CheckProvisioningTransition(state, to, reason)
 			if legal && err != nil {
-				t.Errorf("CheckTransition(%q -> %q) = %v, want legal", state, to, err)
+				t.Errorf("billingcontract.CheckProvisioningTransition(%q -> %q) = %v, want legal", state, to, err)
 			}
 			if !legal && err == nil {
-				t.Errorf("CheckTransition(%q -> %q) = nil, want refused", state, to)
+				t.Errorf("billingcontract.CheckProvisioningTransition(%q -> %q) = nil, want refused", state, to)
 			}
 		}
 	}
-	if !Terminal(StateBlocked) || !Terminal(StateAbandoned) {
+	if !billingcontract.ProvisioningTerminal(billingcontract.ProvisioningBlocked) || !billingcontract.ProvisioningTerminal(billingcontract.ProvisioningAbandoned) {
 		t.Error("BLOCKED and ABANDONED must be terminal")
 	}
-	if Terminal(StateFailed) {
+	if billingcontract.ProvisioningTerminal(billingcontract.ProvisioningFailed) {
 		t.Error("FAILED must NOT be terminal — PP-6 allows an operator retry")
 	}
 }
@@ -849,14 +851,14 @@ func TestTransitionTableMatchesTheContract(t *testing.T) {
 // indistinguishable from a bug, and a reason on a forward step would read as
 // "this went wrong".
 func TestTerminalTransitionsRequireAReason(t *testing.T) {
-	if err := CheckTransition(StateRequested, StateFailed, ReasonNone); !errors.Is(err, ErrReasonRequired) {
-		t.Errorf("FAILED with no reason = %v, want ErrReasonRequired", err)
+	if err := billingcontract.CheckProvisioningTransition(billingcontract.ProvisioningRequested, billingcontract.ProvisioningFailed, billingcontract.ReasonNone); !errors.Is(err, billingcontract.ErrProvisioningReasonRequired) {
+		t.Errorf("FAILED with no reason = %v, want billingcontract.ErrProvisioningReasonRequired", err)
 	}
-	if err := CheckTransition(StateRequested, StateProvisionedCore, ReasonTimeout); !errors.Is(err, ErrReasonInvalid) {
-		t.Errorf("forward step with a reason = %v, want ErrReasonInvalid", err)
+	if err := billingcontract.CheckProvisioningTransition(billingcontract.ProvisioningRequested, billingcontract.ProvisioningCore, billingcontract.ReasonTimeout); !errors.Is(err, billingcontract.ErrProvisioningReasonInvalid) {
+		t.Errorf("forward step with a reason = %v, want billingcontract.ErrProvisioningReasonInvalid", err)
 	}
-	if err := CheckTransition(StateRequested, StateFailed, Reason("made_up")); !errors.Is(err, ErrReasonInvalid) {
-		t.Errorf("reason outside the closed set = %v, want ErrReasonInvalid", err)
+	if err := billingcontract.CheckProvisioningTransition(billingcontract.ProvisioningRequested, billingcontract.ProvisioningFailed, billingcontract.ProvisioningFailureReason("made_up")); !errors.Is(err, billingcontract.ErrProvisioningReasonInvalid) {
+		t.Errorf("reason outside the closed set = %v, want billingcontract.ErrProvisioningReasonInvalid", err)
 	}
 }
 
@@ -865,21 +867,21 @@ func TestTerminalTransitionsRequireAReason(t *testing.T) {
 // other FAILED intent and the key has to survive it.
 func TestRevokesKeyIsReasonSensitive(t *testing.T) {
 	for _, tc := range []struct {
-		state  State
-		reason Reason
+		state  billingcontract.ProvisioningState
+		reason billingcontract.ProvisioningFailureReason
 		want   bool
 	}{
-		{StateFailed, ReasonTimeout, true},
-		{StateFailed, ReasonCoreInsert, false},
-		{StateFailed, ReasonAuthPermanent, false},
-		{StateFailed, ReasonPublicIDDivergence, false},
-		{StateBlocked, ReasonSubjectNotAdmissible, true},
-		{StateAbandoned, ReasonTimeout, true},
-		{StateActive, ReasonNone, false},
-		{StateProvisionedBoth, ReasonNone, false},
+		{billingcontract.ProvisioningFailed, billingcontract.ReasonTimeout, true},
+		{billingcontract.ProvisioningFailed, billingcontract.ReasonCoreInsert, false},
+		{billingcontract.ProvisioningFailed, billingcontract.ReasonAuthPermanent, false},
+		{billingcontract.ProvisioningFailed, billingcontract.ReasonPublicIDDivergence, false},
+		{billingcontract.ProvisioningBlocked, billingcontract.ReasonSubjectNotAdmissible, true},
+		{billingcontract.ProvisioningAbandoned, billingcontract.ReasonTimeout, true},
+		{billingcontract.ProvisioningActive, billingcontract.ReasonNone, false},
+		{billingcontract.ProvisioningBoth, billingcontract.ReasonNone, false},
 	} {
-		if got := RevokesKey(tc.state, tc.reason); got != tc.want {
-			t.Errorf("RevokesKey(%q, %q) = %v, want %v", tc.state, tc.reason, got, tc.want)
+		if got := billingcontract.ProvisioningRevokesKey(tc.state, tc.reason); got != tc.want {
+			t.Errorf("billingcontract.ProvisioningRevokesKey(%q, %q) = %v, want %v", tc.state, tc.reason, got, tc.want)
 		}
 	}
 }

@@ -65,8 +65,6 @@ func (f *fakeStore) GetTeamByID(_ context.Context, id uint) (*Team, error) {
 	return &copied, nil
 }
 
-func (f *fakeStore) GetTeamByPublicID(context.Context, string) (*Team, error) { return nil, nil }
-
 func (f *fakeStore) CreateTeam(_ context.Context, t *Team) error {
 	t.ID = f.nextID
 	f.nextID++
@@ -150,16 +148,6 @@ func (f *fakeStore) UpsertTeamMember(_ context.Context, m *Member) error {
 func (f *fakeStore) RemoveTeamMember(_ context.Context, teamID, userID uint) error {
 	delete(f.members[teamID], userID)
 	return nil
-}
-
-func (f *fakeStore) CountTeamMembersWithRole(_ context.Context, teamID uint, role Role) (int64, error) {
-	var n int64
-	for _, m := range f.members[teamID] {
-		if m.Role == role {
-			n++
-		}
-	}
-	return n, nil
 }
 
 // failUpsertAfter makes the Nth UpsertTeamMember call fail, so the

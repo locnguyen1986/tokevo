@@ -114,8 +114,8 @@ type Application struct {
 	// claims and acknowledges on; its transactions are the ones the token
 	// usage and usage-limit repositories join.
 	UsageJournalDB *gorm.DB
-	// UsagePartitionJob maintains token_usage's monthly partitions and
-	// applies the USAGE_RETENTION_DAYS window (analytics A8).
+	// UsagePartitionJob creates token_usage's upcoming monthly partitions.
+	// It drops none.
 	UsagePartitionJob *jobs.UsagePartitionJob
 	// ClaudePoolRekeyJob re-encrypts pooled credentials that are not under the
 	// current key (legacy rows from the schema, or after a rotation).

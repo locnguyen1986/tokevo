@@ -68,7 +68,7 @@ func newImpersonateHarness(t *testing.T, enabled bool, owner *uint) (*Impersonat
 	orgStore := newOrgStoreFake()
 	orgID := uint(7)
 	orgStore.orgs[orgID] = &organization.Organization{ID: orgID, Name: "Acme", OwnerID: owner}
-	orgSvc := organization.NewService(orgStore, nil)
+	orgSvc := organization.NewService(orgStore)
 
 	email := "owner@example.com"
 	userSvc := user.NewService(&userRepoFake{byID: map[uint]*user.User{

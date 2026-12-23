@@ -2,6 +2,7 @@ package team
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"tokevo/contract/utils/platformerrors"
@@ -17,11 +18,13 @@ type CreateTeamInput struct {
 	KindID      uint
 }
 
-// DeleteImpact is what deleting (or archiving) a team would touch. The handler
-// serves it before the destructive call so the dialog can list it; the
-// destructive call re-checks Children and refuses on its own.
+// DeleteImpact is what deleting a team would touch. The handler serves it
+// before the destructive call so the dialog can list it; the destructive call
+// re-checks Children and refuses on its own.
 type DeleteImpact struct {
-	Team              Team
+	Team Team
+	// Children includes archived sub-teams: they still name this team as their
+	// parent, so they block the delete like live ones.
 	Children          []Team
 	DirectMembers     int
 	DescendantMembers int
@@ -173,7 +176,7 @@ func (s *Service) ArchiveTeam(ctx context.Context, organizationID, teamID uint) 
 	if t.IsArchived() {
 		return t, nil
 	}
-	if err := s.refuseIfChildren(ctx, organizationID, t.ID, "archive"); err != nil {
+	if err := s.refuseIfChildren(ctx, organizationID, t.ID, "archive", false); err != nil {
 		return nil, err
 	}
 	if err := s.store.SetTeamArchived(ctx, t.ID, true); err != nil {
@@ -182,8 +185,12 @@ func (s *Service) ArchiveTeam(ctx context.Context, organizationID, teamID uint) 
 	return s.GetTeam(ctx, organizationID, teamID)
 }
 
-// UnarchiveTeam brings a team back. If its parent is archived or gone the team
-// returns at the root, so it is never re-attached to an invisible node.
+// UnarchiveTeam brings a team back under its parent, with the chain the parent
+// has NOW: the parent may have moved while the team was archived, and a move
+// rewrites live teams only. The team returns at the root when its parent is
+// archived or gone, so it is never re-attached to an invisible node, and when
+// its old place would be deeper than MaxDepth, because an archived team cannot
+// be moved out of the way first.
 func (s *Service) UnarchiveTeam(ctx context.Context, organizationID, teamID uint) (*Team, error) {
 	t, err := s.GetTeam(ctx, organizationID, teamID)
 	if err != nil {
@@ -193,12 +200,19 @@ func (s *Service) UnarchiveTeam(ctx context.Context, organizationID, teamID uint
 		return t, nil
 	}
 	if t.ParentID != nil {
-		p, err := s.store.GetTeamByID(ctx, *t.ParentID)
+		tree, err := s.LoadTree(ctx, organizationID)
 		if err != nil {
 			return nil, err
 		}
-		if p == nil || p.IsArchived() || p.OrganizationID != organizationID {
-			if err := s.store.SetTeamParent(ctx, t.ID, nil, map[uint][]uint{t.ID: {}}); err != nil {
+		parent, chain := t.ParentID, []uint{}
+		if tree.Node(*parent) != nil {
+			chain = tree.PathIDs(*parent)
+		}
+		if len(chain) == 0 || len(chain)+1 > MaxDepth {
+			parent, chain = nil, []uint{}
+		}
+		if parent == nil || !slices.Equal(chain, t.AncestorIDs) {
+			if err := s.store.SetTeamParent(ctx, t.ID, parent, map[uint][]uint{t.ID: chain}); err != nil {
 				return nil, err
 			}
 		}
@@ -219,9 +233,9 @@ func (s *Service) DeleteImpact(ctx context.Context, organizationID, teamID uint)
 	if err != nil {
 		return nil, err
 	}
-	out := &DeleteImpact{Team: *t, Children: []Team{}, AttributedKeysUnknown: true}
-	for _, c := range tree.Children(t.ID) {
-		out.Children = append(out.Children, c.Team)
+	out := &DeleteImpact{Team: *t, AttributedKeysUnknown: true}
+	if out.Children, err = s.subTeams(ctx, organizationID, t.ID, true); err != nil {
+		return nil, err
 	}
 	counts, err := s.store.CountMembersByTeam(ctx, []uint{t.ID})
 	if err != nil {
@@ -235,19 +249,40 @@ func (s *Service) DeleteImpact(ctx context.Context, organizationID, teamID uint)
 	return out, nil
 }
 
-// refuseIfChildren is the shared guard for delete and archive.
-func (s *Service) refuseIfChildren(ctx context.Context, organizationID, teamID uint, verb string) error {
-	tree, err := s.LoadTree(ctx, organizationID)
+// subTeams lists the direct sub-teams of a team, sorted by name.
+func (s *Service) subTeams(ctx context.Context, organizationID, teamID uint, includeArchived bool) ([]Team, error) {
+	teams, err := s.ListTeams(ctx, organizationID, includeArchived)
+	if err != nil {
+		return nil, err
+	}
+	out := []Team{}
+	for i := range teams {
+		if teams[i].ParentID != nil && *teams[i].ParentID == teamID {
+			out = append(out, teams[i])
+		}
+	}
+	slices.SortFunc(out, func(a, b Team) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
+}
+
+// refuseIfChildren is the shared guard for delete and archive. Archiving only
+// has to keep live sub-teams visible; deleting also has to count the archived
+// ones, whose parent_team_id is the same RESTRICT foreign key.
+func (s *Service) refuseIfChildren(ctx context.Context, organizationID, teamID uint, verb string, includeArchived bool) error {
+	kids, err := s.subTeams(ctx, organizationID, teamID, includeArchived)
 	if err != nil {
 		return err
 	}
-	kids := tree.Children(teamID)
 	if len(kids) == 0 {
 		return nil
 	}
 	names := make([]string, 0, len(kids))
-	for _, k := range kids {
-		names = append(names, k.Name)
+	for i := range kids {
+		name := kids[i].Name
+		if kids[i].IsArchived() {
+			name += " (archived)"
+		}
+		names = append(names, name)
 	}
 	return conflictError(ctx,
 		"cannot "+verb+" a team that still has sub-teams ("+strings.Join(names, ", ")+"); move or delete them first",
@@ -282,13 +317,6 @@ func (s *Service) ListMembersIncludingDescendants(ctx context.Context, organizat
 		return nil, err
 	}
 	return s.store.ListTeamMembersMany(ctx, ids)
-}
-
-// DescendantMemberCounts returns, for every team in the tree, the number of
-// distinct people on it or beneath it.
-func (s *Service) DescendantMemberCounts(ctx context.Context, organizationID uint, tree *Tree) (map[uint]int, error) {
-	_, descendants, err := s.MemberCountsForTree(ctx, organizationID, tree)
-	return descendants, err
 }
 
 // MemberCountsForTree returns both counts the Teams page shows — direct

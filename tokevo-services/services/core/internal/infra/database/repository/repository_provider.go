@@ -103,8 +103,6 @@ var RepositoryProvider = wire.NewSet(
 	// rather than organization.Store whole, so the translation's dependency is as
 	// narrow as the fact it needs.
 	wire.Bind(new(billing.OrgReader), new(*organizationrepo.PostgresRepository)),
-	organizationrepo.NewPermissionRepository,
-	wire.Bind(new(organization.PermissionStore), new(*organizationrepo.PermissionRepository)),
 
 	// Organization teams
 	teamrepo.NewPostgresRepository,

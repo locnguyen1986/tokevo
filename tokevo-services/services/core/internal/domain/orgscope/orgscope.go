@@ -1,5 +1,5 @@
 // Package orgscope resolves the caller's active organization from the
-// request context. It is domain-owned (plan §6.1: domain stays neutral) so
+// request context. It is domain-owned so
 // that domain services can express "this lookup is platform-wide, skip org
 // filtering" (WithoutOrgScope) without reaching into core/internal/infra.
 // The GORM-specific query-building half of org scoping (Condition/ApplyTo)

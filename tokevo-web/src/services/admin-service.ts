@@ -338,7 +338,8 @@ export interface OrgTeamKind {
 interface OrgTeamDeleteImpact {
   team_id: number;
   name: string;
-  children: { internal_id: number; name: string; slug: string }[];
+  /** Archived sub-teams are listed too: they block a delete like live ones. */
+  children: { internal_id: number; name: string; slug: string; archived?: boolean }[];
   direct_members: number;
   descendant_members: number;
   attributed_keys_unknown: boolean;

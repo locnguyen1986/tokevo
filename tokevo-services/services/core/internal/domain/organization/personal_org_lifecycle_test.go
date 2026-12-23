@@ -3,6 +3,7 @@ package organization
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 )
 
@@ -101,5 +102,39 @@ func TestIsPersonalOrgReadsColumnFirst(t *testing.T) {
 	}
 	if IsPersonalOrgSlug("personal-1a2b3c4d") {
 		t.Error("a slugified user name that happens to start with personal- is not the intent-derived shape")
+	}
+}
+
+// The heal has to reverse the archive for billing as well: billing refuses paid
+// use for a subject whose last fact is org.archived.
+func TestHealedPersonalOrgEmitsUnarchived(t *testing.T) {
+	svc, store, _ := newTestService()
+	facts := &factEmitter{}
+	svc.SetBillingLifecycle(facts, &txUnitOfWork{})
+	authFacts := &fakeLifecycle{}
+	svc.SetOrgLifecycle(authFacts)
+
+	store.memberUpsertErr = errors.New("membership write failed")
+	if _, err := svc.EnsurePersonalOrganization(context.Background(), testIntentID, 42, 0); err == nil {
+		t.Fatal("expected the owner-grant failure to surface")
+	}
+	store.memberUpsertErr = nil
+	org, err := svc.EnsurePersonalOrganization(context.Background(), testIntentID, 42, 0)
+	if err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if org.IsArchived() {
+		t.Fatal("the healed org is still archived")
+	}
+	var kinds []string
+	for _, f := range facts.facts {
+		kinds = append(kinds, f.Kind)
+	}
+	want := []string{"org.created", "org.archived", "org.unarchived"}
+	if !slices.Equal(kinds, want) {
+		t.Fatalf("billing facts = %v, want %v", kinds, want)
+	}
+	if n := len(authFacts.events); n == 0 || authFacts.events[n-1].kind != "org.unarchived" {
+		t.Fatalf("auth facts = %+v, want the last one to be unarchived", authFacts.events)
 	}
 }

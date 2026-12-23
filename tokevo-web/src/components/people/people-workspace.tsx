@@ -27,6 +27,7 @@ import { formatIdList, parseIdList, searchAsStrings, tidySearch, type SearchReco
 import { useOrgUsageAuthority } from "@/lib/usage-authority";
 import { organizationTeamsService, type OrgTeam } from "@/services/admin-service";
 import { type UsageRoll, buildTeamTree, descendantsOf, flattenTree, pathOf, rollUpUsage, subtreeIds } from "@/lib/team-tree";
+import { ArchivedTeams, blockingNames } from "./archived-teams";
 import { errorText } from "./team-membership";
 import { MoveTeamDialog, NewTeamDialog } from "./team-structure";
 import { orgAnalyticsSource, pinnedOrgAnalyticsSource, teamAnalyticsSource } from "@/services/analytics-service";
@@ -244,7 +245,7 @@ function ScopedPeople({ tab }: { tab: Tab }) {
       case "delete":
         organizationTeamsService.deleteImpact(team.internal_id).then((impact) => {
           if (impact.blocked) {
-            toast.error(`${team.name} still has sub-teams (${impact.children.map((c) => c.name).join(", ")}). Move or delete them first.`);
+            toast.error(`${team.name} still has sub-teams (${blockingNames(impact)}). Move or delete them first.`);
             return;
           }
           const people = impact.direct_members === 1 ? "1 member" : `${impact.direct_members} members`;
@@ -548,6 +549,7 @@ function ScopedPeople({ tab }: { tab: Tab }) {
                 onAction={canManage ? onRowAction : undefined}
               />
             ) : null}
+            {canManage && teams.data ? <ArchivedTeams teams={teams.data} organizationId={org?.id} onChanged={teams.reload} /> : null}
             {canViewUsage && teams.data && teams.data.length > 0 ? (
               <p className="text-xs text-muted-foreground">
                 Team usage is the usage recorded under a team-bound key.{teamView === "structure" ? " A total includes every sub-team's usage; attribution itself never moves — a key still bills exactly one team." : ""} Usage with no team attribution in this period: {unassignedTeamUsage ? `${formatCurrency(unassignedTeamUsage.cost)} · ${formatCount(unassignedTeamUsage.requests, "request")}` : teamUsage.isLoading ? "loading…" : formatCurrency(0)}. It stays in the organization total. Members may belong to several teams; each team shows only its own attributed usage.

@@ -229,8 +229,9 @@ type memberWrite func(ctx context.Context, orgID uint, target *Member) (uint, er
 // authorizeMemberMutation to those LOCKED values, writes the roster change
 // and inserts the outbox fact. A concurrent role change, disable or ownership
 // transfer of the same rows waits for this commit, so the decision can never
-// rest on a stale read. The fact's id is returned for delivery after commit.
-func (s *Service) mutateMember(ctx context.Context, orgID, callerID, userID uint, newRole Role, requireTarget bool, write memberWrite) (*Organization, uint, error) {
+// rest on a stale read. A target with no roster row is not found, whatever the
+// action. The fact's id is returned for delivery after commit.
+func (s *Service) mutateMember(ctx context.Context, orgID, callerID, userID uint, newRole Role, write memberWrite) (*Organization, uint, error) {
 	if userID == 0 {
 		return nil, 0, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation,
 			"user_id is required", nil, "0b6f2d84-3e51-4a7c-9d10-6c2e8f4a1b37")
@@ -256,7 +257,7 @@ func (s *Service) mutateMember(ctx context.Context, orgID, callerID, userID uint
 		if err := authorizeMemberMutation(ctx, caller, target, newRole); err != nil {
 			return err
 		}
-		if requireTarget && rows.Target == nil {
+		if rows.Target == nil {
 			return memberNotFound(ctx)
 		}
 		factID, err = write(ctx, org.ID, rows.Target)
@@ -290,15 +291,16 @@ func refusedByAuth(o FactOutcome) error {
 	return &MemberSyncRefused{Code: code, Detail: o.Detail}
 }
 
-// ChangeMemberRoleAs is the People-settings role change. Invite acceptance
-// keeps using UpsertMemberForOrgID, which is not an administrator acting on
-// someone.
+// ChangeMemberRoleAs is the People-settings role change. Like every other
+// People action it answers not found for a person who is not a member: an
+// organization administrator brings someone in through an invitation, which
+// that person accepts (UpsertMemberForOrgID).
 func (s *Service) ChangeMemberRoleAs(ctx context.Context, orgID, callerID, userID uint, role Role) (*MemberChange, error) {
 	if !role.IsValid() {
 		return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation,
 			"invalid organization role", nil, "7a1e4c02-8b35-4d96-b2f1-0e9c5d3a6f48")
 	}
-	org, factID, err := s.mutateMember(ctx, orgID, callerID, userID, role, false,
+	org, factID, err := s.mutateMember(ctx, orgID, callerID, userID, role,
 		func(ctx context.Context, orgID uint, _ *Member) (uint, error) {
 			member := &Member{
 				PublicID:       NewPublicID(MemberPublicIDPrefix),
@@ -325,7 +327,7 @@ func (s *Service) ChangeMemberRoleAs(ctx context.Context, orgID, callerID, userI
 // SyncOrgMemberRemoval. Pending reports
 // that auth has not acknowledged it yet.
 func (s *Service) RemoveMemberAs(ctx context.Context, orgID, callerID, userID uint) (pending bool, err error) {
-	org, factID, err := s.mutateMember(ctx, orgID, callerID, userID, "", true,
+	org, factID, err := s.mutateMember(ctx, orgID, callerID, userID, "",
 		func(ctx context.Context, orgID uint, _ *Member) (uint, error) {
 			// Team places first: team membership is a subset of org membership.
 			if err := s.purgeTeamMemberships(ctx, orgID, userID); err != nil {
@@ -376,7 +378,7 @@ func (s *Service) setMemberDisabledAs(ctx context.Context, orgID, callerID, user
 	// Microsecond precision, the column's: the undo below matches this exact
 	// instant to recognise its own write.
 	at := time.Now().UTC().Truncate(time.Microsecond)
-	org, factID, err := s.mutateMember(ctx, orgID, callerID, userID, "", true,
+	org, factID, err := s.mutateMember(ctx, orgID, callerID, userID, "",
 		func(ctx context.Context, orgID uint, _ *Member) (uint, error) {
 			// Conditional write; under the row lock it changes the row unless
 			// it is already in the requested state, and then emits nothing.

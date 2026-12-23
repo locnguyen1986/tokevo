@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"tokevo/contract/billingcontract"
 	"tokevo/core/internal/domain/organization"
 )
 
@@ -26,7 +27,7 @@ func (f *fakeRequester) EnsureIntentForUser(_ context.Context, userID uint) (Int
 		return existing, nil
 	}
 	f.next++
-	intent := Intent{ID: "intent-" + string(rune('a'+f.next)), OwnerUserID: userID, State: StateRequested}
+	intent := Intent{ID: "intent-" + string(rune('a'+f.next)), OwnerUserID: userID, State: billingcontract.ProvisioningRequested}
 	if f.byUser == nil {
 		f.byUser = map[uint]Intent{}
 	}
@@ -95,13 +96,13 @@ func TestBootstrapProjectsHandshakeStates(t *testing.T) {
 		intent Intent
 		want   PersonalOrgStatus
 	}{
-		{Intent{ID: "i", State: StateRequested}, PersonalOrgStatus{State: PersonalOrgPending, IntentID: "i"}},
-		{Intent{ID: "i", State: StateProvisionedCore, OrganizationID: 55, BillingSubjectID: "org_000000000000b001"},
+		{Intent{ID: "i", State: billingcontract.ProvisioningRequested}, PersonalOrgStatus{State: PersonalOrgPending, IntentID: "i"}},
+		{Intent{ID: "i", State: billingcontract.ProvisioningCore, OrganizationID: 55, BillingSubjectID: "org_000000000000b001"},
 			PersonalOrgStatus{State: PersonalOrgPending, IntentID: "i", OrganizationID: 55, BillingSubjectID: "org_000000000000b001"}},
-		{Intent{ID: "i", State: StateActive, OrganizationID: 55, BillingSubjectID: "org_000000000000b001"},
+		{Intent{ID: "i", State: billingcontract.ProvisioningActive, OrganizationID: 55, BillingSubjectID: "org_000000000000b001"},
 			PersonalOrgStatus{State: PersonalOrgActive, IntentID: "i", OrganizationID: 55, BillingSubjectID: "org_000000000000b001"}},
-		{Intent{ID: "i", State: StateFailed, Reason: ReasonTimeout}, PersonalOrgStatus{State: PersonalOrgFailed, IntentID: "i", Reason: "timeout"}},
-		{Intent{ID: "i", State: StateBlocked, Reason: ReasonSubjectNotAdmissible}, PersonalOrgStatus{State: PersonalOrgFailed, IntentID: "i", Reason: "subject_not_admissible"}},
+		{Intent{ID: "i", State: billingcontract.ProvisioningFailed, Reason: billingcontract.ReasonTimeout}, PersonalOrgStatus{State: PersonalOrgFailed, IntentID: "i", Reason: "timeout"}},
+		{Intent{ID: "i", State: billingcontract.ProvisioningBlocked, Reason: billingcontract.ReasonSubjectNotAdmissible}, PersonalOrgStatus{State: PersonalOrgFailed, IntentID: "i", Reason: "subject_not_admissible"}},
 	}
 	for _, tc := range cases {
 		if got := statusOf(tc.intent); *got != tc.want {
@@ -145,7 +146,7 @@ func TestBootstrapHurriesAPendingSetup(t *testing.T) {
 	if !hinted() || hinted() || synced != 3 {
 		t.Fatalf("a pending setup must leave exactly one hint and ask for a sync each time (synced %d)", synced)
 	}
-	requester.byUser[7] = Intent{ID: "x", OwnerUserID: 7, State: StateFailed}
+	requester.byUser[7] = Intent{ID: "x", OwnerUserID: 7, State: billingcontract.ProvisioningFailed}
 	if _, err := svc.EnsurePersonalOrg(context.Background(), 7); err != nil {
 		t.Fatal(err)
 	}

@@ -124,9 +124,9 @@ func ProvideOrgProvisioningDriver(
 	if cfg != nil {
 		batch = cfg.OrgProvisioningBatchSize
 	}
-	// The subject projection is nil: billing's subject/wallet tables are B2
-	// work. The driver logs once that it is activating without PP-3's billing
-	// read-back, which the contract permits until B2 ships.
+	// The subject projection is nil: core has no view of billing's subjects to
+	// read. The driver logs each activation made without PP-3's billing
+	// read-back, which the contract permits.
 	return orgprovisioning.NewDriver(
 		client,
 		orgprovisioning.NewOrgServiceProvisioner(orgSvc),
@@ -491,9 +491,8 @@ func ProvideInsightsLinkJob(svc *insightlink.Service, log zerolog.Logger) *jobs.
 	return jobs.NewInsightsLinkJob(svc, log)
 }
 
-// ProvideUsagePartitionJob creates the token_usage partition maintainer
-// (analytics A8): pre-creates upcoming monthly partitions and applies the
-// USAGE_RETENTION_DAYS window.
+// ProvideUsagePartitionJob creates the token_usage partition maintainer, which
+// pre-creates upcoming monthly partitions and drops none.
 func ProvideUsagePartitionJob(db *gorm.DB, cfg *config.Config, log zerolog.Logger) *jobs.UsagePartitionJob {
 	return jobs.NewUsagePartitionJob(db, cfg.DBSchema, cfg.UsageRetentionDays, log)
 }

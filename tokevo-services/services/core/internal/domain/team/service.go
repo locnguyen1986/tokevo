@@ -256,10 +256,11 @@ func (s *Service) DeleteTeam(ctx context.Context, organizationID, teamID uint) e
 	if err != nil {
 		return err
 	}
-	// A parent cannot go while it has sub-teams: parent_team_id is
-	// ON DELETE RESTRICT, and refusing here names the children instead of
-	// surfacing a foreign-key error after the RBAC purge already ran.
-	if err := s.refuseIfChildren(ctx, organizationID, t.ID, "delete"); err != nil {
+	// A parent cannot go while it has sub-teams, archived ones included:
+	// parent_team_id is ON DELETE RESTRICT, and refusing here names the
+	// children instead of surfacing a foreign-key error after the RBAC purge
+	// already ran.
+	if err := s.refuseIfChildren(ctx, organizationID, t.ID, "delete", true); err != nil {
 		return err
 	}
 	if err := s.mirror.PurgeScope(ctx, "team", t.ID); err != nil {
@@ -377,7 +378,11 @@ func (s *Service) RemoveUserFromAllTeams(ctx context.Context, organizationID, us
 	for i := range teams {
 		t := teams[i]
 		if t.OwnerID != nil && *t.OwnerID == userID {
-			ownerOf = append(ownerOf, t.Name)
+			name := t.Name
+			if t.IsArchived() {
+				name += " (archived)"
+			}
+			ownerOf = append(ownerOf, name)
 		}
 	}
 	if len(ownerOf) > 0 {

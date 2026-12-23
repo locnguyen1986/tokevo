@@ -57,19 +57,6 @@ func (r *PostgresRepository) GetTeamByID(ctx context.Context, id uint) (*team.Te
 	return row.EtoD(), nil
 }
 
-func (r *PostgresRepository) GetTeamByPublicID(ctx context.Context, publicID string) (*team.Team, error) {
-	var row dbschema.Team
-	err := r.db.WithContext(ctx).Where("public_id = ?", publicID).First(&row).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err,
-			"failed to get team", "4bdf92b1-87a5-48d3-ac8f-0945d8b85aed")
-	}
-	return row.EtoD(), nil
-}
-
 // CreateTeam inserts the row and copies the assigned id back onto the domain
 // value — the service needs it immediately to seed the RBAC owner grant.
 func (r *PostgresRepository) CreateTeam(ctx context.Context, t *team.Team) error {
@@ -280,16 +267,4 @@ func (r *PostgresRepository) CountMembersByTeam(ctx context.Context, teamIDs []u
 		out[x.TeamID] = x.Total
 	}
 	return out, nil
-}
-
-func (r *PostgresRepository) CountTeamMembersWithRole(ctx context.Context, teamID uint, role team.Role) (int64, error) {
-	var count int64
-	if err := r.db.WithContext(ctx).
-		Model(&dbschema.TeamMember{}).
-		Where("team_id = ? AND role = ?", teamID, string(role)).
-		Count(&count).Error; err != nil {
-		return 0, platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err,
-			"failed to count team members", "fb87369c-9782-4679-b2a1-0ab7d67f133c")
-	}
-	return count, nil
 }

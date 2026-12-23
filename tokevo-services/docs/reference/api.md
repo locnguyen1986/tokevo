@@ -761,7 +761,7 @@ hierarchy clamping. Agent policies (`scope_kind: "agent"`) also accept
 | GET | `/v1/admin/active-org/usage/members` |
 | GET | `/v1/admin/active-org/members` (`?include=teams` adds each member's non-archived `teams: [{id, public_id, name, path}]`; rows carry `disabled_at` and `is_self` on the caller's own row; disabled members, `last_login_at` and `sync_state` (`pending` / `rejected` while the member's latest change has not been applied by auth) are listed only for the owner and admins) |
 | GET | `/v1/admin/active-org/members/suspended` |
-| PUT / DELETE | `/v1/admin/active-org/members/:user_id` |
+| PUT / DELETE | `/v1/admin/active-org/members/:user_id` (PUT changes the role of someone who already belongs, 404 otherwise; people join through an invitation) |
 | POST | `/v1/admin/active-org/members/:user_id/disable`, `/enable` (per-organization disable) |
 | GET / PUT | `/v1/admin/active-org/settings` |
 | POST | `/v1/admin/active-org/backfill` |
@@ -777,7 +777,7 @@ hierarchy clamping. Agent policies (`scope_kind: "agent"`) also accept
 | PATCH / DELETE | `/v1/admin/active-org/teams/:teamId`, `/team-kinds/:kindId` |
 | GET | `/v1/admin/active-org/teams/:teamId/members`, `/delete-impact` |
 | PUT / DELETE | `/v1/admin/active-org/teams/:teamId/members/:userId` |
-| POST | `/v1/admin/active-org/teams/:teamId/archive`, `/unarchive`, `/move`, `/transfer-ownership` |
+| POST | `/v1/admin/active-org/teams/:teamId/archive`, `/unarchive`, `/move`, `/transfer-ownership`. A delete is refused while any sub-team exists, archived ones included (`children[].archived` in `/delete-impact`); an archive only while a live one does. `/unarchive` returns the team under its parent, or to the top level when the parent is archived or gone or the old place is deeper than five levels |
 | * | `/v1/admin/active-org/guardrails*`, `/guardrail-settings*` ([guardrails.md](guardrails.md)) |
 | * | `/v1/admin/active-org/capture-settings`, `/capture-destination*`, `/captures*` ([data-capture.md](data-capture.md)) |
 | * | `/v1/admin/active-org/provider-credentials*`, `/byok*`, `/model-prices*` ([byok.md](byok.md#api)) |

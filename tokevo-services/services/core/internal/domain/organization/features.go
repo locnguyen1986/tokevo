@@ -182,7 +182,7 @@ func (o *Organization) ResolvedFeatures() map[string]bool {
 func featuresForTemplate(ctx context.Context, template string) (map[string]bool, error) {
 	switch template {
 	case "", OrgTemplateFullWorkspace:
-		// Every key at its default, which is on. Written out explicitly so a
+		// Every key at its default. Written out explicitly so a
 		// later change to featureDefault cannot silently re-shape organizations
 		// that were created under this template.
 		features := make(map[string]bool, len(KnownFeatures()))

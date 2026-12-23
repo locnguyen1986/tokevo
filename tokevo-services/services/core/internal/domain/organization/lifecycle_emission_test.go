@@ -86,7 +86,7 @@ func (u *txUnitOfWork) Within(ctx context.Context, fn func(context.Context) erro
 // currently produce, and the actor attribution on each.
 func TestLifecycleEmission_AccompaniesEveryOrgWrite(t *testing.T) {
 	store := newFakeStore()
-	svc := NewService(store, nil)
+	svc := NewService(store)
 	emitter := &factEmitter{}
 	uow := &txUnitOfWork{}
 	svc.SetBillingLifecycle(emitter, uow)
@@ -147,7 +147,7 @@ func TestLifecycleEmission_AccompaniesEveryOrgWrite(t *testing.T) {
 // populated.
 func TestLifecycleEmission_UnattributedIsVisibleNotBlank(t *testing.T) {
 	store := newFakeStore()
-	svc := NewService(store, nil)
+	svc := NewService(store)
 	emitter := &factEmitter{}
 	svc.SetBillingLifecycle(emitter, &txUnitOfWork{})
 
@@ -168,7 +168,7 @@ func TestLifecycleEmission_UnattributedIsVisibleNotBlank(t *testing.T) {
 // failed rename is visible, retryable, and costs one error message.
 func TestLifecycleEmission_FailureRollsBackTheOrgWrite(t *testing.T) {
 	store := newFakeStore()
-	svc := NewService(store, nil)
+	svc := NewService(store)
 
 	// A first org, created while emission works, so there is something to rename.
 	working := &factEmitter{}
@@ -199,7 +199,7 @@ func TestLifecycleEmission_FailureRollsBackTheOrgWrite(t *testing.T) {
 // prevent — so installing half the pair installs neither.
 func TestSetBillingLifecycle_RefusesAnEmitterWithoutATransaction(t *testing.T) {
 	store := newFakeStore()
-	svc := NewService(store, nil)
+	svc := NewService(store)
 	emitter := &factEmitter{}
 
 	svc.SetBillingLifecycle(emitter, nil)
@@ -210,7 +210,7 @@ func TestSetBillingLifecycle_RefusesAnEmitterWithoutATransaction(t *testing.T) {
 		t.Error("an emitter installed without a unit of work must not emit")
 	}
 
-	svc2 := NewService(newFakeStore(), nil)
+	svc2 := NewService(newFakeStore())
 	svc2.SetBillingLifecycle(nil, &txUnitOfWork{})
 	if _, err := svc2.CreateOrganization(context.Background(), "Acme", "", ""); err != nil {
 		t.Fatalf("CreateOrganization: %v", err)
@@ -221,7 +221,7 @@ func TestSetBillingLifecycle_RefusesAnEmitterWithoutATransaction(t *testing.T) {
 // installed the billing outbox working unchanged.
 func TestLifecycleEmission_IsOptional(t *testing.T) {
 	store := newFakeStore()
-	svc := NewService(store, nil)
+	svc := NewService(store)
 
 	org, err := svc.CreateOrganization(context.Background(), "Acme", "", "")
 	if err != nil {

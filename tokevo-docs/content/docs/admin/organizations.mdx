@@ -49,6 +49,8 @@ A personal key can hold immutable default-team attribution. Auth resolves that m
 
 ## Invitations
 
+An invitation is how an organization administrator adds a person. The member route changes the role of people who already belong and answers 404 for anyone else.
+
 Invitations persist before email delivery, retain delivery status and can retry delivery using the same credential. Pending team selections are editable before consumption. The recipient must match the invited email. Acceptance grants organization membership before team membership and can recover partial completion without overwriting existing roles.
 
 SMTP acceptance is not proof of inbox delivery. Revoking an outstanding invitation stops future acceptance/recovery, but does not undo membership already granted. Completed links do not replay grants after a later removal.

@@ -487,28 +487,17 @@ func (s *Service) reconcilePersonalOrg(ctx context.Context, org *Organization, o
 	// Ordered LAST deliberately: unarchiving before the grant is re-asserted
 	// would expose an org in the switcher that auth may still refuse.
 	if org.IsArchived() {
-		if err := s.store.SetOrganizationArchived(ctx, org.ID, false); err != nil {
-			return org, fmt.Errorf("%w: unarchive of healed org %d failed: %w",
-				ErrPersonalOrgIncomplete, org.ID, err)
-		}
-		updated, err := s.store.GetOrganizationByID(ctx, org.ID)
+		// Through setArchived, not the store: billing refuses paid use for an
+		// organization whose last fact was org.archived, so the reversal has to
+		// emit org.unarchived with the write, and auth has to learn it as well.
+		updated, err := s.setArchived(ctx, org.ID, false)
 		if err != nil {
-			// THE UNARCHIVE HAS COMMITTED. Returning the snapshot we came in with
-			// would hand the caller a pointer that still says ARCHIVED for a row the
-			// database now holds live, and `handleProvisionedCore` reads that flag
-			// to decide admissibility — so a transient re-read failure would
-			// terminalize the intent for an org that is, at this moment, fine. The
-			// caller gets what is now true: the same org, no longer archived, and
-			// the error tells the driver to retry the mirror.
+			// Report the org as live: its cause is fixed, and a caller that read
+			// the stale ARCHIVED flag would fail the intent as not admissible
+			// instead of retrying what the error says is unfinished.
 			live := *org
 			live.ArchivedAt = nil
-			return &live, fmt.Errorf("%w: re-read after unarchiving org %d failed: %w",
-				ErrPersonalOrgIncomplete, org.ID, err)
-		}
-		// The mirror has to learn the org is live again, and the snapshot above
-		// carried the ARCHIVED state.
-		if err := s.syncOrganization(ctx, updated); err != nil {
-			return updated, fmt.Errorf("%w: org.upsert after unarchiving org %d failed: %w",
+			return &live, fmt.Errorf("%w: unarchive of healed org %d failed: %w",
 				ErrPersonalOrgIncomplete, org.ID, err)
 		}
 		org = updated

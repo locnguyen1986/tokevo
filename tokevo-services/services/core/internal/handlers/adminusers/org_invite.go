@@ -18,14 +18,10 @@ import (
 
 // OrgInviteHandler is an organization's front door.
 //
-// Before it, nothing let an org's own admins bring somebody in. The platform
-// invite flow is an ACCESS request — "may this address use Tokevo at all" —
-// with no organization on it, and since the Platform -> Organization wall an
-// org admin cannot reach the platform user directory to look up the numeric
-// id that PUT /v1/admin/active-org/members/:user_id demands. The two paths the
-// Members page documented (domain auto-enrollment, an approved invite request)
-// both target the single default organization, so neither reaches any other
-// org. An organization could be created but never grown.
+// It is how an org's own admins bring somebody in. The platform invite flow is
+// an ACCESS request — "may this address use Tokevo at all" — with no
+// organization on it, and PUT /v1/admin/active-org/members/:user_id changes
+// only people who already belong.
 //
 // The invitation record lives in auth; joining is performed here. That split
 // is forced by where the writes are: a membership means core's roster row AND

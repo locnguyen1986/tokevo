@@ -33,8 +33,18 @@ foreach ($uxPerson in @('member', 'billing', 'custom', 'personal', 'recipient'))
     $uxSessions[$uxPerson] = $uxSession
     if ($uxPerson -in @('member', 'billing', 'custom')) {
         $uxRole = if ($uxPerson -eq 'billing') { 'billing_admin' } else { 'member' }
-        Invoke-RestMethod -Method Put -Uri "$uxApi/v1/admin/active-org/members/$($uxSession.user.id)" -Headers $uxHeaders -ContentType application/json -Body (@{role=$uxRole} | ConvertTo-Json) | Out-Null
         $uxPersonHeaders = @{ Authorization = 'Bearer ' + $uxSession.access_token }
+        # People join through an invitation they accept themselves. A person who
+        # already belongs, on a second run, only needs the role.
+        $uxRoster = (Invoke-RestMethod -Uri "$uxApi/v1/admin/active-org/members" -Headers $uxHeaders).data
+        if ($uxRoster | Where-Object user_id -eq $uxSession.user.id) {
+            Invoke-RestMethod -Method Put -Uri "$uxApi/v1/admin/active-org/members/$($uxSession.user.id)" -Headers $uxHeaders -ContentType application/json -Body (@{role=$uxRole} | ConvertTo-Json) | Out-Null
+        } else {
+            $uxOpen = (Invoke-RestMethod -Uri "$uxApi/v1/admin/active-org/invites" -Headers $uxHeaders).data | Where-Object { $_.email -eq "ux-$uxPerson@example.invalid" -and $_.status -eq 'approved' }
+            foreach ($uxStale in @($uxOpen)) { if ($uxStale) { Invoke-RestMethod -Method Delete -Uri "$uxApi/v1/admin/active-org/invites/$($uxStale.id)" -Headers $uxHeaders | Out-Null } }
+            $uxInvite = (Invoke-RestMethod -Method Post -Uri "$uxApi/v1/admin/active-org/invites" -Headers $uxHeaders -ContentType application/json -Body (@{email="ux-$uxPerson@example.invalid";role=$uxRole;team_ids=@()} | ConvertTo-Json)).data
+            Invoke-RestMethod -Method Post -Uri "$uxApi/v1/invites/$($uxInvite.invite_token)/accept" -Headers $uxPersonHeaders | Out-Null
+        }
         for ($uxAttempt = 0; $uxAttempt -lt 15; $uxAttempt++) {
             try {
                 Invoke-RestMethod -Method Put -Uri "$uxApi/v1/me/active-organization" -Headers $uxPersonHeaders -ContentType application/json -Body (@{organization_id=$OrganizationId} | ConvertTo-Json) | Out-Null

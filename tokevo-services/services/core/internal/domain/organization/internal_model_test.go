@@ -2,14 +2,18 @@ package organization
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
+
+	"tokevo/contract/utils/platformerrors"
 )
 
 func newInternalModelService() (*Service, *fakeStore) {
 	store := &fakeStore{orgs: map[uint]*Organization{
 		5: {ID: 5, PublicID: "org_5", Name: "Acme", Slug: "acme"},
 	}}
-	return NewService(store, nil), store
+	return NewService(store), store
 }
 
 func TestUpdateAndResolveInternalModel(t *testing.T) {
@@ -48,8 +52,12 @@ func TestUpdateInternalModelClears(t *testing.T) {
 
 func TestUpdateInternalModelRejectsJunk(t *testing.T) {
 	svc, _ := newInternalModelService()
-	if _, err := svc.UpdateOrganizationInternalModel(context.Background(), 5, "bad model with spaces"); err == nil {
-		t.Fatal("expected validation error for invalid model id")
+	for _, model := range []string{"bad model with spaces", strings.Repeat("a", maxInternalModelLen+1)} {
+		_, err := svc.UpdateOrganizationInternalModel(context.Background(), 5, model)
+		var pe *platformerrors.PlatformError
+		if !errors.As(err, &pe) || pe.Type != platformerrors.ErrorTypeValidation {
+			t.Fatalf("%.20q: err = %v, want a validation error", model, err)
+		}
 	}
 }
 

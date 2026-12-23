@@ -12,6 +12,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"tokevo/contract/billingcontract"
 	"tokevo/core/internal/domain/orgprovisioning"
 )
 
@@ -26,7 +27,7 @@ func (p *panickingIntentClient) EnsureIntentForUser(context.Context, uint) (orgp
 	return orgprovisioning.Intent{}, nil
 }
 
-func (p *panickingIntentClient) List(context.Context, orgprovisioning.State, int) ([]orgprovisioning.Intent, error) {
+func (p *panickingIntentClient) List(context.Context, billingcontract.ProvisioningState, int) ([]orgprovisioning.Intent, error) {
 	p.calls.Add(1)
 	panic("malformed intent: nil map write")
 }
@@ -173,8 +174,8 @@ func (l listCounter) EnsureIntentForUser(context.Context, uint) (orgprovisioning
 	return orgprovisioning.Intent{}, nil
 }
 
-func (l listCounter) List(_ context.Context, state orgprovisioning.State, _ int) ([]orgprovisioning.Intent, error) {
-	if state == orgprovisioning.StateRequested {
+func (l listCounter) List(_ context.Context, state billingcontract.ProvisioningState, _ int) ([]orgprovisioning.Intent, error) {
+	if state == billingcontract.ProvisioningRequested {
 		l.cycles <- struct{}{}
 	}
 	return nil, nil
