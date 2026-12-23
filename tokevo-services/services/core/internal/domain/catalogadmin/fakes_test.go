@@ -353,8 +353,17 @@ func (r offeringRepo) ListActiveModelPublicIDs(context.Context) ([]string, error
 func (r offeringRepo) BatchUpdateActive(context.Context, domainmodel.ProviderModelFilter, bool) (int64, error) {
 	panic("unused")
 }
-func (r offeringRepo) BatchUpdateModelDisplayName(context.Context, domainmodel.ProviderModelFilter, string) (int64, error) {
-	panic("unused")
+func (r offeringRepo) BatchUpdateModelDisplayName(_ context.Context, f domainmodel.ProviderModelFilter, name string) (int64, error) {
+	var n int64
+	for id, pm := range r.s.offerings {
+		if f.ModelCatalogID == nil || pm.ModelCatalogID == nil || *pm.ModelCatalogID != *f.ModelCatalogID {
+			continue
+		}
+		pm.ModelDisplayName = name
+		r.s.offerings[id] = pm
+		n++
+	}
+	return n, nil
 }
 func (r offeringRepo) SetRoutePositions(_ context.Context, positions map[uint]*int) error {
 	for id, pos := range positions {

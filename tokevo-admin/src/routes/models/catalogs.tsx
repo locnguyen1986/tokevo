@@ -1,4 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { CatalogsManagement } from "@/components/admin/catalogs-management";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
-export const Route = createFileRoute("/models/catalogs")({ component: CatalogsManagement });
+export const Route = createFileRoute("/models/catalogs")({
+  beforeLoad: () => {
+    throw redirect({ to: "/models", replace: true });
+  },
+});

@@ -30,6 +30,7 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("@/services/admin-service", () => ({
   catalogAdminService: svc,
   providerModelService: providerModels,
+  modelCatalogService: { getModelCatalog: async (public_id: string) => ({ id: "c", public_id }) },
   GoLiveRefusedError: class GoLiveRefusedError extends Error {},
 }));
 

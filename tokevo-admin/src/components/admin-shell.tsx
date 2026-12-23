@@ -91,7 +91,6 @@ export const ADMIN_NAV: AdminNavGroup[] = [
           { id: "discovery", label: "Discovery inbox", to: "/models/discovery", hint: "What provider syncs listed: map, create or ignore" },
           { id: "providers", label: "Providers", to: "/models/providers", hint: "Upstream endpoints and keys" },
           { id: "provider-models", label: "Provider models", to: "/models/provider-models", hint: "Per-provider rows: names and aliases (prices are read-only)" },
-          { id: "catalogs", label: "Catalogs", to: "/models/catalogs", hint: "Model metadata: architecture and parameters" },
           { id: "pricing", label: "Pricing", to: "/models/pricing", hint: "Current prices; price and activate offerings with no model" },
           { id: "router", label: "Auto router", to: "/models/router", hint: "tokevo/auto: classifier-routed tiers" },
           { id: "virtual", label: "Virtual models", to: "/models/virtual", hint: "Stable ids like acme/high: a model chain with fallback" },
