@@ -51,7 +51,7 @@ function Row({
 // Theme stays because it never went to the server: ThemeProvider keeps it in
 // localStorage, per device.
 //
-// Privacy below is static prose. /settings/privacy redirects here for it.
+// Privacy below is static prose.
 // The page is part of the Account area (/account/preferences).
 export function PreferencesSettings() {
   const { theme, setTheme } = useTheme();

@@ -55,18 +55,16 @@ export async function requireOrgAdminBeforeLoad(ctx?: { location?: GuardLocation
   return requireOrgPermissionBeforeLoad(PlatformPermissions.OrgAdmin, ctx?.location);
 }
 
-// People (teams, members, invitations) is the member-readable directory. The
-// same permission the legacy /admin/organization/members|teams hosts used;
-// usage columns and administration are gated separately inside the page.
+// People (teams, members, invitations) is the member-readable directory.
+// Usage columns and administration are gated separately inside the page.
 export async function requirePeopleBeforeLoad(ctx?: { location?: GuardLocation }): Promise<void> {
   return requireOrgPermissionBeforeLoad(PlatformPermissions.OrgMembersView, ctx?.location);
 }
 
-// Legacy URL layouts contain both personal and delegated organization pages.
+// /admin/organization holds both member-readable and administrator pages.
 // Authorize the destination, rather than requiring org administration everywhere.
 export async function requireCustomerRouteBeforeLoad({ location }: { location: GuardLocation }): Promise<void> {
   const path = location.pathname.replace(/\/+$/, "");
-  if (["/admin", "/admin/organization", "/admin/organization/overview", "/admin/organization/api-keys"].includes(path)) return;
   // Providers (BYOK) is readable by every member: without
   // org.providers.manage the page shows which models the organization's keys
   // serve and nothing else, and the gateway authorizes each management call.
@@ -76,13 +74,10 @@ export async function requireCustomerRouteBeforeLoad({ location }: { location: G
   // organization tokens and organization activity show only for org.admin,
   // and auth authorizes each call.
   if (path === "/admin/organization/mcp") return;
-  if (["members", "teams"].some((name) => path === `/admin/organization/${name}`)) {
-    return requireOrgPermissionBeforeLoad(PlatformPermissions.OrgMembersView, location);
-  }
-  if (["limits", "analytics", "usage", "activity"].some((name) => path === `/admin/organization/${name}`)) {
+  if (path === "/admin/organization/limits") {
     return requireOrgPermissionBeforeLoad(PlatformPermissions.OrgUsageLimits, location);
   }
-  if (["general", "settings", "reports"].some((name) => path === `/admin/organization/${name}`)) {
+  if (["settings", "reports"].some((name) => path === `/admin/organization/${name}`)) {
     return requireOrgAdminBeforeLoad({ location });
   }
   // Guardrails (/admin/organization/guardrails and its policy editor) gate in

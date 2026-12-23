@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import type { McpConfiguration, McpScope } from "@/services/mcp-service";
 import type { UserOrganization } from "@/services/organization-service";
-import { legacyMcpConsentForward, loginReturnTarget, mcpConsentRedirect } from "@/lib/mcp-consent-redirect";
+import { loginReturnTarget, mcpConsentRedirect } from "@/lib/mcp-consent-redirect";
 import { McpAuthorizeView, type McpReview } from "./mcp-authorize-view";
 import { defaultMcpOrganization, initialMcpConsent, mcpApproveBlocker, mcpDecisionError, mcpRedirectTarget, toggleMcpConsent } from "./mcp-authorize-model";
 import { mcpAddCommand } from "./mcp-connect";
@@ -206,13 +206,6 @@ describe("old consent links", () => {
     const search = "?client_id=tokevo-cli&redirect_uri=http%3A%2F%2F127.0.0.1%3A31323%2Fcallback&state=00012345678901234567&organization_id=42";
     expect(mcpConsentRedirect(search)).toBe(`/mcp/authorize${search}`);
     expect(mcpConsentRedirect(search.slice(1))).toBe(`/mcp/authorize${search}`);
-  });
-  it("forward from the old settings path before the settings login gate", () => {
-    const search = "?client_id=tokevo-cli&state=00012345678901234567";
-    expect(legacyMcpConsentForward("/settings/integrations/mcp", search)).toBe(`/mcp/authorize${search}`);
-    expect(legacyMcpConsentForward("/settings/integrations/mcp/", search)).toBe(`/mcp/authorize${search}`);
-    expect(legacyMcpConsentForward("/settings/integrations/mcp", "?tab=tokens")).toBeNull();
-    expect(legacyMcpConsentForward("/settings/billing", search)).toBeNull();
   });
   it("return a signed-out visitor to the whole consent link, ignoring a redirect key in it", () => {
     const search = "?client_id=tokevo-cli&state=00012345678901234567&redirect=%2Fdashboard";

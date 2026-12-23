@@ -120,9 +120,8 @@ describe("customer navigation authority", () => {
     expect(nav.some((i) => /sessions|access-control/.test(i.href))).toBe(false);
     expect(accountSections.some((s) => /sessions/.test(s.href))).toBe(false);
   });
-  it("keeps legacy hosts active under their new destination", () => {
+  it("keeps every page of a destination active under it", () => {
     const people = items(["org.members.view"]).find((i) => i.id === "people")!;
-    expect(isNavActive("/admin/organization/teams", people.href, undefined, {}, people.aliases)).toBe(true);
     expect(isNavActive("/people/members", people.href)).toBe(true);
     for (const perms of [[], ["org.usage_limits.manage"]]) {
       const limits = items(perms).find((i) => i.id === "limits")!;
