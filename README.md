@@ -8,7 +8,7 @@
 
 One endpoint in front of every model provider, with every token metered, priced, attributed and capped.
 
-[Website](https://tokevo.dev) · [Quickstart](#quickstart) · [Editions](#editions) · [Documentation](#documentation) · [Contributing](CONTRIBUTING.md)
+[Website](https://tokevo.dev) · [Quickstart](#quickstart) · [Ways to run it](#ways-to-run-it) · [Documentation](#documentation) · [Contributing](CONTRIBUTING.md)
 
 [![ci](https://github.com/locnguyen1986/tokevo/actions/workflows/ci.yml/badge.svg)](https://github.com/locnguyen1986/tokevo/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -115,18 +115,17 @@ has the whole procedure.
 | **Limit** | Budgets for organizations, teams, members and agents that stop requests when they run out. |
 | **Protect** | Optional guardrails for secrets and personal data, and optional request capture into your own storage. |
 
-## Editions
+## Ways to run it
 
-| | Tokevo Lite (default) | Tokevo full version ([`/ee`](ee)) |
-|---|---|---|
-| Runs as | One background process or container, plus PostgreSQL | Separate services, scaled independently |
-| Start it | `tokevo up` or `make start` | `make ee-start` |
-| Routing, metering, budgets, analytics, guardrails | Yes | Yes |
-| Prepaid credit, payments and ledger | No | Yes |
-| Sign-in | Password, Google Workspace | Also Keycloak and enterprise single sign-on |
-| Redis, S3 and observability stack | Not needed | Included or supported |
+Everyone starts with `tokevo up`, or `make start` for a server with Docker: one program and PostgreSQL. It has routing,
+metering, budgets, analytics and guardrails.
 
-Both are MIT licensed. A hosted version is planned at [tokevo.dev](https://tokevo.dev).
+| You need | Do this |
+|---|---|
+| Prepaid credit, wallets and a ledger | `tokevo up --billing`, or `make billing` with Docker. Works on an install you already have, and charges nobody until you [turn it on for an organization](docs/deployment.md#billing) |
+| Several copies of a service, Keycloak or the observability stack | The [multi-container stack](ee): `make ee-start` |
+
+Everything is MIT licensed. A hosted version is planned at [tokevo.dev](https://tokevo.dev).
 
 ## Repository layout
 
@@ -140,7 +139,7 @@ Both are MIT licensed. A hosted version is planned at [tokevo.dev](https://tokev
 | [`site/`](site) | The [tokevo.dev](https://tokevo.dev) front page, and the build that adds the docs at `/docs` |
 | [`tokevo-cli/`](tokevo-cli) | The `tokevo` command (Rust) |
 | [`packages/`](packages) | Shared design system and analytics UI |
-| [`ee/`](ee) | The full version: billing and the multi-service stack |
+| [`ee/`](ee) | The billing service and the multi-container stack |
 | [`qa/`](qa) | Browser end-to-end suites |
 | [`docs/`](docs) | Architecture, decisions and deployment |
 | [`scripts/`](scripts) | Setup, release and security scripts |
@@ -151,12 +150,12 @@ Both are MIT licensed. A hosted version is planned at [tokevo.dev](https://tokev
 client ──▶ gateway ──▶ core ──▶ model providers
               │          │
               ├──▶ auth ◀┘
-              └──▶ billing  (full version only)
+              └──▶ billing  (when switched on)
 ```
 
 The gateway is the only public API. It resolves the caller through auth, replaces the caller's credential
-with a short-lived signed token and forwards the request. Core routes and meters it. In Lite, one
-launcher runs gateway, core and auth in a single container. The
+with a short-lived signed token and forwards the request. Core routes and meters it. One launcher runs
+them all; large installs run each in its own container. The
 [architecture document](docs/architecture.md) has the detail.
 
 ## Documentation
@@ -165,7 +164,7 @@ launcher runs gateway, core and auth in a single container. The
 - [Deployment](docs/deployment.md)
 - [Coding agents and the CLI](tokevo-cli/README.md)
 - [Backend reference](tokevo-services/docs/README.md)
-- [Full version](ee/README.md)
+- [Multi-container stack](ee/README.md)
 
 ## Community
 

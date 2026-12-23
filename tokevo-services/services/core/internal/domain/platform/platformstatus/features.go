@@ -310,7 +310,7 @@ var definitions = []definition{
 			if c.reporting("billing") {
 				c.require("billing", "TOKEVO_BILLING_OPS_TOKENS", "Billing accepts the token", "billing does not register its ops API")
 				if provider, _ := c.lower("billing", billingDefaultPayer); provider == "" {
-					c.add(KindConfig, LevelWarn, "Payments on", "billing mounts its ops API only when payments are on")
+					c.add(KindConfig, LevelInfo, "Payments", "off: wallets can be read and activated, but there are no deposits, refunds or disputes to act on")
 				}
 			}
 			c.pair(pairBillingOps, "Token matches billing", "core's operations token is not one billing accepts: console billing operations are refused")

@@ -1,4 +1,4 @@
-# Onboarding the full version
+# Onboarding the multi-container stack
 
 Three commands take a clean clone to a working Tokevo: a provider registered and priced, an organization, an
 API key, and one chat plus one streamed request proven in the usage data.
@@ -198,11 +198,11 @@ and the services read each other by Compose name, so:
 ## Billing-enforced stacks
 
 The default stack runs billing `DISABLED`: no wallet is needed and the smoke test passes. Under the billing
-development override (`make -C ee/infra/docker up-billing-dev`, core in `AUTHORITY` mode) an organization with
-no wallet answers `503 billing_unavailable` and an empty wallet answers `402` on a paid model. Onboarding then stops
+development override (`make -C ee/infra/docker up-billing-dev`, core in `AUTHORITY` mode) core gives every
+organization a wallet, and once a wallet is enforced an empty one answers `402` on a paid model. Onboarding then stops
 at the smoke test with that explanation; it does not move money. Price models before starting core in `AUTHORITY`
-mode (core refuses to boot with servable models unpriced), provision the wallet with
-`make -C ee/infra/docker billing-dev-provision`, enrol it with `billing-dev-enroll`, and deposit through the
+mode (core refuses to boot with servable models unpriced), enrol the wallet with
+`make -C ee/infra/docker billing-dev-enroll`, and deposit through the
 customer app (fakestripe completes the payment). For a real deployment follow the
 [activation runbook](billing-activation-runbook.md).
 

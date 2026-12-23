@@ -27,7 +27,9 @@ fi
 
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
-if ! docker compose up -d --build 2>&1 | tee "$log" >&2; then
+start=(docker compose up -d --build)
+grep -q '^TOKEVO_LITE_BILLING=true' .env && start=(bash scripts/billing.sh)
+if ! "${start[@]}" 2>&1 | tee "$log" >&2; then
   if grep -qE 'port is already allocated|address already in use' "$log"; then
     fail "port 8080 or 8081 is already in use" "Stop the other program, or set TOKEVO_LITE_WEB_HOST_PORT and TOKEVO_LITE_ADMIN_HOST_PORT in .env"
   elif grep -qi 'no space left on device' "$log"; then

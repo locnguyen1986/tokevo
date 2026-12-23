@@ -12,6 +12,7 @@ on:
       - "tokevo-cli/src/**"
       - "tokevo-cli/Cargo.lock"
       - "tokevo-services/services/**"
+      - "ee/services/billing/**"
       - "tokevo-services/tests/cmd/usagestub/**"
       - "tokevo-web/**"
       - "tokevo-admin/**"

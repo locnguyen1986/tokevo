@@ -66,7 +66,7 @@ What each part of the backend does and how to configure it. For the reasons behi
 
 ## Billing
 
-Billing belongs to the full version. Start with [the billing guide](../../../ee/docs/billing.md), then:
+[Switching it on](../../../docs/deployment.md#billing) takes one command. Start with [the billing guide](../../../ee/docs/billing.md), then:
 
 - [activation runbook](../../../ee/docs/billing-activation-runbook.md);
 - [customer-visible cost and generation reads](../../../ee/docs/billing-parity-surfaces.md);

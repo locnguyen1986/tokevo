@@ -1,12 +1,11 @@
-// Package launcher runs Tokevo Lite: the gateway, core and auth binaries as
-// child processes of one container, the customer and admin web apps served
+// Package launcher runs Tokevo Lite: the gateway, core and auth binaries, and
+// billing when it is switched on, as child processes of one container, the customer and admin web apps served
 // as static files, and a first boot that needs nothing but a PostgreSQL URL.
 //
 // It changes no service behaviour. Each child gets only its own service's
 // configuration (the configuration contract forbids some variables per
-// service, and a shared environment would trip it), the services keep
-// talking to each other over HTTP with the gateway's delegation tokens, and
-// billing is simply not started.
+// service, and a shared environment would trip it), and the services keep
+// talking to each other over HTTP with the gateway's delegation tokens.
 package launcher
 
 import (
@@ -29,9 +28,11 @@ const (
 	GatewayPort        = 18080
 	CorePort           = 18090
 	AuthPort           = 18092
+	BillingPort        = 18093
 	GatewayMetricsPort = 19092
 	CoreMetricsPort    = 19091
 	AuthMetricsPort    = 19093
+	BillingMetricsPort = 19094
 )
 
 // Config is the launcher's own configuration, read from TOKEVO_LITE_*.
@@ -42,8 +43,11 @@ type Config struct {
 	// for both is still accepted outside Compose.
 	AuthDatabaseURL string
 	CoreDatabaseURL string
-	PublicURL       string // customer app and API, e.g. https://tokevo.example.com
-	AdminPublicURL  string // platform console, e.g. https://admin.tokevo.example.com
+	// Billing runs the billing service too, with a database login of its own.
+	Billing            bool
+	BillingDatabaseURL string
+	PublicURL          string // customer app and API, e.g. https://tokevo.example.com
+	AdminPublicURL     string // platform console, e.g. https://admin.tokevo.example.com
 	// ListenHost is the address both front doors bind. Empty is every
 	// interface, which a container needs; local mode uses loopback.
 	ListenHost    string
@@ -119,6 +123,14 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	if cfg.CoreDatabaseURL, err = serviceDatabaseURL("CORE", get, getenv); err != nil {
 		return Config{}, err
 	}
+	if cfg.Billing, err = billingEnabled(getenv); err != nil {
+		return Config{}, err
+	}
+	if cfg.Billing {
+		if cfg.BillingDatabaseURL, err = serviceDatabaseURL("BILLING", get, getenv); err != nil {
+			return Config{}, err
+		}
+	}
 	if cfg.WebPort, err = port(get("TOKEVO_LITE_WEB_PORT", "8080")); err != nil {
 		return Config{}, fmt.Errorf("TOKEVO_LITE_WEB_PORT: %w", err)
 	}
@@ -156,10 +168,23 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	return cfg, cfg.validate()
 }
 
+// billingEnabled reads TOKEVO_LITE_BILLING: off unless it is a true boolean.
+func billingEnabled(getenv func(string) string) (bool, error) {
+	raw := strings.TrimSpace(getenv("TOKEVO_LITE_BILLING"))
+	if raw == "" {
+		return false, nil
+	}
+	on, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, errors.New("TOKEVO_LITE_BILLING must be true or false")
+	}
+	return on, nil
+}
+
 // databaseURL builds the PostgreSQL URL from TOKEVO_LITE_DB_* components,
 // escaping each one, so a password may contain any character.
 //
-// svc is AUTH or CORE. The login is TOKEVO_LITE_DB_<svc>_USER and
+// svc is AUTH, CORE or BILLING. The login is TOKEVO_LITE_DB_<svc>_USER and
 // TOKEVO_LITE_DB_<svc>_PASSWORD, or, when the service-specific user is
 // unset, the shared TOKEVO_LITE_DB_USER and TOKEVO_LITE_DB_PASSWORD.
 func databaseURL(svc string, get func(key, def string) string, getenv func(string) string) (string, error) {
@@ -422,8 +447,8 @@ func (t dbTarget) dsn(login *url.Userinfo) string {
 	return u.String()
 }
 
-// normalizeDatabases validates both services' database URLs and replaces
-// them with normalized ones rebuilt from the validated target. The two may
+// normalizeDatabases validates the services' database URLs and replaces
+// them with normalized ones rebuilt from the validated target. They may
 // differ only in their logins: freshness, the keyring claim and the user
 // command all go through auth's connection, so core must be on that very
 // database, or it would migrate and write another install's data with these
@@ -431,7 +456,11 @@ func (t dbTarget) dsn(login *url.Userinfo) string {
 func (c *Config) normalizeDatabases() error {
 	targets := map[string]dbTarget{}
 	logins := map[string]*url.Userinfo{}
-	for svc, dsn := range map[string]string{"AUTH": c.AuthDatabaseURL, "CORE": c.CoreDatabaseURL} {
+	dsns := map[string]string{"AUTH": c.AuthDatabaseURL, "CORE": c.CoreDatabaseURL}
+	if c.Billing {
+		dsns["BILLING"] = c.BillingDatabaseURL
+	}
+	for svc, dsn := range dsns {
 		if dsn == "" {
 			return fmt.Errorf("no database for %s: set TOKEVO_LITE_DB_HOST, TOKEVO_LITE_DB_NAME and TOKEVO_LITE_DB_%s_USER / TOKEVO_LITE_DB_%s_PASSWORD (or a shared TOKEVO_LITE_DB_USER / TOKEVO_LITE_DB_PASSWORD), or TOKEVO_LITE_%s_DATABASE_URL / TOKEVO_LITE_DATABASE_URL", svc, svc, svc, svc)
 		}
@@ -448,6 +477,12 @@ func (c *Config) normalizeDatabases() error {
 	}
 	if diff := targets["AUTH"].differences(targets["CORE"]); len(diff) > 0 {
 		return fmt.Errorf("the auth and core database URLs must name the same database and differ only in user and password; they differ in: %s", strings.Join(diff, ", "))
+	}
+	if c.Billing {
+		if diff := targets["AUTH"].differences(targets["BILLING"]); len(diff) > 0 {
+			return fmt.Errorf("the auth and billing database URLs must name the same database and differ only in user and password; they differ in: %s", strings.Join(diff, ", "))
+		}
+		c.BillingDatabaseURL = targets["BILLING"].dsn(logins["BILLING"])
 	}
 	c.AuthDatabaseURL = targets["AUTH"].dsn(logins["AUTH"])
 	c.CoreDatabaseURL = targets["CORE"].dsn(logins["CORE"])
@@ -494,6 +529,11 @@ func (c Config) validate() error {
 	}
 	if c.WebPort == c.AdminPort {
 		return errors.New("TOKEVO_LITE_WEB_PORT and TOKEVO_LITE_ADMIN_PORT must differ")
+	}
+	for _, p := range []int{c.WebPort, c.AdminPort} {
+		if c.Billing && (p == BillingPort || p == BillingMetricsPort) {
+			return fmt.Errorf("port %d is reserved for the billing service", p)
+		}
 	}
 	if c.Environment != "dev" && c.Environment != "prod" {
 		return errors.New("TOKEVO_ENVIRONMENT must be dev or prod for Tokevo Lite")

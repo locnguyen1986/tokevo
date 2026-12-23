@@ -8,7 +8,7 @@ Documents for the Go services in `tokevo-services/`. Start with the [architectur
 
 See the [configuration contract](reference/configuration-contract.md) for the typed configuration names, the generated catalog and the validation commands.
 
-1. The [quickstart](../../README.md#quickstart) for Tokevo Lite, or [onboarding](../../ee/docs/onboarding.md) for the full version
+1. The [quickstart](../../README.md#quickstart) for Tokevo Lite, or [onboarding](../../ee/docs/onboarding.md) for the multi-container stack
 2. [reference/env.md](./reference/env.md) — service-scoped environment reference
 3. [reference/infra.md](./reference/infra.md) — Docker Compose layout, ports
 

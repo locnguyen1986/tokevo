@@ -25,7 +25,7 @@ Optional:
 | Docs | This documentation site |
 | Prometheus / Grafana / Jaeger / Pyroscope | Observability stack |
 
-For a single host without billing, [Tokevo Lite](/self-hosting/lite) runs gateway, core, auth and both apps in one container next to PostgreSQL.
+For a single host, start with [Tokevo Lite](/self-hosting/lite): it runs all of these services and both apps as one program next to PostgreSQL, with billing as a switch. The rest of this section is for larger installs.
 
 Keycloak is optional and is not started by the base Compose stack. If you want OIDC login, point Tokevo at an existing Keycloak installation. For local development, the `compose.keycloak.yml` override runs one for you, and preview-login mode needs no identity provider at all; use either only on a development machine.
 

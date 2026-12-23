@@ -11,9 +11,9 @@ and proves one metered request:
     make onboard                            # Tokevo Lite (--lite)
     make onboard ARGS="--preset demo --json"
     make doctor                             # read-only diagnosis
-    make ee-onboard, make ee-doctor         # the same for the full version
+    make ee-onboard, make ee-doctor         # the same for the multi-container stack
 
-Lite signs in as the administrator in the root .env. The full version uses the
+Lite signs in as the administrator in the root .env. The multi-container stack uses the
 preview sign-in and the dev service token, which are for a development machine
 only. Secrets never reach argv or logs: provider keys come
 from an environment variable, stdin or a no-echo prompt, and every printed line
@@ -85,7 +85,7 @@ class Out:
             self.secrets.add(secret)
 
     def redact(self, text: str) -> str:
-        if self.lite:  # the hints name the full version's targets; Lite's drop the prefix
+        if self.lite:  # the hints name the multi-container stack's targets; Lite's drop the prefix
             text = re.sub(r"\bmake ee-(start|onboard|doctor|logs|setup)\b", r"make \1", text)
         return redact(text, self.secrets)
 
@@ -463,7 +463,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Register a provider, price its models, mint an API key and prove one metered request.",
         epilog="Every flag has an environment variable (see ee/docs/onboarding.md). Flags win over the environment.",
     )
-    p.add_argument("--lite", action="store_true", help="target Tokevo Lite (the root compose.yml and .env) instead of the full version")
+    p.add_argument("--lite", action="store_true", help="target Tokevo Lite (the root compose.yml and .env) instead of the multi-container stack")
     p.add_argument("--preset", choices=list(load_presets()), help="provider preset [env ONBOARD_PRESET]")
     p.add_argument("--base-url", help="provider base URL, required for 'compatible' [env ONBOARD_BASE_URL]")
     p.add_argument("--api-key-env", metavar="NAME", help="name of the environment variable that holds the provider key (default: the preset's, then ONBOARD_PROVIDER_KEY)")

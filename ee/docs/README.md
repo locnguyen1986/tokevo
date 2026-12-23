@@ -1,4 +1,4 @@
-# Billing and full-version documentation
+# Billing and multi-container documentation
 
 Setup of the full Tokevo stack, and the reference and runbooks for prepaid billing. The billing service's own rules are in its [agent guide](../services/billing/AGENTS.md).
 
@@ -6,7 +6,7 @@ Setup of the full Tokevo stack, and the reference and runbooks for prepaid billi
 
 | Document | Use it to |
 |---|---|
-| [Onboarding](onboarding.md) | Bring up the full stack locally, register a provider and prove one metered request |
+| [Onboarding](onboarding.md) | Bring up the multi-container stack locally, register a provider and prove one metered request |
 | [Billing reference](billing.md) | Look up a variable, a metric, an error code or where a transaction is |
 
 ## Runbooks

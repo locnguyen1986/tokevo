@@ -9,7 +9,7 @@ flowchart TB
   Client["Web app / CLI / SDK"] --> Gateway["tokevo-gateway :8080<br/>identity, authorization, routing"]
   Gateway -->|"/api/auth/*, /auth/*, /v1/me/{identity,organizations,active-organization}"| Auth["tokevo-auth :8092<br/>identity, tokens, API keys, roles"]
   Gateway -->|"everything else<br/>delegation JWT"| Core["tokevo-core :8090<br/>models, forwarding, usage, jobs"]
-  Gateway -->|"/v1/billing/*<br/>delegation JWT"| Billing["tokevo-billing :8093<br/>full version only"]
+  Gateway -->|"/v1/billing/*<br/>delegation JWT"| Billing["tokevo-billing :8093<br/>when switched on"]
   Core -->|"internal APIs, service token"| Auth
   Core -->|"/internal/v1/*, service token"| Billing
   Core --> Providers["Model and web-search providers"]
@@ -17,7 +17,7 @@ flowchart TB
 
 **Auth never calls core or the gateway.** The gateway calls auth for identity and authorization. Core calls auth's internal APIs for access snapshots, membership changes and role administration.
 
-In the full version each service is its own container. In Tokevo Lite the launcher in `services/lite` runs gateway, core and auth as child processes of one container and there is no billing service; the calls between them are the same HTTP calls.
+The launcher in `services/lite` (Tokevo Lite) runs gateway, core, auth and, when switched on, billing as child processes. The multi-container stack runs each service in its own container. The calls between them are the same HTTP calls either way.
 
 ## Service boundaries
 

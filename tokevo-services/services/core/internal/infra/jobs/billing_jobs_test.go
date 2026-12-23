@@ -11,6 +11,8 @@ import (
 
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/require"
+
+	"tokevo/core/internal/domain/billing/billingoutbox"
 )
 
 // countStub is a ProtocolMismatchCounter whose value a test moves.
@@ -246,4 +248,45 @@ func (s *syncBuffer) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.b.String()
+}
+
+type lifecycleSource struct {
+	reports chan struct{}
+	wake    chan struct{}
+}
+
+func (s lifecycleSource) ReportMissing(context.Context) (int, error) {
+	s.reports <- struct{}{}
+	return 1, nil
+}
+func (s lifecycleSource) DispatchRequests() <-chan struct{} { return s.wake }
+
+type closedGate struct{ asked chan struct{} }
+
+func (g closedGate) DeliveryEnabled() bool { g.asked <- struct{}{}; return false }
+
+// The job catches up once at start, delivers when a fact asks for it, and does
+// not search for missed organizations each time.
+func TestLifecycleDispatcherCatchesUpAndWakes(t *testing.T) {
+	source := lifecycleSource{reports: make(chan struct{}, 9), wake: make(chan struct{}, 1)}
+	gate := closedGate{asked: make(chan struct{}, 9)}
+	dispatcher := billingoutbox.NewDispatcher(nil, nil, gate, nil, billingoutbox.DispatcherConfig{}, zerolog.Nop())
+	job := NewBillingLifecycleDispatcherJob(dispatcher, time.Hour, true, nil, zerolog.Nop()).WithSource(source)
+	job.Start()
+	defer job.Stop()
+	wait := func(c chan struct{}, what string) {
+		t.Helper()
+		select {
+		case <-c:
+		case <-time.After(5 * time.Second):
+			t.Fatal(what)
+		}
+	}
+	wait(source.reports, "no catch-up at start")
+	wait(gate.asked, "no delivery at start")
+	source.wake <- struct{}{}
+	wait(gate.asked, "a new fact did not wake the job")
+	if len(source.reports) != 0 {
+		t.Fatal("the job searched again at once")
+	}
 }

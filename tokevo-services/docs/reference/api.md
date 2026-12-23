@@ -270,7 +270,7 @@ All but the first row are described in [token-economics.md](token-economics.md).
 
 ## `/v1/billing` — the billing service
 
-Served by billing when the full version is deployed. See
+Served by billing when it is switched on. See
 [the billing documentation](../../../ee/docs/billing.md).
 
 ## `/v1/usage` — caller-facing

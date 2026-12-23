@@ -46,6 +46,13 @@ func (a *OrgLifecycleAdapter) OrgUnarchived(ctx context.Context, publicID, actor
 	return a.emit(ctx, billingoutbox.OrgUnarchived(publicID, actor))
 }
 
+// RequestDispatch asks for the recorded facts to be delivered now.
+func (a *OrgLifecycleAdapter) RequestDispatch() {
+	if a != nil && a.outbox != nil {
+		a.outbox.RequestDispatch()
+	}
+}
+
 // emit appends the fact, returning the error so the caller's transaction rolls
 // back.
 //

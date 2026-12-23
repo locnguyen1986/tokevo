@@ -10,11 +10,11 @@ pub struct ResolvedUrls {
     pub web_url: String,
 }
 
-/// Where the full stack publishes the web app on this machine.
+/// Where the multi-container stack publishes the web app on this machine.
 const STACK_WEB_URL: &str = "http://localhost:3001";
 
 /// Settle where a local stack serves the web app: Tokevo Lite on the API's own
-/// origin, the full stack on its own port. The one that answers the login page
+/// origin, the multi-container stack on its own port. The one that answers the login page
 /// with HTML is used. When neither does, the address stays and the caller is
 /// told, because a page opened there will not load.
 pub fn locate_local_web_app(urls: &mut ResolvedUrls) -> Result<(), String> {
@@ -62,7 +62,7 @@ pub fn resolve_urls_for_band(base_url: Option<&str>, default_band: Band) -> Reso
     let trimmed = base.trim();
 
     // Any loopback base is a local stack. The port given is the API's, except
-    // the full stack's web port; without one it is the gateway's default 8080.
+    // the multi-container stack's web port; without one it is the gateway's default 8080.
     // Which origin serves the web app depends on the stack that runs there:
     // see `locate_local_web_app`.
     if is_loopback(trimmed) {

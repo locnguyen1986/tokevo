@@ -25,7 +25,7 @@ import (
 //	<bundle>/postgres/   PostgreSQL (bin, lib, share)
 //	<home>/data/         the launcher's data directory (secrets, media, capture)
 //	<home>/pg/data/      the database cluster
-//	<home>/local.env     the two database role passwords (0600)
+//	<home>/local.env     the database role passwords (0600)
 //	<home>/lite.lock     held while running; its content is the launcher's pid
 //	<home>/children.pid  the programs it started; removed by a clean stop
 //
@@ -41,6 +41,8 @@ const (
 	localDBName   = "tokevo"
 	localAuthRole = "lite_auth"
 	localCoreRole = "lite_core"
+
+	localBillingRole = "lite_billing"
 )
 
 // Local is a running local install: its lock, database and demo upstream.
@@ -163,18 +165,62 @@ func (l *Local) loadPasswords() error {
 	}
 	var text strings.Builder
 	for _, role := range []string{localAuthRole, localCoreRole} {
-		b := make([]byte, 24)
-		if _, err := rand.Read(b); err != nil {
+		if l.passwords[role], err = newPassword(); err != nil {
 			return err
 		}
-		l.passwords[role] = hex.EncodeToString(b)
 		text.WriteString(role + "=" + l.passwords[role] + "\n")
 	}
+	return replaceFile(path, text.String())
+}
+
+func newPassword() (string, error) {
+	b := make([]byte, 24)
+	_, err := rand.Read(b)
+	return hex.EncodeToString(b), err
+}
+
+func replaceFile(path, text string) error {
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(text.String()), 0o600); err != nil {
+	if err := os.WriteFile(tmp, []byte(text), 0o600); err != nil { //nolint:gosec // G703: inside the operator's --home
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// provisionBilling gives the stopped cluster billing's role and schema. The
+// password is recorded last: while it is missing, the next start does it again.
+func (l *Local) provisionBilling(ctx context.Context) error {
+	password, err := newPassword()
+	if err != nil {
+		return err
+	}
+	if err := l.single(ctx, l.pgData(), localDBName, billingSQL(password)); err != nil {
+		return err
+	}
+	if err := l.writeHBA(l.pgData(), localAuthRole, localCoreRole, localBillingRole); err != nil {
+		return err
+	}
+	path := filepath.Join(l.Home, "local.env")
+	raw, err := os.ReadFile(path) //nolint:gosec // G304: inside the operator's --home
+	if err != nil {
+		return err
+	}
+	if err := replaceFile(path, strings.TrimRight(string(raw), "\n")+"\n"+localBillingRole+"="+password+"\n"); err != nil {
+		return err
+	}
+	l.passwords[localBillingRole] = password
+	return nil
+}
+
+// billingSQL is infra/docker/lite-db-billing.sh for the bundled database.
+func billingSQL(password string) string {
+	return strings.Join([]string{
+		"DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '" + localBillingRole + "') THEN CREATE ROLE " + localBillingRole + "; END IF; END $$",
+		"ALTER ROLE " + localBillingRole + " LOGIN PASSWORD '" + password + "' NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS",
+		"GRANT CONNECT, TEMPORARY, CREATE ON DATABASE " + localDBName + " TO " + localBillingRole,
+		"CREATE SCHEMA IF NOT EXISTS " + billingSchema + " AUTHORIZATION " + localBillingRole,
+		"REVOKE ALL ON SCHEMA " + billingSchema + " FROM PUBLIC",
+	}, ";\n\n") + ";\n\n"
 }
 
 // StartDatabase creates the cluster on first use and starts PostgreSQL.
@@ -188,6 +234,13 @@ func (l *Local) StartDatabase(ctx context.Context) error {
 	// checks the pid file against the live process before it signals.
 	if _, err := os.Stat(filepath.Join(l.pgData(), "postmaster.pid")); err == nil {
 		_ = l.pg(ctx, "", "pg_ctl", "stop", "-D", l.pgData(), "-m", "fast", "-w", "-t", "20")
+	}
+	if billing, err := billingEnabled(os.Getenv); err != nil {
+		return err
+	} else if billing && l.passwords[localBillingRole] == "" {
+		if err := l.provisionBilling(ctx); err != nil {
+			return fmt.Errorf("prepare the database for billing: %w", err)
+		}
 	}
 	if err := portFree(l.dbPort); err != nil {
 		return fmt.Errorf("PostgreSQL: %w (TOKEVO_LITE_DB_PORT chooses another port)", err)
@@ -245,7 +298,7 @@ func (l *Local) Exited() <-chan error { return l.pgDone }
 // Roles, grants and schemas are those of infra/docker/lite-db-init.sh; a
 // test keeps the two in step. They run in PostgreSQL's single-user mode, so
 // the bundle needs no client and the superuser never gets a password: only
-// the two service roles can connect at all (pg_hba.conf).
+// the service roles can connect at all (pg_hba.conf).
 func (l *Local) createCluster(ctx context.Context) error {
 	tmp := filepath.Join(l.Home, "pg", "data.new")
 	if err := os.RemoveAll(tmp); err != nil {
@@ -260,24 +313,34 @@ func (l *Local) createCluster(ctx context.Context) error {
 }
 
 func (l *Local) provision(ctx context.Context, dir string) error {
-	hba := "# Written by tokevo-lite local: only the two service roles, only over loopback.\n"
-	for _, role := range []string{localAuthRole, localCoreRole} {
-		hba += "host " + localDBName + " " + role + " 127.0.0.1/32 scram-sha-256\n"
-	}
-	path := filepath.Join(dir, "pg_hba.conf")
-	if err := os.WriteFile(path, []byte(hba), 0o600); err != nil {
+	if err := l.writeHBA(dir, localAuthRole, localCoreRole); err != nil {
 		return err
 	}
 	for _, step := range []struct{ db, sql string }{
 		{"postgres", clusterSQL(l.passwords[localAuthRole], l.passwords[localCoreRole])},
 		{localDBName, databaseSQL},
 	} {
-		// -j ends a statement at a semicolon and an empty line, not at a newline.
-		if err := l.pg(ctx, step.sql, "postgres", "--single", "-j", "-D", dir, "-c", "exit_on_error=true", step.db); err != nil {
+		if err := l.single(ctx, dir, step.db, step.sql); err != nil {
 			return err
 		}
 	}
 	return os.Rename(dir, l.pgData())
+}
+
+// single runs sql as the superuser in single-user mode, on a stopped cluster.
+func (l *Local) single(ctx context.Context, dir, db, sql string) error {
+	// -j ends a statement at a semicolon and an empty line, not at a newline.
+	return l.pg(ctx, sql, "postgres", "--single", "-j", "-D", dir, "-c", "exit_on_error=true", db)
+}
+
+// writeHBA lets only the named service roles in, only over loopback. The file
+// is truncated in place, so it keeps the account PostgreSQL runs as for owner.
+func (l *Local) writeHBA(dir string, roles ...string) error {
+	hba := "# Written by tokevo-lite local: only the service roles, only over loopback.\n"
+	for _, role := range roles {
+		hba += "host " + localDBName + " " + role + " 127.0.0.1/32 scram-sha-256\n"
+	}
+	return os.WriteFile(filepath.Join(dir, "pg_hba.conf"), []byte(hba), 0o600)
 }
 
 func clusterSQL(authPassword, corePassword string) string {
@@ -362,11 +425,15 @@ func (l *Local) Getenv(key string) string {
 		return localAuthRole
 	case "TOKEVO_LITE_DB_CORE_USER":
 		return localCoreRole
+	case "TOKEVO_LITE_DB_BILLING_USER":
+		return localBillingRole
+	case "TOKEVO_LITE_DB_BILLING_PASSWORD":
+		return l.passwords[localBillingRole]
 	case "TOKEVO_LITE_DB_AUTH_PASSWORD":
 		return l.passwords[localAuthRole]
 	case "TOKEVO_LITE_DB_CORE_PASSWORD":
 		return l.passwords[localCoreRole]
-	case "TOKEVO_LITE_DATABASE_URL", "TOKEVO_LITE_AUTH_DATABASE_URL", "TOKEVO_LITE_CORE_DATABASE_URL":
+	case "TOKEVO_LITE_DATABASE_URL", "TOKEVO_LITE_AUTH_DATABASE_URL", "TOKEVO_LITE_CORE_DATABASE_URL", "TOKEVO_LITE_BILLING_DATABASE_URL":
 		return ""
 	case "TOKEVO_LITE_LISTEN_HOST":
 		if v := os.Getenv(key); v != "" {
@@ -473,7 +540,11 @@ func stopProcess(pid int, path string) error {
 
 // CheckPorts reports a port another program holds, before anything starts.
 func CheckPorts(cfg Config) error {
-	for _, p := range []int{cfg.WebPort, cfg.AdminPort, GatewayPort, CorePort, AuthPort, GatewayMetricsPort, CoreMetricsPort, AuthMetricsPort} {
+	ports := []int{cfg.WebPort, cfg.AdminPort, GatewayPort, CorePort, AuthPort, GatewayMetricsPort, CoreMetricsPort, AuthMetricsPort}
+	if cfg.Billing {
+		ports = append(ports, BillingPort, BillingMetricsPort)
+	}
+	for _, p := range ports {
 		if err := portFree(p); err != nil {
 			hint := ""
 			switch p {

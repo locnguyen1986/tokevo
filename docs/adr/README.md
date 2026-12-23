@@ -10,13 +10,14 @@ One record per decision that later work must respect. The [architecture document
 | [0004](0004-github-economic-evidence.md) | Read GitHub evidence to relate cost to accepted work | IMPLEMENTED, off by default |
 | [0005](0005-virtual-models-fallback.md) | Virtual models that fall back inside one request | IMPLEMENTED for Messages |
 | [0006](../../ee/docs/adr/0006-multi-provider-billing.md) | More than one payment provider | ACCEPTED, implemented |
-| [0007](0007-two-editions-one-codebase.md) | Two editions, one codebase | IMPLEMENTED |
+| [0007](0007-two-editions-one-codebase.md) | Two editions, one codebase | SUPERSEDED by 0014 |
 | [0008](0008-separate-services-by-trust.md) | Separate services by trust and ownership | IMPLEMENTED |
 | [0009](0009-forward-requests-unchanged.md) | Forward requests unchanged in the caller's API format | IMPLEMENTED |
 | [0010](0010-one-access-store-and-a-platform-wall.md) | One access store, with a wall between platform and organizations | IMPLEMENTED |
 | [0011](0011-prices-are-confirmed-and-versioned.md) | Prices are exact, confirmed by a person and versioned | IMPLEMENTED |
 | [0012](0012-one-command-setup.md) | One command to a working system, for people and agents | IMPLEMENTED |
 | [0013](0013-labels-are-not-evidence.md) | Labels and captured content are never evidence for money or access | IMPLEMENTED |
+| [0014](0014-billing-is-a-switch.md) | One product; billing is a switch on it, and the multi-container stack is for large installs | IMPLEMENTED |
 
 Billing decisions live in [`ee/docs/adr/`](../../ee/docs/adr); numbers are shared. The billing code is checked against ADR-0001 to
 ADR-0003 through [`services/contract/billingcontract/`](../../tokevo-services/services/contract/billingcontract/).

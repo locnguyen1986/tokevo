@@ -83,7 +83,7 @@ One binary serves three deployments (`src/band.rs`):
 
 Each band keeps its own config, orchestrator state and, on Windows, its own `bin/`, so a staging launch cannot pick up a production key. The first match wins: `TOKEVO_BAND`, an explicit `tokevo-dev` or `tokevo-stag` binary name, the band compiled in (`TOKEVO_CLI_BAND`, `make build-band BAND=stag`), then prod.
 
-The URLs are defaults. Choose another deployment with the environment pair or `tokevo auth --api-url <gateway>`; an unrecognised host is used as given, with a leading `api.` dropped to find the web app. On `localhost` the port you give is the API's, and the login page is looked up: Tokevo Lite serves the web app on the API's own port, the full stack on 3001. When neither answers, the command says so. The dev and stag hosts are placeholders: set your own in `src/band.rs` if you operate such environments.
+The URLs are defaults. Choose another deployment with the environment pair or `tokevo auth --api-url <gateway>`; an unrecognised host is used as given, with a leading `api.` dropped to find the web app. On `localhost` the port you give is the API's, and the login page is looked up: Tokevo Lite serves the web app on the API's own port, the multi-container stack on 3001. When neither answers, the command says so. The dev and stag hosts are placeholders: set your own in `src/band.rs` if you operate such environments.
 
 ### Proxies and certificates
 

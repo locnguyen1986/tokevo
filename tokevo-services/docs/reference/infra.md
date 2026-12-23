@@ -1,12 +1,12 @@
 # Infrastructure Reference
 
 Docker Compose topology, service ports, networking, storage and observability
-for the full version. The files are in `ee/infra/docker/`; Tokevo Lite uses the root
+for the multi-container stack. The files are in `ee/infra/docker/`; Tokevo Lite uses the root
 `compose.yml` ([deployment](../../../docs/deployment.md)).
 
-The full version runs **four Go binaries**. Gateway, core and auth are modules under
+The multi-container stack runs **four Go binaries**. Gateway, core and auth are modules under
 `tokevo-services/services/`; billing is `ee/services/billing`. The Lite launcher
-(`tokevo-services/services/lite`) runs the first three in one container and is not used here.
+(`tokevo-services/services/lite`) runs the same programs together and is not used here.
 
 | Module | Binary | Listener | Metrics | Exposure |
 |---|---|---|---|---|

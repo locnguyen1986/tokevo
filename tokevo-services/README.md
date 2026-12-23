@@ -25,7 +25,7 @@ make ee-health    # check every service
 | [`tests`](tests) | End-to-end suites and the stand-in model provider |
 | [`docs`](docs/README.md) | Architecture and reference |
 
-Billing, which only the full version runs, is in [`ee/services/billing`](../ee/services/billing).
+Billing, which runs only when switched on, is in [`ee/services/billing`](../ee/services/billing).
 
 ## Commands
 

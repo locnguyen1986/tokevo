@@ -311,12 +311,21 @@ func RequireFreshInstall(parent context.Context, cfg Config, logger *log.Logger)
 	}
 }
 
-// Start launches auth and core, waits for both, then the gateway. Core
-// verifies delegation tokens against the gateway's JWKS, which it fetches
-// lazily, so the gateway may come up after it.
+// Start launches auth, billing when it is on, and core, waits for them, then
+// the gateway. Core and billing verify delegation tokens against the gateway's
+// JWKS, which they fetch lazily, so the gateway may come up after them.
 func (s *Supervisor) Start(ctx context.Context) error {
 	if err := s.spawn(Auth); err != nil {
 		return err
+	}
+	if s.cfg.Billing {
+		// Before core, whose first act is to report every organization to it.
+		if err := s.spawn(Billing); err != nil {
+			return err
+		}
+		if err := s.waitHealthy(ctx, "billing", local(BillingPort)+"/healthz"); err != nil {
+			return err
+		}
 	}
 	if err := s.spawn(Core); err != nil {
 		return err
@@ -338,7 +347,7 @@ func (s *Supervisor) spawn(svc Service) error {
 	for _, k := range ignored {
 		s.logger.Printf("%s: ignoring %s; Tokevo Lite sets it", svc, k)
 	}
-	cmd := exec.Command(filepath.Join(s.cfg.BinDir, string(svc))) //nolint:gosec,noctx // G204: one of the three bundled service binaries; lifetime is managed by Stop
+	cmd := exec.Command(filepath.Join(s.cfg.BinDir, string(svc))) //nolint:gosec,noctx // G204: one of the bundled service binaries; lifetime is managed by Stop
 	cmd.Env = env
 	cmd.Dir = s.cfg.BinDir
 	// exec copies the child's output into the writer until EOF, and Wait

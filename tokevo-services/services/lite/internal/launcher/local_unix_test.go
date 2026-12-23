@@ -235,3 +235,21 @@ func TestLocalDatabaseLifecycle(t *testing.T) {
 		l.Stop()
 	}
 }
+
+// Billing's role and schema are the same in both databases too.
+func TestLocalBillingMatchesTheComposeProvisioning(t *testing.T) {
+	raw, err := os.ReadFile("../../../../../infra/docker/lite-db-billing.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := regexp.MustCompile(`(?s)\\gexec\n(.*?)\nSQL\n`).FindStringSubmatch(string(raw))
+	if block == nil {
+		t.Fatal("lite-db-billing.sh has no SQL after \\gexec")
+	}
+	names := strings.NewReplacer(localBillingRole, "billing_user", "'BP'", "billing_password", "DATABASE "+localDBName, "DATABASE app_db")
+	_, ours, _ := strings.Cut(billingSQL("BP"), "END $$;")
+	want, got := normalizeSQL(block[1]), normalizeSQL(names.Replace(ours))
+	if strings.Join(want, "\n") != strings.Join(got, "\n") {
+		t.Errorf("compose:\n%s\nlocal:\n%s", strings.Join(want, "\n"), strings.Join(got, "\n"))
+	}
+}

@@ -641,6 +641,7 @@ Examples:
   OPENAI_API_KEY=... tokevo up --suggested  # With OpenAI, suggested models and list prices
   tokevo up --base-url http://localhost:11434/v1 --models <id> --price-in 0 --price-out 0
   tokevo up --file tokevo.yaml             # Providers, models and limits from a file
+  tokevo up --billing                      # Add prepaid credit and wallets; kept until --billing=off
   tokevo up --upgrade                      # Move to the latest release
   tokevo down                              # Stop it; data is kept
 
@@ -657,6 +658,17 @@ it. TOKEVO_LITE_WEB_PORT and TOKEVO_LITE_ADMIN_PORT change ports 8080 and 8081."
         "upgrade",
         "Install the latest release before starting",
     ))
+    .arg(
+        value_arg(
+            "billing",
+            "on|off",
+            "Run the billing service too. Nobody is charged until billing is enforced for an organization",
+        )
+        .num_args(0..=1)
+        .require_equals(true)
+        .default_missing_value("on")
+        .value_parser(["on", "off"]),
+    )
     .arg(
         value_arg(
             "file",
@@ -1008,6 +1020,7 @@ pub fn run(argv: Vec<String>) -> ! {
             bundle: sub.get_one::<String>("bundle").cloned(),
             upgrade: sub.get_flag("upgrade"),
             json: sub.get_flag("json"),
+            billing: sub.get_one::<String>("billing").map(|v| v == "on"),
             file: sub.get_one::<String>("file").map(Into::into),
             provider: provider_options(sub),
         }),
