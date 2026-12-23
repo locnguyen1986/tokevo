@@ -202,7 +202,6 @@ Tokens are the **lowest layer** of the design system. Components reference them 
 | `--sidebar-*` | App sidebar surfaces |
 | `--chart-1` … `--chart-8` | Data viz palette |
 | `--radius` | Base radius (other sizes are calc'd from this) |
-| `--card-glass`, `--card-glass-border`, `--card-glass-shadow`, `--card-glass-highlight` | Glassmorphism surface composition (see Utilities section below) |
 
 ### Adding a token
 
@@ -216,16 +215,7 @@ Match the color format that neighboring tokens in the same block use.
 
 ## Utilities
 
-`tokens.css` ships a small set of Tailwind v4 custom utility classes (via the `@utility` directive) for aesthetic treatments that cross many primitives. **These are NOT baked into individual primitives as variants** — applying them through `className` keeps the same CSS reachable from Card, Sheet, Popover, a vanilla `<aside>`, or any element. The full set is documented in the Storybook story at `Foundations/Utilities`.
-
-### Surfaces
-
-| Class | Purpose |
-|---|---|
-| `glass-surface` | Frosted-glass panel: translucent gradient + 40px backdrop-blur + soft inset highlight + outer drop shadow. Dark mode automatically tunes saturation down. |
-| `bg-texture-subtle` | Combined dot-grid + scanline pattern. Additive (no background-color of its own); apply on top of `bg-muted`, `bg-secondary`, or any soft surface. Alphas are intentionally low so the texture reads ambient. |
-
-**When to reach for `glass-surface`:** operator-console panels, floating overlays, command palettes, anything that should feel like it's sitting on top of a textured base. **Note:** primitives with a default background (`SheetContent`, `PopoverContent`, `DialogContent`) need a `!bg-transparent` override to let the glass background show through — see the `GlassOnSheet` / `GlassOnPopover` stories for the canonical pattern.
+`tokens.css` ships a small set of Tailwind v4 custom utility classes (via the `@utility` directive) that any element can take through `className`. The full set is documented in the Storybook story at `Foundations/Utilities`.
 
 ### Typography
 
@@ -240,14 +230,6 @@ Match the color format that neighboring tokens in the same block use.
 | Class | Purpose |
 |---|---|
 | `interactive-brightness` | Brightness change on hover and press, from `--state-hover-brightness` and `--state-active-brightness`; disabled elements are skipped. |
-
-### Animations
-
-| Class | Purpose |
-|---|---|
-| `animated-ring` | Rotating conic-gradient sweep around an element's border. Set `border-radius` on the parent — the ring inherits it. Works as a container around content, or as an empty overlay (`<div className="animated-ring absolute inset-0 rounded-[inherit]" aria-hidden />`). Uses CSS `mask-composite` to clip to the 1px ring strip. |
-| `animate-shimmer` | Flowing horizontal gradient — for progress bars, loading buttons, custom skeletons. Default palette is Blaze-Orange; override `--shimmer-from` / `--shimmer-via` CSS variables per element for different colors. |
-| `animate-cursor-blink` | Opacity 1↔0 every 500ms — for terminal-style cursors, typing indicators, code editors. Color-agnostic. |
 
 ---
 
@@ -310,7 +292,6 @@ Rule of thumb: if a designer would draw it the same way regardless of which Toke
 
 ## Related
 
-- **Showcase route inside `tokevo-web`** → `/design-system` — useful sanity check that primitives render correctly in the consuming app shell, complementing Storybook's isolated rendering.
 
 ## Workspace shell
 

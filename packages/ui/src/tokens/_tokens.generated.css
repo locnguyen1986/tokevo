@@ -77,11 +77,6 @@
   --identity-7: var(--palette-purple);
   --identity-8: var(--palette-pink);
   --identity-9: var(--palette-slate);
-  --card-glass: linear-gradient(180deg, rgba(255,255,255, 0.58), rgba(255,255,255, 0.45));
-  --card-glass-border: rgba(255,255,255, 0.3);
-  --card-glass-shadow: rgba(0,0,0, 0.35);
-  --card-glass-shadow-near: rgba(0,0,0, 0.18);
-  --card-glass-highlight: rgba(255,255,255, 0.4);
   --hud: #FFFFFF;
 }
 
@@ -130,9 +125,4 @@
   --palette-gray: #9CA3AF;
   --palette-gray-light: #B8BEC4;
   --palette-slate: #94A3B8;
-  --card-glass: linear-gradient(180deg, rgba(30,28,21, 0.72), rgba(30,28,21, 0.58));
-  --card-glass-border: rgba(255,255,255, 0.12);
-  --card-glass-shadow: rgba(0,0,0, 0.70);
-  --card-glass-shadow-near: rgba(0,0,0, 0.45);
-  --card-glass-highlight: rgba(255,255,255, 0.08);
 }
