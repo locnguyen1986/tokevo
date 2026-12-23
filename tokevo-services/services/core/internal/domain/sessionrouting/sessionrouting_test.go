@@ -143,7 +143,7 @@ func FuzzPromptDigest(f *testing.F) {
 func TestRepeatDetector(t *testing.T) {
 	now := time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
 	d := NewRepeatDetector(3, time.Minute)
-	d.SetClock(func() time.Time { return now })
+	d.now = func() time.Time { return now }
 	k := NewKeyer([]byte("x"))
 	a := RepeatKey(k.Endpoint(1, "s"), []byte("p1"))
 	b := RepeatKey(k.Endpoint(1, "s"), []byte("p2"))
@@ -170,8 +170,8 @@ func TestRepeatDetector(t *testing.T) {
 	// Capacity: a fourth key evicts the least recently seen.
 	c := RepeatKey(k.Endpoint(1, "s"), []byte("p3"))
 	d.Seen(c)
-	if d.Len() != 3 {
-		t.Fatalf("detector holds %d, want its capacity 3", d.Len())
+	if held := d.order.Len(); held != 3 {
+		t.Fatalf("detector holds %d, want its capacity 3", held)
 	}
 	if d.Seen(Key{}) {
 		t.Fatal("the zero key is never tracked")

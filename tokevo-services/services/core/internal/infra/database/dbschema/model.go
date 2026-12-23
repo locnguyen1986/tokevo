@@ -1,12 +1,10 @@
 package dbschema
 
 import (
-	"encoding/json"
 	"time"
 
 	"gorm.io/datatypes"
 
-	"tokevo/core/internal/domain"
 	"tokevo/core/internal/infra/database"
 )
 
@@ -27,61 +25,4 @@ type Model struct {
 
 func (Model) TableName() string {
 	return "models"
-}
-
-func NewSchemaModel(model *domain.Model) (*Model, error) {
-	if model == nil {
-		return nil, nil
-	}
-
-	var capabilities datatypes.JSON
-	if len(model.Capabilities) > 0 {
-		data, err := json.Marshal(model.Capabilities)
-		if err != nil {
-			return nil, err
-		}
-		capabilities = datatypes.JSON(data)
-	}
-
-	active := model.Active
-
-	return &Model{
-		ID:           model.ID,
-		Provider:     model.Provider,
-		DisplayName:  model.DisplayName,
-		Family:       model.Family,
-		Capabilities: capabilities,
-		Active:       &active,
-		CreatedAt:    model.CreatedAt,
-		UpdatedAt:    model.UpdatedAt,
-	}, nil
-}
-
-func (m *Model) EtoD() (*domain.Model, error) {
-	if m == nil {
-		return nil, nil
-	}
-
-	var capabilities []string
-	if len(m.Capabilities) > 0 {
-		if err := json.Unmarshal(m.Capabilities, &capabilities); err != nil {
-			return nil, err
-		}
-	}
-
-	active := false
-	if m.Active != nil {
-		active = *m.Active
-	}
-
-	return &domain.Model{
-		ID:           m.ID,
-		Provider:     m.Provider,
-		DisplayName:  m.DisplayName,
-		Family:       m.Family,
-		Capabilities: capabilities,
-		Active:       active,
-		CreatedAt:    m.CreatedAt,
-		UpdatedAt:    m.UpdatedAt,
-	}, nil
 }

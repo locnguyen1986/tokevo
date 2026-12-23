@@ -170,8 +170,8 @@ const (
 )
 
 // AllScopeKinds enumerates the registered scopes for boot-lint validation.
-// Keep in sync with rbac.AllScopeKinds — duplicating here so contract/ does
-// not import internal/domain/rbac.
+// Keep it in step with rbac.ScopeKind: contract/ does not import
+// internal/domain/rbac.
 func AllScopeKinds() []ScopeKind {
 	return []ScopeKind{
 		ScopeNone, ScopePlatform, ScopeOrg, ScopeTeam,

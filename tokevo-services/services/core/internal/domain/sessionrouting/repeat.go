@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Repeat-prompt detection (tokevo_inference_repeat_prompt_total, goal §8).
+// Repeat-prompt detection (tokevo_inference_repeat_prompt_total).
 //
 // A repeat is the same session key and the same prompt id within the window:
 // a client resending one turn (a retry storm), not a new turn. The prompt id
@@ -90,21 +90,6 @@ func (d *RepeatDetector) Seen(k Key) bool {
 	}
 	d.entries[k] = d.order.PushFront(&repeatEntry{key: k, seen: now})
 	return false
-}
-
-// Len is the number of digests held (tests).
-func (d *RepeatDetector) Len() int {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.order.Len()
-}
-
-// SetClock replaces the clock (tests). Seen reads d.now under the same lock,
-// so a test that swaps the clock mid-run does not race.
-func (d *RepeatDetector) SetClock(now func() time.Time) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.now = now
 }
 
 // ── prompt digest ──────────────────────────────────────────────────────────

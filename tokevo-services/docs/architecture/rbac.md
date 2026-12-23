@@ -429,7 +429,7 @@ In `tokevo-web`, gate with `useOrgPermission(PlatformPermissions.…, organizati
 
 1. Extend the CHECK constraints on `rbac_role_definitions.scope_kind`, `rbac_permission_catalog.scope_kind`, `rbac_assignments.scope_kind` and `rbac_scope_role_grants.scope_kind` in an **auth** migration.
 2. Accept the new kind in auth's domain validation (`services/auth/internal/domain/rbac/admin.go` → `validScopeKinds`).
-3. Add `ScopeXxx` to `services/core/internal/domain/rbac/entity.go` and to `services/contract/principal.go` + `AllScopeKinds()`.
+3. Add `ScopeXxx` to `services/core/internal/domain/rbac/entity.go`, and to `services/contract/principal.go` and its `AllScopeKinds()`.
 4. Seed the system roles and permissions in the auth migration; bump `rbac_meta.schema_version`.
 5. Teach `resolveRequestScope` in `services/gateway/internal/server/server.go` how to read the new scope id, and give the routes a `ScopeKind` in `gatewayRoutePolicies`.
 6. If entities of the new kind can be deleted, emit `scope.purge` outbox events from the owning core service.
