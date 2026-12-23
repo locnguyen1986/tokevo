@@ -161,8 +161,11 @@ async function fetchPasswordEmail(): Promise<boolean | null> {
   const timer = setTimeout(() => controller.abort(), AUTH_CONFIG_TIMEOUT_MS);
   try {
     const res = await fetch(`${TOKEVO_API_BASE_URL}auth/password/capabilities`, { signal: controller.signal });
-    if (res.status === 404 || res.status === 405) return true;
-    if (!res.ok) return null;
+    if (!res.ok) {
+      // An unread body keeps the connection open.
+      void res.body?.cancel();
+      return res.status === 404 || res.status === 405 ? true : null;
+    }
     const body = (await res.json()) as { email?: unknown };
     return typeof body.email === "boolean" ? body.email : null;
   } catch {
