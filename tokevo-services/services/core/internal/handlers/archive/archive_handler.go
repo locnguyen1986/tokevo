@@ -4,7 +4,9 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog"
@@ -21,8 +23,8 @@ type auditWriter interface {
 }
 
 // ArchiveHandler handles admin archive endpoints. They let a platform
-// administrator read any organization's archived requests, so every read leaves
-// an audit row.
+// administrator read any organization's archived requests, so every read names
+// a reason and leaves an audit row with it.
 type ArchiveHandler struct {
 	service *archive.Service
 	audit   auditWriter
@@ -38,8 +40,26 @@ func NewArchiveHandler(service *archive.Service, auditLogger *audit.AdminAuditLo
 	}
 }
 
+// maxReason bounds the reason an operator writes.
+const maxReason = 500
+
+// readReason returns why the operator reads the archive. Without one the
+// request is refused before anything is read.
+func readReason(c *gin.Context) (string, bool) {
+	reason := strings.TrimSpace(c.Query("reason"))
+	if reason == "" || utf8.RuneCountInString(reason) > maxReason {
+		responses.HandleNewError(c, platformerrors.ErrorTypeValidation, "reason is required, at most 500 characters: the audit log records why an operator read an organization's requests", "0d8f6f0b-5c0e-4a55-9a53-2f6f4f0c7f1e")
+		return "", false
+	}
+	return reason, true
+}
+
 // List handles GET /v1/admin/archives
 func (h *ArchiveHandler) List(c *gin.Context) {
+	reason, ok := readReason(c)
+	if !ok {
+		return
+	}
 	filter := archive.ArchiveFilter{
 		Limit:  parseIntDefault(c, "limit", 50),
 		Offset: parseIntDefault(c, "offset", 0),
@@ -75,7 +95,7 @@ func (h *ArchiveHandler) List(c *gin.Context) {
 		return
 	}
 
-	h.logRead(c, "list_archives", "", filter)
+	h.logRead(c, "list_archives", "", reason, filter)
 	c.JSON(200, gin.H{
 		"archives": records,
 		"total":    total,
@@ -86,6 +106,10 @@ func (h *ArchiveHandler) List(c *gin.Context) {
 
 // Get handles GET /v1/admin/archives/:request_id
 func (h *ArchiveHandler) Get(c *gin.Context) {
+	reason, ok := readReason(c)
+	if !ok {
+		return
+	}
 	requestID := c.Param("request_id")
 	if requestID == "" {
 		responses.HandleNewError(c, platformerrors.ErrorTypeValidation, "request_id is required", "c3a0f8e4-21c7-4f5b-9a2e-6d8f9e1a0001")
@@ -99,12 +123,16 @@ func (h *ArchiveHandler) Get(c *gin.Context) {
 		return
 	}
 
-	h.logRead(c, "read_archive", requestID, gin.H{"user_id": record.UserID})
+	h.logRead(c, "read_archive", requestID, reason, gin.H{"user_id": record.UserID})
 	c.JSON(200, record)
 }
 
 // GetPayloadURL handles GET /v1/admin/archives/:request_id/payload
 func (h *ArchiveHandler) GetPayloadURL(c *gin.Context) {
+	reason, ok := readReason(c)
+	if !ok {
+		return
+	}
 	requestID := c.Param("request_id")
 	if requestID == "" {
 		responses.HandleNewError(c, platformerrors.ErrorTypeValidation, "request_id is required", "c3a0f8e4-21c7-4f5b-9a2e-6d8f9e1a0002")
@@ -125,7 +153,7 @@ func (h *ArchiveHandler) GetPayloadURL(c *gin.Context) {
 		return
 	}
 
-	h.logRead(c, "read_archive_payload", requestID, gin.H{"user_id": record.UserID})
+	h.logRead(c, "read_archive_payload", requestID, reason, gin.H{"user_id": record.UserID})
 	c.JSON(200, gin.H{
 		"request_id":   requestID,
 		"url":          presignedURL,
@@ -134,7 +162,7 @@ func (h *ArchiveHandler) GetPayloadURL(c *gin.Context) {
 	})
 }
 
-func (h *ArchiveHandler) logRead(c *gin.Context, action, requestID string, payload any) {
+func (h *ArchiveHandler) logRead(c *gin.Context, action, requestID, reason string, read any) {
 	principal, _ := middleware.PrincipalFromContext(c)
 	h.audit.Log(c.Request.Context(), audit.AdminAuditEntry{
 		AdminUserID: principal.ID,
@@ -142,7 +170,7 @@ func (h *ArchiveHandler) logRead(c *gin.Context, action, requestID string, paylo
 		Action:      action,
 		Resource:    "request_archive",
 		ResourceID:  requestID,
-		Payload:     payload,
+		Payload:     gin.H{"reason": reason, "read": read},
 		StatusCode:  http.StatusOK,
 		IPAddress:   c.ClientIP(),
 		UserAgent:   c.Request.UserAgent(),

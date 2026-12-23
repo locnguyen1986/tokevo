@@ -65,7 +65,6 @@ type HTTPServer struct {
 	apiKeyService *apikey.Service
 	mediaHandler  *mediahandler.MediaHandler
 	inviteChecker middleware.InviteChecker
-	emailLookup   middleware.UserEmailLookup
 
 	// liveness/readiness are atomic pointers swapped by the runtime at
 	// boot via SetLivenessHandler / SetReadinessHandler. The /healthz
@@ -134,7 +133,6 @@ func NewHttpServer(
 	apiKeyService *apikey.Service,
 	mHandler *mediahandler.MediaHandler,
 	inviteChecker middleware.InviteChecker,
-	emailLookup middleware.UserEmailLookup,
 	jwks *gwdelegation.JWKS,
 	// _rbacMirrorWired forces Wire DI to instantiate the side-effect
 	// provider that hooks org / team mutation paths to rbac.Service.
@@ -160,7 +158,6 @@ func NewHttpServer(
 		apiKeyService: apiKeyService,
 		mediaHandler:  mHandler,
 		inviteChecker: inviteChecker,
-		emailLookup:   emailLookup,
 	}
 	// Repoint the internal/invited gate at the auth service when the split
 	// is wired (same URL+token pair the system-key minter uses). Auth owns
@@ -360,7 +357,6 @@ func (httpServer *HTTPServer) mountRoutes() {
 	if httpServer.inviteChecker != nil {
 		log.Info().Msg("Enforcing internal/invited email access control on all protected routes")
 		protected.Use(
-			middleware.EnrichPrincipalEmail(httpServer.emailLookup),
 			middleware.RequireInternalOrInvited(httpServer.inviteChecker),
 		)
 	}

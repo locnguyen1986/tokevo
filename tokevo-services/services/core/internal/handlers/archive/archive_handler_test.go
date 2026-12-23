@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -62,15 +63,28 @@ func TestEveryArchiveReadIsAudited(t *testing.T) {
 		"/archives": "list_archives", "/archives/req_1": "read_archive", "/archives/req_1/payload": "read_archive_payload",
 	} {
 		log.rows = nil
-		require.Equal(t, http.StatusOK, get(r, path))
+		require.Equal(t, http.StatusOK, get(r, path+"?reason=Ticket+4711"))
 		require.Len(t, log.rows, 1, path)
 		require.Equal(t, action, log.rows[0].Action)
 		require.Equal(t, "3", log.rows[0].AdminUserID)
+		payload, ok := log.rows[0].Payload.(gin.H)
+		require.True(t, ok)
+		require.Equal(t, "Ticket 4711", payload["reason"])
 	}
 }
 
 func TestMalformedArchiveDatesAreRefused(t *testing.T) {
 	r, _ := archiveRouter()
-	require.Equal(t, http.StatusBadRequest, get(r, "/archives?start_date=2026-01-01"))
-	require.Equal(t, http.StatusBadRequest, get(r, "/archives?end_date=soon"))
+	require.Equal(t, http.StatusBadRequest, get(r, "/archives?reason=x&start_date=2026-01-01"))
+	require.Equal(t, http.StatusBadRequest, get(r, "/archives?reason=x&end_date=soon"))
+}
+
+func TestAnArchiveReadNeedsAReason(t *testing.T) {
+	r, log := archiveRouter()
+	for _, path := range []string{"/archives", "/archives/req_1", "/archives/req_1/payload"} {
+		for _, reason := range []string{"", "?reason=", "?reason=%20%20", "?reason=" + strings.Repeat("a", maxReason+1)} {
+			require.Equal(t, http.StatusBadRequest, get(r, path+reason), path+reason)
+		}
+	}
+	require.Empty(t, log.rows)
 }

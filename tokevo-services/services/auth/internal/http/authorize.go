@@ -99,7 +99,7 @@ type identityResponse struct {
 	IsAdmin bool `json:"is_admin"`
 	// HasInternalAccess gates the internal-only usage dashboards
 	// (/v1/usage, e.g. the usage leaderboard). It is true for
-	// platform admins OR any caller whose email is in an internal domain
+	// platform admins OR any caller whose verified email is in an internal domain
 	// (INTERNAL_EMAIL, empty by default), matching tokevo-core's
 	// RequireInternalEmail. Deliberately broader than IsAdmin: non-admin
 	// internal users must still pass.
@@ -569,14 +569,16 @@ func (a *authorizer) populateAdminFlags(ctx context.Context, identity identityRe
 	// Internal-only dashboards are reachable by any internal-domain user,
 	// not just platform admins (see HasInternalAccess doc). Admins always
 	// qualify; internal-email users qualify even when they are not admins.
-	identity.HasInternalAccess = isAdmin || isInternalEmail(identity.Email)
+	// The address must be verified here and for an invitation, as it must be
+	// for the admin list.
+	identity.HasInternalAccess = isAdmin || identity.EmailVerified && isInternalEmail(identity.Email)
 
 	// Surface invited-user access so the web access gate (which admits a
 	// caller when profile.roles includes "invited_users") lets in external
 	// accounts approved through the auth invite flow. Internal/admin users
 	// already pass via HasInternalAccess, so only pay the invite lookup for
 	// everyone else — keeps the per-identity DB hit off the staff hot path.
-	if !identity.HasInternalAccess && a.store != nil {
+	if !identity.HasInternalAccess && identity.EmailVerified && a.store != nil {
 		if email := strings.TrimSpace(identity.Email); email != "" {
 			approved, err := a.store.HasApprovedInvite(ctx, email)
 			if err != nil {

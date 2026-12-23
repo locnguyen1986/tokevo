@@ -195,6 +195,13 @@ Use the existing internal email domain settings (`TOKEVO_AUTH_INTERNAL_EMAIL`
 and `TOKEVO_CORE_INTERNAL_EMAIL`) for automatic personal organization setup
 for employees.
 
+An internal domain or an approved invitation counts only for an address auth has verified: one your
+identity provider sends with `email_verified: true`, or one the person confirmed with a sign-in code
+or password setup. The same rule covers that person's API keys. If people with an internal address get
+`403`, mark their address as verified in the identity provider and let them sign in once more. When
+you upgrade the services one at a time, upgrade auth and the gateway before core, since core reads the
+verification from the gateway's token.
+
 #### Self-hosted CLI downloads
 
 Deployments can publish customized CLI installers at `/install.sh` and `/install.ps1`

@@ -41,7 +41,7 @@ auth routes; the tables below were read off those switches.
 | `auth-only` | Valid JWT or API key, no permission check |
 | `apikey-or-jwt` | Frozen public-API surface — `Bearer <jwt>` or `Bearer sk_…` |
 | `permission` | Gateway checks a named RBAC permission at a scope |
-| `internal-email` | Caller's email domain must be in `INTERNAL_EMAIL` (empty by default: no domain is internal until a deployment sets it) |
+| `internal-email` | Caller's verified email must be in a domain of `INTERNAL_EMAIL` (empty by default: no domain is internal until a deployment sets it) |
 | `otlp-apikey` | API key terminated by the OTLP middleware inside core |
 
 `Scope` is `RoutePolicy.ScopeKind` + `ScopeSource`. **Three scopes are in use:
@@ -486,9 +486,9 @@ Full field reference and semantics:
 
 ## `/v1/usage` — platform (internal-email gated)
 
-Group middleware: `EnrichPrincipalEmail` → `RequireInternalEmail` →
+Group middleware: `RequireInternalEmail` →
 `RateLimitMiddleware(100)`. `RequireAdmin` does **not** apply — any user whose
-email domain is listed in `INTERNAL_EMAIL` gets in. Scope: platform (static).
+verified email is in a domain of `INTERNAL_EMAIL` gets in. Scope: platform (static).
 
 | Method | Path |
 |---|---|
@@ -891,7 +891,7 @@ The `config`, `status`, `traffic-policy` and `sign-in-methods` routes carry the 
 | GET | `/v1/admin/archives/:request_id` |
 | GET | `/v1/admin/archives/:request_id/payload` |
 
-Every read writes an audit row naming the operator. `start_date` and `end_date` are RFC 3339 times; anything else is `400`.
+Every read needs a `reason` query parameter (at most 500 characters, otherwise `400`) and writes an audit row with the operator and that reason. `start_date` and `end_date` are RFC 3339 times; anything else is `400`.
 
 ## Billing operations (platform, `admin.workspace.manage`)
 

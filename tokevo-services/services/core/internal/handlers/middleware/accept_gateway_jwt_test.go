@@ -51,10 +51,17 @@ func TestOnboardingClaimsOnlyApplyToHumanSessions(t *testing.T) {
 		claims := &pkgdelegation.Claims{TokevoPrincipalType: kind, TokevoPrincipalEmail: "verified@example.invalid", TokevoEmailVerified: true, TokevoOnboardingEligible: true}
 		claims.Subject = "7"
 		request := buildAR(claims)
-		want := kind == pkgdelegation.PrincipalUser
-		if request.Principal.EmailVerified != want || request.Principal.OnboardingEligible != want {
+		if request.Principal.OnboardingEligible != (kind == pkgdelegation.PrincipalUser) {
 			t.Fatalf("nonhuman authority: %+v", request.Principal)
 		}
+		// A person's key speaks for the person's address; a service does not.
+		if request.Principal.EmailVerified != (kind != pkgdelegation.PrincipalService) {
+			t.Fatalf("verified address: %+v", request.Principal)
+		}
+	}
+	agent := &pkgdelegation.Claims{TokevoPrincipalType: pkgdelegation.PrincipalAPIKey, TokevoPrincipalServiceAccountID: "sa_0123456789abcdef0123", TokevoEmailVerified: true}
+	if got := buildAR(agent).Principal; got.ServiceAccountID == "" || got.EmailVerified {
+		t.Fatalf("an agent's key spoke for an address: %+v", got)
 	}
 }
 

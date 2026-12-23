@@ -50,7 +50,7 @@ Built in `services/core/internal/bootstrap/httpserver/http_server.go`. Two gin e
 6. `middleware.CORSMiddlewareWithConfig(cfg.CORSExtraOrigins)`
 7. `middleware.StripAuthzHeaders()`
 8. `AcceptGatewayJWT(...)`, added by the runtime at boot.
-9. On the `protected` group: `middleware.AuthMiddleware(...)` → `middleware.PopulateAuthorizedRequest()` → (when an invite checker is configured) `middleware.EnrichPrincipalEmail(lookup)` → `middleware.RequireInternalOrInvited(checker)`.
+9. On the `protected` group: `middleware.AuthMiddleware(...)` → `middleware.PopulateAuthorizedRequest()` → (when an invite checker is configured) `middleware.RequireInternalOrInvited(checker)`.
 10. Per route: `RequireAdmin`, `Require*Permission`, `CaptureRawBody`, … as the route policy demands.
 
 **`core` engine:**
@@ -145,12 +145,10 @@ Team routes are gated through the ordinary org-scoped middleware above; there is
 
 **File:** `middleware/internal_email.go`
 
-Restricts routes to users whose email is on an allowed internal domain, or who hold an approved invite.
+Restricts routes to users whose **verified** email is on an allowed internal domain, or holds an approved invite. The token says whether auth verified the address (`tokevo.principal.email_verified`), for a session and for a person's own API key. An unverified address, or one that appears only as a username, opens nothing.
 
 - `RequireInternalEmail()` — internal domain only.
 - `RequireInternalOrInvited(checker)` — internal domain OR approved invite. The checker points at **tokevo-auth** when `AUTH_SERVICE_URL` + token are configured (auth owns the canonical `invite_requests` table); it falls back to a core-local GORM checker otherwise. It also admits a verified, onboarding-eligible session; an organization's agent key (the gateway-signed service account claim); and, on `/v1/mcp` only, an agent's MCP service token (a service grant for the principal's own organization). Neither agent credential has an email.
-- `EnrichPrincipalEmail(lookup)` — DB fallback when the JWT carries no email.
-- `IsInternalEmailUser(email)` — utility.
 
 Configured via `INTERNAL_EMAIL` (comma-separated domains). There is no built-in default: with the variable unset no email is internal.
 

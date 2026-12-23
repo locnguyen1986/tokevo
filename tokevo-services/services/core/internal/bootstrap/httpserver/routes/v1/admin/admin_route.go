@@ -57,7 +57,6 @@ type AdminRoute struct {
 	billingOpsHandler    *billingopshandler.Handler
 	pricingBreakers      *billingopshandler.BreakerHandler
 	billingAdminHandler  *billingadminhandler.Handler
-	emailLookup          middleware.UserEmailLookup
 	authHandler          *authhandler.AuthHandler
 }
 
@@ -91,7 +90,6 @@ func NewAdminRoute(
 	pricingBreakers *billingopshandler.BreakerHandler,
 	billingAdminHandler *billingadminhandler.Handler,
 	authHandler *authhandler.AuthHandler,
-	emailLookup middleware.UserEmailLookup,
 ) *AdminRoute {
 	return &AdminRoute{
 		adminModelRoute:      adminModelRoute,
@@ -121,7 +119,6 @@ func NewAdminRoute(
 		pricingBreakers:      pricingBreakers,
 		billingAdminHandler:  billingAdminHandler,
 		authHandler:          authHandler,
-		emailLookup:          emailLookup,
 	}
 }
 
@@ -776,7 +773,7 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 	// internal user, not just platform admins. RequireAdmin does NOT apply;
 	// RequireInternalEmail is the gate.
 	usageGroup := router.Group("/usage")
-	usageGroup.Use(middleware.EnrichPrincipalEmail(r.emailLookup), middleware.RequireInternalEmail(), middleware.RateLimitMiddleware(100))
+	usageGroup.Use(middleware.RequireInternalEmail(), middleware.RateLimitMiddleware(100))
 	usageReg := contract.NewRegistrar(usageGroup, nil, contract.ServiceCore, nil)
 	usagePolicy := contract.RoutePolicy{
 		AuthzKind:       contract.AuthzInternalEmail,

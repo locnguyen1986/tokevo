@@ -287,12 +287,13 @@ func buildAR(claims *pkgdelegation.Claims) contract.AuthorizedRequest {
 	// stay absent and let the billing gate fail closed (PB-9).
 	return contract.AuthorizedRequest{
 		Principal: contract.Principal{
-			MCPGrant:           claims.TokevoMCPGrant,
-			ID:                 id,
-			OrgID:              orgID,
-			Type:               contract.PrincipalType(claims.TokevoPrincipalType),
-			Email:              claims.TokevoPrincipalEmail,
-			EmailVerified:      claims.TokevoEmailVerified && claims.TokevoPrincipalType == pkgdelegation.PrincipalUser,
+			MCPGrant: claims.TokevoMCPGrant,
+			ID:       id,
+			OrgID:    orgID,
+			Type:     contract.PrincipalType(claims.TokevoPrincipalType),
+			Email:    claims.TokevoPrincipalEmail,
+			EmailVerified: claims.TokevoEmailVerified && (claims.TokevoPrincipalType == pkgdelegation.PrincipalUser ||
+				claims.TokevoPrincipalType == pkgdelegation.PrincipalAPIKey && serviceAccountID == ""),
 			OnboardingEligible: claims.TokevoOnboardingEligible && claims.TokevoPrincipalType == pkgdelegation.PrincipalUser,
 			Subject:            claims.Subject,
 			APIKeyID:           apiKeyID,

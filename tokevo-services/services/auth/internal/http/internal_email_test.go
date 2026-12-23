@@ -32,7 +32,7 @@ func TestPopulateAdminFlags_InternalEmailGrantsAccessWithoutAdmin(t *testing.T) 
 		t.Run(tc.name, func(t *testing.T) {
 			out := a.populateAdminFlags(context.Background(), identityResponse{
 				ID:    "0", // no DB lookup (store is nil)
-				Email: tc.email,
+				Email: tc.email, EmailVerified: true,
 			})
 			if out.IsAdmin != tc.wantAdmin {
 				t.Fatalf("is_admin = %v, want %v (email=%q)", out.IsAdmin, tc.wantAdmin, tc.email)
@@ -42,6 +42,16 @@ func TestPopulateAdminFlags_InternalEmailGrantsAccessWithoutAdmin(t *testing.T) 
 					out.HasInternalAccess, tc.wantInternalAccess, tc.email)
 			}
 		})
+	}
+}
+
+// Anyone can type an address of an internal domain, so one nobody verified
+// opens nothing.
+func TestPopulateAdminFlags_UnverifiedInternalEmailGrantsNothing(t *testing.T) {
+	t.Setenv("INTERNAL_EMAIL", "corp.test")
+	out := newAuthorizer("", false, nil).populateAdminFlags(context.Background(), identityResponse{ID: "0", Email: "alice@corp.test"})
+	if out.HasInternalAccess || out.IsAdmin || len(out.Roles) != 0 {
+		t.Fatalf("unverified address got %+v", out)
 	}
 }
 

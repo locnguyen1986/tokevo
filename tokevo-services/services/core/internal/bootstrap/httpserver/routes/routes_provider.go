@@ -1,7 +1,6 @@
 package routes
 
 import (
-	"context"
 	"tokevo/core/internal/application/audit"
 	"tokevo/core/internal/config"
 	"tokevo/core/internal/domain/adminconfig"
@@ -22,7 +21,6 @@ import (
 	v1 "tokevo/core/internal/bootstrap/httpserver/routes/v1"
 	"tokevo/core/internal/bootstrap/httpserver/routes/v1/admin"
 	"tokevo/core/internal/domain/organization"
-	"tokevo/core/internal/domain/user"
 	authhandler "tokevo/core/internal/gateway/auth"
 	gwdelegation "tokevo/core/internal/gateway/delegation"
 	internalkeyhandler "tokevo/core/internal/gateway/identity"
@@ -56,7 +54,6 @@ import (
 	infraauth "tokevo/core/internal/infra/auth"
 	"tokevo/core/internal/infra/database/repository/organizationrepo"
 	infraplatformstatus "tokevo/core/internal/infra/platformstatus"
-	middlewares "tokevo/core/internal/middleware"
 )
 
 var RouteProvider = wire.NewSet(
@@ -127,7 +124,6 @@ var RouteProvider = wire.NewSet(
 	otlpingesthandler.NewHandler,
 
 	// Utilities
-	ProvideUserEmailLookup,
 
 	// Routes
 	v1.NewV1Route,
@@ -204,16 +200,4 @@ func ProvideOrgSSOHandler(client *infraauth.SSOClient, domains *orgdomain.Servic
 // one cached collector over the environment reports, sign-in state and probes.
 func ProvidePlatformStatusHandler(cfg *config.Config, db *gorm.DB, environment *adminconfig.Service, signIn signinsettings.Client) *platformstatushandler.Handler {
 	return platformstatushandler.NewHandler(infraplatformstatus.NewCollector(cfg, db, environment, signIn))
-}
-
-// ProvideUserEmailLookup creates a UserEmailLookup function backed by the user service.
-// Used by EnrichPrincipalEmail middleware to fill in missing email from JWT tokens.
-func ProvideUserEmailLookup(userService *user.Service) middlewares.UserEmailLookup {
-	return func(ctx context.Context, issuer, subject string) string {
-		dbUser, err := userService.GetByIssuerAndSubject(ctx, issuer, subject)
-		if err != nil || dbUser == nil || dbUser.Email == nil {
-			return ""
-		}
-		return *dbUser.Email
-	}
 }

@@ -196,7 +196,7 @@ func (m *Minter) Mint(req MintRequest) (string, error) {
 		TokevoPrincipalType:           req.Type,
 		TokevoMCPGrant:                req.MCPGrant,
 		TokevoPrincipalEmail:          req.Email,
-		TokevoEmailVerified:           req.Type == pkgdelegation.PrincipalUser && req.EmailVerified,
+		TokevoEmailVerified:           emailVerified(req),
 		TokevoOnboardingEligible:      req.Type == pkgdelegation.PrincipalUser && req.EmailVerified && req.OnboardingEligible,
 		TokevoPrincipalOrganizationID: req.OrganizationID,
 		TokevoPrincipalAPIKeyID:       strings.TrimSpace(req.APIKeyID),
@@ -370,4 +370,18 @@ func validServiceAccountID(id string) bool {
 		}
 	}
 	return true
+}
+
+// emailVerified reports whether the token may say that the address is the
+// caller's: a person's session, or a key that belongs to a person. An agent's
+// key and a service carry no person's address.
+func emailVerified(req MintRequest) bool {
+	switch req.Type {
+	case pkgdelegation.PrincipalUser:
+		return req.EmailVerified
+	case pkgdelegation.PrincipalAPIKey:
+		return req.EmailVerified && strings.TrimSpace(req.ServiceAccountID) == ""
+	default:
+		return false
+	}
 }

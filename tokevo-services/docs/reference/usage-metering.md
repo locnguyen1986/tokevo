@@ -1029,7 +1029,6 @@ its usage stays on the gateway-gated `/v1/admin/active-org/usage*` surface.
 ```go
 usageGroup := router.Group("/usage")
 usageGroup.Use(
-    middleware.EnrichPrincipalEmail(r.emailLookup),
     middleware.RequireInternalEmail(),
     middleware.RateLimitMiddleware(100),
 )
@@ -1039,17 +1038,14 @@ usageGroup.Use(
 org-wide usage dashboard is meant to be reachable by any internal user, not just
 platform admins.
 
-1. **`EnrichPrincipalEmail`** — when `principal.Email` is empty and `Username`
-   is not email-shaped, looks the user up by `(issuer, subject)`. Handles
-   Keycloak tokens that carry no `email` claim.
-2. **`RequireInternalEmail`** — no principal → **401**. Otherwise the email
-   (falling back to `Username` if it contains `@`) is suffix-matched against
-   `"@" + domain` for each domain in **`INTERNAL_EMAIL`** (empty by
-   default: no domain is internal until a deployment sets it). No match → **403**, with a warning log carrying only the
-   masked domain, never the address.
+1. **`RequireInternalEmail`** — no principal → **401**. Otherwise the caller's
+   verified email is suffix-matched against `"@" + domain` for each domain in
+   **`INTERNAL_EMAIL`** (empty by default: no domain is internal until a
+   deployment sets it). No match, or an address auth has not verified → **403**,
+   with a warning log carrying only the domain, never the address.
    One escape hatch: the literal address `preview@tokevo.local` passes when
    `ENABLE_PREVIEW_BYPASS=true`.
-3. Rate limit 100.
+2. Rate limit 100.
 
 Auth mirrors the same logic in `services/auth/internal/http/internal_email.go`.
 
