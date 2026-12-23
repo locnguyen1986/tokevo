@@ -14,6 +14,7 @@
 //   <home>/data, <home>/pg      Lite's own data and the database
 
 pub mod admin;
+pub mod doctor;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -613,21 +614,25 @@ fn connect_cli(install: &Install, result: &mut Map<String, Value>) {
     let key = result.get("api_key").and_then(Value::as_str);
     let model = result.get("model").and_then(Value::as_str).unwrap_or("");
     let connected = match key {
-        Some(key) if !crate::config::config_exists() => crate::config::save_tokevo_config(
-            &crate::config::build_full_config(crate::config::SaveFullConfigParams {
-                api_endpoint: install.web_url(),
-                api_key: key.to_string(),
-                key_id: None,
-                key_expires_at: None,
-                user_id: None,
-                model: model.to_string(),
-                email: install.text("admin_email").unwrap_or("").to_string(),
-            }),
-        )
-        .is_ok(),
+        Some(key) if !crate::config::config_exists() => {
+            save_cli_config(install, key, model).is_ok()
+        }
         _ => false,
     };
     result.insert("cli_connected".into(), json!(connected));
+}
+
+fn save_cli_config(install: &Install, key: &str, model: &str) -> Result<(), String> {
+    crate::config::save_full_config(crate::config::SaveFullConfigParams {
+        api_endpoint: install.web_url(),
+        api_key: key.to_string(),
+        key_id: None,
+        key_expires_at: None,
+        user_id: None,
+        model: model.to_string(),
+        email: install.text("admin_email").unwrap_or("").to_string(),
+    })
+    .map(|_| ())
 }
 
 fn print_summary(value: &Value) {

@@ -58,4 +58,17 @@ if curl -fsS "$base/healthz" >/dev/null 2>&1; then echo "still answering after d
 "$cli" up --json >"$work/restart.json"
 jq -e --arg key "$key" '.ok and .started and .api_key == $key' "$work/restart.json" >/dev/null
 echo "warm restart: $(jq -r .total_ms "$work/restart.json") ms"
+
+"$cli" doctor --json | jq -e '.ok and (.fixed | length == 0) and all(.checks[]; .status == "ok")' >/dev/null
+# Several things wrong at once: stopped, a refused key and an open password file.
+providers=$("$cli" admin provider list | jq length)
+"$cli" down --json >/dev/null
+sed -i.bak 's/^TOKEVO_API_KEY=.*/TOKEVO_API_KEY=sk_refused/' "$TOKEVO_LITE_HOME/credentials.env"
+chmod 644 "$TOKEVO_LITE_HOME/state.json"
+if "$cli" doctor --json >"$work/broken.json"; then echo "doctor missed a broken install" >&2; exit 1; fi
+jq -e '(.ok | not) and any(.checks[]; .status == "fail" and .fixable)' "$work/broken.json" >/dev/null
+"$cli" doctor --fix --json >"$work/fixed.json" || { cat "$work/fixed.json" >&2; exit 1; }
+jq -e '.ok and (.fixed | length >= 2) and all(.checks[]; .status == "ok")' "$work/fixed.json" >/dev/null
+[ "$("$cli" admin provider list | jq length)" = "$providers" ] || { echo "doctor added a provider" >&2; exit 1; }
+echo "repaired:     $(jq -r '.fixed | join("; ")' "$work/fixed.json")"
 echo "tokevo up works."

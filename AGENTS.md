@@ -24,6 +24,7 @@ Read [the architecture document](docs/architecture.md) and the [decision records
 make -s start ARGS="--preset demo --json"   # build, start and prove this checkout; asks nothing
 make doctor                                 # find out what is wrong
 tokevo up --json                            # run the released Tokevo Lite without Docker
+tokevo doctor --fix --json                  # check and repair that install
 pnpm install                                # web workspaces
 ```
 

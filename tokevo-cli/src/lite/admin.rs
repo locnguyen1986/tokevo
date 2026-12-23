@@ -267,6 +267,9 @@ fn read_price(price: &Value) -> Option<(u64, u64)> {
 /// The reason recorded with every catalog change made here.
 const REASON: &str = "tokevo CLI";
 
+/// A provider's name and whether it answered.
+pub(super) type ProviderAnswer = (String, Result<(), Failure>);
+
 // ── The API client ─────────────────────────────────────────────────
 
 pub struct Client {
@@ -610,6 +613,49 @@ impl Client {
         }
     }
 
+    /// The offerings that are switched on, without Tokevo's own router entries.
+    fn active_rows(&self) -> Result<Vec<Value>, Failure> {
+        let mut rows = self.provider_rows()?;
+        rows.retain(|r| r["active"] == true && r["provider_id"] != "prov_tokevoinhouse");
+        Ok(rows)
+    }
+
+    fn served_model(&self) -> Result<Option<String>, Failure> {
+        Ok(self
+            .active_rows()?
+            .iter()
+            .find(|r| read_price(&r["pricing"]).is_some())
+            .and_then(|r| r["model_public_id"].as_str().map(str::to_string)))
+    }
+
+    pub(super) fn unpriced_models(&self) -> Result<Vec<String>, Failure> {
+        Ok(self
+            .active_rows()?
+            .iter()
+            .filter(|r| r["pricing"]["lines"].as_array().is_none_or(Vec::is_empty))
+            .map(|r| plain(&r["model_public_id"]))
+            .collect())
+    }
+
+    /// Ask every active provider for its models, as a request would reach it.
+    pub(super) fn provider_answers(&self) -> Result<Vec<ProviderAnswer>, Failure> {
+        let providers = items(
+            &self.call("list providers", "GET", "/v1/admin/providers", None)?,
+            "providers",
+        );
+        Ok(providers
+            .iter()
+            .filter(|p| {
+                p["active"] == true && p["base_url"].as_str().is_some_and(|u| !u.is_empty())
+            })
+            .map(|p| {
+                let path = format!("/v1/admin/providers/{}/models/preview", plain(&p["id"]));
+                let answer = self.call("it did not answer", "POST", &path, Some(&json!({})));
+                (plain(&p["name"]), answer.map(|_| ()))
+            })
+            .collect())
+    }
+
     /// An install that syncs into the Discovery inbox serves nothing new until
     /// it is published: put each chosen model that has no offering yet into the
     /// catalog, unpublished. `price_model` then prices it and makes it live.
@@ -853,14 +899,22 @@ fn plain(value: &Value) -> String {
         .unwrap_or_else(|| value.to_string())
 }
 
-fn key_models(base: &str, key: &str) -> Option<Vec<String>> {
-    let response = send(base, "GET", "/v1/models", Some(key), None).ok()?;
-    response.ok().then(|| {
+/// The models a key may call, or None when the key itself is refused. Any other
+/// failure is not the key's fault, so it never leads to a replacement key.
+pub(super) fn key_models(base: &str, key: &str) -> Result<Option<Vec<String>>, Failure> {
+    let response = send(base, "GET", "/v1/models", Some(key), None)?;
+    if matches!(response.status, 401 | 403) {
+        return Ok(None);
+    }
+    if !response.ok() {
+        return Err(refused("list models", &response));
+    }
+    Ok(Some(
         items(&response.json_or_empty(), "data")
             .iter()
             .filter_map(|m| m["id"].as_str().map(str::to_string))
-            .collect()
-    })
+            .collect(),
+    ))
 }
 
 /// Bring a running install to a working API key: `{api_key, model, ...}`.
@@ -873,16 +927,28 @@ pub fn onboard(
     let base = install.web_url();
     let mut result = Map::new();
     let saved = install.saved_key();
-    let serving = saved.as_deref().and_then(|key| key_models(&base, key));
+    let serving = match saved.as_deref() {
+        Some(key) => key_models(&base, key)?,
+        None => None,
+    };
     let mut key = saved.filter(|_| serving.is_some());
     let mut model = serving.and_then(|models| models.into_iter().next());
     if key.is_none() || model.is_none() || plan.explicit {
-        say(&format!("Setting up {}", plan.preset.label));
         let client = Client::connect(None, install)?;
         let organization = client.organization()?;
-        let added = client.add_provider(plan)?;
-        model = added["models"][0]["model"].as_str().map(str::to_string);
-        result.extend(added.as_object().cloned().unwrap_or_default());
+        // A lost key on an install that already serves models needs a key only.
+        let kept = match plan.explicit {
+            true => None,
+            false => client.served_model()?,
+        };
+        if kept.is_some() {
+            model = kept;
+        } else {
+            say(&format!("Setting up {}", plan.preset.label));
+            let added = client.add_provider(plan)?;
+            model = added["models"][0]["model"].as_str().map(str::to_string);
+            result.extend(added.as_object().cloned().unwrap_or_default());
+        }
         if key.is_none() {
             let created = client.create_key(&organization, "tokevo-up")?;
             let secret = plain(&created["key"]);

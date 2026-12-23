@@ -29,7 +29,7 @@ The `tokevo` command prints JSON for each of these. It signs in with `TOKEVO_ADM
 
 ## Run your own
 
-- `tokevo up --json`: starts Tokevo Lite on this machine without Docker or an account, and returns a working API key. `tokevo down` stops it.
+- `tokevo up --json`: starts Tokevo Lite on this machine without Docker or an account, and returns a working API key. `tokevo doctor --fix --json` checks and repairs it. `tokevo down` stops it.
 - [Source and setup](https://github.com/locnguyen1986/tokevo)
 
 ## Documentation

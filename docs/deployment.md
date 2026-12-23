@@ -123,6 +123,11 @@ Every listener is bound to loopback. `tokevo down` stops the services, then the 
 --upgrade` moves to the latest release, whose migrations run at start; back up the home directory while
 Lite is stopped before you do. Nothing starts it after a reboot: run `tokevo up` again.
 
+`tokevo doctor` checks the files, server, ports, key, administrator, prices and providers, and says what to do
+about each problem. `--fix` makes only the repairs that lose nothing: start or restart, a new key for a missing or
+refused one, a first model when there is none, and private secret files. A taken port, a missing price or a
+provider that refuses its key is left to you.
+
 To run a build of your own, build the web apps and the bundle as `.github/workflows/lite-bundle.yml`
 does, then `tokevo up --bundle dist/tokevo-lite-linux-x64.tar.gz`. An archive replaces a running Lite. With an
 unpacked directory a running Lite is left as it is and the command says that a restart is needed

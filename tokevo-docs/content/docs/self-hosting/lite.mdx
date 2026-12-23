@@ -24,6 +24,8 @@ tokevo admin provider add --preset openai --models MODEL_ID --price-in USD_PER_1
 
 A provider you add in the console instead lists its models under **Models > Discovery**. Give a model a price and publish it there before anyone can use it.
 
+If something stops working, run `tokevo doctor --fix`. It repairs what it safely can, such as a stopped server or a key that no longer works, and tells you what to do about the rest.
+
 `tokevo down` stops it and keeps the data in `~/.tokevo/lite`. `tokevo up --upgrade` moves to the latest release. The administrator's email and password are in `state.json` in that directory. Use this for evaluation, development and coding agents; for a server other people use, run it with Docker.
 
 ## Start it with Docker

@@ -31,7 +31,7 @@ No deployment yet? `tokevo up` runs Tokevo Lite on Linux or macOS and prints a w
 | `tokevo config show / set / set-tag / clear-tag / claude / vscode` | Saved settings and shell or editor setup |
 | `tokevo mcp login / serve / forget` | Read-only analytics for MCP clients |
 | `tokevo orchestrate` | Run a plan through several Claude Code agents |
-| `tokevo up / down / admin` | Tokevo Lite on this machine |
+| `tokevo up / down / doctor / admin` | Tokevo Lite on this machine; `doctor --fix` repairs it |
 
 `tokevo --help` has every command. [SKILL.md](SKILL.md) is the full reference with options and workflows.
 
