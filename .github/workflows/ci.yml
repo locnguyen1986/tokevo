@@ -117,7 +117,7 @@ jobs:
         working-directory: tokevo-services/services/auth
         env:
           TOKEVO_AUTH_TEST_DB_DSN: postgres://tokevo:tokevo@localhost:5432/tokevo?sslmode=disable
-        run: go test -count=1 -timeout 10m ./internal/infrastructure/database/...
+        run: go test -count=1 -timeout 15m ./...
       - name: Billing database suite
         working-directory: ee/services/billing
         env:

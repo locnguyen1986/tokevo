@@ -21,7 +21,38 @@ func eventKinds(events []appaccess.Event) []string {
 	return out
 }
 
+// readAll reads the feed once every transaction now running has finished. The
+// feed serves nothing newer than the oldest running transaction of the whole
+// database server, so another test's transaction would otherwise hide events
+// this one committed. A test that holds a transaction open itself uses
+// readServed.
 func readAll(t *testing.T, store *Store, orgID int64, after appaccess.Cursor) ([]appaccess.Event, appaccess.Cursor) {
+	t.Helper()
+	waitForFeed(t, store)
+	return readServed(t, store, orgID, after)
+}
+
+func waitForFeed(t *testing.T, store *Store) {
+	t.Helper()
+	var target string
+	if err := store.db.QueryRowContext(ctx(), `SELECT pg_snapshot_xmax(pg_current_snapshot())::text`).Scan(&target); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var served bool
+		if err := store.db.QueryRowContext(ctx(), `SELECT pg_snapshot_xmin(pg_current_snapshot()) >= $1::text::xid8`, target).Scan(&served); err != nil {
+			t.Fatal(err)
+		}
+		if served {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a transaction on the test database server has been open for 30s")
+		}
+	}
+}
+
+func readServed(t *testing.T, store *Store, orgID int64, after appaccess.Cursor) ([]appaccess.Event, appaccess.Cursor) {
 	t.Helper()
 	events, next, err := store.ListEvents(ctx(), orgID, "org", after, 500)
 	if err != nil {
@@ -115,7 +146,7 @@ func TestIdentityEventsFeed(t *testing.T) {
 	if _, err := store.db.ExecContext(ctx(), `UPDATE organizations SET archived_at = now() WHERE id = $1`, a); err != nil {
 		t.Fatal(err)
 	}
-	if held, _ := readAll(t, store, a, end); len(held) != 0 {
+	if held, _ := readServed(t, store, a, end); len(held) != 0 {
 		t.Fatalf("served past an open transaction: %v", eventKinds(held))
 	}
 	if err := slow.Commit(); err != nil {

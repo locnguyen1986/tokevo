@@ -100,9 +100,9 @@ func TestAuthMigrationsUseOrganizationID(t *testing.T) {
 	}
 }
 
-// TestBaselineIsTheOnlyMigration pins the squash: the runner picks up exactly
-// one up migration. A later migration must be numbered 000002 or higher.
-func TestBaselineIsTheOnlyMigration(t *testing.T) {
+// TestMigrationsStartAtTheBaselineWithoutGaps: the baseline comes first, later
+// migrations are numbered consecutively, and each has a down file.
+func TestMigrationsStartAtTheBaselineWithoutGaps(t *testing.T) {
 	entries, err := fs.ReadDir(migrations.FS, ".")
 	if err != nil {
 		t.Fatal(err)
@@ -113,6 +113,14 @@ func TestBaselineIsTheOnlyMigration(t *testing.T) {
 	}
 	if _, err := migrations.FS.ReadFile(baselineDown); err != nil {
 		t.Fatalf("baseline has no down file: %v", err)
+	}
+	for i, name := range got {
+		if want := fmt.Sprintf("%06d_", i+1); !strings.HasPrefix(name, want) {
+			t.Errorf("migration %d is %s, want prefix %s", i+1, name, want)
+		}
+		if _, err := migrations.FS.ReadFile(strings.TrimSuffix(name, ".up.sql") + ".down.sql"); err != nil {
+			t.Errorf("%s has no down file: %v", name, err)
+		}
 	}
 }
 

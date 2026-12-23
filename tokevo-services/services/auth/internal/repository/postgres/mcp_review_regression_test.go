@@ -96,7 +96,8 @@ func repeatableMCPStore(t *testing.T, ctx context.Context, store *mcpSQLStore) (
 	}
 	query := parsed.Query()
 	query.Set("default_transaction_isolation", "repeatable read")
-	parsed.RawQuery = query.Encode()
+	// The driver reads a "+" in a DSN literally, so spaces must be %20.
+	parsed.RawQuery = strings.ReplaceAll(query.Encode(), "+", "%20")
 	repeatable, err := postgres.OpenStore(ctx, postgres.StoreConfig{DSN: parsed.String(), Schema: store.schema, JWTSecret: "test-signing-secret", JWTIssuer: "tokevo-auth", EncryptionSecret: "0123456789abcdef0123456789abcdef"})
 	if err != nil {
 		t.Fatal(err)
