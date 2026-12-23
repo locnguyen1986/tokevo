@@ -2,8 +2,8 @@
 //
 // The environment is supplied from outside: set APP_URL (and QA_BASE_URL).
 // No app.command here, so nothing is booted twice.
-// A replay never has a model key; every agent.act replays from the recorded
-// cache under --strict-cache, and a test that needs a live judgment is tagged
+// A replay never has a model key; every agent.act replays from a cache
+// recorded first (record:e2e; none is committed) under --strict-cache, and a test that needs a live judgment is tagged
 // `judgment` and excluded from replay.
 import type { E2EConfig } from 'e2e';
 import { web } from '@e2e-dev/web';
@@ -14,7 +14,7 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 // EXPLICITLY by LLM_BASE_URL: there is no default, and in particular not the
 // production router, which the suite never targets. A replay
 // sets neither variable; with --strict-cache every agent step comes from the
-// committed cache and the provider is never asked for anything, and a cache
+// recorded cache and the provider is never asked for anything, and a cache
 // miss is a named REPLAY_STALE failure rather than a quiet model call.
 const llm = createOpenAICompatible({
   name: 'llm',

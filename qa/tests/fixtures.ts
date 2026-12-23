@@ -105,7 +105,7 @@ export const RUN_ID = `${Date.now().toString(36)}${randomBytes(2).toString('hex'
 
 // --------------------------------------------------------------- state files
 
-export const AUTH_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.auth');
+const AUTH_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.auth');
 
 export function authFile(role: Role): string {
   return path.join(AUTH_DIR, `${role}.json`);
@@ -319,13 +319,13 @@ function readSpaStore(role: Role): { accessToken?: string | null } {
 }
 
 /** The bearer the SPA itself would send for this role's session. */
-export function bearerFor(role: Role): string {
+function bearerFor(role: Role): string {
   const token = readSpaStore(role).accessToken;
   if (!token) throw new Error(`no session for ${role}: the setup project did not sign this role in`);
   return token;
 }
 
-export function apiHeaders(role: Role): Record<string, string> {
+function apiHeaders(role: Role): Record<string, string> {
   return { Authorization: `Bearer ${bearerFor(role)}` };
 }
 

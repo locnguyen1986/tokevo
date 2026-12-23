@@ -122,7 +122,7 @@ The [billing suite](billing/billing-ux.spec.ts) starts the customer app on loopb
 
 ## Route sweep (screenshots)
 
-`route-sweep.mjs` is the visual companion to the flows: it opens every route of
+`route-sweep.mjs` is the visual companion to the flows: it opens every static route of
 the customer app and the admin console as a signed-in user, saves a full-page
 PNG per route, and writes `results.json` with the final URL, console errors,
 failed requests and any permission banner found in the page text.
@@ -210,7 +210,7 @@ not a pass.
 
 `qa/tests/auth.setup.e2e.ts` signs in once and saves the `owner` session under
 `qa/.e2e/sessions/`, which holds a live bearer and is gitignored along with
-everything under `.e2e/` except the cache. `--no-cache` turns the cache off for
+everything else under `.e2e/`, the recording included. `--no-cache` turns the cache off for
 reads and writes alike: use it for a live reproduction, not for recording.
 
 ## Other guides

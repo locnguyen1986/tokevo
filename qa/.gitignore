@@ -6,7 +6,7 @@ playwright-report/
 # The route sweep's screenshots and results.json (route-sweep.mjs OUT_DIR default).
 sweep-out/
 # e2e's run output under .e2e/: saved sessions (.e2e/sessions holds live
-# bearers), reports and traces. Only the recorded cache is committed.
-.e2e/*
-!.e2e/cache/
+# bearers), reports and traces. No recording
+# is committed.
+.e2e/
 .qa-run/
