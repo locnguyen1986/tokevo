@@ -191,3 +191,20 @@ func TestUpdateProviderModelWithNothingToEditWritesNothing(t *testing.T) {
 	require.Empty(t, repo.columns)
 	require.Zero(t, repo.wholeRowSaves)
 }
+
+type noProviders struct{ domainmodel.ProviderRepository }
+
+func (noProviders) FindByPublicID(context.Context, string) (*domainmodel.Provider, error) {
+	return nil, nil
+}
+
+// An unknown provider must not turn a filtered list into the whole list.
+func TestListProviderModelsRefusesAnUnknownProvider(t *testing.T) {
+	h := &ProviderModelHandler{
+		providerService:      domainmodel.NewProviderService(noProviders{}, nil, nil, nil),
+		providerModelService: domainmodel.NewProviderModelService(&fakeProviderModelRepo{row: &domainmodel.ProviderModel{}}, nil),
+	}
+	id := "prov_gone"
+	_, _, err := h.ListProviderModels(context.Background(), requestmodels.ProviderModelFilterParams{ProviderPublicID: &id}, nil)
+	require.True(t, platformerrors.IsErrorType(err, platformerrors.ErrorTypeNotFound), "%v", err)
+}

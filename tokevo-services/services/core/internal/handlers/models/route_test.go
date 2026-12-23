@@ -10,39 +10,23 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"tokevo/contract"
-	"tokevo/core/internal/domain"
 	domainmodel "tokevo/core/internal/domain/model"
 	modelresponses "tokevo/core/internal/responses/model"
 )
 
-func TestShouldHideExperimental(t *testing.T) {
+// A catalog the listing shows and requests may use is readable by its id too.
+func TestGetModelCatalogServesAnExperimentalModel(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-
-	catalog := &modelresponses.ModelCatalogResponse{Experimental: true}
-
-	// No principal -> hide
-	if !shouldHideExperimental(ctx, catalog) {
-		t.Fatalf("expected experimental catalog to be hidden without flag")
-	}
-
-	// With principal but without flag -> hide
-	ctx.Set("principal", domain.Principal{})
-	if !shouldHideExperimental(ctx, catalog) {
-		t.Fatalf("expected experimental catalog to be hidden without feature flag")
-	}
-
-	// With feature flag -> visible
-	ctx.Set("principal", domain.Principal{FeatureFlags: []string{"experimental_models"}})
-	if shouldHideExperimental(ctx, catalog) {
-		t.Fatalf("expected experimental catalog to be visible when flag present")
-	}
-
-	// Non experimental should never be hidden
-	regular := &modelresponses.ModelCatalogResponse{Experimental: false}
-	ctx.Set("principal", domain.Principal{})
-	if shouldHideExperimental(ctx, regular) {
-		t.Fatalf("expected non-experimental catalog to be visible")
+	flag := "experimental_models"
+	row := &domainmodel.ModelCatalog{ID: 1, PublicID: "acme/new", Experimental: true, RequiresFeatureFlag: &flag}
+	route := &ModelRoute{modelCatalogHandler: catalogHandler(map[string]*domainmodel.ModelCatalog{row.PublicID: row}, &modelsByCatalog{rows: []*domainmodel.ProviderModel{servedBy(1, true, 100_000)}})}
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodGet, "/v1/models/catalogs/acme/new", nil)
+	c.Params = gin.Params{{Key: "modelPublicId", Value: "/acme/new"}}
+	route.GetModelCatalog(c)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 	}
 }
 

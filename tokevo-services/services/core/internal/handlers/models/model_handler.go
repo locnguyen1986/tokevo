@@ -172,34 +172,6 @@ func shouldReplaceModel(existing, incoming modelAggregate) bool {
 	return incoming.response.ID < existing.response.ID
 }
 
-// GetFirstActiveModelID returns the first model ID using the same logic as /v1/models endpoint.
-// This is used to set the default selected_model in user preferences.
-func (modelHandler *ModelHandler) GetFirstActiveModelID(ctx context.Context) (string, error) {
-	accessibleModels, err := modelHandler.BuildAccessibleProviderModels(ctx)
-	if err != nil {
-		return "", err
-	}
-
-	if accessibleModels == nil || len(accessibleModels.ProviderModels) == 0 || len(accessibleModels.Providers) == 0 {
-		return "", nil
-	}
-
-	providerByID := make(map[uint]*domainmodel.Provider, len(accessibleModels.Providers))
-	for _, provider := range accessibleModels.Providers {
-		if provider == nil {
-			continue
-		}
-		providerByID[provider.ID] = provider
-	}
-
-	mergedModels := modelHandler.MergeModels(textModels(accessibleModels.ProviderModels), providerByID)
-	if len(mergedModels) == 0 {
-		return "", nil
-	}
-
-	return mergedModels[0].ModelPublicID, nil
-}
-
 // textModels leaves out the voice-only models (domainmodel.IsVoiceModel): the
 // agent-facing list and the default chat model are drawn from what the text
 // APIs serve.
