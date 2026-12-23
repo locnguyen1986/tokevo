@@ -29,7 +29,7 @@ RUN --mount=type=cache,target=/root/go/pkg/mod --mount=type=cache,target=/root/.
     mkdir -p /out && \
     (cd gateway && go build -o /out/gateway ./cmd/gateway) && \
     (cd core && go build -ldflags="-X tokevo/core/internal/config.Version=${VERSION_TAG}" -o /out/core ./cmd/core) && \
-    (cd auth && go build -o /out/auth ./cmd/auth && go build -o /out/auth-local-user ./cmd/auth-local-user) && \
+    (cd auth && go build -o /out/auth ./cmd/auth) && \
     (cd lite && go build -o /out/tokevo-lite ./cmd/tokevo-lite)
 
 # ─── Node: dependencies for the customer app, the console and the docs ───────

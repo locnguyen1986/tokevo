@@ -1,4 +1,4 @@
-package main
+package localuser
 
 import (
 	"crypto/rand"

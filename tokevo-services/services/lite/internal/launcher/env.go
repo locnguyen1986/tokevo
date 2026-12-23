@@ -238,12 +238,12 @@ func Environ(svc Service, cfg Config, sec Secrets, parent []string) ([]string, [
 	return out, ignored
 }
 
-// localUserKeys are the auth settings the auth-local-user command shares
+// localUserKeys are the auth settings the auth local-user command shares
 // with the running auth service. All are launcher-owned, so both always see
 // the same values.
 var localUserKeys = []string{"TOKEVO_AUTH_DB_DSN", "TOKEVO_AUTH_DB_SCHEMA", "TOKEVO_AUTH_ENCRYPTION_SECRET"}
 
-// LocalUserEnviron is the environment for the auth-local-user command: the
+// LocalUserEnviron is the environment for the auth local-user command: the
 // auth database settings only, taken from the auth service's own defaults.
 func LocalUserEnviron(cfg Config, sec Secrets, parent []string, extra map[string]string) []string {
 	defaults := Defaults(Auth, cfg, sec)

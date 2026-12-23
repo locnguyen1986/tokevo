@@ -17,6 +17,7 @@ pub mod admin;
 pub mod doctor;
 mod setup_file;
 
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -24,7 +25,7 @@ use fs2::FileExt;
 use serde_json::{json, Map, Value};
 
 use crate::commands::update;
-use crate::http::http_get;
+use crate::http::{http_download, http_get};
 
 pub const HOME_ENV: &str = "TOKEVO_LITE_HOME";
 pub const BUNDLE_ENV: &str = "TOKEVO_LITE_BUNDLE";
@@ -212,7 +213,9 @@ impl Install {
                 return Ok((std::path::absolute(&path).unwrap_or(path), false));
             }
             say(&format!("Unpacking {}", path.display()));
-            return Ok((self.unpack(&path)?, true));
+            let archive = std::fs::File::open(&path)
+                .map_err(|err| format!("cannot read {}: {err}", path.display()))?;
+            return Ok((self.unpack(archive, source, None)?, true));
         }
         if !upgrade {
             if let Some(version) = self.text("bundle") {
@@ -239,24 +242,23 @@ impl Install {
             }
         }
         say(&format!(
-            "Downloading Tokevo Lite {} (about 100 MB, once)",
+            "Downloading Tokevo Lite {} (about 90 MB, once)",
             plan.version.as_deref().unwrap_or("")
         ));
-        // Another `tokevo up` may be downloading too.
-        let archive = self
-            .home
-            .join(format!("bundle.{}.tar.gz.download", std::process::id()));
-        let unpacked = update::download_cli_binary_to_file(&plan.binary_url, &archive)
-            .and_then(|()| update::verify_downloaded_binary(&archive, &plan.sha256))
-            .map_err(Failure::from)
-            .and_then(|()| self.unpack(&archive));
-        let _ = std::fs::remove_file(&archive);
-        Ok((unpacked?, true))
+        let archive = http_download(&plan.binary_url, update::DOWNLOAD_TIMEOUT)?;
+        let dir = self.unpack(archive, &plan.binary_url, Some(&plan.sha256))?;
+        Ok((dir, true))
     }
 
-    /// Unpack beside the final place and rename, so an interrupted unpack is
-    /// never taken for a bundle.
-    fn unpack(&mut self, archive: &Path) -> Result<PathBuf, Failure> {
+    /// Unpack beside the final place while the archive arrives, and rename once
+    /// it is complete and has the published checksum, so an interrupted or
+    /// altered download is never taken for a bundle.
+    fn unpack(
+        &mut self,
+        archive: impl Read,
+        name: &str,
+        sha256: Option<&str>,
+    ) -> Result<PathBuf, Failure> {
         let bundles = self.home.join("bundles");
         std::fs::create_dir_all(&bundles).map_err(|err| err.to_string())?;
         let staging = bundles.join(format!(".unpack-{}", std::process::id()));
@@ -266,29 +268,25 @@ impl Install {
         make_enterable(&bundles)?;
         make_enterable(&staging)?;
         let result = (|| {
-            let output = std::process::Command::new("tar")
-                .arg("-xzf")
-                .arg(archive)
-                .arg("-C")
-                .arg(&staging)
-                .output()
-                .map_err(|err| Failure::new(format!("could not run tar: {err}"), "Install tar."))?;
-            if !output.status.success() {
+            let (actual, unpacked) = untar(archive, &staging)?;
+            if sha256.is_some_and(|published| !published.trim().eq_ignore_ascii_case(&actual)) {
                 return Err(Failure::new(
-                    format!(
-                        "could not unpack {}: {}",
-                        archive.display(),
-                        String::from_utf8_lossy(&output.stderr).trim()
-                    ),
-                    "It must be a tokevo-lite-<os>-<arch>.tar.gz; check the free disk space (300 MB).",
+                    format!("{name} does not have the published checksum (got {actual})"),
+                    "Run the command again; if it repeats, the download is altered on the way.",
                 ));
             }
+            unpacked.map_err(|err| {
+                Failure::new(
+                    format!("could not unpack {name}: {err}"),
+                    "It must be a tokevo-lite-<os>-<arch>.tar.gz; check the free disk space (300 MB).",
+                )
+            })?;
             let version = std::fs::read_to_string(staging.join("VERSION"))
                 .map(|v| v.trim().to_string())
                 .unwrap_or_default();
             if !crate::process::is_safe_version(&version) || !launcher(&staging).is_file() {
                 return Err(Failure::new(
-                    format!("{} is not a Tokevo Lite bundle", archive.display()),
+                    format!("{name} is not a Tokevo Lite bundle"),
                     "",
                 ));
             }
@@ -425,6 +423,58 @@ impl Install {
         }
         Ok(true)
     }
+}
+
+/// Feed a .tar.gz to `tar` as it is read. Returns the SHA-256 of all of it and
+/// whether `tar` succeeded; an error means it could not be read to its end.
+fn untar(mut archive: impl Read, dir: &Path) -> Result<(String, Result<(), String>), Failure> {
+    use sha2::{Digest, Sha256};
+    use std::process::Stdio;
+    let mut tar = std::process::Command::new("tar")
+        .args(["-xzf", "-", "-C"])
+        .arg(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|err| Failure::new(format!("could not run tar: {err}"), "Install tar."))?;
+    let mut stdin = tar.stdin.take();
+    let mut stderr = tar.stderr.take().expect("piped");
+    // Read aside, so that a `tar` with much to report never blocks.
+    let report = std::thread::spawn(move || {
+        let mut text = Vec::new();
+        let _ = stderr.read_to_end(&mut text);
+        String::from_utf8_lossy(&text).trim().to_string()
+    });
+    let mut hash = Sha256::new();
+    let mut buffer = vec![0; 1 << 16];
+    let read = loop {
+        match archive.read(&mut buffer) {
+            Ok(0) => break Ok(()),
+            Ok(n) => {
+                hash.update(&buffer[..n]);
+                // `tar` may stop at the archive's end mark or at an error; its
+                // exit status says which.
+                if let Some(pipe) = &mut stdin {
+                    if pipe.write_all(&buffer[..n]).is_err() {
+                        stdin = None;
+                    }
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(err) => break Err(format!("the download stopped: {err}")),
+        }
+    };
+    drop(stdin);
+    let status = tar.wait().map_err(|err| err.to_string())?;
+    let report = report.join().unwrap_or_default();
+    read?;
+    let sha256 = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let unpacked = match status.success() {
+        true => Ok(()),
+        false => Err(report.chars().take(500).collect()),
+    };
+    Ok((sha256, unpacked))
 }
 
 fn launcher(bundle: &Path) -> PathBuf {
@@ -751,14 +801,47 @@ mod tests {
         assert!(install.runs_another_bundle(Path::new("/b/two")));
     }
 
+    /// A .tar.gz with the files a bundle is recognized by.
+    #[cfg(unix)]
+    fn small_bundle(dir: &Path) -> Vec<u8> {
+        std::fs::create_dir_all(dir.join("b/app")).unwrap();
+        std::fs::write(dir.join("b/VERSION"), "1.2.3\n").unwrap();
+        std::fs::write(dir.join("b/app/tokevo-lite"), "").unwrap();
+        let made = std::process::Command::new("tar")
+            .args(["-czf", "b.tar.gz", "-C", "b", "."])
+            .current_dir(dir)
+            .status();
+        assert!(made.unwrap().success());
+        std::fs::read(dir.join("b.tar.gz")).unwrap()
+    }
+
+    #[cfg(unix)]
     #[test]
-    fn an_archive_that_is_not_a_bundle_leaves_nothing_behind() {
+    fn only_a_complete_bundle_with_the_published_checksum_is_installed() {
+        use sha2::{Digest, Sha256};
         let dir = tempfile::tempdir().unwrap();
-        let archive = dir.path().join("x.tar.gz");
-        std::fs::write(&archive, "not an archive").unwrap();
+        let archive = small_bundle(dir.path());
+        let good: String = Sha256::digest(&archive)
+            .iter()
+            .map(|b| format!("{b:02X}"))
+            .collect();
         let mut install = Install::open(dir.path().join("home")).unwrap();
-        assert!(install.unpack(&archive).is_err());
-        let left = std::fs::read_dir(install.home.join("bundles")).unwrap();
-        assert_eq!(left.count(), 0);
+        let half = &archive[..archive.len() / 2];
+        for (bytes, sha256, says) in [
+            (b"not an archive".as_slice(), None, "could not unpack"),
+            (half, None, "could not unpack"),
+            (half, Some(good.as_str()), "published checksum"),
+            (&archive, Some("00"), "published checksum"),
+        ] {
+            let err = install.unpack(bytes, "x.tar.gz", sha256).unwrap_err();
+            assert!(err.message.contains(says), "{}", err.message);
+            let left = std::fs::read_dir(install.home.join("bundles")).unwrap();
+            assert_eq!(left.count(), 0);
+        }
+        let bundle = install
+            .unpack(archive.as_slice(), "x.tar.gz", Some(&good))
+            .unwrap();
+        assert!(launcher(&bundle).is_file() && bundle.ends_with("1.2.3"));
+        assert_eq!(install.text("bundle"), Some("1.2.3"));
     }
 }

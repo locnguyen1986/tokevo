@@ -5,7 +5,7 @@
 
 writes dist/tokevo-lite-linux-x64.tar.gz:
 
-  app/        gateway, core, auth, auth-local-user, tokevo-lite, usagestub,
+  app/        gateway, core, auth, tokevo-lite, usagestub,
               core's migrations and API description, web/, admin/, public-docs/
   postgres/   PostgreSQL (bin, lib, share)
   VERSION, LICENSE, NOTICE, THIRD_PARTY.txt
@@ -53,7 +53,6 @@ BINARIES = (
     (SERVICES / "gateway", "./cmd/gateway", "gateway"),
     (SERVICES / "core", "./cmd/core", "core"),
     (SERVICES / "auth", "./cmd/auth", "auth"),
-    (SERVICES / "auth", "./cmd/auth-local-user", "auth-local-user"),
     (SERVICES / "lite", "./cmd/tokevo-lite", "tokevo-lite"),
     (ROOT / "tokevo-services/tests", "./cmd/usagestub", "usagestub"),
 )

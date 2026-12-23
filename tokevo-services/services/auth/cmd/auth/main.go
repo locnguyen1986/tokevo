@@ -18,11 +18,18 @@ package main
 import (
 	"fmt"
 	"os"
+
+	httpapi "tokevo/auth/internal/http"
+	"tokevo/auth/internal/localuser"
 	"tokevo/contract/configenv"
 )
-import httpapi "tokevo/auth/internal/http"
 
 func main() {
+	// `auth local-user …` manages the accounts of an install without an
+	// identity provider; Tokevo Lite runs it at every start.
+	if len(os.Args) > 1 && os.Args[1] == "local-user" {
+		os.Exit(localuser.Main(os.Args[2:]))
+	}
 	if err := configenv.Configure("auth"); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

@@ -208,7 +208,8 @@
       "default": null,
       "required": true,
       "sources": [
-        "tokevo-services/services/auth/internal/http/server.go"
+        "tokevo-services/services/auth/internal/http/server.go",
+        "tokevo-services/services/auth/internal/localuser/main.go"
       ],
       "runtime": "TOKEVO_AUTH_DB_DSN",
       "sensitive": true,
@@ -223,7 +224,8 @@
       "default": null,
       "required": false,
       "sources": [
-        "tokevo-services/services/auth/internal/http/server.go"
+        "tokevo-services/services/auth/internal/http/server.go",
+        "tokevo-services/services/auth/internal/localuser/main.go"
       ],
       "runtime": "TOKEVO_AUTH_DB_POSTGRESQL_WRITE_DSN",
       "sensitive": true,
@@ -238,7 +240,8 @@
       "default": "tokevo_auth",
       "required": false,
       "sources": [
-        "tokevo-services/services/auth/internal/http/server.go"
+        "tokevo-services/services/auth/internal/http/server.go",
+        "tokevo-services/services/auth/internal/localuser/main.go"
       ],
       "runtime": "TOKEVO_AUTH_DB_SCHEMA",
       "sensitive": false,
@@ -283,7 +286,8 @@
       "default": null,
       "required": false,
       "sources": [
-        "tokevo-services/services/auth/internal/http/server.go"
+        "tokevo-services/services/auth/internal/http/server.go",
+        "tokevo-services/services/auth/internal/localuser/main.go"
       ],
       "runtime": "TOKEVO_AUTH_ENCRYPTION_SECRET",
       "sensitive": true,

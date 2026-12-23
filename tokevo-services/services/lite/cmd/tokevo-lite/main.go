@@ -103,7 +103,7 @@ func loadForUser() (launcher.Config, launcher.Secrets, error) {
 	return cfg, sec, err
 }
 
-// user forwards to auth-local-user with the auth database settings.
+// user forwards to auth local-user with the auth database settings.
 func user(args []string) error {
 	if len(args) == 0 || args[0] != "set-password" {
 		return errors.New("usage: tokevo-lite user set-password --email EMAIL [--name NAME] [--create] [--platform-owner]")

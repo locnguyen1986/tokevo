@@ -76,7 +76,7 @@ type migrationExecutor interface {
 // RunMigrationsOn applies the auth migrations on one pinned session: every
 // statement, transaction and check runs on conn, never on another
 // connection. A caller that holds a session-level advisory lock on conn
-// (auth-local-user migrate-and-claim) therefore migrates only while it holds
+// (auth local-user migrate-and-claim) therefore migrates only while it holds
 // that lock: if the session is lost, the next statement fails and nothing
 // further is applied (each migration commits atomically with its
 // schema_migrations row, so a lost session never leaves one half-applied).

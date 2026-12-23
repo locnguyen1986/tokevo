@@ -29,7 +29,7 @@ tokevo up
 ```
 
 `tokevo up` downloads Tokevo Lite with its own PostgreSQL from the
-[latest release](https://github.com/locnguyen1986/tokevo/releases) (about 100 MB, once), starts it on localhost and
+[latest release](https://github.com/locnguyen1986/tokevo/releases) (about 90 MB, once), starts it on localhost and
 prints a working API key. After the download that takes about a second.
 
 Then open `http://localhost:8080` and sign in with `admin_email` and `admin_password` from
