@@ -1,16 +1,30 @@
 import { useEffect, useState } from "react";
-import type { UsageLimitScopedService } from "@/services/usage-limits-service";
-import { parseOptionalInteger } from "./shared";
+import { parseOptionalInteger } from "./format";
+import type { EffectiveLimitGroup, EffectiveLimitsResult, UsageLimitScopeKind } from "./types";
 
 // Resolves the merged (min-wins) limits that already apply to a prospective
 // policy target. This is what makes the hierarchy visible while editing.
 
+export interface EffectiveLimitsReader {
+  getEffective(
+    scopeKind: UsageLimitScopeKind,
+    scopeId?: number,
+    excludePolicyId?: number,
+  ): Promise<EffectiveLimitsResult>;
+}
+
 export function useEffectiveLimits(
-  service: UsageLimitScopedService,
+  service: EffectiveLimitsReader,
   scopeKind: UsageLimitScopeKind,
   scopeId: string,
-): { result: EffectiveLimitsResult | null; isLoading: boolean } {
+  excludePolicyId?: number,
+): {
+  result: EffectiveLimitsResult | null;
+  isLoading: boolean;
+  error: boolean;
+} {
   const [result, setResult] = useState<EffectiveLimitsResult | null>(null);
+  const [error, setError] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const numericScopeId =
     scopeKind === "platform" ? undefined : parseOptionalInteger(scopeId);
@@ -21,14 +35,25 @@ export function useEffectiveLimits(
     async function loadEffective() {
       if (scopeKind !== "platform" && !numericScopeId) {
         setResult(null);
+        setError(false);
+        setIsLoading(false);
         return;
       }
       setIsLoading(true);
+      setResult(null);
+      setError(false);
       try {
-        const data = await service.getEffective(scopeKind, numericScopeId);
+        const data = await service.getEffective(
+          scopeKind,
+          numericScopeId,
+          excludePolicyId,
+        );
         if (!cancelled) setResult(data);
       } catch {
-        if (!cancelled) setResult(null);
+        if (!cancelled) {
+          setResult(null);
+          setError(true);
+        }
       } finally {
         if (!cancelled) setIsLoading(false);
       }
@@ -38,9 +63,9 @@ export function useEffectiveLimits(
     return () => {
       cancelled = true;
     };
-  }, [service, scopeKind, numericScopeId]);
+  }, [service, scopeKind, numericScopeId, excludePolicyId]);
 
-  return { result, isLoading };
+  return { result, isLoading, error };
 }
 
 /** Picks the effective group that best matches the form's traffic filters:

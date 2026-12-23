@@ -1,3 +1,4 @@
+import { positiveIntegerString } from "@tokevo/analytics/limits";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Gauge } from "lucide-react";
 import { PageHeader, toast } from "@tokevo/ui";
@@ -12,13 +13,7 @@ import { clampViolationMessage } from "./policy-form-schema";
 import { PolicyForm } from "./policy-form";
 import { PolicyTable } from "./policy-table";
 import { WindowsPanel } from "./windows-panel";
-import {
-  organizationTargetOption,
-  positiveIntegerString,
-  userTargetOption,
-  type ScopeLabelMap,
-  type ScopeTargetLoader,
-} from "./shared";
+import { organizationTargetOption, userTargetOption, type PolicyScopeKind, type ScopeLabelMap, type ScopeTargetLoader } from "./shared";
 
 // The usage-limit page: the service decides which API the CRUD goes through,
 // the loader what the scope-target picker can see.
@@ -28,7 +23,7 @@ type UsageLimitsWorkspaceProps = {
   description: string;
   service: UsageLimitScopedService;
   loadScopeTargets: ScopeTargetLoader;
-  initialScope?: { kind: UsageLimitScopeKind; id?: string };
+  initialScope?: { kind: PolicyScopeKind; id?: string };
   /** Hide the page chrome when embedded inside another dashboard. */
   embedded?: boolean;
 };
@@ -100,6 +95,7 @@ export function UsageLimitsWorkspace({
       organization: new Set(),
       team: new Set(),
       user: new Set(),
+      agent: new Set(),
     };
     for (const policy of policies) {
       if (policy.scope_kind === "platform") continue;

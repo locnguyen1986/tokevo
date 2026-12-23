@@ -1,3 +1,4 @@
+import { formatCurrency, formatWindow } from "@tokevo/analytics/limits";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 const read = vi.fn();
 const write = vi.fn();
@@ -11,12 +12,7 @@ import {
   organizationBudgetService,
   UsageLimitClampError,
 } from "./usage-limits-service";
-import {
-  defaultFormValues,
-  toPayload,
-  formatWindow,
-  formatCurrency,
-} from "@/components/admin/usage-limits/shared";
+import { defaultFormValues, toPayload } from "@/components/admin/usage-limits/shared";
 import { policyFormSchema } from "@/components/admin/usage-limits/policy-form-schema";
 
 beforeEach(() => {

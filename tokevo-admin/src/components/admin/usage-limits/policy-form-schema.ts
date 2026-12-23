@@ -1,11 +1,7 @@
+import { formatDimensionLimit, formatWindow, positiveIntegerString } from "@tokevo/analytics/limits";
 import { z } from "zod";
 import type { UseFormSetError } from "react-hook-form";
-import {
-  formatDimensionLimit,
-  formatWindow,
-  positiveIntegerString,
-  scopeKindLabels,
-} from "./shared";
+import { scopeKindLabels } from "./shared";
 
 // Form schema for the usage-limit policy form. Field values stay strings
 // (inputs are free-text); toPayload() in shared.ts does the numeric

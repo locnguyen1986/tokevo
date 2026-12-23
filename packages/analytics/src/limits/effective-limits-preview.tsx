@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import { Layers, Loader2 } from "lucide-react";
 import { Badge, Tooltip, TooltipContent, TooltipTrigger } from "@tokevo/ui";
-import { formatDimensionLimit, formatWindow, scopeKindLabels } from "./shared";
+import { formatDimensionLimit, formatWindow } from "./format";
+import type { EffectiveLimitGroup, EffectiveLimitsResult, UsageLimitScopeKind } from "./types";
 
 // Renders the merged (min-wins) limits that already apply to a prospective
 // policy target, with the scope each binding limit comes from. The form
@@ -9,10 +10,13 @@ import { formatDimensionLimit, formatWindow, scopeKindLabels } from "./shared";
 
 function groupFilterLabel(group: EffectiveLimitGroup): string {
   const parts = [group.provider, group.model, group.source].filter(Boolean);
+  if (group.tag_match?.length) parts.push(`tagged ${group.tag_match.join(" + ")}`);
   return parts.length ? parts.join(" / ") : "All traffic";
 }
 
 type EffectiveLimitsPreviewProps = {
+  /** What this application calls each scope. */
+  scopeLabels: Record<UsageLimitScopeKind, string>;
   result: EffectiveLimitsResult | null;
   isLoading: boolean;
   scopeKind: UsageLimitScopeKind;
@@ -22,6 +26,7 @@ export function EffectiveLimitsPreview({
   result,
   isLoading,
   scopeKind,
+  scopeLabels,
 }: EffectiveLimitsPreviewProps) {
   const groups = useMemo(() => result?.groups ?? [], [result]);
 
@@ -44,8 +49,8 @@ export function EffectiveLimitsPreview({
             : "No inherited limits — select a target to resolve, or none apply yet."}
         </p>
       )}
-      {groups.map((group, index) => (
-        <div key={index} className="space-y-1">
+      {groups.map((group) => (
+        <div key={groupFilterLabel(group)} className="space-y-1">
           <div className="text-xs text-muted-foreground">
             {groupFilterLabel(group)}
           </div>
@@ -54,6 +59,7 @@ export function EffectiveLimitsPreview({
               <Tooltip key={dimension.dimension}>
                 <TooltipTrigger asChild>
                   <Badge
+                    className="max-w-full flex-wrap whitespace-normal break-words text-left leading-relaxed"
                     variant={
                       dimension.enforcement_mode === "block"
                         ? "default"
@@ -68,22 +74,34 @@ export function EffectiveLimitsPreview({
                       dimension.window_kind,
                     )}
                     <span className="ml-1 opacity-70">
-                      · {scopeKindLabels[dimension.source_scope_kind]}
+                      · {scopeLabels[dimension.source_scope_kind]} ·{" "}
+                      {dimension.enforcement_mode === "block"
+                        ? "Stops requests"
+                        : "Track only"}{" "}
+                      ·{" "}
+                      {dimension.source_allocation === "per_user"
+                        ? "Per member"
+                        : dimension.source_allocation === "per_tag"
+                          ? "Per tag value"
+                          : "Shared"}
                     </span>
                   </Badge>
                 </TooltipTrigger>
                 <TooltipContent>
                   Binding limit from the{" "}
-                  {scopeKindLabels[dimension.source_scope_kind].toLowerCase()}{" "}
+                  {scopeLabels[dimension.source_scope_kind].toLowerCase()}{" "}
                   policy #{dimension.source_policy_id} (
                   {dimension.source_allocation === "per_user"
                     ? "per user"
-                    : "shared pool"}
+                    : dimension.source_allocation === "per_tag"
+                      ? "per tag value"
+                      : "shared pool"}
                   ,{" "}
                   {dimension.enforcement_mode === "block"
                     ? "hard limit"
                     : "tracking only"}
-                  ). New policies here cannot exceed it.
+                  ). Limits using the same kind of period cannot exceed it.
+                  Different periods apply independently.
                 </TooltipContent>
               </Tooltip>
             ))}

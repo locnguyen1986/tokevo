@@ -18,6 +18,10 @@ builds one from a base path and the app's authenticated `fetchJson`.
   only cross-organization surface. The Platform → Organization wall keeps it out
   of the customer app.
 
+`@tokevo/analytics/limits` holds what both apps need to show usage limits: the types, the number and period
+formatting, and the limits that already apply to a target. Each app keeps its own form, because the console
+and an organization set different things.
+
 Styling uses design-system tokens only (`var(--chart-N)`, semantic Tailwind
 colors); nothing here hardcodes a hex value, and charts run with entrance
 animation off so the page paints its final state at once.

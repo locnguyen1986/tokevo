@@ -1,12 +1,7 @@
+import { formatReset } from "@tokevo/analytics/limits";
 import { Loader2, RefreshCw, ShieldAlert } from "lucide-react";
 import { Badge, Button, Progress } from "@tokevo/ui";
-import {
-  decisionProgress,
-  filterLabel,
-  formatReset,
-  policyScope,
-  type ScopeLabelMap,
-} from "./shared";
+import { decisionProgress, filterLabel, policyScope, type ScopeLabelMap } from "./shared";
 
 type WindowsPanelProps = {
   status: UsageLimitStatus | null;
