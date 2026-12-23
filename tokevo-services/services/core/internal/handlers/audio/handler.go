@@ -28,7 +28,6 @@ import (
 
 	"tokevo/contract"
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/core/internal/domain/archive"
 	"tokevo/core/internal/domain/billingroute"
 	domainmodel "tokevo/core/internal/domain/model"
 	"tokevo/core/internal/domain/trafficlimit"
@@ -61,7 +60,6 @@ type Handler struct {
 	resolver         providerResolver
 	usageTrackingSvc *usagetracking.Service
 	usageLimitSvc    *usagelimits.Service
-	archiveService   *archive.Service
 	creditGate       *creditgate.Gate
 
 	forward forwardFunc
@@ -73,7 +71,6 @@ func NewHandler(
 	providerHandler *modelhandler.ProviderHandler,
 	usageTrackingSvc *usagetracking.Service,
 	usageLimitSvc *usagelimits.Service,
-	archiveService *archive.Service,
 	creditGate *creditgate.Gate,
 ) *Handler {
 	return &Handler{
@@ -81,7 +78,6 @@ func NewHandler(
 		resolver:         providerHandler,
 		usageTrackingSvc: usageTrackingSvc,
 		usageLimitSvc:    usageLimitSvc,
-		archiveService:   archiveService,
 		creditGate:       creditGate,
 	}
 }
@@ -190,7 +186,6 @@ func (h *Handler) Transcribe(c *gin.Context) {
 		Provider:       provider,
 		AudioSeconds:   max(maxSeconds, 1),
 		AudioUnbounded: unboundedReason(maxSeconds),
-		Archive:        passthrough.ArchiveHook(h.archiveService, c, user.ID, model, provider.DisplayName, "transcription"),
 		RewriteBody: func(raw []byte, upstreamModel string) ([]byte, error) {
 			out, err := passthrough.RewriteMultipartField(raw, boundary, "model", upstreamModel)
 			if err != nil || !renderText {

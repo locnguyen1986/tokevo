@@ -38,7 +38,6 @@ Every provider is forwarded to the same way: `handlers/passthrough` + `infra/inf
 |---|---|
 | `response_routes` | An id → provider index for the `/v1/responses` dialect. Tokevo forwards the Responses object graph rather than storing it; this table remembers only which provider minted a given response id, so a later retrieve/delete/cancel/input-items request for that id is forwarded to the same provider. |
 | `media_objects` | Uploaded media metadata; bytes live in S3/MinIO or local storage. |
-| `request_archives` | Archived request/response payloads, surfaced through `/v1/admin/archives`. |
 
 ### Metering and limits
 

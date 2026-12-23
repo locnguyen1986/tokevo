@@ -18,7 +18,6 @@ import (
 	"tokevo/core/internal/config"
 	"tokevo/core/internal/domain/analytics/pricing"
 	"tokevo/core/internal/domain/apikey"
-	"tokevo/core/internal/domain/archive"
 	"tokevo/core/internal/domain/authsync"
 	"tokevo/core/internal/domain/authz"
 	"tokevo/core/internal/domain/budgetalerts"
@@ -362,32 +361,6 @@ func ProvideAdminAuditLogger(db *gorm.DB, logger zerolog.Logger) *audit.AdminAud
 	return audit.NewAdminAuditLogger(db, logger)
 }
 
-// ProvideArchiveStorage creates the S3 storage for request/response archival.
-func ProvideArchiveStorage(cfg *config.Config, log zerolog.Logger) (*storage.ArchiveS3Storage, error) {
-	archiveCfg := &storage.ArchiveS3Config{
-		Endpoint:     cfg.ArchiveS3Endpoint,
-		Region:       cfg.ArchiveS3Region,
-		Bucket:       cfg.ArchiveS3Bucket,
-		AccessKeyID:  cfg.ArchiveS3AccessKeyID,
-		SecretKey:    cfg.ArchiveS3SecretAccessKey,
-		UsePathStyle: cfg.ArchiveS3UsePathStyle,
-		PresignTTL:   cfg.ArchivePresignTTL,
-	}
-	return storage.NewArchiveS3Storage(context.Background(), archiveCfg, log)
-}
-
-// ProvideArchiveServiceConfig extracts archive service config from the main config.
-func ProvideArchiveServiceConfig(cfg *config.Config) archive.ServiceConfig {
-	return archive.ServiceConfig{
-		Enabled:     cfg.ArchiveEnabled,
-		S3Bucket:    cfg.ArchiveS3Bucket,
-		KeyPrefix:   cfg.ArchiveS3KeyPrefix,
-		Compression: cfg.ArchiveCompression,
-		BufferSize:  cfg.ArchiveBufferSize,
-		Workers:     cfg.ArchiveWorkers,
-	}
-}
-
 // ProvideAPIKeyReaperJob creates the background job that hard-deletes
 // expired system API keys (the per-run inference / webhook / task auth
 // tokens minted by the agent dispatcher).
@@ -615,10 +588,6 @@ var InfrastructureProvider = wire.NewSet(
 
 	// Audit logger
 	ProvideAdminAuditLogger,
-
-	// Archive storage and config
-	ProvideArchiveStorage,
-	ProvideArchiveServiceConfig,
 
 	// API key reaper (purges expired system keys)
 	ProvideAPIKeyReaperJob,

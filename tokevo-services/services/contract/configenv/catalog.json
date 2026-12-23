@@ -2750,66 +2750,6 @@
     },
     {
       "service": "core",
-      "key": "ARCHIVE_BUFFER_SIZE",
-      "type": "int",
-      "default": "100",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_ARCHIVE_BUFFER_SIZE",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_ARCHIVE_BUFFER_SIZE"
-    },
-    {
-      "service": "core",
-      "key": "ARCHIVE_COMPRESSION",
-      "type": "bool",
-      "default": "true",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_ARCHIVE_COMPRESSION",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_ARCHIVE_COMPRESSION"
-    },
-    {
-      "service": "core",
-      "key": "ARCHIVE_ENABLED",
-      "type": "bool",
-      "default": "false",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_ARCHIVE_ENABLED",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_ARCHIVE_ENABLED"
-    },
-    {
-      "service": "core",
-      "key": "ARCHIVE_PRESIGN_TTL",
-      "type": "duration",
-      "default": "1h",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_ARCHIVE_PRESIGN_TTL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_ARCHIVE_PRESIGN_TTL"
-    },
-    {
-      "service": "core",
       "key": "ARCHIVE_S3_ACCESS_KEY_ID",
       "type": "string",
       "default": null,
@@ -2855,21 +2795,6 @@
     },
     {
       "service": "core",
-      "key": "ARCHIVE_S3_KEY_PREFIX",
-      "type": "string",
-      "default": "archives",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_ARCHIVE_S3_KEY_PREFIX",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_ARCHIVE_S3_KEY_PREFIX"
-    },
-    {
-      "service": "core",
       "key": "ARCHIVE_S3_REGION",
       "type": "string",
       "default": "us-west-2",
@@ -2912,21 +2837,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_CORE_ARCHIVE_S3_USE_PATH_STYLE"
-    },
-    {
-      "service": "core",
-      "key": "ARCHIVE_WORKERS",
-      "type": "int",
-      "default": "4",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_ARCHIVE_WORKERS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_ARCHIVE_WORKERS"
     },
     {
       "service": "core",

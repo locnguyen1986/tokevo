@@ -62,7 +62,7 @@ Each service card shows how many pods reported recently and their image versions
 | `auth` | The auth service, and the `auth-service` and `oidc` features |
 | `billing` | The billing service, and the `billing-ledger` and `payments` features. Omitted when the billing ledger is disabled |
 
-Statuses use status-page vocabulary: `operational`, `degraded`, `partial_outage` (some feature is misconfigured), `major_outage` (a live check fails) and `unknown`. The top-level `status` is the worst of the components. Only features on the request path feed a component, so a misconfigured optional integration such as the archive bucket never shows up as a public outage. The body never carries settings, versions, pods, hosts or check details (`TestPublicSummaryCarriesNoDetail`).
+Statuses use status-page vocabulary: `operational`, `degraded`, `partial_outage` (some feature is misconfigured), `major_outage` (a live check fails) and `unknown`. The top-level `status` is the worst of the components. Only features on the request path feed a component, so a misconfigured optional integration such as the capture bucket never shows up as a public outage. The body never carries settings, versions, pods, hosts or check details (`TestPublicSummaryCarriesNoDetail`).
 
 ### Building a status page
 

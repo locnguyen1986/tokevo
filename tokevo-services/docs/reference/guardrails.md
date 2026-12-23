@@ -123,8 +123,8 @@ rewrite, capacity reservation and admission:
   ```
   (OpenAI routes: `{"error":{"message","type","param":null,"code":"guardrail_blocked"},"guardrail":{…}}`).
   The message never contains the matched value.
-- **mask / cloak** — the protected bytes are what the provider, the request
-  archive **and data capture** receive. This is the one documented body edit
+- **mask / cloak** — the protected bytes are what the provider **and data
+  capture** receive. This is the one documented body edit
   beyond the model id and stream usage, and only when the organization
   configured it.
 - `/v1/messages/count_tokens` is screened too.

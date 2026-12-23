@@ -651,19 +651,14 @@ type Config struct {
 	RedisPoolSize           int    `env:"REDIS_POOL_SIZE" envDefault:"10"`
 	RedisMinIdleConns       int    `env:"REDIS_MIN_IDLE_CONNS" envDefault:"2"`
 
-	// Request/Response Archival (S3)
-	ArchiveEnabled           bool          `env:"ARCHIVE_ENABLED" envDefault:"false"`
-	ArchiveS3Bucket          string        `env:"ARCHIVE_S3_BUCKET"`
-	ArchiveS3Region          string        `env:"ARCHIVE_S3_REGION" envDefault:"us-west-2"`
-	ArchiveS3Endpoint        string        `env:"ARCHIVE_S3_ENDPOINT"`
-	ArchiveS3AccessKeyID     string        `env:"ARCHIVE_S3_ACCESS_KEY_ID"`
-	ArchiveS3SecretAccessKey string        `env:"ARCHIVE_S3_SECRET_ACCESS_KEY"`
-	ArchiveS3UsePathStyle    bool          `env:"ARCHIVE_S3_USE_PATH_STYLE" envDefault:"false"`
-	ArchiveS3KeyPrefix       string        `env:"ARCHIVE_S3_KEY_PREFIX" envDefault:"archives"`
-	ArchiveCompression       bool          `env:"ARCHIVE_COMPRESSION" envDefault:"true"`
-	ArchiveBufferSize        int           `env:"ARCHIVE_BUFFER_SIZE" envDefault:"100"`
-	ArchiveWorkers           int           `env:"ARCHIVE_WORKERS" envDefault:"4"`
-	ArchivePresignTTL        time.Duration `env:"ARCHIVE_PRESIGN_TTL" envDefault:"1h"`
+	// The platform bucket of data capture. The names are those of the request
+	// archives it replaced.
+	ArchiveS3Bucket          string `env:"ARCHIVE_S3_BUCKET"`
+	ArchiveS3Region          string `env:"ARCHIVE_S3_REGION" envDefault:"us-west-2"`
+	ArchiveS3Endpoint        string `env:"ARCHIVE_S3_ENDPOINT"`
+	ArchiveS3AccessKeyID     string `env:"ARCHIVE_S3_ACCESS_KEY_ID"`
+	ArchiveS3SecretAccessKey string `env:"ARCHIVE_S3_SECRET_ACCESS_KEY"`
+	ArchiveS3UsePathStyle    bool   `env:"ARCHIVE_S3_USE_PATH_STYLE" envDefault:"false"`
 
 	// Data capture (docs/reference/data-capture.md). The pipeline only does
 	// work for organizations whose data_capture feature is on; CAPTURE_ENABLED

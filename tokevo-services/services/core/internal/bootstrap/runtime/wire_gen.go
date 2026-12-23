@@ -16,7 +16,6 @@ import (
 	"tokevo/core/internal/bootstrap/httpserver/routes/v1/admin"
 	"tokevo/core/internal/domain"
 	"tokevo/core/internal/domain/adminconfig"
-	"tokevo/core/internal/domain/archive"
 	"tokevo/core/internal/domain/claudepool"
 	"tokevo/core/internal/domain/clientsessions"
 	"tokevo/core/internal/domain/domainmapping"
@@ -42,7 +41,6 @@ import (
 	"tokevo/core/internal/gateway/identity"
 	adminconfig2 "tokevo/core/internal/handlers/adminconfig"
 	"tokevo/core/internal/handlers/adminusers"
-	archive2 "tokevo/core/internal/handlers/archive"
 	"tokevo/core/internal/handlers/audio"
 	"tokevo/core/internal/handlers/captureadmin"
 	"tokevo/core/internal/handlers/chat"
@@ -74,7 +72,6 @@ import (
 	"tokevo/core/internal/infra/database/repository/accesspolicyrepo"
 	"tokevo/core/internal/infra/database/repository/adminconfigrepo"
 	"tokevo/core/internal/infra/database/repository/apikeyrepo"
-	"tokevo/core/internal/infra/database/repository/archiverepo"
 	"tokevo/core/internal/infra/database/repository/authsyncoutboxrepo"
 	"tokevo/core/internal/infra/database/repository/billingattemptrepo"
 	"tokevo/core/internal/infra/database/repository/billinggenerationrepo"
@@ -103,7 +100,6 @@ import (
 	"tokevo/core/internal/infra/database/repository/usagereportrepo"
 	"tokevo/core/internal/infra/database/repository/userrepo"
 	"tokevo/core/internal/infra/inference"
-	"tokevo/core/internal/infra/storage"
 	"tokevo/core/internal/middleware"
 )
 
@@ -184,13 +180,6 @@ func CreateApplication() (*Application, error) {
 	usagelimitsRepository := usagelimitsrepo.NewRepository(database)
 	usagelimitsService := usagelimits.NewService(usagelimitsRepository)
 	usagetrackingService := usagetracking.NewService(service, usagelimitsService, usagelimitsService, logger)
-	archiverepoPostgresRepository := archiverepo.NewPostgresRepository(db)
-	archiveS3Storage, err := infrastructure.ProvideArchiveStorage(config, logger)
-	if err != nil {
-		return nil, err
-	}
-	serviceConfig := infrastructure.ProvideArchiveServiceConfig(config)
-	archiveService := archive.NewService(archiverepoPostgresRepository, archiveS3Storage, serviceConfig, logger)
 	billingattemptrepoPostgresRepository := billingattemptrepo.NewPostgresRepository(database)
 	unitOfWork := infrastructure.ProvideBillingUnitOfWork(database)
 	limitReserver := infrastructure.ProvideBillingLimitReserver(usagelimitsService)
@@ -219,12 +208,12 @@ func CreateApplication() (*Application, error) {
 	billingsettleDeps := infrastructure.ProvideSettlementDeps(billingsettlerepoPostgresRepository, billingattemptrepoPostgresRepository, unitOfWork, billingsettlerepoPostgresRepository, billingsettlerepoPostgresRepository, settlementUsageWriter, limitReserver, billingchargerepoPostgresRepository, settlementBreakerTripper, billingsettlerepoPostgresRepository, systemClock)
 	settler := infrastructure.ProvideSettler(billingsettleDeps, logger)
 	gate := infrastructure.ProvideCreditGate(coordinator, subjectResolver, dbSource, cachedActivationSource, billingceilingConfig, limitReserver, settler, usagetrackingService, config, logger)
-	chatHandler := chat.NewChatHandler(inferenceProvider, providerHandler, usagetrackingService, usagelimitsService, archiveService, gate, router, orgcredentialService, virtualModelService)
+	chatHandler := chat.NewChatHandler(inferenceProvider, providerHandler, usagetrackingService, usagelimitsService, gate, router, orgcredentialService, virtualModelService)
 	chatCompletionRoute := chat.NewChatCompletionRoute(chatHandler, authHandler)
 	chatRoute := chat.NewChatRoute(chatCompletionRoute)
-	imageHandler := image.NewImageHandler(config, inferenceProvider, providerHandler, usagetrackingService, usagelimitsService, archiveService, gate)
+	imageHandler := image.NewImageHandler(config, inferenceProvider, providerHandler, usagetrackingService, usagelimitsService, gate)
 	imageRoute := image.NewImageRoute(imageHandler, authHandler)
-	handler := audio.NewHandler(inferenceProvider, providerHandler, usagetrackingService, usagelimitsService, archiveService, gate)
+	handler := audio.NewHandler(inferenceProvider, providerHandler, usagetrackingService, usagelimitsService, gate)
 	route := audio.NewRoute(handler, authHandler)
 	guardrailrepoRepository := guardrailrepo.NewRepository(database)
 	guardrailService := infrastructure.ProvideGuardrailService(config, guardrailrepoRepository, organizationService, logger)
@@ -285,7 +274,6 @@ func CreateApplication() (*Application, error) {
 	inviteRepository := inviterepo.NewInviteGormRepository(db)
 	inviteService := domain.ProvideInviteService(inviteRepository, config)
 	inviteHandler := adminusers.NewInviteHandler(inviteService)
-	archiveHandler := archive2.NewArchiveHandler(archiveService, adminAuditLogger, logger)
 	adminconfigRepository := adminconfigrepo.NewGormRepository(db)
 	adminconfigService := adminconfig.NewService(adminconfigRepository)
 	signInSettingsClient := auth.NewSignInSettingsClient(config)
@@ -315,10 +303,10 @@ func CreateApplication() (*Application, error) {
 	breakerHandler := infrastructure.ProvidePricingBreakerHandler(breaker, adminAuditLogger, logger)
 	opsClient := infrastructure.ProvideBillingOpsClient(config)
 	billingadminHandler := infrastructure.ProvideBillingAdminHandler(opsClient, logger)
-	adminRoute := admin.NewAdminRoute(config, adminModelRoute, adminProviderRoute, adminUserHandler, personHandler, adminOrganizationHandler, impersonateHandler, orgInviteHandler, teamsHandler, usageHandler, inviteHandler, archiveHandler, adminconfigHandler, adminusersHandler, claudepooladminHandler, modelrouteradminHandler, orgcredentialsHandler, captureadminHandler, usagereportsHandler, guardrailadminHandler, orgdomainsHandler, orgssoHandler, platformstatusHandler, rbacMiddlewares, billingopsHandler, breakerHandler, billingadminHandler, authHandler)
-	messagesHandler := messages.NewMessagesHandler(inferenceProvider, providerHandler, usagetrackingService, usagelimitsService, archiveService, gate, claudepoolService, router, orgcredentialService, virtualModelService)
+	adminRoute := admin.NewAdminRoute(config, adminModelRoute, adminProviderRoute, adminUserHandler, personHandler, adminOrganizationHandler, impersonateHandler, orgInviteHandler, teamsHandler, usageHandler, inviteHandler, adminconfigHandler, adminusersHandler, claudepooladminHandler, modelrouteradminHandler, orgcredentialsHandler, captureadminHandler, usagereportsHandler, guardrailadminHandler, orgdomainsHandler, orgssoHandler, platformstatusHandler, rbacMiddlewares, billingopsHandler, breakerHandler, billingadminHandler, authHandler)
+	messagesHandler := messages.NewMessagesHandler(inferenceProvider, providerHandler, usagetrackingService, usagelimitsService, gate, claudepoolService, router, orgcredentialService, virtualModelService)
 	messagesRoute := messages.NewMessagesRoute(messagesHandler, authHandler, logger)
-	systemoneHandler := systemone.NewHandler(inferenceProvider, providerHandler, usagetrackingService, usagelimitsService, archiveService, gate)
+	systemoneHandler := systemone.NewHandler(inferenceProvider, providerHandler, usagetrackingService, usagelimitsService, gate)
 	systemoneRoute := systemone.NewRoute(systemoneHandler, authHandler, logger)
 	billinggenerationrepoPostgresRepository := billinggenerationrepo.NewPostgresRepository(database)
 	billingStatusWired := infrastructure.ProvideUsageBillingStatusWiring(service, billinggenerationrepoPostgresRepository)
@@ -328,7 +316,7 @@ func CreateApplication() (*Application, error) {
 	outcomesHandler := outcomes.NewHandler(outcomeService)
 	outcomesRoute := outcomes.NewRoute(outcomesHandler, authHandler, rbacMiddlewares)
 	responserouterepoPostgresRepository := responserouterepo.NewPostgresRepository(db)
-	responseHandler := responses.NewResponseHandler(inferenceProvider, providerHandler, providerService, responserouterepoPostgresRepository, usagetrackingService, usagelimitsService, archiveService, gate, router, orgcredentialService, virtualModelService)
+	responseHandler := responses.NewResponseHandler(inferenceProvider, providerHandler, providerService, responserouterepoPostgresRepository, usagetrackingService, usagelimitsService, gate, router, orgcredentialService, virtualModelService)
 	responseRoute := responses.NewResponseRoute(responseHandler, authHandler)
 	mediaConfig := infrastructure.ProvideMediaConfig(config)
 	mediaRepository := mediarepo.NewMediaRepository(db)
@@ -435,7 +423,6 @@ func CreateApplication() (*Application, error) {
 		OutcomeService:                 outcomeService,
 		HTTPServer:                     httpServer,
 		Crontab:                        crontabCrontab,
-		ArchiveService:                 archiveService,
 		APIKeyReaperJob:                apiKeyReaperJob,
 		ResponseRouteReaperJob:         responseRouteReaperJob,
 		BudgetAlertJob:                 budgetAlertJob,
@@ -537,4 +524,4 @@ func CreateDataInitializer() (*DataInitializer, error) {
 // binding the runtime needs. The wire injectors below consume it —
 // the gateway / core split is expressed at the wire.Build level via
 // the struct targets, not via separate generated files.
-var AllProviders = wire.NewSet(domain.ServiceProvider, infrastructure.InfrastructureProvider, infrastructure.BillingProvider, infrastructure.BillingSettlementProvider, ProvideBillingSettlementMetrics, routes.RouteProvider, interfaces.InterfacesProvider, wire.Bind(new(contract.AuthGate), new(*auth2.AuthHandler)), wire.Bind(new(middlewares.InviteChecker), new(*invite.Service)), wire.Bind(new(adminusers.DomainMappingService), new(*domainmapping.Service)), wire.Bind(new(archive.Repository), new(*archiverepo.PostgresRepository)), wire.Bind(new(archive.Storage), new(*storage.ArchiveS3Storage)), wire.Bind(new(usagetracking.UsageLimitFinalizer), new(*usagelimits.Service)), wire.Bind(new(usagetracking.SubjectResolver), new(*usagelimits.Service)), wire.Bind(new(usage.OrgDirectory), new(*organization.Service)), wire.Bind(new(usage.ValueReader), new(*outcome.Service)), wire.Bind(new(usage.ToolReader), new(*toolinsights.Service)), wire.Bind(new(usage.RoutingReader), new(*routinginsights.Service)), wire.Bind(new(usage.SessionReader), new(*clientsessions.Service)), wire.Bind(new(usage.SummaryReader), new(*insightsummary.Service)), wire.Bind(new(usage.AgentDirectory), new(*auth.RBACAdminClient)), wire.Bind(new(internalapi.RefreshTokenSweeper), new(*auth.RefreshTokenStore)))
+var AllProviders = wire.NewSet(domain.ServiceProvider, infrastructure.InfrastructureProvider, infrastructure.BillingProvider, infrastructure.BillingSettlementProvider, ProvideBillingSettlementMetrics, routes.RouteProvider, interfaces.InterfacesProvider, wire.Bind(new(contract.AuthGate), new(*auth2.AuthHandler)), wire.Bind(new(middlewares.InviteChecker), new(*invite.Service)), wire.Bind(new(adminusers.DomainMappingService), new(*domainmapping.Service)), wire.Bind(new(usagetracking.UsageLimitFinalizer), new(*usagelimits.Service)), wire.Bind(new(usagetracking.SubjectResolver), new(*usagelimits.Service)), wire.Bind(new(usage.OrgDirectory), new(*organization.Service)), wire.Bind(new(usage.ValueReader), new(*outcome.Service)), wire.Bind(new(usage.ToolReader), new(*toolinsights.Service)), wire.Bind(new(usage.RoutingReader), new(*routinginsights.Service)), wire.Bind(new(usage.SessionReader), new(*clientsessions.Service)), wire.Bind(new(usage.SummaryReader), new(*insightsummary.Service)), wire.Bind(new(usage.AgentDirectory), new(*auth.RBACAdminClient)), wire.Bind(new(internalapi.RefreshTokenSweeper), new(*auth.RefreshTokenStore)))

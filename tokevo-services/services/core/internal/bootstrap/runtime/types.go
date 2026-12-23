@@ -7,7 +7,6 @@ import (
 	"gorm.io/gorm"
 
 	"tokevo/core/internal/bootstrap/httpserver"
-	"tokevo/core/internal/domain/archive"
 	"tokevo/core/internal/domain/billingadmission"
 	"tokevo/core/internal/domain/billingoutbox"
 	"tokevo/core/internal/domain/billingsettle"
@@ -37,7 +36,6 @@ type Application struct {
 	OutcomeService         *outcome.Service
 	HTTPServer             *httpserver.HTTPServer
 	Crontab                *crontab.Crontab
-	ArchiveService         *archive.Service
 	APIKeyReaperJob        *jobs.APIKeyReaperJob
 	ResponseRouteReaperJob *jobs.ResponseRouteReaperJob
 	// BudgetAlertJob drains the notification outbox budget thresholds fill.

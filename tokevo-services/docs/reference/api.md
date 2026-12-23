@@ -573,11 +573,6 @@ applies online. An `override` DELETE returns to the deployment value.
 `GET` / `POST /v1/admin/usage-limits/policies`; `PATCH` / `DELETE /v1/admin/usage-limits/policies/:id`;
 `POST /v1/admin/usage-limits/windows/:id/reset`; `GET /v1/admin/usage-limits/effective`.
 
-## Request archives (platform)
-
-`GET /v1/admin/archives`, `/:request_id`, `/:request_id/payload`. Every read needs a `reason` (at most 500
-characters, else `400`) and writes an audit row with it. `start_date` and `end_date` are RFC 3339.
-
 ## Billing operations (platform, `admin.workspace.manage`)
 
 | Method | Path | Use |

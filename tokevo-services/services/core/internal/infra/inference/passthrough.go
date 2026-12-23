@@ -110,7 +110,7 @@ type PassthroughUsage struct {
 	// routed to the same provider.
 	ResponseID string
 	// BodyHead is the first PassthroughRequest.CaptureBody bytes of the decoded
-	// upstream body, for archival. Nil when nothing was asked for.
+	// upstream body, for data capture. Nil when nothing was asked for.
 	BodyHead []byte
 	// Credential is the credential that produced the response the client saw —
 	// the last one tried when RetryCredential rotated. Nil is the provider key.
@@ -289,7 +289,7 @@ type PassthroughRequest struct {
 	// re-sent unchanged; only the credential differs.
 	RetryCredential func(status int, header http.Header, errorBody string) (*credentialsource.Credential, bool)
 	// CaptureBody asks for the first N bytes of the upstream body to be kept
-	// on PassthroughUsage.BodyHead (archival). 0 keeps nothing.
+	// on PassthroughUsage.BodyHead (data capture). 0 keeps nothing.
 	CaptureBody int
 	// Model is the model id the UPSTREAM sees — the rewritten name where one
 	// was applied, the caller's otherwise. It scopes the capacity bucket a 429

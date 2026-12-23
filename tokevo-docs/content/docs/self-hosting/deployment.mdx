@@ -108,7 +108,7 @@ make -C ee/infra/docker db-restore FILE=path/to/backup.sql
 
 In the default shared database, the dump includes core, auth and billing schemas. When services use separate databases, back up and rehearse restoring each database as a coordinated set.
 
-If you use S3 media storage or request archives, configure lifecycle rules or cross-region replication in your S3 provider — those objects are not in the database dump.
+If you use S3 media storage or data capture, configure lifecycle rules or cross-region replication in your S3 provider — those objects are not in the database dump.
 
 ---
 

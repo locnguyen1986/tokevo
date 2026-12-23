@@ -116,11 +116,9 @@ Media goes to S3-compatible storage by default (`MEDIA_STORAGE_BACKEND=s3`). Set
 
 ---
 
-## Request archives
+## Data capture
 
-Off by default. When enabled, request and response payloads are written to S3 for audit and replay. Core reads these as `TOKEVO_CORE_ARCHIVE_*`; the Compose file forwards only the `ARCHIVE_S3_*` connection settings, so set the others with their `TOKEVO_CORE_` prefix.
-
-To turn it on, set `TOKEVO_CORE_ARCHIVE_ENABLED=true` and the bucket. See [Request archives](/reference/environment-variables#request-archives) for every option.
+An organization can record its requests and responses, for audit or as training data. It is off until a platform administrator turns on the feature for that organization in the console and an organization administrator chooses what to record. Set the platform bucket with the `ARCHIVE_S3_*` settings in [Environment variables](/reference/environment-variables#data-capture), or let each organization connect its own.
 
 ---
 

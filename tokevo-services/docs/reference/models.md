@@ -559,7 +559,7 @@ A model may carry **one** client-visible alias (`model_aliases`). It is a rename
 | `GET /v1/models` with `X-PROVIDER-DATA: true` | Keeps the canonical `id` and carries the alias in `alias`, because limits match the canonical id |
 | Request resolution | Exact `model_public_id` first; the alias table only on a miss, without case. The provider receives `provider_original_model_id` either way |
 | `GET /v1/models/catalogs/*modelPublicId` | Accepts the alias on a miss of the exact id |
-| Usage (`token_usage.model`), credit, limits, access policies, archive | Use the resolved `model_public_id` (`passthrough.CanonicalModelKey`) |
+| Usage (`token_usage.model`), credit, limits, access policies | Use the resolved `model_public_id` (`passthrough.CanonicalModelKey`) |
 | Sync | Never touches the table |
 
 Aliases exist because Claude Code sizes its context window from the model id alone:
@@ -1038,9 +1038,8 @@ address. The cause is only logged.
 
 ### What is still recorded
 
-Limit reservations are taken and discharged as for any producer (`admitForward`). When archival is on,
-`handlers/passthrough/archive.go` captures the forwarded request and the first `ArchiveCaptureBytes` of
-the response. Token usage has `Source = "proxy"` (or `"passthrough"` on a route without its own billing
+Limit reservations are taken and discharged as for any producer (`admitForward`). [Data capture](./data-capture.md)
+records the forward when the organization has it on. Token usage has `Source = "proxy"` (or `"passthrough"` on a route without its own billing
 class) and `RoutingTarget` set to the provider's model id. See [usage-metering.md](./usage-metering.md).
 
 ## Embeddings

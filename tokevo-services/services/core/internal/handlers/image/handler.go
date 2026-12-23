@@ -33,7 +33,6 @@ import (
 	"tokevo/contract"
 	"tokevo/contract/utils/platformerrors"
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/archive"
 	"tokevo/core/internal/domain/billingroute"
 	domainmodel "tokevo/core/internal/domain/model"
 	"tokevo/core/internal/domain/trafficlimit"
@@ -67,7 +66,6 @@ type ImageHandler struct {
 	resolver         providerResolver
 	usageTrackingSvc *usagetracking.Service
 	usageLimitSvc    *usagelimits.Service
-	archiveService   *archive.Service
 	creditGate       *creditgate.Gate
 	// imagesCap is TOKEVO_BILLING_MAX_IMAGES_PER_REQUEST: the most images one
 	// request may ask for. The body goes out unchanged, so a larger `n` is
@@ -84,7 +82,6 @@ func NewImageHandler(
 	providerHandler *modelhandler.ProviderHandler,
 	usageTrackingSvc *usagetracking.Service,
 	usageLimitSvc *usagelimits.Service,
-	archiveService *archive.Service,
 	creditGate *creditgate.Gate,
 ) *ImageHandler {
 	h := &ImageHandler{
@@ -92,7 +89,6 @@ func NewImageHandler(
 		resolver:         providerHandler,
 		usageTrackingSvc: usageTrackingSvc,
 		usageLimitSvc:    usageLimitSvc,
-		archiveService:   archiveService,
 		creditGate:       creditGate,
 	}
 	if cfg != nil {
@@ -216,7 +212,6 @@ func (h *ImageHandler) serve(c *gin.Context, upstreamPath string, producer billi
 		EstimatedInputTokens: estimateTextTokens(req.TextBytes),
 		Images:               req.N,
 		ImagesCap:            h.imagesCap,
-		Archive:              passthrough.ArchiveHook(h.archiveService, c, user.ID, model, provider.DisplayName, "images"),
 	}
 	if req.Multipart {
 		adm.RewriteBody = func(raw []byte, upstreamModel string) ([]byte, error) {

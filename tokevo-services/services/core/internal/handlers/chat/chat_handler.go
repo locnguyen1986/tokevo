@@ -11,7 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/core/internal/domain/archive"
 	"tokevo/core/internal/domain/billingroute"
 	"tokevo/core/internal/domain/inferencemetrics"
 	domainmodel "tokevo/core/internal/domain/model"
@@ -59,7 +58,6 @@ type ChatHandler struct {
 	resolver         providerResolver
 	usageTrackingSvc *usagetracking.Service
 	usageLimitSvc    *usagelimits.Service
-	archiveService   *archive.Service
 
 	// creditGate is the billing admission seam. Nil is a SUPPORTED state: every
 	// creditgate.Gate method is nil-safe with the pre-billing behaviour, which is
@@ -98,7 +96,6 @@ func NewChatHandler(
 	providerHandler *modelHandler.ProviderHandler,
 	usageTrackingSvc *usagetracking.Service,
 	usageLimitSvc *usagelimits.Service,
-	archiveService *archive.Service,
 	creditGate *creditgate.Gate,
 	modelRouter *modelrouter.Router,
 	byok *orgcredential.Service,
@@ -109,7 +106,6 @@ func NewChatHandler(
 		resolver:         providerHandler,
 		usageTrackingSvc: usageTrackingSvc,
 		usageLimitSvc:    usageLimitSvc,
-		archiveService:   archiveService,
 		creditGate:       creditGate,
 		modelRouter:      modelroute.Of(modelRouter),
 	}
@@ -241,7 +237,6 @@ func (h *ChatHandler) Forward(ctx context.Context, c *gin.Context, userID uint) 
 			ProviderModel:        providerModel,
 			Provider:             provider,
 			EstimatedInputTokens: passthrough.EstimateBodyTokens(c),
-			Archive:              passthrough.ArchiveHook(h.archiveService, c, userID, model, provider.DisplayName, "chat"),
 		})
 	if !handled {
 		// A captured body cannot decline; if it ever does, say
@@ -268,7 +263,6 @@ func (h *ChatHandler) forwardOrgKey(ctx context.Context, c *gin.Context, userID 
 		OrganizationID:       &orgID,
 		ModelKey:             model,
 		EstimatedInputTokens: passthrough.EstimateBodyTokens(c),
-		Archive:              passthrough.ArchiveHook(h.archiveService, c, userID, model, route.Alias, "chat"),
 	})
 	return h.forwardPassthrough()(ctx, c, h.forwarder, adm.Provider, "/chat/completions",
 		func(status int, usage *inference.PassthroughUsage, ids passthrough.UsageIdentity) bool {

@@ -468,21 +468,6 @@ var definitions = []definition{
 		}},
 
 	// ── Data ────────────────────────────────────────────────────────────
-	{id: "request-archive", name: "Request archive (S3)", group: GroupData, services: []string{"core"},
-		description: "Archives request and response bodies to object storage.",
-		eval: func(c *evalCtx) Tri {
-			on, known := c.flag("core", "TOKEVO_CORE_ARCHIVE_ENABLED")
-			if !known {
-				return Unknown
-			}
-			if !on {
-				return No
-			}
-			c.require("core", "TOKEVO_CORE_ARCHIVE_S3_BUCKET", "Bucket", "nothing is archived")
-			c.want("core", "TOKEVO_CORE_ARCHIVE_S3_ACCESS_KEY_ID", "Access key", "relies on ambient credentials")
-			c.want("core", "TOKEVO_CORE_ARCHIVE_S3_SECRET_ACCESS_KEY", "Secret key", "relies on ambient credentials")
-			return Yes
-		}},
 	{id: "data-capture", name: "Data capture", group: GroupData, services: []string{"core"},
 		description: "Per-organization capture of request records to a store; never billing evidence.",
 		eval: func(c *evalCtx) Tri {

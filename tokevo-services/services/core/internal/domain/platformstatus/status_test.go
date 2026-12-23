@@ -208,7 +208,7 @@ func TestReplicaAndReleaseDrift(t *testing.T) {
 // A pod a rolling deploy replaced is not drift once it stops reporting.
 func TestReplacedPodsAreNotDrift(t *testing.T) {
 	in := healthy()
-	old := observed(report("core", "v1.2.2", map[string]string{"TOKEVO_CORE_ARCHIVE_ENABLED": "true"}))
+	old := observed(report("core", "v1.2.2", map[string]string{"TOKEVO_CORE_CAPTURE_ENABLED": "true"}))
 	old.Report.Pod, old.ObservedAt = "core-old", now.Add(-10*time.Minute)
 	in.Reports = append(in.Reports, old)
 	snapshot := Evaluate(in)

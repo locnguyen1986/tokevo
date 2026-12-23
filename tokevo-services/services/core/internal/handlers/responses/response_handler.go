@@ -15,7 +15,6 @@ import (
 
 	"tokevo/contract"
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/core/internal/domain/archive"
 	"tokevo/core/internal/domain/billingroute"
 	"tokevo/core/internal/domain/inferencemetrics"
 	domainmodel "tokevo/core/internal/domain/model"
@@ -99,7 +98,6 @@ type ResponseHandler struct {
 	routes           responseroute.Repository
 	usageTrackingSvc *usagetracking.Service
 	usageLimitSvc    *usagelimits.Service
-	archiveService   *archive.Service
 	creditGate       *creditgate.Gate
 	// modelRouter serves `tokevo/auto` (handlers/modelroute); nil leaves it an
 	// unknown id.
@@ -136,7 +134,6 @@ func NewResponseHandler(
 	routes responseroute.Repository,
 	usageTrackingSvc *usagetracking.Service,
 	usageLimitSvc *usagelimits.Service,
-	archiveService *archive.Service,
 	creditGate *creditgate.Gate,
 	modelRouter *modelrouter.Router,
 	byok *orgcredential.Service,
@@ -149,7 +146,6 @@ func NewResponseHandler(
 		routes:           routes,
 		usageTrackingSvc: usageTrackingSvc,
 		usageLimitSvc:    usageLimitSvc,
-		archiveService:   archiveService,
 		creditGate:       creditGate,
 		modelRouter:      modelroute.Of(modelRouter),
 	}
@@ -295,7 +291,6 @@ func (h *ResponseHandler) CreateResponse(c *gin.Context) {
 			ProviderModel:        providerModel,
 			Provider:             provider,
 			EstimatedInputTokens: passthrough.EstimateBodyTokens(c),
-			Archive:              passthrough.ArchiveHook(h.archiveService, c, user.ID, model, provider.DisplayName, "responses"),
 		})
 	h.finish(c, handled, err)
 }
@@ -315,7 +310,6 @@ func (h *ResponseHandler) forwardOrgKey(ctx context.Context, c *gin.Context, use
 		OrganizationID:       &orgID,
 		ModelKey:             model,
 		EstimatedInputTokens: passthrough.EstimateBodyTokens(c),
-		Archive:              passthrough.ArchiveHook(h.archiveService, c, userID, model, route.Alias, "responses"),
 	})
 	return h.forwardPassthrough()(ctx, c, h.forwarder, adm.Provider, "/responses",
 		func(status int, usage *inference.PassthroughUsage, ids passthrough.UsageIdentity) bool {
