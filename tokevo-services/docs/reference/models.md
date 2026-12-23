@@ -1364,7 +1364,7 @@ See [api.md](./api.md) for the full path list. Behavioural notes:
 |---|---|
 | `GET /v1/admin/models/catalogs` | Paginated `{data, total, limit}`; filters `status`, `is_moderated`, `active`, the `supports_*` booleans, `family` |
 | `POST /v1/admin/models/catalogs/bulk-toggle` | Enables/disables **provider models** by catalog. Empty `catalog_ids` means all catalogs; `except_models` is capped at 1000 |
-| `PATCH /v1/admin/models/catalogs/*modelPublicId` | Sets status `updated`; display-name changes cascade to provider models |
+| `PATCH /v1/admin/models/catalogs/*modelPublicId` | Sets status `updated`; display-name changes cascade to provider models; an empty `requires_feature_flag` clears it |
 | `GET /v1/admin/models/provider-models` | Filters `provider_id`, `model_key`, `active`, `supports_images`, `search` |
 | `POST /v1/admin/models/provider-models/bulk-toggle` | `{enable, provider_id?, except_models[]}` |
 | `GET /v1/admin/models/aliases` | `{data[], total}` — every published alias; `shadowed` is true when a synced model now uses the alias as its id |

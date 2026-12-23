@@ -10,7 +10,7 @@ import {
   Pencil,
   Search,
 } from "lucide-react";
-import { Button, PageHeader, toast } from "@tokevo/ui";
+import { Alert, AlertDescription, Button, PageHeader, toast } from "@tokevo/ui";
 import { Input } from "@tokevo/ui";
 import {
   Dialog,
@@ -191,7 +191,7 @@ export function FeatureFlagsManagement() {
       <PageHeader
         icon={<Flag />}
         title="Feature Flags"
-        description="Manage feature flags for gradual rollout and access control"
+        description="Names a model can list as its required flag. Creating a flag switches nothing on or off."
         actions={
           <Button onClick={() => setCreateDialogOpen(true)}>
             <Plus className="w-4 h-4 mr-2" />
@@ -199,6 +199,14 @@ export function FeatureFlagsManagement() {
           </Button>
         }
       />
+
+      <Alert>
+        <AlertDescription>
+          Feature flags do not limit access. A model that requires a flag still appears in the model list and still
+          serves requests; the flag is only checked when a client reads that one model from the public catalog.
+          Features of an organization are switched on its own page, under Organizations.
+        </AlertDescription>
+      </Alert>
 
       <div className="flex items-center gap-4">
         <div className="relative flex-1 max-w-sm">
@@ -293,7 +301,7 @@ export function FeatureFlagsManagement() {
           <DialogHeader>
             <DialogTitle>Create Feature Flag</DialogTitle>
             <DialogDescription>
-              Create a new feature flag for gradual rollout or access control.
+              Create a flag that models can list as their required flag.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-4">
@@ -310,7 +318,7 @@ export function FeatureFlagsManagement() {
                 placeholder="my_feature_flag"
               />
               <p className="text-xs text-muted-foreground">
-                Unique identifier (lowercase, underscores allowed)
+                Unique identifier: lowercase letters, digits and underscores
               </p>
             </div>
             <div className="grid gap-2">
@@ -328,7 +336,7 @@ export function FeatureFlagsManagement() {
                 onChange={(e) =>
                   setFormData({ ...formData, description: e.target.value })
                 }
-                placeholder="Describe what this flag controls..."
+                placeholder="What this flag is for"
                 className="flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
               />
             </div>
@@ -387,7 +395,7 @@ export function FeatureFlagsManagement() {
                 onChange={(e) =>
                   setFormData({ ...formData, description: e.target.value })
                 }
-                placeholder="Describe what this flag controls..."
+                placeholder="What this flag is for"
                 className="flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
               />
             </div>

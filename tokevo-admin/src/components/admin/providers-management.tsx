@@ -1102,7 +1102,7 @@ export function ProvidersManagement() {
                   )}
                   <DropDrawer>
                     <DropDrawerTrigger asChild>
-                      <Button variant="ghost" size="sm">
+                      <Button variant="ghost" size="sm" aria-label={`Actions for ${provider.name}`}>
                         <MoreHorizontal className="w-4 h-4" />
                       </Button>
                     </DropDrawerTrigger>

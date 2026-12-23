@@ -124,7 +124,7 @@ func (h *FeatureFlagHandler) UpdateFeatureFlag(c *gin.Context) {
 func normalizeFeatureFlag(req *createFeatureFlagRequest) {
 	ts := strconv.FormatInt(time.Now().UnixMilli(), 10)
 	key := strings.Map(func(r rune) rune {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' {
 			return r
 		}
 		return -1

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowLeft,
@@ -33,6 +33,10 @@ import {
   providerModelService,
   providerManagementService,
 } from "@/services/admin-service";
+import { fetchAllPages } from "@/lib/fetch-all-pages";
+import { formatUnitPrice } from "./models/catalog-model";
+
+const PAGE_SIZE = 20;
 
 const CATEGORIES = [
   { value: "tokevo", label: "Tokevo" },
@@ -50,80 +54,17 @@ interface ModelFormData {
   model_order_number: number | undefined;
   context_length: number | undefined;
   max_completion_tokens: number | undefined;
-  supports_images: boolean;
-  supports_audio: boolean;
-  supports_video: boolean;
-  supports_reasoning: boolean;
-  supports_embeddings: boolean;
-  supports_tools: boolean;
-  supports_browser: boolean;
 }
 
 const defaultFormData: ModelFormData = {
   model_display_name: "",
   alias: "",
-  category: "jan",
+  category: "",
   category_order_number: undefined,
   model_order_number: undefined,
   context_length: undefined,
   max_completion_tokens: undefined,
-  supports_images: false,
-  supports_audio: false,
-  supports_video: false,
-  supports_reasoning: false,
-  supports_embeddings: false,
-  supports_tools: false,
-  supports_browser: false,
 };
-
-// ---------- Pricing display ----------
-//
-// Backend wire format: { lines: [{ unit, amount_micro_usd, currency }] }
-// where amount_micro_usd is per 1K tokens ($1 = 1_000_000 µUSD).
-// Shown as per-million-token rates in plain USD (µUSD/1K ÷ 1000 = USD/1M).
-//
-// Read-only: prices and activation are set in the Models area, and
-// the provider-model PATCH refuses a change to them.
-
-interface FlatPricing {
-  prompt?: number;
-  completion?: number;
-  cache_creation?: number;
-  cache_read?: number;
-}
-
-function flattenPricing(pricing: ProviderModel["pricing"] | undefined): FlatPricing {
-  const out: FlatPricing = {};
-  if (!pricing) return out;
-
-  // Prefer the canonical lines[] if present.
-  if (Array.isArray(pricing.lines)) {
-    for (const line of pricing.lines) {
-      const perM = line.amount_micro_usd / 1000;
-      switch (line.unit) {
-        case "per_1k_prompt_tokens":
-          out.prompt = perM;
-          break;
-        case "per_1k_completion_tokens":
-          out.completion = perM;
-          break;
-        case "per_1k_cache_creation_tokens":
-          out.cache_creation = perM;
-          break;
-        case "per_1k_cache_read_tokens":
-          out.cache_read = perM;
-          break;
-      }
-    }
-    return out;
-  }
-  // Fall back to the legacy flat shape (existing pre-pricing-overhaul data).
-  out.prompt = pricing.prompt;
-  out.completion = pricing.completion;
-  out.cache_creation = pricing.cache_creation;
-  out.cache_read = pricing.cache_read;
-  return out;
-}
 
 export function ProviderModelsManagement() {
   const [models, setModels] = useState<ProviderModel[]>([]);
@@ -137,11 +78,7 @@ export function ProviderModelsManagement() {
   const [selectedProvider, setSelectedProvider] = useState<string>("");
   const [activeFilter, setActiveFilter] = useState<"all" | "active" | "inactive">("all");
   const [supportsImagesFilter, setSupportsImagesFilter] = useState(false);
-  const [pagination, setPagination] = useState({
-    page: 1,
-    limit: 20,
-    total: 0,
-  });
+  const [page, setPage] = useState(1);
 
   // Dialog states
   const [editDialogOpen, setEditDialogOpen] = useState(false);
@@ -157,7 +94,7 @@ export function ProviderModelsManagement() {
 
   useEffect(() => {
     loadModels();
-  }, [pagination.page, selectedProvider, activeFilter, supportsImagesFilter]);
+  }, [selectedProvider, activeFilter, supportsImagesFilter]);
 
   async function loadProviders() {
     try {
@@ -168,17 +105,14 @@ export function ProviderModelsManagement() {
     }
   }
 
+  const latestLoad = useRef(0);
+
   async function loadModels() {
+    const request = ++latestLoad.current;
     try {
       setIsLoading(true);
       setError(null);
-      const params: Record<string, unknown> = {
-        // The API takes limit/offset (query.Pagination), not a page number — a
-        // `page` param is silently ignored, so every "Next page" refetched the
-        // first page while the label advanced.
-        offset: (pagination.page - 1) * pagination.limit,
-        limit: pagination.limit,
-      };
+      const params: NonNullable<Parameters<typeof providerModelService.listProviderModels>[0]> = {};
       if (selectedProvider) {
         params.provider_id = selectedProvider;
       }
@@ -188,8 +122,13 @@ export function ProviderModelsManagement() {
       if (supportsImagesFilter) {
         params.supports_images = true;
       }
-      const response = await providerModelService.listProviderModels(params);
-      setModels(response.data || []);
+      // Every row is read, not one page: the search below covers them all.
+      const rows = await fetchAllPages(
+        (offset, limit) => providerModelService.listProviderModels({ ...params, offset, limit }),
+        { limit: 500, maxPages: 40 },
+      );
+      if (request !== latestLoad.current) return;
+      setModels(rows);
       // Aliases are presentation data; a failure here must not hide the models.
       try {
         const aliasRows = await modelAliasService.listModelAliases();
@@ -202,12 +141,12 @@ export function ProviderModelsManagement() {
       } catch (aliasErr) {
         console.error("Failed to load model aliases:", aliasErr);
       }
-      setPagination((prev) => ({ ...prev, total: response.total || 0 }));
     } catch (err) {
+      if (request !== latestLoad.current) return;
       console.error("Failed to load models:", err);
       setError("Failed to load provider models");
     } finally {
-      setIsLoading(false);
+      if (request === latestLoad.current) setIsLoading(false);
     }
   }
 
@@ -226,13 +165,6 @@ export function ProviderModelsManagement() {
           context_length: formData.context_length,
           max_completion_tokens: formData.max_completion_tokens,
         },
-        supports_images: formData.supports_images,
-        supports_audio: formData.supports_audio,
-        supports_video: formData.supports_video,
-        supports_reasoning: formData.supports_reasoning,
-        supports_embeddings: formData.supports_embeddings,
-        supports_tools: formData.supports_tools,
-        supports_browser: formData.supports_browser,
       };
 
       await providerModelService.updateProviderModel(modelToEdit.id, updateData);
@@ -281,18 +213,11 @@ export function ProviderModelsManagement() {
     setFormData({
       model_display_name: model.model_display_name,
       alias: aliases[model.model_public_id] ?? "",
-      category: model.category || "jan",
+      category: model.category || "",
       category_order_number: model.category_order_number,
       model_order_number: model.model_order_number,
       context_length: model.token_limits?.context_length,
       max_completion_tokens: model.token_limits?.max_completion_tokens,
-      supports_images: model.supports_images || false,
-      supports_audio: model.supports_audio || false,
-      supports_video: model.supports_video || false,
-      supports_reasoning: model.supports_reasoning || false,
-      supports_embeddings: model.supports_embeddings || false,
-      supports_tools: model.supports_tools || false,
-      supports_browser: model.supports_browser || false,
     });
     setEditDialogOpen(true);
   }
@@ -304,7 +229,9 @@ export function ProviderModelsManagement() {
       m.provider_vendor?.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  const totalPages = Math.ceil(pagination.total / pagination.limit);
+  const totalPages = Math.ceil(filteredModels.length / PAGE_SIZE);
+  const currentPage = Math.min(page, Math.max(totalPages, 1));
+  const visibleModels = filteredModels.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   if (isLoading && models.length === 0) {
     return (
@@ -367,7 +294,10 @@ export function ProviderModelsManagement() {
           <Input
             placeholder="Search models..."
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setPage(1);
+            }}
             className="pl-9"
           />
         </div>
@@ -376,7 +306,7 @@ export function ProviderModelsManagement() {
           value={selectedProvider}
           onChange={(e) => {
             setSelectedProvider(e.target.value);
-            setPagination((prev) => ({ ...prev, page: 1 }));
+            setPage(1);
           }}
           className="flex h-10 rounded-md border border-input bg-background px-3 py-2 text-sm"
         >
@@ -394,7 +324,7 @@ export function ProviderModelsManagement() {
             size="sm"
             onClick={() => {
               setActiveFilter("all");
-              setPagination((prev) => ({ ...prev, page: 1 }));
+              setPage(1);
             }}
           >
             All
@@ -404,7 +334,7 @@ export function ProviderModelsManagement() {
             size="sm"
             onClick={() => {
               setActiveFilter("active");
-              setPagination((prev) => ({ ...prev, page: 1 }));
+              setPage(1);
             }}
           >
             Active
@@ -414,7 +344,7 @@ export function ProviderModelsManagement() {
             size="sm"
             onClick={() => {
               setActiveFilter("inactive");
-              setPagination((prev) => ({ ...prev, page: 1 }));
+              setPage(1);
             }}
           >
             Inactive
@@ -427,7 +357,7 @@ export function ProviderModelsManagement() {
             checked={supportsImagesFilter}
             onCheckedChange={(checked) => {
               setSupportsImagesFilter(checked === true);
-              setPagination((prev) => ({ ...prev, page: 1 }));
+              setPage(1);
             }}
           />
           <label htmlFor="supportsImages" className="text-sm cursor-pointer">
@@ -449,7 +379,7 @@ export function ProviderModelsManagement() {
               setSelectedProvider("");
               setActiveFilter("all");
               setSupportsImagesFilter(false);
-              setPagination((prev) => ({ ...prev, page: 1 }));
+              setPage(1);
             }}
           >
             Clear Filters
@@ -459,7 +389,7 @@ export function ProviderModelsManagement() {
 
       <div className="flex items-center justify-between">
         <div className="text-sm text-muted-foreground">
-          Showing {filteredModels.length} of {pagination.total} models
+          Showing {visibleModels.length} of {filteredModels.length} models
         </div>
       </div>
 
@@ -485,7 +415,7 @@ export function ProviderModelsManagement() {
                 </td>
               </tr>
             ) : (
-              filteredModels.map((model) => (
+              visibleModels.map((model) => (
                 <tr key={model.id} className="hover:bg-muted/30">
                   <td className="p-4">
                     <div className="flex items-center gap-3">
@@ -551,30 +481,12 @@ export function ProviderModelsManagement() {
                     </span>
                   </td>
                   <td className="p-4 text-sm text-muted-foreground">
-                    {(() => {
-                      const flat = flattenPricing(model.pricing);
-                      if (flat.prompt === undefined && flat.completion === undefined) {
-                        return "-";
-                      }
-                      const fmt = (n?: number) =>
-                        n === undefined ? "?" : `$${n.toFixed(2)}`;
-                      return (
-                        <div className="space-y-0.5">
-                          <div>{fmt(flat.prompt)}/M in</div>
-                          <div>{fmt(flat.completion)}/M out</div>
-                          {flat.cache_creation !== undefined && (
-                            <div className="text-xs">
-                              {fmt(flat.cache_creation)}/M cache+
-                            </div>
-                          )}
-                          {flat.cache_read !== undefined && (
-                            <div className="text-xs">
-                              {fmt(flat.cache_read)}/M cache read
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })()}
+                    {/* Read-only: prices and activation are set in the Models area. */}
+                    <div className="space-y-0.5">
+                      {model.pricing?.lines?.length
+                        ? model.pricing.lines.map((line) => <div key={line.unit}>{formatUnitPrice(line)}</div>)
+                        : "-"}
+                    </div>
                   </td>
                   <td className="p-4 text-muted-foreground">
                     {model.token_limits?.context_length
@@ -584,7 +496,7 @@ export function ProviderModelsManagement() {
                   <td className="p-4 text-right">
                     <DropDrawer>
                       <DropDrawerTrigger asChild>
-                        <Button variant="ghost" size="sm">
+                        <Button variant="ghost" size="sm" aria-label={`Actions for ${model.model_public_id}`}>
                           <MoreHorizontal className="w-4 h-4" />
                         </Button>
                       </DropDrawerTrigger>
@@ -609,14 +521,14 @@ export function ProviderModelsManagement() {
       {totalPages > 1 && (
         <div className="flex items-center justify-between">
           <div className="text-sm text-muted-foreground">
-            Page {pagination.page} of {totalPages}
+            Page {currentPage} of {totalPages}
           </div>
           <div className="flex gap-2">
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setPagination((prev) => ({ ...prev, page: prev.page - 1 }))}
-              disabled={pagination.page <= 1}
+              onClick={() => setPage(currentPage - 1)}
+              disabled={currentPage <= 1}
             >
               <ChevronLeft className="w-4 h-4 mr-1" />
               Previous
@@ -624,8 +536,8 @@ export function ProviderModelsManagement() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setPagination((prev) => ({ ...prev, page: prev.page + 1 }))}
-              disabled={pagination.page >= totalPages}
+              onClick={() => setPage(currentPage + 1)}
+              disabled={currentPage >= totalPages}
             >
               Next
               <ChevronRight className="w-4 h-4 ml-1" />
@@ -766,57 +678,6 @@ export function ProviderModelsManagement() {
                   }
                   placeholder=""
                 />
-              </div>
-            </div>
-
-            <div className="grid gap-2">
-              <label className="text-sm font-medium">Capabilities</label>
-              <div className="grid grid-cols-2 gap-2">
-                <label className="flex items-center gap-2">
-                  <Checkbox
-                    checked={formData.supports_images}
-                    onCheckedChange={(checked) =>
-                      setFormData({ ...formData, supports_images: checked === true })
-                    }
-                  />
-                  <span className="text-sm">Vision</span>
-                </label>
-                <label className="flex items-center gap-2">
-                  <Checkbox
-                    checked={formData.supports_audio}
-                    onCheckedChange={(checked) =>
-                      setFormData({ ...formData, supports_audio: checked === true })
-                    }
-                  />
-                  <span className="text-sm">Audio</span>
-                </label>
-                <label className="flex items-center gap-2">
-                  <Checkbox
-                    checked={formData.supports_video}
-                    onCheckedChange={(checked) =>
-                      setFormData({ ...formData, supports_video: checked === true })
-                    }
-                  />
-                  <span className="text-sm">Video</span>
-                </label>
-                <label className="flex items-center gap-2">
-                  <Checkbox
-                    checked={formData.supports_reasoning}
-                    onCheckedChange={(checked) =>
-                      setFormData({ ...formData, supports_reasoning: checked === true })
-                    }
-                  />
-                  <span className="text-sm">Reasoning</span>
-                </label>
-                <label className="flex items-center gap-2">
-                  <Checkbox
-                    checked={formData.supports_embeddings}
-                    onCheckedChange={(checked) =>
-                      setFormData({ ...formData, supports_embeddings: checked === true })
-                    }
-                  />
-                  <span className="text-sm">Embeddings</span>
-                </label>
               </div>
             </div>
           </div>

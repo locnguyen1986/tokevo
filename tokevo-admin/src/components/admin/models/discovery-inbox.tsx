@@ -26,7 +26,6 @@ import { catalogAdminService } from "@/services/admin-service";
 import { useCatalogAdminStore } from "@/stores/catalog-admin-store";
 import {
   COST_EDITS_DISABLED_REASON,
-  COST_EDITS_ENABLED,
   errorText,
   isConflictError,
   seenCostVersions,
@@ -36,6 +35,7 @@ import {
 import { CatalogAccessGate } from "./catalog-access";
 import { LifecycleBadge } from "./models-list";
 import { ReasonDialog } from "./reason-dialog";
+import { usePriceSource } from "./use-price-source";
 
 // costSourceLabel names a cost in effect by where it came from.
 function costSourceLabel(source: CatalogCostVersion["source"]): string {
@@ -88,6 +88,8 @@ function DiscoveryInboxBody() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [pending, setPending] = useState<Pending | null>(null);
+  const priceSource = usePriceSource();
+  const costEditsOff = priceSource === "legacy" || priceSource === "loading";
 
   const providerNames = useCatalogAdminStore((s) => s.providerNames);
   const resolveProviderNames = useCatalogAdminStore((s) => s.resolveProviderNames);
@@ -184,9 +186,9 @@ function DiscoveryInboxBody() {
         </div>
       </div>
       {hint && <p className="text-sm text-muted-foreground">{hint}</p>}
-      {view === "price_changed" && !COST_EDITS_ENABLED && (
+      {view === "price_changed" && priceSource === "legacy" && (
         <p className="text-sm text-muted-foreground">
-          "Use the synced cost" is not available yet. {COST_EDITS_DISABLED_REASON}
+          "Use the synced cost" is not available. {COST_EDITS_DISABLED_REASON}
         </p>
       )}
       {error && (
@@ -281,8 +283,8 @@ function DiscoveryInboxBody() {
                         <>
                           <Button
                             size="sm"
-                            disabled={!COST_EDITS_ENABLED}
-                            title={COST_EDITS_ENABLED ? undefined : COST_EDITS_DISABLED_REASON}
+                            disabled={costEditsOff}
+                            title={priceSource === "legacy" ? COST_EDITS_DISABLED_REASON : undefined}
                             onClick={() => setPending({ kind: "decide", row: r, accept: true })}
                           >
                             Use the synced cost
