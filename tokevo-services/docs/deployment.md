@@ -59,7 +59,7 @@ The short names below are Compose inputs. A service run on its own reads `TOKEVO
 
 | Setting | Notes |
 |---|---|
-| `AUTHZ_DELEGATION_PRIVATE_KEY` | A persistent Ed25519 key: `openssl genpkey -algorithm ED25519 \| openssl base64 -A`. Without it the gateway makes a new key on every start |
+| `AUTHZ_DELEGATION_PRIVATE_KEY` | A persistent Ed25519 key: base64 of the raw 64 bytes, not a PEM file. The commands are under [401 after a restart](#401-after-a-restart). Without it the gateway makes a new key on every start |
 | `KEYCLOAK_ENABLED`, `KEYCLOAK_BASE_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID` | Sign-in; see [auth.md](architecture/auth.md#obtaining-a-user-session) |
 | `CORS_ALLOWED_ORIGINS` | The exact browser origins |
 | `MEDIA_STORAGE_BACKEND=s3` and `MEDIA_S3_*` | Media storage |
@@ -140,7 +140,8 @@ unset POSTGRES_USER POSTGRES_PASSWORD DB_DSN DATABASE_URL DB_POSTGRESQL_WRITE_DS
 In dev, `AUTHZ_DELEGATION_PRIVATE_KEY` is unset, so the gateway generates a new ephemeral keypair on every boot and core's cached JWKS no longer verifies the tokens.
 
 ```bash
-openssl genpkey -algorithm ED25519 | openssl base64 -A
+openssl genpkey -algorithm ED25519 -outform DER -out key.der
+{ tail -c 32 key.der; openssl pkey -in key.der -inform DER -pubout -outform DER | tail -c 32; } | openssl base64 -A; rm key.der
 # add the output to .env as AUTHZ_DELEGATION_PRIVATE_KEY=
 ```
 
