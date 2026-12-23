@@ -53,7 +53,7 @@ type AnalyticsScope struct {
 	Tag string
 	// Client narrows client-session reads (Insights) to one coding tool as the
 	// telemetry names it ("claude-code", "codex-cli", …). The billing rollups
-	// carry no client, so the token-usage readers ignore it.
+	// carry no client, so usage analytics requests that name one are refused.
 	Client string
 }
 

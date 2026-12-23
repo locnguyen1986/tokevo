@@ -939,7 +939,9 @@ and whether it exposes the raw request listing. The handlers are closures over
 a surface, so every level answers in the same shapes and validates by the same
 rules. Filters always narrow *inside* the scope (an org admin's `team_id` is a
 conjunct on `organization_id`), and a filter a surface does not honour is a
-400, never silently ignored.
+400, never silently ignored. `client` narrows the session (Insights) reads on the team
+and organization levels; recorded usage has no client dimension, so every other
+route answers 400 to it.
 
 | Level | Mount | Gate | Filters beyond `model`, `provider`, `tag` | Dimensions beyond model, provider, `workload_class`, `tag` | Requests |
 |---|---|---|---|---|---|

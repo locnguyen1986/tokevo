@@ -28,12 +28,12 @@ type SessionReader interface {
 	Heatmap(ctx context.Context, q tokenusage.AnalyticsQuery, grain clientsessions.Grain, tzOffsetMinutes int, roster clientsessions.Roster) (*clientsessions.Heatmap, error)
 }
 
-// sessionQuery is parseAnalyticsQuery plus the sessions family's own rules:
+// sessionQuery is parseScopedQuery plus the sessions family's own rules:
 // the telemetry has no provider or agent dimension, so those filters are a
 // 400 here even on a surface that honours them for usage (R3: a silently
 // ignored filter reports the wrong number as the answer).
 func (h *UsageHandler) sessionQuery(c *gin.Context, s analyticsSurface) (tokenusage.AnalyticsQuery, bool) {
-	q, ok := h.parseAnalyticsQuery(c, s)
+	q, ok := h.parseScopedQuery(c, s)
 	if !ok {
 		return q, false
 	}

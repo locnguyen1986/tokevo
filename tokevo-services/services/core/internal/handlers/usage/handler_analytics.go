@@ -299,10 +299,21 @@ func (h *UsageHandler) resolveTeamScope(c *gin.Context) (tokenusage.AnalyticsSco
 
 // --- Query parsing ----------------------------------------------------------
 
-// parseAnalyticsQuery resolves the surface's scope and layers the request's
+// parseAnalyticsQuery is parseScopedQuery for reads of recorded usage, which
+// have no client dimension: the client filter belongs to sessions (Insights).
+func (h *UsageHandler) parseAnalyticsQuery(c *gin.Context, s analyticsSurface) (tokenusage.AnalyticsQuery, bool) {
+	q, ok := h.parseScopedQuery(c, s)
+	if ok && q.Scope.Client != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "filter client is available for sessions only; usage analytics cannot be narrowed to one client"})
+		return tokenusage.AnalyticsQuery{}, false
+	}
+	return q, ok
+}
+
+// parseScopedQuery resolves the surface's scope and layers the request's
 // filters onto it. A filter the surface does not honour is a 400 rather than
 // silently ignored: an ignored filter reports the wrong number as the answer.
-func (h *UsageHandler) parseAnalyticsQuery(c *gin.Context, s analyticsSurface) (tokenusage.AnalyticsQuery, bool) {
+func (h *UsageHandler) parseScopedQuery(c *gin.Context, s analyticsSurface) (tokenusage.AnalyticsQuery, bool) {
 	scope, ok := s.resolve(c)
 	if !ok {
 		return tokenusage.AnalyticsQuery{}, false
