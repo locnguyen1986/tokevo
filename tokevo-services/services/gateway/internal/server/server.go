@@ -71,13 +71,10 @@ func Run() {
 	} else {
 		metricEphemeralKey.Set(0)
 	}
-	startRefreshTokenReaper(ctx, cfg.CoreURL, minter)
 	router, plane, err := newRouterWithPlane(cfg, minter, jwks)
 	if err != nil {
 		log.Fatal().Err(err).Msg("build gateway router")
 	}
-	startRuntimeConfigPoller(ctx, cfg, minter, plane)
-	startEnvironmentReporter(ctx, cfg, minter)
 	log.Info().
 		Int("http_port", cfg.HTTPPort).
 		Int("metrics_port", cfg.MetricsPort).
@@ -89,13 +86,21 @@ func Run() {
 		Dur("shutdown_grace", cfg.ShutdownGrace).
 		Msg("tokevo-gateway starting")
 
-	if err := serve(ctx, cfg, router); err != nil {
+	// Core verifies the gateway's own calls with the keys this listener serves,
+	// so they start once it accepts connections.
+	listening := func() {
+		startRefreshTokenReaper(ctx, cfg.CoreURL, minter)
+		startRuntimeConfigPoller(ctx, cfg, minter, plane)
+		startEnvironmentReporter(ctx, cfg, minter)
+	}
+	if err := serve(ctx, cfg, router, listening); err != nil {
 		log.Fatal().Err(err).Msg("tokevo-gateway stopped")
 	}
 	log.Info().Msg("tokevo-gateway stopped cleanly")
 }
 
-// serve runs the public listener until SIGTERM/SIGINT, then drains.
+// serve runs the public listener until SIGTERM/SIGINT, then drains. It calls
+// listening once the port is open.
 //
 // Two things were missing and both mattered on every deploy. The listener
 // ran on a zero-value http.Server, so no timeout bounded a client that
@@ -110,7 +115,7 @@ func Run() {
 // is a deadline on the whole response, not on progress, so any non-zero
 // value silently guillotines long SSE streams. Slow bodies are bounded by
 // size instead — see limitRequestBody.
-func serve(ctx context.Context, cfg Config, handler http.Handler) error {
+func serve(ctx context.Context, cfg Config, handler http.Handler, listening func()) error {
 	srv := &http.Server{
 		Addr:              serviceruntime.ListenAddr(cfg.HTTPPort),
 		Handler:           handler,
@@ -126,14 +131,22 @@ func serve(ctx context.Context, cfg Config, handler http.Handler) error {
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
 	defer signal.Stop(signals)
 
+	var lc net.ListenConfig
+	listener, err := lc.Listen(ctx, "tcp", srv.Addr)
+	if err != nil {
+		return err
+	}
 	errCh := make(chan error, 1)
 	go func() {
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 			return
 		}
 		errCh <- nil
 	}()
+	if listening != nil {
+		listening()
+	}
 
 	select {
 	case err := <-errCh:

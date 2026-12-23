@@ -123,3 +123,34 @@ func TestRequireInternalOrInvited_AdmitsOrganizationMCPTokensOnMCPOnly(t *testin
 		t.Fatalf("organization token on internal-only gate = %d, want 403", code)
 	}
 }
+
+// The gateway's own calls carry an address of no configured domain. They pass
+// on /v1/internal/ only, and only with the exact identity the gateway signs.
+func TestRequireInternalOrInvited_AdmitsTheGatewaysOwnCalls(t *testing.T) {
+	gate := RequireInternalOrInvited(nil)
+	gateway := func(change func(*contract.AuthorizedRequest)) *contract.AuthorizedRequest {
+		ar := &contract.AuthorizedRequest{
+			Principal:  contract.Principal{Type: contract.PrincipalService, Subject: "0", Email: "gateway@tokevo.internal"},
+			Permission: contract.PurposeCoreAccess,
+		}
+		change(ar)
+		return ar
+	}
+	path := "/v1/internal/sessions/sweep"
+	if code := runGateAt(t, gate, path, gateway(func(*contract.AuthorizedRequest) {})); code != http.StatusOK {
+		t.Fatalf("gateway call = %d, want admitted", code)
+	}
+	if code := runGateAt(t, gate, "/v1/models", gateway(func(*contract.AuthorizedRequest) {})); code != http.StatusForbidden {
+		t.Errorf("outside /v1/internal/ = %d, want 403", code)
+	}
+	for name, change := range map[string]func(*contract.AuthorizedRequest){
+		"user":               func(ar *contract.AuthorizedRequest) { ar.Principal.Type = contract.PrincipalUser },
+		"anonymous":          func(ar *contract.AuthorizedRequest) { ar.Principal.Subject = "anonymous" },
+		"another address":    func(ar *contract.AuthorizedRequest) { ar.Principal.Email = "" },
+		"another permission": func(ar *contract.AuthorizedRequest) { ar.Permission = "org.admin" },
+	} {
+		if code := runGateAt(t, gate, path, gateway(change)); code != http.StatusForbidden {
+			t.Errorf("%s = %d, want 403", name, code)
+		}
+	}
+}

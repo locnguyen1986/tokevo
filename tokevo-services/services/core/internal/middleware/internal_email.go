@@ -190,6 +190,13 @@ func RequireInternalOrInvited(checker InviteChecker) gin.HandlerFunc {
 			return
 		}
 
+		// Allow the gateway's own calls: runtime settings, session clean-up and
+		// its environment report.
+		if isGatewayServicePrincipal(c) {
+			c.Next()
+			return
+		}
+
 		log.Warn().
 			Str("user_id", principal.ID).
 			Str("email_domain", extractEmailDomain(email)).
@@ -279,4 +286,16 @@ func isMCPServicePrincipal(c *gin.Context) bool {
 	}
 	grant := ar.Principal.MCPGrant
 	return grant.Service() && grant.OrganizationID > 0 && grant.OrganizationID == ar.Principal.OrgID
+}
+
+// isGatewayServicePrincipal reports whether the request is the gateway calling
+// core for itself: the identity it signs for its own calls, on /v1/internal/
+// only. A caller the gateway forwards never carries this subject and email.
+func isGatewayServicePrincipal(c *gin.Context) bool {
+	if !strings.HasPrefix(c.Request.URL.Path, "/v1/internal/") {
+		return false
+	}
+	ar, ok := contract.AuthorizedRequestFromContext(c)
+	return ok && ar.Principal.Type == contract.PrincipalService && ar.Principal.Subject == "0" &&
+		ar.Principal.Email == "gateway@tokevo.internal" && ar.Permission == contract.PurposeCoreAccess
 }
