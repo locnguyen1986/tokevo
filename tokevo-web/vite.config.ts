@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { TanStackRouterVite } from "@tanstack/router-plugin/vite";
 import path from "node:path";
+import { isAuthPage } from "./tooling/auth-pages";
 import { installerDefaults } from "./tooling/installer-defaults";
 
 const trailingHashPattern = /-[A-Za-z0-9_-]{8,}$/;
@@ -81,14 +82,9 @@ export default defineConfig(({ mode }) => {
         "/auth/": {
           target: "http://localhost:8080",
           changeOrigin: true,
-          // /auth/callback and /auth/cli-callback are React routes (OAuth
-          // redirect targets), NOT backend endpoints. Let Vite serve them
-          // instead of forwarding to the backend (which 500s if the
-          // backend isn't running, or returns the wrong handler if it is).
+          // Some /auth/ paths are pages of this app, not backend endpoints.
           bypass: (req: { url?: string }) => {
-            if (req.url?.startsWith("/auth/callback") || req.url?.startsWith("/auth/cli-callback")) {
-              return req.url;
-            }
+            if (isAuthPage(req.url)) return req.url;
           },
         },
       },
@@ -116,7 +112,6 @@ export default defineConfig(({ mode }) => {
       : undefined,
     define: {
       TOKEVO_API_BASE_URL: JSON.stringify(env.TOKEVO_API_BASE_URL),
-      VITE_GA_ID: JSON.stringify(env.VITE_GA_ID),
       VITE_REPORT_ISSUE_URL: JSON.stringify(env.VITE_REPORT_ISSUE_URL || "/"),
       // The payment provider origins the billing screen may navigate to.
       // Comma-separated; empty falls back to the deployment's provider default
@@ -124,7 +119,7 @@ export default defineConfig(({ mode }) => {
       // provider or region change is an operator edit, not a code change that
       // tempts somebody to remove the check.
       TOKEVO_CHECKOUT_ORIGINS: JSON.stringify(env.TOKEVO_CHECKOUT_ORIGINS || ""),
-      // Which card-entry adapter this build carries (decision D2). "real" is
+      // Which card-entry adapter this build carries. "real" is
       // Stripe.js; "stub" is the dev/CI adapter that talks to the fake Stripe
       // server and is selected ONLY when the variable is literally "stub" — any
       // other value, including unset, is the real one. The comparison is a
@@ -137,15 +132,10 @@ export default defineConfig(({ mode }) => {
       TOKEVO_FAKESTRIPE_URL: JSON.stringify(env.TOKEVO_FAKESTRIPE_URL || ""),
       // The second fake provider the stub adapter talks to for Airwallex rows.
       TOKEVO_FAKEAIRWALLEX_URL: JSON.stringify(env.TOKEVO_FAKEAIRWALLEX_URL || ""),
-      // TOKEVO_BILLING_CURRENCY / _MIN_AMOUNT / _MAX_AMOUNT were here and are
-      // gone. `GET /v1/billing/credits` now publishes `currency` and the active
-      // fee schedule's bounds (D2), so the unit and the purchase limits come off
-      // the response rather than out of a build — a deployment that sells in
-      // another currency, or ratifies a new fee schedule, changes a database row
-      // and not a web release. Do not reintroduce them: a build-time copy is a
-      // second answer that goes stale silently, and it goes stale about money.
+      // The currency and the purchase limits are not here: they come from
+      // `GET /v1/billing/credits`. A build-time copy would go stale silently.
       //
-      // TOKEVO_CHECKOUT_ORIGINS stays because it is not a display setting. It
+      // TOKEVO_CHECKOUT_ORIGINS is here because it is not a display setting. It
       // is the allow-list that stops a checkout redirect from becoming an open
       // redirect out of an authenticated origin, and a value the backend could
       // change at will is exactly what it must not be.

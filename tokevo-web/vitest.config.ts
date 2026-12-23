@@ -17,7 +17,6 @@ export default defineConfig({
   // throw ReferenceError (e.g. admin-service reads TOKEVO_API_BASE_URL).
   define: {
     TOKEVO_API_BASE_URL: JSON.stringify("/"),
-    VITE_GA_ID: JSON.stringify(""),
     VITE_REPORT_ISSUE_URL: JSON.stringify("/"),
     TOKEVO_CHECKOUT_ORIGINS: JSON.stringify(""),
     // The card-entry adapter selection, mirrored as the PRODUCTION default so a

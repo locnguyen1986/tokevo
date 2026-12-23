@@ -59,6 +59,7 @@ detect_releases_url() {
     echo "https://github.com/locnguyen1986/tokevo/releases/latest/download" # TOKEVO_INSTALLER_DEFAULT_URL
 }
 
+# The caller captures stdout, so what a person must read goes to stderr.
 detect_platform() {
     local os arch
     os="$(uname -s | tr '[:upper:]' '[:lower:]')"
@@ -68,9 +69,9 @@ detect_platform() {
         linux)  os="linux" ;;
         darwin) os="darwin" ;;
         *)
-            log_error "Unsupported OS: $os"
-            echo "  Supported: linux, darwin (macOS)"
-            echo "  For Windows, use install.ps1 instead."
+            log_error "Unsupported OS: $os" >&2
+            echo "  Supported: linux, darwin (macOS)" >&2
+            echo "  For Windows, use install.ps1 instead." >&2
             exit 1
             ;;
     esac
@@ -79,8 +80,8 @@ detect_platform() {
         x86_64|amd64)   arch="x64" ;;
         aarch64|arm64)   arch="arm64" ;;
         *)
-            log_error "Unsupported architecture: $arch"
-            echo "  Supported: x64 (x86_64), arm64 (aarch64)"
+            log_error "Unsupported architecture: $arch" >&2
+            echo "  Supported: x64 (x86_64), arm64 (aarch64)" >&2
             exit 1
             ;;
     esac

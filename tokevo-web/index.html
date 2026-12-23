@@ -11,21 +11,24 @@
         // This runs before React. Do not even load the third-party script on
         // credential landing documents, including trailing-slash variants.
         const isCredentialLanding = () => /^\/auth\/(callback|cli-callback|verify-email|reset-password|email-login)\/?$/i.test(window.location.pathname)
+        // Filled in by the build. Without a measurement id nothing is requested.
+        const measurementId = '%VITE_GA_ID%'
+        const configured = /^G-[A-Z0-9]+$/i.test(measurementId)
         let initialized = false
         function initAnalytics() {
-          if (initialized || isCredentialLanding()) return
+          if (!configured || initialized || isCredentialLanding()) return
           initialized = true
           window.dataLayer = window.dataLayer || []
           window.gtag = function () { window.dataLayer.push(arguments) }
           window.gtag('js', new Date())
-          window.gtag('config', '%VITE_GA_ID%', {
+          window.gtag('config', measurementId, {
             page_path: window.location.pathname,
             // The original document referrer can outlive replaceState.
             page_referrer: '',
           })
           const script = document.createElement('script')
           script.async = true
-          script.src = 'https://www.googletagmanager.com/gtag/js?id=%VITE_GA_ID%'
+          script.src = 'https://www.googletagmanager.com/gtag/js?id=' + measurementId
           document.head.appendChild(script)
           window.removeEventListener('tokevo:oauth-navigation-clean', initAnalytics)
         }
