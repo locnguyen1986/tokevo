@@ -77,7 +77,7 @@ use attachment, nosniff and sandbox headers, with `Cache-Control: private, no-st
 
 `MEDIA_MAX_BYTES` (default 50 MB) bounds file data; handlers also bound JSON and
 multipart bodies before decoding. Empty files are rejected. Remote responses
-are limited after HTTP decompression and governed by `MEDIA_REMOTE_FETCH_TIMEOUT`.
+are limited after HTTP decompression and stopped after 15 seconds.
 
 `MEDIA_RETENTION_DAYS` defaults to 30 and must be between 1 and 106751 days
 (inclusive, the largest whole-day interval representable by Go's `time.Duration`).

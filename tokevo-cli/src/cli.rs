@@ -645,6 +645,9 @@ Examples:
   tokevo up --upgrade                      # Move to the latest release
   tokevo down                              # Stop it; data is kept
 
+Public addresses, email, Google sign-in and payments are set in settings.env in
+the data directory; run `tokevo up` again to apply a change.
+
 Data lives in ~/.tokevo/lite (/var/lib/tokevo for root); TOKEVO_LITE_HOME moves
 it. TOKEVO_LITE_WEB_PORT and TOKEVO_LITE_ADMIN_PORT change ports 8080 and 8081.",
             ),

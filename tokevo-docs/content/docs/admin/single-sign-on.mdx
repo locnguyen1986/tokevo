@@ -64,9 +64,6 @@ Record what you changed and tell the organization's owner. A platform console pa
 | --- | --- | --- |
 | `TOKEVO_AUTH_SSO_ALLOWED_PRIVATE_HOSTS` | — | Host names whose metadata and back-channel URLs may be private or http. The local compose sets `keycloak` |
 | `TOKEVO_CORE_ORG_DOMAIN_DNS_SERVER` | system resolver | `host:port` of one DNS server for every domain verification lookup |
-| `TOKEVO_CORE_ORG_DOMAIN_RECHECK_INTERVAL` | `24h` | How often a verified domain is checked again; `0` turns re-checks off |
-| `TOKEVO_CORE_ORG_DOMAIN_RECHECK_GRACE` | `72h` | How long a record may stay missing before the domain returns to pending |
-| `TOKEVO_CORE_ORG_DOMAIN_RECHECK_BATCH_SIZE` | `50` | Domains per re-check pass |
 
 See [Environment variables](/reference/environment-variables#organization-domains-and-single-sign-on).
 

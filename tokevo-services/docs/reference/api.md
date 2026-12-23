@@ -670,8 +670,7 @@ which means mismatched versions: deploy auth before the gateway
 | Revoke (`DELETE`) | `revoked_at` | No: `/enable` answers **409** |
 
 Every credential path refuses both. `status` is `active`, `disabled`, `expired` or `revoked`; the terminal
-states win. `last_used_at` is written at most once per key per `API_KEY_LAST_USED_INTERVAL` (default `5m`;
-`0` writes on every validation) and never for a refused key.
+states win. `last_used_at` is written at most once per key every 5 minutes and never for a refused key.
 
 ### Organization binding
 

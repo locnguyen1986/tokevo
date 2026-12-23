@@ -53,9 +53,6 @@
       "sensitive": false,
       "lifecycle": "explicit-policy"
     },
-    "core/TOKEVO_CORE_BILLING_CEILING_OPAQUE_INPUT_ENVELOPE_TOKENS": {
-      "sensitive": false
-    },
     "gateway/ENVIRONMENT": {
       "runtime": "TOKEVO_ENVIRONMENT",
       "default": "dev",
@@ -175,10 +172,6 @@
     "billing/TOKEVO_BILLING_STRIPE_PUBLISHABLE_KEY": {
       "sensitive": true,
       "lifecycle": "externally-managed-public-key"
-    },
-    "core/TOKEVO_ROUTING_EXPECTED_OUTPUT_TOKENS": {
-      "type": "int",
-      "default": "1000"
     }
   },
   "forbidden": {

@@ -37,7 +37,7 @@ import (
 //     the organization's key check, and drops the record when either now says
 //     the model might be served. A record is also dropped when the catalog
 //     version moves (any provider, model, alias or catalog write in this
-//     process) and when its TTL (UNKNOWN_MODEL_REJECT_TTL, default 30 s)
+//     process) and when its TTL (30 s)
 //     ends. A model becomes servable on the replay path exactly when it does
 //     on the full path.
 //   - Byte-identical: the replayed status, Content-Type and body are the

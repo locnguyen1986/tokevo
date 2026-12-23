@@ -303,7 +303,7 @@ func ProvideAdminAuditLogger(db *gorm.DB, logger zerolog.Logger) *audit.AdminAud
 }
 
 // ProvideResponseRouteReaperJob creates the background job that prunes
-// response_routes past RESPONSE_ROUTE_RETENTION_DAYS.
+// response_routes past 30 days.
 func ProvideResponseRouteReaperJob(routes responseroute.Repository, cfg *config.Config, log zerolog.Logger) *jobs.ResponseRouteReaperJob {
 	return jobs.NewResponseRouteReaperJob(routes, cfg.ResponseRouteRetentionDays, log)
 }

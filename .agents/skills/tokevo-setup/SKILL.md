@@ -61,4 +61,5 @@ Run `tokevo up --json && tokevo down` once while the image is built. Each contai
 - Any endpoint: `tokevo admin api <METHOD> <path> --data '<json>'`, with paths from `<base_url>/openapi.json`
 - Stop: `tokevo down`. Data stays in `home`.
 - Start over: `tokevo down`, then delete `home`. That destroys the install's data, so ask first unless you created it for this task.
+- Settings (public addresses, email, Google sign-in, payments): edit `~/.tokevo/lite/settings.env` and run `tokevo up` again, or with Docker edit `.env` and run `docker compose up -d`. Both files explain each setting.
 - Other ports: `TOKEVO_LITE_WEB_PORT` and `TOKEVO_LITE_ADMIN_PORT`; another home: `TOKEVO_LITE_HOME`. The internal ports are fixed, so one install runs at a time.

@@ -82,6 +82,19 @@ YAML
 "$cli" admin apply "$work/tokevo.yaml" | jq -e '.ok and (.changed | not)' >/dev/null
 echo "setup file:   applied twice, changed once"
 
+# settings.env: an edit is applied by the next `tokevo up`, and only once.
+settings=$(jq -r .settings_file "$work/first.json")
+grep -q '^#TOKEVO_LITE_PUBLIC_URL=' "$settings"
+sleep 1
+printf '%s\n' 'TOKEVO_LITE_SMTP_URL=smtp://127.0.0.1:2525' 'TOKEVO_LITE_SMTP_FROM=t@example.com' \
+  'TOKEVO_CORE_LOG_LEVEL=warn' >>"$settings"
+"$cli" up --json | jq -e '.ok and .started' >/dev/null
+"$cli" up --json | jq -e '.ok and (.started | not)' >/dev/null
+if grep -q '"level":"info".*"tokevo runtime starting"' "$TOKEVO_LITE_HOME/lite.log"; then
+  echo "settings.env did not reach core" >&2; exit 1
+fi
+echo "settings:     an edit restarts once"
+
 # Billing is a switch on this same install. The organization that existed
 # before it keeps working, now with a wallet, and is not charged.
 ask() {

@@ -230,7 +230,7 @@ func TestReplayCanBeTurnedOffAndIsBounded(t *testing.T) {
 	s.post("/v1/chat/completions", ghostBody, 9, false)
 	s.post("/v1/chat/completions", ghostBody, 9, false)
 	if s.handled.Load() != 2 || g.rejects != nil {
-		t.Fatal("UNKNOWN_MODEL_REJECT_TTL=0 must turn the replay off")
+		t.Fatal("a zero TTL must turn the replay off")
 	}
 
 	g = New(&fakeResolver{known: map[string]bool{}}, fakeKeys{}, DefaultDialects()...)

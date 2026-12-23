@@ -144,7 +144,6 @@ func TestLoadConfig_Defaults(t *testing.T) {
 func TestLoadConfig_ReadsNewKnobs(t *testing.T) {
 	t.Setenv("GATEWAY_RATELIMIT_MODE", "enforce")
 	t.Setenv("GATEWAY_MAX_BODY_INFERENCE", "8MiB")
-	t.Setenv("GATEWAY_READ_HEADER_TIMEOUT", "3s")
 	t.Setenv("GATEWAY_TRUSTED_PROXIES", "10.0.0.0/8, 192.168.0.0/16")
 	t.Setenv("GATEWAY_POLICY_UNMATCHED", "deny")
 	t.Setenv("GATEWAY_READYZ_PEERS", "core")
@@ -155,9 +154,6 @@ func TestLoadConfig_ReadsNewKnobs(t *testing.T) {
 	}
 	if cfg.MaxBodyInference != 8<<20 {
 		t.Fatalf("body: %d", cfg.MaxBodyInference)
-	}
-	if cfg.ReadHeaderTimeout != 3*time.Second {
-		t.Fatalf("timeout: %v", cfg.ReadHeaderTimeout)
 	}
 	if len(cfg.TrustedProxies) != 2 {
 		t.Fatalf("proxies: %v", cfg.TrustedProxies)
@@ -245,22 +241,6 @@ func TestNormalize_ClampsBreakerRatioAboveOne(t *testing.T) {
 	}
 }
 
-// Every comparison against NaN is false, so it slips past a `<= 0` guard and
-// a `> 1` clamp, then makes the breaker's ratio test never fire — a breaker
-// silently disabled by a value that parsed cleanly.
-func TestFloatEnv_RejectsNonFinite(t *testing.T) {
-	for _, raw := range []string{"NaN", "nan", "Inf", "+Inf", "-Inf"} {
-		t.Setenv("GW_TEST_RATIO", raw)
-		if got := floatEnv("GW_TEST_RATIO", 0.5); got != 0.5 {
-			t.Fatalf("floatEnv(%q) = %v; must fall back", raw, got)
-		}
-	}
-	t.Setenv("GW_TEST_RATIO", "0.25")
-	if got := floatEnv("GW_TEST_RATIO", 0.5); got != 0.25 {
-		t.Fatalf("a valid ratio must survive, got %v", got)
-	}
-}
-
 func TestNormalize_RejectsNaNBreakerRatio(t *testing.T) {
 	cfg := Config{BreakerErrorRatio: math.NaN()}.normalize()
 	if math.IsNaN(cfg.BreakerErrorRatio) {
@@ -268,13 +248,6 @@ func TestNormalize_RejectsNaNBreakerRatio(t *testing.T) {
 	}
 	if cfg.BreakerErrorRatio != 0.5 {
 		t.Fatalf("got %v want the 0.5 default", cfg.BreakerErrorRatio)
-	}
-}
-
-func TestLoadConfig_NaNRatioFallsBack(t *testing.T) {
-	t.Setenv("GATEWAY_BREAKER_ERROR_RATIO", "NaN")
-	if got := LoadConfig().BreakerErrorRatio; math.IsNaN(got) || got != 0.5 {
-		t.Fatalf("got %v want 0.5", got)
 	}
 }
 
@@ -320,18 +293,14 @@ func TestNewRouter_RefusesUnparseableConfig(t *testing.T) {
 
 // A typo in a Disable* source must keep the PROTECTION on, never turn it off.
 func TestBoolEnvDefault_TypoKeepsTheProtectiveValue(t *testing.T) {
-	t.Setenv("GATEWAY_BREAKER_ENABLED", "tru")
-	if cfg := LoadConfig(); cfg.DisableBreaker {
-		t.Fatal("a typo in GATEWAY_BREAKER_ENABLED silently disabled the circuit breaker")
-	}
 	t.Setenv("GATEWAY_SECURITY_HEADERS", "yep")
 	if cfg := LoadConfig(); cfg.DisableSecurityHeaders {
 		t.Fatal("a typo in GATEWAY_SECURITY_HEADERS silently dropped the security headers")
 	}
 	// An explicit, well-formed "false" must still disable.
-	t.Setenv("GATEWAY_BREAKER_ENABLED", "false")
-	if cfg := LoadConfig(); !cfg.DisableBreaker {
-		t.Fatal("an explicit false must still turn the breaker off")
+	t.Setenv("GATEWAY_SECURITY_HEADERS", "false")
+	if cfg := LoadConfig(); !cfg.DisableSecurityHeaders {
+		t.Fatal("an explicit false must still turn the headers off")
 	}
 }
 
@@ -400,16 +369,12 @@ func TestNormalize_ReadTimeoutIsABackstop(t *testing.T) {
 // nothing at all.
 func TestIntEnv_NegativeLimitFallsBackToTheDefault(t *testing.T) {
 	t.Setenv("GATEWAY_RL_ANON_IP_RPM", "-60")
-	t.Setenv("GATEWAY_RETRY_MAX", "-1")
 	t.Setenv("GATEWAY_MAX_INFLIGHT", "-1")
 
 	cfg := LoadConfig()
 
 	if cfg.RLAnonIPRPM <= 0 {
 		t.Fatalf("RLAnonIPRPM is %d; a negative value silently disabled the anonymous limit", cfg.RLAnonIPRPM)
-	}
-	if cfg.RetryMax <= 0 {
-		t.Fatalf("RetryMax is %d; a negative value silently disabled retries", cfg.RetryMax)
 	}
 	if cfg.MaxInflight <= 0 {
 		t.Fatalf("MaxInflight is %d; a negative value silently removed the in-flight ceiling", cfg.MaxInflight)
@@ -419,14 +384,10 @@ func TestIntEnv_NegativeLimitFallsBackToTheDefault(t *testing.T) {
 // Zero still means what it documents: off.
 func TestIntEnv_ZeroStillDisables(t *testing.T) {
 	t.Setenv("GATEWAY_RL_ANON_IP_RPM", "0")
-	t.Setenv("GATEWAY_RETRY_MAX", "0")
 
 	cfg := LoadConfig()
 
 	if cfg.RLAnonIPRPM != 0 {
 		t.Fatalf("RLAnonIPRPM is %d; an explicit 0 must disable the rule", cfg.RLAnonIPRPM)
-	}
-	if cfg.RetryMax != 0 {
-		t.Fatalf("RetryMax is %d; an explicit 0 must disable retries", cfg.RetryMax)
 	}
 }

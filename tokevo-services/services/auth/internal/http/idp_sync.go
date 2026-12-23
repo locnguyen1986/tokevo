@@ -27,7 +27,7 @@ type IdPSyncConfig struct {
 	Enabled bool
 	// Interval (IDP_SYNC_INTERVAL, default 5m, minimum 30s) between runs.
 	Interval time.Duration
-	// BatchSize (IDP_SYNC_BATCH_SIZE, default 100) is the candidate page size.
+	// BatchSize (100) is the candidate page size.
 	BatchSize int
 	// RequestsPerSecond (IDP_SYNC_REQUESTS_PER_SECOND, default 20; 0 =
 	// unthrottled) caps Keycloak admin reads.
@@ -58,7 +58,7 @@ func loadIdPSyncConfig() IdPSyncConfig {
 	return IdPSyncConfig{
 		Enabled:              serviceruntime.BoolEnv("IDP_SYNC_ENABLED"),
 		Interval:             durationEnv("IDP_SYNC_INTERVAL", defaultIdPSyncInterval),
-		BatchSize:            serviceruntime.IntEnv("IDP_SYNC_BATCH_SIZE", 100),
+		BatchSize:            100,
 		RequestsPerSecond:    serviceruntime.IntEnv("IDP_SYNC_REQUESTS_PER_SECOND", 20),
 		MaxSuspensionsPerRun: serviceruntime.IntEnv("IDP_SYNC_MAX_SUSPENSIONS_PER_RUN", 25),
 		MaxSuspensionPercent: serviceruntime.IntEnv("IDP_SYNC_MAX_SUSPENSION_PERCENT", 10),

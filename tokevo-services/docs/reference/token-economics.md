@@ -18,7 +18,7 @@ Provider selection records a USD quote for each provider of the **same** model; 
 another model.
 
 - The input estimate is the request JSON length divided by four. Expected output is
-  `TOKEVO_ROUTING_EXPECTED_OUTPUT_TOKENS` (default 1,000; 1–1,000,000). Both are stored with the quotes.
+  1,000 tokens. Both are stored with the quotes.
 - A quote with missing dimensions, a non-USD rate, duplicate rates or a negative price cannot win. With no
   complete quote, the configured candidate order is kept.
 - Quotes are observations only, and the decision records both the recommended and the actual provider.

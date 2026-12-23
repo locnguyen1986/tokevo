@@ -65,7 +65,7 @@ func StartTracing(ctx context.Context, serviceName string) func(context.Context)
 			"",
 			attribute.String("service.name", serviceName),
 			attribute.String("service.version", Env("VERSION_TAG", "dev")),
-			attribute.String("deployment.environment", Env("OTEL_ENVIRONMENT", Env("ENVIRONMENT", "development"))),
+			attribute.String("deployment.environment", Env("ENVIRONMENT", "development")),
 			attribute.String("git_sha", Env("GIT_SHA", Env("VERSION_TAG", "dev"))),
 		),
 	)

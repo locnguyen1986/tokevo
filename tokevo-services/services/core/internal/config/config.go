@@ -84,7 +84,7 @@ type Config struct {
 	// model that becomes servable stops being refused as soon as the resolution
 	// cache sees it. 0 turns the replay off; the answer is then the handler's
 	// on every request, as before.
-	UnknownModelRejectTTL time.Duration `env:"UNKNOWN_MODEL_REJECT_TTL" envDefault:"30s"`
+	UnknownModelRejectTTL time.Duration
 
 	// Database - Read/Write Split (required, no defaults)
 	DBPostgresqlWriteDSN string `env:"DB_POSTGRESQL_WRITE_DSN,notEmpty"`
@@ -125,11 +125,11 @@ type Config struct {
 	// together (the legacy shape) point those organizations at an external
 	// OpenAI-compatible endpoint instead. An organization with no model
 	// anywhere answers 503 summaries_unavailable and is not summarised.
-	InsightsSummaryBaseURL          string        `env:"TOKEVO_INSIGHTS_SUMMARY_BASE_URL"`
-	InsightsSummaryAPIKey           string        `env:"TOKEVO_INSIGHTS_SUMMARY_API_KEY"`
-	InsightsSummaryModel            string        `env:"TOKEVO_INSIGHTS_SUMMARY_MODEL"`
-	InsightsSummaryTimeout          time.Duration `env:"TOKEVO_INSIGHTS_SUMMARY_TIMEOUT" envDefault:"90s"`
-	InsightsSummaryInterval         time.Duration `env:"TOKEVO_INSIGHTS_SUMMARY_INTERVAL" envDefault:"2m"`
+	InsightsSummaryBaseURL          string `env:"TOKEVO_INSIGHTS_SUMMARY_BASE_URL"`
+	InsightsSummaryAPIKey           string `env:"TOKEVO_INSIGHTS_SUMMARY_API_KEY"`
+	InsightsSummaryModel            string `env:"TOKEVO_INSIGHTS_SUMMARY_MODEL"`
+	InsightsSummaryTimeout          time.Duration
+	InsightsSummaryInterval         time.Duration
 	InsightsSummaryCaptureRetention time.Duration `env:"TOKEVO_INSIGHTS_SUMMARY_CAPTURE_RETENTION" envDefault:"72h"`
 
 	// Notification email (budget threshold alerts today). With no host the
@@ -145,17 +145,17 @@ type Config struct {
 	// NotificationAppURL is the customer app's public URL, for links in alerts.
 	NotificationAppURL string `env:"TOKEVO_NOTIFICATION_APP_URL"`
 	// NotificationDispatchInterval is how often the outbox is drained.
-	NotificationDispatchInterval time.Duration `env:"TOKEVO_NOTIFICATION_DISPATCH_INTERVAL" envDefault:"30s"`
+	NotificationDispatchInterval time.Duration
 	// Insights ↔ usage reconciler: joins metered requests to
 	// client sessions by request id, session id, launch id or time window,
 	// and builds request-derived sessions where no telemetry arrived. Always
 	// on; with no Insights organization a tick is one cheap query. The lookback
 	// bounds re-evaluation of weak links; the gap is the silence that ends a
 	// request-derived session.
-	InsightsLinkInterval  time.Duration `env:"TOKEVO_INSIGHTS_LINK_INTERVAL" envDefault:"2m"`
-	InsightsLinkLookback  time.Duration `env:"TOKEVO_INSIGHTS_LINK_LOOKBACK" envDefault:"48h"`
-	InsightsAPISessionGap time.Duration `env:"TOKEVO_INSIGHTS_API_SESSION_GAP" envDefault:"30m"`
-	AuthServiceToken      string        `env:"TOKEVO_AUTH_SERVICE_TOKEN" envDefault:"svc_tokevo_auth_service_token_dev"`
+	InsightsLinkInterval  time.Duration
+	InsightsLinkLookback  time.Duration
+	InsightsAPISessionGap time.Duration
+	AuthServiceToken      string `env:"TOKEVO_AUTH_SERVICE_TOKEN" envDefault:"svc_tokevo_auth_service_token_dev"`
 
 	// Billing (billing plan C0). Every field defaults to the inert
 	// configuration: BillingMode DISABLED means the admission coordinator writes
@@ -168,7 +168,7 @@ type Config struct {
 	// enforced org or a 503 on every request.
 	BillingURL               string `env:"TOKEVO_BILLING_URL"`
 	BillingServiceToken      string `env:"TOKEVO_BILLING_SERVICE_TOKEN"`
-	BillingServiceTokenScope string `env:"TOKEVO_BILLING_SERVICE_TOKEN_SCOPE" envDefault:"billing:internal"`
+	BillingServiceTokenScope string
 	// BillingOpsToken is core's credential for billing's OPERATOR surface,
 	// /internal/v1/ops/*, relayed under /v1/admin/billing/ops for the admin
 	// console. It is a separate secret from BillingServiceToken on purpose:
@@ -207,8 +207,8 @@ type Config struct {
 	// BillingActivationEpoch is frozen onto every attempt (ADR-0002 AT-2) so an
 	// attempt admitted under a superseded epoch stays identifiable forever.
 
-	BillingHTTPTimeout        time.Duration `env:"TOKEVO_BILLING_HTTP_TIMEOUT" envDefault:"3s"`
-	BillingActivationLeaseTTL time.Duration `env:"TOKEVO_BILLING_ACTIVATION_LEASE_TTL" envDefault:"30s"`
+	BillingHTTPTimeout        time.Duration
+	BillingActivationLeaseTTL time.Duration
 
 	// BillingJobsEnabled is the default-off switch for the billing background
 	// machinery: the admission reaper, the lifecycle-outbox dispatcher, AND the
@@ -255,18 +255,18 @@ type Config struct {
 	// hold, so this must not be able to express "billing on, reaper off".
 	BillingJobsEnabled bool `env:"TOKEVO_BILLING_JOBS_ENABLED" envDefault:"false"`
 
-	BillingReaperInterval         time.Duration `env:"TOKEVO_BILLING_REAPER_INTERVAL" envDefault:"30s"`
-	BillingOutboxDispatchInterval time.Duration `env:"TOKEVO_BILLING_OUTBOX_DISPATCH_INTERVAL" envDefault:"5s"`
+	BillingReaperInterval         time.Duration
+	BillingOutboxDispatchInterval time.Duration
 
 	// BillingMaxRequestDuration and BillingClockSkewAllowance derive stale_after
 	// (ADR-0002 AT-9), which MUST NOT be shorter than the enforced maximum
 	// request duration plus a skew allowance: a short sweep timer turns slow
 	// generations into UNCERTAIN rows and floods the operator queue.
 	BillingMaxRequestDuration time.Duration `env:"TOKEVO_BILLING_MAX_REQUEST_DURATION" envDefault:"1h"`
-	BillingClockSkewAllowance time.Duration `env:"TOKEVO_BILLING_CLOCK_SKEW" envDefault:"1m"`
+	BillingClockSkewAllowance time.Duration
 
 	// BillingEvidenceWindow bounds the AT-34 single-resolution window.
-	BillingEvidenceWindow time.Duration `env:"TOKEVO_BILLING_EVIDENCE_WINDOW" envDefault:"24h"`
+	BillingEvidenceWindow time.Duration
 	// OrgProvisioningEnabled gates the personal-org provisioning driver — the
 	// core-side loop that creates a personal org for a zero-org user's first
 	// API key and drives auth's provisioning intent to ACTIVE
@@ -279,10 +279,10 @@ type Config struct {
 	OrgProvisioningEnabled bool `env:"ORG_PROVISIONING_ENABLED" envDefault:"false"`
 	// OrgProvisioningInterval is the driver's poll period. The intents gate a
 	// credential a user is waiting on, inside PP-5's 15-minute deadline.
-	OrgProvisioningInterval time.Duration `env:"ORG_PROVISIONING_INTERVAL" envDefault:"15s"`
+	OrgProvisioningInterval time.Duration
 	// OrgProvisioningBatchSize caps how many intents one cycle examines per
 	// state.
-	OrgProvisioningBatchSize int `env:"ORG_PROVISIONING_BATCH_SIZE" envDefault:"25"`
+	OrgProvisioningBatchSize int
 
 	// OrgDomainDNSServer sends organization-domain verification lookups to
 	// one DNS server (host:port) instead of the system resolver — for
@@ -291,12 +291,12 @@ type Config struct {
 	OrgDomainDNSServer string `env:"ORG_DOMAIN_DNS_SERVER" envDefault:""`
 	// OrgDomainRecheckInterval is how often a DNS-verified organization
 	// domain is looked up again. 0 turns the re-check job off.
-	OrgDomainRecheckInterval time.Duration `env:"ORG_DOMAIN_RECHECK_INTERVAL" envDefault:"24h"`
+	OrgDomainRecheckInterval time.Duration
 	// OrgDomainRecheckGrace is how long a verified domain's TXT record may stay
 	// missing before the domain returns to pending and stops auto-join.
-	OrgDomainRecheckGrace time.Duration `env:"ORG_DOMAIN_RECHECK_GRACE" envDefault:"72h"`
+	OrgDomainRecheckGrace time.Duration
 	// OrgDomainRecheckBatchSize caps the domains one re-check pass looks up.
-	OrgDomainRecheckBatchSize int `env:"ORG_DOMAIN_RECHECK_BATCH_SIZE" envDefault:"50"`
+	OrgDomainRecheckBatchSize int
 
 	// ── Billing C2: settlement, delivery and reconciliation ─────────────────
 
@@ -308,46 +308,46 @@ type Config struct {
 	// open-ended, and the default matches the timeout the Responses producer
 	// already applied to its own synchronous recording, so making the other four
 	// synchronous does not make any of them unbounded.
-	BillingSettlePersistTimeout time.Duration `env:"TOKEVO_BILLING_SETTLE_PERSIST_TIMEOUT" envDefault:"30s"`
+	BillingSettlePersistTimeout time.Duration
 
 	// BillingChargeDispatchInterval bounds how long a committed resolution can be
 	// unknown to billing — which is a bound on how long a customer's hold stands
 	// after their request finished. It is the shortest of the three settlement
 	// loops for that reason.
-	BillingChargeDispatchInterval time.Duration `env:"TOKEVO_BILLING_CHARGE_DISPATCH_INTERVAL" envDefault:"5s"`
-	BillingChargeDispatchBatch    int           `env:"TOKEVO_BILLING_CHARGE_DISPATCH_BATCH" envDefault:"50"`
+	BillingChargeDispatchInterval time.Duration
+	BillingChargeDispatchBatch    int
 
 	// BillingChargeClaimLease is how long a dispatch claim is exclusive. It MUST
 	// comfortably exceed BillingHTTPTimeout, or a worker's claim expires while its
 	// resolve call is still in flight and a second worker sends the same envelope
 	// — harmless for correctness (billing is idempotent on charge_event_id) and
 	// pure waste.
-	BillingChargeClaimLease time.Duration `env:"TOKEVO_BILLING_CHARGE_CLAIM_LEASE" envDefault:"2m"`
+	BillingChargeClaimLease time.Duration
 
 	// BillingChargeBackoffBase and BillingChargeBackoffMax are the delivery
 	// retry schedule, doubled from the base to the cap. Deterministic, because it
 	// is stored on the row: a random delay would write a next_attempt_at another
 	// worker cannot reason about.
-	BillingChargeBackoffBase time.Duration `env:"TOKEVO_BILLING_CHARGE_BACKOFF_BASE" envDefault:"5s"`
-	BillingChargeBackoffMax  time.Duration `env:"TOKEVO_BILLING_CHARGE_BACKOFF_MAX" envDefault:"10m"`
+	BillingChargeBackoffBase time.Duration
+	BillingChargeBackoffMax  time.Duration
 
 	// BillingChargeMaxAttempts bounds the retry schedule before an envelope is
 	// dead-lettered. Zero would disable the DLQ, which is NOT the safe default: a
 	// resolution that can never be delivered would then retry forever behind a lag
 	// metric, which is the "alert nobody looks at" failure in slow motion.
-	BillingChargeMaxAttempts int `env:"TOKEVO_BILLING_CHARGE_MAX_ATTEMPTS" envDefault:"12"`
+	BillingChargeMaxAttempts int
 
 	// BillingFinalizerInterval bounds how long an abandoned attempt holds a
 	// customer's credit past the reaper's strand, and how soon after the AT-34
 	// window closes the AT-36 audited release happens.
-	BillingFinalizerInterval time.Duration `env:"TOKEVO_BILLING_FINALIZER_INTERVAL" envDefault:"30s"`
-	BillingFinalizerBatch    int           `env:"TOKEVO_BILLING_FINALIZER_BATCH" envDefault:"50"`
+	BillingFinalizerInterval time.Duration
+	BillingFinalizerBatch    int
 
 	// BillingFinalizerLease is how long a fence claim is exclusive. It MUST exceed
 	// the provider query's own timeout, or the claim expires mid-query, a second
 	// finalizer raises the token, and the first one's settle matches zero rows —
 	// its whole pass wasted.
-	BillingFinalizerLease time.Duration `env:"TOKEVO_BILLING_FINALIZER_LEASE" envDefault:"2m"`
+	BillingFinalizerLease time.Duration
 
 	// BillingReconcileEnabled gates the row-level reconciliation.
 	//
@@ -357,9 +357,9 @@ type Config struct {
 	// cheapest way to find out whether the other two are correct. The other two are
 	// not optional in the same sense — without the dispatcher settlements never
 	// reach billing, and without the finalizer abandoned holds never release.
-	BillingReconcileEnabled  bool          `env:"TOKEVO_BILLING_RECONCILE_ENABLED" envDefault:"false"`
-	BillingReconcileInterval time.Duration `env:"TOKEVO_BILLING_RECONCILE_INTERVAL" envDefault:"1m"`
-	BillingReconcileBatch    int           `env:"TOKEVO_BILLING_RECONCILE_BATCH" envDefault:"500"`
+	BillingReconcileEnabled  bool `env:"TOKEVO_BILLING_RECONCILE_ENABLED" envDefault:"false"`
+	BillingReconcileInterval time.Duration
+	BillingReconcileBatch    int
 
 	// ── Billing C1: ceilings, caps and unit bounds ──────────────────────────
 
@@ -374,11 +374,11 @@ type Config struct {
 	// one, at the price of reserving credit the request cannot consume. It is
 	// always bounded by the model's declared context length, so it can never
 	// inflate past what the provider could physically accept.
-	BillingCeilingInputSafetyBasisPoints int64 `env:"TOKEVO_BILLING_CEILING_INPUT_SAFETY_BPS" envDefault:"2500"`
+	BillingCeilingInputSafetyBasisPoints int64
 
 	// BillingCeilingOpaqueInputEnvelopeTokens budgets provider-added framing.
 	// Zero uses the domain default; negative values are rejected at startup.
-	BillingCeilingOpaqueInputEnvelopeTokens int64 `env:"TOKEVO_CORE_BILLING_CEILING_OPAQUE_INPUT_ENVELOPE_TOKENS" envDefault:"1024"`
+	BillingCeilingOpaqueInputEnvelopeTokens int64
 
 	// BillingMaxInFlightPerSubject caps how many un-settled credit
 	// authorizations one billing subject may hold at once. 0 disables the cap.
@@ -522,17 +522,17 @@ type Config struct {
 	ClaudePoolUtilizationCeiling float64 `env:"TOKEVO_CLAUDE_POOL_UTILIZATION_CEILING" envDefault:"0.9"`
 	// ClaudePoolAffinityTTL keeps one (user, model) pair on one credential so the
 	// account's prompt cache keeps hitting.
-	ClaudePoolAffinityTTL time.Duration `env:"TOKEVO_CLAUDE_POOL_AFFINITY_TTL" envDefault:"60s"`
+	ClaudePoolAffinityTTL time.Duration
 	// ClaudePoolValidationBaseURL is where a newly registered token is proven
 	// live with one count_tokens call.
-	ClaudePoolValidationBaseURL string `env:"TOKEVO_CLAUDE_POOL_VALIDATION_BASE_URL" envDefault:"https://api.anthropic.com/v1"`
+	ClaudePoolValidationBaseURL string
 	// ClaudePoolAllowedHosts are the only hosts a pooled secret may be sent to
 	// (HTTPS only). A provider of kind anthropic pointed anywhere else gets the
 	// provider key, never a pooled token.
 	ClaudePoolAllowedHosts []string `env:"TOKEVO_CLAUDE_POOL_ALLOWED_HOSTS" envDefault:"api.anthropic.com" envSeparator:","`
 	// ClaudePoolMaxRetries caps per-request fall-through after a credential
 	// rejection.
-	ClaudePoolMaxRetries int    `env:"TOKEVO_CLAUDE_POOL_MAX_RETRIES" envDefault:"2"`
+	ClaudePoolMaxRetries int
 	RemoteLLMEnabled     bool   `env:"REMOTE_LLM_ENABLED" envDefault:"false"`
 	RemoteLLMProviderURL string `env:"REMOTE_LLM_PROVIDER_URL"`
 	RemoteAPIKey         string `env:"REMOTE_API_KEY"`
@@ -566,7 +566,7 @@ type Config struct {
 	PriceSource string `env:"PRICE_SOURCE" envDefault:"legacy"`
 
 	// Logging
-	ServiceName string `env:"SERVICE_NAME" envDefault:"llm-api"`
+	ServiceName string
 	Environment string `env:"ENVIRONMENT" envDefault:"development"`
 	LogLevel    string `env:"LOG_LEVEL" envDefault:"info"`
 	LogFormat   string `env:"LOG_FORMAT" envDefault:"console"`
@@ -595,9 +595,9 @@ type Config struct {
 	// ResponseRouteRetentionDays bounds response_routes (which provider minted a
 	// Responses-API id). Providers keep stored responses ~30 days, so older
 	// routes are dead weight.
-	ResponseRouteRetentionDays int           `env:"RESPONSE_ROUTE_RETENTION_DAYS" envDefault:"30"`
-	MediaRemoteFetchTimeout    time.Duration `env:"MEDIA_REMOTE_FETCH_TIMEOUT" envDefault:"15s"`
-	MediaPublicURL             string        `env:"MEDIA_PUBLIC_URL" envDefault:"http://localhost:8080"` // Public URL for media access
+	ResponseRouteRetentionDays int
+	MediaRemoteFetchTimeout    time.Duration
+	MediaPublicURL             string `env:"MEDIA_PUBLIC_URL" envDefault:"http://localhost:8080"` // Public URL for media access
 
 	// StreamTimeout is the ceiling on one upstream exchange, streaming or not:
 	// headers, body and the drain after a client hangs up. It is a backstop for
@@ -643,8 +643,8 @@ type Config struct {
 	RedisDB                 int    `env:"REDIS_DB" envDefault:"0"`
 	RedisSentinelMasterName string `env:"REDIS_SENTINEL_MASTER_NAME"`
 	RedisSentinelPassword   string `env:"REDIS_SENTINEL_PASSWORD"`
-	RedisPoolSize           int    `env:"REDIS_POOL_SIZE" envDefault:"10"`
-	RedisMinIdleConns       int    `env:"REDIS_MIN_IDLE_CONNS" envDefault:"2"`
+	RedisPoolSize           int
+	RedisMinIdleConns       int
 
 	// The platform bucket of data capture. The names are those of the request
 	// archives it replaced.
@@ -661,23 +661,23 @@ type Config struct {
 	// under its own key prefix. CAPTURE_DB_DSN points the outbox at a separate
 	// Postgres (same migrations) when capture volume should not share the core
 	// instance; empty means a dedicated small pool on the core DSN.
-	CaptureEnabled           bool          `env:"CAPTURE_ENABLED" envDefault:"true"`
-	CaptureS3KeyPrefix       string        `env:"CAPTURE_S3_KEY_PREFIX" envDefault:"captures"`
-	CaptureDBDSN             string        `env:"CAPTURE_DB_DSN"`
-	CaptureDBMaxOpen         int           `env:"CAPTURE_DB_MAX_OPEN" envDefault:"4"`
-	CaptureQueueSize         int           `env:"CAPTURE_QUEUE_SIZE" envDefault:"2048"`
-	CaptureBatchRows         int           `env:"CAPTURE_BATCH_ROWS" envDefault:"50"`
-	CaptureFlushInterval     time.Duration `env:"CAPTURE_FLUSH_INTERVAL" envDefault:"250ms"`
-	CaptureMaxResponseBytes  int           `env:"CAPTURE_MAX_RESPONSE_BYTES" envDefault:"8388608"`
-	CaptureMemoryBudgetBytes int64         `env:"CAPTURE_MEMORY_BUDGET_BYTES" envDefault:"268435456"`
-	CaptureOutboxMaxBytes    int64         `env:"CAPTURE_OUTBOX_MAX_BYTES" envDefault:"21474836480"`
-	CaptureUploadWorkers     int           `env:"CAPTURE_UPLOAD_WORKERS" envDefault:"4"`
-	CaptureUploadInterval    time.Duration `env:"CAPTURE_UPLOAD_INTERVAL" envDefault:"2s"`
-	CaptureMaxAttempts       int           `env:"CAPTURE_MAX_ATTEMPTS" envDefault:"50"`
-	CapturePolicyTTL         time.Duration `env:"CAPTURE_POLICY_TTL" envDefault:"30s"`
-	CaptureRetentionInterval time.Duration `env:"CAPTURE_RETENTION_INTERVAL" envDefault:"10m"`
-	CapturePlatformQuota     int64         `env:"CAPTURE_PLATFORM_QUOTA_BYTES" envDefault:"53687091200"`
-	CapturePresignTTL        time.Duration `env:"CAPTURE_PRESIGN_TTL" envDefault:"15m"`
+	CaptureEnabled           bool   `env:"CAPTURE_ENABLED" envDefault:"true"`
+	CaptureS3KeyPrefix       string `env:"CAPTURE_S3_KEY_PREFIX" envDefault:"captures"`
+	CaptureDBDSN             string `env:"CAPTURE_DB_DSN"`
+	CaptureDBMaxOpen         int
+	CaptureQueueSize         int
+	CaptureBatchRows         int
+	CaptureFlushInterval     time.Duration
+	CaptureMaxResponseBytes  int `env:"CAPTURE_MAX_RESPONSE_BYTES" envDefault:"8388608"`
+	CaptureMemoryBudgetBytes int64
+	CaptureOutboxMaxBytes    int64 `env:"CAPTURE_OUTBOX_MAX_BYTES" envDefault:"21474836480"`
+	CaptureUploadWorkers     int
+	CaptureUploadInterval    time.Duration
+	CaptureMaxAttempts       int
+	CapturePolicyTTL         time.Duration
+	CaptureRetentionInterval time.Duration
+	CapturePlatformQuota     int64 `env:"CAPTURE_PLATFORM_QUOTA_BYTES" envDefault:"53687091200"`
+	CapturePresignTTL        time.Duration
 	// CAPTURE_LOCAL_STORAGE_PATH is a directory for capture bodies and blocks
 	// on a single-host (Lite) deployment with no object storage. It is the
 	// platform store only when no ARCHIVE_S3_* platform bucket is configured
@@ -701,9 +701,9 @@ type Config struct {
 	// Usage batch writer (analytics A4): usage events queue in a bounded
 	// buffer and flush as one multi-row insert per batch-size/interval,
 	// replacing per-request inserts + per-row rollup triggers.
-	UsageWriterBuffer  int `env:"USAGE_WRITER_BUFFER" envDefault:"2048"`
-	UsageWriterBatch   int `env:"USAGE_WRITER_BATCH" envDefault:"200"`
-	UsageWriterFlushMS int `env:"USAGE_WRITER_FLUSH_MS" envDefault:"500"`
+	UsageWriterBuffer  int
+	UsageWriterBatch   int
+	UsageWriterFlushMS int
 	// USAGE_JOURNAL_MODE selects where durable usage intake lives: "db" (the
 	// shared usage_journal_entries table every replica drains, migration
 	// the schema; the file journal under USAGE_JOURNAL_DIR is only its outage
@@ -836,23 +836,3 @@ func (c *Config) BillingMaxExposurePerSubjectDecimal() decimal.Decimal {
 // DefaultModelProviderSecret is MODEL_PROVIDER_SECRET's envDefault, named so
 // boot can warn when a deployment still runs on it. A test pins the two.
 const DefaultModelProviderSecret = "dev-only-model-provider-secret" //nolint:gosec // G101: public dev placeholder that boot warns about, not a credential
-
-// billingBatchCeiling bounds the three settlement batch sizes.
-//
-// They were clamped only from BELOW, so a misconfigured deployment could set one
-// arbitrarily high and get a single query bounded by nothing but a fixed context
-// timeout — which is how a routine job turns into a statement that holds locks
-// long enough to matter. The ceiling is generous: 50 is the default, 1000 is far
-// past any batch a healthy backlog produces, and a value above it is a typo
-// rather than a tuning decision.
-const billingBatchCeiling = 1000
-
-func clampBillingBatch(v int, def int) int {
-	if v <= 0 {
-		return def
-	}
-	if v > billingBatchCeiling {
-		return billingBatchCeiling
-	}
-	return v
-}

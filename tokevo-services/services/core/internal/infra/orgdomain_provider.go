@@ -34,7 +34,7 @@ func ProvideSSOClient(cfg *config.Config) *auth.SSOClient {
 }
 
 // ProvideOrgDomainRecheckJob builds the periodic re-verification loop.
-// ORG_DOMAIN_RECHECK_INTERVAL=0 turns it off.
+// A zero interval turns it off.
 func ProvideOrgDomainRecheckJob(svc *orgdomain.Service, cfg *config.Config, log zerolog.Logger) *jobs.OrgDomainRecheckJob {
 	interval, batch := time.Duration(0), 0
 	if cfg != nil {

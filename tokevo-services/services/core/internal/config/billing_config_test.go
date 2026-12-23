@@ -150,7 +150,6 @@ func TestBillingC1KnobsAreValidatedRatherThanTrusted(t *testing.T) {
 
 	cfg, err := loadWithBilling(t, map[string]string{
 		"TOKEVO_BILLING_MAX_EXPOSURE_PER_SUBJECT":  "250.5",
-		"TOKEVO_BILLING_CEILING_INPUT_SAFETY_BPS":  "-7",
 		"TOKEVO_BILLING_MAX_IN_FLIGHT_PER_SUBJECT": "-3",
 		"TOKEVO_BILLING_MAX_IMAGES_PER_REQUEST":    "0",
 	})
@@ -159,13 +158,6 @@ func TestBillingC1KnobsAreValidatedRatherThanTrusted(t *testing.T) {
 	}
 	if got := cfg.BillingMaxExposurePerSubjectDecimal().String(); got != "250.5" {
 		t.Errorf("exposure cap = %s, want 250.5", got)
-	}
-	// A negative margin is the explicit "no margin" sentinel, normalised to -1 so
-	// every negative spelling means the same thing. It is NOT clamped to zero,
-	// because zero already means "use the default".
-	if cfg.BillingCeilingInputSafetyBasisPoints != -1 {
-		t.Errorf("safety bps = %d, want the -1 sentinel",
-			cfg.BillingCeilingInputSafetyBasisPoints)
 	}
 	// A negative in-flight cap becomes 0, which the coordinator reads as "no cap".
 	if cfg.BillingMaxInFlightPerSubject != 0 {
@@ -253,72 +245,41 @@ func TestShadowRequiresAPeer(t *testing.T) {
 // would then release a hold the finalizer never had a chance to resolve, booking
 // the whole authorization as an evidence-free platform loss.
 func TestEvidenceWindowMustOutlastTheStaleDeadline(t *testing.T) {
-	_, err := loadWithBilling(t, map[string]string{
-		"TOKEVO_BILLING_MAX_REQUEST_DURATION": "10m",
-		"TOKEVO_BILLING_CLOCK_SKEW":           "1m",
-		// Shorter than 10m + 1m.
-		"TOKEVO_BILLING_EVIDENCE_WINDOW": "5m",
-	})
-	if err == nil {
-		t.Fatal("an evidence window shorter than the stale deadline must be refused")
+	for _, tooLong := range []string{"23h59m", "24h", "48h"} {
+		_, err := loadWithBilling(t, map[string]string{"TOKEVO_BILLING_MAX_REQUEST_DURATION": tooLong})
+		if err == nil {
+			t.Fatalf("a request of %s leaves no time to resolve inside the evidence window", tooLong)
+		}
+		if !strings.Contains(err.Error(), "AT-34") || !strings.Contains(err.Error(), "AT-36") {
+			t.Errorf("the refusal must explain the consequence; got %v", err)
+		}
 	}
-	if !strings.Contains(err.Error(), "AT-34") || !strings.Contains(err.Error(), "AT-36") {
-		t.Errorf("the refusal must explain the consequence; got %v", err)
-	}
-
-	// Equal is also refused: an attempt that becomes stale exactly as its window
-	// closes has no time in which to be resolved.
-	if _, err := loadWithBilling(t, map[string]string{
-		"TOKEVO_BILLING_MAX_REQUEST_DURATION": "10m",
-		"TOKEVO_BILLING_CLOCK_SKEW":           "1m",
-		"TOKEVO_BILLING_EVIDENCE_WINDOW":      "11m",
-	}); err == nil {
-		t.Error("an evidence window equal to the stale deadline leaves no time to resolve")
-	}
-
-	cfg, err := loadWithBilling(t, map[string]string{
-		"TOKEVO_BILLING_MAX_REQUEST_DURATION": "10m",
-		"TOKEVO_BILLING_CLOCK_SKEW":           "1m",
-		"TOKEVO_BILLING_EVIDENCE_WINDOW":      "12m",
-	})
-	if err != nil {
-		t.Fatalf("a window that outlasts the deadline must be accepted: %v", err)
-	}
-	if cfg.BillingEvidenceWindow != 12*time.Minute {
-		t.Errorf("BillingEvidenceWindow = %s, want 12m", cfg.BillingEvidenceWindow)
+	if _, err := loadWithBilling(t, map[string]string{"TOKEVO_BILLING_MAX_REQUEST_DURATION": "23h"}); err != nil {
+		t.Fatalf("a duration the window outlasts must be accepted: %v", err)
 	}
 }
 
-// TestBillingDurationsClampToPositiveDefaults. A zero or negative duration is
-// not a lenient setting: a zero reaper interval would spin, and a negative skew
-// allowance would make stale_after EARLIER than the request could finish.
-func TestBillingDurationsClampToPositiveDefaults(t *testing.T) {
-	cfg, err := loadWithBilling(t, map[string]string{
-		"TOKEVO_BILLING_HTTP_TIMEOUT":             "0s",
-		"TOKEVO_BILLING_ACTIVATION_LEASE_TTL":     "0s",
-		"TOKEVO_BILLING_REAPER_INTERVAL":          "0s",
-		"TOKEVO_BILLING_OUTBOX_DISPATCH_INTERVAL": "0s",
-		"TOKEVO_BILLING_MAX_REQUEST_DURATION":     "0s",
-		"TOKEVO_BILLING_CLOCK_SKEW":               "-30s",
-	})
+// TestFixedBillingValuesFitEachOther pins the relations between the values in
+// fixed.go. A dispatch or finalizer claim that expires while its own call is in
+// flight lets a second worker repeat or discard the work.
+func TestFixedBillingValuesFitEachOther(t *testing.T) {
+	cfg := fixed()
+	if cfg.BillingChargeClaimLease <= cfg.BillingHTTPTimeout {
+		t.Errorf("charge claim %s must exceed the call timeout %s", cfg.BillingChargeClaimLease, cfg.BillingHTTPTimeout)
+	}
+	if cfg.BillingFinalizerLease <= cfg.BillingHTTPTimeout {
+		t.Errorf("finalizer claim %s must exceed the call timeout %s", cfg.BillingFinalizerLease, cfg.BillingHTTPTimeout)
+	}
+}
+
+// TestZeroRequestDurationTakesTheDefault. Zero would make stale_after earlier
+// than the request could finish.
+func TestZeroRequestDurationTakesTheDefault(t *testing.T) {
+	cfg, err := loadWithBilling(t, map[string]string{"TOKEVO_BILLING_MAX_REQUEST_DURATION": "0s"})
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	for name, got := range map[string]time.Duration{
-		"BillingHTTPTimeout":            cfg.BillingHTTPTimeout,
-		"BillingActivationLeaseTTL":     cfg.BillingActivationLeaseTTL,
-		"BillingReaperInterval":         cfg.BillingReaperInterval,
-		"BillingOutboxDispatchInterval": cfg.BillingOutboxDispatchInterval,
-		"BillingMaxRequestDuration":     cfg.BillingMaxRequestDuration,
-		"BillingClockSkewAllowance":     cfg.BillingClockSkewAllowance,
-		"BillingEvidenceWindow":         cfg.BillingEvidenceWindow,
-	} {
-		if got <= 0 {
-			t.Errorf("%s = %s, must be clamped to a positive default", name, got)
-		}
-	}
-	if cfg.BillingClockSkewAllowance != 30*time.Second {
-		t.Errorf("a negative skew allowance is taken as its magnitude; got %s",
-			cfg.BillingClockSkewAllowance)
+	if cfg.BillingMaxRequestDuration != time.Hour {
+		t.Errorf("BillingMaxRequestDuration = %s, want 1h", cfg.BillingMaxRequestDuration)
 	}
 }

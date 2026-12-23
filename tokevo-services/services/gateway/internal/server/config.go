@@ -242,7 +242,7 @@ func LoadConfig() Config {
 		AllowedOrigins: allowedOrigins,
 		CORSStrict:     strictBoolEnv("GATEWAY_CORS_STRICT", false, &issues),
 
-		ReadHeaderTimeout: durationEnv("GATEWAY_READ_HEADER_TIMEOUT", defaultReadHeaderTimeout),
+		ReadHeaderTimeout: defaultReadHeaderTimeout,
 		ShutdownGrace:     durationEnv("GATEWAY_SHUTDOWN_GRACE", 300*time.Second),
 
 		ResponseHeaderTimeout: responseHeaderTimeout(),
@@ -253,14 +253,14 @@ func LoadConfig() Config {
 		// operator who set it to 90s would have kept getting 5m with no way to
 		// tell the setting had stopped working.
 		TimeoutInference: durationEnv("GATEWAY_TIMEOUT_INFERENCE", responseHeaderTimeout()),
-		TimeoutControl:   durationEnv("GATEWAY_TIMEOUT_CONTROL", 30*time.Second),
+		TimeoutControl:   30 * time.Second,
 
-		AuthTimeout: durationEnv("GATEWAY_AUTH_TIMEOUT", defaultAuthTimeout),
+		AuthTimeout: defaultAuthTimeout,
 
-		MaxBodyDefault:   bytesEnv("GATEWAY_MAX_BODY_DEFAULT", 10<<20),
+		MaxBodyDefault:   10 << 20,
 		MaxBodyInference: bytesEnv("GATEWAY_MAX_BODY_INFERENCE", 32<<20),
 		MaxBodyUpload:    bytesEnv("GATEWAY_MAX_BODY_UPLOAD", 256<<20),
-		MaxBodyIngest:    bytesEnv("GATEWAY_MAX_BODY_INGEST", 4<<20),
+		MaxBodyIngest:    4 << 20,
 
 		ReadyzPeers: readyzPeers(),
 
@@ -282,12 +282,11 @@ func LoadConfig() Config {
 		MaxInflight:          intEnv("GATEWAY_MAX_INFLIGHT", 2000),
 		MaxInflightInference: intEnv("GATEWAY_MAX_INFLIGHT_INFERENCE", 500),
 
-		RuntimeConfigEnabled:      boolEnvDefault("GATEWAY_RUNTIME_CONFIG_ENABLED", true),
-		RuntimeConfigPollInterval: durationEnv("GATEWAY_RUNTIME_CONFIG_POLL_INTERVAL", 30*time.Second),
+		RuntimeConfigEnabled:      true,
+		RuntimeConfigPollInterval: 30 * time.Second,
 
-		RetryMax:          intEnv("GATEWAY_RETRY_MAX", 2),
-		DisableBreaker:    !boolEnvDefault("GATEWAY_BREAKER_ENABLED", true),
-		BreakerErrorRatio: floatEnv("GATEWAY_BREAKER_ERROR_RATIO", 0.5),
+		RetryMax:          2,
+		BreakerErrorRatio: 0.5,
 
 		TrustedProxies:         splitAndTrimCSV(serviceruntime.Env("GATEWAY_TRUSTED_PROXIES", "")),
 		DisableSecurityHeaders: !boolEnvDefault("GATEWAY_SECURITY_HEADERS", true),
@@ -388,23 +387,6 @@ func parseBytes(raw string) (int64, error) {
 	return v, nil
 }
 
-func floatEnv(name string, fallback float64) float64 {
-	raw := strings.TrimSpace(serviceruntime.Env(name, ""))
-	if raw == "" {
-		return fallback
-	}
-	v, err := strconv.ParseFloat(raw, 64)
-	// ParseFloat accepts "NaN" and "Inf". NaN is the dangerous one: every
-	// comparison against it is false, so it passes a `<= 0` guard, passes a
-	// `> 1` clamp, and then makes the breaker's `ratio >= threshold` test
-	// never fire — a breaker silently disabled by a value that looked valid.
-	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
-		log.Warn().Str("var", name).Str("value", raw).Float64("using", fallback).Msg("invalid ratio; using default")
-		return fallback
-	}
-	return v
-}
-
 // strictBool parses a boolean that gates security posture. An unrecognized
 // value is recorded as a configuration ERROR rather than silently answering
 // "false", because for these settings false is the permissive answer and a
@@ -490,8 +472,8 @@ func boolEnvDefault(name string, fallback bool) bool {
 	default:
 		// An unrecognized value is a typo, and reading it as "false" is the
 		// worst available answer: every caller here negates the result into a
-		// Disable* flag, so `GATEWAY_BREAKER_ENABLED=tru` silently turned the
-		// circuit breaker off while the service started normally. Falling back
+		// Disable* flag, so `GATEWAY_SECURITY_HEADERS=tru` silently turned the
+		// headers off while the service started normally. Falling back
 		// to the DEFAULT keeps the protective value — the same reasoning that
 		// made these flags negative in the first place.
 		log.Warn().Str("var", name).Str("value", raw).Bool("using", fallback).
@@ -625,7 +607,7 @@ func (c Config) normalize() Config {
 			log.Warn().
 				Dur("configured", c.RuntimeConfigPollInterval).
 				Dur("using", minRuntimeConfigPollInterval).
-				Msg("GATEWAY_RUNTIME_CONFIG_POLL_INTERVAL below the floor; using the floor")
+				Msg("runtime config poll interval below the floor; using the floor")
 		}
 		c.RuntimeConfigPollInterval = minRuntimeConfigPollInterval
 	}
@@ -640,7 +622,7 @@ func (c Config) normalize() Config {
 	if c.BreakerErrorRatio > 1 {
 		log.Warn().
 			Float64("configured", c.BreakerErrorRatio).
-			Msg("GATEWAY_BREAKER_ERROR_RATIO above 1 can never trip; clamping to 1")
+			Msg("breaker error ratio above 1 can never trip; clamping to 1")
 		c.BreakerErrorRatio = 1
 	}
 	if c.BreakerMinRequests <= 0 {

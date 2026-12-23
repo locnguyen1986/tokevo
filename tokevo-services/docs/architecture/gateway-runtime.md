@@ -39,7 +39,6 @@ traffic plane.
 | Rejection | A delivered value that will not parse is dropped on its own and logged; the rest of the snapshot still applies and the rejected key keeps its deployed value. An unrecognized rate-limit mode does **not** fall through to `off`. |
 | Failure | Any unreachable core, non-200, oversized or malformed response leaves the running settings untouched. No response can clear the gateway's limits. |
 | Ceilings | A delivered in-flight ceiling of zero is floored to the deployed default exactly as at boot, because `acquire` reads zero as unbounded. The console refuses zero for those two rows for the same reason. |
-| Disabling | `GATEWAY_RUNTIME_CONFIG_ENABLED=false` runs the deployed settings and never polls. That key and the poll interval are deliberately not console-editable — they govern the delivery path itself. |
 
 ## Observability
 

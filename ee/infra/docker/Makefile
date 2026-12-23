@@ -195,7 +195,7 @@ billing-dev-provision:
 # yet (E1 adds one); the runbook's staged enrolment is SQL today too.
 #   make billing-dev-enroll ORG=org_8c21bec057b64e65 STATE=ENFORCED
 # STATE ∈ DISABLED | SHADOW | ENFORCED. Bumps the epoch so cached activation
-# entries in core are invalidated within TOKEVO_BILLING_ACTIVATION_LEASE_TTL.
+# entries in core are invalidated within 30 seconds.
 # ORG and STATE are read as SHELL variables ($$ORG), never pasted into the
 # recipe as Make text ($(ORG)). Make exports command-line variables to the
 # recipe's environment, so the values arrive as data: a crafted ORG containing

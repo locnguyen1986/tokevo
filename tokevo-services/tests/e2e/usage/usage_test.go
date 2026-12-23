@@ -14,7 +14,7 @@
 //     always fails (tests/cmd/usagestub serves "usagestub-error") — enables
 //     the failure-row test.
 //
-// Capture is asynchronous (bounded batch writer, USAGE_WRITER_FLUSH_MS
+// Capture is asynchronous (bounded batch writer, every 500 ms
 // default 500), so every assertion polls.
 package usage_test
 

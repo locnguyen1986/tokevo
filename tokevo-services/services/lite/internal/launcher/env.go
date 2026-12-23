@@ -2,6 +2,7 @@ package launcher
 
 import (
 	"fmt"
+	"maps"
 	"net/url"
 	"path/filepath"
 	"sort"
@@ -171,6 +172,7 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 			"TOKEVO_CORE_REMOTE_LLM_ENABLED":         "false",
 			"TOKEVO_CORE_MODEL_SYNC_ENABLED":         "false",
 		}
+		maps.Copy(env, cfg.smtpSettings("TOKEVO_CORE_NOTIFICATION_SMTP_"))
 		if cfg.Billing {
 			// AUTHORITY is a ceiling: an organization is charged only once an
 			// administrator enforces billing for it.
@@ -204,7 +206,7 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 		// administrator a durable platform Owner role by user id, and an
 		// email allowlist would keep granting platform standing to that
 		// address after the owner is retired.
-		return map[string]string{
+		env := map[string]string{
 			"TOKEVO_AUTH_HTTP_HOST":                "127.0.0.1",
 			"TOKEVO_AUTH_HTTP_PORT":                fmt.Sprint(AuthPort),
 			"TOKEVO_AUTH_METRICS_PORT":             fmt.Sprint(AuthMetricsPort),
@@ -224,6 +226,11 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 			"TOKEVO_AUTH_MCP_PUBLIC_URL":           cfg.PublicURL,
 			"TOKEVO_AUTH_MCP_APP_URL":              cfg.PublicURL,
 		}
+		if cfg.SMTP != nil {
+			maps.Copy(env, cfg.smtpSettings("TOKEVO_AUTH_INVITATION_SMTP_"))
+			env["TOKEVO_AUTH_INVITATION_APP_URL"] = cfg.PublicURL
+		}
+		return env
 	}
 	return nil
 }
@@ -270,6 +277,10 @@ func Environ(svc Service, cfg Config, sec Secrets, parent []string) ([]string, [
 			if v != vals[k] {
 				ignored = append(ignored, k)
 			}
+			continue
+		}
+		// Compose passes a setting nobody made as an empty value.
+		if _, ours := vals[k]; v == "" && !ours {
 			continue
 		}
 		vals[k] = v

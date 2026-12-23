@@ -290,7 +290,7 @@ Both come from one aggregate query without a `LIMIT` (`DepositGauges`). When it 
 
 ```promql
 # The age is what pages: ten young deposits are healthy, one three-day-old deposit is not.
-tokevo_billing_deposits_oldest_nonterminal_age_seconds > 21600     # TOKEVO_BILLING_STUCK_ALERT_HOURS
+tokevo_billing_deposits_oldest_nonterminal_age_seconds > 21600     # the 6-hour stuck alert
   and tokevo_billing_deposits_nonterminal > 0
   for: 15m
 ```
@@ -342,7 +342,7 @@ The live settlement tail commits its typed observation to `billing_settlement_ev
 
 1. Watch `billing_admission_refused`, settlement failures, the uncertain backlog and resolution-outbox delivery. Confirm that the count falls below the admission cap and that billing releases the reservations after delivery.
 2. Allow the normal stale-request and finalizer cycle to replay saved observations. Confirm one resolution and one usage row per execution, with the same customer charge.
-3. Where neither saved nor obtainable provider evidence exists, the evidence window (`TOKEVO_BILLING_EVIDENCE_WINDOW`, default 24 hours from dispatch) must expire before the finalizer issues its audited discretionary release. Check `evidence_window_until` for each pending attempt, then confirm `billing_settlement_discretionary_release` and successful outbox delivery. Those releases charge the customer zero and record platform exposure.
+3. Where neither saved nor obtainable provider evidence exists, the evidence window (24 hours from dispatch) must expire before the finalizer issues its audited discretionary release. Check `evidence_window_until` for each pending attempt, then confirm `billing_settlement_discretionary_release` and successful outbox delivery. Those releases charge the customer zero and record platform exposure.
 4. Do not fabricate usage, delete reservations, change attempt states directly, shorten existing evidence deadlines, or disable billing to clear the backlog. Raising the count cap only adds temporary headroom and can accumulate more exposure; it is not the repair.
 
 `token_usage.estimated_cost_usd` and its partitions must be `numeric(24,12)`: at a smaller scale the usage row rounds the charge and AT-30 correctly rejects the settlement transaction. Reconciliation compares exact decimal values and stored microseconds, so a difference it reports is real.

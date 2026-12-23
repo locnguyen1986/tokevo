@@ -86,7 +86,7 @@ curl http://localhost:8080/v1/chat/completions \
   -d '{"model":"YOUR_MODEL_ID","messages":[{"role":"user","content":"Hello!"}]}'
 ```
 
-If something fails, run `make doctor`. Once you have signed in, remove `TOKEVO_LITE_ADMIN_PASSWORD` from `.env` and run `make up` again.
+If something fails, run `make doctor`. Public addresses, email, Google sign-in and payments are set in `.env`, which explains each ([settings](docs/deployment.md#settings)). Once you have signed in, remove `TOKEVO_LITE_ADMIN_PASSWORD` from `.env` and run `make up` again.
 Read the [deployment guide](docs/deployment.md#tokevo-lite) before exposing Tokevo beyond your machine.
 
 ### For AI agents

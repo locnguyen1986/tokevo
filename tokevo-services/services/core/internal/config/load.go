@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -15,7 +14,7 @@ import (
 )
 
 func Load() (*Config, error) {
-	cfg := &Config{}
+	cfg := fixed()
 	if err := env.Parse(cfg); err != nil {
 		return nil, fmt.Errorf("parse env: %w", err)
 	}
@@ -52,13 +51,6 @@ func Load() (*Config, error) {
 		if cfg.ClaudePoolUtilizationCeiling < 0 || cfg.ClaudePoolUtilizationCeiling > 1 {
 			return nil, errors.New("TOKEVO_CLAUDE_POOL_UTILIZATION_CEILING must be between 0 and 1")
 		}
-	}
-
-	if llmLogLevel := strings.TrimSpace(os.Getenv("LLM_API_LOG_LEVEL")); llmLogLevel != "" {
-		cfg.LogLevel = llmLogLevel
-	}
-	if llmLogFormat := strings.TrimSpace(os.Getenv("LLM_API_LOG_FORMAT")); llmLogFormat != "" {
-		cfg.LogFormat = llmLogFormat
 	}
 
 	cfg.providerEntry = cfg.remoteProviderEntry()
@@ -132,13 +124,6 @@ func Load() (*Config, error) {
 	if cfg.RedisMode == "sentinel" && strings.TrimSpace(cfg.RedisURL) != "" && strings.TrimSpace(cfg.RedisSentinelMasterName) == "" {
 		return nil, errors.New("REDIS_SENTINEL_MASTER_NAME is required when REDIS_MODE=sentinel")
 	}
-	if cfg.RedisPoolSize < 0 {
-		return nil, errors.New("REDIS_POOL_SIZE must be >= 0")
-	}
-	if cfg.RedisMinIdleConns < 0 {
-		return nil, errors.New("REDIS_MIN_IDLE_CONNS must be >= 0")
-	}
-
 	// ── Billing (PR C0) ────────────────────────────────────────────────────
 	//
 	// The default is DISABLED everywhere, and that is the whole safety story of
@@ -147,7 +132,6 @@ func Load() (*Config, error) {
 	// before billing existed.
 	cfg.BillingURL = strings.TrimRight(strings.TrimSpace(cfg.BillingURL), "/")
 	cfg.BillingServiceToken = strings.TrimSpace(cfg.BillingServiceToken)
-	cfg.BillingServiceTokenScope = strings.TrimSpace(cfg.BillingServiceTokenScope)
 	cfg.BillingMode = strings.ToUpper(strings.TrimSpace(cfg.BillingMode))
 	if cfg.BillingMode == "" {
 		cfg.BillingMode = BillingModeDisabled
@@ -184,85 +168,9 @@ func Load() (*Config, error) {
 		// customers who cannot spend credit they have not used.
 		cfg.BillingJobsEnabled = true
 	}
-	if cfg.BillingHTTPTimeout <= 0 {
-		cfg.BillingHTTPTimeout = 3 * time.Second
-	}
-	if cfg.BillingActivationLeaseTTL <= 0 {
-		cfg.BillingActivationLeaseTTL = 30 * time.Second
-	}
-	if cfg.BillingReaperInterval <= 0 {
-		cfg.BillingReaperInterval = 30 * time.Second
-	}
-	if cfg.BillingOutboxDispatchInterval <= 0 {
-		cfg.BillingOutboxDispatchInterval = 5 * time.Second
-	}
 
-	// ── Billing (PR C2) ────────────────────────────────────────────────────
-	if cfg.BillingSettlePersistTimeout <= 0 {
-		cfg.BillingSettlePersistTimeout = 30 * time.Second
-	}
-	if cfg.BillingChargeDispatchInterval <= 0 {
-		cfg.BillingChargeDispatchInterval = 5 * time.Second
-	}
-	cfg.BillingChargeDispatchBatch = clampBillingBatch(cfg.BillingChargeDispatchBatch, 50)
-	if cfg.BillingChargeClaimLease <= 0 {
-		cfg.BillingChargeClaimLease = 2 * time.Minute
-	}
-	if cfg.BillingChargeBackoffBase <= 0 {
-		cfg.BillingChargeBackoffBase = 5 * time.Second
-	}
-	if cfg.BillingChargeBackoffMax <= 0 {
-		cfg.BillingChargeBackoffMax = 10 * time.Minute
-	}
-	if cfg.BillingChargeMaxAttempts <= 0 {
-		cfg.BillingChargeMaxAttempts = 12
-	}
-	if cfg.BillingFinalizerInterval <= 0 {
-		cfg.BillingFinalizerInterval = 30 * time.Second
-	}
-	cfg.BillingFinalizerBatch = clampBillingBatch(cfg.BillingFinalizerBatch, 50)
-	if cfg.BillingFinalizerLease <= 0 {
-		cfg.BillingFinalizerLease = 2 * time.Minute
-	}
-	if cfg.BillingReconcileInterval <= 0 {
-		cfg.BillingReconcileInterval = time.Minute
-	}
-	cfg.BillingReconcileBatch = clampBillingBatch(cfg.BillingReconcileBatch, 500)
-	// A DISPATCH CLAIM SHORTER THAN THE CALL IT COVERS is refused at boot rather
-	// than tolerated. It is not a correctness failure — billing is idempotent on
-	// charge_event_id, so a duplicate send is a no-op — but it makes every slow
-	// resolution get sent twice, which doubles the peer's work for nothing and
-	// makes the delivery log unreadable. The two knobs are independently sensible
-	// and their RELATION is the thing nobody checks.
-	if cfg.BillingChargeClaimLease <= cfg.BillingHTTPTimeout {
-		return nil, fmt.Errorf(
-			"TOKEVO_BILLING_CHARGE_CLAIM_LEASE (%s) must exceed TOKEVO_BILLING_HTTP_TIMEOUT "+
-				"(%s): a claim that expires while its own resolve call is still in flight lets a "+
-				"second worker send the same envelope on every slow delivery",
-			cfg.BillingChargeClaimLease, cfg.BillingHTTPTimeout)
-	}
-	// Likewise the finalizer's fence lease against the query it covers. Here the
-	// consequence IS worse than waste: the second finalizer raises the token, so
-	// the first one's settle matches zero rows and its whole pass — including any
-	// provider queries it paid for — is discarded.
-	if cfg.BillingFinalizerLease <= cfg.BillingHTTPTimeout {
-		return nil, fmt.Errorf(
-			"TOKEVO_BILLING_FINALIZER_LEASE (%s) must exceed TOKEVO_BILLING_HTTP_TIMEOUT "+
-				"(%s): a fence claim that expires mid-query is a claim a second finalizer takes "+
-				"over, and the first worker's settlement then writes nothing",
-			cfg.BillingFinalizerLease, cfg.BillingHTTPTimeout)
-	}
 	if cfg.BillingMaxRequestDuration <= 0 {
 		cfg.BillingMaxRequestDuration = time.Hour
-	}
-	if cfg.BillingClockSkewAllowance < 0 {
-		cfg.BillingClockSkewAllowance = -cfg.BillingClockSkewAllowance
-	}
-	if cfg.BillingClockSkewAllowance == 0 {
-		cfg.BillingClockSkewAllowance = time.Minute
-	}
-	if cfg.BillingEvidenceWindow <= 0 {
-		cfg.BillingEvidenceWindow = 24 * time.Hour
 	}
 	// AT-9: stale_after is derived from the enforced maximum request duration
 	// PLUS a clock-skew allowance and MUST NOT be shorter. The evidence window
@@ -271,12 +179,11 @@ func Load() (*Config, error) {
 	// release a hold the finalizer never had a chance to resolve.
 	if cfg.BillingEvidenceWindow <= cfg.BillingMaxRequestDuration+cfg.BillingClockSkewAllowance {
 		return nil, fmt.Errorf(
-			"TOKEVO_BILLING_EVIDENCE_WINDOW (%s) must exceed "+
-				"TOKEVO_BILLING_MAX_REQUEST_DURATION + TOKEVO_BILLING_CLOCK_SKEW (%s); otherwise "+
+			"TOKEVO_BILLING_MAX_REQUEST_DURATION (%s) must be shorter than %s; otherwise "+
 				"an attempt's AT-34 evidence window can expire before it is even eligible to be "+
 				"swept, and AT-36 would release a hold the finalizer never had a chance to resolve",
-			cfg.BillingEvidenceWindow,
-			cfg.BillingMaxRequestDuration+cfg.BillingClockSkewAllowance)
+			cfg.BillingMaxRequestDuration,
+			cfg.BillingEvidenceWindow-cfg.BillingClockSkewAllowance)
 	}
 	if cfg.StreamTimeout <= 0 {
 		cfg.StreamTimeout = time.Hour
@@ -286,19 +193,6 @@ func Load() (*Config, error) {
 	}
 
 	// ── Billing (PR C1) ────────────────────────────────────────────────────
-	if cfg.BillingCeilingOpaqueInputEnvelopeTokens < 0 {
-		return nil, fmt.Errorf("TOKEVO_CORE_BILLING_CEILING_OPAQUE_INPUT_ENVELOPE_TOKENS must be non-negative")
-	}
-	if cfg.BillingCeilingInputSafetyBasisPoints < 0 {
-		// A NEGATIVE value is the explicit "no margin" sentinel
-		// (billingceiling.NoInputSafetyMargin), normalised to -1 so every negative
-		// spelling means the same thing. It is not clamped to zero, because zero
-		// already means "use the default" — the ceiling's Config is a plain struct and
-		// a zero field is indistinguishable from an unset one, so defaulting an unset
-		// margin to zero would silently remove the protection for anyone who did not
-		// think about it.
-		cfg.BillingCeilingInputSafetyBasisPoints = -1
-	}
 	if cfg.BillingMaxInFlightPerSubject < 0 {
 		cfg.BillingMaxInFlightPerSubject = 0
 	}

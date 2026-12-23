@@ -43,9 +43,9 @@ claims on one domain; the first to verify wins and the other gets
 ## Re-verification
 
 Every core replica runs the re-check job. A `dns_txt` domain is looked up again
-every `TOKEVO_CORE_ORG_DOMAIN_RECHECK_INTERVAL` (default `24h`; `0` turns the job off). A
+every 24 hours. A
 missing record starts a grace clock shown as **Record missing**; if it is still
-missing after `TOKEVO_CORE_ORG_DOMAIN_RECHECK_GRACE` (default `72h`), the domain returns to
+missing after 72 hours, the domain returns to
 `pending` and auto-join turns off. Legacy domains are not re-checked; verifying
 one by DNS converts it to `dns_txt`.
 
@@ -72,9 +72,6 @@ switches auto-join for verified domains only, refusing an unverified one. The
 | Setting | Default | |
 |---|---|---|
 | `TOKEVO_CORE_ORG_DOMAIN_DNS_SERVER` | empty (system resolver) | `host:port` of one resolver for every lookup, for split-horizon networks and local test zones |
-| `TOKEVO_CORE_ORG_DOMAIN_RECHECK_INTERVAL` | `24h` | `0` disables re-checks |
-| `TOKEVO_CORE_ORG_DOMAIN_RECHECK_GRACE` | `72h` | |
-| `TOKEVO_CORE_ORG_DOMAIN_RECHECK_BATCH_SIZE` | `50` | domains per pass |
 
 Every add, verify, auto-join change and removal is written to the admin audit
 log with resource `organization_domains`.

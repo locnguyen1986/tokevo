@@ -36,8 +36,7 @@ type Config struct {
 	// WebhookSecret is the Stripe endpoint secret. Empty leaves the webhook
 	// unmounted; see [Gateway.WebhookConfigured].
 	WebhookSecret string
-	// IdempotencyWindow is the provider's key retention as configured
-	// (TOKEVO_BILLING_PROVIDER_IDEMPOTENCY_WINDOW_HOURS). Zero takes Stripe's
+	// IdempotencyWindow is the provider's key retention. Zero takes Stripe's
 	// documented 24h; a NEGATIVE value disables automatic re-drive by reporting
 	// an unknown window (MP-10).
 	IdempotencyWindow time.Duration

@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"tokevo/contract"
+	"tokevo/contract/serviceruntime"
 	"tokevo/core/internal/config"
 	"tokevo/core/internal/domain/routing/sessionrouting"
 	"tokevo/core/internal/domain/usage/usagetracking"
@@ -68,8 +69,12 @@ func Run(mode Mode) {
 	// Install the W3C trace-context propagator at boot. With no SDK
 	// configured this is a no-op for span emission, but it still lets
 	// service-local HTTP clients carry traceparent headers into Core.
-	serviceName := initOTelPropagation(mode)
-	stopProfiler := startPyroscopeProfiler(mode, serviceName)
+	if os.Getenv("VERSION_TAG") == "" {
+		_ = os.Setenv("VERSION_TAG", config.Version)
+	}
+	serviceruntime.InitOTel("tokevo-core")
+	serviceName := os.Getenv("OTEL_SERVICE_NAME")
+	stopProfiler := serviceruntime.StartPyroscope(serviceName)
 	defer stopProfiler()
 
 	log := logger.GetLogger()
@@ -95,7 +100,7 @@ func Run(mode Mode) {
 	// Install the real OTLP span exporter when OTEL_ENABLED is set. With
 	// it off this is a no-op and the global TracerProvider stays a no-op
 	// (propagation still works via the propagator set above).
-	shutdownTracing := startTracerProvider(ctx, serviceName)
+	shutdownTracing := serviceruntime.StartTracing(ctx, serviceName)
 	defer func() {
 		sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer scancel()
@@ -354,7 +359,7 @@ func (application *Application) Start(parent context.Context, mode Mode) {
 
 	var eg errgroup.Group
 
-	if envBool("PPROF_ENABLED") {
+	if serviceruntime.BoolEnv("PPROF_ENABLED") {
 		pprofAddr := os.Getenv("PPROF_ADDR")
 		if pprofAddr == "" {
 			pprofAddr = "127.0.0.1:6060"

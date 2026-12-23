@@ -105,7 +105,25 @@ Sign in to the console as the new owner and confirm it has the platform Owner ro
 
 Setting a password ends that person's existing sessions. After 10 wrong passwords an account is locked for 15 minutes.
 
-## Configuration
+## Settings
+
+Lite needs no settings to run. The ones you may want are in one file, commented out and explained:
+
+- `tokevo up`: `~/.tokevo/lite/settings.env`. After a change, run `tokevo up` again.
+- Docker: `.env`. After a change, run `docker compose up -d`.
+
+| Setting | What it does |
+|---|---|
+| `TOKEVO_LITE_PUBLIC_URL`, `TOKEVO_LITE_ADMIN_PUBLIC_URL` | The addresses people open for the web app and the console |
+| `TOKEVO_LITE_TRUSTED_PROXIES` | The [TLS proxy](#going-beyond-your-own-machine) in front of Lite |
+| `TOKEVO_LITE_SMTP_URL`, `TOKEVO_LITE_SMTP_FROM` | Email for invitations and budget alerts, for example `smtp://user:password@smtp.example.com:587` |
+| `TOKEVO_AUTH_GOOGLE_CLIENT_ID`, `TOKEVO_AUTH_GOOGLE_CLIENT_SECRET`, `TOKEVO_AUTH_GOOGLE_WORKSPACE_DOMAIN` | Google sign-in for one Workspace domain |
+| `TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER`, `TOKEVO_BILLING_DEPLOYMENT_BAND`, `TOKEVO_BILLING_STRIPE_*` | [Payments](#sell-prepaid-credit) |
+| `TOKEVO_CORE_LOG_LEVEL` | `debug`, `info`, `warn` or `error` |
+
+Everything else, such as limits, routing and retention, is in the platform console.
+
+### All launcher variables
 
 | Variable | Default | Description |
 |---|---|---|

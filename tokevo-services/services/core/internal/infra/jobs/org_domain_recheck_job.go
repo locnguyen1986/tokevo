@@ -12,7 +12,7 @@ import (
 )
 
 // OrgDomainRecheckJob re-verifies DNS-proven organization domains. A record
-// that stays missing past ORG_DOMAIN_RECHECK_GRACE returns its domain to
+// that stays missing past the 72-hour grace returns its domain to
 // pending, which stops email auto-join for it (domain/people/orgdomain).
 //
 // The tick is a fraction of the interval so a domain falls due close to its
@@ -54,7 +54,7 @@ func (j *OrgDomainRecheckJob) Start() {
 		return
 	}
 	if j.interval <= 0 || j.svc == nil {
-		j.log.Info().Msg("organization domain re-check disabled (ORG_DOMAIN_RECHECK_INTERVAL=0)")
+		j.log.Info().Msg("organization domain re-check disabled")
 		return
 	}
 	go j.run()

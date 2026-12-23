@@ -354,7 +354,7 @@ Auth's side of step 5 is atomic: activation writes the binding onto every key wa
 
 **Key revocation is reason-sensitive**, and a driver must not assume otherwise. Auth revokes the intent's keys for `BLOCKED`, for `ABANDONED`, and for `FAILED` **only when the reason is `timeout`**. `FAILED` for any other reason deliberately leaves the keys live, because PP-6 permits an operator retry back to `REQUESTED` and the key has to survive it. A driver that reported `FAILED(timeout)` for a non-deadline failure would therefore destroy keys a retry was about to revive.
 
-> **Known gap: nothing drives `FAILED → ABANDONED` automatically.** The transition is implemented and reachable through the internal endpoint, and reaching it revokes the intent's keys — but auth has no retention sweeper, because PP-5's "past the retention window" does not name a window and the deadline (`ORG_PROVISIONING_DEADLINE`, 15 minutes) covers only provisioning. The practical exposure is nil: `FAILED(timeout)` already revoked the keys, so `ABANDONED` is bookkeeping. Whoever defines a retention period owns adding the sweep.
+> **Known gap: nothing drives `FAILED → ABANDONED` automatically.** The transition is implemented and reachable through the internal endpoint, and reaching it revokes the intent's keys — but auth has no retention sweeper, because PP-5's "past the retention window" does not name a window and the provisioning deadline (15 minutes) covers only provisioning. The practical exposure is nil: `FAILED(timeout)` already revoked the keys, so `ABANDONED` is bookkeeping. Whoever defines a retention period owns adding the sweep.
 
 #### Org deletion — the ordering requirement
 
@@ -491,7 +491,7 @@ Code comments cite these question numbers. The table says where each one stands 
 | **Q7** | Is drift between the two `organizations` tables detected? | **Open.** The check is the manual query in the [activation runbook](billing-activation-runbook.md#11-where-tokevobillingsubject_id-comes-from). |
 | **Q8** | Does deleting an org silently un-bind its keys? | No: `ON DELETE RESTRICT` plus the revoke-keys endpoint (§2.3). |
 | **Q9** | Is the personal organization a first-class concept? | Yes: `organizations.is_personal` (PP-8). |
-| **Q10** | Does a stuck first key end revoked? | Yes, after `ORG_PROVISIONING_DEADLINE` (15 minutes, PP-5). |
+| **Q10** | Does a stuck first key end revoked? | Yes, after the 15-minute provisioning deadline (PP-5). |
 | **Q11** | Do archived orgs refuse both paid and free admission (§1.3)? | Yes: `SubjectState.AdmitsFree`. |
 | **Q13** | Is there a monotone `subject_version` per org (BS-11a)? | Yes: `billing_subject_versions`, allocated in the enqueueing transaction. |
 | **Q14** | Is `PENDING_DELETE` a separate, reversible state (BS-10)? | Yes in billing's projection. Core has no flow that requests a deletion. |

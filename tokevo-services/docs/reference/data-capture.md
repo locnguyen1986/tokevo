@@ -19,7 +19,7 @@ lives on `token_usage`; join on `execution_id`.
 | Member | Web → Account → Captured data | Their own counts and, when the organization sets `member_self_export` and the mode is `full`, exports of the requests they sent (see [Members' own exports](#members-own-exports)). |
 | Agent manager (`org.agents.manage`, or `team.admin` at the agent's team) | Web → Agents → *agent* → Settings / New agent | The agent's own ceiling: `inherit` · `metadata_only` · `off` (auth `service_accounts.capture_mode`). Lowers only; see below. |
 
-A feature or settings change takes effect within 30 s (`CAPTURE_POLICY_TTL`):
+A feature or settings change takes effect within 30 s:
 the per-request decision is cached per organization, and the replica that took
 the write drops its cache immediately. Every switch, settings, destination,
 retry and purge action writes an admin audit entry.
@@ -80,7 +80,7 @@ capture-retention: rows + objects + blocks past retention; Purge on demand
 
 * **Response head.** A capturing forward keeps up to `CAPTURE_MAX_RESPONSE_BYTES`
   (8 MiB) of the decoded response, weighed against a per-replica budget
-  (`CAPTURE_MEMORY_BUDGET_BYTES`, 256 MiB). When the budget is exhausted the
+  (256 MiB). When the budget is exhausted the
   record keeps a 64 KiB preview and says `response.omitted: true`.
 * **Every forward is a record** — upstream errors, transport failures
   (`transport_error`, status 0), cancelled and cut streams (`partial: true`).
@@ -105,7 +105,7 @@ inference call beyond one channel send and a capped buffer.
 |---|---|---|
 | Queue full (burst) | none | dropped, counted per org (`dropped_count`) |
 | Postgres slow / capture pool busy | none | dedicated pool, 5 s timeouts, counted drops |
-| Bucket unreachable / wrong credentials | none | rows wait; breaker; dead letter after `CAPTURE_MAX_ATTEMPTS` (visible, retryable) |
+| Bucket unreachable / wrong credentials | none | rows wait; breaker; dead letter after 50 attempts (visible, retryable) |
 | Pod crash | none | ≤ 250 ms of events lost; outbox rows safe |
 | Rolling deploy | none | writer drains to the outbox until the queue has been empty for 200 ms, at most 5 s; anything still queued then is counted as dropped |
 | Outbox over `CAPTURE_OUTBOX_MAX_BYTES` | none | inserts stop, counted drops |
@@ -321,14 +321,10 @@ chose to send), anything a client sends outside Tokevo.
 
 `CAPTURE_ENABLED` (kill switch, default true — the feature is per org),
 `CAPTURE_S3_KEY_PREFIX`, `CAPTURE_DB_DSN` (separate Postgres for the outbox; same
-migrations), `CAPTURE_DB_MAX_OPEN`, `CAPTURE_QUEUE_SIZE`, `CAPTURE_BATCH_ROWS`,
-`CAPTURE_FLUSH_INTERVAL`, `CAPTURE_MAX_RESPONSE_BYTES`,
-`CAPTURE_MEMORY_BUDGET_BYTES`, `CAPTURE_OUTBOX_MAX_BYTES`,
-`CAPTURE_UPLOAD_WORKERS`, `CAPTURE_UPLOAD_INTERVAL`, `CAPTURE_MAX_ATTEMPTS`,
-`CAPTURE_POLICY_TTL` (also how long the writer caches an organization's
-destination), `CAPTURE_RETENTION_INTERVAL`, `CAPTURE_PLATFORM_QUOTA_BYTES`,
-`CAPTURE_PRESIGN_TTL`, `CAPTURE_DESTINATION_ALLOW_PRIVATE_ENDPOINTS` (local
-development only, see [Organization buckets](#organization-buckets)). See
+migrations), `CAPTURE_MAX_RESPONSE_BYTES`, `CAPTURE_OUTBOX_MAX_BYTES`,
+`CAPTURE_PLATFORM_QUOTA_BYTES`, `CAPTURE_DESTINATION_ALLOW_PRIVATE_ENDPOINTS` (local
+development only, see [Organization buckets](#organization-buckets)). Queue sizes,
+batches and intervals are fixed in `services/core/internal/config/fixed.go`. See
 [generated-environment.md](generated-environment.md).
 
 Locally, `ee/infra/docker/compose.dev.yml` (`--profile capture`) runs

@@ -238,7 +238,7 @@ Records reference prompts by hash (`request.body.tools_ref`, `system_refs`, `mes
 | Only some launches appear | **Only capture tagged requests** is on and those launches sent no tag; or the member launched with `--no-capture`. |
 | An agent's requests never appear | That agent's **Data capture** is **Off** (or **Metadata only**, which keeps no content). **Settings → Data capture** lists every agent whose capture is lowered. |
 | Records appear then stop | **Dead letters** or **last error** on the destination: credentials or bucket changed. Fix, then retry dead letters from the settings page. |
-| **Dropped** climbs | A burst overflowed the queue or the memory budget on a replica. Requests were served; those records are gone. Ask the operator about `CAPTURE_QUEUE_SIZE` and `CAPTURE_MEMORY_BUDGET_BYTES`. |
+| **Dropped** climbs | A burst overflowed the queue or the memory budget on a replica. Requests were served; those records are gone. If it keeps happening, ask the operator to add a core replica. |
 | `response.omitted: true` on a record | The response was larger than the per-replica budget; a 64 KiB preview was kept. |
 | `reassembly_error` set | The provider sent an event shape Tokevo does not know. The raw stream text is kept for that record. |
 

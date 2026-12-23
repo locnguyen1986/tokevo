@@ -661,8 +661,7 @@ from that record, before the user load and before the body is validated
 
 - Only an authenticated principal with an organization is replayed, never from another organization's
   record, and only while the model still does not resolve and the organization has no key.
-- A record ends on a catalog-version bump and after `UNKNOWN_MODEL_REJECT_TTL` (default `30s`; `0`
-  turns replay off). At most 2048 records are kept.
+- A record ends on a catalog-version bump and after 30 seconds. At most 2048 records are kept.
 - Two refusals differ from the full path: a principal whose core user row is missing or disabled gets
   the 404 instead of 401, and a malformed body with a readable `model` gets it instead of 400.
 
