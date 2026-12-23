@@ -258,17 +258,70 @@ fn powershell_installer_script_executes_instead_of_echoing() {
     );
 }
 
-/// Ignore SIGINT/SIGTERM in this process. The spawned child inherits the
-/// controlling terminal and shares the process group, so the TTY delivers
-/// keystrokes and signals straight to the child; the parent stays alive purely
-/// as a wait-and-propagate shim (two processes reacting to Ctrl+C fight over
-/// the same TTY — the historical "duplicate" behavior).
-pub fn ignore_terminal_signals() {
+/// Keep this process alive while the child it is about to spawn uses the
+/// terminal. Ctrl+C reaches both, and only the child should react (two
+/// processes reacting fight over the same TTY), so SIGINT is caught and
+/// dropped here. SIGTERM is sent to this process alone by CI, `docker stop`
+/// and `timeout`, so it is passed on to the child.
+///
+/// The signals are caught, not ignored: an ignored signal stays ignored across
+/// exec, so the agent and everything it starts would ignore it too, while a
+/// caught one returns to its default there. A signal this process was started
+/// with ignored (`nohup`, a background job) is left alone.
+pub fn hold_terminal_signals() {
     #[cfg(unix)]
-    unsafe {
-        libc::signal(libc::SIGINT, libc::SIG_IGN);
-        libc::signal(libc::SIGTERM, libc::SIG_IGN);
+    for (signal, handler) in [
+        (libc::SIGINT, drop_signal as extern "C" fn(libc::c_int)),
+        (libc::SIGTERM, forward_signal),
+    ] {
+        // SAFETY: both handlers only touch atomics and call kill(2).
+        unsafe {
+            if libc::signal(signal, handler as libc::sighandler_t) == libc::SIG_IGN {
+                libc::signal(signal, libc::SIG_IGN);
+            }
+        }
     }
+}
+
+#[cfg(unix)]
+static CHILD_PID: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+#[cfg(unix)]
+static EARLY_SIGNAL: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+#[cfg(unix)]
+extern "C" fn drop_signal(_: libc::c_int) {}
+
+#[cfg(unix)]
+extern "C" fn forward_signal(signal: libc::c_int) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let pid = CHILD_PID.load(SeqCst);
+    if pid > 0 {
+        // SAFETY: kill(2) is async-signal-safe.
+        unsafe { libc::kill(pid, signal) };
+    } else {
+        EARLY_SIGNAL.store(signal, SeqCst);
+    }
+}
+
+/// Wait for a child spawned after [`hold_terminal_signals`], passing on the
+/// signals it is owed, including one that arrived before the spawn returned.
+pub fn wait_forwarding_signals(
+    child: &mut std::process::Child,
+) -> std::io::Result<std::process::ExitStatus> {
+    #[cfg(unix)]
+    {
+        use std::sync::atomic::Ordering::SeqCst;
+        CHILD_PID.store(child.id() as i32, SeqCst);
+        let early = EARLY_SIGNAL.swap(0, SeqCst);
+        if early != 0 {
+            // SAFETY: the child is not reaped yet, so the pid is its own.
+            unsafe { libc::kill(child.id() as i32, early) };
+        }
+    }
+    let status = child.wait();
+    #[cfg(unix)]
+    CHILD_PID.store(0, std::sync::atomic::Ordering::SeqCst);
+    status
 }
 
 /// Exit status → process exit code, mirroring a signal-terminated child with
@@ -333,7 +386,7 @@ pub fn spawn_agent(
         cmd.env(key, value);
     }
 
-    ignore_terminal_signals();
+    hold_terminal_signals();
 
     let began = std::time::Instant::now();
     let child = cmd.spawn();
@@ -351,7 +404,7 @@ pub fn spawn_agent(
             std::process::exit(1);
         }
     };
-    let status = child.wait();
+    let status = wait_forwarding_signals(&mut child);
     let exit_code = match status {
         Ok(status) => exit_code_from_status(status),
         Err(_) => 1,
@@ -395,6 +448,36 @@ pub fn ensure_agent_installed_with_version(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_child_keeps_default_signals_and_receives_a_forwarded_sigterm() {
+        hold_terminal_signals();
+        let shell = |script: &str| Command::new("sh").args(["-c", script]).spawn().unwrap();
+        for (signal, code) in [("INT", 130), ("TERM", 143)] {
+            let mut child = shell(&format!("kill -{signal} $$; exit 0"));
+            let status = wait_forwarding_signals(&mut child).unwrap();
+            assert_eq!(exit_code_from_status(status), code, "{signal}");
+        }
+
+        // Before the child is known and while it runs.
+        for early in [true, false] {
+            let raise = || unsafe { libc::kill(libc::getpid(), libc::SIGTERM) };
+            if early {
+                raise();
+            } else {
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    raise();
+                });
+            }
+            let began = std::time::Instant::now();
+            let mut child = shell("exec sleep 10");
+            let status = wait_forwarding_signals(&mut child).unwrap();
+            assert_eq!(exit_code_from_status(status), 143);
+            assert!(began.elapsed().as_secs() < 5);
+        }
+    }
 
     #[cfg(unix)]
     #[test]

@@ -123,7 +123,9 @@ Every listener is bound to loopback. `tokevo down` stops the services, then the 
 Lite is stopped before you do. Nothing starts it after a reboot: run `tokevo up` again.
 
 To run a build of your own, build the web apps and the bundle as `.github/workflows/lite-bundle.yml`
-does, then `tokevo up --bundle dist/tokevo-lite-linux-x64.tar.gz`.
+does, then `tokevo up --bundle dist/tokevo-lite-linux-x64.tar.gz`. An archive replaces a running Lite. With an
+unpacked directory a running Lite is left as it is and the command says that a restart is needed
+(`restart_needed` with `--json`): run `tokevo down` first.
 
 ### What differs from the full stack
 
