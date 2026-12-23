@@ -508,13 +508,17 @@ Settings:
         .subcommand(admin_command())
         .subcommand(
             Command::new("disable-log")
-                .about("Disable API request logging for privacy (requests still work, just not logged)")
-                .arg(flag("session", "Disable only for this shell session"))
-                .arg(flag("permanent", "Disable permanently (default)")),
+                .about("Send X-Tokevo-No-Log with the CLI's own calls (the server records requests anyway)")
+                .long_about(format!(
+                    "Send X-Tokevo-No-Log: true with the CLI's own calls to Tokevo.\n\n{}",
+                    crate::commands::log_toggle::NO_EFFECT
+                ))
+                .arg(flag("session", "Has no effect").hide(true))
+                .arg(flag("permanent", "Save the choice (default)")),
         )
         .subcommand(
             Command::new("enable-log")
-                .about("Enable API request logging (re-enables after disable-log)"),
+                .about("Stop sending X-Tokevo-No-Log (undoes disable-log)"),
         )
         .subcommand(
             Command::new("completion")

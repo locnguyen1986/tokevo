@@ -12,19 +12,18 @@ if (-not (Test-BinaryExists)) {
 Start-Suite "Log Toggle -- Help"
 
 $disableHelp = Invoke-Tokevo disable-log --help
-Assert-Contains $disableHelp "Disable" "disable-log --help shows description"
-Assert-Contains $disableHelp "--session" "disable-log has --session option"
+Assert-Contains $disableHelp "does not act on this header" "disable-log --help says what the header does not do"
+Assert-Contains $disableHelp "--no-capture" "disable-log --help names the capture switch"
 Assert-Contains $disableHelp "--permanent" "disable-log has --permanent option"
 
 $enableHelp = Invoke-Tokevo enable-log --help
-Assert-Contains $enableHelp "Enable" "enable-log --help shows description"
+Assert-Contains $enableHelp "Stop sending" "enable-log --help shows description"
 
 Start-Suite "Log Toggle -- Source: Disable Modes"
 
 $logSrc = Get-Content (Join-Path $Script:CliDir "src\commands\log_toggle.rs") -Raw
 
-Assert-Contains $logSrc "TOKEVO_LOGGING_DISABLED" "disable-log sets env var for session mode"
-Assert-Contains $logSrc "session" "disable-log checks --session flag"
+Assert-Contains $logSrc "--session has no effect" "--session says it does nothing"
 Assert-Contains $logSrc "set_logging_enabled" "disable-log updates config field"
 Assert-Contains $logSrc "logging_enabled" "disable-log toggles logging_enabled"
 Assert-Contains $logSrc "false" "disable-log sets logging_enabled to false"
@@ -32,10 +31,10 @@ Assert-Contains $logSrc "false" "disable-log sets logging_enabled to false"
 Start-Suite "Log Toggle -- Source: Enable"
 
 Assert-Contains $logSrc "true" "enable-log sets logging_enabled to true"
-Assert-Contains $logSrc "API logging enabled" "enable-log shows success message"
+Assert-Contains $logSrc "no longer sends X-Tokevo-No-Log" "enable-log shows success message"
 
 Start-Suite "Log Toggle -- Source: Config Validation"
 
-Assert-Contains $logSrc "load_saved_tokevo_config" "log commands validate config exists"
+Assert-Contains $logSrc "update_saved" "log commands validate config exists"
 
 Show-Summary

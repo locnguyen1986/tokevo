@@ -132,8 +132,8 @@ self-updater is frozen for the session so the pin holds.
 | `tokevo usage limits` | View the current five-hour usage-limit windows. Options: `--provider`, `--model`, `--source`, `--organization-id`, `--json`. |
 | `tokevo run begin --external-id <id> --workload <name> --acceptance <definition>` | Start a tracked workload run on the server; `run show --id <uuid>` reads it and `run end --id <uuid> --state completed\|failed` closes it. |
 | `tokevo outcome record --file <path>` | Record a workload outcome from a JSON file. |
-| `tokevo disable-log` | Disable API request logging. Options: `--session` (this shell only), `--permanent` (default). |
-| `tokevo enable-log` | Re-enable API request logging. |
+| `tokevo disable-log` | Send `X-Tokevo-No-Log: true` with the CLI's own calls. The server does not act on it: requests are still recorded. To keep a run out of organization data capture, use `tokevo launch <tool> --no-capture`. |
+| `tokevo enable-log` | Stop sending `X-Tokevo-No-Log`. |
 
 ### Orchestrator (`tokevo orchestrate`)
 
