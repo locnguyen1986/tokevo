@@ -219,15 +219,8 @@ func (h *AuthHandler) ensureAppUser() gin.HandlerFunc {
 
 		c.Set(appUserContextKey, toContractAppUser(usr))
 
-		// Enrich the contract.AuthorizedRequest with the
-		// resolved numeric users.id so downstream code (specifically
-		// the gateway DelegationForwarder.MintForward) can sign tokens
-		// whose `sub` claim is the canonical user ID rather than a
-		// Keycloak UUID. Without this, mintToolCallAuth produced a
-		// token whose subject failed strconv.ParseUint when the
-		// inbound auth chain re-validated it on the loopback /v1/mcp
-		// hop — the tool call answered "invalid user ID: <uuid>" on every
-		// tool prompt.
+		// Carry the resolved numeric users.id on the contract.AuthorizedRequest,
+		// so handlers read the canonical id rather than a Keycloak UUID.
 		if ar, ok := contract.AuthorizedRequestFromContext(c); ok {
 			ar.Principal.ID = int64(usr.ID) //nolint:gosec // G115: database-issued id; the conversion cannot overflow
 			contract.SetAuthorizedRequest(c, ar)

@@ -83,18 +83,7 @@ var AllProviders = wire.NewSet(
 	wire.Bind(new(internalapihandler.RefreshTokenSweeper), new(*authinfra.RefreshTokenStore)),
 )
 
-// CreateCoreApp builds the core-side App.
-func CreateCoreApp() (*CoreApp, error) {
-	wire.Build(
-		AllProviders,
-		wire.Struct(new(CoreApp), "*"),
-	)
-	return nil, nil
-}
-
-// CreateApplication resolves the Core Application struct. GatewayApp remains
-// in this Wire file only as a migration artifact until the provider graph is
-// regenerated without gateway-era ownership.
+// CreateApplication resolves the Core Application struct.
 func CreateApplication() (*Application, error) {
 	wire.Build(
 		AllProviders,

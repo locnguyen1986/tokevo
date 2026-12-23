@@ -1134,7 +1134,7 @@ func TestImageCountIsClampedRatherThanRefused(t *testing.T) {
 // TestStreamingRefusalIsWrittenBeforeTheFirstByte.
 //
 // The Responses streaming path gates in CreateResponse precisely because
-// PrepareSSE has not run yet: a 402 written after the SSE headers are committed
+// the stream has not started yet: a 402 written after the SSE headers are committed
 // would be appended to a stream the client is already parsing, and its status
 // line would be 200. This asserts the property the ordering exists to guarantee —
 // that a refusal is a complete JSON response with the right status and no stream

@@ -848,22 +848,6 @@ func (c *Config) BillingMaxExposurePerSubjectDecimal() decimal.Decimal {
 	return v
 }
 
-// ParseAdminEmails splits a comma-separated SYSTEM_ADMIN_EMAIL string into
-// a normalised (lowercased, trimmed) slice. Safe to call with an empty string.
-func ParseAdminEmails(raw string) []string {
-	if raw == "" {
-		return nil
-	}
-	var out []string
-	for _, email := range strings.Split(raw, ",") {
-		trimmed := strings.TrimSpace(email)
-		if trimmed != "" {
-			out = append(out, strings.ToLower(trimmed))
-		}
-	}
-	return out
-}
-
 // DefaultModelProviderSecret is MODEL_PROVIDER_SECRET's envDefault, named so
 // boot can warn when a deployment still runs on it. A test pins the two.
 const DefaultModelProviderSecret = "dev-only-model-provider-secret" //nolint:gosec // G101: public dev placeholder that boot warns about, not a credential

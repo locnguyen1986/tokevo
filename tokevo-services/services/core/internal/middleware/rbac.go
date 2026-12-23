@@ -61,7 +61,7 @@ func (m *RBACMiddlewares) LoadAccessIntoContext() gin.HandlerFunc {
 // AttachSnapshot loads the caller's permission snapshot into the context
 // without advancing the chain. ensureAppUser calls this for every
 // authenticated request so platform/org standing helpers
-// (HasCentralPlatformAdmin etc.) work uniformly, independent of which
+// (IsCentralPlatformAdmin etc.) work uniformly, independent of which
 // route-family middlewares are mounted. Idempotent: a snapshot already in
 // context is kept.
 func (m *RBACMiddlewares) AttachSnapshot(c *gin.Context) {
@@ -264,35 +264,6 @@ func (m *RBACMiddlewares) RequireScopePermission(scopeKind rbac.ScopeKind, param
 	}
 }
 
-// RequireOrgRole gates the route on the caller having at least `min` at
-// the org indicated by orgIDFn (typically derived from URL or session).
-// When orgIDFn returns 0 the gate falls back to the platform-default
-// org (single-org installs) by accepting any org assignment with the
-// minimum role.
-//
-// On miss: 403. On no snapshot in context (i.e. LoadAccessIntoContext
-// wasn't mounted): 403, since "no snapshot" can't satisfy any gate.
-//
-// Deprecated: use RequireOrgPermission. Role-name gates bypass custom
-// role inheritance and are retained only for one release of compatibility.
-func (m *RBACMiddlewares) RequireOrgRole(min rbac.RoleName, orgIDFn func(*gin.Context) uint) gin.HandlerFunc {
-	return m.RequireOrgPermission(orgPermissionForMinimumRole(min), orgIDFn)
-}
-
-// RequireScopeRole gates the route on the caller having at least `min`
-// at the entity-scope resolved from the URL parameter named paramName
-// (numeric id; for slug-based scopes a domain-specific resolver should
-// run before this middleware and write the uint id back into the
-// context). Falls back to team-scope inheritance when no entity-level
-// override grants the role — the route still needs ResolveTeamRef to
-// have run for that fallback to work.
-//
-// Deprecated: use RequireScopePermission. Role-name gates bypass custom
-// role inheritance and are retained only for one release of compatibility.
-func (m *RBACMiddlewares) RequireScopeRole(scopeKind rbac.ScopeKind, paramName string, min rbac.RoleName) gin.HandlerFunc {
-	return m.RequireScopePermission(scopeKind, paramName, scopePermissionForMinimumRole(scopeKind, min))
-}
-
 // denyForbidden is the single 403 emitter shared by the Require* trio
 // so error UUIDs and message shape stay consistent.
 func denyForbidden(c *gin.Context, msg, uuid string) {
@@ -435,35 +406,6 @@ func HasPlatformAdminSignal(c *gin.Context) bool {
 	return false
 }
 
-// HasCentralPlatformAdmin loads the actor's snapshot from the gin
-// context and reports IsCentralPlatformAdmin. Mirrors HasCentralTeamAdmin
-// shape so call sites can swap user.IsAdmin for this helper without
-// other plumbing changes.
-func HasCentralPlatformAdmin(c *gin.Context, actor *contract.AppUser) bool {
-	if actor == nil {
-		return false
-	}
-	snap, ok := SnapshotForUserFromContext(c, actor.ID)
-	if !ok {
-		return false
-	}
-	return IsCentralPlatformAdmin(snap)
-}
-
-// HasCentralPlatformAdminCtx is the context.Context variant for code
-// paths that don't carry gin.Context (services, queue workers, token
-// issuance).
-func HasCentralPlatformAdminCtx(ctx context.Context, actor *contract.AppUser) bool {
-	if actor == nil {
-		return false
-	}
-	snap, ok := SnapshotForUserFromRequestContext(ctx, actor.ID)
-	if !ok {
-		return false
-	}
-	return IsCentralPlatformAdmin(snap)
-}
-
 // HasCentralPlatformAdminUserID is a convenience for code paths that
 // only have a user id (e.g. pre-app-user enrichment).
 func HasCentralPlatformAdminUserID(ctx context.Context, userID uint) bool {
@@ -475,41 +417,6 @@ func HasCentralPlatformAdminUserID(ctx context.Context, userID uint) bool {
 		return false
 	}
 	return IsCentralPlatformAdmin(snap)
-}
-
-// HasCentralOrgAdmin reports whether the actor holds org.admin at any
-// org scope.
-func HasCentralOrgAdmin(c *gin.Context, actor *contract.AppUser) bool {
-	if actor == nil {
-		return false
-	}
-	snap, ok := SnapshotForUserFromContext(c, actor.ID)
-	if !ok {
-		return false
-	}
-	return SnapshotCanAnyOrgPermission(snap, rbac.PermOrgAdmin)
-}
-
-// HasCentralOrgManagerOrAboveCtx reports whether the actor holds the
-// "manager+" tier (Manager / Admin / Owner) at any org scope. The engine
-// is the source of truth — a custom role inheriting from the seeded
-// Manager role passes this check, even though it never matches the
-// `member.Role.AtLeastManager()` legacy comparison. Use this in handler
-// helpers instead of going
-// straight to organization.Member.Role.
-//
-// Specifically checks org.members.invite, which the seed
-// grants to Manager / Admin / Owner but not to Member.
-func HasCentralOrgManagerOrAboveCtx(ctx context.Context, actor *contract.AppUser) bool {
-	if actor == nil {
-		return false
-	}
-	snap, ok := SnapshotForUserFromRequestContext(ctx, actor.ID)
-	if !ok {
-		return false
-	}
-	return SnapshotCanAnyOrgPermission(snap, rbac.PermOrgMembersInvite) ||
-		SnapshotCanAnyOrgPermission(snap, rbac.PermOrgAdmin)
 }
 
 // principalUserID pulls the internal uint user id out of the gin
@@ -542,35 +449,13 @@ func principalUserID(c *gin.Context) (uint, bool) {
 	return 0, isAPIKey
 }
 
-func orgPermissionForMinimumRole(min rbac.RoleName) string {
-	switch min {
-	case rbac.RoleOwner:
-		return rbac.PermOrgTransferOwnership
-	case rbac.RoleAdmin:
-		return rbac.PermOrgAdmin
-	default:
-		return rbac.PermOrgMembersView
-	}
-}
-
-func scopePermissionForMinimumRole(scopeKind rbac.ScopeKind, min rbac.RoleName) string {
-	base := string(scopeKind)
-	switch min {
-	case rbac.RoleOwner, rbac.RoleAdmin:
-		return base + ".admin"
-	default:
-		return base + ".read"
-	}
-}
-
 // InjectTestAdminSnapshot writes a Snapshot into the gin context that
 // reports the user as a platform admin. Used only by handler tests that
 // previously relied on user.IsAdmin = true; production code paths read
 // the snapshot loaded from the auth service's permission snapshot by
 // LoadAccessIntoContext and never call this.
 //
-// The shape mirrors what IsCentralPlatformAdmin and HasCentralPlatformAdmin
-// inspect, so a test can swap "actor.IsAdmin = true" for
+// The shape mirrors what IsCentralPlatformAdmin inspects, so a test can swap "actor.IsAdmin = true" for
 // "InjectTestAdminSnapshot(c, actor.ID)" with no other changes.
 func InjectTestAdminSnapshot(c *gin.Context, userID uint) {
 	c.Set(rbacSnapshotKey, &rbac.Snapshot{

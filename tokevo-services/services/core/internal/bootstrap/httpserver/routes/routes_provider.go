@@ -60,9 +60,7 @@ import (
 )
 
 var RouteProvider = wire.NewSet(
-	// Gateway-side delegation: minter, JWKS, and the
-	// contract.DelegationForwarder handlers consume to forward
-	// outbound calls without reading raw bearer tokens.
+	// The delegation key and the JWKS document published from it.
 	gwdelegation.ProviderSet,
 
 	// Handlers
@@ -128,10 +126,6 @@ var RouteProvider = wire.NewSet(
 	mebootstrap.NewOrgFeaturesHandler,
 	internalkeyhandler.NewHandler,
 	otlpingesthandler.NewHandler,
-
-	// Per-org feature gates (middlewares.RequireOrgFeature) resolve through
-	// the organization service.
-	ProvideOrgFeatureSource,
 
 	// Utilities
 	ProvideUserEmailLookup,
@@ -211,12 +205,6 @@ func ProvideOrgSSOHandler(client *infraauth.SSOClient, domains *orgdomain.Servic
 // one cached collector over the environment reports, sign-in state and probes.
 func ProvidePlatformStatusHandler(cfg *config.Config, db *gorm.DB, environment *adminconfig.Service, signIn signinsettings.Client) *platformstatushandler.Handler {
 	return platformstatushandler.NewHandler(infraplatformstatus.NewCollector(cfg, db, environment, signIn))
-}
-
-// ProvideOrgFeatureSource adapts the organization service to the middleware
-// feature-gate port (middlewares.RequireOrgFeature).
-func ProvideOrgFeatureSource(orgSvc *organization.Service) middlewares.OrgFeatureSource {
-	return orgSvc
 }
 
 // ProvideUserEmailLookup creates a UserEmailLookup function backed by the user service.

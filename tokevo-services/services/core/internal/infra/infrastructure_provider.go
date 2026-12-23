@@ -605,7 +605,6 @@ var InfrastructureProvider = wire.NewSet(
 	ProvideDelegationValidator,
 	ProvideRevocationChecker,
 	ProvideCompositeValidator,
-	auth.NewTokenValidatorAdapter,
 	ProvideRefreshTokenStore,
 
 	// Crontab for model sync

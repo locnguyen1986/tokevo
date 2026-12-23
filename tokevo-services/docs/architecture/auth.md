@@ -392,8 +392,6 @@ Route middleware to reach for:
 | `RequireOrgPermission(perm, orgIDFn)` | an explicitly resolved organization |
 | `RequireScopePermission(kind, param, perm)` | an entity scope read from a path param |
 
-`RequireOrgRole` / `RequireScopeRole` are deprecated role-name gates — they miss delegated capabilities and must not gain new callers.
-
 ### Platform Admin Check
 
 Platform admin is checked by permission, not by role name:

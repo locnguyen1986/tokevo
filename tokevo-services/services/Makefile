@@ -30,9 +30,8 @@ doc:
 
 .PHONY: wire
 # wire regenerates every wire.Build in core/internal/bootstrap/runtime/.
-# CreateGatewayApp, CreateCoreApp, CreateApplication, and
-# CreateDataInitializer all live there — cmd/gateway and cmd/core
-# call them via the shared runtime.Run entry point.
+# CreateApplication and CreateDataInitializer live there; cmd/core calls
+# them through runtime.Run.
 wire:
 	@cd core && GOTOOLCHAIN=$(SWAG_GOTOOLCHAIN) go run github.com/google/wire/cmd/wire@v0.7.0 ./internal/bootstrap/runtime
 

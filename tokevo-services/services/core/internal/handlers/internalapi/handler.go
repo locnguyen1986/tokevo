@@ -66,7 +66,7 @@ func writeError(c *gin.Context, status int, msg string) {
 // accept other purposes (mcp.connector.outbound, responses.tool-call)
 // on other routes; this layer narrows the window further.
 //
-// The HTTPDispatcher mints core-access tokens carrying
+// The gateway mints core-access tokens carrying
 // permissions=["core-access"] (or the route's explicit permission when
 // AR.Permission is set). Either case is acceptable here as long as
 // the verified purpose claim was core-access — the middleware reads

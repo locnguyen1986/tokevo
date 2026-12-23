@@ -124,7 +124,7 @@ func TestDelegationValidator_HappyPath(t *testing.T) {
 func TestDelegationValidator_RejectsUnacceptedAudience(t *testing.T) {
 	v, priv, kid := newTestValidator(t)
 	tok := mintTestToken(t, priv, kid, func(c *delegation.Claims) {
-		c.Audience = jwt.ClaimStrings{contract.AudienceImage} // we don't accept image audience
+		c.Audience = jwt.ClaimStrings{contract.AudienceBilling} // not one core accepts
 	})
 	if _, err := v.Validate(context.Background(), tok); err == nil {
 		t.Fatal("expected error for unaccepted audience, got nil")

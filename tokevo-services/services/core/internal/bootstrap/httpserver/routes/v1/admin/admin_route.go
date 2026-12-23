@@ -1,11 +1,9 @@
 package admin
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
 
 	"tokevo/contract"
 	"tokevo/core/internal/config"
@@ -62,23 +60,6 @@ type AdminRoute struct {
 	billingAdminHandler  *billingadminhandler.Handler
 	emailLookup          middleware.UserEmailLookup
 	authHandler          *authhandler.AuthHandler
-	db                   *gorm.DB
-	grantsReassigner     GrantsReassigner // optional; nil skips auth-side grant moves on merge
-}
-
-// GrantsReassigner moves a user's auth-side RBAC grants onto another user —
-// the authorization half of the legacy user merge. Implemented by the auth
-// RBAC admin client; tests pass nil.
-type GrantsReassigner interface {
-	ReassignPrincipalGrants(ctx context.Context, fromUserID, toUserID uint) (int64, error)
-}
-
-// SetGrantsReassigner wires the auth-side grant mover onto the route
-// (setter to keep the Wire constructor churn-free).
-func (r *AdminRoute) SetGrantsReassigner(g GrantsReassigner) {
-	if r != nil {
-		r.grantsReassigner = g
-	}
 }
 
 // NewAdminRoute creates a new AdminRoute
@@ -113,7 +94,6 @@ func NewAdminRoute(
 	billingAdminHandler *billingadminhandler.Handler,
 	authHandler *authhandler.AuthHandler,
 	emailLookup middleware.UserEmailLookup,
-	db *gorm.DB,
 ) *AdminRoute {
 	return &AdminRoute{
 		adminModelRoute:      adminModelRoute,
@@ -145,7 +125,6 @@ func NewAdminRoute(
 		billingAdminHandler:  billingAdminHandler,
 		authHandler:          authHandler,
 		emailLookup:          emailLookup,
-		db:                   db,
 	}
 }
 

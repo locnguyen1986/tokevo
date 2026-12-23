@@ -113,42 +113,7 @@ import (
 
 // Injectors from wire.go:
 
-// CreateCoreApp builds the core-side App.
-func CreateCoreApp() (*CoreApp, error) {
-	config, err := infrastructure.ProvideConfig()
-	if err != nil {
-		return nil, err
-	}
-	logger, err := infrastructure.ProvideLogger(config)
-	if err != nil {
-		return nil, err
-	}
-	db, err := infrastructure.ProvideDatabase(config, logger)
-	if err != nil {
-		return nil, err
-	}
-	postgresRepository := archiverepo.NewPostgresRepository(db)
-	archiveS3Storage, err := infrastructure.ProvideArchiveStorage(config, logger)
-	if err != nil {
-		return nil, err
-	}
-	serviceConfig := infrastructure.ProvideArchiveServiceConfig(config)
-	service := archive.NewService(postgresRepository, archiveS3Storage, serviceConfig, logger)
-	repository := apikeyrepo.NewAPIKeyRepository(db)
-	userRepository := userrepo.NewUserGormRepository(db)
-	apikeyConfig := domain.ProvideAPIKeyConfig(config)
-	apikeyService := domain.ProvideAPIKeyService(repository, userRepository, apikeyConfig, logger)
-	apiKeyReaperJob := infrastructure.ProvideAPIKeyReaperJob(apikeyService, logger)
-	coreApp := &CoreApp{
-		ArchiveService:  service,
-		APIKeyReaperJob: apiKeyReaperJob,
-	}
-	return coreApp, nil
-}
-
-// CreateApplication resolves the Core Application struct. GatewayApp remains
-// in this Wire file only as a migration artifact until the provider graph is
-// regenerated without gateway-era ownership.
+// CreateApplication resolves the Core Application struct.
 func CreateApplication() (*Application, error) {
 	config, err := infrastructure.ProvideConfig()
 	if err != nil {
@@ -432,10 +397,6 @@ func CreateApplication() (*Application, error) {
 	orgLifecycleWiring := infrastructure.ProvideOrgLifecycleWiring(organizationService, orgLifecycleAdapter, unitOfWork, config, logger)
 	httpServer := httpserver.NewHttpServer(v1Route, infrastructureInfrastructure, config, apikeyService, mediaHandler, inviteService, userEmailLookup, jwks, rbacMirrorWired, orgLifecycleWiring)
 	crontabCrontab := crontab.NewCrontab(providerService, inferenceProvider)
-	minter, err := delegation.ProvideMinter(keyMaterial)
-	if err != nil {
-		return nil, err
-	}
 	apiKeyReaperJob := infrastructure.ProvideAPIKeyReaperJob(apikeyService, logger)
 	responseRouteReaperJob := infrastructure.ProvideResponseRouteReaperJob(responserouterepoPostgresRepository, config, logger)
 	budgetAlertJob := infrastructure.ProvideBudgetAlertJob(budgetalertsService, config, logger)
@@ -476,7 +437,6 @@ func CreateApplication() (*Application, error) {
 		OutcomeService:                 outcomeService,
 		HTTPServer:                     httpServer,
 		Crontab:                        crontabCrontab,
-		DelegationMinter:               minter,
 		ArchiveService:                 archiveService,
 		APIKeyReaperJob:                apiKeyReaperJob,
 		ResponseRouteReaperJob:         responseRouteReaperJob,

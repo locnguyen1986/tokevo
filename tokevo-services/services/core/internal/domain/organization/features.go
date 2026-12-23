@@ -274,7 +274,7 @@ func (s *Service) UpdateOrganizationFeatures(ctx context.Context, orgID uint, pa
 }
 
 // FeatureEnabled reports whether the feature is enabled for the org
-// (orgID==0 -> default org). Satisfies middleware.OrgFeatureSource.
+// (orgID==0 -> default org).
 func (s *Service) FeatureEnabled(ctx context.Context, orgID uint, key string) (bool, error) {
 	org, err := s.resolveOrgOrDefault(ctx, orgID)
 	if err != nil {

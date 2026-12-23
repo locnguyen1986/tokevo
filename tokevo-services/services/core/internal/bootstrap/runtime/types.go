@@ -17,7 +17,6 @@ import (
 
 	"tokevo/core/internal/domain/capture"
 	"tokevo/core/internal/domain/usagetracking"
-	"tokevo/core/internal/gateway/delegation"
 	"tokevo/core/internal/infra/crontab"
 	"tokevo/core/internal/infra/jobs"
 )
@@ -32,26 +31,12 @@ const (
 	ModeCore Mode = "core"
 )
 
-// CoreApp captures everything the eventual tokevo-core binary owns:
-// every business-logic job, every domain registration the core engine
-// resolves at boot, and the long-running workers that survive the
-// gateway → core split untouched. Plan §4.7.
-type CoreApp struct {
-	ArchiveService  *archive.Service
-	APIKeyReaperJob *jobs.APIKeyReaperJob
-}
-
 // Application is the wire-injected bag of Core jobs, registrations, HTTP
-// server, and crontab. Some gateway-era fields remain until the Wire provider
-// graph is narrowed, but non-Core binaries no longer consume this struct.
+// server, and crontab.
 type Application struct {
-	OutcomeService *outcome.Service
-	HTTPServer     *httpserver.HTTPServer
-	Crontab        *crontab.Crontab
-	// DelegationMinter is retained only while the generated Wire graph still
-	// includes the old gateway provider set. The independent gateway module owns
-	// live delegation minting.
-	DelegationMinter       *delegation.Minter
+	OutcomeService         *outcome.Service
+	HTTPServer             *httpserver.HTTPServer
+	Crontab                *crontab.Crontab
 	ArchiveService         *archive.Service
 	APIKeyReaperJob        *jobs.APIKeyReaperJob
 	ResponseRouteReaperJob *jobs.ResponseRouteReaperJob

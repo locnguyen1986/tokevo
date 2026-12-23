@@ -51,22 +51,11 @@ var (
 	}()
 )
 
-// HTTPServer holds the two gin engines that compose the split-ready
-// monolith. The public-facing gateway engine handles every
-// inbound request, runs the auth chain, and either serves the route
-// itself (gateway-owned: /auth/*, /healthz, /api/swagger/*, /v1/me/...)
-// or dispatches to the core engine via the injected Dispatcher. The
-// core engine has no external listener — its only inbound is the
-// gateway's gin.NoRoute fallback (in-process mode) or an HTTP request
-// from the gateway pod (HTTP mode). RequireAuthorizedRequest
-// on the core engine refuses any request whose context lacks an
-// AuthorizedRequest, which is the only way a route can reach core
-// under correct gateway wiring.
-//
-// Today every business route still mounts on the gateway engine because
-// step 0.2 has not yet split the route trees by Service. Once routes
-// are split, gateway-owned routes register on `gw` and core-owned routes
-// register on `core`; the wiring here already supports both paths.
+// HTTPServer holds the two gin engines core runs. The public engine takes every
+// request, runs the auth chain and serves the mounted routes. A request that
+// matches none of them goes to the core engine through gin.NoRoute, where
+// RequireAuthorizedRequest refuses one that carries no AuthorizedRequest. The
+// core engine has no listener of its own.
 type HTTPServer struct {
 	gw            *gin.Engine
 	core          *gin.Engine
@@ -77,14 +66,6 @@ type HTTPServer struct {
 	mediaHandler  *mediahandler.MediaHandler
 	inviteChecker middleware.InviteChecker
 	emailLookup   middleware.UserEmailLookup
-	routeSurface  string
-
-	// dispatcher is the gateway's NoRoute fallback. Default
-	// (nil) means use the in-process proxy at Run() time (monolith
-	// behaviour). Callers building cmd/gateway can inject an
-	// HTTPDispatcher via SetDispatcher to swap the in-process hop for
-	// an HTTP call to tokevo-core.
-	dispatcher routing.Dispatcher
 
 	// liveness/readiness are atomic pointers swapped by the runtime at
 	// boot via SetLivenessHandler / SetReadinessHandler. The /healthz
@@ -204,11 +185,9 @@ func NewHttpServer(
 		log.Info().Str("auth_url", cfg.AuthServiceURL).
 			Msg("api-key validation: auth service canonical, local table fallback")
 	}
-	// Extract inbound W3C traceparent/baggage from headers
-	// into the request context BEFORE any other middleware runs. The
-	// HTTPDispatcher's otelhttp.NewTransport reads from this same
-	// context on the outbound hop to keep the trace continuous across
-	// gateway → core. No-op when the request carries no traceparent.
+	// Plan §4.1: extract inbound W3C traceparent/baggage from headers
+	// into the request context BEFORE any other middleware runs, so the
+	// trace the gateway started continues here. No-op when the request carries no traceparent.
 	server.gw.Use(middleware.ExtractTraceparent())
 	server.core.Use(middleware.ExtractTraceparent())
 
@@ -295,58 +274,15 @@ func NewHttpServer(
 	return &server
 }
 
-// SetDispatcher overrides the default in-process fallback with a custom
-// Dispatcher (typically routing.HTTPDispatcher for cmd/gateway). Must
-// be called before Run(). Passing nil is a no-op; safe across the
-// monolith path where the runtime never calls it.
-func (s *HTTPServer) SetDispatcher(d routing.Dispatcher) {
-	s.dispatcher = d
-}
-
-// SetRouteSurface narrows the route tree for transitional extracted
-// services. Empty/default keeps the full gateway+core surface.
-func (s *HTTPServer) SetRouteSurface(surface string) {
-	s.routeSurface = surface
-}
-
-// MountCoreInboundMiddleware installs middleware as the FIRST handler
-// on the core gin engine. cmd/core uses this to mount AcceptGatewayJWT
-// — the design makes it the only auth code that runs core-side. Safe
-// to call multiple times: each call prepends to the chain (later calls
-// run first).
-//
-// Monolith mode never calls this; the core engine is reached via the
-// in-process dispatcher and AR is already populated by the gateway-
-// side auth chain.
-func (s *HTTPServer) MountCoreInboundMiddleware(mw gin.HandlerFunc) {
-	if mw == nil {
-		return
-	}
-	s.core.Use(mw)
-}
-
-// MountGatewayInboundMiddleware installs middleware as the FIRST
-// handler on the gateway gin engine. cmd/core mode uses this to mount
-// AcceptGatewayJWT on the public-facing engine — since routes still
-// live on the gateway engine today (handler relocation is Phase 2+),
-// this is where the JWT verifier needs to run for core-mode inbound.
-// Safe to call multiple times: each call prepends to the chain.
+// MountGatewayInboundMiddleware appends middleware to the public engine, after
+// the ones NewHttpServer installed and before the routes Run mounts. The runtime
+// mounts AcceptGatewayJWT here.
 func (s *HTTPServer) MountGatewayInboundMiddleware(mw gin.HandlerFunc) {
 	if mw == nil {
 		return
 	}
 	s.gw.Use(mw)
 }
-
-// CoreEngine exposes the internal core engine for tests that need to
-// verify the two-engine wiring (route registration, RequireAuthorizedRequest
-// behavior, NoRoute fallback dispatch). Production code only ever
-// reaches core via the gateway's NoRoute fallback.
-func (s *HTTPServer) CoreEngine() *gin.Engine { return s.core }
-
-// GatewayEngine exposes the public-facing engine for the same test
-// purposes as CoreEngine.
-func (s *HTTPServer) GatewayEngine() *gin.Engine { return s.gw }
 
 // Run serves until ctx is cancelled, then drains in-flight requests.
 //
@@ -368,24 +304,11 @@ func (httpServer *HTTPServer) Run(ctx context.Context) error {
 	}
 	httpServer.mountRoutes()
 
-	// Two engines, one listener. The gateway engine is the only one
-	// bound to a TCP port. Anything that doesn't match a gateway-mounted
-	// route falls through gin.NoRoute → Dispatcher.Handler():
-	//
-	//   - InProcessProxy → core.HandleContext (monolith default)
-	//   - HTTPDispatcher → reverse-proxy to tokevo-core over HTTP
-	//     (cmd/gateway when SetDispatcher was called at boot)
-	//
-	// Removing the in-process dispatcher and
-	// replacing it with an HTTP client must not touch any code outside
-	// cmd/server/ and internal/gateway/routing/ — this is the wiring
-	// point that delivers on that promise.
+	// Two engines, one listener. The public engine is the only one bound to a
+	// TCP port; a request that matches none of its routes falls through
+	// gin.NoRoute to the core engine in this process.
 	fallbackReg := contract.NewRegistrar(httpServer.gw, httpServer.gw, contract.ServiceGateway, nil)
-	dispatcher := httpServer.dispatcher
-	if dispatcher == nil {
-		dispatcher = routing.NewInProcessProxy(httpServer.core)
-	}
-	fallbackReg.RegisterFallback(dispatcher.Handler())
+	fallbackReg.RegisterFallback(routing.NewInProcessProxy(httpServer.core).Handler())
 
 	srv := &http.Server{
 		Addr:              serviceruntime.ListenAddr(httpServer.config.HTTPPort),
@@ -417,13 +340,7 @@ func (httpServer *HTTPServer) Run(ctx context.Context) error {
 // finish, short enough that a pod's termination grace period is not spent here.
 const httpShutdownGrace = 25 * time.Second
 
-// mountRoutes wires every route family onto the gateway engine today.
-// Step 0.4 only splits the engines and lays down the dispatcher; the
-// per-feature split of routes between `gw` and `core` happens
-// incrementally afterward. Even before the split, the core engine's
-// RequireAuthorizedRequest middleware verifies the wiring is healthy
-// (TestCoreEngineRejectsWithoutAuthorizedRequest), and the gateway's
-// NoRoute fallback exercises the in-process dispatcher path in tests.
+// mountRoutes wires every route family onto the public engine.
 func (httpServer *HTTPServer) mountRoutes() {
 	// Public routes (no auth required)
 	root := httpServer.gw.Group("/")
@@ -468,13 +385,14 @@ func (httpServer *HTTPServer) mountGatewayAPIRoutes(root gin.IRouter, protected 
 
 	reg := contract.NewRegistrar(protected, nil, contract.ServiceGateway, nil)
 	policy := apiBoundaryPolicy(contract.AuthzAuthOnly)
+	core := routing.NewInProcessProxy(httpServer.core).Handler()
 	reg.RegisterCatchAll("/api/core/*path", policy, func(c *gin.Context) {
 		c.Request.URL.Path = "/v1" + c.Param("path")
-		httpServer.coreDispatcher().Handler()(c)
+		core(c)
 	})
 	reg.RegisterCatchAll("/api/core", policy, func(c *gin.Context) {
 		c.Request.URL.Path = "/v1"
-		httpServer.coreDispatcher().Handler()(c)
+		core(c)
 	})
 }
 
@@ -517,13 +435,6 @@ func (httpServer *HTTPServer) mountServiceProxy(router gin.IRouter, envKey, targ
 	}
 	reg.RegisterCatchAll(prefix+"/*path", policy, proxy.Handler())
 	reg.RegisterCatchAll(prefix, policy, proxy.Handler())
-}
-
-func (httpServer *HTTPServer) coreDispatcher() routing.Dispatcher {
-	if httpServer.dispatcher != nil {
-		return httpServer.dispatcher
-	}
-	return routing.NewInProcessProxy(httpServer.core)
 }
 
 func apiBoundaryPolicy(authz contract.AuthorizationKind) contract.RoutePolicy {
