@@ -42,9 +42,6 @@ func init() {
 func main() {
 	for _, model := range database.SchemaRegistry {
 		GormGenerator.ApplyBasic(model)
-		type Querier interface {
-		}
-		GormGenerator.ApplyInterface(func(Querier) {}, model)
 	}
 	GormGenerator.Execute()
 }

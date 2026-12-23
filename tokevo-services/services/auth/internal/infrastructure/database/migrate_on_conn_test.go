@@ -2,7 +2,10 @@ package database
 
 import (
 	"context"
+	"io/fs"
 	"testing"
+
+	"tokevo/auth/migrations"
 )
 
 // RunMigrationsOn applies every migration on the one session it is given.
@@ -17,8 +20,12 @@ func TestRunMigrationsOnPinnedSession(t *testing.T) {
 	if err := RunMigrationsOn(ctx, conn, schema); err != nil {
 		t.Fatalf("migrate on session: %v", err)
 	}
-	if got := mustInt(t, db, quoted, `SELECT count(*) FROM {{S}}.schema_migrations`); got != 3 {
-		t.Fatalf("schema_migrations rows = %d, want 3", got)
+	files, err := fs.Glob(migrations.FS, "*.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := mustInt(t, db, quoted, `SELECT count(*) FROM {{S}}.schema_migrations`); got != int64(len(files)) {
+		t.Fatalf("schema_migrations rows = %d, want %d", got, len(files))
 	}
 	if got := tableCount(t, db, schema); got != allMigrationTables {
 		t.Fatalf("tables = %d, want %d", got, allMigrationTables)
