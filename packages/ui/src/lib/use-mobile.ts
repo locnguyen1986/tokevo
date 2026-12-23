@@ -5,7 +5,6 @@ const MOBILE_BREAKPOINT = 768;
 /**
  * useIsMobile — returns true when viewport width < 768px.
  *
- * Used by primitives that switch presentation between desktop and mobile
  * For primitives that change shape on small screens: Sidebar becomes a sheet
  * and CommandDialog does not open the keyboard. Consumers can also use it directly.
  */
