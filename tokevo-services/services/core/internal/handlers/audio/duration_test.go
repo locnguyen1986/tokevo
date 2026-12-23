@@ -370,3 +370,21 @@ func TestFLACDurationUsesEachFramesSampleRate(t *testing.T) {
 	binary.BigEndian.PutUint64(si[10:18], packed)
 	require.GreaterOrEqual(t, durationBound(raw), billedSeconds["speech20.flac"])
 }
+
+// Track runs that all claim the same bytes of the file cost one pass over it
+// between them, not one pass each. The samples past that count at the longest
+// frame, so the bound is still an upper bound.
+func TestMP4OpusRunsShareOneWorkBudget(t *testing.T) {
+	b := make([]byte, 1<<16)
+	trun := make([]byte, 12)
+	binary.BigEndian.PutUint32(trun[0:4], 0x01)       // data offset present
+	binary.BigEndian.PutUint32(trun[4:8], ^uint32(0)) // samples stated
+	budget := uint64(len(b))
+	var read uint64
+	for range 1000 {
+		n, _ := trunOpusSamples(b, trun, 0, 1, &budget)
+		read += n
+	}
+	require.EqualValues(t, len(b), read)
+	require.Zero(t, budget)
+}

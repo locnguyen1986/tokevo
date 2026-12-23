@@ -393,6 +393,10 @@ func mp4Duration(b []byte) (float64, bool) {
 	var track uint32                 // the trak or traf being read
 	var fragDefault, fragBase uint64 // the traf's tfhd default and tfdt base
 	var moofStart, dataBase int      // where the moof starts; its runs' data base
+	// The sample bytes the runs may still place in the file. Runs that share
+	// bytes would otherwise make the work the number of runs times the size of
+	// the file; a sample past the budget counts at the longest frame.
+	sampleBytes := uint64(len(b))
 	var walk func(buf []byte, abs, depth int)
 	walk = func(buf []byte, abs, depth int) {
 		for off := 0; off+8 <= len(buf) && depth < 8; {
@@ -511,7 +515,7 @@ func mp4Duration(b []byte) (float64, bool) {
 				// say little.
 				t.samples += uint64(binary.BigEndian.Uint32(body[4:8]))
 				if t.opus {
-					read, decoded := trunOpusSamples(b, body, dataBase, t.defaultSize)
+					read, decoded := trunOpusSamples(b, body, dataBase, t.defaultSize, &sampleBytes)
 					t.opusRead += read
 					t.opusSamples += decoded
 				}
@@ -579,8 +583,9 @@ func mp4FrameSeconds(stsd []byte) float64 {
 // trunOpusSamples reads the Opus TOC of every sample a track run places in
 // the file — at the run's data offset from base, one after another by their
 // sizes (or defaultSize) — and answers how many it read and the 48 kHz
-// samples they decode to.
-func trunOpusSamples(b, trun []byte, base int, defaultSize uint64) (uint64, uint64) {
+// samples they decode to. It takes each sample's size from budget and stops
+// when the budget runs out.
+func trunOpusSamples(b, trun []byte, base int, defaultSize uint64, budget *uint64) (uint64, uint64) {
 	if len(trun) < 8 {
 		return 0, 0
 	}
@@ -619,9 +624,10 @@ func trunOpusSamples(b, trun []byte, base int, defaultSize uint64) (uint64, uint
 		}
 		// pos and size come from the file: check them against what is left
 		// without adding them, which could overflow.
-		if size == 0 || pos < 0 || pos >= len(b) || size > uint64(len(b)-pos) { //nolint:gosec // G115: len is non-negative
+		if size == 0 || pos < 0 || pos >= len(b) || size > uint64(len(b)-pos) || size > *budget { //nolint:gosec // G115: len is non-negative
 			break
 		}
+		*budget -= size
 		if n := opusPacketSamples(b[pos:min(pos+2, len(b))]); n > 0 {
 			read++
 			decoded += n
@@ -798,14 +804,24 @@ func webmBlock(b []byte, opus map[uint64]bool) (uint64, int64, float64, bool) {
 	rel := int64(int16(binary.BigEndian.Uint16(b[k : k+2]))) //nolint:gosec // G115: deliberate two's-complement reinterpretation of the signed field
 	flags := b[k+2]
 	data := b[k+3:]
-	frames := [][]byte{data}
+	var seconds float64
+	addFrame := func(f []byte) {
+		if opus[track] {
+			if n := opusPacketSamples(f); n > 0 {
+				seconds += float64(n) / 48000
+				return
+			}
+		}
+		seconds += maxFrameSeconds
+	}
 	if lacing := (flags >> 1) & 3; lacing != 0 {
 		if len(data) == 0 {
 			return track, rel, 0, true
 		}
 		count := int(data[0]) + 1
 		data = data[1:]
-		sizes := make([]int, 0, count)
+		var laced [255]int // on the stack: a file can hold millions of blocks
+		sizes := laced[:0]
 		switch lacing {
 		case 1: // Xiph: each size as a run of 255s plus a final byte
 			for f := 0; f < count-1; f++ {
@@ -842,26 +858,15 @@ func webmBlock(b []byte, opus map[uint64]bool) (uint64, int64, float64, bool) {
 				sizes = append(sizes, prev)
 			}
 		}
-		frames = frames[:0]
 		for _, size := range sizes {
 			if size < 0 || size > len(data) {
 				size = len(data)
 			}
-			frames = append(frames, data[:size])
+			addFrame(data[:size])
 			data = data[size:]
 		}
-		frames = append(frames, data)
 	}
-	var seconds float64
-	for _, f := range frames {
-		if opus[track] {
-			if n := opusPacketSamples(f); n > 0 {
-				seconds += float64(n) / 48000
-				continue
-			}
-		}
-		seconds += maxFrameSeconds
-	}
+	addFrame(data)
 	return track, rel, seconds, true
 }
 
