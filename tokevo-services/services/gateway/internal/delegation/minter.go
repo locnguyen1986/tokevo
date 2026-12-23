@@ -1,6 +1,6 @@
 // Package delegation is the gateway-private side of the
 // X-Tokevo-Authz-Delegated-Token machinery defined in
-// services/pkg/authz/delegation/.
+// contract/authz/delegation/.
 //
 // What lives here:
 //   - Minter (issues compact JWS, alg EdDSA)
