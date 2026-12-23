@@ -48,7 +48,7 @@ func TestAsDuplicateKey_OnlyMapsTokenUsageIndexes(t *testing.T) {
 		})
 
 		t.Run("lib-pq/"+tc.name, func(t *testing.T) {
-			in := &pq.Error{Code: pq.ErrorCode(uniqueViolation), Constraint: tc.constraint}
+			in := &pq.Error{Code: uniqueViolation, Constraint: tc.constraint}
 			got := asDuplicateKey(in)
 			if mapped := errors.Is(got, tokenusage.ErrDuplicateKey); mapped != tc.wantMapped {
 				t.Fatalf("mapped = %v, want %v (constraint %q)", mapped, tc.wantMapped, tc.constraint)

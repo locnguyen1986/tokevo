@@ -98,7 +98,7 @@ type identityResponse struct {
 	// on this field being populated.
 	IsAdmin bool `json:"is_admin"`
 	// HasInternalAccess gates the internal-only usage dashboards
-	// (/v1/admin/usage, e.g. the usage leaderboard). It is true for
+	// (/v1/usage, e.g. the usage leaderboard). It is true for
 	// platform admins OR any caller whose email is in an internal domain
 	// (INTERNAL_EMAIL, empty by default), matching tokevo-core's
 	// RequireInternalEmail. Deliberately broader than IsAdmin: non-admin

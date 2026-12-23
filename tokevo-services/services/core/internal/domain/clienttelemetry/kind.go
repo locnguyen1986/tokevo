@@ -5,7 +5,7 @@ package clienttelemetry
 // every client's own vocabulary onto this one; the session fold, the
 // timeline and the insight queries read Kind and never a client's names.
 //
-// Adding a client is adding a table (adapter_<client>.go), not a new column
+// Adding a client is adding a table in adapters.go, not a new column
 // or a new query.
 type Kind string
 

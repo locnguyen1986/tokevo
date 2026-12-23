@@ -139,7 +139,7 @@ func (TokenUsage) TableName() string {
 // TokenUsageDaily represents aggregated daily token usage
 type TokenUsageDaily struct {
 	ID     int64     `gorm:"primaryKey;autoIncrement"`
-	Date   time.Time `gorm:"column:date;not null;index"`
+	Date   time.Time `gorm:"column:usage_date;not null;index"`
 	UserID string    `gorm:"column:user_id;not null;index"`
 	// OrganizationID is the owning org dimension of the rollup row; 0 means
 	// the raw rows were never attributed (pre-backfill history only).

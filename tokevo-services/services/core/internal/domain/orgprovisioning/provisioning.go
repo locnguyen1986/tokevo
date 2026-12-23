@@ -12,15 +12,9 @@
 //     once, when the intent reaches ACTIVE. Auth MUST NOT create an org row
 //     or mint a public_id, and has no code that could.
 //
-// WHY THIS PACKAGE DUPLICATES THE STATE MACHINE. The A2b branch puts the
-// canonical table in tokevo/contract/billingcontract so core, auth and
-// billing all read one copy. That package is not on main yet, and importing
-// an unmerged branch is not an option, so this is a deliberate core-local
-// mirror of the same table. It is a WIRE contract either way — the strings
-// below are what auth's internal API accepts — so a divergence shows up as a
-// 422 from auth rather than as silent drift. When A2b merges, this file's
-// State/Reason types should be replaced by billingcontract's and the
-// transition table deleted, not kept in parallel.
+// The strings below are a wire contract: they are what auth's internal API
+// accepts. This package keeps its own copy of the state table, so a divergence
+// from auth shows up as a 422 rather than as silent drift.
 package orgprovisioning
 
 import (

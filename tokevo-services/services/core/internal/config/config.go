@@ -727,10 +727,8 @@ type Config struct {
 	// persistent storage per replica). Anything else fails boot.
 	UsageJournalMode string `env:"USAGE_JOURNAL_MODE" envDefault:"db"`
 
-	// Usage retention (analytics A8): token_usage partitions whose whole
-	// month is older than this many days are dropped by the partition
-	// maintenance job. 0 (the default) keeps history forever — the job then
-	// only pre-creates upcoming partitions.
+	// Usage rows are never deleted. A value above 0 only makes the partition
+	// maintenance job log usage_retention_blocked.
 	UsageRetentionDays int `env:"USAGE_RETENTION_DAYS" envDefault:"0"`
 
 	// OTLP Telemetry Debugging

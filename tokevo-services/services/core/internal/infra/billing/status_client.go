@@ -82,10 +82,9 @@ import (
 //     StatusLeaseMaxLifetime) and refuses a longer lease, so an over-long lease
 //     is a visible refusal rather than a silent stale-SHADOW window.
 //
-// Until billing ships the route, this client answers ErrBillingUnavailable for
-// every call and the effect is exactly the C0 behaviour: enforcing modes cannot be
-// entered (the activation source refuses), and free models are refused 503 rather
-// than optimistically admitted.
+// When billing cannot be reached this client answers ErrBillingUnavailable, so
+// enforcing modes cannot be entered and free models are refused 503 rather
+// than admitted unverified.
 
 // StatusRefusalError carries a status-read refusal whose code the ADR-0001 §9
 // table defines, so the differentiated code survives to the client.

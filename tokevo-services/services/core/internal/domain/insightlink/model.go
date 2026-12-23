@@ -223,8 +223,8 @@ type Stats struct {
 	FullScan bool
 }
 
-// ScanCursor is the reconciler's durable progress over token_usage (core
-// the schema, one row per schema). It is a cache of work already done: losing it
+// ScanCursor is the reconciler's durable progress over token_usage,
+// one row per schema. It is a cache of work already done: losing it
 // only makes the next tick a full scan.
 //
 // Invariant, kept by Service.tick: every metered row with id <= Floor was

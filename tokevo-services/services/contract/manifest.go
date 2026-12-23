@@ -31,18 +31,11 @@ const (
 	AuthzNone          AuthorizationKind = "none"           // explicit public route, no auth
 	AuthzAuthOnly      AuthorizationKind = "auth-only"      // standard JWT/API-key, no permission gate
 	AuthzPermission    AuthorizationKind = "permission"     // RBAC permission check
-	AuthzInternalEmail AuthorizationKind = "internal-email" // /v1/admin/usage/* model
+	AuthzInternalEmail AuthorizationKind = "internal-email" // /v1/usage/* model
 	//nolint:gosec // G101: an authorization kind label, not a credential
-	AuthzAPIKeyOrJWT AuthorizationKind = "apikey-or-jwt" // FROZEN public-API surface (plan §3)
+	AuthzAPIKeyOrJWT AuthorizationKind = "apikey-or-jwt" // FROZEN public-API surface
 
-	// Nonstandard — currently in core handlers; targeted to migrate to
-	// gateway middleware in plan Phase 2. The migration plan (§5.5)
-	// flips AuthzKind from AuthzNone → the matching kind row-by-row.
-	AuthzWebhookHMAC    AuthorizationKind = "webhook-hmac"
-	AuthzSlackSignature AuthorizationKind = "slack-signature"
-	AuthzWebhookToken   AuthorizationKind = "webhook-token"
-	AuthzQueryToken     AuthorizationKind = "query-token"
-	AuthzPublicID       AuthorizationKind = "public-id"
+	// The handler's own middleware checks the key.
 	//nolint:gosec // G101: an authorization kind label, not a credential
 	AuthzOTLPAPIKey AuthorizationKind = "otlp-apikey"
 )

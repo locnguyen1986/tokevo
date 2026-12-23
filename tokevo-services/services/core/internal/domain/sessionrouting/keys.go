@@ -59,7 +59,7 @@ func NewKeyer(secret []byte) *Keyer {
 
 // secretLabel domain-separates the routing secret from every other use of
 // the key it is derived from.
-const secretLabel = "tokevo/session-routing/v1"
+const secretLabel = "tokevo/session-routing/v1" //nolint:gosec // G101: a public derivation label, not a credential
 
 // SecretFrom derives the routing secret from MODEL_PROVIDER_SECRET, which
 // every replica of a deployment already shares because it decrypts provider

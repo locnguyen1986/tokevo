@@ -61,7 +61,7 @@ const (
 
 	// DefaultTaskMinConfidence is the floor below which the classified kind of
 	// work is ignored and the tier's own order serves. 0.5, as for the tier:
-	// every one of the 46 prompts of the task evaluation (eval3) was above it; the lowest answer was 0.67.
+	// the lowest answer over 46 labelled prompts was 0.67.
 	DefaultTaskMinConfidence = 0.5
 	MinTasks                 = 2
 	MaxTasks                 = 12
