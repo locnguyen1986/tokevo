@@ -300,7 +300,7 @@ export const providerManagementService = {
 
   updateProvider: async (
     publicId: string,
-    data: Partial<Provider> & { url?: string; endpoints?: Endpoint[] },
+    data: Partial<Provider> & { url?: string; api_key?: string },
   ): Promise<Provider> => {
     return fetchJsonWithAuth<Provider>(
       `${TOKEVO_API_BASE_URL}v1/admin/providers/${publicId}`,
@@ -715,23 +715,16 @@ export const adminService = {
   // fields are no longer populated by /auth/me on the post-cutover
   // backend, so checking them lets a stale frontend grant admin to
   // someone the backend would 403.
+  //
+  // Only a refusal is a "no". Any other failure (offline, a restarting
+  // service) rejects, because it says nothing about the person.
   checkIsAdmin: async (): Promise<boolean> => {
     try {
       const profile = await userManagementService.getMe();
       return profile.is_admin === true;
-    } catch {
-      // Auth check failed - user is not admin
-      return false;
-    }
-  },
-
-  checkHasInternalAccess: async (): Promise<boolean> => {
-    try {
-      const profile = await userManagementService.getMe();
-      return profile.has_internal_access === true;
-    } catch {
-      // Auth check failed - user does not have internal access
-      return false;
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) return false;
+      throw err;
     }
   },
 };

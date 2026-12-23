@@ -1,8 +1,7 @@
 declare const TOKEVO_API_BASE_URL: string;
-let isRefreshing = false;
 let refreshPromise: Promise<string> | null = null;
 
-export interface ApiErrorResponse {
+interface ApiErrorResponse {
   code: string;
   error: string;
   message: string;
@@ -18,14 +17,6 @@ export class ApiError extends Error {
     this.code = code;
     this.name = "ApiError";
   }
-
-  /**
-   * Check if this error is a duplicate project name error.
-   * Returns true if status is 409 (Conflict) and the error code contains a project ID.
-   */
-  isDuplicateProjectName(): boolean {
-    return this.status === 409 && this.code.startsWith("proj_");
-  }
 }
 
 /**
@@ -40,10 +31,24 @@ export class ImpersonationEndedError extends ApiError {
   }
 }
 
-async function refreshAccessToken(): Promise<string> {
+const sessionExpired = () => new ApiError(401, "Session expired. Please login again.");
+
+/** A new access token for the person `userId`, or an error when their session is over or cannot be renewed now. */
+async function refreshAccessToken(userId: User["id"] | undefined): Promise<string> {
   const { useAuth } = await import("@/stores/auth-store");
-  await useAuth.getState().refreshAccessToken();
-  return useAuth.getState().accessToken!;
+  try {
+    await useAuth.getState().refreshAccessToken();
+  } catch (error) {
+    if (error instanceof ImpersonationEndedError) throw error;
+    if (useAuth.getState().accessToken) {
+      throw new ApiError(503, "Tokevo could not be reached to renew your session. Try again in a moment.", "session_refresh_unavailable");
+    }
+    throw sessionExpired();
+  }
+  const { accessToken, user } = useAuth.getState();
+  // Another tab may have signed out, or someone else in: their token must not answer this request.
+  if (!accessToken || user?.id !== userId) throw sessionExpired();
+  return accessToken;
 }
 
 interface FetchWithAuthOptions extends RequestInit {
@@ -59,86 +64,36 @@ export async function fetchWithAuth(
   // Get auth store dynamically to avoid circular dependencies
   const { useAuth } = await import("@/stores/auth-store");
 
-  const impersonating = useAuth.getState().isImpersonating;
+  const { accessToken, user, isImpersonating } = useAuth.getState();
 
   // Add authorization header
   const headers = {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${useAuth.getState().accessToken}`,
+    Authorization: `Bearer ${accessToken}`,
     ...fetchOptions.headers,
   };
 
   // Make the request
-  let response = await fetch(url, {
+  const response = await fetch(url, {
     ...fetchOptions,
     headers,
   });
 
-  // Handle 401 - Unauthorized
-  if (response.status === 401 && !skipAuthRefresh) {
-    // The answer belongs to an identity this console no longer holds.
-    if (impersonating && !useAuth.getState().isImpersonating) {
-      throw new ImpersonationEndedError();
-    }
-    // If already refreshing, wait for that to complete
-    if (isRefreshing && refreshPromise) {
-      try {
-        const newAccessToken = await refreshPromise;
-        // Retry with new token
-        return fetch(url, {
-          ...fetchOptions,
-          headers: {
-            ...headers,
-            Authorization: `Bearer ${newAccessToken}`,
-          },
-        });
-      } catch (error) {
-        if (error instanceof ImpersonationEndedError) throw error;
-        // Refresh failed — save current path for redirect after re-login
-        try { localStorage.setItem("auth-redirect", window.location.pathname + window.location.search); } catch { /* ignore */ }
-        const { logout } = useAuth.getState();
-        logout();
-        throw new ApiError(401, "Session expired. Please login again.");
-      }
-    }
+  if (response.status !== 401 || skipAuthRefresh) return response;
 
-    // Start refresh process
-    isRefreshing = true;
-    refreshPromise = (async () => {
-      try {
-        const newAccessToken = await refreshAccessToken();
-        return newAccessToken;
-      } catch (error) {
-        if (error instanceof ImpersonationEndedError) throw error;
-        // Refresh failed — save current path for redirect after re-login
-        try { localStorage.setItem("auth-redirect", window.location.pathname + window.location.search); } catch { /* ignore */ }
-        const { logout } = useAuth.getState();
-        logout();
-        throw error;
-      } finally {
-        isRefreshing = false;
-        refreshPromise = null;
-      }
-    })();
+  // The answer belongs to an identity this console no longer holds.
+  if (isImpersonating && !useAuth.getState().isImpersonating) throw new ImpersonationEndedError();
 
-    try {
-      const newAccessToken = await refreshPromise;
-
-      // Retry the original request with new token
-      response = await fetch(url, {
-        ...fetchOptions,
-        headers: {
-          ...headers,
-          Authorization: `Bearer ${newAccessToken}`,
-        },
-      });
-    } catch (error) {
-      if (error instanceof ImpersonationEndedError) throw error;
-      throw new ApiError(401, "Session expired. Please login again.");
-    }
-  }
-
-  return response;
+  // Refresh once for every request that is waiting, then ask again.
+  refreshPromise ??= refreshAccessToken(user?.id).finally(() => {
+    refreshPromise = null;
+  });
+  const newAccessToken = await refreshPromise;
+  if (useAuth.getState().user?.id !== user?.id) throw sessionExpired();
+  return fetch(url, {
+    ...fetchOptions,
+    headers: { ...headers, Authorization: `Bearer ${newAccessToken}` },
+  });
 }
 
 const inflightGets = new Map<string, Promise<unknown>>();
@@ -170,18 +125,18 @@ export async function fetchJsonWithAuth<T>(
   const response = await fetchWithAuth(url, options);
 
   if (!response.ok) {
-    // Try to parse JSON error response from server
-    let errorMessage = "Unknown error";
+    // The body is JSON from Tokevo, or plain text or a page from a proxy.
+    const text = await response.text().catch(() => "");
+    let errorMessage = text.trim();
     let errorCode = "";
-
     try {
-      const errorJson = (await response.json()) as ApiErrorResponse;
-      errorMessage = errorJson.message || errorJson.error || errorMessage;
-      errorCode = errorJson.code || "";
+      const errorJson = JSON.parse(text) as Partial<ApiErrorResponse> | null;
+      errorMessage = errorJson?.message || errorJson?.error || "";
+      errorCode = errorJson?.code || "";
     } catch {
-      // If JSON parsing fails, try to get text
-      errorMessage = await response.text().catch(() => "Unknown error");
+      if (errorMessage.startsWith("<")) errorMessage = "";
     }
+    errorMessage ||= `The server answered ${response.status}${response.statusText ? ` ${response.statusText}` : ""}`;
 
     throw new ApiError(response.status, errorMessage, errorCode);
   }
@@ -192,12 +147,3 @@ export async function fetchJsonWithAuth<T>(
 
   return response.json();
 }
-
-// There is no OpenAI-compatible inference client (formerly janProvider) in
-// this codebase anymore — it was removed from tokevo-web along with
-// server-side conversations. An administrative surface never had a reason to
-// call the model API directly.
-
-// Removed: service-token fetch helpers were never called and referenced
-// secrets that must not be in the browser bundle. Provider API key
-// management is handled server-side by the core service.

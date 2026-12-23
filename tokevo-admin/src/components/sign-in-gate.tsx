@@ -25,7 +25,8 @@ type SignInOptions =
   | { kind: "preview" }
   | { kind: "methods"; methods: LoginMethod[] };
 
-type Gate = "checking" | "anonymous" | "refused" | "admitted";
+// "unverified": signed in, but the server could not say whether they may enter.
+type Gate = "checking" | "anonymous" | "refused" | "unverified" | "admitted";
 
 // SignInGate is the console's entire authorization story on the client.
 //
@@ -42,7 +43,9 @@ type Gate = "checking" | "anonymous" | "refused" | "admitted";
 export function SignInGate({ children }: { children: ReactNode }) {
   const [gate, setGate] = useState<Gate>("checking");
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const isAuthenticated = useAuth((s) => s.isAuthenticated);
+  const userId = useAuth((s) => s.user?.id);
   const isImpersonating = useAuth((s) => s.isImpersonating);
   const logout = useAuth((s) => s.logout);
   const loginWithOAuth = useAuth((s) => s.loginWithOAuth);
@@ -205,8 +208,10 @@ export function SignInGate({ children }: { children: ReactNode }) {
         await logout();
       } catch (e) {
         if (cancelled) return;
+        // The server did not answer the question. Whoever is signed in stays
+        // signed in; a page that is already open stays open.
         setError(e instanceof Error ? e.message : "Could not verify your access");
-        setGate("anonymous");
+        setGate((prev) => (prev === "admitted" ? prev : "unverified"));
       }
     }
 
@@ -214,7 +219,7 @@ export function SignInGate({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, isImpersonating, logout]);
+  }, [isAuthenticated, userId, isImpersonating, logout, attempt]);
 
   if (gate === "admitted") return <>{children}</>;
 
@@ -222,6 +227,32 @@ export function SignInGate({ children }: { children: ReactNode }) {
     return (
       <div className="flex h-dvh items-center justify-center">
         <Loader2 className="size-5 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  if (gate === "unverified") {
+    return (
+      <div className="flex h-dvh items-center justify-center bg-background px-6">
+        <div className="w-full max-w-sm space-y-4 text-center">
+          <h1 className="text-lg font-semibold">Could not check your access</h1>
+          <p role="alert" className="text-sm text-muted-foreground">{error}</p>
+          <p className="text-sm text-muted-foreground">You are still signed in.</p>
+          <div className="flex justify-center gap-2">
+            <Button
+              onClick={() => {
+                setError(null);
+                setGate("checking");
+                setAttempt((n) => n + 1);
+              }}
+            >
+              Try again
+            </Button>
+            <Button variant="outline" onClick={() => void logout()}>
+              Sign out
+            </Button>
+          </div>
+        </div>
       </div>
     );
   }
