@@ -361,7 +361,7 @@ active priced row). `provider_cost_usd` is the **cost to serve**: what the
 provider charged Tokevo for the same tokens, priced on the request path from
 the serving provider model's catalog lines
 (`provider_models.pricing`, micro-USD per thousand tokens) by
-`passthrough.ProviderCostUSD` with integer arithmetic scaled once. It is NULL
+`passthrough.RateUsage` with integer arithmetic scaled once. It is NULL
 when the model carries no price line — "unpriced" and "free" are different
 facts — and NULL on the failure-only row, which has no counts to price.
 

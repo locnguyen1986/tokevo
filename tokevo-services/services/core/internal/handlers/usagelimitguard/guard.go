@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/shopspring/decimal"
 
@@ -18,43 +17,6 @@ import (
 	"tokevo/core/internal/handlers/refusaldialect"
 	"tokevo/core/internal/handlers/usagemeta"
 )
-
-func EstimateAmount(model, provider string, inputTokens, outputTokens int64) usagelimits.Amount {
-	if inputTokens < 0 {
-		inputTokens = 0
-	}
-	if outputTokens < 0 {
-		outputTokens = 0
-	}
-	totalTokens := inputTokens + outputTokens
-	cost := usagetracking.EstimateCost(usagetracking.UsageEvent{
-		Model:        model,
-		Provider:     provider,
-		InputTokens:  int(inputTokens),
-		OutputTokens: int(outputTokens),
-		TotalTokens:  int(totalTokens),
-	})
-	return usagelimits.Amount{
-		Requests:    1,
-		TotalTokens: totalTokens,
-		CostUSD:     cost,
-	}
-}
-
-func CheckAndReserve(
-	ctx context.Context,
-	reqCtx *gin.Context,
-	service *usagelimits.Service,
-	userID uint,
-	match usagelimits.Match,
-	amount usagelimits.Amount,
-) (*usagelimits.CheckResult, error) {
-	if service == nil {
-		return &usagelimits.CheckResult{Allowed: true}, nil
-	}
-	subject := ResolveSubject(ctx, reqCtx, service, userID)
-	return CheckAndReserveSubject(ctx, service, subject, match, amount)
-}
 
 func ResolveSubject(ctx context.Context, reqCtx *gin.Context, service *usagelimits.Service, userID uint) usagelimits.Subject {
 	if service == nil {
@@ -114,76 +76,9 @@ func principalOrgID(reqCtx *gin.Context) *uint {
 	return nil
 }
 
-func CheckAndReserveSubject(
-	ctx context.Context,
-	service *usagelimits.Service,
-	subject usagelimits.Subject,
-	match usagelimits.Match,
-	amount usagelimits.Amount,
-) (*usagelimits.CheckResult, error) {
-	if service == nil {
-		return &usagelimits.CheckResult{Allowed: true}, nil
-	}
-	return service.CheckAndReserve(ctx, usagelimits.CheckRequest{
-		Subject: subject,
-		Match:   match,
-		Amount:  amount,
-		Now:     time.Now(),
-	})
-}
-
-func ReservationGroupID(result *usagelimits.CheckResult) *string {
-	if result == nil {
-		return nil
-	}
-	return result.ReservationGroupID
-}
-
-func Cancel(ctx context.Context, service *usagelimits.Service, result *usagelimits.CheckResult) {
-	groupID := ReservationGroupID(result)
-	if service == nil || groupID == nil || strings.TrimSpace(*groupID) == "" {
-		return
-	}
-	_ = service.CancelReservationGroup(ctx, *groupID)
-}
-
-func Finalize(ctx context.Context, service *usagelimits.Service, result *usagelimits.CheckResult, amount usagelimits.Amount) {
-	groupID := ReservationGroupID(result)
-	if service == nil || groupID == nil || strings.TrimSpace(*groupID) == "" {
-		return
-	}
-	_ = service.FinalizeReservationGroup(ctx, *groupID, amount)
-}
-
-// FinalizeActual converts an outstanding reservation into real usage using the
-// token counts the request actually produced.
-//
-// usagetracking.Record normally does this as part of writing the token_usage
-// row. When that write fails after retries the row is lost but the reservation
-// is still held, so the caller's quota would stay charged until the window
-// expires (five hours by default). Callers that record usage asynchronously
-// use this to release the reservation on that failure path.
-func FinalizeActual(ctx context.Context, service *usagelimits.Service, result *usagelimits.CheckResult, totalTokens int, costUSD decimal.Decimal) {
-	Finalize(ctx, service, result, usagelimits.Amount{
-		Requests:    1,
-		TotalTokens: int64(totalTokens),
-		CostUSD:     costUSD,
-	})
-}
-
-// ── Group-id forms, for the billing admission path (PR C1) ──────────────────
-//
-// The functions above take a *usagelimits.CheckResult, which is what the handler
-// gets back when IT calls CheckAndReserve. Once billing is switched on the
-// reservation is taken by the admission coordinator instead — inside the same
-// transaction as the attempt row, which is ADR-0002 AT-6 — and what comes back is
-// the reservation GROUP ID recorded on that row, not a CheckResult.
-//
-// So the compensating calls need a group-id form. The alternative was for the
-// handler to branch on whether billing was on and call a different pair of
-// functions in each arm, which is exactly the shape that leaves one arm untested:
-// the reservation would be released correctly in the mode CI exercises and leaked
-// in the other.
+// The admission coordinator takes the reservation in the transaction that
+// writes the attempt row, so a producer holds its group id and compensates by
+// that id.
 
 // CancelGroup releases a reservation by group id. Nil, empty and unknown groups
 // are no-ops, so a caller need not know which mode reserved.
@@ -202,10 +97,9 @@ func FinalizeGroup(ctx context.Context, service *usagelimits.Service, groupID *s
 	_ = service.FinalizeReservationGroup(ctx, *groupID, amount)
 }
 
-// FinalizeActualGroup is FinalizeActual's group-id form: the provider WAS reached
-// but the usage row could not be written, so the reservation is discharged at the
-// counts the request actually produced rather than cancelled. Cancelling there
-// would give back capacity for work that really happened.
+// FinalizeActualGroup discharges a reservation at the counts the request
+// produced: the provider WAS reached but the usage row could not be written.
+// Cancelling there would give back capacity for work that really happened.
 func FinalizeActualGroup(ctx context.Context, service *usagelimits.Service, groupID *string, totalTokens int, costUSD decimal.Decimal) {
 	FinalizeGroup(ctx, service, groupID, usagelimits.Amount{
 		Requests:    1,
@@ -279,7 +173,7 @@ func WriteLimitExceeded(reqCtx *gin.Context, err error) bool {
 		siblings["budget"] = budget
 	}
 	// The flat AZ-30 envelope unless the route answers refusals in its own
-	// dialect (refusaldialect, B3); `result` and `budget` stay top-level
+	// dialect (refusaldialect); `result` and `budget` stay top-level
 	// siblings either way.
 	reqCtx.JSON(http.StatusTooManyRequests, refusaldialect.Envelope(refusaldialect.Of(reqCtx),
 		http.StatusTooManyRequests, "usage_limit_exceeded", exceeded.Error(), siblings))

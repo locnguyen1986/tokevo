@@ -390,7 +390,7 @@ func CreateApplication() (*Application, error) {
 	internalKeyRoute := identity.NewInternalKeyRoute(identityHandler)
 	clienttelemetryRepository := clienttelemetryrepo.NewRepository(db)
 	clienttelemetryService := domain.ProvideOTLPIngestService(clienttelemetryRepository, organizationService)
-	otlpingestHandler := otlpingest.NewHandler(clienttelemetryService, config, logger)
+	otlpingestHandler := otlpingest.NewHandler(clienttelemetryService, logger)
 	otlpIngestRoute := otlpingest.NewOTLPIngestRoute(otlpingestHandler, apikeyService, logger)
 	userbootstrapService := userbootstrap.NewService(organizationService)
 	orgProvisioningClient := infrastructure.ProvideOrgProvisioningClient(config)

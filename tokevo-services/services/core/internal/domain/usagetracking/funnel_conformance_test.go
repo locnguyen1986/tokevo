@@ -39,20 +39,13 @@ type excusedSite struct {
 // entry here is the reviewable act.
 var excusedSites = map[string]excusedSite{
 
-	"internal/handlers/usagelimitguard/guard.go": {
-		Count: 1,
-		Reason: "Not a funnel site: builds a throwaway event to price a PROSPECTIVE " +
-			"request via EstimateCost. Nothing is persisted, so there is no row to " +
-			"key and minting here would burn an id per pre-flight check.",
-	},
-
 	"internal/infra/billing/limit_reserver.go": {
 		Count: 1,
 		Reason: "Prospective usage-budget estimate for billing-disabled or unpriced admission. " +
 			"EstimateCost does not persist an event; the actual execution ID still belongs to admission and settlement.",
 	},
 
-	// The settlement builders (C2). A SECOND kind of excuse from the two above:
+	// The settlement builders (C2). A SECOND kind of excuse from the one above:
 	// these sites do persist a billable row, and it does carry an execution id —
 	// but the id is the ATTEMPT's, stamped by the settler inside the settle
 	// transaction (A0 EX-3), not minted here. Minting at these sites would

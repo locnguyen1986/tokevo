@@ -284,7 +284,7 @@ func WriteError(c *gin.Context, err error) {
 		c.Header("Retry-After", strconv.Itoa(retry))
 	}
 	// The flat envelope repeats the code as its message and stays byte-for-byte
-	// what it was. A route that answers in its own dialect (refusaldialect, B3)
+	// what it was. A route that answers in its own dialect (refusaldialect)
 	// gets a sentence instead, because that message is what Claude Code and omp
 	// print; retryable and retry_after_seconds stay top-level siblings.
 	dialect := refusaldialect.Of(c)

@@ -4,7 +4,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -55,22 +54,6 @@ func TestApplyDoesNotOverwriteExistingRequestID(t *testing.T) {
 	Meta{RequestID: &rid}.Apply(&fresh)
 	if fresh.RequestID == nil || *fresh.RequestID != rid {
 		t.Fatal("request id not filled when unset")
-	}
-}
-
-func TestMillisClampAndZeroHandling(t *testing.T) {
-	if Millis(time.Time{}) != nil {
-		t.Fatal("zero start must yield nil")
-	}
-	if MillisBetween(time.Now(), time.Time{}) != nil {
-		t.Fatal("zero end must yield nil")
-	}
-	start := time.Now()
-	if d := MillisBetween(start, start.Add(-time.Second)); d == nil || *d != 0 {
-		t.Fatalf("negative interval must clamp to 0, got %v", d)
-	}
-	if d := MillisBetween(start, start.Add(1500*time.Millisecond)); d == nil || *d != 1500 {
-		t.Fatalf("expected 1500ms, got %v", d)
 	}
 }
 

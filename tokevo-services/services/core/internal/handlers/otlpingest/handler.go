@@ -17,7 +17,6 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"tokevo/contract"
-	"tokevo/core/internal/config"
 	"tokevo/core/internal/domain/clienttelemetry"
 	"tokevo/core/internal/handlers/usagemeta"
 	middlewares "tokevo/core/internal/middleware"
@@ -30,7 +29,7 @@ type Handler struct {
 	logger  zerolog.Logger
 }
 
-func NewHandler(service *clienttelemetry.Service, _ *config.Config, logger zerolog.Logger) *Handler {
+func NewHandler(service *clienttelemetry.Service, logger zerolog.Logger) *Handler {
 	return &Handler{service: service, logger: logger.With().Str("component", "client-telemetry").Logger()}
 }
 func (h *Handler) HandleLogs(c *gin.Context)     { h.handle(c, "logs", "taskId") }

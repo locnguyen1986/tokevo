@@ -134,7 +134,7 @@ type UsageIdentity struct {
 	// Without it a multi-org caller's row reads organization_id NULL and the
 	// org's pool summary (and every org-filtered usage view) misses it.
 	OrganizationID *uint
-	// Gate and Ticket are the settlement seam (PR C2). They travel HERE rather than
+	// Gate and Ticket are the settlement seam. They travel HERE rather than
 	// being reached for by each of the three callers because the recorder is the
 	// place the settlement happens, and the recorder is shared: giving each caller
 	// its own way to settle would be three copies of one money decision.
@@ -203,7 +203,7 @@ func upstreamModelOf(adm Admission) string {
 	return adm.ModelKey
 }
 
-// Admission is the billing PR C1 gate for a forward.
+// Admission is the billing gate for a forward.
 //
 // IT LIVES HERE RATHER THAN IN THE THREE CALLERS, and that placement is the point.
 // Passthrough is a BRANCH inside the chat, messages and responses handlers, not a
@@ -867,8 +867,7 @@ func Forward(
 		// called. A recorder that declines ownership leaves the defer below in charge,
 		// which is the only way the reservation cannot be lost between the two.
 		//
-		// The condition is main's, wider than C1's `usage.Found`: a failed forward
-		// now records a row too. That row carries no reservation group (RecordUsage
+		// A failed forward records a row too. That row carries no reservation group (RecordUsage
 		// only hands the group over when the upstream actually reported counts), so
 		// it answers false and the defer below finalizes — analytics gains the
 		// failure row without the capacity being discharged twice.
@@ -993,12 +992,6 @@ func admit(ctx context.Context, c *gin.Context, _ string, adm Admission, body []
 	return adm.Gate.Admit(ctx, c, forwardGateRequest(adm, body))
 }
 
-// forwardGateRequest is the admission request a forward makes.
-//
-// Split out of admit so it can be asserted without a live gate: the gate is a
-// concrete *creditgate.Gate needing a coordinator and a billing peer, and the
-// translation from a parsed body into ceiling units is the part that decides what
-// the request costs.
 // costDialect is the dialect the forward is admitted in (forwardGateRequest's
 // branches), which its cost to serve is rated in (RateUsage).
 func costDialect(adm Admission) billingceiling.Dialect {
@@ -1011,6 +1004,12 @@ func costDialect(adm Admission) billingceiling.Dialect {
 	return billingceiling.DialectPassthrough
 }
 
+// forwardGateRequest is the admission request a forward makes.
+//
+// Split out of admit so it can be asserted without a live gate: the gate is a
+// concrete *creditgate.Gate needing a coordinator and a billing peer, and the
+// translation from a parsed body into ceiling units is the part that decides what
+// the request costs.
 func forwardGateRequest(adm Admission, body []byte) creditgate.Request {
 	classification := billingroute.MustLookupProducer(billingroute.ProducerPassthrough)
 	if adm.Classification != nil {
@@ -1130,8 +1129,6 @@ func transcriptionGateRequest(adm Admission, classification billingroute.Classif
 	}
 }
 
-// dispatch wraps the outbound forward in saga steps S5 through S7 when a gate is
-// present, and runs it plainly when one is not.
 // reservationExit is what Forward's deferred lattice does with the usage-limit
 // reservation when the recorder did not discharge it.
 type reservationExit int
@@ -1167,6 +1164,8 @@ func reservationExitFor(ticket creditgate.Ticket, upstreamReached bool) reservat
 	}
 }
 
+// dispatch wraps the outbound forward in saga steps S5 through S7 when a gate is
+// present, and runs it plainly when one is not.
 func dispatch(ctx context.Context, adm Admission, ticket creditgate.Ticket, fn func(context.Context) error) error {
 	if adm.Gate == nil {
 		return fn(ctx)

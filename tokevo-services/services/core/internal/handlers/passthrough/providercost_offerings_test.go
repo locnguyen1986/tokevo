@@ -6,6 +6,7 @@ import (
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 
+	"tokevo/core/internal/domain/billingceiling"
 	"tokevo/core/internal/domain/inferencemetrics"
 	domainmodel "tokevo/core/internal/domain/model"
 	"tokevo/core/internal/infra/inference"
@@ -49,7 +50,7 @@ func TestShadowCostIsComparedNeverWritten(t *testing.T) {
 	require.Equal(t, &cost, shadowCostOf(pm))
 
 	usage := &inference.PassthroughUsage{PromptTokens: 1000, CompletionTokens: 1000}
-	legacyCost, ok := ProviderCostUSD(providerPricingOf(pm), usage)
+	legacyCost, ok := RateUsage(billingceiling.DialectPassthrough, providerPricingOf(pm), usage)
 	require.True(t, ok)
 	require.Equal(t, "0.002", legacyCost.String())
 
