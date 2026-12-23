@@ -89,6 +89,14 @@ func (x *bareIDIndex) lookup(ctx context.Context, bare string, now time.Time, lo
 			// lands during it moves the version on, and the next lookup
 			// rebuilds.
 			version := CatalogVersion()
+			// A rebuild may have finished between the caller's check and this
+			// call: use it instead of reading the catalog again.
+			x.mu.Lock()
+			current, done := x.ids, x.built && x.version == version && now.Before(x.expires)
+			x.mu.Unlock()
+			if done {
+				return current, nil
+			}
 			loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bareIDIndexLoadTimeout)
 			defer cancel()
 			loaded, err := load(loadCtx)
