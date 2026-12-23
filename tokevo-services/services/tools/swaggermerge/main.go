@@ -14,7 +14,7 @@
 //   - info / host / basePath / schemes / securityDefinitions come from
 //     the --core file (the public-facing entrypoint).
 //
-// Usage: swaggermerge --core core.json --auth auth.json --ads ads.json --out combined.json
+// Usage: swaggermerge --core core.json --auth auth.json --out combined.json
 //
 // With --check the merged document is compared against the file at --out
 // instead of being written; a difference is a non-zero exit. `make lint`
@@ -37,14 +37,13 @@ func main() {
 	var (
 		corePath = flag.String("core", "", "path to core swagger.json (provides info/host/basePath)")
 		authPath = flag.String("auth", "", "path to auth swagger.json (optional)")
-		adsPath  = flag.String("ads", "", "path to ads swagger.json (optional)")
 		outPath  = flag.String("out", "", "path to write the merged swagger.json")
 		check    = flag.Bool("check", false, "compare the merged document with --out instead of writing it; exit 1 on drift")
 	)
 	flag.Parse()
 
 	if *corePath == "" || *outPath == "" {
-		fatal("usage: swaggermerge --core core.json --out combined.json [--auth ...] [--ads ...]")
+		fatal("usage: swaggermerge --core core.json --out combined.json [--auth ...]")
 	}
 
 	merged, err := load(*corePath)
@@ -57,7 +56,6 @@ func main() {
 		path string
 	}{
 		{"auth", *authPath},
-		{"ads", *adsPath},
 	} {
 		if src.path == "" {
 			continue

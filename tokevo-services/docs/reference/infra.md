@@ -195,8 +195,9 @@ replica. Compose starts Redis, but core connects only when
 `REDIS_PASSWORD` makes the server require it (`requirepass`, also used by the
 healthcheck), and Compose passes the same value to core as
 `TOKEVO_CORE_REDIS_PASSWORD`. RBAC
-snapshots are not cached in Redis, and delegation revocation reads each service's own
-`delegation_revocations` table.
+snapshots are not cached in Redis, and neither is delegation revocation: core does
+not check it on requests, and billing reads its own `delegation_revocations`
+table, which nothing writes.
 
 ## Observability
 

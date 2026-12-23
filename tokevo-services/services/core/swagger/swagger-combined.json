@@ -1443,7 +1443,6 @@
         "service": {
           "enum": [
             "core",
-            "ads",
             "auth"
           ],
           "type": "string"

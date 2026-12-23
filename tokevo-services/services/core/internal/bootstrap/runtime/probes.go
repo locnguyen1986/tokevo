@@ -19,13 +19,11 @@
 //
 //	/healthz — 200 when the process is up and a database ping returns
 //	           under 100ms.
-//	/readyz  — 200 when /healthz passes AND no migrations are pending.
-//	           Pending-migrations check reads the goose_db_version
-//	           table and compares with the highest version embedded in
-//	           the migrations/ directory shipped in the binary.
+//	/readyz  — 200 when the database answers a ping and has been
+//	           initialized. It does not compare migration versions.
 //
 // The probe wiring is mounted by replacing the placeholder handlers
-// http_server.go installed at boot. Plan §4.2 step 1.
+// http_server.go installed at boot.
 package runtime
 
 import (
@@ -53,12 +51,8 @@ func coreLivenessHandler(dbPing func(context.Context) error) http.HandlerFunc {
 	}
 }
 
-// coreReadinessHandler is the core's /readyz — passes when /healthz
-// passes AND no migrations are pending. Without an embedded migration
-// version we conservatively trust the live binary because AUTO_MIGRATE
-// runs migrations at boot; in deployments where AUTO_MIGRATE is false
-// the migrationsReady callback can be wired to compare goose's max
-// version with a binary-side constant.
+// coreReadinessHandler is the core's /readyz: a database ping, then the
+// migrationsReady callback when one is given.
 func coreReadinessHandler(dbPing func(context.Context) error, migrationsReady func(context.Context) (bool, string)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 200*time.Millisecond)

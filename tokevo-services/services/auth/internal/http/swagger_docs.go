@@ -63,7 +63,7 @@ type SwaggerIdentity struct {
 
 // SwaggerAuthorizeRequest documents the request body for POST /api/auth/authorize.
 type SwaggerAuthorizeRequest struct {
-	Service        string `json:"service" enums:"core,ads,auth"`
+	Service        string `json:"service" enums:"core,auth"`
 	Method         string `json:"method" example:"POST"`
 	Path           string `json:"path" example:"/v1/admin/active-org/usage"`
 	Permission     string `json:"permission" example:"org.admin"`

@@ -12,7 +12,7 @@ func TestMergePathsDisjoint(t *testing.T) {
 	src := document{"paths": map[string]any{
 		"/api/agent-delegations/dispatch": map[string]any{"post": map[string]any{"summary": "dispatch"}},
 	}}
-	if err := mergePaths(dst, src, "ads"); err != nil {
+	if err := mergePaths(dst, src, "auth"); err != nil {
 		t.Fatalf("merge: %v", err)
 	}
 	paths := dst["paths"].(map[string]any)
@@ -26,9 +26,9 @@ func TestMergePathsCollision(t *testing.T) {
 		"/v1/x": map[string]any{"get": map[string]any{"summary": "from core"}},
 	}}
 	src := document{"paths": map[string]any{
-		"/v1/x": map[string]any{"get": map[string]any{"summary": "from ads"}},
+		"/v1/x": map[string]any{"get": map[string]any{"summary": "from auth"}},
 	}}
-	err := mergePaths(dst, src, "ads")
+	err := mergePaths(dst, src, "auth")
 	if err == nil {
 		t.Fatalf("expected collision error")
 	}
@@ -42,9 +42,9 @@ func TestMergePathsDifferentMethodsSamePath(t *testing.T) {
 		"/v1/x": map[string]any{"get": map[string]any{"summary": "core get"}},
 	}}
 	src := document{"paths": map[string]any{
-		"/v1/x": map[string]any{"post": map[string]any{"summary": "ads post"}},
+		"/v1/x": map[string]any{"post": map[string]any{"summary": "auth post"}},
 	}}
-	if err := mergePaths(dst, src, "ads"); err != nil {
+	if err := mergePaths(dst, src, "auth"); err != nil {
 		t.Fatalf("methods on same path should merge: %v", err)
 	}
 	got := dst["paths"].(map[string]any)["/v1/x"].(map[string]any)
@@ -90,9 +90,9 @@ func TestMergePathsSharedInfraSilent(t *testing.T) {
 		"/healthz": map[string]any{"get": map[string]any{"summary": "from core"}},
 	}}
 	src := document{"paths": map[string]any{
-		"/healthz": map[string]any{"get": map[string]any{"summary": "from ads"}},
+		"/healthz": map[string]any{"get": map[string]any{"summary": "from auth"}},
 	}}
-	if err := mergePaths(dst, src, "ads"); err != nil {
+	if err := mergePaths(dst, src, "auth"); err != nil {
 		t.Fatalf("shared infra path /healthz must not collide: %v", err)
 	}
 	got := dst["paths"].(map[string]any)["/healthz"].(map[string]any)["get"].(map[string]any)["summary"]
@@ -106,8 +106,8 @@ func TestMergeTagsDeduplicate(t *testing.T) {
 		map[string]any{"name": "auth"},
 	}}
 	src := document{"tags": []any{
-		map[string]any{"name": "auth"}, // dup
-		map[string]any{"name": "ads"},  // new
+		map[string]any{"name": "auth"},  // dup
+		map[string]any{"name": "usage"}, // new
 	}}
 	mergeTags(dst, src)
 	tags := dst["tags"].([]any)

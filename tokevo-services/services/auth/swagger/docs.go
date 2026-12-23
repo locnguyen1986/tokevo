@@ -1488,7 +1488,6 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "core",
-                        "ads",
                         "auth"
                     ]
                 }

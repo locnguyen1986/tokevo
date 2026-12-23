@@ -289,7 +289,6 @@ definitions:
       service:
         enum:
         - core
-        - ads
         - auth
         type: string
     type: object

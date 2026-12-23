@@ -260,10 +260,8 @@ func newDataInitializer(ctx context.Context, cfg *config.Config, create func() (
 	return create()
 }
 
-// migrationsReadyFunc reports whether this process opened its database. It does
-// not compare schema versions: with AUTO_MIGRATE on, startup migrates before it
-// serves and stops on a failure; with it off, a missing migration is not
-// noticed here.
+// migrationsReadyFunc reports whether the database handle is open. It does not
+// compare migration versions: with AUTO_MIGRATE on, boot has applied them.
 func migrationsReadyFunc() func(context.Context) (bool, string) {
 	return func(ctx context.Context) (bool, string) {
 		if database.DB == nil {
