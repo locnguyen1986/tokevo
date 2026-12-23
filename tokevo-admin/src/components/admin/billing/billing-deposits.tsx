@@ -49,7 +49,7 @@ export function BillingDeposits() {
   // payment intent. It follows the deposit's own anchor (a checkout deposit is
   // session-anchored, an elements or auto top-up one intent-anchored) and can be
   // changed for a deposit that recorded neither. It is an object KIND, never a
-  // provider: billing selects the adapter from the deposit row (MP-4).
+  // provider: billing selects the adapter from the deposit row.
   const [candidateKind, setCandidateKind] = useState<"session" | "intent">("session");
 
   return (
