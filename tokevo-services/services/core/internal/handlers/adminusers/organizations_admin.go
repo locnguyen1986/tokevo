@@ -111,14 +111,14 @@ func (h *AdminOrganizationHandler) CreateOrganization(c *gin.Context) {
 	var req createOrganizationRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		responses.HandleError(c, platformerrors.NewError(c.Request.Context(), platformerrors.LayerHandler,
-			platformerrors.ErrorTypeValidation, "invalid request body", err, "org-create-bad-body"), "invalid request body")
+			platformerrors.ErrorTypeValidation, "invalid request body", err, "92369254-17c5-434e-ab19-7168007f8bef"), "invalid request body")
 		return
 	}
 	if strings.TrimSpace(req.OwnerEmail) == "" {
 		responses.HandleError(c, platformerrors.NewError(c.Request.Context(), platformerrors.LayerHandler,
 			platformerrors.ErrorTypeValidation,
 			"owner_email is required: an organization with no owner cannot be administered by anyone",
-			nil, "org-create-no-owner"), "owner_email is required")
+			nil, "428ad9f2-7bf0-488c-9bef-6644e5679dee"), "owner_email is required")
 		return
 	}
 	// lifecycleCtx, not the bare request context (billing Q5): it carries the
@@ -160,7 +160,7 @@ func (h *AdminOrganizationHandler) ListOrganizationsSelfServe(c *gin.Context) {
 	user, ok := contract.AppUserFromContext(c)
 	if !ok || user == nil {
 		responses.HandleError(c, platformerrors.NewError(c.Request.Context(), platformerrors.LayerHandler,
-			platformerrors.ErrorTypeUnauthorized, "authenticated user is required", nil, "org-list-selfserve-no-user"),
+			platformerrors.ErrorTypeUnauthorized, "authenticated user is required", nil, "34f9f7fd-4153-42e6-b8ba-f9d18562eaa1"),
 			"authenticated user is required")
 		return
 	}
@@ -194,7 +194,7 @@ func (h *AdminOrganizationHandler) CreateOrganizationSelfServe(c *gin.Context) {
 	user, ok := contract.AppUserFromContext(c)
 	if !ok || user == nil {
 		responses.HandleError(c, platformerrors.NewError(c.Request.Context(), platformerrors.LayerHandler,
-			platformerrors.ErrorTypeUnauthorized, "authenticated user is required", nil, "org-create-selfserve-no-user"),
+			platformerrors.ErrorTypeUnauthorized, "authenticated user is required", nil, "3a659940-2ead-4350-a355-927c4394c1e8"),
 			"authenticated user is required")
 		return
 	}
@@ -205,7 +205,7 @@ func (h *AdminOrganizationHandler) CreateOrganizationSelfServe(c *gin.Context) {
 	var req createOrganizationSelfServeRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		responses.HandleError(c, platformerrors.NewError(c.Request.Context(), platformerrors.LayerHandler,
-			platformerrors.ErrorTypeValidation, "invalid request body", err, "org-create-selfserve-bad-body"), "invalid request body")
+			platformerrors.ErrorTypeValidation, "invalid request body", err, "ba5f7ce3-4a00-4604-b089-b92f1364fa8b"), "invalid request body")
 		return
 	}
 	org, err := h.organizationService.CreateOrganizationForUser(c.Request.Context(), req.Name, req.Template, user.ID)
@@ -246,7 +246,7 @@ func (h *AdminOrganizationHandler) UpdateOrganizationFeatures(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil || len(req.Features) == 0 {
 		responses.HandleError(c, platformerrors.NewError(c.Request.Context(), platformerrors.LayerHandler,
 			platformerrors.ErrorTypeValidation, "request body must carry a non-empty features map", err,
-			"org-features-bad-body"), "invalid request body")
+			"8433bc7c-c523-4c4c-bda6-d1056dc48366"), "invalid request body")
 		return
 	}
 	before, _ := h.organizationService.GetOrganizationFeatures(c.Request.Context(), id)
@@ -286,7 +286,7 @@ func (h *AdminOrganizationHandler) UpdateOrganizationInternalModel(c *gin.Contex
 	var req updateOrganizationInternalModelRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		responses.HandleError(c, platformerrors.NewError(c.Request.Context(), platformerrors.LayerHandler,
-			platformerrors.ErrorTypeValidation, "invalid request body", err, "org-internal-model-bad-body"), "invalid request body")
+			platformerrors.ErrorTypeValidation, "invalid request body", err, "6c686491-68ba-4354-a29b-6e5bb8bd3a1d"), "invalid request body")
 		return
 	}
 	model, err := h.organizationService.UpdateOrganizationInternalModel(c.Request.Context(), id, req.InternalModel)
@@ -309,7 +309,7 @@ func (h *AdminOrganizationHandler) UpdateOrganization(c *gin.Context) {
 	var req updateOrganizationRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		responses.HandleError(c, platformerrors.NewError(c.Request.Context(), platformerrors.LayerHandler,
-			platformerrors.ErrorTypeValidation, "invalid request body", err, "org-update-bad-body"), "invalid request body")
+			platformerrors.ErrorTypeValidation, "invalid request body", err, "4a5d8fed-85d3-4adb-8d2a-61705b0008a7"), "invalid request body")
 		return
 	}
 	org, err := h.organizationService.UpdateOrganization(lifecycleCtx(c), id, req.Name)
@@ -358,7 +358,7 @@ func (h *AdminOrganizationHandler) AddOrganizationAdmin(c *gin.Context) {
 	var req addOrganizationAdminRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		responses.HandleError(c, platformerrors.NewError(c.Request.Context(), platformerrors.LayerHandler,
-			platformerrors.ErrorTypeValidation, "invalid request body", err, "org-add-admin-bad-body"), "invalid request body")
+			platformerrors.ErrorTypeValidation, "invalid request body", err, "2f52c39c-6f3b-40fc-a756-caf9779a872b"), "invalid request body")
 		return
 	}
 	var actingUserID uint
@@ -391,7 +391,7 @@ func (h *AdminOrganizationHandler) SetOrganizationOwner(c *gin.Context) {
 	var req setOrganizationOwnerRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		responses.HandleError(c, platformerrors.NewError(c.Request.Context(), platformerrors.LayerHandler,
-			platformerrors.ErrorTypeValidation, "invalid request body", err, "org-set-owner-bad-body"), "invalid request body")
+			platformerrors.ErrorTypeValidation, "invalid request body", err, "38b3f084-c52e-4d68-aa04-a31ce8cfc474"), "invalid request body")
 		return
 	}
 	// Attribute the grant to the operator performing it, not to the incoming
@@ -425,7 +425,7 @@ func parseOrgID(c *gin.Context) (uint, bool) {
 	id64, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil || id64 == 0 {
 		responses.HandleError(c, platformerrors.NewError(c.Request.Context(), platformerrors.LayerHandler,
-			platformerrors.ErrorTypeValidation, "invalid organization id", err, "org-bad-id"), "invalid organization id")
+			platformerrors.ErrorTypeValidation, "invalid organization id", err, "c201bd57-e069-4925-ba31-658e8c03e820"), "invalid organization id")
 		return 0, false
 	}
 	return uint(id64), true

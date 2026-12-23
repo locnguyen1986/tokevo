@@ -197,7 +197,10 @@ func (h *PersonHandler) ListUsers(c *gin.Context) {
 
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
 	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
-	window := parseWindow(c)
+	window, ok := requestWindow(c)
+	if !ok {
+		return
+	}
 
 	q := persondirectory.ListQuery{
 		Limit:        limit,
@@ -208,7 +211,11 @@ func (h *PersonHandler) ListUsers(c *gin.Context) {
 		PersonalOnly: isTruthy(c.Query("personal_only")),
 		Window:       window,
 	}
-	if ids := explicitPersonIDs(c); len(ids) > 0 {
+	ids, ok := explicitPersonIDs(c)
+	if !ok {
+		return
+	}
+	if len(ids) > 0 {
 		h.listUsersByID(c, ids, window)
 		return
 	}
@@ -292,17 +299,24 @@ func (h *PersonHandler) writePeoplePage(c *gin.Context, result persondirectory.L
 	})
 }
 
-// explicitPersonIDs parses the `ids` by-id lookup parameter.
-func explicitPersonIDs(c *gin.Context) []uint {
-	var ids []uint
-	if raw := strings.TrimSpace(c.Query("ids")); raw != "" {
-		for _, part := range strings.Split(raw, ",") {
-			if id, err := strconv.ParseUint(strings.TrimSpace(part), 10, 64); err == nil && id > 0 {
-				ids = append(ids, uint(id))
-			}
-		}
+// explicitPersonIDs parses the `ids` by-id lookup parameter. It writes the 400
+// and returns false for a list that is not ids: dropping it would answer a
+// lookup of specific people with the whole directory.
+func explicitPersonIDs(c *gin.Context) ([]uint, bool) {
+	raw := strings.TrimSpace(c.Query("ids"))
+	if raw == "" {
+		return nil, true
 	}
-	return ids
+	var ids []uint
+	for _, part := range strings.Split(raw, ",") {
+		id, err := strconv.ParseUint(strings.TrimSpace(part), 10, 64)
+		if err != nil || id == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "ids must be a comma list of user ids"})
+			return nil, false
+		}
+		ids = append(ids, uint(id))
+	}
+	return ids, true
 }
 
 // mergeAuthFacts folds auth's per-user roll-up into the rows and converts to
@@ -358,7 +372,10 @@ func (h *PersonHandler) GetUser(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	window := parseWindow(c)
+	window, ok := requestWindow(c)
+	if !ok {
+		return
+	}
 
 	detail, err := h.directory.Detail(ctx, userID, window)
 	if err != nil {
@@ -425,6 +442,10 @@ func (h *PersonHandler) ListUserSessions(c *gin.Context) {
 	if !ok {
 		return
 	}
+	window, ok := requestWindow(c)
+	if !ok {
+		return
+	}
 	if h.authDir == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "auth service not configured"})
 		return
@@ -445,7 +466,7 @@ func (h *PersonHandler) ListUserSessions(c *gin.Context) {
 	// Core's own login history is the durable half of this answer: auth keeps
 	// leases, core keeps the record that a session began. Returned together
 	// so the tab reads as one story.
-	logins, _ := h.directory.ListLoginEvents(ctx, userID, parseWindow(c), 100)
+	logins, _ := h.directory.ListLoginEvents(ctx, userID, window, 100)
 	history := make([]gin.H, 0, len(logins))
 	for _, l := range logins {
 		history = append(history, gin.H{
@@ -507,7 +528,10 @@ func (h *PersonHandler) GetUserUsage(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	window := parseWindow(c)
+	window, ok := requestWindow(c)
+	if !ok {
+		return
+	}
 
 	detail, err := h.directory.Detail(ctx, userID, window)
 	if err != nil {
@@ -540,7 +564,10 @@ func (h *PersonHandler) GetUserActivity(c *gin.Context) {
 	if !ok {
 		return
 	}
-	window := parseWindow(c)
+	window, ok := requestWindow(c)
+	if !ok {
+		return
+	}
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "100"))
 
 	var kinds []string
@@ -614,11 +641,17 @@ func (h *PersonHandler) ListAudit(c *gin.Context) {
 		Limit:      limit,
 		Offset:     offset,
 	}
-	if t, ok := parseTime(c.Query("from")); ok {
-		q.From = t
-	}
-	if t, ok := parseTime(c.Query("to")); ok {
-		q.To = t
+	for name, at := range map[string]*time.Time{"from": &q.From, "to": &q.To} {
+		raw := c.Query(name)
+		if raw == "" {
+			continue
+		}
+		t, ok := parseTime(raw)
+		if !ok {
+			c.JSON(http.StatusBadRequest, gin.H{"error": name + " is not a date"})
+			return
+		}
+		*at = t
 	}
 
 	entries, total, err := h.directory.ListAudit(c.Request.Context(), q)
@@ -662,29 +695,61 @@ func pathUserID(c *gin.Context) (uint, bool) {
 	return uint(id), true
 }
 
+// maxWindowDays is the longest period the page measures over.
+const maxWindowDays = 92
+
+// requestWindow is parseWindow for a request: it writes the 400 and returns
+// false when a period parameter is present and cannot be read.
+func requestWindow(c *gin.Context) (persondirectory.Window, bool) {
+	refuse := func(message string) (persondirectory.Window, bool) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": message})
+		return persondirectory.Window{}, false
+	}
+	if raw := strings.TrimSpace(c.Query("window")); raw != "" {
+		if days, err := strconv.Atoi(strings.TrimSuffix(raw, "d")); err != nil || days <= 0 {
+			return refuse("window must be a number of days, such as 30d")
+		}
+	}
+	for _, name := range []string{"start_date", "end_date"} {
+		if raw := strings.TrimSpace(c.Query(name)); raw != "" {
+			if _, ok := parseTime(raw); !ok {
+				return refuse(name + " must be an RFC 3339 time or a YYYY-MM-DD date")
+			}
+		}
+	}
+	return parseWindow(c), true
+}
+
 // parseWindow reads the period every count on the page is measured over.
 // Accepts either explicit start_date / end_date, or a `window` shorthand
-// ("7d", "30d", "90d"). Defaults to 30 days.
+// ("7d", "30d", "90d"). Defaults to 30 days, and never exceeds maxWindowDays:
+// a longer range keeps its end. A bare end_date includes that day.
 func parseWindow(c *gin.Context) persondirectory.Window {
 	end := time.Now().UTC()
 	start := end.AddDate(0, 0, -30)
 
 	if raw := strings.TrimSpace(c.Query("window")); raw != "" {
 		if days, err := strconv.Atoi(strings.TrimSuffix(raw, "d")); err == nil && days > 0 {
-			if days > 92 {
-				days = 92
-			}
+			days = min(days, maxWindowDays)
 			start = end.AddDate(0, 0, -days)
 		}
 	}
 	if t, ok := parseTime(c.Query("start_date")); ok {
 		start = t
 	}
-	if t, ok := parseTime(c.Query("end_date")); ok {
-		end = t
+	if raw := strings.TrimSpace(c.Query("end_date")); raw != "" {
+		if t, ok := parseTime(raw); ok {
+			end = t
+			if len(raw) == len(time.DateOnly) {
+				end = t.AddDate(0, 0, 1).Add(-time.Nanosecond)
+			}
+		}
 	}
 	if !start.Before(end) {
 		start = end.AddDate(0, 0, -30)
+	}
+	if earliest := end.AddDate(0, 0, -maxWindowDays); start.Before(earliest) {
+		start = earliest
 	}
 	return persondirectory.Window{Start: start, End: end}
 }
@@ -717,7 +782,7 @@ func toPersonDTO(p persondirectory.Person) personDTO {
 		Object:    "user",
 		Enabled:   true,
 		CreatedAt: p.CreatedAt.Format("2006-01-02T15:04:05Z"),
-		UpdatedAt: p.CreatedAt.Format("2006-01-02T15:04:05Z"),
+		UpdatedAt: p.UpdatedAt.Format("2006-01-02T15:04:05Z"),
 		Provider:  p.Provider,
 		LastActivity: activityDTO{
 			At:     p.LastActivity.At,

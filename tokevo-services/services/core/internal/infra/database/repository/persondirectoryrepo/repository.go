@@ -169,6 +169,7 @@ type personRow struct {
 	Picture       string
 	Provider      string
 	CreatedAt     time.Time
+	UpdatedAt     time.Time
 	LastLoginAt   *time.Time
 	LastRequestAt *time.Time
 	LastSessionAt *time.Time
@@ -269,6 +270,7 @@ SELECT u.id,
        COALESCE(u.picture, '')        AS picture,
        COALESCE(u.auth_provider, '')  AS provider,
        u.created_at,
+       u.updated_at,
        u.last_login_at,
        GREATEST(rr.last_at, CAST(wu.last_day AS timestamptz)) AS last_request_at,
        rs.last_at                                     AS last_session_at,
@@ -321,6 +323,7 @@ SELECT u.id,
        COALESCE(u.picture, '')        AS picture,
        COALESCE(u.auth_provider, '')  AS provider,
        u.created_at,
+       u.updated_at,
        u.last_login_at,
        GREATEST(rr.last_at, CAST(wu.last_day AS timestamptz)) AS last_request_at,
        rs.last_at                                     AS last_session_at,
@@ -459,6 +462,7 @@ func toPerson(x personRow) persondirectory.Person {
 		Picture:     x.Picture,
 		Provider:    x.Provider,
 		CreatedAt:   x.CreatedAt,
+		UpdatedAt:   x.UpdatedAt,
 		LastLoginAt: x.LastLoginAt,
 		Enabled:     true,
 	}
