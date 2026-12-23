@@ -78,7 +78,9 @@ type Principal struct {
 	TeamID int64
 
 	// Email is empty for non-user principals.
-	Email              string
+	Email string
+	// EmailVerified reports that auth vouches the address is the person's. It
+	// is set for a session and for a person's API key, never for an agent.
 	EmailVerified      bool
 	OnboardingEligible bool
 	// Subject mirrors the JWT `sub` claim. Held for audit only — never

@@ -1,6 +1,7 @@
 package middlewares
 
 import (
+	"context"
 	"net/http"
 	"testing"
 
@@ -33,5 +34,34 @@ func TestRequireInternalOrInvitedSignupAdmission(t *testing.T) {
 	}
 	if status := runGate(t, RequireInternalOrInvited(nil), nil); status != http.StatusForbidden {
 		t.Fatalf("undelegated status = %d, want forbidden", status)
+	}
+}
+
+type invited string
+
+func (i invited) HasApprovedInvite(_ context.Context, email string) bool { return email == string(i) }
+
+// An internal domain or an invitation admits the person who proved the address,
+// in a session or with their own API key. The address alone admits nobody.
+func TestAnAddressAdmitsOnlyWhenVerified(t *testing.T) {
+	t.Setenv("ENABLE_PREVIEW_BYPASS", "true")
+	gate := RequireInternalOrInvited(invited("casey@example.com"))
+	for _, kind := range []contract.PrincipalType{contract.PrincipalUser, contract.PrincipalAPIKey} {
+		for _, email := range []string{"casey@example.com", "preview@tokevo.local"} {
+			for verified, want := range map[bool]int{true: http.StatusOK, false: http.StatusForbidden} {
+				request := &contract.AuthorizedRequest{Principal: contract.Principal{Type: kind, Email: email, EmailVerified: verified}}
+				if status := runGate(t, gate, request); status != want {
+					t.Errorf("%s %s verified=%v = %d, want %d", kind, email, verified, status, want)
+				}
+			}
+		}
+		internal := &contract.AuthorizedRequest{Principal: contract.Principal{Type: kind, Email: "preview@tokevo.local", EmailVerified: true}}
+		if status := runGate(t, RequireInternalEmail(), internal); status != http.StatusOK {
+			t.Errorf("%s: verified internal address = %d, want admitted", kind, status)
+		}
+		internal.Principal.EmailVerified = false
+		if status := runGate(t, RequireInternalEmail(), internal); status != http.StatusForbidden {
+			t.Errorf("%s: unverified internal address = %d, want 403", kind, status)
+		}
 	}
 }

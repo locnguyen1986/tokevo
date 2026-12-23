@@ -15,7 +15,7 @@ import (
 	"tokevo/core/internal/domain/invite"
 )
 
-// RequireInternalEmail ensures the authenticated principal has an email from one of the allowed internal domains.
+// RequireInternalEmail ensures the authenticated principal has a verified email from one of the allowed internal domains.
 // The allowed domains are configured via the INTERNAL_EMAIL environment variable (comma-separated).
 // Default: none (empty), so no address is internal unless configured.
 func RequireInternalEmail() gin.HandlerFunc {
@@ -30,12 +30,7 @@ func RequireInternalEmail() gin.HandlerFunc {
 			return
 		}
 
-		// Get email - fallback to username if email is empty and username looks like an email
-		email := principal.Email
-		if email == "" && strings.Contains(principal.Username, "@") {
-			email = principal.Username
-		}
-
+		email := verifiedEmail(c)
 		if isInternalEmail(email) {
 			c.Next()
 			return
@@ -44,7 +39,8 @@ func RequireInternalEmail() gin.HandlerFunc {
 		// Log with masked email to avoid PII exposure
 		log.Warn().
 			Str("user_id", principal.ID).
-			Str("email_domain", extractEmailDomain(email)).
+			Str("email_domain", extractEmailDomain(principal.Email)).
+			Bool("email_verified", email != "").
 			Str("path", c.Request.URL.Path).
 			Msg("non-internal user attempted to access internal-only endpoint")
 
@@ -115,19 +111,13 @@ func getInternalEmailDomains() []string {
 	return result
 }
 
-// IsInternalEmailUser checks if a user's email is from an internal domain.
-// This can be used by handlers or services to check access.
-func IsInternalEmailUser(email string) bool {
-	return isInternalEmail(email)
-}
-
 // InviteChecker checks whether an email has an approved invite.
 type InviteChecker interface {
 	HasApprovedInvite(ctx context.Context, email string) bool
 }
 
-// RequireInternalOrInvited ensures the authenticated principal has an email from
-// an internal domain OR has an approved invite. Returns 403 otherwise.
+// RequireInternalOrInvited ensures the authenticated principal has a verified
+// email from an internal domain or with an approved invite. Returns 403 otherwise.
 func RequireInternalOrInvited(checker InviteChecker) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if skipsInternalOrInvitedGate(c.Request.Method, c.Request.URL.Path) {
@@ -145,11 +135,6 @@ func RequireInternalOrInvited(checker InviteChecker) gin.HandlerFunc {
 			return
 		}
 
-		email := principal.Email
-		if email == "" && strings.Contains(principal.Username, "@") {
-			email = principal.Username
-		}
-
 		if ar, ok := contract.AuthorizedRequestFromContext(c); ok &&
 			ar.Principal.Type == contract.PrincipalUser &&
 			ar.Principal.EmailVerified && ar.Principal.OnboardingEligible {
@@ -158,6 +143,7 @@ func RequireInternalOrInvited(checker InviteChecker) gin.HandlerFunc {
 		}
 
 		// Allow internal email users
+		email := verifiedEmail(c)
 		if isInternalEmail(email) {
 			c.Next()
 			return
@@ -199,7 +185,8 @@ func RequireInternalOrInvited(checker InviteChecker) gin.HandlerFunc {
 
 		log.Warn().
 			Str("user_id", principal.ID).
-			Str("email_domain", extractEmailDomain(email)).
+			Str("email_domain", extractEmailDomain(principal.Email)).
+			Bool("email_verified", email != "").
 			Str("path", c.Request.URL.Path).
 			Msg("non-internal/non-invited user attempted to access restricted endpoint")
 
@@ -215,41 +202,16 @@ func skipsInternalOrInvitedGate(method, path string) bool {
 	return strings.EqualFold(method, http.MethodPost) && path == "/v1/me/bootstrap"
 }
 
-// UserEmailLookup is a function that looks up a user's email by issuer and subject.
-// Returns the email or empty string if not found.
-type UserEmailLookup func(ctx context.Context, issuer, subject string) string
-
-// EnrichPrincipalEmail is a middleware that fills in a missing principal.Email
-// by looking up the user from the database. This handles the case where the
-// Keycloak access token does not include the email claim.
-func EnrichPrincipalEmail(lookup UserEmailLookup) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		principal, ok := PrincipalFromContext(c)
-		if !ok {
-			c.Next()
-			return
-		}
-
-		// Only look up if email is missing
-		email := principal.Email
-		if email == "" && strings.Contains(principal.Username, "@") {
-			email = principal.Username
-		}
-		if email != "" {
-			c.Next()
-			return
-		}
-
-		// DB fallback
-		if principal.Issuer != "" && principal.Subject != "" {
-			if dbEmail := lookup(c.Request.Context(), principal.Issuer, principal.Subject); dbEmail != "" {
-				principal.Email = dbEmail
-				setPrincipal(c, principal)
-			}
-		}
-
-		c.Next()
+// verifiedEmail returns the caller's address when auth vouches that it is
+// theirs, and "" otherwise. An address nobody proved, one a person typed or an
+// identity provider passed on without email_verified, opens nothing: anyone can
+// type an address of an internal domain or of an invited person.
+func verifiedEmail(c *gin.Context) string {
+	ar, ok := contract.AuthorizedRequestFromContext(c)
+	if !ok || !ar.Principal.EmailVerified {
+		return ""
 	}
+	return strings.TrimSpace(ar.Principal.Email)
 }
 
 // extractEmailDomain extracts the domain portion from an email address.
