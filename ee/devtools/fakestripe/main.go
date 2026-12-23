@@ -739,7 +739,7 @@ func (s *server) controlExternalRefund(w http.ResponseWriter, r *http.Request) {
 	// NO metadata, deliberately: an operator's dashboard refund carries none of
 	// our tags, which is what makes it externally-attributed.
 	ref := &refund{
-		ID: fmt.Sprintf("re_ext%04d", s.seq), ChargeID: ch.ID,
+		ID: fmt.Sprintf("re_ext%s%04d", s.nonce, s.seq), ChargeID: ch.ID,
 		AmountMinor: amount, Currency: ch.Currency, Status: "succeeded",
 		Created: time.Now().Unix(),
 	}

@@ -153,7 +153,7 @@ func (s *server) refundJSON(ref *refund, withCharge bool) map[string]any {
 	if withCharge {
 		if ch := s.charges[ref.ChargeID]; ch != nil {
 			out["charge"] = map[string]any{
-				"id": ch.ID, "object": "charge", "created": ch.AmountMinor,
+				"id": ch.ID, "object": "charge", "created": ch.Created,
 				"livemode": s.livemode,
 			}
 			out["payment_intent"] = map[string]any{"id": ch.IntentID, "object": "payment_intent"}

@@ -845,3 +845,31 @@ func testClientSecretOnConfirm(t *testing.T, e *env) {
 	want(t, "right secret status", status, 200)
 	want(t, "right secret confirmed", out["status"], "succeeded")
 }
+
+// A refund's expanded charge states when the charge was made, and a dashboard
+// refund's id carries the per-run nonce so a restart cannot repeat it.
+func TestExternalRefundShape(t *testing.T) {
+	e := newEnv(t)
+	created := time.Now().Add(-time.Hour).Unix()
+	e.s.mu.Lock()
+	ch := &charge{ID: "ch_x", IntentID: "pi_x", AmountMinor: 2500, Currency: "usd", Status: "succeeded", Created: created}
+	e.s.charges[ch.ID] = ch
+	e.s.mu.Unlock()
+	if status, out := e.post("/_control/external-refund?charge=ch_x&amount=100", nil); status != 200 {
+		t.Fatalf("external refund: %d %v", status, out)
+	}
+	e.s.mu.Lock()
+	defer e.s.mu.Unlock()
+	if len(e.s.refunds) != 1 {
+		t.Fatalf("%d refunds, want 1", len(e.s.refunds))
+	}
+	for id, ref := range e.s.refunds {
+		if !strings.HasPrefix(id, "re_ext"+e.s.nonce) {
+			t.Errorf("refund id %q does not carry the run's nonce", id)
+		}
+		expanded := e.s.refundJSON(ref, true)["charge"].(map[string]any)
+		if expanded["created"] != created {
+			t.Errorf("expanded charge created = %v, want %d", expanded["created"], created)
+		}
+	}
+}
