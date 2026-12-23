@@ -354,7 +354,7 @@ fn bridge_rejects_foreign_ids_and_sanitizes_http_errors() {
         "application/json",
         "secret internal diagnostic",
     );
-    let failure = agent().get(&address).call().unwrap_err();
+    let failure = agent(&address).get(&address).call().unwrap_err();
     let public = http_error(failure);
     assert!(public.contains("403"));
     assert!(!public.contains("secret"));
@@ -364,7 +364,7 @@ fn bridge_rejects_foreign_ids_and_sanitizes_http_errors() {
 #[test]
 fn response_reader_is_bounded() {
     let (address, worker) = mock_http("200 OK", "application/json", r#"{"value":"too long"}"#);
-    assert!(bounded_json(agent().get(&address).call().unwrap(), 4).is_err());
+    assert!(bounded_json(agent(&address).get(&address).call().unwrap(), 4).is_err());
     worker.join().unwrap();
 }
 
