@@ -136,6 +136,28 @@ describe("useAnalyticsQuery", () => {
     expect(result.current.isStale).toBe(false);
   });
 
+  it("drops the previous key's answer once the new key has failed", async () => {
+    const fetcher = vi.fn(async (_s: AbortSignal) => "rows by model");
+    const current = renderHook(({ by }) => useAnalyticsQuery(queryKey("settled-error", by), fetcher), { initialProps: { by: "model" } });
+    await act(async () => {});
+    const failing = deferred<string>();
+    fetcher.mockReturnValueOnce(failing.promise);
+    current.rerender({ by: "team" });
+    expect(current.result.current).toMatchObject({ data: "rows by model", isStale: true });
+    await act(async () => failing.reject(new Error("boom")));
+    expect(current.result.current.data).toBeUndefined();
+    expect(current.result.current.error?.message).toBe("boom");
+  });
+
+  it("keeps a key's own earlier answer when refreshing it fails", async () => {
+    const fetcher = vi.fn(async (_s: AbortSignal) => "rows");
+    const current = renderHook(() => useAnalyticsQuery(queryKey("refresh-error"), fetcher));
+    await act(async () => {});
+    fetcher.mockRejectedValueOnce(new Error("boom"));
+    await act(async () => current.result.current.refetch());
+    expect(current.result.current).toMatchObject({ data: "rows", error: new Error("boom") });
+  });
+
   it("refetch bypasses the cache and invalidate drops only the requested namespace", async () => {
     let n = 0;
     const fetcher = vi.fn(async () => `v${++n}`);

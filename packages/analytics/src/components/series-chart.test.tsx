@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Series } from "../types";
+import { customWindow } from "../lib/ranges";
 import { SeriesChart } from "./series-chart";
 
 const window = { start: "2026-08-24", end: "2026-08-25" };
@@ -63,5 +64,21 @@ describe("SeriesChart", () => {
     );
     expect(screen.getByText("gpt-4o")).toBeTruthy();
     expect(screen.getByText("Other")).toBeTruthy();
+  });
+
+  describe("opening a bucket", () => {
+    afterEach(() => vi.useRealTimers());
+    it.each([
+      ["2026-08-25", "2026-08-25T12:00:00.000Z"],
+      ["2026-08-24", "2026-08-24T23:59:59.999Z"],
+    ])("opens %s up to its end or now", (day, end) => {
+      vi.useFakeTimers({ now: new Date("2026-08-25T12:00:00Z"), toFake: ["Date"] });
+      const onBucketSelect = vi.fn();
+      render(<SeriesChart series={{ granularity: "day", points: [point(day, 3, "1")] }} window={window} granularity="day" metric="requests" labelFor={(_d, k) => k} onBucketSelect={onBucketSelect} />);
+      fireEvent.click(screen.getByRole("button", { name: /· 3/ }));
+      const start = `${day}T00:00:00.000Z`;
+      expect(onBucketSelect).toHaveBeenCalledWith(start, end);
+      expect(customWindow(start, end)).toEqual({ start, end });
+    });
   });
 });

@@ -15,23 +15,12 @@ import {
 } from "../lib/format";
 import { EmptyState, ErrorBanner, Panel, TableSkeleton } from "./states";
 import { KpiGrid, KpiTile } from "./kpi-tiles";
+import { CLIENT_LABELS } from "../insights/sessions-table";
 
-const CLIENTS: Record<string, string> = {
-  "claude-code": "Claude Code",
-  "codex-cli": "Codex CLI",
-  "codex-app": "Codex App",
-  "claude-cowork": "Claude Cowork",
-  opencode: "OpenCode",
-  "deepseek-harness": "DeepSeek Harness",
-  copilot: "Copilot CLI",
-  droid: "Droid",
-  "oh-my-pi": "Oh My Pi",
-  pi: "Pi",
-  "jan-agent": "Jan Agent",
-  unknown: "Unknown",
-};
+/** Tool insights group every client outside the shared vocabulary as Unknown. */
 export function clientLabel(client: string): string {
-  return CLIENTS[client] ?? "Unknown";
+  if (client === "unknown") return "Unknown";
+  return CLIENT_LABELS[client] ?? "Unknown";
 }
 export function coverage(known: number, total: number): number | null {
   return total > 0 ? known / total : null;

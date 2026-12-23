@@ -26,8 +26,7 @@ describe("insights source", () => {
     await source.heatmap(query, "member_hour", 420);
     expect(source.sessions).toBeDefined();
     await source.sessions?.(query, { live: true, limit: 25, offset: 50, sort: "prompts" });
-    await source.session?.("abc/def");
-    await source.timeline?.("abc");
+    await source.timeline?.("abc/def");
     expect(calls[0]).toBe("https://api.example.test/v1/admin/active-org/usage/analytics/activity/summary?start_date=2026-09-01&end_date=2026-09-17&model=opus-5&team_id=7&tz_offset=420");
     expect(calls[1]).toContain("/activity/heatmap?");
     expect(calls[1]).toContain("grain=member_hour");
@@ -35,14 +34,12 @@ describe("insights source", () => {
     expect(calls[1]).not.toContain("agent_id=");
     expect(calls[2]).toContain("/sessions?");
     expect(calls[2]).toContain("live=true&limit=25&offset=50&sort=prompts");
-    expect(calls[3]).toBe("https://api.example.test/v1/admin/active-org/usage/analytics/sessions/abc%2Fdef");
-    expect(calls[4]).toBe("https://api.example.test/v1/admin/active-org/usage/analytics/sessions/abc/timeline");
+    expect(calls[3]).toBe("https://api.example.test/v1/admin/active-org/usage/analytics/sessions/abc%2Fdef/timeline");
   });
 
   it("omits the member routes on a surface without a member dimension", () => {
     const source = createHttpInsightsSource({ key: "platform", title: "Platform", base: "/v1/admin/analytics", fetchJson: async <T,>() => ({}) as T, filterKeys: ["organizationId"], supportsSessions: false });
     expect(source.sessions).toBeUndefined();
-    expect(source.session).toBeUndefined();
     expect(source.timeline).toBeUndefined();
     expect(insightsFilterKeys(["provider", "agentId"])).toEqual([]);
   });

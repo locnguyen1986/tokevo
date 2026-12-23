@@ -10,7 +10,7 @@ export const CLIENT_LABELS: Record<string, string> = {
   "claude-code": "Claude Code",
   "claude-cowork": "Claude Cowork",
   "codex-cli": "Codex CLI",
-  "codex-app": "Codex app",
+  "codex-app": "Codex App",
   opencode: "OpenCode",
   copilot: "Copilot CLI",
   droid: "Droid",

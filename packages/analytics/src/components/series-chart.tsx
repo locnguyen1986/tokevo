@@ -211,7 +211,9 @@ export function SeriesChart({
   const useBars = metric === "requests";
   const selectBucket = (time: number) => {
     const step = granularity === "day" ? 86400000 : granularity === "hour" ? 3600000 : 300000;
-    onBucketSelect?.(new Date(time).toISOString(), new Date(time + step - 1).toISOString());
+    // The current bucket has not ended yet, and a window may not reach past now.
+    const end = Math.min(time + step - 1, Date.now());
+    onBucketSelect?.(new Date(time).toISOString(), new Date(end).toISOString());
   };
 
   return (

@@ -13,7 +13,20 @@ export interface FilterChipsProps {
   className?: string;
 }
 
-const ORDER: FilterKey[] = ["organizationId", "teamId", "userId", "apiKeyId", "model", "provider", "tag"];
+// Keyed by every filter, so a new filter key does not compile until it has a
+// place here: a filter without a chip narrows the page with nothing saying so.
+const POSITION: Record<FilterKey, number> = {
+  organizationId: 0,
+  teamId: 1,
+  userId: 2,
+  agentId: 3,
+  apiKeyId: 4,
+  model: 5,
+  provider: 6,
+  client: 7,
+  tag: 8,
+};
+const ORDER = (Object.keys(POSITION) as FilterKey[]).sort((a, b) => POSITION[a] - POSITION[b]);
 
 /** The active filters as removable chips; renders nothing when there are none. */
 export function FilterChips({ filters, labelFor, onRemove, onClear, className }: FilterChipsProps) {

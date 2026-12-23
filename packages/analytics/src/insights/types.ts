@@ -200,7 +200,6 @@ export interface InsightsSource {
   summary(query: InsightsQuery, tzOffset: number, signal?: AbortSignal): Promise<InsightsSummary>;
   heatmap(query: InsightsQuery, grain: InsightsGrain, tzOffset: number, signal?: AbortSignal): Promise<InsightsHeatmap>;
   sessions?(query: InsightsQuery, options: InsightsListOptions, signal?: AbortSignal): Promise<InsightsPage>;
-  session?(id: string, signal?: AbortSignal): Promise<InsightsSession>;
   timeline?(id: string, signal?: AbortSignal): Promise<InsightsTimeline>;
   /** The People table (member surfaces only). */
   members?(query: InsightsQuery, sort: InsightsMembersSort, tzOffset: number, signal?: AbortSignal): Promise<InsightsMembersPage>;

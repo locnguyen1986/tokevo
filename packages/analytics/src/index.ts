@@ -2,7 +2,6 @@ export * from "./types";
 export {
   createHttpAnalyticsSource,
   analyticsParams,
-  narrowFilters,
   type FetchJson,
   type HttpAnalyticsSourceOptions,
 } from "./source";
@@ -145,6 +144,6 @@ export { SessionSheet } from "./insights/session-sheet";
 export { TrendChart } from "./insights/trend-chart";
 export { BarList, Histogram, HourOfDayBars, type BarRow } from "./insights/bars";
 export { Sparkline } from "./insights/sparkline";
-export { ByMemberPanel, ByTeamPanel, ModelsToolsPanel, SessionShapePanel } from "./insights/insights-panels";
+export { ByMemberPanel, ByTeamPanel } from "./insights/insights-panels";
 export { cacheHitRate, formatActive, formatLines, formatShare, hourProfile, hourShare } from "./insights/format";
 export { rethrowSummaryState } from "./insights/source";

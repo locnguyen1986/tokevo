@@ -1,5 +1,6 @@
 import { ArrowUpRight, ChevronRight } from "lucide-react";
 import { Button } from "@tokevo/ui";
+import { ErrorBanner } from "../components/states";
 import { cn } from "../lib/cn";
 import { formatCurrency, formatInt, formatRelative, shortModelName } from "../lib/format";
 import { useAnalyticsQuery } from "../lib/query";
@@ -41,7 +42,8 @@ export function PersonSheet({ member, source, query, onClose, onOpenPage, onOpen
   const recent = useAnalyticsQuery(
     listSessions && personQuery ? `${source.key}|insights-person-sessions|${JSON.stringify(personQuery)}` : null,
     (signal) => (listSessions && personQuery ? listSessions(personQuery, { limit: RECENT_SESSIONS }, signal) : Promise.reject(new Error("sessions unavailable"))),
-    { scope: source.key },
+    // Another person's sessions must never stand in while this one's load.
+    { scope: source.key, keepPrevious: false },
   );
   const m = member;
   const name = m ? memberDisplayName(m) : "";
@@ -94,6 +96,8 @@ export function PersonSheet({ member, source, query, onClose, onOpenPage, onOpen
               <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Latest sessions</h4>
               {recent.isLoading && !recent.data ? (
                 <div className="mt-2 space-y-2" aria-hidden>{[0, 1, 2].map((i) => <div key={i} className="h-9 animate-pulse rounded-md bg-muted" />)}</div>
+              ) : recent.error && !recent.data ? (
+                <ErrorBanner className="mt-2" message="Could not load the sessions." onRetry={recent.refetch} />
               ) : (recent.data?.sessions ?? []).length === 0 ? (
                 <p className="mt-2 text-sm text-muted-foreground">No sessions in this range.</p>
               ) : (

@@ -1,7 +1,7 @@
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { act, render, renderHook, screen, fireEvent, cleanup } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Generation } from "../types";
-import { RequestsTable, type RequestsFeed } from "./requests-table";
+import type { AnalyticsSource, Generation } from "../types";
+import { RequestsTable, useRequestsFeed, type RequestsFeed } from "./requests-table";
 
 afterEach(cleanup);
 
@@ -82,4 +82,19 @@ describe("auto routing", () => {
     fireEvent.click(screen.getByText("test-model"));
     expect(screen.queryByText("Auto routing")).toBeNull();
   });
+});
+
+it("clears a failed page's error when loading more is retried", async () => {
+  const requests = vi.fn().mockResolvedValue({ data: [row], next_cursor: "c2" });
+  const source = { key: "feed", requests } as unknown as AnalyticsSource;
+  const query = { window: { start: "2026-09-01", end: "2026-09-02" }, filters: {} };
+  const { result } = renderHook(() => useRequestsFeed(source, query, "all", true));
+  await act(async () => {});
+  requests.mockRejectedValueOnce(new Error("boom"));
+  await act(async () => result.current.loadMore());
+  expect(result.current.error?.message).toBe("boom");
+  requests.mockResolvedValueOnce({ data: [{ ...row, id: 2 }] });
+  await act(async () => result.current.loadMore());
+  expect(result.current.rows).toHaveLength(2);
+  expect(result.current.error).toBeNull();
 });
