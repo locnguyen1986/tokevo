@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { BreakdownPage, BreakdownRow } from "@tokevo/analytics";
+import type { AnalyticsQuery, AnalyticsSource, BreakdownPage, BreakdownRow } from "@tokevo/analytics";
 import { isAgentRow, parseNumber } from "@tokevo/analytics";
 import {
   organizationActiveService,
@@ -234,6 +234,26 @@ export interface UsageFigures {
 export function figuresFrom(row: BreakdownRow | undefined): UsageFigures | null {
   if (!row) return null;
   return { requests: row.request_count, tokens: row.total_tokens, cost: parseNumber(row.estimated_cost_usd), lastActiveAt: row.last_active_at };
+}
+
+/** Rows read from a user breakdown before it is cut off. */
+const USER_ROWS_LIMIT = 2000;
+
+/**
+ * The user breakdown, complete. The server answers at most 200 rows a page, so
+ * read on until every person and agent is covered. `total` stays the server's
+ * count: more than `rows` means a very large organization was cut off.
+ */
+export async function allUserRows(source: AnalyticsSource, query: AnalyticsQuery, signal: AbortSignal): Promise<BreakdownPage> {
+  const limit = 200;
+  const first = await source.breakdown(query, "user", { sort: "cost", limit, offset: 0 }, signal);
+  const rows = [...first.rows];
+  for (let offset = limit; offset < Math.min(first.total, USER_ROWS_LIMIT); offset += limit) {
+    const next = await source.breakdown(query, "user", { sort: "cost", limit, offset }, signal);
+    rows.push(...next.rows);
+    if (next.rows.length < limit) break;
+  }
+  return { ...first, rows };
 }
 
 /** Index a breakdown page by row key. */

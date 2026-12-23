@@ -36,6 +36,7 @@ export function UsageCell({
   loading,
   restricted,
   error,
+  unknown,
   spark,
   emptyText = "No requests in this period",
 }: {
@@ -43,12 +44,15 @@ export function UsageCell({
   loading?: boolean;
   restricted?: boolean;
   error?: boolean;
+  /** Not every row was read, so missing figures do not mean no usage. */
+  unknown?: boolean;
   spark?: number[];
   emptyText?: string;
 }) {
   if (restricted) return <span className="text-sm text-muted-foreground">Usage restricted</span>;
   if (error) return <span className="text-sm text-destructive">Usage could not be loaded</span>;
   if (loading && !figures) return <Skeleton className="h-9 w-28" aria-busy="true" />;
+  if (!figures && unknown) return <span className="text-sm text-muted-foreground">Usage not loaded</span>;
   if (!figures || figures.requests === 0) {
     return (
       <div className="min-w-0">

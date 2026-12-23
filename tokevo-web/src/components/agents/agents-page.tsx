@@ -250,9 +250,9 @@ function PersonalAgents() {
               <th scope="col" className={HEADER_CELL}>Agent</th>
               <th scope="col" className={HEADER_CELL}>Active keys · current</th>
               <th scope="col" className={HEADER_CELL}>Requests</th>
-              <th scope="col" className={HEADER_CELL}>Tokens</th>
+              {advanced ? null : <th scope="col" className={HEADER_CELL}>Tokens</th>}
               <th scope="col" className={HEADER_CELL}>Usage cost</th>
-              <th scope="col" className={HEADER_CELL}>Last call in period</th>
+              {advanced ? null : <th scope="col" className={HEADER_CELL}>Last call in period</th>}
               {advanced ? (
                 <>
                   <th scope="col" className={HEADER_CELL}>Cost / request</th>
@@ -286,9 +286,9 @@ function PersonalAgents() {
                     ) : <span className="text-muted-foreground">{assignments.loading ? "…" : "Unknown"}</span>}
                   </td>
                   <td className="p-3 text-sm tabular-nums">{row.figures ? formatInt(row.figures.requests) : "…"}</td>
-                  <td className="p-3 text-sm tabular-nums">{row.figures ? formatCompact(row.figures.tokens) : "…"}</td>
+                  {advanced ? null : <td className="p-3 text-sm tabular-nums">{row.figures ? formatCompact(row.figures.tokens) : "…"}</td>}
                   <td className="p-3"><UsageCell figures={row.figures} loading={breakdown.isLoading} error={Boolean(breakdown.error)} emptyText="No calls" /></td>
-                  <td className="p-3 text-sm text-muted-foreground">{row.figures?.lastActiveAt && row.hasCalls ? formatRelative(row.figures.lastActiveAt) : "No calls"}</td>
+                  {advanced ? null : <td className="p-3 text-sm text-muted-foreground">{row.figures?.lastActiveAt && row.hasCalls ? formatRelative(row.figures.lastActiveAt) : "No calls"}</td>}
                   {advanced ? <AdvancedUsageCells figures={row.figures} share={share} restricted={Boolean(breakdown.error)} /> : null}
                 </tr>
               );
@@ -299,9 +299,10 @@ function PersonalAgents() {
               <td className="p-3 font-medium">All agents + Unassigned</td>
               <td className="p-3" />
               <td className="p-3 tabular-nums">{breakdown.data ? formatInt(grouped.requests) : "—"}</td>
-              <td className="p-3 tabular-nums">{breakdown.data ? formatCompact(grouped.tokens) : "—"}</td>
+              {advanced ? null : <td className="p-3 tabular-nums">{breakdown.data ? formatCompact(grouped.tokens) : "—"}</td>}
               <td className="p-3 tabular-nums">{breakdown.data ? formatCurrency(grouped.cost) : "—"}</td>
-              <td className="p-3 text-xs text-muted-foreground" colSpan={advanced ? 5 : 1}>
+              {advanced ? <><td className="p-3" /><td className="p-3 tabular-nums">{breakdown.data ? formatCompact(grouped.tokens) : "—"}</td></> : null}
+              <td className="p-3 text-xs text-muted-foreground" colSpan={advanced ? 2 : 1}>
                 {summary.data && breakdown.data
                   ? Math.abs(grouped.cost - (total ?? 0)) < 0.000001 && grouped.requests === summary.data.current.request_count
                     ? "Reconciles with the period total"

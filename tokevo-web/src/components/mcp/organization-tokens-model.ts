@@ -78,9 +78,10 @@ export interface McpTokenLabels {
   names: Readonly<Record<string, string>>;
 }
 
-export function mcpActorLabel(record: { actor_id: string | number; grant_id?: string | null }, userId: string, tokens?: McpTokenLabels): string {
+/** callerId is the caller's member id (the roster row marked is_self), not the signed-in subject. */
+export function mcpActorLabel(record: { actor_id: string | number; grant_id?: string | null }, callerId: number | null, tokens?: McpTokenLabels): string {
   const actor = String(record.actor_id);
-  if (actor === userId) return "You";
+  if (callerId !== null && actor === String(callerId)) return "You";
   const name = record.grant_id ? tokens?.names[record.grant_id] : undefined;
   if (tokens?.principalUserId && actor === tokens.principalUserId) return name ? `Token ${name}` : "Organization token";
   if (name) return `User ${actor} via token ${name}`;

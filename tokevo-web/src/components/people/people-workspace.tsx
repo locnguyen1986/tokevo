@@ -21,7 +21,7 @@ import {
   useAnalyticsQuery,
 } from "@tokevo/analytics";
 import { OrganizationMembers } from "@/components/admin/organization-members";
-import { activeMembersOnly } from "@/components/admin/people-model";
+import { activeMembersOnly, peopleActor } from "@/components/admin/people-model";
 import { PEOPLE_SETTINGS_HREF } from "@/components/workspace/nav-model";
 import { formatIdList, parseIdList, searchAsStrings, tidySearch, type SearchRecord } from "@/lib/search-record";
 import { useOrgUsageAuthority } from "@/lib/usage-authority";
@@ -36,7 +36,7 @@ import { useAdvanced } from "@/stores/ui-preferences-store";
 import { DetailModeToggle } from "@/components/workspace/detail-mode-toggle";
 import { MembersTable } from "./members-table";
 import { PeriodBar, periodSearch, periodWindow, readPeriod } from "./period-bar";
-import { figuresFrom, formatUnitCost, indexBreakdown, noUsageAttributedToAnyTeam, shareOf, useMyTeams, useOrgAgentDirectory, useOrgMembers, useTeamKinds, useTeamRosters, useTeamsDirectory } from "./people-data";
+import { allUserRows, figuresFrom, formatUnitCost, indexBreakdown, noUsageAttributedToAnyTeam, shareOf, useMyTeams, useOrgAgentDirectory, useOrgMembers, useTeamKinds, useTeamRosters, useTeamsDirectory } from "./people-data";
 import { useTeamMembership } from "./team-membership";
 import { type TeamSortKey, effectiveSort, nextSort, readSort, sortSearch, sortTeams } from "./teams-sort";
 import { ROSTER_PAGE, type TeamRowAction, TeamsTable } from "./teams-table";
@@ -171,13 +171,14 @@ function ScopedPeople({ tab }: { tab: Tab }) {
     if (!orgSource) throw new Error("restricted");
     return orgSource.series(query, granularity, "team", TEAM_SERIES_TOP, signal);
   }, { enabled: orgSource !== null && tab === "teams" });
-  const memberUsage = useAnalyticsQuery(orgSource ? queryKey(orgSource.key, "people-members", query) : null, (signal) => {
+  const memberUsage = useAnalyticsQuery(orgSource ? queryKey(orgSource.key, "people-all-members", query) : null, (signal) => {
     if (!orgSource) throw new Error("restricted");
-    return orgSource.breakdown(query, "user", { sort: "cost", limit: 200 }, signal);
+    return allUserRows(orgSource, query, signal);
   }, { enabled: orgSource !== null && tab === "members" });
 
   const usageByTeam = useMemo(() => indexBreakdown(teamUsage.data), [teamUsage.data]);
   const usageByUser = useMemo(() => indexBreakdown(memberUsage.data), [memberUsage.data]);
+  const memberUsageComplete = memberUsage.data !== undefined && memberUsage.data.rows.length >= memberUsage.data.total;
 
   // Ordering lives in the URL like every other control here, so a sorted view
   // survives a period change and can be shared. effectiveSort downgrades a sort
@@ -354,6 +355,9 @@ function ScopedPeople({ tab }: { tab: Tab }) {
       usageByUser={usageByUser}
       orgCost={orgCost}
       canViewUsage={canViewUsage}
+      usageLoading={tab === "teams" ? teamUsage.isLoading : memberUsage.isLoading}
+      usageError={Boolean(tab === "teams" ? teamUsage.error : memberUsage.error)}
+      usageComplete={tab === "teams" ? teamUsage.data !== undefined && teamUsage.data.rows.length >= teamUsage.data.total : memberUsageComplete}
       linkSearch={linkSearch}
       onClose={() => setSearch({ selected: undefined })}
     />
@@ -385,7 +389,7 @@ function ScopedPeople({ tab }: { tab: Tab }) {
           orgName={org.name}
           initialParentId={newTeamParent ?? null}
           members={orgMembers}
-          currentUserId={user?.id ? Number(user.id) : undefined}
+          currentUserId={peopleActor(members.data).userId ?? undefined}
           onCreated={(created) => {
             teams.reload();
             if (created.parent_id) setSearch({ expanded: formatIdList(new Set([...expanded, created.parent_id])) });
@@ -568,10 +572,12 @@ function ScopedPeople({ tab }: { tab: Tab }) {
             {members.data ? (
               <MembersTable
                 members={activeMembersOnly(members.data)}
+                directory={members.data}
                 canViewUsage={canViewUsage}
                 usageByUser={usageByUser}
                 usageLoading={memberUsage.isLoading}
                 usageError={Boolean(memberUsage.error)}
+                usageComplete={memberUsageComplete}
                 totals={summary.data?.current}
                 top10={top10}
                 onToggleTop10={(next) => setSearch({ view: next ? "top10" : undefined })}
@@ -605,7 +611,7 @@ function ScopedPeople({ tab }: { tab: Tab }) {
 // table on a laptop (the grid collapses to one column under xl). It adds the
 // investigation figures for the selected row and states plainly what is not
 // reported rather than inventing it.
-function SelectionPanel({ selected, teams, members, usageByTeam, usageByUser, orgCost, canViewUsage, linkSearch, onClose }: {
+function SelectionPanel({ selected, teams, members, usageByTeam, usageByUser, orgCost, canViewUsage, usageLoading, usageError, usageComplete, linkSearch, onClose }: {
   selected: string;
   teams: OrgTeam[];
   members: OrganizationMember[];
@@ -613,6 +619,10 @@ function SelectionPanel({ selected, teams, members, usageByTeam, usageByUser, or
   usageByUser: ReturnType<typeof indexBreakdown>;
   orgCost: number | null;
   canViewUsage: boolean;
+  usageLoading: boolean;
+  usageError: boolean;
+  /** Every row was read, so a missing one means no usage. */
+  usageComplete: boolean;
   linkSearch: SearchRecord;
   onClose: () => void;
 }) {
@@ -620,7 +630,8 @@ function SelectionPanel({ selected, teams, members, usageByTeam, usageByUser, or
   const team = kind === "team" ? teams.find((t) => String(t.internal_id) === id) : undefined;
   const member = kind === "member" ? members.find((m) => String(m.user_id) === id) : undefined;
   if (!team && !member) return null;
-  const figures = canViewUsage ? figuresFrom(kind === "team" ? usageByTeam.get(id) : usageByUser.get(id)) ?? { requests: 0, tokens: 0, cost: 0 } : null;
+  const figures = canViewUsage && !usageError ? figuresFrom(kind === "team" ? usageByTeam.get(id) : usageByUser.get(id)) ?? (usageComplete ? { requests: 0, tokens: 0, cost: 0 } : null) : null;
+  const missing = !canViewUsage ? "Restricted" : usageLoading && !usageError ? "Loading…" : "Not loaded";
   const share = figures && orgCost !== null ? shareOf(figures.cost, orgCost) : null;
   const title = team ? team.name : member?.name || member?.email || `User ${id}`;
   return (
@@ -633,9 +644,9 @@ function SelectionPanel({ selected, teams, members, usageByTeam, usageByUser, or
         <Button variant="ghost" size="sm" onClick={onClose}>Close</Button>
       </div>
       <dl className="grid grid-cols-2 gap-3 text-sm">
-        <div><dt className="text-xs text-muted-foreground">Usage cost</dt><dd className="font-medium tabular-nums">{figures ? formatCurrency(figures.cost) : "Restricted"}</dd></div>
-        <div><dt className="text-xs text-muted-foreground">Requests</dt><dd className="font-medium tabular-nums">{figures ? formatInt(figures.requests) : "Restricted"}</dd></div>
-        <div><dt className="text-xs text-muted-foreground">Cost / request</dt><dd className="font-medium tabular-nums">{figures ? formatUnitCost(figures) : "Restricted"}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">Usage cost</dt><dd className="font-medium tabular-nums">{figures ? formatCurrency(figures.cost) : missing}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">Requests</dt><dd className="font-medium tabular-nums">{figures ? formatInt(figures.requests) : missing}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">Cost / request</dt><dd className="font-medium tabular-nums">{figures ? formatUnitCost(figures) : missing}</dd></div>
         <div><dt className="text-xs text-muted-foreground">Share of org cost</dt><dd className="font-medium tabular-nums">{share === null ? "—" : `${(share * 100).toFixed(1)}%`}</dd></div>
         <div><dt className="text-xs text-muted-foreground">Current sessions</dt><dd className="font-medium">Not reported</dd></div>
         <div><dt className="text-xs text-muted-foreground">Session-hours</dt><dd className="font-medium">Not reported</dd></div>

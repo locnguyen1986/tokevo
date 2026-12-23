@@ -292,3 +292,12 @@ export function describeAgentEvent(e: AgentEvent): string {
       return `${who}: ${e.action}`;
   }
 }
+
+/**
+ * The agent to show after a write. The write answers with the agent as it then
+ * stands, so it is shown until a fetch is as new. On equal times the fetch
+ * wins: a key change alters the key count but not updated_at.
+ */
+export function currentAgent(written: ManagedAgent | null, fetched: ManagedAgent | null): ManagedAgent | null {
+  return written && (!fetched || written.updated_at > fetched.updated_at) ? written : fetched;
+}

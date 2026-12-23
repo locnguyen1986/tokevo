@@ -331,7 +331,7 @@ function GeneralForm({ team, parentName, childCount, kinds, onSaved }: { team: O
       <div className="space-y-2">
         <Label>Type</Label>
         <KindCards kinds={kinds} value={kindId} onChange={setKindId} name="team-kind" />
-        <p className="rounded-md border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-100">
+        <p className="rounded-md border border-info/30 bg-info/10 p-3 text-xs text-foreground">
           Type is a label. Changing it keeps {team.name}&apos;s {childCount} {childCount === 1 ? "sub-team" : "sub-teams"}, its {formatInt(team.descendant_member_count)} people and every budget. Only the badge and the grouping level in Insights change.
         </p>
       </div>

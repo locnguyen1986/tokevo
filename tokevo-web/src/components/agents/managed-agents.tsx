@@ -19,7 +19,6 @@ import {
 } from "@tokevo/ui";
 import {
   type AnalyticsQuery,
-  type AnalyticsSource,
   type BreakdownRow,
   EmptyState,
   ErrorBanner,
@@ -35,7 +34,7 @@ import {
 } from "@tokevo/analytics";
 import { HEADER_CELL, TableShell } from "@/components/people/people-cells";
 import { PeriodBar, periodWindow, readPeriod } from "@/components/people/period-bar";
-import { useTeamsDirectory, type Loaded } from "@/components/people/people-data";
+import { allUserRows, useTeamsDirectory, type Loaded } from "@/components/people/people-data";
 import { searchAsStrings, tidySearch, type SearchRecord } from "@/lib/search-record";
 import { useOrgUsageAuthority } from "@/lib/usage-authority";
 import { agentService, type ListAgentsResponse, type ManagedAgent } from "@/services/agent-service";
@@ -46,21 +45,6 @@ import { AgentCapturePill } from "./agent-capture";
 import { ConfirmDialog, CreateAgentKeyDialog } from "./agent-dialogs";
 import { agentUsageSource } from "./agent-usage";
 import { agentCaptureMode, clientsSeen, filterAgents, ownerLabel, sumFigures, usageByAgent, usageReach, type AgentAccess } from "./managed-agents-model";
-
-// Agents appear in a user breakdown under their backing principal. Pages are
-// capped at 200 rows server-side, so read on until every principal is covered
-// (bounded, for very large organizations).
-async function allUserRows(source: AnalyticsSource, query: AnalyticsQuery, signal: AbortSignal): Promise<BreakdownRow[]> {
-  const pageSize = 200;
-  const first = await source.breakdown(query, "user", { sort: "cost", limit: pageSize, offset: 0 }, signal);
-  const rows = [...first.rows];
-  for (let offset = pageSize; offset < Math.min(first.total, 2000); offset += pageSize) {
-    const next = await source.breakdown(query, "user", { sort: "cost", limit: pageSize, offset }, signal);
-    rows.push(...next.rows);
-    if (next.rows.length < pageSize) break;
-  }
-  return rows;
-}
 
 /**
  * The organization's agents (service accounts). Every member sees the list;
@@ -108,7 +92,7 @@ export function ManagedAgents({ agents, listed, access }: { agents: Loaded<ListA
   const query: AnalyticsQuery = useMemo(() => ({ window, filters: {} }), [window]);
   const usage = useAnalyticsQuery(sources.length ? queryKey(sources.map((src) => src.key).join(","), "managed-agents-users", query) : null, async (signal) => {
     const rows: BreakdownRow[] = [];
-    for (const src of sources) rows.push(...await allUserRows(src, query, signal));
+    for (const src of sources) rows.push(...(await allUserRows(src, query, signal)).rows);
     return rows;
   }, { enabled: sources.length > 0 });
 
@@ -226,10 +210,11 @@ export function ManagedAgents({ agents, listed, access }: { agents: Loaded<ListA
           <tbody>
             {agents.loading && !list ? (
               <tr><td colSpan={10} className="p-6 text-center text-sm text-muted-foreground">Loading agents…</td></tr>
-            ) : rows.length === 0 ? (
+            ) : !list ? null : rows.length === 0 ? (
               <tr><td colSpan={10} className="p-6 text-center text-sm text-muted-foreground">No agents match these filters.</td></tr>
             ) : rows.map((agent) => {
               const reach = usageReach(agent, seesOrgUsage, teamIds);
+              const missing = usage.error ? "—" : "…";
               const f = reach ? figures.get(agent.id) : undefined;
               // The key's own last use is exact; the breakdown's is a rollup bucket.
               const lastCall = agent.last_used_at ?? f?.lastActiveAt;
@@ -254,14 +239,14 @@ export function ManagedAgents({ agents, listed, access }: { agents: Loaded<ListA
                     {!reach
                       ? <span className="text-muted-foreground">—</span>
                       : !f
-                        ? <span className="text-muted-foreground">…</span>
+                        ? <span className="text-muted-foreground">{missing}</span>
                         : f.requests === 0
                           ? <span className="text-muted-foreground">No calls</span>
                           : <AgentClients agent={agent} identity={identity} query={query} reach={reach} teamName={agent.team_id ? teamName(agent.team_id) : undefined} />}
                   </td>
                   <td className="p-3 text-right text-sm tabular-nums">{formatInt(agent.active_keys)}</td>
-                  <td className="p-3 text-right text-sm tabular-nums">{reach ? (f ? formatInt(f.requests) : "…") : <span className="text-muted-foreground">—</span>}</td>
-                  <td className="p-3 text-right text-sm tabular-nums">{reach ? (f ? formatCurrency(f.cost) : "…") : <span className="text-muted-foreground">—</span>}</td>
+                  <td className="p-3 text-right text-sm tabular-nums">{reach ? (f ? formatInt(f.requests) : missing) : <span className="text-muted-foreground">—</span>}</td>
+                  <td className="p-3 text-right text-sm tabular-nums">{reach ? (f ? formatCurrency(f.cost) : missing) : <span className="text-muted-foreground">—</span>}</td>
                   <td className="whitespace-nowrap p-3 text-sm text-muted-foreground">{lastCall ? formatRelative(lastCall) : "Never"}</td>
                   <td className="p-3"><StatusPill agent={agent} /></td>
                   <td className="p-3"><AgentCapturePill agent={agent} /></td>
@@ -348,6 +333,6 @@ function AgentClients({ agent, identity, query, reach, teamName }: {
 
 export function StatusPill({ agent }: { agent: Pick<ManagedAgent, "status" | "active_keys"> }) {
   if (agent.status === "disabled") return <Badge variant="secondary">Disabled</Badge>;
-  if (agent.active_keys === 0) return <Badge variant="outline" className="border-amber-500/40 text-amber-700 dark:text-amber-300">No active key</Badge>;
-  return <Badge variant="outline" className="border-emerald-500/40 text-emerald-700 dark:text-emerald-300">Active</Badge>;
+  if (agent.active_keys === 0) return <Badge variant="outline" className="border-warning/40 text-warning">No active key</Badge>;
+  return <Badge variant="outline" className="border-success/40 text-success">Active</Badge>;
 }
