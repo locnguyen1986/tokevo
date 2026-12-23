@@ -18,12 +18,6 @@ import { useCatalogAdminStore } from "@/stores/catalog-admin-store";
 import { errorText, providerLabel, summarisePrice } from "./catalog-model";
 import { ReasonInput } from "./reason-dialog";
 
-// Maps a discovered upstream model onto this model: as a new offering, placed
-// last in the order, or onto an existing offering of the model on the same
-// provider, whose upstream id it replaces (a provider renamed the model; the
-// offering keeps its position, prices and state). In inbox sync mode this is
-// how an upstream model becomes an offering; in the default (legacy) sync
-// mode sync still adds offerings itself.
 export function MapOfferingDialog({
   model,
   offerings,
@@ -32,7 +26,6 @@ export function MapOfferingDialog({
   onMapped,
 }: {
   model: CatalogModel;
-  // The model's offerings: the remap targets on the selected row's provider.
   offerings: CatalogOffering[];
   initialDiscoveredId?: number;
   onOpenChange: (open: boolean) => void;
@@ -43,11 +36,6 @@ export function MapOfferingDialog({
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<number | null>(initialDiscoveredId ?? null);
   const [active, setActive] = useState(false);
-  // "new", or the existing offering chosen for the remap, as it was when
-  // chosen. The choice is kept as made: once a refresh drops that offering or
-  // changes its upstream id, it is marked gone and stays so (even if the
-  // offering comes back) until the operator chooses again; it never turns
-  // into a create.
   const [target, setTarget] = useState<"new" | { id: number; upstream: string; gone?: true }>("new");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -82,12 +70,10 @@ export function MapOfferingDialog({
   );
 
   const selectedRow = (rows ?? []).find((r) => r.id === selected) ?? null;
-  // An existing offering can take the row's upstream id only on its provider.
   const remapTargets = selectedRow ? offerings.filter((o) => o.provider_id === selectedRow.provider_id) : [];
   const remapTo = target === "new" ? null : target.id;
   const targetListed =
     target !== "new" && remapTargets.some((o) => o.id === target.id && o.upstream_model_id === target.upstream);
-  // Marked during render, so the mark is kept on the next refresh too.
   if (target !== "new" && !target.gone && !targetListed) setTarget({ ...target, gone: true });
   const goneTarget = target !== "new" && (target.gone || !targetListed) ? target : null;
   const remapGone = goneTarget !== null;

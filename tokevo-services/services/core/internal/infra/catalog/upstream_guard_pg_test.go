@@ -11,14 +11,6 @@ import (
 	"tokevo/contract/utils/platformerrors"
 )
 
-// The pricing script read offering "o" forwarding upstream id o and priced
-// it from that model; an administrator's remap (the model lock, then the
-// offering's upstream id, as MapDiscovered takes them) commits while the
-// script's override waits on the model lock. Under the lock the override
-// finds the offering forwarding o-remapped, not the o it was priced for, and
-// is refused 409 with nothing written: the override 300 stays open and the
-// offering keeps billing 300. Unconditional, the write landed on the
-// remapped offering.
 func TestOverrideConditionalOnTheUpstreamIDRefusesARemapCommittedWhileItWaitedPostgres(t *testing.T) {
 	o := newOverriddenOffering(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

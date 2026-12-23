@@ -48,9 +48,6 @@ pub fn merge(mut settings: Value, config: &TokevoConfig, model: &str) -> Result<
     {
         return Err("Another Droid custom model already uses this model ID; choose a distinct Tokevo catalog ID to avoid ambiguous routing".into());
     }
-    // Droid derives IDs from display name and its occurrence count. Reserve
-    // one unambiguous label rather than guessing which invalid/legacy entries
-    // the native loader will filter before counting duplicate names.
     if models.iter().enumerate().any(|(other, entry)| {
         other != index
             && entry["displayName"]
@@ -70,7 +67,6 @@ pub fn merge(mut settings: Value, config: &TokevoConfig, model: &str) -> Result<
     ));
     entry["apiKey"] = json!("${TOKEVO_API_KEY}");
     entry["provider"] = json!("generic-chat-completion-api");
-    // A previous authentication helper or cloud provider must not supersede this key.
     for field in [
         "apiKeyHelper",
         "apiKeyHelperTtlMs",
@@ -92,8 +88,6 @@ pub fn merge(mut settings: Value, config: &TokevoConfig, model: &str) -> Result<
         });
     }
     config_files::set_client_header(entry, "extraHeaders", "droid")?;
-    // Current documented default plus the older session-default shape used by
-    // existing clients. Invocation also passes --model to avoid default drift.
     settings["model"] = json!(id);
     settings["sessionDefaultSettings"]["model"] = json!(id);
     Ok(settings)
@@ -111,13 +105,8 @@ pub fn prepare(
         &serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?,
     )?;
     let mut plan = PreparedLaunch::new(&[]);
-    // Droid dispatches subcommands before parsing their options. Leading
-    // --model hides `exec`/--version from that dispatch and opens the TUI.
     let offset = usize::from(args.first().is_some_and(|arg| arg == "exec"));
     plan.args.extend_from_slice(&args[..offset]);
-    // Recheck this list against native help on every Droid upgrade. A first
-    // positional argument may also be an interactive prompt, so it cannot
-    // safely be classified as a subcommand merely because it is not `exec`.
     let native_command = args.first().is_some_and(|arg| {
         matches!(
             arg.as_str(),
@@ -147,9 +136,6 @@ pub fn prepare(
     Ok(plan)
 }
 
-/// Some Droid versions persist the expanded environment key during startup.
-/// Restore only this invocation's exact credential on our marked entry, leaving
-/// native normalization and unrelated/user-edited fields intact.
 pub fn cleanup_credentials(path: &Path, key: &str) -> Result<(), String> {
     if key.is_empty() || !path.exists() {
         return Ok(());
@@ -203,7 +189,6 @@ mod tests {
         assert_eq!(cleaned["customModels"][0]["apiKey"], "${TOKEVO_API_KEY}");
         assert_eq!(cleaned["customModels"][0]["id"], "custom:Tokevo-0");
         assert_eq!(cleaned["customModels"][1]["apiKey"], "rotated-key");
-        // A concurrent credential edit is not overwritten.
         cleanup_credentials(&path, "another-key").unwrap();
         assert_eq!(config_files::read_object(&path).unwrap(), cleaned);
     }

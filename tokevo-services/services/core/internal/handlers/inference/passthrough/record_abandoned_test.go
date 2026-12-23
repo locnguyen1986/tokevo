@@ -9,8 +9,6 @@ import (
 	"tokevo/core/internal/infra/inference"
 )
 
-// abandoningForwarder answers like an upstream 529 that its caller asked to
-// have handed back: nothing written, an AbandonedError.
 type abandoningForwarder struct{}
 
 func (abandoningForwarder) ForwardPassthrough(_ context.Context, _ http.ResponseWriter, req inference.PassthroughRequest) (int, *inference.PassthroughUsage, error) {
@@ -20,9 +18,6 @@ func (abandoningForwarder) ForwardPassthrough(_ context.Context, _ http.Response
 	return 529, &inference.PassthroughUsage{}, nil
 }
 
-// ADR-0005 VM-6: a virtual model's abandoned attempt is recorded as the failed
-// request it was, so its settlement releases the hold; BYOK's (RecordAbandoned
-// unset) records nothing, as before.
 func TestForward_RecordsAnAbandonedAttemptOnlyWhenAsked(t *testing.T) {
 	for _, recordIt := range []bool{true, false} {
 		var recorded []int

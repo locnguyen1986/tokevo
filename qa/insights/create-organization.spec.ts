@@ -1,6 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// Synthetic responses only: these tests never create a deployed organization.
 async function fixture(page: Page, hasOrganizations = true) {
   const state = { creations: [] as { name: string }[], switches: [] as number[], createError: false, switchError: false, active: false };
   await page.addInitScript(() => {
@@ -24,8 +23,6 @@ async function fixture(page: Page, hasOrganizations = true) {
         : send({ data: { id: 99, public_id: 'new-studio', name: body.name, slug: 'new-studio' } }, 201);
     }
     if (url.pathname === '/v1/me/active-organization' && route.request().method() === 'PUT') {
-      // Sign-in persists the implicit selection of the existing organization
-      // before provisioning; that write is not a switch to the new organization.
       const requested = route.request().postDataJSON().organization_id as number;
       if (requested !== 99) return send({ active_organization_id: requested });
       state.switches.push(requested);

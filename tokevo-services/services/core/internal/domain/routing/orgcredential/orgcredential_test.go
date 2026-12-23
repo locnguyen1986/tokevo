@@ -66,7 +66,6 @@ func TestDiscountAppliesPerLineAndRounds(t *testing.T) {
 	if p.InputPerM != "3.2" || p.OutputPerM != "16" || p.CacheWritePerM != "4" || p.CacheReadPerM != "0.32" {
 		t.Fatalf("20%% off: %+v", p)
 	}
-	// 333 micro × 0.9 = 299.7 → 300 (half up).
 	odd, _ := DiscountLines(domainmodel.Pricing{Lines: []domainmodel.PriceLine{{Unit: domainmodel.Per1KPromptTokens, Amount: 333}}}, 1000)
 	if odd.Lines[0].Amount != 300 {
 		t.Fatalf("rounding: %d", odd.Lines[0].Amount)
@@ -237,11 +236,9 @@ func TestRouteServesTheMappedModelAtTheInternalPrice(t *testing.T) {
 		p.Metadata["capacity_group"] != "byok-"+d.Credential.PublicID {
 		t.Fatalf("provider: %+v", p)
 	}
-	// A dialect the kind does not speak is not routed.
 	if r, _ := svc.Route(ctx, RouteRequest{OrgID: org, Model: "anthropic/claude-sonnet-5", Dialect: DialectChat}); r != nil {
 		t.Fatal("anthropic keys must not serve the chat dialect")
 	}
-	// platform_first leaves a platform-routable model on Tokevo.
 	_ = repo.UpsertSettings(ctx, Settings{OrganizationID: org, Precedence: PrecedencePlatformFirst, AllowFallback: true, AllowedKinds: []string{KindAnthropic}})
 	if r, _ := svc.Route(ctx, RouteRequest{OrgID: org, Model: "anthropic/claude-sonnet-5", Dialect: DialectMessages, PlatformRoutable: true}); r != nil {
 		t.Fatal("platform_first must not route a platform-routable model to the org key")
@@ -287,8 +284,6 @@ func TestObserveDisablesOn401AndDeniesARepeated403(t *testing.T) {
 	if repo.creds[d.Credential.ID].Status != StatusActive {
 		t.Fatal("429 and 5xx must never disable a key")
 	}
-	// One 403 can be about one request (a beta header the account lacks): it
-	// fails or falls back that request and leaves the mapping serving.
 	forbidden := `{"type":"error","error":{"type":"permission_error"}}`
 	svc.Observe(ctx, r, 403, forbidden)
 	svc.Observe(ctx, r, 403, forbidden)
@@ -314,7 +309,6 @@ func TestObserveDisablesOn401AndDeniesARepeated403(t *testing.T) {
 	if r, _ := svc.Route(ctx, RouteRequest{OrgID: org, Model: "anthropic/claude-opus-5-5", Dialect: DialectMessages}); r != nil {
 		t.Fatal("an invalid key stops serving on the next request")
 	}
-	// Re-enabling a rejected secret is refused; rotating re-enables it.
 	active := StatusActive
 	if _, err := svc.Update(ctx, org, nil, d.Credential.PublicID, UpdateInput{Status: &active}); err == nil {
 		t.Fatal("an invalid key must be rotated, not re-enabled")
@@ -445,7 +439,6 @@ func TestAnUndecryptableKeyIsSkippedNotDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// As if this server had the wrong encryption key.
 	repo.creds[d.Credential.ID].Ciphertext = "not-a-ciphertext"
 	repo.creds[d.Credential.ID].UpdatedAt = repo.creds[d.Credential.ID].UpdatedAt.Add(time.Second)
 	if r, _ := svc.Route(ctx, RouteRequest{OrgID: org, Model: "anthropic/claude-sonnet-5", Dialect: DialectMessages}); r != nil {
@@ -525,7 +518,7 @@ func TestAKeyThatIsDownStillHoldsItsModelsWhenFallbackIsForbidden(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo.creds[d.Credential.ID].Status = StatusInvalid // after a 401
+	repo.creds[d.Credential.ID].Status = StatusInvalid
 	req := RouteRequest{OrgID: org, Model: "anthropic/claude-sonnet-5", Dialect: DialectMessages, PlatformRoutable: true}
 
 	if r, err := svc.Route(ctx, req); r != nil || err != nil {
@@ -687,7 +680,7 @@ func TestRekeyResealsUnderTheCurrentKey(t *testing.T) {
 	if n, _ := svc.Rekey(ctx, 10); n != 0 {
 		t.Fatal("nothing to do while every key is under the current id")
 	}
-	cipher.current = "v2" // the operator rotated the encryption key
+	cipher.current = "v2"
 	if n, err := svc.Rekey(ctx, 10); n != 1 || err != nil {
 		t.Fatalf("rekey: %d %v", n, err)
 	}
@@ -707,7 +700,7 @@ func TestReverifyDisablesWhatTheAccountNoLongerReaches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc.prober.(fakeProber).denied["claude-sonnet-5"] = true // the plan changed upstream
+	svc.prober.(fakeProber).denied["claude-sonnet-5"] = true
 	if next, err := svc.Reverify(ctx, 0, 100); next != 0 || err != nil {
 		t.Fatalf("one short page completes the pass: %d %v", next, err)
 	}
@@ -733,7 +726,7 @@ func TestBudgetSplitNeverShowsMoreThanTheBudgetCounted(t *testing.T) {
 	svc, repo := newTestService(t)
 	repo.budgets = []BudgetSplitLine{
 		{PolicyID: 1, UsedCostUSD: "10", OrgKeyCostUSD: "4"},
-		{PolicyID: 2, UsedCostUSD: "1", OrgKeyCostUSD: "3"}, // key rows ahead of the window's settlement
+		{PolicyID: 2, UsedCostUSD: "1", OrgKeyCostUSD: "3"},
 	}
 	lines, err := svc.BudgetSplit(context.Background(), org)
 	if err != nil {
@@ -762,8 +755,6 @@ func TestUsageListsMembersWithTheirKeyShare(t *testing.T) {
 	}
 }
 
-// An organization's agent has no email: its member line carries the agent's
-// name and says it is an agent, so it never reads as a nameless person.
 func TestUsageLabelsAgentMembers(t *testing.T) {
 	svc, repo := newTestService(t)
 	repo.members = []MemberUsageRow{{UserID: "42", Requests: 3, UsageCostUSD: "1"}, {UserID: "77", Requests: 2, UsageCostUSD: "0.5", Agent: true, AgentName: "invoice-reader"}}
@@ -779,16 +770,12 @@ func TestUsageLabelsAgentMembers(t *testing.T) {
 	}
 }
 
-// flakyFeatures has BYOK on for every org, and fails the lookup while err is set.
 type flakyFeatures struct{ err error }
 
 func (f *flakyFeatures) FeatureEnabled(context.Context, uint, string) (bool, error) {
 	return f.err == nil, f.err
 }
 
-// A failed feature lookup is not "BYOK off": it is returned rather than
-// cached, and an organization whose keys must not fall back is refused rather
-// than served, and charged, on Tokevo.
 func TestRouteFeatureLookupFailureIsNotBYOKOff(t *testing.T) {
 	svc, repo := newTestService(t)
 	features := &flakyFeatures{}
@@ -802,8 +789,6 @@ func TestRouteFeatureLookupFailureIsNotBYOKOff(t *testing.T) {
 		t.Fatalf("route: %v %v", r, err)
 	}
 
-	// Your key first: the error is returned (the request path serves on
-	// Tokevo), and nothing is cached, so recovery is immediate.
 	features.err = errors.New("organizations: connection refused")
 	if r, err := svc.Route(ctx, req); r != nil || err == nil || errors.Is(err, ErrNoServableKey) {
 		t.Fatalf("a failed lookup must be an error, not a route or a refusal: %v %v", r, err)
@@ -813,7 +798,6 @@ func TestRouteFeatureLookupFailureIsNotBYOKOff(t *testing.T) {
 		t.Fatalf("a failed lookup must not be cached as BYOK off: %v %v", r, err)
 	}
 
-	// Your key only: once seen strict, a failed lookup refuses.
 	_ = repo.UpsertSettings(ctx, Settings{OrganizationID: org, Precedence: PrecedenceOrgOnly, AllowFallback: true, AllowedKinds: []string{KindAnthropic}})
 	if r, err := svc.Route(ctx, req); err != nil || r == nil {
 		t.Fatalf("org_only route: %v %v", r, err)
@@ -822,7 +806,6 @@ func TestRouteFeatureLookupFailureIsNotBYOKOff(t *testing.T) {
 	if _, err := svc.Route(ctx, req); !errors.Is(err, ErrNoServableKey) {
 		t.Fatalf("org_only with a failed lookup must refuse, got %v", err)
 	}
-	// A failed repository read is refused the same way.
 	features.err = nil
 	repo.failCount = errors.New("credentials: timeout")
 	if _, err := svc.Route(ctx, RouteRequest{OrgID: org, Model: "anthropic/claude-opus-5-5", Dialect: DialectMessages, PlatformRoutable: true}); !errors.Is(err, ErrNoServableKey) {
@@ -831,9 +814,6 @@ func TestRouteFeatureLookupFailureIsNotBYOKOff(t *testing.T) {
 	repo.failCount = nil
 }
 
-// A stored Responses object lives in the organization's account: a failed
-// feature read is an error and BYOK switched off is "key unavailable" — never
-// a missing response. Only a deleted key reads as not found.
 func TestRouteForResponseDistinguishesUnavailableFromGone(t *testing.T) {
 	svc, _ := newTestService(t)
 	features := &flakyFeatures{}
@@ -852,7 +832,7 @@ func TestRouteForResponseDistinguishesUnavailableFromGone(t *testing.T) {
 		t.Fatalf("a failed feature read must be an error: %v %v", r, err)
 	}
 	features.err = nil
-	svc.features = fakeFeatures{} // BYOK off for every org
+	svc.features = fakeFeatures{}
 	if _, err := svc.RouteForResponse(ctx, org, id); !errors.Is(err, ErrNoServableKey) {
 		t.Fatalf("BYOK off must answer key unavailable, got %v", err)
 	}
@@ -872,10 +852,6 @@ func TestRouteForResponseDistinguishesUnavailableFromGone(t *testing.T) {
 	}
 }
 
-// Which organizations must not fall back is read from the database, not
-// learned from traffic: a replica that has never routed for the org (fresh
-// start, a new replica, an idle org) still refuses when the lookup fails, and
-// a failed re-read keeps the last set.
 func TestStrictOrganizationsAreKnownWithoutTraffic(t *testing.T) {
 	svc, repo := newTestService(t)
 	features := &flakyFeatures{}
@@ -884,7 +860,6 @@ func TestStrictOrganizationsAreKnownWithoutTraffic(t *testing.T) {
 	if _, err := svc.Create(ctx, org, nil, CreateInput{Kind: KindAnthropic, Alias: "prod", APIKey: "good-key-strict-1", Pinned: true}); err != nil {
 		t.Fatal(err)
 	}
-	// A fresh service over the same data: nothing routed yet.
 	fresh := NewService(repo, fakeCipher{}, fakeProber{}, features, Config{})
 	fresh.background = func(f func()) { f() }
 	if err := fresh.RefreshStrict(ctx); err != nil {
@@ -895,7 +870,6 @@ func TestStrictOrganizationsAreKnownWithoutTraffic(t *testing.T) {
 	if _, err := fresh.Route(ctx, req); !errors.Is(err, ErrNoServableKey) {
 		t.Fatalf("a pinned org with a failed lookup must refuse on a fresh replica, got %v", err)
 	}
-	// A failed re-read keeps the set.
 	repo.failCount = errors.New("credentials: timeout")
 	if err := fresh.RefreshStrict(ctx); err == nil {
 		t.Fatal("the re-read should fail")
@@ -904,15 +878,12 @@ func TestStrictOrganizationsAreKnownWithoutTraffic(t *testing.T) {
 		t.Fatalf("a failed re-read must keep the org strict, got %v", err)
 	}
 	repo.failCount = nil
-	// An org that is not strict is served on Tokevo when its lookup fails.
 	other := org + 1
 	if _, err := fresh.Route(ctx, RouteRequest{OrgID: other, Model: req.Model, Dialect: req.Dialect, PlatformRoutable: true}); err == nil || errors.Is(err, ErrNoServableKey) {
 		t.Fatalf("an organization that is not strict gets the error (served on Tokevo), got %v", err)
 	}
 }
 
-// Switching to Your key only makes the organization strict on this server at
-// once, before any request has been routed under the new setting.
 func TestUpdatePrecedenceMakesTheOrgStrictAtOnce(t *testing.T) {
 	svc, _ := newTestService(t)
 	features := &flakyFeatures{}
@@ -939,9 +910,6 @@ func TestUpdatePrecedenceMakesTheOrgStrictAtOnce(t *testing.T) {
 	}
 }
 
-// A write that makes the organization strict does so on this server before
-// its background re-read has run: in production that re-read is a goroutine,
-// and one already running skips it.
 func TestAStrictWriteDoesNotWaitForTheReRead(t *testing.T) {
 	off, on := false, true
 	for name, write := range map[string]func(*Service, string) error{
@@ -971,7 +939,7 @@ func TestAStrictWriteDoesNotWaitForTheReRead(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			svc.background = func(func()) {} // the re-read never gets to run
+			svc.background = func(func()) {}
 			if err := write(svc, d.Credential.PublicID); err != nil {
 				t.Fatal(err)
 			}
@@ -984,8 +952,6 @@ func TestAStrictWriteDoesNotWaitForTheReRead(t *testing.T) {
 	}
 }
 
-// A re-read that read the database before a strict write committed does not
-// take the organization back out, even when the re-read after it fails.
 func TestAStaleReReadKeepsAStrictWrite(t *testing.T) {
 	svc, repo := newTestService(t)
 	features := &flakyFeatures{}
@@ -998,7 +964,7 @@ func TestAStaleReReadKeepsAStrictWrite(t *testing.T) {
 		if _, err := svc.UpdatePrecedence(ctx, org, nil, PrecedenceOrgOnly); err != nil {
 			t.Error(err)
 		}
-		repo.failCount = errors.New("credentials: timeout") // the follow-up re-read fails
+		repo.failCount = errors.New("credentials: timeout")
 	}
 	svc.refreshStrictAsync()
 	repo.failCount = nil
@@ -1009,8 +975,6 @@ func TestAStaleReReadKeepsAStrictWrite(t *testing.T) {
 	}
 }
 
-// A re-read asked for while another runs is not dropped: the running one runs
-// again, so a write that lifts strictness is seen without waiting a minute.
 func TestAReReadAskedForWhileOneRunsIsNotDropped(t *testing.T) {
 	svc, repo := newTestService(t)
 	features := &flakyFeatures{}
@@ -1035,8 +999,6 @@ func TestAReReadAskedForWhileOneRunsIsNotDropped(t *testing.T) {
 	}
 }
 
-// An edit and a rotation each write only what they change, so whichever commits
-// last leaves the other in place.
 func TestAnEditAndARotationDoNotUndoEachOther(t *testing.T) {
 	svc, repo := newTestService(t)
 	ctx := context.Background()
@@ -1097,8 +1059,6 @@ func TestBulkDiscountRefusesAnImpossibleDiscount(t *testing.T) {
 	}
 }
 
-// A key rotated while a call with its old secret is in flight stays active: the
-// provider refused the old secret.
 func TestARefusalOfTheOldSecretKeepsTheRotatedKey(t *testing.T) {
 	svc, repo := newTestService(t)
 	ctx := context.Background()
@@ -1118,8 +1078,6 @@ func TestARefusalOfTheOldSecretKeepsTheRotatedKey(t *testing.T) {
 	}
 }
 
-// The price list shows what a model without cache lines charges for cached
-// input, and keeps a cache line somebody set to zero.
 func TestPriceOfShowsCachedInputAtTheRateItIsCharged(t *testing.T) {
 	list := domainmodel.Pricing{Lines: []domainmodel.PriceLine{
 		{Unit: domainmodel.Per1KPromptTokens, Amount: 3000},

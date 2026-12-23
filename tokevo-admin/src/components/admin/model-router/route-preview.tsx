@@ -41,13 +41,9 @@ const REJECTION_LABEL: Record<string, string> = {
 };
 
 interface RoutePreviewProps {
-  /** Organizations with their own policy, previewed under it. */
   organizations: Array<{ id: number; name: string }>;
 }
 
-// RoutePreview classifies a sample conversation against the saved policy that
-// governs an organization (or the platform default) and shows the decision a
-// real request would get. Nothing is forwarded to a model.
 export function RoutePreview({ organizations }: RoutePreviewProps) {
   const [scope, setScope] = useState<string>(PLATFORM);
   const [earlier, setEarlier] = useState("");

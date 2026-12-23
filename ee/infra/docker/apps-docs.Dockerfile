@@ -1,40 +1,25 @@
 # syntax=docker/dockerfile:1.7-labs
-# Build context is the monorepo root (see ee/infra/docker/compose.yml).
-# Serves the standalone Next.js + Fumadocs docs app at /docs.
 
-# ─── deps: resolve workspace dependencies with pnpm ────────────────────────────
 FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS deps
 
-# Enable corepack so the pinned pnpm version (package.json#packageManager) is used.
 RUN corepack enable
 
 WORKDIR /repo
 
-# Root-level workspace manifests + lockfile + npmrc.
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json .npmrc ./
 
-# All workspace package.json files (preserves directory structure via --parents).
-# pnpm needs them to validate the workspace graph even when filter-installing one.
 COPY --parents tokevo-web/package.json tokevo-docs/package.json packages/*/package.json ./
 
-# BuildKit cache mount keeps pnpm's content-addressed store warm across builds.
-# --ignore-scripts: this stage only copies package.json (not source), so the
-# fumadocs-mdx `postinstall` would fail — `source.config.ts` isn't here yet.
-# The build stage's `next build` regenerates .source via the createMDX plugin,
-# and esbuild/sharp ship their binaries through optional deps (no script needed).
 RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --filter @tokevo/docs... --ignore-scripts
 
-# ─── build: produce the Next.js standalone output ─────────────────────────────
 FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS build
 
 RUN corepack enable
 WORKDIR /repo
 
-# Bring forward the installed deps from the deps stage.
 COPY --from=deps /repo /repo
 
-# Now copy the actual source code.
 COPY tokevo-docs tokevo-docs
 
 ARG NEXT_PUBLIC_MAIN_SITE_URL=http://localhost:3001
@@ -43,19 +28,15 @@ ENV BUILD_MODE=standalone
 
 RUN pnpm --filter @tokevo/docs run build
 
-# ─── runner: run the traced standalone server ─────────────────────────────────
 FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS runner
 
 WORKDIR /app
 ENV NODE_ENV=production
 
-# `outputFileTracingRoot` is the monorepo root, so the standalone bundle keeps the
-# tokevo-docs/ path prefix and ships the workspace node_modules alongside it.
 COPY --from=build /repo/tokevo-docs/.next/standalone ./
 COPY --from=build /repo/tokevo-docs/.next/static ./tokevo-docs/.next/static
 COPY --from=build /repo/tokevo-docs/public ./tokevo-docs/public
 
-# The node image ships an unprivileged `node` user.
 USER node
 
 HEALTHCHECK --interval=10s --timeout=5s --retries=3 --start-period=10s \

@@ -18,13 +18,6 @@ import (
 	authdatabase "tokevo/auth/internal/infrastructure/database"
 )
 
-// TestInferenceKeyCannotMintManagementKey pins the boundary a deep scan of
-// staging found open: the gateway refuses an inference key on management
-// routes ("use a management-class key or a session"), but POST /auth/api-keys
-// is an account route the gateway does not class-gate. Without a check here an
-// inference key could mint a MANAGEMENT key and walk straight through that
-// wall. A human session may mint either class; a management key may mint one
-// (rotation); only an inference key is refused a management mint.
 func TestInferenceKeyCannotMintManagementKey(t *testing.T) {
 	dsn := os.Getenv("TOKEVO_AUTH_TEST_DB_DSN")
 	if dsn == "" {
@@ -105,8 +98,6 @@ FROM rbac_role_definitions r WHERE r.name='owner' AND r.scope_kind='org' AND r.o
 		return s
 	}
 
-	// The owner's human session mints an inference key (the default class) and
-	// a management key — both allowed.
 	code, body := mint(ownerSession, "owner-inference", "inference")
 	if code != http.StatusCreated || body["kind"] != "inference" {
 		t.Fatalf("session mint inference = %d %v", code, body)
@@ -124,15 +115,11 @@ FROM rbac_role_definitions r WHERE r.name='owner' AND r.scope_kind='org' AND r.o
 		t.Fatalf("no management secret returned: %v", body)
 	}
 
-	// The escalation: the inference key tries to mint a management key. Refused.
 	code, body = mint(inferenceKey, "escalation", "management")
 	if code != http.StatusForbidden || body["code"] != "inference_key_cannot_mint_management" {
 		t.Fatalf("inference key minting management = %d %v, want 403 inference_key_cannot_mint_management", code, body)
 	}
 
-	// The guard is narrow, not a blanket ban on API-key mints:
-	//   - an inference key may still mint an inference key (no privilege gain)
-	//   - a management key may mint a management key (rotation)
 	if code, body := mint(inferenceKey, "inference-sibling", "inference"); code != http.StatusCreated || body["kind"] != "inference" {
 		t.Fatalf("inference key minting inference = %d %v, want 201", code, body)
 	}

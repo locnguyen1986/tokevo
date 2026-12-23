@@ -1,12 +1,7 @@
-// Centralized RBAC admin client. Wraps /v1/admin/rbac/* and the
-// caller-self introspection at /v1/me/permissions.
-
 import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 import { notifyAdminWriteOccurred } from "@/stores/admin-store";
 
 declare const TOKEVO_API_BASE_URL: string;
-
-// ── types ───────────────────────────────────────────────────────────
 
 export type ScopeKind = "platform" | "org";
 
@@ -45,7 +40,7 @@ export interface RBACRoleDetail extends RBACRole {
 export interface RBACPermission {
   ID: number;
   PublicID: string;
-  Name: string; // canonical "{scope}.{resource}.{action}"
+  Name: string;
   Description: string;
   ScopeKind: ScopeKind;
   Resource: string;
@@ -144,10 +139,7 @@ interface APIResource<T> {
   data: T;
 }
 
-// ── API methods ─────────────────────────────────────────────────────
-
 export const rbacService = {
-  // Roles
   listRoles: (params?: {
     scope_kind?: ScopeKind;
     organization_id?: number;
@@ -210,7 +202,6 @@ export const rbacService = {
       { method: "DELETE" },
     ),
 
-  // Permissions
   listPermissions: (): Promise<RBACPermission[]> =>
     fetchJsonWithAuth<APIList<RBACPermission>>(
       `${TOKEVO_API_BASE_URL}v1/admin/rbac/permissions`,
@@ -234,7 +225,6 @@ export const rbacService = {
       }),
     ),
 
-  // Audit
   listAudit: (params?: {
     actor?: string;
     action?: string;
@@ -254,7 +244,6 @@ export const rbacService = {
     );
   },
 
-  // Assignments
   listAssignmentsByScope: (
     scope_kind: ScopeKind,
     scope_id?: number | null,
@@ -298,8 +287,6 @@ export const rbacService = {
     ).then(notifyAdminWriteOccurred);
   },
 
-  // Scope role grants: a role attached to the platform or an organization, whose
-  // permissions every member has. New ones are refused by the server.
   listScopeRoleGrants: (
     scope_kind: ScopeKind,
     scope_id?: number | null,
@@ -311,9 +298,6 @@ export const rbacService = {
     ).then((r) => r.data ?? []);
   },
 
-  // The detach endpoint authorizes against the scope the grant is attached
-  // at, so the caller must name the scope it listed the grant from — org
-  // admins detaching without it are refused (platform admins may omit it).
   detachScopeRole: (
     grantId: number,
     scopeKind: ScopeKind,
@@ -343,21 +327,12 @@ export const rbacService = {
       `${TOKEVO_API_BASE_URL}v1/admin/rbac/principals/${kind}/${id}/effective-permissions`,
     ).then((r) => r.data ?? []),
 
-  // Caller-self introspection
   myPermissions: (): Promise<RBACSnapshot> =>
     fetchJsonWithAuth<APIResource<RBACSnapshot>>(
       `${TOKEVO_API_BASE_URL}v1/me/permissions`,
     ).then((r) => r.data),
 };
 
-// ── helpers for UI gates ────────────────────────────────────────────
-
-/**
- * snapshotCan reports whether the snapshot grants the permission at the
- * given (scopeKind, scopeId) tuple. Mirrors snapshot.go's Can() exactly
- * — the bucket key is "scopeKind:" for platform, "scopeKind:id" for
- * everything else.
- */
 export function snapshotCan(
   snap: RBACSnapshot | null | undefined,
   scopeKind: ScopeKind,

@@ -1,7 +1,3 @@
-// The registry of clients `tokevo launch` installs through npm when they are
-// missing.
-
-/// Clients installed on demand. Claude Code is pinned separately (claude/pin.rs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentName {
     Codex,
@@ -15,18 +11,9 @@ pub enum AgentName {
 pub struct AgentInstall {
     pub pkg: &'static str,
     pub bin: &'static str,
-    /// The exact npm version installed when the client is missing, so a fresh
-    /// machine does not pick up whatever `latest` is that day. An existing
-    /// install is never changed. Bump with the upstream release after
-    /// checking it still launches; see the tokevo-tool-integration skill.
     pub version: &'static str,
 }
 
-/// The npm package + binary for a non-Claude agent (single source of truth for
-/// ensure_agent_installed). Claude is version-pinned/reconciled separately
-/// (see claude/pin.rs) rather than installed on demand.
-///
-/// Pins other than Codex's were npm `latest` on 2026-11-10.
 pub fn agent_install(name: AgentName) -> AgentInstall {
     match name {
         AgentName::Codex => AgentInstall {
@@ -52,7 +39,6 @@ pub fn agent_install(name: AgentName) -> AgentInstall {
         AgentName::Deepseek => AgentInstall {
             pkg: "@deepseek-ai/dsh",
             bin: "dsh",
-            // DeepSeek publishes only release candidates; this is npm `latest`.
             version: "0.2.2-rc.1",
         },
         AgentName::Copilot => AgentInstall {

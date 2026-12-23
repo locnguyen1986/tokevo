@@ -51,8 +51,6 @@ func TestWriteUsageLimitWriteErrorNotFoundIs404(t *testing.T) {
 }
 
 func TestWriteUsageLimitWriteErrorUnknownIsOpaque500(t *testing.T) {
-	// Persistence errors (e.g. "ERROR: numeric field overflow (SQLSTATE
-	// 22003)") must not leak internals to the client.
 	rec := runWriteError(t, errors.New("ERROR: numeric field overflow (SQLSTATE 22003)"))
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("expected 500, got %d", rec.Code)
@@ -62,29 +60,10 @@ func TestWriteUsageLimitWriteErrorUnknownIsOpaque500(t *testing.T) {
 	}
 }
 
-// ── GET /v1/usage/limits/current: the org comes from the principal ─────────
-//
-// C2. The route used to let the CALLER nominate the organization:
-// `?organization_id=<victim>` (or the X-Tokevo-Organization-ID header on a
-// direct cluster-internal call) reached ResolveSubject unchecked, and the answer
-// is another tenant's spend caps and their consumption against them. Nothing
-// re-checked it, because the route had no gateway policy row either — the query
-// parameter was the only gate there was.
-
-// limitRepoStub is a usagelimits.Repository that records which subject it was
-// asked about and controls the membership answer.
-//
-// It records the QUERY rather than only answering it, because "the caller's own
-// org reached the query" is the security property and a status code alone cannot
-// demonstrate it.
 type limitRepoStub struct {
-	// memberOf is the set of orgs the caller genuinely belongs to.
-	memberOf map[uint]bool
-	// memberErr makes the membership check unanswerable.
+	memberOf  map[uint]bool
 	memberErr error
-	// soleOrg is what ResolveSingleOrganizationForUser answers, i.e. the
-	// pre-existing fallback for a caller who nominated nothing.
-	soleOrg *uint
+	soleOrg   *uint
 
 	gotStatusSubject usagelimits.Subject
 	statusCalls      int
@@ -171,9 +150,6 @@ const (
 	testOtherOrgID   = uint(99)
 )
 
-// currentStatusRequest drives the handler with a verified principal (both the
-// AppUser it authenticates on and the AuthorizedRequest the active org is read
-// from), plus whatever nomination the caller supplied.
 func currentStatusRequest(t *testing.T, repo *limitRepoStub,
 	activeOrg uint, query, header string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -210,36 +186,20 @@ func TestCurrentUsageLimitStatusResolvesTheOrgFromThePrincipal(t *testing.T) {
 		wantSubject *uint
 		wantChecked bool
 	}{
-		// The defect, on the query channel: another tenant's id, from a caller who
-		// is not in it.
 		"a foreign org nominated by query is refused": {
 			activeOrg: testCallerOrgID, query: "99",
 			wantStatus: http.StatusForbidden, wantChecked: true,
 		},
-		// THE HEADER CHANNEL IS GONE, not merely validated. The gateway strips
-		// X-Tokevo-Organization-ID, so it only ever reached core on a direct
-		// cluster-internal call — a header nobody authenticates is a forgery channel,
-		// not a nomination. It is IGNORED: the answer is about the active org, and
-		// no membership check runs for a value that was never read. Before the read
-		// was deleted this case answered 403 (the header nominated, and was refused
-		// as a non-member), which is what a regression would look like.
-		// The caller is a live member of the active org: since round six the
-		// active org is not proof of membership, so the unnominated path checks it.
 		"a header is not a nomination and is ignored": {
 			activeOrg: testCallerOrgID, header: "99",
 			memberOf:   map[uint]bool{testCallerOrgID: true},
 			wantStatus: http.StatusOK, wantSubject: ptrUint(testCallerOrgID), wantChecked: true,
 		},
-		// And a header cannot smuggle a nomination past the query channel's
-		// membership check: a member org by query with a foreign org by header
-		// answers about the queried one.
 		"a header does not override the query nomination": {
 			activeOrg: testCallerOrgID, query: "99", header: "7",
 			memberOf:   map[uint]bool{testOtherOrgID: true},
 			wantStatus: http.StatusOK, wantSubject: ptrUint(testOtherOrgID), wantChecked: true,
 		},
-		// A caller with NO active org could nominate freely, because there was
-		// nothing to compare against.
 		"a foreign org nominated with no active org is refused": {
 			query: "99", wantStatus: http.StatusForbidden, wantChecked: true,
 		},
@@ -248,51 +208,29 @@ func TestCurrentUsageLimitStatusResolvesTheOrgFromThePrincipal(t *testing.T) {
 			memberOf:   map[uint]bool{testCallerOrgID: true},
 			wantStatus: http.StatusOK, wantSubject: ptrUint(testCallerOrgID), wantChecked: true,
 		},
-		// Nominating nothing must keep answering about the caller's own org rather
-		// than about no org at all — a member read that silently widened would be
-		// its own defect.
 		"no nomination answers about the active org": {
 			activeOrg:  testCallerOrgID,
 			memberOf:   map[uint]bool{testCallerOrgID: true},
 			wantStatus: http.StatusOK, wantSubject: ptrUint(testCallerOrgID), wantChecked: true,
 		},
-		// THE ACTIVE ORG IS NOT PROOF OF MEMBERSHIP. The JWT's organization_id
-		// survives the caller's removal from the org (it is the RBAC scope, PB-8;
-		// auth drops the billing subject and keeps this), so a former member who
-		// omitted the parameter used to read their old org's caps and consumption
-		// with no check at all. The stale id is dropped, not refused: the caller
-		// asked for nothing in particular, and the sole-org fallback reads their
-		// live memberships.
 		"no nomination with a stale active org falls back to the sole org": {
 			activeOrg:  testCallerOrgID,
 			soleOrg:    ptrUint(testOtherOrgID),
 			wantStatus: http.StatusOK, wantSubject: ptrUint(testOtherOrgID), wantChecked: true,
 		},
-		// And with nowhere to fall back to, the answer is about NO org rather than
-		// about the one the caller was removed from.
 		"no nomination with a stale active org and no sole org exposes nothing": {
 			activeOrg:  testCallerOrgID,
 			wantStatus: http.StatusOK, wantSubject: nil, wantChecked: true,
 		},
-		// Nominating the stale active org explicitly used to short-circuit the
-		// membership check because the two ids matched. Same id, same removed
-		// member, and this time the caller CHOSE it — so it is refused like any
-		// other nomination outside their access.
 		"the stale active org nominated explicitly is refused": {
 			activeOrg: testCallerOrgID, query: "42",
 			wantStatus: http.StatusForbidden, wantChecked: true,
 		},
-		// A NOMINATION THE CALLER IS A MEMBER OF IS ALLOWED. A multi-org caller
-		// asking about an org that is not the one they last switched to is the
-		// reason the parameter exists, and refusing it outright would change what
-		// they see instead of telling them.
 		"another org the caller belongs to is allowed": {
 			activeOrg: testCallerOrgID, query: "99",
 			memberOf:   map[uint]bool{testOtherOrgID: true},
 			wantStatus: http.StatusOK, wantSubject: ptrUint(testOtherOrgID), wantChecked: true,
 		},
-		// The pre-existing sole-org fallback is untouched: it reads the caller's
-		// own memberships, so it was never the hole.
 		"no active org and no nomination falls back to the sole org": {
 			soleOrg:    ptrUint(testCallerOrgID),
 			wantStatus: http.StatusOK, wantSubject: ptrUint(testCallerOrgID),
@@ -332,10 +270,6 @@ func TestCurrentUsageLimitStatusResolvesTheOrgFromThePrincipal(t *testing.T) {
 	}
 }
 
-// TestCurrentUsageLimitStatusFailsClosedOnAnUnanswerableMembershipCheck — the
-// check exists precisely because the caller chose the id (or, for the active
-// org, because the id may no longer be true), so a check that could not be
-// answered must not be a pass on either branch.
 func TestCurrentUsageLimitStatusFailsClosedOnAnUnanswerableMembershipCheck(t *testing.T) {
 	for name, query := range map[string]string{
 		"a nominated org":       "99",
@@ -356,8 +290,6 @@ func TestCurrentUsageLimitStatusFailsClosedOnAnUnanswerableMembershipCheck(t *te
 
 func ptrUint(v uint) *uint { return &v }
 
-// Nominated teams must never reach a quota decision, even now that the
-// trusted credential can carry an actual team subject.
 func TestTheTeamNominationCannotReachALimitDecision(t *testing.T) {
 	repo := &limitRepoStub{memberOf: map[uint]bool{testCallerOrgID: true}}
 	rec := currentStatusRequest(t, repo, testCallerOrgID, "42&team_id=999", "")

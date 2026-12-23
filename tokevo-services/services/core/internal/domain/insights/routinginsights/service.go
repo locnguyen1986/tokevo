@@ -1,9 +1,3 @@
-// Package routinginsights is the routing quality report for the
-// `tokevo/auto` virtual model: where auto-routed requests went, why, what
-// they cost beside the always-strongest alternative, and how each tier and
-// model fared. It reads the routing record each request carries
-// (token_usage.routing_decision.model_route, written by domain/routing/modelrouter)
-// and the row's own outcome columns; it stores nothing of its own.
 package routinginsights
 
 import (
@@ -18,11 +12,8 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// ErrWindow: the report reads the fact table, so its window is bounded like
-// reliability's.
 var ErrWindow = errors.New("the routing report reads each request and is available for windows up to 92 days")
 
-// Granularity of the report's series.
 type Granularity string
 
 const (
@@ -30,7 +21,6 @@ const (
 	GranularityDay  Granularity = "day"
 )
 
-// DefaultGranularity is hourly for windows up to three days, daily beyond.
 func DefaultGranularity(start, end time.Time) Granularity {
 	if end.Sub(start) <= 72*time.Hour {
 		return GranularityHour
@@ -38,11 +28,8 @@ func DefaultGranularity(start, end time.Time) Granularity {
 	return GranularityDay
 }
 
-// maxModels bounds the by-model table; the rest is folded into Remainder.
 const maxModels = 25
 
-// maxTaskModels bounds the kind-of-work × model rows (12 kinds × 25 models
-// would be 300); the busiest pairs are kept.
 const maxTaskModels = 120
 
 // Metrics are the figures every group of routed requests carries. The
@@ -149,14 +136,9 @@ type CorrectionEvent struct {
 	Escalated bool `json:"escalated"`
 }
 
-// MaxRecentCorrections bounds the list of corrected follow-ups.
 const MaxRecentCorrections = 20
 
-// Options shape a report for the surface it is read on.
 type Options struct {
-	// RecentCorrections lists the latest corrected follow-ups one by one. Only
-	// surfaces that expose individual requests set it; the platform level
-	// stays aggregates.
 	RecentCorrections bool
 }
 
@@ -287,45 +269,38 @@ type Report struct {
 	RecentCorrections []CorrectionEvent `json:"recent_corrections"`
 }
 
-// Snapshot is what the repository reads, before the service derives ratios.
 type Snapshot struct {
-	AllRequests int64
-	Totals      Metrics
-	Classifier  ClassifierMetrics
-	Series      []SeriesPoint
-	ByTier      []TierRow
-	ByModel     []ModelRow
-	Reasons     []Count
-	Confidence  []ConfidenceBucket
-	Rejections  []Rejection
-	Classifiers []ClassifierRow
-	Policies    []PolicyVersion
-	ByTask      []TaskRow
-	TaskModels  []TaskModelRow
-	PickedBy    []Count
-	Sessions    SessionMetrics
-	// ByPreviousTier, ByPreviousModel: follow-ups with a remembered previous
-	// route; RecentCorrections only when Options asked for it.
+	AllRequests       int64
+	Totals            Metrics
+	Classifier        ClassifierMetrics
+	Series            []SeriesPoint
+	ByTier            []TierRow
+	ByModel           []ModelRow
+	Reasons           []Count
+	Confidence        []ConfidenceBucket
+	Rejections        []Rejection
+	Classifiers       []ClassifierRow
+	Policies          []PolicyVersion
+	ByTask            []TaskRow
+	TaskModels        []TaskModelRow
+	PickedBy          []Count
+	Sessions          SessionMetrics
 	ByPreviousTier    []CorrectionRow
 	ByPreviousModel   []CorrectionRow
 	RecentCorrections []CorrectionEvent
 }
 
-// Repository reads the routed requests of a scope and window.
 type Repository interface {
 	RoutingSnapshot(ctx context.Context, q tokenusage.AnalyticsQuery, g Granularity, opts Options) (Snapshot, error)
 }
 
-// PriceLookup prices the classifier calls; the default is the catalog.
 type PriceLookup func(model string) (tokenusage.ModelPrice, bool)
 
-// Service assembles the report.
 type Service struct {
 	repo  Repository
 	price PriceLookup
 }
 
-// NewService wires the report over the catalog's prices.
 func NewService(repo Repository) *Service {
 	return &Service{repo: repo, price: catalogPrice}
 }
@@ -335,7 +310,6 @@ func catalogPrice(model string) (tokenusage.ModelPrice, bool) {
 	return rate, basis == "catalog_estimate"
 }
 
-// Report reads and derives the routing report.
 func (s *Service) Report(ctx context.Context, q tokenusage.AnalyticsQuery, g Granularity, opts Options) (*Report, error) {
 	if !tokenusage.ReliabilityAvailable(q.StartDate, q.EndDate) {
 		return nil, ErrWindow
@@ -452,8 +426,6 @@ func (s *Service) assemble(q tokenusage.AnalyticsQuery, g Granularity, snap Snap
 	for i := range out.ByTask {
 		derive(&out.ByTask[i].Metrics, routed)
 	}
-	// Busiest pairs first for the cap, then grouped by kind for reading;
-	// Share is of the kind's own requests, the question a strength asks.
 	sort.SliceStable(out.TaskModels, func(i, j int) bool { return out.TaskModels[i].Requests > out.TaskModels[j].Requests })
 	if len(out.TaskModels) > maxTaskModels {
 		out.TaskModels = out.TaskModels[:maxTaskModels]
@@ -492,8 +464,6 @@ func (s *Service) assemble(q tokenusage.AnalyticsQuery, g Granularity, snap Snap
 	return out
 }
 
-// classifierCost prices the calls at each classifier's catalog rate. One
-// unpriced classifier makes the total unknown rather than understated.
 func (s *Service) classifierCost(rows []ClassifierRow) *decimal.Decimal {
 	total := decimal.Zero
 	for _, r := range rows {
@@ -524,8 +494,6 @@ func derive(m *Metrics, routed int64) {
 	m.TruncationRate = ratio(m.Truncated, m.Requests)
 }
 
-// addMetrics folds b's sums into a; percentiles and the confidence mean do
-// not fold, so a remainder row leaves them unset.
 func addMetrics(a *Metrics, b Metrics) {
 	a.Requests += b.Requests
 	a.Tokens += b.Tokens
@@ -541,8 +509,6 @@ func addMetrics(a *Metrics, b Metrics) {
 	a.TaskApplied += b.TaskApplied
 }
 
-// fullConfidence returns all ten buckets, zero-filled, so a histogram has a
-// stable axis.
 func fullConfidence(in []ConfidenceBucket) []ConfidenceBucket {
 	out := make([]ConfidenceBucket, 10)
 	for i := range out {

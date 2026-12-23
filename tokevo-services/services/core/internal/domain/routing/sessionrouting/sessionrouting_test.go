@@ -42,7 +42,6 @@ func TestKeysAreDeterministicScopedAndSecretBound(t *testing.T) {
 	}
 }
 
-// Length-prefixed fields: moving a byte between fields changes the key.
 func TestFieldsAreLengthPrefixed(t *testing.T) {
 	k := NewKeyer([]byte("x"))
 	if k.Affinity(1, 2, "ab", "c") == k.Affinity(1, 2, "a", "bc") {
@@ -132,7 +131,6 @@ func TestPromptDigest(t *testing.T) {
 	}
 }
 
-// Malformed input never panics.
 func FuzzPromptDigest(f *testing.F) {
 	f.Add([]byte(`{"messages":[{"role":"user","content":"x"}]}`))
 	f.Add([]byte(`{"input":"x"}`))
@@ -167,7 +165,6 @@ func TestRepeatDetector(t *testing.T) {
 	if d.Seen(a) {
 		t.Fatal("more than 60 s after the last sighting is not a repeat")
 	}
-	// Capacity: a fourth key evicts the least recently seen.
 	c := RepeatKey(k.Endpoint(1, "s"), []byte("p3"))
 	d.Seen(c)
 	if held := d.order.Len(); held != 3 {

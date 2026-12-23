@@ -7,9 +7,6 @@ import (
 	"testing"
 )
 
-// estimateFixtureBody builds a realistic Chat Completions request body of
-// roughly size bytes: JSON-escaped prose and code with HTML-significant
-// characters, multi-byte UTF-8 and U+2028, as a client would send it.
 func estimateFixtureBody(size int) []byte {
 	chunks := []string{
 		"Please review this function:\n", "func f(a, b int) bool { return a < b && b > 0 }\n",
@@ -40,8 +37,6 @@ func estimateFixtureBody(size int) []byte {
 
 var estimateBenchSizes = []int{4 << 10, 50 << 10, 118 << 10, 256 << 10}
 
-// BenchmarkEstimateJSONStringTokensBody measures the estimate exactly as the
-// passthrough call site invokes it on a captured request body.
 func BenchmarkEstimateJSONStringTokensBody(b *testing.B) {
 	for _, size := range estimateBenchSizes {
 		raw := estimateFixtureBody(size)

@@ -2,12 +2,6 @@ package model
 
 import "testing"
 
-// TestNormalizeModelKey_BareSelfHostedIDStaysAddressable is the regression guard
-// for the relay-backed self-hosted catalogue. A custom provider that
-// advertises a bare model id whose family matches no known vendor used to be
-// rewritten to "unknown/<id>", which made it unreachable: /v1/models advertised
-// "unknown/tokevo-1-preview" while a caller could only ask for the id the
-// upstream actually serves.
 func TestNormalizeModelKey_BareSelfHostedIDStaysAddressable(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -27,10 +21,6 @@ func TestNormalizeModelKey_BareSelfHostedIDStaysAddressable(t *testing.T) {
 	}
 }
 
-// TestNormalizeModelKey_RecognizedVendorsUnchanged pins the behavior the fix
-// must NOT alter: an id that already carries an owner keeps it, and a
-// recognized family still gets its brand vendor. These are the shapes every
-// existing provider_models row in a deployed database was built from.
 func TestNormalizeModelKey_RecognizedVendorsUnchanged(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -55,7 +45,6 @@ func TestNormalizeModelKey_RecognizedVendorsUnchanged(t *testing.T) {
 	}
 }
 
-// TestNormalizeModelKey_EmptyInput keeps the existing empty-string contract.
 func TestNormalizeModelKey_EmptyInput(t *testing.T) {
 	if got := NormalizeModelKey(ProviderCustom, "   "); got != "" {
 		t.Fatalf("expected empty string for blank input, got %q", got)

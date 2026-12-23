@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// Each line of the template works in both places: the launcher or a service
-// reads the name, and compose.yml passes it from .env.
 func TestEverySettingInTheTemplateIsReadAndPassedByCompose(t *testing.T) {
 	compose, err := os.ReadFile("../../../../../compose.yml")
 	if err != nil {

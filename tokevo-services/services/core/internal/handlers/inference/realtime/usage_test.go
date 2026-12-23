@@ -9,9 +9,6 @@ import (
 	"tokevo/core/internal/domain/catalog/offeringprice"
 )
 
-// The rows whose token columns sum every class are the ones the price
-// preview leaves out as voice rows; a transcribed item is billed by the
-// second and stays in.
 func TestUsageSources_MatchThePreviewsVoiceRows(t *testing.T) {
 	require.True(t, offeringprice.VoiceTurnSource(sourceTurn))
 	require.True(t, offeringprice.VoiceTurnSource(sourceSpeech))
@@ -26,7 +23,6 @@ func TestParseTurnUsage_SplitsTheDisjointClasses(t *testing.T) {
 	u, ok, err := parseTurnUsage(raw)
 	require.NoError(t, err)
 	require.True(t, ok)
-	// Cached is a subset of each modality's input; reasoning is part of text output.
 	require.Equal(t, turnUsage{TextInput: 70, TextCached: 50, AudioInput: 45, AudioCached: 15, ImageInput: 15, ImageCached: 5,
 		TextOutput: 30, AudioOutput: 70, TotalInput: 200, TotalOutput: 100, TotalCached: 70, ReasoningInOut: 12}, u)
 }

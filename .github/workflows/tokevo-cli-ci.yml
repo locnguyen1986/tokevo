@@ -1,8 +1,3 @@
-# CI for the Rust CLI: fmt, clippy, unit/integration tests, a release build,
-# and the black-box e2e command suites against that binary. (Before the Rust
-# rewrite nothing exercised the CLI in CI — it was compile-only on release
-# tags.)
-
 name: tokevo-cli-ci
 
 on:

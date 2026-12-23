@@ -19,18 +19,13 @@ import (
 	requestmodels "tokevo/core/internal/requests/models"
 )
 
-// fakeCatalogAdmin answers every call with err when it is set, and with a
-// small fixed result otherwise. It records the actor it was called with.
 type fakeCatalogAdmin struct {
-	err          error
-	actor        string
-	expectedOpen *uint
-	// expectedPrice is the price SetUnlinkedOfferingPrice was called with.
+	err           error
+	actor         string
+	expectedOpen  *uint
 	expectedPrice *domainmodel.Pricing
-	// remapped is the offering RemapDiscovered was called with.
-	remapped uint
-	// upstream is the expected upstream id the last write was called with.
-	upstream *string
+	remapped      uint
+	upstream      *string
 }
 
 func (f *fakeCatalogAdmin) model() *domainmodel.ModelCatalog {
@@ -151,8 +146,6 @@ const manage = "/v1/admin/models/manage"
 
 var pricingJSON = `{"lines":[{"unit":"per_1k_prompt_tokens","amount_micro_usd":5,"currency":"USD"}]}`
 
-// catalogRoutes lists each route with a valid body, its success code and the
-// error types the catalog admin reference lists for it.
 var catalogRoutes = []struct {
 	method, path, body string
 	success            int
@@ -206,8 +199,6 @@ func TestCatalogAdminRoutesSuccessAndErrorCodes(t *testing.T) {
 	}
 }
 
-// offering_id maps the discovered row onto that existing offering, answering
-// 200 rather than the 201 of a new offering; 0 is refused.
 func TestCatalogAdminMapOntoAnExistingOffering(t *testing.T) {
 	svc := &fakeCatalogAdmin{}
 	rec := serve(newCatalogAdminEngine(t, svc), http.MethodPost, manage+"/models/1/offerings", `{"discovered_model_id":5,"offering_id":10,"reason":"r"}`)
@@ -223,8 +214,6 @@ func TestCatalogAdminMapOntoAnExistingOffering(t *testing.T) {
 	require.Zero(t, svc.remapped)
 }
 
-// A write without a reason, and a malformed path id, are refused before the
-// service is called.
 func TestCatalogAdminRoutesValidateInput(t *testing.T) {
 	for _, rt := range catalogRoutes {
 		if rt.body == "" || !strings.Contains(rt.body, `"reason"`) {
@@ -249,8 +238,6 @@ func TestCatalogAdminPassesTheActor(t *testing.T) {
 	require.Equal(t, "42", svc.actor)
 }
 
-// expected_open_version_id reaches the service as sent: absent or null is no
-// check, 0 is "none was open".
 func TestAppendSellPricePassesTheExpectedOpenVersion(t *testing.T) {
 	for _, tc := range []struct {
 		extra string
@@ -270,9 +257,6 @@ func TestAppendSellPricePassesTheExpectedOpenVersion(t *testing.T) {
 
 func uptr(v uint) *uint { return &v }
 
-// expected_upstream_model_id reaches the service as sent on each write the
-// pricing script makes (an override, token limits, an unlinked offering's
-// price), and stays nil when absent.
 func TestCatalogWritesPassTheExpectedUpstreamModelID(t *testing.T) {
 	for _, tc := range []struct{ method, path, body string }{
 		{http.MethodPost, "/models/1/prices", `{"offering_id":10,"price":` + pricingJSON + `,"reason":"r"`},
@@ -293,9 +277,6 @@ func TestCatalogWritesPassTheExpectedUpstreamModelID(t *testing.T) {
 	}
 }
 
-// Pricing an offering with no model requires expected_price, the price the
-// editor read: without it the request is refused before the service is
-// called, with it the price reaches the service as sent.
 func TestSetUnlinkedOfferingPriceRequiresTheExpectedPrice(t *testing.T) {
 	svc := &fakeCatalogAdmin{}
 	rec := serve(newCatalogAdminEngine(t, svc), http.MethodPut, manage+"/offerings/10/price", `{"price":`+pricingJSON+`,"reason":"r"}`)
@@ -308,9 +289,6 @@ func TestSetUnlinkedOfferingPriceRequiresTheExpectedPrice(t *testing.T) {
 	require.EqualValues(t, 5, svc.expectedPrice.Lines[0].Amount)
 }
 
-// Removing an override requires expected_open_version_id, the override the
-// confirmation was opened on: without it the request is refused before the
-// service is called, with it the id reaches the service as sent.
 func TestCloseSellOverrideRequiresTheExpectedOpenVersion(t *testing.T) {
 	for _, body := range []string{`{"reason":"r"}`, `{"expected_open_version_id":null,"reason":"r"}`} {
 		svc := &fakeCatalogAdmin{}
@@ -338,9 +316,6 @@ func TestGoLiveRefusalListsTheBlocks(t *testing.T) {
 	require.NotNil(t, body.Warnings)
 }
 
-// Every manage route carries the admin area's platform-scope policy; the
-// parent /v1/admin group's RequireAdmin and the gateway's admin.models.manage
-// entry gate it.
 func TestCatalogAdminRoutesRequirePlatformScope(t *testing.T) {
 	contract.ResetProcessManifest()
 	t.Cleanup(contract.ResetProcessManifest)
@@ -358,14 +333,10 @@ func TestCatalogAdminRoutesRequirePlatformScope(t *testing.T) {
 	require.Equal(t, len(catalogRoutes), seen)
 }
 
-// editableCatalogs adds the writes and batch reads the old catalog endpoints
-// use to catalogRows.
 type editableCatalogs struct {
 	*catalogRows
 }
 
-// UpdateEditableColumns stores the description, the one column these tests
-// edit; the old endpoint never calls the whole-row Update.
 func (e editableCatalogs) UpdateEditableColumns(_ context.Context, m *domainmodel.ModelCatalog, columns []string) error {
 	row := e.rows[m.PublicID]
 	for _, col := range columns {
@@ -405,8 +376,6 @@ func oldCatalogHandler(active bool, offeringActive bool) (*ModelCatalogHandler, 
 	return NewModelCatalogHandler(domainmodel.NewModelCatalogService(catalogs), pms, nil), catalogs
 }
 
-// The old catalog endpoints refuse an activation change and accept an
-// unchanged value, so existing callers keep saving everything else.
 func TestOldCatalogEndpointsRefuseOnlyAChange(t *testing.T) {
 	ctx := context.Background()
 	h, rows := oldCatalogHandler(true, true)
@@ -426,8 +395,6 @@ func TestOldCatalogEndpointsRefuseOnlyAChange(t *testing.T) {
 	_, err = h.BulkToggleCatalogs(ctx, requestmodels.BulkToggleCatalogsRequest{Enable: &off, CatalogIDs: []string{"acme/m"}})
 	require.True(t, platformerrors.IsErrorType(err, platformerrors.ErrorTypeConflict), "got %v", err)
 
-	// Disabling an already disabled catalog whose offerings are all off, or
-	// excepted, changes nothing.
 	h, _ = oldCatalogHandler(false, true)
 	_, err = h.BulkToggleCatalogs(ctx, requestmodels.BulkToggleCatalogsRequest{Enable: &off, CatalogIDs: []string{"acme/m"}})
 	require.True(t, platformerrors.IsErrorType(err, platformerrors.ErrorTypeConflict), "an active offering would change: %v", err)
@@ -436,10 +403,8 @@ func TestOldCatalogEndpointsRefuseOnlyAChange(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// The old bulk-toggle of provider models refuses only when some row would
-// change.
 func TestOldProviderModelBulkToggleRefusesOnlyAChange(t *testing.T) {
-	h, _ := newTestProviderModelHandler(syncedRow()) // active
+	h, _ := newTestProviderModelHandler(syncedRow())
 	on, off := true, false
 	res, err := h.BulkEnableDisableProviderModels(context.Background(), requestmodels.BulkEnableModelsRequest{Enable: &on})
 	require.NoError(t, err)
@@ -452,7 +417,6 @@ func TestOldProviderModelBulkToggleRefusesOnlyAChange(t *testing.T) {
 	require.Zero(t, res.UpdatedCount)
 }
 
-// A malformed body answers 400 with a non-empty error code.
 func TestCatalogAdminBindErrorsCarryACode(t *testing.T) {
 	rec := serve(newCatalogAdminEngine(t, &fakeCatalogAdmin{}), http.MethodPost, manage+"/models", `{"public_id":"x"}`)
 	require.Equal(t, http.StatusBadRequest, rec.Code)
@@ -463,8 +427,6 @@ func TestCatalogAdminBindErrorsCarryACode(t *testing.T) {
 	require.NotEmpty(t, body.Code)
 }
 
-// A 400 names the JSON field and the rule, never a Go struct, field or
-// validator tag.
 func TestCatalogAdminBindErrorsNameJSONFields(t *testing.T) {
 	cases := []struct {
 		method, path, body, want string
@@ -476,7 +438,6 @@ func TestCatalogAdminBindErrorsNameJSONFields(t *testing.T) {
 		{http.MethodPost, manage + "/models", `{"public_id":"x","reason":"r","context_length":-1}`, "invalid request body: context_length must be at least 0"},
 		{http.MethodPost, manage + "/discovery/1/ignore", `{"reason":5}`, "invalid request body: reason has the wrong type"},
 		{http.MethodPost, manage + "/discovery/1/ignore", `{"reason":`, "invalid request body: the body is not valid JSON"},
-		// Fields of the embedded attributes struct keep their JSON names only.
 		{http.MethodPost, manage + "/models", `{"public_id":"x","reason":"r","display_name":5}`, "invalid request body: display_name has the wrong type"},
 		{http.MethodPost, manage + "/models", `{"public_id":"x","reason":"r","supports_tools":"yes"}`, "invalid request body: supports_tools has the wrong type"},
 		{http.MethodPost, manage + "/models", `{"public_id":"x","reason":"r","description":1}`, "invalid request body: description has the wrong type"},
@@ -485,7 +446,6 @@ func TestCatalogAdminBindErrorsNameJSONFields(t *testing.T) {
 		{http.MethodPatch, manage + "/models/1", `{"supports_tools":"yes","reason":"r"}`, "invalid request body: supports_tools has the wrong type"},
 		{http.MethodPatch, manage + "/models/1", `{"description":1,"reason":"r"}`, "invalid request body: description has the wrong type"},
 		{http.MethodPatch, manage + "/models/1", `{"context_length":"big","reason":"r"}`, "invalid request body: context_length has the wrong type"},
-		// A nested JSON object keeps its real path.
 		{http.MethodPost, manage + "/models", `{"public_id":"x","reason":"r","default_price":{"lines":5}}`, "invalid request body: default_price.lines has the wrong type"},
 	}
 	for _, tc := range cases {
@@ -501,13 +461,10 @@ func TestCatalogAdminBindErrorsNameJSONFields(t *testing.T) {
 		for _, leak := range []string{"Key:", "Error:Field", "tag", "Request.", "Attributes", "CatalogModelAttributes"} {
 			require.NotContains(t, body.Message, leak, tc.body)
 		}
-		// No Go identifier (a capitalised word) after the fixed prefix.
 		require.NotRegexp(t, `[A-Z][a-z]`, strings.TrimPrefix(body.Message, "invalid request body: "), tc.body)
 	}
 }
 
-// The older catalog and provider-model endpoints answer a bad body with 400
-// and a non-empty error code.
 func TestOldAdminEndpointsBindErrorsCarryACode(t *testing.T) {
 	cases := []struct{ method, path string }{
 		{http.MethodPatch, "/v1/admin/models/catalogs/acme/m"},

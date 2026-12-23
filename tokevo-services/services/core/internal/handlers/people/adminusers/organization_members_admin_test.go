@@ -54,7 +54,6 @@ func (f *orgStoreFake) ListMemberTeams(context.Context, uint) (map[uint][]organi
 	return f.memberTeams, nil
 }
 
-// callerCtx is orgCtx acting as a specific user of org 7.
 func callerCtx(caller int64, method, body string, params gin.Params) (*gin.Context, *httptest.ResponseRecorder) {
 	c, rec := orgCtx(7, method, body, params)
 	ar, _ := contract.AuthorizedRequestFromContext(c)
@@ -63,7 +62,6 @@ func callerCtx(caller int64, method, body string, params gin.Params) (*gin.Conte
 	return c, rec
 }
 
-// Roster of org 7: 1 owner, 2 and 3 admins, 4 billing admin, 5 and 6 members.
 func seedPeople(store *orgStoreFake) {
 	for id, role := range map[uint]organization.Role{
 		1: organization.RoleAdmin, 2: organization.RoleAdmin, 3: organization.RoleAdmin,
@@ -84,8 +82,6 @@ func decodeCode(t *testing.T, raw []byte) string {
 	return b.Code
 }
 
-// The handlers route every member write through authorizeMemberMutation and
-// map its refusals to 403 with the typed code.
 func TestMemberWritesEnforceThePeopleMatrix(t *testing.T) {
 	type call struct {
 		name   string
@@ -199,7 +195,6 @@ func TestRosterIncludeTeamsShape(t *testing.T) {
 		t.Fatalf("member 5 missing from roster: %s", rec.Body.String())
 	}
 
-	// Without include, no teams key at all.
 	c, rec = callerCtx(1, http.MethodGet, "", nil)
 	h.ListActiveOrgMembers(c)
 	resp.Data = nil
@@ -226,7 +221,6 @@ func rosterIDs(t *testing.T, raw []byte) map[uint]bool {
 	return out
 }
 
-// Disabled members are listed for the owner and admins, hidden from others.
 func TestRosterHidesDisabledMembersFromNonAdmins(t *testing.T) {
 	h, store := newHandler()
 	seedPeople(store)

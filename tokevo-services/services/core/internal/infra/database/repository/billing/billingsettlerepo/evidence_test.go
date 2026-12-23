@@ -9,11 +9,6 @@ import (
 	"tokevo/core/internal/domain/billing/billingsettle"
 )
 
-// TestEvidenceRoundTripKeepsTheJoinLabels: durable settlement evidence is the
-// whole SettleRequest as JSON (Remember) decoded back by decodeEvidence, so a
-// finalizer replay settles with the Insights join labels the live
-// request carried. Evidence written by a binary that predates the labels on
-// UsageRow decodes with them NULL, which is the documented gap for such rows.
 func TestEvidenceRoundTripKeepsTheJoinLabels(t *testing.T) {
 	launch, session, upstream := "0123456789abcdef0123456789abcdef", "5b3c7d52-7e0a-4f0e-9a51-3f7c1b2a9d10", "req_011CUpstream"
 	payload, err := json.Marshal(billingsettle.SettleRequest{Usage: billingsettle.UsageRow{

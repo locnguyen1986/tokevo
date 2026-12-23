@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-// A Config literal must never mean "unlimited body, no timeout, no burst".
 func TestNormalize_ZeroValueGetsSafeDefaults(t *testing.T) {
 	cfg := Config{}.normalize()
 
@@ -41,8 +40,6 @@ func TestNormalize_ZeroValueGetsSafeDefaults(t *testing.T) {
 	}
 }
 
-// WriteTimeout is a deadline on the whole response: any non-zero default
-// would truncate SSE streams and long generations.
 func TestNormalize_WriteTimeoutStaysZero(t *testing.T) {
 	if got := (Config{}.normalize()).WriteTimeout; got != 0 {
 		t.Fatalf("WriteTimeout defaulted to %v; it must stay 0 or SSE breaks", got)
@@ -166,8 +163,6 @@ func TestLoadConfig_ReadsNewKnobs(t *testing.T) {
 	}
 }
 
-// Splitting one global first-byte timeout into per-class ones must not turn
-// the variable operators already tune into a no-op.
 func TestLoadConfig_LegacyResponseHeaderTimeoutDrivesInference(t *testing.T) {
 	t.Setenv("GATEWAY_RESPONSE_HEADER_TIMEOUT", "90s")
 	t.Setenv("GATEWAY_TIMEOUT_INFERENCE", "")
@@ -192,7 +187,6 @@ func TestLoadConfig_ExplicitInferenceTimeoutWins(t *testing.T) {
 	}
 }
 
-// acquire() reads a zero ceiling as unlimited, so normalize must fill them.
 func TestNormalize_ConcurrencyCeilingsDefault(t *testing.T) {
 	cfg := Config{}.normalize()
 	if cfg.MaxInflight <= 0 || cfg.MaxInflightInference <= 0 {
@@ -204,10 +198,6 @@ func TestNormalize_ConcurrencyCeilingsDefault(t *testing.T) {
 	}
 }
 
-// serve() reads ShutdownGrace and MaxHeaderBytes straight out of Config, so
-// an explicit zero there disables the listener protections entirely. Run
-// normalizes once up front; this pins that the normalized values are usable
-// and that normalizing twice changes nothing.
 func TestNormalize_IsIdempotentAndProtectsListenerFields(t *testing.T) {
 	raw := Config{ShutdownGrace: 0, MaxHeaderBytes: 0, ReadHeaderTimeout: 0}
 	once := raw.normalize()
@@ -227,8 +217,6 @@ func TestNormalize_IsIdempotentAndProtectsListenerFields(t *testing.T) {
 	}
 }
 
-// failures/total can never exceed 1, so a ratio above it is not stricter —
-// it is a breaker that can never open.
 func TestNormalize_ClampsBreakerRatioAboveOne(t *testing.T) {
 	if got := (Config{BreakerErrorRatio: 2}.normalize()).BreakerErrorRatio; got != 1 {
 		t.Fatalf("got %v want 1", got)
@@ -251,9 +239,6 @@ func TestNormalize_RejectsNaNBreakerRatio(t *testing.T) {
 	}
 }
 
-// The eighth instance of one defect class: a typo that reads as "false"
-// hands the operator the opposite of their intent. For settings where false
-// is the permissive answer, that must be an error, not a default.
 func TestStrictBool_UnrecognizedValueIsAConfigError(t *testing.T) {
 	t.Setenv("GATEWAY_REQUIRE_PERSISTENT_KEY", "ture")
 	cfg := LoadConfig()
@@ -291,21 +276,17 @@ func TestNewRouter_RefusesUnparseableConfig(t *testing.T) {
 	}
 }
 
-// A typo in a Disable* source must keep the PROTECTION on, never turn it off.
 func TestBoolEnvDefault_TypoKeepsTheProtectiveValue(t *testing.T) {
 	t.Setenv("GATEWAY_SECURITY_HEADERS", "yep")
 	if cfg := LoadConfig(); cfg.DisableSecurityHeaders {
 		t.Fatal("a typo in GATEWAY_SECURITY_HEADERS silently dropped the security headers")
 	}
-	// An explicit, well-formed "false" must still disable.
 	t.Setenv("GATEWAY_SECURITY_HEADERS", "false")
 	if cfg := LoadConfig(); !cfg.DisableSecurityHeaders {
 		t.Fatal("an explicit false must still turn the headers off")
 	}
 }
 
-// Each enum has a PERMISSIVE member as its default, so a typo used to
-// silently select it: GATEWAY_RATELIMIT_MODE=enfore became "off".
 func TestCheckedEnum_TypoIsAConfigError(t *testing.T) {
 	for _, c := range []struct{ name, bad string }{
 		{"GATEWAY_RATELIMIT_MODE", "enfore"},
@@ -334,8 +315,6 @@ func TestCheckedEnum_ValidValuesParse(t *testing.T) {
 	}
 }
 
-// Splitting the global first-byte timeout must not defeat the legacy
-// variable in the deployment that actually sets it.
 func TestLoadConfig_ComposeStyleLegacyTimeoutStillWins(t *testing.T) {
 	t.Setenv("GATEWAY_RESPONSE_HEADER_TIMEOUT", "10m")
 	t.Setenv("GATEWAY_TIMEOUT_INFERENCE", "")
@@ -344,9 +323,6 @@ func TestLoadConfig_ComposeStyleLegacyTimeoutStillWins(t *testing.T) {
 	}
 }
 
-// Per-class body deadlines only reach requests that get to the body
-// middleware. CORS answers every OPTIONS first and health probes skip it, so
-// a server-level backstop is what stops a slow drip holding a goroutine.
 func TestNormalize_ReadTimeoutIsABackstop(t *testing.T) {
 	cfg := Config{}.normalize()
 	if cfg.ReadTimeout <= 0 {
@@ -361,12 +337,6 @@ func TestNormalize_ReadTimeoutIsABackstop(t *testing.T) {
 	}
 }
 
-// Atoi accepts a negative number happily, and every consumer of these
-// settings treats "> 0" as enabled — the rate rules, the retry count, the
-// in-flight ceilings. So GATEWAY_RL_ANON_IP_RPM=-60 did not produce a strange
-// limit, it produced NO limit, on a service that started and looked
-// configured. Zero keeps its documented "disabled" meaning; below it means
-// nothing at all.
 func TestIntEnv_NegativeLimitFallsBackToTheDefault(t *testing.T) {
 	t.Setenv("GATEWAY_RL_ANON_IP_RPM", "-60")
 	t.Setenv("GATEWAY_MAX_INFLIGHT", "-1")
@@ -381,7 +351,6 @@ func TestIntEnv_NegativeLimitFallsBackToTheDefault(t *testing.T) {
 	}
 }
 
-// Zero still means what it documents: off.
 func TestIntEnv_ZeroStillDisables(t *testing.T) {
 	t.Setenv("GATEWAY_RL_ANON_IP_RPM", "0")
 

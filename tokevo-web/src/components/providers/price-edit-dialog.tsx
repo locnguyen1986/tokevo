@@ -26,7 +26,6 @@ import { errorMessage, useByokAccess, useByokLoad } from "./byok-hooks";
 import { PRICE_LINES, budgetCountsModel, draftPrice, initialDraft, isPriceText, kindMeta, modelTail, pctToBps, type PriceDraft, type PriceDraftSource } from "./byok-model";
 import { ModelCell, ProviderLogo, RadioCard } from "./byok-ui";
 
-/** Edit one model's internal price: list, an exact discount, or custom per-line rates. */
 export function PriceEditDialog({ row, onOpenChange, onSaved }: { row: ModelPriceRow | null; onOpenChange: (open: boolean) => void; onSaved: () => void }) {
   return (
     <Dialog open={row !== null} onOpenChange={onOpenChange}>
@@ -37,7 +36,6 @@ export function PriceEditDialog({ row, onOpenChange, onSaved }: { row: ModelPric
   );
 }
 
-/** The preview query a valid draft maps to; null for list (nothing to preview) or an invalid draft. */
 function previewQuery(model: string, draft: PriceDraft, price: ByokPrice | null): PricePreviewQuery | null {
   if (draft.source === "list" || !price) return null;
   if (draft.source === "discount") {
@@ -206,9 +204,6 @@ function formatDelta(at: string, list: string): string {
   return `${d < 0 ? "−" : "+"}${formatCurrency(Math.abs(d))}`;
 }
 
-// The organization's budgets a new internal price moves: they count this
-// model's key-served traffic at the internal price. null when they cannot be
-// read (no budget permission) — the preview then says nothing about budgets.
 function useAffectedBudgets(modelId: string): string[] | null {
   const access = useByokAccess();
   const [names, setNames] = useState<string[] | null>(null);
@@ -253,7 +248,6 @@ function RateInput({ value, readOnly, invalid, onChange, label }: { value: strin
   );
 }
 
-/** One discount for every model a kind's keys serve (or every kind). */
 export function BulkDiscountDialog({ open, kinds, onOpenChange, onApplied }: { open: boolean; kinds: string[]; onOpenChange: (open: boolean) => void; onApplied: () => void }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

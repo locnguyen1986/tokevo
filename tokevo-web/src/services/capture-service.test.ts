@@ -71,7 +71,6 @@ describe("capture service requests", () => {
     expect(await captureService.purge("2026-09-01T00:00:00Z", "2026-09-02T00:00:00Z")).toBe(12);
     expect(call().path).toBe("/v1/admin/active-org/captures/purge");
     expect(call().body).toEqual({ from: "2026-09-01T00:00:00Z", to: "2026-09-02T00:00:00Z" });
-    // An agent's purge names its backing principal.
     fetchJson.mockResolvedValue({ data: { deleted: 4 } });
     expect(await captureService.purge("2026-09-01T00:00:00Z", "2026-09-02T00:00:00Z", "77")).toBe(4);
     expect(call().body).toEqual({ from: "2026-09-01T00:00:00Z", to: "2026-09-02T00:00:00Z", user_id: "77" });
@@ -140,7 +139,6 @@ describe("capture service requests", () => {
     expect(p.get("format")).toBe("atif");
     expect(p.get("resolved_only")).toBe("true");
     expect(p.get("max_turns")).toBe("100");
-    // A zero cap is "no cap", so it is not sent.
     expect(p.has("max_tokens")).toBe(false);
     expect(p.get("strip_ephemeral_system")).toBe("true");
     expect(p.has("user_ids")).toBe(false);

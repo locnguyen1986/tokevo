@@ -13,8 +13,6 @@ import (
 	"tokevo/contract/insightsaccess"
 )
 
-// mcpOrganization mirrors one organization with an owner and no MCP settings
-// row, so its default decides.
 func mcpOrganization(t *testing.T, store *mcpSQLStore, id int64, personal bool, subject string) identity.User {
 	t.Helper()
 	ctx := context.Background()
@@ -31,8 +29,6 @@ func mcpOrganization(t *testing.T, store *mcpSQLStore, id int64, personal bool, 
 	return user
 }
 
-// AC4: a personal organization is on with no settings row; an explicit row
-// decides; a shared (team) organization stays off until enabled.
 func TestMCPPersonalOrganizationDefaultsOn(t *testing.T) {
 	store, service, _, request, verifier := mcpTestService(t)
 	ctx := context.Background()
@@ -48,13 +44,10 @@ func TestMCPPersonalOrganizationDefaultsOn(t *testing.T) {
 		t.Fatalf("personal grant: %+v %v", resolved, err)
 	}
 
-	// Another setting creating the row keeps the personal default on.
 	if settings, err := store.SetMCPIdentityDomains(ctx, personal.ID, 911, []string{}); err != nil || !settings.Enabled {
 		t.Fatalf("identity domains flipped the default: %+v %v", settings, err)
 	}
 
-	// The owner can still switch it off: the explicit row decides, and
-	// switching off revokes the grant.
 	if _, err := store.SetMCPOrganizationSettings(ctx, personal.ID, 911, false); err != nil {
 		t.Fatal(err)
 	}
@@ -74,15 +67,11 @@ func TestMCPPersonalOrganizationDefaultsOn(t *testing.T) {
 	if _, err := service.Authorize(ctx, team.ID, teamRequest); !errors.Is(err, mcpgrant.ErrDisabled) {
 		t.Fatalf("team organization without settings: %v", err)
 	}
-	// Even a grant row written behind the service's back cannot be created
-	// for a shared organization without a settings row.
 	if err := store.CreateMCPGrant(ctx, mcpgrant.Grant{ID: "00000000-0000-4000-8000-000000000912", UserID: team.ID, OrganizationID: 912, ClientID: "tokevo-cli", Scopes: []string{insightsaccess.UsageRead}, Resource: service.Resource(), RedirectURI: request.RedirectURI, CodeHash: "x", CodeChallenge: "y", CodeExpiresAt: time.Now().Add(time.Minute), CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}); !errors.Is(err, mcpgrant.ErrForbidden) {
 		t.Fatalf("team grant without settings: %v", err)
 	}
 }
 
-// A personal organization's owner can issue a service token without first
-// switching MCP on: the default is written down with the token's principal.
 func TestMCPPersonalOrganizationServiceToken(t *testing.T) {
 	store, service, _, _, _ := mcpTestService(t)
 	ctx := context.Background()
@@ -143,12 +132,6 @@ func TestMCPClientStoreAndCleanup(t *testing.T) {
 	}
 }
 
-// Concurrency guard: cleanup and a use of the same client. Cleanup picks the
-// rows it deletes with FOR UPDATE SKIP LOCKED, so a client whose use is in
-// flight (row locked by the touching transaction) is skipped without waiting,
-// and once that use commits the client is young again and kept. Without SKIP
-// LOCKED the cleanup DELETE waits on the row lock and this test fails on its
-// 30-second deadline instead of returning.
 func TestMCPClientCleanupKeepsAClientBeingUsed(t *testing.T) {
 	store, service, _, _, _ := mcpTestService(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -160,7 +143,6 @@ func TestMCPClientCleanupKeepsAClientBeingUsed(t *testing.T) {
 	if _, err := store.db.ExecContext(ctx, `UPDATE mcp_clients SET created_at = now() - interval '2 days' WHERE id = $1`, registration.ClientID); err != nil {
 		t.Fatal(err)
 	}
-	// An approval in flight: the use is written but not committed.
 	use, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -169,7 +151,6 @@ func TestMCPClientCleanupKeepsAClientBeingUsed(t *testing.T) {
 	if _, err := use.ExecContext(ctx, `UPDATE mcp_clients SET last_used_at = now() WHERE id = $1`, registration.ClientID); err != nil {
 		t.Fatal(err)
 	}
-	// Cleanup runs while the row is locked and must neither block nor delete.
 	if err := service.Cleanup(ctx); err != nil {
 		t.Fatal(err)
 	}

@@ -5,19 +5,10 @@ import { organizationTeamsService, type OrgTeam, type OrgTeamDeleteImpact } from
 import { useLoaded } from "./people-data";
 import { errorText } from "./team-membership";
 
-/** The sub-teams that block a delete, with archived ones marked. */
 export function blockingNames(impact: OrgTeamDeleteImpact): string {
   return impact.children.map((c) => (c.archived ? `${c.name} (archived)` : c.name)).join(", ");
 }
 
-/**
- * The organization's archived teams, for administrators. The directory lists
- * live teams only, so this is where an archived team is brought back, or
- * deleted because it still blocks deleting its parent.
- *
- * `teams` is the loaded live directory: the archived list is read again
- * whenever that changes, so archiving a team moves it here.
- */
 export function ArchivedTeams({ teams, organizationId, onChanged }: {
   teams: OrgTeam[];
   organizationId: number | undefined;

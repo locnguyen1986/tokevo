@@ -1,14 +1,5 @@
 name: client-upstream-watch
 
-# Weekly check that the coding clients Tokevo launches have not moved past
-# the versions their launchers were reviewed against
-# (tokevo-cli/src/launch/client_versions.rs). Claude Code is pinned and
-# reconciled; Codex CLI installs at its reviewed version only when missing,
-# and the Codex and Claude desktop apps update themselves, so drift is otherwise noticed only when something breaks.
-#
-# Reads public feeds only, writes nothing to the repository, and keeps ONE open
-# tracking issue up to date instead of filing a new one each week. A feed that
-# cannot be read is reported as such, never as "no drift".
 on:
   schedule:
     - cron: "17 3 * * 1"
@@ -27,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      issues: write # one tracking issue, created or updated
+      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

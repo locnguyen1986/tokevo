@@ -42,8 +42,6 @@ func attribute(attrs []*common.KeyValue, key string) string {
 	return ""
 }
 
-// intAttribute reads a count an SDK may encode as an int, a double or a
-// decimal string (Codex's tracing bridge writes `%value` fields as strings).
 func intAttribute(attrs []*common.KeyValue, key string) (int64, bool) {
 	for _, a := range attrs {
 		if a.GetKey() != key {
@@ -91,7 +89,6 @@ func fingerprint(resource []*common.KeyValue, record proto.Message) string {
 	raw, _ := proto.MarshalOptions{Deterministic: true}.Marshal(record)
 	h := sha256.New()
 	h.Write(raw)
-	// Separate machines/SDK resource instances, without retaining their attributes.
 	for _, a := range resource {
 		b, _ := proto.MarshalOptions{Deterministic: true}.Marshal(a)
 		h.Write(b)
@@ -99,8 +96,6 @@ func fingerprint(resource []*common.KeyValue, record proto.Message) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// eventName is the registry-wide namespace test: a name inside any
-// registered client namespace is kept verbatim, anything else is "other".
 func eventName(name string) string {
 	if generic.known(name) {
 		return name
@@ -108,24 +103,14 @@ func eventName(name string) string {
 	return "other"
 }
 
-// AllowedAttributes maps the OTel attribute keys retained on an event to the
-// column-style names they are stored under, with a per-key length bound. Every
-// value still has to pass the label shape; anything else (bodies, prompts, tool
-// arguments, paths, emails, account ids) is dropped before persistence.
-//
-// Several keys share a stored name (`type` is spelled type, token_type and
-// gen_ai.token.type across clients); the first one present wins, and the
-// adapter then rewrites it onto the canonical class.
 var AllowedAttributes = map[string]struct {
 	Name  string
 	Limit int
 }{
-	"start_type":     {"start_type", 32},
-	"terminal.type":  {"terminal_type", 64},
-	"app.entrypoint": {"entrypoint", 32},
-	"app.version":    {"app_version", 64},
-	// Cowork sends no app.version; its resource service.version is the
-	// Claude Desktop build. Record keys come first, so app.version wins.
+	"start_type":          {"start_type", 32},
+	"terminal.type":       {"terminal_type", 64},
+	"app.entrypoint":      {"entrypoint", 32},
+	"app.version":         {"app_version", 64},
 	"service.version":     {"app_version", 64},
 	"vcs.repository.name": {"repository", 200},
 	"type":                {"type", 32},
@@ -133,19 +118,12 @@ var AllowedAttributes = map[string]struct {
 	"gen_ai.token.type":   {"type", 32},
 	"tool_name":           {"tool_name", 64},
 	"gen_ai.tool.name":    {"tool_name", 64},
-	// Codex decisions include approved_for_session (20 characters).
-	"decision": {"decision", 32},
-	// The launcher's --tag labels (tokevo.tags=a;b). Kept so a client whose
-	// inference headers never reach Tokevo (Copilot, some provider files)
-	// still carries its tags on telemetry; normalised by tagsLabel.
-	"tokevo.tags": {"tags", 16 * 65},
+	"decision":            {"decision", 32},
+	"tokevo.tags":         {"tags", 16 * 65},
 }
 
-// MaxSessionIDLength bounds the retained session identity (the schema CHECK).
 const MaxSessionIDLength = 64
 
-// tagsLabel keeps the well-formed tags of a `a;b` (or `a,b`) list, joined by
-// commas, lower-cased and bounded like X-Tokevo-Tag.
 func tagsLabel(raw string, limit int) string {
 	var out []string
 	for _, part := range strings.FieldsFunc(raw, func(r rune) bool { return r == ';' || r == ',' }) {
@@ -167,8 +145,6 @@ func tagsLabel(raw string, limit int) string {
 
 var tagShape = regexp.MustCompile(`^[a-z0-9][a-z0-9._:/@-]{0,63}$`)
 
-// allowlisted keeps only AllowedAttributes from the record/datapoint set, then
-// from the resource set for keys the record did not carry.
 func allowlisted(sets ...[]*common.KeyValue) map[string]string {
 	var out map[string]string
 	for _, attrs := range sets {
@@ -198,8 +174,6 @@ func allowlisted(sets ...[]*common.KeyValue) map[string]string {
 	return out
 }
 
-// modelOf prefers the GenAI convention key and falls back to the bare model
-// attribute Claude Code puts on its cost/token metrics.
 func modelOf(attrs []*common.KeyValue) string {
 	if m := label(attribute(attrs, "gen_ai.request.model"), 200); m != "" {
 		return m
@@ -222,9 +196,6 @@ func numberValue(p *metricpb.NumberDataPoint) *float64 {
 	return nil
 }
 
-// histogramSum is the folded value of a histogram point: its sum, which for
-// a delta token-usage histogram (GenAI conventions) is the tokens of the
-// interval. Nil when the SDK did not record one.
 func histogramSum(sum *float64) *float64 {
 	if sum == nil || math.IsNaN(*sum) || math.IsInf(*sum, 0) {
 		return nil
@@ -233,7 +204,6 @@ func histogramSum(sum *float64) *float64 {
 	return &v
 }
 
-// Parse is ParseExport for a caller that only knows the declared client.
 func Parse(signal string, body []byte, binary bool, declared string, now time.Time) ([]Event, int64, error) {
 	result, err := ParseExport(signal, body, binary, ExportContext{Client: declared}, now)
 	if err != nil {
@@ -242,8 +212,6 @@ func Parse(signal string, body []byte, binary bool, declared string, now time.Ti
 	return result.Events, result.Rejected, nil
 }
 
-// sampler collects the distinct names of one export per client and signal,
-// bounded, so an unmapped vocabulary shows up without storing every record.
 type sampler struct {
 	seen map[Sample]int64
 }
@@ -280,10 +248,6 @@ func (s *sampler) list() []Sample {
 	return out
 }
 
-// ParseExport uses official OTLP wire messages, classifies every record
-// through the adapter registry, and strips content before persistence.
-// Unknown protobuf/JSON fields are ignored for forward-compatible SDK
-// additions.
 func ParseExport(signal string, body []byte, binary bool, export ExportContext, now time.Time) (*ParseResult, error) {
 	var request proto.Message
 	switch signal {
@@ -324,7 +288,6 @@ func ParseExport(signal string, body []byte, binary bool, export ExportContext, 
 		}
 		result.Events = append(result.Events, e)
 	}
-	// decorate fills the fields every signal shares from the adapter.
 	decorate := func(e *Event, a *Adapter, name string, kind Kind, attrs, resource []*common.KeyValue) {
 		e.Name = name
 		e.Kind = kind
@@ -350,12 +313,8 @@ func ParseExport(signal string, body []byte, binary bool, export ExportContext, 
 			a := AdapterFor(c)
 			for _, scope := range resource.ScopeLogs {
 				for _, record := range scope.LogRecords {
-					// Candidates are the OTLP event name, the event.name attribute
-					// and the body, in that order; a body is content and is
-					// consulted only as a name, never stored.
 					name, kind := a.Classify(record.GetEventName(), attribute(record.Attributes, "event.name"), record.GetBody().GetStringValue())
 					samples.note(c, signal, name, kind)
-					// No body, arbitrary attributes or logged token/cost claims survive.
 					e := Event{ID: fingerprint(attrs, record), Signal: signal, Client: c, Operation: operation(record.Attributes), Model: modelOf(record.Attributes), Failed: record.GetSeverityNumber() >= 17}
 					if r, ok := a.Rule(name); ok {
 						if r.ErrorAttr != "" && attribute(record.Attributes, r.ErrorAttr) != "" {
@@ -365,9 +324,6 @@ func ParseExport(signal string, body []byte, binary bool, export ExportContext, 
 						e.Tokens = a.Tokens(r, record.Attributes)
 					}
 					decorate(&e, a, name, kind, record.Attributes, attrs)
-					// The prompt body rides on user_prompt records only when the
-					// launcher switched content capture on; it is carried
-					// separately from Attrs so it can never reach the event row.
 					if kind == KindUserPrompt {
 						e.PromptText = a.PromptText(record.Attributes)
 					}
@@ -389,8 +345,6 @@ func ParseExport(signal string, body []byte, binary bool, export ExportContext, 
 					op := operation(span.Attributes)
 					kind := SpanKind(op)
 					if a.IgnoreSpanOps {
-						// The client's log events already count what its spans
-						// describe (Adapter.IgnoreSpanOps).
 						kind = KindSpan
 					}
 					e := Event{ID: fingerprint(attrs, span), Signal: signal, Client: c, Operation: op, Model: modelOf(span.Attributes), Failed: span.GetStatus().GetCode() == 2}
@@ -405,7 +359,6 @@ func ParseExport(signal string, body []byte, binary bool, export ExportContext, 
 						result.Rejected++
 						continue
 					}
-					// Trace/span identity remains stable when an exporter enriches a replay.
 					e.ID = hex.EncodeToString(span.TraceId) + hex.EncodeToString(span.SpanId)
 					add(e, span.EndTimeUnixNano)
 				}
@@ -474,8 +427,6 @@ func ParseExport(signal string, body []byte, binary bool, export ExportContext, 
 	return result, nil
 }
 
-// Bound the work before hashing/sanitizing records. Decoding is separately
-// bounded by the handler's compressed and decompressed byte limits.
 func countRecords(request proto.Message) int {
 	count := 0
 	switch r := request.(type) {

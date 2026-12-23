@@ -15,7 +15,6 @@ type Verifier interface {
 	Verify(context.Context, Actor, int64, Verification) (Outcome, error)
 }
 
-// Verify is called only after org.outcomes.verify authorization at the route.
 func (s *Service) Verify(ctx context.Context, a Actor, id int64, v Verification) (Outcome, error) {
 	if id <= 0 || v.ExpectedRevision < 1 || len(v.RubricVersion) == 0 || len(v.RubricVersion) > 128 || len(v.Reason) == 0 || len(v.Reason) > 512 {
 		return Outcome{}, validation(ctx, "verification requires expected revision, rubric and reason", "b8aa52ae-b077-4148-a64d-3390807552d5")

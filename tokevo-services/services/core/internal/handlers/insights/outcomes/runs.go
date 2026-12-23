@@ -92,8 +92,6 @@ func (h *Handler) EndRun(c *gin.Context) {
 	c.JSON(200, run)
 }
 
-// ValidateRun validates correlation before any upstream work or money admission.
-// The header cannot nominate another organization or reporter's run.
 func (r *Route) ValidateRun() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := c.GetHeader("X-Tokevo-Run-Id")

@@ -35,7 +35,6 @@ func NewGoogle(clientID, clientSecret, domain string) (*Google, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Google ID tokens can use either spelling. Store the canonical issuer.
 	validator.alternateIssuer = "accounts.google.com"
 	return &Google{clientID, clientSecret, domain, validator, &http.Client{
 		Timeout:       10 * time.Second,

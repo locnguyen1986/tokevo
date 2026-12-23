@@ -135,8 +135,6 @@ func TestTraceIdentityAndExecutionMetadata(t *testing.T) {
 	}
 }
 
-// spanExport is one resource of spans with the given service.name ("" for
-// none), each span named by its GenAI operation.
 func spanExport(now time.Time, service string, ops ...string) []byte {
 	var res *resource.Resource
 	if service != "" {
@@ -154,11 +152,6 @@ func spanExport(now time.Time, service string, ops ...string) []byte {
 	return wire
 }
 
-// TestSpanOperationsCountUnlessTheAdapterIgnoresThem: OpenCode exports traces
-// only, so its chat and execute_tool spans ARE its inference calls and tool
-// runs, under its own adapter and under the generic one. Jan Agent reports the
-// same work as log events, so under its adapter the same spans stay KindSpan
-// (never folded) while keeping their operation for the per-signal Tools count.
 func TestSpanOperationsCountUnlessTheAdapterIgnoresThem(t *testing.T) {
 	now := time.Now().UTC()
 	for _, c := range []struct {

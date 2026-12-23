@@ -4,9 +4,6 @@ import (
 	"testing"
 )
 
-// The catalog admin freeze lifts the earlier boot refusal of
-// inbox-mode sync: every value loads and is kept as given; the sync reads an
-// empty or unknown value as legacy.
 func TestCatalogSyncModeInboxLoads(t *testing.T) {
 	for _, tc := range []struct {
 		value, want string
@@ -30,8 +27,6 @@ func TestCatalogSyncModeInboxLoads(t *testing.T) {
 	}
 }
 
-// PRICE_SOURCE loads as given (default legacy); pricesource.ParseMode reads
-// it at boot, an unknown value as legacy.
 func TestPriceSourceLoads(t *testing.T) {
 	for _, tc := range []struct{ value, want string }{
 		{value: "", want: "legacy"}, {value: "shadow", want: "shadow"}, {value: "offerings", want: "offerings"},

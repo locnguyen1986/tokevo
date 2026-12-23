@@ -68,8 +68,6 @@ func (fetcher *Fetcher) Fetch(ctx context.Context, rawURL string, maxBytes int64
 	}
 	response, err := fetcher.client.Do(request)
 	if err != nil {
-		// net/http wraps dial errors in url.Error/net.OpError. Preserve the
-		// security refusal's classification before discarding the raw URL/cause.
 		if errors.Is(err, errDestinationBlocked) {
 			return nil, fetchError(ctx, platformerrors.ErrorTypeValidation, "remote media destination is not public")
 		}

@@ -13,8 +13,6 @@ export const Route = createFileRoute("/auth/cli-callback")({
   component: CliCallbackPage,
 });
 
-// Preview bootstrap provisions the account before storing the session, which
-// can take up to ~90 seconds; give up with an error after this bound.
 const PREVIEW_TOKEN_WAIT_MS = 120_000;
 const MISSING_TOKEN_ERROR = "No authentication token found. Please try the login flow again.";
 
@@ -50,10 +48,6 @@ function CliCallbackPage() {
       return;
     }
 
-    // Preview bootstrap can populate the store after this component mounts.
-    // Keep the one-time query snapshot and retry when the auth store changes,
-    // but only preview deployments can still supply a token: elsewhere the
-    // absence is final, and preview gets a bounded wait.
     let cancelled = false;
     let timer: number | undefined;
     void getAuthConfig()

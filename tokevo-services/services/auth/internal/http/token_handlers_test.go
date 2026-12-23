@@ -147,8 +147,6 @@ func TestRefreshCredentialPrecedence(t *testing.T) {
 	}
 }
 
-// Two apps share the API host in one browser: the cookie is the other
-// account's, and each app sends its own token.
 func TestRefreshKeepsTheAccountTheClientNamed(t *testing.T) {
 	origin := []string{"https://app.example.com"}
 	for _, cookie := range []string{"other", "revoked"} {
@@ -187,7 +185,6 @@ func TestCookieOriginDenialPrecedesAllSessionEffects(t *testing.T) {
 			}
 		}
 	}
-	// A present empty cookie cannot select an origin-less JSON client path.
 	svc, repo, _ := cookieTestService(t)
 	w := tokenRequest(t, newAuthProxy(authProxyDeps{tokenSvc: svc}), http.MethodPost, "/auth/refresh-token", `{"refresh_token":"body"}`, "refresh_token=", nil)
 	if w.Code != http.StatusForbidden || repo.validates != 0 {
@@ -241,7 +238,6 @@ func TestSessionCookiesAndExpirations(t *testing.T) {
 			if !exp.Equal(cookie.Expires) || resp.RefreshToken != cookie.Value || !resp.ExpiresAt.Before(cookie.Expires) || strings.Contains(w.Body.String(), "refresh_expires_at") {
 				t.Fatal("access/refresh wire expiry contract changed")
 			}
-			// Host and forwarded scheme never control cookie policy.
 			r := gin.New()
 			r.Any("/*path", newAuthProxy(authProxyDeps{tokenSvc: svc, refreshPolicy: policy}))
 			req := httptest.NewRequest(http.MethodPost, "/auth/logout", nil)
@@ -366,7 +362,6 @@ func TestAuthConfigCookiePolicyDefaultsAndValidation(t *testing.T) {
 	}
 }
 
-// An outage says nothing about the credential: 401 would sign the person out.
 func TestRefreshOutageIsNotARefusal(t *testing.T) {
 	for name, tc := range map[string]struct {
 		fail func(*cookieSessionRepo)

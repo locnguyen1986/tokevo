@@ -24,31 +24,10 @@ type Repository struct {
 
 var _ usagelimits.Repository = (*Repository)(nil)
 
-// NewRepository binds the repository to the TRANSACTION-AWARE database handle.
-//
-// It used to hold a raw *gorm.DB, which meant every method opened its own
-// transaction and could not join a caller's. That is fine on its own, and it was
-// how this repository worked for its whole life — but it makes ADR-0002 AT-6
-// unachievable: "CREATED and LIMIT_RESERVED are committed by the SAME opening
-// transaction". With a raw handle, the billing admission coordinator's attempt
-// insert and this repository's reservation commit separately, so a crash between
-// them leaves either a reservation nobody will release or an attempt with no
-// reservation to release.
-//
-// Behaviour outside a transaction is unchanged: Database.GetTx returns the base
-// handle when the context carries no transaction, so every existing caller sees
-// exactly what it saw before.
 func NewRepository(db *transaction.Database) usagelimits.Repository {
 	return &Repository{db: db}
 }
 
-// conn returns the ambient transaction when there is one, and the base handle
-// otherwise.
-//
-// Where a method already wraps its work in .Transaction(...), calling it on an
-// ambient transaction makes GORM open a SAVEPOINT rather than a second
-// transaction — so the method keeps its own atomicity while still committing
-// with the caller's work.
 func (r *Repository) conn(ctx context.Context) *gorm.DB {
 	return r.db.GetTx(ctx)
 }
@@ -84,16 +63,10 @@ func (r *Repository) CreatePolicy(ctx context.Context, policy *usagelimits.Polic
 	return policy, nil
 }
 
-// UpdatePolicy applies the patch and hierarchy-validates the merged result
-// inside one transaction with the policy row locked, so concurrent patches
-// serialize (no lost updates) and the validated snapshot is exactly the one
-// persisted.
 func (r *Repository) UpdatePolicy(ctx context.Context, id int64, patch usagelimits.PolicyPatch) (*usagelimits.Policy, error) {
 	var policy usagelimits.Policy
 	err := r.conn(ctx).WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&policy, id).Error; err != nil {
-			// Map the target-row lookup specifically — a record-not-found
-			// surfacing from any later step must not masquerade as a 404.
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return usagelimits.ErrPolicyNotFound
 			}
@@ -104,9 +77,6 @@ func (r *Repository) UpdatePolicy(ctx context.Context, id int64, patch usagelimi
 		if err := validatePolicy(policy); err != nil {
 			return err
 		}
-		// Only a patch that names the model set re-validates it against the
-		// catalog: a model retired after the budget was written must not make
-		// every later edit of the amount fail.
 		if patch.ModelIDs != nil || patch.ModelPatterns != nil {
 			if err := resolveModelSetTx(tx, &policy); err != nil {
 				return err
@@ -123,16 +93,7 @@ func (r *Repository) UpdatePolicy(ctx context.Context, id int64, patch usagelimi
 	return &policy, nil
 }
 
-// validateHierarchyTx blocks a child policy whose limits exceed a comparable
-// ancestor's, evaluated within the caller's transaction. Disabled policies
-// may stage any value; the check re-runs on the merged result when they are
-// enabled. Note an ancestor that is disabled, then re-enabled with a tighter
-// limit, does not retro-block its children — they surface as
-// children_exceeding warnings on the re-enable write, and runtime min-wins
-// already enforces the tighter ancestor.
 func (r *Repository) validateHierarchyTx(tx *gorm.DB, policy usagelimits.Policy) error {
-	// An agent has no membership row; the service checks it against auth's
-	// directory before the write (Service.verifyAgentTarget).
 	if policy.OrganizationID != nil && policy.ScopeKind != usagelimits.ScopeAgent {
 		var count int64
 		table, idColumn := "organization_members", "user_id"
@@ -216,9 +177,6 @@ func (r *Repository) policiesForHierarchy(db *gorm.DB, kind usagelimits.ScopeKin
 			addScope(usagelimits.ScopeOrganization, &orgID)
 		}
 	case usagelimits.ScopeAgent:
-		// The agent's other budgets are its nearest ancestors (an agent cap
-		// over a tier pool over a per-user allowance); IsComparableAncestor
-		// skips the policy itself and its siblings.
 		if len(organizationID) > 0 {
 			addScope(usagelimits.ScopeOrganization, &organizationID[0])
 			if scopeID != nil && *scopeID != 0 {
@@ -232,10 +190,6 @@ func (r *Repository) policiesForHierarchy(db *gorm.DB, kind usagelimits.ScopeKin
 			addScope(usagelimits.ScopeOrganization, &organizationID[0])
 			break
 		}
-		// A user may belong to several organizations and any of them can
-		// constrain the user at runtime (org policies apply per request),
-		// so user-scope policies clamp against EVERY org the user is in —
-		// not just the single-org heuristic used for subject resolution.
 		if scopeID != nil {
 			orgIDs, err := r.resolveUserOrganizations(db, *scopeID)
 			if err != nil {
@@ -247,7 +201,6 @@ func (r *Repository) policiesForHierarchy(db *gorm.DB, kind usagelimits.ScopeKin
 			}
 		}
 	default:
-		// platform and organization policies have no comparable ancestor scope
 	}
 	if includeSelf {
 		if kind == usagelimits.ScopeUser && scopeID != nil && len(organizationID) > 0 {
@@ -279,9 +232,6 @@ func (r *Repository) resolveUserOrganizations(db *gorm.DB, userID uint) ([]uint,
 	return orgIDs, err
 }
 
-// maxDescendantPolicies bounds the descendant scan that powers the
-// warn-only children_exceeding response; warnings past the cap are dropped,
-// never the enforcement (runtime min-wins is unaffected).
 const maxDescendantPolicies = 500
 
 func (r *Repository) DescendantPolicies(ctx context.Context, parent usagelimits.Policy) ([]usagelimits.Policy, error) {
@@ -352,10 +302,6 @@ func (r *Repository) GetWindow(ctx context.Context, id int64) (*usagelimits.Wind
 	return &window, nil
 }
 
-// ResetWindow ends a window now and releases its reservations. For a rolling
-// policy one bucket is not a meaningful unit to an administrator — the budget's
-// "used" is the sum over the range — so resetting any bucket resets every
-// active bucket of the same policy and subject.
 func (r *Repository) ResetWindow(ctx context.Context, id int64, now time.Time, adjustment *usagelimits.WindowAdjustment) (*usagelimits.Window, error) {
 	var window usagelimits.Window
 	err := r.conn(ctx).WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -577,11 +523,6 @@ func (r *Repository) FinalizeReservationGroup(ctx context.Context, groupID strin
 				return err
 			}
 		}
-		// Threshold alerts are decided on settled usage, in the settlement's own
-		// transaction: the event and its outbox row exist exactly when the usage
-		// that crossed the threshold does. They run in a savepoint, and a failure
-		// there is logged, never returned: an alert must not be able to roll back
-		// a settlement, which on billed deployments carries money.
 		if err := tx.Transaction(func(sp *gorm.DB) error {
 			return emitThresholdEventsTx(sp, reservations, actual, now)
 		}); err != nil {
@@ -637,9 +578,6 @@ func (r *Repository) matchingPolicies(ctx context.Context, subject usagelimits.S
 	}
 	clauses = append(clauses, "scope_kind = ? AND scope_id = ? AND (organization_id IS NULL OR organization_id = ?)")
 	args = append(args, usagelimits.ScopeUser, subject.UserID, subject.OrganizationID)
-	// An agent's budgets bind only requests on that agent's key, in the
-	// organization the key belongs to, and only when the request carries
-	// every tag the budget requires (tags.go).
 	if subject.Agent && subject.OrganizationID != nil {
 		clauses = append(clauses, "scope_kind = ? AND scope_id = ? AND organization_id = ? AND tag_match <@ ?::text[]")
 		args = append(args, usagelimits.ScopeAgent, subject.UserID, *subject.OrganizationID, pq.StringArray(nonNilTags(subject.Tags)))
@@ -659,8 +597,6 @@ func (r *Repository) matchingPolicies(ctx context.Context, subject usagelimits.S
 	if now.IsZero() {
 		now = time.Now()
 	}
-	// A date-range budget is inert outside its range: it neither blocks nor
-	// counts a request there.
 	q = q.Where("(window_kind <> ? OR (starts_at <= ? AND ends_at > ?))", usagelimits.WindowDateRange, now, now)
 
 	var policies []usagelimits.Policy
@@ -668,11 +604,6 @@ func (r *Repository) matchingPolicies(ctx context.Context, subject usagelimits.S
 	return policies, err
 }
 
-// addModelMatch admits a policy for the request's model. A policy with a
-// model set matches when the model is one of its ids or starts with
-// one of its patterns' prefixes; a policy without one keeps the legacy
-// optional equality on the free-text model column. The request's model is the
-// catalog public id — handlers canonicalise aliases before admission.
 func addModelMatch(q *gorm.DB, model string) *gorm.DB {
 	model = strings.ToLower(strings.TrimSpace(model))
 	if model == "" {
@@ -683,9 +614,6 @@ func addModelMatch(q *gorm.DB, model string) *gorm.DB {
 		OR EXISTS (SELECT 1 FROM unnest(model_patterns) AS pattern WHERE starts_with(?, rtrim(pattern, '*'))))`, model, model, model)
 }
 
-// placeTagged applies the per-tag rule to the matched policies. A blocking
-// per_tag budget that cannot place the request refuses it; a track-only one
-// never refuses, so it simply does not count a request it cannot place.
 func placeTagged(policies []usagelimits.Policy, subject usagelimits.Subject) ([]usagelimits.Policy, *usagelimits.TagRefusal) {
 	kept := policies[:0:0]
 	for _, policy := range policies {
@@ -717,8 +645,6 @@ func addOptionalMatch(q *gorm.DB, column string, value string) *gorm.DB {
 	return q.Where("("+column+" IS NULL OR LOWER("+column+") = LOWER(?))", value)
 }
 
-// lockWindowSubject serialises everything that reads and then writes one
-// policy's window for one subject: admission and an administrator extension.
 func lockWindowSubject(tx *gorm.DB, policy usagelimits.Policy, subjectKey string) error {
 	return tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", fmt.Sprintf("usage-limit:%d:%s", policy.ID, subjectKey)).Error
 }
@@ -778,12 +704,8 @@ func reserveWindow(tx *gorm.DB, windowID int64, amount usagelimits.Amount) error
 		}).Error
 }
 
-// decide builds the policy's decision for one request. For a rolling policy
-// window is today's bucket — the row a reservation lands on — while used and
-// reserved are the sums over every bucket in the trailing range.
 func decide(db *gorm.DB, policy usagelimits.Policy, window usagelimits.Window, subjectKey string, amount usagelimits.Amount, now time.Time) (usagelimits.PolicyDecision, error) {
 	if usagelimits.NormalizedWindowKind(policy.WindowKind) != usagelimits.WindowRolling {
-		// An administrator's extension raises this window's USD limit only.
 		policy = usagelimits.WithWindowExtra(policy, window)
 		decision := buildDecision(policy, window, subjectKey, windowUsed(window), windowReserved(window), amount)
 		decision.PeriodStart, decision.PeriodEnd = window.WindowStart, window.WindowEnd
@@ -800,9 +722,6 @@ func decide(db *gorm.DB, policy usagelimits.Policy, window usagelimits.Window, s
 	return decision, nil
 }
 
-// rollingBuckets returns the policy's active buckets for subjectKey inside the
-// trailing range at now. Callers hold the window's advisory lock when they are
-// about to reserve, so the sum cannot move under them.
 func rollingBuckets(db *gorm.DB, policy usagelimits.Policy, subjectKey string, now time.Time) ([]usagelimits.Window, error) {
 	var buckets []usagelimits.Window
 	err := db.Where("policy_id = ? AND subject_key = ? AND status = ? AND window_start >= ? AND window_start <= ?",
@@ -905,8 +824,6 @@ func normalizePolicy(policy *usagelimits.Policy) {
 	}
 }
 
-// validatePolicy delegates to the domain rules; kept as a local alias so
-// every persistence path keeps validating the exact snapshot it writes.
 func validatePolicy(policy usagelimits.Policy) error {
 	return usagelimits.ValidatePolicy(policy)
 }

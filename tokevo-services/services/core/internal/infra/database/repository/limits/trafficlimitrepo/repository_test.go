@@ -142,10 +142,6 @@ func TestAtomicRateWindowsCooldownAndRollback(t *testing.T) {
 	}
 }
 
-// TestSwitchesSuppressTheRefusalButNotTheAccounting is the test that matters
-// for the kill switches: an operator throws one mid-incident and needs traffic
-// to flow, but the counters must keep telling the truth so that turning it back
-// on resumes against real state rather than a blind spot.
 func TestSwitchesSuppressTheRefusalButNotTheAccounting(t *testing.T) {
 	db := testDB(t)
 	repo := New(db)
@@ -170,8 +166,6 @@ func TestSwitchesSuppressTheRefusalButNotTheAccounting(t *testing.T) {
 		}
 		_ = repo.Release(ctx, id)
 
-		// The cooldown row is untouched, so flipping the switch back refuses
-		// again immediately — no window where the parked scope is forgotten.
 		err = repo.Acquire(ctx, uuid.NewString(), []trafficlimit.Bucket{{Key: key}}, 0, time.Minute)
 		if !errors.As(err, &refusal) || refusal.Code != "upstream_cooldown" {
 			t.Fatalf("re-enabled: %v, want upstream_cooldown again", err)
@@ -197,8 +191,6 @@ func TestSwitchesSuppressTheRefusalButNotTheAccounting(t *testing.T) {
 			t.Fatalf("the switch is off but concurrency still refused: %v", err)
 		}
 
-		// The lease was still recorded. If it were not, the limit would look
-		// satisfiable the moment the switch went back on.
 		var active int64
 		db.Raw(`SELECT count(*) FROM inference_capacity_leases WHERE scope_key='organization:conc' AND expires_at>clock_timestamp()`).Scan(&active)
 		if active != 2 {
@@ -237,8 +229,6 @@ func TestSwitchesSuppressTheRefusalButNotTheAccounting(t *testing.T) {
 	})
 
 	t.Run("one switch does not open the others", func(t *testing.T) {
-		// The likeliest real mistake: reaching for the cooldown switch during a
-		// 429 storm and accidentally lifting our own limits too.
 		bucket := trafficlimit.Bucket{
 			Key:         "organization:onlycooldown",
 			Limit:       trafficlimit.Limit{Concurrent: 1},

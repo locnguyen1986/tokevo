@@ -1,7 +1,3 @@
-// Package insightlinkrepo is the persistence side of the Insights reconciler
-// (domain/insights/insightlink): bounded lookups over token_usage, client_sessions and
-// client_telemetry_events, and one transactional writer for the link ledger
-// and the metered rollup. It never writes token_usage.
 package insightlinkrepo
 
 import (
@@ -29,12 +25,8 @@ func repoError(ctx context.Context, err error) error {
 	return platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err, "insights link persistence failed", "9c4d2b7e-1a3f-4e8b-9d6c-5f0a2b3c4d5e")
 }
 
-// insightsOptInSQL mirrors clientsessionsrepo: only organizations that switched
-// Insights on get sessions built and links recorded.
 const insightsOptInSQL = `SELECT o.id FROM organizations o WHERE COALESCE((o.enabled_features->>'insights')::boolean, false)`
 
-// requestColumns reads a metered row into insightlink.Request; user_id is text
-// on token_usage and is admitted only when it is a number.
 const requestColumns = `tu.id, tu.created_at, tu.organization_id, tu.user_id::bigint AS user_id, tu.team_id,
  COALESCE(tu.api_key_id::text, '') AS api_key_id, COALESCE(tu.client_name, '') AS client_name, COALESCE(tu.user_agent, '') AS user_agent, COALESCE(tu.model, '') AS model,
  COALESCE(tu.launch_id, '') AS launch_id, COALESCE(tu.client_session_id, '') AS client_session_id,
@@ -64,24 +56,10 @@ func (r requestRow) toRequest() insightlink.Request {
 		UpstreamRequestID: r.UpstreamRequestID, RequestID: r.RequestID, PriorSession: r.PriorSession, PriorTier: insightlink.Tier(r.PriorTier)}
 }
 
-// tickLockKey names the reconciler's deployment-wide hold. It is keyed by the
-// schema as well, so two deployments sharing one database (or two test
-// schemas) do not exclude each other; every replica of one deployment uses
-// the same search_path and so the same key.
 const tickLockKey = `hashtextextended('tokevo-core:insights-link:' || current_schema(), 0)`
 
-// unlockTimeout bounds the release, which runs even when the tick's context
-// has already expired.
 const unlockTimeout = 10 * time.Second
 
-// Exclusive takes a SESSION advisory lock with pg_try_advisory_lock (never
-// waits) on one pinned pool connection and runs the whole tick on that same
-// connection, so the lock and the work share one backend and the tick needs
-// one connection, not two. A transaction-scoped lock would instead hold a
-// transaction (and its snapshot) open for the whole tick. The lock is
-// released on the same session; if the release cannot be confirmed the
-// connection is discarded, which ends the session and with it the lock,
-// rather than being returned to the pool still holding it.
 func (r *Repository) Exclusive(ctx context.Context, fn func(insightlink.Repository) error) (bool, error) {
 	acquired := false
 	var tickErr error
@@ -101,8 +79,6 @@ func (r *Repository) Exclusive(ctx context.Context, fn func(insightlink.Reposito
 				discard(conn)
 			}
 		}()
-		// The tick's own error is returned as it is; only a failure to pin
-		// the connection or take the lock is this method's to wrap.
 		tickErr = fn(&Repository{db: pinned})
 		return nil
 	})
@@ -112,8 +88,6 @@ func (r *Repository) Exclusive(ctx context.Context, fn func(insightlink.Reposito
 	return acquired, tickErr
 }
 
-// discard marks the pinned connection bad so database/sql closes it instead
-// of pooling it: a session that may still hold the lock must end.
 func discard(conn *gorm.DB) {
 	if c, ok := conn.Statement.ConnPool.(*sql.Conn); ok {
 		_ = c.Raw(func(any) error { return driver.ErrBadConn })
@@ -123,9 +97,6 @@ func discard(conn *gorm.DB) {
 func (r *Repository) Unlinked(ctx context.Context, since time.Time, afterID int64, limit int) ([]insightlink.Request, error) {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
-	// An incremental scan (afterID > 0) adds an id bound: every partition's
-	// primary key (id, created_at) serves it, so a quiet tick reads only the
-	// rows above the floor instead of anti-joining the retention window.
 	idBound, args := "", []any{since}
 	if afterID > 0 {
 		idBound, args = " AND tu.id > ?", append(args, afterID)
@@ -146,8 +117,6 @@ func (r *Repository) Unlinked(ctx context.Context, since time.Time, afterID int6
 	return toRequests(rows), nil
 }
 
-// optInFingerprintSQL names the opted-in organization set: a change (one
-// switching Insights on, or off) makes the next tick a full scan.
 const optInFingerprintSQL = `SELECT COALESCE(md5(string_agg(x.id::text, ',' ORDER BY x.id)), '') FROM (` + insightsOptInSQL + `) x`
 
 type scanStateRow struct {
@@ -162,10 +131,6 @@ type scanStateRow struct {
 	FullScanAt       *time.Time
 }
 
-// ScanState reads the cursor and the frontier in one statement, so the clock,
-// the id ceiling and the opt-in set come from one snapshot taken before the
-// scan they bound. max(id) is one backward probe of each partition's primary
-// key.
 func (r *Repository) ScanState(ctx context.Context) (insightlink.ScanCursor, insightlink.ScanFrontier, error) {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
@@ -193,7 +158,6 @@ func (r *Repository) ScanState(ctx context.Context) (insightlink.ScanCursor, ins
 	return c, insightlink.ScanFrontier{Now: row.Now.UTC(), Top: row.Top, OptIn: row.OptIn}, nil
 }
 
-// SaveScanCursor upserts the one cursor row.
 func (r *Repository) SaveScanCursor(ctx context.Context, c insightlink.ScanCursor) error {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
@@ -219,8 +183,6 @@ func (r *Repository) Stale(ctx context.Context, since, decidedBefore time.Time, 
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
 	var rows []requestRow
-	// The same opt-in as Unlinked: an organization that switched Insights off
-	// has its links left as they are (the sweep ages them out), not rebuilt.
 	err := r.db.WithContext(ctx).Raw(`SELECT `+requestColumns+`, COALESCE(l.session_row_id, '') AS prior_session, l.tier AS prior_tier
  FROM session_usage_links l
  JOIN token_usage tu ON tu.id = l.token_usage_id AND tu.created_at = l.usage_created_at
@@ -244,7 +206,6 @@ func toRequests(rows []requestRow) []insightlink.Request {
 	return out
 }
 
-// rowIDSQL is clientsessions.RowID in SQL: sha256("org|user|session_id").
 const rowIDSQL = `encode(sha256(convert_to(e.organization_id::text || '|' || e.user_id::text || '|' || e.session_id, 'UTF8')), 'hex')`
 
 func (r *Repository) RequestMatches(ctx context.Context, reqs []insightlink.Request) (map[int64]string, error) {
@@ -335,12 +296,6 @@ func (r *Repository) LaunchMatches(ctx context.Context, reqs []insightlink.Reque
 		ID           int64
 		SessionRowID string
 	}
-	// Scoped by organization AND user like every other tier: a person belongs
-	// to several organizations under one user id, and a request of one must
-	// never roll into a session of another. Prefer the telemetry session whose
-	// window holds the request; else the one that started closest to it (one
-	// launch can hold several sessions: /clear in Claude Code starts a new
-	// session id in the same process).
 	err := r.db.WithContext(ctx).Raw(`SELECT c.id, m.id AS session_row_id
  FROM unnest(?::bigint[], ?::bigint[], ?::bigint[], ?::text[], ?::timestamptz[]) AS c(id, organization_id, user_id, launch_id, created_at)
  JOIN LATERAL (
@@ -381,8 +336,6 @@ func (r *Repository) WindowMatches(ctx context.Context, reqs []insightlink.Reque
 		ID           int64
 		SessionRowID string
 	}
-	// The most recently started telemetry session of the owner (organization,
-	// user) on that key whose window (plus slack) holds the request.
 	err := r.db.WithContext(ctx).Raw(`SELECT c.id, m.id AS session_row_id
  FROM unnest(?::bigint[], ?::bigint[], ?::bigint[], ?::text[], ?::timestamptz[]) AS c(id, organization_id, user_id, api_key_id, created_at)
  JOIN LATERAL (
@@ -452,9 +405,6 @@ func (r *Repository) APISessions(ctx context.Context, owners []insightlink.Owner
 	return out, nil
 }
 
-// Apply is the one writer: request-derived sessions first (so the links'
-// foreign key holds), then the links, then the rollup of every touched
-// session, then the cleanup of request-derived rows nothing points at.
 func (r *Repository) Apply(ctx context.Context, res insightlink.Resolution) error {
 	if len(res.Links) == 0 && len(res.Sessions) == 0 && len(res.Touched) == 0 {
 		return nil
@@ -474,9 +424,6 @@ func (r *Repository) Apply(ctx context.Context, res insightlink.Resolution) erro
 				changed = append(changed, l)
 			}
 		}
-		// A decision that stood is not rewritten; its decision time still
-		// advances, so the oldest-decision-first rotation moves on to the next
-		// stale rows instead of re-reading these every tick.
 		if len(unchanged) > 0 {
 			if err := tx.Exec(`UPDATE session_usage_links SET linked_at = now() WHERE token_usage_id = ANY(?::bigint[])`, pq.Array(unchanged)).Error; err != nil {
 				return fmt.Errorf("refresh unchanged links: %w", err)
@@ -515,7 +462,6 @@ func (r *Repository) Apply(ctx context.Context, res insightlink.Resolution) erro
 	return nil
 }
 
-// apiSessionRow is one request-derived session as upsertSessions sends it.
 type apiSessionRow struct {
 	ID             string   `json:"id"`
 	OrganizationID uint     `json:"organization_id"`
@@ -530,10 +476,6 @@ type apiSessionRow struct {
 	LaunchID       *string  `json:"launch_id"`
 }
 
-// upsertSessions writes every request-derived session of a pass in one
-// statement. The upsert widens the window and adds to the models, never
-// narrows; a row it would leave as it is is not rewritten (the DO UPDATE
-// WHERE), so re-evaluating requests a session already holds costs no write.
 func upsertSessions(tx *gorm.DB, sessions []insightlink.APISession) error {
 	if len(sessions) == 0 {
 		return nil
@@ -580,13 +522,6 @@ func upsertSessions(tx *gorm.DB, sessions []insightlink.APISession) error {
 	return nil
 }
 
-// rollup recomputes the metered figures of every touched session from the
-// ledger, resets a session left without links, and drops a request-derived
-// row nothing points at. Every touched session is recomputed (so a figure
-// that changed under an unchanged link, such as a cost settled after the
-// link, is still picked up), but a row is written only when a figure, the
-// link quality or the source actually differs. Every writer that changes links — Apply and Sweep —
-// ends with it, so client_sessions.metered_* is always what the ledger says.
 func rollup(tx *gorm.DB, sessionIDs []string) error {
 	if len(sessionIDs) == 0 {
 		return nil
@@ -619,7 +554,6 @@ func rollup(tx *gorm.DB, sessionIDs []string) error {
            (a.requests, a.input, a.output, a.cache_read, a.cache_creation, a.total, a.cost::numeric(18,8), a.quality))`, touched).Error; err != nil {
 			return fmt.Errorf("roll up sessions: %w", err)
 		}
-		// A touched session that lost its last link: back to no metered figures.
 		if err := tx.Exec(`UPDATE client_sessions cs SET
    metered_requests = 0, metered_input_tokens = 0, metered_output_tokens = 0, metered_cache_read_tokens = 0,
    metered_cache_creation_tokens = 0, metered_total_tokens = 0, metered_cost_usd = 0, link_quality = 'none',
@@ -631,7 +565,6 @@ func rollup(tx *gorm.DB, sessionIDs []string) error {
            IS DISTINCT FROM (0, 0, 0, 0, 0, 0, 0::numeric, 'none'))`, touched).Error; err != nil {
 			return fmt.Errorf("reset unlinked sessions: %w", err)
 		}
-		// A request-derived row nothing points at any more says nothing.
 		if err := tx.Exec(`DELETE FROM client_sessions cs
  WHERE cs.id = ANY(?::text[]) AND cs.source = 'api'
    AND NOT EXISTS (SELECT 1 FROM session_usage_links l WHERE l.session_row_id = cs.id)`, touched).Error; err != nil {
@@ -641,10 +574,6 @@ func rollup(tx *gorm.DB, sessionIDs []string) error {
 	return nil
 }
 
-// Sweep drops the ledger rows of requests older than `before` and rolls up
-// every session they pointed at, so a session whose evidence aged out reads
-// as having none (and a request-derived row with nothing left is deleted)
-// rather than keeping the figures it had the moment before the sweep.
 func (r *Repository) Sweep(ctx context.Context, before time.Time) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()

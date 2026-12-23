@@ -9,11 +9,6 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// TestBillingClaimWireNamesMatchContract pins the JSON names of the A2b
-// claims against the contract projection. The two are edited in different
-// packages by different PRs; without this, a rename in one place would ship a
-// claim nobody reads and a reader looking for a claim nobody mints — a
-// failure mode that is invisible to every unit test on either side.
 func TestBillingClaimWireNamesMatchContract(t *testing.T) {
 	raw, err := json.Marshal(Claims{
 		TokevoPrincipalAPIKeyID:        "key-1",
@@ -43,11 +38,6 @@ func TestBillingClaimWireNamesMatchContract(t *testing.T) {
 	}
 }
 
-// TestBillingClaimsAreOmittedWhenEmpty keeps the additions additive: an
-// unbound principal, or a session bearer, must produce a payload with NO
-// billing claim rather than one carrying an empty string. A present-but-empty
-// claim and an absent claim decode identically in Go but not in every
-// consumer, and PB-3 keys "free-models-only" on absence.
 func TestBillingClaimsAreOmittedWhenEmpty(t *testing.T) {
 	raw, err := json.Marshal(Claims{TokevoPrincipalType: PrincipalUser})
 	if err != nil {
@@ -68,8 +58,6 @@ func TestBillingClaimsAreOmittedWhenEmpty(t *testing.T) {
 	}
 }
 
-// TestBillingClaimsDoNotRelaxTheTTLCap is PB-11 as a test: the additions are
-// data, not policy, and must not move MaxTTLSeconds.
 func TestBillingClaimsDoNotRelaxTheTTLCap(t *testing.T) {
 	if MaxTTLSeconds != 300 {
 		t.Fatalf("MaxTTLSeconds = %d, want 300 (PB-11: claim additions may not relax the cap)", MaxTTLSeconds)

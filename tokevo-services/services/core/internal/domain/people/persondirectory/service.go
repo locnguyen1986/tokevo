@@ -9,17 +9,8 @@ import (
 	"time"
 )
 
-// Repository is the storage port. Everything it returns is core-owned; the
-// auth-side facts (keys, leases, suspension) arrive through a separate client
-// that the handler merges in, so a failing auth degrades the page rather than
-// emptying it.
 type Repository interface {
-	// RecordLogin appends a session start unless an equivalent one already
-	// landed within window. Reports whether a row was written.
 	RecordLogin(ctx context.Context, ev LoginEvent, window time.Duration) (bool, error)
-	// EarliestLogin is when the history starts — the oldest row in the table,
-	// not the oldest row for one user. Used to tell "no history kept yet"
-	// apart from "never signed in".
 	EarliestLogin(ctx context.Context) (*time.Time, error)
 	ListLoginEvents(ctx context.Context, userID uint, from, to time.Time, limit int) ([]LoginEvent, error)
 	LoginCounts(ctx context.Context, userIDs []uint, from, to time.Time) (map[uint]int64, error)
@@ -42,21 +33,12 @@ type Repository interface {
 
 	ListAudit(ctx context.Context, q AuditQuery) ([]AuditEntry, int64, error)
 
-	// ResolveOrganization maps a numeric id or an org public id to the
-	// organization's id; 0 when there is no such organization.
 	ResolveOrganization(ctx context.Context, ref string) (uint, error)
-	// ResolveTeam maps a numeric id or a team public id to the team's id,
-	// only when the team belongs to orgID; 0 otherwise.
 	ResolveTeam(ctx context.Context, orgID uint, ref string) (uint, error)
-	// OrgTeams lists an organization's teams, archived included, names only.
 	OrgTeams(ctx context.Context, orgID uint) ([]OrgTeam, error)
-	// TeamsForUsers maps each user to their non-archived teams in orgID.
 	TeamsForUsers(ctx context.Context, orgID uint, userIDs []uint) (map[uint][]TeamRef, error)
 }
 
-// Service holds the read model's small amount of behaviour: hashing an
-// address before it is stored, merging timeline sources, and folding a burst
-// of identical failures into one line.
 type Service struct {
 	repo Repository
 }
@@ -65,13 +47,6 @@ func NewService(repo Repository) *Service {
 	return &Service{repo: repo}
 }
 
-// HashIP renders an address as the value login_events stores.
-//
-// Truncated to 16 hex characters: enough to tell "same origin as last time"
-// from "somewhere new" across any realistic number of a single person's
-// sessions, and short enough that the column is not mistaken for something
-// reversible. An empty address hashes to empty rather than to the hash of the
-// empty string, so "not recorded" stays distinguishable.
 func HashIP(ip string) string {
 	ip = strings.TrimSpace(ip)
 	if ip == "" {
@@ -81,11 +56,6 @@ func HashIP(ip string) string {
 	return hex.EncodeToString(sum[:])[:16]
 }
 
-// RecordLogin appends a session start, de-duplicated within DedupeWindow.
-//
-// Best-effort by contract: this sits on the login path, and a directory that
-// cannot record history must never be the reason someone cannot sign in. The
-// caller ignores the error; it is returned for tests.
 func (s *Service) RecordLogin(ctx context.Context, in RecordLoginInput) (bool, error) {
 	if s == nil || s.repo == nil || in.UserID == 0 {
 		return false, nil
@@ -108,9 +78,6 @@ func (s *Service) RecordLogin(ctx context.Context, in RecordLoginInput) (bool, e
 		UserAgent:   ua,
 		ActorUserID: in.ActorUserID,
 	}
-	// An impersonation is always recorded: it is an operator action on
-	// somebody else's account, and folding two of them into one would hide
-	// the second. Only ordinary sessions de-duplicate.
 	window := DedupeWindow
 	if method == MethodImpersonation {
 		window = 0
@@ -118,8 +85,6 @@ func (s *Service) RecordLogin(ctx context.Context, in RecordLoginInput) (bool, e
 	return s.repo.RecordLogin(ctx, ev, window)
 }
 
-// List returns one page of the directory, enriched with everything core knows.
-// Auth-side columns are left zero for the caller to fill.
 func (s *Service) List(ctx context.Context, q ListQuery) (ListResult, error) {
 	if s == nil || s.repo == nil {
 		return ListResult{}, nil
@@ -138,9 +103,6 @@ func (s *Service) List(ctx context.Context, q ListQuery) (ListResult, error) {
 		ids = append(ids, res.People[i].ID)
 	}
 
-	// Each enrichment is independently best-effort. A directory that renders
-	// with a blank usage column is far more useful than one that 500s because
-	// a rollup query timed out, and every one of these is a display fact.
 	usage, _ := s.repo.UsageStats(ctx, ids, q.Window)
 	errs, _ := s.repo.ErrorStats(ctx, ids, time.Now().UTC().Add(-24*time.Hour))
 	logins, _ := s.repo.LoginCounts(ctx, ids, q.Window.Start, q.Window.End)
@@ -162,10 +124,6 @@ func (s *Service) List(ctx context.Context, q ListQuery) (ListResult, error) {
 		if v, ok := logins[id]; ok {
 			res.People[i].LoginCount = v
 		}
-		// Assign only what the enrichment actually produced. A failed read
-		// returns a nil map, and writing that back would blank a value the
-		// row already carried — turning a partial outage into visibly wrong
-		// data rather than a visibly missing column.
 		if v, ok := spark[id]; ok {
 			res.People[i].Spark = v
 		}
@@ -179,8 +137,6 @@ func (s *Service) List(ctx context.Context, q ListQuery) (ListResult, error) {
 	return res, nil
 }
 
-// ResolveOrganization maps an organization reference (numeric id or public
-// id) to its id; 0 when unknown.
 func (s *Service) ResolveOrganization(ctx context.Context, ref string) (uint, error) {
 	if s == nil || s.repo == nil {
 		return 0, nil
@@ -188,7 +144,6 @@ func (s *Service) ResolveOrganization(ctx context.Context, ref string) (uint, er
 	return s.repo.ResolveOrganization(ctx, strings.TrimSpace(ref))
 }
 
-// ResolveTeam maps a team reference to its id when it belongs to orgID.
 func (s *Service) ResolveTeam(ctx context.Context, orgID uint, ref string) (uint, error) {
 	if s == nil || s.repo == nil || orgID == 0 {
 		return 0, nil
@@ -196,7 +151,6 @@ func (s *Service) ResolveTeam(ctx context.Context, orgID uint, ref string) (uint
 	return s.repo.ResolveTeam(ctx, orgID, strings.TrimSpace(ref))
 }
 
-// OrgTeams lists an organization's teams for the console's Team picker.
 func (s *Service) OrgTeams(ctx context.Context, orgID uint) ([]OrgTeam, error) {
 	if s == nil || s.repo == nil || orgID == 0 {
 		return []OrgTeam{}, nil
@@ -204,7 +158,6 @@ func (s *Service) OrgTeams(ctx context.Context, orgID uint) ([]OrgTeam, error) {
 	return s.repo.OrgTeams(ctx, orgID)
 }
 
-// Detail assembles the person page's core half.
 func (s *Service) Detail(ctx context.Context, userID uint, w Window) (*Detail, error) {
 	if s == nil || s.repo == nil {
 		return nil, nil
@@ -239,12 +192,6 @@ func (s *Service) Detail(ctx context.Context, userID uint, w Window) (*Detail, e
 	return out, nil
 }
 
-// Timeline merges the five activity sources into one descending list.
-//
-// kinds narrows the sources; empty means all of them. limit bounds the merged
-// result, but each source is read at the full limit first — otherwise a chatty
-// source (requests) would crowd a sparse one (logins) out of the window
-// before the merge ever saw it.
 func (s *Service) Timeline(ctx context.Context, userID uint, w Window, kinds []string, limit int) ([]ActivityEvent, error) {
 	if s == nil || s.repo == nil {
 		return nil, nil
@@ -291,7 +238,6 @@ func (s *Service) Timeline(ctx context.Context, userID uint, w Window, kinds []s
 	return merged, nil
 }
 
-// Stats returns the header strip.
 func (s *Service) Stats(ctx context.Context) (Stats, error) {
 	if s == nil || s.repo == nil {
 		return Stats{}, nil
@@ -299,7 +245,6 @@ func (s *Service) Stats(ctx context.Context) (Stats, error) {
 	return s.repo.Stats(ctx, time.Now().UTC())
 }
 
-// ListAudit reads the admin audit log.
 func (s *Service) ListAudit(ctx context.Context, q AuditQuery) ([]AuditEntry, int64, error) {
 	if s == nil || s.repo == nil {
 		return nil, 0, nil
@@ -313,7 +258,6 @@ func (s *Service) ListAudit(ctx context.Context, q AuditQuery) ([]AuditEntry, in
 	return s.repo.ListAudit(ctx, q)
 }
 
-// ListLoginEvents exposes one person's raw login history.
 func (s *Service) ListLoginEvents(ctx context.Context, userID uint, w Window, limit int) ([]LoginEvent, error) {
 	if s == nil || s.repo == nil {
 		return nil, nil
@@ -342,8 +286,6 @@ func normalizeListQuery(q ListQuery) ListQuery {
 	if q.Window.Start.IsZero() {
 		q.Window.Start = q.Window.End.AddDate(0, 0, -30)
 	}
-	// A 92-day ceiling, the same bound the analytics breakdowns carry: past
-	// that the daily rollup stops being the cheap read this page assumes.
 	if q.Window.End.Sub(q.Window.Start) > 92*24*time.Hour {
 		q.Window.Start = q.Window.End.AddDate(0, 0, -92)
 	}

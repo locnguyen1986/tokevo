@@ -16,7 +16,6 @@ func TestModelsResponse_DecodesOpenAIShape(t *testing.T) {
 	}
 }
 
-// The live answer of GET https://api.typesafe.ai/v1/models on 2026-09-23.
 func TestModelsResponse_DecodesTypeSafeShape(t *testing.T) {
 	body := `{"models":[{"name":"jev-latest","description":"The latest iteration of TypeSafe's System One Model: Jev","release_date":"2026-09-10T18:38:01.391457+00:00"},{"name":"jev-preview","description":"A preview version of ` + "`jev-latest`" + `: should be better in most ways","release_date":"2026-09-10T18:39:06.057655+00:00"}]}`
 	var resp ModelsResponse

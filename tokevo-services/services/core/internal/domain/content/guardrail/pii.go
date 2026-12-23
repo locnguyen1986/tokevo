@@ -8,7 +8,6 @@ import (
 	"strings"
 )
 
-// EntityInfo describes a built-in PII entity for the catalog the UI reads.
 type EntityInfo struct {
 	Key          string `json:"key"`
 	Label        string `json:"label"`
@@ -18,8 +17,6 @@ type EntityInfo struct {
 	Tag          string `json:"tag"`
 }
 
-// entityCatalog is the built-in PII set. Every entity is validated beyond its
-// shape (checksum, range or context), so a bare digit run does not fire.
 var entityCatalog = map[string]EntityInfo{
 	"email":          {Label: "Email", Check: "pattern + TLD", Cloakable: true, Tag: "[EMAIL]"},
 	"phone":          {Label: "Phone (international)", Check: "+country code, 8-15 digits", Cloakable: true, Tag: "[PHONE]"},
@@ -41,7 +38,6 @@ var entityCatalog = map[string]EntityInfo{
 	"crypto_wallet":  {Label: "Bitcoin address", Check: "base58check", Tag: "[CRYPTO_WALLET]"},
 }
 
-// EntityCatalog returns the built-in entities in display order.
 func EntityCatalog() []EntityInfo {
 	order := []string{"email", "phone", "us_phone", "sg_phone", "credit_card", "iban", "us_ssn", "us_itin",
 		"us_aba_routing", "uk_nino", "uk_nhs", "es_nif", "fr_insee", "it_fiscal_code", "sg_nric",
@@ -62,10 +58,9 @@ func entityTag(entity string) string {
 	return "[" + strings.ToUpper(entity) + "]"
 }
 
-// hit is one detector finding inside one text.
 type hit struct {
 	start, end int
-	entity     string // pii entity, secret rule id, keyword, …
+	entity     string
 	score      float64
 	ruleType   RuleType
 }
@@ -80,11 +75,8 @@ var (
 
 var fileExtensionTLDs = map[string]bool{"png": true, "jpg": true, "jpeg": true, "gif": true, "svg": true, "webp": true,
 	"js": true, "ts": true, "css": true, "map": true, "json": true, "py": true, "go": true, "rs": true, "md": true,
-	// private names, never a mailbox on the internet
 	"internal": true, "local": true, "localhost": true, "lan": true, "corp": true, "home": true}
 
-// Context words: a match within contextWindow bytes after one of these gains
-// contextBoost (Presidio's model: base score + 0.35).
 const (
 	contextWindow = 48
 	contextBoost  = 0.35
@@ -125,10 +117,6 @@ func hasContext(lowerText string, start int, entity string) bool {
 	return false
 }
 
-// detectPII runs the enabled built-in entities over text. Nothing here runs a
-// regular expression over the whole text: cheap byte anchors ('@', digit runs,
-// ':' between hex digits, an upper-case pair before two digits) select small
-// windows, and only those are matched and validated.
 func detectPII(text, lower string, enabled map[string]bool) []hit {
 	var hits []hit
 	add := func(s, e int, entity string, score float64) {
@@ -239,7 +227,6 @@ func isDomainByte(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '-'
 }
 
-// emailCandidates expands each '@' to the longest local@domain around it.
 func emailCandidates(text string) [][2]int {
 	var out [][2]int
 	for _, p := range anchorsOf(text, '@') {
@@ -257,7 +244,6 @@ func emailCandidates(text string) [][2]int {
 		for r > p+1 && (text[r-1] == '.' || text[r-1] == '-') {
 			r--
 		}
-		// URL credentials (scheme://user:pass@host) are not an address.
 		if l > 0 && (text[l-1] == ':' || text[l-1] == '/') && insideURL(text, l) {
 			continue
 		}
@@ -270,8 +256,6 @@ func emailCandidates(text string) [][2]int {
 
 const urlLookback = 1024
 
-// insideURL reports whether a scheme:// stands before p in the same unbroken
-// piece of text (of at most urlLookback bytes).
 func insideURL(text string, p int) bool {
 	from := p
 	for from > 0 && p-from < urlLookback && !strings.ContainsRune(" \t\r\n\"'<>", rune(text[from-1])) {
@@ -284,8 +268,6 @@ func isHexOrColon(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' || c == ':' || c == '-' || c == '.'
 }
 
-// hexColonRuns are maximal runs of hex digits and separators that contain a
-// ':' or '-' and stand alone as a word (IPv6 / MAC candidates).
 func hexColonRuns(text string) [][2]int {
 	var out [][2]int
 	for i := 0; i < len(text); {
@@ -316,7 +298,6 @@ func hexColonRuns(text string) [][2]int {
 	return out
 }
 
-// anchorsOf returns the offsets of every occurrence of c.
 func anchorsOf(text string, c byte) []int {
 	var out []int
 	for i := 0; i < len(text); {
@@ -344,9 +325,6 @@ func ibanAnchors(text string) []int {
 	return out
 }
 
-// ibanEnd is where an IBAN that starts at p ends: after as many characters as
-// its country uses, optionally grouped by single spaces, and at a word boundary.
-// 0 means there is none.
 func ibanEnd(text string, p int) int {
 	want := ibanLengths[text[p:p+2]]
 	n, i := 0, p
@@ -376,8 +354,6 @@ func btcAnchors(text string) []int {
 	return out
 }
 
-// windowedFind runs re over merged windows around anchors and returns
-// absolute, de-duplicated match spans.
 func windowedFind(re *regexp.Regexp, text string, anchors []int, before, after int) [][]int {
 	if len(anchors) == 0 {
 		return nil
@@ -418,18 +394,9 @@ func windowedFind(re *regexp.Regexp, text string, anchors []int, before, after i
 	return out
 }
 
-// scanDigitRuns finds candidate runs of digits with phone/card separators
-// (space - . ( )) and an optional leading +, of at least 7 digits, without a
-// regular expression. dotted reports a run containing '.' (IPv4 candidate,
-// which may be shorter).
-//
-// Spaces also stand between unrelated numbers (a card and its expiry date), so
-// when fn does not take a run (returns false), its beginnings up to each space
-// are tried, longest first, and then the same from the next number on. part
-// marks those: a piece of a longer run needs a stricter shape.
 func scanDigitRuns(text string, fn func(start, end int, part, dotted bool) bool) {
 	n := len(text)
-	runEnd := 0 // the furthest end of a run that was already looked at
+	runEnd := 0
 	var ends [40]int
 	for i := 0; i < n; i++ {
 		c := text[i]
@@ -470,7 +437,7 @@ func scanDigitRuns(text string, fn func(start, end int, part, dotted bool) bool)
 			ends[count] = end
 			count++
 		}
-		next := ends[0] // where to go on: the next number, unless one is taken
+		next := ends[0]
 		for k := count - 1; k >= 0; k-- {
 			e := ends[k]
 			if e < n && isWordByte(text[e]) {
@@ -478,7 +445,7 @@ func scanDigitRuns(text string, fn func(start, end int, part, dotted bool) bool)
 			}
 			start := i
 			if c == '(' && strings.IndexByte(text[i:e], ')') < 0 {
-				start = i + 1 // an unpaired "(" is punctuation around the number, not part of it
+				start = i + 1
 			}
 			digits, dotted := 0, false
 			for _, b := range []byte(text[start:e]) {
@@ -488,7 +455,7 @@ func scanDigitRuns(text string, fn func(start, end int, part, dotted bool) bool)
 				dotted = dotted || b == '.'
 			}
 			if digits < 7 && (!dotted || digits < 4) {
-				break // the shorter ones have fewer still
+				break
 			}
 			if fn(start, e, k < count-1 || i < runEnd, dotted) {
 				next = e
@@ -509,9 +476,6 @@ func anyEnabled(enabled map[string]bool, keys ...string) bool {
 	return false
 }
 
-// classifyDigits decides which digit entity a candidate run is, if any. Each
-// candidate maps to at most one entity, tried from most to least specific. part
-// says that other numbers stand right beside the candidate.
 func classifyDigits(cand string, part bool, enabled map[string]bool, ctx func(entity string) bool) (string, float64, bool) {
 	digits := onlyDigits(cand)
 	n := len(digits)
@@ -522,7 +486,6 @@ func classifyDigits(cand string, part bool, enabled map[string]bool, ctx func(en
 		}
 		return r
 	}, cand)
-	// card: 13-19 digits, separators only spaces or dashes
 	if enabled["credit_card"] && n >= 13 && n <= 19 && !plus && strings.Trim(seps, " -") == "" &&
 		luhnValid(digits) && knownIIN(digits) && (!part || cardGroups(cand, digits)) {
 		return "credit_card", 0.95, true
@@ -532,7 +495,7 @@ func classifyDigits(cand string, part bool, enabled map[string]bool, ctx func(en
 			return "us_ssn", 0.6, true
 		}
 		if n == 9 && cand == digits && ctx("us_ssn") && validSSN(digits[:3], digits[3:5], digits[5:]) {
-			return "us_ssn", 0.3, true // + context boost
+			return "us_ssn", 0.3, true
 		}
 	}
 	if entity, score, ok := classifyNationalDigits(cand, digits, plus, part, enabled, ctx); ok {
@@ -547,9 +510,6 @@ func classifyDigits(cand string, part bool, enabled map[string]bool, ctx func(en
 	return "", 0, false
 }
 
-// cardGroups reports whether a number is written the way its network prints
-// it. One in ten random numbers passes the Luhn check, so a piece of a longer
-// row of numbers has to look like a card as well.
 func cardGroups(cand, digits string) bool {
 	var lens [5]int
 	n, last := 0, -1
@@ -565,9 +525,9 @@ func cardGroups(cand, digits string) bool {
 	}
 	p2, p3 := atoi(digits[:2]), atoi(digits[:3])
 	switch {
-	case p2 == 34 || p2 == 37: // Amex: 4-6-5
+	case p2 == 34 || p2 == 37:
 		return len(digits) == 15 && (n == 1 || lens == [5]int{4, 6, 5})
-	case p3 >= 300 && p3 <= 305, p2 == 36, p2 == 38, p2 == 39: // Diners: 4-6-4
+	case p3 >= 300 && p3 <= 305, p2 == 36, p2 == 38, p2 == 39:
 		return len(digits) == 14 && (n == 1 || lens == [5]int{4, 6, 4})
 	}
 	return len(digits) >= 16 && (n == 1 || lens[0] == 4 && lens[1] == 4 && lens[2] == 4 && lens[3] == 4)
@@ -599,27 +559,26 @@ func luhnValid(digits string) bool {
 	return len(digits) > 1 && sum%10 == 0
 }
 
-// knownIIN reports whether a PAN starts with a known network's issuer range.
 func knownIIN(d string) bool {
 	p2 := atoi(d[:2])
 	p3 := atoi(d[:3])
 	p4 := atoi(d[:4])
 	switch {
-	case d[0] == '4': // Visa
+	case d[0] == '4':
 		return true
-	case p2 >= 51 && p2 <= 55, p4 >= 2221 && p4 <= 2720: // Mastercard
+	case p2 >= 51 && p2 <= 55, p4 >= 2221 && p4 <= 2720:
 		return true
-	case p2 == 34 || p2 == 37: // Amex
+	case p2 == 34 || p2 == 37:
 		return true
-	case p4 == 6011, p3 >= 644 && p3 <= 649, p2 == 65: // Discover
+	case p4 == 6011, p3 >= 644 && p3 <= 649, p2 == 65:
 		return true
-	case p4 >= 3528 && p4 <= 3589: // JCB
+	case p4 >= 3528 && p4 <= 3589:
 		return true
-	case p3 >= 300 && p3 <= 305, p2 == 36, p2 == 38, p2 == 39: // Diners
+	case p3 >= 300 && p3 <= 305, p2 == 36, p2 == 38, p2 == 39:
 		return true
-	case p2 == 62: // UnionPay
+	case p2 == 62:
 		return true
-	case p4 >= 2200 && p4 <= 2204: // Mir
+	case p4 >= 2200 && p4 <= 2204:
 		return true
 	}
 	return false
@@ -642,7 +601,6 @@ func validSSN(area, group, serial string) bool {
 	return strings.Count(all, all[:1]) != len(all) && all != "123456789"
 }
 
-// ibanLengths is the registry length per country (SWIFT IBAN registry).
 var ibanLengths = map[string]int{"AD": 24, "AE": 23, "AL": 28, "AT": 20, "AZ": 28, "BA": 20, "BE": 16, "BG": 22,
 	"BH": 22, "BR": 29, "CH": 21, "CR": 22, "CY": 28, "CZ": 24, "DE": 22, "DK": 18, "DO": 28, "EE": 20, "EG": 29,
 	"ES": 24, "FI": 18, "FO": 18, "FR": 27, "GB": 22, "GE": 22, "GI": 23, "GL": 18, "GR": 27, "GT": 28, "HR": 21,

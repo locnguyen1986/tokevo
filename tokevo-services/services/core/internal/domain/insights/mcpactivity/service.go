@@ -73,9 +73,6 @@ type Service struct {
 
 func NewService(repo Repository) *Service { return &Service{repo: repo} }
 
-// Record never changes admission or the protocol result. It attempts one bounded
-// write even when the caller has disconnected; operational logs remain available
-// if history persistence fails. No body or credential fields exist in Record.
 func (s *Service) Record(ctx context.Context, record Record) {
 	if s == nil || s.repo == nil || record.OrganizationID <= 0 || record.ActorID <= 0 {
 		return
@@ -90,8 +87,6 @@ func (s *Service) Record(ctx context.Context, record Record) {
 	writes.WithLabelValues("ok").Inc()
 }
 
-// StartCleanup is tied to the HTTP server lifecycle, so retention continues even
-// when no organization is making MCP calls. Each replica deletes disjoint batches.
 func (s *Service) StartCleanup(ctx context.Context) {
 	if s == nil || s.repo == nil {
 		return

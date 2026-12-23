@@ -1,14 +1,3 @@
--- Billing baseline (squashed from the former 23-file chain for the open-source
--- release). Produces the schema the full chain produced: wallets, credit
--- grants and allocations, the append-only ledger and its guards, deposits,
--- disputes, freeze holds, refund orders, payment methods, auto top-up,
--- provider customers and the delegation revocation list, plus the launch fee
--- schedule. Generated from pg_dump of a fully migrated schema; the runner
--- creates the schema and schema_migrations before this file runs and wraps
--- it in one transaction.
-
--- Functions are created before the tables they name (pg_dump order), so body
--- validation is off for this transaction only.
 SET LOCAL check_function_bodies = false;
 
 CREATE FUNCTION {{SCHEMA}}.billing_alias_append_only() RETURNS trigger
@@ -2091,13 +2080,6 @@ ALTER TABLE ONLY {{SCHEMA}}.wallets
 ALTER TABLE ONLY {{SCHEMA}}.wallets
     ADD CONSTRAINT wallets_org_public_id_fkey FOREIGN KEY (org_public_id) REFERENCES {{SCHEMA}}.billing_subjects(billing_subject_id) ON DELETE RESTRICT;
 
--- fee_schedules_no_overlap needs btree_gist (GiST has no built-in text equality
--- opclass). The extension is database-scoped and marked trusted from PostgreSQL
--- 13, so it is installed once per database, preferably in public so it outlives
--- any single billing schema, falling back to the billing schema when the role
--- cannot create in public. Its actual schema is then discovered so the opclass
--- is named where it lives. {{SCHEMA}} arrives from the runner already quoted and
--- is spliced as a literal (quote_ident or %I would quote it twice).
 DO $mig$
 DECLARE
   ext_schema TEXT;
@@ -2120,7 +2102,6 @@ BEGIN
 END
 $mig$;
 
--- Seed data a fresh install needs: the launch fee schedule (plan D4).
 INSERT INTO {{SCHEMA}}.fee_schedules (
   fee_schedule_id, version, currency, effective_from, effective_to, percentage_rate,
   min_fee_minor, min_principal_minor, max_principal_minor, minor_unit_scale,

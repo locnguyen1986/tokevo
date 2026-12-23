@@ -11,65 +11,38 @@ import (
 	"tokevo/auth/internal/domain/passwordauth"
 )
 
-// CredentialDirectory is the identity provider that owns password
-// credentials (Keycloak in every deployment today). Tokevo never stores or
-// hashes a password itself; it asks the directory.
 type CredentialDirectory interface {
-	// PasswordGrant signs a user in. It returns ErrInvalidCredentials for a
-	// wrong email/password (and for disabled or locked accounts, which must
-	// look the same), ErrAccountSetupRequired when the credentials were
-	// right but the account has a pending step, and ErrProviderUnavailable
-	// when the directory could not answer.
 	PasswordGrant(ctx context.Context, email, password, clientIP string) (passwordauth.TokenSet, error)
-	// EndSession ends the directory session a refresh token belongs to.
 	EndSession(ctx context.Context, refreshToken string) error
 	FindUserByEmail(ctx context.Context, email string) (passwordauth.DirectoryUser, bool, error)
 	GetUser(ctx context.Context, id string) (passwordauth.DirectoryUser, bool, error)
-	// CreateUser returns ErrUserExists when the email is taken and a
-	// *WeakPasswordError when the realm policy refuses the password.
 	CreateUser(ctx context.Context, in passwordauth.NewUser) (string, error)
 	MarkEmailVerified(ctx context.Context, id string) error
 	SetPassword(ctx context.Context, id, password string) error
 	PasswordFingerprint(ctx context.Context, id string) (string, error)
 	LogoutAllSessions(ctx context.Context, id string) error
-	// ClearPassword removes every password credential from the account and
-	// leaves the rest alone.
 	ClearPassword(ctx context.Context, id string) error
-	// HasSecondFactor reports whether the account has an authenticator-app,
-	// security-key or passkey credential.
 	HasSecondFactor(ctx context.Context, id string) (bool, error)
 }
 
-// SessionRevoker ends the Tokevo-issued sessions of an identity-provider
-// account: the ones emailed-code sign-in mints, which the provider cannot
-// revoke.
 type SessionRevoker interface {
 	RevokeUserSessions(ctx context.Context, issuer, subject string) error
 }
 
-// AccountMailer sends the account emails. Links are built by the mailer from
-// its configured app URL; the service hands it only the signed token.
 type AccountMailer interface {
 	SendEmailVerification(ctx context.Context, to, name, token string) error
 	SendPasswordReset(ctx context.Context, to, name, token string) error
 	SendAccountExists(ctx context.Context, to, name string) error
 }
 
-// PasswordAuthConfig turns the flow's parts on and sets link lifetimes.
 type PasswordAuthConfig struct {
 	LoginEnabled  bool
 	SignupEnabled bool
 	VerifyLinkTTL time.Duration
 	ResetLinkTTL  time.Duration
-	// Issuer is the identity provider's issuer, which keys a Tokevo user to
-	// its provider account when sessions are revoked.
-	Issuer string
+	Issuer        string
 }
 
-// PasswordAuthService runs Tokevo's own email-and-password flow against a
-// CredentialDirectory. The session it returns is the directory's own OIDC
-// token pair, so it is validated, provisioned and refreshed exactly like a
-// session from the redirect flow.
 type PasswordAuthService struct {
 	dir      CredentialDirectory
 	mailer   AccountMailer
@@ -77,22 +50,15 @@ type PasswordAuthService struct {
 	cfg      PasswordAuthConfig
 	switches SignInSwitchReader
 	revoker  SessionRevoker
-	// local, when set, replaces the directory's password grant with a
-	// password Tokevo verifies itself (TOKEVO_AUTH_PASSWORD_DIRECTORY=local). The
-	// email flows (sign-up, verification, reset) are then unavailable.
-	local *LocalPasswordVerifier
+	local    *LocalPasswordVerifier
 }
 
-// SetSwitches makes the service consult a live policy instead of the static
-// LoginEnabled / SignupEnabled in its config, so a platform admin can switch
-// password sign-in and sign-up on or off without a restart.
 func (s *PasswordAuthService) SetSwitches(r SignInSwitchReader) {
 	if s != nil {
 		s.switches = r
 	}
 }
 
-// SetSessionRevoker lets a password reset end Tokevo-issued sessions too.
 func (s *PasswordAuthService) SetSessionRevoker(r SessionRevoker) {
 	if s != nil {
 		s.revoker = r
@@ -126,9 +92,6 @@ func NewPasswordAuthService(dir CredentialDirectory, mailer AccountMailer, signe
 	return &PasswordAuthService{dir: dir, mailer: mailer, signer: signer, cfg: cfg}
 }
 
-// NewLocalPasswordAuthService builds the flow over Tokevo-verified
-// passwords (Tokevo Lite): sign-in only, with sessions Tokevo issues.
-// Accounts and passwords are set by an operator, never by self-service.
 func NewLocalPasswordAuthService(local *LocalPasswordVerifier, cfg PasswordAuthConfig) *PasswordAuthService {
 	if local == nil {
 		return nil
@@ -138,7 +101,6 @@ func NewLocalPasswordAuthService(local *LocalPasswordVerifier, cfg PasswordAuthC
 	return svc
 }
 
-// Capabilities reports which parts of the flow this replica can serve.
 type PasswordAuthCapabilities struct {
 	Login  bool `json:"login"`
 	Signup bool `json:"signup"`
@@ -170,7 +132,6 @@ func (s *PasswordAuthService) emailReady(ctx context.Context) error {
 	return nil
 }
 
-// Login exchanges an email and password for a session.
 func (s *PasswordAuthService) Login(ctx context.Context, rawEmail, password, clientIP string) (passwordauth.TokenSet, error) {
 	if err := s.loginReady(ctx); err != nil {
 		return passwordauth.TokenSet{}, err
@@ -184,18 +145,12 @@ func (s *PasswordAuthService) Login(ctx context.Context, rawEmail, password, cli
 	}
 	tokens, err := s.dir.PasswordGrant(ctx, email, password, clientIP)
 	if errors.Is(err, passwordauth.ErrAccountSetupRequired) {
-		// The directory has accepted the password at this point, so naming
-		// the pending step tells the caller nothing they could not already
-		// learn by signing in.
 		return passwordauth.TokenSet{}, s.classifySetupRequired(ctx, email)
 	}
 	if err != nil {
 		return passwordauth.TokenSet{}, err
 	}
 	if !tokens.EmailVerified {
-		// Defence in depth behind the realm's verify-email requirement: an
-		// unverified address must never reach email-keyed provisioning
-		// (invites, domain enrolment, account linking).
 		s.endSessionQuietly(ctx, tokens.RefreshToken)
 		return passwordauth.TokenSet{}, passwordauth.ErrEmailNotVerified
 	}
@@ -213,10 +168,6 @@ func (s *PasswordAuthService) classifySetupRequired(ctx context.Context, email s
 	return passwordauth.ErrAccountSetupRequired
 }
 
-// Register creates an unverified account and emails a confirmation link. It
-// answers the same way whether or not the address already has an account, so
-// it cannot be used to discover who is registered; an existing owner gets a
-// "you already have an account" email instead.
 func (s *PasswordAuthService) Register(ctx context.Context, rawEmail, password, rawName string) error {
 	if err := s.loginReady(ctx); err != nil {
 		return err
@@ -248,8 +199,6 @@ func (s *PasswordAuthService) Register(ctx context.Context, rawEmail, password, 
 	}
 	id, err := s.dir.CreateUser(ctx, passwordauth.NewUser{Email: email, Password: password, FirstName: first, LastName: last})
 	if errors.Is(err, passwordauth.ErrUserExists) {
-		// The existing password is left untouched: a sign-up must never
-		// change the credential of an account someone else may own.
 		if mailErr := s.mailer.SendAccountExists(ctx, email, name); mailErr != nil {
 			log.Warn().Err(mailErr).Msg("password signup: account-exists email failed")
 		}
@@ -262,8 +211,6 @@ func (s *PasswordAuthService) Register(ctx context.Context, rawEmail, password, 
 	return nil
 }
 
-// ResendVerification emails a fresh confirmation link to an unverified
-// account. It answers identically for unknown and already-verified addresses.
 func (s *PasswordAuthService) ResendVerification(ctx context.Context, rawEmail string) error {
 	if err := s.emailReady(ctx); err != nil {
 		return err
@@ -293,13 +240,6 @@ func (s *PasswordAuthService) sendVerification(ctx context.Context, user passwor
 	}
 }
 
-// VerifyEmail confirms an address and signs the person in.
-//
-// The link alone is not enough: the caller must also know the account's
-// password. Otherwise anyone could register someone else's address, wait for
-// the owner to click the unsolicited confirmation email, and then sign in to
-// a verified account carrying the owner's address, which invitations and
-// domain enrolment trust.
 func (s *PasswordAuthService) VerifyEmail(ctx context.Context, rawToken, password, clientIP string) (passwordauth.TokenSet, error) {
 	if err := s.emailReady(ctx); err != nil {
 		return passwordauth.TokenSet{}, err
@@ -316,9 +256,6 @@ func (s *PasswordAuthService) VerifyEmail(ctx context.Context, rawToken, passwor
 		return passwordauth.TokenSet{}, passwordauth.ErrInvalidCredentials
 	}
 	if !user.EmailVerified {
-		// Prove the password before changing anything. "Setup required" is
-		// the expected answer here: the directory checked the password and
-		// then stopped at the pending verification.
 		proof, err := s.dir.PasswordGrant(ctx, claims.Email, password, clientIP)
 		switch {
 		case errors.Is(err, passwordauth.ErrAccountSetupRequired):
@@ -334,9 +271,6 @@ func (s *PasswordAuthService) VerifyEmail(ctx context.Context, rawToken, passwor
 	return s.Login(ctx, claims.Email, password, clientIP)
 }
 
-// ForgotPassword emails a reset link. It answers identically whether or not
-// the address has an account. An account created through Google or Microsoft
-// may use it to add a password; the link proves the address either way.
 func (s *PasswordAuthService) ForgotPassword(ctx context.Context, rawEmail string) error {
 	if err := s.emailReady(ctx); err != nil {
 		return err
@@ -366,21 +300,11 @@ func (s *PasswordAuthService) ForgotPassword(ctx context.Context, rawEmail strin
 	return nil
 }
 
-// ResetResult is what a successful reset returns.
 type ResetResult struct {
-	// Tokens is the new session, or nil when the password changed but the
-	// account has a pending step the hosted sign-in must complete.
-	Tokens *passwordauth.TokenSet
-	// SessionsEnded reports whether every other session was ended: the
-	// identity provider's AND the Tokevo-issued ones. False means the
-	// password changed but at least one kind could not be ended, which the
-	// caller must say rather than claim otherwise.
+	Tokens        *passwordauth.TokenSet
 	SessionsEnded bool
 }
 
-// ResetPassword sets a new password from a reset link, marks the address
-// verified (the link proved it), ends every other session, and signs the
-// person in.
 func (s *PasswordAuthService) ResetPassword(ctx context.Context, rawToken, password, clientIP string) (ResetResult, error) {
 	if err := s.emailReady(ctx); err != nil {
 		return ResetResult{}, err
@@ -401,8 +325,6 @@ func (s *PasswordAuthService) ResetPassword(ctx context.Context, rawToken, passw
 		return ResetResult{}, passwordauth.ErrProviderUnavailable
 	}
 	if current != claims.Fingerprint {
-		// The password changed since the link was issued: it was used, or
-		// superseded. Either way it is spent.
 		return ResetResult{}, passwordauth.ErrInvalidLink
 	}
 	if err := s.dir.SetPassword(ctx, user.ID, password); err != nil {
@@ -418,8 +340,6 @@ func (s *PasswordAuthService) ResetPassword(ctx context.Context, rawToken, passw
 		log.Warn().Err(err).Msg("password reset: ending identity-provider sessions failed")
 		result.SessionsEnded = false
 	}
-	// Sessions emailed-code sign-in minted are Tokevo's own, so the provider
-	// cannot end them: revoke their refresh tokens here.
 	if s.revoker != nil {
 		if err := s.revoker.RevokeUserSessions(ctx, s.cfg.Issuer, user.ID); err != nil {
 			log.Warn().Err(err).Msg("password reset: ending Tokevo sessions failed")
@@ -437,8 +357,6 @@ func (s *PasswordAuthService) ResetPassword(ctx context.Context, rawToken, passw
 	return result, nil
 }
 
-// linkedUser loads the account a link names and checks it still carries the
-// address the link was sent to and is enabled.
 func (s *PasswordAuthService) linkedUser(ctx context.Context, claims passwordauth.LinkClaims) (passwordauth.DirectoryUser, error) {
 	user, ok, err := s.dir.GetUser(ctx, claims.UserID)
 	if err != nil {

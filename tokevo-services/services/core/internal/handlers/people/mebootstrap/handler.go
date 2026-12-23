@@ -22,18 +22,13 @@ type Handler struct {
 	materializer *userbootstrap.Service
 	users        *user.Service
 	personalOrgs *orgprovisioning.BootstrapService
-	// directory appends the login history the platform People page reads.
-	// This endpoint is the one place every interactive session passes
-	// through, whatever identity provider minted the token, which is why the
-	// record is written here rather than in auth.
-	directory *persondirectory.Service
+	directory    *persondirectory.Service
 }
 
 func NewHandler(materializer *userbootstrap.Service, users *user.Service, personalOrgs *orgprovisioning.BootstrapService, directory *persondirectory.Service) *Handler {
 	return &Handler{materializer: materializer, users: users, personalOrgs: personalOrgs, directory: directory}
 }
 
-// Bootstrap materializes first-login side effects for the authenticated user.
 func (h *Handler) Bootstrap(c *gin.Context) {
 	appUser, ok := contract.AppUserFromContext(c)
 	ar, hasAuthorizedRequest := contract.AuthorizedRequestFromContext(c)
@@ -109,11 +104,6 @@ func (h *Handler) Bootstrap(c *gin.Context) {
 	if h != nil && h.users != nil {
 		_ = h.users.UpdateLastLogin(c.Request.Context(), userID)
 	}
-	// last_login_at above is an overwrite and keeps no history; this appends
-	// one. De-duplicated inside a window by the service, because bootstrap
-	// fires on every app load and one row per reload would turn "logins" into
-	// a page-view counter. Best-effort on purpose: this is the login path,
-	// and a directory write must never be why someone cannot sign in.
 	if h != nil && h.directory != nil {
 		provider := ""
 		if appUser != nil {

@@ -1,6 +1,3 @@
-// Port of lib/logger.ts: status-prefixed log lines, debug logging, and the
-// multi-line in-place step tracker (○ ◐ ● ✗) that log-update used to render.
-
 use std::io::{IsTerminal, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -29,8 +26,6 @@ pub fn log_dim(msg: &str) {
 
 static DEBUG_FORCED: AtomicBool = AtomicBool::new(false);
 
-// Forces debug logging on/off for this process (e.g. from a `--debug` flag).
-// The TOKEVO_DEBUG env var also enables it independently.
 pub fn set_debug_enabled(enabled: bool) {
     DEBUG_FORCED.store(enabled, Ordering::Relaxed);
 }
@@ -40,9 +35,6 @@ pub fn is_debug_enabled() -> bool {
         || std::env::var_os("TOKEVO_DEBUG").is_some_and(|v| !v.is_empty())
 }
 
-// Writes to stderr (so it survives the stdout step tracker) and only when
-// debug mode is on. Never log secrets — log shapes/lengths/claims, not
-// token values.
 pub fn log_debug(msg: &str) {
     if !is_debug_enabled() {
         return;
@@ -84,9 +76,6 @@ static STEPS: Mutex<StepState> = Mutex::new(StepState {
     rendered_lines: 0,
 });
 
-/// Update (or append) a step and re-render the block. An existing active step
-/// or a step with the same message is replaced in place, matching the TS
-/// tracker's semantics.
 pub fn log_step(msg: &str, status: StepStatus) {
     let mut state = STEPS.lock().unwrap();
     let existing = state
@@ -109,7 +98,6 @@ pub fn log_step(msg: &str, status: StepStatus) {
     let mut stdout = std::io::stdout();
     if stdout.is_terminal() {
         if state.rendered_lines > 0 {
-            // Move up over the previous render and clear to the end of screen.
             let _ = write!(stdout, "\x1b[{}A\r\x1b[0J", state.rendered_lines);
         }
         let block: Vec<String> = state.steps.iter().map(format_step).collect();
@@ -117,23 +105,17 @@ pub fn log_step(msg: &str, status: StepStatus) {
         state.rendered_lines = state.steps.len();
         let _ = stdout.flush();
     } else {
-        // Non-TTY: print the updated line only (log-update appended renders;
-        // one line per transition keeps piped output readable).
         let updated = existing.unwrap_or(state.steps.len() - 1);
         let _ = writeln!(stdout, "{}", format_step(&state.steps[updated]));
     }
 }
 
-/// A bookkeeping step (pinning, config loading, skill install, settings
-/// preparation): shown only with --debug / TOKEVO_DEBUG, except a failure,
-/// which is always shown. What a user needs to see stays on `log_step`.
 pub fn log_step_quiet(msg: &str, status: StepStatus) {
     if status == StepStatus::Failed || is_debug_enabled() {
         log_step(msg, status);
     }
 }
 
-/// Finish the current step block: leave it on screen and reset state.
 pub fn log_steps_done() {
     let mut state = STEPS.lock().unwrap();
     state.steps.clear();

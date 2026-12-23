@@ -4,23 +4,15 @@ import { cn } from "../lib/cn";
 export interface BarRow {
   key: string;
   label: ReactNode;
-  /** Secondary text under or beside the label. */
   hint?: ReactNode;
   value: number;
-  /** Right-hand figure(s); the first is what the bar encodes. */
   figures: ReactNode[];
   onClick?: () => void;
 }
 
-/**
- * A horizontal bar list in ONE hue: rows are one series (teams, models,
- * tools), so every bar takes the primary colour and length alone carries the
- * value (no value-ramp on nominal categories).
- */
 export function BarList({ rows, max, columns = 1, className, emptyText = "Nothing in this range." }: {
   rows: BarRow[];
   max?: number;
-  /** How many figure columns to reserve so rows align. */
   columns?: number;
   className?: string;
   emptyText?: string;
@@ -62,7 +54,6 @@ export function BarList({ rows, max, columns = 1, className, emptyText = "Nothin
   );
 }
 
-/** A compact 24-column column chart of one hour-of-day profile, single hue. */
 export function HourOfDayBars({ profile, className }: { profile: number[]; className?: string }) {
   const max = Math.max(...profile, 1);
   return (
@@ -81,7 +72,6 @@ export function HourOfDayBars({ profile, className }: { profile: number[]; class
   );
 }
 
-/** A small column histogram with the count on each cap, single hue. */
 export function Histogram({ buckets, className, title, unit = "sessions" }: { buckets: { label: string; sessions: number }[]; className?: string; title: string; unit?: string }) {
   const max = Math.max(...buckets.map((b) => b.sessions), 1);
   return (

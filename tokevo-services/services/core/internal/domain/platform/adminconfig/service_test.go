@@ -10,7 +10,6 @@ import (
 	"tokevo/core/internal/config"
 )
 
-// fakeRepo is an in-memory Repository for service-level tests.
 type fakeRepo struct {
 	rows    map[string]*AdminConfigEntry
 	fp      int
@@ -132,8 +131,6 @@ func TestRebuildSnapshotDoesNotPublishOnStoreFailure(t *testing.T) {
 	if !errors.Is(err, ErrSnapshotNotPublished) {
 		t.Fatalf("expected ErrSnapshotNotPublished, got %v", err)
 	}
-	// The last good snapshot must survive a transient store failure —
-	// publishing the pristine baseline here would revert every hot override.
 	if config.Runtime().ModelSyncEnabled {
 		t.Fatal("store failure reverted the published snapshot to pristine")
 	}
@@ -168,9 +165,6 @@ func TestDurableWritesSucceedWhenRebuildCannotPublish(t *testing.T) {
 }
 
 func TestEmptyStoredAdminOverrideIsReportedNotSilentlyDropped(t *testing.T) {
-	// Reachable only via a direct DB edit or legacy data — the API refuses
-	// empty values — but such a row must land in the rejection report, not
-	// vanish while the UI still shows an "override" badge.
 	cfg := &config.Config{OAuthFrontendURL: "https://app.example"}
 	s := NewService(overrideFixture{entries: []AdminConfigEntry{
 		{ConfigKey: "OAUTH_FRONTEND_URL", ConfigValue: "", Source: SourceAdmin},
@@ -256,7 +250,6 @@ func TestUpdateRestartKeyReportsPendingRestart(t *testing.T) {
 	if !entry.PendingRestart {
 		t.Fatal("restart-class override with a different applied value must report pending_restart")
 	}
-	// The boot config is untouched by an online write.
 	if got := config.GetGlobal(); got != nil && got.StreamTimeout.String() == "300s" {
 		t.Fatal("restart-class write must not mutate the boot config")
 	}
@@ -308,8 +301,6 @@ func TestResetEntryRevertsHotKeyOnline(t *testing.T) {
 	}
 }
 
-// A process that booted with an override keeps running it after a reset, until
-// the next boot applies the environment value.
 func TestPendingRestartFollowsWhatTheNextBootApplies(t *testing.T) {
 	restart := RegistryEntry{Service: "core", Reload: ReloadRestart, ValueType: "duration"}
 	hot := restart
@@ -341,10 +332,10 @@ func TestUpdateRejectsNonEditableAndUnknownKeys(t *testing.T) {
 	ctx := context.Background()
 
 	for _, key := range []string{
-		"HTTP_PORT",           // read-only
-		"TOKEVO_BILLING_MODE", // hidden (financial policy)
-		"JWT_SIGNING_SECRET",  // forbidden
-		"NOT_A_REAL_KEY",      // unknown
+		"HTTP_PORT",
+		"TOKEVO_BILLING_MODE",
+		"JWT_SIGNING_SECRET",
+		"NOT_A_REAL_KEY",
 	} {
 		if _, err := svc.UpdateEntry(ctx, key, "anything", "op@test"); err == nil {
 			t.Errorf("expected refusal for %s", key)
@@ -367,8 +358,6 @@ func TestListMergesEditableAndReadOnlyEntries(t *testing.T) {
 	var editable, readonly, foreign, editablePeer int
 	for _, e := range entries {
 		if e.Service != "core" && e.EnvValue != "" {
-			// Core cannot read another binary's environment, so no peer row —
-			// editable or not — may present an env value as if it had.
 			t.Fatalf("peer-service entry claims an env value: %+v", e)
 		}
 		if e.Editable {

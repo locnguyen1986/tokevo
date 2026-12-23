@@ -16,8 +16,6 @@ import (
 	"tokevo/core/internal/infra/inference"
 )
 
-// captureRepo is the slice of capture.Repository the request path and the
-// writer touch; it records what the writer staged.
 type captureRepo struct {
 	capture.Repository
 	mode capture.Mode
@@ -65,8 +63,6 @@ func captureForward(t *testing.T, featureOn bool, mode capture.Mode, headers map
 	return repo
 }
 
-// A capturing organization's forward keeps a response head, and every forward
-// becomes one staged record with the caller's tags.
 func TestForward_CapturesWhenTheOrganizationRecords(t *testing.T) {
 	fwd := &fakeForwarder{status: http.StatusOK, usage: &inference.PassthroughUsage{Found: true, PromptTokens: 3, CompletionTokens: 4,
 		UpstreamStatus: 200, BodyHead: []byte(`{"type":"message","content":[{"type":"text","text":"hello"}]}`),
@@ -83,7 +79,6 @@ func TestForward_CapturesWhenTheOrganizationRecords(t *testing.T) {
 	require.Equal(t, 3, idx.PromptTokens)
 }
 
-// An organization without the feature costs nothing: no buffer, no record.
 func TestForward_CapturesNothingWhenOff(t *testing.T) {
 	fwd := &fakeForwarder{status: http.StatusOK, usage: &inference.PassthroughUsage{Found: true}}
 	repo := captureForward(t, false, capture.ModeFull, nil, fwd)
@@ -91,7 +86,6 @@ func TestForward_CapturesNothingWhenOff(t *testing.T) {
 	require.Empty(t, repo.got)
 }
 
-// Metadata-only keeps no response bytes, and a member's opt-out is honoured.
 func TestForward_MetadataOnlyAndOptOut(t *testing.T) {
 	fwd := &fakeForwarder{status: http.StatusOK, usage: &inference.PassthroughUsage{Found: true, BodyHead: []byte("secret")}}
 	repo := captureForward(t, true, capture.ModeMetadataOnly, nil, fwd)
@@ -104,7 +98,6 @@ func TestForward_MetadataOnlyAndOptOut(t *testing.T) {
 	require.Empty(t, repo2.got)
 }
 
-// A transport failure is a record too (status 0, transport_error).
 func TestForward_CapturesAFailedForward(t *testing.T) {
 	fwd := &fakeForwarder{returnErr: context.DeadlineExceeded}
 	repo := &captureRepo{mode: capture.ModeFull}

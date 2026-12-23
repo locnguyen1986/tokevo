@@ -11,10 +11,6 @@ import (
 	"tokevo/core/internal/domain/catalog/pricesource"
 )
 
-// TestOfferingsSkipsACachedCandidateTheFreshReadPutsElsewhere: a replica's cached candidate whose
-// offering the same read finds gone, linked to another model, or under
-// another model key is not this key's candidate any more, so its sibling
-// serves; the identity a row is served with is the read's.
 func TestOfferingsSkipsACachedCandidateTheFreshReadPutsElsewhere(t *testing.T) {
 	link := uint(7)
 	cached := func() []*domainmodel.ProviderModel {
@@ -45,7 +41,6 @@ func TestOfferingsSkipsACachedCandidateTheFreshReadPutsElsewhere(t *testing.T) {
 		})
 	}
 
-	// The control: the same identity as cached serves offering 1.
 	one, two := sold(11, price(100, 200), 12, price(50, 60)), sold(21, price(300, 400), 22, price(70, 80))
 	one.Identity, two.Identity = here("x-new", 1), here("x-two", 2)
 	src := pricesource.New(pricesource.Offerings, &fakeResolver{resolved: map[uint]offeringprice.Resolved{1: one, 2: two}})

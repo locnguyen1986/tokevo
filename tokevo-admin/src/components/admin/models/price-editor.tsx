@@ -41,14 +41,10 @@ import {
 } from "./catalog-model";
 import { ReasonInput } from "./reason-dialog";
 
-// The draft rows an editor opened on price starts from.
 function draftRowsFrom(price: CatalogPricing | null): PriceDraftRow[] {
   return price?.lines?.length ? priceDraftFromPricing(price) : emptyPriceDraft();
 }
 
-// Edits a price line by line. Amounts are typed in USD (per 1M for the
-// per-1K units, per occurrence for the flat ones) and converted to micro-USD
-// exactly, never through a float.
 export function PriceEditor({
   rows,
   onChange,
@@ -115,9 +111,6 @@ export function PriceEditor({
   );
 }
 
-// The outcome of a price preview. A preview that re-rated no request says so
-// instead of showing $0 totals, and every request left out of the totals is
-// counted below them.
 export function PreviewResult({ preview }: { preview: CatalogPricePreview }) {
   const rated = previewRatedAny(preview);
   const exclusions = previewExclusionNotes(preview);
@@ -183,22 +176,11 @@ interface SellPriceDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   modelId: number;
-  // Absent: the model default. Present: that offering's override.
   offering?: CatalogOffering;
-  // The price the draft starts from and the id of that open sell version
-  // (0: none open). The dialog keeps the target it was opened with, so a
-  // refresh of the parent's data while it is open moves neither; the save is
-  // conditional on that version: if another administrator has published a
-  // newer one meanwhile, it is refused, not superseded. Only the editor's own
-  // reload replaces it.
   target: SellPriceTarget;
   onSaved: () => Promise<void> | void;
 }
 
-// Sets a model's default sell price or one offering's override. The preview
-// re-rates the affected offerings' last 30 days of usage at the proposed
-// price before anything is written. The write is conditional on the version
-// the editor opened on, or last reloaded.
 export function SellPriceDialog({
   open,
   onOpenChange,
@@ -207,28 +189,19 @@ export function SellPriceDialog({
   target: openedTarget,
   onSaved,
 }: SellPriceDialogProps) {
-  // Pinned on open: the draft and the expected version come from one read.
-  // A stale save's reload replaces both from one read of the editor's own
-  // scope; the page's store never does.
   const [{ current, openVersionId, upstreamModelId }, setTarget] = useState(openedTarget);
   const [offering, setOffering] = useState(openedOffering);
-  // The edited scope no longer exists: only closing is left.
   const [gone, setGone] = useState(false);
   const [rows, setRows] = useState<PriceDraftRow[]>(() => draftRowsFrom(current));
   const [reason, setReason] = useState("");
   const [preview, setPreview] = useState<CatalogPricePreview | null>(null);
   const [busy, setBusy] = useState<"preview" | "save" | "reload" | null>(null);
-  // Set when the save was refused because a newer version was published
-  // after the editor opened: saving again is blocked until it is reloaded.
   const [stale, setStale] = useState<false | "price" | "upstream">(false);
   const [error, setError] = useState<string | null>(null);
 
   const { pricing, errors } = pricingFromDraft(rows);
   const scope = offering ? { offering_id: offering.id } : {};
 
-  // A preview answers for the draft it was asked about. Editing the draft
-  // supersedes a pending one, so its late response is dropped rather than
-  // shown (and saved against) under a different price.
   const previewRequest = useRef(createLatestRequest());
 
   function change(next: PriceDraftRow[]) {
@@ -268,7 +241,6 @@ export function SellPriceDialog({
         await onSaved();
         onOpenChange(false);
       } else if (outcome.kind === "stale") {
-        // The preview was of a change to a tariff that is no longer open.
         previewRequest.current.invalidate();
         setPreview(null);
         setStale(outcome.upstream ? "upstream" : "price");
@@ -282,9 +254,6 @@ export function SellPriceDialog({
     }
   }
 
-  // After a stale save: reads the current version of this editor's own scope
-  // and refills the draft in place, so the operator previews and saves again.
-  // It never closes the editor.
   async function reload() {
     setBusy("reload");
     setError(null);
@@ -356,8 +325,6 @@ export function SellPriceDialog({
           <StaleSellPriceNotice upstream={stale === "upstream"} busy={busy === "reload"} onReload={() => void reload()} />
         )}
         <DialogFooter>
-          {/* A preview while stale would re-rate a change to a tariff that is
-              no longer open. */}
           <Button
             variant="outline"
             onClick={() => void runPreview()}
@@ -379,9 +346,6 @@ export function SellPriceDialog({
   );
 }
 
-// Shown when a sell-price save was refused because another administrator
-// published a newer version after the editor opened: nothing was saved, and
-// the operator reloads and re-previews before saving again.
 export function StaleSellPriceNotice({
   upstream = false,
   busy,
@@ -405,23 +369,14 @@ export function StaleSellPriceNotice({
 interface UnlinkedPriceDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  // The offering's numeric id and its price as the list read it.
   offeringId: number;
   label: string;
   price: CatalogPricing;
-  // The upstream id the offering forwarded to when the list was read.
   upstreamModelId: string;
   onSaved: () => Promise<void> | void;
-  // As SellPriceDialog's: rejects unless this offering's current price was
-  // fetched.
   onReload: () => Promise<void> | void;
 }
 
-// Sets the price of an offering no model is linked to, such as a routing
-// name too long for a model id, which inference still routes and charges.
-// It has no sell versions: the save is conditional on the price the dialog
-// opened on, and refused, not applied, when another administrator changed it
-// meanwhile.
 export function UnlinkedPriceDialog({
   open,
   onOpenChange,
@@ -432,8 +387,6 @@ export function UnlinkedPriceDialog({
   onSaved,
   onReload,
 }: UnlinkedPriceDialogProps) {
-  // Pinned on open, like SellPriceDialog's target: the price and the
-  // upstream id the draft was made for.
   const [opened] = useState<CatalogPricing>(() => ({ lines: price.lines ?? [] }));
   const [openedUpstream] = useState(upstreamModelId);
   const [rows, setRows] = useState<PriceDraftRow[]>(() => draftRowsFrom(opened));

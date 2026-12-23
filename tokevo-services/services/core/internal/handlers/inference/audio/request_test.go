@@ -41,14 +41,11 @@ func form(t *testing.T, fields map[string]string, file []byte) ([]byte, string) 
 }
 
 func TestDurationBound(t *testing.T) {
-	// 2.4 s of 16 kHz mono PCM: upstream bills 3 s, the bound is 4.
 	pcm := append(wavHeader(16000, 1, 16), make([]byte, 2*16000*2400/1000)...)
 	require.EqualValues(t, 4, durationBound(pcm))
-	// A header whose byte rate does not follow from its frame states nothing.
 	bad := append([]byte(nil), pcm...)
 	binary.LittleEndian.PutUint32(bad[28:32], 10_000_000)
 	require.Zero(t, durationBound(bad))
-	// Not audio at all: no bound.
 	require.Zero(t, durationBound([]byte("ID3 not really")))
 }
 
@@ -60,7 +57,7 @@ func TestParseTranscriptionForm(t *testing.T) {
 	require.Equal(t, "gpt-transcribe", req.Model)
 	require.Equal(t, "text", req.ResponseFormat)
 	require.Equal(t, "names", req.Prompt)
-	require.EqualValues(t, 2, durationBound(req.File)) // 1 s of audio, plus one
+	require.EqualValues(t, 2, durationBound(req.File))
 
 	_, err = parseTranscriptionForm([]byte("not a form"), boundary)
 	require.Error(t, err)
@@ -89,8 +86,6 @@ func TestParseTranscriptionForm_RefusesARepeatedStreamField(t *testing.T) {
 	require.ErrorContains(t, err, "more than once")
 }
 
-// Realtime-only transcription models are refused on the file endpoint, where
-// OpenAI answers them 404 "Invalid URL".
 func TestRealtimeOnlyModels(t *testing.T) {
 	for _, m := range []string{"gpt-live-transcribe", "gpt-realtime-whisper", "openai/gpt-realtime-2.1-mini", "GPT-Live-Transcribe"} {
 		require.True(t, realtimeOnly(m), m)

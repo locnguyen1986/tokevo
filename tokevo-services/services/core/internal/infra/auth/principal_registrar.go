@@ -19,12 +19,6 @@ func derefString(s *string) string {
 	return *s
 }
 
-// RegisterPrincipal mints (or resolves) a principal identity in the auth
-// service — the owner of ALL principal ids. Core's synthetic agent users
-// register here before their core profile row is written, so the agent's
-// id is an auth id and credentials minted for it validate against auth.
-//
-// POST {auth}/api/auth/internal/principals/register (service token)
 func (c *RBACAdminClient) RegisterPrincipal(ctx context.Context, identity user.Identity) (uint, error) {
 	if c == nil || c.authServiceURL == "" || c.authServiceToken == "" {
 		return 0, fmt.Errorf("principal registrar not configured (AUTH_SERVICE_URL / AUTH_SERVICE_TOKEN)")
@@ -72,11 +66,6 @@ func (c *RBACAdminClient) RegisterPrincipal(ctx context.Context, identity user.I
 
 var _ user.PrincipalRegistrar = (*RBACAdminClient)(nil)
 
-// ReassignPrincipalGrants moves every live grant from one user principal to
-// another in the auth store — the RBAC half of an admin user merge.
-// Idempotent: a re-run moves zero rows.
-//
-// POST {auth}/api/auth/internal/rbac/reassign-grants (service token)
 func (c *RBACAdminClient) ReassignPrincipalGrants(ctx context.Context, fromUserID, toUserID uint) (int64, error) {
 	if c == nil || c.authServiceURL == "" || c.authServiceToken == "" {
 		return 0, fmt.Errorf("rbac admin client not configured (AUTH_SERVICE_URL / AUTH_SERVICE_TOKEN)")

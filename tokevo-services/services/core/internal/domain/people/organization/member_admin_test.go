@@ -10,8 +10,6 @@ import (
 	"tokevo/contract/utils/platformerrors"
 )
 
-// --- fakeStore / fakeSync additions for the People-settings methods ---
-
 func (f *fakeStore) LockMemberMutation(_ context.Context, orgID, callerID, userID uint) (*MemberMutationRows, error) {
 	f.locks++
 	out := &MemberMutationRows{Caller: f.members[mkey(orgID, callerID)], Target: f.members[mkey(orgID, userID)]}
@@ -64,8 +62,6 @@ func (f *fakeSync) MirrorOrgMemberState(_ context.Context, _, _ uint, disabled b
 	return nil
 }
 
-// Roster used by the matrix: 1 is the owner, 2 and 3 admins, 4 a billing
-// admin, 5 and 6 members.
 const (
 	uOwner        uint = 1
 	uAdmin        uint = 2
@@ -111,7 +107,6 @@ func runAction(ctx context.Context, svc *Service, store *fakeStore, orgID, calle
 		_, err := svc.DisableMemberAs(ctx, orgID, caller, target)
 		return err
 	case actEnable:
-		// Enable acts on a disabled member: put the target in that state.
 		if m := store.members[mkey(orgID, target)]; m != nil {
 			now := time.Now()
 			m.DisabledAt = &now
@@ -125,7 +120,6 @@ func runAction(ctx context.Context, svc *Service, store *fakeStore, orgID, calle
 	return fmt.Errorf("unknown action %s", a)
 }
 
-// outcome is what the rule says: ok, 400 owner row, or a 403 code.
 type outcome string
 
 const (
@@ -147,9 +141,6 @@ func classify(err error) outcome {
 	return outcome("unexpected: " + err.Error())
 }
 
-// TestAuthorizeMemberMutationMatrix walks callers (owner, admin, billing
-// admin, member) × targets (owner, admin, billing admin, member) × every
-// action, against the member-administration decisions matrix.
 func TestAuthorizeMemberMutationMatrix(t *testing.T) {
 	callers := map[string]uint{"owner": uOwner, "admin": uAdmin, "billing_admin": uBillingAdmin, "member": uMember}
 	targets := map[string]uint{"owner": uOwner, "admin": uAdmin2, "billing_admin": uBillingAdmin, "member": uMember2}
@@ -165,7 +156,6 @@ func TestAuthorizeMemberMutationMatrix(t *testing.T) {
 			return MemberMutationAdminRequired
 		case caller == "owner":
 			return okOutcome
-		// caller is an admin from here on
 		case target == "admin" || a == actRoleToAdmin:
 			return MemberMutationOwnerRequired
 		default:
@@ -213,18 +203,14 @@ func TestAdminCannotPromoteToAdmin(t *testing.T) {
 	if len(sync.roles) != 0 {
 		t.Fatalf("refused promotion still mirrored roles %v", sync.roles)
 	}
-	// The owner may.
 	if _, err := svc.ChangeMemberRoleAs(context.Background(), org, uOwner, uMember, RoleAdmin); err != nil {
 		t.Fatalf("owner promotion: %v", err)
 	}
-	// An admin may set member / billing admin.
 	if _, err := svc.ChangeMemberRoleAs(context.Background(), org, uAdmin, uMember2, RoleBillingAdmin); err != nil {
 		t.Fatalf("admin setting billing_admin: %v", err)
 	}
 }
 
-// A platform operator impersonating the owner carries the owner's user id;
-// they act as the owner, so the owner-only branch admits them.
 func TestImpersonatedOwnerMayChangeAnAdmin(t *testing.T) {
 	svc, store, _, org := newPeopleService(t)
 	if _, err := svc.ChangeMemberRoleAs(context.Background(), org, uOwner, uAdmin, RoleMember); err != nil {
@@ -235,7 +221,6 @@ func TestImpersonatedOwnerMayChangeAnAdmin(t *testing.T) {
 	}
 }
 
-// A disabled admin is no admin: their own rows stay, but they cannot act.
 func TestDisabledAdminCannotAct(t *testing.T) {
 	svc, store, _, org := newPeopleService(t)
 	now := time.Now()
@@ -256,14 +241,12 @@ func TestDisableEnableMirrorsTheStateOnce(t *testing.T) {
 	if ch.Member.DisabledBy == nil || *ch.Member.DisabledBy != uOwner {
 		t.Fatalf("disabled_by = %v, want owner", ch.Member.DisabledBy)
 	}
-	// Idempotent: a second disable changes nothing and emits nothing.
 	if _, err := svc.DisableMemberAs(ctx, org, uOwner, uMember); err != nil {
 		t.Fatalf("second disable: %v", err)
 	}
 	if fmt.Sprint(sync.disabled) != "[true]" {
 		t.Fatalf("mirrored states = %v, want exactly [true]", sync.disabled)
 	}
-	// Role and roster row are kept.
 	if got := store.members[mkey(org, uMember)]; got == nil || got.Role != RoleMember {
 		t.Fatalf("disable lost the roster row/role: %+v", got)
 	}
@@ -291,10 +274,6 @@ func TestMemberActionsOnAStrangerAreNotFound(t *testing.T) {
 	}
 }
 
-// --- the membership unit of work ---
-
-// fakeUOW runs fn as one "transaction" over the fake store: on error every
-// roster row is restored, as a database rollback would.
 type fakeUOW struct{ store *fakeStore }
 
 func (u fakeUOW) Within(ctx context.Context, fn func(context.Context) error) error {
@@ -366,8 +345,6 @@ func newUnitPeopleService(t *testing.T) (*Service, *fakeStore, *fakeMemberSync, 
 	return svc, store, ms, org
 }
 
-// Each action records exactly its fact and awaits THAT fact; a refused or
-// idempotent action records and awaits nothing. A state fact carries no role.
 func TestPeopleActionsRecordAndAwaitTheirOwnFact(t *testing.T) {
 	svc, _, ms, org := newUnitPeopleService(t)
 	ctx := context.Background()
@@ -380,7 +357,7 @@ func TestPeopleActionsRecordAndAwaitTheirOwnFact(t *testing.T) {
 	if _, err := svc.DisableMemberAs(ctx, org, uOwner, uMember); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.DisableMemberAs(ctx, org, uOwner, uMember); err != nil { // idempotent
+	if _, err := svc.DisableMemberAs(ctx, org, uOwner, uMember); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.EnableMemberAs(ctx, org, uOwner, uMember); err != nil {
@@ -396,16 +373,11 @@ func TestPeopleActionsRecordAndAwaitTheirOwnFact(t *testing.T) {
 	if fmt.Sprint(ms.facts) != fmt.Sprint(want) {
 		t.Fatalf("facts = %v, want %v", ms.facts, want)
 	}
-	// The idempotent repeat records nothing and awaits the disable's fact (1)
-	// again, so its answer is auth's.
 	if fmt.Sprint(ms.awaited) != "[1 1 2 3 4]" {
 		t.Fatalf("awaited = %v, want each action's own fact, the repeat awaiting the disable's [1 1 2 3 4]", ms.awaited)
 	}
 }
 
-// Item 3: the roster write and its fact are one unit. An outbox insert that
-// fails leaves no roster change, for every action, with no compensation
-// write.
 func TestPeopleActionsLeaveNoRosterChangeWhenTheFactCannotBeRecorded(t *testing.T) {
 	for _, a := range []memberAction{actDisable, actRoleToMember, actRemove} {
 		svc, store, ms, org := newUnitPeopleService(t)
@@ -421,7 +393,6 @@ func TestPeopleActionsLeaveNoRosterChangeWhenTheFactCannotBeRecorded(t *testing.
 	}
 }
 
-// D1: not acknowledged within the bound -> committed, reported pending.
 func TestPeopleActionsReportPendingWhenAuthDoesNotAcknowledge(t *testing.T) {
 	svc, store, ms, org := newUnitPeopleService(t)
 	ms.outcome = FactOutcome{State: FactPending}
@@ -438,8 +409,6 @@ func TestPeopleActionsReportPendingWhenAuthDoesNotAcknowledge(t *testing.T) {
 	}
 }
 
-// Item 4: auth refuses the disable (last_team_owner) -> core undoes its own
-// write and returns the code; nothing else is undone.
 func TestRefusedDisableIsUndoneAndReportsTheCode(t *testing.T) {
 	svc, store, ms, org := newUnitPeopleService(t)
 	ms.outcome = FactOutcome{State: FactRejected, Code: "last_team_owner"}
@@ -456,8 +425,6 @@ func TestRefusedDisableIsUndoneAndReportsTheCode(t *testing.T) {
 	}
 }
 
-// The undo matches its own instant only: a newer disable by someone else is
-// kept.
 func TestUndoMemberDisableMatchesOnlyItsOwnInstant(t *testing.T) {
 	_, store, _, org := newUnitPeopleService(t)
 	newer := time.Now().UTC().Truncate(time.Microsecond)
@@ -468,8 +435,6 @@ func TestUndoMemberDisableMatchesOnlyItsOwnInstant(t *testing.T) {
 	}
 }
 
-// D1: authorization uses the values LockMemberMutation returned, and every
-// action takes that lock.
 func TestPeopleActionsAuthorizeOnTheLockedRows(t *testing.T) {
 	svc, store, _, org := newUnitPeopleService(t)
 	ctx := context.Background()
@@ -481,14 +446,12 @@ func TestPeopleActionsAuthorizeOnTheLockedRows(t *testing.T) {
 		}
 		store.members[mkey(org, uBillingAdmin)] = &Member{OrganizationID: org, UserID: uBillingAdmin, Role: RoleBillingAdmin}
 	}
-	// The locked row says the target is an admin now: an admin caller is refused.
 	store.members[mkey(org, uMember)].Role = RoleAdmin
 	if _, err := svc.DisableMemberAs(ctx, org, uAdmin, uMember); classify(err) != MemberMutationOwnerRequired {
 		t.Fatalf("admin disabling a (locked) admin: %v", err)
 	}
 }
 
-// Every People action needs an existing membership; joining is by invitation.
 func TestPeopleActionsRefuseANonMember(t *testing.T) {
 	for _, a := range []memberAction{actRoleToMember, actRoleToAdmin, actDisable, actEnable, actRemove} {
 		svc, store, _, org := newPeopleService(t)

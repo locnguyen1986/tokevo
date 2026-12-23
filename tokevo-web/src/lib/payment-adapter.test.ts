@@ -23,7 +23,6 @@ function jsonResponse(status: number, body: unknown): Response {
   } as unknown as Response;
 }
 
-/** stubHandle is what the stub's card form hands back once mounted, for one provider. */
 function stubHandle(
   card = { number: "4242 4242 4242 4242", expMonth: "12", expYear: "2030", cvc: "123" },
   provider: "stripe" | "airwallex" = "stripe",
@@ -57,9 +56,6 @@ describe("payment adapter selection", () => {
   });
 
   it("gives every implementation the same shape", () => {
-    // Three implementations written against one interface; this pins that none
-    // grows a method the others lack, which is what would let the billing
-    // screen start depending on one of them.
     const keys = (a: PaymentAdapter) => Object.keys(a).sort();
     const stub = keys(selectPaymentAdapter("stripe", "stub", { stripe: FAKE_STRIPE }));
     expect(keys(selectPaymentAdapter("airwallex", "stub", { airwallex: FAKE_AWX }))).toEqual(stub);
@@ -162,7 +158,6 @@ describe("stub adapter against fakestripe", () => {
     const result = await adapter.confirmSetup(stripeRef("seti_1_secret_x", "seti_1"), stubHandle(), "http://x/return");
     expect(result).toEqual({ payment_method_id: "pm_abc" });
 
-    // Call 1: POST /v1/payment_methods, form-encoded, card[...] fields.
     const [url1, init1] = fetchImpl.mock.calls[0];
     expect(url1).toBe(`${FAKE_STRIPE}/v1/payment_methods`);
     expect(init1?.method).toBe("POST");
@@ -172,7 +167,6 @@ describe("stub adapter against fakestripe", () => {
     expect(form.get("type")).toBe("card");
     expect(form.get("card[number]")).toBe("4242424242424242");
 
-    // Call 2: POST /_control/confirm?intent=<seti>&payment_method=<pm>.
     const [url2, init2] = fetchImpl.mock.calls[1];
     expect(url2).toBe(`${FAKE_STRIPE}/_control/confirm?intent=seti_1&payment_method=pm_abc`);
     expect(init2?.method).toBe("POST");
@@ -278,16 +272,12 @@ describe("stub adapter against fakeairwallex", () => {
   });
 });
 
-// @vitest-environment jsdom is not needed here: the Stripe adapter's hosted
-// launch is a pure validation followed by a navigation, and the navigation is
-// stubbed.
 describe("stripe adapter hosted launch", () => {
   it("navigates only to a validated checkout URL and refuses everything else", async () => {
     const { createStripePaymentAdapter } = await import("./payment-adapter-stripe");
     const adapter = createStripePaymentAdapter();
     const assigned: string[] = [];
     const original = globalThis.window;
-    // A minimal window: location.assign records, nothing else is touched.
     (globalThis as { window: unknown }).window = { location: { assign: (u: string) => assigned.push(u) } };
     try {
       const urls = { successUrl: "http://x/s", cancelUrl: "http://x/c" };

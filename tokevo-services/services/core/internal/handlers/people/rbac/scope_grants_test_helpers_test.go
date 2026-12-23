@@ -8,16 +8,7 @@ import (
 	"tokevo/core/internal/domain/people/rbac"
 )
 
-// captureRBACAdmin scope-grant stubs. Captures state on attach / detach so
-// the REST-layer all-entities coverage test can assert handler → port
-// wiring across platform / org / team. Role existence + scope-match
-// validation now lives auth-side; the stub reproduces those responses
-// (NotFound for unknown roles, Validation for scope mismatch) so the
-// handler-status assertions in all_entities_test.go keep their meaning.
-
 func (s *captureRBACAdmin) ListScopeRoleGrants(_ context.Context, scope rbac.Scope) ([]rbac.ScopeRoleGrant, error) {
-	// Mirror the auth store: filter attachedGrants by scope so the List
-	// test can assert the right rows come back.
 	var out []rbac.ScopeRoleGrant
 	for _, g := range s.attachedGrants {
 		if g.ScopeKind != scope.Kind {
@@ -36,8 +27,6 @@ func (s *captureRBACAdmin) ListScopeRoleGrants(_ context.Context, scope rbac.Sco
 func (s *captureRBACAdmin) AttachScopeRole(ctx context.Context, scope rbac.Scope, roleID uint, grantedByUserID uint, expiresAt *time.Time, reason string) (*rbac.ScopeRoleGrant, error) {
 	roleScope, ok := s.roleScopeKind(roleID)
 	if !ok {
-		// Unknown role → the forwarding client surfaces auth's miss as a
-		// NotFound platformerror (HTTP 404).
 		return nil, platformerrors.NewError(ctx,
 			platformerrors.LayerInfrastructure,
 			platformerrors.ErrorTypeNotFound,
@@ -46,8 +35,6 @@ func (s *captureRBACAdmin) AttachScopeRole(ctx context.Context, scope rbac.Scope
 			"a6b8c0d2-3e5f-7a8b-9c0d-1e2f3a4b5c6d")
 	}
 	if roleScope != scope.Kind {
-		// Scope mismatch → validation error (HTTP 400), matching the
-		// legacy engine check and auth's ErrInvalidScopeKind mapping.
 		return nil, platformerrors.NewError(ctx,
 			platformerrors.LayerInfrastructure,
 			platformerrors.ErrorTypeValidation,
@@ -56,8 +43,6 @@ func (s *captureRBACAdmin) AttachScopeRole(ctx context.Context, scope rbac.Scope
 			"e20c0b24-42a7-4df8-93f3-3481d2e59ef3")
 	}
 	grant := rbac.ScopeRoleGrant{
-		// Deterministic id so DetachScopeRole has something to reference
-		// in the round-trip test. IDs increment per attach.
 		ID:        uint(len(s.attachedGrants)) + 1,
 		ScopeKind: scope.Kind,
 		ScopeID:   scope.ID,

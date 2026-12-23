@@ -12,17 +12,6 @@ import (
 	"time"
 )
 
-// TestAllEventKindsListsEveryDeclaredKind is the first half of the EventKind
-// exhaustiveness guard.
-//
-// It parses this package's own source for every `Kind… EventKind = "…"`
-// constant and asserts AllEventKinds() returns exactly that set. Declaring a
-// new kind and forgetting the list fails here; the sender's route table is
-// then proved total against the list by TestRouteCoversEveryEventKind in
-// infra/auth. Together they make it impossible to add a kind that no
-// translation point handles — which is the failure mode that would silently
-// drop a lifecycle fact (billing subject contract BS-11: a dropped event is
-// indistinguishable from one that never arrived).
 func TestAllEventKindsListsEveryDeclaredKind(t *testing.T) {
 	declared := parseDeclaredEventKinds(t)
 	if len(declared) == 0 {
@@ -56,8 +45,6 @@ func TestAllEventKindsListsEveryDeclaredKind(t *testing.T) {
 	}
 }
 
-// parseDeclaredEventKinds returns constName -> value for every constant in
-// this package's non-test files declared with the explicit type EventKind.
 func parseDeclaredEventKinds(t *testing.T) map[string]EventKind {
 	t.Helper()
 	fset := token.NewFileSet()
@@ -113,17 +100,11 @@ func parseDeclaredEventKinds(t *testing.T) map[string]EventKind {
 	return out
 }
 
-// TestIsOrgLifecycleCoversExactlyTheLifecycleKinds pins which kinds carry the
-// BS-11a subject_version. A membership event must NOT be stamped (it has no
-// subject to version) and a lifecycle event must be.
 func TestIsOrgLifecycleCoversExactlyTheLifecycleKinds(t *testing.T) {
 	want := map[EventKind]bool{
-		KindOrgUpsert:       false,
-		KindOrgMemberUpsert: false,
-		KindOrgMemberRemove: false,
-		// main's team events: memberships within a team, so they have no billing
-		// subject to version. Same answer as the org membership events above, and
-		// for the same reason.
+		KindOrgUpsert:        false,
+		KindOrgMemberUpsert:  false,
+		KindOrgMemberRemove:  false,
 		KindTeamOwnerUpsert:  false,
 		KindTeamMemberUpsert: false,
 		KindTeamMemberRemove: false,
@@ -171,10 +152,6 @@ func TestStampSubjectVersionUsesTheOutboxRowID(t *testing.T) {
 	}
 }
 
-// TestStampSubjectVersionIsStableUnderRedelivery is the property BS-11a's
-// "ignore anything not greater" relies on: the Nth delivery of one outbox row
-// asserts the SAME version, so a redelivery is a no-op rather than a second
-// application.
 func TestStampSubjectVersionIsStableUnderRedelivery(t *testing.T) {
 	event := Event{ID: 5, Kind: KindOrgDeleted, Payload: json.RawMessage(`{"org_id":1,"billing_subject_id":"org_00000000000000ab"}`)}
 	first, err := StampSubjectVersion(event)
@@ -190,10 +167,6 @@ func TestStampSubjectVersionIsStableUnderRedelivery(t *testing.T) {
 	}
 }
 
-// TestStampSubjectVersionOverwritesAStalePayloadValue: nothing writes
-// subject_version at enqueue, but if a future caller (or a hand-edited row)
-// does, the dispatch-time value must win — otherwise the order-carrier could
-// be forged by whatever produced the row.
 func TestStampSubjectVersionOverwritesAStalePayloadValue(t *testing.T) {
 	event := Event{
 		ID:      9,
@@ -230,8 +203,6 @@ func TestStampSubjectVersionRejectsAMalformedPayload(t *testing.T) {
 	}
 }
 
-// TestRecorderEnqueuesEveryLifecycleKind proves the Recorder facade reaches
-// each new kind with its payload intact.
 func TestRecorderEnqueuesEveryLifecycleKind(t *testing.T) {
 	outbox := newFakeOutbox()
 	recorder := NewRecorder(outbox)
@@ -264,9 +235,6 @@ func TestRecorderEnqueuesEveryLifecycleKind(t *testing.T) {
 		}
 	}
 
-	// The merge payload must name both sides — a consumer cannot infer the
-	// direction, and guessing leaves a merged-away org with a spendable
-	// wallet (BS-11b).
 	var merged OrgMergedPayload
 	if err := DecodePayload(outbox.events[3], &merged); err != nil {
 		t.Fatalf("decode merge payload: %v", err)

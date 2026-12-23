@@ -12,11 +12,6 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// discoveringStripe is the harness's Stripe adapter with the listing
-// capability bolted on, so the discovery pass can be driven against real
-// deposits without an Airwallex stand-in. What it lists is whatever the test
-// hands it; the pass must treat that as an untrusted listing and settle every
-// item through the ordinary path.
 type discoveringStripe struct {
 	billing.PaymentProvider
 	mu       sync.Mutex
@@ -50,13 +45,6 @@ func (d *discoveringStripe) set(items []billing.DiscoveredDispute, complete bool
 	d.items, d.complete, d.err = items, complete, err
 }
 
-// TestDisputeDiscoveryPassFollowsTheWindowRule pins the window rule end to end: the
-// first pass only plants the watermark; a complete window settles its items
-// (a dispute we never had a row for is opened through the ordinary settlement)
-// and advances the watermark once; an unattributable item is recorded as a
-// failed, replayable inbox event and does not stop the pass; a pass that could
-// not finish its window advances nothing and halves the window; a settlement
-// error or a listing error leaves the watermark where it was.
 func TestDisputeDiscoveryPassFollowsTheWindowRule(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -82,8 +70,6 @@ func TestDisputeDiscoveryPassFollowsTheWindowRule(t *testing.T) {
 	}
 	disc.set([]billing.DiscoveredDispute{{Facts: facts, UpdatedAt: h.now}}, true, nil)
 
-	// Pass 1: no watermark yet. It is planted at "now" and nothing is listed —
-	// the window [watermark, now] is empty.
 	rep, err := svc.DiscoverDisputes(ctx, 0)
 	if err != nil || rep.Providers != 1 || rep.Settled != 0 || len(disc.windows) != 0 {
 		t.Fatalf("first pass: rep=%+v err=%v windows=%d", rep, err, len(disc.windows))
@@ -94,9 +80,6 @@ func TestDisputeDiscoveryPassFollowsTheWindowRule(t *testing.T) {
 	}
 	planted := wm.UpdatedAt
 
-	// Pass 2, two hours later: the window [planted − 24h, now] lists the dispute
-	// we never had a row for; it is opened through the ordinary settlement and the
-	// watermark advances to the window's end.
 	h.advance(2 * time.Hour)
 	rep, err = svc.DiscoverDisputes(ctx, 0)
 	if err != nil || rep.Settled != 1 || rep.Advanced != 1 || rep.Unattributable != 0 {
@@ -117,8 +100,6 @@ func TestDisputeDiscoveryPassFollowsTheWindowRule(t *testing.T) {
 		t.Fatalf("advanced watermark = %+v", wm)
 	}
 
-	// Pass 3: an item that resolves to no deposit is RECORDED and the pass goes
-	// on to advance; a second listing of the settled dispute is a free no-op.
 	h.stripe.plantForeignDispute("du_foreign", "ch_foreign", 1000, nil)
 	foreign, err := stripe.ReadDispute(ctx, "du_foreign")
 	if err != nil {
@@ -136,8 +117,6 @@ func TestDisputeDiscoveryPassFollowsTheWindowRule(t *testing.T) {
 	if err := h.pool(t).QueryRow(ctx, `SELECT state FROM payment_events WHERE provider_event_id = $1`, eventID).Scan(&state); err != nil {
 		t.Fatalf("the unattributable dispute must be recorded as an inbox event %s: %v", eventID, err)
 	}
-	// The drain processes it like any event: re-read, attribute, FAIL with the
-	// unattributable code — so it sits in the ops stuck list, replayable.
 	h.drain(t)
 	if err := h.pool(t).QueryRow(ctx, `SELECT state FROM payment_events WHERE provider_event_id = $1`, eventID).Scan(&state); err != nil {
 		t.Fatal(err)
@@ -152,7 +131,6 @@ func TestDisputeDiscoveryPassFollowsTheWindowRule(t *testing.T) {
 	if !strings.Contains(lastError, "unattributable") && !strings.Contains(lastError, "matches it") {
 		t.Fatalf("discovery event last_error = %q, want the unattributable refusal", lastError)
 	}
-	// Idempotent re-run: the same item on the next pass inserts no second event.
 	h.advance(time.Hour)
 	if rep, err = svc.DiscoverDisputes(ctx, 0); err != nil || rep.Unattributable != 1 {
 		t.Fatalf("re-run: rep=%+v err=%v", rep, err)
@@ -167,8 +145,6 @@ func TestDisputeDiscoveryPassFollowsTheWindowRule(t *testing.T) {
 	wm, _, _ = h.store.ReadDisputeDiscoveryWatermark(ctx, billing.ProviderStripe)
 	advancedTo := wm.UpdatedAt
 
-	// Pass 4: budget spent before the window ended. Nothing advances; the window
-	// halves; the pass is not an error.
 	disc.set(nil, false, nil)
 	h.advance(time.Hour)
 	rep, err = svc.DiscoverDisputes(ctx, 0)
@@ -180,7 +156,6 @@ func TestDisputeDiscoveryPassFollowsTheWindowRule(t *testing.T) {
 		t.Fatalf("after a truncated pass the watermark must stand and the window halve: %+v", wm)
 	}
 
-	// Pass 5: a complete window grows the window back (doubling, capped).
 	disc.set(nil, true, nil)
 	h.advance(time.Hour)
 	if _, err = svc.DiscoverDisputes(ctx, 0); err != nil {
@@ -192,8 +167,6 @@ func TestDisputeDiscoveryPassFollowsTheWindowRule(t *testing.T) {
 	}
 	advancedTo = wm.UpdatedAt
 
-	// Pass 6: an item from ANOTHER provider in this provider's listing is a
-	// settlement error — the watermark stands.
 	wrong := facts
 	wrong.Provider = billing.ProviderAirwallex
 	disc.set([]billing.DiscoveredDispute{{Facts: wrong, UpdatedAt: h.now}}, true, nil)
@@ -202,7 +175,6 @@ func TestDisputeDiscoveryPassFollowsTheWindowRule(t *testing.T) {
 	if err == nil || rep.ItemFailures != 1 || rep.Truncated != 0 {
 		t.Fatalf("a foreign-provider item must prevent advancement: rep=%+v err=%v", rep, err)
 	}
-	// Pass 7: the listing itself failing is an error and advances nothing.
 	disc.set(nil, true, errors.New("airwallex is down"))
 	rep, err = svc.DiscoverDisputes(ctx, 0)
 	if err == nil || rep.ProviderFailures != 1 || rep.Truncated != 0 {
@@ -214,8 +186,6 @@ func TestDisputeDiscoveryPassFollowsTheWindowRule(t *testing.T) {
 	}
 }
 
-// TestDisputeDiscoveryIsSkippedWithoutTheCapability: the harness's plain Stripe
-// adapter declares no listing, so the pass has no provider to run for.
 func TestDisputeDiscoveryIsSkippedWithoutTheCapability(t *testing.T) {
 	h := newHarness(t)
 	rep, err := h.svc.DiscoverDisputes(context.Background(), 0)
@@ -287,7 +257,6 @@ func TestDisputeDiscoveryContinuesAfterBadItemsWithoutAdvancing(t *testing.T) {
 			if holds := h.freezeHolds(t, subject); len(holds) != 1 {
 				t.Fatalf("replay created duplicate holds: %d", len(holds))
 			}
-			// Item failures and an exhausted listing budget are independent.
 			disc.set([]billing.DiscoveredDispute{{Facts: bad}, {Facts: bad}, {Facts: good}}, false, nil)
 			rep, err := svc.DiscoverDisputes(ctx, 0)
 			if err == nil || rep.ItemFailures != 2 || rep.Truncated != 1 || rep.ProviderFailures != 0 || rep.Settled != 1 {
@@ -301,8 +270,6 @@ func TestDisputeDiscoveryContinuesAfterBadItemsWithoutAdvancing(t *testing.T) {
 	}
 }
 
-// TestReconcileRefusesACandidateOfTheWrongShape: a hosted-session deposit takes
-// no payment intent, and offering both candidates is refused.
 func TestReconcileRefusesACandidateOfTheWrongShape(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()

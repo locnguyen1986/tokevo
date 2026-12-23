@@ -10,9 +10,6 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// "Another request with this key is in progress" is not a refusal: the first
-// request may be about to refund the customer, so the credit reserved for it
-// must not be handed back.
 func TestARefundKeyInUseKeepsTheReservation(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -35,8 +32,6 @@ func TestARefundKeyInUseKeepsTheReservation(t *testing.T) {
 	}
 }
 
-// One unreadable dispute in a window is reported and holds the watermark, while
-// the readable one beside it is settled.
 func TestAnUnreadableDisputeDoesNotHideTheOthers(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -72,12 +67,8 @@ func TestAnUnreadableDisputeDoesNotHideTheOthers(t *testing.T) {
 	}
 }
 
-// TestAProviderDetachPromotesTheNextCard: a card removed at the provider is the
-// default, another card is saved, and auto top-up charges the default. The next
-// card has to take over without anybody loading the card list.
 func TestAProviderDetachPromotesTheNextCard(t *testing.T) {
 	h := newHarness(t)
-	// A production clock carries nanoseconds and timestamptz keeps microseconds.
 	h.now = h.now.Add(123456789 * time.Nanosecond)
 	ctx := context.Background()
 	subject := h.subject(t, 0x9102)

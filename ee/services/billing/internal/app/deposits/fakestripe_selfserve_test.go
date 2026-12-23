@@ -7,22 +7,6 @@ import (
 	"testing"
 )
 
-// The P2 half of the fake: PaymentIntents, SetupIntents and payment methods.
-//
-// Same rules as the checkout half. Every endpoint models EXACTLY the shape this
-// service sends and reads, idempotency keys are honoured (and a reused key with a
-// different body is refused), and every state change a real customer or bank
-// would cause is a test CONTROL rather than something the fake does on its own.
-//
-// What it models that the checkout half does not:
-//
-//   - a CONFIRMED create can be DECLINED: Stripe answers 402 `card_error` with the
-//     intent it created inside the error object. That shape is the whole reason
-//     the bridge treats a decline as a result.
-//   - a saved card can require authentication off-session
-//     (`authentication_required`), which is a decline for a charge with no
-//     customer present.
-
 type fakePaymentIntent struct {
 	ID              string
 	ClientSecret    string
@@ -53,20 +37,16 @@ type fakeSetupIntent struct {
 }
 
 type fakeCard struct {
-	ID         string
-	CustomerID string
-	Brand      string
-	Last4      string
-	ExpMonth   int64
-	ExpYear    int64
-	Created    int64
-	// declineCode makes every confirmed charge against this card fail with the
-	// given code (`card_declined`, `authentication_required`, …).
+	ID          string
+	CustomerID  string
+	Brand       string
+	Last4       string
+	ExpMonth    int64
+	ExpYear     int64
+	Created     int64
 	declineCode string
 }
 
-// selfServeState is embedded in fakeStripe (see fakestripe_test.go) so the
-// checkout half's mutex covers it.
 type selfServeState struct {
 	intentsByKey     map[string]*fakePaymentIntent
 	intentsByID      map[string]*fakePaymentIntent
@@ -79,30 +59,20 @@ type selfServeState struct {
 	intentCreates int
 	intentReads   int
 	intentCancels int
-	// failDetaches makes the next N detach calls answer a 500, the way an
-	// outage would, without touching the card.
-	failDetaches int
-	setupCreates int
-	cardLists    int
-	cardDetaches int
+	failDetaches  int
+	setupCreates  int
+	cardLists     int
+	cardDetaches  int
 
-	// intentHold / detachHold park the NEXT payment-intent create / card detach
-	// at the fake until the test releases it: the deterministic stand-in for a
-	// slow provider round trip. One-shot; armed with [fakeStripe.holdNext].
 	intentHold *fakeHold
 	detachHold *fakeHold
 }
 
-// fakeHold is one parked provider request. `arrived` is closed when the request
-// reaches the fake; the request proceeds once `release` is closed.
 type fakeHold struct {
 	arrived chan struct{}
 	release chan struct{}
 }
 
-// holdNext arms a one-shot hold on the next request of one kind. The hold is
-// taken BEFORE the fake's mutex, so other requests keep being served while this
-// one is parked — a slow provider delays one caller, not the whole provider.
 func (f *fakeStripe) holdNext(slot **fakeHold) *fakeHold {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -111,7 +81,6 @@ func (f *fakeStripe) holdNext(slot **fakeHold) *fakeHold {
 	return h
 }
 
-// park waits on an armed hold, if any. It must be called WITHOUT f.mu held.
 func (f *fakeStripe) park(slot **fakeHold) {
 	f.mu.Lock()
 	h := *slot
@@ -136,8 +105,6 @@ func newSelfServeState() selfServeState {
 	}
 }
 
-// handleSelfServe dispatches the P2 endpoints. Returns false when the path is not
-// one of them.
 func (f *fakeStripe) handleSelfServe(w http.ResponseWriter, r *http.Request, key, body string) bool {
 	p := r.URL.Path
 	switch {
@@ -181,7 +148,6 @@ func (f *fakeStripe) createIntent(w http.ResponseWriter, key, body string) {
 			return
 		}
 		if existing.LastErrorCode != "" && existing.Status == "requires_payment_method" {
-			// Stripe replays the ERROR for a declined confirm under the same key.
 			f.cardError(w, existing)
 			return
 		}
@@ -210,8 +176,6 @@ func (f *fakeStripe) createIntent(w http.ResponseWriter, key, body string) {
 	f.bodyByKey[key] = body
 	f.intentCreates++
 	if f.dropNextIntentResponse {
-		// The intent EXISTS and is keyed; the caller never learns its id — the
-		// Elements twin of dropNextSessionResponse.
 		f.dropNextIntentResponse = false
 		f.stripeError(w, http.StatusInternalServerError, "api_error", "",
 			"the fake created the payment intent and lost the response")
@@ -237,8 +201,6 @@ func (f *fakeStripe) createIntent(w http.ResponseWriter, key, body string) {
 	writeJSON(w, intentJSON(pi, false))
 }
 
-// cardError is Stripe's decline envelope: 402, type card_error, the intent
-// inside. `decline_code` travels beside `code` for a card_declined.
 func (f *fakeStripe) cardError(w http.ResponseWriter, pi *fakePaymentIntent) {
 	code, decline := pi.LastErrorCode, ""
 	if code != "authentication_required" {
@@ -256,7 +218,6 @@ func (f *fakeStripe) cardError(w http.ResponseWriter, pi *fakePaymentIntent) {
 	writeJSON(w, map[string]any{"error": err})
 }
 
-// settleIntent is what the bank does: the charge exists, the receipt exists.
 func (f *fakeStripe) settleIntent(pi *fakePaymentIntent, card *fakeCard) {
 	pi.Status = "succeeded"
 	f.seq++
@@ -461,19 +422,12 @@ func cardJSON(c *fakeCard) map[string]any {
 	return out
 }
 
-// ── test controls ───────────────────────────────────────────────────────────
-
-// payIntent is the browser confirming an in-page purchase with a card the
-// customer typed: the intent settles and a charge appears.
 func (f *fakeStripe) setDropNextIntentResponse() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.dropNextIntentResponse = true
 }
 
-// intentForIdempotencyKey is the intent that exists at the provider under a
-// key, whether or not the caller ever saw the response (what an operator finds
-// in the dashboard by merchant order id).
 func (f *fakeStripe) intentForIdempotencyKey(t *testing.T, key string) string {
 	t.Helper()
 	f.mu.Lock()
@@ -485,9 +439,6 @@ func (f *fakeStripe) intentForIdempotencyKey(t *testing.T, key string) string {
 	return pi.ID
 }
 
-// plantUnpaidIntent is an intent that exists at the provider, unpaid, carrying
-// the metadata and amount given — the object a second recovery attempt might
-// find and offer.
 func (f *fakeStripe) plantUnpaidIntent(metadata map[string]string, amountMinor int64, currency string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -525,8 +476,6 @@ func (f *fakeStripe) intent(intentID string) *fakePaymentIntent {
 	return f.intentsByID[intentID]
 }
 
-// attachCard is the browser confirming a SetupIntent: the card is created and
-// attached to the intent's customer, and the intent succeeds.
 func (f *fakeStripe) attachCard(setupIntentID, brand, last4 string) *fakeCard {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -545,7 +494,6 @@ func (f *fakeStripe) attachCard(setupIntentID, brand, last4 string) *fakeCard {
 	return c
 }
 
-// setDecline makes every confirmed charge against the card fail.
 func (f *fakeStripe) setDecline(cardID, code string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -565,8 +513,6 @@ func (f *fakeStripe) selfServeCounts() (intentCreates, intentReads, intentCancel
 	defer f.mu.Unlock()
 	return f.intentCreates, f.intentReads, f.intentCancels, f.setupCreates, f.cardLists
 }
-
-// ── event payloads ──────────────────────────────────────────────────────────
 
 func intentSucceededEvent(eventID string, pi *fakePaymentIntent) []byte {
 	return eventEnvelope(eventID, "payment_intent.succeeded", false, map[string]any{

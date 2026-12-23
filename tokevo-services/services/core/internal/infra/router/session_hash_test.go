@@ -21,7 +21,6 @@ var keyer = sessionrouting.NewKeyer([]byte("test-secret"))
 
 func sessionKey(i int) sessionrouting.Key { return keyer.Endpoint(9, fmt.Sprintf("session-%d", i)) }
 
-// Every turn of a session reaches the same replica while load is even.
 func TestPickKeepsASessionOnOneReplica(t *testing.T) {
 	r := NewRoundRobinRouter()
 	eps := replicas(4)
@@ -41,7 +40,6 @@ func TestPickKeepsASessionOnOneReplica(t *testing.T) {
 	}
 }
 
-// Two replicas of core rank a session's endpoints identically.
 func TestPlacementAgreesAcrossProcesses(t *testing.T) {
 	a, b := NewRoundRobinRouter(), NewRoundRobinRouter()
 	eps := replicas(5)
@@ -56,7 +54,6 @@ func TestPlacementAgreesAcrossProcesses(t *testing.T) {
 	}
 }
 
-// Sessions spread over the replicas instead of piling onto one.
 func TestPlacementSpreadsSessions(t *testing.T) {
 	r := NewRoundRobinRouter()
 	eps := replicas(4)
@@ -73,7 +70,6 @@ func TestPlacementSpreadsSessions(t *testing.T) {
 	}
 }
 
-// Removing a replica moves only the sessions it owned (rendezvous property).
 func TestRemovingAReplicaMovesOnlyItsSessions(t *testing.T) {
 	r := NewRoundRobinRouter()
 	eps := replicas(4)
@@ -97,13 +93,11 @@ func TestRemovingAReplicaMovesOnlyItsSessions(t *testing.T) {
 	}
 }
 
-// Bounded load: one hot session with many concurrent requests does not pile
-// them all onto its replica; each replica stays within the bound.
 func TestBoundedLoadSpillsAHotSession(t *testing.T) {
 	r := NewRoundRobinRouter()
 	eps := replicas(4)
 	hot := sessionKey(1)
-	preferred, release, err := NewRoundRobinRouter().Pick("prov", eps, hot) // an idle router spills nothing
+	preferred, release, err := NewRoundRobinRouter().Pick("prov", eps, hot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,14 +127,13 @@ func TestBoundedLoadSpillsAHotSession(t *testing.T) {
 	}
 	for _, release := range releases {
 		release()
-		release() // idempotent
+		release()
 	}
 	for _, ep := range eps {
 		if n := r.InFlight("prov", ep.URL); n != 0 {
 			t.Fatalf("%s still counts %d in flight after every release", ep.URL, n)
 		}
 	}
-	// Idle again, the hot session goes back to its preferred replica.
 	u, release, _ := r.Pick("prov", eps, hot)
 	release()
 	if u != preferred {
@@ -148,7 +141,6 @@ func TestBoundedLoadSpillsAHotSession(t *testing.T) {
 	}
 }
 
-// Round-robin forwards count toward the load the bound sees.
 func TestRoundRobinCountsInFlight(t *testing.T) {
 	r := NewRoundRobinRouter()
 	eps := replicas(2)
@@ -192,7 +184,6 @@ func TestPickFallbacksMatchNextEndpoint(t *testing.T) {
 	}
 }
 
-// Placement is per provider: one provider's load does not bound another's.
 func TestLoadIsPerProvider(t *testing.T) {
 	r := NewRoundRobinRouter()
 	eps := replicas(2)

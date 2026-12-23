@@ -42,8 +42,6 @@ func (*detachConsentProvider) Classify(billing.ProviderEvent) (billing.EventClas
 	return billing.EventClassification{Kind: billing.EventKindPaymentMethod, PaymentMethodAction: billing.PaymentMethodDetach, PaymentMethodID: "mtd_target", CustomerID: "cus_detach", Actionable: true}, nil
 }
 
-// Exercise the provider port against the real ledger. Adapter HTTP mapping is
-// independently pinned by TestConsentPresenceIsDistinctFromUsability.
 func TestAirwallexMethodDetachPreservesPresentConsents(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -69,7 +67,6 @@ func TestAirwallexMethodDetachPreservesPresentConsents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The service's direct return must retain both providers, without duplicates.
 	cards, err := svc.ListPaymentMethods(ctx, subject)
 	if err != nil || len(cards) != len(consents)+1 {
 		t.Fatalf("cross-provider listing: %+v, %v", cards, err)
@@ -101,7 +98,6 @@ func TestAirwallexMethodDetachPreservesPresentConsents(t *testing.T) {
 	if n, err := svc.Drain(ctx, deposits.DrainOptions{Owner: "test-detach", Lease: time.Minute, Limit: 10}); err != nil || n != 1 {
 		t.Fatalf("drain: %d, %v", n, err)
 	}
-	// Read the ledger directly before a list reconciliation could hide a bad event.
 	cards, err = h.store.ListPaymentMethods(ctx, subject)
 	if err != nil {
 		t.Fatal(err)
@@ -121,8 +117,6 @@ func TestAirwallexMethodDetachPreservesPresentConsents(t *testing.T) {
 	if !present[stripeCard.ProviderPaymentMethodID] {
 		t.Fatal("detach crossed providers")
 	}
-	// A subsequent provider refresh keeps paused/pending cards present; their
-	// authoritative usability is checked again when a purchase names the card.
 	cards, err = svc.ListPaymentMethods(ctx, subject)
 	if err != nil {
 		t.Fatal(err)

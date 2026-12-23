@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-// Status represents the state of an invite request
 type Status string
 
 const (
@@ -16,7 +15,6 @@ const (
 	StatusRejected Status = "rejected"
 )
 
-// UserRole represents the role assigned based on email or invite
 type UserRole string
 
 const (
@@ -24,16 +22,10 @@ const (
 	RoleInvitedUser UserRole = "invited_users"
 )
 
-// InternalEmailDomains is the built-in list of email domains that grant the
-// internal role. It is empty: deployments opt in through INTERNAL_EMAIL.
 var InternalEmailDomains = []string{}
 
-// DefaultInviteExpiryHours is the fallback expiry applied to approved invites
-// when the admin doesn't specify an ExpiresIn. 14 days is generous enough
-// for normal onboarding while keeping the credential lifetime bounded.
 const DefaultInviteExpiryHours = 14 * 24
 
-// Errors
 var (
 	ErrInviteNotFound      = errors.New("invite not found")
 	ErrInviteAlreadyExists = errors.New("invite request already exists for this email")
@@ -42,7 +34,6 @@ var (
 	ErrInviteAlreadyUsed   = errors.New("invite has already been used")
 )
 
-// InviteRequest represents an invite request entity
 type InviteRequest struct {
 	ID             string
 	OrganizationID *uint
@@ -60,7 +51,6 @@ type InviteRequest struct {
 	UpdatedAt      time.Time
 }
 
-// IsExpired checks if the invite has expired
 func (i *InviteRequest) IsExpired() bool {
 	if i.ExpiresAt == nil {
 		return false
@@ -68,17 +58,14 @@ func (i *InviteRequest) IsExpired() bool {
 	return time.Now().After(*i.ExpiresAt)
 }
 
-// IsUsed checks if the invite has been used
 func (i *InviteRequest) IsUsed() bool {
 	return i.UsedAt != nil
 }
 
-// IsValid checks if the invite is valid for use
 func (i *InviteRequest) IsValid() bool {
 	return i.Status == StatusApproved && !i.IsExpired() && !i.IsUsed()
 }
 
-// InviteResponse represents the API response for an invite
 type InviteResponse struct {
 	ID          string     `json:"id"`
 	Email       string     `json:"email"`
@@ -92,7 +79,6 @@ type InviteResponse struct {
 	Notes       string     `json:"notes,omitempty"`
 }
 
-// ToResponse converts an InviteRequest to API response
 func (i *InviteRequest) ToResponse(baseURL string) InviteResponse {
 	resp := InviteResponse{
 		ID:          i.ID,
@@ -111,23 +97,19 @@ func (i *InviteRequest) ToResponse(baseURL string) InviteResponse {
 	return resp
 }
 
-// CreateInviteRequest represents a request to create an invite
 type CreateInviteRequest struct {
 	Email string `json:"email" binding:"required,email"`
 }
 
-// ApproveInviteRequest represents a request to approve an invite
 type ApproveInviteRequest struct {
 	Notes     string `json:"notes,omitempty"`
-	ExpiresIn int    `json:"expires_in,omitempty"` // Hours until expiration
+	ExpiresIn int    `json:"expires_in,omitempty"`
 }
 
-// RejectInviteRequest represents a request to reject an invite
 type RejectInviteRequest struct {
 	Notes string `json:"notes,omitempty"`
 }
 
-// ListInvitesRequest represents query parameters for listing invites
 type ListInvitesRequest struct {
 	Status *Status `form:"status"`
 	Search string  `form:"search"`
@@ -135,7 +117,6 @@ type ListInvitesRequest struct {
 	Offset int     `form:"offset"`
 }
 
-// ListInvitesResponse represents the response for listing invites
 type ListInvitesResponse struct {
 	Invites []InviteResponse `json:"invites"`
 	Total   int64            `json:"total"`
@@ -144,7 +125,6 @@ type ListInvitesResponse struct {
 	HasMore bool             `json:"has_more"`
 }
 
-// Repository defines the interface for invite data operations
 type Repository interface {
 	Create(ctx context.Context, inv *InviteRequest) error
 	GetByID(ctx context.Context, id string) (*InviteRequest, error)
@@ -156,7 +136,6 @@ type Repository interface {
 	CountPending(ctx context.Context) (int64, error)
 }
 
-// IsInternalEmail checks if the email belongs to an internal domain
 func IsInternalEmail(email string) bool {
 	email = strings.ToLower(email)
 	parts := strings.Split(email, "@")

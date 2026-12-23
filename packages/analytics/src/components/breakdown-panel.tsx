@@ -74,12 +74,10 @@ export interface BreakdownTableProps {
   loading?: boolean;
   error?: Error | null;
   onRetry?: () => void;
-  /** Compact form for the overview cards: fewer columns, no paging. */
   compact?: boolean;
   className?: string;
 }
 
-/** The scope grouped by one dimension, with each row's share of the whole. */
 export function BreakdownTable({
   dimension,
   page,
@@ -154,9 +152,6 @@ export function BreakdownTable({
           {rows.map((row, i) => {
             const rank = (page?.offset ?? 0) + i + 1;
             const name = labelFor(dimension, row.key);
-            // The raw key is worth a second line only when it says something the
-            // name does not: a model's full id, a key's UUID. Member, team and
-            // organization ids are internal numbers.
             const showKey =
               name !== row.key && (dimension === "model" || dimension === "api_key");
             const color = GROUP_COLORS[i % GROUP_COLORS.length];
@@ -256,11 +251,9 @@ export interface BreakdownDonutProps {
   whole?: BreakdownWhole;
   onSliceClick?: (key: string) => void;
   size?: number;
-  /** Slices past this rank fold into "Other"; Donut's own default is 8. */
   top?: number;
 }
 
-/** The same page as a share donut, with the window total in the middle. */
 export function BreakdownDonut({ page, metric, dimension, labelFor, whole, onSliceClick, size = 200, top }: BreakdownDonutProps) {
   const slices = useMemo(
     () =>

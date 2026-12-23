@@ -1,19 +1,3 @@
-// Package delegation is the gateway-private side of the
-// X-Tokevo-Authz-Delegated-Token machinery defined in
-// contract/authz/delegation/.
-//
-// What lives here:
-//   - Minter (issues compact JWS, alg EdDSA)
-//   - JWKS publisher (serves the public key set the verifier consumes)
-//   - Key loading and rotation from the environment
-//
-// What does NOT live here:
-//   - Verification — that lives in contract/authz/delegation/ so external
-//     consumers (today core, connector MCPs, tomorrow other binaries)
-//     can import without crossing internal/.
-//   - Revocation. Core does not check it, and billing reads its own table.
-//
-// A token lives 60 seconds by default and never longer than 300.
 package delegation
 
 import (
@@ -34,109 +18,52 @@ import (
 	"tokevo/contract/serviceaccount"
 )
 
-// MintRequest is the input to Minter.Mint. Every field is required
-// EXCEPT Email (only meaningful for user principals) and TTL (defaults
-// to 60 seconds when zero).
 type MintRequest struct {
 	MCPGrant           *insightsaccess.Grant
 	EmailVerified      bool
 	OnboardingEligible bool
-	Subject            string                      // numeric principal ID as string
-	Type               pkgdelegation.PrincipalType // user | api_key | service
-	Email              string                      // empty for non-user
-	OrganizationID     int64                       // the principal's verified organization; 0 for none, never defaulted from the scope
-	Audience           string                      // tokevo-mcp, tokevo-llm-api, ...
-	Purpose            string                      // mcp.connector.outbound, responses.tool-call, ...
-	Permissions        []string                    // permissions the gateway already verified
-	Snapshot           int64                       // rbac_meta.schema_version at issuance
-	RequestID          string                      // mirrors X-Request-ID
+	Subject            string
+	Type               pkgdelegation.PrincipalType
+	Email              string
+	OrganizationID     int64
+	Audience           string
+	Purpose            string
+	Permissions        []string
+	Snapshot           int64
+	RequestID          string
 
-	// APIKeyID is the canonical tokevo_auth.api_keys id (UUID) the caller
-	// authenticated with. Set it ONLY for Type == PrincipalAPIKey; Mint
-	// refuses the combination of a non-api_key principal carrying a key id
-	// so the claim can never mislabel a session request as key-authenticated.
 	APIKeyID string
 
-	// CredentialClass is the API key's class ("inference" | "management",
-	// api_keys.kind). Like APIKeyID it is valid ONLY for api_key
-	// principals, and Mint refuses the other combination for the same reason:
-	// a class on a session principal would let a downstream consumer believe
-	// it had verified something about a credential that has no class.
 	CredentialClass string
 
-	// AgentType / AgentID / AgentRevision are the API key's manual agent
-	// classification (contract/agentattr) as auth reported it for this
-	// request. Valid ONLY for api_key principals, like APIKeyID, and for the
-	// same reason: an agent on a session principal would attribute traffic
-	// to a credential the caller never presented. Empty means unassigned and
-	// the claims are omitted.
 	AgentType     string
 	AgentID       string
 	AgentRevision int64
 
-	// ServiceAccountID is the owning agent (sa_…) of an agent key.
-	// Valid ONLY for api_key principals, like APIKeyID.
 	ServiceAccountID string
 
-	// CaptureCap is that agent's data-capture ceiling (contract/capturecap:
-	// "metadata_only" or "off"; empty = inherit). Valid ONLY with
-	// ServiceAccountID: the ceiling belongs to an agent, never to a person.
 	CaptureCap string
 
-	// ServiceAccountName is that agent's display name, minted so core can
-	// label the agent's usage. Only with ServiceAccountID; never an
-	// authorization input.
 	ServiceAccountName string
 
-	// BillingSubjectID is the canonical billing subject (core
-	// organizations.public_id, `org_…`) that pays for this request — contract
-	// BS-1/PB-7.
-	//
-	// Unlike APIKeyID this is valid for EVERY principal type, because a
-	// session bearer has a payer too (their active org). Empty means the
-	// principal is unbound ⇒ free-models-only (PB-3), and Mint leaves the
-	// claim out entirely rather than emitting an empty string.
-	//
-	// Mint does NOT fall back to OrganizationID when this is empty. That
-	// substitution is the whole hazard BS-3 exists to prevent: the numeric org
-	// id is ambiguous between core's and auth's independently-sequenced tables,
-	// and for an API key it can resolve to an org the key does not bill.
 	BillingSubjectID string
 
-	ScopeKind           string // org | team | project | ...
+	ScopeKind           string
 	ScopeID             int64
 	ScopeOrganizationID int64
 	ScopeParentTeamID   int64
 
-	// PrincipalTeamID is the CREDENTIAL's container — the team a
-	// service-account key belongs to, or a personal key's validated default
-	// team — as opposed to ScopeParentTeamID, which is request-derived.
-	// Only this one may be trusted for attribution and budget.
-	//
-	// Present on BOTH minters deliberately. The standalone gateway binary has
-	// its own copy of this type, and wiring population into only the
-	// core-internal minter would make tokens from this deployment path carry
-	// no team at all: Principal.TeamID would read 0 and usage attribution would
-	// silently degrade to NULL there, on one path and not the other.
 	PrincipalTeamID int64
 
-	// TTL is the desired token lifetime. Capped at MaxTTLSeconds.
-	// Zero means default (60 seconds).
 	TTL time.Duration
 }
 
-// Minter signs delegated tokens with an Ed25519 private key. Construct
-// once at startup and reuse. Never share the private key with anything
-// outside the gateway binary.
 type Minter struct {
 	kid        string
 	privateKey ed25519.PrivateKey
 	now        func() time.Time
 }
 
-// NewMinter builds a Minter with the given key id and Ed25519 private
-// key. kid must match the public key the gateway publishes via JWKS so
-// verifiers can resolve it.
 func NewMinter(kid string, privateKey ed25519.PrivateKey) (*Minter, error) {
 	if kid == "" {
 		return nil, errors.New("delegation.NewMinter: kid is required")
@@ -156,9 +83,6 @@ const (
 	maxTTL     = pkgdelegation.MaxTTLSeconds * time.Second
 )
 
-// Mint signs a token for the given request and returns the compact JWS.
-// Every required claim is populated; the verifier in pkg/authz/delegation
-// rejects anything missing.
 func (m *Minter) Mint(req MintRequest) (string, error) {
 	if err := validateMintRequest(req); err != nil {
 		return "", err
@@ -187,23 +111,18 @@ func (m *Minter) Mint(req MintRequest) (string, error) {
 			NotBefore: jwt.NewNumericDate(now),
 			ID:        uuid.NewString(),
 		},
-		TokevoPrincipalType:           req.Type,
-		TokevoMCPGrant:                req.MCPGrant,
-		TokevoPrincipalEmail:          req.Email,
-		TokevoEmailVerified:           emailVerified(req),
-		TokevoOnboardingEligible:      req.Type == pkgdelegation.PrincipalUser && req.EmailVerified && req.OnboardingEligible,
-		TokevoPrincipalOrganizationID: req.OrganizationID,
-		TokevoPrincipalAPIKeyID:       strings.TrimSpace(req.APIKeyID),
-		// The class gate's input, and the subject the key is bound to.
-		TokevoPrincipalCredentialClass: strings.TrimSpace(req.CredentialClass),
-		TokevoBillingSubjectID:         strings.TrimSpace(req.BillingSubjectID),
-		// Manual agent classification, attribution only (contract/agentattr).
-		TokevoPrincipalAgentType:     strings.TrimSpace(req.AgentType),
-		TokevoPrincipalAgentID:       strings.TrimSpace(req.AgentID),
-		TokevoPrincipalAgentRevision: req.AgentRevision,
-		// The agent behind an agent key: lets core admit its
-		// emailless backing principal, and that agent's capture ceiling
-		// (core can only lower capture with it).
+		TokevoPrincipalType:               req.Type,
+		TokevoMCPGrant:                    req.MCPGrant,
+		TokevoPrincipalEmail:              req.Email,
+		TokevoEmailVerified:               emailVerified(req),
+		TokevoOnboardingEligible:          req.Type == pkgdelegation.PrincipalUser && req.EmailVerified && req.OnboardingEligible,
+		TokevoPrincipalOrganizationID:     req.OrganizationID,
+		TokevoPrincipalAPIKeyID:           strings.TrimSpace(req.APIKeyID),
+		TokevoPrincipalCredentialClass:    strings.TrimSpace(req.CredentialClass),
+		TokevoBillingSubjectID:            strings.TrimSpace(req.BillingSubjectID),
+		TokevoPrincipalAgentType:          strings.TrimSpace(req.AgentType),
+		TokevoPrincipalAgentID:            strings.TrimSpace(req.AgentID),
+		TokevoPrincipalAgentRevision:      req.AgentRevision,
 		TokevoPrincipalServiceAccountID:   strings.TrimSpace(req.ServiceAccountID),
 		TokevoPrincipalCaptureCap:         strings.TrimSpace(req.CaptureCap),
 		TokevoPrincipalServiceAccountName: strings.TrimSpace(req.ServiceAccountName),
@@ -238,10 +157,6 @@ func validateMintRequest(req MintRequest) error {
 				return errors.New("delegation.Minter.Mint: invalid MCP grant permission")
 			}
 		}
-		// A service grant names its owner — its organization, or (for a token
-		// issued to an agent earlier) an agent — and carries no email unless it acts for a
-		// member, whose email it then carries; a person's grant names no
-		// owner.
 		agent := grant.ServiceAccountID != ""
 		organization := grant.OrganizationOwned()
 		switch {
@@ -275,41 +190,24 @@ func validateMintRequest(req MintRequest) error {
 	case req.RequestID == "":
 		return errors.New("delegation.Minter.Mint: request id is required")
 	case strings.TrimSpace(req.APIKeyID) != "" && req.Type != pkgdelegation.PrincipalAPIKey:
-		// A key id on a non-api_key principal would let a downstream service
-		// bill a session request against somebody's key. Refuse to sign it.
 		return errors.New("delegation.Minter.Mint: api key id is only valid for api_key principals")
 	case strings.TrimSpace(req.CredentialClass) != "" && req.Type != pkgdelegation.PrincipalAPIKey:
-		// Same argument as the key id: only API keys have a class, so a class
-		// on any other principal is a claim that asserts something the
-		// gateway never verified.
 		return errors.New("delegation.Minter.Mint: credential class is only valid for api_key principals")
 	case strings.TrimSpace(req.ServiceAccountID) != "" && req.Type != pkgdelegation.PrincipalAPIKey:
-		// An agent is reached only through its key. A session or service
-		// principal naming one would be admitted as somebody else's machine.
 		return errors.New("delegation.Minter.Mint: service account id is only valid for api_key principals")
 	case strings.TrimSpace(req.ServiceAccountID) != "" && !validServiceAccountID(strings.TrimSpace(req.ServiceAccountID)):
 		return fmt.Errorf("delegation.Minter.Mint: malformed service account id %q", req.ServiceAccountID)
 	case strings.TrimSpace(req.CaptureCap) != "" && strings.TrimSpace(req.ServiceAccountID) == "":
-		// A capture ceiling describes an agent. On any other principal it
-		// would let a person's credential claim an exemption nobody granted.
 		return errors.New("delegation.Minter.Mint: capture cap is only valid for agent keys")
 	case strings.TrimSpace(req.CaptureCap) != "" && !validCaptureCapClaim(strings.TrimSpace(req.CaptureCap)):
 		return fmt.Errorf("delegation.Minter.Mint: unknown capture cap %q", req.CaptureCap)
 	case strings.TrimSpace(req.ServiceAccountName) != "" && strings.TrimSpace(req.ServiceAccountID) == "":
-		// A name labels an agent; on any other principal it would let a
-		// person's usage be shown under a name nobody verified.
 		return errors.New("delegation.Minter.Mint: service account name is only valid for agent keys")
 	case strings.TrimSpace(req.ServiceAccountName) != "" && !ValidServiceAccountName(strings.TrimSpace(req.ServiceAccountName)):
 		return fmt.Errorf("delegation.Minter.Mint: malformed service account name %q", req.ServiceAccountName)
 	case (strings.TrimSpace(req.AgentID) != "" || strings.TrimSpace(req.AgentType) != "" || req.AgentRevision != 0) && req.Type != pkgdelegation.PrincipalAPIKey:
-		// Agent classification describes a KEY. A session or service principal
-		// carrying one would attribute traffic to a tool the caller never
-		// authenticated as.
 		return errors.New("delegation.Minter.Mint: agent attribution is only valid for api_key principals")
 	case strings.TrimSpace(req.AgentID) != "" || strings.TrimSpace(req.AgentType) != "" || req.AgentRevision != 0:
-		// The signing boundary enforces the claim's shape itself instead of
-		// trusting every caller to have pre-validated it (server.go does, but a
-		// second caller might not).
 		if err := validateAgentAttribution(strings.TrimSpace(req.AgentType), strings.TrimSpace(req.AgentID), req.AgentRevision); err != nil {
 			return err
 		}
@@ -317,11 +215,6 @@ func validateMintRequest(req MintRequest) error {
 	return nil
 }
 
-// validateAgentAttribution is the minter's own check on the agent claims: a
-// well-formed identity (contract/agentattr), a type that is the identity's
-// own, a positive revision, and all three present together. Anything else is
-// refused rather than signed, so a downstream service never binds usage to a
-// value the gateway did not verify.
 func validateAgentAttribution(agentType, agentID string, revision int64) error {
 	switch {
 	case agentID == "":
@@ -336,21 +229,14 @@ func validateAgentAttribution(agentType, agentID string, revision int64) error {
 	return nil
 }
 
-// validCaptureCapClaim accepts exactly the values capturecap mints: inherit
-// is never a claim, it is the claim's absence.
 func validCaptureCapClaim(v string) bool {
 	return v == string(capturecap.MetadataOnly) || v == string(capturecap.Off)
 }
 
-// ValidServiceAccountName is contract/serviceaccount's agent-name rule, the
-// shape auth enforces on service_accounts.name.
 func ValidServiceAccountName(name string) bool {
 	return serviceaccount.ValidName(name)
 }
 
-// validServiceAccountID mirrors auth's serviceaccount.ValidPublicID: sa_
-// followed by lowercase hex.
-// ValidServiceAccountID reports whether id has the agent's sa_… shape.
 func ValidServiceAccountID(id string) bool { return validServiceAccountID(id) }
 
 func validServiceAccountID(id string) bool {
@@ -366,9 +252,6 @@ func validServiceAccountID(id string) bool {
 	return true
 }
 
-// emailVerified reports whether the token may say that the address is the
-// caller's: a person's session, or a key that belongs to a person. An agent's
-// key and a service carry no person's address.
 func emailVerified(req MintRequest) bool {
 	switch req.Type {
 	case pkgdelegation.PrincipalUser:

@@ -11,10 +11,6 @@ import (
 	"tokevo/core/internal/domain/platform/query"
 )
 
-// modelsByKey is a ProviderModelRepository that only answers FindByFilter on
-// ModelPublicID or ModelPublicIDs (+Active) and ListActiveModelPublicIDs; every
-// other method is the embedded nil interface and would panic, which is the
-// point — resolution must not need them.
 type modelsByKey struct {
 	domainmodel.ProviderModelRepository
 	rows []*domainmodel.ProviderModel
@@ -70,7 +66,7 @@ func (p *providersByID) FindByIDs(_ context.Context, ids []uint) ([]*domainmodel
 type aliasRepo struct {
 	domainmodel.ModelAliasRepository
 	byAlias map[string]string
-	err     error // a failing alias table
+	err     error
 }
 
 func (a *aliasRepo) FindByAlias(ctx context.Context, alias string) (*domainmodel.ModelAlias, error) {
@@ -117,8 +113,6 @@ func TestSelectProviderModel_AliasResolvesToTheTargetRows(t *testing.T) {
 	}
 }
 
-// A real id always beats an alias of the same spelling: the alias table is
-// consulted only after the exact lookup returns nothing.
 func TestSelectProviderModel_ExactIDBeatsAlias(t *testing.T) {
 	real := &domainmodel.ProviderModel{ID: 1, ProviderID: 1, ModelPublicID: "acme/shadow", ProviderOriginalModelID: "shadow-real", Active: true}
 	other := &domainmodel.ProviderModel{ID: 2, ProviderID: 1, ModelPublicID: "acme/other", ProviderOriginalModelID: "other", Active: true}
@@ -147,10 +141,6 @@ func TestSelectProviderModel_UnknownAliasAndNoAliasServiceStayNotFound(t *testin
 	}
 }
 
-// An alias whose target has only inactive rows resolves through
-// IncludingInactive (the router's policy catalog check) and not through the
-// active-only path every inference route uses — the same rule the target id
-// itself follows.
 func TestSelectProviderModel_AliasFollowsTheTargetsActiveState(t *testing.T) {
 	inactive := &domainmodel.ProviderModel{ID: 10, ProviderID: 1, ModelPublicID: "anthropic/claude-opus-5-5", ProviderOriginalModelID: "claude-opus-5-5", Active: false}
 	h := newAliasAwareHandler(map[string]string{"anthropic/claude-opus-5-5[1m]": "anthropic/claude-opus-5-5"}, inactive)
@@ -164,9 +154,6 @@ func TestSelectProviderModel_AliasFollowsTheTargetsActiveState(t *testing.T) {
 	}
 }
 
-// An unreachable alias table is an internal failure, not an unknown model: a
-// 404 "model not found" for every aliased request would hide the outage. The
-// exact id still resolves, because the alias table is consulted only on a miss.
 func TestSelectProviderModel_AliasLookupFailureIsAnErrorNotANotFound(t *testing.T) {
 	opus := &domainmodel.ProviderModel{ID: 10, ProviderID: 1, ModelPublicID: "anthropic/claude-opus-5-5", Active: true}
 	h := newAliasAwareHandler(map[string]string{}, opus)

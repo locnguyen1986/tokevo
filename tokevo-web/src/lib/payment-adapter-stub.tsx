@@ -12,26 +12,6 @@ import type {
 } from "./payment-adapter";
 import { intentIdFromClientSecret } from "./payment-adapter-stripe";
 
-// The DEV/CI adapter. It is compiled in only when `TOKEVO_STRIPE_ADAPTER=stub`
-// (see getPaymentAdapter) and talks to the fake provider the local stack runs
-// for its provider:
-//
-//   stripe    (ee/devtools/fakestripe)
-//     POST <fake>/v1/payment_methods          form-encoded, `type=card&card[number]=…`
-//                                             → {"id": "pm_…"}
-//     POST <fake>/_control/confirm?intent=<pi_|seti_>&payment_method=<pm_>
-//                                             → succeeds the intent, emits the webhook
-//   airwallex (ee/devtools/fakeairwallex)
-//     POST <fake>/_control/pay?intent=<int_>&card=<number>
-//                                             → settles the intent, emits the webhook
-//     POST <fake>/_control/verify?consent=<cst_>&card=<number>
-//                                             → verifies the consent; the consent id
-//                                               IS the saved card's provider id
-//
-// Everything a real card would do in a 3DS modal, the fake does on that call.
-// What it produces is the SAME result shapes as the real adapters, so the
-// billing screen cannot tell them apart — which is the point.
-
 interface StubCard {
   number: string;
   expMonth: string;
@@ -45,7 +25,6 @@ interface StubHandle extends CardFormHandle {
   readonly card: () => StubCard;
 }
 
-/** isStubHandle: minted by THIS provider's stub — a stale form from the other fake is refused. */
 function isStubHandle(handle: CardFormHandle, provider: PaymentProvider): handle is StubHandle {
   return handle.adapter === "stub" && (handle as StubHandle).provider === provider;
 }
@@ -53,10 +32,6 @@ function isStubHandle(handle: CardFormHandle, provider: PaymentProvider): handle
 const WRONG_ADAPTER =
   "This card form was not mounted by the stub adapter, so it cannot be confirmed.";
 
-/**
- * StubCardForm is a plain card form. No iframe, no SDK — three inputs with
- * stable test ids so the browser e2e can type into them.
- */
 function StubCardForm({ mode, provider, onReady }: CardFormProps) {
   const [card, setCard] = useState<StubCard>({
     number: "",
@@ -64,9 +39,6 @@ function StubCardForm({ mode, provider, onReady }: CardFormProps) {
     expYear: "",
     cvc: "",
   });
-  // The handle reads the LATEST values through a ref, so the caller can keep
-  // one handle for the life of the form instead of being handed a new one on
-  // every keystroke.
   const latest = useRef(card);
   useEffect(() => {
     latest.current = card;
@@ -130,14 +102,6 @@ function StubCardForm({ mode, provider, onReady }: CardFormProps) {
   );
 }
 
-/**
- * createStubPaymentAdapter builds the stub for ONE provider against its fake's
- * base URL.
- *
- * `fetchImpl` is injectable so the contract — which URLs, which encoding, which
- * result shapes — is unit-testable without a server. The default is the
- * browser's fetch.
- */
 export function createStubPaymentAdapter(
   provider: PaymentProvider,
   fakeUrl: string,
@@ -177,9 +141,6 @@ export function createStubPaymentAdapter(
     return { ok: true };
   }
 
-  // ── Stripe half ────────────────────────────────────────────────────────
-
-  /** createPaymentMethod mints a `pm_…` from the card, Stripe-shaped. */
   async function createPaymentMethod(card: StubCard): Promise<{ id: string } | { error: string }> {
     if (!base) return { error: `${urlVar} is not set, so the stub cannot mint a card.` };
     const form = new URLSearchParams();
@@ -203,7 +164,6 @@ export function createStubPaymentAdapter(
     return { id };
   }
 
-  /** stripeConfirm succeeds an intent, optionally naming the card that paid it. */
   async function stripeConfirm(
     clientSecret: string,
     intentId: string,
@@ -215,8 +175,6 @@ export function createStubPaymentAdapter(
     if (paymentMethodId) query.set("payment_method", paymentMethodId);
     return control(`/_control/confirm?${query.toString()}`, `The fake provider could not confirm ${intent}`);
   }
-
-  // ── Airwallex half ─────────────────────────────────────────────────────
 
   function cardNumber(card: StubCard): string {
     return card.number.replace(/\s+/g, "") || "4242424242424242";
@@ -235,7 +193,6 @@ export function createStubPaymentAdapter(
         const query = new URLSearchParams({ consent: ref.intentId, card: cardNumber(form.card()) });
         const done = await control(`/_control/verify?${query.toString()}`, `The fake provider could not verify ${ref.intentId}`);
         if ("error" in done) return done;
-        // The consent id IS the saved card's provider id.
         return { payment_method_id: ref.intentId };
       },
 
@@ -256,9 +213,6 @@ export function createStubPaymentAdapter(
       },
 
       async launchHosted(launch): Promise<LaunchResult> {
-        // The fake's /pay/<intent> page stands in for Airwallex's hosted page.
-        // It is a loopback http origin, so it must be allow-listed verbatim in
-        // TOKEVO_CHECKOUT_ORIGINS exactly as fakestripe's is.
         if (!launch.intent_id) return { error: "The billing service returned no intent to launch the hosted page from." };
         if (!base) return { error: `${urlVar} is not set, so the stub cannot open the fake hosted page.` };
         const target = checkoutRedirectTarget(`${base}/pay/${encodeURIComponent(launch.intent_id)}`, undefined, "airwallex");

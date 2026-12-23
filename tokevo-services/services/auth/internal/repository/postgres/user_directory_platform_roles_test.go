@@ -9,9 +9,6 @@ import (
 	"tokevo/auth/internal/domain/identity"
 )
 
-// The People list's Platform role filter and column read DIRECT,
-// UNEXPIRED platform-scope assignments. An expired grant must not count, or
-// the "Platform staff" filter would list someone whose standing has lapsed.
 func TestPlatformRoleHoldersAndSummaries(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -27,7 +24,6 @@ func TestPlatformRoleHoldersAndSummaries(t *testing.T) {
 		}
 		return u.ID
 	}
-	// UpsertUser grants the platform/member baseline to each new user.
 	alice := mk("alice-pr")
 	bob := mk("bob-pr")
 	carol := mk("carol-pr")
@@ -46,7 +42,7 @@ VALUES ($1, 'user', $2, $3, 'platform', `+expiry+`)`,
 		}
 	}
 	grant(alice, "admin", "NULL")
-	grant(bob, "owner", "now() - interval '1 hour'") // lapsed
+	grant(bob, "owner", "now() - interval '1 hour'")
 	if _, err := store.db.ExecContext(ctx,
 		`DELETE FROM rbac_assignments WHERE principal_kind = 'user' AND principal_id = $1 AND scope_kind = 'platform'`,
 		strconv.FormatInt(carol, 10)); err != nil {
@@ -105,10 +101,6 @@ VALUES ($1, 'user', $2, $3, 'platform', `+expiry+`)`,
 	}
 }
 
-// A service principal's id is TEXT and non-numeric. Holding a platform role
-// must not break the holders read (the join must compare
-// u.id::text = a.principal_id, never cast principal_id to bigint), and the
-// principal is not a user, so it is never reported.
 func TestPlatformRoleHoldersWithANonNumericServicePrincipal(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()

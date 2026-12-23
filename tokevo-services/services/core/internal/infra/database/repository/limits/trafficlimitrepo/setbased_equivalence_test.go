@@ -15,14 +15,6 @@ import (
 	"tokevo/core/internal/domain/limits/trafficlimit"
 )
 
-// The set-based Acquire against the statement-per-bucket
-// one it replaced. Both run the same randomized sequence of admissions,
-// releases, cooldowns and lease expiries, each on its own schema, and every
-// step must give the same answer (admitted, or the same refusal code) and
-// leave the same leases and windows behind.
-
-// legacyAcquire is the pre-B13 Acquire, verbatim but for its name: six
-// statements per bucket under the sorted advisory locks.
 func legacyAcquire(r *Repository, ctx context.Context, id string, buckets []trafficlimit.Bucket, tokens int64, ttl time.Duration) error {
 	buckets = append([]trafficlimit.Bucket(nil), buckets...)
 	sort.Slice(buckets, func(i, j int) bool { return buckets[i].Key < buckets[j].Key })
@@ -48,10 +40,6 @@ func legacyAcquire(r *Repository, ctx context.Context, id string, buckets []traf
     COALESCE((SELECT CEIL(EXTRACT(EPOCH FROM (cooldown_until-clock_timestamp()))) FROM inference_capacity_cooldowns WHERE scope_key=?),0) AS cooldown`, b.Key, b.Key, b.Key, b.Key).Scan(&state).Error; err != nil {
 				return err
 			}
-			// The three switches suppress the REFUSAL only. Every counter above
-			// was still read and every write below still happens, so a scope
-			// admitted while a switch is off is fully accounted for and turning
-			// the switch back on takes effect against real current state.
 			if !b.Enforcement.DisableCooldown && state.Cooldown > 0 {
 				return &trafficlimit.Refusal{Code: "upstream_cooldown", RetryAfter: int(state.Cooldown)}
 			}
@@ -71,7 +59,6 @@ func legacyAcquire(r *Repository, ctx context.Context, id string, buckets []traf
 			}
 		}
 		for _, b := range buckets {
-			// Prune only the scopes we hold, avoiding a global cleanup lock on every call.
 			if err := tx.Exec(`DELETE FROM inference_capacity_leases WHERE scope_key=? AND expires_at<=clock_timestamp()`, b.Key).Error; err != nil {
 				return err
 			}
@@ -125,13 +112,6 @@ func snapshot(t *testing.T, db *gorm.DB) []scopeState {
 	return out
 }
 
-// awayFromMinuteBoundary waits out the end of the database's current minute
-// when less than a second of it is left. RPM and TPM windows are keyed on
-// date_trunc('minute', now()), and each step runs the legacy acquire and then
-// the set-based one: a minute ending between the two puts them in different
-// windows, so one refuses what the other admits with no bug in either. Both
-// schemas share one server clock, so starting the pair clear of the boundary
-// keeps them in the same window.
 func awayFromMinuteBoundary(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	var left float64
@@ -143,9 +123,6 @@ func awayFromMinuteBoundary(t *testing.T, db *gorm.DB) {
 	}
 }
 
-// awayFromCooldownEnd waits out cooldowns about to end. The two schemas get
-// theirs a moment apart and are asked a moment apart, so one that ends between
-// the two acquires refuses in one and admits in the other with no bug in either.
 func awayFromCooldownEnd(t *testing.T, dbs ...*gorm.DB) {
 	t.Helper()
 	for {
@@ -174,7 +151,7 @@ func TestSetBasedAcquireMatchesTheStatementPerBucketOne(t *testing.T) {
 	seen := map[string]int{}
 	for step := 0; step < 800; step++ {
 		switch op := rng.Intn(10); {
-		case op < 6: // acquire
+		case op < 6:
 			n := 1 + rng.Intn(4)
 			perm := rng.Perm(len(keys))[:n]
 			buckets := make([]trafficlimit.Bucket, 0, n)
@@ -212,7 +189,7 @@ func TestSetBasedAcquireMatchesTheStatementPerBucketOne(t *testing.T) {
 			if a.code == "" {
 				held = append(held, id)
 			}
-		case op < 8: // release one
+		case op < 8:
 			if len(held) == 0 {
 				continue
 			}
@@ -225,7 +202,7 @@ func TestSetBasedAcquireMatchesTheStatementPerBucketOne(t *testing.T) {
 			if err := current.Release(ctx, id); err != nil {
 				t.Fatal(err)
 			}
-		case op == 8: // cooldown one scope, now and then
+		case op == 8:
 			if rng.Intn(4) != 0 {
 				continue
 			}
@@ -233,7 +210,7 @@ func TestSetBasedAcquireMatchesTheStatementPerBucketOne(t *testing.T) {
 			d := time.Second
 			_ = legacy.Cooldown(ctx, []string{key}, d)
 			_ = current.Cooldown(ctx, []string{key}, d)
-		default: // a crashed replica: expire one held lease in both
+		default:
 			if len(held) == 0 {
 				continue
 			}

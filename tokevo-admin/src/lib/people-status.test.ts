@@ -64,8 +64,6 @@ describe("personStatus", () => {
       enabled: false,
       last_activity: { at: "2026-09-20T11:59:00Z", kind: "request" },
     });
-    // A suspended account that is still making requests is a fault worth
-    // seeing, and it is not "online".
     expect(personStatus(p, NOW).status).toBe("disabled");
     expect(personStatus(p, NOW).tone).toBe("bad");
   });

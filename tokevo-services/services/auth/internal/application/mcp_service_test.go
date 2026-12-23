@@ -65,8 +65,6 @@ func TestMCPAuthorizationValidation(t *testing.T) {
 	if err := service.ValidateAuthorization(context.Background(), valid); err != nil {
 		t.Fatal(err)
 	}
-	// A standard client sends no organization_id: validation passes (the
-	// member picks one on the consent page), approval refuses without one.
 	valid.OrganizationID = 0
 	if err := service.ValidateAuthorization(context.Background(), valid); err != nil {
 		t.Fatalf("authorization without organization refused: %v", err)

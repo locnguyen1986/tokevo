@@ -13,13 +13,6 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// The §5 B4b gate suite: eligibility, exactly-once settlement, the webhook race,
-// convergence, claiming, and the sweep — every case against the real store and the
-// fake provider, because what is under test is the money.
-
-// creditedDeposit stands up the ordinary precondition: a deposit created, paid at
-// the provider, and credited through the inbox — the state every refund starts
-// from.
 func creditedDeposit(t *testing.T, h *harness, subject, op, amount string) (billing.Deposit, *fakeSession) {
 	t.Helper()
 	res := h.create(t, subject, op, amount)
@@ -35,7 +28,6 @@ func refundReq(depositID string) deposits.RefundDepositRequest {
 	}
 }
 
-// refusalConditions unwraps the LG-22 refusal's named conditions.
 func refusalConditions(t *testing.T, err error) []string {
 	t.Helper()
 	var pe *billing.ProtocolError
@@ -58,10 +50,6 @@ func assertCondition(t *testing.T, err error, want string) {
 	t.Fatalf("refusal did not name %s: %v", want, err)
 }
 
-// countRefundDebits counts refund_debit effects for a DEPOSIT by joining through
-// its orders, because the effect's source id is the ORDER (RefundDebitSource),
-// not the deposit — the deposit can in principle have several orders over its
-// lifetime and each effect must name the one that moved the money.
 func countRefundDebits(t *testing.T, h *harness, depositID string) int {
 	t.Helper()
 	var n int
@@ -74,8 +62,6 @@ WHERE e.effect_type = 'refund_debit' AND o.deposit_id = $1::uuid`, depositID).Sc
 	return n
 }
 
-// countReversals counts external-reversal effects touching a deposit, matched on
-// the payload's deposit id because a reversal's source is the provider object.
 func countReversals(t *testing.T, h *harness, depositID string) int {
 	t.Helper()
 	var n int
@@ -87,9 +73,6 @@ WHERE effect_type = 'reversal' AND payload->>'deposit_id' = $1`, depositID).Scan
 	return n
 }
 
-// TestRefundEligibilityMatrix walks every failing condition, one subtest each,
-// asserting the refusal NAMES the condition — because the codes are the operator's
-// vocabulary and a refusal that names the wrong rule is a support incident.
 func TestRefundEligibilityMatrix(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -105,8 +88,6 @@ func TestRefundEligibilityMatrix(t *testing.T) {
 	t.Run("R2 settled spend on the grant", func(t *testing.T) {
 		subject := h.subject(t, 0xB4B2)
 		dep, _ := creditedDeposit(t, h, subject, "r2", "25.00")
-		// Spend one dollar from the wallet: authorize then capture, which allocates
-		// against the deposit's lot — the grant is no longer whole.
 		if _, err := h.store.Authorize(ctx, billing.AuthorizeCommand{
 			ChargeEventID: "r2-ce", SubjectID: subject, MaxAmount: money.MustParse("1.00"),
 			Currency: "USD", PricingVersion: "pv-1", OperationEpoch: h.now, Now: h.now,
@@ -148,8 +129,6 @@ func TestRefundEligibilityMatrix(t *testing.T) {
 	t.Run("R4 a second refund against the same deposit", func(t *testing.T) {
 		subject := h.subject(t, 0xB4B4)
 		dep, _ := creditedDeposit(t, h, subject, "r4", "25.00")
-		// Park the first order mid-flight: the provider answers `pending`, so the
-		// order stays PROVIDER_REQUESTED holding the reservation.
 		h.stripe.nextRefundCreateStatus = "pending"
 		first, err := h.svc.RefundDeposit(ctx, refundReq(dep.DepositID))
 		if err != nil {
@@ -158,8 +137,6 @@ func TestRefundEligibilityMatrix(t *testing.T) {
 		if first.Settled || first.Order.State.Terminal() {
 			t.Fatalf("fixture: expected an in-flight order, got %+v", first.Order)
 		}
-		// A second press is the FRIENDLY path: the same order returned, not a
-		// refusal and not a second reservation.
 		again, err := h.svc.RefundDeposit(ctx, refundReq(dep.DepositID))
 		if err != nil {
 			t.Fatalf("second press: %v", err)
@@ -203,10 +180,6 @@ func TestRefundEligibilityMatrix(t *testing.T) {
 		if !debt.IsPositive() {
 			t.Fatal("fixture: expected debt")
 		}
-		// This purchase repays the $10 debt first and mints a $15 lot — a deposit
-		// that repaid ANY debt is ineligible for the unused refund (plan D4).
-		// Credited inline rather than via creditedDeposit: assertCreditedOnce
-		// expects a whole grant, and this one is deliberately split.
 		res := h.create(t, subject, "r8-pay", "25.00")
 		sess := h.stripe.pay(res.SessionID)
 		h.deliver(t, checkoutCompletedEvent("evt_r8-pay", sess, false))
@@ -217,18 +190,11 @@ func TestRefundEligibilityMatrix(t *testing.T) {
 	t.Run("unpaid deposit (no charge bound)", func(t *testing.T) {
 		subject := h.subject(t, 0xB4B9)
 		res := h.create(t, subject, "uncredited", "25.00")
-		// The charge gate fires before eligibility, and for an unpaid deposit that
-		// IS the right refusal: with no charge bound, crash recovery could never
-		// answer whether a refund happened. (B4b_deposit_credited guards the
-		// charge-bound-but-uncredited shape, which settlement makes unreachable —
-		// the same transaction binds the charge and credits.)
 		_, err := h.svc.RefundDeposit(ctx, refundReq(res.DepositID))
 		assertCondition(t, err, billing.RefundB4bDepositHasCharge)
 	})
 }
 
-// TestRefundHappyPathExactlyOnce settles a refund and then replays every path
-// that could settle it again: the operator verb, the webhook, and the sweep.
 func TestRefundHappyPathExactlyOnce(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -250,7 +216,6 @@ func TestRefundHappyPathExactlyOnce(t *testing.T) {
 		t.Fatalf("available after a full refund = %s (%v), want 0", avail, aerr)
 	}
 
-	// The operator presses again: the terminal order is returned, nothing moves.
 	again, err := h.svc.RefundDeposit(ctx, refundReq(dep.DepositID))
 	if err != nil {
 		t.Fatalf("re-press: %v", err)
@@ -259,8 +224,6 @@ func TestRefundHappyPathExactlyOnce(t *testing.T) {
 		t.Fatalf("a re-press must replay, got %+v", again)
 	}
 
-	// The provider notifies about the refund; the claim pass must recognise it as
-	// OURS — no external reversal, no second effect.
 	h.deliver(t, chargeRefundedEvent("evt_refunded_happy", sess, false, nil))
 	if got := countRefundDebits(t, h, dep.DepositID); got != 1 {
 		t.Fatalf("after the webhook: refund_debit effects = %d, want 1", got)
@@ -269,7 +232,6 @@ func TestRefundHappyPathExactlyOnce(t *testing.T) {
 		t.Fatalf("our own refund must not be reversed as external, got %d reversals", got)
 	}
 
-	// And the sweep finds nothing to do.
 	h.advance(time.Hour)
 	if _, err := h.svc.SweepRefundOrders(ctx, time.Minute, time.Minute, 100); err != nil {
 		t.Fatalf("sweep: %v", err)
@@ -280,23 +242,16 @@ func TestRefundHappyPathExactlyOnce(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// TestRefundWebhookBeforeResponse is the race: the provider's notification lands
-// while the order is still mid-flight (response lost), and the claim pass — not
-// the external path — finishes it.
 func TestRefundWebhookBeforeResponse(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	subject := h.subject(t, 0xB4BB)
 	dep, sess := creditedDeposit(t, h, subject, "race", "25.00")
 
-	// The create succeeds at the provider and the response is lost: an order
-	// parked in PROVIDER_REQUESTED with no bound id.
 	h.stripe.dropNextRefundCreateResponse = true
 	if _, err := h.svc.RefundDeposit(ctx, refundReq(dep.DepositID)); err == nil {
 		t.Fatal("expected the lost response to surface as an error")
 	}
-	// The webhook arrives FIRST. The claim pass re-reads the charge, adopts the
-	// unclaimed refund of our amount, and settles OUR order.
 	h.deliver(t, chargeRefundedEvent("evt_refunded_race", sess, false, nil))
 	if got := countRefundDebits(t, h, dep.DepositID); got != 1 {
 		t.Fatalf("refund_debit effects = %d, want 1", got)
@@ -304,7 +259,6 @@ func TestRefundWebhookBeforeResponse(t *testing.T) {
 	if got := countReversals(t, h, dep.DepositID); got != 0 {
 		t.Fatalf("the adopted refund must not also reverse externally, got %d", got)
 	}
-	// The operator's retry then converges as a replay.
 	out, err := h.svc.RefundDeposit(ctx, refundReq(dep.DepositID))
 	if err != nil {
 		t.Fatalf("retry after the webhook: %v", err)
@@ -318,17 +272,12 @@ func TestRefundWebhookBeforeResponse(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// TestRefundSweepResumesLostResponse is the same crash resolved by the SWEEP:
-// byte-stable re-drive, one provider create total.
 func TestRefundSweepResumesLostResponse(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	subject := h.subject(t, 0xB4BC)
 	dep, _ := creditedDeposit(t, h, subject, "resume", "25.00")
 
-	// Case 1 — created, response lost: the sweep's recovery re-reads the CHARGE,
-	// finds the unclaimed succeeded refund of our amount, and ADOPTS it. No second
-	// create call at all — stronger than a byte-stable replay.
 	h.stripe.dropNextRefundCreateResponse = true
 	if _, err := h.svc.RefundDeposit(ctx, refundReq(dep.DepositID)); err == nil {
 		t.Fatal("expected the lost response to surface as an error")
@@ -350,9 +299,6 @@ func TestRefundSweepResumesLostResponse(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// TestRefundSweepRetriesAFailedCreate is the crash BEFORE the provider stored
-// anything: the charge shows no refund, so creating again is safe, and the retry
-// presents the SAME idempotency key with the SAME persisted bytes.
 func TestRefundSweepRetriesAFailedCreate(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -380,27 +326,18 @@ func TestRefundSweepRetriesAFailedCreate(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// TestRefundAlreadyRefundedConverges: the provider says charge_already_refunded
-// (a dashboard human got there first under our amount — indistinguishable from
-// our own lost create past retention), and the saga adopts the existing refund
-// rather than failing or double-refunding.
 func TestRefundAlreadyRefundedConverges(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	subject := h.subject(t, 0xB4BD)
 	dep, sess := creditedDeposit(t, h, subject, "conv", "25.00")
 
-	// A full refund already exists at the provider and nothing of ours claims it.
 	h.stripe.refundCharge(sess.ID, "re_foreign_gross", 2500+138, "succeeded")
 
 	out, err := h.svc.RefundDeposit(ctx, refundReq(dep.DepositID))
 	if err != nil {
 		t.Fatalf("refund: %v", err)
 	}
-	// The gross refund out there is NOT ours (wrong amount: ours is the principal
-	// only), so our order must FAIL and release its reservation — B4a's external
-	// path owns that money. What must never happen is a second provider create
-	// succeeding or a refund_debit double-booking.
 	if out.Settled {
 		t.Fatalf("a foreign full refund must not settle our order: %+v", out)
 	}
@@ -410,8 +347,6 @@ func TestRefundAlreadyRefundedConverges(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// TestRefundReservationReleasedOnFailure: a terminal provider refusal fails the
-// order and the credit is the customer's again.
 func TestRefundReservationReleasedOnFailure(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -422,8 +357,6 @@ func TestRefundReservationReleasedOnFailure(t *testing.T) {
 	if berr != nil {
 		t.Fatal(berr)
 	}
-	// forceAlreadyRefunded with NO matching refund object is the terminal shape:
-	// the provider refuses to create and the charge shows nothing of ours.
 	h.stripe.forceAlreadyRefunded = true
 	out, err := h.svc.RefundDeposit(ctx, refundReq(dep.DepositID))
 	h.stripe.forceAlreadyRefunded = false
@@ -447,8 +380,6 @@ func TestRefundReservationReleasedOnFailure(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// TestExternalRefundStillReverses: the claiming must not swallow a genuinely
-// foreign refund — one issued in the dashboard while no order of ours exists.
 func TestExternalRefundStillReverses(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xB4BF)
@@ -462,9 +393,6 @@ func TestExternalRefundStillReverses(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// TestRefundPendingThenSettles: an ACH-style refund is created `pending` (no
-// money moved yet, order in flight, credit reserved), and the sweep settles it
-// once the provider reports success.
 func TestRefundPendingThenSettles(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -494,8 +422,6 @@ func TestRefundPendingThenSettles(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// TestRefundPortMissingIs503: a service over a store without the refund port
-// answers retryable 503, never a panic and never a refusal of the refund itself.
 func TestRefundPortMissingIs503(t *testing.T) {
 	h := newHarness(t)
 	svc, err := deposits.New(depositStoreOnly{h.store}, h.registry, h.depositConfig(),
@@ -510,22 +436,13 @@ func TestRefundPortMissingIs503(t *testing.T) {
 	}
 }
 
-// depositStoreOnly narrows the concrete store to the B3 port, hiding the refund
-// and dispute interfaces the same way an older deployment's store would.
 type depositStoreOnly struct{ billing.DepositStore }
 
-// TestNoLotRefusalCarriesTheWalletConditions pins the no-lot admission path's
-// completeness: a deposit that never credited created no lot, and the earlier
-// version answered from the deposit alone — a frozen, indebted wallet was told
-// only about the missing credit. Every evaluable condition must travel, because
-// the customer told one reason fixes it and asks again.
 func TestNoLotRefusalCarriesTheWalletConditions(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	subject := h.subject(t, 0xB4C2)
 
-	// Debt (R7) via a reversal, then a manual freeze hold (R6), then an UNPAID
-	// deposit: no lot, no charge bound.
 	if debt := h.manufactureDebt(t, subject, "nolot", "10.00"); !debt.IsPositive() {
 		t.Fatal("fixture: expected debt")
 	}
@@ -538,7 +455,6 @@ func TestNoLotRefusalCarriesTheWalletConditions(t *testing.T) {
 	res := h.create(t, subject, "nolot-unpaid", "25.00")
 
 	_, err := h.svc.RefundDeposit(ctx, refundReq(res.DepositID))
-	// SEQUENCE, not membership: the contract orders R-conditions before B4b's.
 	want := []string{
 		billingcontract.RefundR6NotFrozen,
 		billingcontract.RefundR7NoDebt,

@@ -29,93 +29,63 @@ const (
 	ProviderHuggingFace ProviderKind = "huggingface"
 	ProviderVercelAI    ProviderKind = "vercel_ai"
 	ProviderDeepInfra   ProviderKind = "deepinfra"
-	ProviderCustom      ProviderKind = "custom" // for any customer-provided API
-	ProviderOCR         ProviderKind = "ocr"    // Document OCR providers (Docling-compatible)
-	// ProviderJev is TypeSafe's Jev "System One" API (https://docs.typesafe.ai).
-	// It is not a chat dialect: one POST /systemone evaluates a state against
-	// typed questions and answers with probabilities. See jev.go.
-	ProviderJev ProviderKind = "jev"
+	ProviderCustom      ProviderKind = "custom"
+	ProviderOCR         ProviderKind = "ocr"
+	ProviderJev         ProviderKind = "jev"
 )
 
-// ProviderCategory distinguishes between LLM and other provider types (e.g., image generation)
 type ProviderCategory string
 
 const (
-	ProviderCategoryLLM       ProviderCategory = "llm"       // Default: Language model providers
-	ProviderCategoryOCR       ProviderCategory = "ocr"       // Document OCR providers
-	ProviderCategoryDocling   ProviderCategory = "docling"   // Legacy OCR category (Docling)
-	ProviderCategoryEmbedding ProviderCategory = "embedding" // Embedding providers (TEI / OpenAI-compatible)
+	ProviderCategoryLLM       ProviderCategory = "llm"
+	ProviderCategoryOCR       ProviderCategory = "ocr"
+	ProviderCategoryDocling   ProviderCategory = "docling"
+	ProviderCategoryEmbedding ProviderCategory = "embedding"
 )
 
 type Provider struct {
 	ID              uint              `json:"id"`
-	OrganizationID  uint              `json:"organization_id"` // owning org; enforced for tenant isolation
+	OrganizationID  uint              `json:"organization_id"`
 	PublicID        string            `json:"public_id"`
 	DisplayName     string            `json:"display_name"`
 	Kind            ProviderKind      `json:"kind"`
-	Category        ProviderCategory  `json:"category"`               // "llm" or "ocr" (defaults to "llm")
-	BaseURL         string            `json:"base_url"`               // e.g., https://api.openai.com/v1
-	Endpoints       EndpointList      `json:"endpoints,omitempty"`    // Optional: multiple endpoints for round robin
-	EncryptedAPIKey string            `json:"-"`                      // encrypted at rest, decrypted in memory when needed
-	APIKeyHint      *string           `json:"api_key_hint,omitempty"` // last4 or source name, not the secret
-	IsModerated     bool              `json:"is_moderated"`           // whether provider enforces moderation upstream
+	Category        ProviderCategory  `json:"category"`
+	BaseURL         string            `json:"base_url"`
+	Endpoints       EndpointList      `json:"endpoints,omitempty"`
+	EncryptedAPIKey string            `json:"-"`
+	APIKeyHint      *string           `json:"api_key_hint,omitempty"`
+	IsModerated     bool              `json:"is_moderated"`
 	Active          bool              `json:"active"`
-	Metadata        map[string]string `json:"metadata,omitempty"` // supports: image_input, file_attachment, description, etc.
-	// UpstreamHeaders are extra headers sent with this provider's own key on
-	// every upstream call (e.g. anthropic-workspace-id). Canonical names,
-	// validated by credentialsource.NormalizeUpstreamHeaders; plain text, not
-	// secrets. Never sent with a pooled or organization credential.
+	Metadata        map[string]string `json:"metadata,omitempty"`
 	UpstreamHeaders map[string]string `json:"upstream_headers,omitempty"`
 	LastSyncedAt    *time.Time        `json:"last_synced_at,omitempty"`
 	CreatedAt       time.Time         `json:"created_at"`
 	UpdatedAt       time.Time         `json:"updated_at"`
 }
 
-// Metadata keys for provider capabilities
 const (
-	MetadataKeyImageInput       = "image_input"            // JSON string with ImageInputCapability
-	MetadataKeyFileAttachment   = "file_attachment"        // JSON string with FileAttachmentCapability
-	MetadataKeyDescription      = "description"            // Human-readable description
-	MetadataKeyEnvironment      = "environment"            // e.g., "production", "staging", "local"
-	MetadataKeyAutoEnableModels = "auto_enable_new_models" // "true" to auto-enable new models
-	MetadataKeyToolSupport      = "tool_support"           // "true" if provider supports tools/tool_choice
-	MetadataKeyEmbeddingModel   = "model"                  // Embedding model id (e.g., "Qwen3-Embedding-8B")
-	MetadataKeyEmbeddingDim     = "dimension"              // Embedding dimension (e.g., "1536"); used for Matryoshka truncation
-	// ProviderTier classifies a provider's pricing tier as descriptive metadata;
-	// routing ignores it.
-	// Values: "budget" (e.g. Groq, DeepInfra), "standard" (e.g. OpenAI, Anthropic), "premium" (e.g. Azure).
-	MetadataKeyProviderTier = "provider_tier"
-	// MetadataKeySyncExcludePattern is a regular expression (case-insensitive)
-	// over the upstream ids a provider lists: a matching id is skipped by
-	// every sync mode. For a gateway that lists effort variants of one model
-	// ("claude-opus-5-5-high"), "-(minimal|low|medium|high|xhigh)$" keeps
-	// only the base ids. An existing offering of an excluded id reads as no
-	// longer listed (legacy sync deactivates it).
-	MetadataKeySyncExcludePattern = "sync_exclude_pattern"
-	// MetadataKeySyncKeepUnlistedPattern is a regular expression
-	// (case-insensitive) over offerings' upstream ids that sync must never
-	// deactivate (legacy) or pause (inbox) for being absent from the
-	// provider's listing. For an upstream that serves models it does not list
-	// (a gateway's subscription accounts serving a newer model id).
+	MetadataKeyImageInput              = "image_input"
+	MetadataKeyFileAttachment          = "file_attachment"
+	MetadataKeyDescription             = "description"
+	MetadataKeyEnvironment             = "environment"
+	MetadataKeyAutoEnableModels        = "auto_enable_new_models"
+	MetadataKeyToolSupport             = "tool_support"
+	MetadataKeyEmbeddingModel          = "model"
+	MetadataKeyEmbeddingDim            = "dimension"
+	MetadataKeyProviderTier            = "provider_tier"
+	MetadataKeySyncExcludePattern      = "sync_exclude_pattern"
 	MetadataKeySyncKeepUnlistedPattern = "sync_keep_unlisted_pattern"
-	// MetadataKeyManualModelIDs names upstream model ids, separated by commas
-	// or line breaks, that count as listed by the provider even when its model
-	// list leaves them out or it has no model list at all. See ManualModelIDs.
-	MetadataKeyManualModelIDs = "manual_model_ids"
+	MetadataKeyManualModelIDs          = "manual_model_ids"
 )
 
-// ProviderTier classifies a provider's pricing tier as descriptive metadata.
-// Routing ignores it: candidate order comes from prices, never from a tier.
 type ProviderTier string
 
 const (
-	ProviderTierBudget   ProviderTier = "budget"   // e.g. Groq, DeepInfra
-	ProviderTierStandard ProviderTier = "standard" // e.g. OpenAI, Anthropic
-	ProviderTierPremium  ProviderTier = "premium"  // e.g. Azure
+	ProviderTierBudget   ProviderTier = "budget"
+	ProviderTierStandard ProviderTier = "standard"
+	ProviderTierPremium  ProviderTier = "premium"
 )
 
-// NormalizeProviderTier maps a raw metadata string to a known tier, defaulting to
-// ProviderTierStandard for empty or unrecognized values.
 func NormalizeProviderTier(raw string) ProviderTier {
 	switch ProviderTier(strings.ToLower(strings.TrimSpace(raw))) {
 	case ProviderTierBudget:
@@ -127,24 +97,21 @@ func NormalizeProviderTier(raw string) ProviderTier {
 	}
 }
 
-// ImageInputCapability describes how a provider supports image input
 type ImageInputCapability struct {
 	Supported bool   `json:"supported"`
-	URL       bool   `json:"url"`    // Supports image URLs (https://)
-	Base64    bool   `json:"base64"` // Supports base64-encoded images
-	Schema    string `json:"schema"` // Description of the schema/format
+	URL       bool   `json:"url"`
+	Base64    bool   `json:"base64"`
+	Schema    string `json:"schema"`
 }
 
-// FileAttachmentCapability describes how a provider supports file attachments
 type FileAttachmentCapability struct {
 	Supported  bool   `json:"supported"`
-	URL        bool   `json:"url"`         // Supports file URLs (https://)
-	Base64     bool   `json:"base64"`      // Supports base64-encoded files
-	FileUpload bool   `json:"file_upload"` // Supports file upload API (file_id references)
-	Schema     string `json:"schema"`      // Description of the schema/format
+	URL        bool   `json:"url"`
+	Base64     bool   `json:"base64"`
+	FileUpload bool   `json:"file_upload"`
+	Schema     string `json:"schema"`
 }
 
-// GetImageInputCapability parses and returns the image input capability from metadata
 func (p *Provider) GetImageInputCapability() (*ImageInputCapability, error) {
 	if p.Metadata == nil {
 		return &ImageInputCapability{Supported: false}, nil
@@ -155,7 +122,6 @@ func (p *Provider) GetImageInputCapability() (*ImageInputCapability, error) {
 		return &ImageInputCapability{Supported: false}, nil
 	}
 
-	// Handle simple boolean strings for backward compatibility
 	if val == "true" || val == "1" {
 		return &ImageInputCapability{Supported: true, URL: true, Base64: true}, nil
 	}
@@ -163,17 +129,14 @@ func (p *Provider) GetImageInputCapability() (*ImageInputCapability, error) {
 		return &ImageInputCapability{Supported: false}, nil
 	}
 
-	// Parse JSON structure
 	var cap ImageInputCapability
 	if err := json.Unmarshal([]byte(val), &cap); err != nil {
-		// If parsing fails, treat as unsupported
 		return &ImageInputCapability{Supported: false}, nil
 	}
 
 	return &cap, nil
 }
 
-// GetFileAttachmentCapability parses and returns the file attachment capability from metadata
 func (p *Provider) GetFileAttachmentCapability() (*FileAttachmentCapability, error) {
 	if p.Metadata == nil {
 		return &FileAttachmentCapability{Supported: false}, nil
@@ -184,7 +147,6 @@ func (p *Provider) GetFileAttachmentCapability() (*FileAttachmentCapability, err
 		return &FileAttachmentCapability{Supported: false}, nil
 	}
 
-	// Handle simple boolean strings for backward compatibility
 	if val == "true" || val == "1" {
 		return &FileAttachmentCapability{Supported: true, URL: true, Base64: true, FileUpload: true}, nil
 	}
@@ -192,18 +154,14 @@ func (p *Provider) GetFileAttachmentCapability() (*FileAttachmentCapability, err
 		return &FileAttachmentCapability{Supported: false}, nil
 	}
 
-	// Parse JSON structure
 	var cap FileAttachmentCapability
 	if err := json.Unmarshal([]byte(val), &cap); err != nil {
-		// If parsing fails, treat as unsupported
 		return &FileAttachmentCapability{Supported: false}, nil
 	}
 
 	return &cap, nil
 }
 
-// GetProviderTier returns the provider's pricing tier from metadata, defaulting
-// to ProviderTierStandard when unset or unrecognized.
 func (p *Provider) GetProviderTier() ProviderTier {
 	if p == nil || p.Metadata == nil {
 		return ProviderTierStandard
@@ -211,7 +169,6 @@ func (p *Provider) GetProviderTier() ProviderTier {
 	return NormalizeProviderTier(p.Metadata[MetadataKeyProviderTier])
 }
 
-// SupportsTools returns true if provider metadata indicates tool support.
 func (p *Provider) SupportsTools() bool {
 	if p == nil || p.Metadata == nil {
 		return false
@@ -225,8 +182,6 @@ func (p *Provider) SupportsTools() bool {
 	}
 }
 
-// GetEndpoints returns configured endpoints with backward-compat fallback to BaseURL.
-// Always returns a non-empty list if BaseURL is set.
 func (p *Provider) GetEndpoints() EndpointList {
 	if len(p.Endpoints) > 0 {
 		return p.Endpoints
@@ -237,7 +192,6 @@ func (p *Provider) GetEndpoints() EndpointList {
 	return nil
 }
 
-// SetEndpoints updates endpoints and keeps BaseURL in sync (first endpoint).
 func (p *Provider) SetEndpoints(endpoints EndpointList) {
 	p.Endpoints = endpoints
 	if len(endpoints) > 0 {
@@ -245,17 +199,15 @@ func (p *Provider) SetEndpoints(endpoints EndpointList) {
 	}
 }
 
-// HasMultipleEndpoints reports whether provider has more than one configured endpoint.
 func (p *Provider) HasMultipleEndpoints() bool {
 	return len(p.Endpoints) > 1
 }
 
-// ProviderFilter defines optional conditions for querying providers.
 type ProviderFilter struct {
 	IDs              *[]uint
 	PublicID         *string
 	Kind             *ProviderKind
-	Category         *ProviderCategory // NEW: filter by category ("llm" or "image")
+	Category         *ProviderCategory
 	Active           *bool
 	IsModerated      *bool
 	LastSyncedAfter  *time.Time
@@ -264,14 +216,11 @@ type ProviderFilter struct {
 }
 
 type AccessibleModels struct {
-	Providers      []*Provider      `json:"providers"`
-	ProviderModels []*ProviderModel `json:"provider_models"`
-	// Catalogs are the listable catalog rows of ProviderModels, keyed by
-	// ProviderModel.ModelCatalogID. A row without a catalog has no entry.
-	Catalogs map[uint]*ModelCatalog `json:"-"`
+	Providers      []*Provider            `json:"providers"`
+	ProviderModels []*ProviderModel       `json:"provider_models"`
+	Catalogs       map[uint]*ModelCatalog `json:"-"`
 }
 
-// ProviderRepository abstracts persistence for provider aggregate roots.
 type ProviderRepository interface {
 	Create(ctx context.Context, provider *Provider) error
 	Update(ctx context.Context, provider *Provider) error
@@ -281,9 +230,5 @@ type ProviderRepository interface {
 	FindByFilter(ctx context.Context, filter ProviderFilter, p *query.Pagination) ([]*Provider, error)
 	Count(ctx context.Context, filter ProviderFilter) (int64, error)
 	FindByIDs(ctx context.Context, ids []uint) ([]*Provider, error)
-	// ActiveForShare reads whether each provider is active and locks the
-	// rows (SELECT ... FOR SHARE, in id order) for the rest of the caller's
-	// transaction, so a concurrent provider update waits for it. A deleted
-	// provider is absent. It fails outside a transaction.
 	ActiveForShare(ctx context.Context, ids []uint) (map[uint]bool, error)
 }

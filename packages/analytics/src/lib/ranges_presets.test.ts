@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RANGE_PRESETS, customWindow, resolveWindow, windowForPreset } from "./ranges";
 
-// Today and This week are explicit UTC calendar windows; a custom window is
-// refused when it reaches into the future, is reversed, or is too long.
 describe("calendar presets", () => {
   const tuesday = new Date("2026-09-15T10:30:00Z");
   it("offers Today and This week first", () => {
@@ -24,7 +22,6 @@ describe("calendar presets", () => {
     expect(customWindow("", "2026-09-10", tuesday)).toBeNull();
     expect(customWindow("2025-01-01", "2026-09-15", tuesday)).toBeNull();
     expect(customWindow("2026-09-01", "2026-09-15", tuesday)).toEqual({ start: "2026-09-01", end: "2026-09-15" });
-    // The precise-instant form (activity drilldowns) obeys the same bound.
     expect(customWindow("2026-09-13T00:00:00Z", "2027-01-01T00:00:00Z", tuesday)).toBeNull();
     expect(customWindow("2026-09-14T00:00:00Z", "2026-09-15T06:00:00Z", tuesday)).toEqual({ start: "2026-09-14T00:00:00Z", end: "2026-09-15T06:00:00Z" });
     expect(resolveWindow("custom", "2026-09-10", "2026-09-16", tuesday)).toEqual(windowForPreset("7d", tuesday));

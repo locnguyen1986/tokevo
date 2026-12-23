@@ -1,8 +1,6 @@
 import { formatCount, formatCurrency, formatWindow, parseOptionalInteger, positiveIntegerString } from "@tokevo/analytics/limits";
 import type { BudgetTarget } from "@/services/usage-limits-service";
 
-// Shared helpers for the budget pages: labels, form values and payloads.
-
 export type ScopeTargetOption = {
   value: string;
   label: string;
@@ -12,10 +10,6 @@ export type ScopeTargetOption = {
 
 export type ScopeLabelMap = Map<string, string>;
 
-/** Labels for every subject key a budget workspace can show. Agents are
- * targets as `agent:<id>`, but a per-member budget meters an agent's spend on
- * its principal as `user:<id>`; without the second key those windows read as
- * a former member. A real member's label always wins. */
 export function targetLabels(targets: readonly BudgetTarget[]): ScopeLabelMap {
   const labels: ScopeLabelMap = new Map(
     targets.map((t) => [`${t.scope_kind}:${t.id}`, t.name]),
@@ -27,7 +21,6 @@ export function targetLabels(targets: readonly BudgetTarget[]): ScopeLabelMap {
   return labels;
 }
 
-/** Per-member subject keys that belong to agents, not people. */
 export function agentSubjectKeys(targets: readonly BudgetTarget[]): Set<string> {
   const members = new Set(
     targets.filter((t) => t.scope_kind === "user").map((t) => t.id),
@@ -52,9 +45,7 @@ export const scopeKindLabels: Record<UsageLimitScopeKind, string> = {
   agent: "Agent",
 };
 
-/** The request-tag shape core accepts (usagemeta.NormalizeTag). */
 export const TAG_SHAPE = /^[a-z0-9][a-z0-9._:/@-]{0,63}$/;
-/** The part of a tag before ":" that a per-tag agent budget keys on. */
 export const TAG_KEY_SHAPE = /^[a-z0-9][a-z0-9._/@-]{0,31}$/;
 
 export function splitTags(raw: string): string[] {
@@ -72,7 +63,6 @@ export function normalizeTagKey(raw: string): string {
   return raw.trim().toLowerCase().replace(/:$/, "");
 }
 
-/** "Agent · tier:guest · each user:" style summary of an agent budget's tag rule. */
 export function tagRuleLabel(policy: UsageLimitPolicy): string {
   if (policy.scope_kind !== "agent") return "";
   const parts: string[] = [];
@@ -82,8 +72,6 @@ export function tagRuleLabel(policy: UsageLimitPolicy): string {
   return parts.join(" · ");
 }
 
-/** A budget period row's subject: "shared", "user:<id>" or, for an agent's
- * per-tag budget, "tag:<key>:<value>". */
 export function subjectLabel(key: string, labels: ScopeLabelMap): string {
   if (key.startsWith("tag:")) return key.slice(4);
   return (
@@ -96,8 +84,6 @@ export function subjectLabel(key: string, labels: ScopeLabelMap): string {
   );
 }
 
-/** A period boundary in the budget's own zone, e.g. "29 Sep, 00:00 (Asia/Ho_Chi_Minh)":
- * a reset is a local midnight there, whatever the reader's browser zone is. */
 export function formatInZone(value: string | undefined | null, timeZone?: string): string {
   if (!value) return "—";
   const date = new Date(value);
@@ -114,10 +100,6 @@ export function formatInZone(value: string | undefined | null, timeZone?: string
   return zone === Intl.DateTimeFormat().resolvedOptions().timeZone ? text : `${text} (${zone})`;
 }
 
-/** A budget's period in words, with its zone: "rolling 7 days
- * (Asia/Ho_Chi_Minh)", "calendar month (UTC)", "1 Oct 2026 – 31 Dec 2026". A
- * date range names its first and last day in the budget's zone; ends_at is the
- * exclusive midnight after the last day. */
 export function formatPeriod(policy: {
   window_kind?: UsageLimitWindowKind;
   window_seconds: number;
@@ -157,7 +139,6 @@ export function formatPeriod(policy: {
   }
 }
 
-/** The models a budget counts, for tables and summaries. */
 export function modelSetLabel(policy: UsageLimitPolicy): string {
   const set = [...(policy.model_patterns ?? []), ...(policy.model_ids ?? [])];
   if (set.length) return set.join(", ");
@@ -210,10 +191,6 @@ export function limitLabel(policy: UsageLimitPolicy): string {
   return parts.join(" / ");
 }
 
-// ---------------------------------------------------------------------------
-// Scope target options
-// ---------------------------------------------------------------------------
-
 export function makeScopeTargetOption(
   value: string | number | null | undefined,
   label: string,
@@ -238,8 +215,6 @@ export function makeScopeTargetOption(
   };
 }
 
-/** Mirror of the zod form values; declared here to avoid a cycle with
- * policy-form-schema.ts. */
 export type PolicyFormValuesShape = {
   scope_kind: UsageLimitScopeKind;
   scope_id: string;
@@ -247,7 +222,6 @@ export type PolicyFormValuesShape = {
   window_kind: UsageLimitWindowKind;
   window_seconds: string;
   rolling_days: string;
-  /** yyyy-mm-dd; the range covers whole days in the budget's zone. */
   starts_on: string;
   ends_on: string;
   time_zone: string;
@@ -330,15 +304,12 @@ export function formPreviewPolicy(
   };
 }
 
-/** Tag fields exist only on agent budgets; every other scope sends none. */
 function tagFields(form: PolicyFormValuesShape): Pick<UsageLimitPolicy, "tag_match" | "tag_key" | "alert_thresholds"> {
   if (form.scope_kind !== "agent") return {};
   const perTag = form.allocation === "per_tag";
   return {
     tag_match: splitTags(form.tag_match),
     tag_key: perTag ? normalizeTagKey(form.tag_key) || null : null,
-    // A per-tag allowance never alerts (core skips it); do not store
-    // thresholds that would read as if it did.
     ...(perTag ? { alert_thresholds: [] } : {}),
   };
 }
@@ -377,13 +348,10 @@ export function toPayload(
   };
 }
 
-/** Midnight of a yyyy-mm-dd day in an IANA zone, as an RFC 3339 instant. */
 export function zonedMidnight(day: string, timeZone: string): string | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
   if (!m) return null;
   const utc = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  // The zone's offset at that instant, then corrected once for a DST change
-  // between the guess and the real local midnight.
   const offset = (at: number) => {
     const parts = new Intl.DateTimeFormat("en-US", {
       timeZone,
@@ -404,7 +372,6 @@ export function zonedMidnight(day: string, timeZone: string): string | null {
   return new Date(at).toISOString();
 }
 
-/** The calendar day after a yyyy-mm-dd day ("" for anything else). */
 function nextDay(day: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
   if (!m) return "";
@@ -412,7 +379,6 @@ function nextDay(day: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** yyyy-mm-dd of an instant in an IANA zone. */
 export function zonedDay(instant: string | null | undefined, timeZone: string): string {
   if (!instant) return "";
   const d = new Date(instant);
@@ -420,8 +386,6 @@ export function zonedDay(instant: string | null | undefined, timeZone: string): 
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 }
 
-/** The last day of a date range, in its zone: ends_at is the exclusive
- * midnight after that day ("" when ends_at is missing or unparsable). */
 export function lastDayOf(endsAt: string | null | undefined, timeZone: string): string {
   if (!endsAt) return "";
   const end = new Date(endsAt).getTime();
@@ -429,21 +393,14 @@ export function lastDayOf(endsAt: string | null | undefined, timeZone: string): 
   return zonedDay(new Date(end - 1).toISOString(), timeZone);
 }
 
-/** MaxWindowSeconds on the server: one year of 366 days. */
 export const MAX_WINDOW_SECONDS = 31622400;
 
-/** The window_seconds to send. The server checks it on every kind (positive,
- * at most a year), but only a fixed duration uses it, and only then is the
- * input shown and validated. For any other kind a leftover or cleared value is
- * replaced by the default, so a hidden field can never fail the save. */
 function windowSecondsFor(form: Pick<PolicyFormValuesShape, "window_kind" | "window_seconds">): number {
   const seconds = parseOptionalInteger(form.window_seconds);
   if (seconds === undefined || seconds <= 0 || seconds > MAX_WINDOW_SECONDS) return 18000;
   return seconds;
 }
 
-/** The period fields that belong to the chosen kind; the server refuses any
- * other kind's field, so the rest are sent as null. */
 export function periodFields(form: PolicyFormValuesShape): {
   rolling_days: number | null;
   starts_at: string | null;
@@ -457,15 +414,11 @@ export function periodFields(form: PolicyFormValuesShape): {
         : null,
     starts_at:
       form.window_kind === "date_range" ? zonedMidnight(form.starts_on, zone) : null,
-    // The range is half-open on the server, so the last day is included by
-    // sending the midnight that ends it, not the one that starts it.
     ends_at:
       form.window_kind === "date_range" ? zonedMidnight(nextDay(form.ends_on), zone) : null,
   };
 }
 
-/** Common IANA zones for the budget form; the organization's own default and
- * the browser's zone are added when missing. */
 export const commonTimeZones = [
   "UTC",
   "Asia/Ho_Chi_Minh",

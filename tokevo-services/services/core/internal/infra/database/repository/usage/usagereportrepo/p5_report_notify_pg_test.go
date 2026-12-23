@@ -12,7 +12,6 @@ import (
 	"tokevo/core/internal/domain/usage/usagereport"
 )
 
-// doneReport inserts a finished report row directly, for announcement filters.
 func (f p5ReportFixture) doneReport(t testing.TB, org uint, m usagereport.Month, trigger usagereport.Trigger, state string,
 	finishedAt time.Time, attempts int, notifiedAt *time.Time) string {
 	t.Helper()
@@ -25,9 +24,6 @@ func (f p5ReportFixture) doneReport(t testing.TB, org uint, m usagereport.Month,
 	return id
 }
 
-// Announcements are due only for finished SCHEDULED reports of organizations
-// that email their admins, not yet notified, under the try cap, and finished
-// within the window (inclusive at its start), oldest first.
 func TestP5ReportPendingNotificationsFilters(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -46,7 +42,7 @@ func TestP5ReportPendingNotificationsFilters(t *testing.T) {
 	f.doneReport(t, p5ReportOrgOne, m(7), sched, "done", now.Add(-time.Hour), 5, nil)
 	f.doneReport(t, p5ReportOrgOne, m(8), sched, "done", since.Add(-time.Microsecond), 0, nil)
 	f.doneReport(t, p5ReportOrgOne, m(9), sched, "failed", now.Add(-time.Hour), 0, nil)
-	f.doneReport(t, p5ReportOrgOff, m(1), sched, "done", now.Add(-time.Hour), 0, nil) // no settings row: email is off
+	f.doneReport(t, p5ReportOrgOff, m(1), sched, "done", now.Add(-time.Hour), 0, nil)
 	p5ReportOK(t, f.repo.SaveSettings(ctx, usagereport.Settings{OrganizationID: p5ReportOrgTwo, MonthlyAuto: true, EmailAdmins: false, UpdatedAt: now}),
 		"turn org two email off")
 	f.doneReport(t, p5ReportOrgTwo, m(1), sched, "done", now.Add(-time.Hour), 0, nil)
@@ -64,8 +60,6 @@ func TestP5ReportPendingNotificationsFilters(t *testing.T) {
 	require.Len(t, limited, 2)
 }
 
-// Against PostgreSQL: a failing mail transport is retried up to five tries and
-// then stops, recording the error and leaving notified_at empty.
 func TestP5ReportNotifyAttemptCap(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -93,7 +87,6 @@ func TestP5ReportNotifyAttemptCap(t *testing.T) {
 	require.Equal(t, 5*3, failing.calls, "five tries for org one's two recipients plus org two's one")
 }
 
-// A healthy transport sends one email per live owner and admin, then nothing.
 func TestP5ReportNotifySendsOncePerRecipient(t *testing.T) {
 	f2 := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -115,7 +108,6 @@ func TestP5ReportNotifySendsOncePerRecipient(t *testing.T) {
 	}, mail.sent)
 }
 
-// Past the seven-day window a finished scheduled report is not announced.
 func TestP5ReportNotifyWindowExpires(t *testing.T) {
 	f3 := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -139,10 +131,6 @@ func (m *p5ReportFailMail) Notify(context.Context, string, string, string) error
 	return errors.New("synthetic transport down")
 }
 
-// The schedule picks organizations with the feature on, monthly generation on,
-// not archived and existing before the month ended — once per month. A failed
-// scheduled report is not retried. A manual full report still queued when the
-// schedule runs defers the scheduled one to a later pass.
 func TestP5ReportScheduleCandidatesAndOnce(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -164,7 +152,6 @@ func TestP5ReportScheduleCandidatesAndOnce(t *testing.T) {
 	p5ReportOK(t, err, "candidates after first pass")
 	require.Equal(t, []uint{p5ReportOrgOne}, ids)
 
-	// Org two's scheduled build fails: claim it and fail it under its lease.
 	for {
 		r, err := f.repo.Claim(ctx, now, now.Add(p5ReportLease), p5ReportMaxAttempts)
 		p5ReportOK(t, err, "claim")
@@ -190,8 +177,6 @@ func TestP5ReportScheduleCandidatesAndOnce(t *testing.T) {
 	require.Equal(t, int64(1), f.count(t, `SELECT count(*) FROM org_usage_reports WHERE organization_id = ? AND trigger = 'schedule'`, p5ReportOrgTwo))
 }
 
-// p5HookStore runs a hook between a read and its return, to interleave a
-// second worker with the real Service code deterministically.
 type p5HookStore struct {
 	*Repository
 	afterPending    func()
@@ -216,10 +201,6 @@ func (s *p5HookStore) ScheduleCandidates(ctx context.Context, m usagereport.Mont
 	return out, err
 }
 
-// Two core replicas each run the usage-reports job. Announcements are read
-// without a claim and marked without a fence, so a second replica that read
-// the pending list before the first marked it emails every recipient again.
-// The documented contract is "It is sent once".
 func TestP5ReportConcurrentNotifiersSendOnce(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -261,11 +242,6 @@ func TestP5ReportConcurrentNotifiersSendOnce(t *testing.T) {
 	}
 }
 
-// Two replicas schedule the same month. Replica B reads its candidates; before
-// it inserts, replica A queues, generates and finishes the same organizations'
-// scheduled reports. B's insert is not stopped by the one-per-month index (it
-// covers only queued/running rows) and ScheduleOnce passes regenerate=true, so
-// a second scheduled report — and a second announcement — is created.
 func TestP5ReportConcurrentSchedulersQueueOnce(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -292,7 +268,6 @@ func TestP5ReportConcurrentSchedulersQueueOnce(t *testing.T) {
 	}
 }
 
-// p5ReportBounceMail fails for the listed recipients and counts deliveries.
 type p5ReportBounceMail struct {
 	fail map[string]bool
 	sent map[string]int
@@ -309,9 +284,6 @@ func (m *p5ReportBounceMail) Notify(_ context.Context, to, _, _ string) error {
 	return nil
 }
 
-// Against PostgreSQL: one bouncing recipient is retried within the cap while
-// the recipients already reached are not sent again; the stored delivery set
-// holds keys, not addresses.
 func TestP5ReportNotifyRetriesOnlyUndelivered(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -349,9 +321,6 @@ func TestP5ReportNotifyRetriesOnlyUndelivered(t *testing.T) {
 	require.Zero(t, f.count(t, `SELECT count(*) FROM org_usage_reports WHERE notify_lease_until IS NOT NULL`), "every lease released")
 }
 
-// The announcement lease: a live lease refuses a second claim, an expired one
-// is taken over with a new token, the stale owner's mark is refused and
-// cannot overwrite the new owner's outcome, and the cap counts each claim.
 func TestP5ReportNotifyLeaseFence(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -389,14 +358,12 @@ func TestP5ReportNotifyLeaseFence(t *testing.T) {
 	c, err := f.repo.ClaimNotification(ctx, id, since, later, leaseB.Add(time.Second), 5)
 	p5ReportOK(t, err, "claim C")
 	require.Equal(t, []string{keyB}, c.Delivered, "keys merge without duplicates; the fenced-out keys were never stored")
-	past := leaseB.Add(time.Hour) // every lease has expired; only the cap refuses
+	past := leaseB.Add(time.Hour)
 	other, err := f.repo.ClaimNotification(ctx, id, since, past, past.Add(p5ReportLease), 3)
 	p5ReportOK(t, err, "claim over the cap")
 	require.Nil(t, other)
 }
 
-// Overlapping schedulers queue a month once even after the first report
-// finished or failed, while an admin's regenerate still adds manual reports.
 func TestP5ReportScheduledSlotKeepsManualRegenerate(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()

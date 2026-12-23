@@ -9,7 +9,6 @@ const token = (sub: string, seconds = 3600) =>
 const request = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
-/** One browser tab: its own module instances over the shared localStorage. */
 async function openTab() {
   vi.resetModules();
   return (await import("./auth-store")).useAuth;

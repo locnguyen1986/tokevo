@@ -10,14 +10,6 @@ import (
 	"tokevo/billing/migrations"
 )
 
-// TestMoneyTablesExist replaces B1's TestNoMoneyTablesBeforeADRs.
-//
-// That test pinned "the skeleton migration set establishes the schema and the
-// worker-lease table only", and its own doc said to delete it in the PR that
-// legitimately adds the money tables. This is that PR (with
-// ADR-1/2/3 in hand), so the assertion is INVERTED rather than removed: the
-// tables the old test forbade are now required, and a migration set that lost
-// one of them is as much of a regression as one that added them early was.
 func TestMoneyTablesExist(t *testing.T) {
 	required := []string{
 		"billing_subjects",
@@ -33,20 +25,14 @@ func TestMoneyTablesExist(t *testing.T) {
 		"authorization_allocations",
 		"charge_correction_states",
 		"charge_corrections",
-		// B3's Stripe-side state.
 		"fee_schedules",
 		"deposits",
 		"purchase_operations",
 		"payment_events",
 		"billing_ops_audit",
-		// B4a's reversal state.
 		"deposit_disputes",
 		"wallet_freeze_holds",
-		// B4b's refund saga. It was on the forbidden list below until this PR, for
-		// the reason B1 kept the money tables off it: creating a table before the PR
-		// that designs it freezes rows nobody has thought about. This is that PR.
 		"refund_orders",
-		// Later additions folded into the baseline.
 		"external_refund_settlements",
 		"payment_methods",
 		"setup_intent_operations",
@@ -61,11 +47,6 @@ func TestMoneyTablesExist(t *testing.T) {
 			t.Errorf("no up migration creates %q", table)
 		}
 	}
-	// `disputes` (as opposed to `deposit_disputes`) and `refunds` are names nothing
-	// here owns. Keeping them on a forbidden list is what stops a later migration
-	// introducing a SECOND table for a state that already has one — two tables that
-	// "should" agree about a chargeback or a refund is the shape this list exists to
-	// prevent.
 	for _, table := range []string{"disputes", "refunds"} {
 		if strings.Contains(body, "create table {{schema}}."+table+" (") {
 			t.Errorf("%q duplicates a table that already exists under another name", table)
@@ -73,12 +54,6 @@ func TestMoneyTablesExist(t *testing.T) {
 	}
 }
 
-// TestEveryUpMigrationHasADown pins that the rollback is written down.
-//
-// The runner is up-only (production migrations are monotone, AGENTS.md R6), so
-// nothing in the boot path executes a down file — which is exactly why a missing
-// or broken one is discovered during an incident. migrate_down_test.go runs them
-// against a real database; this test makes sure none is simply absent.
 func TestEveryUpMigrationHasADown(t *testing.T) {
 	entries, err := fs.ReadDir(migrations.FS, ".")
 	if err != nil {
@@ -100,9 +75,6 @@ func TestEveryUpMigrationHasADown(t *testing.T) {
 	}
 }
 
-// allMigrationSQL concatenates every migration of the given suffix, lower-cased
-// and comment-stripped, so a content assertion cannot be satisfied by prose in a
-// header.
 func allMigrationSQL(t *testing.T, suffix string) string {
 	t.Helper()
 	entries, err := fs.ReadDir(migrations.FS, ".")
@@ -124,10 +96,6 @@ func allMigrationSQL(t *testing.T, suffix string) string {
 	return b.String()
 }
 
-// TestMigrationsAreSchemaTemplated pins that every explicit schema
-// reference goes through {{SCHEMA}} so TOKEVO_BILLING_DB_SCHEMA actually
-// controls where billing writes. A hardcoded "tokevo_billing" would
-// silently ignore the operator's configuration.
 func TestMigrationsAreSchemaTemplated(t *testing.T) {
 	entries, err := fs.ReadDir(migrations.FS, ".")
 	if err != nil {
@@ -150,9 +118,6 @@ func TestMigrationsAreSchemaTemplated(t *testing.T) {
 	}
 }
 
-// stripSQLComments drops whole-line `--` comments so the templating check
-// inspects executable SQL only (the migration header legitimately names
-// the default schema in prose).
 func stripSQLComments(body string) string {
 	lines := strings.Split(body, "\n")
 	kept := make([]string, 0, len(lines))
@@ -209,10 +174,6 @@ func TestRunMigrationsRejectsEmptyDSN(t *testing.T) {
 	}
 }
 
-// TestCheckReadyRejectsEmptyDSN pins the fail-closed readiness contract: an
-// unconfigured DSN is NOT ready. The earlier Ping helper returned nil for an
-// empty DSN, so a misconfigured billing replica would have reported ready
-// and then failed every real query.
 func TestCheckReadyRejectsEmptyDSN(t *testing.T) {
 	err := CheckReady(context.Background(), Config{Schema: DefaultSchema})
 	if err == nil {
@@ -233,8 +194,6 @@ func TestCheckReadyRejectsInvalidSchemaIdentifier(t *testing.T) {
 	}
 }
 
-// TestCheckReadyRejectsUnreachableDSN pins that readiness actually reaches
-// the database. Port 1 on loopback has no listener.
 func TestCheckReadyRejectsUnreachableDSN(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

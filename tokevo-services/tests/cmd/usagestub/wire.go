@@ -46,7 +46,6 @@ func (s *stub) prepare(w http.ResponseWriter, r *http.Request, req generationReq
 	if r.Context().Err() != nil {
 		return false
 	}
-	// Preserve the original Chat alias/substring failure behavior in all dialects.
 	if strings.Contains(req.Model, "error") {
 		writeError(w, s.config.ErrorStatus, messages, "usagestub: deliberate upstream failure")
 		return false
@@ -119,7 +118,7 @@ func (s *streamWriter) emit(name string, value map[string]any) bool {
 
 func (s *streamWriter) terminal(name string, value map[string]any) bool {
 	if modelCase(s.model) == modelTerminate {
-		return false // incomplete streams never manufacture final usage/stop evidence
+		return false
 	}
 	return s.emit(name, value)
 }

@@ -9,14 +9,8 @@ import (
 	"unicode/utf8"
 )
 
-// node is one value of a parsed JSON document, carrying the byte span of its
-// token in the source. Only what the guardrail needs is kept: object keys in
-// order, array items, and the decoded text of strings. Every rewrite replaces
-// whole string tokens by span, so the bytes between them — key order,
-// whitespace, number spelling, unknown fields, duplicate keys — are never
-// touched. Offsets are BYTE offsets throughout (no rune indexes anywhere).
 type node struct {
-	kind  byte // 'o' object, 'a' array, 's' string, 'x' anything else
+	kind  byte
 	start int
 	end   int
 	keys  []string
@@ -25,14 +19,10 @@ type node struct {
 	str   string
 }
 
-// maxJSONDepth bounds nesting: a span's path grows with its depth. The forward
-// accepts deeper documents, so a body beyond it is one that cannot be screened.
 const maxJSONDepth = 512
 
 var errJSONSyntax = errors.New("guardrail: malformed JSON")
 
-// parseJSON parses one JSON value spanning the whole of raw (surrounding
-// whitespace allowed).
 func parseJSON(raw []byte) (*node, error) {
 	p := &jsonParser{b: raw}
 	p.ws()
@@ -175,8 +165,6 @@ func (p *jsonParser) string() (*node, error) {
 			n := &node{kind: 's', start: start, end: p.i}
 			body := p.b[start+1 : p.i-1]
 			if !escaped {
-				// invalid UTF-8 is valid JSON to encoding/json, so the forward
-				// accepts it: read it the way that decoder does
 				n.str = string(body)
 				if !utf8.Valid(body) {
 					n.str = strings.ToValidUTF8(n.str, "\uFFFD")
@@ -214,7 +202,6 @@ done:
 	switch string(tok) {
 	case "true", "false", "null":
 	default:
-		// a number out of range (1e999) is still a number
 		if _, err := strconv.ParseFloat(string(tok), 64); err != nil && !errors.Is(err, strconv.ErrRange) {
 			return nil, errJSONSyntax
 		}
@@ -222,8 +209,6 @@ done:
 	return &node{kind: 'x', start: start, end: p.i}, nil
 }
 
-// get returns the value of the LAST occurrence of key in an object (the
-// occurrence a last-wins decoder keeps); nil when absent or not an object.
 func (n *node) get(key string) *node {
 	if n == nil || n.kind != 'o' {
 		return nil
@@ -236,7 +221,6 @@ func (n *node) get(key string) *node {
 	return nil
 }
 
-// strOf is the string value of key, "" when absent or not a string.
 func (n *node) strOf(key string) string {
 	if v := n.get(key); v != nil && v.kind == 's' {
 		return v.str
@@ -244,8 +228,6 @@ func (n *node) strOf(key string) string {
 	return ""
 }
 
-// encodeJSONString renders s as a JSON string token without HTML escaping, so
-// a rewritten value carries only the escapes JSON requires.
 func encodeJSONString(s string) []byte {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -254,21 +236,16 @@ func encodeJSONString(s string) []byte {
 	return bytes.TrimRight(buf.Bytes(), "\n")
 }
 
-// tokenEdit replaces raw[start:end] (one whole string token) with the encoding
-// of value.
 type tokenEdit struct {
 	start, end int
 	value      string
 }
 
-// applyTokenEdits splices the edits into a copy of raw. Edits must not overlap;
-// each covers exactly one string token, so the document stays valid JSON.
 func applyTokenEdits(raw []byte, edits []tokenEdit) []byte {
 	if len(edits) == 0 {
 		return raw
 	}
 	sorted := append([]tokenEdit(nil), edits...)
-	// insertion sort ascending by start — edit counts are small
 	for i := 1; i < len(sorted); i++ {
 		for j := i; j > 0 && sorted[j].start < sorted[j-1].start; j-- {
 			sorted[j], sorted[j-1] = sorted[j-1], sorted[j]

@@ -15,10 +15,8 @@ var (
 	once         sync.Once
 )
 
-// GetLogger returns the global logger instance
 func GetLogger() zerolog.Logger {
 	once.Do(func() {
-		// Default to console output with info level
 		consoleWriter := zerolog.ConsoleWriter{
 			Out:        os.Stdout,
 			TimeFormat: time.RFC3339,
@@ -29,7 +27,6 @@ func GetLogger() zerolog.Logger {
 	return globalLogger
 }
 
-// New constructs a zerolog logger based on level and format configuration.
 func New(level, format string) (zerolog.Logger, error) {
 	lvl, err := zerolog.ParseLevel(strings.ToLower(level))
 	if err != nil {
@@ -52,7 +49,6 @@ func New(level, format string) (zerolog.Logger, error) {
 
 	zerolog.SetGlobalLevel(lvl)
 
-	// Update global logger
 	globalLogger = writer.Level(lvl)
 
 	return globalLogger, nil

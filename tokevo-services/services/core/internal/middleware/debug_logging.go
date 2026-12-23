@@ -12,12 +12,8 @@ import (
 	"tokevo/core/internal/domain/content/capture"
 )
 
-// debugBodyCap bounds every body the DEBUG logger keeps. A full-body log line
-// is a second, unmanaged copy of the same prompts data capture governs, so it
-// keeps a head only, with the same secret shapes masked (data-capture.md §9).
 const debugBodyCap = 4 << 10
 
-// responseBodyWriter wraps gin.ResponseWriter to keep the head of the response.
 type responseBodyWriter struct {
 	gin.ResponseWriter
 	body  *bytes.Buffer
@@ -36,7 +32,6 @@ func (w *responseBodyWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
-// boundedForLog masks secret shapes in a body head and marks truncation.
 func boundedForLog(head string, total int) string {
 	if len(head) > debugBodyCap {
 		head = head[:debugBodyCap]
@@ -48,8 +43,6 @@ func boundedForLog(head string, total int) string {
 	return head
 }
 
-// DebugRequestResponse logs full request and response details at Debug level.
-// Only active when the logger's level is set to Debug or lower.
 func DebugRequestResponse(logger zerolog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if logger.GetLevel() > zerolog.DebugLevel {
@@ -59,7 +52,6 @@ func DebugRequestResponse(logger zerolog.Logger) gin.HandlerFunc {
 
 		requestID := RequestIDFromContext(c)
 
-		// --- Capture request ---
 		headers := make(map[string]string, len(c.Request.Header))
 		for k, v := range c.Request.Header {
 			lk := strings.ToLower(k)
@@ -88,7 +80,6 @@ func DebugRequestResponse(logger zerolog.Logger) gin.HandlerFunc {
 			Str("request_body", requestBody).
 			Msg("[DEBUG] incoming request")
 
-		// --- Capture response ---
 		writer := &responseBodyWriter{
 			ResponseWriter: c.Writer,
 			body:           &bytes.Buffer{},
@@ -107,7 +98,6 @@ func DebugRequestResponse(logger zerolog.Logger) gin.HandlerFunc {
 	}
 }
 
-// maskSecret masks a secret string, showing only the first 8 and last 4 characters.
 func maskSecret(s string) string {
 	if len(s) <= 12 {
 		return "***"

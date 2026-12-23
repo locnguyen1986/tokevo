@@ -106,7 +106,6 @@ import (
 
 // Injectors from wire.go:
 
-// CreateApplication resolves the Core Application struct.
 func CreateApplication() (*Application, error) {
 	config, err := infrastructure.ProvideConfig()
 	if err != nil {
@@ -491,8 +490,4 @@ func CreateDataInitializer() (*DataInitializer, error) {
 
 // wire.go:
 
-// AllProviders is the single source of every provider and interface
-// binding the runtime needs. The wire injectors below consume it —
-// the gateway / core split is expressed at the wire.Build level via
-// the struct targets, not via separate generated files.
 var AllProviders = wire.NewSet(domain.ServiceProvider, infrastructure.InfrastructureProvider, infrastructure.BillingProvider, infrastructure.BillingSettlementProvider, ProvideBillingSettlementMetrics, routes.RouteProvider, interfaces.InterfacesProvider, wire.Bind(new(contract.AuthGate), new(*auth2.AuthHandler)), wire.Bind(new(middlewares.InviteChecker), new(*invite.Service)), wire.Bind(new(adminusers.DomainMappingService), new(*domainmapping.Service)), wire.Bind(new(usagetracking.UsageLimitFinalizer), new(*usagelimits.Service)), wire.Bind(new(usagetracking.SubjectResolver), new(*usagelimits.Service)), wire.Bind(new(usage.OrgDirectory), new(*organization.Service)), wire.Bind(new(usage.ValueReader), new(*outcome.Service)), wire.Bind(new(usage.ToolReader), new(*toolinsights.Service)), wire.Bind(new(usage.RoutingReader), new(*routinginsights.Service)), wire.Bind(new(usage.SessionReader), new(*clientsessions.Service)), wire.Bind(new(usage.SummaryReader), new(*insightsummary.Service)), wire.Bind(new(usage.AgentDirectory), new(*auth.RBACAdminClient)))

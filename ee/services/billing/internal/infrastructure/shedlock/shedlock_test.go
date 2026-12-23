@@ -60,13 +60,6 @@ func newTestLock(t *testing.T, owner string) (*Lock, *pgxpool.Pool) {
 
 var lockNow = time.Date(2026, 8, 23, 12, 0, 0, 0, time.UTC)
 
-// TestOnlyOneHolderAtATime is the property the whole file exists for.
-//
-// These jobs contact a payment provider, so two replicas running one sweep is
-// twice the provider calls and two chances to race on a deposit row. Losing the
-// lease must be a plain `false` rather than an error, because on an N-replica
-// deployment N-1 replicas lose it every tick — a caller that logged that as an
-// error would page on normal operation.
 func TestOnlyOneHolderAtATime(t *testing.T) {
 	a, pool := newTestLock(t, "replica-a")
 	b, err := New(pool, "replica-b")
@@ -86,18 +79,12 @@ func TestOnlyOneHolderAtATime(t *testing.T) {
 	if got {
 		t.Fatal("two replicas hold the same lease")
 	}
-	// A different job name is a different lease.
 	got, err = b.Acquire(ctx, "other-job", time.Minute, lockNow)
 	if err != nil || !got {
 		t.Fatalf("a different lease must be available: (%v, %v)", got, err)
 	}
 }
 
-// TestExpiredLeaseIsReclaimable is the crash-recovery half of `atMostFor`.
-//
-// A pod that dies holding a lease releases it when the lease expires rather than
-// when someone notices. Without this, one crash takes a background job out of
-// service until a human intervenes.
 func TestExpiredLeaseIsReclaimable(t *testing.T) {
 	a, pool := newTestLock(t, "doomed")
 	b, _ := New(pool, "survivor")
@@ -106,13 +93,9 @@ func TestExpiredLeaseIsReclaimable(t *testing.T) {
 	if got, _ := a.Acquire(ctx, "job", 30*time.Second, lockNow); !got {
 		t.Fatal("first acquire failed")
 	}
-	// Still held one second before expiry.
 	if got, _ := b.Acquire(ctx, "job", time.Minute, lockNow.Add(29*time.Second)); got {
 		t.Fatal("a live lease was stolen")
 	}
-	// Reclaimable at expiry. The predicate is `lock_until <= now`, so the exact
-	// boundary belongs to the reclaimer — a strict `<` would leave a
-	// one-clock-tick window where nobody can hold the lease.
 	if got, err := b.Acquire(ctx, "job", time.Minute, lockNow.Add(30*time.Second)); err != nil || !got {
 		t.Fatalf("an expired lease must be reclaimable: (%v, %v)", got, err)
 	}
@@ -125,12 +108,6 @@ func TestExpiredLeaseIsReclaimable(t *testing.T) {
 	}
 }
 
-// TestReleaseHoldsForAtLeastFor pins the second window.
-//
-// Every replica's scheduler fires at the same instant, so without `atLeastFor` a
-// job that completes in 200ms is immediately re-runnable and the next replica to
-// wake up runs it again. The release therefore does NOT delete the row and does
-// not set the expiry into the past.
 func TestReleaseHoldsForAtLeastFor(t *testing.T) {
 	a, pool := newTestLock(t, "replica-a")
 	b, _ := New(pool, "replica-b")
@@ -139,7 +116,6 @@ func TestReleaseHoldsForAtLeastFor(t *testing.T) {
 	if got, _ := a.Acquire(ctx, "job", time.Minute, lockNow); !got {
 		t.Fatal("acquire failed")
 	}
-	// The job finished in 200ms; the hold is 30s from ACQUISITION.
 	finished := lockNow.Add(200 * time.Millisecond)
 	if err := a.Release(ctx, "job", 30*time.Second, lockNow, finished); err != nil {
 		t.Fatal(err)
@@ -152,13 +128,6 @@ func TestReleaseHoldsForAtLeastFor(t *testing.T) {
 	}
 }
 
-// TestReleaseOfALongRunningJobIsImmediate pins the other side of the same
-// formula: a job that ran LONGER than `atLeastFor` is releasable at once.
-//
-// `max(acquiredAt + atLeastFor, now)` is what makes both true; a bare
-// `acquiredAt + atLeastFor` would put the expiry in the PAST for a long job,
-// which is harmless, while a bare `now + atLeastFor` would punish a slow job by
-// delaying its next run by the full window on top of its own duration.
 func TestReleaseOfALongRunningJobIsImmediate(t *testing.T) {
 	a, pool := newTestLock(t, "replica-a")
 	b, _ := New(pool, "replica-b")
@@ -167,7 +136,7 @@ func TestReleaseOfALongRunningJobIsImmediate(t *testing.T) {
 	if got, _ := a.Acquire(ctx, "job", 10*time.Minute, lockNow); !got {
 		t.Fatal("acquire failed")
 	}
-	finished := lockNow.Add(5 * time.Minute) // far longer than atLeastFor
+	finished := lockNow.Add(5 * time.Minute)
 	if err := a.Release(ctx, "job", 30*time.Second, lockNow, finished); err != nil {
 		t.Fatal(err)
 	}
@@ -176,8 +145,6 @@ func TestReleaseOfALongRunningJobIsImmediate(t *testing.T) {
 	}
 }
 
-// TestReleaseIsOwnershipChecked pins that a replica whose lease already expired
-// cannot shorten the new holder's lease on its way out.
 func TestReleaseIsOwnershipChecked(t *testing.T) {
 	a, pool := newTestLock(t, "stale")
 	b, _ := New(pool, "current")
@@ -186,12 +153,10 @@ func TestReleaseIsOwnershipChecked(t *testing.T) {
 	if got, _ := a.Acquire(ctx, "job", time.Second, lockNow); !got {
 		t.Fatal("acquire failed")
 	}
-	// `b` takes over after expiry.
 	takeover := lockNow.Add(time.Second)
 	if got, _ := b.Acquire(ctx, "job", 10*time.Minute, takeover); !got {
 		t.Fatal("takeover failed")
 	}
-	// The stale holder tries to release. It must not affect `b`'s lease.
 	if err := a.Release(ctx, "job", time.Second, lockNow, takeover); err != nil {
 		t.Fatal(err)
 	}
@@ -202,33 +167,17 @@ func TestReleaseIsOwnershipChecked(t *testing.T) {
 	}
 }
 
-// TestReleaseIsFencedToItsOwnAcquisition is the gap the owner check alone leaves.
-//
-// `locked_by` is a hostname, and a hostname is reused: across a pod restart, and
-// by a single replica overlapping ITSELF when a run exceeds `atMostFor`, loses
-// the lease, and only then reaches its deferred release. In both cases the stale
-// releaser's `locked_by` still matches, so an owner-only predicate lets it
-// shorten a lease it no longer holds — and the job then runs twice against a
-// payment provider.
-//
-// `locked_at` is the acquisition token that closes it: Acquire already writes
-// it, and a second acquisition carries a different one even from the same host.
 func TestReleaseIsFencedToItsOwnAcquisition(t *testing.T) {
 	a, pool := newTestLock(t, "same-host")
 	ctx := context.Background()
 
-	// The slow run takes the lease...
 	if got, _ := a.Acquire(ctx, "job", time.Second, lockNow); !got {
 		t.Fatal("acquire failed")
 	}
-	// ...it expires, and the SAME host takes it again for a long window (a
-	// restart, or the next tick of a replica whose previous run is still in
-	// flight).
 	retake := lockNow.Add(time.Second)
 	if got, _ := a.Acquire(ctx, "job", 10*time.Minute, retake); !got {
 		t.Fatal("re-acquire failed")
 	}
-	// Now the slow run finishes and releases, carrying its OWN acquisition time.
 	if err := a.Release(ctx, "job", time.Second, lockNow, retake); err != nil {
 		t.Fatal(err)
 	}
@@ -240,8 +189,6 @@ func TestReleaseIsFencedToItsOwnAcquisition(t *testing.T) {
 	if got, _ := other.Acquire(ctx, "job", time.Minute, retake.Add(time.Second)); got {
 		t.Fatal("a stale release from the same host shortened the live lease")
 	}
-	// And the CURRENT acquisition can still release normally, so the fence has
-	// not made the lease unreleasable.
 	if err := a.Release(ctx, "job", time.Second, retake, retake.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +197,6 @@ func TestReleaseIsFencedToItsOwnAcquisition(t *testing.T) {
 	}
 }
 
-// TestGuardedRunsExactlyOneOfManyRacers is the API the workers actually use.
 func TestGuardedRunsExactlyOneOfManyRacers(t *testing.T) {
 	_, pool := newTestLock(t, "unused")
 	ctx := context.Background()
@@ -298,8 +244,6 @@ func TestGuardedRunsExactlyOneOfManyRacers(t *testing.T) {
 	}
 }
 
-// TestGuardedReturnsTheJobsError pins that a job failure reaches the caller
-// while the lease is still released — the deferred release must not swallow it.
 func TestGuardedReturnsTheJobsError(t *testing.T) {
 	l, pool := newTestLock(t, "replica")
 	ctx := context.Background()
@@ -315,7 +259,6 @@ func TestGuardedReturnsTheJobsError(t *testing.T) {
 	if !errors.Is(err, sentinel) {
 		t.Fatalf("Guarded swallowed the job's error: %v", err)
 	}
-	// The lease was still released, so the next tick can run.
 	var until time.Time
 	if err := pool.QueryRow(ctx, `SELECT lock_until FROM shedlock WHERE name = 'job'`).Scan(&until); err != nil {
 		t.Fatal(err)
@@ -325,19 +268,13 @@ func TestGuardedReturnsTheJobsError(t *testing.T) {
 	}
 }
 
-// TestGuardedReleasesEvenWhenTheContextIsCancelled pins the reason the release
-// uses a FRESH context.
-//
-// SIGTERM during a sweep cancels the job's context. A release on that context
-// would be a no-op, leaving the lease held for its full `atMostFor` — which
-// turns every rolling restart into a window where the job does not run at all.
 func TestGuardedReleasesEvenWhenTheContextIsCancelled(t *testing.T) {
 	l, pool := newTestLock(t, "replica")
 	now := func() time.Time { return lockNow }
 	ctx, cancel := context.WithCancel(context.Background())
 
 	ran, err := l.Guarded(ctx, "job", 10*time.Minute, time.Second, now, func(context.Context) error {
-		cancel() // the job is interrupted mid-flight
+		cancel()
 		return context.Canceled
 	})
 	if !ran {
@@ -351,16 +288,11 @@ func TestGuardedReleasesEvenWhenTheContextIsCancelled(t *testing.T) {
 		`SELECT lock_until FROM shedlock WHERE name = 'job'`).Scan(&until); qerr != nil {
 		t.Fatal(qerr)
 	}
-	// If the release had used the cancelled context, lock_until would still be
-	// the full 10-minute atMostFor.
 	if until.After(lockNow.Add(time.Minute)) {
 		t.Errorf("lock_until = %s: the release used the cancelled context and the lease is still held", until)
 	}
 }
 
-// TestNewRejectsAMissingPool and the owner fallback: an unnamed owner takes the
-// hostname, which is what a container gives you for free and is what makes
-// `locked_by` useful in an incident.
 func TestNewRejectsAMissingPool(t *testing.T) {
 	if _, err := New(nil, "x"); err == nil {
 		t.Fatal("a nil pool must be refused")
@@ -371,8 +303,6 @@ func TestNewRejectsAMissingPool(t *testing.T) {
 	}
 }
 
-// TestAcquireValidatesItsArguments pins that a nonsense lease is refused rather
-// than producing a lock that expires in the past.
 func TestAcquireValidatesItsArguments(t *testing.T) {
 	l, _ := newTestLock(t, "replica")
 	ctx := context.Background()

@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# ──────────────────────────────────────────────────────────────────────
-# orchestrate-test.sh — Verify `tokevo orchestrate` end to end
-#
-# The pipeline suite runs the real binary against a scripted fake `claude`
-# that answers as planner / phase planner / worker / conflict resolver /
-# validator, in a throwaway git repo and sandbox HOME. That exercises the
-# engine for real: checklist creation, parallel worktrees, merges with a
-# forced conflict, a failing shell check that spawns a fix task, validator
-# verdict parsing, checkpointing and resume.
-# ──────────────────────────────────────────────────────────────────────
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../helpers/test-framework.sh"
@@ -51,18 +41,10 @@ else
   ORCH_TMP=$(mktemp -d)
   mkdir -p "$ORCH_TMP/bin" "$ORCH_TMP/home/.tokevo" "$ORCH_TMP/repo"
 
-  # A Tokevo config so the env bridge has something to bridge.
   cat > "$ORCH_TMP/home/.tokevo/config.json" <<'EOF'
 {"config_version":5,"api_endpoint":"http://127.0.0.1:1","api_key":"tok_e2e_orch","default_model":"mock-sonnet","email":"e2e@test","logging_enabled":true,"created_at":"2025-01-01T00:00:00.000Z"}
 EOF
 
-  # The scripted claude: answers by role, forces one merge conflict (both
-  # tasks own the same line of shared.txt) and one failing shell check
-  # (check.sh fails until fixed.txt exists). It takes its input the way
-  # Claude Code's `-p` does: a positional prompt when one is given, else
-  # stdin, where the orchestrator writes it. `--session-id` saves the
-  # conversation; `--resume` continues a saved one, or fails with Claude
-  # Code's "No conversation found" error when there is none.
   cat > "$ORCH_TMP/bin/claude" <<'FAKE'
 #!/usr/bin/env python3
 import json, os, re, sys
@@ -163,8 +145,6 @@ FAKE
     git add . && git commit -qm init
   )
 
-  # Ordinary profiles must stop at the unreachable routing gate without
-  # invoking Claude. This also initializes the stock orchestrator config.
   GATE_OUT=$(cd "$ORCH_TMP/repo" && \
     HOME="$ORCH_TMP/home" PATH="$ORCH_TMP/bin:$PATH" FAKE_CLAUDE_LOG="$ORCH_TMP/roles.log" \
     timeout 30 "$TOKEVO_BIN" orchestrate --plan ./PLAN.md </dev/null 2>&1) || true
@@ -175,7 +155,6 @@ FAKE
     fail "routing refusal did not start Claude" "fake Claude was invoked"
   fi
 
-  # Economic run tracking uses the local API fixture after the refusal test.
   start_mock_api_server
   trap stop_mock_api_server EXIT
   python3 - "$ORCH_TMP/home/.tokevo/config.json" "$MOCK_API_PORT" "$MOCK_API_KEY" <<'PY'
@@ -187,8 +166,6 @@ config.update(api_endpoint=f"http://127.0.0.1:{sys.argv[2]}", api_key=sys.argv[3
 path.write_text(json.dumps(config))
 PY
 
-  # The pipeline uses a scripted catalog model, not a live Claude Pool.
-  # Choose it explicitly so the pipeline stays offline without bypass flags.
   python3 - "$ORCH_TMP/home/.tokevo/orchestrator/config.yaml" <<'PY'
 from pathlib import Path
 import sys
@@ -209,8 +186,6 @@ PY
   assert_contains "$ORCH_OUT" "merge conflict on 1.2" "the forced conflict was detected"
   assert_contains "$ORCH_OUT" "Spawning conflict resolver" "the resolver was invoked"
   assert_contains "$ORCH_OUT" "Validator: reviewer" "the validator gate ran"
-  # Fix tasks join the checklist, so the final count is tasks + fix tasks;
-  # what matters is that verified == total and nothing was left behind.
   DONE_LINE=$(printf '%s\n' "$ORCH_OUT" | grep -oE 'Done: [0-9]+/[0-9]+ tasks verified' | tail -1)
   DONE_A=${DONE_LINE#Done: }; DONE_A=${DONE_A%%/*}
   DONE_B=${DONE_LINE#*/}; DONE_B=${DONE_B%% *}
@@ -232,14 +207,12 @@ PY
   fi
   assert_file_exists "$ORCH_TMP/repo/fixed.txt" "the fix task's file exists"
 
-  # Worktrees are ephemeral: none may remain after the run.
   if [[ -z "$(find "$ORCH_TMP/repo/.tokevo/worktrees" -mindepth 1 2>/dev/null)" ]]; then
     pass "no worktrees left behind"
   else
     fail "no worktrees left behind" "$(ls "$ORCH_TMP/repo/.tokevo/worktrees")"
   fi
 
-  # status + resume on the completed session.
   SESSION=$(ls -d "$ORCH_TMP"/home/.tokevo/orchestrator/sessions/*/ 2>/dev/null | head -1)
   RUN_MARKER=$(find "$SESSION" -name tokevo-run-id -type f | head -1)
   assert_file_exists "$RUN_MARKER" "orchestration persisted its economic run ID"

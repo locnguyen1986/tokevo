@@ -17,7 +17,6 @@ import (
 
 var errStorageDisabled = errors.New("media storage backend is not configured; set MEDIA_S3_* to enable uploads")
 
-// S3Config holds configuration for S3-compatible storage.
 type S3Config struct {
 	Endpoint     string
 	Region       string
@@ -27,7 +26,6 @@ type S3Config struct {
 	UsePathStyle bool
 }
 
-// S3Storage handles uploads and downloads to S3-compatible storage.
 type S3Storage struct {
 	bucket   string
 	client   *s3.Client
@@ -70,8 +68,6 @@ func NewS3Storage(ctx context.Context, cfg *S3Config, log zerolog.Logger) (*S3St
 	if err != nil {
 		return nil, fmt.Errorf("load aws config: %w", err)
 	}
-	// Trace S3 calls via the AWS SDK middleware (keeps the SDK's own tuned
-	// HTTP client). No-op tracer when OTEL is off.
 	otelaws.AppendMiddlewares(&awsCfg.APIOptions)
 
 	client := s3.NewFromConfig(awsCfg, func(o *s3.Options) {
@@ -123,7 +119,6 @@ func (s *S3Storage) Download(ctx context.Context, key string) (io.ReadCloser, st
 	return out.Body, mime, nil
 }
 
-// Health performs a simple HeadBucket request.
 func (s *S3Storage) Health(ctx context.Context) error {
 	if s.disabled {
 		return nil

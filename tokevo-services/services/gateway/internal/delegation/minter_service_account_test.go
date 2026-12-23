@@ -6,8 +6,6 @@ import (
 	pkgdelegation "tokevo/contract/authz/delegation"
 )
 
-// An agent key carries its agent's id; nothing else may, and the
-// minter refuses a malformed one rather than signing it.
 func TestMintServiceAccountClaim(t *testing.T) {
 	m := newTestMinter(t)
 	req := baseReq()

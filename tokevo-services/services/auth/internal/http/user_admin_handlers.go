@@ -11,23 +11,8 @@ import (
 	authpostgres "tokevo/auth/internal/repository/postgres"
 )
 
-// internalUserAdminAudience is the service-token audience for the internal
-// user-admin surface. Same audience as the RBAC internal routes — core's
-// existing AUTH_SERVICE_TOKEN already carries it, so no new credential wiring.
 const internalUserAdminAudience = "tokevo-auth"
 
-// handleUserAdminRoutes serves the service-token-gated user-lifecycle surface
-// peer services (tokevo-core's admin People page) call:
-//
-//	POST /api/auth/internal/users/{id}/deactivate   suspend an account
-//	POST /api/auth/internal/users/{id}/activate     re-activate an account
-//	GET  /api/auth/internal/users/disabled?ids=1,2  which of ids are suspended
-//
-// Suspending gates every credential path (API keys + JWT/OIDC bearer), so this
-// is the authoritative kill switch — distinct from disabling the account in the
-// external IdP, which cannot touch API keys. Returns true once it has handled
-// (or rejected) the request; returns false so sibling dispatchers (e.g. the
-// api-key system-key route, which shares the /internal/users/ prefix) still run.
 func handleUserAdminRoutes(c *gin.Context, store *authpostgres.Store, serviceTokens *application.ServiceTokenService) bool {
 	path := c.Request.URL.Path
 
@@ -48,8 +33,6 @@ func handleUserAdminRoutes(c *gin.Context, store *authpostgres.Store, serviceTok
 	if !ok || c.Request.Method != http.MethodPost {
 		return false
 	}
-	// Leave every other /internal/users/{id}/... verb (e.g. system-key) to its
-	// own dispatcher.
 	if action != "deactivate" && action != "activate" {
 		return false
 	}
@@ -81,10 +64,6 @@ func handleInternalSetUserDisabled(c *gin.Context, store *authpostgres.Store, us
 }
 
 func handleInternalListDisabledUsers(c *gin.Context, store *authpostgres.Store) {
-	// ?all=1 asks for every suspended account rather than the intersection
-	// with a given page. The People list needs that to apply its Enabled /
-	// Disabled filter before it paginates; without it the filter could only
-	// hide rows from a page it had already chosen, reporting wrong totals.
 	if isTruthy(c.Query("all")) {
 		disabled, err := store.AllDisabledUserIDs(c.Request.Context())
 		if err != nil {
@@ -111,7 +90,6 @@ func handleInternalListDisabledUsers(c *gin.Context, store *authpostgres.Store) 
 	c.JSON(http.StatusOK, gin.H{"disabled_user_ids": out})
 }
 
-// isTruthy reads the conventional query-flag spellings.
 func isTruthy(raw string) bool {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "1", "true", "yes", "on":
@@ -120,7 +98,6 @@ func isTruthy(raw string) bool {
 	return false
 }
 
-// internalUserActionFromPath parses /api/auth/internal/users/{id}/{action}.
 func internalUserActionFromPath(path string) (int64, string, bool) {
 	for _, prefix := range []string{"/api/auth/internal/users/", "/auth/internal/users/"} {
 		if !strings.HasPrefix(path, prefix) {

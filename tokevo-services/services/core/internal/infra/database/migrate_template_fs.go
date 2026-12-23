@@ -8,14 +8,6 @@ import (
 	"time"
 )
 
-// SchemaTemplateFS wraps an io/fs.FS containing SQL migration files and
-// replaces the literal "{{SCHEMA}}" with the configured schema identifier
-// at read time. The migration runner sees post-substitution bytes and is
-// unaware that the underlying files are templated.
-//
-// The schema field must already be validated against pgIdentRE — this type
-// performs no quoting of its own. Substitution happens only when reading
-// regular files; directory listings pass through unchanged.
 type SchemaTemplateFS struct {
 	Base   fs.FS
 	Schema string

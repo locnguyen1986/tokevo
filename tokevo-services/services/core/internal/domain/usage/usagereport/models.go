@@ -8,14 +8,8 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// vendorPrefix is the single provider/vendor segment a routed model id carries
-// ("anthropic/claude-opus-5", "openai/gpt-6-sol"). The same public model
-// recorded through a direct provider has no prefix ("claude-opus-5").
 var vendorPrefix = regexp.MustCompile(`^[a-z][a-z0-9-]*/`)
 
-// PublicModelName folds a recorded model id onto its public name by dropping
-// one vendor prefix, so a model served through several providers is one row.
-// An id that is only a prefix is returned unchanged.
 func PublicModelName(model string) string {
 	m := strings.ToLower(strings.TrimSpace(model))
 	if rest := vendorPrefix.ReplaceAllString(m, ""); rest != "" {
@@ -24,8 +18,6 @@ func PublicModelName(model string) string {
 	return m
 }
 
-// mergeModels folds recorded ids onto public names, sorted by cost then
-// requests then name, with each row's share of total.
 func mergeModels(rows []ModelUsage, total decimal.Decimal) []ModelRow {
 	byName := map[string]*ModelRow{}
 	providers := map[string]map[string]bool{}
@@ -72,7 +64,6 @@ func mergeModels(rows []ModelUsage, total decimal.Decimal) []ModelRow {
 	return out
 }
 
-// share is part/total as a fraction, 0 when total is zero.
 func share(part, total decimal.Decimal) float64 {
 	if total.IsZero() {
 		return 0

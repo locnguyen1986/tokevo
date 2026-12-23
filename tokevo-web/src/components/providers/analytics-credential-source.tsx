@@ -9,12 +9,6 @@ const RANGES = [
   { value: "90d", label: "90 days" },
 ] as const;
 
-/**
- * The Analytics page's switch between the shared usage workspace and the
- * organization's credential-source split. The workspace's own tab strip lives
- * in @tokevo/analytics, so the split is a page-level view (`view=credential-source`)
- * rather than a fifth workspace tab.
- */
 export function AnalyticsViewSwitch({ view, onView }: { view: "usage" | "credential-source"; onView: (view: "usage" | "credential-source") => void }) {
   return (
     <Tabs value={view} onValueChange={(v) => onView(v as "usage" | "credential-source")}>
@@ -26,7 +20,6 @@ export function AnalyticsViewSwitch({ view, onView }: { view: "usage" | "credent
   );
 }
 
-/** Credential source for the active organization over a 7 / 30 / 90-day window carried in `range`. */
 export function AnalyticsCredentialSource({ orgId, days, onRange }: { orgId: number; days: number; onRange: (range: string) => void }) {
   const value = days >= 90 ? "90d" : days >= 30 ? "30d" : "7d";
   return (

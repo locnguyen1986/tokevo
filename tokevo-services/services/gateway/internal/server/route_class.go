@@ -10,17 +10,6 @@ import (
 	"tokevo/contract"
 )
 
-// routeClass is the traffic-shaping dimension of a route: the property
-// that decides its body cap, its upstream timeout, its concurrency pool
-// and which rate-limit rule applies.
-//
-// It is deliberately SEPARATE from the three authorization dimensions the
-// policy table already carries. Permission answers "may this principal do
-// this?", KeyClass answers "may this kind of credential reach this surface
-// at all?", ScopeKind answers "which tenant is this about?" — and none of
-// them answers "how much of this traffic will we carry, and for how long".
-// A billing read and an inference call can share a permission model and
-// still need a 30-second and a 5-minute timeout respectively.
 type routeClass string
 
 const (
@@ -30,28 +19,14 @@ const (
 	classPublic    routeClass = "public"
 	classIngest    routeClass = "ingest"
 	classUpload    routeClass = "upload"
-	// classRealtime is the OpenAI Realtime surface: a WebSocket session that
-	// holds its connection for up to the session limit. It shares only the
-	// global concurrency pool, never the inference one, so open voice
-	// sessions cannot starve text generations; core caps each
-	// organization's sessions.
-	classRealtime routeClass = "realtime"
+	classRealtime  routeClass = "realtime"
 )
 
-// routeClassKey / routeLabelKey memoize the policy-table lookup on the gin
-// context.
-//
-// Resolving the class means scanning the policy table, and five
-// separate stages want the answer on every request — metrics, concurrency,
-// the edge limiter, the body cap and the proxy handler. Five linear scans
-// per request is real work on the hottest path in the service for a value
-// that cannot change mid-request.
 const (
 	routeClassKey = "tokevo.route_class"
 	routeLabelKey = "tokevo.route_label"
 )
 
-// classForContext returns the request's class, resolving it once.
 func classForContext(c *gin.Context) routeClass {
 	if v, ok := c.Get(routeClassKey); ok {
 		if class, ok := v.(routeClass); ok {
@@ -63,12 +38,6 @@ func classForContext(c *gin.Context) routeClass {
 	return class
 }
 
-// classForRequest resolves the class for a request.
-//
-// Order is load-bearing: the OTLP ingest bypass is checked FIRST because
-// those paths never reach the policy table (handler() short-circuits them
-// before identity resolution), so a table lookup would classify them by
-// whatever prefix happens to match and give them a control-plane body cap.
 func classForRequest(method, path string) routeClass {
 	if isOTLPIngestPath(method, path) {
 		return classIngest
@@ -80,11 +49,6 @@ func classForRequest(method, path string) routeClass {
 	return policy.class()
 }
 
-// class returns the policy's declared class, falling back to a value
-// derived from what the policy already says. The fallback keeps every
-// existing table entry meaningful without a Class on every row: a Public
-// entry is public traffic, a billing-service entry is billing traffic, and
-// everything else is control plane.
 func (p gatewayRoutePolicy) class() routeClass {
 	if p.Class != "" {
 		return p.Class
@@ -99,7 +63,6 @@ func (p gatewayRoutePolicy) class() routeClass {
 	}
 }
 
-// maxBodyBytes returns the request body ceiling for a class.
 func (c Config) maxBodyBytes(class routeClass) int64 {
 	switch class {
 	case classInference:
@@ -113,9 +76,6 @@ func (c Config) maxBodyBytes(class routeClass) int64 {
 	}
 }
 
-// bodyReadDeadline returns how long a caller may take to send its request
-// body. It is generous for uploads and tight for the control plane, and it
-// bounds only the request — never the response, so streaming is unaffected.
 func (c Config) bodyReadDeadline(class routeClass) time.Duration {
 	switch class {
 	case classUpload:
@@ -127,20 +87,12 @@ func (c Config) bodyReadDeadline(class routeClass) time.Duration {
 	}
 }
 
-// unmatchedMode decides what happens to a path no policy row matches.
 type unmatchedMode string
 
 const (
-	// unmatchedAuthenticated is the historical behaviour: emit an
-	// authenticated-only authorization request and let the upstream
-	// service apply its own checks. Fail-open on policy.
 	unmatchedAuthenticated unmatchedMode = "authenticated"
-	// unmatchedWarn behaves identically but logs and counts, so an
-	// operator can measure the gap before closing it.
-	unmatchedWarn unmatchedMode = "warn"
-	// unmatchedDeny refuses with 404. Safe only once CI proves core's
-	// route manifest is a subset of the gateway table.
-	unmatchedDeny unmatchedMode = "deny"
+	unmatchedWarn          unmatchedMode = "warn"
+	unmatchedDeny          unmatchedMode = "deny"
 )
 
 func parseUnmatchedMode(raw string) unmatchedMode {
@@ -154,8 +106,6 @@ func parseUnmatchedMode(raw string) unmatchedMode {
 	}
 }
 
-// coreAuthorizationPathFor is the path-only half of coreAuthorizationPath,
-// usable where no *http.Request is in hand.
 func coreAuthorizationPathFor(path string) string {
 	if strings.HasPrefix(path, "/api/core") {
 		path = "/v1" + strings.TrimPrefix(path, "/api/core")
@@ -166,7 +116,6 @@ func coreAuthorizationPathFor(path string) string {
 	return path
 }
 
-// isReadRequest reports whether a method is safe to retry.
 func isRetryableMethod(method string) bool {
 	switch strings.ToUpper(strings.TrimSpace(method)) {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:

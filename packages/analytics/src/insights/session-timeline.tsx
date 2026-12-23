@@ -9,10 +9,6 @@ import type { InsightsTimeline, InsightsTimelineBucket } from "./types";
 
 const MAX_BARS = 240;
 
-/**
- * Collapses per-minute buckets into at most MAX_BARS bars so a two-day session
- * still fits one row; each bar carries the minutes it covers.
- */
 export function collapseBuckets(buckets: InsightsTimelineBucket[], start: string, end: string, maxBars = MAX_BARS): { at: number; minutes: number; prompts: number; api_requests: number; api_errors: number; tool_results: number }[] {
   const s = Date.parse(start);
   const e = Math.max(Date.parse(end), s + 60_000);

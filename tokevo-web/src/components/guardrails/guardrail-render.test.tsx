@@ -7,10 +7,6 @@ import { KeysTab } from "./keys-tab";
 import { SettingsBody, SettingsTab } from "./settings-tab";
 import { TestTab } from "./test-tab";
 
-// Static-markup smoke tests (the web app's Vitest runs in node, no DOM): each
-// tab renders its wording without a router or a fetch. Zustand serves its
-// initial state to a server render, so store-fed bodies are rendered directly.
-
 const policy = (over: Partial<GuardrailPolicySummary> = {}): GuardrailPolicySummary => ({
   id: "grd_a",
   name: "acme-default",

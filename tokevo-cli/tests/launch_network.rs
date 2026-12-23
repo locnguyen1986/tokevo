@@ -1,8 +1,3 @@
-//! What `tokevo launch claude` asks the network before Claude Code starts:
-//! one `GET /v1/models` shared by every step that needs the catalog, and the
-//! organization-features read alongside it. A fake `claude` on PATH records
-//! how it was started instead of running anything; a fake `codex` does the
-//! same for `tokevo launch codex` and counts its `--version` probes.
 #![cfg(unix)]
 
 use serde_json::{json, Value};
@@ -18,7 +13,6 @@ const PINNED: &str = "2.1.283";
 #[derive(Default)]
 struct Seen {
     requests: Vec<String>,
-    /// Make `/auth/me` answer only after this long.
     auth_me_delay: Option<std::time::Duration>,
 }
 
@@ -28,7 +22,6 @@ impl Seen {
     }
 }
 
-/// A keep-alive mock of the few Tokevo routes a launch reads.
 fn serve(seen: Arc<Mutex<Seen>>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -164,7 +157,6 @@ exit 0
         Fixture { home, seen }
     }
 
-    /// A login that never cached its user id: the launch asks `/auth/me`.
     fn without_user_id(self) -> Fixture {
         let path = self.home.path().join(".tokevo/config.json");
         let mut config: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -208,7 +200,6 @@ exit 0
             .env("PATH", path)
             .env("TOKEVO_BAND", "prod")
             .env("TOKEVO_DISABLE_AUTO_UPDATE", "1")
-            // An explicit pin: no manifest request to the public site.
             .env("TOKEVO_CLAUDE_VERSION", PINNED)
             .env_remove("TOKEVO_API_KEY")
             .env_remove("TOKEVO_BASE_URL")
@@ -251,8 +242,6 @@ fn a_router_launch_reads_the_model_list_once() {
     let output = fixture.launch(&["claude", "--no-install-skills", "--", "-p", "hi"]);
     assert_launched(&output, &fixture.run_dir());
     let seen = fixture.seen.lock().unwrap();
-    // The access probe and the native-routing probe used to make one request
-    // each; they now share it.
     assert_eq!(seen.count("/v1/models"), 1, "{:?}", seen.requests);
     assert_eq!(seen.count("/v1/me/org-features"), 1, "{:?}", seen.requests);
     assert_eq!(seen.requests.len(), 2, "{:?}", seen.requests);
@@ -272,8 +261,6 @@ fn a_model_launch_takes_the_context_window_from_the_same_listing() {
     ]);
     assert_launched(&output, &fixture.run_dir());
     let seen = fixture.seen.lock().unwrap();
-    // The catalog row 404s, so the metadata hydrate falls back to the model
-    // listing: the probe's answer, not a new request.
     assert_eq!(seen.count("/v1/models"), 1, "{:?}", seen.requests);
     assert_eq!(
         seen.count("/v1/models/catalogs/fixture%2Fmodel")
@@ -315,7 +302,6 @@ fn tool_search_is_turned_on_for_claude_models_only() {
     assert_launched(&output, &fixture.run_dir());
     assert_eq!(fixture.settings_env()["ENABLE_TOOL_SEARCH"], "true");
 
-    // A pinned catalog model outside Claude keeps Claude Code's default.
     let fixture = Fixture::new();
     let output = fixture.launch(&[
         "claude",
@@ -343,8 +329,6 @@ fn a_codex_launch_probes_codex_once_and_asks_each_route_once() {
     let fixture = Fixture::new().without_user_id();
     let output = fixture.launch(&["codex", "--no-install-skills", "--", "exec", "hi"]);
     assert_launched(&output, &fixture.home.path().join("codex-run"));
-    // One `codex --version` answers both "is it installed" and "which
-    // version"; it used to run twice.
     assert_eq!(fixture.codex_version_probes(), 1);
     let seen = fixture.seen.lock().unwrap();
     assert_eq!(seen.count("/v1/models"), 1, "{:?}", seen.requests);
@@ -352,7 +336,6 @@ fn a_codex_launch_probes_codex_once_and_asks_each_route_once() {
     assert_eq!(seen.count("/auth/me"), 1, "{:?}", seen.requests);
     assert_eq!(seen.requests.len(), 3, "{:?}", seen.requests);
     drop(seen);
-    // The identity read still caches the user id for the next launch.
     assert_eq!(fixture.saved_user_id().as_deref(), Some("7"));
 }
 
@@ -362,7 +345,6 @@ fn a_slow_identity_read_is_bounded_and_never_blocks_the_launch() {
     fixture.seen.lock().unwrap().auth_me_delay = Some(std::time::Duration::from_secs(30));
     let started = std::time::Instant::now();
     let output = fixture.launch(&["codex", "--no-install-skills", "--", "exec", "hi"]);
-    // The read gives up at its own deadline (5 s), not the transport's 60 s.
     assert!(
         started.elapsed() < std::time::Duration::from_secs(15),
         "took {:?}",
@@ -395,7 +377,6 @@ fn launch_timing_reports_phases_only_when_asked() {
     ] {
         assert!(text.contains(phase), "{phase} missing from:\n{text}");
     }
-    // Phase names and durations only: never the key or the endpoint.
     assert!(
         !text.contains("fixture-key") && !text.contains("127.0.0.1"),
         "{text}"

@@ -2,9 +2,6 @@ import { useEffect, useState } from "react";
 import { parseOptionalInteger } from "./format";
 import type { EffectiveLimitGroup, EffectiveLimitsResult, UsageLimitScopeKind } from "./types";
 
-// Resolves the merged (min-wins) limits that already apply to a prospective
-// policy target. This is what makes the hierarchy visible while editing.
-
 export interface EffectiveLimitsReader {
   getEffective(
     scopeKind: UsageLimitScopeKind,
@@ -68,8 +65,6 @@ export function useEffectiveLimits(
   return { result, isLoading, error };
 }
 
-/** Picks the effective group that best matches the form's traffic filters:
- * exact filter match first, then the unfiltered group, then the first. */
 export function matchEffectiveGroup(
   result: EffectiveLimitsResult | null,
   provider: string,

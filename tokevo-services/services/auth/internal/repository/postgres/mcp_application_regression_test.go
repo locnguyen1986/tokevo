@@ -39,9 +39,6 @@ func TestApplicationMCPTokenLiveEnablementAndIssuanceRace(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// An operator-side enablement deletion must fail closed even without the
-	// service's revocation sweep. Keep the deleting transaction open so a new
-	// issuance demonstrably waits for it and must re-read after the lock wait.
 	disable, err := store.db.BeginTx(c, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -97,7 +94,6 @@ func TestApplicationMCPTokenLiveEnablementAndIssuanceRace(t *testing.T) {
 	if err := store.db.QueryRowContext(c, "SELECT count(*) FROM mcp_service_tokens WHERE organization_id = $1", org).Scan(&count); err != nil || count != 2 {
 		t.Fatalf("racing issuance wrote a token: count=%d err=%v", count, err)
 	}
-	// The supported disable path permanently revokes only app-bound tokens.
 	if err := store.SetApplicationEnabled(c, org, "example-app", false, actor); err != nil {
 		t.Fatal(err)
 	}

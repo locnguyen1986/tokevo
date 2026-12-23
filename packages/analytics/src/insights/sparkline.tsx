@@ -1,10 +1,5 @@
 import { cn } from "../lib/cn";
 
-/**
- * A 7–90 point single-hue sparkline with a wash under the line and an end dot
- * (green when the member is live). Pure SVG: the People table renders one per
- * row, and a chart library per row would cost more than the table.
- */
 export function Sparkline({ values, width = 120, height = 28, live, className, title }: {
   values: number[];
   width?: number;

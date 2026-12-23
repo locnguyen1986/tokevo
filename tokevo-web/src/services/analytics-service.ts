@@ -10,11 +10,8 @@ import { ApiError, fetchJsonWithAuth, fetchWithAuth } from "@tokevo/session/api-
 
 declare const TOKEVO_API_BASE_URL: string;
 
-// Where the analytics Value tab sends a reader who has no outcomes yet.
 const VALUE_DOCS =
   "https://github.com/locnguyen1986/tokevo/blob/main/tokevo-services/docs/reference/value-outcomes.md";
-// The FOCUS export is a file, not JSON: fetch it with the app's credentials and
-// hand the body back as a blob for the browser to save.
 async function fetchBlobWithAuth(
   url: string,
   init?: RequestInit,
@@ -26,28 +23,10 @@ async function fetchBlobWithAuth(
   return res.blob();
 }
 
-// The customer app mounts three scope levels of the usage analytics API. The
-// platform level is deliberately absent: it answers across every
-// organization, which is the Platform side of the wall, and lives in the
-// admin console (tokevo-admin) instead.
-//
-//   me    /v1/usage/me/analytics                 the caller, every credential
-//   team  /v1/usage/teams/:teamId/analytics      a team the caller is on (member view)
-//         /v1/admin/active-org/usage/analytics   pinned to team_id (org-admin view)
-//   org   /v1/admin/active-org/usage/analytics   org admins (org.usage_limits.manage)
-//         /v1/usage/active-org/analytics         members of an org whose member_usage_transparency resolves on (default; per-org opt-out)
-
 const API = TOKEVO_API_BASE_URL;
 
-/** Resolves an API key id to its name; undefined when the caller cannot name it. */
 type KeyLabeler = (id: string) => string | undefined;
 
-/**
- * Identity the cache is partitioned by. Every source key carries it, so an
- * answer fetched as one principal (or inside one organization) is never shown
- * to another after a sign-in, an org switch or an impersonation — the cache
- * lives for the SPA's lifetime, not the session's.
- */
 export interface AnalyticsIdentity {
   userId: string | number;
   organizationId?: number | null;
@@ -57,10 +36,6 @@ function identityKey(identity: AnalyticsIdentity): string {
   return `u${identity.userId}:o${identity.organizationId ?? 0}`;
 }
 
-// Pinned filters are part of the cache identity: sorted so insertion order
-// cannot fork the cache, and prefixed with ":" only when something is pinned,
-// so an empty pin set shares the unpinned source's entries instead of
-// becoming a second identity for the same data.
 function pinCacheKey(pinned: AnalyticsFilters): string {
   const parts = Object.entries(pinned)
     .filter(([, v]) => v !== undefined && v !== "")
@@ -101,12 +76,6 @@ export function meAnalyticsSource(
   });
 }
 
-/**
- * The active organization's surface narrowed to an entity the caller may not
- * remove: a team's member, one member, one agent. The pins ride as hidden
- * filters so the page is the scope rather than a removable chip, and the
- * cache key carries them so two pins never share an answer.
- */
 export function pinnedOrgAnalyticsSource(
   identity: AnalyticsIdentity,
   pinned: AnalyticsFilters,
@@ -146,13 +115,6 @@ export interface AnalyticsTeamRef {
   name: string;
 }
 
-/**
- * One team's member surface narrowed to an entity inside it, e.g. one of the
- * team's agents for that team's owner or admin. The server gates the surface
- * on team membership and keeps every filter inside the team; the pins ride
- * as hidden filters and are part of the cache identity, as in
- * pinnedOrgAnalyticsSource.
- */
 export function pinnedTeamAnalyticsSource(
   identity: AnalyticsIdentity,
   team: AnalyticsTeamRef,
@@ -178,18 +140,11 @@ export function pinnedTeamAnalyticsSource(
   });
 }
 
-/**
- * One team of the active organization. Org admins read it through the org
- * surface pinned to the team (they need not be on the roster); everyone else
- * reads the member surface, which the server gates on membership.
- */
 export function teamAnalyticsSource(
   identity: AnalyticsIdentity,
   team: AnalyticsTeamRef,
   opts: { admin: boolean; includeDescendants?: boolean },
 ): AnalyticsSource {
-  // Widening to the subtree is part of the cache identity: the same team's
-  // direct figures and its rolled-up figures are different answers.
   const extraParams = opts.includeDescendants ? { include_descendants: "true" } : undefined;
   const subtreeKey = opts.includeDescendants ? ":subtree" : "";
   if (opts.admin) {
@@ -224,7 +179,6 @@ export function teamAnalyticsSource(
   });
 }
 
-/** The active organization: admins get the full surface, members the aggregate view. */
 export function orgAnalyticsSource(
   identity: AnalyticsIdentity,
   opts: { admin: boolean; orgName?: string; agentLabel?: (id: string) => string | undefined; keyLabel?: KeyLabeler },
@@ -268,7 +222,6 @@ export interface MyTeam {
   name: string;
   slug: string;
   role: string;
-  // Structure, so a picker can show where the team sits.
   parent_id?: number | null;
   kind_key?: string;
   kind_label?: string;
@@ -277,19 +230,10 @@ export interface MyTeam {
   path_slug?: string;
 }
 
-/** "Engineering / Platform / Field Tools" — the name alone when the team is top-level. */
 export function teamPathLabel(team: { name: string; path_names?: string[] }): string {
   return team.path_names && team.path_names.length > 1 ? team.path_names.join(" / ") : team.name;
 }
 
-/**
- * The teams the caller is on. Defaults to the active organization (the member
- * analytics picker); pass organizationId to ask about another organization the
- * caller belongs to, which is what the key-creation form needs — a key's payer
- * can be an organization the browser has not switched to, and its team has to
- * come from the payer. The server refuses an organization the caller is not a
- * member of with 403 rather than answering an empty list.
- */
 export const analyticsTeamsService = {
   myTeams: async (organizationId?: number): Promise<MyTeam[]> => {
     const res = await fetchJsonWithAuth<{ data: MyTeam[] }>(
@@ -301,11 +245,6 @@ export const analyticsTeamsService = {
   },
 };
 
-/**
- * Probes the member-facing organization surface. It answers only for the
- * platform default org (403 elsewhere), so the page hides the Organization
- * scope from members of other orgs rather than showing a wall of errors.
- */
 export async function orgMemberAnalyticsAvailable(): Promise<boolean> {
   try {
     const today = new Date().toISOString().slice(0, 10);

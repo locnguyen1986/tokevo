@@ -1,4 +1,3 @@
-/** Theme values, search parameters and route paths. */
 export const THEME = {
   DARK: "dark",
   LIGHT: "light",

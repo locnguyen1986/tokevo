@@ -14,9 +14,6 @@ import (
 
 var now = time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC)
 
-// report builds a service report the way configenv.BuildReport would: every
-// catalog entry of the service, at its default, with the given settings
-// applied. A sensitive setting carries no value, only its state.
 func report(service, version string, settings map[string]string) configenv.Report {
 	result := configenv.Report{Service: service, Environment: "prod", ImageVersion: version, Pod: service + "-0"}
 	for _, entry := range configenv.ReadCatalog().Entries {
@@ -48,7 +45,6 @@ func observed(r configenv.Report) adminconfig.ObservedReport {
 
 const secret = "set"
 
-// healthy is a fully wired production deployment.
 func healthy() Inputs {
 	open := int64(0)
 	ok := Probe{OK: true, LatencyMS: 3}
@@ -160,7 +156,7 @@ func TestMisconfigurationsAreNamed(t *testing.T) {
 
 func TestMissingEvidenceIsUnknownNotBroken(t *testing.T) {
 	in := healthy()
-	in.Reports = in.Reports[:1] // only core reported
+	in.Reports = in.Reports[:1]
 	in.Reports[0].Report.Rows = withValue(in.Reports[0].Report.Rows, "TOKEVO_CORE_BILLING_MODE", "DISABLED")
 	in.Probes = map[string]Probe{ProbeCoreDatabase: {OK: true}, ProbeBillingReady: {Skipped: true, Detail: "no billing URL"}}
 	in.SignIn, in.Catalog = nil, nil
@@ -205,7 +201,6 @@ func TestReplicaAndReleaseDrift(t *testing.T) {
 	}
 }
 
-// A pod a rolling deploy replaced is not drift once it stops reporting.
 func TestReplacedPodsAreNotDrift(t *testing.T) {
 	in := healthy()
 	old := observed(report("core", "v1.2.2", map[string]string{"TOKEVO_CORE_CAPTURE_ENABLED": "true"}))
@@ -280,7 +275,6 @@ func TestSingleSignOnFollowsCore(t *testing.T) {
 	}
 }
 
-// Core upper-cases TOKEVO_BILLING_MODE, but the report carries the raw value.
 func TestBillingModeIgnoresCase(t *testing.T) {
 	in := healthy()
 	in.Reports[0].Report.Rows = withValue(in.Reports[0].Report.Rows, "TOKEVO_CORE_BILLING_MODE", "disabled")
@@ -305,7 +299,6 @@ func TestPreviewLoginFailsInStag(t *testing.T) {
 	}
 }
 
-// Enum settings read the way their service parses them.
 func TestEnumSettingsIgnoreCase(t *testing.T) {
 	in := healthy()
 	in.Reports[2].Report.Rows = withValue(in.Reports[2].Report.Rows, "TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER", "Stripe")
@@ -320,7 +313,6 @@ func TestEnumSettingsIgnoreCase(t *testing.T) {
 	}
 }
 
-// A rotation pair "mismatches" when the rotation key equals the current one.
 func TestRotationMismatchSaysTheKeysAreEqual(t *testing.T) {
 	in := healthy()
 	in.Reports[0].Report.Rows = withValue(in.Reports[0].Report.Rows, "TOKEVO_CORE_MODEL_PROVIDER_SECRET_PREVIOUS", secret)
@@ -341,7 +333,7 @@ func TestBootstrapProviderNeedsItsURL(t *testing.T) {
 
 func TestPublicOmitsDisabledBilling(t *testing.T) {
 	in := healthy()
-	in.Probes[ProbeBillingReady] = Probe{OK: true} // billing runs, core does not use it
+	in.Probes[ProbeBillingReady] = Probe{OK: true}
 	in.Reports = in.Reports[:2]
 	in.Reports[0].Report.Rows = withValue(in.Reports[0].Report.Rows, "TOKEVO_CORE_BILLING_MODE", "DISABLED")
 	for _, component := range Public(Evaluate(in)).Components {
@@ -351,8 +343,6 @@ func TestPublicOmitsDisabledBilling(t *testing.T) {
 	}
 }
 
-// Every setting a rule reads must exist in the configuration catalog: a
-// misspelt name would otherwise read as "unset" and report a false outage.
 func TestEverySettingIsInTheCatalog(t *testing.T) {
 	known := map[string]bool{}
 	for _, entry := range configenv.ReadCatalog().Entries {
@@ -399,8 +389,6 @@ func withValue(rows []configenv.ReportRow, name, value string) []configenv.Repor
 	return result
 }
 
-// The catalog sync mode is an enum setting: inbox is on, any other value is
-// off, and an unreported value is unknown.
 func TestCatalogSyncModeSetting(t *testing.T) {
 	in := healthy()
 	if got := feature(t, Evaluate(in), "catalog-sync-inbox"); got.Enabled != No || got.Status != StatusDisabled {
@@ -416,8 +404,6 @@ func TestCatalogSyncModeSetting(t *testing.T) {
 	}
 }
 
-// The price source is an enum setting: offerings is on, legacy and shadow are
-// off, and an unreported value is unknown.
 func TestPriceSourceSetting(t *testing.T) {
 	in := healthy()
 	for value, want := range map[string]Tri{"legacy": No, " Shadow ": No, "OFFERINGS": Yes, "": Unknown} {
@@ -428,8 +414,6 @@ func TestPriceSourceSetting(t *testing.T) {
 	}
 }
 
-// Usage rows are never dropped, so a retention setting is reported as not
-// applied rather than as a promise.
 func TestUsageRetentionSaysRowsAreKept(t *testing.T) {
 	for value, want := range map[string]string{"0": "Kept forever", "90": "kept forever; the setting of 90 days is not applied"} {
 		in := healthy()
@@ -441,7 +425,6 @@ func TestUsageRetentionSaysRowsAreKept(t *testing.T) {
 	}
 }
 
-// Without a policy the default limits still admit and refuse requests.
 func TestTrafficLimitsAreOnWithoutAPolicy(t *testing.T) {
 	for _, value := range []string{"", "{}", `{"organization":{"concurrency":5}}`} {
 		in := healthy()

@@ -18,8 +18,6 @@ import (
 	middlewares "tokevo/core/internal/middleware"
 )
 
-// newGinCtx builds a request context that looks like the real one when Forward
-// runs: an authorized principal plus the captured raw body.
 func newGinCtx(body string, principal contract.PrincipalType) *gin.Context {
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
@@ -31,8 +29,6 @@ func newGinCtx(body string, principal contract.PrincipalType) *gin.Context {
 	return c
 }
 
-// fakeResolver resolves every model to one provider model, recording which
-// resolution path was taken.
 type fakeResolver struct {
 	pm       *domainmodel.ProviderModel
 	provider *domainmodel.Provider
@@ -51,7 +47,6 @@ func (f *fakeResolver) SelectProviderModelForModelPublicIDIncludingInactive(cont
 	return f.pm, f.provider, f.err
 }
 
-// recordingForwarder captures what would have gone upstream and answers 200.
 type recordingForwarder struct {
 	got inference.PassthroughRequest
 }
@@ -143,8 +138,6 @@ func TestForward_UnknownModelIsNotFound(t *testing.T) {
 	}
 }
 
-// An inactive model is off for every principal. API keys used to reach inactive
-// rows through the including-inactive lookup; that is gone.
 func TestForward_InactiveModelsAreOffForAPIKeysToo(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	pm, prov := plainProvider()
@@ -164,8 +157,6 @@ func TestForward_MalformedBodyIsRejectedBeforeTheProvider(t *testing.T) {
 	fwd := &recordingForwarder{}
 	h := &ChatHandler{forwarder: fwd, resolver: &fakeResolver{pm: pm, provider: prov}}
 
-	// parseBodyShape reads the model out of a truncated object, but the
-	// substitution refuses to rewrite bytes it cannot fully parse.
 	err := h.Forward(context.Background(), newGinCtx(`{"model":"acme/model","messages":[`, contract.PrincipalUser), 7)
 	if err == nil || !platformerrors.IsValidationError(err) {
 		t.Fatalf("want a validation error for a body that cannot be rewritten, got %v", err)
@@ -178,7 +169,7 @@ func TestForward_MalformedBodyIsRejectedBeforeTheProvider(t *testing.T) {
 func TestForward_ProviderFailureSurfacesAsForwardError(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	pm, prov := plainProvider()
-	prov.BaseURL = "" // no endpoints: the real forwarder fails before any status line
+	prov.BaseURL = ""
 	h := &ChatHandler{forwarder: inference.NewInferenceProvider(nil), resolver: &fakeResolver{pm: pm, provider: prov}}
 
 	err := h.Forward(context.Background(), newGinCtx(`{"model":"acme/model"}`, contract.PrincipalUser), 7)
@@ -191,7 +182,7 @@ func TestForward_ProviderFailureSurfacesAsForwardError(t *testing.T) {
 func TestForward_PaddedModelIsStillSubstituted(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	pm, prov := plainProvider()
-	pm.ProviderOriginalModelID = "acme/model" // same as the public id
+	pm.ProviderOriginalModelID = "acme/model"
 	fwd := &recordingForwarder{}
 	h := &ChatHandler{forwarder: fwd, resolver: &fakeResolver{pm: pm, provider: prov}}
 
@@ -237,8 +228,6 @@ func TestForward_StreamOptionsMembersSurvive(t *testing.T) {
 	}
 }
 
-// Route-level: the status and envelope a caller sees for each failure the route
-// owns, and that a relayed success is not touched.
 func TestPostCompletion_StatusesAndFidelity(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	pm, prov := plainProvider()
@@ -264,17 +253,12 @@ func TestPostCompletion_StatusesAndFidelity(t *testing.T) {
 	if rec := run(&ChatHandler{forwarder: inference.NewInferenceProvider(nil), resolver: &fakeResolver{pm: pm, provider: &noEndpoints}}, `{"model":"acme/model"}`); rec.Code != http.StatusBadGateway || strings.Contains(rec.Body.String(), "http") {
 		t.Fatalf("unreachable provider: want a generic 502, got %d %s", rec.Code, rec.Body.String())
 	}
-	// A relayed success: the recording forwarder wrote 200 and nothing else; the
-	// route must not append anything.
 	rec := run(&ChatHandler{forwarder: &recordingForwarder{}, resolver: &fakeResolver{pm: pm, provider: prov}}, `{"model":"acme/model"}`)
 	if rec.Code != http.StatusOK || rec.Body.Len() != 0 {
 		t.Fatalf("a relayed response must not be decorated: %d %q", rec.Code, rec.Body.String())
 	}
 }
 
-// TestForward_MalformedBodyIs400EvenWhenTheModelIsUnknown: the body is checked
-// before anything in it is trusted, so a truncated request naming a model that
-// does not exist is still the caller's malformed request, not a missing model.
 func TestForward_MalformedBodyIs400EvenWhenTheModelIsUnknown(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	fwd := &recordingForwarder{}
@@ -293,10 +277,6 @@ func TestForward_MalformedBodyIs400EvenWhenTheModelIsUnknown(t *testing.T) {
 	}
 }
 
-// aliasResolver knows one model under its id and its alias, the way
-// ProviderHandler resolves after that schema change: the exact id, then the alias on a
-// miss. Anything else is unknown, so a test that sends the wrong spelling
-// fails instead of passing on a resolver that ignores its input.
 type aliasResolver struct {
 	pm       *domainmodel.ProviderModel
 	provider *domainmodel.Provider
@@ -314,11 +294,6 @@ func (f *aliasResolver) SelectProviderModelForModelPublicIDIncludingInactive(ctx
 	return f.SelectProviderModelForModelPublicID(ctx, model)
 }
 
-// A request that names an alias is forwarded like one naming the id: the
-// provider receives its own id, never the alias, and the credit gate and the
-// limits admit it under the catalog id. That is the key the usage row, the
-// reservation and the archive are written under too (the same `model`), so
-// a per-model limit or price set on the id covers alias traffic.
 func TestForward_AliasRequestIsForwardedAndAdmittedUnderTheCatalogID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	pm, prov := plainProvider()
@@ -345,7 +320,6 @@ func TestForward_AliasRequestIsForwardedAndAdmittedUnderTheCatalogID(t *testing.
 		}
 	}
 
-	// The resolver is not a pass-through: an unknown spelling is a 404.
 	h := &ChatHandler{forwarder: &recordingForwarder{}, resolver: &aliasResolver{pm: pm, provider: prov, alias: "acme/model[1m]"}}
 	err := h.Forward(context.Background(), newGinCtx(`{"model":"acme/other","messages":[]}`, contract.PrincipalUser), 7)
 	if !platformerrors.IsErrorType(err, platformerrors.ErrorTypeNotFound) {
@@ -353,9 +327,6 @@ func TestForward_AliasRequestIsForwardedAndAdmittedUnderTheCatalogID(t *testing.
 	}
 }
 
-// A Google model a custom provider serves by its bare id reaches the provider
-// bare even when the offering never recorded a provider_original_model_id:
-// the catalog's "google/" namespace is Tokevo's, not the upstream's.
 func TestForward_GooglePublicIDFallsBackToTheBareUpstreamID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	pm := &domainmodel.ProviderModel{ID: 3, Kind: domainmodel.ProviderCustom, ModelPublicID: "google/gemini-4-hydrogen-medium"}

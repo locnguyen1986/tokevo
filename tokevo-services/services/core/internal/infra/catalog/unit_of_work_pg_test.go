@@ -15,10 +15,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// F1: the catalog admin's price writes rely on READ
-// COMMITTED, so a transaction the unit of work starts is READ COMMITTED
-// even when the server's default is REPEATABLE READ, with the same lock
-// budget as an inbox sync transaction.
 func TestUnitOfWorkOwnedTransactionIsReadCommittedPostgres(t *testing.T) {
 	db := syncTxDB(t, "default_transaction_isolation=repeatable%20read")
 	tdb := transaction.NewDatabase(db)
@@ -38,8 +34,6 @@ func TestUnitOfWorkOwnedTransactionIsReadCommittedPostgres(t *testing.T) {
 	require.Equal(t, "30s", statementTimeout)
 }
 
-// F1: the unit of work refuses to join an outer transaction that is not
-// READ COMMITTED, before fn runs, and joins a READ COMMITTED one.
 func TestUnitOfWorkRefusesInheritedNonReadCommittedPostgres(t *testing.T) {
 	db := syncTxDB(t, "")
 	uow := NewUnitOfWork(transaction.NewDatabase(db), catalogadmin.Repos{})
@@ -65,9 +59,6 @@ func TestUnitOfWorkRefusesInheritedNonReadCommittedPostgres(t *testing.T) {
 	require.True(t, joined)
 }
 
-// Lock budget: an admin write blocked behind another transaction's row lock
-// fails after the lock_timeout with a typed conflict (HTTP 409, retry), not
-// a hang or a 500, and the rollback undoes what it wrote before it blocked.
 func TestUnitOfWorkBlockedWriteFailsAsConflictPostgres(t *testing.T) {
 	db := syncTxDB(t, "")
 	ctx := context.Background()

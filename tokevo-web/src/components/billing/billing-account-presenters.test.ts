@@ -59,8 +59,6 @@ describe("billingCopy", () => {
   });
 
   it("treats an ABSENT flag as an organization", () => {
-    // A gateway that predates personal accounts never sends `is_personal`,
-    // and every existing organization must keep the copy it had.
     expect(isPersonalOrganization({})).toBe(false);
     expect(isPersonalOrganization(undefined)).toBe(false);
     expect(isPersonalOrganization({ is_personal: false })).toBe(false);
@@ -102,7 +100,6 @@ describe("cards", () => {
     const live = cardRow(card(), new Date("2026-09-01"));
     expect(live.expired).toBe(false);
     expect(live.expiry).toBe("Expires 12/2030");
-    // Valid THROUGH the expiry month.
     expect(cardRow(card({ exp_month: 9, exp_year: 2026 }), new Date("2026-09-15")).expired).toBe(false);
   });
 
@@ -171,7 +168,6 @@ describe("auto top-up", () => {
     expect(validateAutoTopup("10", "1", bounds).amount).toMatch(/minimum/);
     expect(validateAutoTopup("", "50", bounds).threshold).toBe("Enter a threshold.");
     expect(validateAutoTopup("1.234", "50", bounds).threshold).toMatch(/decimal places/);
-    // Zero can never fire — the available balance is never below zero.
     expect(validateAutoTopup("0", "50", bounds).threshold).toMatch(/above zero/);
     expect(validateAutoTopup("0.00", "50", bounds).threshold).toMatch(/above zero/);
     expect(validateAutoTopup("0.01", "50", bounds).threshold).toBeNull();
@@ -179,16 +175,11 @@ describe("auto top-up", () => {
   });
 
   it("reproduces the gross the card is charged from the schedule's rational", () => {
-    // 5.5% of $50 is $2.75, above the $0.80 minimum → $52.75.
     expect(estimateGross("50", bounds)).toEqual({ fee: "2.75", gross: "52.75" });
-    // 5.5% of $10 is $0.55, below the minimum → the minimum applies.
     expect(estimateGross("10", bounds)).toEqual({ fee: "0.80", gross: "10.80" });
-    // half_up: 5.5% of $25.55 = 1.40525 → 1.41
     expect(estimateGross("25.55", bounds)?.fee).toBe("1.41");
     expect(estimateGross("25.55", { ...bounds, roundingMode: "floor" })?.fee).toBe("1.40");
     expect(estimateGross("25.55", { ...bounds, roundingMode: "ceil" })?.fee).toBe("1.41");
-    // An amount the service would refuse gets no quote, nor does a schedule
-    // whose rate was zeroed as unusable.
     expect(estimateGross("1", bounds)).toBeNull();
     expect(estimateGross("50", { ...bounds, feeRateDenominator: 0 })).toBeNull();
     expect(estimateGross("50", null)).toBeNull();
@@ -203,7 +194,6 @@ describe("auto top-up", () => {
     expect(explained?.action).toBe("add_card");
     expect(explained?.title).toMatch(/Add a card/);
     expect(explained?.detail).toBe("no default payment method");
-    // The same 422 while DISABLING is not about cards.
     expect(explainAutoTopupRefusal(err, false)?.action).toBeUndefined();
     expect(explainAutoTopupRefusal(null, true)).toBeNull();
     expect(explainAutoTopupRefusal(new Error("offline"), true)?.detail).toBe("offline");
@@ -236,8 +226,6 @@ describe("receiptLink", () => {
 
 describe("editableAmount", () => {
   it("renders an unset ledger amount as empty, not as zero", () => {
-    // The bug this exists for: seeding a form field with the ledger string put
-    // "$ 0.000000000000" in the box, and typing "5" made "0.000000000005".
     expect(editableAmount("0.000000000000")).toBe("");
     expect(editableAmount("0")).toBe("");
     expect(editableAmount("0.00")).toBe("");
@@ -254,8 +242,6 @@ describe("editableAmount", () => {
   });
 
   it("keeps precision it cannot represent in two decimals rather than rounding", () => {
-    // Showing a rounded figure would put an amount in the box that the customer
-    // never chose; the validator complaining about a true value is honest.
     expect(editableAmount("0.123456789000")).toBe("0.123456789");
   });
 
@@ -266,10 +252,6 @@ describe("editableAmount", () => {
 });
 
 describe("estimateGross against ledger-shaped bounds", () => {
-  // Every amount on the wire is numeric(24,12), so the fee schedule's own
-  // minimum arrives as "0.800000000000" against a scale of 2. Quoting used to
-  // return null for that — for EVERY input — and the fee-and-gross sentence
-  // silently never rendered.
   const bounds: PurchaseBounds = {
     currency: "USD",
     minAmount: "5.000000000000",
@@ -286,12 +268,10 @@ describe("estimateGross against ledger-shaped bounds", () => {
 
   it("quotes the launch schedule's 5.5% half-up fee on top of the principal", () => {
     expect(estimateGross("20", bounds)).toEqual({ fee: "1.10", gross: "21.10" });
-    // 5.5% of 25.00 = 1.375 -> half-up at the minor unit -> 1.38
     expect(estimateGross("25", bounds)).toEqual({ fee: "1.38", gross: "26.38" });
   });
 
   it("applies the minimum fee where the rate is below it", () => {
-    // 5.5% of 5.00 = 0.275, under the 0.80 floor.
     expect(estimateGross("5", bounds)).toEqual({ fee: "0.80", gross: "5.80" });
   });
 
@@ -303,8 +283,6 @@ describe("estimateGross against ledger-shaped bounds", () => {
   });
 
   it("refuses a value that does not fit the currency's scale rather than rounding it", () => {
-    // A non-zero digit past the scale is real precision; rounding it would put
-    // an amount the customer never chose in front of them.
     expect(estimateGross("20.005", bounds)).toBeNull();
   });
 });
@@ -319,9 +297,6 @@ describe("autoTopupUpdate", () => {
   });
 
   it("sends no figures when disabling, whatever the draft holds", () => {
-    // The off switch must work with an unquotable schedule, a half-typed draft
-    // or stored figures a since-changed schedule would refuse; the service
-    // keeps the stored rule when none are sent.
     for (const draft of [
       { threshold: "", amount: "" },
       { threshold: "abc", amount: "-1" },
@@ -336,10 +311,6 @@ describe("autoTopupUpdate", () => {
   });
 
   it("saving amounts keeps the rule's state and sends the typed figures", () => {
-    // THE BUG THIS PINS: with the rule OFF, "Save amounts" used to route through
-    // the disable body and send empty figures — a 200, the unchanged rule back,
-    // the draft cleared, and nothing saved. Typed figures must reach the service
-    // whether or not the rule is armed.
     expect(autoTopupUpdate("save_amounts", { threshold: " 5", amount: "20 " }, false)).toEqual({
       enabled: false,
       threshold: "5",
@@ -359,7 +330,6 @@ describe("explainCardAction", () => {
     const asDefault = explainCardAction(err, "default", true);
     expect(asDefault?.title).toBe("This card cannot be made the default");
     expect(asDefault?.title).not.toMatch(/removed/);
-    // The same error, arriving from a removal, still gets the removal copy.
     const asRemoval = explainCardAction(err, "remove", true);
     expect(asRemoval?.title).toBe("This card cannot be removed yet");
     expect(explainCardAction(null, "default", true)).toBeNull();

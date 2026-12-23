@@ -1,6 +1,5 @@
 import type { SVGProps } from "react";
 
-/** The four-square Microsoft logo, in its brand colours. */
 const Microsoft = (props: SVGProps<SVGSVGElement>) => (
   <svg viewBox="0 0 21 21" aria-hidden="true" {...props}>
     <rect x="1" y="1" width="9" height="9" fill="#f25022" />

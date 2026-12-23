@@ -13,8 +13,6 @@ import (
 	"tokevo/core/internal/infra/database/dbschema"
 )
 
-// ListOrganizations returns all organizations, optionally including archived
-// ones. Ordered with the default org first, then by name.
 func (r *PostgresRepository) ListOrganizations(ctx context.Context, includeArchived bool) ([]organization.Organization, error) {
 	q := r.conn(ctx).WithContext(ctx).Model(&dbschema.Organization{})
 	if !includeArchived {
@@ -31,7 +29,6 @@ func (r *PostgresRepository) ListOrganizations(ctx context.Context, includeArchi
 	return out, nil
 }
 
-// GetOrganizationByID returns a single organization (including archived).
 func (r *PostgresRepository) GetOrganizationByID(ctx context.Context, id uint) (*organization.Organization, error) {
 	var schema dbschema.Organization
 	err := r.conn(ctx).WithContext(ctx).Where("id = ?", id).First(&schema).Error
@@ -44,8 +41,6 @@ func (r *PostgresRepository) GetOrganizationByID(ctx context.Context, id uint) (
 	return schema.EtoD(), nil
 }
 
-// GetOrganizationByPublicID returns the organization carrying the given
-// `org_…` public id, or nil when none does.
 func (r *PostgresRepository) GetOrganizationByPublicID(ctx context.Context, publicID string) (*organization.Organization, error) {
 	var schema dbschema.Organization
 	err := r.conn(ctx).WithContext(ctx).Where("public_id = ?", publicID).First(&schema).Error
@@ -58,22 +53,12 @@ func (r *PostgresRepository) GetOrganizationByPublicID(ctx context.Context, publ
 	return schema.EtoD(), nil
 }
 
-// GetOrganizationBySlug returns a single organization by its UNIQUE slug
-// (including archived), or (nil, nil) when there is none.
-//
-// Reads through the unique index rather than scanning, and deliberately does
-// NOT filter archived rows: the personal-org handshake uses this as its
-// idempotency lookup, and an org archived by a failed owner-grant must still
-// be found so the retry reuses it instead of minting a second public_id.
 func (r *PostgresRepository) GetOrganizationBySlug(ctx context.Context, slug string) (*organization.Organization, error) {
 	slug = strings.TrimSpace(slug)
 	if slug == "" {
 		return nil, nil
 	}
 	var schema dbschema.Organization
-	// r.conn(ctx), not r.db: this is the personal-org handshake's idempotency
-	// lookup, and it has to see the org the SAME transaction just inserted or the
-	// retry mints a second public_id.
 	err := r.conn(ctx).WithContext(ctx).Where("slug = ?", slug).First(&schema).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
@@ -84,8 +69,6 @@ func (r *PostgresRepository) GetOrganizationBySlug(ctx context.Context, slug str
 	return schema.EtoD(), nil
 }
 
-// CreateOrganization inserts a new organization. The caller supplies PublicID
-// and Slug; allowed_email_domains falls back to the column default.
 func (r *PostgresRepository) CreateOrganization(ctx context.Context, org *organization.Organization) error {
 	schema := dbschema.Organization{
 		PublicID:            org.PublicID,
@@ -105,7 +88,6 @@ func (r *PostgresRepository) CreateOrganization(ctx context.Context, org *organi
 	return nil
 }
 
-// UpdateOrganizationName renames an organization.
 func (r *PostgresRepository) UpdateOrganizationName(ctx context.Context, id uint, name string) error {
 	if err := r.conn(ctx).WithContext(ctx).
 		Model(&dbschema.Organization{}).
@@ -116,14 +98,7 @@ func (r *PostgresRepository) UpdateOrganizationName(ctx context.Context, id uint
 	return nil
 }
 
-// SetOrganizationOwner records the org's owner. ownerUserID must reference a
-// live user — the FK rejects anything else, which is the
-// point: a dangling owner would make the org look manageable when it isn't.
 func (r *PostgresRepository) SetOrganizationOwner(ctx context.Context, organizationID, ownerUserID uint) error {
-	// r.conn(ctx), not r.db: this repository joins the AMBIENT transaction when
-	// there is one (the org lifecycle commits the owner and the billing
-	// subject's provisioning together), and r.db would open its own connection and
-	// commit outside it.
 	if err := r.conn(ctx).WithContext(ctx).
 		Model(&dbschema.Organization{}).
 		Where("id = ?", organizationID).
@@ -133,7 +108,6 @@ func (r *PostgresRepository) SetOrganizationOwner(ctx context.Context, organizat
 	return nil
 }
 
-// SetOrganizationArchived sets or clears archived_at.
 func (r *PostgresRepository) SetOrganizationArchived(ctx context.Context, id uint, archived bool) error {
 	var archivedAt any
 	if archived {
@@ -150,7 +124,6 @@ func (r *PostgresRepository) SetOrganizationArchived(ctx context.Context, id uin
 	return nil
 }
 
-// GetUserIDByEmail resolves an active user's id by exact (case-insensitive) email.
 func (r *PostgresRepository) GetUserIDByEmail(ctx context.Context, email string) (uint, bool, error) {
 	var row struct{ ID uint }
 	err := r.conn(ctx).WithContext(ctx).

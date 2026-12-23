@@ -48,10 +48,6 @@ func TestRBACAssignmentPublicIDFromPath(t *testing.T) {
 	}
 }
 
-// Both owner floors must answer 409 on the PUBLIC route, not just the internal
-// one. ErrScopeOwnerFloor fell through to the default and came back 500, which
-// tells the caller "auth broke, retry" about a request that was understood and
-// deliberately refused.
 func TestRBACErrorResponseMapsBothOwnerFloorsTo409(t *testing.T) {
 	for _, err := range []error{rbac.ErrLastPlatformAdminFloor, rbac.ErrScopeOwnerFloor} {
 		status, body := rbacErrorResponse(err, "fallback")

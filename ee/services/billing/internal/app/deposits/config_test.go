@@ -10,13 +10,6 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// stubStore satisfies billing.DepositStore without a database.
-//
-// Its existence is the point of the port being a separate interface from
-// billing.Store: the deposit flow's collaborator can be faked without standing
-// up the whole authorization protocol. Every method panics, because these tests
-// are about the CONSTRUCTOR — a panic here would say "this test reached the
-// store", which is the information wanted.
 type stubStore struct{}
 
 func (stubStore) ActiveFeeSchedule(context.Context, string, time.Time, bool) (billing.FeeSchedule, error) {
@@ -80,10 +73,8 @@ func (stubStore) ReplayInboxEvent(context.Context, string, string, string, strin
 	panic("stubStore: not used")
 }
 
-// stubProvider is the same idea for the provider port.
 type stubProvider struct{ livemode bool }
 
-// stubRegistry wraps a stub in the one-member registry the constructor takes.
 func stubRegistry(t *testing.T, p billing.PaymentProvider) *billing.ProviderRegistry {
 	t.Helper()
 	r, err := billing.NewProviderRegistry(billing.ProviderStripe, p)
@@ -162,21 +153,6 @@ func (stubProvider) SetCustomerDefaultPaymentMethod(context.Context, string, str
 	panic("stubProvider: not used")
 }
 
-// TestNewRefusesAnUnsafeCheckoutConfiguration pins the configuration checks that
-// protect the redirect leg.
-//
-// Each refusal has a distinct consequence, which is why they are separate
-// checks rather than one "is this sane" pass:
-//
-//   - no return base URL: billing would have to take one from the client, and a
-//     client-supplied return URL on a route that mints a capability is an open
-//     redirect that leaks the capability through the Referer of whatever page
-//     the attacker names.
-//   - a relative URL: Stripe requires an absolute one, so this would be a 400
-//     per purchase instead of a boot failure.
-//   - a callback TTL that does not outlive the session: a customer pays and then
-//     hits a dead link. The money is fine (the webhook credits it) but the
-//     experience is indistinguishable from a lost payment.
 func TestNewRefusesAnUnsafeCheckoutConfiguration(t *testing.T) {
 	base := deposits.Config{
 		ReturnBaseURL:      "https://api.tokevo.test",
@@ -208,8 +184,6 @@ func TestNewRefusesAnUnsafeCheckoutConfiguration(t *testing.T) {
 		})
 	}
 
-	// A trailing slash is normalised rather than refused, so an operator's URL
-	// with or without one produces the same callback path.
 	withSlash := base
 	withSlash.ReturnBaseURL = "https://api.tokevo.test/"
 	svc, err := deposits.New(stubStore{}, stubRegistry(t, stubProvider{}), withSlash, nil, nil)
@@ -225,9 +199,6 @@ func TestNewRefusesAnUnsafeCheckoutConfiguration(t *testing.T) {
 	}
 }
 
-// TestNewRefusesMissingCollaborators pins that neither port may be nil. A
-// deposit flow with no provider cannot sell credit and a flow with no store
-// cannot record it; either one mounted would be a 500 where a 404 is the truth.
 func TestNewRefusesMissingCollaborators(t *testing.T) {
 	cfg := deposits.Config{
 		ReturnBaseURL:      "https://api.tokevo.test",

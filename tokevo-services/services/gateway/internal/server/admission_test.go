@@ -20,7 +20,6 @@ func TestIsHealthProbe(t *testing.T) {
 			t.Fatalf("%s must not be treated as a health probe", p)
 		}
 	}
-	// A write to a probe path is not a probe.
 	if isHealthProbe(http.MethodPost, "/healthz") {
 		t.Fatal("POST /healthz is not a health probe")
 	}
@@ -38,9 +37,6 @@ func TestIsConcurrencyExempt(t *testing.T) {
 	}
 }
 
-// The loop this closes: the ceiling answers 503 before the health handler
-// runs, the container healthcheck fails, the orchestrator kills the pod, and
-// its load moves to replicas that then saturate sooner.
 func TestLimitConcurrency_HealthProbesBypassTheCeiling(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	limiter := newConcurrencyLimiter(Config{MaxInflight: 1})
@@ -118,9 +114,6 @@ func TestEdgeRateLimit_HealthProbesAreNotLimited(t *testing.T) {
 	}
 }
 
-// gin routes an unregistered method to NoRoute, so any valid HTTP token
-// reaches the metrics middleware. Unbounded label children grow gateway
-// memory without limit.
 func TestNormalizeMethod_BoundsCardinality(t *testing.T) {
 	for _, m := range []string{
 		http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut,

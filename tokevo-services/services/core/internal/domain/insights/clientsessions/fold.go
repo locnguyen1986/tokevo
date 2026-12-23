@@ -10,9 +10,6 @@ import (
 	"tokevo/core/internal/domain/insights/clienttelemetry"
 )
 
-// Delta is what one ingest batch adds to one session row. Counters are
-// additive; StartedAt takes the minimum and LastSeenAt the maximum on upsert;
-// the string attributes fill a blank column and never overwrite a set one.
 type Delta struct {
 	ID         string
 	Scope      clienttelemetry.Scope
@@ -20,10 +17,7 @@ type Delta struct {
 	SessionID  string
 	StartedAt  time.Time
 	LastSeenAt time.Time
-	// LaunchID is the `tokevo launch` process id the events carried, when
-	// they did; the reconciler joins requests carrying the same id to this
-	// row (launch tier).
-	LaunchID string
+	LaunchID   string
 
 	StartType    string
 	TerminalType string
@@ -51,26 +45,11 @@ type Delta struct {
 	Events                      int64
 }
 
-// RowID is the projection's primary key: the session identity inside the
-// authenticated tenant and owner. Two credentials of one owner exporting the
-// same session (a key rotation mid-run) fold into one row; two owners with a
-// colliding client id never do.
 func RowID(organizationID, userID uint, sessionID string) string {
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%d|%d|%s", organizationID, userID, sessionID)))
 	return hex.EncodeToString(sum[:])
 }
 
-// Fold aggregates ACCEPTED events (those the event insert actually stored —
-// replays and duplicates must be excluded by the caller) into per-session
-// deltas. Events without a session id contribute nothing. Only
-// delta-temporality sums feed the reported counters: a cumulative export
-// re-states a running total on every flush and would be double counted.
-//
-// Everything is counted by the event's canonical Kind (the adapter
-// registry's vocabulary), never by a client's own names: a Codex
-// codex.user_prompt, a Cowork cowork.user_prompt and an OMP run.completed
-// are all one prompt. Events written before Kind existed are classified
-// from their name on the way through.
 func Fold(scope clienttelemetry.Scope, events []clienttelemetry.Event) []Delta {
 	if scope.OrganizationID == nil || scope.UserID == 0 {
 		return nil
@@ -127,9 +106,6 @@ func Fold(scope clienttelemetry.Scope, events []clienttelemetry.Event) []Delta {
 	return out
 }
 
-// foldEvent counts one occurrence of an event kind. A span classified as an
-// inference call or a tool run (OpenCode exports traces only) counts like the
-// log event another client would have written.
 func foldEvent(d *Delta, kind clienttelemetry.Kind) {
 	switch kind {
 	case clienttelemetry.KindUserPrompt:
@@ -143,13 +119,9 @@ func foldEvent(d *Delta, kind clienttelemetry.Kind) {
 	case clienttelemetry.KindToolDecision:
 		d.ToolDecisions++
 	default:
-		// values not listed above need no handling here
 	}
 }
 
-// foldMetric adds a delta-temporality numeric point to the counter its kind
-// names; the class attribute is read through CanonicalType so a row written
-// with a client spelling (cacheRead) folds like a canonical one.
 func foldMetric(d *Delta, e *clienttelemetry.Event, kind clienttelemetry.Kind) {
 	if e.Numeric == nil || !e.Delta || *e.Numeric < 0 {
 		return
@@ -185,13 +157,9 @@ func foldMetric(d *Delta, e *clienttelemetry.Event, kind clienttelemetry.Kind) {
 	case clienttelemetry.KindActiveTime:
 		d.ActiveSeconds += v
 	default:
-		// values not listed above need no handling here
 	}
 }
 
-// foldTokens adds a log record's per-response token breakdown (Codex's
-// response.completed) to the session that record belongs to. The classes are
-// already disjoint: the adapter removed cache reads from the input count.
 func foldTokens(d *Delta, tokens map[string]int64) {
 	for class, n := range tokens {
 		if n <= 0 {

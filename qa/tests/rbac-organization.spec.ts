@@ -1,4 +1,3 @@
-// Flow: RBAC on organization routes (qa/flows/04-rbac-organization.md)
 import { test, expect } from '@playwright/test';
 import { effectiveOrganizationID } from './identity';
 import { type Identity, type OrgMembership, anonymousApi, apiFor, loadState } from './fixtures';

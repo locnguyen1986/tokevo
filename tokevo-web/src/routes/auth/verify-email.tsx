@@ -12,12 +12,6 @@ export const Route = createFileRoute("/auth/verify-email")({
   component: VerifyEmailPage,
 });
 
-/**
- * Opened from the "Confirm your email" message. Confirming needs the
- * account's password as well as the link: the link proves the inbox, the
- * password proves this person created the account, so nobody can register
- * someone else's address and have the owner confirm it for them.
- */
 function VerifyEmailPage() {
   const token = useLinkToken();
   const navigate = useNavigate();

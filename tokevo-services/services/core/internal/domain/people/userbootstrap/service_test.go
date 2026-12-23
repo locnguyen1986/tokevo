@@ -26,12 +26,6 @@ func TestMaterializeRequiresBothVerificationAndEligibility(t *testing.T) {
 	}
 }
 
-// TestMaterializeIsBusinessOnly pins the post-RBAC-consolidation contract:
-// the materializer performs business linking only (organization
-// auto-enrollment) — it seeds no RBAC state and syncs nothing. The grants
-// implied by the business writes travel through the auth-sync outbox the
-// org service emits into, and the platform Member baseline is granted by
-// auth at user creation.
 func TestMaterializeIsBusinessOnly(t *testing.T) {
 	svc := NewService(nil)
 
@@ -47,7 +41,6 @@ func TestMaterializeIsBusinessOnly(t *testing.T) {
 	}
 }
 
-// TestMaterializeZeroUserNoOp keeps the guard for anonymous callers.
 func TestMaterializeZeroUserNoOp(t *testing.T) {
 	svc := NewService(nil)
 	result, err := svc.Materialize(context.Background(), Input{UserID: 0, Email: "x@example.com"})

@@ -25,8 +25,6 @@ describe("SeriesChart", () => {
   });
 
   it("does not invent an 'Other' group from floating-point residue", () => {
-    // Two groups whose decimal costs sum to the bucket's total exactly in
-    // decimal but not in binary floating point.
     const series: Series = {
       granularity: "day",
       group_by: "organization",

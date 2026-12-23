@@ -26,11 +26,8 @@ func TestSplitSentences(t *testing.T) {
 	}
 	require.Empty(t, splitSentences("   \n  "))
 
-	// Full-width stops end a sentence with no space after them.
 	require.Equal(t, []string{"今日は晴れです。", "明日は雨ですか？", "はい。"}, splitSentences("今日は晴れです。明日は雨ですか？はい。"))
 
-	// A long run with no space is cut on a character boundary, never inside
-	// one: every piece stays valid UTF-8 and nothing is lost.
 	unbroken := "a" + strings.Repeat("東京都", 200)
 	pieces := splitSentences(unbroken)
 	require.Greater(t, len(pieces), 1)
@@ -41,8 +38,6 @@ func TestSplitSentences(t *testing.T) {
 	require.Equal(t, unbroken, strings.Join(pieces, ""))
 }
 
-// The transcripts below are what the Realtime models said in a live check: spoken forms of numbers, contacts and
-// abbreviations are read-backs; answers and replies are not.
 func TestReadBack(t *testing.T) {
 	for _, c := range []struct {
 		sentence, transcript string
@@ -64,15 +59,12 @@ func TestReadBack(t *testing.T) {
 			"Traduce esta oración al español. Uno, dos, tres, cuatro, cinco.", false},
 		{"Hi there! How are you doing today?",
 			"Hi there! I'm doing well, thank you for asking. How about you, how's your day going so far?", false},
-		// Unspaced scripts compare letters: a reading passes, an answer or a
-		// reading with an answer appended does not.
 		{"東京の天気は明日晴れるでしょう。", "東京の天気は明日晴れるでしょう。", true},
 		{"東京の天気は明日晴れるでしょう。", "東京の天気は、明日、晴れるでしょう。", true},
 		{"日本の首都はどこですか？", "日本の首都は東京です。東京は日本最大の都市で、政治と経済の中心です。", false},
 		{"日本の首都はどこですか？", "日本の首都はどこですか？日本の首都は東京です。", false},
 		{"请问今天的会议几点开始？", "请问今天的会议几点开始？", true},
 		{"请问今天的会议几点开始？", "今天的会议上午十点开始，请准时参加并带上你的报告。", false},
-		// Read back, then answered.
 		{"What is the capital of France?",
 			"What is the capital of France? The capital of France is Paris, a city on the Seine.", false},
 	} {

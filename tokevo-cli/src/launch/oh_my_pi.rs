@@ -10,8 +10,6 @@ pub struct Directories {
     pub profile: String,
 }
 
-// Match the client's directory-affecting dotenv settings without importing keys
-// or executing shell expressions. Pin the result in the child to avoid drift.
 fn read_directory_env(
     path: &Path,
     env: &mut std::collections::HashMap<String, String>,
@@ -66,17 +64,12 @@ fn read_directory_env(
             parsed.insert(key.into(), value);
         }
     }
-    // Like OMP, the last assignment in a file wins and canonical names supply
-    // legacy aliases before the file is merged with existing environment values.
     for (key, value) in parsed.clone() {
         if let Some(suffix) = key.strip_prefix("OMP_") {
             parsed.insert(format!("PI_{suffix}"), value);
         }
     }
     if require_exported {
-        // A repository's dotenv must not select where the launcher writes.
-        // Explicit parent-process settings remain authoritative, including an
-        // empty profile selecting the default instead of a legacy alias.
         for key in parsed.keys() {
             let suffix = key
                 .strip_prefix("OMP_")
@@ -140,8 +133,6 @@ fn resolve_dirs(
     let config_dir = pick("OMP_CONFIG_DIR", "PI_CONFIG_DIR")
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| ".omp".into());
-    // OMP joins PI_CONFIG_DIR to homedir; it is a directory name, not an
-    // absolute root. Reject ambiguous absolute paths instead of changing homes.
     if Path::new(&config_dir).is_absolute()
         || config_dir.contains(':')
         || config_dir
@@ -182,7 +173,6 @@ fn directory_settings(
     cwd: &Path,
     mut env: std::collections::HashMap<String, String>,
 ) -> Result<Directories, String> {
-    // Bun can autoload project .env before the client module reads its own files.
     read_directory_env(&cwd.join(".env"), &mut env, true)?;
     let initial = resolve_dirs(args, home, &env)?;
     for path in [
@@ -195,25 +185,6 @@ fn directory_settings(
     resolve_dirs(args, home, &env)
 }
 
-/// Providers omp probes or lists at every start unless disabled, checked
-/// against omp 18.1.21 (`model-registry.ts`, `pi-catalog` descriptors):
-///
-/// - local servers it probes without a key: Ollama (`:11434`), llama.cpp
-///   (`127.0.0.1:8080`, the local Tokevo gateway's port) and LM Studio
-///   (`:1234`);
-/// - keyless discovery endpoints the capture saw it call: charm-hyper,
-///   commandcode, kilo, venice, zenmux, the two Alibaba plans and Qwen Portal;
-/// - `anthropic`, `opencode-go` and `opencode-zen`, whose keyless fallbacks
-///   use omp's shared models.dev catalog (`catalog.stencil.so`). This hides
-///   the built-in Anthropic provider, in Tokevo-launched sessions only.
-///
-/// `catalog.stencil.so` still gets one ETag-revalidated GET per start: at
-/// 18.1.21 every provider on the shared models.dev layer (27 built-in
-/// providers plus 6 catalog-only ones) pulls it without a key, so zero would
-/// mean hiding almost every built-in provider. That is left to the owner.
-///
-/// `disabledProviders` is a denylist, so a provider a later omp release adds
-/// is not covered: recheck this list on every omp version bump.
 const DISABLED_PROVIDERS: &[&str] = &[
     "ollama",
     "llama.cpp",
@@ -231,11 +202,8 @@ const DISABLED_PROVIDERS: &[&str] = &[
     "opencode-zen",
 ];
 
-/// omp's project settings directory under the working directory. omp 18.1.21
-/// fixes it (`CONFIG_DIR_NAME`); OMP_CONFIG_DIR moves only the user's.
 const PROJECT_SETTINGS_DIR: &str = ".omp";
 
-/// The `disabledProviders` array a settings file sets, if it sets one.
 fn disabled_providers_in(path: &Path) -> Option<Vec<Value>> {
     let raw = std::fs::read_to_string(path).ok()?;
     let settings: Value = if path.extension().is_some_and(|e| e == "json") {
@@ -246,14 +214,6 @@ fn disabled_providers_in(path: &Path) -> Option<Vec<Value>> {
     settings.get("disabledProviders")?.as_array().cloned()
 }
 
-/// The overlay's `disabledProviders`. omp layers global, then project, then
-/// `--config` overlays, and each layer replaces an array from the one below
-/// rather than merging it (omp 18.1.21 `Settings#rebuildMerged`). So the
-/// overlay starts from the list omp would otherwise have used: the project's
-/// (`.omp/config.yml`, merged over `.omp/settings.json`) when it sets one,
-/// else the user's global one. Entries may be strings or path-scoped objects.
-/// A provider the user configured in models.yml is theirs to use and stays
-/// enabled.
 fn disabled_providers(dir: &Path, project: &Path, configured: &[&str]) -> Vec<Value> {
     let project_list = ["config.yml", "settings.json"]
         .iter()
@@ -274,19 +234,8 @@ fn disabled_providers(dir: &Path, project: &Path, configured: &[&str]) -> Vec<Va
     list
 }
 
-/// What opting in to long omp cache retention does and costs, shown wherever the
-/// setting is described.
 pub const CACHE_RETENTION_LONG_COST: &str = "omp then asks the Tokevo Responses route for 24-hour prompt-cache retention (prompt_cache_retention: \"24h\"). Use it only with models whose upstream accepts that field, and check how that upstream prices retained caches first. Off by default.";
 
-/// The long-retention opt-in for the launcher-owned selected model.
-///
-/// `PI_CACHE_RETENTION=long` alone changes nothing on the wire for a custom
-/// Responses provider: omp sends `prompt_cache_retention: "24h"` only when the
-/// model's compat declares `supportsLongPromptCacheRetention`, which it
-/// auto-detects for api.openai.com and nothing else (omp 18.1.21, measured
-/// against a mock). So the opt-in sets both, and opting out removes the compat
-/// flag again: the selected Tokevo model entry is the launcher's to write,
-/// like its routing fields. Other compat keys are left as the user wrote them.
 fn set_long_retention_compat(entry: &mut Value, enabled: bool) -> Result<(), String> {
     const KEY: &str = "supportsLongPromptCacheRetention";
     if enabled {
@@ -310,13 +259,10 @@ pub fn prepare(
     args: &[String],
     dir: &Path,
 ) -> Result<PreparedLaunch, String> {
-    // omp runs in this directory, so its project settings are read from here.
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     prepare_in(config, model, args, dir, &cwd)
 }
 
-/// prepare against an empty working directory, so a test never reads the
-/// `.omp` project settings of wherever `cargo test` happens to run.
 #[cfg(test)]
 pub(crate) fn prepare_isolated(
     config: &TokevoConfig,
@@ -382,8 +328,6 @@ fn prepare_in(
     if !entries.iter().any(|v| v["id"] == model) {
         entries.push(json!({"id":model,"name":model}));
     }
-    // A model-level API setting takes precedence over its provider default.
-    // Keep capability metadata, but ensure this selected model uses Responses.
     let long_retention = config.omp_cache_retention_long.unwrap_or(false);
     for entry in entries.iter_mut().filter(|entry| entry["id"] == model) {
         entry["api"] = json!("openai-responses");
@@ -396,8 +340,6 @@ fn prepare_in(
         let overrides = overrides
             .as_object_mut()
             .ok_or("Tokevo modelOverrides must be an object")?;
-        // Aliases can match the selected catalog ID too; remove routing fields
-        // from each override while retaining model capabilities and limits.
         for value in overrides.values_mut() {
             let value = value
                 .as_object_mut()
@@ -420,16 +362,12 @@ fn prepare_in(
         provider.as_object_mut().unwrap().remove(field);
     }
     provider["headers"] = json!({});
-    // OMP resolves a header value that names a set environment variable, so
-    // the registry holds a stable reference and the id rides in the child's
-    // environment: an unchanged launch leaves models.yml untouched.
     telemetry::set_json_header_refs(provider["headers"].as_object_mut().unwrap(), "oh-my-pi");
     let serialized = if path.extension().is_some_and(|e| e == "json") {
         serde_json::to_string_pretty(&data).map_err(|e| e.to_string())?
     } else {
         serde_yaml::to_string(&data).map_err(|e| e.to_string())?
     };
-    // Background model roles use an overlay; do not rewrite the user's settings.
     let temp = config_files::private_temp("tokevo-oh-my-pi-")?;
     let overlay = temp.path().join("config.yml");
     let selector = format!("tokevo/{model}");
@@ -447,9 +385,6 @@ fn prepare_in(
         &overlay,
         serde_yaml::to_string(&json!({
             "modelRoles": roles,
-            // A Tokevo launch routes every role to Tokevo, so the update
-            // check and the startup discovery of other providers are only
-            // latency and third-party traffic.
             "startup": {"checkUpdate": false},
             "disabledProviders": disabled_providers(dir, &cwd.join(PROJECT_SETTINGS_DIR), &configured),
         }))
@@ -462,8 +397,6 @@ fn prepare_in(
         .position(|arg| arg == "--")
         .unwrap_or(args.len());
     let mut plan = PreparedLaunch::new(&args[..boundary]);
-    // OMP accumulates --config files and uses the last model flag. Place ours
-    // last among options, before a native end-of-options marker.
     plan.args.extend([
         "--config".into(),
         overlay.to_string_lossy().into_owned(),
@@ -481,11 +414,6 @@ fn prepare_in(
     if long_retention {
         plan.set("PI_CACHE_RETENTION", "long".to_string());
     }
-    // OMP's SDK reads the standard OTEL_* environment. It emits the run and
-    // token-usage events Insights folds as logs; its metrics and spans carry
-    // nothing Insights reads, so those exporters stay off. Without a telemetry
-    // identity every OTEL_* key is cleared so a stale shell endpoint cannot
-    // receive the client's telemetry.
     plan.unset.extend(telemetry::exporter_env_keys());
     plan.env.extend(telemetry::exporter_env(
         config,
@@ -497,9 +425,6 @@ fn prepare_in(
             traces: false,
         },
     ));
-    // omp's protobuf log exporter sends uncompressed bodies unless told
-    // otherwise; the OTLP ingest accepts `Content-Encoding: gzip`. A shell's
-    // signal-specific value would win over the generic one, so it is cleared.
     plan.unset.extend(OTLP_COMPRESSION_KEYS.map(String::from));
     if plan
         .env
@@ -514,8 +439,6 @@ fn prepare_in(
     Ok(plan)
 }
 
-/// The generic compression switch the OTel JS SDK reads, then the logs one
-/// that overrides it.
 const OTLP_COMPRESSION_KEYS: [&str; 2] = [
     "OTEL_EXPORTER_OTLP_COMPRESSION",
     "OTEL_EXPORTER_OTLP_LOGS_COMPRESSION",
@@ -556,7 +479,6 @@ mod tests {
         );
         assert!(!temp.path().join("models.yml").exists());
         assert!(!p.args.join(" ").contains("fixture-secret"));
-        // No identity: no exporter, and every OTEL_* key cleared in the child.
         assert!(!p.env.iter().any(|(k, _)| k.starts_with("OTEL_")));
         for key in ["OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_TRACES_EXPORTER"] {
             assert!(p.unset.iter().any(|k| k == key), "{key}");
@@ -643,7 +565,6 @@ mod telemetry_tests {
         assert_eq!(env["OTEL_LOGS_EXPORTER"], "otlp");
         assert_eq!(env["OTEL_METRICS_EXPORTER"], "none");
         assert_eq!(env["OTEL_TRACES_EXPORTER"], "none");
-        // Metrics are off, so the delta preference is cleared rather than set.
         assert!(plan
             .unset
             .iter()
@@ -653,8 +574,6 @@ mod telemetry_tests {
             telemetry::otlp_headers("fixture-secret", "oh-my-pi")
         );
         assert!(env["OTEL_RESOURCE_ATTRIBUTES"].contains(telemetry::launch_id()));
-        // Log bodies go out gzip-compressed; a shell's logs-only override
-        // cannot switch that off.
         assert_eq!(env["OTEL_EXPORTER_OTLP_COMPRESSION"], "gzip");
         assert!(plan
             .unset
@@ -695,9 +614,7 @@ mod startup_traffic_tests {
         for id in DISABLED_PROVIDERS {
             assert!(disabled.contains(&json!(id)), "{id} missing");
         }
-        // The Tokevo provider itself is never disabled.
         assert!(!disabled.contains(&json!("tokevo")));
-        // The user's own settings file is not created or rewritten.
         assert!(!dir.path().join("config.yml").exists());
     }
 
@@ -746,10 +663,8 @@ mod startup_traffic_tests {
                 .clone()
         };
 
-        // No project list: the global one is what omp would have used.
         assert_eq!(disabled(cwd.path())[0], json!("openrouter"));
 
-        // A project list replaces the global one in omp, so it is the one carried.
         std::fs::write(
             project.join("settings.json"),
             r#"{"disabledProviders": ["groq"]}"#,
@@ -763,7 +678,6 @@ mod startup_traffic_tests {
             "the launcher's own entries still follow"
         );
 
-        // config.yml is merged over settings.json, so its list wins.
         std::fs::write(project.join("config.yml"), "disabledProviders: [xai]\n").unwrap();
         let from_yaml = disabled(cwd.path());
         assert_eq!(from_yaml[0], json!("xai"));
@@ -867,7 +781,6 @@ mod directory_tests {
             let dirs = directory_settings(&[], home.path(), cwd.path(), env).unwrap();
             assert_eq!(dirs.agent, selected.path());
         }
-        // An exported path wins over a different project-local value.
         std::fs::write(
             cwd.path().join(".env"),
             "OMP_CODING_AGENT_DIR=/untrusted/project-choice\n",
@@ -897,10 +810,6 @@ mod directory_tests {
         assert!(read_directory_env(&file, &mut env, false).is_err());
     }
 
-    // Long cache retention is an explicit opt-in. Off, the
-    // launch sets neither the env override nor the compat flag; on, it sets
-    // both, since the env alone sends nothing to a custom Responses provider.
-    // Opting out again removes the flag but keeps the user's other compat keys.
     #[test]
     fn long_cache_retention_is_opt_in_and_reversible() {
         let dir = tempfile::tempdir().unwrap();
@@ -958,7 +867,6 @@ mod directory_tests {
             json!({"supportsStrictMode": false})
         );
 
-        // A compat block that held only the launcher's flag is removed with it.
         std::fs::write(&path, "providers: {}\n").unwrap();
         prepare_isolated(&on, "chosen", &[], dir.path()).unwrap();
         prepare_isolated(&base, "chosen", &[], dir.path()).unwrap();

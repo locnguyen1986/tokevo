@@ -8,13 +8,11 @@ import (
 	"tokevo/contract"
 )
 
-// ResponseRoute handles response-related routes
 type ResponseRoute struct {
 	handler     *ResponseHandler
 	authHandler contract.AuthGate
 }
 
-// NewResponseRoute creates a new ResponseRoute
 func NewResponseRoute(
 	handler *ResponseHandler,
 	authHandler contract.AuthGate,
@@ -25,16 +23,6 @@ func NewResponseRoute(
 	}
 }
 
-// RegisterRouter registers /v1/responses* — FROZEN public API.
-// Wire contract is immutable: path, method, accepted auth shapes
-// (Bearer JWT or Bearer sk_*). The :response_id param is intentionally NOT
-// renamed to :responseId — the names of frozen routes do
-// not change.
-//
-// Every route forwards to a provider: POST to the one serving the requested
-// model, the id-addressed routes to the one that minted the id. The legacy
-// "/:response_id/items" spelling is kept as an alias of the dialect's own
-// "/:response_id/input_items".
 func (r *ResponseRoute) RegisterRouter(router gin.IRouter) {
 	reg := contract.NewRegistrar(router.Group("/responses"), nil, contract.ServiceCore, nil)
 	policy := contract.RoutePolicy{
@@ -47,8 +35,6 @@ func (r *ResponseRoute) RegisterRouter(router gin.IRouter) {
 	mw := r.authHandler.RequireAuth()
 
 	reg.Register(http.MethodPost, "", policy, r.handler.CreateResponse, mw)
-	// GET "" exists only to refuse a WebSocket upgrade with 426.
-	// See WebSocketUpgradeRequired.
 	reg.Register(http.MethodGet, "", policy, WebSocketUpgradeRequired, mw)
 	reg.Register(http.MethodGet, "/:response_id", policy, r.handler.GetResponse, mw)
 	reg.Register(http.MethodDelete, "/:response_id", policy, r.handler.DeleteResponse, mw)

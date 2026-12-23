@@ -12,21 +12,6 @@ import (
 	"tokevo/auth/internal/domain/invite"
 )
 
-// Organization invitations, exposed to trusted services only.
-//
-// Every route here is service-token gated and never reachable with a user
-// credential. The user-facing surface lives in Core, under
-// /v1/admin/active-org/invites (org.admin at org scope, so the Platform ->
-// Organization wall applies unchanged) and /v1/invites/:token/accept.
-//
-// The split is not arbitrary: acceptance has to write Core's roster AND Auth's
-// membership + RBAC rows, and the only proven path that does all three is
-// Core's upsertMemberForOrg with its outbox mirror. Auth owns the invitation
-// record; Core owns the act of joining. Auth therefore exposes the record over
-// this internal API rather than trying to grant membership itself.
-
-// orgInviteView is the wire shape for an invitation. The token is included
-// only where the caller is entitled to it — see handleInternalCreateOrgInvite.
 type orgInviteView struct {
 	ID                    string  `json:"id"`
 	Email                 string  `json:"email"`
@@ -82,8 +67,6 @@ func toOrgInviteView(row invite.Invite, includeToken bool) orgInviteView {
 	return out
 }
 
-// handleOrgInviteRoutes dispatches the internal organization-invite surface.
-// Returns false when the path is not ours so the caller keeps matching.
 func handleOrgInviteRoutes(c *gin.Context, svc *application.InviteService, serviceTokens *application.ServiceTokenService) bool {
 	if svc == nil {
 		return false
@@ -125,8 +108,6 @@ func handleOrgInviteRoutes(c *gin.Context, svc *application.InviteService, servi
 	return false
 }
 
-// internalOrgInvitePath matches both mount points the auth service answers on
-// and returns the remainder after /org-invites.
 func internalOrgInvitePath(path string) (string, bool) {
 	for _, prefix := range []string{"/api/auth/internal/org-invites", "/auth/internal/org-invites"} {
 		if path == prefix {
@@ -139,10 +120,6 @@ func internalOrgInvitePath(path string) (string, bool) {
 	return "", false
 }
 
-// handleInternalCreateOrgInvite issues an invitation. The response carries the
-// token: the caller is Core acting for an authenticated org admin, and the
-// admin may have to share the link themselves, because invitation mail is
-// optional. Listings deliberately omit it (see handleInternalListOrgInvites).
 func handleInternalCreateOrgInvite(c *gin.Context, svc *application.InviteService, serviceTokens *application.ServiceTokenService) {
 	if _, ok := requireServiceToken(c, serviceTokens, internalInviteAudience); !ok {
 		return
@@ -175,10 +152,6 @@ func handleInternalCreateOrgInvite(c *gin.Context, svc *application.InviteServic
 	c.JSON(http.StatusCreated, gin.H{"data": toOrgInviteView(row, true)})
 }
 
-// handleInternalListOrgInvites lists one organization's invitations WITHOUT
-// their tokens. A roster page is read by more people than may redeem an
-// invitation, and a token in a list response is a credential sitting in every
-// admin's browser cache.
 func handleInternalListOrgInvites(c *gin.Context, svc *application.InviteService, serviceTokens *application.ServiceTokenService) {
 	if _, ok := requireServiceToken(c, serviceTokens, internalInviteAudience); !ok {
 		return
@@ -200,9 +173,6 @@ func handleInternalListOrgInvites(c *gin.Context, svc *application.InviteService
 	c.JSON(http.StatusOK, gin.H{"data": out})
 }
 
-// handleInternalRevokeOrgInvite withdraws an invitation. organization_id is
-// required and enforced in the UPDATE, so an id belonging to another
-// organization cannot be revoked by guessing it.
 func handleInternalRevokeOrgInvite(c *gin.Context, svc *application.InviteService, serviceTokens *application.ServiceTokenService, id string) {
 	if _, ok := requireServiceToken(c, serviceTokens, internalInviteAudience); !ok {
 		return
@@ -219,9 +189,6 @@ func handleInternalRevokeOrgInvite(c *gin.Context, svc *application.InviteServic
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
-// handleInternalLookupOrgInvite previews an invitation without consuming it,
-// so an acceptance page can show who is inviting whom before the recipient
-// commits. No token is echoed back — the caller already holds it.
 func handleInternalLookupOrgInvite(c *gin.Context, svc *application.InviteService, serviceTokens *application.ServiceTokenService) {
 	if _, ok := requireServiceToken(c, serviceTokens, internalInviteAudience); !ok {
 		return
@@ -240,9 +207,6 @@ func handleInternalLookupOrgInvite(c *gin.Context, svc *application.InviteServic
 	c.JSON(http.StatusOK, gin.H{"data": toOrgInviteView(row, false)})
 }
 
-// handleInternalAcceptOrgInvite consumes an invitation on behalf of the
-// authenticated acceptor Core resolved. Auth verifies the recipient matches
-// and burns the token; Core then writes the membership.
 func handleInternalAcceptOrgInvite(c *gin.Context, svc *application.InviteService, serviceTokens *application.ServiceTokenService) {
 	if _, ok := requireServiceToken(c, serviceTokens, internalInviteAudience); !ok {
 		return
@@ -279,8 +243,6 @@ func orgIDQuery(c *gin.Context) (int64, bool) {
 	return orgID, true
 }
 
-// orgInviteErrorResponse maps the domain's sentinels to status codes. Each
-// carries a stable `code` so Core can translate without string-matching.
 func orgInviteErrorResponse(err error, fallback string) (int, gin.H) {
 	switch {
 	case errors.Is(err, invite.ErrInvalidEmail):

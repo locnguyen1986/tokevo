@@ -3,8 +3,6 @@ import { execFileSync } from 'node:child_process';
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
 import { API_URL, BASE_URL, isLocalTarget, seedSpaSession, type SpaSession } from '../tests/fixtures';
 
-// Explicitly opt in: these identities and organizations belong to the disposable
-// customer UX stack (qa/CUSTOMER_UX.md). Never impersonate users on a deployed environment.
 test.use({ trace: 'off', actionTimeout: 15000, navigationTimeout: 30000 });
 
 test.describe('Disposable customer journeys', () => {
@@ -41,7 +39,6 @@ test.describe('Disposable customer journeys', () => {
     test(`${persona}: Home and permission-appropriate navigation`, async ({ page, request }) => {
       await login(page, request, persona, persona === 'personal' ? 3 : 1);
       await page.goto('/');
-      // Home v2: the h1 is a greeting; the glance card links into Analytics for the last 7 days.
       await expect(page.getByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeVisible();
       await expect(page.getByTestId('home-glance')).toBeVisible();
       const canBill = ['owner', 'billing', 'personal'].includes(persona);
@@ -90,8 +87,6 @@ test.describe('Disposable customer journeys', () => {
     expect(project).toBe('tokevo-customer-ux');
     const suffix = Date.now().toString();
     const email = `ux-fresh-${suffix}@example.invalid`;
-    // Identity-only fixture. Tenant grants and platform admission must flow
-    // through the actual invitation APIs; there are no RBAC/financial writes.
     execFileSync('docker', ['exec', '-i', 'tokevo-customer-ux-api-db-1', 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'tokevo', '-d', 'tokevo'], {
       input: `BEGIN; INSERT INTO tokevo_auth.users (auth_provider,issuer,subject,username,email,name) VALUES ('preview_local','customer-ux-fixture','fresh-${suffix}','ux-fresh-${suffix}','${email}','UX Fresh'); INSERT INTO llm_api.users (id,auth_provider,issuer,subject,username,email,name) SELECT id,auth_provider,issuer,subject,username,email,name FROM tokevo_auth.users WHERE email='${email}'; SELECT setval(pg_get_serial_sequence('llm_api.users','id'),(SELECT max(id) FROM llm_api.users),true); COMMIT;`,
       encoding: 'utf8',
@@ -157,7 +152,6 @@ test.describe('Disposable customer journeys', () => {
           if (status === 'revoked') {
             expect((await request.delete(`${API_URL}/v1/admin/active-org/invites/${invitation.id}`, { headers })).status()).toBe(204);
           } else {
-            // Time travel only this disposable nonfinancial invitation fixture.
             execFileSync('docker', ['exec', 'tokevo-customer-ux-api-db-1', 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'tokevo', '-d', 'tokevo', '-c', `UPDATE tokevo_auth.invite_requests SET expires_at=now()-interval '1 second' WHERE id='${invitation.id}' AND email='${email}'`]);
           }
           await recipient.goto(new URL(invitation.accept_url, BASE_URL).href);
@@ -251,8 +245,6 @@ test.describe('Disposable customer journeys', () => {
       await page.getByRole('menuitem', { name: 'UX Borealis', exact: true }).click();
       await expect(page.getByTestId('org-switcher-trigger')).toHaveAccessibleName(/UX Borealis/);
       release();
-      // Switching navigates away and cancels the browser submission. Also
-      // exercise a delayed transport dispatch with that exact captured body.
       expect((await request.post(endpoint, { headers, data: payload, timeout: 10000 })).status()).toBe(409);
       await expect(page.getByText('9.876543', { exact: false })).toHaveCount(0);
     } finally {

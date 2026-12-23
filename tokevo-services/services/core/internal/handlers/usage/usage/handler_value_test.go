@@ -65,8 +65,6 @@ func TestAnalyticsValue_WithoutAReaderIs503NotAPanic(t *testing.T) {
 	}
 }
 
-// The value route is part of the family: the surface's own window rules apply
-// before the reader is consulted.
 func TestAnalyticsValue_BadWindowIs400(t *testing.T) {
 	reader := &fakeValueReader{}
 	h := NewUsageHandler(tokenusage.NewService(stubTokenUsageRepo{}), nil, nil, stubOrgDirectory{defaultID: 1}, nil, reader, nil, nil, nil, nil)
@@ -87,8 +85,6 @@ func (recentValueReader) Value(context.Context, tokenusage.AnalyticsQuery) (*out
 	return &outcome.ValueReport{Recent: []outcome.Outcome{{Title: &title}}}, nil
 }
 
-// Single outcomes follow the rule for single requests: only the surfaces that
-// list requests return them, and the others answer an empty list.
 func TestAnalyticsValue_RecentOnlyWhereRequestsAreListed(t *testing.T) {
 	h := NewUsageHandler(tokenusage.NewService(stubTokenUsageRepo{}), nil, nil, stubOrgDirectory{defaultID: 1, features: map[uint]bool{1: true}}, nil, recentValueReader{}, nil, nil, nil, nil)
 	for _, tc := range []struct {

@@ -7,9 +7,6 @@ import (
 )
 
 func TestRole_OwnerIsNotInvitable(t *testing.T) {
-	// Ownership moves only through auth's atomic transfer, which promotes and
-	// demotes inside one transaction so the owner floor is never momentarily
-	// empty. An invitation that could mint a second owner would defeat that.
 	if Role("owner").IsValid() {
 		t.Fatalf("owner must not be an invitable role")
 	}
@@ -95,8 +92,6 @@ func TestInvite_IsOrganizationInvite(t *testing.T) {
 }
 
 func TestDefaultExpiry_IsBounded(t *testing.T) {
-	// The token is a bearer credential; an unbounded one would be a standing
-	// key to the organization.
 	if DefaultExpiry <= 0 || DefaultExpiry > 30*24*time.Hour {
 		t.Fatalf("DefaultExpiry = %v, want a bounded window", DefaultExpiry)
 	}

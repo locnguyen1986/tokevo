@@ -7,21 +7,12 @@ import (
 	"testing"
 )
 
-// Realistic upstream response fixtures for the usage scanner benchmarks and
-// equivalence tests. The frame shapes mirror tests/cmd/usagestub (Chat
-// Completions chunks, Anthropic Messages events, Responses events), with
-// generated text that mixes ASCII, JSON escapes and multi-byte UTF-8 so the
-// projection meets every string-scanning path.
-
-// fixtureText is cycled to build deltas. It contains quotes, backslashes,
-// control escapes, HTML-significant characters, 2/3/4-byte UTF-8 and U+2028.
 var fixtureText = []string{
 	"Hello", " world", ", here is", " some code:\n", "```go\n", "if a < b && c > d {", " return \"x\\y\" }\n", "```",
 	" Größe", " 日本語の", "テキスト", " 🚀🔥", " tab\there", " line\u2028sep", " and", " more", " tokens", ".",
 }
 
 type fixtureOptions struct {
-	// usage: "full", "zero" (explicit all-zero usage) or "none" (missing usage).
 	usage string
 	crlf  bool
 	done  bool
@@ -67,7 +58,6 @@ func usageFields(kind string, opts fixtureOptions) map[string]any {
 	}
 }
 
-// chatSSE builds a Chat Completions stream of roughly size bytes.
 func chatSSE(size int, opts fixtureOptions) string {
 	var sb strings.Builder
 	for i := 0; sb.Len() < size; i++ {
@@ -92,7 +82,6 @@ func chatSSE(size int, opts fixtureOptions) string {
 	return sb.String()
 }
 
-// messagesSSE builds an Anthropic Messages stream of roughly size bytes.
 func messagesSSE(size int, opts fixtureOptions) string {
 	var sb strings.Builder
 	start := map[string]any{"id": "msg_stub_1", "type": "message", "role": "assistant", "model": "tokevo-1-preview",
@@ -125,9 +114,6 @@ func messagesSSE(size int, opts fixtureOptions) string {
 	return sb.String()
 }
 
-// responsesSSE builds a Responses stream of roughly size bytes. Like the real
-// API, the terminal response.completed event repeats the whole output text,
-// so the stream ends with one very long data line.
 func responsesSSE(size int, opts fixtureOptions) string {
 	var sb, text strings.Builder
 	started := map[string]any{"id": "resp_stub_1", "object": "response", "created_at": 1791936000, "status": "in_progress",
@@ -156,7 +142,6 @@ func responsesSSE(size int, opts fixtureOptions) string {
 	return sb.String()
 }
 
-// chatJSON is a non-streaming Chat Completions body of roughly size bytes.
 func chatJSON(size int, opts fixtureOptions) string {
 	var text strings.Builder
 	for i := 0; text.Len() < size; i++ {
@@ -188,7 +173,6 @@ func benchFixtures(size int) []usageFixture {
 	}
 }
 
-// equivalenceFixtures is every fixture variant the oracle comparison runs.
 func equivalenceFixtures() []usageFixture {
 	var out []usageFixture
 	for _, size := range []int{600, 4 << 10, 50 << 10} {

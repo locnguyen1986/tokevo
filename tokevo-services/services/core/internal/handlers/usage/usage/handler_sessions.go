@@ -16,9 +16,6 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// SessionReader answers the Insights views — client sessions reconstructed from
-// nonbilling telemetry — for the scope an analytics surface resolved. The
-// clientsessions service is the one implementation; tests stub it.
 type SessionReader interface {
 	Summary(ctx context.Context, q tokenusage.AnalyticsQuery, roster clientsessions.Roster) (*clientsessions.Summary, error)
 	SummaryWithRoster(ctx context.Context, q tokenusage.AnalyticsQuery, roster clientsessions.Roster, tzOffsetMinutes int) (*clientsessions.Summary, error)
@@ -28,10 +25,6 @@ type SessionReader interface {
 	Heatmap(ctx context.Context, q tokenusage.AnalyticsQuery, grain clientsessions.Grain, tzOffsetMinutes int, roster clientsessions.Roster) (*clientsessions.Heatmap, error)
 }
 
-// sessionQuery is parseScopedQuery plus the sessions family's own rules:
-// the telemetry has no provider or agent dimension, so those filters are a
-// 400 here even on a surface that honours them for usage (R3: a silently
-// ignored filter reports the wrong number as the answer).
 func (h *UsageHandler) sessionQuery(c *gin.Context, s analyticsSurface) (tokenusage.AnalyticsQuery, bool) {
 	q, ok := h.parseScopedQuery(c, s)
 	if !ok {
@@ -51,11 +44,6 @@ func (h *UsageHandler) sessionQuery(c *gin.Context, s analyticsSurface) (tokenus
 	return q, true
 }
 
-// insightsEnabled refuses an organization that has not switched Insights on. The
-// switch is the organization's (FeatureInsights, off by default, toggled from the
-// platform console) and is read on every request so turning it off takes
-// effect immediately. A scope without an organization (the platform level
-// with no organization_id filter) has no switch to consult.
 func (h *UsageHandler) insightsEnabled(c *gin.Context, orgID *uint) bool {
 	if orgID == nil || *orgID == 0 {
 		return true
@@ -76,8 +64,6 @@ func (h *UsageHandler) insightsEnabled(c *gin.Context, orgID *uint) bool {
 	return true
 }
 
-// parseTZOffset reads the caller's UTC offset in minutes (JavaScript's
-// -getTimezoneOffset(), so +420 is UTC+7). Absent or malformed means UTC.
 func parseTZOffset(c *gin.Context) int {
 	raw := strings.TrimSpace(c.Query("tz_offset"))
 	if raw == "" {
@@ -101,14 +87,6 @@ func sessionError(c *gin.Context, err error, msg string) {
 	}
 }
 
-// roster is who is IN the scope, when the surface can say: a team's members
-// when the query is narrowed to one team (the org-admin surface with a
-// team_id filter, or the team surface), nothing otherwise (the organization
-// roster is a directory read the usage surfaces deliberately do not make).
-// A query also narrowed by model, key, client or person reads only part of
-// what the members sent, so a member missing from it did not go silent: there
-// is no roster then either.
-// Nil keeps coverage "unavailable" rather than implying 100 %.
 func (h *UsageHandler) roster(c *gin.Context, s analyticsSurface, q tokenusage.AnalyticsQuery) clientsessions.Roster {
 	if (s.name != "team" && s.name != "org") || h.teamService == nil || q.Scope.OrganizationID == nil || q.Scope.TeamID == nil || *q.Scope.TeamID == 0 {
 		return nil
@@ -120,9 +98,6 @@ func (h *UsageHandler) roster(c *gin.Context, s analyticsSurface, q tokenusage.A
 		members []team.MemberView
 		err     error
 	)
-	// A scope widened to the team's subtree (include_descendants) has the
-	// subtree's people as its roster, collapsed by user: someone on two of the
-	// sub-teams is one person for coverage.
 	if len(q.Scope.TeamIDs) > 1 {
 		members, err = h.teamService.ListMembersIncludingDescendants(c.Request.Context(), *q.Scope.OrganizationID, *q.Scope.TeamID)
 	} else {
@@ -308,8 +283,6 @@ func (h *UsageHandler) SessionTimeline(s analyticsSurface) gin.HandlerFunc {
 	}
 }
 
-// sessionScope resolves the surface's scope without a window (a detail read
-// has none) and applies the same reader guard as the windowed views.
 func (h *UsageHandler) sessionScope(c *gin.Context, s analyticsSurface) (tokenusage.AnalyticsScope, bool) {
 	scope, ok := s.resolve(c)
 	if !ok {

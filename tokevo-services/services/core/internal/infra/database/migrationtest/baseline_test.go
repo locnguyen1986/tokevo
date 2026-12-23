@@ -56,21 +56,14 @@ func TestBaseline_FreshInstallWithoutCustomParameterGrants(t *testing.T) {
 	require.False(t, hasMergeAttribute, "a restricted migration role must leave billing activation gated")
 }
 
-// 000001_baseline is the squash of the former 000001..000158 chain. These tests
-// pin what a fresh install must look like; the behaviour of the individual
-// guards (billing state machine, outbox, sealed rows, budgets, capture,
-// guardrails, member disable) is covered by the suites that run against it.
-
 func TestBaseline_FreshInstall(t *testing.T) {
 	h := New(t)
 	require.EqualValues(t, 0, h.Version(t))
 	h.MigrateTo(t, baselineVersion)
 	require.EqualValues(t, baselineVersion, h.Version(t))
-	// Idempotent: a second Up is a no-change, not an error or a re-apply.
 	h.MigrateTo(t, baselineVersion)
 	require.EqualValues(t, baselineVersion, h.Version(t))
 
-	// 111 tables + the migrate driver's own schema_migrations (partitions excluded).
 	require.EqualValues(t, 112, h.QueryInt(t, `
 		SELECT count(*) FROM pg_class c
 		 WHERE c.relnamespace = $1::regnamespace AND c.relkind IN ('r','p') AND NOT c.relispartition`, SchemaName),
@@ -90,14 +83,10 @@ func TestBaseline_SeedData(t *testing.T) {
 	h := New(t)
 	h.MigrateTo(t, baselineVersion)
 
-	// Billing-attempt edge table the state machine reads.
 	require.EqualValues(t, 14, h.QueryInt(t, `SELECT count(*) FROM billing_attempt_transitions`))
-	// Singleton reconcile watermark.
 	require.EqualValues(t, 1, h.QueryInt(t, `SELECT count(*) FROM billing_reconcile_watermark`))
-	// Platform team kinds.
 	require.Equal(t, "department,sub_department,team",
 		h.QueryStr(t, `SELECT string_agg(key, ',' ORDER BY sort_order) FROM team_kinds WHERE organization_id IS NULL`))
-	// The in-house tokevo-1-preview provider/model with its editable rate.
 	require.EqualValues(t, 1, h.QueryInt(t, `
 		SELECT count(*) FROM provider_models pm JOIN providers p ON p.id = pm.provider_id
 		 WHERE p.public_id = 'prov_tokevoinhouse' AND NOT p.active
@@ -105,7 +94,6 @@ func TestBaseline_SeedData(t *testing.T) {
 		   AND pm.pricing->'lines'->0->>'unit' = 'per_1k_prompt_tokens'
 		   AND (pm.pricing->'lines'->0->>'amount_micro_usd')::int = 250
 		   AND (pm.pricing->'lines'->1->>'amount_micro_usd')::int = 1250`))
-	// Serial sequences continue after the explicit seed ids.
 	h.Exec(t, `INSERT INTO providers (public_id, display_name, kind) VALUES ('prov_after_seed', 'After', 'custom')`)
 	require.EqualValues(t, 2, h.QueryInt(t, `SELECT id FROM providers WHERE public_id = 'prov_after_seed'`))
 }
@@ -119,7 +107,6 @@ func TestBaseline_TokenUsagePartitioning(t *testing.T) {
 		SELECT count(*) FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
 		 WHERE i.inhparent = 'token_usage'::regclass AND pg_get_expr(c.relpartbound, c.oid) = 'DEFAULT'`),
 		"exactly one DEFAULT partition")
-	// The current and the next UTC month, so the online sweep has somewhere to extend from.
 	require.EqualValues(t, 2, h.QueryInt(t, `
 		SELECT count(*) FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
 		 WHERE i.inhparent = 'token_usage'::regclass AND c.relname ~ '^token_usage_y[0-9]{4}m[0-9]{2}$'`))
@@ -129,21 +116,17 @@ func TestBaseline_TokenUsagePartitioning(t *testing.T) {
 		   AND c.relname = 'token_usage_y' || to_char(date_trunc('month', now() AT TIME ZONE 'UTC'), 'YYYY"m"MM')`),
 		"the current UTC month's partition")
 
-	// Source-scoped dedup guards survive; the cross-funnel index must not exist.
 	for _, name := range []string{"uq_token_usage_execution_id", "uq_token_usage_otlp_request_id", "uq_token_usage_proxy_request_id"} {
 		require.True(t, h.HasIndex(t, name), "%s must exist", name)
 	}
 	require.False(t, h.HasIndex(t, "idx_token_usage_request_id"))
 
-	// The maintenance function can extend the set without a conversion.
 	h.Exec(t, `SELECT ensure_usage_partition(date_trunc('month', now() AT TIME ZONE 'UTC') + interval '5 months')`)
 	require.EqualValues(t, 3, h.QueryInt(t, `
 		SELECT count(*) FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
 		 WHERE i.inhparent = 'token_usage'::regclass AND c.relname ~ '^token_usage_y[0-9]{4}m[0-9]{2}$'`))
 }
 
-// The objects the removed PM/chat/wiki surface left behind (old migration
-// 000158) and the pgvector extension (old 000001/000141) must not exist.
 func TestBaseline_RemovedObjectsAreAbsent(t *testing.T) {
 	h := New(t)
 	h.MigrateTo(t, baselineVersion)
@@ -160,10 +143,8 @@ func TestBaseline_RemovedObjectsAreAbsent(t *testing.T) {
 	require.EqualValues(t, 0, h.QueryInt(t, `
 		SELECT count(*) FROM pg_type WHERE typnamespace = $1::regnamespace AND typname IN ('connector_type','relation_kind')`, SchemaName),
 		"connector_type / relation_kind enums must not exist")
-	// The member trigger 158 kept must still be there.
 	require.True(t, h.QueryInt(t, `
 		SELECT count(*) FROM pg_proc WHERE pronamespace = $1::regnamespace AND proname = 'trust_plane_bump_org'`, SchemaName) == 1)
-	// pgvector is unused: nothing in the schema may need it.
 	require.EqualValues(t, 0, h.QueryInt(t, `
 		SELECT count(*) FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid
 		 WHERE a.attrelid IN (SELECT oid FROM pg_class WHERE relnamespace = $1::regnamespace)

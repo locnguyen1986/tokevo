@@ -7,17 +7,9 @@ import { Panel } from "./states";
 const MAX_TASKS = 10;
 const MAX_MODELS = 6;
 
-/**
- * Kind of work × served model: how many requests of each kind each model took
- * and how they fared. It is the evidence a tier's strengths should rest on —
- * "is Fable better at front-end work than Astra here?" — so each cell carries
- * the error and truncation rates beside the count, and its shade is the
- * model's share of that kind's requests.
- */
 export function RoutingTaskMatrix({ report }: { report: RoutingReport }) {
   const named = report.by_task.filter((t) => t.task !== "");
   if (named.length === 0) return null;
-  // Named kinds first, busiest first; the requests with none at the bottom.
   const tasks = [...named.slice(0, MAX_TASKS - 1), ...report.by_task.filter((t) => t.task === "")];
   const inMatrix = new Set(report.task_models.map((r) => r.model));
   const models = report.by_model.map((m) => m.model).filter((m) => inMatrix.has(m)).slice(0, MAX_MODELS);

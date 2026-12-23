@@ -38,7 +38,6 @@ type PolicyFormProps = {
   loadScopeTargets: ScopeTargetLoader;
   scopeLabels: ScopeLabelMap;
   onSaved: () => Promise<void> | void;
-  /** Locks scope_kind/scope_id when a surface pre-selects its scope. */
   initialScope?: { kind: PolicyScopeKind; id?: string };
 };
 
@@ -124,7 +123,6 @@ export function PolicyForm({
     };
   }, [effectiveGroup]);
 
-  // Debounced scope-target search, mirroring the original implementation.
   useEffect(() => {
     if (values.scope_kind === "platform") {
       setScopeOptions([]);

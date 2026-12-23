@@ -1,12 +1,3 @@
-// Package capturestore is domain/content/capture's object storage: the platform
-// bucket (ARCHIVE_S3_* settings) and per-organization S3-compatible buckets
-// built from a decrypted destination, cached by organization and update time.
-//
-// An organization's endpoint is caller-supplied, so its client dials through
-// a guard that refuses loopback, private, link-local (cloud metadata) and
-// other non-public addresses AFTER DNS resolution — the check at save time
-// alone would fall to DNS rebinding or a bucket label that resolves inside.
-// The platform bucket is operator configuration and is not guarded.
 package capturestore
 
 import (
@@ -31,7 +22,6 @@ import (
 	"tokevo/core/internal/domain/content/capture"
 )
 
-// Config is one bucket.
 type Config struct {
 	Endpoint     string
 	Region       string
@@ -40,12 +30,9 @@ type Config struct {
 	AccessKeyID  string
 	SecretKey    string
 	UsePathStyle bool
-	// HTTPClient overrides the SDK's HTTP client (the organization-destination
-	// dial guard); nil keeps the default.
-	HTTPClient aws.HTTPClient
+	HTTPClient   aws.HTTPClient
 }
 
-// Store is an S3-compatible bucket with a key prefix.
 type Store struct {
 	client    *s3.Client
 	presigner *s3.PresignClient
@@ -53,7 +40,6 @@ type Store struct {
 	prefix    string
 }
 
-// New builds a store; it does not contact the bucket.
 func New(cfg Config) (*Store, error) {
 	if strings.TrimSpace(cfg.Bucket) == "" || cfg.AccessKeyID == "" || cfg.SecretKey == "" {
 		return nil, errors.New("capture bucket, access key and secret are required")
@@ -82,9 +68,6 @@ func (s *Store) Bucket() string { return s.bucket }
 func (s *Store) Prefix() string { return s.prefix }
 
 func (s *Store) Put(ctx context.Context, key string, body []byte, contentType, contentEncoding string) error {
-	// no-transform asks any proxy between core and the bucket (Cloudflare in
-	// front of an S3-compatible origin, for one) to serve the object bytes as
-	// stored rather than re-encoding them on the way back.
 	in := &s3.PutObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key), Body: bytes.NewReader(body),
 		ContentLength: aws.Int64(int64(len(body))), CacheControl: aws.String("no-transform")}
 	if contentType != "" {
@@ -97,21 +80,12 @@ func (s *Store) Put(ctx context.Context, key string, body []byte, contentType, c
 	return err
 }
 
-// maxObjectBytes is the read cap for Get, which buffers a whole object.
-// Open streams without it. A variable only so tests can lower it.
 var maxObjectBytes int64 = 256 << 20
 
-// ErrObjectTooLarge is Get's answer for an object over the read cap (and
-// the local store's Put for one it will not keep): never a truncated body.
 var ErrObjectTooLarge = errors.New("capture: object exceeds the read limit")
 
-// ErrShortObject is Get's answer when an object ends before its declared
-// length; it wraps io.ErrUnexpectedEOF. A partial body is never returned.
 var ErrShortObject = fmt.Errorf("capture: object shorter than its declared length: %w", io.ErrUnexpectedEOF)
 
-// readCapped reads r whole, refusing more than maxObjectBytes. size is the
-// object's declared length, or -1 when unknown; a known length must be met
-// exactly.
 func readCapped(r io.Reader, size int64, key string) ([]byte, error) {
 	if size > maxObjectBytes {
 		return nil, fmt.Errorf("%w: %s is %d bytes (limit %d)", ErrObjectTooLarge, key, size, maxObjectBytes)
@@ -138,8 +112,6 @@ func (s *Store) Get(ctx context.Context, key string) ([]byte, error) {
 	return readCapped(body, size, key)
 }
 
-// Open streams one object with its length (-1 when the endpoint sends
-// none). The caller closes the reader.
 func (s *Store) Open(ctx context.Context, key string) (io.ReadCloser, int64, error) {
 	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
 	if err != nil {
@@ -152,9 +124,6 @@ func (s *Store) Open(ctx context.Context, key string) (io.ReadCloser, int64, err
 	return out.Body, size, nil
 }
 
-// Delete removes one object. S3 answers 204 for an absent key; an endpoint
-// that answers 404 / NoSuchKey instead gets an error wrapping
-// capture.ErrNotFound, which callers treat as deleted.
 func (s *Store) Delete(ctx context.Context, key string) error {
 	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
 	if err != nil && isNotFound(err) {
@@ -186,25 +155,15 @@ func (s *Store) Presign(ctx context.Context, key string, ttl time.Duration) (str
 
 var _ capture.ObjectOpener = (*Store)(nil)
 
-// Factory implements capture.StoreFactory.
 type Factory struct {
-	// platform is the S3 platform bucket or, on a single-host Lite
-	// deployment, a LocalStore; nil when neither is configured.
-	platform capture.ObjectStore
-	// allowPrivate is CAPTURE_DESTINATION_ALLOW_PRIVATE_ENDPOINTS: local
-	// development only, it relaxes the endpoint rules and the dial guard to
-	// refuse link-local (cloud metadata) addresses alone.
+	platform     capture.ObjectStore
 	allowPrivate bool
 	guarded      aws.HTTPClient
 	mu           sync.Mutex
 	cache        map[string]*Store
 }
 
-// NewFactory builds the factory; platform may be nil (no platform store).
-// allowPrivateEndpoints admits http and private organization endpoints.
 func NewFactory(platform capture.ObjectStore, allowPrivateEndpoints bool) *Factory {
-	// A typed nil (a nil *Store or *LocalStore) must read as "no platform
-	// store", not as a store whose every call panics.
 	switch p := platform.(type) {
 	case *Store:
 		if p == nil {
@@ -223,9 +182,6 @@ func NewFactory(platform capture.ObjectStore, allowPrivateEndpoints bool) *Facto
 	return f
 }
 
-// GuardedControl is a net.Dialer Control func that refuses to connect to an
-// address capture.BlockedAddr rejects. It sees the resolved address, so it
-// holds against DNS rebinding and names that resolve inside the deployment.
 func GuardedControl(_, address string, _ syscall.RawConn) error {
 	ap, err := netip.ParseAddrPort(address)
 	if err != nil {
@@ -237,13 +193,8 @@ func GuardedControl(_, address string, _ syscall.RawConn) error {
 	return nil
 }
 
-// GuardedHTTPClient is the SDK HTTP client for organization destinations:
-// the dial guard on every connection and no proxy (a proxy would dial on our
-// behalf, out of the guard's sight).
 func GuardedHTTPClient() aws.HTTPClient { return guardedClient(GuardedControl) }
 
-// MetadataControl is the dial guard with private endpoints allowed: it
-// refuses link-local addresses only.
 func MetadataControl(_, address string, _ syscall.RawConn) error {
 	ap, err := netip.ParseAddrPort(address)
 	if err != nil {
@@ -270,8 +221,6 @@ func (f *Factory) ForDestination(_ context.Context, d capture.Destination) (capt
 	if s, ok := f.cache[key]; ok {
 		return s, nil
 	}
-	// Re-checked here, not only at save: a row written before the rule (or
-	// with the flag on) must not be dialled once the flag is off.
 	if err := capture.ValidateEndpoint(d.Endpoint, f.allowPrivate); err != nil {
 		return nil, err
 	}

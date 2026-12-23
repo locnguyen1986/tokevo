@@ -15,16 +15,6 @@ import (
 	"tokevo/core/internal/domain/routing/credentialsource"
 )
 
-// The gate: an injected upstream 429 with Retry-After: 900 parks the
-// refused model for no more than 60 s, and the other models on the same
-// provider stay admissible.
-//
-// The ceiling is exercised twice: through the runtime fallback
-// (defaultCooldownMax, a provider with no ceiling resolver) and through the
-// value the environment defaults produce (config.Load with nothing set), so
-// both are held to 60 s. The global runtime snapshot is deliberately not
-// published: it cannot be unpublished, and every later test in the package
-// would inherit it.
 func TestAnInjected429ParksTheModelForAtMostSixtySeconds(t *testing.T) {
 	shipped := shippedConfig(t).InferenceCooldownMax
 	for _, tc := range []struct {
@@ -48,8 +38,6 @@ func TestAnInjected429ParksTheModelForAtMostSixtySeconds(t *testing.T) {
 			repo := &capacityRepository{active: map[string]bool{}, cool: map[string]bool{}}
 			policy, _ := trafficlimit.ParsePolicy("")
 			ip := NewInferenceProvider(nil)
-			// nil is a provider with no ceiling resolver: cooldownMaxNow falls
-			// back to defaultCooldownMax, the runtime fallback.
 			ip.cooldownMax = tc.ceiling
 			ip.capacity = trafficlimit.New(repo, policy, uuid.NewString)
 			provider := &domainmodel.Provider{PublicID: "lab", Kind: domainmodel.ProviderAnthropic, BaseURL: upstream.URL,
@@ -64,8 +52,6 @@ func TestAnInjected429ParksTheModelForAtMostSixtySeconds(t *testing.T) {
 			if err != nil || status != http.StatusTooManyRequests || hits != 1 {
 				t.Fatalf("forward status=%d hits=%d err=%v", status, hits, err)
 			}
-			// The client still sees the upstream's own answer; the cap is on
-			// how long Tokevo parks the model, not on what it relays.
 			if rec.Header().Get("Retry-After") != "900" {
 				t.Fatalf("the upstream's Retry-After was not relayed: %q", rec.Header().Get("Retry-After"))
 			}
@@ -82,7 +68,6 @@ func TestAnInjected429ParksTheModelForAtMostSixtySeconds(t *testing.T) {
 				t.Fatalf("a model 429 parked more than the model: %v", repo.parked)
 			}
 
-			// The refused model is refused; its siblings are not.
 			if _, lease, err := ip.ReservePassthrough(context.Background(), provider, cred, 0, "claude-opus-x"); err == nil || lease != nil {
 				t.Fatal("the refused model is not in cooldown")
 			}
@@ -97,8 +82,6 @@ func TestAnInjected429ParksTheModelForAtMostSixtySeconds(t *testing.T) {
 	}
 }
 
-// An operator can still choose a longer ceiling, up to the 15-minute clamp
-// the store enforces; the 60 s is a default, not a new hard limit.
 func TestAnOperatorCeilingAboveTheDefaultIsHonoured(t *testing.T) {
 	ip := NewInferenceProvider(nil)
 	ip.cooldownMax = func() time.Duration { return 5 * time.Minute }

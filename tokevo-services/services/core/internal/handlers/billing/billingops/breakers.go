@@ -17,7 +17,6 @@ import (
 
 const maxTrippedBreakers = 200
 
-// PricingBreakers is the part of the overage breaker an operator uses.
 type PricingBreakers interface {
 	ListTripped(ctx context.Context, limit int) ([]billingbreaker.State, error)
 	Clear(ctx context.Context, key billingbreaker.Key, by string) (bool, error)
@@ -27,15 +26,12 @@ type auditWriter interface {
 	Log(ctx context.Context, entry audit.AdminAuditEntry)
 }
 
-// BreakerHandler lists the pricing versions that stopped admitting requests
-// after a charge exceeded its hold, and clears one after a person reviewed it.
 type BreakerHandler struct {
 	breakers PricingBreakers
 	audit    auditWriter
 	log      zerolog.Logger
 }
 
-// NewBreakerHandler builds the handler.
 func NewBreakerHandler(breakers PricingBreakers, auditLog auditWriter, log zerolog.Logger) *BreakerHandler {
 	return &BreakerHandler{
 		breakers: breakers, audit: auditLog,
@@ -54,7 +50,6 @@ type breakerDTO struct {
 	Reason         string    `json:"reason"`
 }
 
-// List returns the tripped breakers, newest first.
 func (h *BreakerHandler) List(c *gin.Context) {
 	states, err := h.breakers.ListTripped(c.Request.Context(), maxTrippedBreakers)
 	if err != nil {
@@ -73,7 +68,6 @@ func (h *BreakerHandler) List(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"breakers": out})
 }
 
-// clearBreakerRequest has no actor field: the actor is the verified principal.
 type clearBreakerRequest struct {
 	Producer       string `json:"producer"`
 	Provider       string `json:"provider"`
@@ -81,7 +75,6 @@ type clearBreakerRequest struct {
 	Reason         string `json:"reason"`
 }
 
-// Clear lets one tripped pricing version admit requests again.
 func (h *BreakerHandler) Clear(c *gin.Context) {
 	var body clearBreakerRequest
 	if err := c.ShouldBindJSON(&body); err != nil {

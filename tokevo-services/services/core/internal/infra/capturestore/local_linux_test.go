@@ -18,7 +18,6 @@ import (
 	"tokevo/core/internal/domain/content/capture"
 )
 
-// The openat2 fallback (kernels without it, seccomp) gives the same answers.
 func TestOpenObjectWalkFallback(t *testing.T) {
 	s := newLocal(t)
 	require.NoError(t, s.Put(context.Background(), "captures/org=2/x.json.gz", []byte("org2"), "", ""))
@@ -41,8 +40,6 @@ func TestOpenObjectWalkFallback(t *testing.T) {
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
-// The staging directory is pinned at NewLocal: swapping .staging for a link
-// afterwards redirects neither temp files nor publication.
 func TestStagingIsPinned(t *testing.T) {
 	ctx := context.Background()
 	s := newLocal(t)
@@ -59,19 +56,15 @@ func TestStagingIsPinned(t *testing.T) {
 	entries, err := os.ReadDir(elsewhere)
 	require.NoError(t, err)
 	require.Empty(t, entries, "nothing may be staged through the swapped link")
-	// The next start refuses the link instead of adopting it.
 	require.NoError(t, s.Close())
 	_, err = NewLocal(root, "captures")
 	require.ErrorIs(t, err, ErrStagingNotOwned)
 }
 
-// The ownership lock is the root's: a second store on the same tree is
-// refused even after .staging was replaced, and admitted after Close.
 func TestOwnershipLockIsOnTheRoot(t *testing.T) {
 	dir := t.TempDir()
 	s, err := NewLocal(dir, "captures")
 	require.NoError(t, err)
-	// Replace staging: a fresh marked directory a second process could adopt.
 	require.NoError(t, os.Rename(filepath.Join(s.Root(), stagingDir), filepath.Join(s.Root(), "old-staging")))
 	_, err = NewLocal(dir, "captures")
 	require.ErrorIs(t, err, ErrStoreLocked)
@@ -83,7 +76,6 @@ func TestOwnershipLockIsOnTheRoot(t *testing.T) {
 	require.NoError(t, s.Close())
 }
 
-// A FIFO where the durability pass expects a directory fails at once.
 func TestDirectorySyncRefusesFIFO(t *testing.T) {
 	s := newLocal(t)
 	require.NoError(t, os.MkdirAll(filepath.Join(s.Root(), "captures"), 0o700))
@@ -96,7 +88,6 @@ func TestDirectorySyncRefusesFIFO(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("directory sync blocked on a FIFO")
 	}
-	// Delete's chain sync of a key under it fails promptly too, never hangs.
 	go func() { done <- s.Delete(context.Background(), "captures/org=1/x.json.gz") }()
 	select {
 	case <-done:
@@ -105,9 +96,6 @@ func TestDirectorySyncRefusesFIFO(t *testing.T) {
 	}
 }
 
-// A key longer than PATH_MAX whose components are all valid round-trips:
-// Put walks it component by component, and Get falls back to the same walk
-// when openat2 reports ENAMETOOLONG.
 func TestLongKeyRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	s := newLocal(t)
@@ -132,9 +120,6 @@ func TestLongKeyRoundTrip(t *testing.T) {
 	require.ErrorIs(t, err, capture.ErrNotFound)
 }
 
-// A marked staging directory core cannot write is refused at NewLocal (so
-// the local backend is never claimed for it), and nothing is left behind.
-// Root ignores directory permissions, so this needs a non-root run.
 func TestUnwritableStagingIsRefused(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root bypasses directory permissions; run as a non-root user")
@@ -152,9 +137,8 @@ func TestUnwritableStagingIsRefused(t *testing.T) {
 	require.ErrorContains(t, err, "staging directory is not writable")
 	entries, err := os.ReadDir(staging)
 	require.NoError(t, err)
-	require.Len(t, entries, 1) // the marker only
+	require.Len(t, entries, 1)
 
-	// Writable again: admitted, and the probe leaves nothing behind.
 	require.NoError(t, os.Chmod(staging, 0o700))
 	s, err = NewLocal(dir, "captures")
 	require.NoError(t, err)

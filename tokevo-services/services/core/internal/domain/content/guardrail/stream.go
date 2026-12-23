@@ -11,38 +11,20 @@ import (
 )
 
 const (
-	// holdback is how many bytes of model text a stream keeps back per text
-	// channel. A match with a shorter maximum length is always whole before any
-	// of its bytes leave; longer ones are followed by trackers (live.go).
-	holdback = 256
-	// evalStep is how much new text a channel collects before it is screened
-	// again, so that a stream of tiny deltas is not screened once per delta. A
-	// channel that already holds more waits for a sixteenth of what it holds.
-	evalStep = 48
-	// leftContext is how much text already sent stays available, because a
-	// value is often recognized by what stands before it.
+	holdback    = 256
+	evalStep    = 48
 	leftContext = 1024
-	// maxHeld is the most text an undecided match may hold back. It is twice
-	// the furthest any built-in rule looks (anchoredWindow), so only a customer
-	// pattern or an unbroken token without a maximum length gets there; what is
-	// held is then masked (or blocked) as if it had matched.
-	maxHeld = 16 << 10
+	maxHeld     = 16 << 10
 )
 
-// OutputPlan is what a forward applies to the answer: restore cloaked
-// stand-ins and run the policy's output-stage rules.
 type OutputPlan struct {
-	compiled *Compiled
-	opt      EvalOptions
-	restorer *Restorer
-	dialect  Dialect
-	policy   string
-	// failClosed is the organization's fail mode, for answers that cannot be
-	// screened at all (see Unfilterable).
-	failClosed bool
-	onMatches  func([]Match)
-	// onUnscreenable records an answer (or a stream event) that is valid JSON
-	// but beyond what the parser reads.
+	compiled       *Compiled
+	opt            EvalOptions
+	restorer       *Restorer
+	dialect        Dialect
+	policy         string
+	failClosed     bool
+	onMatches      func([]Match)
 	onUnscreenable func()
 }
 
@@ -52,10 +34,6 @@ func (p *OutputPlan) unscreenable() {
 	}
 }
 
-// Unfilterable is asked when an answer cannot be screened: it is too large to
-// hold, or in an encoding core cannot decode. An organization that fails open
-// gets it relayed as is (refuse false); one that fails closed gets the
-// dialect's 503 guardrail_unavailable instead.
 func (p *OutputPlan) Unfilterable() (status int, body []byte, refuse bool) {
 	if p == nil || !p.failClosed {
 		return 0, nil, false
@@ -64,7 +42,6 @@ func (p *OutputPlan) Unfilterable() (status int, body []byte, refuse bool) {
 	return status, body, true
 }
 
-// Active reports whether the plan changes or screens anything.
 func (p *OutputPlan) Active() bool { return p != nil }
 
 func (p *OutputPlan) record(ms []Match) {
@@ -73,18 +50,14 @@ func (p *OutputPlan) record(ms []Match) {
 	}
 }
 
-// rewriteText restores stand-ins and applies output masks to complete text.
 func (p *OutputPlan) rewriteText(s string) (string, *Match) {
 	return p.rewrite(s, map[matchKey]bool{})
 }
 
-// matchKey tells one finding from another within one text.
 type matchKey struct{ rule, entity, value string }
 
 func keyOf(m Match) matchKey { return matchKey{m.RuleID, m.Entity, m.value} }
 
-// recordNew records the matches that are not in known yet. A nil known means
-// that the text was recorded before.
 func (p *OutputPlan) recordNew(ms []Match, known map[matchKey]bool) {
 	if known == nil {
 		return
@@ -111,10 +84,6 @@ func (p *OutputPlan) rewrite(s string, known map[matchKey]bool) (string, *Match)
 	return d.RewrittenText(0), nil
 }
 
-// rewriteJSONText screens a JSON text (a tool call's arguments) twice: as the
-// text it is, like a non-streaming answer, because a name can identify the
-// value beside it; then every string value on its own, decoded. Text that is
-// not JSON is treated as plain text.
 func (p *OutputPlan) rewriteJSONText(js string, known map[matchKey]bool) (string, *Match) {
 	if _, err := parseJSON([]byte(js)); err != nil {
 		return p.rewrite(js, known)
@@ -135,7 +104,7 @@ func (p *OutputPlan) rewriteJSONText(js string, known map[matchKey]bool) (string
 	}
 	root, err := parseJSON([]byte(js))
 	if err != nil {
-		return js, nil // a customer pattern matched the JSON syntax itself
+		return js, nil
 	}
 	var edits []tokenEdit
 	var block *Match
@@ -177,13 +146,11 @@ func masks(ms []Match) []*Match {
 	return out
 }
 
-// insideJSON fits replacements to JSON source: one never splits an escape
-// sequence, and one for a bare number becomes a string.
 func insideJSON(js string, ms []*Match) []*Match {
 	if len(ms) == 0 {
 		return nil
 	}
-	const outside, inside, escape = 0, 1, 2 // escape: a sequence's later bytes
+	const outside, inside, escape = 0, 1, 2
 	marks := make([]byte, len(js))
 	quoted := false
 	for i := 0; i < len(js); i++ {
@@ -233,8 +200,6 @@ func insideJSON(js string, ms []*Match) []*Match {
 	return out
 }
 
-// Body filters a complete non-streaming answer. It returns the status and body
-// to send; a block becomes the dialect's refusal.
 func (p *OutputPlan) Body(status int, body []byte) (int, []byte) {
 	if status < 200 || status > 299 {
 		return status, body
@@ -277,51 +242,45 @@ func (p *OutputPlan) Body(status int, body []byte) (int, []byte) {
 	return status, applyTokenEdits(body, edits)
 }
 
-// Stream wraps the client writer of an event-stream answer.
 func (p *OutputPlan) Stream(dst io.Writer) io.WriteCloser {
 	return &streamFilter{plan: p, dst: dst, text: map[string]*textChan{}, tools: map[string]*toolChan{},
 		recorded: map[[sha256.Size]byte]bool{}}
 }
 
-// textChan is one stream of model text: a content block, a choice's field, an
-// output item's part.
 type textChan struct {
-	raw       string // received, but may still end in the middle of a stand-in
-	text      string // restored: context already sent, then what is held back
-	sent      int    // bytes of text already sent
-	cutStart  bool   // the answer's beginning is no longer in text
-	screened  int    // len(text) when it was last screened
+	raw       string
+	text      string
+	sent      int
+	cutStart  bool
+	screened  int
 	swallowed *liveRun
-	sum       hash.Hash // of everything received, to recognize the text in summaries
+	sum       hash.Hash
 
-	index string // chat: the choice
-	field string // chat: the delta's field
-	meta  []byte // responses: the event's own fields, without the text
+	index string
+	field string
+	meta  []byte
 }
 
 func (ch *textChan) held() bool { return ch.raw != "" || ch.sent < len(ch.text) }
 
 type toolChan struct {
-	start []byte // held content_block_start event (messages)
+	start []byte
 	json  string
 	meta  []byte
-	field string // chat: "function" or "custom"
+	field string
 }
 
 type streamFilter struct {
-	plan    *OutputPlan
-	dst     io.Writer
-	buf     []byte
-	text    map[string]*textChan
-	order   []string
-	tools   map[string]*toolChan
-	blocked bool
-	err     error
-	// chat: the latest chunk's id/created/model, for synthesized chunks
+	plan     *OutputPlan
+	dst      io.Writer
+	buf      []byte
+	text     map[string]*textChan
+	order    []string
+	tools    map[string]*toolChan
+	blocked  bool
+	err      error
 	chatHead []byte
 	respID   []byte
-	// recorded holds the texts whose matches were recorded: Responses repeats
-	// every text in up to four summary events.
 	recorded map[[sha256.Size]byte]bool
 }
 
@@ -330,7 +289,7 @@ func (f *streamFilter) Write(p []byte) (int, error) {
 		return 0, f.err
 	}
 	if f.blocked {
-		return len(p), nil // the rest of the upstream answer is metered, not sent
+		return len(p), nil
 	}
 	f.buf = append(f.buf, p...)
 	for !f.blocked {
@@ -348,9 +307,6 @@ func (f *streamFilter) Write(p []byte) (int, error) {
 	return len(p), f.err
 }
 
-// Close flushes anything still held (a stream that ended without its stop
-// events). An unterminated tail (an upstream that ended without the last
-// blank line) is screened as one final event, in order, not relayed raw.
 func (f *streamFilter) Close() error {
 	if f.blocked || f.err != nil {
 		return f.err
@@ -400,7 +356,6 @@ func (f *streamFilter) writeEvent(name string, data []byte) {
 	f.write(b.Bytes())
 }
 
-// parseEvent splits an SSE event into its name and single data payload.
 func parseEvent(ev []byte) (name string, data []byte, ok bool) {
 	lines := bytes.Split(bytes.ReplaceAll(ev, []byte("\r\n"), []byte("\n")), []byte("\n"))
 	count := 0
@@ -458,8 +413,6 @@ func raw(data []byte, n *node) []byte {
 	return data[n.start:n.end]
 }
 
-// push appends model text to a channel and returns what may be sent now. With
-// final, everything that is held is decided and returned.
 func (f *streamFilter) push(ch *textChan, s string, final bool) (string, *Match) {
 	if ch.sum != nil {
 		_, _ = io.WriteString(ch.sum, s)
@@ -522,8 +475,6 @@ func (f *streamFilter) push(ch *textChan, s string, final bool) (string, *Match)
 		}
 	}
 	if open != nil && len(ch.text)-cut > maxHeld {
-		// Nothing decides this match in time. Treat what is there as matched
-		// and leave out the rest of it.
 		m := &Match{RuleID: open.rule.ID, RuleType: open.rule.Type, Entity: open.entity, Action: open.rule.Action,
 			Stage: StageOutput, Start: cut, End: len(ch.text), Score: 1, value: ch.text[cut:],
 			replacement: maskTag(open.rule, hit{entity: open.entity})}
@@ -541,7 +492,7 @@ func (f *streamFilter) push(ch *textChan, s string, final bool) (string, *Match)
 	from := ch.sent
 	merged := resolveOverlaps(kept)
 	for _, m := range merged {
-		m.Start = maxInt(m.Start, from) // its beginning was already sent
+		m.Start = maxInt(m.Start, from)
 	}
 	for _, m := range merged {
 		m.Start, m.End = m.Start-from, m.End-from
@@ -552,8 +503,6 @@ func (f *streamFilter) push(ch *textChan, s string, final bool) (string, *Match)
 	return out, nil
 }
 
-// beforeMatches moves cut back until no match with one of the actions lies
-// across it.
 func beforeMatches(ms []Match, cut int, actions ...Action) int {
 	for moved := true; moved; {
 		moved = false
@@ -572,8 +521,6 @@ func beforeMatches(ms []Match, cut int, actions ...Action) int {
 	return cut
 }
 
-// trim drops the text before keep, but always leaves the text before the
-// unsent part within the context limits.
 func (ch *textChan) trim(keep int) {
 	keep = minInt(maxInt(keep, ch.sent-maxHeld), maxInt(0, ch.sent-leftContext))
 	keep = clampUTF8(ch.text, keep)
@@ -599,7 +546,6 @@ func (f *streamFilter) channel(key string) *textChan {
 	return ch
 }
 
-// flush decides and sends what a channel still holds.
 func (f *streamFilter) flush(key string) {
 	ch := f.text[key]
 	if ch == nil || f.blocked {
@@ -624,7 +570,6 @@ func (f *streamFilter) flushAll() {
 	}
 }
 
-// emitTextDelta writes a synthesized delta carrying out on channel k.
 func (f *streamFilter) emitTextDelta(k string, ch *textChan, out string) {
 	if out == "" {
 		return
@@ -640,8 +585,6 @@ func (f *streamFilter) emitTextDelta(k string, ch *textChan, out string) {
 		f.writeEvent("", f.chatChunk(`{"index":`+ch.index+`,"delta":{`+string(encodeJSONString(ch.field))+`:`+text+`},"finish_reason":null}`))
 	}
 }
-
-// ── block: end the stream the way the dialect already defines ──────────────
 
 func (f *streamFilter) block() {
 	if f.blocked {
@@ -670,8 +613,6 @@ func (f *streamFilter) block() {
 	f.blocked = true
 }
 
-// ── Anthropic Messages ─────────────────────────────────────────────────────
-
 func (f *streamFilter) messages(full []byte, name string, data []byte, root *node) {
 	idx := string(raw(data, root.get("index")))
 	switch root.strOf("type") {
@@ -690,7 +631,6 @@ func (f *streamFilter) messages(full []byte, name string, data []byte, root *nod
 				f.tools[idx] = &toolChan{start: append([]byte(nil), full...)}
 				return
 			}
-			// a tool's result arrives whole in its start event
 			f.rewriteSummary(name, data, full, cb)
 			return
 		}
@@ -723,7 +663,6 @@ func (f *streamFilter) messages(full []byte, name string, data []byte, root *nod
 		if tc := f.tools[idx]; tc != nil {
 			delete(f.tools, idx)
 			if tc.json == "" {
-				// the whole input, if any, is in the start event
 				sname, sdata, _ := parseEvent(bytes.TrimRight(tc.start, "\r\n"))
 				if sroot, err := parseJSON(sdata); err == nil {
 					f.rewriteSummary(sname, sdata, tc.start, sroot.get("content_block"))
@@ -753,7 +692,6 @@ func (f *streamFilter) messages(full []byte, name string, data []byte, root *nod
 	f.write(full)
 }
 
-// pushText adds text to a channel and sends what is decided as its own delta.
 func (f *streamFilter) pushText(key, s string) {
 	ch := f.channel(key)
 	out, blk := f.push(ch, s, false)
@@ -763,8 +701,6 @@ func (f *streamFilter) pushText(key, s string) {
 	}
 	f.emitTextDelta(key, ch, out)
 }
-
-// ── OpenAI Chat Completions ────────────────────────────────────────────────
 
 func (f *streamFilter) chatChunk(choice string) []byte {
 	head := f.chatHead
@@ -808,9 +744,6 @@ func (f *streamFilter) chat(full, data []byte, root *node) {
 			}
 			edits = append(edits, e...)
 		}
-		// Text of a field that this chunk does not continue goes out first:
-		// always when the choice ends, and when another field takes over (the
-		// answer after its reasoning).
 		for _, k := range f.order {
 			tc := f.text[k]
 			if tc == nil || !strings.HasPrefix(k, key+".") || !tc.held() {
@@ -878,7 +811,6 @@ func (f *streamFilter) chat(full, data []byte, root *node) {
 	f.writeEvent("", applyTokenEdits(data, edits))
 }
 
-// startsText reports whether a chunk carries text of any field.
 func startsText(delta *node) bool {
 	if delta == nil {
 		return false
@@ -891,9 +823,6 @@ func startsText(delta *node) bool {
 	return false
 }
 
-// chatDelta screens one choice's delta: every text field is a channel of its
-// own (content, refusal, a provider's reasoning field), tool arguments are held
-// until the choice ends, and nested values are screened as they come.
 func (f *streamFilter) chatDelta(data []byte, delta *node, key, idx string, finishing bool) (edits []tokenEdit, blocked bool) {
 	hold := func(tkey, field string, meta []byte, n *node) {
 		if n == nil || n.kind != 's' {
@@ -947,18 +876,12 @@ func (f *streamFilter) chatDelta(data []byte, delta *node, key, idx string, fini
 	return edits, false
 }
 
-// ── OpenAI Responses ───────────────────────────────────────────────────────
-
-// responseTexts are the event families that stream model text, and the field
-// that repeats it whole in the family's done event.
 var responseTexts = map[string]string{
 	"response.output_text":                "text",
 	"response.refusal":                    "refusal",
 	"response.code_interpreter_call_code": "code",
 }
 
-// responseInputs are the families that stream a tool call's input, held until
-// it is complete.
 var responseInputs = map[string]string{
 	"response.function_call_arguments": "arguments",
 	"response.mcp_call_arguments":      "arguments",
@@ -1030,8 +953,6 @@ func (f *streamFilter) responses(full []byte, name string, data []byte, root *no
 	f.write(full)
 }
 
-// inputDone releases a tool call's input: one delta with all of it, then the
-// done event.
 func (f *streamFilter) inputDone(full []byte, name string, data []byte, root *node, key, family, field string) {
 	tc := f.tools[key]
 	delete(f.tools, key)
@@ -1063,8 +984,6 @@ func (f *streamFilter) inputDone(full []byte, name string, data []byte, root *no
 	f.writeEvent(name, applyTokenEdits(data, []tokenEdit{{start: n.start, end: n.end, value: out}}))
 }
 
-// eventFields is an event's own fields without its type, the text it carries
-// and what belongs to that one event, for the deltas written in its place.
 func eventFields(data []byte, root *node, without ...string) []byte {
 	parts := []string{`"type":` + string(encodeJSONString(root.strOf("type")))}
 next:
@@ -1083,7 +1002,6 @@ next:
 	return []byte(join(parts, ","))
 }
 
-// retyped replaces the leading type of eventFields.
 func retyped(fields []byte, eventType string) []byte {
 	rest := ""
 	if i := bytes.IndexByte(fields, ','); i >= 0 {
@@ -1092,8 +1010,6 @@ func retyped(fields []byte, eventType string) []byte {
 	return []byte(`"type":` + string(encodeJSONString(eventType)) + rest)
 }
 
-// rewriteField screens the complete text of one field. A text whose matches
-// were recorded before is rewritten without recording them again.
 func (f *streamFilter) rewriteField(field, s string) (string, *Match) {
 	sum := sha256.Sum256([]byte(s))
 	var known map[matchKey]bool
@@ -1107,10 +1023,6 @@ func (f *streamFilter) rewriteField(field, s string) (string, *Match) {
 	return f.plan.rewrite(s, known)
 }
 
-// rewriteSummary rewrites the texts under n in an event that carries complete
-// content: a done or completed event, which repeats what the deltas carried, or
-// content that has no deltas. It reads the fields a non-streaming answer is
-// screened by.
 func (f *streamFilter) rewriteSummary(name string, data, full []byte, n *node) {
 	w := &walker{}
 	w.walk(n, "", TrustAssistant, true)
@@ -1119,9 +1031,6 @@ func (f *streamFilter) rewriteSummary(name string, data, full []byte, n *node) {
 		field := sp.Path[strings.LastIndexByte(sp.Path, '.')+1:]
 		out, blk := f.rewriteField(field, sp.Text)
 		if blk != nil {
-			// Text that only appears in a summary event (no deltas came
-			// first) can still match a block rule: end the stream rather
-			// than send the restored original.
 			f.block()
 			return
 		}

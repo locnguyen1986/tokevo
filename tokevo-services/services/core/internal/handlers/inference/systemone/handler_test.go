@@ -35,7 +35,7 @@ type fakeResolver struct {
 	provider *domainmodel.Provider
 	asked    []string
 	inactive []bool
-	err      error // returned for every lookup when set
+	err      error
 }
 
 func jevProvider() *domainmodel.Provider {
@@ -130,11 +130,9 @@ func TestEvaluate_BareJevIdIsResolvedUnderTheCatalogPrefix(t *testing.T) {
 	if len(res.asked) != 2 || res.asked[1] != "jev/jev-latest" {
 		t.Fatalf("expected the prefixed retry, asked %v", res.asked)
 	}
-	// An inactive model is off for API-key callers too.
 	if res.inactive[0] || res.inactive[1] {
 		t.Fatalf("api-key caller must resolve active models only: %v", res.inactive)
 	}
-	// The body already carried the provider's id, so it goes out untouched.
 	if string(fwd.got.Body) != `{"state":"x","model":"jev-latest","questions":{}}` {
 		t.Fatalf("body changed: %s", fwd.got.Body)
 	}
@@ -212,7 +210,6 @@ func TestNormalizeJevModelID(t *testing.T) {
 	}
 }
 
-// Only an unknown model is a 404; a resolver failure is a 5xx.
 func TestEvaluate_ResolverFailureIs5xxAndNotFoundStays404(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	fwd := &recordingForwarder{}

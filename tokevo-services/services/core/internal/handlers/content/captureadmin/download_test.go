@@ -19,7 +19,6 @@ import (
 	"tokevo/core/internal/domain/content/capture"
 )
 
-// localLikeStore is a store that cannot presign, as local disk.
 type localLikeStore struct{ objects map[string][]byte }
 
 func (s *localLikeStore) Put(_ context.Context, k string, b []byte, _, _ string) error {
@@ -47,7 +46,6 @@ func (f localLikeFactory) ForDestination(context.Context, capture.Destination) (
 	return f.store, nil
 }
 
-// downloadRepo holds exports and records per organization.
 type downloadRepo struct {
 	capture.Repository
 	capture.BrowseRepository
@@ -136,9 +134,7 @@ func TestExportFileServesOnlyListedNames(t *testing.T) {
 		w = get(h.ExportFile, admin1, fileParams("cex_a", name))
 		require.Equal(t, http.StatusNotFound, w.Code, name)
 	}
-	// Not finished: no files yet.
 	require.Equal(t, http.StatusNotFound, get(h.ExportFile, admin1, fileParams("cex_q", "manifest.json")).Code)
-	// Another organization's export is not found from org 2.
 	require.Equal(t, http.StatusNotFound, get(h.ExportFile, contract.Principal{ID: 1, OrgID: 2, Type: contract.PrincipalUser},
 		fileParams("cex_a", "manifest.json")).Code)
 }
@@ -168,11 +164,9 @@ func TestSelfExportFileIsTheCallersOwnOnly(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Equal(t, `{"self":1}`, w.Body.String())
 
-	// Another member, and an administrator's org export, are not found.
 	require.Equal(t, http.StatusNotFound, get(h.SelfExportFile, contract.Principal{ID: 43, OrgID: 1, Type: contract.PrincipalUser},
 		fileParams("cex_s", "manifest.json")).Code)
 	require.Equal(t, http.StatusNotFound, get(h.SelfExportFile, owner, fileParams("cex_a", "manifest.json")).Code)
-	// A non-member is refused.
 	require.Equal(t, http.StatusForbidden, get(h.SelfExportFile, contract.Principal{ID: 44, OrgID: 1, Type: contract.PrincipalUser},
 		fileParams("cex_s", "manifest.json")).Code)
 }
@@ -187,7 +181,6 @@ func TestRecordRawServedDecompressed(t *testing.T) {
 		gin.Params{{Key: "executionId", Value: "exec_1"}}).Code)
 }
 
-// presignStore can presign (an S3 bucket): its files are never served by core.
 type presignStore struct{ *localLikeStore }
 
 func (presignStore) Presign(context.Context, string, time.Duration) (string, error) {
@@ -217,7 +210,6 @@ func TestServedRoutesRefuseAPresigningStore(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, get(h.RecordRaw, admin1, gin.Params{{Key: "executionId", Value: "exec_1"}}).Code)
 }
 
-// openerStore streams through capture.ObjectOpener; Get must not be used.
 type openerStore struct{ *localLikeStore }
 
 func (openerStore) Get(context.Context, string) ([]byte, error) {
@@ -256,7 +248,6 @@ func TestServedDownloadsStreamThroughOpener(t *testing.T) {
 	require.Equal(t, "part", w.Body.String())
 	require.Equal(t, "4", w.Header().Get("Content-Length"))
 
-	// The record is decompressed as it streams; its length is not known up front.
 	w = get(h.RecordRaw, admin1, gin.Params{{Key: "executionId", Value: "exec_1"}})
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Equal(t, `{"request":{}}`, w.Body.String())
@@ -266,8 +257,6 @@ func TestServedDownloadsStreamThroughOpener(t *testing.T) {
 func TestExportFileShorterThanRecordedIsRefused(t *testing.T) {
 	h := downloadFixture(t)
 	repo := h.svc.Repo().(*downloadRepo)
-	// The part was recorded at 4 bytes; on disk it is now 2 and reads to an
-	// ordinary EOF.
 	store := openerStore{&localLikeStore{objects: map[string][]byte{
 		"captures/org=1/exports/cex_a/data/part-00000.jsonl.gz": []byte("pa"),
 		"captures/org=1/exports/cex_a/manifest.json":            []byte(`{"m":1}`),
@@ -279,7 +268,6 @@ func TestExportFileShorterThanRecordedIsRefused(t *testing.T) {
 	require.Contains(t, w.Body.String(), "storage_integrity")
 	require.NotContains(t, w.Body.String(), "recorded")
 	require.Empty(t, w.Header().Get("Content-Disposition"))
-	// A file that matches its record is served.
 	w = get(h.ExportFile, admin1, fileParams("cex_a", "manifest.json"))
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Equal(t, `{"m":1}`, w.Body.String())

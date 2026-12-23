@@ -17,9 +17,6 @@ import { canExtend, periodLimitUSD, periodRatio, periodRemainingUSD, periodsFor 
 import { AdjustmentLog, MemberAllowances, WindowActionDialog, type WindowAction } from "./member-allowances";
 import { formatInZone, formatPeriod, limitLabel, modelSetLabel, policyScope, subjectLabel, tagRuleLabel, targetLabels } from "./shared";
 
-// One budget: current-period stats, spend by member and by model,
-// and the alert log with every delivery attempt.
-
 function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
     <div className="rounded-lg border bg-card p-4">
@@ -56,7 +53,6 @@ export function BudgetDetailPage({ policyId }: { policyId: number }) {
       service.getWorkspace(),
       service.getEvents(policyId),
       service.getBreakdown(policyId),
-      // The log is an addition: an older server without it still shows the page.
       service.getAdjustments(policyId).catch(() => []),
     ])
       .then(([ws, ev, bd, adj]) => {
@@ -104,8 +100,6 @@ export function BudgetDetailPage({ policyId }: { policyId: number }) {
   const limit = periodLimitUSD(policy, shared);
   const sharedExtra = amountNumber(shared?.extra_usd);
   const rolling = policy.window_kind === "rolling";
-  // Targets list every current member; someone who has since left the
-  // organization still has a period row, labelled by id.
   const memberName = (key: string) => subjectLabel(key, labels);
   const perTag = policy.allocation === "per_tag";
   const tagRule = tagRuleLabel(policy);

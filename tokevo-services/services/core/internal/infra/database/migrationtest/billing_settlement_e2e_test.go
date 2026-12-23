@@ -29,23 +29,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// ── The settlement half, end to end, against a real Postgres ─────────────────
-//
-// WHY THIS IS THE E2E AND NOT A LIVE BILLING SERVICE. `ee/services/billing` does not
-// exist in this module: it is a separate Go module on a separate branch stack, so a
-// test here cannot start it. What CAN be built faithfully is the half that matters
-// for these invariants — the whole core-side transaction over real tables, with the
-// peer replaced by a store-backed authorization the ADR-0001 protocol is driven
-// against (see storeBackedBilling below). That is a fake of the TRANSPORT, not of
-// the protocol: the state machine it applies is billingcontract's own, so a
-// settlement that would be refused by the real peer is refused here too.
-//
-// Everything else is real: the attempt repository, the resolution table with its
-// CHECK constraints and immutability trigger, the token_usage insert with its three
-// trigger-maintained rollups, the outbox with its claim and its fence, the
-// dispatcher, and the reconciler reading it all back through four LEFT JOINs.
-
-// settlementStack is every real component one settlement touches.
 type settlementStack struct {
 	attempts *billingattemptrepo.PostgresRepository
 	settle   *billingsettlerepo.PostgresRepository
@@ -53,9 +36,7 @@ type settlementStack struct {
 	breaker  *billingbreaker.Breaker
 	uow      *billing.UnitOfWork
 	gdb      *gorm.DB
-	// h is kept so a test can derive the rollup buckets a raw seed cannot: the schema
-	// retired the AFTER INSERT triggers that used to make them.
-	h *Harness
+	h        *Harness
 
 	settler    *billingsettle.Settler
 	dispatcher *billingcharge.Dispatcher
@@ -68,20 +49,9 @@ type e2eClock struct{ at time.Time }
 
 func (c *e2eClock) Now() time.Time { return c.at }
 
-// storeBackedBilling is the peer, driven through the CONTRACT's own transition
-// function rather than through a hand-written switch.
-//
-// That is what makes it a fake of the transport and not of the protocol: AZ-22's
-// fence precedence, AZ-13's divergence check and the idempotent redelivery of a
-// stored result are all decided by billingcontract.TransitionAuthorization, so this
-// peer refuses exactly what the real one refuses. A bespoke switch would agree with
-// whatever the test expected.
 type storeBackedBilling struct {
-	// state is the authorization as billing holds it, keyed on charge_event_id.
 	state map[string]*peerAuthorization
-	// fail makes the next N deliveries fail with a transport error, so the retry
-	// and dead-letter paths can be driven without a network.
-	fail int
+	fail  int
 
 	deliveries int
 }
@@ -89,35 +59,21 @@ type storeBackedBilling struct {
 type peerAuthorization struct {
 	state      billingcontract.AuthorizationState
 	fenceToken int64
-	// applied is the envelope that resolved it, kept so a redelivery can be
-	// answered with the stored result rather than re-applied.
-	applied *billingcharge.Envelope
+	applied    *billingcharge.Envelope
 }
 
 func newStoreBackedBilling() *storeBackedBilling {
 	return &storeBackedBilling{state: map[string]*peerAuthorization{}}
 }
 
-// authorize is the B-side of admission: it is called by the test rather than by
-// core, because C1's admission path is not what this file exercises.
 func (b *storeBackedBilling) authorize(chargeEventID string) {
 	b.state[chargeEventID] = &peerAuthorization{state: billingcontract.AuthorizationActive}
 }
 
-// Resolve applies one envelope, or explains why it cannot.
-//
-// EVERY DECISION COMES FROM billingcontract.TransitionAuthorization. That is what
-// makes this a fake of the transport rather than of the protocol: AZ-22's fence
-// precedence, AZ-13's divergence verdict and the idempotent stored-result answer
-// are the contract's own table, so this peer refuses exactly what the real one
-// refuses. A hand-written switch would agree with whatever the test expected,
-// which is the failure mode a protocol fake exists to avoid.
 func (b *storeBackedBilling) Resolve(_ context.Context, e billingcharge.Envelope) error {
 	b.deliveries++
 	if b.fail > 0 {
 		b.fail--
-		// A TRANSPORT failure, which is emphatically not a statement about the
-		// message: it is the case retries exist for.
 		return fmt.Errorf("the billing peer is unreachable")
 	}
 
@@ -128,15 +84,9 @@ func (b *storeBackedBilling) Resolve(_ context.Context, e billingcharge.Envelope
 
 	auth, ok := b.state[e.ChargeEventID]
 	if !ok {
-		// No row at all. The contract answers this from AuthorizationAbsent, and the
-		// answer is a refusal rather than an invention.
 		return b.answer(billingcontract.AuthorizationAbsent, op, billingcontract.PayloadNA, nil, e)
 	}
 
-	// AZ-22: FENCE PRECEDENCE IS EVALUATED FIRST, before any payload comparison. It
-	// is licensed to be first only because a lower fence proves a fenced-out writer
-	// rather than an artefact of re-derivation — which holds because AT-19a makes the
-	// envelope immutable, so nothing re-derives it.
 	if e.FenceToken < auth.fenceToken {
 		return peerRefusal{code: billingcontract.CodeFencedOut}
 	}
@@ -151,8 +101,6 @@ func (b *storeBackedBilling) Resolve(_ context.Context, e billingcharge.Envelope
 	return b.answer(auth.state, op, relation, auth, e)
 }
 
-// answer applies the contract's outcome, mutating the stored authorization only
-// when the outcome says money moved.
 func (b *storeBackedBilling) answer(from billingcontract.AuthorizationState,
 	op billingcontract.AuthorizationOp, relation billingcontract.PayloadRelation,
 	auth *peerAuthorization, e billingcharge.Envelope) error {
@@ -163,9 +111,6 @@ func (b *storeBackedBilling) answer(from billingcontract.AuthorizationState,
 	if out.HTTPStatus >= 400 {
 		return peerRefusal{code: out.Code}
 	}
-	// A 2xx. The state advances to whatever the table says, and the envelope is
-	// stored so a redelivery is answered with the stored result rather than applied
-	// twice.
 	if auth != nil {
 		auth.state, auth.fenceToken = out.Next, e.FenceToken
 		if auth.applied == nil {
@@ -176,12 +121,6 @@ func (b *storeBackedBilling) answer(from billingcontract.AuthorizationState,
 	return nil
 }
 
-// peerRefusal is the peer's 4xx, classified for permanence the same way the real
-// transport classifies it (infra/billing.permanentResolutionCodes).
-//
-// fenced_out is deliberately NOT permanent: it means another worker holds a higher
-// token, and the row this worker is holding will be superseded rather than needing a
-// human.
 type peerRefusal struct{ code string }
 
 func (r peerRefusal) Error() string { return "billing refused: " + r.code }
@@ -209,12 +148,6 @@ type openDeliveryGate struct{}
 
 func (openDeliveryGate) DeliveryEnabled() bool { return true }
 
-// noopLimits stands in for the usage-limit service.
-//
-// The reservation half is C0's and is covered by its own tests; what matters here
-// is that the settler CALLS it inside the transaction, which the settler's unit
-// tests assert. Wiring the real service would pull in policy and window tables
-// that have nothing to do with the invariants under test.
 type noopLimits struct{ calls int }
 
 func (n *noopLimits) Finalize(context.Context, string, int, decimal.Decimal) error {
@@ -222,7 +155,6 @@ func (n *noopLimits) Finalize(context.Context, string, int, decimal.Decimal) err
 	return nil
 }
 
-// breakerTripper adapts the real breaker, exactly as infra does.
 type breakerTripper struct{ b *billingbreaker.Breaker }
 
 func (t breakerTripper) Trip(ctx context.Context, producer billingroute.Producer,
@@ -233,7 +165,6 @@ func (t breakerTripper) Trip(ctx context.Context, producer billingroute.Producer
 	return err
 }
 
-// usageWriter is the real token_usage insert, joining the settle transaction.
 type usageWriter struct{ svc *tokenusage.Service }
 
 func (w usageWriter) Record(ctx context.Context, u billingsettle.UsageRow) error {
@@ -255,19 +186,14 @@ func (w usageWriter) Record(ctx context.Context, u billingsettle.UsageRow) error
 		CacheReadTokens:     u.CacheReadTokens,
 		CacheCreationTokens: u.CacheWriteTokens,
 		EstimatedCostUSD:    u.Cost,
-		// Claude Pool attribution, exactly as infra/billing.SettlementUsageWriter copies it.
-		CredentialSource: u.CredentialSource,
-		PoolCredentialID: u.PoolCredentialID,
+		CredentialSource:    u.CredentialSource,
+		PoolCredentialID:    u.PoolCredentialID,
 	})
 }
 
 func newSettlementStack(t *testing.T) *settlementStack {
 	t.Helper()
 	h := New(t)
-	// LATEST, not a pinned version: the reconciler reads the schema's shortfall verb
-	// (B2) and the usage writer emits the v081 columns, so the stack has to be at
-	// least as new as both — and a stack pinned behind the schema the code was
-	// written for is how a repository change ships untested.
 	h.MigrateTo(t, baselineVersion)
 
 	gdb, err := gorm.Open(postgres.Open(BoundDSN(t)), &gorm.Config{})
@@ -311,8 +237,6 @@ func newSettlementStack(t *testing.T) *settlementStack {
 	}
 }
 
-// admit inserts an attempt and drives it to PROVIDER_ACCEPTED the way the saga
-// does, so the settlement under test starts from a state the machine can reach.
 func (s *settlementStack) admit(t *testing.T, kind billingcontract.AdmissionKind,
 	authorized string) *billingattempt.Attempt {
 	t.Helper()
@@ -349,9 +273,6 @@ func (s *settlementStack) admit(t *testing.T, kind billingcontract.AdmissionKind
 		return s.attempts.Insert(ctx, a)
 	}))
 
-	// ADMITTED, then DISPATCHING, then PROVIDER_ACCEPTED: the edges ADR-0002 §2
-	// gives, walked rather than short-circuited, so the trigger that enforces the
-	// edge set is exercised too.
 	for _, step := range []struct {
 		from []billingcontract.AttemptState
 		to   billingcontract.AttemptState
@@ -369,10 +290,6 @@ func (s *settlementStack) admit(t *testing.T, kind billingcontract.AdmissionKind
 			tr.AuthorizedAmount = a.AuthorizedAmount
 		}
 		if step.to == billingcontract.AttemptDispatching {
-			// stale_after, exactly as Coordinator.markDispatching writes it. Migration
-			// the schema makes it a CHECK on every post-dispatch state, because a row without
-			// one is invisible to both the reaper and the finalizer — a permanently held
-			// customer credit no sweep will ever look at.
 			stale := s.clock.Now().Add(11 * time.Minute)
 			tr.StaleAfter = &stale
 			evidence := s.clock.Now().Add(24 * time.Hour)
@@ -386,8 +303,6 @@ func (s *settlementStack) admit(t *testing.T, kind billingcontract.AdmissionKind
 	return got
 }
 
-// TestSettlementE2E_OneTransactionThenDeliveryThenAGreenReconciliation is the
-// happy path, asserted through the tables rather than through the return values.
 func TestSettlementE2E_OneTransactionThenDeliveryThenAGreenReconciliation(t *testing.T) {
 	s := newSettlementStack(t)
 	ctx := context.Background()
@@ -398,14 +313,12 @@ func TestSettlementE2E_OneTransactionThenDeliveryThenAGreenReconciliation(t *tes
 		Outcome:         billingsettle.OutcomeProviderSuccess,
 		Observed:        e2eObserved("1.250000000000"),
 		ServingProvider: "openai",
-		// The Claude Pool attribution the producer stamped; it must reach the row.
-		Usage: billingsettle.UsageRow{CredentialSource: e2eStr("pool"), PoolCredentialID: e2eInt64(3)},
-		Now:   s.clock.Now(),
+		Usage:           billingsettle.UsageRow{CredentialSource: e2eStr("pool"), PoolCredentialID: e2eInt64(3)},
+		Now:             s.clock.Now(),
 	})
 	require.NoError(t, err)
 	require.True(t, res.Queued)
 
-	// The attempt is SETTLED with a RAISED fence, and the three rows agree (AT-25).
 	settled, err := s.attempts.Get(ctx, a.ExecutionID)
 	require.NoError(t, err)
 	require.Equal(t, billingcontract.AttemptSettled, settled.State)
@@ -418,8 +331,6 @@ func TestSettlementE2E_OneTransactionThenDeliveryThenAGreenReconciliation(t *tes
 	require.Equal(t, "1.250000000000", billingsettle.Canonical(stored.Money.CustomerCharge))
 	require.Equal(t, int64(1), stored.FenceToken)
 
-	// The usage row went through the REAL insert, so its three trigger-maintained
-	// rollups were updated with the customer charge and nothing else (AT-30).
 	var usageCount int64
 	require.NoError(t, s.gdb.Raw(
 		`SELECT count(*) FROM token_usage WHERE execution_id = ?`, a.ExecutionID).
@@ -432,7 +343,6 @@ func TestSettlementE2E_OneTransactionThenDeliveryThenAGreenReconciliation(t *tes
 	require.True(t, cost.Equal(decimal.RequireFromString("1.25")),
 		"usage.cost is the customer charge and nothing else (AT-30); got %s", cost)
 
-	// The credential attribution survived the settlement writer (the projection used to drop both columns on every credit-gated request).
 	var credSrc *string
 	var poolID *int64
 	require.NoError(t, s.gdb.Raw(
@@ -443,29 +353,22 @@ func TestSettlementE2E_OneTransactionThenDeliveryThenAGreenReconciliation(t *tes
 	require.NotNil(t, poolID)
 	require.Equal(t, int64(3), *poolID)
 
-	// Nothing has been DELIVERED yet. For the first minute the dispatcher may simply
-	// not have had its turn, so the row waits: no finding, and no watermark past it.
 	report, err := s.reconciler.Check(ctx)
 	require.NoError(t, err)
 	require.True(t, report.Clean(), "findings: %+v", report.Findings)
 	require.Nil(t, report.AdvancedID)
 
-	// After that, reconciliation is RED on AT-19b — the settlement is committed on
-	// this side and unknown on the other, which is exactly the state the check
-	// exists to catch.
 	s.clock.at = s.clock.at.Add(2 * time.Minute)
 	report, err = s.reconciler.Check(ctx)
 	require.NoError(t, err)
 	require.False(t, report.Clean())
 	require.Equal(t, "AT-19b", report.Findings[0].Rule)
 
-	// Deliver it.
 	out, err := s.dispatcher.DispatchPending(ctx)
 	require.NoError(t, err)
 	require.Equal(t, 1, out.Delivered)
 	require.Equal(t, 1, s.peer.deliveries)
 
-	// NOW reconciliation is green, and the watermark advances past the row.
 	report, err = s.reconciler.Check(ctx)
 	require.NoError(t, err)
 	require.True(t, report.Clean(), "findings: %+v", report.Findings)
@@ -474,44 +377,22 @@ func TestSettlementE2E_OneTransactionThenDeliveryThenAGreenReconciliation(t *tes
 	require.Equal(t, a.ExecutionID, *report.AdvancedID)
 	require.Zero(t, report.UndeliveredEnvelopes)
 
-	// And a second pass sees nothing, because the cursor moved.
 	report, err = s.reconciler.Check(ctx)
 	require.NoError(t, err)
 	require.Zero(t, report.Checked)
 }
 
-// TestSettlementE2E_APreC2AttemptCanStillSettle is the upgrade path, against the
-// real unique index that used to block it.
-//
-// PR C1 shipped admission WITHOUT settlement: its producers wrote the token_usage
-// row from a fire-and-forget goroutine and left the attempt at PROVIDER_ACCEPTED for
-// C2 to resolve. So on the day C2 deploys, every one of those attempts already has a
-// usage row carrying its execution id — and a plain INSERT hits the schema's
-// unique index, rolls the whole settlement back, and does so on every finalizer pass
-// FOREVER. The customer's credit is never released.
-//
-// The settlement adopts the row instead: it corrects the cost to the customer charge
-// (AT-30 — the legacy value is an analytics estimate) and leaves every other column
-// as the handler wrote it, because the handler's own observation is better than
-// anything a settlement can reconstruct afterwards.
 func TestSettlementE2E_APreC2AttemptCanStillSettle(t *testing.T) {
 	s := newSettlementStack(t)
 	ctx := context.Background()
 	a := s.admit(t, billingcontract.AdmissionCreditAuthorized, "2.000000000000")
 
-	// The row C1's goroutine wrote: real analytics content, an ESTIMATED cost, and no
-	// settlement behind it.
 	require.NoError(t, s.gdb.Exec(`
 		INSERT INTO token_usage
 		    (user_id, organization_id, model, provider, prompt_tokens, completion_tokens,
 		     total_tokens, estimated_cost_usd, execution_id, source, user_agent, created_at)
 		VALUES ('42', 77, 'gpt-5', 'openai', 120, 60, 180, 0.999000000000, ?, 'proxy',
 		        'curl/8.4.0', now())`, a.ExecutionID).Error)
-	// C1's producer wrote this row through the batch writer, which derives the
-	// buckets with it. The raw insert above cannot — the schema retired the triggers that
-	// used to — and the settlement's cost correction REFUSES a row whose 5-minute
-	// bucket is missing, so without this the test would assert on a shape production
-	// never produces.
 	s.h.DeriveRollups(t)
 
 	res, err := s.settler.Settle(ctx, billingsettle.SettleRequest{
@@ -523,15 +404,12 @@ func TestSettlementE2E_APreC2AttemptCanStillSettle(t *testing.T) {
 		"rolls the settlement back on every pass and the customer's hold never clears")
 	require.True(t, res.Queued)
 
-	// STILL EXACTLY ONE ROW. Two would double-count the cost in three
-	// trigger-maintained rollups that cannot be recomputed.
 	var rows int64
 	require.NoError(t, s.gdb.Raw(
 		`SELECT count(*) FROM token_usage WHERE execution_id = ?`, a.ExecutionID).
 		Scan(&rows).Error)
 	require.Equal(t, int64(1), rows)
 
-	// The COST is corrected to the customer charge (AT-30)...
 	var cost decimal.Decimal
 	require.NoError(t, s.gdb.Raw(
 		`SELECT estimated_cost_usd FROM token_usage WHERE execution_id = ?`, a.ExecutionID).
@@ -539,8 +417,6 @@ func TestSettlementE2E_APreC2AttemptCanStillSettle(t *testing.T) {
 	require.True(t, cost.Equal(decimal.RequireFromString("1.25")),
 		"the legacy estimate must be replaced by the settled charge; got %s", cost)
 
-	// ...and NOTHING ELSE IS. The handler's own observation of the request is better
-	// than the finalizer's reconstruction, so the adoption leaves it alone.
 	var userAgent *string
 	var prompt int
 	require.NoError(t, s.gdb.Raw(
@@ -550,7 +426,6 @@ func TestSettlementE2E_APreC2AttemptCanStillSettle(t *testing.T) {
 	require.Equal(t, "curl/8.4.0", *userAgent)
 	require.Equal(t, 120, prompt, "the handler's own token counts survive the adoption")
 
-	// And the settlement is complete: delivered, and reconciliation is green.
 	out, err := s.dispatcher.DispatchPending(ctx)
 	require.NoError(t, err)
 	require.Equal(t, 1, out.Delivered)
@@ -559,12 +434,6 @@ func TestSettlementE2E_APreC2AttemptCanStillSettle(t *testing.T) {
 	require.True(t, report.Clean(), "findings: %+v", report.Findings)
 }
 
-// TestSettlementE2E_RedeliveryIsExactlyOnceInEffect.
-//
-// The dispatcher is at-least-once by construction: a crash between the peer's 2xx
-// and MarkDelivered leaves the row claimable. What makes the CHARGE exactly-once is
-// that the redelivered bytes are identical, so the peer answers with its stored
-// result rather than applying a second capture.
 func TestSettlementE2E_RedeliveryIsExactlyOnceInEffect(t *testing.T) {
 	s := newSettlementStack(t)
 	ctx := context.Background()
@@ -576,17 +445,12 @@ func TestSettlementE2E_RedeliveryIsExactlyOnceInEffect(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// The peer accepts, and core "crashes" before recording it: the delivery is
-	// simulated by driving the peer directly with the stored envelope, then leaving
-	// the row unmarked.
 	row, err := s.outbox.Get(ctx, a.ExecutionID)
 	require.NoError(t, err)
 	require.NoError(t, s.peer.Resolve(ctx, row.Envelope))
 	captured := s.peer.state[a.ChargeEventID.String()]
 	require.Equal(t, billingcontract.AuthorizationCaptured, captured.state)
 
-	// The next pass redelivers the SAME bytes. The peer recognises them and answers
-	// with the stored result, so the authorization is captured ONCE.
 	out, err := s.dispatcher.DispatchPending(ctx)
 	require.NoError(t, err)
 	require.Equal(t, 1, out.Delivered)
@@ -600,11 +464,6 @@ func TestSettlementE2E_RedeliveryIsExactlyOnceInEffect(t *testing.T) {
 	require.True(t, report.Clean(), "findings: %+v", report.Findings)
 }
 
-// TestSettlementE2E_ADeadLetteredResolutionKeepsReconciliationRedUntilRedriven.
-//
-// A dead-lettered envelope is money owed: billing has not been told, so the
-// customer's hold is still standing. The reconciler must keep saying so — and the
-// audited redrive is the only path back.
 func TestSettlementE2E_ADeadLetteredResolutionKeepsReconciliationRedUntilRedriven(t *testing.T) {
 	s := newSettlementStack(t)
 	ctx := context.Background()
@@ -616,7 +475,6 @@ func TestSettlementE2E_ADeadLetteredResolutionKeepsReconciliationRedUntilRedrive
 	})
 	require.NoError(t, err)
 
-	// Three transport failures with MaxAttempts 3 parks the row.
 	s.peer.fail = 3
 	for i := 0; i < 3; i++ {
 		if _, err := s.dispatcher.DispatchPending(ctx); err != nil {
@@ -634,7 +492,6 @@ func TestSettlementE2E_ADeadLetteredResolutionKeepsReconciliationRedUntilRedrive
 	require.Equal(t, "AT-19b", report.Findings[0].Rule)
 	require.Equal(t, int64(1), report.DeadLettered)
 
-	// THE AUDITED REDRIVE. The audit and the requeue commit together.
 	ops := billingsettle.NewOps(s.outbox, s.settle, s.uow, s.clock, zerolog.Nop())
 	require.NoError(t, ops.Repair(ctx, billingsettle.RepairCommand{
 		ExecutionID: a.ExecutionID,
@@ -653,15 +510,11 @@ func TestSettlementE2E_ADeadLetteredResolutionKeepsReconciliationRedUntilRedrive
 	require.NoError(t, err)
 	require.Equal(t, 1, out.Delivered)
 
-	// The watermark never advanced past the broken row, so this pass re-examines it
-	// and finds it clean.
 	report, err = s.reconciler.Check(ctx)
 	require.NoError(t, err)
 	require.True(t, report.Clean(), "findings: %+v", report.Findings)
 }
 
-// TestSettlementE2E_AShadowSettlementNeverReachesTheAuthorizationSurface is AT-4 /
-// AT-I10 / AT-22 through the real tables.
 func TestSettlementE2E_AShadowSettlementNeverReachesTheAuthorizationSurface(t *testing.T) {
 	s := newSettlementStack(t)
 	ctx := context.Background()
@@ -689,20 +542,12 @@ func TestSettlementE2E_AShadowSettlementNeverReachesTheAuthorizationSurface(t *t
 			"attempt, and capping it against one that was never computed would understate "+
 			"what enforcement is going to cost")
 
-	// Reconciliation is GREEN with no envelope, because AT-I10 says there must not be
-	// one. A checker that demanded an envelope for every settlement would be red here
-	// forever and would be turned off.
 	report, err := s.reconciler.Check(ctx)
 	require.NoError(t, err)
 	require.True(t, report.Clean(), "findings: %+v", report.Findings)
 	require.Zero(t, s.peer.deliveries)
 }
 
-// TestSettlementE2E_ACappedCaptureTripsTheRealBreaker.
-//
-// The trip commits INSIDE the settle transaction, so this asserts the breaker row
-// exists after the settlement — which is the property a crash between the two would
-// break.
 func TestSettlementE2E_ACappedCaptureTripsTheRealBreaker(t *testing.T) {
 	s := newSettlementStack(t)
 	ctx := context.Background()
@@ -726,8 +571,6 @@ func TestSettlementE2E_ACappedCaptureTripsTheRealBreaker(t *testing.T) {
 		"a capped capture owes an AZ-29 trip, and it commits with the settlement that owed "+
 			"it — a trip issued after the commit is a trip a crash can drop")
 
-	// The customer was charged the CEILING and no more (AT-28d), with the excess
-	// booked as realized platform loss.
 	stored, err := s.settle.Get(ctx, a.ExecutionID)
 	require.NoError(t, err)
 	require.Equal(t, "1.000000000000", billingsettle.Canonical(stored.Money.CustomerCharge))
@@ -735,11 +578,6 @@ func TestSettlementE2E_ACappedCaptureTripsTheRealBreaker(t *testing.T) {
 	require.Equal(t, "1.500000000000", billingsettle.Canonical(stored.Money.LossAmount))
 }
 
-// TestSettlementE2E_TheReconcilerGoesRedOnAHandBrokenRow.
-//
-// A reconciler that has only ever been seen green is a reconciler nobody knows
-// works. These are the three breaks an operator would actually produce with SQL,
-// and each has to be caught with its rule named.
 func TestSettlementE2E_TheReconcilerGoesRedOnAHandBrokenRow(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -749,11 +587,6 @@ func TestSettlementE2E_TheReconcilerGoesRedOnAHandBrokenRow(t *testing.T) {
 		{
 			name: "the resolution is deleted from under a SETTLED attempt",
 			breakIt: func(t *testing.T, s *settlementStack, a *billingattempt.Attempt) {
-				// The resolution is immutable BY TRIGGER (AT-38), so producing this state
-				// at all requires suspending it — which is the point worth stating: the
-				// reconciler is a SECOND line of defence, and the first one already
-				// refuses the write. A test that could break the row without this would
-				// mean the trigger was not there.
 				withoutTrigger(t, s, "billing_settlement_resolutions",
 					"trg_billing_settlement_resolutions_immutable", func() {
 						require.NoError(t, s.gdb.Exec(
@@ -766,11 +599,6 @@ func TestSettlementE2E_TheReconcilerGoesRedOnAHandBrokenRow(t *testing.T) {
 		{
 			name: "the usage row is deleted",
 			breakIt: func(t *testing.T, s *settlementStack, a *billingattempt.Attempt) {
-				// A settled usage row is part of the financial record and the database
-				// refuses to delete it. Producing this state therefore needs the
-				// guard suspended — which is the same point the resolution and attempt
-				// cases make: the reconciler is a SECOND line of defence, for rows that
-				// arrive without going through a writer.
 				withoutTrigger(t, s, "token_usage", "trg_token_usage_settled_is_sealed", func() {
 					require.NoError(t, s.gdb.Exec(
 						`DELETE FROM token_usage WHERE execution_id = ?`, a.ExecutionID).Error)
@@ -781,10 +609,6 @@ func TestSettlementE2E_TheReconcilerGoesRedOnAHandBrokenRow(t *testing.T) {
 		{
 			name: "a second usage row is inserted for the same execution",
 			breakIt: func(t *testing.T, s *settlementStack, a *billingattempt.Attempt) {
-				// The unique index refuses a duplicate execution_id, which is the point —
-				// so the only way to produce this state is to disable it, and doing so
-				// here proves the reconciler is a SECOND line of defence rather than the
-				// only one.
 				require.NoError(t, s.gdb.Exec(
 					`ALTER TABLE token_usage DROP CONSTRAINT IF EXISTS uq_token_usage_execution_id`).Error)
 				require.NoError(t, s.gdb.Exec(
@@ -803,14 +627,6 @@ func TestSettlementE2E_TheReconcilerGoesRedOnAHandBrokenRow(t *testing.T) {
 		{
 			name: "the settlement's charge is missing from its 5-minute bucket",
 			breakIt: func(t *testing.T, s *settlementStack, a *billingattempt.Attempt) {
-				// The fold trigger put the charge in the bucket at commit; taking it back
-				// out is what a lost fold looks like from the reconciler's side (B2). The
-				// bucket cannot be shrunk (the rollup guards refuse a shrink) and it cannot
-				// be deleted either (trg_token_usage_5min_no_delete), so producing the
-				// state needs a guard suspended — the same point every case here makes:
-				// the database refuses this first, and the reconciler catches the row that
-				// got there another way, which in B2's case is every database that
-				// settled a request before that schema change existed.
 				withoutTrigger(t, s, "token_usage_5min", "trg_token_usage_5min_no_delete", func() {
 					require.NoError(t, s.gdb.Exec(`
 						DELETE FROM token_usage_5min
@@ -823,10 +639,6 @@ func TestSettlementE2E_TheReconcilerGoesRedOnAHandBrokenRow(t *testing.T) {
 		{
 			name: "the attempt's fence is bumped out from under its resolution",
 			breakIt: func(t *testing.T, s *settlementStack, a *billingattempt.Attempt) {
-				// SETTLED is terminal and immutable by trigger (AT-I1), so this break also
-				// needs the guard suspended. Same reading as above: the database refuses it
-				// first, and the reconciler is what catches a row that got there another
-				// way — a restore from a stale backup, a migration written by hand.
 				withoutTrigger(t, s, "billing_attempts", "trg_billing_attempts_guard", func() {
 					require.NoError(t, s.gdb.Exec(
 						`UPDATE billing_attempts SET settlement_fence_token = 99 WHERE execution_id = ?`,
@@ -850,13 +662,10 @@ func TestSettlementE2E_TheReconcilerGoesRedOnAHandBrokenRow(t *testing.T) {
 			_, err = s.dispatcher.DispatchPending(ctx)
 			require.NoError(t, err)
 
-			// Green first, so the test proves the break is what turned it red.
 			report, err := s.reconciler.Check(ctx)
 			require.NoError(t, err)
 			require.True(t, report.Clean(), "findings before the break: %+v", report.Findings)
 
-			// Rewind the cursor so the pass sees the row again, the way it would after a
-			// break that predates the last pass.
 			require.NoError(t, s.gdb.Exec(`
 				UPDATE billing_reconcile_watermark
 				SET watermark_settled_at = '1970-01-01 00:00:00+00'::timestamptz,
@@ -876,13 +685,6 @@ func TestSettlementE2E_TheReconcilerGoesRedOnAHandBrokenRow(t *testing.T) {
 	}
 }
 
-// withoutTrigger suspends one trigger for the duration of fn.
-//
-// It exists ONLY for the hand-broken-row tests, and its necessity is itself an
-// assertion: every state the reconciler is asked to catch is one the database
-// already refuses to create. What the reconciler adds is coverage for the ways a
-// row can arrive without going through a writer at all — a restore from a stale
-// backup, a hand-written migration, a replication artefact.
 func withoutTrigger(t *testing.T, s *settlementStack, table, trigger string, fn func()) {
 	t.Helper()
 	var mode string
@@ -908,20 +710,10 @@ func e2eObserved(rated string) billingsettle.Observed {
 	}
 }
 
-// TestSettlementE2E_OneCorruptedEnvelopeDoesNotBlindTheReconciler.
-//
-// Every jsonb extraction in the reconciliation query used to be a throwing cast, so
-// ONE malformed stored envelope would abort the whole batch — and a checker that
-// fails closed on its own input is worse than one that reports the corruption: every
-// row behind the bad one goes unexamined, silently, for as long as it stays there.
-//
-// The values here are the ones a cast cannot survive: a fence beyond bigint, a
-// fractional version, and an epoch that is not a timestamp.
 func TestSettlementE2E_OneCorruptedEnvelopeDoesNotBlindTheReconciler(t *testing.T) {
 	s := newSettlementStack(t)
 	ctx := context.Background()
 
-	// A healthy settlement, delivered and consistent.
 	healthy := s.admit(t, billingcontract.AdmissionCreditAuthorized, "2.000000000000")
 	_, err := s.settler.Settle(ctx, billingsettle.SettleRequest{
 		Attempt: healthy, Outcome: billingsettle.OutcomeProviderSuccess,
@@ -931,9 +723,6 @@ func TestSettlementE2E_OneCorruptedEnvelopeDoesNotBlindTheReconciler(t *testing.
 	_, err = s.dispatcher.DispatchPending(ctx)
 	require.NoError(t, err)
 
-	// And one whose stored payload has been corrupted. The envelope is immutable by
-	// trigger, so producing this needs the guard suspended — which is the point: it is
-	// the shape a bad restore or a future writer would leave behind.
 	broken := s.admit(t, billingcontract.AdmissionCreditAuthorized, "2.000000000000")
 	_, err = s.settler.Settle(ctx, billingsettle.SettleRequest{
 		Attempt: broken, Outcome: billingsettle.OutcomeProviderSuccess,
@@ -955,19 +744,15 @@ func TestSettlementE2E_OneCorruptedEnvelopeDoesNotBlindTheReconciler(t *testing.
 				WHERE execution_id = ?`, broken.ExecutionID).Error)
 		})
 
-	// Rewind so both rows are examined in one pass.
 	require.NoError(t, s.gdb.Exec(`
 		UPDATE billing_reconcile_watermark
 		SET watermark_settled_at = '1970-01-01 00:00:00+00'::timestamptz,
 		    watermark_execution_id = NULL`).Error)
 
-	// THE PASS COMPLETES. Before the guards it raised, and the healthy row behind the
-	// corrupt one was never looked at.
 	report, err := s.reconciler.Check(ctx)
 	require.NoError(t, err, "one corrupted envelope must not abort the scan")
 	require.Equal(t, int64(2), report.Checked, "both rows must be examined")
 
-	// The corruption is a FINDING, named, and against the right row.
 	require.False(t, report.Clean())
 	var brokenRules []string
 	for _, f := range report.Findings {

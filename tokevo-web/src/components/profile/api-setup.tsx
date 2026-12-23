@@ -29,7 +29,6 @@ export function ApiSetup({ organizationName }: { organizationName: string }) {
     };
   }, [retry]);
   const model = catalog?.find((m) => m.id === choice)?.id ?? catalog?.[0]?.id;
-  // Examples always use placeholders; one-time secrets never enter reusable snippets.
   const body = JSON.stringify({
     model: model ?? "MODEL_ID",
     messages: [{ role: "user", content: "Hello" }],

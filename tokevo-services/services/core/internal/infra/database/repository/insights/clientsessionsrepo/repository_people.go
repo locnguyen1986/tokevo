@@ -11,11 +11,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// sessCTE is the sessions in scope and window with the columns every
-// aggregate below reads, the reconciler's metered rollup included
-// (metered_cost_usd is SUM(token_usage.estimated_cost_usd) over the
-// session's links, maintained by the insights-link job — never a join on
-// token_usage at read time).
 func sessCTE(where string) string {
 	return `WITH sess AS (SELECT s.id, s.session_id, s.organization_id, s.user_id, s.api_key_id, s.team_id, s.started_at, s.last_seen_at, s.active_seconds, s.prompts, s.api_requests, s.api_errors,
  s.lines_added, s.lines_removed, s.commits, s.pull_requests, s.reported_cost_usd, s.models, s.source, s.link_quality, s.metered_cost_usd,
@@ -23,15 +18,11 @@ func sessCTE(where string) string {
  FROM client_sessions s WHERE ` + windowSQL("s") + where + `)`
 }
 
-// overlappingWindowSQL names the sessions in `sess` whose metered share is an
-// upper bound: window-matched, and overlapping another telemetry session of
-// the same owner on the same key.
 const overlappingWindowSQL = `
  SELECT DISTINCT a.id, a.user_id FROM sess a JOIN client_sessions b ON b.organization_id = a.organization_id AND b.user_id = a.user_id AND b.api_key_id = a.api_key_id AND b.id <> a.id AND b.source <> 'api'
    AND b.started_at < a.last_seen_at + make_interval(secs => ?) AND b.last_seen_at + make_interval(secs => ?) > a.started_at
   WHERE a.link_quality = 'window' AND a.api_key_id IS NOT NULL`
 
-// Totals is the KPI subset over one window with attributed cost.
 func (r *Repository) Totals(ctx context.Context, q tokenusage.AnalyticsQuery) (*clientsessions.SummaryTotals, *clientsessions.ReportedTokens, error) {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
@@ -62,9 +53,6 @@ func (r *Repository) Totals(ctx context.Context, q tokenusage.AnalyticsQuery) (*
 	}, &clientsessions.ReportedTokens{Input: t.Input, Output: t.Output, CacheRead: t.CacheRead, CacheCreation: t.CacheCreation}, nil
 }
 
-// Members is one row per member with a session in the window. The sparkline
-// is active seconds per local day, apportioned from each session's reported
-// active time across the days its span covers.
 func (r *Repository) Members(ctx context.Context, q tokenusage.AnalyticsQuery, tzOffsetMinutes int, now time.Time) ([]clientsessions.MemberStats, error) {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
@@ -93,8 +81,6 @@ func (r *Repository) Members(ctx context.Context, q tokenusage.AnalyticsQuery, t
 		WorkingOn       string
 		Themes          pq.StringArray `gorm:"type:text[]"`
 	}
-	// team: the member's most recent session's team, so a person who moved
-	// teams shows where they are now.
 	err := r.db.WithContext(ctx).Raw(sessCTE(where)+`
  SELECT x.user_id, COALESCE(u.name,'') AS name, COALESCE(u.email,'') AS email,
         lt.team_id, COALESCE(t.name,'') AS team_name, x.last_seen_at, x.sessions, x.prompts, x.api_requests, x.api_errors,
@@ -143,8 +129,6 @@ func (r *Repository) Members(ctx context.Context, q tokenusage.AnalyticsQuery, t
 			WorkingOn: row.WorkingOn, Themes: []string(row.Themes),
 		})
 	}
-	// The upper-bound flag: a member with a window-matched session that
-	// overlapped another on the same key.
 	var overlapping []struct {
 		ID     string
 		UserID uint
@@ -159,8 +143,6 @@ func (r *Repository) Members(ctx context.Context, q tokenusage.AnalyticsQuery, t
 			out[i].AttributionOverlapping = true
 		}
 	}
-	// Sparkline: reported active seconds apportioned over local days by the
-	// share of the (clipped) span that fell on each day.
 	var daily []struct {
 		UserID        uint
 		Date          string
@@ -202,7 +184,6 @@ func (r *Repository) Members(ctx context.Context, q tokenusage.AnalyticsQuery, t
 	return out, nil
 }
 
-// MemberActiveSeconds is reported active time per member over a window.
 func (r *Repository) MemberActiveSeconds(ctx context.Context, q tokenusage.AnalyticsQuery) (map[uint]float64, error) {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
@@ -223,8 +204,6 @@ func (r *Repository) MemberActiveSeconds(ctx context.Context, q tokenusage.Analy
 	return out, nil
 }
 
-// Series apportions each session's reported active time over the local days
-// its span covers, and counts sessions and prompts on the day they started.
 func (r *Repository) Series(ctx context.Context, q tokenusage.AnalyticsQuery, tzOffsetMinutes int) ([]clientsessions.SeriesPoint, error) {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
@@ -280,9 +259,6 @@ func (r *Repository) Series(ctx context.Context, q tokenusage.AnalyticsQuery, tz
 	return out, nil
 }
 
-// Insights: team shares from the projection; models and tools from the
-// event table (bounded by the 92-day window and the org/time index);
-// distributions from the projection on the service's fixed edges.
 func (r *Repository) Insights(ctx context.Context, q tokenusage.AnalyticsQuery) (*clientsessions.Insights, error) {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
@@ -325,7 +301,6 @@ func (r *Repository) Insights(ctx context.Context, q tokenusage.AnalyticsQuery) 
 	return out, nil
 }
 
-// localDayIndex maps each local day of the window to its sparkline slot.
 func localDayIndex(start, end time.Time, tzOffsetMinutes int) map[string]int {
 	shift := time.Duration(tzOffsetMinutes) * time.Minute
 	first := start.UTC().Add(shift).Truncate(24 * time.Hour)

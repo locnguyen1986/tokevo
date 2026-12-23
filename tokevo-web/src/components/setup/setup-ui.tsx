@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-/** One section of the setup page: a heading, its state on the right, and the content. */
 export function Step({ id, title, state, children }: { id: string; title: string; state: string; children: ReactNode }) {
   return (
     <section aria-labelledby={`setup-${id}`} data-testid={`setup-${id}`} className="space-y-4 border-t py-7">
@@ -26,7 +25,6 @@ export function Problem({ children }: { children: ReactNode }) {
   );
 }
 
-/** One option of a pressed-button group. */
 export function Choice({ on, onClick, disabled, title, sub }: { on: boolean; onClick: () => void; disabled?: boolean; title: string; sub?: string }) {
   return (
     <button

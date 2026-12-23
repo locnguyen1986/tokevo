@@ -7,12 +7,6 @@ import (
 	"tokevo/billing/internal/domain/money"
 )
 
-// launchSchedule is the schema's seeded row, transcribed.
-//
-// It is transcribed rather than read from the database on purpose: these are
-// GOLDEN tests of the arithmetic, and a test that read the schedule would pass
-// if both the schedule and the arithmetic changed together. The DB-backed test
-// in the ledger package asserts that the seeded row matches this.
 func launchSchedule() FeeSchedule {
 	return FeeSchedule{
 		ID:                "launch-usd-v1",
@@ -31,20 +25,6 @@ func launchSchedule() FeeSchedule {
 
 var quoteNow = time.Date(2026, 8, 23, 12, 0, 0, 0, time.UTC)
 
-// TestLaunchFeeQuoteGoldens pins D4's schedule at every case where the rule
-// could plausibly be got wrong.
-//
-// The interesting rows are not the round numbers. They are:
-//
-//   - the two bounds, because an off-by-one there refuses a legal purchase or
-//     accepts an illegal one;
-//   - C = $14.63 and C = $14.64, which straddle the point at which 5.5%
-//     overtakes the $0.80 floor. Every C below it produces exactly 80, so a
-//     test that only used small amounts would pass with the percentage
-//     arithmetic completely broken;
-//   - C = $15.00, where 5.5% is exactly 82.5 cents. That is the only case that
-//     distinguishes the three rounding modes, and it exists: 0.055·C lands on a
-//     half-cent whenever C ≡ 100 (mod 200).
 func TestLaunchFeeQuoteGoldens(t *testing.T) {
 	s := launchSchedule()
 	cases := []struct {
@@ -75,10 +55,6 @@ func TestLaunchFeeQuoteGoldens(t *testing.T) {
 			if q.GrossMinor != tc.wantGrossMinor {
 				t.Errorf("gross = %d, want %d", q.GrossMinor, tc.wantGrossMinor)
 			}
-			// D4's arithmetic, re-asserted from the stored fields rather than
-			// from the inputs: the constraint in the schema says the same
-			// thing, and a quote that satisfies one and not the other would be a
-			// row the database refuses after the customer saw the price.
 			if q.GrossMinor != q.PrincipalMinor+q.FeeMinor+q.TaxMinor {
 				t.Errorf("gross %d != principal %d + fee %d + tax %d",
 					q.GrossMinor, q.PrincipalMinor, q.FeeMinor, q.TaxMinor)
@@ -86,7 +62,6 @@ func TestLaunchFeeQuoteGoldens(t *testing.T) {
 			if q.TaxMinor != 0 {
 				t.Errorf("the launch schedule collects no tax, got %d", q.TaxMinor)
 			}
-			// The ONE conversion out of minor units has to be exact.
 			want, err := money.FromMinor(tc.principalMinor, 2)
 			if err != nil {
 				t.Fatal(err)
@@ -101,13 +76,6 @@ func TestLaunchFeeQuoteGoldens(t *testing.T) {
 	}
 }
 
-// TestRoundingModeIsTheOnlyDifference pins that the rounding mode is DATA and
-// that it actually changes the answer.
-//
-// $15.00 is the case that separates the three modes (82.5 cents exactly). If a
-// future refactor hard-coded a mode, two of these three rows would fail — which
-// is the point, because D4 makes rounding a finance-ratified line item and a
-// mode compiled into Go could not be ratified without a release.
 func TestRoundingModeIsTheOnlyDifference(t *testing.T) {
 	for mode, wantFee := range map[money.RoundingMode]int64{
 		money.RoundHalfUp: 83,
@@ -124,11 +92,9 @@ func TestRoundingModeIsTheOnlyDifference(t *testing.T) {
 			t.Errorf("%s on $15.00: fee = %d, want %d", mode, q.FeeMinor, wantFee)
 		}
 	}
-	// And a case where ceil and half_up genuinely diverge, so `ceil` is not
-	// passing above merely because it agrees with half_up at the half.
 	s := launchSchedule()
 	s.RoundingMode = money.RoundCeil
-	q, err := s.Quote(1455, quoteNow) // 80.025 cents
+	q, err := s.Quote(1455, quoteNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,9 +103,6 @@ func TestRoundingModeIsTheOnlyDifference(t *testing.T) {
 	}
 }
 
-// TestQuoteRefusesOutOfRange pins D4's $5–$25,000 bounds at the exact
-// boundaries. One cent either side, because that is where an inclusive/exclusive
-// mistake lives.
 func TestQuoteRefusesOutOfRange(t *testing.T) {
 	s := launchSchedule()
 	for _, principal := range []int64{0, 1, 499, 2500001, 100000000} {
@@ -156,12 +119,6 @@ func TestQuoteRefusesOutOfRange(t *testing.T) {
 	}
 }
 
-// TestQuoteFailsClosedOnAnUnknownSchedule pins that a schedule row this binary
-// cannot price against is REFUSED rather than defaulted.
-//
-// A default would charge every customer something finance did not ratify, and
-// the failure would be silent — which is why each of these is a separate
-// assertion rather than one "validate" call.
 func TestQuoteFailsClosedOnAnUnknownSchedule(t *testing.T) {
 	cases := map[string]func(*FeeSchedule){
 		"unknown rounding mode":  func(s *FeeSchedule) { s.RoundingMode = "bankers" },
@@ -184,23 +141,13 @@ func TestQuoteFailsClosedOnAnUnknownSchedule(t *testing.T) {
 	}
 }
 
-// TestQuoteArithmeticDoesNotOverflow pins the mulDiv split at the largest
-// principal the type allows, not merely at D4's cap.
-//
-// `principal * numerator` for a $25,000 purchase is already 1.4e21 — past int64
-// — so a naive multiplication would have wrapped inside the plan's own bounds.
-// This walks a schedule with the widest bounds the money type can express, to
-// prove the split rather than the cap is doing the work.
 func TestQuoteArithmeticDoesNotOverflow(t *testing.T) {
 	s := launchSchedule()
-	// money.Amount spans ~±$9.2M, so 9,000,000_00 cents is near the ceiling of
-	// what the type can hold at all.
 	s.MaxPrincipalMinor = 900_000_000
 	q, err := s.Quote(900_000_000, quoteNow)
 	if err != nil {
 		t.Fatalf("quote at the money type's ceiling: %v", err)
 	}
-	// 5.5% of $9,000,000 is $495,000 = 49,500,000 cents, exactly.
 	if q.FeeMinor != 49_500_000 {
 		t.Errorf("fee = %d, want 49500000", q.FeeMinor)
 	}

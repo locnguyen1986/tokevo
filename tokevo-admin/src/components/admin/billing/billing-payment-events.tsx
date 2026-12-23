@@ -19,12 +19,6 @@ import {
 import { billingAdminService, type InboxEvent } from "@/services/billing-admin-service";
 import { age, CapNotice, Gate, ReasonDialog, StateBadge, useBillingResource, when } from "./shared";
 
-// The provider event inbox: what a payment provider told us and whether it
-// was applied.
-// An event stuck here is a payment notification nobody applied, which is the
-// signal the billing reference calls out first. Replay re-runs it.
-
-// Billing's inbox states. With none chosen it lists everything not processed.
 const STATES = ["", "received", "processing", "failed", "processed"];
 
 export function BillingPaymentEvents() {

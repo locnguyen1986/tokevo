@@ -1,7 +1,3 @@
-"""Render local Compose with synthetic inputs and validate service key sets.
-
-No real environment files are loaded. Output contains only service/key names.
-"""
 import argparse
 import json
 import os
@@ -21,7 +17,6 @@ def main():
     directory = ROOT / "ee/infra/docker"
     catalog = build()
     inputs = dict(os.environ)
-    # Remove inherited application settings, including local credential inputs.
     keys = set()
     for path in directory.glob("*.yml"):
         keys.update(re.findall(r'\$\{([A-Z][A-Z0-9_]*)', path.read_text(encoding="utf-8")))
@@ -56,9 +51,7 @@ def main():
                     raise SystemExit("Misplaced Compose keys: " + ",".join(sorted(unknown)))
                 checked = subprocess.run([args.validator, "-service", service, "-stdin-json"], input=json.dumps(values), capture_output=True, text=True)
                 if checked.returncode:
-                    # Validator contract guarantees name-only diagnostics.
                     raise SystemExit(service + ": " + checked.stderr.strip())
-            # Only the gateway and the web apps may publish on every interface by default.
             for name, definition in rendered["services"].items():
                 if name in {"tokevo-gateway", "web", "admin", "docs"}:
                     continue

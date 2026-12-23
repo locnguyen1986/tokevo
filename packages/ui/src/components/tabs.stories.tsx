@@ -21,10 +21,6 @@ const meta: Meta<typeof Tabs> = {
 export default meta;
 type Story = StoryObj<typeof Tabs>;
 
-/**
- * Interaction test: clicking a tab activates it and swaps the visible panel.
- * `test-storybook` runs it, with the axe scan.
- */
 export const SwitchTabsInteraction: Story = {
   render: () => (
     <Tabs defaultValue="account" className="w-96">

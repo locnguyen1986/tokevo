@@ -30,30 +30,11 @@ import {
   useSidebar,
 } from "./sidebar";
 
-/**
- * `WorkspaceShell` is the one application frame every Tokevo console renders:
- * a collapsible rail on the left (icon mode on desktop, a drawer on mobile,
- * ⌘B / Ctrl+B to toggle), a 52px navbar across the top of the content area
- * carrying breadcrumbs and page-level controls, and a centred content column.
- *
- * It is data-driven and router-agnostic:
- * - `nav` describes the rail as groups of items; the host passes `renderLink`
- *   so items become its router's `<Link>` (with prefetching, active state…)
- *   rather than plain anchors.
- * - `brand`, `header`, `footer` are slots into the rail; `navbarStart`,
- *   `breadcrumbs`, `navbarEnd` are slots into the top bar.
- *
- * The rail collapses to icons; `SidebarMenuButton` shows each item's title as
- * a tooltip in that state, so nothing is lost. Nested items (a section with
- * sub-pages) render as a sub-menu when expanded and fold into their parent
- * when collapsed.
- */
 interface WorkspaceNavItem {
   id: string;
   title: string;
   href: string;
   icon?: React.ReactNode;
-  /** Rendered as a small trailing badge (count, "new"). */
   badge?: React.ReactNode;
   active?: boolean;
   children?: Omit<WorkspaceNavItem, "children" | "icon">[];
@@ -81,23 +62,14 @@ interface WorkspaceShellProps {
   children: React.ReactNode;
   nav: WorkspaceNavGroup[];
   renderLink: RenderLink;
-  /** Rail header: the brand lockup. Rendered beside the collapse trigger. */
   brand: React.ReactNode;
-  /** What the brand collapses to (usually the mark alone). */
   brandCollapsed?: React.ReactNode;
-  /** Below the brand, above the nav: an org switcher, a search field… */
   header?: React.ReactNode;
-  /** Rail footer: quiet links, then the signed-in person (`WorkspaceAccountMenu`). */
   footer?: React.ReactNode;
-  /** Navbar: crumbs for where the user is. Rendered when non-empty. */
   breadcrumbs?: WorkspaceBreadcrumb[];
-  /** Navbar: left slot (rare — a back button). */
   navbarStart?: React.ReactNode;
-  /** Navbar: right slot — page-level controls and the command palette trigger. */
   navbarEnd?: React.ReactNode;
-  /** Content column width. `wide` for dense management tables. */
   contentWidth?: "default" | "wide" | "full";
-  /** Default open state on first visit (cookie wins afterwards). */
   defaultOpen?: boolean;
   className?: string;
 }
@@ -180,16 +152,6 @@ function WorkspaceShell({
   );
 }
 
-/**
- * The rail toggle sits beside the brand while the rail is expanded and in the
- * navbar while it is collapsed (the icon-width rail has no room for it), so
- * collapsing never leaves the desktop without a visible way back. On mobile
- * the navbar one opens the drawer and the rail one, inside it, closes it.
- *
- * Toggling swaps which of the two is shown, so `focusHandoff` carries focus
- * across — a keyboard user can toggle straight back instead of landing on
- * <body>.
- */
 function WorkspaceSidebarTrigger({
   place,
   focusHandoff,
@@ -212,7 +174,6 @@ function WorkspaceSidebarTrigger({
     <SidebarTrigger
       ref={ref}
       onClick={(event) => {
-        // The mobile drawer manages its own focus (trap, then restore).
         focusHandoff.current = !isMobile && document.activeElement === event.currentTarget;
       }}
       className={cn("shrink-0 text-muted-foreground", place === "navbar" && state === "expanded" && "md:hidden")}

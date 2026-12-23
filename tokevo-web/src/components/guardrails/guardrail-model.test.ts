@@ -90,7 +90,6 @@ describe("validateRule", () => {
     expect(validateRule({ id: "r", type: "regex", stage: "input", action: "mask", enabled: true, patterns: [] }, [])).toMatch(/pattern/);
     expect(validateRule({ id: "c", type: "max_chars", stage: "input", action: "block", enabled: true, limit: 0 }, [])).toMatch(/positive/);
     expect(validateRule(pii, [])).toBeNull();
-    // The service reads 0 as "not set" and applies 0.5 instead.
     expect(validateRule({ ...pii, threshold: 0 }, [])).toMatch(/threshold/);
     expect(validateRule({ ...pii, threshold: 0.05 }, [])).toBeNull();
   });

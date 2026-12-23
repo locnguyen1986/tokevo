@@ -1,9 +1,3 @@
-// Trace propagation.
-//
-// Extracts the W3C traceparent / tracestate / baggage headers from an
-// inbound request into the gin request's Context(). The
-// gateway → core span chain stays continuous
-// regardless of whether a real OTel SDK is configured.
 package middlewares
 
 import (
@@ -12,18 +6,6 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 )
 
-// ExtractTraceparent reads the W3C trace-context (traceparent +
-// tracestate) and baggage headers from the inbound request and pulls
-// them into the request's Context(). Cheap (header read + context
-// copy); safe to mount unconditionally. Requests without a traceparent
-// fall through with an empty span context.
-//
-// The global propagator is initialized once at boot in
-// internal/bootstrap/runtime/otel.go to the W3C composite
-// (TraceContext + Baggage). Without a real OTel SDK installed the
-// propagator still works — the trace-id flows across the gateway →
-// core hop unchanged because httputil.ReverseProxy + otelhttp.Inject
-// preserve the inbound trace-id when no new span is started.
 func ExtractTraceparent() gin.HandlerFunc {
 	propagator := otel.GetTextMapPropagator()
 	return func(c *gin.Context) {

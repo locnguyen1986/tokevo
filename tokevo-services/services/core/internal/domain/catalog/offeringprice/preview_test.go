@@ -25,17 +25,13 @@ func (f *fakeUsage) UsageForOfferings(_ context.Context, offeringIDs []uint, fal
 
 func i64(v int64) *int64 { return &v }
 
-// promptPrice prices only prompt tokens: amount micro-USD per 1K.
 func promptPrice(amount domainmodel.MicroUSD) domainmodel.Pricing { return price(amount) }
 
 func TestPreviewRatesRowsByDecisionAndFallback(t *testing.T) {
 	usage := &fakeUsage{rows: []UsageRow{
-		// Attributed through routing_decision to offering 5.
 		{ChosenOfferingID: uptr(5), OrganizationID: i64(1), PromptTokens: 1000, Settled: true, RecordedUSD: decimal.RequireFromString("0.001")},
 		{ChosenOfferingID: uptr(5), OrganizationID: i64(2), PromptTokens: 2000, Settled: true, RecordedUSD: decimal.RequireFromString("0.002")},
-		// No decision: attributed by provider 70 to offering 6.
 		{ProviderID: uptr(70), ModelKey: "acme/m-alt", OrganizationID: i64(1), PromptTokens: 1000, Settled: true, RecordedUSD: decimal.RequireFromString("0.003")},
-		// Neither matches an offering previewed: not counted.
 		{ChosenOfferingID: uptr(99), OrganizationID: i64(3), PromptTokens: 1000},
 	}}
 	now := time.Unix(1_800_000_000, 0).UTC()
@@ -44,7 +40,6 @@ func TestPreviewRatesRowsByDecisionAndFallback(t *testing.T) {
 
 	got, err := p.Preview(context.Background(), []PreviewOffering{
 		{OfferingID: 5, ProviderID: 50, ModelKey: "acme/m", Old: promptPrice(1000), New: promptPrice(2000)},
-		// Keyed differently from the model's public id.
 		{OfferingID: 6, ProviderID: 70, ModelKey: "acme/m-alt", Old: promptPrice(3000), New: promptPrice(3000)},
 	})
 	if err != nil {
@@ -55,8 +50,6 @@ func TestPreviewRatesRowsByDecisionAndFallback(t *testing.T) {
 		len(usage.fallbacks) != 2 || usage.fallbacks[0] != wantFallbacks[0] || usage.fallbacks[1] != wantFallbacks[1] {
 		t.Fatalf("reader asked for %v %v since %v; want each offering's own key", usage.offerings, usage.fallbacks, usage.since)
 	}
-	// Old: 1000 tok @ $0.001/1K + 2000 @ $0.001/1K + 1000 @ $0.003/1K = 0.006.
-	// New: 1000 @ $0.002 + 2000 @ $0.002 + 1000 @ $0.003 = 0.009.
 	want := func(field string, got decimal.Decimal, s string) {
 		t.Helper()
 		if !got.Equal(decimal.RequireFromString(s)) {
@@ -91,16 +84,11 @@ func TestPreviewWithNoOfferingsReadsNothing(t *testing.T) {
 	}
 }
 
-// A provider with two offerings of the model at different prices leaves its
-// decision-less rows with no one price: they are counted apart and left out
-// of the totals. Offerings at the same prices stay unambiguous.
 func TestPreviewExcludesAmbiguousFallbackRows(t *testing.T) {
 	usage := &fakeUsage{rows: []UsageRow{
 		{ChosenOfferingID: uptr(5), OrganizationID: i64(1), PromptTokens: 1000, Settled: true, RecordedUSD: decimal.RequireFromString("0.001")},
-		// Provider 50 serves offerings 5 and 6 at different prices.
 		{ProviderID: uptr(50), OrganizationID: i64(2), PromptTokens: 1000, Settled: true, RecordedUSD: decimal.RequireFromString("0.5")},
 		{ProviderID: uptr(50), OrganizationID: i64(3), PromptTokens: 1000, Settled: true, RecordedUSD: decimal.RequireFromString("0.5")},
-		// Provider 70 serves offerings 7 and 8 at the same prices.
 		{ProviderID: uptr(70), OrganizationID: i64(1), PromptTokens: 1000, Settled: true, RecordedUSD: decimal.RequireFromString("0.003")},
 	}}
 	got, err := NewPreviewer(usage).Preview(context.Background(), []PreviewOffering{
@@ -119,7 +107,6 @@ func TestPreviewExcludesAmbiguousFallbackRows(t *testing.T) {
 	if len(usage.fallbacks) != 2 {
 		t.Fatalf("fallbacks asked for %v; want each (provider, key) once", usage.fallbacks)
 	}
-	// Old: 1000 @ $0.001 + 1000 @ $0.003 = 0.004; new: 0.002 + 0.004 = 0.006.
 	for field, pair := range map[string][2]decimal.Decimal{
 		"OldTotal":     {got.OldTotal, decimal.RequireFromString("0.004")},
 		"NewTotal":     {got.NewTotal, decimal.RequireFromString("0.006")},
@@ -131,9 +118,6 @@ func TestPreviewExcludesAmbiguousFallbackRows(t *testing.T) {
 	}
 }
 
-// An unaffected sibling at another price makes its provider's decision-less
-// rows ambiguous, though only one offering is previewed; its own decision
-// rows are not re-rated.
 func TestPreviewJudgesAmbiguityAcrossUnaffectedSiblings(t *testing.T) {
 	usage := &fakeUsage{rows: []UsageRow{
 		{ChosenOfferingID: uptr(5), PromptTokens: 1000},
@@ -154,9 +138,6 @@ func TestPreviewJudgesAmbiguityAcrossUnaffectedSiblings(t *testing.T) {
 	}
 }
 
-// Two offerings of one provider under different routing keys at different
-// prices leave its decision-less rows unambiguous: each row's recorded key
-// names its offering. Only the pair with two prices is ambiguous.
 func TestPreviewJudgesAmbiguityPerProviderAndKey(t *testing.T) {
 	usage := &fakeUsage{rows: []UsageRow{
 		{ProviderID: uptr(50), ModelKey: "acme/m", OrganizationID: i64(1), PromptTokens: 1000},
@@ -172,8 +153,6 @@ func TestPreviewJudgesAmbiguityPerProviderAndKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Only the acme/m row re-rates: acme/m-alt is not previewed and
-	// acme/m-dup has two prices.
 	if got.Rows != 1 || got.FallbackRows != 1 || got.AmbiguousFallbackRows != 1 ||
 		!got.OldTotal.Equal(decimal.RequireFromString("0.001")) || !got.NewTotal.Equal(decimal.RequireFromString("0.002")) {
 		t.Fatalf("rows %d, fallback %d, ambiguous %d, old %s, new %s; want 1, 1, 1, 0.001, 0.002",
@@ -181,8 +160,6 @@ func TestPreviewJudgesAmbiguityPerProviderAndKey(t *testing.T) {
 	}
 }
 
-// A per_request price re-rates each row as one request, and a priced unit
-// stored usage cannot reconstruct is listed, not silently rated at zero.
 func TestPreviewCountsRequestsAndListsUnratedUnits(t *testing.T) {
 	usage := &fakeUsage{rows: []UsageRow{
 		{ChosenOfferingID: uptr(5), OrganizationID: i64(1), PromptTokens: 1000},
@@ -196,7 +173,6 @@ func TestPreviewCountsRequestsAndListsUnratedUnits(t *testing.T) {
 	search := domainmodel.PriceLine{Unit: domainmodel.PerWebSearch, Amount: 7000, Currency: "USD"}
 	got, err := p.Preview(context.Background(), []PreviewOffering{
 		{OfferingID: 5, ProviderID: 50, Old: perRequest(1000, image), New: perRequest(3000, search)},
-		// Unaffected: its units are not the preview's.
 		{OfferingID: 6, ProviderID: 60, Old: domainmodel.Pricing{Lines: []domainmodel.PriceLine{{Unit: domainmodel.PerInternalReasoning, Amount: 1, Currency: "USD"}}}, Unaffected: true},
 	})
 	if err != nil {
@@ -211,9 +187,6 @@ func TestPreviewCountsRequestsAndListsUnratedUnits(t *testing.T) {
 	}
 }
 
-// A decision-less row the reader marks as recorded under a provider name
-// several providers serving its key share is ambiguous: it is counted as
-// such and left out of every total.
 func TestPreviewExcludesRowsOfASharedProviderName(t *testing.T) {
 	usage := &fakeUsage{rows: []UsageRow{
 		{ProviderID: uptr(50), PromptTokens: 1000, AmbiguousProvider: true, Settled: true, RecordedUSD: decimal.RequireFromString("0.5")},
@@ -230,13 +203,9 @@ func TestPreviewExcludesRowsOfASharedProviderName(t *testing.T) {
 	}
 }
 
-// Realtime turns and speech requests store text, audio and image tokens
-// summed, so a text rate cannot re-rate them: they are counted in VoiceRows
-// and left out of Rows and every total.
 func TestPreviewLeavesOutVoiceTurns(t *testing.T) {
 	usage := &fakeUsage{rows: []UsageRow{
 		{ChosenOfferingID: uptr(5), OrganizationID: i64(1), Source: "proxy", PromptTokens: 1000, Settled: true, RecordedUSD: decimal.RequireFromString("0.001")},
-		// Audio-only turns: their tokens are audio, rated at audio rates.
 		{ChosenOfferingID: uptr(5), OrganizationID: i64(2), Source: "realtime", PromptTokens: 5000, CompletionTokens: 5000, Settled: true, RecordedUSD: decimal.RequireFromString("0.9")},
 		{ProviderID: uptr(50), ModelKey: "acme/m", OrganizationID: i64(3), Source: "speech", PromptTokens: 5000, Settled: true, RecordedUSD: decimal.RequireFromString("0.9")},
 	}}
@@ -260,9 +229,6 @@ func TestPreviewLeavesOutVoiceTurns(t *testing.T) {
 	}
 }
 
-// A row the rater refuses, here more 1h cache writes than cache writes in
-// all, is counted in UnrateableRows and left out of Rows and every total;
-// the other rows are still re-rated, the preview does not fail.
 func TestPreviewLeavesOutUnrateableRows(t *testing.T) {
 	usage := &fakeUsage{rows: []UsageRow{
 		{ChosenOfferingID: uptr(5), OrganizationID: i64(1), Source: "proxy", PromptTokens: 1000, Settled: true, RecordedUSD: decimal.RequireFromString("0.001")},
@@ -289,14 +255,9 @@ func TestPreviewLeavesOutUnrateableRows(t *testing.T) {
 	}
 }
 
-// estimated_cost_usd is a charge only on a settled row: a request that
-// bypassed billing keeps a positive analytics estimate with no charge. The
-// preview sums settled rows as charged and the rest as an estimate, never
-// presenting the estimate as a settled charge; both are still re-rated.
 func TestPreviewKeepsEstimatesApartFromSettledCharges(t *testing.T) {
 	usage := &fakeUsage{rows: []UsageRow{
 		{ChosenOfferingID: uptr(5), OrganizationID: i64(1), Source: "proxy", PromptTokens: 1000, Settled: true, RecordedUSD: decimal.RequireFromString("0.001")},
-		// Billing bypassed: an estimate, never charged.
 		{ChosenOfferingID: uptr(5), OrganizationID: i64(2), Source: "proxy", PromptTokens: 1000, RecordedUSD: decimal.RequireFromString("0.25")},
 	}}
 	got, err := NewPreviewer(usage).Preview(context.Background(), []PreviewOffering{
@@ -322,7 +283,6 @@ func TestPreviewKeepsEstimatesApartFromSettledCharges(t *testing.T) {
 
 func boolPtr(v bool) *bool { return &v }
 
-// requireTotals checks each named total.
 func requireTotals(t *testing.T, want map[string][2]decimal.Decimal) {
 	t.Helper()
 	for field, pair := range want {
@@ -332,11 +292,6 @@ func requireTotals(t *testing.T, want map[string][2]decimal.Decimal) {
 	}
 }
 
-// An upstream failure is recorded with usage_reported = false and no token
-// counts; settlement rates nothing for it. The preview counts such rows in
-// UnreportedRows and leaves them out of Rows and every total, so a window of
-// only failed requests projects no per_request charge at either price. A
-// row from before the column (nil) is re-rated as before.
 func TestPreviewLeavesOutRowsWithoutReportedUsage(t *testing.T) {
 	perRequest := func(amount domainmodel.MicroUSD) domainmodel.Pricing {
 		p := promptPrice(1000)
@@ -370,18 +325,12 @@ func TestPreviewLeavesOutRowsWithoutReportedUsage(t *testing.T) {
 	if got.UnreportedRows != 1 || got.Rows != 2 || got.Organizations != 2 {
 		t.Fatalf("unreported %d, rows %d, organizations %d; want 1, 2, 2", got.UnreportedRows, got.Rows, got.Organizations)
 	}
-	// Each reported row: 1000 prompt tokens plus one request.
 	requireTotals(t, map[string][2]decimal.Decimal{
 		"OldTotal": {got.OldTotal, decimal.RequireFromString("0.004")},
 		"NewTotal": {got.NewTotal, decimal.RequireFromString("0.012")},
 	})
 }
 
-// Settlement rates an Images API request, a transcription and a web tool
-// call on their whole-unit lines only, whatever token counts the row
-// stores. Raising only a token rate of a tariff that carries per_image and
-// per_1k_completion_tokens projects no change for an image row; its
-// per_request line is still re-rated. A text row is rated in full.
 func TestPreviewRatesARowUnderItsBillingDialect(t *testing.T) {
 	tariff := func(completion domainmodel.MicroUSD) domainmodel.Pricing {
 		return domainmodel.Pricing{Lines: []domainmodel.PriceLine{
@@ -404,8 +353,6 @@ func TestPreviewRatesARowUnderItsBillingDialect(t *testing.T) {
 			if got.Rows != 1 {
 				t.Fatalf("rows %d; want 1", got.Rows)
 			}
-			// Only the per_request line ($0.001) re-rates; per_image is an
-			// unrated unit, the tokens are not charged under the dialect.
 			requireTotals(t, map[string][2]decimal.Decimal{
 				"OldTotal":   {got.OldTotal, decimal.RequireFromString("0.001")},
 				"NewTotal":   {got.NewTotal, decimal.RequireFromString("0.001")},
@@ -420,16 +367,12 @@ func TestPreviewRatesARowUnderItsBillingDialect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 0.001 request + 0.001 prompt + 0.01 / 0.09 completion.
 	requireTotals(t, map[string][2]decimal.Decimal{
 		"OldTotal": {got.OldTotal, decimal.RequireFromString("0.012")},
 		"NewTotal": {got.NewTotal, decimal.RequireFromString("0.092")},
 	})
 }
 
-// A row whose source names no billing dialect cannot tell which of its
-// counts settlement charged: it is counted in UnknownDialectRows and left
-// out of Rows and every total.
 func TestPreviewLeavesOutRowsOfAnUnknownDialect(t *testing.T) {
 	usage := &fakeUsage{rows: []UsageRow{
 		{ChosenOfferingID: uptr(5), OrganizationID: i64(1), Source: "proxy", PromptTokens: 1000},

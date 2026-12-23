@@ -19,55 +19,15 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// Usage analytics (analytics A10) — one handler family mounted at five scope
-// levels. A level is an analyticsSurface: how the scope is resolved from the
-// request, which query filters it honours, which breakdown dimensions it
-// offers, and whether it exposes the raw request listing. The handlers
-// themselves are level-agnostic closures over a surface, so every level
-// answers with the same shapes and validates with the same rules (R3).
-//
-// Where each level mounts and what gates it:
-//
-//	me        /v1/usage/me/analytics/*                 caller auth; scope = the caller
-//	team      /v1/usage/teams/:teamId/analytics/*      caller auth; caller must be ON the team (active org)
-//	org       /v1/usage/active-org/analytics/*         caller auth; active org must resolve member_usage_transparency ON (default; opt-out per org)
-//	org admin /v1/admin/active-org/usage/analytics/*   gateway: org.usage_limits.manage at the active org
-//	platform  /v1/admin/analytics/*                    gateway: admin.workspace.manage at platform scope; aggregates only
-//
-// Filters honoured by a level always narrow INSIDE its scope — an org admin's
-// team_id is a conjunct on organization_id, so a team from another org simply
-// matches nothing. Nothing here widens a scope, and the platform level stops
-// at cross-organization aggregates: no member dimension, no raw requests.
-
-// analyticsSurface is one mount of the family.
 type analyticsSurface struct {
-	name       string
-	resolve    func(c *gin.Context) (tokenusage.AnalyticsScope, bool)
-	filters    map[string]bool
-	dimensions map[tokenusage.BreakdownDimension]bool
-	// requests reports whether the raw generation listing is exposed. Member
-	// and team views deliberately omit it: an aggregate of a colleague's
-	// spend is the transparency the home org opted into; their individual
-	// requests are not.
-	requests bool
-	// costToServe reports whether the price-charged-versus-provider-cost view
-	// is exposed. Only surfaces whose caller has administrative standing carry
-	// it; what the platform pays its providers is not a member's figure.
+	name        string
+	resolve     func(c *gin.Context) (tokenusage.AnalyticsScope, bool)
+	filters     map[string]bool
+	dimensions  map[tokenusage.BreakdownDimension]bool
+	requests    bool
 	costToServe bool
-	// insights reports whether the Insights views mount on this surface at all.
-	// Insights is an organization-ADMINISTRATOR view (org.usage_limits.manage at
-	// the active organization, the gateway gate of the org-admin surface) plus
-	// the platform aggregate; the member-facing me, team and org-member
-	// surfaces do not carry it, so a member's session timing is never a
-	// colleague's figure. Each organization also has to switch the feature on
-	// (organization.FeatureInsights, off by default).
-	insights bool
-	// sessions reports whether the Insights session views carry a MEMBER
-	// dimension here: the sessions list, the detail and timeline reads and the
-	// member_hour heat map. The platform level is aggregates only, so it
-	// answers the summary and the hour/day heat maps and nothing that names a
-	// tenant's member (the Platform -> Organization wall, AGENTS.md R7).
-	sessions bool
+	insights    bool
+	sessions    bool
 }
 
 const (
@@ -77,26 +37,14 @@ const (
 	filterUser         = "user_id"
 	filterTeam         = "team_id"
 	filterOrganization = "organization_id"
-	// filterAgent narrows to one agent identity as recorded at request time:
-	// a validated agentattr identity or "none". It is answered from
-	// the fact table, so the window is bounded like reliability.
-	filterAgent = "agent_id"
-	// filterTag narrows to the requests carrying one caller X-Tokevo-Tag
-	// label, in usagemeta.NormalizeTag form, or "none" for untagged
-	// requests. A label, never authorization: it narrows inside the
-	// surface's scope. Answered from the fact table, bounded like agent_id.
-	filterTag = "tag"
-	// filterClient narrows client-session reads (Insights) to one coding tool
-	// by the client name the telemetry carries. Only session surfaces
-	// accept it; the billing rollups have no client dimension.
-	filterClient = "client"
+	filterAgent        = "agent_id"
+	filterTag          = "tag"
+	filterClient       = "client"
 
-	maxBreakdownLimit     = 200
-	defaultBreakdownLimit = 25
-	maxGroupedSeriesTop   = 8
-	defaultGroupedTop     = 5
-	// analyticsRequestsMaxLimit keeps the raw listing bounded the same way
-	// /me/requests is; the client pages through the cursor.
+	maxBreakdownLimit         = 200
+	defaultBreakdownLimit     = 25
+	maxGroupedSeriesTop       = 8
+	defaultGroupedTop         = 5
 	analyticsRequestsMaxLimit = 200
 )
 
@@ -118,8 +66,6 @@ func dimensionSet(dims ...tokenusage.BreakdownDimension) map[tokenusage.Breakdow
 	return out
 }
 
-// callerUserID is the acting core user: the resolved app user when the
-// gateway stamped one, else the delegation principal.
 func callerUserID(c *gin.Context) uint {
 	if u, ok := contract.AppUserFromContext(c); ok {
 		return u.ID
@@ -130,11 +76,6 @@ func callerUserID(c *gin.Context) uint {
 	return 0
 }
 
-// --- Surfaces ---------------------------------------------------------------
-
-// MeAnalyticsSurface: the caller's own traffic across every credential. An
-// optional organization filter only narrows that user predicate; it never
-// grants access to another member or an organization aggregate.
 func (h *UsageHandler) MeAnalyticsSurface() analyticsSurface {
 	return analyticsSurface{
 		name: "me",
@@ -152,14 +93,6 @@ func (h *UsageHandler) MeAnalyticsSurface() analyticsSurface {
 	}
 }
 
-// MeInsightsSurface: the caller's OWN client sessions inside their active
-// organization. It is the one member-facing surface that carries Insights:
-// the scope is pinned to the caller's user id, so nothing here is a
-// colleague's figure, and the organization is the gateway-asserted active one
-// so the organization's FeatureInsights and prompt-summary switches still
-// apply. Home reads it for "your day so far"; the member sees their own
-// sessions, their own day digest and their own rhythm and nothing else. No
-// user_id or team_id filter is honoured: the scope IS the member.
 func (h *UsageHandler) MeInsightsSurface() analyticsSurface {
 	return analyticsSurface{
 		name: "me-insights",
@@ -182,8 +115,6 @@ func (h *UsageHandler) MeInsightsSurface() analyticsSurface {
 	}
 }
 
-// OrgAdminAnalyticsSurface: the caller's active organization, behind the
-// gateway's org.usage_limits.manage gate. Drills into teams, members and keys.
 func (h *UsageHandler) OrgAdminAnalyticsSurface() analyticsSurface {
 	return analyticsSurface{
 		name:        "org",
@@ -203,9 +134,6 @@ func (h *UsageHandler) OrgAdminAnalyticsSurface() analyticsSurface {
 	}
 }
 
-// OrgMemberAnalyticsSurface: the same organization view for ordinary members
-// of an organization that opted in to member usage transparency — the surface
-// handler_scoped.go's DATA-EXPOSURE DECISION describes.
 func (h *UsageHandler) OrgMemberAnalyticsSurface() analyticsSurface {
 	return analyticsSurface{
 		name: "org-member",
@@ -222,8 +150,6 @@ func (h *UsageHandler) OrgMemberAnalyticsSurface() analyticsSurface {
 	}
 }
 
-// TeamAnalyticsSurface: one team of the caller's active organization, for
-// the team's own members. Aggregates only.
 func (h *UsageHandler) TeamAnalyticsSurface() analyticsSurface {
 	return analyticsSurface{
 		name:       "team",
@@ -234,13 +160,6 @@ func (h *UsageHandler) TeamAnalyticsSurface() analyticsSurface {
 	}
 }
 
-// PlatformAnalyticsSurface: every organization, for platform operators —
-// AGGREGATES ONLY. The organization_id filter narrows to one tenant's totals
-// and model/provider mix, which is one row of the by-organization directory
-// with a trend; it never reaches that tenant's members or its raw requests.
-// Those are the organization's internals, and under the Platform ->
-// Organization wall (AGENTS.md R7) platform standing does not read them: an
-// operator who needs them goes through impersonate-owner and the org surface.
 func (h *UsageHandler) PlatformAnalyticsSurface() analyticsSurface {
 	return analyticsSurface{
 		name:        "platform",
@@ -255,10 +174,6 @@ func (h *UsageHandler) PlatformAnalyticsSurface() analyticsSurface {
 	}
 }
 
-// resolveTeamScope admits a caller to a team's analytics when the team is in
-// their active organization and they are on its roster. A team outside the
-// active org is indistinguishable from one that does not exist (404), and a
-// non-member is refused (403) — the roster is the gate, not a role name.
 func (h *UsageHandler) resolveTeamScope(c *gin.Context) (tokenusage.AnalyticsScope, bool) {
 	parsed, err := strconv.ParseUint(strings.TrimSpace(c.Param("teamId")), 10, 32)
 	if err != nil || parsed == 0 {
@@ -297,10 +212,6 @@ func (h *UsageHandler) resolveTeamScope(c *gin.Context) (tokenusage.AnalyticsSco
 	return tokenusage.AnalyticsScope{OrganizationID: &orgID, TeamID: &id}, true
 }
 
-// --- Query parsing ----------------------------------------------------------
-
-// parseAnalyticsQuery is parseScopedQuery for reads of recorded usage, which
-// have no client dimension: the client filter belongs to sessions (Insights).
 func (h *UsageHandler) parseAnalyticsQuery(c *gin.Context, s analyticsSurface) (tokenusage.AnalyticsQuery, bool) {
 	q, ok := h.parseScopedQuery(c, s)
 	if ok && q.Scope.Client != "" {
@@ -310,9 +221,6 @@ func (h *UsageHandler) parseAnalyticsQuery(c *gin.Context, s analyticsSurface) (
 	return q, ok
 }
 
-// parseScopedQuery resolves the surface's scope and layers the request's
-// filters onto it. A filter the surface does not honour is a 400 rather than
-// silently ignored: an ignored filter reports the wrong number as the answer.
 func (h *UsageHandler) parseScopedQuery(c *gin.Context, s analyticsSurface) (tokenusage.AnalyticsQuery, bool) {
 	scope, ok := s.resolve(c)
 	if !ok {
@@ -371,16 +279,12 @@ func (h *UsageHandler) parseScopedQuery(c *gin.Context, s analyticsSurface) (tok
 			}
 			scope.Client = strings.ToLower(raw)
 		case filterAgent:
-			// Validated at the boundary: a stable identity or "none". Never
-			// a display label, which would be both ambiguous and untyped.
 			if raw != tokenusage.UnattributedBreakdownKey && !agentattr.ValidIdentity(raw) {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "agent_id must be an agent identity or 'none'"})
 				return tokenusage.AnalyticsQuery{}, false
 			}
 			scope.AgentID = raw
 		case filterTag:
-			// Normalised exactly as ingest stores it (lower-cased, trimmed,
-			// the same shape), so `Exp-42` finds the rows `exp-42` landed as.
 			if raw == tokenusage.UnattributedBreakdownKey {
 				scope.Tag = raw
 				break
@@ -393,10 +297,6 @@ func (h *UsageHandler) parseScopedQuery(c *gin.Context, s analyticsSurface) (tok
 			scope.Tag = tag
 		}
 	}
-	// include_descendants=true widens a team scope or filter to the team and
-	// every team beneath it. Off by default so an existing
-	// client keeps getting exactly the rows attributed to the one team; the
-	// People and team pages send it explicitly. Only meaningful with a team.
 	if c.Query("include_descendants") == "true" && scope.TeamID != nil && *scope.TeamID != 0 && scope.OrganizationID != nil && h.teamService != nil {
 		ids, err := h.teamService.SubtreeIDs(c.Request.Context(), *scope.OrganizationID, *scope.TeamID)
 		if err != nil {
@@ -408,9 +308,6 @@ func (h *UsageHandler) parseScopedQuery(c *gin.Context, s analyticsSurface) (tok
 		}
 	}
 	q := tokenusage.AnalyticsQuery{Scope: scope, StartDate: startDate, EndDate: endDate}
-	// An agent or tag filter is answered from the fact table (no rollup
-	// column), so it carries the raw-scan window bound whatever endpoint it
-	// lands on.
 	if scope.AgentID != "" && !rawDimensionWindowOK(c, q, tokenusage.BreakdownAgent) {
 		return tokenusage.AnalyticsQuery{}, false
 	}
@@ -420,11 +317,6 @@ func (h *UsageHandler) parseScopedQuery(c *gin.Context, s analyticsSurface) (tok
 	return q, true
 }
 
-// parseAnalyticsWindow reads start_date / end_date (RFC 3339 or YYYY-MM-DD;
-// a date-only end means the end of that day), defaulting to the last seven
-// days. Unlike the legacy parseDateRange, a value that does not parse is a
-// 400: silently answering a default window for `?start_date=garbage` reports
-// the wrong period as if it were the one asked for (R3).
 func parseAnalyticsWindow(c *gin.Context) (time.Time, time.Time, bool) {
 	return parseWindow(c, 7)
 }
@@ -454,10 +346,6 @@ func parseWindow(c *gin.Context, defaultDays int) (time.Time, time.Time, bool) {
 	return startDate, endDate, true
 }
 
-// validateAnalyticsWindow applies the family's window rules on top of the v2
-// range check: the end comes after the start, the window spans at least a
-// minute (the finest bucket is five), and a window whose bounds are not UTC
-// day edges — answered from the 5-minute rollup — is at most 31 days.
 func validateAnalyticsWindow(c *gin.Context, start, end time.Time) bool {
 	if !validateRange(c, start, end) {
 		return false
@@ -476,16 +364,6 @@ func validateAnalyticsWindow(c *gin.Context, start, end time.Time) bool {
 	return true
 }
 
-// reliabilityWindowOK refuses a reliability window wider than the raw-scan
-// bound (MaxReliabilitySpan). The aggregate endpoints have no such cap because
-// they read the rollups; reliability reads raw token_usage with percentile
-// sorts, so an unbounded window is an unbounded scan on every request.
-// rawDimensionWindowOK caps the window for a dimension that is read from the
-// raw fact table rather than the rollups — workload_class is not a rollup
-// column (their conflict keys are frozen), so its breakdown and its grouped
-// series scan token_usage. Same span as reliability, for the same reason: a
-// day-aligned window has no other upper bound, and a decade of rows grouped by
-// class is not an interactive query.
 func rawDimensionWindowOK(c *gin.Context, q tokenusage.AnalyticsQuery, dim tokenusage.BreakdownDimension) bool {
 	if !tokenusage.ReliabilityAvailable(q.StartDate, q.EndDate) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf(
@@ -506,8 +384,6 @@ func reliabilityWindowOK(c *gin.Context, q tokenusage.AnalyticsQuery) bool {
 	return true
 }
 
-// parseOffset reads a non-negative row offset; anything else is a 400 rather
-// than page zero.
 func parseOffset(c *gin.Context) (int, bool) {
 	raw := strings.TrimSpace(c.Query("offset"))
 	if raw == "" {
@@ -521,8 +397,6 @@ func parseOffset(c *gin.Context) (int, bool) {
 	return parsed, true
 }
 
-// parseEntityFilter reads a team_id / organization_id filter: a positive id,
-// or the literal "none" selecting rows recorded without that dimension.
 func parseEntityFilter(c *gin.Context, name, raw string) (uint, bool) {
 	if raw == tokenusage.UnattributedBreakdownKey {
 		return 0, true
@@ -535,8 +409,6 @@ func parseEntityFilter(c *gin.Context, name, raw string) (uint, bool) {
 	return uint(parsed), true
 }
 
-// parseAnalyticsGranularity reads the granularity, deriving one from the
-// window when absent, and refuses a window too long for the bucket size.
 func parseAnalyticsGranularity(c *gin.Context, start, end time.Time) (tokenusage.ActivityGranularity, bool) {
 	var g tokenusage.ActivityGranularity
 	switch strings.TrimSpace(c.Query("granularity")) {
@@ -572,8 +444,6 @@ func parseBoundedInt(c *gin.Context, name string, def, max int) (int, bool) {
 	}
 	return parsed, true
 }
-
-// --- Handlers ---------------------------------------------------------------
 
 // AnalyticsSummary serves GET <surface>/summary: totals for the window and
 // for the equal-length window before it.
@@ -715,7 +585,6 @@ func (h *UsageHandler) AnalyticsBreakdown(s analyticsSurface) gin.HandlerFunc {
 }
 
 func allowedDimensions(s analyticsSurface) string {
-	// Fixed order so the message (and its tests) are stable.
 	order := []tokenusage.BreakdownDimension{
 		tokenusage.BreakdownModel, tokenusage.BreakdownProvider, tokenusage.BreakdownAPIKey,
 		tokenusage.BreakdownUser, tokenusage.BreakdownTeam, tokenusage.BreakdownOrganization,
@@ -862,10 +731,6 @@ func (h *UsageHandler) AnalyticsRequests(s analyticsSurface) gin.HandlerFunc {
 	}
 }
 
-// parseRouteFilter reads the auto-routing filters of the request listing:
-// routed=true, route_tier (a tier name) and route_reason (a decision reason).
-// Tier names are the administrator's, so any short label is accepted; the
-// reason vocabulary is the router's.
 func parseRouteFilter(c *gin.Context) (tokenusage.RouteFilter, bool) {
 	var f tokenusage.RouteFilter
 	switch strings.TrimSpace(c.Query("routed")) {
@@ -893,15 +758,12 @@ func parseRouteFilter(c *gin.Context) (tokenusage.RouteFilter, bool) {
 	return f, true
 }
 
-// routeReasons is the router's decision vocabulary.
 var routeReasons = map[string]bool{
 	string(modelrouter.ReasonClassified): true, string(modelrouter.ReasonLowConfidence): true,
 	string(modelrouter.ReasonClassifierFailed): true, string(modelrouter.ReasonNoRequestText): true,
 	string(modelrouter.ReasonClassifierSkipped): true, string(modelrouter.ReasonContinuation): true,
 	string(modelrouter.ReasonCorrectionEscalated): true,
 }
-
-// --- My teams ---------------------------------------------------------------
 
 // myTeamDTO is the picker shape for the caller's teams.
 type myTeamDTO struct {
@@ -961,10 +823,6 @@ func (h *UsageHandler) GetMyTeams(c *gin.Context) {
 		responses.HandleError(c, err, "failed to list teams")
 		return
 	}
-	// The path needs the organization's whole tree, not just the caller's
-	// teams: a member of engineering/platform/infra may be on none of the two
-	// ancestors. Both reads are org-scoped and cheap; a failure degrades to a
-	// flat list rather than failing the picker.
 	var tree *team.Tree
 	kinds := map[uint]team.Kind{}
 	if tr, err := h.teamService.LoadTree(c.Request.Context(), *orgID); err == nil {

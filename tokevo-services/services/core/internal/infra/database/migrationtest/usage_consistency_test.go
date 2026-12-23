@@ -105,7 +105,6 @@ func TestUsageConsistencyAdoptsHistoryAndReturnsExactBatchReceipts(t *testing.T)
 	require.EqualValues(t, 1, n)
 	require.False(t, old.Inserted, "historical replay cannot increase live counters")
 	require.True(t, fresh.Inserted)
-	// Exactly one receipt for an identity repeated within a batch.
 	other := makeRow()
 	copyOther := *other
 	n, err = repo.CreateBatchWithRollups(ctx, []*tokenusage.TokenUsage{old, other, &copyOther})
@@ -120,7 +119,6 @@ func TestUsageConsistencyAdoptsHistoryAndReturnsExactBatchReceipts(t *testing.T)
 	require.False(t, other.Inserted, "receipt resets across transactions")
 	_, err = repo.CreateBatchWithRollups(ctx, []*tokenusage.TokenUsage{conflict})
 	require.ErrorContains(t, err, "usage_identity_conflict")
-	// A conflicting batch is atomic and cannot publish a successful receipt.
 	newer := makeRow()
 	_, err = repo.CreateBatchWithRollups(ctx, []*tokenusage.TokenUsage{newer, conflict})
 	require.Error(t, err)

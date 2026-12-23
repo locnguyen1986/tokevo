@@ -17,16 +17,6 @@ import (
 	"tokevo/auth/internal/domain/appaccess"
 )
 
-// Connected applications (domain/appaccess).
-//
-//	POST /auth/apps/eligibility                 application's realm token
-//	GET|PUT /auth/apps/organization             org.admin (session)
-//	POST /auth/apps/directory-tokens            org.admin (session)
-//	DELETE /auth/apps/directory-tokens/{id}     org.admin (session)
-//	GET|POST /auth/apps/delegations             the member (session)
-//	DELETE /auth/apps/delegations/{id}          the member (session)
-//	GET /auth/directory/v1/members              directory token
-//	GET /auth/directory/v1/events               directory token
 const (
 	appsPrefix      = "/auth/apps/"
 	directoryPrefix = "/auth/directory/v1/"
@@ -80,9 +70,6 @@ func handleAppAccessRoutes(c *gin.Context, authz *authorizer, svc *application.A
 	return true
 }
 
-// handleAppEligibility answers for the realm token in Authorization. 401 is
-// a token the application must not trust; 503 is "unknown": the application
-// must deny until it gets an answer.
 func handleAppEligibility(c *gin.Context, svc *application.AppAccessService) {
 	org := c.Query("organization_id")
 	if c.Request.Method == http.MethodPost && c.Request.ContentLength != 0 {
@@ -311,7 +298,6 @@ func writeAppAccessError(c *gin.Context, err error) {
 	c.JSON(http.StatusServiceUnavailable, gin.H{"error": "application access is unavailable", "code": "unavailable"})
 }
 
-// startAppEventPrune trims the change feed to its retention window, hourly.
 func startAppEventPrune(ctx context.Context, svc *application.AppAccessService) {
 	if !svc.Configured() {
 		return

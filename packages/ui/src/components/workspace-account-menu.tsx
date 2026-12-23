@@ -13,22 +13,6 @@ import {
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "./sidebar";
 import { ThemeMenuRow } from "./theme";
 
-/**
- * `WorkspaceAccountMenu` is the signed-in person's row at the foot of the
- * workspace rail, where Claude, ChatGPT and most workspace apps keep it. Pass
- * it through `WorkspaceShell`'s `footer` slot, after any quiet links.
- *
- * It answers "who am I": avatar, name and email on the row; the host's own
- * account pages, the theme and Log out in the menu. "Which organization am I
- * acting in" belongs to the switcher at the top of the rail, so organization
- * actions do not go here.
- *
- * In the icon rail it shrinks to the avatar (the name becomes a tooltip) and
- * the menu opens to the right; expanded, it opens upward at the row's width.
- * On mobile the row sits in the drawer, and picking a page closes the drawer.
- *
- * Needs a `ThemeProvider` above it.
- */
 interface WorkspaceAccountMenuItem {
   id: string;
   label: string;
@@ -40,19 +24,11 @@ interface WorkspaceAccountMenuProps {
   name: string;
   email?: string;
   avatarUrl?: string;
-  /** Account pages, in order, between the identity and the theme choice. */
   items?: WorkspaceAccountMenuItem[];
-  /**
-   * The person is on one of their own account pages. The row then reads as the
-   * current place, the way an active rail item does.
-   */
   active?: boolean;
   onLogout: () => void;
 }
 
-// Two letters: first and second word, or the start of a single word. An email
-// uses its local part, so "ada.lovelace@…" reads "AL". Exported so a host's
-// account page shows the same letters as the row.
 function accountInitials(name: string): string {
   const local = name.includes("@") ? name.split("@")[0] : name;
   const parts = local.split(/[\s._-]+/).filter(Boolean);

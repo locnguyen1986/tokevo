@@ -13,17 +13,12 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// One migrated schema, isolated rollback-only subtests, and no parallelism: this
-// is a correctness fixture, not a benchmark. Expected results are independent of
-// the SQL under test, so a baseline and a candidate cannot agree on a regression.
 func TestInsightsEventEquivalencePostgres(t *testing.T) {
 	db := sessionsTestDB(t)
 	t.Run("session filters do not become event filters", func(t *testing.T) {
 		f := newInsightsEventFixture(t, db)
 		f.session("selected", 910001, 920001, "shared", "codex-cli", 0, 60)
 		f.exec(`UPDATE client_sessions SET team_id = 7, api_key_id = 'old-key', models = ARRAY['selected-model']`)
-		// Each decoy differs in exactly one session dimension. Dropping any
-		// individual scope predicate therefore changes the explicit result.
 		for i, change := range []string{
 			`team_id = 8`, `api_key_id = 'other-key'`,
 			`models = ARRAY['other-model']`, `client_name = 'other-client'`,
@@ -34,8 +29,6 @@ func TestInsightsEventEquivalencePostgres(t *testing.T) {
 			f.exec(`UPDATE client_sessions SET `+change+` WHERE session_id = ?`, id)
 			f.event(insightsEventRow{session: id, model: "excluded"})
 		}
-		// Both rotated and unattributed credentials, another client label and
-		// another model still belong to the selected session's event history.
 		f.event(insightsEventRow{model: "selected-model", client: "unknown"})
 		f.event(insightsEventRow{model: "other-model", client: "codex-cli", key: "rotated-key", team: 8})
 		f.event(insightsEventRow{model: "other-model"})
@@ -49,7 +42,6 @@ func TestInsightsEventEquivalencePostgres(t *testing.T) {
 			Reliability: clientsessions.Reliability{APIErrors: 1},
 		}
 		f.check(scope, 20, 40, want)
-		// TeamIDs replaces TeamID, rather than intersecting with it.
 		wrongTeam := uint(99)
 		scope.TeamID, scope.TeamIDs = &wrongTeam, []uint{7, 9}
 		f.check(scope, 20, 40, want)
@@ -65,12 +57,10 @@ func TestInsightsEventEquivalencePostgres(t *testing.T) {
 		}
 		f.event(insightsEventRow{minute: 0, offset: -time.Microsecond, model: "outside-session"})
 		f.event(insightsEventRow{minute: 60, offset: time.Microsecond, model: "outside-session"})
-		// Same client and session label, but another user or organization.
 		f.session("other-user", 910001, 920002, "shared", "codex-cli", 0, 60)
 		f.session("other-org", 910002, 920001, "shared", "codex-cli", 0, 60)
 		f.event(insightsEventRow{user: 920002, minute: 35, model: "other-user"})
 		f.event(insightsEventRow{org: 910002, minute: 35, model: "other-org"})
-		// Session overlap is last_seen >= report start, started < report end.
 		f.session("ends-at-start", 910001, 920001, "ends-at-start", "codex-cli", 20, 30)
 		f.event(insightsEventRow{session: "ends-at-start", minute: 30, model: "touches-start"})
 		f.session("starts-at-end", 910001, 920001, "starts-at-end", "codex-cli", 40, 50)
@@ -112,8 +102,6 @@ func TestInsightsEventEquivalencePostgres(t *testing.T) {
 		}
 		f.event(insightsEventRow{kind: "unknown", name: "old.tool_result", attrs: `{"tool_name":"legacy-tool"}`})
 		org := uint(910001)
-		// JSON null and an empty string are separate SQL groups, but Scan
-		// exposes both as an empty Go string. Preserve both rows and counts.
 		f.check(tokenusage.AnalyticsScope{OrganizationID: &org}, 0, 60, clientsessions.Insights{
 			ByModel:     []clientsessions.KeyCount{{Key: "canonical", Count: 1}, {Key: "legacy", Count: 1}},
 			ByTool:      []clientsessions.KeyCount{{Key: "Read", Count: 3}, {Key: "", Count: 2}, {Key: "", Count: 1}, {Key: "legacy-tool", Count: 1}},
@@ -124,7 +112,7 @@ func TestInsightsEventEquivalencePostgres(t *testing.T) {
 	t.Run("top twelve independently ranked by count then key", func(t *testing.T) {
 		f := newInsightsEventFixture(t, db)
 		f.session("selected", 910001, 920001, "shared", "codex-cli", 0, 60)
-		for i := 14; i >= 1; i-- { // Reverse insertion order must not break ties.
+		for i := 14; i >= 1; i-- {
 			key := fmt.Sprintf("item-%02d", i)
 			f.event(insightsEventRow{model: key})
 			f.event(insightsEventRow{kind: "tool_result", attrs: fmt.Sprintf(`{"tool_name":%q}`, key)})
@@ -161,8 +149,6 @@ func TestInsightsEventEquivalencePostgres(t *testing.T) {
 		f.check(tokenusage.AnalyticsScope{}, 0, 60, clientsessions.Insights{
 			ByModel: []clientsessions.KeyCount{{Key: "opted-in", Count: 1}},
 		})
-		// A pinned org's feature admission belongs to the handler, not this
-		// repository predicate; agent exclusion still applies to pinned scopes.
 		org := uint(910002)
 		f.check(tokenusage.AnalyticsScope{OrganizationID: &org}, 0, 60, clientsessions.Insights{
 			ByModel: []clientsessions.KeyCount{{Key: "opted-out", Count: 1}},
@@ -175,9 +161,6 @@ func TestInsightsEventEquivalencePostgres(t *testing.T) {
 
 	t.Run("join multiplicity is not a semijoin", func(t *testing.T) {
 		f := newInsightsEventFixture(t, db)
-		// Ingest normally derives one stable ID, but the schema only enforces
-		// uniqueness on id, not (organization_id, user_id, session_id). Do not
-		// silently turn the existing JOIN into EXISTS or DISTINCT in a rewrite.
 		f.session("first", 910001, 920001, "shared", "codex-cli", 0, 60)
 		f.session("second", 910001, 920001, "shared", "other-client", 30, 90)
 		for _, minute := range []int{15, 45, 75} {
@@ -254,8 +237,6 @@ type insightsEventRow struct {
 	offset                             time.Duration
 }
 
-// Defaults intentionally differ from the selected session's client/key/team.
-// Empty model is preserved so exclusion of model-less API requests is testable.
 func (f *insightsEventFixture) event(e insightsEventRow) {
 	f.t.Helper()
 	if e.org == 0 {
@@ -308,8 +289,6 @@ func (f *insightsEventFixture) check(scope tokenusage.AnalyticsScope, start, end
 	if len(f.capture.statements) != 1 {
 		f.t.Fatal("expected one event query")
 	}
-	// The production path plans the same statement per request inside a
-	// read-only transaction; it must return exactly the same aggregates.
 	var planned clientsessions.Insights
 	if err := (&Repository{db: f.db}).insightsEventsCustomPlan(ctx, where, args, &planned); err != nil {
 		f.t.Fatal(err)

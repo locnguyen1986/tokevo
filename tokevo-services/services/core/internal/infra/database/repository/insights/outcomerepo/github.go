@@ -120,7 +120,6 @@ func (r *Repository) NoticeGitHub(ctx context.Context, n outcome.GitHubNotice) e
 				return err
 			}
 		}
-		// Head-check notifications can omit PRs. Refresh known PRs for that repository.
 		return tx.Exec(`INSERT INTO github_evidence_queue(installation_id,repository,pr_number) SELECT installation_id,repository,pr_number FROM github_pr_evidence WHERE installation_id=? AND repository=? ON CONFLICT(installation_id,repository,pr_number) DO UPDATE SET revision=github_evidence_queue.revision+1`, n.InstallationID, n.Repository).Error
 	})
 }
@@ -134,10 +133,6 @@ func (r *Repository) GitHubJobs(ctx context.Context, approved map[int64]int64) (
 		pairs = append(pairs, []any{installation, organization})
 	}
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Reconcile acceptance after the observation interval and update late
-		// costs. A settled pull request (accepted, rejected or reverted, or merged
-		// without green checks and refreshed after the interval) changes only
-		// through a webhook, which queues it itself.
 		if err := tx.Exec(`INSERT INTO github_evidence_queue(installation_id,repository,pr_number) SELECT e.installation_id,e.repository,e.pr_number FROM github_pr_evidence e JOIN github_installations i ON i.id=e.installation_id WHERE (i.id,i.organization_id) IN ? AND (e.refreshed_at IS NULL OR (e.refreshed_at<now()-interval '1 hour' AND e.state='pending' AND (e.merged_at IS NULL OR e.refreshed_at<e.merged_at+interval '14 days'))) ON CONFLICT DO NOTHING`, pairs).Error; err != nil {
 			return err
 		}
@@ -189,8 +184,6 @@ func (r *Repository) SaveGitHub(ctx context.Context, j outcome.GitHubJob, p outc
 		if err := tx.Exec(`INSERT INTO outcome_revisions(outcome_id,revision,actor,reason,payload) VALUES(?,?,?,'GitHub evidence refresh',?::jsonb) ON CONFLICT DO NOTHING`, o.ID, o.Revision, ns, string(payload)).Error; err != nil {
 			return err
 		}
-		// Match the report and usage-batch parent lock order without changing
-		// the received metadata used for the evidence hash.
 		runIDs := append([]string(nil), p.RunIDs...)
 		sort.Strings(runIDs)
 		for _, id := range runIDs {
@@ -201,7 +194,6 @@ func (r *Repository) SaveGitHub(ctx context.Context, j outcome.GitHubJob, p outc
 			if run.ID == "" {
 				continue
 			}
-			// A primary allocation is immutable, even for a trusted installation.
 			var taken int64
 			if err := tx.Raw(`SELECT count(*) FROM outcome_execution_allocations a JOIN workload_run_executions e ON e.execution_id=a.execution_id WHERE e.run_id=? AND a.outcome_id<>?`, id, o.ID).Scan(&taken).Error; err != nil {
 				return err

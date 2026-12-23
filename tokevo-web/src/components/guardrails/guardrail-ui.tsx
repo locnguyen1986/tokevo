@@ -6,10 +6,6 @@ import { cn } from "@/lib/utils";
 import type { GuardrailAction, GuardrailEnforcement, GuardrailRule } from "@/services/guardrail-service";
 import { ACTION_CLASS, ACTION_LABEL, ENFORCEMENT_NOTICE, ruleChips, type RuleChip } from "./guardrail-model";
 
-// Presentational pieces the guardrail tabs share: the action badge (one hue per
-// action: block red, mask amber, cloak teal, flag blue), the rule chips on a
-// policy card, the enforcement banner and a small callout.
-
 export function ActionBadge({ action, children, className }: { action: GuardrailAction; children?: ReactNode; className?: string }) {
   return (
     <Badge variant="outline" className={cn("text-[11px]", ACTION_CLASS[action], className)}>
@@ -62,7 +58,6 @@ export function Callout({ tone = "info", title, children, className }: { tone?: 
   );
 }
 
-/** A 7-day stacked bar of matches per action, from the overview's daily counts. */
 export function DailyBars({ days, height = 36 }: { days: { day: string; block: number; mask: number; cloak: number; flag: number }[]; height?: number }) {
   if (!days.length) return null;
   const totals = days.map((d) => d.block + d.mask + d.cloak + d.flag);
@@ -80,7 +75,6 @@ export function DailyBars({ days, height = 36 }: { days: { day: string; block: n
   );
 }
 
-/** A labelled field row: label, control, optional hint. */
 export function Field({ label, hint, children, htmlFor }: { label: string; hint?: ReactNode; children: ReactNode; htmlFor?: string }) {
   return (
     <div className="space-y-1.5">

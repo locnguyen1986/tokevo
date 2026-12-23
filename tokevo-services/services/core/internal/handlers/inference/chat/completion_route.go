@@ -15,7 +15,6 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// ChatCompletionRoute mounts /v1/chat/completions and delegates to the chat handler.
 type ChatCompletionRoute struct {
 	chatHandler *ChatHandler
 	authHandler contract.AuthGate
@@ -31,16 +30,6 @@ func NewChatCompletionRoute(
 	}
 }
 
-// RegisterRouter mounts /v1/chat/completions — a FROZEN public
-// API (R9). Wire contract is immutable: path, method, request/response
-// shape, accepted Authorization headers (Bearer JWT or Bearer sk_*).
-//
-// Manifest:
-//   - AuthzKind = TargetAuthzKind = AuthzAPIKeyOrJWT (the existing auth
-//     middleware on the parent group accepts both shapes today).
-//   - ScopeKind = ScopeNone, ScopeSource = ScopeNotApplicable.
-//   - Frozen = true so the path-param standardization and other
-//     migration lints leave it alone.
 func (chatCompletionRoute *ChatCompletionRoute) RegisterRouter(parent *gin.RouterGroup) {
 	reg := contract.NewRegistrar(parent, nil, contract.ServiceCore, nil)
 	reg.Register(http.MethodPost, "/completions", contract.RoutePolicy{
@@ -80,37 +69,25 @@ func (chatCompletionRoute *ChatCompletionRoute) PostCompletion(reqCtx *gin.Conte
 		return
 	}
 
-	// The raw bytes ARE the request: nothing is bound into a struct, so nothing
-	// the caller sent can be lost on the way to the provider.
 	middlewares.CaptureRawBody(reqCtx)
 
 	err := chatCompletionRoute.chatHandler.Forward(reqCtx.Request.Context(), reqCtx, user.ID)
 	if err == nil {
-		return // the provider's response has been relayed
+		return
 	}
 
-	// Admission refusals first: both families (the billing refusal and the
-	// usage-limit 429) render their own envelope.
 	if creditgate.WriteAdmissionRefusal(reqCtx, err) {
 		return
 	}
-	// `tokevo/auto` enabled but not routable: its own status (403/503).
 	var routeErr *modelroute.Error
 	if errors.As(err, &routeErr) {
 		responses.HandleErrorWithStatus(reqCtx, routeErr.Status, err, routeErr.Message)
 		return
 	}
-	// A forward that never obtained a status line from the provider. The generic
-	// message is deliberate: the wrapped *url.Error embeds the provider's internal
-	// host. The cause is logged in passthrough.Forward.
 	var forwardErr *passthrough.ForwardError
 	if errors.As(err, &forwardErr) {
 		responses.HandleNewError(reqCtx, platformerrors.ErrorTypeExternal, forwardErr.ClientMessage(), "0d9a5f31-6c7e-4b02-9f14-2a7c8e5b1d46")
 		return
 	}
-	// Validation (no model, malformed body), not-found (unknown model), policy
-	// rejections: each keeps its own status and its own message. The `error`
-	// field is a fixed label rather than err.Error(): a wrapped resolver or
-	// database failure must not narrate its internals to the caller.
 	responses.HandleError(reqCtx, err, "chat completion request rejected")
 }

@@ -21,7 +21,6 @@ class CatalogTest(unittest.TestCase):
         passed = set(re.findall(r"^      (TOKEVO_BILLING_[A-Z0-9_]+):", compose, re.MULTILINE))
         read = {e["runtime"] for e in catalog.build()["entries"]
                 if e["service"] == "billing" and e["key"].startswith("TOKEVO_BILLING_")}
-        # Only compose.dev.yml points a provider at a stand-in.
         read -= {"TOKEVO_BILLING_STRIPE_BASE_URL", "TOKEVO_BILLING_AIRWALLEX_BASE_URL"}
         self.assertEqual(set(), read - passed, "add these to tokevo-billing in compose.yml")
 

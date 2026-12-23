@@ -85,9 +85,6 @@ func TestCaptureMetricsCollectorUsesCountersAndFixedLabels(t *testing.T) {
 	}
 }
 
-// A zero-value service supplies real atomics without constructing a repository
-// or starting the capture pipeline. Every scrape reads absolute counter values,
-// so repeated scrapes must not add them again.
 func TestCaptureMetricsCollectorReadsLiveAtomicsWithoutDoubleCounting(t *testing.T) {
 	service := &capture.Service{}
 	registry := prometheus.NewPedanticRegistry()

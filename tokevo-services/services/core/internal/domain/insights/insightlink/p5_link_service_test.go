@@ -14,12 +14,6 @@ import (
 	"tokevo/core/internal/domain/insights/clientsessions"
 )
 
-// Correctness tests for the Insights reconciler (linker). The fake
-// below keeps state across ticks so RunOnce can be exercised the way the job
-// drives it: backfill, re-evaluation of weak links, budgets and ordering. It
-// mirrors the documented repository contract (model.go Repository) and never
-// stands in for the SQL itself; insightlinkrepo/p5_link_*_pg_test.go does.
-
 var p5T0 = time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 
 type p5MemLink struct {
@@ -41,29 +35,19 @@ type p5MemRepo struct {
 	byLaunch map[int64]string
 	byWindow map[int64]string
 
-	// Leak makes APISessions ignore its owner filter, to prove the domain
-	// never links across scopes even if the repository were to over-return.
 	leakAPISessions bool
 
-	// held makes Exclusive report another process mid-tick.
 	held bool
 
-	// cursor is the stored scan cursor; optIn the current opt-in
-	// fingerprint (a test changes it to model an organization switching
-	// Insights on or off); unlinkedAfter the id bound of every Unlinked.
 	cursor        ScanCursor
 	optIn         string
 	unlinkedAfter []int64
 	cursorSaves   int
-	// off lists organizations with Insights off: Unlinked skips their rows.
-	off map[uint]bool
-	// panicUnlinked makes Unlinked panic.
+	off           map[uint]bool
 	panicUnlinked bool
 
-	unlinkedCalls, staleCalls, applyCalls, sweepCalls int
-	exclusiveCalls                                    int
-	// sessionWrites and linkWrites count what Apply rewrote; linkRefreshes
-	// what it only re-stamped (an unchanged decision).
+	unlinkedCalls, staleCalls, applyCalls, sweepCalls   int
+	exclusiveCalls                                      int
 	sessionWrites, linkWrites, linkRefreshes            int
 	unlinkedSince, staleSince, staleBefore, sweepBefore time.Time
 	unlinkedLimit, staleLimit                           int
@@ -318,8 +302,6 @@ func p5LinksByID(res Resolution) map[int64]Link {
 	return out
 }
 
-// ── Tier precedence ─────────────────────────────────────────────────────────
-
 func TestP5LinkTierPrecedenceLadder(t *testing.T) {
 	const org, user = uint(7), uint(3)
 	sessRow := clientsessions.RowID(org, user, "sess-tel")
@@ -330,7 +312,7 @@ func TestP5LinkTierPrecedenceLadder(t *testing.T) {
 		mutate  func(*Request)
 		tier    Tier
 		row     string
-		builtID string // session id of a request-derived row expected in Sessions
+		builtID string
 	}{
 		{"request beats every other tier", func(*Request) {}, TierRequest, "tel-ref", ""},
 		{"gateway request id also answers the request tier", func(r *Request) { r.UpstreamRequestID, r.RequestID = "", "gw_1" }, TierRequest, "tel-ref", ""},
@@ -362,7 +344,6 @@ func TestP5LinkTierPrecedenceLadder(t *testing.T) {
 			if len(res.Sessions) != 0 {
 				t.Fatalf("telemetry-backed tiers must not build request-derived rows: %+v", res.Sessions)
 			}
-			// A row decided by a stronger tier is never offered to a weaker lookup.
 			if tc.tier.Rank() < TierLaunch.Rank() && len(repo.launchAsked) != 0 {
 				t.Fatalf("launch lookup asked for an already linked row: %v", repo.launchAsked)
 			}
@@ -383,19 +364,12 @@ func TestP5LinkStrongVersusWeakTargets(t *testing.T) {
 	repo.sessions[apiRow] = &p5MemSession{APISession: APISession{RowID: apiRow, OrganizationID: org, UserID: user, APIKeyID: "k", SessionID: "sess-api",
 		StartedAt: p5T0.Add(10 * time.Minute), LastSeenAt: p5T0.Add(20 * time.Minute)}, source: clientsessions.SourceAPI}
 	reqs := []Request{
-		// Session tier onto telemetry: used as is, nothing built.
 		{ID: 1, CreatedAt: p5T0, OrganizationID: org, UserID: user, APIKeyID: "k", ClientName: "claude-code", ClientSessionID: "sess-otel"},
-		// Session tier onto an existing request-derived row: extended (earlier start).
 		{ID: 2, CreatedAt: p5T0.Add(5 * time.Minute), OrganizationID: org, UserID: user, APIKeyID: "k", ClientName: "claude-code", ClientSessionID: "sess-api", Model: "m2"},
-		// Launch: a telemetry match wins over building launch:L.
 		{ID: 3, CreatedAt: p5T0, OrganizationID: org, UserID: user, APIKeyID: "k", ClientName: "pi", LaunchID: "L"},
-		// Same launch id, no telemetry match for this row: launch:L is built.
 		{ID: 4, CreatedAt: p5T0.Add(time.Minute), OrganizationID: org, UserID: user, APIKeyID: "k", ClientName: "pi", LaunchID: "L"},
-		// Window telemetry wins over a gap session.
 		{ID: 5, CreatedAt: p5T0, OrganizationID: org, UserID: user, APIKeyID: "k2", ClientName: "droid"},
-		// Unknown client with a key and no telemetry: usage, not a session.
 		{ID: 6, CreatedAt: p5T0, OrganizationID: org, UserID: user, APIKeyID: "k2", UserAgent: "python-requests/2.31"},
-		// Known client with a key and no telemetry: a gap session.
 		{ID: 7, CreatedAt: p5T0, OrganizationID: org, UserID: user, APIKeyID: "k3", ClientName: "droid"},
 	}
 	repo.byLaunch[3] = "tel-launch"
@@ -430,8 +404,6 @@ func TestP5LinkStrongVersusWeakTargets(t *testing.T) {
 		t.Fatal("a telemetry session was offered for an api upsert")
 	}
 	if a, ok := built[apiRow]; !ok || !a.StartedAt.Equal(p5T0.Add(5*time.Minute)) || !a.LastSeenAt.Equal(p5T0.Add(5*time.Minute)) || len(a.Models) != 1 {
-		// ensure() builds from the request alone; the upsert (LEAST/GREATEST)
-		// widens the stored window, so the payload carries only this request.
 		t.Fatalf("existing api row payload: %+v", a)
 	}
 	if a, ok := built[launchRow]; !ok || a.LaunchID != "L" || a.SessionID != LaunchSessionPrefix+"L" {
@@ -450,8 +422,6 @@ func p5SessionIDOf(res Resolution, rowID string) string {
 	}
 	return ""
 }
-
-// ── Gap sessionization boundaries ───────────────────────────────────────────
 
 func p5Req(id int64, at time.Time, o Owner) Request {
 	return Request{ID: id, CreatedAt: at, OrganizationID: o.OrganizationID, UserID: o.UserID, APIKeyID: o.APIKeyID, ClientName: "claude-code"}
@@ -472,14 +442,12 @@ func TestP5LinkSessionizeGapBoundaryIsInclusive(t *testing.T) {
 	gap := 30 * time.Minute
 	ids := p5Group(Sessionize([]Request{
 		p5Req(1, p5T0, o),
-		p5Req(2, p5T0.Add(gap), o),                   // exactly the gap: continues
-		p5Req(3, p5T0.Add(2*gap+time.Nanosecond), o), // one nanosecond over: new session
+		p5Req(2, p5T0.Add(gap), o),
+		p5Req(3, p5T0.Add(2*gap+time.Nanosecond), o),
 	}, nil, gap))
 	if ids[1] != ids[2] || ids[2] == ids[3] {
 		t.Fatalf("boundary grouping: %+v", ids)
 	}
-	// The window grows with each request, so a chain of sub-gap silences is
-	// one session however long it lasts.
 	var chain []Request
 	for i := 0; i < 20; i++ {
 		chain = append(chain, p5Req(int64(10+i), p5T0.Add(time.Duration(i)*(gap-time.Second)), o))
@@ -510,7 +478,6 @@ func TestP5LinkSessionizeExistingWindowBounds(t *testing.T) {
 			t.Errorf("%s: %+v", tc.name, out)
 		}
 	}
-	// Several qualifying windows: the one seen last wins.
 	two := append(existing, APISession{SessionID: "api:later", OrganizationID: 7, UserID: 3, APIKeyID: "k", StartedAt: end.Add(10 * time.Minute), LastSeenAt: end.Add(20 * time.Minute)})
 	if out := Sessionize([]Request{p5Req(1, end.Add(5*time.Minute), o)}, two, gap); out[0].SessionID != "api:later" {
 		t.Fatalf("latest-ending window should win: %+v", out)
@@ -524,11 +491,10 @@ func TestP5LinkSessionizeIsOrderIndependentAndStable(t *testing.T) {
 	for i := 0; i < 12; i++ {
 		at := p5T0.Add(time.Duration(i) * 10 * time.Minute)
 		if i >= 6 {
-			at = at.Add(time.Hour) // one silence: two sessions
+			at = at.Add(time.Hour)
 		}
 		reqs = append(reqs, p5Req(int64(i+1), at, o))
 	}
-	// Same-instant requests are ordered by id.
 	reqs = append(reqs, p5Req(100, p5T0, o))
 	want := p5Group(Sessionize(reqs, nil, gap))
 	reversed := make([]Request, len(reqs))
@@ -541,7 +507,6 @@ func TestP5LinkSessionizeIsOrderIndependentAndStable(t *testing.T) {
 	if len(Sessionize(reqs, nil, gap)) != 2 {
 		t.Fatal("expected two sessions")
 	}
-	// The id depends on the first request's second only.
 	shifted := append([]Request(nil), reqs...)
 	shifted[0].CreatedAt = shifted[0].CreatedAt.Add(500 * time.Millisecond)
 	shifted[len(shifted)-1].CreatedAt = shifted[len(shifted)-1].CreatedAt.Add(500 * time.Millisecond)
@@ -551,7 +516,6 @@ func TestP5LinkSessionizeIsOrderIndependentAndStable(t *testing.T) {
 	if id := want[1]; len(id) != len(GapSessionPrefix)+24 || len(id) > 64 {
 		t.Fatalf("id shape %q", id)
 	}
-	// gap <= 0 falls back to the default.
 	if got := p5Group(Sessionize(reqs, nil, 0)); !reflect.DeepEqual(got, want) {
 		t.Fatalf("default gap: %v", got)
 	}
@@ -561,15 +525,14 @@ func TestP5LinkSessionizeNeverCrossesOwners(t *testing.T) {
 	gap := 30 * time.Minute
 	owners := []Owner{
 		{OrganizationID: 7, UserID: 3, APIKeyID: "k"},
-		{OrganizationID: 8, UserID: 3, APIKeyID: "k"}, // same user and key string, other organization
-		{OrganizationID: 7, UserID: 4, APIKeyID: "k"}, // other user
+		{OrganizationID: 8, UserID: 3, APIKeyID: "k"},
+		{OrganizationID: 7, UserID: 4, APIKeyID: "k"},
 		{OrganizationID: 7, UserID: 3, APIKeyID: "k2"},
 	}
 	var reqs []Request
 	for i, o := range owners {
 		reqs = append(reqs, p5Req(int64(i+1), p5T0, o))
 	}
-	// Another organization's session covering the same instant must not be continued.
 	existing := []APISession{{SessionID: "api:foreign", OrganizationID: 9, UserID: 3, APIKeyID: "k", StartedAt: p5T0, LastSeenAt: p5T0.Add(time.Hour)}}
 	out := Sessionize(reqs, existing, gap)
 	if len(out) != len(owners) {
@@ -584,12 +547,9 @@ func TestP5LinkSessionizeNeverCrossesOwners(t *testing.T) {
 	}
 }
 
-// ── Scope isolation through Resolve ─────────────────────────────────────────
-
 func TestP5LinkResolveNeverLinksAcrossOrganizationsOrUsers(t *testing.T) {
 	clock := p5T0.Add(time.Hour)
 	repo := newP5MemRepo(&clock)
-	// A telemetry session and an api gap session in org 7 / user 3 only.
 	telRow := clientsessions.RowID(7, 3, "shared")
 	repo.addTelemetry(telRow, 7, 3, "k", "shared")
 	foreignGap := clientsessions.RowID(7, 3, "api:foreign-gap")
@@ -628,16 +588,10 @@ func TestP5LinkResolveNeverLinksAcrossOrganizationsOrUsers(t *testing.T) {
 			t.Fatalf("request %d target scope: link %+v session %+v", r.ID, l, a)
 		}
 	}
-	// An existing gap session APISessions returned that no request joined is
-	// not carried for upsert: Resolve writes a session only when the pass
-	// widened it or added to it (formerly every returned row was rewritten
-	// per pass). Even the leaky fake's foreign row therefore stays untouched.
 	if a, ok := built[foreignGap]; ok {
 		t.Fatalf("an unjoined existing gap session was carried for upsert: %+v", a)
 	}
 }
-
-// ── Idempotency and re-evaluation through RunOnce ───────────────────────────
 
 func p5MixedBacklog(clock time.Time) []Request {
 	base := clock.Add(-3 * time.Hour)
@@ -698,7 +652,6 @@ func TestP5LinkRunOnceIsIdempotentWithinAnInterval(t *testing.T) {
 	decisions, sessions := p5Decisions(repo), repo.apiSessions()
 	applies := repo.applyCalls
 
-	// Same instant and just under one interval later: nothing to do, no writes.
 	for _, d := range []time.Duration{0, 2*time.Minute - time.Second} {
 		clock = p5T0.Add(4 * time.Hour).Add(d)
 		stats, err = svc.RunOnce(context.Background())
@@ -706,14 +659,11 @@ func TestP5LinkRunOnceIsIdempotentWithinAnInterval(t *testing.T) {
 			t.Fatalf("re-run after %s: %v %+v applies=%d", d, err, stats, repo.applyCalls-applies)
 		}
 	}
-	// Past the interval: weak links (none, window, or into a request-derived
-	// row) are re-evaluated and decided the same way.
 	clock = p5T0.Add(4*time.Hour + 2*time.Minute + time.Second)
 	stats, err = svc.RunOnce(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 2 (session into api row), 3 (launch into api row), 4, 5 (window gap), 6, 7 (none).
 	if stats.Reevaluated != 6 || stats.Linked != 0 {
 		t.Fatalf("re-evaluation: %+v", stats)
 	}
@@ -748,10 +698,10 @@ func TestP5LinkWeakTierReevaluationUpgrades(t *testing.T) {
 	repo := newP5MemRepo(&clock)
 	base := clock.Add(-time.Hour)
 	repo.usage = []Request{
-		{ID: 1, CreatedAt: base, OrganizationID: 7, UserID: 3, APIKeyID: "k", ClientName: "droid"},                           // gap → later telemetry window
-		{ID: 2, CreatedAt: base, OrganizationID: 7, UserID: 3, APIKeyID: "k2", UserAgent: "curl/8", UpstreamRequestID: "r2"}, // none → later request ref
-		{ID: 3, CreatedAt: base, OrganizationID: 7, UserID: 3, APIKeyID: "k", ClientSessionID: "conv"},                       // session into api row
-		{ID: 4, CreatedAt: base, OrganizationID: 7, UserID: 3, APIKeyID: "k", ClientName: "x", LaunchID: "L"},                // launch into api row
+		{ID: 1, CreatedAt: base, OrganizationID: 7, UserID: 3, APIKeyID: "k", ClientName: "droid"},
+		{ID: 2, CreatedAt: base, OrganizationID: 7, UserID: 3, APIKeyID: "k2", UserAgent: "curl/8", UpstreamRequestID: "r2"},
+		{ID: 3, CreatedAt: base, OrganizationID: 7, UserID: 3, APIKeyID: "k", ClientSessionID: "conv"},
+		{ID: 4, CreatedAt: base, OrganizationID: 7, UserID: 3, APIKeyID: "k", ClientName: "x", LaunchID: "L"},
 	}
 	svc := p5Service(repo, &clock, Config{Interval: 2 * time.Minute, Lookback: 48 * time.Hour})
 	if _, err := svc.RunOnce(context.Background()); err != nil {
@@ -761,8 +711,6 @@ func TestP5LinkWeakTierReevaluationUpgrades(t *testing.T) {
 	if repo.links[1].link.Tier != TierWindow || repo.sessions[gapRow] == nil || repo.links[2].link.Tier != TierNone {
 		t.Fatalf("initial: %v", p5Decisions(repo))
 	}
-	// Telemetry arrives late: a session covering request 1, and an event
-	// recording request 2's id.
 	repo.addTelemetry("tel", 7, 3, "k", "late")
 	repo.byWindow[1] = "tel"
 	repo.byRef[2] = "tel"
@@ -783,35 +731,29 @@ func TestP5LinkWeakTierReevaluationUpgrades(t *testing.T) {
 	if repo.sessions[gapRow] != nil {
 		t.Fatal("the emptied gap session was not touched/dropped (prior session must be in Touched)")
 	}
-	// Upgraded links to telemetry are strong now; request-derived targets stay weak
-	// for the whole lookback, so 3 and 4 keep being re-evaluated every interval.
 	repo.reevaluatedIDs = nil
 	clock = clock.Add(3 * time.Minute)
 	if stats, err = svc.RunOnce(context.Background()); err != nil || stats.Reevaluated != 3 {
 		t.Fatalf("third tick: %v %+v", err, stats)
 	}
 	sort.Slice(repo.reevaluatedIDs, func(i, j int) bool { return repo.reevaluatedIDs[i] < repo.reevaluatedIDs[j] })
-	// 1 is window into telemetry (window is always weak), 3 and 4 target api rows.
 	if !reflect.DeepEqual(repo.reevaluatedIDs, []int64{1, 3, 4}) {
 		t.Fatalf("still-weak set: %v", repo.reevaluatedIDs)
 	}
-	// Past the lookback nothing is re-evaluated, however weak.
 	clock = base.Add(48*time.Hour + time.Second)
 	if stats, err = svc.RunOnce(context.Background()); err != nil || stats.Reevaluated != 0 {
 		t.Fatalf("after lookback: %v %+v", err, stats)
 	}
 }
 
-// ── Budgets and fairness ────────────────────────────────────────────────────
-
 func TestP5LinkBacklogIsOldestFirstNotPerOwnerFair(t *testing.T) {
 	clock := p5T0.Add(10 * time.Hour)
 	repo := newP5MemRepo(&clock)
 	base := clock.Add(-6 * time.Hour)
-	for i := 0; i < 50; i++ { // owner A: a large, older backlog, one minute apart
+	for i := 0; i < 50; i++ {
 		repo.usage = append(repo.usage, Request{ID: int64(i + 1), CreatedAt: base.Add(time.Duration(i) * time.Minute), OrganizationID: 7, UserID: 3, APIKeyID: "kA", ClientName: "claude-code"})
 	}
-	const bID = 1000 // owner B, another organization: one newer row
+	const bID = 1000
 	repo.usage = append(repo.usage, Request{ID: bID, CreatedAt: base.Add(55 * time.Minute), OrganizationID: 8, UserID: 4, APIKeyID: "kB", ClientName: "claude-code"})
 	svc := p5Service(repo, &clock, Config{Interval: time.Minute, Batch: 10, MaxPasses: 2})
 	var perTick []int
@@ -829,15 +771,11 @@ func TestP5LinkBacklogIsOldestFirstNotPerOwnerFair(t *testing.T) {
 		if _, ok := repo.links[bID]; ok && firstB == 0 {
 			firstB = tick
 		}
-		clock = clock.Add(time.Second) // stay inside the interval: no re-evaluation noise
+		clock = clock.Add(time.Second)
 	}
-	// OBSERVED: global oldest-first FIFO bounded by Batch×MaxPasses per tick.
-	// Owner B waits until owner A's older backlog is drained: ceil(51/20) = 3 ticks.
 	if !reflect.DeepEqual(perTick, []int{20, 20, 11, 0}) || firstB != 3 {
 		t.Fatalf("per tick %v, owner B first linked on tick %d", perTick, firstB)
 	}
-	// A's backlog spanned five passes yet stays one gap session (APISessions
-	// continuity across passes and ticks).
 	var aSessions int
 	for _, a := range repo.apiSessions() {
 		if a.OrganizationID == 7 {
@@ -853,7 +791,7 @@ func TestP5LinkStaleBudgetRotatesOldestDecisionFirst(t *testing.T) {
 	clock := p5T0.Add(10 * time.Hour)
 	repo := newP5MemRepo(&clock)
 	base := clock.Add(-time.Hour)
-	for i := 0; i < 30; i++ { // 30 'none' links: no key
+	for i := 0; i < 30; i++ {
 		repo.usage = append(repo.usage, Request{ID: int64(i + 1), CreatedAt: base.Add(time.Duration(i) * time.Second), OrganizationID: 7, UserID: 3})
 	}
 	svc := p5Service(repo, &clock, Config{Interval: time.Minute, Batch: 10, MaxPasses: 5})
@@ -893,7 +831,6 @@ func TestP5LinkBackfillPassBudget(t *testing.T) {
 	if err != nil || stats.Linked != 30 || repo.unlinkedCalls != 3 || repo.applyCalls != 3 {
 		t.Fatalf("budget: %v %+v unlinked=%d apply=%d", err, stats, repo.unlinkedCalls, repo.applyCalls)
 	}
-	// An exactly-full last page costs one extra (empty) Unlinked read.
 	repo2 := newP5MemRepo(&clock)
 	repo2.usage = repo.usage[:20]
 	if _, err := p5Service(repo2, &clock, Config{Batch: 10, MaxPasses: 5}).RunOnce(context.Background()); err != nil || repo2.unlinkedCalls != 3 {
@@ -937,10 +874,6 @@ func TestP5LinkConfigDefaults(t *testing.T) {
 	}
 }
 
-// ── Single owner and write economy ──────────────────────────────────────────
-
-// Every core replica runs the job: while another process holds the tick,
-// RunOnce reads and writes nothing and says it skipped.
 func TestP5LinkRunOnceSkipsWhileAnotherProcessHoldsTheTick(t *testing.T) {
 	clock := p5T0.Add(4 * time.Hour)
 	repo := newP5MemRepo(&clock)
@@ -964,9 +897,6 @@ func TestP5LinkRunOnceSkipsWhileAnotherProcessHoldsTheTick(t *testing.T) {
 	}
 }
 
-// Re-evaluating unchanged evidence rewrites no decision and no gap session:
-// the links are only re-stamped (so the rotation advances), and a changed
-// decision is still written.
 func TestP5LinkReevaluationWritesOnlyChangedDecisions(t *testing.T) {
 	clock := p5T0.Add(4 * time.Hour)
 	repo := newP5MemRepo(&clock)
@@ -988,18 +918,12 @@ func TestP5LinkReevaluationWritesOnlyChangedDecisions(t *testing.T) {
 	if repo.linkWrites != writes || repo.linkRefreshes != 6 {
 		t.Fatalf("unchanged decisions rewritten: writes +%d refreshes %d", repo.linkWrites-writes, repo.linkRefreshes)
 	}
-	// Only the session- and launch-tier request-derived rows (built from the
-	// requests, not read back) are carried; the gap session 4 and 5 already
-	// hold is not. The repository's upsert skips the carried rows when they
-	// would not change.
 	if got := repo.sessionWrites - sessionWrites; got != 2 {
 		t.Fatalf("sessions carried on unchanged re-evaluation: %d, want 2", got)
 	}
 	if !reflect.DeepEqual(p5Decisions(repo), decisions) || !reflect.DeepEqual(repo.apiSessions(), sessions) {
 		t.Fatal("unchanged re-evaluation changed state")
 	}
-	// Late telemetry moves request 4 (window gap) onto a telemetry session:
-	// exactly that decision is written.
 	repo.byWindow[4] = "tel"
 	writes = repo.linkWrites
 	clock = clock.Add(3 * time.Minute)
@@ -1011,7 +935,6 @@ func TestP5LinkReevaluationWritesOnlyChangedDecisions(t *testing.T) {
 	}
 }
 
-// A gap session a new request extends is still carried, with its widened window.
 func TestP5LinkGapSessionCarriedOnlyWhenExtended(t *testing.T) {
 	clock := p5T0.Add(time.Hour)
 	repo := newP5MemRepo(&clock)

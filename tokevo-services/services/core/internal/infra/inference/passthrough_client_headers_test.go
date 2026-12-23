@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// Tokevo client labels (launch id, tags, capture choice) are core's inputs and
-// never reach the provider; ordinary custom headers still do.
 func TestCopyForwardableHeadersDropsTokevoClientLabels(t *testing.T) {
 	src := http.Header{}
 	src.Set("X-Tokevo-Launch-Id", "lch_1")
@@ -26,8 +24,6 @@ func TestCopyForwardableHeadersDropsTokevoClientLabels(t *testing.T) {
 	}
 }
 
-// What a gateway or proxy adds about the caller's network stays here; what a
-// coding tool sends to its provider does not change.
 func TestCopyForwardableHeadersDropsNetworkHeaders(t *testing.T) {
 	src := http.Header{}
 	for _, h := range []string{"X-Forwarded-For", "X-Forwarded-Proto", "X-Real-Ip", "Forwarded", "Cf-Connecting-Ip", "Cf-Ray", "True-Client-Ip", "Via"} {

@@ -1,8 +1,5 @@
 package contract
 
-// AuthorizationCheckRequest is the Gateway -> Auth permission-check contract.
-// It is deliberately small: Gateway resolves the route policy/scope, while Auth
-// decides whether the current caller is allowed at that scope.
 type AuthorizationCheckRequest struct {
 	Service        Service  `json:"service"`
 	Method         string   `json:"method"`
@@ -14,8 +11,6 @@ type AuthorizationCheckRequest struct {
 	Permissions    []string `json:"permissions,omitempty"`
 }
 
-// AuthorizationCheckResponse is returned by tokevo-auth after evaluating the
-// caller identity and RBAC snapshot.
 type AuthorizationCheckResponse struct {
 	Allowed         bool     `json:"allowed"`
 	Reason          string   `json:"reason,omitempty"`

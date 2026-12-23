@@ -53,8 +53,6 @@ type httptestRecorder struct {
 
 const fakeGitHubPAT = "ghp_aB3dE5gH7jK9mN1pQ3sT5vW7yZ0bC2eF4hJ6"
 
-// A mask rewrites only the matched value; the forwarder (and so the provider,
-// data capture) receives the protected bytes.
 func TestGuardrailMaskReachesTheForwarder(t *testing.T) {
 	body := `{"model":"m","messages":[{"role":"user","content":"token ` + fakeGitHubPAT + ` please"}],"extra":{"k":[1,2]}}`
 	c, _ := guardedCtx(t, body, "/v1/chat/completions", "",
@@ -73,8 +71,6 @@ func TestGuardrailMaskReachesTheForwarder(t *testing.T) {
 	}
 }
 
-// A block is answered before admission: the forwarder is never called and no
-// usage is recorded. The refusal is in the route's own dialect.
 func TestGuardrailBlockNeverForwards(t *testing.T) {
 	body := `{"model":"m","max_tokens":10,"messages":[{"role":"user","content":"card 4111 1111 1111 1111"}]}`
 	c, rec := guardedCtx(t, body, "/v1/messages", "",
@@ -100,7 +96,6 @@ func TestGuardrailBlockNeverForwards(t *testing.T) {
 	}
 }
 
-// count_tokens sends the prompt to a provider too, so it is screened.
 func TestGuardrailScreensCountTokens(t *testing.T) {
 	body := `{"model":"m","messages":[{"role":"user","content":"ssh ` + fakeGitHubPAT + `"}]}`
 	c, _ := guardedCtx(t, body, "/v1/messages/count_tokens", "",
@@ -114,8 +109,6 @@ func TestGuardrailScreensCountTokens(t *testing.T) {
 	}
 }
 
-// An output rule hands the forward a response filter and asks the provider for
-// an unencoded answer; without one the caller's headers go through untouched.
 func TestGuardrailOutputPlanAndEncoding(t *testing.T) {
 	body := `{"model":"m","messages":[{"role":"user","content":"hello"}]}`
 	c, _ := guardedCtx(t, body, "/v1/chat/completions", "",
@@ -138,7 +131,6 @@ func TestGuardrailOutputPlanAndEncoding(t *testing.T) {
 	}
 }
 
-// The key's explicit binding wins over the organization default.
 func TestGuardrailKeyBinding(t *testing.T) {
 	repo := guardrailtest.New()
 	svc := guardrail.NewService(repo, guardrailtest.Features{9: true}, nil, zerolog.Nop())
@@ -169,9 +161,6 @@ func TestGuardrailKeyBinding(t *testing.T) {
 	}
 }
 
-// A body the forward accepts but the screen cannot read (nested too deeply)
-// follows the organization's fail mode: refused before the provider sees it, or
-// forwarded unchanged. Under flag_only nothing is ever refused.
 func TestGuardrailUnscreenableBodyFollowsFailMode(t *testing.T) {
 	body := `{"model":"m","messages":[{"role":"user","content":"token ` + fakeGitHubPAT + `"}],"metadata":` +
 		strings.Repeat("[", 600) + strings.Repeat("]", 600) + `}`

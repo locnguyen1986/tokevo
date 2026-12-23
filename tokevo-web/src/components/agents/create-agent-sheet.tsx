@@ -25,14 +25,6 @@ import { useOrgCaptureMode } from "./use-org-capture-mode";
 import { OneTimeSecret } from "./agent-dialogs";
 import { KEY_EXPIRY_OPTIONS, agentErrorMessage, agentNameError, ownerChoices, type AgentAccess } from "./managed-agents-model";
 
-/**
- * New agent: details, owner and the first key, then the key's secret once.
- * There is no runtime choice: any client may call with the key, and the one
- * that does is observed per request. The owner choices follow the caller's
- * authority: Organization only for org owners/admins, teams only where the
- * caller is an owner/admin (the server refuses anything else). The form
- * mounts per opening, so a closed sheet holds no secret.
- */
 export function CreateAgentSheet({ access, open, onOpenChange, onCreated }: {
   access: AgentAccess;
   open: boolean;
@@ -72,7 +64,6 @@ function CreateAgentForm({ access, onClose, onCreated }: { access: AgentAccess; 
   const [description, setDescription] = useState("");
   const [ownerKind, setOwnerKind] = useState<"team" | "org">("team");
   const [picked, setTeamId] = useState("");
-  // A caller who reaches exactly one team gets it preselected.
   const teamId = picked || (!access.canManageOrg && choices.teams.length === 1 ? String(choices.teams[0].internal_id) : "");
   const [captureMode, setCaptureMode] = useState<AgentCaptureMode>("inherit");
   const orgCapture = useOrgCaptureMode();

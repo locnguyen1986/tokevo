@@ -2,9 +2,6 @@ package usagetracking
 
 import "testing"
 
-// The agent classification admitted for a request reaches the row on the
-// batch/journal path and stays nil when the key was unassigned — never
-// derived, never defaulted to "".
 func TestBuildTokenUsageMapsAgentAttribution(t *testing.T) {
 	typ, id, rev := "codex", "codex", 2
 	row := buildTokenUsage(UsageEvent{

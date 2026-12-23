@@ -1,23 +1,11 @@
 import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 
-// Bring your own key (BYOK), platform side. Contract:
-// tokevo-services/docs/reference/byok.md § "Platform console"
-// (admin.workspace.manage). A platform admin sees which organizations route
-// through their own provider keys, sets the per-org platform fee, the
-// fallback switch and the allowed provider kinds. Keys are key METADATA only:
-// the secret is write-only on the customer side and never reaches this
-// console; `secret_hint` (e.g. `sk-ant-…4f2a`) is all there is.
-//
-// The `byok` flag itself is the ordinary organization feature, toggled
-// through platformOrganizationsService.updateFeatures.
-
 declare const TOKEVO_API_BASE_URL: string;
 
 const ADMIN = `${TOKEVO_API_BASE_URL}v1/admin`;
 
 export type ByokProviderKind = "anthropic" | "openai" | "google";
 
-/** The kinds the console offers as allow-list toggles, in display order. */
 export const BYOK_PROVIDER_KINDS: ByokProviderKind[] = ["anthropic", "openai", "google"];
 
 export type ByokPrecedence = "org_first" | "org_only" | "platform_first";
@@ -27,7 +15,6 @@ export type ByokCredentialStatus = "active" | "disabled" | "invalid";
 export interface ByokSettings {
   byok_enabled: boolean;
   precedence: ByokPrecedence;
-  /** Platform fee in basis points of list value on your-key requests (0–10000). */
   fee_bps: number;
   allow_fallback: boolean;
   allowed_kinds: string[];
@@ -38,8 +25,6 @@ export interface ByokCredential {
   kind: string;
   alias: string;
   secret_hint: string;
-  // Names of the extra upstream headers the org configured on this key. The
-  // platform view never carries their values: those stay with the org.
   upstream_header_names: string[];
   status: ByokCredentialStatus | string;
   invalid_reason?: string | null;
@@ -69,10 +54,8 @@ export interface ByokOrganizationRow {
   keys: number;
   invalid_keys: number;
   requests_7d: number;
-  /** Decimal string, USD: the org's internal price for key-served requests. */
   internal_value_usd: string;
   fee_bps: number;
-  /** Decimal string, USD: charged at list price after an org key failed. */
   fallback_usd: string;
 }
 
@@ -81,10 +64,6 @@ export interface ByokOverviewKpis {
   orgs_total: number;
   requests_7d: number;
   fallback_usd: string;
-  /**
-   * Not in the contract today. Read when the server reports it; until then
-   * the overview derives what it can from the per-org fee rates.
-   */
   fee_revenue_usd?: string;
 }
 
@@ -99,11 +78,6 @@ export interface ByokSettingsPatch {
   allowed_kinds?: string[];
 }
 
-/**
- * The contract draws these responses bare; the rest of /v1/admin wraps its
- * answers in `{ data }`. Accept either so the console does not depend on
- * which one the handler settles on.
- */
 export function unwrapData<T>(raw: unknown): T {
   if (raw && typeof raw === "object" && "data" in raw) {
     const inner = (raw as { data: unknown }).data;
@@ -117,7 +91,6 @@ function num(v: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-/** Money stays a decimal string; a missing value reads as zero, never NaN. */
 function dec(v: unknown): string {
   if (typeof v === "string" && v.trim() !== "") return v;
   if (typeof v === "number" && Number.isFinite(v)) return String(v);
@@ -130,7 +103,6 @@ function parseSettings(raw: unknown): ByokSettings {
     byok_enabled: s.byok_enabled === true,
     precedence: s.precedence ?? "org_first",
     fee_bps: num(s.fee_bps),
-    // The platform switch defaults on; only an explicit false turns it off.
     allow_fallback: s.allow_fallback !== false,
     allowed_kinds: Array.isArray(s.allowed_kinds) ? s.allowed_kinds.map(String) : [],
   };
@@ -187,14 +159,8 @@ export function parseOverview(raw: unknown): ByokOverview {
   };
 }
 
-// ── fee_bps ↔ percent ────────────────────────────────────────────────────────
-// The server stores basis points (an integer, 0–10000); the console edits a
-// percentage with at most two decimals (0–100). 1 bp = 0.01 %, so every
-// accepted input maps to an exact integer and back.
-
 export const MAX_FEE_BPS = 10_000;
 
-/** 250 → "2.5", 1234 → "12.34", 0 → "0". */
 export function bpsToPercentInput(bps: number): string {
   if (!Number.isFinite(bps)) return "0";
   const whole = Math.trunc(bps / 100);
@@ -203,7 +169,6 @@ export function bpsToPercentInput(bps: number): string {
   return `${whole}.${String(frac).padStart(2, "0").replace(/0$/, "")}`;
 }
 
-/** 250 → "2.5%". */
 export function formatFeeBps(bps: number): string {
   return `${bpsToPercentInput(bps)}%`;
 }
@@ -212,7 +177,6 @@ export const byokAdminService = {
   overview: async (): Promise<ByokOverview> =>
     parseOverview(await fetchJsonWithAuth<unknown>(`${ADMIN}/byok/organizations`)),
 
-  /** Settings and key metadata for one org. Never a secret. */
   getOrganization: async (orgId: number): Promise<ByokOrganizationDetail> =>
     parseOrganizationDetail(await fetchJsonWithAuth<unknown>(`${ADMIN}/organizations/${orgId}/byok`)),
 
@@ -228,7 +192,6 @@ export const byokAdminService = {
     });
   },
 
-  /** Remove one of the organization's stored keys; works while BYOK is off. */
   deleteCredential: async (orgId: number, credentialId: string): Promise<unknown> =>
     fetchJsonWithAuth<unknown>(`${ADMIN}/organizations/${orgId}/byok/credentials/${encodeURIComponent(credentialId)}`, {
       method: "DELETE",

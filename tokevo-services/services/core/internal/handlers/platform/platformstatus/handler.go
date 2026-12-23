@@ -1,5 +1,3 @@
-// Package platformstatus serves the deployment status: the full feature view
-// for platform admins and a redacted component summary for anyone.
 package platformstatus
 
 import (
@@ -13,25 +11,19 @@ import (
 )
 
 const (
-	// adminMaxAge is how stale a cached snapshot the console accepts;
-	// ?refresh=true asks for one no older than adminRefreshMaxAge.
 	adminMaxAge        = 15 * time.Second
 	adminRefreshMaxAge = 2 * time.Second
-	// publicMaxAge bounds how often anonymous callers can cause probes.
-	publicMaxAge = 30 * time.Second
+	publicMaxAge       = 30 * time.Second
 )
 
-// Source produces status snapshots (infra/platformstatus.Collector).
 type Source interface {
 	Snapshot(ctx context.Context, maxAge time.Duration) domain.Snapshot
 }
 
-// Handler serves both status routes.
 type Handler struct {
 	source Source
 }
 
-// NewHandler builds the handler.
 func NewHandler(source Source) *Handler {
 	return &Handler{source: source}
 }
@@ -61,8 +53,6 @@ func (h *Handler) Admin(ctx *gin.Context) {
 // @Success      200 {object} map[string]any
 // @Router       /v1/status [get]
 func (h *Handler) Public(ctx *gin.Context) {
-	// CORS is the gateway's: it strips upstream CORS headers and answers a
-	// status site's origin per CORS_ALLOWED_ORIGINS / GATEWAY_CORS_STRICT.
 	ctx.Header("Cache-Control", "public, max-age=30")
 	ctx.JSON(http.StatusOK, domain.Public(h.source.Snapshot(ctx.Request.Context(), publicMaxAge)))
 }

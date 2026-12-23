@@ -15,15 +15,6 @@ import (
 	"tokevo/auth/internal/domain/clisession"
 )
 
-// The CLI browser-approval login flow. Create and token are public (the CLI
-// holds no credential yet); lookup and approve require the browser user's
-// bearer. All four ride the gateway's unauthenticated /auth/* pass-through.
-//
-//	POST /auth/cli/sessions          {code_challenge, client_name?}
-//	GET  /auth/cli/sessions/lookup   ?user_code=XXXX-XXXX          (auth)
-//	POST /auth/cli/sessions/approve  {user_code, approve}          (auth)
-//	POST /auth/cli/sessions/token    {session_id, code_verifier}
-
 type createCLISessionRequest struct {
 	InstallationID string `json:"installation_id,omitempty"`
 	OrganizationID int64  `json:"organization_id,omitempty"`
@@ -52,18 +43,7 @@ var (
 	codeVerifierPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43,128}$`)
 	userCodePattern     = regexp.MustCompile(`^[0-9A-Z]{8}$`)
 
-	// cliSessionCreateLimiter bounds unauthenticated session creation per
-	// client IP. Per-replica state is acceptable: the limit exists to stop
-	// dumb floods, not to be a precise global quota. ClientIP honors
-	// X-Forwarded-For, which an attacker hitting the service can vary — so
-	// the per-IP bucket is best-effort and cliSessionGlobalLimiter is the
-	// backstop no header game can evade.
-	// 30/min also keeps a deployment whose proxy strips XFF (everyone then
-	// shares one bucket) usable for a whole team.
 	cliSessionCreateLimiter = newRateLimiter(30, time.Minute)
-	// cliSessionGlobalLimiter caps total creates per replica per minute.
-	// Interactive logins are rare; 120/min is far above any legitimate burst
-	// while bounding what a spoofed-XFF flood can insert into the table.
 	cliSessionGlobalLimiter = newRateLimiter(120, time.Minute)
 )
 
@@ -109,8 +89,6 @@ func handleCreateCLISession(c *gin.Context, svc *application.CLILoginService) {
 	}
 	clientName := strings.TrimSpace(req.ClientName)
 	if runes := []rune(clientName); len(runes) > maxCLIClientNameLength {
-		// Truncate on a rune boundary: a byte slice can split a multi-byte
-		// character and Postgres rejects invalid UTF-8 on insert.
 		clientName = string(runes[:maxCLIClientNameLength])
 	}
 	created, err := svc.Create(c.Request.Context(), req.CodeChallenge, clientName, application.CLICreateOptions{InstallationID: req.InstallationID, OrganizationID: req.OrganizationID, DefaultTeamID: req.DefaultTeamID})
@@ -225,10 +203,7 @@ func handleClaimCLISession(c *gin.Context, svc *application.CLILoginService) {
 		writeAPIKeyError(c, err)
 	case claim.Status == clisession.StatusApproved:
 		c.JSON(http.StatusOK, gin.H{
-			"status": clisession.StatusApproved,
-			// No binding deadline is surfaced here: a CLI-minted key is always
-			// freshly bound (or freshly pending), never grandfathered, so the
-			// field would be dead weight on this response.
+			"status":  clisession.StatusApproved,
 			"api_key": apiKeyResponseFromKey(claim.Key.Key, claim.Key.Secret, nil),
 			"user": gin.H{
 				"id":    strconv.FormatInt(claim.User.ID, 10),
@@ -243,9 +218,6 @@ func handleClaimCLISession(c *gin.Context, svc *application.CLILoginService) {
 	}
 }
 
-// rateLimiter is a coarse fixed-window per-key counter. Windows reset lazily
-// on access; stale keys are pruned when the map grows past a soft cap so a
-// slow scan across many IPs cannot grow it unbounded.
 type rateLimiter struct {
 	mu     sync.Mutex
 	limit  int

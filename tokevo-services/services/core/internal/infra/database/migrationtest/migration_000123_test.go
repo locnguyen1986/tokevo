@@ -51,7 +51,6 @@ func newBudgetFixture(t *testing.T, name string, members int) budgetFixture {
 	return budgetFixture{h: h, svc: usagelimits.NewService(usagelimitsrepo.NewRepository(transaction.NewDatabase(gdb))), org: org, users: users, team: team}
 }
 
-// padID makes a 16-hex-looking public id suffix from a short name.
 func padID(name string) string {
 	const width = 16
 	out := []byte("0000000000000000")
@@ -87,13 +86,11 @@ func TestBudgetRollingBucketsReserveAndRelease(t *testing.T) {
 	day1 := time.Date(2026, 9, 1, 23, 30, 0, 0, loc)
 	_, err = spend(day1, "6")
 	require.NoError(t, err)
-	// 30 minutes later is the next local day: a second bucket, same range.
 	res, err := spend(day1.Add(40*time.Minute), "3")
 	require.NoError(t, err)
 	require.Equal(t, time.Date(2026, 9, 2, 0, 0, 0, 0, loc), res.Decisions[0].Window.WindowStart)
 	require.Equal(t, int64(2), f.h.QueryInt(t, `SELECT count(*) FROM usage_limit_windows WHERE policy_id=$1`, created.Policy.ID))
 
-	// Day 5: 9 of 10 used across two buckets, so a $2 request is refused.
 	_, err = spend(time.Date(2026, 9, 5, 12, 0, 0, 0, loc), "2")
 	var breach *usagelimits.LimitExceededError
 	require.ErrorAs(t, err, &breach)
@@ -103,13 +100,11 @@ func TestBudgetRollingBucketsReserveAndRelease(t *testing.T) {
 	require.Equal(t, time.Date(2026, 9, 6, 0, 0, 0, 0, loc), v.PeriodEnd)
 	require.Equal(t, time.Date(2026, 9, 6, 0, 0, 0, 0, loc), *breach.Result.ResetAt)
 
-	// Day 8 local: the 1st has left the range, releasing $6.
 	res, err = spend(time.Date(2026, 9, 8, 0, 5, 0, 0, loc), "2")
 	require.NoError(t, err)
 	require.True(t, res.Decisions[0].Used.CostUSD.Equal(decimal.NewFromInt(3)), res.Decisions[0].Used.CostUSD.String())
 	require.True(t, res.Decisions[0].NextReleaseUSD.Equal(decimal.NewFromInt(3)), "the 2nd's $3 is released next")
 
-	// The workspace reports the summed range, and resetting its window resets every bucket.
 	ws, err := f.svc.BudgetWorkspace(ctx, f.org)
 	require.NoError(t, err)
 	require.Equal(t, "UTC", ws.BudgetTimeZone)
@@ -176,13 +171,10 @@ func TestBudgetModelSetMatchesValidatesAndFallsThrough(t *testing.T) {
 	_, err = check("anthropic/claude-opus-5-5")
 	var breach *usagelimits.LimitExceededError
 	require.ErrorAs(t, err, &breach, "the second Opus request is over the one-request budget")
-	// Sonnet is outside the set: it falls through, neither checked nor charged here.
 	res, err = check("anthropic/claude-sonnet-5")
 	require.NoError(t, err)
 	require.Empty(t, res.Decisions)
 
-	// A patch that leaves the model set alone does not re-validate it, even
-	// after a model it names leaves the catalog.
 	f.h.Exec(t, `DELETE FROM model_catalogs WHERE public_id='openai/gpt-6-sol'`)
 	two := int64(2)
 	limit := &two
@@ -259,8 +251,6 @@ func TestBudgetCalendarWeekInOrganizationZone(t *testing.T) {
 		LimitRequests: &requests, Enabled: true, EnforcementMode: usagelimits.EnforcementObserve,
 	})
 	require.NoError(t, err)
-	// Sunday 23:30 in Ho Chi Minh City is still last week there, though it is
-	// already Sunday 16:30 UTC — and Monday 00:30 local opens the next week.
 	loc, _ := time.LoadLocation("Asia/Ho_Chi_Minh")
 	subject := usagelimits.Subject{UserID: f.users[0], OrganizationID: &f.org}
 	res, err := f.svc.CheckAndReserve(ctx, usagelimits.CheckRequest{Subject: subject, Amount: usagelimits.Amount{Requests: 1}, Now: time.Date(2026, 9, 27, 23, 30, 0, 0, loc)})

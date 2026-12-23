@@ -1,8 +1,4 @@
 // @vitest-environment jsdom
-// Owner decision (2026-11-24): with an organization filter, members
-// disabled in that organization are hidden unless "Show disabled" is on. The
-// toggle lives in the URL and reaches the API as include_disabled; a shown
-// disabled member is marked "Disabled in <org>".
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -51,7 +47,6 @@ function person(id: string, name: string, disabled: boolean): Person {
 const ava = person("7", "Ava", false);
 const dmitri = person("8", "Dmitri", true);
 
-// The fake backend: disabled members only with includeDisabled.
 const list = vi.fn(async (params: PersonListParams) => {
   const rows = params.includeDisabled ? [ava, dmitri] : [ava];
   return { data: rows, total: rows.length, window: { start: "", end: "" } };
@@ -108,7 +103,6 @@ describe("Show disabled on an organization-filtered People list", () => {
     await screen.findByText("Dmitri");
     expect(list.mock.calls.at(-1)?.[0].includeDisabled).toBe(true);
     expect(screen.getByRole("button", { name: "Show disabled" }).getAttribute("aria-pressed")).toBe("true");
-    // Exactly one marker, on Dmitri's row, naming the organization.
     const markers = screen.getAllByText("Disabled in Acme Labs");
     expect(markers).toHaveLength(1);
     expect(markers[0].closest("tr")?.textContent).toContain("Dmitri");

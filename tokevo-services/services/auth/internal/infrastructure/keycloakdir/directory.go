@@ -1,19 +1,3 @@
-// Package keycloakdir implements application.CredentialDirectory against a
-// Keycloak realm.
-//
-// Two clients are involved and they must not be confused:
-//
-//   - The LOGIN client is the realm's public browser client (the one the
-//     SPAs use for the redirect flow). The password grant is made with it so
-//     the resulting refresh token is redeemable through core's existing
-//     /v1/auth/oidc/token proxy, which only ever sends that client's id. The
-//     client needs "Direct access grants" enabled.
-//   - The SERVICE client is a confidential client with a service account
-//     holding realm-management's manage-users and view-users roles for
-//     account administration (create, verify, reset). Organization single
-//     sign-on (identity_providers.go) also manages identity providers, the
-//     login client's claims and realm settings, and needs the matching roles.
-//     Its secret never leaves this service.
 package keycloakdir
 
 import (
@@ -37,17 +21,12 @@ import (
 )
 
 const (
-	maxResponseBytes = 256 << 10
-	requestTimeout   = 10 * time.Second
-	// tokenRefreshMargin renews the service token before it expires so an
-	// in-flight admin call never carries a just-expired bearer.
+	maxResponseBytes   = 256 << 10
+	requestTimeout     = 10 * time.Second
 	tokenRefreshMargin = 30 * time.Second
 )
 
-// Config names the realm and the two clients.
 type Config struct {
-	// BaseURL is Keycloak's address as THIS service reaches it (often an
-	// in-cluster name), not the public hostname browsers use.
 	BaseURL             string
 	Realm               string
 	LoginClientID       string
@@ -55,7 +34,6 @@ type Config struct {
 	ServiceClientSecret string
 }
 
-// Directory talks to one Keycloak realm.
 type Directory struct {
 	cfg  Config
 	http *http.Client
@@ -65,8 +43,6 @@ type Directory struct {
 	serviceExp   time.Time
 }
 
-// New validates cfg. It returns nil, nil when password sign-in is not
-// configured at all, so callers can wire it unconditionally.
 func New(cfg Config) (*Directory, error) {
 	cfg.BaseURL = strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
 	cfg.Realm = strings.TrimSpace(cfg.Realm)
@@ -111,7 +87,6 @@ type oauthError struct {
 	ErrorMessage     string `json:"errorMessage"`
 }
 
-// PasswordGrant implements application.CredentialDirectory.
 func (d *Directory) PasswordGrant(ctx context.Context, email, password, clientIP string) (passwordauth.TokenSet, error) {
 	form := url.Values{}
 	form.Set("grant_type", "password")
@@ -141,9 +116,6 @@ func (d *Directory) PasswordGrant(ctx context.Context, email, password, clientIP
 	}, nil
 }
 
-// classifyGrantError maps Keycloak's token-endpoint refusals. Disabled and
-// temporarily locked accounts deliberately read as invalid credentials, so
-// the response does not reveal an account's state to a guesser.
 func classifyGrantError(status int, body []byte) error {
 	var oe oauthError
 	_ = json.Unmarshal(body, &oe)
@@ -156,8 +128,6 @@ func classifyGrantError(status int, body []byte) error {
 	case oe.Error == "invalid_grant":
 		return passwordauth.ErrInvalidCredentials
 	case oe.Error == "unauthorized_client" || oe.Error == "invalid_client":
-		// Configuration, not the caller: the login client is missing or has
-		// direct access grants turned off.
 		log.Error().Str("error", oe.Error).Str("description", oe.ErrorDescription).
 			Msg("keycloak refused the password grant client; enable Direct access grants on the login client")
 		return passwordauth.ErrProviderUnavailable
@@ -168,7 +138,6 @@ func classifyGrantError(status int, body []byte) error {
 	}
 }
 
-// EndSession implements application.CredentialDirectory.
 func (d *Directory) EndSession(ctx context.Context, refreshToken string) error {
 	form := url.Values{}
 	form.Set("client_id", d.cfg.LoginClientID)
@@ -206,7 +175,6 @@ func (u userRepresentation) toDomain() passwordauth.DirectoryUser {
 	}
 }
 
-// FindUserByEmail implements application.CredentialDirectory.
 func (d *Directory) FindUserByEmail(ctx context.Context, email string) (passwordauth.DirectoryUser, bool, error) {
 	q := url.Values{}
 	q.Set("email", email)
@@ -249,7 +217,6 @@ func (d *Directory) getUserRepresentation(ctx context.Context, id string) (userR
 	return u, true, nil
 }
 
-// GetUser implements application.CredentialDirectory.
 func (d *Directory) GetUser(ctx context.Context, id string) (passwordauth.DirectoryUser, bool, error) {
 	u, ok, err := d.getUserRepresentation(ctx, id)
 	if err != nil || !ok {
@@ -258,17 +225,6 @@ func (d *Directory) GetUser(ctx context.Context, id string) (passwordauth.Direct
 	return u.toDomain(), true, nil
 }
 
-// AccountState implements application.IdPDirectory for the lifecycle sync.
-// It is deliberately stricter than GetUser about what counts as an answer:
-//
-//   - 200 with a parsable body: enabled or disabled, as the account says.
-//   - 404 whose body is Keycloak's own "User not found": the account is gone.
-//     A 404 with any other body (a proxy, a renamed realm path) proves
-//     nothing about the account and reads as an outage.
-//   - transport errors, 5xx, 429, and 401/403 (the service client lost its
-//     credential or its view-users role) are directory-wide failures, so the
-//     run stops instead of treating every account as missing.
-//   - anything else is an unexpected answer about this one account.
 func (d *Directory) AccountState(ctx context.Context, id string) (idpsync.AccountState, error) {
 	if strings.TrimSpace(id) == "" {
 		return idpsync.AccountUnknown, errors.New("keycloak account state: empty subject")
@@ -309,7 +265,6 @@ type credentialRepresentation struct {
 	CreatedDate int64  `json:"createdDate,omitempty"`
 }
 
-// CreateUser implements application.CredentialDirectory.
 func (d *Directory) CreateUser(ctx context.Context, in passwordauth.NewUser) (string, error) {
 	payload := struct {
 		userRepresentation
@@ -342,7 +297,6 @@ func (d *Directory) CreateUser(ctx context.Context, in passwordauth.NewUser) (st
 	}
 	id := location[strings.LastIndex(location, "/")+1:]
 	if id == "" {
-		// Older servers omit Location; look the new account up instead.
 		user, ok, err := d.FindUserByEmail(ctx, in.Email)
 		if err != nil || !ok {
 			return "", passwordauth.ErrProviderUnavailable
@@ -352,8 +306,6 @@ func (d *Directory) CreateUser(ctx context.Context, in passwordauth.NewUser) (st
 	return id, nil
 }
 
-// policyError turns a 400 from user creation or password reset into a
-// user-facing refusal. Keycloak reports password-policy failures there.
 func policyError(body []byte) error {
 	var oe oauthError
 	_ = json.Unmarshal(body, &oe)
@@ -374,9 +326,6 @@ func policyError(body []byte) error {
 	return passwordauth.ErrProviderUnavailable
 }
 
-// MarkEmailVerified implements application.CredentialDirectory. A stored
-// VERIFY_EMAIL required action is removed with it; other required actions
-// (for example an administrator-requested TOTP setup) are kept.
 func (d *Directory) MarkEmailVerified(ctx context.Context, id string) error {
 	u, ok, err := d.getUserRepresentation(ctx, id)
 	if err != nil {
@@ -402,7 +351,6 @@ func (d *Directory) MarkEmailVerified(ctx context.Context, id string) error {
 	return nil
 }
 
-// SetPassword implements application.CredentialDirectory.
 func (d *Directory) SetPassword(ctx context.Context, id, password string) error {
 	cred := credentialRepresentation{Type: "password", Value: password, Temporary: false}
 	status, body, err := d.admin(ctx, http.MethodPut, "/users/"+url.PathEscape(id)+"/reset-password", cred)
@@ -436,9 +384,6 @@ func (d *Directory) credentials(ctx context.Context, id string) ([]credentialRep
 	return creds, nil
 }
 
-// ClearPassword implements application.CredentialDirectory: it deletes every
-// password credential the account holds and leaves its other credentials
-// alone.
 func (d *Directory) ClearPassword(ctx context.Context, id string) error {
 	creds, err := d.credentials(ctx, id)
 	if err != nil {
@@ -459,8 +404,6 @@ func (d *Directory) ClearPassword(ctx context.Context, id string) error {
 	return nil
 }
 
-// HasSecondFactor implements application.CredentialDirectory: whether the
-// account has an authenticator-app, security-key or passkey credential.
 func (d *Directory) HasSecondFactor(ctx context.Context, id string) (bool, error) {
 	creds, err := d.credentials(ctx, id)
 	if err != nil {
@@ -475,7 +418,6 @@ func (d *Directory) HasSecondFactor(ctx context.Context, id string) (bool, error
 	return false, nil
 }
 
-// PasswordFingerprint implements application.CredentialDirectory.
 func (d *Directory) PasswordFingerprint(ctx context.Context, id string) (string, error) {
 	creds, err := d.credentials(ctx, id)
 	if err != nil {
@@ -489,7 +431,6 @@ func (d *Directory) PasswordFingerprint(ctx context.Context, id string) (string,
 	return passwordauth.CredentialFingerprint("", 0), nil
 }
 
-// LogoutAllSessions implements application.CredentialDirectory.
 func (d *Directory) LogoutAllSessions(ctx context.Context, id string) error {
 	status, _, err := d.admin(ctx, http.MethodPost, "/users/"+url.PathEscape(id)+"/logout", nil)
 	if err != nil {
@@ -501,8 +442,6 @@ func (d *Directory) LogoutAllSessions(ctx context.Context, id string) error {
 	return nil
 }
 
-// ── transport ───────────────────────────────────────────────────────────
-
 func (d *Directory) postForm(ctx context.Context, endpoint string, form url.Values, clientIP string) (int, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -510,8 +449,6 @@ func (d *Directory) postForm(ctx context.Context, endpoint string, form url.Valu
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
-	// Best-effort attribution in Keycloak's event log, as core's token proxy
-	// does. Not a security control: the value derives from caller headers.
 	if clientIP != "" {
 		req.Header.Set("X-Forwarded-For", clientIP)
 	}
@@ -571,8 +508,6 @@ func (d *Directory) adminWithLocation(ctx context.Context, method, path string, 
 		if readErr != nil {
 			return 0, nil, "", readErr
 		}
-		// A 401 means the cached service token was revoked or rotated early;
-		// fetch a fresh one once.
 		if resp.StatusCode == http.StatusUnauthorized && attempt == 0 {
 			continue
 		}
@@ -584,8 +519,6 @@ func (d *Directory) adminWithLocation(ctx context.Context, method, path string, 
 	return 0, nil, "", errors.New("keycloak admin: unauthorized")
 }
 
-// accessToken returns a cached client-credentials token for the service
-// client, fetching a new one when it is close to expiry or force is set.
 func (d *Directory) accessToken(ctx context.Context, force bool) (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -612,9 +545,6 @@ func (d *Directory) accessToken(ctx context.Context, force bool) (string, error)
 	return d.serviceToken, nil
 }
 
-// emailVerifiedClaim reads email_verified from a token this service just
-// received from Keycloak over its own back channel. The token is not trusted
-// for anything else here; every later request validates it in full.
 func emailVerifiedClaim(token string) bool {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {

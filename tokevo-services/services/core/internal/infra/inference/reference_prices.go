@@ -24,9 +24,6 @@ const (
 	referencePricesMaxBytes = 16 << 20
 )
 
-// referencePriceList is a public price list, fetched on first use and kept for
-// an hour. The request carries no key and no customer data. A failure means no
-// suggestions, never a failed preview, and is retried after a minute.
 type referencePriceList struct {
 	endpoint string
 	client   *http.Client
@@ -50,8 +47,6 @@ func newReferencePriceList(cfg *config.Config) *referencePriceList {
 	}}
 }
 
-// SuggestReferencePrices fills ReferencePricing on a first-party provider's
-// previews that have no price of their own.
 func (ip *InferenceProvider) SuggestReferencePrices(ctx context.Context, provider *domainmodel.Provider, previews []domainmodel.ProviderModelPreview) {
 	if ip == nil || ip.referencePrices == nil || provider == nil || !domainmodel.HasReferencePrices(provider.Kind) {
 		return
@@ -83,7 +78,6 @@ func (l *referencePriceList) load(ctx context.Context) map[string]domainmodel.Pr
 	if err != nil {
 		log := logger.GetLogger()
 		log.Warn().Err(err).Msg("reference prices unavailable: provider previews suggest no prices")
-		// The last good list stays better than none.
 		l.expires = time.Now().Add(referencePricesRetry)
 		return l.prices
 	}
@@ -147,8 +141,6 @@ func isLoopbackHTTP(u *url.URL) bool {
 	return u.Scheme == "http" && (host == "127.0.0.1" || host == "localhost" || host == "::1")
 }
 
-// priceString keeps a price's exact text whether it is sent as a string or a
-// number.
 type priceString string
 
 func (p *priceString) UnmarshalJSON(raw []byte) error {

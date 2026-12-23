@@ -8,9 +8,6 @@ const meta: Meta<typeof Switch> = {
   parameters: { layout: "centered" },
   tags: ["autodocs"],
   argTypes: { disabled: { control: "boolean" } },
-  // Bare Switch stories need an accessible name; in real product code consumers
-  // wrap in a <Label>, but the standalone demo needs aria-label so axe doesn't
-  // fail button-name.
   args: { "aria-label": "Toggle setting" },
 };
 export default meta;

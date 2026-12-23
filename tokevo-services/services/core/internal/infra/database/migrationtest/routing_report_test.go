@@ -16,9 +16,6 @@ import (
 	"tokevo/core/internal/infra/database/repository/usage/tokenusagerepo"
 )
 
-// TestRoutingReport_ReadsTheRoutingRecord runs the routing report's
-// GROUPING SETS scan against real rows written through the batch path, the
-// way the router's decisions reach token_usage.
 func TestRoutingReport_ReadsTheRoutingRecord(t *testing.T) {
 	h := New(t)
 	h.MigrateTo(t, baselineVersion)
@@ -65,16 +62,12 @@ func TestRoutingReport_ReadsTheRoutingRecord(t *testing.T) {
 			"reason":"classifier_failed","classifier":"jev/jev-latest","classifier_error":"timeout","policy_scope":"platform","policy_version":3,
 			"rejected":[{"model":"mock/large-a","tier":"frontier","reason":"unavailable"}],
 			"baseline_model":"mock/large","baseline_cost_usd":"0.40"}`, nil),
-		// No baseline cost (the baseline had no catalog price): outside the
-		// savings, inside everything else. A later policy revision.
 		row(1*time.Hour, &org, "mock/large", "0.50", `{"requested":"tokevo/auto","model":"mock/large","tier":"frontier","tier_rank":2,
 			"reason":"classified","confidence":1,"classifier":"jev/jev-latest","classifier_input_tokens":520,"classifier_latency_ms":280,
 			"policy_scope":"platform","policy_version":4,"rejected":[{"model":"mock/small","tier":"fast","reason":"access_policy"},
 			{"model":"mock/large-a","tier":"frontier","reason":"unavailable"}],"baseline_model":"mock/large",
 			"task":"architecture","task_confidence":0.9,"task_applied":true,"picked_by":"strength"}`, nil),
-		// Not auto-routed: counted in the traffic the routed share is of.
 		row(1*time.Hour, &org, "acme/direct", "0.05", "", nil),
-		// Another organization: outside the scope.
 		row(1*time.Hour, &other, "mock/small", "9.00", `{"requested":"tokevo/auto","model":"mock/small","tier":"fast","tier_rank":0,
 			"reason":"classified","confidence":0.9,"policy_scope":"platform","policy_version":3}`, nil),
 	}
@@ -146,7 +139,6 @@ func TestRoutingReport_ReadsTheRoutingRecord(t *testing.T) {
 	}
 	require.Equal(t, int64(5), perBucket)
 
-	// The kind of work, and why a model other than the tier's first served.
 	require.Equal(t, int64(3), tot.TaskApplied)
 	tasks := map[string]int64{}
 	for _, r := range rep.ByTask {
@@ -163,7 +155,6 @@ func TestRoutingReport_ReadsTheRoutingRecord(t *testing.T) {
 	}
 	require.Equal(t, map[string]int64{"": 4, "strength": 1}, picked)
 
-	// The request listing narrows by the same record.
 	list := tokenusage.NewService(usage)
 	for filter, want := range map[tokenusage.RouteFilter]int{
 		{Routed: true}:                5,
@@ -183,9 +174,6 @@ func TestRoutingReport_ReadsTheRoutingRecord(t *testing.T) {
 	require.Equal(t, "0.2", fast[0].ModelRoute.BaselineCostUSD.String())
 }
 
-// TestRoutingReport_SessionsAndCorrections reads the phase-3 fields of the
-// routing record: follow-ups and their corrections attributed to the route
-// before them, stickiness, and the corrected follow-ups one by one.
 func TestRoutingReport_SessionsAndCorrections(t *testing.T) {
 	h := New(t)
 	h.MigrateTo(t, baselineVersion)
@@ -209,24 +197,17 @@ func TestRoutingReport_SessionsAndCorrections(t *testing.T) {
 	}
 	const base = `"requested":"tokevo/auto","classifier":"jev/jev-latest","policy_scope":"platform","policy_version":5`
 	rows := []*tokenusage.TokenUsage{
-		// A first turn: no correction question.
 		row(6*time.Hour, "mock/small", `{`+base+`,"model":"mock/small","tier":"fast","tier_rank":0,"reason":"classified"}`),
-		// "That didn't work" after mock/small: escalated to balanced …
 		row(5*time.Hour, "mock/medium", `{`+base+`,"model":"mock/medium","tier":"balanced","tier_rank":1,"reason":"correction_escalated",
 			"classified_tier":"fast","correction":true,"correction_probability":0.97,"previous_model":"mock/small","previous_tier":"fast",
 			"previous_tier_rank":0,"task":"debugging"}`),
-		// … and its tool loop, a cached classification: the same turn, not
-		// another correction.
 		row(5*time.Hour-time.Minute, "mock/medium", `{`+base+`,"model":"mock/medium","tier":"balanced","tier_rank":1,"reason":"correction_escalated",
 			"cached":true,"correction":true,"correction_probability":0.97,"previous_model":"mock/small","previous_tier":"fast","previous_tier_rank":0}`),
-		// An accepting follow-up after mock/medium.
 		row(4*time.Hour, "mock/medium", `{`+base+`,"model":"mock/medium","tier":"balanced","tier_rank":1,"reason":"classified",
 			"correction_probability":0.04,"previous_model":"mock/medium","previous_tier":"balanced","previous_tier_rank":1}`),
-		// A cheap follow-up of a long conversation, kept on mock/large.
 		row(3*time.Hour, "mock/large", `{`+base+`,"model":"mock/large","tier":"frontier","tier_rank":2,"reason":"classified",
 			"classified_tier":"fast","sticky":true,"correction_probability":0.06,"previous_model":"mock/large","previous_tier":"frontier",
 			"previous_tier_rank":2}`),
-		// A correction whose previous turn this replica did not remember.
 		row(2*time.Hour, "mock/small", `{`+base+`,"model":"mock/small","tier":"fast","tier_rank":0,"reason":"classified",
 			"correction":true,"correction_probability":0.91}`),
 	}
@@ -277,7 +258,6 @@ func TestRoutingReport_SessionsAndCorrections(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, rep.RecentCorrections, "aggregates only where the surface lists no requests")
 
-	// The request detail carries the same record.
 	list := tokenusage.NewService(usage)
 	got, _, err := list.ListAnalyticsRequests(context.Background(), q, tokenusage.RequestsAll, tokenusage.RouteFilter{Reason: "correction_escalated"}, 50, time.Time{}, 0)
 	require.NoError(t, err)

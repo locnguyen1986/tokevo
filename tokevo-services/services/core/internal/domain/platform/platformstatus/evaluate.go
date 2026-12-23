@@ -6,15 +6,12 @@ import (
 	"time"
 )
 
-// definition is one feature's identity plus the rule that evaluates it. eval
-// returns whether the feature is enabled and records its checks on the ctx.
 type definition struct {
 	id, name, group, description string
 	services                     []string
 	eval                         func(c *evalCtx) Tri
 }
 
-// evalCtx is the evidence one definition reads, plus what it found.
 type evalCtx struct {
 	in       *Inputs
 	views    map[string]*serviceView
@@ -23,7 +20,6 @@ type evalCtx struct {
 	summary  string
 }
 
-// view returns a service's fresh reports, or nil when no pod reported.
 func (c *evalCtx) view(service string) *serviceView {
 	if view := c.views[service]; view != nil && view.pods > 0 {
 		return view
@@ -31,8 +27,6 @@ func (c *evalCtx) view(service string) *serviceView {
 	return nil
 }
 
-// lookup returns a setting; known is false when the service is unobserved.
-// A setting absent from a fresh report (an older image) reads as unset.
 func (c *evalCtx) lookup(service, name string) (row, bool) {
 	if !contains(c.settings, name) {
 		c.settings = append(c.settings, name)
@@ -49,15 +43,11 @@ func (c *evalCtx) value(service, name string) (string, bool) {
 	return strings.TrimSpace(r.value), known
 }
 
-// lower reads an enum setting the way its service parses it: trimmed and
-// case-insensitive (auth's preview mode, billing's provider name and
-// deployment band, the gateway's rate-limit mode, core's media backend).
 func (c *evalCtx) lower(service, name string) (string, bool) {
 	value, known := c.value(service, name)
 	return strings.ToLower(value), known
 }
 
-// flag reads a boolean setting; unset or unparsable reads as false.
 func (c *evalCtx) flag(service, name string) (bool, bool) {
 	value, known := c.value(service, name)
 	on, _ := parseBool(value)
@@ -73,12 +63,10 @@ func (c *evalCtx) add(kind CheckKind, level Level, name, detail string) {
 	c.checks = append(c.checks, Check{Name: name, Kind: kind, Level: level, Detail: detail})
 }
 
-// require records a config check that fails when the setting is unset.
 func (c *evalCtx) require(service, name, label, why string) bool {
 	return c.expect(service, name, label, why, LevelFail)
 }
 
-// want records a config check that only warns when the setting is unset.
 func (c *evalCtx) want(service, name, label, why string) bool {
 	return c.expect(service, name, label, why, LevelWarn)
 }
@@ -96,7 +84,6 @@ func (c *evalCtx) expect(service, name, label, why string, missing Level) bool {
 	return present
 }
 
-// probe records a live check from a collector probe.
 func (c *evalCtx) probe(name, label string) {
 	probe, ok := c.in.Probes[name]
 	switch {
@@ -113,9 +100,6 @@ func (c *evalCtx) probe(name, label string) {
 	}
 }
 
-// pair records one of adminconfig's secret comparisons. What "mismatch"
-// means depends on the pair: a shared token pair mismatches when the sides
-// differ, a rotation pair when the next/previous key equals the current one.
 func (c *evalCtx) pair(name, label, mismatch string) {
 	switch c.in.Pairs[name] {
 	case "matches-observed-pods":
@@ -127,7 +111,6 @@ func (c *evalCtx) pair(name, label, mismatch string) {
 	}
 }
 
-// reporting records whether a service has reported recently.
 func (c *evalCtx) reporting(service string) bool {
 	view := c.view(service)
 	switch {
@@ -142,7 +125,6 @@ func (c *evalCtx) reporting(service string) bool {
 	return true
 }
 
-// unobserved explains why a service has no evidence.
 func (c *evalCtx) unobserved(service string) string {
 	if c.in.ReportsError != "" {
 		return "environment reports could not be read: " + c.in.ReportsError
@@ -150,12 +132,10 @@ func (c *evalCtx) unobserved(service string) string {
 	return "no " + service + " pod reported in the last hour"
 }
 
-// strict is true outside dev, where unsafe switches fail instead of warn.
 func (c *evalCtx) strict() bool { return c.in.Environment == "stag" || c.in.Environment == "prod" }
 
 func (c *evalCtx) prod() bool { return c.in.Environment == "prod" }
 
-// unsafe records a check for a switch that must be off outside dev.
 func (c *evalCtx) unsafe(service, name, label string) {
 	on, known := c.flag(service, name)
 	switch {
@@ -170,8 +150,6 @@ func (c *evalCtx) unsafe(service, name, label string) {
 	}
 }
 
-// Evaluate turns the evidence into the status snapshot. It never fails: a
-// missing input becomes an "unknown" check, not an error.
 func Evaluate(in Inputs) Snapshot {
 	if in.Now.IsZero() {
 		in.Now = time.Now().UTC()
@@ -212,7 +190,6 @@ func Evaluate(in Inputs) Snapshot {
 	return snapshot
 }
 
-// finish derives configured / correct / status from the checks.
 func finish(feature *Feature) {
 	configured, correct, warned := Yes, Yes, false
 	for _, check := range feature.Checks {
@@ -230,7 +207,6 @@ func finish(feature *Feature) {
 		case LevelWarn:
 			warned = true
 		default:
-			// values not listed above need no handling here
 		}
 	}
 	if configured == No {
@@ -253,7 +229,6 @@ func finish(feature *Feature) {
 	default:
 		feature.Status = StatusOperational
 	}
-	// A problem outranks the feature's own one-line description of itself.
 	for _, level := range []Level{LevelFail, LevelWarn, LevelUnknown} {
 		for _, check := range feature.Checks {
 			if check.Level == level && feature.Enabled == Yes {
@@ -275,7 +250,6 @@ func finish(feature *Feature) {
 	}
 }
 
-// serviceProbes names the liveness probe shown on each service card.
 var serviceProbes = map[string]string{
 	"core": ProbeCoreDatabase, "auth": ProbeAuthReady,
 	"billing": ProbeBillingReady, "gateway": ProbeGatewayJWKS,
@@ -319,9 +293,6 @@ func serviceStatus(in *Inputs, views map[string]*serviceView, service string) Se
 	return status
 }
 
-// PublicStatus is the unauthenticated summary behind GET /v1/status. It
-// names components and their state only: no settings, versions, pods or
-// check details, so it is safe to serve to anyone (e.g. a status site).
 type PublicStatus struct {
 	Status      string            `json:"status"`
 	Environment string            `json:"environment"`
@@ -329,14 +300,12 @@ type PublicStatus struct {
 	Components  []PublicComponent `json:"components"`
 }
 
-// PublicComponent is one public line item.
 type PublicComponent struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Status string `json:"status"`
 }
 
-// Public statuses, in the vocabulary status pages use.
 const (
 	PublicOperational   = "operational"
 	PublicDegraded      = "degraded"
@@ -349,13 +318,8 @@ var publicSeverity = map[string]int{
 	PublicOperational: 0, PublicUnknown: 1, PublicDegraded: 2, PublicPartialOutage: 3, PublicMajorOutage: 4,
 }
 
-// publicComponents maps each public line item to the services and features
-// whose status it summarises. Only features on the request path belong here:
-// an optional integration being misconfigured is not a public outage.
 var publicComponents = []struct {
 	id, name string
-	// gate, when set, is a feature whose being disabled removes the
-	// component: a deployment without billing has no billing to report.
 	gate     string
 	services []string
 	features []string
@@ -365,8 +329,6 @@ var publicComponents = []struct {
 	{"billing", "Billing", "billing-ledger", []string{"billing"}, []string{"billing-ledger", "payments"}},
 }
 
-// Public projects a snapshot onto the public component list. A component
-// whose services and features are all disabled is omitted.
 func Public(snapshot Snapshot) PublicStatus {
 	result := PublicStatus{
 		Status: PublicOperational, Environment: snapshot.Environment,
@@ -418,7 +380,6 @@ func publicStatus(status Status) string {
 	case StatusFailing:
 		return PublicMajorOutage
 	default:
-		// values not listed above need no handling here
 	}
 	return PublicUnknown
 }

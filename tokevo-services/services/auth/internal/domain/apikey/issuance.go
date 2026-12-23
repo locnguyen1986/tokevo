@@ -12,8 +12,6 @@ var (
 	ErrInstallationExists = errors.New("this CLI installation already has a key; reuse it or explicitly replace that key")
 )
 
-// IssuanceLimits are applied under the owner lock, across every auth replica.
-// They are creation policy, never extra inference capacity.
 type IssuanceLimits struct{ CLI, Manual, PerMinute int }
 
 func (l IssuanceLimits) Defaults() IssuanceLimits {

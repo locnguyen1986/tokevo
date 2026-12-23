@@ -334,7 +334,6 @@ test("auto top-up: no-card guidance, default-card return, explicit review and en
     .click();
   await expect(page.getByTestId("cards-list")).toBeVisible();
   state.cards = [sampleCard];
-  // Provider-return route re-reads cards and resumes only this account's setup.
   await page.goto("/settings/billing?setup=sample-setup");
   await page.getByRole("button", { name: "Continue auto top-up" }).click();
   await page.getByTestId("auto-topup-threshold").fill("10");
@@ -446,7 +445,7 @@ test("account changes during purchase review close the old dialog and discard it
   const state = await fixture(page);
   await page.goto("/settings/billing#add-credit");
   await page.getByTestId("deposit-amount").fill("50");
-  state.org = 43; // Another tab changed the server's active organization.
+  state.org = 43;
   await page.getByTestId("deposit-submit").click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
   await expect(page.getByText("$75.00", { exact: true })).toBeVisible();

@@ -1,12 +1,3 @@
--- 000001 down: remove everything the auth baseline created.
---
--- DESTRUCTIVE: drops every auth table (users, organizations, memberships, API
--- keys, RBAC, sessions, SSO, identity events...) and its data. It leaves the
--- schema and schema_migrations in place so the runner can re-apply the
--- baseline. Use only to reset a development or test database.
---
--- Tables go first (CASCADE removes their triggers, sequences and indexes), then
--- the trigger and helper functions.
 DROP TABLE IF EXISTS {{SCHEMA}}.api_key_agent_revisions CASCADE;
 DROP TABLE IF EXISTS {{SCHEMA}}.api_key_binding_policy CASCADE;
 DROP TABLE IF EXISTS {{SCHEMA}}.api_key_issuance_events CASCADE;

@@ -13,9 +13,9 @@ func TestValidateSubjectID(t *testing.T) {
 	}
 	bad := []string{
 		"", "org_", "org_0123456789abcde", "org_0123456789abcdef0",
-		"ORG_0123456789abcdef",      // BS-2: case-sensitive, lowercase hex only
-		"org_0123456789ABCDEF",      // uppercase hex is a different string
-		"1", "42", "organization_1", // BS-3: a numeric org id is never a subject
+		"ORG_0123456789abcdef",
+		"org_0123456789ABCDEF",
+		"1", "42", "organization_1",
 		" org_0123456789abcdef",
 		"org_0123456789abcdef ",
 	}
@@ -26,12 +26,7 @@ func TestValidateSubjectID(t *testing.T) {
 	}
 }
 
-// TestLifecycleTableIsBS11 walks the whole (from, to) matrix and asserts every
-// cell against the ADR text. The table is transcribed here independently of the
-// implementation's map, so a typo in either shows up as a disagreement rather
-// than as two copies of the same mistake.
 func TestLifecycleTableIsBS11(t *testing.T) {
-	// want[from][eventKind] = should the transition be APPLIED?
 	want := map[SubjectState]map[LifecycleEventKind]bool{
 		SubjectAbsent: {
 			EventOrgCreated:         true,
@@ -39,38 +34,31 @@ func TestLifecycleTableIsBS11(t *testing.T) {
 			EventOrgUnarchived:      false,
 			EventOrgDeleteRequested: false,
 			EventOrgDeleteCancelled: false,
-			EventOrgDeleted:         true, // BS-11b tombstone
-			EventOrgMerged:          true, // BS-11b tombstone
+			EventOrgDeleted:         true,
+			EventOrgMerged:          true,
 			EventOrgRenamed:         false,
 		},
 		SubjectActive: {
-			EventOrgCreated:         true, // self
+			EventOrgCreated:         true,
 			EventOrgArchived:        true,
-			EventOrgUnarchived:      true, // self
+			EventOrgUnarchived:      true,
 			EventOrgDeleteRequested: true,
-			EventOrgDeleteCancelled: true,  // self
-			EventOrgDeleted:         false, // must pass through PENDING_DELETE
+			EventOrgDeleteCancelled: true,
+			EventOrgDeleted:         false,
 			EventOrgMerged:          true,
-			EventOrgRenamed:         true, // BS-11d
+			EventOrgRenamed:         true,
 		},
 		SubjectArchived: {
 			EventOrgCreated:         false,
-			EventOrgArchived:        false, // the "(same state)" column is the rename only
-			EventOrgUnarchived:      true,  // the ONE event that restores ACTIVE from here
+			EventOrgArchived:        false,
+			EventOrgUnarchived:      true,
 			EventOrgDeleteRequested: true,
-			// A delete-cancellation for an ARCHIVED subject is out of order: the
-			// cancel belongs to a PENDING_DELETE, and honouring it here would
-			// silently UNARCHIVE the subject as a side effect of cancelling a
-			// deletion nobody requested from this state.
 			EventOrgDeleteCancelled: false,
 			EventOrgDeleted:         false,
 			EventOrgMerged:          true,
 			EventOrgRenamed:         true,
 		},
 		SubjectPendingDelete: {
-			// An org.created for a subject already requested for deletion is an
-			// out-of-order create, not a re-assertion: refused, so the grace
-			// window cannot be cancelled by a redelivered creation.
 			EventOrgCreated:         false,
 			EventOrgArchived:        false,
 			EventOrgUnarchived:      true,
@@ -80,7 +68,6 @@ func TestLifecycleTableIsBS11(t *testing.T) {
 			EventOrgMerged:          false,
 			EventOrgRenamed:         true,
 		},
-		// BS-11c: terminal. Only the state-preserving rename is legal.
 		SubjectDeleted: {
 			EventOrgCreated:         false,
 			EventOrgArchived:        false,
@@ -105,8 +92,6 @@ func TestLifecycleTableIsBS11(t *testing.T) {
 
 	for from, row := range want {
 		for kind, shouldApply := range row {
-			// Version 5 against a recorded 1 always advances, so the version
-			// guard never masks a table decision here.
 			d := DecideLifecycle(from, 1, kind, 5, false)
 			applied := d.Outcome == LifecycleApplied
 			if applied != shouldApply {
@@ -117,38 +102,21 @@ func TestLifecycleTableIsBS11(t *testing.T) {
 	}
 }
 
-// TestLifecycleVersionOrderingStopsResurrection is BS-11a, and it is the rule
-// that makes the terminal states genuinely terminal under retry.
-//
-// At-least-once delivery makes a redelivered old org.created a CERTAINTY, not a
-// risk, and the transition table alone cannot stop it: to a consumer that pruned
-// its row the event looks like a legitimate `absent -> ACTIVE`, and to one
-// processing out of order it looks like a legitimate `ARCHIVED -> ACTIVE`. Only
-// the monotone version can refuse it.
 func TestLifecycleVersionOrderingStopsResurrection(t *testing.T) {
-	// A stale org.created arriving after the subject was deleted at version 9.
 	d := DecideLifecycle(SubjectDeleted, 9, EventOrgCreated, 3, false)
 	if d.Outcome != LifecycleStale {
 		t.Fatalf("a stale org.created over DELETED = %s (%q), want stale", d.Outcome, d.Reason)
 	}
-	// Equal versions are also stale: BS-11a says the version must EXCEED the
-	// recorded one, not merely match it.
 	d = DecideLifecycle(SubjectActive, 9, EventOrgArchived, 9, false)
 	if d.Outcome != LifecycleStale {
 		t.Fatalf("an equal-version event = %s, want stale", d.Outcome)
 	}
-	// A fresh version against a terminal state is REFUSED (by the table), which
-	// is a different outcome from stale and needs a different operator response.
 	d = DecideLifecycle(SubjectDeleted, 9, EventOrgCreated, 10, false)
 	if d.Outcome != LifecycleRefused {
 		t.Fatalf("a fresh org.created over DELETED = %s, want refused", d.Outcome)
 	}
 }
 
-// TestLifecycleDuplicateIsNotStale pins that the three non-applied outcomes are
-// distinguishable. BS-16/BS-17 make the events at-least-once, so a duplicate is
-// expected and benign; BS-11 makes a refusal something an operator must see. A
-// single "ignored" outcome would bury one in the other.
 func TestLifecycleDuplicateIsNotStale(t *testing.T) {
 	d := DecideLifecycle(SubjectActive, 1, EventOrgArchived, 5, true)
 	if d.Outcome != LifecycleDuplicate {
@@ -159,13 +127,6 @@ func TestLifecycleDuplicateIsNotStale(t *testing.T) {
 	}
 }
 
-// TestBS11bTombstones pins delete-before-create AND merge-before-create.
-//
-// Both need it, not just delete. org.merged reorders ahead of org.created by
-// exactly the same mechanism, and a merged-away subject silently created as
-// ACTIVE is worse than a deleted one: it would accept deposits and admissions
-// for an org whose balance has already moved to the surviving subject, so the
-// same money would be spendable twice.
 func TestBS11bTombstones(t *testing.T) {
 	for _, kind := range []LifecycleEventKind{EventOrgDeleted, EventOrgMerged} {
 		d := DecideLifecycle(SubjectAbsent, 0, kind, 1, false)
@@ -181,13 +142,6 @@ func TestBS11bTombstones(t *testing.T) {
 	}
 }
 
-// TestRenameIsStatePreservingAndAdvancesVersion is BS-11d. Without it the
-// table's "anything unlisted is refused" rule would reject org.renamed, which
-// BS-16 requires billing to consume — the two rules would contradict each other.
-//
-// Version advancement matters as much as the permission: a rename that did not
-// advance the version would be indistinguishable from a replay under BS-11a and
-// would be dropped, leaving billing's display metadata permanently stale.
 func TestRenameIsStatePreservingAndAdvancesVersion(t *testing.T) {
 	for _, state := range AllSubjectStates() {
 		d := DecideLifecycle(state, 1, EventOrgRenamed, 2, false)
@@ -198,11 +152,9 @@ func TestRenameIsStatePreservingAndAdvancesVersion(t *testing.T) {
 			t.Errorf("org.renamed from %s changed the state to %s", state, d.NextState)
 		}
 	}
-	// A rename for a subject billing has never seen has nothing to preserve.
 	if d := DecideLifecycle(SubjectAbsent, 0, EventOrgRenamed, 1, false); d.Outcome != LifecycleRefused {
 		t.Fatalf("org.renamed for an unknown subject = %s, want refused", d.Outcome)
 	}
-	// A stale rename is still dropped.
 	if d := DecideLifecycle(SubjectActive, 5, EventOrgRenamed, 5, false); d.Outcome != LifecycleStale {
 		t.Fatalf("a stale rename = %s, want stale", d.Outcome)
 	}
@@ -218,9 +170,6 @@ func TestUnknownEventKindIsRefused(t *testing.T) {
 	}
 }
 
-// TestSubjectAdmissionProjection pins A0 §1.3's columns, including Q11's
-// ratified answer that ARCHIVED refuses BOTH paid and free admission while still
-// allowing deposits so the balance can be settled.
 func TestSubjectAdmissionProjection(t *testing.T) {
 	cases := []struct {
 		state                          SubjectState
@@ -248,10 +197,6 @@ func TestSubjectAdmissionProjection(t *testing.T) {
 	}
 }
 
-// TestAllLifecycleKindsHaveATarget pins that the event set and the target map
-// cannot drift: a new BS-16 event with no target state would be refused by
-// DecideLifecycle for the wrong reason ("unknown kind") and the omission would
-// look like a policy decision.
 func TestAllLifecycleKindsHaveATarget(t *testing.T) {
 	for _, kind := range AllLifecycleEventKinds() {
 		if _, _, known := TargetStateFor(kind); !known {

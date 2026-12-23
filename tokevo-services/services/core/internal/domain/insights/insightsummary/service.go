@@ -16,16 +16,11 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// Service is the summariser. It is safe to construct without a Generator:
-// every read then answers ErrUnavailable and the job does nothing, so a
-// deployment without a configured model keeps Insights exactly as it was.
 type Service struct {
-	store     Store
-	generator Generator
-	now       func() time.Time
-	log       zerolog.Logger
-	// pendingBatch bounds one sweep; slots also bound overlapping sweeps and
-	// direct session generation through this service instance.
+	store        Store
+	generator    Generator
+	now          func() time.Time
+	log          zerolog.Logger
 	pendingBatch int
 	sessionSlots chan struct{}
 	claimLease   time.Duration
@@ -41,18 +36,12 @@ func NewService(store Store, generator Generator, log zerolog.Logger) *Service {
 		}}
 }
 
-// Enabled reports whether a generator is constructed at all. It says nothing
-// about any one organization: see EnabledFor.
 func (s *Service) Enabled() bool { return s != nil && s.generator != nil }
 
-// EnabledFor reports whether this organization's summaries can be generated:
-// a generator exists and it has a model for the organization (the internal
-// model chosen for it in the console, or a deployment default).
 func (s *Service) EnabledFor(ctx context.Context, organizationID uint) bool {
 	return s.Enabled() && s.generator.Available(ctx, organizationID)
 }
 
-// SessionSummary reads one generated summary inside the organization.
 func (s *Service) SessionSummary(ctx context.Context, organizationID uint, sessionID string) (*SessionSummary, error) {
 	if !s.Enabled() {
 		return nil, ErrUnavailable
@@ -78,21 +67,6 @@ func (s *Service) SessionSummary(ctx context.Context, organizationID uint, sessi
 	return out, nil
 }
 
-// Digest answers the narrative for a scope and window. It is built in two
-// layers so that a day which has ended is paid for once, whichever windows
-// later cover it:
-//
-//  1. Day texts — a headline, bullets and themes per local calendar day, cached
-//     in insights_day_digests (see fillDays for when one is regenerated). The
-//     counters beside each day are recomputed from the sessions on every read,
-//     so they are current even when the text is not.
-//  2. The period text — headline, highlights and themes — written from the day
-//     texts, not from every session, and cached per scope, window and time
-//     zone together with the fingerprint of the day texts it read.
-//
-// A failed generation never takes away text already written: the cached
-// version is served and the digest is marked Stale. Only when nothing was ever
-// written does the digest carry an Error, and it still carries every counter.
 func (s *Service) Digest(ctx context.Context, req DigestRequest) (*Digest, error) {
 	if !s.Enabled() {
 		return nil, ErrUnavailable
@@ -110,10 +84,6 @@ func (s *Service) Digest(ctx context.Context, req DigestRequest) (*Digest, error
 	if !req.End.After(req.Start) {
 		return nil, ErrWindow
 	}
-	// The window is widened to the reader's day edges: the cache key, the
-	// session query and the day lines then all agree on what "Thursday" is.
-	// The bound is checked on the EXPANDED window, with one day of slack for
-	// the expansion, so a 92-day request from mid-day is still answered.
 	shift := tzShift(req.TZOffsetMinutes)
 	req.Start = localDayStart(req.Start, shift)
 	req.End = localDayStart(req.End, shift).Add(24 * time.Hour)
@@ -155,8 +125,6 @@ func (s *Service) Digest(ctx context.Context, req DigestRequest) (*Digest, error
 		return d, nil
 	}
 	if !hasDayText(d.ByDay) {
-		// Every day with summaries is pending or failed: there is nothing to
-		// write the period from yet. Keep what was written before, if anything.
 		d.Fresh = false
 		if cached != nil {
 			usePeriod(d, cached)
@@ -195,23 +163,6 @@ func (s *Service) Digest(ctx context.Context, req DigestRequest) (*Digest, error
 	return d, nil
 }
 
-// fillDays puts the cached or freshly generated text on every day line that
-// has summarised sessions. A day's text is regenerated when:
-//
-//   - it has no text yet (subject to MaxDayGenerations);
-//   - the day is FINAL — ended more than DaySettle ago — and one of its
-//     sessions was newly summarised since the text was written. Nothing else
-//     regenerates a final day: not a regenerate request, not a re-folded
-//     summary. What a past day did does not change, so re-reading it must
-//     not cost a model call;
-//   - the day is LIVE (today, or still settling) and: a regenerate request
-//     asked; or its summarised count moved and the text is DayMinAge old; or
-//     a summary was rewritten after it and the text is DigestStaleAfter old.
-//
-// Generation runs newest day first, DayGenerationConcurrency at a time, at
-// most MaxDayGenerations per read. A day past that bound keeps its older text
-// if it has one and is otherwise answered as pending. The only error returned
-// is ErrNoModel: every other failure leaves the day on its cached text.
 func (s *Service) fillDays(ctx context.Context, req DigestRequest, d *Digest, sessions []SessionForDigest, now time.Time) error {
 	dates := make([]string, 0, len(d.ByDay))
 	for _, l := range d.ByDay {
@@ -291,7 +242,6 @@ func (s *Service) fillDays(ctx context.Context, req DigestRequest, d *Digest, se
 	return noModel
 }
 
-// dayFinal: the local day ended more than DaySettle ago.
 func dayFinal(date string, offsetMinutes int, now time.Time) bool {
 	dayEnd := localDate(date).Add(24*time.Hour - tzShift(offsetMinutes))
 	return !now.Before(dayEnd.Add(DaySettle))
@@ -364,8 +314,6 @@ func hasDayText(days []DayLine) bool {
 	return false
 }
 
-// periodStale: a cached period text holds while the day texts it was written
-// from are the ones on the page. DigestMinAge still bounds a burst of reads.
 func periodStale(cached *Digest, fingerprint string, now time.Time) bool {
 	if now.Sub(cached.GeneratedAt) < DigestMinAge {
 		return false
@@ -373,8 +321,6 @@ func periodStale(cached *Digest, fingerprint string, now time.Time) bool {
 	return cached.SourceFingerprint != fingerprint
 }
 
-// usePeriod copies the generated period fields of a cached digest onto the
-// live one; counters and day lines stay live.
 func usePeriod(d, cached *Digest) {
 	d.Headline, d.Summary, d.Model, d.GeneratedAt = cached.Headline, cached.Summary, cached.Model, cached.GeneratedAt
 	d.Highlights = cached.Highlights
@@ -382,7 +328,6 @@ func usePeriod(d, cached *Digest) {
 		d.Highlights = []Highlight{}
 	}
 	if d.Headline == "" {
-		// A digest written before highlights existed carries its paragraph.
 		d.Headline = cached.Summary
 	}
 	if len(cached.Themes) > 0 {
@@ -390,9 +335,6 @@ func usePeriod(d, cached *Digest) {
 	}
 }
 
-// dayFingerprint names the day texts a period text is written from. Times
-// are taken at microseconds, the precision the database keeps: a day text
-// read back must fingerprint the same as when it was written.
 func dayFingerprint(days []DayLine) string {
 	h := sha256.New()
 	for _, l := range days {
@@ -405,7 +347,6 @@ func dayFingerprint(days []DayLine) string {
 
 func tzShift(offsetMinutes int) time.Duration { return time.Duration(offsetMinutes) * time.Minute }
 
-// localDayStart is the UTC instant at which t's local day (at shift) began.
 func localDayStart(t time.Time, shift time.Duration) time.Time {
 	return t.UTC().Add(shift).Truncate(24 * time.Hour).Add(-shift)
 }
@@ -415,9 +356,6 @@ func localDate(date string) time.Time {
 	return t
 }
 
-// sessionDay is the reader's local date a session counts toward: the day it
-// started, or the window's first day for a session that started before the
-// window and ran into it.
 func sessionDay(req DigestRequest, s SessionForDigest) string {
 	at := s.StartedAt
 	if at.Before(req.Start) {
@@ -435,8 +373,6 @@ func sessionsByDay(req DigestRequest, sessions []SessionForDigest) map[string][]
 	return out
 }
 
-// dayFacts builds one line per local day with sessions, newest first, with
-// every counter the page shows beside the day's text.
 func dayFacts(req DigestRequest, sessions []SessionForDigest) []DayLine {
 	type person struct {
 		DayPerson
@@ -511,13 +447,10 @@ func dayFacts(req DigestRequest, sessions []SessionForDigest) []DayLine {
 		}
 		out = append(out, *d)
 	}
-	// Newest day first, the way a manager reads a week.
 	sort.Slice(out, func(i, j int) bool { return out[i].Date > out[j].Date })
 	return out
 }
 
-// SweepCaptures drops prompts older than the retention bound, summarised or
-// not — a prompt that waited that long is not going to be summarised.
 func (s *Service) SweepCaptures(ctx context.Context, retention time.Duration) (int64, error) {
 	if retention <= 0 {
 		retention = DefaultCaptureRetention

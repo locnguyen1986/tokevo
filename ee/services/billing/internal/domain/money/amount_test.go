@@ -20,12 +20,12 @@ func TestParseExact(t *testing.T) {
 		{"1", Amount(unitsPerUSD)},
 		{"-1", Amount(-unitsPerUSD)},
 		{"+1", Amount(unitsPerUSD)},
-		{"0.000001", 1_000_000}, // one micro-USD
-		{"0.000000000001", 1},   // one unit, the smallest representable
+		{"0.000001", 1_000_000},
+		{"0.000000000001", 1},
 		{"-0.000000000001", -1},
 		{"1.5", 1_500_000_000_000},
 		{"1.500000000000", 1_500_000_000_000},
-		{"1.5000000000000000", 1_500_000_000_000}, // trailing zeros past the scale
+		{"1.5000000000000000", 1_500_000_000_000},
 		{"9223372.036854775807", math.MaxInt64},
 		{"-9223372.036854775807", -math.MaxInt64},
 	}
@@ -41,13 +41,9 @@ func TestParseExact(t *testing.T) {
 	}
 }
 
-// TestParseRefusesRatherThanRounds is the load-bearing one. There is no
-// "round to nearest" path anywhere in this package: an amount the storage
-// column cannot hold exactly is a caller error, because the alternative is
-// silently adjusting a customer's charge.
 func TestParseRefusesRatherThanRounds(t *testing.T) {
 	overPrecise := []string{
-		"0.0000000000001", // 13 significant fraction digits
+		"0.0000000000001",
 		"1.0000000000001",
 		"-0.0000000000009",
 	}
@@ -79,9 +75,6 @@ func TestParseRejectsOutOfRange(t *testing.T) {
 	}
 }
 
-// TestStringIsCanonical pins the FIXED 12-digit rendering. It is not cosmetic:
-// these strings are compared for equality in the ADR-0001 §6 semantic core, so
-// "1.5" and "1.500000000000" must not be two different cores for one amount.
 func TestStringIsCanonical(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"0", "0.000000000000"},
@@ -100,10 +93,6 @@ func TestStringIsCanonical(t *testing.T) {
 	}
 }
 
-// TestStringHandlesMinInt64 pins the sign flip a naive abs-then-format would
-// produce. -math.MinInt64 is not representable, so the usual shape renders the
-// most negative value as POSITIVE — a silent sign flip is the one thing a money
-// type must never do.
 func TestStringMostNegative(t *testing.T) {
 	got := Amount(math.MinInt64).String()
 	if !strings.HasPrefix(got, "-") {
@@ -114,10 +103,6 @@ func TestStringMostNegative(t *testing.T) {
 	}
 }
 
-// TestRoundTrip is the property that matters for storage: whatever this type can
-// hold, it can render, and whatever it renders, it can parse back to the same
-// value. numeric(24,12) renders in exactly this form, so this is also the
-// database round trip.
 func TestRoundTrip(t *testing.T) {
 	rng := rand.New(rand.NewSource(20260823))
 	for i := 0; i < 20000; i++ {
@@ -160,10 +145,6 @@ func TestSumChecksEveryStep(t *testing.T) {
 	}
 }
 
-// TestProtocolConversionIsExact pins the reinterpretation this package's doc
-// justifies: the projection's Amount is the SAME int64 at a finer scale, so the
-// conversion is lossless in both directions and every comparison the projection
-// makes is scale-agnostic.
 func TestProtocolConversionIsExact(t *testing.T) {
 	rng := rand.New(rand.NewSource(4242))
 	for i := 0; i < 5000; i++ {
@@ -172,13 +153,10 @@ func TestProtocolConversionIsExact(t *testing.T) {
 			t.Fatalf("protocol round trip changed %d", int64(v))
 		}
 	}
-	// The ORDER must survive too, since that is what the projection's guards
-	// actually rely on.
 	a, b := MustParse("0.000000000001"), MustParse("0.000000000002")
 	if a.Protocol() >= b.Protocol() {
 		t.Fatal("protocol conversion must preserve ordering")
 	}
-	// And the checked arithmetic must agree, since Add/Sub delegate to it.
 	sum, err := billingcontract.AddAmount(a.Protocol(), b.Protocol())
 	if err != nil {
 		t.Fatal(err)
@@ -188,21 +166,9 @@ func TestProtocolConversionIsExact(t *testing.T) {
 	}
 }
 
-// TestProtocolStringIsInjective is the property that makes it safe to compare
-// payload equality over a core rendered by the PROJECTION's String (which
-// claims 1e-6) while this service's amounts are 1e-12.
-//
-// The rendering is injective over int64 — it emits v/1e6 then v%1e6 padded to
-// exactly six digits, so the pair determines v uniquely. Equality of the
-// rendered string is therefore equality of the amount, whatever unit the
-// rendering claims. If that ever stopped holding, two DIFFERENT authorizations
-// would compare EQUAL and the protocol would silently pick a winner between two
-// intents, which is precisely what AZ-13 exists to prevent.
 func TestProtocolStringIsInjective(t *testing.T) {
 	seen := make(map[string]Amount, 40000)
 	rng := rand.New(rand.NewSource(31337))
-	// A mix of adjacent small values (where a coarser rendering would collide)
-	// and wide random ones.
 	var probes []Amount
 	for i := int64(-2_000_000); i <= 2_000_000; i += 1 {
 		if i%97 == 0 {

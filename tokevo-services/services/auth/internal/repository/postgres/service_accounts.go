@@ -14,23 +14,13 @@ import (
 	"tokevo/contract/capturecap"
 )
 
-// Agents on service accounts.
-//
-// Every write here runs in one transaction with the rows it depends on, and
-// every write is audited (rbac_audit_log, target_kind = 'service_account').
-// Authorization is the application service's job (serviceaccount.Authority):
-// these methods trust their caller and scope every statement to orgID so a
-// public id from another organization reads as not found.
-
 const auditTargetServiceAccount = "service_account"
 
-// CreateServiceAccountParams is one agent plus its optional first key.
 type CreateServiceAccountParams struct {
 	Account  serviceaccount.Account
 	FirstKey *apikey.Key
 }
 
-// ServiceAccountUpdate is a partial edit. Nil fields are left alone.
 type ServiceAccountUpdate struct {
 	ExpectedRevision int64
 	Name             *string
@@ -38,7 +28,6 @@ type ServiceAccountUpdate struct {
 	CaptureMode      *capturecap.Cap
 }
 
-// ServiceAccountEvent is one audit row about an agent.
 type ServiceAccountEvent struct {
 	OccurredAt time.Time       `json:"occurred_at"`
 	Action     string          `json:"action"`
@@ -71,7 +60,6 @@ func scanServiceAccount(row interface{ Scan(...any) error }) (serviceaccount.Acc
 	return a, err
 }
 
-// ListServiceAccounts returns an organization's live agents, by name.
 func (s *Store) ListServiceAccounts(ctx context.Context, orgID int64) ([]serviceaccount.Account, error) {
 	if s == nil {
 		return nil, ErrNoCredential
@@ -97,7 +85,6 @@ ORDER BY sa.name`, orgID)
 	return out, rows.Err()
 }
 
-// GetServiceAccount resolves one live agent of orgID by public id.
 func (s *Store) GetServiceAccount(ctx context.Context, orgID int64, publicID string) (serviceaccount.Account, error) {
 	if s == nil {
 		return serviceaccount.Account{}, ErrNoCredential
@@ -124,9 +111,6 @@ WHERE sa.organization_id = $1 AND sa.public_id = $2 AND sa.deleted_at IS NULL AN
 	return a, nil
 }
 
-// TeamInOrganization reports whether teamID is a team of orgID. Core owns
-// teams; auth knows them through their team-scope assignments, and every team
-// has at least its owner's.
 func (s *Store) TeamInOrganization(ctx context.Context, orgID, teamID int64) (bool, error) {
 	if s == nil || orgID <= 0 || teamID <= 0 {
 		return false, nil
@@ -138,9 +122,6 @@ SELECT EXISTS (SELECT 1 FROM rbac_assignments
 	return ok, err
 }
 
-// TeamsInOrganization narrows teamIDs to the teams of orgID, the same test as
-// TeamInOrganization for many ids in one round trip. Team ids are global, so a
-// caller's team buckets can name teams of other organizations; those drop out.
 func (s *Store) TeamsInOrganization(ctx context.Context, orgID int64, teamIDs []int64) ([]int64, error) {
 	if s == nil || orgID <= 0 || len(teamIDs) == 0 {
 		return nil, nil
@@ -164,8 +145,6 @@ ORDER BY scope_id`, orgID, teamIDs)
 	return out, rows.Err()
 }
 
-// OrganizationBillingSubject returns the org's public id, the payer every
-// agent key is bound to. Archived or deleted organizations answer not found.
 func (s *Store) OrganizationBillingSubject(ctx context.Context, orgID int64) (string, error) {
 	if s == nil {
 		return "", ErrNoCredential
@@ -179,8 +158,6 @@ SELECT public_id FROM organizations WHERE id = $1 AND archived_at IS NULL AND de
 	return subject, err
 }
 
-// CreateServiceAccount writes the backing principal, the account and its
-// optional first key in one transaction, then audits.
 func (s *Store) CreateServiceAccount(ctx context.Context, p CreateServiceAccountParams) (serviceaccount.Account, apikey.Key, error) {
 	if s == nil {
 		return serviceaccount.Account{}, apikey.Key{}, ErrNoCredential
@@ -233,7 +210,6 @@ RETURNING id`, a.PublicID, a.Name, a.Description, a.OrganizationID, a.TeamID, a.
 	return created, key, nil
 }
 
-// UpdateServiceAccount applies a partial edit under the revision CAS.
 func (s *Store) UpdateServiceAccount(ctx context.Context, orgID int64, publicID string, upd ServiceAccountUpdate, actorID int64) (serviceaccount.Account, error) {
 	if s == nil {
 		return serviceaccount.Account{}, ErrNoCredential
@@ -281,8 +257,6 @@ WHERE id = $1`, cur.ID, name, desc, captureMode); err != nil {
 	if err := tx.Commit(); err != nil {
 		return serviceaccount.Account{}, err
 	}
-	// A capture change is its own audit event: who lowered or raised an
-	// agent's recording is what an organization asks about later.
 	captureChanged := captureMode != cur.CaptureMode.Stored()
 	if captureChanged {
 		s.auditServiceAccount(ctx, actorID, "service_account.capture_mode_changed", cur.ID, map[string]any{
@@ -297,8 +271,6 @@ WHERE id = $1`, cur.ID, name, desc, captureMode); err != nil {
 	return out, nil
 }
 
-// SetServiceAccountDisabled disables or re-enables an agent. Disabling
-// refuses every key at once: ValidateAPIKey requires the account live.
 func (s *Store) SetServiceAccountDisabled(ctx context.Context, orgID int64, publicID string, disabled bool, actorID int64) (serviceaccount.Account, error) {
 	if s == nil {
 		return serviceaccount.Account{}, ErrNoCredential
@@ -339,8 +311,6 @@ WHERE id = $1 AND principal_kind = 'service'`, cur.PrincipalUserID, disabled); e
 	return out, nil
 }
 
-// DeleteServiceAccount revokes every key and soft-deletes the agent. The
-// backing principal stays (disabled) so usage history keeps resolving.
 func (s *Store) DeleteServiceAccount(ctx context.Context, orgID int64, publicID string, actorID int64) error {
 	if s == nil {
 		return ErrNoCredential
@@ -378,7 +348,6 @@ WHERE id = $1 AND principal_kind = 'service'`, cur.PrincipalUserID); err != nil 
 	return nil
 }
 
-// ListServiceAccountKeys returns every key an agent has held, newest first.
 func (s *Store) ListServiceAccountKeys(ctx context.Context, accountID int64) ([]apikey.Key, error) {
 	if s == nil {
 		return nil, ErrNoCredential
@@ -404,7 +373,6 @@ LIMIT 100`, accountID)
 	return out, rows.Err()
 }
 
-// CreateServiceAccountKey mints one more key for an existing agent.
 func (s *Store) CreateServiceAccountKey(ctx context.Context, key apikey.Key) (apikey.Key, error) {
 	if s == nil {
 		return apikey.Key{}, ErrNoCredential
@@ -430,7 +398,6 @@ func (s *Store) CreateServiceAccountKey(ctx context.Context, key apikey.Key) (ap
 	return created, nil
 }
 
-// RevokeServiceAccountKey revokes one key of one agent.
 func (s *Store) RevokeServiceAccountKey(ctx context.Context, accountID int64, keyID string, actorID int64) error {
 	if s == nil {
 		return ErrNoCredential
@@ -450,7 +417,6 @@ RETURNING name`, accountID, strings.TrimSpace(keyID)).Scan(&name)
 	return nil
 }
 
-// ListServiceAccountActivity returns an agent's audit trail, newest first.
 func (s *Store) ListServiceAccountActivity(ctx context.Context, accountID int64) ([]ServiceAccountEvent, error) {
 	if s == nil {
 		return nil, ErrNoCredential
@@ -481,9 +447,6 @@ LIMIT 100`, auditTargetServiceAccount, accountID)
 	return out, rows.Err()
 }
 
-// IsServiceAccountKey reports whether rawKey is a live agent key. The auth
-// dispatcher uses it to keep agent keys off account routes without a full
-// credential validation (and its last_used_at write) on every such request.
 func (s *Store) IsServiceAccountKey(ctx context.Context, rawKey string) (bool, error) {
 	if s == nil {
 		return false, nil

@@ -12,8 +12,6 @@ import (
 	"tokevo/core/internal/domain/limits/usagelimits"
 )
 
-// A member who ran out of a per-member budget is let through again by an
-// administrator's extension, for that window only, and the log records it.
 func TestBudgetWindowExtendAndReset(t *testing.T) {
 	f := newBudgetFixture(t, "extend", 2)
 	ctx := context.Background()
@@ -51,11 +49,9 @@ func TestBudgetWindowExtendAndReset(t *testing.T) {
 	require.True(t, res.Decisions[0].Limit.CostUSD.Equal(decimal.NewFromInt(15)), res.Decisions[0].Limit.CostUSD.String())
 	require.True(t, res.Decisions[0].Remaining.CostUSD.Equal(decimal.NewFromInt(6)), res.Decisions[0].Remaining.CostUSD.String())
 
-	// Another member's allowance is untouched.
 	_, err = spend(other, "11")
 	require.ErrorAs(t, err, &breach, "the extension belongs to one window only")
 
-	// The workspace reports the extension on the member's period.
 	ws, err := f.svc.BudgetWorkspace(ctx, f.org)
 	require.NoError(t, err)
 	found := false
@@ -67,13 +63,11 @@ func TestBudgetWindowExtendAndReset(t *testing.T) {
 	}
 	require.True(t, found)
 
-	// Validation: nothing, negative, too many decimals, too large.
 	for _, bad := range []string{"0", "-1", "0.0000001", "999999"} {
 		_, err = f.svc.ExtendWindow(ctx, windowID, decimal.RequireFromString(bad), nil, &admin)
 		require.Error(t, err, bad)
 	}
 
-	// Reset ends the window; the next request opens a fresh one without the extension.
 	_, err = f.svc.ResetWindowBy(ctx, windowID, nil, &admin)
 	require.NoError(t, err)
 	_, err = f.svc.ExtendWindow(ctx, windowID, decimal.RequireFromString("1"), nil, &admin)
@@ -94,8 +88,6 @@ func TestBudgetWindowExtendAndReset(t *testing.T) {
 	require.True(t, log[1].AmountUSD.Equal(decimal.NewFromInt(5)))
 }
 
-// A rolling budget sums day buckets, so "this window" is not a unit an
-// administrator can extend; reset remains the tool there.
 func TestBudgetRollingWindowRefusesExtension(t *testing.T) {
 	f := newBudgetFixture(t, "rollext", 1)
 	ctx := context.Background()

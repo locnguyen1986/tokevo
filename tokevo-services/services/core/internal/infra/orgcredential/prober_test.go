@@ -62,8 +62,6 @@ func TestAStoredAuthHeaderNeverReplacesTheKey(t *testing.T) {
 	}))
 	defer srv.Close()
 	ep := domain.Endpoint{Kind: domain.KindOpenAI, BaseURL: srv.URL + "/v1"}
-	// Validation refuses these names; a row that somehow holds one still
-	// cannot reach the wire.
 	NewProber().ListModels(context.Background(), ep, "sk-real", map[string]string{"Authorization": "Bearer sk-other"})
 	if got.Get("Authorization") != "Bearer sk-real" {
 		t.Fatalf("the key's own Authorization must win: %q", got.Get("Authorization"))

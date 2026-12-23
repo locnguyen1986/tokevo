@@ -28,7 +28,6 @@ func handleProviderAPIKeyRoutes(c *gin.Context, svc providerAPIKeyService, servi
 	path := c.Request.URL.Path
 	method := c.Request.Method
 
-	// Match /api/auth/internal/providers/{provider_id}/api-key
 	var providerID string
 	if strings.HasPrefix(path, "/api/auth/internal/providers/") && strings.HasSuffix(path, "/api-key") {
 		remainder := strings.TrimPrefix(path, "/api/auth/internal/providers/")
@@ -49,11 +48,6 @@ func handleProviderAPIKeyRoutes(c *gin.Context, svc providerAPIKeyService, servi
 		return true
 	}
 
-	// Require service token auth (core service token). Audience is
-	// "tokevo-auth" — matches the single service token core is actually
-	// configured with (cfg.AuthServiceToken), the same one used for the
-	// RBAC permission-snapshot calls. PUT/DELETE require provider:write;
-	// GET requires provider:read.
 	var ok bool
 	switch method {
 	case http.MethodGet:
@@ -65,11 +59,6 @@ func handleProviderAPIKeyRoutes(c *gin.Context, svc providerAPIKeyService, servi
 		return true
 	}
 
-	// Org-scoping: the core service token is trusted to act on behalf of any
-	// org — it is an internal service-to-service credential issued by the auth
-	// service itself. The calling service (core) is responsible for enforcing
-	// that the caller's context (e.g. the end-user's session) is authorized for
-	// the org_id they pass here before making the request.
 	switch method {
 	case http.MethodPut:
 		handlePutProviderAPIKey(c, svc, providerID)
@@ -125,8 +114,6 @@ func handleGetProviderAPIKey(c *gin.Context, svc providerAPIKeyService, provider
 }
 
 func handleDeleteProviderAPIKey(c *gin.Context, svc providerAPIKeyService, providerID string) {
-	// Returns 204 No Content even if the key did not exist (idempotent delete).
-	// The caller (core service) uses upsert semantics so the distinction doesn't matter.
 	orgID, err := orgIDFromRequest(c)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -139,7 +126,6 @@ func handleDeleteProviderAPIKey(c *gin.Context, svc providerAPIKeyService, provi
 	c.Status(http.StatusNoContent)
 }
 
-// orgIDFromRequest extracts org_id from ?org_id= query param.
 func orgIDFromRequest(c *gin.Context) (int64, error) {
 	raw := strings.TrimSpace(c.Query("org_id"))
 	if raw == "" {

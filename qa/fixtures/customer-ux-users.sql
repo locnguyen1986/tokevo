@@ -1,5 +1,3 @@
--- Disposable local identities only. No membership, RBAC or financial writes.
--- Run exclusively through seed-customer-ux.ps1, which checks the Compose project.
 SET lock_timeout = '5s';
 BEGIN;
 INSERT INTO tokevo_auth.users (auth_provider, issuer, subject, username, email, name)

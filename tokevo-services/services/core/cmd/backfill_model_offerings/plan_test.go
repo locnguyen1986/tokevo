@@ -7,8 +7,6 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// A routing name can hold 128 characters, a model's public id 64; the
-// planner links unlinked rows to a catalog only when the key fits.
 func TestFitsCatalogPublicID(t *testing.T) {
 	for _, tc := range []struct {
 		key  string
@@ -18,7 +16,6 @@ func TestFitsCatalogPublicID(t *testing.T) {
 		{strings.Repeat("a", 64), true},
 		{strings.Repeat("a", 65), false},
 		{strings.Repeat("a", 128), false},
-		// varchar counts characters: 64 two-byte runes fit.
 		{strings.Repeat("é", 64), true},
 		{strings.Repeat("é", 65), false},
 	} {
@@ -28,9 +25,6 @@ func TestFitsCatalogPublicID(t *testing.T) {
 	}
 }
 
-// costSource: a manual cost only for an administrator's pre-#666 manual
-// price, never for the manual mark the sell mirror leaves with a legacy
-// cost on a row the backfill has not reached.
 func TestCostSource(t *testing.T) {
 	p := openCost{}
 	manualRow := row{pricingSource: "manual"}

@@ -7,10 +7,6 @@ import (
 	"tokevo/auth/internal/domain/identity"
 )
 
-// TestCatalogSeedMigration pins the RBAC catalog seed: a fresh auth schema must contain the full system catalog without
-// any help from core. The counts asserted below are the CURRENT ones for this
-// train (10 roles, 26 permissions, 58 grants) — measured, not derived. When a
-// migration moves roles, permissions or grants, re-measure and update them.
 func TestCatalogSeedMigration(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -27,16 +23,9 @@ func TestCatalogSeedMigration(t *testing.T) {
 		}
 		counts[table] = n
 	}
-	// 9 seeded ranks (owner/admin/member at platform, org and team) plus
-	// billing_admin at org scope. manager is retired.
-	// The agents permission adds no role: a team's agents are managed through team.admin.
 	if counts["roles"] != 10 {
 		t.Errorf("system roles = %d, want 10", counts["roles"])
 	}
-	// The fixed-role catalog contains 27 permissions and 60
-	// grants, including org.providers.manage for owner and admin (bring your own
-	// key) and org.agents.manage for owner and admin; the platform and organization
-	// prompt template permissions are absent.
 	if counts["perms"] != 27 {
 		t.Errorf("permissions = %d, want 27", counts["perms"])
 	}
@@ -44,7 +33,6 @@ func TestCatalogSeedMigration(t *testing.T) {
 		t.Errorf("role grants = %d, want 60", counts["grants"])
 	}
 
-	// The seed must be resolvable by the primitives the store relies on.
 	for _, scope := range []string{"platform", "org", "team"} {
 		for _, role := range []string{"owner", "admin", "member"} {
 			if _, err := store.systemRoleID(ctx, scope, role); err != nil {
@@ -54,10 +42,6 @@ func TestCatalogSeedMigration(t *testing.T) {
 	}
 }
 
-// TestEnsurePlatformOwnerByEmail pins the SYSTEM_ADMIN_EMAIL startup seed:
-// allowlisted operators receive a durable platform/owner assignment in the
-// authoritative store, idempotently, across duplicate user rows that share
-// an email.
 func TestEnsurePlatformOwnerByEmail(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -69,9 +53,6 @@ func TestEnsurePlatformOwnerByEmail(t *testing.T) {
 	if err != nil {
 		t.Fatalf("upsert alice: %v", err)
 	}
-	// Duplicate account sharing the email (different subject) — the
-	// pre-consolidation identity-sync era produced these; the seed must
-	// cover every row so admin standing survives whichever the session hits.
 	aliceDup, err := store.UpsertUser(ctx, identity.ExternalIdentity{
 		Provider: "test", Issuer: "test-idp", Subject: "alice-duplicate",
 		Email: "Alice@Example.com", EmailVerified: true, Name: "Alice Dup", Username: "alice2",
@@ -88,7 +69,6 @@ func TestEnsurePlatformOwnerByEmail(t *testing.T) {
 		t.Fatalf("granted = %d, want 2 (both duplicate rows)", granted)
 	}
 
-	// Idempotent re-run: nothing new to grant.
 	granted, err = store.EnsurePlatformOwnerByEmail(ctx, "alice@example.com")
 	if err != nil {
 		t.Fatalf("seed rerun: %v", err)
@@ -107,7 +87,6 @@ func TestEnsurePlatformOwnerByEmail(t *testing.T) {
 		}
 	}
 
-	// An unverified address proves nothing about who holds it.
 	claimed := mustUser(t, store, "claims-bob", "bob@example.com")
 	if granted, err := store.EnsurePlatformOwnerByEmail(ctx, "bob@example.com"); err != nil || granted != 0 {
 		t.Fatalf("unverified seed = %d, %v, want 0", granted, err)
@@ -116,7 +95,6 @@ func TestEnsurePlatformOwnerByEmail(t *testing.T) {
 		t.Fatalf("unverified user admin = %v, %v", isAdmin, err)
 	}
 
-	// Unknown email: no rows, no error — operator hasn't logged in yet.
 	granted, err = store.EnsurePlatformOwnerByEmail(ctx, "nobody@example.com")
 	if err != nil {
 		t.Fatalf("seed unknown email: %v", err)

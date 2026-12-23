@@ -53,7 +53,6 @@ func run(t *testing.T, g *Gate, path, body string, withOrg bool, principal contr
 	}, g.Middleware())
 	r.POST(path, func(c *gin.Context) {
 		got.exempt = trafficguard.ExemptedAsUnknownModel(c)
-		// A memo exists when the gate resolved: a write to it reads back.
 		domainmodel.MemoizeResolution(c.Request.Context(), "__probe__", false, domainmodel.Resolution{})
 		_, got.memo = domainmodel.MemoizedResolution(c.Request.Context(), "__probe__", false)
 		raw, _ := middlewares.RawBody(c)
@@ -81,7 +80,6 @@ func TestUnknownModelIsExemptedAndKnownIsNot(t *testing.T) {
 		if got.exempt || !got.memo {
 			t.Fatalf("%s: known model exempted, or no memo for the handler: %+v", path, got)
 		}
-		// The body is captured once and replayed unchanged.
 		if got.rawBody != `{"model":" acme/known ","max_tokens":5}` {
 			t.Fatalf("%s: body changed: %q", path, got.rawBody)
 		}
@@ -92,16 +90,12 @@ func TestDialectLookupsMatchTheHandlers(t *testing.T) {
 	res := &fakeResolver{known: map[string]bool{"anthropic/x-model": true, "jev/jev-latest": true}}
 	g := New(res, fakeKeys{}, DefaultDialects()...)
 
-	// Messages retries a bare Claude id as anthropic/…, but a Claude id is
-	// also one the handler may discover: never exempted.
 	for _, id := range []string{"claude-nope", "anthropic/claude-nope"} {
 		res.calls = nil
 		got := run(t, g, "/v1/messages", `{"model":"`+id+`"}`, true, contract.PrincipalUser)
 		if got.exempt {
 			t.Fatalf("%s: a Claude id the messages handler may still discover was exempted", id)
 		}
-		// No memo either: the handler's post-refresh lookup must see the
-		// rows the refresh wrote, not a miss remembered from the gate.
 		if got.memo || len(res.calls) != 0 {
 			t.Fatalf("%s: the gate resolved (%v) or memoized (%v) a discoverable id", id, res.calls, got.memo)
 		}
@@ -151,15 +145,12 @@ func TestUndecidableRequestsAreLeftToTrafficGuard(t *testing.T) {
 			t.Fatalf("%s: exempted", name)
 		}
 	}
-	// System One has no org keys, so an org with keys does not matter there.
 	if got := run(t, New(res, keys, DefaultDialects()...), "/v1/systemone", `{"model":"ghost"}`, true, contract.PrincipalUser); !got.exempt {
 		t.Fatal("systemone never uses org keys; the unknown model should be exempted")
 	}
-	// Nor do images: an unknown image model is answered 404 without a capacity transaction.
 	if got := run(t, New(res, keys, DefaultDialects()...), "/v1/images/generations", `{"model":"ghost","prompt":"x"}`, true, contract.PrincipalUser); !got.exempt {
 		t.Fatal("images never use org keys; the unknown model should be exempted")
 	}
-	// Nor does a platform without BYOK wired.
 	if got := run(t, New(res, nil, DefaultDialects()...), "/v1/chat/completions", `{"model":"ghost"}`, false, contract.PrincipalUser); !got.exempt {
 		t.Fatal("without org keys wired, a platform miss is final")
 	}

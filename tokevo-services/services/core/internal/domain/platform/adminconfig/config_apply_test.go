@@ -76,11 +76,6 @@ func TestRegistryIsApplicableAndNonSensitive(t *testing.T) {
 			t.Fatalf("secret in registry: %s", entry.ConfigKey)
 		}
 		if entry.Service != "core" {
-			// A peer key is delivered to its own binary, never applied here.
-			// The assertion inverts: it must resolve to NO core field, so a
-			// peer runtime name that collides with a core env tag — which
-			// would let a gateway setting rewrite core's configuration — is
-			// caught at build time rather than in production.
 			if _, ok := envField(cfg, entry.ConfigKey); ok {
 				t.Fatalf("peer key %s (%s) collides with a core config field", entry.ConfigKey, entry.Service)
 			}
@@ -116,28 +111,10 @@ func TestValidateValue(t *testing.T) {
 	}
 }
 
-// TestAnUnparseableStoredOverrideIsRejectedAndTheEnvValueKept is the answer to
-// "what happens on a rollback after a policy save".
-//
-// The concern raised in review was that a stored INFERENCE_TRAFFIC_POLICY
-// containing a field an older build does not know ("enforce") would make that
-// build fail to boot, because ParsePolicy uses DisallowUnknownFields and
-// ProvideTrafficLimit turns a parse error into a boot failure.
-//
-// It does not. applyStoredOverrides validates BEFORE applying, so the entry
-// lands in the rejected list and is never written to cfg; boot then parses the
-// untouched environment value and succeeds. run.go logs the rejection as a
-// WARNING, not a fatal.
-//
-// What a rollback DOES cost is the whole override: the operator's tuned limits
-// revert to the environment value too, not just the unknown field. That is the
-// real operational note, and it is a property of any new policy field rather
-// than of this one.
 func TestAnUnparseableStoredOverrideIsRejectedAndTheEnvValueKept(t *testing.T) {
 	const envValue = `{"organization":{"concurrent":64,"rpm":1200,"tpm":0}}`
 	cfg := &config.Config{InferenceTrafficPolicy: envValue}
 
-	// A value from a NEWER build: valid JSON, unknown field to this parser.
 	err := applyStoredOverrides(cfg, []AdminConfigEntry{{
 		ConfigKey:   "INFERENCE_TRAFFIC_POLICY",
 		ConfigValue: `{"organization":{"concurrent":8,"rpm":10,"tpm":0},"from_the_future":{"disable_everything":true}}`,
@@ -153,14 +130,11 @@ func TestAnUnparseableStoredOverrideIsRejectedAndTheEnvValueKept(t *testing.T) {
 	if cfg.InferenceTrafficPolicy != envValue {
 		t.Fatalf("the rejected override reached the config: %q", cfg.InferenceTrafficPolicy)
 	}
-	// And the value boot will parse is one this build can parse.
 	if _, err := trafficlimit.ParsePolicy(cfg.InferenceTrafficPolicy); err != nil {
 		t.Fatalf("boot would fail on the retained environment value: %v", err)
 	}
 }
 
-// TestAValidOverrideStillReachesTheConfig guards the other direction: the
-// rejection path above must not be so eager that a good value is dropped.
 func TestAValidOverrideStillReachesTheConfig(t *testing.T) {
 	cfg := &config.Config{InferenceTrafficPolicy: `{"organization":{"concurrent":64,"rpm":1200,"tpm":0}}`}
 	stored := `{"organization":{"concurrent":8,"rpm":10,"tpm":0},"enforce":{"disable_cooldown":true}}`

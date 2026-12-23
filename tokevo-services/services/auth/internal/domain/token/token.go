@@ -31,8 +31,6 @@ type Issuer struct {
 	refreshTTL time.Duration
 }
 
-// NewIssuer builds the issuer of Tokevo's own sessions. audience becomes the
-// aud claim of access tokens and must match what the identity store requires.
 func NewIssuer(signingKey []byte, issuer, audience string, accessTTL, refreshTTL time.Duration) (*Issuer, error) {
 	if len(signingKey) < 32 {
 		return nil, fmt.Errorf("signing key must be at least 32 bytes, got %d", len(signingKey))
@@ -115,7 +113,6 @@ func (i *Issuer) issueRefreshToken(user identity.User, now time.Time) (string, e
 }
 
 func (i *Issuer) IssuePair(user identity.User, roles []string, rbacVersion int64) (*Pair, error) {
-	// JWT exp, database expiry and cookie expiry use the same second precision.
 	now := time.Now().UTC().Truncate(time.Second)
 	accessToken, err := i.issueAccessToken(user, roles, rbacVersion, now)
 	if err != nil {

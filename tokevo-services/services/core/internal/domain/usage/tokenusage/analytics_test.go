@@ -8,8 +8,6 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// analyticsFakeRepo records the windows it was asked for and answers with
-// canned totals so the service arithmetic can be checked without a database.
 type analyticsFakeRepo struct {
 	Repository
 	windows     []AnalyticsQuery
@@ -85,7 +83,6 @@ func TestMaxAnalyticsSpanBoundsFineBuckets(t *testing.T) {
 }
 
 func TestPreviousWindowIsAdjacentAndEqualLength(t *testing.T) {
-	// A seven-day date-only selection: half-open.
 	start := time.Date(2026, 8, 27, 0, 0, 0, 0, time.UTC)
 	end := time.Date(2026, 9, 3, 0, 0, 0, 0, time.UTC)
 	ps, pe := PreviousWindow(start, end)
@@ -187,10 +184,10 @@ func TestDayAligned(t *testing.T) {
 		start, end time.Time
 		want       bool
 	}{
-		{mid, mid.Add(48 * time.Hour), true},                      // exclusive midnight end
-		{mid, mid.Add(48*time.Hour - time.Second), false},         // inclusive 23:59:59 end
-		{mid, mid.Add(36 * time.Hour), false},                     // noon end
-		{mid.Add(12 * time.Hour), mid.Add(48 * time.Hour), false}, // noon start
+		{mid, mid.Add(48 * time.Hour), true},
+		{mid, mid.Add(48*time.Hour - time.Second), false},
+		{mid, mid.Add(36 * time.Hour), false},
+		{mid.Add(12 * time.Hour), mid.Add(48 * time.Hour), false},
 	}
 	for _, tc := range cases {
 		if got := DayAligned(tc.start, tc.end); got != tc.want {
@@ -217,8 +214,6 @@ func TestParseBreakdownVocabulary(t *testing.T) {
 }
 
 func TestAnalyticsTotalsMoneyIsDecimal(t *testing.T) {
-	// A compile-time reminder more than a test: cost stays a decimal so the
-	// JSON carries a string, never a float (billing R12 wire rule).
 	var totals AnalyticsTotals
 	totals.EstimatedCostUSD = decimal.RequireFromString("0.000123")
 	if totals.EstimatedCostUSD.String() != "0.000123" {

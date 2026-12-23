@@ -32,8 +32,6 @@ function CreateOrganizationPage() {
         id = org.id;
         setCreatedId(id);
       }
-      // The server asserts the new context before a full reload invalidates
-      // every scoped cache. Retrying this step never creates another org.
       await switchOrganization(id, { retryOnPendingMembership: true, returnTo: "/setup" });
     } catch (err) {
       setError(id !== null ? "Organization created; switching is still pending. Retry switching to continue." : err instanceof Error ? err.message : "Could not create organization. Try again.");

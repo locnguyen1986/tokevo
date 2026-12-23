@@ -14,35 +14,21 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-// Config bounds the pipeline. Every field has a safe default (withDefaults).
 type Config struct {
-	Enabled bool
-	// QueueSize is the Stage 0 channel; a full channel drops and counts.
-	QueueSize int
-	// BatchRows / FlushInterval bound the Stage 1 micro-batch.
-	BatchRows     int
-	FlushInterval time.Duration
-	// MaxResponseBytes is how much of a response a capturing forward keeps.
-	MaxResponseBytes int
-	// MemoryBudgetBytes bounds the response buffers held per replica.
-	MemoryBudgetBytes int64
-	// PreviewBytes is what a request keeps when the budget is exhausted.
-	PreviewBytes int
-	// OutboxMaxBytes stops Stage 1 inserting above it (counted drops).
-	OutboxMaxBytes int64
-	// PolicyTTL is how long a per-org decision is cached.
-	PolicyTTL time.Duration
-	// UploadWorkers, UploadInterval, MaxAttempts drive Stage 2.
-	UploadWorkers  int
-	UploadInterval time.Duration
-	MaxAttempts    int
-	// PlatformQuotaBytes is informational (shown in the console).
-	PlatformQuotaBytes int64
-	// DefaultRetentionDays applies when a settings row has none.
-	DefaultRetentionDays int
-	// AllowPrivateEndpoints admits http and loopback/private/link-local
-	// organization endpoints (CAPTURE_DESTINATION_ALLOW_PRIVATE_ENDPOINTS,
-	// local MinIO only). Off, an endpoint must be https on a public host.
+	Enabled               bool
+	QueueSize             int
+	BatchRows             int
+	FlushInterval         time.Duration
+	MaxResponseBytes      int
+	MemoryBudgetBytes     int64
+	PreviewBytes          int
+	OutboxMaxBytes        int64
+	PolicyTTL             time.Duration
+	UploadWorkers         int
+	UploadInterval        time.Duration
+	MaxAttempts           int
+	PlatformQuotaBytes    int64
+	DefaultRetentionDays  int
 	AllowPrivateEndpoints bool
 }
 
@@ -80,8 +66,6 @@ func (c Config) withDefaults() Config {
 	return c
 }
 
-// Service is the capture pipeline: policy, Stage 0 (Enqueue) and Stage 1
-// (the writer goroutine). Stage 2 is Uploader.
 type Service struct {
 	cfg      Config
 	repo     Repository
@@ -93,38 +77,27 @@ type Service struct {
 	ch     chan Event
 	budget atomic.Int64
 
-	polMu  sync.Mutex
-	policy map[uint]policyEntry
-	// polGen is bumped by Invalidate; a load that started before a bump
-	// must not write its (possibly stale) result to the caches.
-	polGen map[uint]uint64
-	// policyLoads collapses concurrent cache misses of one org into a single
-	// load, so an outage costs one lookup (and one failure) per org at a time.
+	polMu       sync.Mutex
+	policy      map[uint]policyEntry
+	polGen      map[uint]uint64
 	policyLoads singleflight.Group
-	// dests caches the writer's per-org destination lookups (prefix and
-	// bucket) for PolicyTTL; Invalidate clears it with the policy.
-	destMu sync.Mutex
-	dests  map[uint]destEntry
+	destMu      sync.Mutex
+	dests       map[uint]destEntry
 
 	dropMu sync.Mutex
 	drops  map[uint]int64
 
 	metrics Metrics
 
-	outboxFull atomic.Bool
-	stop       chan struct{}
-	done       chan struct{}
-	started    atomic.Bool
-	stopOnce   sync.Once
-	// drainDeadline bounds the shutdown drain; drainIdle is how long the
-	// queue must stay empty before the drain ends early.
+	outboxFull    atomic.Bool
+	stop          chan struct{}
+	done          chan struct{}
+	started       atomic.Bool
+	stopOnce      sync.Once
 	drainDeadline time.Duration
 	drainIdle     time.Duration
 }
 
-// destEntry is a cached destination lookup; err is a cached failure
-// (ErrNotFound included), held for destFailTTL so a slow or missing lookup
-// cannot stall the single writer event after event.
 type destEntry struct {
 	prefix, bucket string
 	err            error
@@ -133,9 +106,6 @@ type destEntry struct {
 
 const (
 	destLookupTimeout = time.Second
-	// policyLoadTimeout bounds a policy load. The load runs detached from the
-	// request that triggered it, so one client disconnecting cannot fail (and
-	// cache as failed) the policy of its whole organization.
 	policyLoadTimeout = 2 * time.Second
 	destFailTTL       = 5 * time.Second
 )
@@ -144,41 +114,27 @@ type policyEntry struct {
 	settings Settings
 	featOn   bool
 	hasDest  bool
-	dest     destEntry // the destination read by the load, when hasDest
-	// failed marks a load that errored: held for destFailTTL, it answers "do
-	// not capture" without touching the database again on every request.
-	failed bool
-	at     time.Time
+	dest     destEntry
+	failed   bool
+	at       time.Time
 }
 
-// Metrics are the pipeline counters (exported to Prometheus by the runtime).
 type Metrics struct {
-	Enqueued      atomic.Int64
-	DroppedFull   atomic.Int64
-	DroppedOutbox atomic.Int64
-	DroppedBuild  atomic.Int64
-	// DroppedDestination counts org-destination records dropped because the
-	// destination could not be resolved when the record was built.
+	Enqueued           atomic.Int64
+	DroppedFull        atomic.Int64
+	DroppedOutbox      atomic.Int64
+	DroppedBuild       atomic.Int64
 	DroppedDestination atomic.Int64
-	// DroppedShutdown counts records still queued when the shutdown drain
-	// deadline passed; kept apart from DroppedFull so a short drain window
-	// is not mistaken for an undersized queue.
-	DroppedShutdown atomic.Int64
-	// PolicyFailures counts policy loads that failed (requests then served
-	// without capture). Loads are collapsed per org and a failure is held for
-	// destFailTTL, so an outage adds about one per org per destFailTTL.
-	PolicyFailures atomic.Int64
-	Staged         atomic.Int64
-	Uploaded       atomic.Int64
-	UploadFailures atomic.Int64
-	DeadLettered   atomic.Int64
-	BudgetOmitted  atomic.Int64
-	// RetentionFailures counts object deletes (retention and purge) that
-	// failed; their index rows were kept for a retry.
-	RetentionFailures atomic.Int64
+	DroppedShutdown    atomic.Int64
+	PolicyFailures     atomic.Int64
+	Staged             atomic.Int64
+	Uploaded           atomic.Int64
+	UploadFailures     atomic.Int64
+	DeadLettered       atomic.Int64
+	BudgetOmitted      atomic.Int64
+	RetentionFailures  atomic.Int64
 }
 
-// NewService builds the pipeline. repo nil means capture is unavailable.
 func NewService(cfg Config, repo Repository, features FeatureChecker, stores StoreFactory, cipher Cipher, log zerolog.Logger) *Service {
 	cfg = cfg.withDefaults()
 	s := &Service{cfg: cfg, repo: repo, features: features, stores: stores, cipher: cipher,
@@ -189,18 +145,12 @@ func NewService(cfg Config, repo Repository, features FeatureChecker, stores Sto
 	return s
 }
 
-// Config returns the effective configuration.
 func (s *Service) Config() Config { return s.cfg }
 
-// MetricsSnapshot exposes the counters.
 func (s *Service) MetricsSnapshot() *Metrics { return &s.metrics }
 
-// Available reports whether capture can run at all on this deployment.
 func (s *Service) Available() bool { return s != nil && s.cfg.Enabled && s.repo != nil }
 
-// Decide resolves the per-request policy for an organization. It reads a
-// 30-second cache so the check on every inference request is a map lookup; an
-// error resolves to "do not capture".
 func (s *Service) Decide(ctx context.Context, orgID uint, memberChoice string, tagged bool) Decision {
 	if !s.Available() || orgID == 0 {
 		return Decision{}
@@ -215,8 +165,6 @@ func (s *Service) Decide(ctx context.Context, orgID uint, memberChoice string, t
 			gen := s.polGen[orgID]
 			s.polMu.Unlock()
 			e := policyEntry{failed: true, at: time.Now()}
-			// singleflight re-panics on its own goroutine, out of reach of
-			// the request's recovery middleware: turn a panic into a failure.
 			defer func() {
 				if r := recover(); r != nil {
 					s.metrics.PolicyFailures.Add(1)
@@ -241,7 +189,6 @@ func (s *Service) Decide(ctx context.Context, orgID uint, memberChoice string, t
 		case r := <-ch:
 			e = r.Val.(policyEntry)
 		case <-ctx.Done():
-			// This caller gave up; the shared load still completes and caches.
 			return Decision{}
 		}
 	}
@@ -283,9 +230,6 @@ func (s *Service) loadPolicy(ctx context.Context, orgID uint) (policyEntry, erro
 			return e, err
 		}
 		e.settings = st
-		// Only a missing row means "platform bucket". Any other failure fails
-		// the load like a settings error, so a transient error never caches a
-		// decision that sends an org's data to the platform bucket.
 		d, err := s.repo.GetDestination(ctx, orgID)
 		switch {
 		case err == nil:
@@ -298,8 +242,6 @@ func (s *Service) loadPolicy(ctx context.Context, orgID uint) (policyEntry, erro
 	return e, nil
 }
 
-// storePolicy caches a load's result unless Invalidate ran since the load
-// read its generation (the result may predate the write that invalidated).
 func (s *Service) storePolicy(orgID uint, gen uint64, e policyEntry) {
 	s.polMu.Lock()
 	defer s.polMu.Unlock()
@@ -312,8 +254,6 @@ func (s *Service) storePolicy(orgID uint, gen uint64, e policyEntry) {
 	}
 }
 
-// Invalidate drops an organization's cached policy (settings, destination or
-// feature writes call it; other replicas follow within PolicyTTL).
 func (s *Service) Invalidate(orgID uint) {
 	if s == nil {
 		return
@@ -322,8 +262,6 @@ func (s *Service) Invalidate(orgID uint) {
 	delete(s.policy, orgID)
 	s.polGen[orgID]++
 	s.polMu.Unlock()
-	// A request after this write starts a fresh load instead of joining one
-	// that read the database before it.
 	s.policyLoads.Forget(fmt.Sprint(orgID))
 	s.destMu.Lock()
 	delete(s.dests, orgID)
@@ -336,10 +274,6 @@ func (s *Service) storeDest(orgID uint, e destEntry) {
 	s.destMu.Unlock()
 }
 
-// orgDestination resolves the prefix and bucket of an organization's own
-// destination for the writer: from the cache, else one lookup bounded by
-// destLookupTimeout. A failure is cached briefly and returned — the caller
-// must not build a key without the organization's prefix.
 func (s *Service) orgDestination(orgID uint) (prefix, bucket string, err error) {
 	s.destMu.Lock()
 	e, ok := s.dests[orgID]
@@ -366,9 +300,6 @@ func (s *Service) orgDestination(orgID uint) (prefix, bucket string, err error) 
 	return e.prefix, e.bucket, e.err
 }
 
-// ReserveResponse takes weight from the per-replica memory budget for one
-// capturing forward. ok=false means the budget is exhausted: the forward keeps
-// only PreviewBytes and the record says response.omitted.
 func (s *Service) ReserveResponse() (bytes int, ok bool) {
 	want := int64(s.cfg.MaxResponseBytes)
 	for {
@@ -383,15 +314,12 @@ func (s *Service) ReserveResponse() (bytes int, ok bool) {
 	}
 }
 
-// ReleaseResponse returns weight taken by ReserveResponse.
 func (s *Service) ReleaseResponse(n int64) {
 	if n > 0 {
 		s.budget.Add(n)
 	}
 }
 
-// Enqueue is Stage 0: a non-blocking send. A full queue drops the event and
-// counts it per organization, logging the first drop and every 1,000th.
 func (s *Service) Enqueue(ev Event) bool {
 	if !s.Available() {
 		s.ReleaseResponse(ev.ReservedBytes)
@@ -418,7 +346,6 @@ func (s *Service) countDrop(orgID uint) {
 	s.dropMu.Unlock()
 }
 
-// Start runs the Stage 1 writer.
 func (s *Service) Start() {
 	if !s.Available() || !s.started.CompareAndSwap(false, true) {
 		return
@@ -427,10 +354,6 @@ func (s *Service) Start() {
 	s.log.Info().Int("queue", s.cfg.QueueSize).Int("max_response_bytes", s.cfg.MaxResponseBytes).Msg("capture writer started")
 }
 
-// Stop drains the queue into the outbox: it keeps reading until the queue
-// has stayed empty for drainIdle (in-flight requests finishing after the HTTP
-// server stopped accepting still land) or drainDeadline (5 s) passes. Safe to
-// call more than once.
 func (s *Service) Stop() {
 	if !s.started.Load() {
 		return
@@ -472,9 +395,6 @@ func (s *Service) run() {
 	}
 }
 
-// drain reads the queue until it has been empty for drainIdle or the
-// deadline passes, then flushes. Whatever is still queued at the deadline is
-// counted as dropped.
 func (s *Service) drain(batch *[]Event, flush func()) {
 	deadline := time.NewTimer(s.drainDeadline)
 	defer deadline.Stop()
@@ -488,7 +408,7 @@ drain:
 			if len(*batch) >= s.cfg.BatchRows {
 				flush()
 			}
-			idle.Reset(s.drainIdle) // go >= 1.23: Reset never leaves a stale tick
+			idle.Reset(s.drainIdle)
 		case <-idle.C:
 			break drain
 		case <-deadline.C:
@@ -499,7 +419,6 @@ drain:
 	flush()
 }
 
-// dropQueued counts whatever is still queued when the drain deadline passes.
 func (s *Service) dropQueued() {
 	n := 0
 	for {
@@ -528,7 +447,6 @@ func (s *Service) checkOutboxSize() {
 	s.outboxFull.Store(n > s.cfg.OutboxMaxBytes)
 }
 
-// writeBatch is Stage 1: build (reassemble, redact, split, gzip) and insert.
 func (s *Service) writeBatch(events []Event) {
 	built := make([]Built, 0, len(events))
 	for _, ev := range events {
@@ -579,8 +497,6 @@ func (s *Service) build(ev Event) (Built, error) {
 		if ev.Decision.Destination == DestinationOrg {
 			var err error
 			if prefix, bucket, err = s.orgDestination(ev.OrganizationID); err != nil {
-				// Never fall back to an unprefixed key: the record would land
-				// outside the organization's prefix (or fail upload forever).
 				s.metrics.DroppedDestination.Add(1)
 				return Built{}, err
 			}
@@ -607,10 +523,6 @@ func (s *Service) flushDrops() {
 	}
 }
 
-// ── settings and destinations ───────────────────────────────────────────────
-
-// Settings returns an organization's settings (defaults when never saved) and
-// whether the feature is on.
 func (s *Service) Settings(ctx context.Context, orgID uint) (Settings, bool, error) {
 	if s.repo == nil {
 		return Settings{}, false, errors.New("capture is not available on this deployment")
@@ -629,7 +541,6 @@ func (s *Service) Settings(ctx context.Context, orgID uint) (Settings, bool, err
 	return st, on, err
 }
 
-// UpdateSettings validates and stores settings.
 func (s *Service) UpdateSettings(ctx context.Context, st Settings) (Settings, error) {
 	if s.repo == nil {
 		return Settings{}, errors.New("capture is not available on this deployment")
@@ -647,7 +558,6 @@ func (s *Service) UpdateSettings(ctx context.Context, st Settings) (Settings, er
 
 func destinationAAD(orgID uint) string { return fmt.Sprintf("org:%d:capture-destination", orgID) }
 
-// Destination returns an organization's destination without its secret.
 func (s *Service) Destination(ctx context.Context, orgID uint) (Destination, error) {
 	if s.repo == nil {
 		return Destination{}, ErrNotFound
@@ -655,8 +565,6 @@ func (s *Service) Destination(ctx context.Context, orgID uint) (Destination, err
 	return s.repo.GetDestination(ctx, orgID)
 }
 
-// SetDestination encrypts the secret and stores the destination. An empty
-// secret on an existing destination keeps the stored one.
 func (s *Service) SetDestination(ctx context.Context, d Destination) (Destination, error) {
 	if s.repo == nil {
 		return Destination{}, errors.New("capture is not available on this deployment")
@@ -671,8 +579,6 @@ func (s *Service) SetDestination(ctx context.Context, d Destination) (Destinatio
 	if d.Region == "" {
 		d.Region = "us-east-1"
 	}
-	// The page shows the key id masked; an update that leaves it empty keeps
-	// the stored one, as an empty secret does.
 	if d.AccessKeyID == "" && hasExisting {
 		d.AccessKeyID = existing.AccessKeyID
 	}
@@ -703,7 +609,6 @@ func (s *Service) SetDestination(ctx context.Context, d Destination) (Destinatio
 	return s.repo.GetDestination(ctx, d.OrganizationID)
 }
 
-// DeleteDestination returns the organization to the platform bucket.
 func (s *Service) DeleteDestination(ctx context.Context, orgID uint) error {
 	if s.repo == nil {
 		return ErrNotFound
@@ -713,7 +618,6 @@ func (s *Service) DeleteDestination(ctx context.Context, orgID uint) error {
 	return err
 }
 
-// Decrypted fills SecretAccessKey from the stored ciphertext.
 func (s *Service) Decrypted(d Destination) (Destination, error) {
 	if s.cipher == nil {
 		return d, errors.New("no at-rest cipher is configured")
@@ -726,8 +630,6 @@ func (s *Service) Decrypted(d Destination) (Destination, error) {
 	return d, nil
 }
 
-// VerifyDestination writes, reads and deletes a probe object and records the
-// outcome on the destination.
 func (s *Service) VerifyDestination(ctx context.Context, orgID uint) (Destination, error) {
 	d, err := s.repo.GetDestination(ctx, orgID)
 	if err != nil {
@@ -738,8 +640,6 @@ func (s *Service) VerifyDestination(ctx context.Context, orgID uint) (Destinatio
 	var lastErr *string
 	var verified time.Time
 	if probeErr != nil {
-		// The organization sees only the generic message and a stable code:
-		// the raw error can quote the endpoint's hosts and response bodies.
 		s.log.Warn().Err(probeErr).Uint("org", orgID).Str("code", ProbeErrorCode(probeErr)).Msg("capture destination probe failed")
 		probeErr = newProbeError(probeErr)
 		msg := probeErr.Error()
@@ -787,8 +687,6 @@ func (s *Service) probe(ctx context.Context, d Destination) error {
 	return nil
 }
 
-// probeStage is a raw probe failure, tagged with the step that failed. It is
-// logged server-side and never shown to the organization.
 type probeStage struct {
 	stage string
 	err   error
@@ -797,9 +695,6 @@ type probeStage struct {
 func (p probeStage) Error() string { return p.stage + ": " + p.err.Error() }
 func (p probeStage) Unwrap() error { return p.err }
 
-// ProbeError is what the organization sees when the verify probe fails: a
-// fixed message, the failing step and a stable code. It never carries the
-// underlying error text, which can quote internal hosts or response bodies.
 type ProbeError struct {
 	Stage string
 	Code  string
@@ -820,10 +715,6 @@ func newProbeError(err error) error {
 
 var errorCodeShape = regexp.MustCompile(`^[A-Za-z0-9._\-]{1,64}$`)
 
-// ProbeErrorCode classifies a probe failure into a short, safe code: the S3
-// error code when the endpoint answered with one (AccessDenied, NoSuchBucket,
-// SignatureDoesNotMatch, ...), else endpoint_blocked, timeout, decrypt or
-// network.
 func ProbeErrorCode(err error) string {
 	var coded interface{ ErrorCode() string }
 	switch {
@@ -841,7 +732,6 @@ func ProbeErrorCode(err error) string {
 	return "network"
 }
 
-// StoreFor resolves the object store records of an organization live in.
 func (s *Service) StoreFor(ctx context.Context, orgID uint, provider string) (ObjectStore, error) {
 	if s.stores == nil {
 		return nil, errors.New("object storage is not available")
@@ -864,7 +754,6 @@ func (s *Service) StoreFor(ctx context.Context, orgID uint, provider string) (Ob
 	return p, nil
 }
 
-// Stats returns an organization's counters.
 func (s *Service) Stats(ctx context.Context, orgID uint) (Stats, error) {
 	if s.repo == nil {
 		return Stats{}, nil
@@ -872,7 +761,6 @@ func (s *Service) Stats(ctx context.Context, orgID uint) (Stats, error) {
 	return s.repo.Stats(ctx, orgID)
 }
 
-// RetryDeadLetters re-queues an organization's dead letters.
 func (s *Service) RetryDeadLetters(ctx context.Context, orgID uint) (int64, error) {
 	if s.repo == nil {
 		return 0, nil
@@ -880,8 +768,6 @@ func (s *Service) RetryDeadLetters(ctx context.Context, orgID uint) (int64, erro
 	return s.repo.RetryDeadLetters(ctx, orgID)
 }
 
-// Repo exposes the repository to the sibling jobs and read handlers.
 func (s *Service) Repo() Repository { return s.repo }
 
-// CipherAvailable reports whether destination secrets can be stored.
 func (s *Service) CipherAvailable() bool { return s != nil && s.cipher != nil }

@@ -13,9 +13,6 @@ import (
 	"tokevo/core/internal/utils/httpclients/chat"
 )
 
-// pausingOfferings holds the legacy sync at its first provider-scoped read of
-// the provider's offerings, after the caller has read the provider, until
-// release is closed.
 type pausingOfferings struct {
 	domainmodel.ProviderModelRepository
 	once    sync.Once
@@ -33,10 +30,6 @@ func (p *pausingOfferings) FindByFilter(ctx context.Context, filter domainmodel.
 	return p.ProviderModelRepository.FindByFilter(ctx, filter, pagination)
 }
 
-// An operator's auto-enable edit, committed through the provider update path
-// while a legacy sync that read the provider earlier is still running,
-// survives the sync: legacy sync records last_synced_at alone and never
-// writes back the provider it read.
 func TestLegacySyncKeepsAProviderEditCommittedDuringTheSyncPostgres(t *testing.T) {
 	_, db, providerID := newSyncRepo(t)
 	tx := transaction.NewDatabase(db)

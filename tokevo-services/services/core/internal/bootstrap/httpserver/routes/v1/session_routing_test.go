@@ -23,21 +23,13 @@ import (
 	"tokevo/core/internal/infra/inference"
 )
 
-// Session-aware routing end to end: a self-hosted provider with three
-// replicas, each keeping a prefix cache per session. Multi-turn sessions
-// through the real /v1 chain and chat handler hit a replica's prefix cache
-// on every turn after the first with session hashing, and mostly miss with
-// the old round-robin. The session never reaches the upstream as a header.
-
 type prefixReplica struct {
 	mu       sync.Mutex
-	seen     map[string]bool // conversation prefixes this replica has cached
+	seen     map[string]bool
 	hits     int
 	requests int
 }
 
-// selfHosted is N replicas. A request "hits" when the replica already holds
-// the conversation's previous turn: the body minus its last message.
 func selfHosted(t *testing.T, n int) ([]*prefixReplica, domainmodel.EndpointList) {
 	t.Helper()
 	var reps []*prefixReplica
@@ -58,7 +50,7 @@ func selfHosted(t *testing.T, n int) ([]*prefixReplica, domainmodel.EndpointList
 			if r.seen[prefix] {
 				r.hits++
 			}
-			r.seen[s[:len(s)-2]] = true // this turn's conversation, for the next one
+			r.seen[s[:len(s)-2]] = true
 			r.mu.Unlock()
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"id":"x","object":"chat.completion","choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
@@ -107,7 +99,6 @@ func selfHostedStack(t *testing.T, eps domainmodel.EndpointList) *gin.Engine {
 	return engine
 }
 
-// turnBody is turn n of a conversation: every earlier turn plus a new one.
 func turnBody(session string, n int, keyed bool) string {
 	var b strings.Builder
 	b.WriteString(`{"model":"acme/known","max_tokens":64`)
@@ -147,10 +138,7 @@ func hitRate(reps []*prefixReplica, turns int) float64 {
 }
 
 func TestSessionHashingRaisesSelfHostedPrefixCacheHits(t *testing.T) {
-	// 11 sessions: not a multiple of the replica count, so round-robin does not
-	// happen to land every turn of a session on one replica.
 	const sessions, turns = 11, 6
-	// The best possible: every turn after the first hits.
 	best := float64(turns-1) / float64(turns)
 
 	keyedReps, keyedEps := selfHosted(t, 3)
@@ -171,8 +159,6 @@ func TestSessionHashingRaisesSelfHostedPrefixCacheHits(t *testing.T) {
 	}
 }
 
-// The same session id in two organizations is placed independently, and an
-// identical resend counts once on tokevo_inference_repeat_prompt_total.
 func TestSessionRoutingEndToEndRepeatCounter(t *testing.T) {
 	_, eps := selfHosted(t, 3)
 	engine := selfHostedStack(t, eps)

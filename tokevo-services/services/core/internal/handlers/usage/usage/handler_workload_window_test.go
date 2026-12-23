@@ -7,11 +7,8 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// The workload-class dimension reads the raw fact table, so it carries the
-// raw-table window cap; the rollup dimensions do not, on the same window.
 func TestWorkloadClassDimensionIsWindowCapped(t *testing.T) {
 	h := newScopedTestHandler(stubOrgDirectory{defaultID: 1})
-	// Wider than the raw-table cap, inside the 366-day range check every route applies.
 	wide := "start_date=2026-01-01&end_date=2026-08-31"
 	narrow := "start_date=2026-09-01&end_date=2026-09-07"
 

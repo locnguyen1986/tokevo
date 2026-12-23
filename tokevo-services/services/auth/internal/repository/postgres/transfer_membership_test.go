@@ -11,9 +11,6 @@ import (
 	"tokevo/auth/internal/domain/rbac"
 )
 
-// Ownership transfer and per-organization disable.
-// Needs a real Postgres (TOKEVO_AUTH_TEST_DB_DSN).
-
 func assignmentOrgs(t *testing.T, s *Store, scopeKind string, scopeID int64) map[string]sql.NullInt64 {
 	t.Helper()
 	rows, err := s.db.QueryContext(ctx(), `
@@ -38,10 +35,6 @@ WHERE scope_kind = $1 AND scope_id = $2`, scopeKind, scopeID)
 	return out
 }
 
-// Item 1: a team ownership transfer keeps the team's organization on both
-// replacement grants, so the disable owner floor still protects the new owner
-// and a disabled former owner resolves no team permission. Also covers a
-// legacy incumbent grant without the id (taken from another grant on the team).
 func TestTeamTransferKeepsTheOrganizationForDisable(t *testing.T) {
 	f := newDisableFixture(t)
 	s := f.store
@@ -60,11 +53,9 @@ func TestTeamTransferKeepsTheOrganizationForDisable(t *testing.T) {
 		}
 	}
 
-	// Floor: the new owner is the team's only healthy owner.
 	if err := s.SyncMembershipState(ctx(), f.orgID, f.member, true); !errors.Is(err, ErrMembershipLastTeamOwner) {
 		t.Fatalf("disable of the transferred team's only owner: err = %v, want ErrMembershipLastTeamOwner", err)
 	}
-	// The former owner (now team admin) disabled: no team permission left.
 	teamScope := scopeKey("team", team)
 	if !hasPermissionAt(t, s, former, teamScope, "team.view") {
 		t.Fatal("fixture: the former owner holds team.view as team admin")
@@ -76,7 +67,6 @@ func TestTeamTransferKeepsTheOrganizationForDisable(t *testing.T) {
 		t.Fatal("a member disabled in the org still resolves team.view on a transferred team grant")
 	}
 
-	// Legacy incumbent grant without organization_id.
 	legacyOwner := mustUser(t, s, "acme-legacy", "legacy@example.com").ID
 	if err := s.SyncMembershipMirror(ctx(), f.orgID, legacyOwner, "member"); err != nil {
 		t.Fatal(err)
@@ -93,15 +83,12 @@ VALUES ($1, 'user', $2, $3, 'team', $4)`, newRBACPublicID("rba"), strconv.Format
 	if err := s.SyncTeamMember(ctx(), legacyTeam, f.owner, f.orgID, "member"); err != nil {
 		t.Fatal(err)
 	}
-	// Without core's organization id the team's organization is unknown:
-	// refused, nothing written.
 	if err := s.TransferOwnership(ctx(), "team", legacyTeam, legacyOwner, f.owner, f.owner); !errors.Is(err, rbac.ErrInvalidScopeID) {
 		t.Fatalf("legacy transfer without the organization: err = %v, want ErrInvalidScopeID", err)
 	}
 	if got := roleAtScope(t, s, legacyOwner, "team", legacyTeam); got != "owner" {
 		t.Fatalf("refused legacy transfer changed the owner's role to %q", got)
 	}
-	// Core's id (the path core takes) is written on both grants.
 	if err := s.TransferOwnershipInOrg(ctx(), "team", legacyTeam, f.orgID, legacyOwner, f.owner, f.owner); err != nil {
 		t.Fatalf("legacy transfer: %v", err)
 	}
@@ -123,8 +110,6 @@ SELECT role_name, status, disabled_at IS NOT NULL FROM memberships WHERE organiz
 	return role, status, disabled
 }
 
-// Item 2: an org ownership transfer to a member disabled in that org is
-// refused and changes nothing; to an enabled member it still works.
 func TestOrgTransferToADisabledMemberIsRefused(t *testing.T) {
 	f := newDisableFixture(t)
 	s := f.store
@@ -163,9 +148,6 @@ func TestOrgTransferToADisabledMemberIsRefused(t *testing.T) {
 	}
 }
 
-// Item 2: the transfer never writes 'active' over a disabled membership. An
-// incumbent owner disabled in the org (another healthy owner exists) hands
-// ownership over; their membership is demoted to admin and stays disabled.
 func TestOrgTransferFromADisabledOwnerKeepsThemDisabled(t *testing.T) {
 	f := newDisableFixture(t)
 	s := f.store
@@ -188,11 +170,6 @@ func TestOrgTransferFromADisabledOwnerKeepsThemDisabled(t *testing.T) {
 	}
 }
 
-// Item 2, concurrency: a disable of the recipient that has written but not
-// committed when the transfer starts. The transfer waits on the recipient's
-// membership row and, once the disable commits, sees it and refuses. Without
-// the membership lock the transfer read the old enabled row, made the member
-// owner and wrote status 'active' back over the disable.
 func TestOrgTransferWaitsForAConcurrentDisableOfTheRecipient(t *testing.T) {
 	f := newDisableFixture(t)
 	s := f.store

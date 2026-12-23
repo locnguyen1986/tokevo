@@ -10,6 +10,7 @@ These apply to code you write now; existing code is not rewritten to match.
 
 | Area | Rule |
 |---|---|
+| Comments | None, except those a tool reads: directives, `//nolint` with its reason, `// orgscope:exempt`, and the annotations and field descriptions of the API document. Everything else goes in the [code notes](../../docs/code/README.md). |
 | Interfaces | Declared by the package that uses them, limited to the methods it calls. Constructors return concrete types. No interface only to mock. |
 | Wiring | Explicit constructor arguments, wired by hand in `cmd/<service>/main.go` for new services. No package-level mutable state, no `init()` side effects. |
 | Context | `ctx context.Context` is the first parameter of anything that can block or do I/O. Never stored in a struct. |

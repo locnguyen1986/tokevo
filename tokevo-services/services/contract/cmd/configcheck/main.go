@@ -1,4 +1,3 @@
-// Command configcheck validates the process environment without starting peers.
 package main
 
 import (

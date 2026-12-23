@@ -29,11 +29,6 @@ func RunMigrations(ctx context.Context, cfg Config) error {
 		return err
 	}
 
-	// Bind the migration connection to the target schema via search_path
-	// so unqualified table refs inside migration SQL resolve correctly. A DSN
-	// that cannot carry the option is refused here rather than opened unbound:
-	// migrating into `public` because the schema silently did not stick is the
-	// failure this returns instead of.
 	bound, berr := dbutil.WithSearchPath(cfg.DSN, schema)
 	if berr != nil {
 		return berr
@@ -65,23 +60,12 @@ func Ping(ctx context.Context, dsn string) error {
 	return db.PingContext(ctx)
 }
 
-// migrationExecutor is what the runner needs: a pool (*sql.DB, the service
-// boot path) or one pinned session (*sql.Conn, RunMigrationsOn).
 type migrationExecutor interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 	BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error)
 }
 
-// RunMigrationsOn applies the auth migrations on one pinned session: every
-// statement, transaction and check runs on conn, never on another
-// connection. A caller that holds a session-level advisory lock on conn
-// (auth local-user migrate-and-claim) therefore migrates only while it holds
-// that lock: if the session is lost, the next statement fails and nothing
-// further is applied (each migration commits atomically with its
-// schema_migrations row, so a lost session never leaves one half-applied).
-// conn's search_path is set to the schema, as RunMigrations binds its
-// connections, and left set.
 func RunMigrationsOn(ctx context.Context, conn *sql.Conn, schemaName string) error {
 	if conn == nil {
 		return fmt.Errorf("auth migrations: no connection")

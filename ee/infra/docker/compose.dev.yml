@@ -1,18 +1,3 @@
-# Development overlay: local stand-ins, so nothing leaves this machine.
-#
-#   make -C ee/infra/docker up-billing-dev
-#
-# fakestripe and fakeairwallex take payments, byokstub is Anthropic and OpenAI for an
-# organization's own keys, usagestub answers model calls, and mailpit receives the mail
-# (http://localhost:8025). `--profile capture` adds MinIO buckets for data capture.
-#
-# Core runs at billing mode AUTHORITY: an organization with no wallet gets 503 on paid
-# models until its balance is read once. TOKEVO_BILLING_MODE_DEV=SHADOW observes without
-# charging; DISABLED turns billing off. See ee/docs/billing.md, "Development stack".
-#
-# Never deploy this file. Its secrets come from tokevo-services/.env and are required, not
-# defaulted, and every port it publishes is loopback only: the stand-ins' control routes
-# have no authentication and can credit a wallet.
 volumes:
   capture-minio-data:
 
@@ -35,11 +20,6 @@ services:
       - -public-url
       - ${FAKESTRIPE_PUBLIC_URL:-http://localhost:12111}
     ports:
-      # LOOPBACK ONLY. /_control/* has no authentication (it forces sessions to
-      # succeed and mints signed webhooks that credit wallets), so the published
-      # port must not be reachable from the network on a shared or cloud dev box.
-      # Everything that needs it — the browser, the Go e2e, puppeteer — runs on
-      # this host; the services reach it by service name inside the network.
       - "127.0.0.1:${FAKESTRIPE_PORT:-12111}:12111"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:12111/healthz"]
@@ -70,8 +50,6 @@ services:
       - -public-url
       - ${FAKEAIRWALLEX_PUBLIC_URL:-http://localhost:12112}
     ports:
-      # LOOPBACK ONLY, for the same reason as fakestripe's port: /_control/* is
-      # unauthenticated and mints signed webhooks that credit wallets.
       - "127.0.0.1:${FAKEAIRWALLEX_PORT:-12112}:12112"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:12112/healthz"]
@@ -98,8 +76,6 @@ services:
       retries: 10
     profiles: ["api", "full"]
 
-  # "usagestub-mini" answers with fixed usage, "usagestub-error" always answers 500.
-  # `make billing-dev-seed-provider` registers and prices both.
   usagestub:
     ports:
       - "127.0.0.1:${USAGESTUB_PORT:-9876}:9876"
@@ -143,14 +119,6 @@ services:
   web:
     build:
       args:
-        # NOT ${API_PUBLIC_URL}: .env ships that pointing at shared remote dev
-        # (api-dev.example.com), and it is baked into the bundle at BUILD time.
-        # Deferring to it here produced a page that renders from localhost and
-        # sends every call to remote dev — no error, just the wrong backend, and
-        # the browser e2e failing with "the Billing rail never appeared" while
-        # the local stack was perfectly healthy. This override exists to run
-        # against THIS stack, so the local gateway is the default and
-        # WEB_API_BASE_URL is the deliberate way to point it elsewhere.
         TOKEVO_API_BASE_URL: ${WEB_API_BASE_URL:-http://localhost:${TOKEVO_GATEWAY_HTTP_PORT:-${GATEWAY_HTTP_PORT:-8080}}/}
         TOKEVO_STRIPE_ADAPTER: ${TOKEVO_STRIPE_ADAPTER:-stub}
         TOKEVO_FAKESTRIPE_URL: ${FAKESTRIPE_PUBLIC_URL:-http://localhost:12111}

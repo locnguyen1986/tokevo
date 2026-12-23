@@ -1,8 +1,5 @@
 name: zizmor
 
-# Static analysis for the workflows, the composite actions and dependabot.yml.
-# Fails the PR on any finding
-# not silenced in `.github/zizmor.yml`.
 on:
   pull_request:
     paths:
@@ -34,10 +31,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write # sticky comment with the report
+      pull-requests: write
     env:
       # zizmor emits ANSI colors by default; they render as garbled bytes
-      # inside the markdown code block in the sticky PR comment.
       NO_COLOR: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,12 +42,6 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
-      # Pin zizmor: an unpinned `uvx zizmor` tracks latest, so a new release can
-      # start failing unrelated PRs on freshly-added audits. v1.30.0 (2026-08-30)
-      # added `self-repository`, which flags a pre-existing idiom. Pinned to the last green version until that idiom is fixed and
-      # this pin is bumped in a dedicated follow-up.
-      # Two passes: a non-blocking one that captures output for the PR
-      # comment + summary, then a gating one (last step) that fails the job.
       - name: zizmor (report)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -79,7 +69,6 @@ jobs:
         if: always()
         run: cat zizmor.md >> "$GITHUB_STEP_SUMMARY"
 
-      # Skipped on fork PRs — GITHUB_TOKEN is read-only there.
       - name: Comment scan results on PR
         if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
         uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2

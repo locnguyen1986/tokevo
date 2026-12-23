@@ -7,13 +7,6 @@ import {
   type PlatformOrganization,
 } from "@/services/admin-service";
 
-// The Claude Pool, per organization. This is the ONLY surface the pool has:
-// a platform admin switches it on, picks the two policy answers, and registers
-// setup-tokens. Members never see any of it — their `tokevo launch claude`
-// simply gets served on the pool.
-//
-// Mirrors services/core/internal/handlers/routing/claudepooladmin.
-
 const btn =
   "inline-flex items-center justify-center rounded-md border border-border px-3 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50";
 const btnPrimary =

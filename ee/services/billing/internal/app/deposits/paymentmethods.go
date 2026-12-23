@@ -14,19 +14,6 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// Saved cards (plan P2).
-//
-// Stripe is the authority on which cards a customer holds; this service keeps a
-// projection so it can answer two questions the provider cannot — whose wallet a
-// card belongs to, and which card the auto top-up job may charge. So every read
-// RECONCILES the projection against the provider's list first, and every write
-// goes to the provider first and to the projection second: a projection that
-// disagrees with the provider is corrected by the next read, while a provider
-// that disagrees with the projection is a card the job charges that the customer
-// removed.
-
-// paymentMethodPortMissing is the 503 for a deployment whose store predates
-// the current schema.
 func paymentMethodPortMissing() error {
 	return &billing.ProtocolError{
 		Code: billing.CodeBillingUnavailable, Status: http.StatusServiceUnavailable,
@@ -35,27 +22,14 @@ func paymentMethodPortMissing() error {
 	}
 }
 
-// SetupIntentResponse is what POST /v1/billing/payment-methods/setup-intents
-// answers.
 type SetupIntentResponse struct {
 	SetupIntentID string `json:"setup_intent_id"`
 	ClientSecret  string `json:"client_secret"`
-	// Provider names the adapter the browser has to drive for this setup (MP-11).
-	Provider string `json:"provider"`
-	// CustomerID is the provider customer the setup belongs to. The Airwallex
-	// drop-in needs it beside the customer's client secret in recurring mode;
-	// Stripe's Payment Element does not, and it is empty when unknown.
-	CustomerID string `json:"customer_id,omitempty"`
-	Replayed   bool   `json:"replayed"`
+	Provider      string `json:"provider"`
+	CustomerID    string `json:"customer_id,omitempty"`
+	Replayed      bool   `json:"replayed"`
 }
 
-// CreateSetupIntent starts saving a card: the browser confirms the intent with
-// Stripe.js, and `setup_intent.succeeded` (or the next list read) records the
-// card here.
-//
-// Idempotent on (subject, client key): a retry answers 200 with the SAME intent,
-// re-read from the provider. The claim is written BEFORE the provider is called,
-// so a crash between the two is recovered by presenting the persisted key again.
 func (s *Service) CreateSetupIntent(ctx context.Context, subjectID, clientOpKey, email string) (SetupIntentResponse, error) {
 	if s.paymentMethods == nil {
 		return SetupIntentResponse{}, paymentMethodPortMissing()
@@ -75,23 +49,16 @@ func (s *Service) CreateSetupIntent(ctx context.Context, subjectID, clientOpKey,
 	if err != nil {
 		return SetupIntentResponse{}, err
 	}
-	// A card is saved at the DEFAULT provider (MP-5): a setup names no card, so
-	// nothing else can decide. The claim records the provider, so a replay reads
-	// the stored setup back from the adapter that created it.
 	provider, err := s.defaultProvider()
 	if err != nil {
 		return SetupIntentResponse{}, err
 	}
-	// The claim first, so the persisted idempotency key exists before anything
-	// external happens. A replay reads the stored intent back from the provider.
 	claim, replayed, err := s.paymentMethods.ClaimSetupIntent(ctx, subjectID, key, provider.Name(),
 		billing.SetupIntentIdempotencyKey(wallet.WalletID, key), s.now())
 	if err != nil {
 		return SetupIntentResponse{}, err
 	}
 	if claim.Provider != "" && claim.Provider != provider.Name() {
-		// The default changed since the claim was written. The claim's provider
-		// wins: its idempotency key was presented there.
 		if provider, err = s.providerNamed(claim.Provider); err != nil {
 			return SetupIntentResponse{}, err
 		}
@@ -104,11 +71,6 @@ func (s *Service) CreateSetupIntent(ctx context.Context, subjectID, clientOpKey,
 		return SetupIntentResponse{SetupIntentID: si.ID, ClientSecret: si.ClientSecret, CustomerID: si.CustomerID,
 			Provider: string(provider.Name()), Replayed: true}, nil
 	}
-	// An UNBOUND claim: the first attempt, or a retry after an ambiguous one
-	// (MP-10). After the attempt bound, outside the provider's
-	// documented window, the claim is CLOSED rather than parked — a setup is a
-	// browser interaction with a fresh client key each time, so there is nothing
-	// to recover and the client is told to start a new one.
 	if claim.Closed(provider.IdempotencyPolicy(), s.now()) {
 		return SetupIntentResponse{}, billing.ErrSetupClosed(key)
 	}
@@ -116,9 +78,6 @@ func (s *Service) CreateSetupIntent(ctx context.Context, subjectID, clientOpKey,
 	if err != nil {
 		return SetupIntentResponse{}, err
 	}
-	// The PERSISTED body when there is one, or this attempt's, persisted before
-	// the call: a retry presents the provider the bytes the first attempt used
-	// under the same key, never a rebuilt body.
 	in := billing.CreateSetupIntentInput{
 		WalletID:       claim.WalletID,
 		SubjectID:      subjectID,
@@ -139,8 +98,6 @@ func (s *Service) CreateSetupIntent(ctx context.Context, subjectID, clientOpKey,
 			return SetupIntentResponse{}, perr
 		}
 	}
-	// A retry after an ambiguous create first asks the provider for a setup
-	// carrying our operation tag and adopts it, before presenting anything.
 	if claim.Attempts > 0 {
 		if lookup, ok := provider.(setupLookup); ok {
 			found, ok, lerr := lookup.LookupSetup(ctx, customerID, claim.ProviderIdempotencyKey)
@@ -156,7 +113,6 @@ func (s *Service) CreateSetupIntent(ctx context.Context, subjectID, clientOpKey,
 			}
 		}
 	}
-	// The attempt is counted BEFORE the call, so a crash mid-call counts.
 	if _, aerr := s.paymentMethods.RecordSetupAttempt(ctx, subjectID, key); aerr != nil {
 		return SetupIntentResponse{}, aerr
 	}
@@ -172,23 +128,10 @@ func (s *Service) CreateSetupIntent(ctx context.Context, subjectID, clientOpKey,
 		Provider: string(provider.Name()), Replayed: replayed}, nil
 }
 
-// setupLookup is the optional adapter surface for a provider that can list a
-// customer's setups (consents) and recognise ours by the operation tag it wrote.
-// A provider without it re-presents the persisted body.
 type setupLookup interface {
 	LookupSetup(ctx context.Context, customerID, idempotencyKey string) (billing.SetupIntent, bool, error)
 }
 
-// ListPaymentMethods answers from the providers, reconciling the projection on
-// the way — PER (provider, customer). A wallet with no customer at
-// any provider has no cards and asks nobody.
-//
-// Each configured provider that holds a customer for the wallet is asked in
-// turn, and the snapshot handed to the store is filtered to THAT provider's
-// cards, so a provider whose listing fails (or is unavailable) leaves ITS cards
-// exactly as they were while the other provider's listing still reconciles. The
-// failure is returned if any bound provider could not be read. The response
-// cannot claim a complete, current listing while one provider is unavailable.
 func (s *Service) ListPaymentMethods(ctx context.Context, subjectID string) ([]billing.PaymentMethod, error) {
 	if s.paymentMethods == nil {
 		return nil, paymentMethodPortMissing()
@@ -200,11 +143,6 @@ func (s *Service) ListPaymentMethods(ctx context.Context, subjectID string) ([]b
 	if len(customers) == 0 {
 		return []billing.PaymentMethod{}, nil
 	}
-	// The projection's attached set is read BEFORE any provider is asked, and
-	// only those rows may be detached by the reconcile below: a card the webhook
-	// records while a provider's list is in flight is absent from that list
-	// without having been removed, and detaching it would be final. See the
-	// store's ReconcilePaymentMethods for the full sequence.
 	known, err := s.paymentMethods.ListPaymentMethods(ctx, subjectID)
 	if err != nil {
 		return nil, err
@@ -260,9 +198,6 @@ func (s *Service) ListPaymentMethods(ctx context.Context, subjectID string) ([]b
 		if rerr != nil {
 			return nil, rerr
 		}
-		// ReconcilePaymentMethods returns the wallet's complete cross-provider
-		// list after reconciling this provider, not just this provider's cards.
-		// Replace the previous snapshot; appending would duplicate other cards.
 		attached = out
 		asked++
 	}
@@ -275,10 +210,6 @@ func (s *Service) ListPaymentMethods(ctx context.Context, subjectID string) ([]b
 	return attached, nil
 }
 
-// SetDefaultPaymentMethod makes one of the subject's cards the default, at the
-// provider first (only when ProviderDefaultCard is supported) and here second.
-// Airwallex has no provider mirror. A failed local write after a Stripe mirror
-// can leave its cosmetic default stale; auto top-up reads only our local row.
 func (s *Service) SetDefaultPaymentMethod(ctx context.Context, subjectID, paymentMethodID string) (billing.PaymentMethod, error) {
 	if s.paymentMethods == nil {
 		return billing.PaymentMethod{}, paymentMethodPortMissing()
@@ -296,9 +227,6 @@ func (s *Service) SetDefaultPaymentMethod(ctx context.Context, subjectID, paymen
 	return s.paymentMethods.SetDefaultPaymentMethod(ctx, subjectID, paymentMethodID, s.now())
 }
 
-// mirrorProviderDefault mirrors OUR default onto the card's provider customer,
-// when that provider has a customer-level default at all (MP-13). Tokevo's own
-// `payment_methods.is_default` is what the job reads either way.
 func (s *Service) mirrorProviderDefault(ctx context.Context, subjectID string, pm billing.PaymentMethod) error {
 	provider, err := s.providerNamed(pm.Provider)
 	if err != nil {
@@ -318,12 +246,6 @@ func (s *Service) mirrorProviderDefault(ctx context.Context, subjectID string, p
 	return provider.SetCustomerDefaultPaymentMethod(ctx, customerID, pm.ProviderPaymentMethodID)
 }
 
-// DetachPaymentMethod removes a card: the rule check first (so a refused detach
-// never reaches the provider), then the provider, then the projection — the
-// store runs all three under a per-subject card lock and records the detach
-// under the wallet lock only AFTER the provider answered, so a refused or failed
-// detach leaves both sides as they were and a successful one leaves them
-// agreeing, without the wallet's money lock ever being held across the call.
 func (s *Service) DetachPaymentMethod(ctx context.Context, subjectID, paymentMethodID string) (billing.DetachResult, error) {
 	if s.paymentMethods == nil {
 		return billing.DetachResult{}, paymentMethodPortMissing()
@@ -335,9 +257,6 @@ func (s *Service) DetachPaymentMethod(ctx context.Context, subjectID, paymentMet
 	if !pm.Attached() {
 		return billing.DetachResult{Detached: pm}, nil
 	}
-	// The last-card rule, checked before anything is written or asked. The store
-	// re-checks it under the wallet lock and that copy is the authoritative one;
-	// this is the early, loud copy that spares the common refusal a transaction.
 	if s.autoTopup != nil {
 		policy, perr := s.autoTopup.ReadAutoTopup(ctx, subjectID)
 		if perr != nil {
@@ -353,23 +272,6 @@ func (s *Service) DetachPaymentMethod(ctx context.Context, subjectID, paymentMet
 					"or add another card before removing it")
 		}
 	}
-	// The provider is detached by the store, under its card lock: see the
-	// port's contract. Doing it here first meant two racing DELETEs on a
-	// two-card wallet both reached the provider and only one reached the
-	// projection.
-	//
-	// The card lock is held across the provider call, and that window is
-	// bounded here so a hung provider cannot hold up the customer's next card
-	// change indefinitely. It is NOT the wallet row lock: deposits,
-	// purchases, authorizations and auto top-up claims on the wallet proceed
-	// while the provider answers. The other half of the window is a LOCAL write
-	// failing AFTER the provider has detached: the row says attached for a card
-	// the provider no longer holds, and the caller sees an error. That state is
-	// self-healing — the provider's `payment_method.detached` webhook and the
-	// next list read's reconcile both mark the row detached — and it is the
-	// right direction to be wrong in: an attached-looking card that cannot be
-	// charged fails a charge loudly, where a detached-looking card the provider
-	// still held would have charged silently.
 	provider, err := s.providerNamed(pm.Provider)
 	if err != nil {
 		return billing.DetachResult{}, err
@@ -392,20 +294,12 @@ func (s *Service) DetachPaymentMethod(ctx context.Context, subjectID, paymentMet
 	return res, nil
 }
 
-// providerDetachTimeout bounds the provider call the store makes while holding
-// the subject's card lock. Ten seconds is several times a healthy detach and a
-// small fraction of what a hung transport would otherwise hold that lock for.
 const providerDetachTimeout = 10 * time.Second
 
-// providerCustomerReader is the per-provider customer binding read
-// (`wallet_provider_customers`). Discovered on the concrete store; a
-// store that predates the table answers from the wallet's Stripe mirror column.
 type providerCustomerReader interface {
 	ReadProviderCustomers(ctx context.Context, subjectID string) (map[billing.ProviderName]string, error)
 }
 
-// customersOf reads the wallet's bound customers, one per provider, without
-// creating any.
 func (s *Service) customersOf(ctx context.Context, subjectID string) (map[billing.ProviderName]string, error) {
 	if r, ok := s.store.(providerCustomerReader); ok {
 		return r.ReadProviderCustomers(ctx, subjectID)
@@ -421,8 +315,6 @@ func (s *Service) customersOf(ctx context.Context, subjectID string) (map[billin
 	return out, nil
 }
 
-// walletOf reads the wallet through the store's wallet reader, which the
-// concrete store has and the B3 fakes do not.
 func (s *Service) walletOf(ctx context.Context, subjectID string) (billing.Wallet, error) {
 	reader, ok := s.store.(interface {
 		ReadWallet(context.Context, string) (billing.Wallet, error)
@@ -433,13 +325,6 @@ func (s *Service) walletOf(ctx context.Context, subjectID string) (billing.Walle
 	return reader.ReadWallet(ctx, subjectID)
 }
 
-// handlePaymentMethodEvent is the drain's P2 branch: a setup intent that
-// succeeded, or a card that was detached.
-//
-// Both RE-READ the provider rather than trusting the payload, and both resolve
-// the wallet through the customer id we bound — never through metadata. A card
-// whose customer is not one of ours is somebody else's product on the same
-// account and is recorded as unattributed, exactly as a foreign payment is.
 func (s *Service) handlePaymentMethodEvent(
 	ctx context.Context, provider billing.PaymentProvider, ev billing.PaymentEvent, class billing.EventClassification,
 ) error {
@@ -451,8 +336,6 @@ func (s *Service) handlePaymentMethodEvent(
 			Rule: "P2-wiring", Alert: billingcontract.AlertPage, Retryable: true,
 		}
 	}
-	// The drain switches on the DOMAIN's action, never on a provider event name
-	// (MP-6).
 	switch class.PaymentMethodAction {
 	case billing.PaymentMethodDetach:
 		return s.handlePaymentMethodDetach(ctx, provider, ev, class)
@@ -466,7 +349,6 @@ func (s *Service) handlePaymentMethodEvent(
 		}
 	}
 
-	// attach: re-read the setup, then the card it attached.
 	si, err := provider.ReadSetupIntent(ctx, class.SetupIntentID)
 	if err != nil {
 		return err
@@ -515,7 +397,6 @@ func (s *Service) handlePaymentMethodEvent(
 		return err
 	}
 	if created && pm.IsDefault && provider.Capabilities().ProviderDefaultCard {
-		// Mirror the first card onto the customer so the dashboard agrees with us.
 		if perr := provider.SetCustomerDefaultPaymentMethod(ctx, customerID, pm.ProviderPaymentMethodID); perr != nil {
 			log.Warn().Err(perr).Str("billing_subject_id", subjectID).
 				Msg("could not mirror the first saved card as the provider default")
@@ -529,15 +410,6 @@ func (s *Service) handlePaymentMethodEvent(
 	return s.finish(ctx, ev, billing.InboxResult{Outcome: billing.OutcomeStatusRecorded, Detail: detail})
 }
 
-// handlePaymentMethodDetach marks the card the event names detached.
-//
-// When the event names the chargeable handle we store (a Stripe `pm_` id, an
-// Airwallex consent id) the row is marked directly. When it names an id we do
-// NOT store (an Airwallex `mtd_` payment method), the adapter has set
-// CustomerID and the affected consents are resolved through the provider — the
-// customer is first resolved to OUR wallet through the binding we wrote, each
-// consent is re-read, and only one the authoritative read reports gone is
-// marked; the event's own claim is never enough.
 func (s *Service) handlePaymentMethodDetach(
 	ctx context.Context, provider billing.PaymentProvider, ev billing.PaymentEvent, class billing.EventClassification,
 ) error {
@@ -563,7 +435,6 @@ func (s *Service) handlePaymentMethodDetach(
 		return s.finish(ctx, ev, billing.InboxResult{Outcome: billing.OutcomeUnattributed,
 			Detail: "payment method " + class.PaymentMethodID + " was never recorded here"})
 	}
-	// The customer we do not hold is an unattributed event, as today.
 	subjectID, err := s.paymentMethods.ReadSubjectByProviderCustomer(ctx, provider.Name(), class.CustomerID)
 	if err != nil {
 		pe := billing.AsProtocolError(err)
@@ -585,9 +456,6 @@ func (s *Service) handlePaymentMethodDetach(
 			return rerr
 		}
 		if card.Usable || card.ID != "" {
-			// A present but unusable consent (PAUSED/PENDING/REQUIRES_*) stays
-			// attached. Only the authoritative gone signal (empty ID, unusable)
-			// permits detachment; the event's claim alone is not enough.
 			continue
 		}
 		if _, ok, merr := s.paymentMethods.MarkPaymentMethodDetached(ctx, provider.Name(), handle, s.now()); merr != nil {
@@ -606,10 +474,6 @@ func (s *Service) handlePaymentMethodDetach(
 		Detail: "marked " + strings.Join(marked, ", ") + " detached"})
 }
 
-// detachedMethodResolver is the optional adapter surface for a provider whose
-// detach event names an id this service does not store.
 type detachedMethodResolver interface {
-	// ChargeableHandlesForDetachedMethod lists the chargeable handles (consents)
-	// of a customer that are backed by the named provider payment method.
 	ChargeableHandlesForDetachedMethod(ctx context.Context, customerID, paymentMethodID string) ([]string, error)
 }

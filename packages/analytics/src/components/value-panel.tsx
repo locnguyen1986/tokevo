@@ -20,24 +20,16 @@ import {
 import { KpiGrid, KpiTile, deltaOf } from "./kpi-tiles";
 import { EmptyState, ErrorBanner, Panel, TableSkeleton } from "./states";
 
-// The Value tab: the window's metered spend read against the outcomes the
-// customer's tooling reported — what the tokens BOUGHT. Spend per outcome and
-// spend per KLOC divide the whole bill (the same figure as the summary tile);
-// the by-kind rows divide each kind's attributed cost, so kinds compare.
-
 export interface ValuePanelProps {
   report: ValueReport | undefined;
   loading?: boolean;
   error?: Error | null;
   onRetry?: () => void;
-  /** Where "how do I report an outcome" points. */
   docsHref?: string;
-  /** The host decides whether this audience can investigate executions. */
   onInspectExecution?: (id: string) => void;
   className?: string;
 }
 
-/** Human labels for the documented kinds; anything else is shown as typed. */
 export const KIND_LABELS: Record<string, string> = {
   pr_merged: "PR merged",
   commit: "Commit",
@@ -52,7 +44,6 @@ export function kindLabel(kind: string): string {
   return KIND_LABELS[kind] ?? kind.replace(/_/g, " ");
 }
 
-/** A ratio from the wire: null stays "—", never "$0.00". */
 function money(v: string | number | null | undefined): string {
   return v == null ? "—" : formatCurrency(v);
 }
@@ -211,7 +202,6 @@ export function ValuePanel({
               />
             )}
           </div>
-          {/* Aggregate-only views return no single outcomes. */}
           {(!report || error || report.recent.length > 0) && (
             <RecentTable
               rows={report?.recent}

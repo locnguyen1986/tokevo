@@ -139,7 +139,6 @@ export function InviteManagement() {
         actions={pendingCount > 0 ? <Badge variant="secondary">{pendingCount} pending</Badge> : undefined}
       />
 
-      {/* Filters */}
       <div className="flex flex-wrap gap-4 items-center">
         <div className="relative flex-1 min-w-[200px] max-w-md">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -170,14 +169,12 @@ export function InviteManagement() {
         </select>
       </div>
 
-      {/* Error */}
       {error && (
         <div className="rounded-md bg-destructive/10 p-4 text-sm text-destructive">
           {error}
         </div>
       )}
 
-      {/* Table */}
       <div className="border rounded-lg overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -306,7 +303,6 @@ export function InviteManagement() {
         </div>
       </div>
 
-      {/* Pagination */}
       {totalPages > 1 && (
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">

@@ -4,10 +4,6 @@ import "testing"
 
 func line(u PriceUnit, a MicroUSD) PriceLine { return PriceLine{Unit: u, Amount: a, Currency: "USD"} }
 
-// The model-wide rate is the per-unit maximum over the active rows of the
-// key, whatever their provider or paused state; inactive rows do not count.
-// An offering with a price of its own is admitted at it, one with none at
-// the rate.
 func TestModelKeyRateAndAdmissionBillable(t *testing.T) {
 	rows := []*ProviderModel{
 		{ID: 1, Active: true, Pricing: Pricing{Lines: []PriceLine{line(Per1KPromptTokens, 3)}}},

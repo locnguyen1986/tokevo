@@ -11,10 +11,6 @@ import (
 	"tokevo/auth/internal/domain/rbac"
 )
 
-// ScopeRoleGrant binds a role to a scope: every principal "in" the scope
-// (any live assignment there; platform = everyone) inherits the role's
-// permissions at that scope. The permission snapshot unions these with
-// direct assignments.
 type ScopeRoleGrant struct {
 	ID              int64      `json:"id"`
 	PublicID        string     `json:"public_id"`
@@ -27,7 +23,6 @@ type ScopeRoleGrant struct {
 	Reason          string     `json:"reason,omitempty"`
 }
 
-// AttachScopeRoleInput is the write shape for AttachScopeRole.
 type AttachScopeRoleInput struct {
 	ScopeKind       string
 	ScopeID         *int64
@@ -43,9 +38,6 @@ func (in *AttachScopeRoleInput) validate() error {
 	case "platform":
 		in.ScopeID = nil
 	case "org", "team":
-		// Both are concrete scopes:
-		// ck_auth_scope_role_grants_scope_id_nullability requires an id for
-		// every non-platform kind. 'team' returned with the schema.
 		if in.ScopeID == nil || *in.ScopeID <= 0 {
 			return rbac.ErrInvalidScopeID
 		}
@@ -58,7 +50,6 @@ func (in *AttachScopeRoleInput) validate() error {
 	return nil
 }
 
-// AttachScopeRole binds a role to a scope. The role's scope_kind must match.
 func (s *Store) AttachScopeRole(ctx context.Context, in AttachScopeRoleInput) (ScopeRoleGrant, error) {
 	if s == nil {
 		return ScopeRoleGrant{}, ErrNoCredential
@@ -81,11 +72,6 @@ SELECT scope_kind, COALESCE(is_system, false) FROM rbac_role_definitions WHERE i
 		return ScopeRoleGrant{}, fmt.Errorf("%w: role scope %s does not match grant scope %s",
 			rbac.ErrInvalidScopeKind, roleScope, in.ScopeKind)
 	}
-	// Phase 2: attaching a system role to a scope grants it to every current
-	// and future member of that scope at once — an implicit mass assignment
-	// that bypasses the per-principal path the owner floor and the audit log
-	// both watch. Zero rows exist in production; close it with the rest of the
-	// derived-role surface.
 	if roleIsSystem {
 		return ScopeRoleGrant{}, rbac.ErrRoleModelFrozen
 	}
@@ -110,7 +96,6 @@ RETURNING id, public_id, scope_kind, scope_id, role_id, granted_by_user_id, gran
 	return grant, nil
 }
 
-// DetachScopeRole removes a grant by public id.
 func (s *Store) DetachScopeRole(ctx context.Context, publicID string) error {
 	if s == nil {
 		return ErrNoCredential
@@ -137,7 +122,6 @@ DELETE FROM rbac_scope_role_grants WHERE public_id = $1`, publicID)
 	return nil
 }
 
-// ListScopeRoleGrants returns live grants, optionally filtered by scope.
 func (s *Store) ListScopeRoleGrants(ctx context.Context, scopeKind string, scopeID, grantID int64) ([]ScopeRoleGrant, error) {
 	if s == nil {
 		return nil, ErrNoCredential
@@ -210,10 +194,6 @@ func scanScopeRoleGrant(scanner rowScanner, g *ScopeRoleGrant) error {
 	return nil
 }
 
-// sweepOwnerFloorGuard matches expired assignment rows the sweep must keep:
-// an 'owner' assignment whose scope has no other live owner. Deleting such a
-// row would erase the scope's only owner of record (R8); it stays — still
-// inert for reads — until an operator transfers ownership.
 const sweepOwnerFloorGuard = `
 EXISTS (
   SELECT 1 FROM rbac_role_definitions r
@@ -230,11 +210,6 @@ AND NOT EXISTS (
     AND (o.expires_at IS NULL OR o.expires_at > now())
 )`
 
-// SweepExpiredGrants hard-deletes expired assignments and scope grants.
-// Expired rows are already inert (every read filters them); the sweep is
-// hygiene so the tables don't accrete forever. Expired last-owner
-// assignments are skipped (see sweepOwnerFloorGuard) and reported so the
-// caller can surface them to operators. Returns (removed, skipped).
 func (s *Store) SweepExpiredGrants(ctx context.Context) (int64, int64, error) {
 	if s == nil {
 		return 0, 0, ErrNoCredential

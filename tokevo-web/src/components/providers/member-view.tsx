@@ -7,7 +7,6 @@ import { modelFallsBack, modelTail, type Tone } from "./byok-model";
 import { Callout, Cell, DataTable, ModelCell, Pill, Row } from "./byok-ui";
 import { ByokDisabled } from "./byok-disabled";
 
-/** Where a member's request for this model is served, given the key's health and the routing choice. */
 function servedBy(model: MemberProviderModel, precedence: Precedence): { served: string; status: string; tone: Tone } {
   if (model.status === "active") return { served: model.alias, status: "Healthy", tone: "green" };
   const status = model.status === "invalid" ? "Your key failed" : "Your key disabled";
@@ -15,10 +14,6 @@ function servedBy(model: MemberProviderModel, precedence: Precedence): { served:
   return { served: "Tokevo (fallback)", status, tone: "amber" };
 }
 
-/**
- * Providers for a member without org.providers.manage: which models
- * the organization's keys serve and their health. No controls, no prices.
- */
 export function MemberProvidersView({ orgId, orgName }: { orgId: number; orgName?: string }) {
   const models = useByokLoad(`member-models:${orgId}`, byokService.memberModels);
   if (isByokDisabled(models.error)) return <ByokDisabled />;

@@ -1,13 +1,3 @@
-// Command routemanifest finds routes that core and the gateway register on gin
-// directly instead of through contract.Registrar, which is what gives a route
-// its RoutePolicy.
-//
-// Usage:
-//
-//	go run ./routemanifest [-root <dir>] [-check]
-//
-//	-root   path to services/ (default: ".")
-//	-check  exit non-zero on findings
 package main
 
 import (
@@ -23,8 +13,6 @@ import (
 	"strings"
 )
 
-// forbiddenMethods lists the gin.IRoutes / gin.IRouter methods that
-// register routes, fallbacks, or static handlers directly.
 var forbiddenMethods = map[string]struct{}{
 	"GET": {}, "POST": {}, "PUT": {}, "PATCH": {}, "DELETE": {},
 	"HEAD": {}, "OPTIONS": {}, "Any": {}, "Match": {}, "Handle": {},
@@ -32,13 +20,8 @@ var forbiddenMethods = map[string]struct{}{
 	"Static": {}, "StaticFS": {}, "StaticFile": {}, "StaticFileFS": {},
 }
 
-// scannedDirs are the services whose routes need a RoutePolicy. Auth and
-// billing do not use the registrar.
 var scannedDirs = []string{"core/internal", "gateway/internal"}
 
-// allowedRoutes are the gateway's own direct registrations: two documents it
-// answers itself, for anyone, and the fallback that applies its route table to
-// everything it forwards.
 var allowedRoutes = map[string]bool{
 	"gateway/internal/server/server.go GET /healthcheck":                        true,
 	"gateway/internal/server/server.go GET /.well-known/tokevo-authz-jwks.json": true,
@@ -49,7 +32,7 @@ type finding struct {
 	File   string
 	Line   int
 	Method string
-	Route  string // the path, when it is a literal
+	Route  string
 	Snip   string
 }
 
@@ -72,8 +55,6 @@ func main() {
 	}
 }
 
-// scan returns every direct registration that is not in allowedRoutes, ordered
-// by file and line.
 func scan(root string) ([]finding, error) {
 	var findings []finding
 	for _, dir := range scannedDirs {

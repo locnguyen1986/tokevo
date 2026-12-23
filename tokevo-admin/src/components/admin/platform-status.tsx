@@ -42,11 +42,6 @@ import {
 import { settingsAccess, usePlatformRbacStore } from "@/stores/platform-rbac-store";
 import { filterFeatures, groupFeatures, needsAttention, type StatusFilter } from "./platform-status-model";
 
-// Status — one page that says, for every feature and integration of this
-// deployment, whether it is switched on, whether its settings are present and
-// whether it actually works. Core builds the snapshot from the environment
-// reports every service publishes plus live probes; nothing here is a secret.
-
 const REFRESH_MS = 30_000;
 
 const STATUS_LABEL: Record<FeatureStatus, string> = {
@@ -97,7 +92,6 @@ function ago(iso: string | undefined, now: number): string {
 }
 
 export function PlatformStatus() {
-  // Opening this page directly loads no platform access, so it does so itself.
   const loadPlatformAccess = usePlatformRbacStore((s) => s.loadPlatformAccess);
   const access = usePlatformRbacStore(settingsAccess);
   const accessError = usePlatformRbacStore((s) => s.lastError);

@@ -1,13 +1,3 @@
-// Port of lib/cli-login.ts + lib/auth-pkce.ts.
-//
-// Client for the auth service's browser-approval login flow
-// (POST /auth/cli/sessions → user approves at <web>/cli/authorize →
-// POST /auth/cli/sessions/token polls until the API key is minted).
-//
-// The CLI generates a PKCE S256 pair: only the challenge travels at session
-// creation, and revealing the verifier at claim time is what proves this
-// process — not someone who merely saw the session id — is the requester.
-
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -45,8 +35,6 @@ pub fn generate_wake_state() -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
-/// Decode a JWT's payload segment without verifying the signature (the token
-/// is validated server-side; this only extracts display claims).
 pub fn decode_jwt_payload(token: &str) -> Result<Value, String> {
     let mut parts = token.split('.');
     let (_, payload) = (
@@ -63,15 +51,10 @@ pub fn decode_jwt_payload(token: &str) -> Result<Value, String> {
 pub struct CliLoginSession {
     pub session_id: String,
     pub user_code: String,
-    /// Seconds until the session expires.
     pub expires_in: f64,
-    /// Suggested poll interval in seconds.
     pub interval: f64,
 }
 
-// Reject non-finite and absurd values: Duration::from_secs_f64 panics on
-// non-finite input, so a malicious auth server sending 1e400 must not crash
-// the CLI. A week comfortably bounds any legitimate expires_in/interval.
 const MAX_SESSION_SECONDS: f64 = 604_800.0;
 
 fn positive_f64(value: Option<&Value>) -> Option<f64> {
@@ -80,9 +63,6 @@ fn positive_f64(value: Option<&Value>) -> Option<f64> {
         .filter(|v| v.is_finite() && *v > 0.0 && *v <= MAX_SESSION_SECONDS)
 }
 
-/// Open a login session. Returns Ok(None) when the server predates the flow
-/// (404/405 from the auth proxy) so callers can fall back to the legacy
-/// paste-token login.
 #[cfg(test)]
 pub fn create_cli_login_session(
     api_url: &str,
@@ -162,7 +142,6 @@ pub enum CliLoginPollResult {
     Pending {
         interval: f64,
     },
-    /// The server did not answer, or not now: ask again.
     Retry,
     Denied,
     Expired,
@@ -193,7 +172,6 @@ pub fn poll_cli_login_session(
         Some(&body.to_string()),
         None,
     );
-    // The session outlives one lost request.
     let Ok(response) = response else {
         return Ok(CliLoginPollResult::Retry);
     };
@@ -240,14 +218,10 @@ pub fn poll_cli_login_session(
                 },
             })
         }
-        // An unrecognized status is not a terminal outcome: a newer server may
-        // add intermediate states, and treating them as expired would abort a
-        // live login. Keep polling; the deadline still bounds the wait.
         _ => Ok(CliLoginPollResult::Pending { interval: 5.0 }),
     }
 }
 
-/// application/x-www-form-urlencoded encoding, matching URLSearchParams.
 fn form_urlencode(value: &str) -> String {
     let mut out = String::new();
     for byte in value.bytes() {
@@ -262,11 +236,6 @@ fn form_urlencode(value: &str) -> String {
     out
 }
 
-/// Build the browser approval URL. When a wake listener is running, its
-/// loopback address and a random state ride along so the approve page can
-/// bounce the browser back and complete the terminal instantly — the params
-/// carry no secrets, and losing them only means the CLI finishes on its next
-/// poll tick.
 pub fn build_authorize_url(web_url: &str, user_code: &str, wake: Option<(u16, &str)>) -> String {
     let base = web_url.trim_end_matches('/');
     let mut url = format!("{base}/cli/authorize?code={}", form_urlencode(user_code));
@@ -298,9 +267,6 @@ pub struct WakeServer {
 }
 
 impl WakeServer {
-    /// Returns true when the browser pinged us, false on timeout. One-shot:
-    /// once woken it keeps returning true immediately (callers drop the wake
-    /// handle after the first wake, like the TS poll loop).
     pub fn wait_for_wake(&mut self, timeout: Duration) -> bool {
         if self.woken {
             return true;
@@ -330,8 +296,6 @@ fn parse_query_param(query: &str, name: &str) -> Option<String> {
     for pair in query.split('&') {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
         if key == name {
-            // Values we care about are base64url wake states — no decoding
-            // needed beyond '+'/percent, which those alphabets never contain.
             return Some(value.to_string());
         }
     }
@@ -339,8 +303,6 @@ fn parse_query_param(query: &str, name: &str) -> Option<String> {
 }
 
 fn handle_wake_connection(mut stream: TcpStream, state: &str, sender: &Sender<()>) {
-    // The accept loop is single-threaded: a connection that never finishes its
-    // request must not block the wake listener for the rest of the login.
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     let mut reader = BufReader::new(match stream.try_clone() {
@@ -356,7 +318,6 @@ fn handle_wake_connection(mut stream: TcpStream, state: &str, sender: &Sender<()
     let target = parts.next().unwrap_or("/");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
 
-    // Drain headers (and any body) so the client sees a clean response.
     let mut content_length = 0usize;
     loop {
         let mut line = String::new();
@@ -376,9 +337,6 @@ fn handle_wake_connection(mut stream: TcpStream, state: &str, sender: &Sender<()
         let _ = reader.read_exact(&mut body);
     }
 
-    // Chrome gates fetches from public HTTPS pages to loopback behind a
-    // Private Network Access preflight — answer it so the approve page's
-    // best-effort wake ping is allowed through.
     if method == "OPTIONS" {
         let _ = stream.write_all(
             b"HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, OPTIONS\r\nAccess-Control-Allow-Private-Network: true\r\nConnection: close\r\n\r\n",
@@ -405,10 +363,6 @@ fn handle_wake_connection(mut stream: TcpStream, state: &str, sender: &Sender<()
     );
 }
 
-/// Start a loopback wake listener on an ephemeral port, bound to 127.0.0.1
-/// only. It exists purely to cut poll latency to zero on desktop logins;
-/// returns None when binding fails (the poll loop alone still completes the
-/// login).
 pub fn start_wake_server(state: &str) -> Option<WakeServer> {
     let listener = TcpListener::bind("127.0.0.1:0").ok()?;
     let port = listener.local_addr().ok()?.port();
@@ -442,9 +396,6 @@ pub struct BrowserLoginOutcome {
     pub user: LoginUser,
 }
 
-/// Poll until the session settles. Wakes early when the browser pings the
-/// loopback listener; otherwise sleeps the server-suggested interval between
-/// polls. Errors on denial, expiry, and timeout.
 pub fn poll_until_settled(
     api_url: &str,
     session: &CliLoginSession,
@@ -455,9 +406,6 @@ pub fn poll_until_settled(
     let mut interval = session.interval;
 
     while std::time::Instant::now() < deadline {
-        // The wake signal is one-shot: once it fires, later iterations fall
-        // back to plain interval sleeps, otherwise an already-fired wake would
-        // turn a still-pending poll loop into a zero-delay busy loop.
         match wake.as_mut() {
             Some(server) => {
                 if server.wait_for_wake(Duration::from_secs_f64(interval)) {
@@ -482,7 +430,6 @@ pub fn poll_until_settled(
             CliLoginPollResult::Pending { interval: next } => {
                 interval = next;
             }
-            // Keep the interval and ask again until the deadline.
             CliLoginPollResult::Retry => {}
         }
     }
@@ -612,10 +559,6 @@ mod tests {
 
     #[test]
     fn rejects_non_finite_or_absurd_session_durations() {
-        // serde_json rejects out-of-range literals like 1e400 outright, but a
-        // finite-yet-absurd value would still turn the poll loop into a
-        // decade-long sleep (and any future non-finite source would panic in
-        // Duration::from_secs_f64) — both are clamped to the defaults.
         let server = serve(|_| {
             json(
                 201,

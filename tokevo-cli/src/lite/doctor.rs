@@ -1,7 +1,3 @@
-// `tokevo doctor`: what is wrong with this machine's Tokevo, and with --fix
-// the repairs that lose nothing. Only an install `tokevo up` made is repaired;
-// a gateway somewhere else is only asked whether it accepts the saved key.
-
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -12,7 +8,6 @@ use super::{Failure, Install, UpOptions};
 use crate::commands::status::{probe_tokevo_api, AuthStatus};
 use crate::http::http_get;
 
-/// How long a server that is still starting may take before it counts as stuck.
 const SETTLE: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -24,13 +19,9 @@ enum Level {
 
 #[derive(Debug, Clone, PartialEq)]
 enum Repair {
-    /// Take the group's and everyone else's access to a file with secrets.
     MakePrivate(PathBuf),
-    /// Everything `tokevo up` does: start, create a key, set up a first model.
     Up,
-    /// Stop a server that no longer answers, then `Up`.
     Restart,
-    /// Give this command line the install's address and working key.
     ConnectCli,
 }
 
@@ -251,7 +242,6 @@ fn ready(url: &str) -> bool {
     .is_ok_and(|r| r.ok())
 }
 
-/// Whether the key `tokevo up` saved still works.
 fn check_key(report: &mut Report, install: &Install) -> bool {
     let Some(key) = install.saved_key() else {
         report
@@ -284,7 +274,6 @@ fn check_key(report: &mut Report, install: &Install) -> bool {
     false
 }
 
-/// Providers that answer, and models that have a price.
 fn check_catalog(report: &mut Report, install: &Install) {
     let client = match Client::connect(None, install) {
         Ok(client) => client,
@@ -345,8 +334,6 @@ fn check_catalog(report: &mut Report, install: &Install) {
     }
 }
 
-/// The key `tokevo launch` uses. It is replaced only when it belongs to this
-/// install, and only by a key that works.
 fn check_cli(report: &mut Report, install: &Install, install_key_works: bool) {
     let config = match crate::config::load_tokevo_config() {
         Ok(config) => config,
@@ -417,8 +404,6 @@ fn make_private(_: &Path) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Diagnose, repair and look again: a start can uncover the next problem. A
-/// repair that did not help is not tried twice.
 fn repair_all(
     diagnose: &dyn Fn() -> Report,
     apply: &dyn Fn(&Repair) -> Result<(), Failure>,
@@ -659,7 +644,6 @@ mod tests {
                 0 => report
                     .add("server", Level::Fail, "stopped")
                     .repair(Repair::Up),
-                // A repair that did not help must not loop.
                 _ => {
                     report
                         .add("api key", Level::Fail, "none")

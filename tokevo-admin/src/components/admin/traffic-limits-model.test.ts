@@ -31,7 +31,6 @@ const BOUNDS: TrafficPolicyBounds = {
   max_cooldown_seconds: 900,
 };
 
-/** The shipped INFERENCE_COOLDOWN_MAX, in the unit the form edits. */
 const COOLDOWN = 900;
 
 const POLICY: TrafficPolicy = {
@@ -49,8 +48,6 @@ function draftOf(policy: TrafficPolicy, cooldown = COOLDOWN): Draft {
 
 describe("fieldError", () => {
   it("rejects an empty field rather than reading it as zero", () => {
-    // Zero means UNLIMITED. If clearing a box saved as 0, backspacing over a
-    // limit would remove it and the form would report success.
     expect(fieldError("", "concurrent", BOUNDS)).toMatch(/Required/);
     expect(fieldError("   ", "rpm", BOUNDS)).toMatch(/Required/);
   });
@@ -72,8 +69,6 @@ describe("fieldError", () => {
   it("enforces the per-dimension ceiling the server sent", () => {
     expect(fieldError("1000000", "concurrent", BOUNDS)).toBeNull();
     expect(fieldError("1000001", "concurrent", BOUNDS)).toMatch(/At most/);
-    // The ceilings differ per dimension: an rpm value that is fine would be
-    // over the limit for concurrency.
     expect(fieldError("1000001", "rpm", BOUNDS)).toBeNull();
   });
 });
@@ -93,7 +88,6 @@ describe("splitOverrideKey", () => {
   });
 
   it("keeps an unrecognised key visible instead of dropping it", () => {
-    // Dropping it on load would delete the stored override on the next save.
     const parsed = splitOverrideKey("mystery:9");
     expect(parsed.target).toBe("9");
     expect(parsed.scope).toBe("organization");
@@ -131,8 +125,6 @@ describe("validateDraft", () => {
   it("round-trips a clean draft back to the policy it came from", () => {
     const { errors, policy } = validateDraft(draftOf(POLICY), BOUNDS);
     expect(errors).toEqual({});
-    // Plus the enforcement block, which is always sent — see "ALWAYS sends the
-    // block" below for why leaving it out would be unsafe.
     expect(policy).toEqual({
       ...POLICY,
       enforce: {
@@ -181,7 +173,6 @@ describe("validateDraft", () => {
   });
 
   it("refuses a pasted whole key in the id box", () => {
-    // `organization:organization:42` would store cleanly and match nothing.
     const draft = draftOf(POLICY);
     draft.overrides = [
       { ...emptyOverrideRow(), rowId: "r1", scope: "organization", target: "organization:42" },
@@ -201,7 +192,6 @@ describe("validateDraft", () => {
   });
 
   it("flags two rows that would collapse onto one key", () => {
-    // Without this the later row silently wins and one of the two edits is lost.
     const draft = draftOf(POLICY);
     draft.overrides = [
       { ...emptyOverrideRow(), rowId: "r1", scope: "team", target: "7" },
@@ -245,7 +235,6 @@ describe("diffPolicy", () => {
   });
 
   it("spells zero as Unlimited on both sides", () => {
-    // "600 -> 0" reads like a lockout; it is the opposite.
     const next = { ...POLICY, user: { concurrent: 8, rpm: 0, tpm: 5000 } };
     expect(diffPolicy(POLICY, next)).toEqual([
       { label: "User · Requests / min", from: "120", to: "Unlimited" },
@@ -268,8 +257,6 @@ describe("diffPolicy", () => {
   });
 
   it("says what removing an override actually does", () => {
-    // Deleting the row does not block the target; it returns it to the scope
-    // default, which may be far higher or lower than the override.
     const current: TrafficPolicy = {
       ...POLICY,
       overrides: { "team:9": { concurrent: 1, rpm: 2, tpm: 0 } },
@@ -310,9 +297,6 @@ describe("draftFingerprint", () => {
   });
 
   it("still registers an edit that is not yet valid", () => {
-    // This is the whole point: an invalid draft parses to no policy, so a
-    // policy-level comparison would report "unchanged", grey out Save, and
-    // leave the operator unable to reach the message saying what is wrong.
     const edited = draftOf(POLICY);
     edited.scopes.organization.concurrent = "9999999";
     expect(draftFingerprint(edited)).not.toBe(draftFingerprint(draftOf(POLICY)));
@@ -386,8 +370,6 @@ describe("cooldownError", () => {
   });
 
   it("enforces BOTH ends of the range the router honours", () => {
-    // Outside this range the value is stored, echoed back, and then clamped
-    // away by the router — the field would lie about what is in force.
     expect(cooldownError("0", BOUNDS)).toMatch(/At least/);
     expect(cooldownError("1", BOUNDS)).toBeNull();
     expect(cooldownError("900", BOUNDS)).toBeNull();
@@ -427,8 +409,6 @@ describe("the cooldown inside a draft", () => {
   });
 
   it("withholds BOTH the policy and the cooldown when it is invalid", () => {
-    // One Save writes two settings. Returning a policy alongside a rejected
-    // cooldown would let the caller store half of the operator's intent.
     const draft = draftOf(POLICY);
     draft.cooldownSeconds = "";
     const { errors, policy, cooldownSeconds } = validateDraft(draft, BOUNDS);
@@ -438,8 +418,6 @@ describe("the cooldown inside a draft", () => {
   });
 
   it("counts as a change on its own", () => {
-    // The limits are untouched here; if the fingerprint ignored the cooldown,
-    // Save would stay greyed out and the field would be unusable.
     const edited = draftOf(POLICY);
     edited.cooldownSeconds = "60";
     expect(draftFingerprint(edited)).not.toBe(draftFingerprint(draftOf(POLICY)));
@@ -454,9 +432,6 @@ describe("the cooldown inside a draft", () => {
 
 describe("enforcement switches", () => {
   it("reads an ABSENT enforce block as everything enforced", () => {
-    // The default on a deployment that has never touched this. Reading a
-    // missing field as "off" would show admission control disabled on a
-    // platform that has it fully on — and then save that back.
     const draft = enforcementToDraft(undefined);
     expect(draft).toEqual({ cooldown: true, concurrency: true, rate: true });
   });
@@ -487,9 +462,6 @@ describe("enforcement switches", () => {
   });
 
   it("ALWAYS sends the block, so a save cannot silently re-enable", () => {
-    // validateDraft builds the body. If it omitted enforce when nothing was
-    // disabled, a save from a page whose switches were off would turn them
-    // back on without saying so.
     const { policy } = validateDraft(draftOf(POLICY), BOUNDS);
     expect(policy?.enforce).toEqual({
       disable_cooldown: false,
@@ -505,8 +477,6 @@ describe("enforcement switches", () => {
   });
 
   it("is listed FIRST in the diff, above every number", () => {
-    // Switching enforcement off is the most consequential thing this page can
-    // do; it must not scroll away below a list of limit changes.
     const next: TrafficPolicy = {
       ...POLICY,
       organization: { concurrent: 99, rpm: 99, tpm: 0 },

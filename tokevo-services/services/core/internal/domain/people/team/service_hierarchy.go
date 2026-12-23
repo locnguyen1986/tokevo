@@ -8,9 +8,6 @@ import (
 	"tokevo/contract/utils/platformerrors"
 )
 
-// CreateTeamInput is what a structure-aware create carries beyond the name.
-// ParentID nil is a root; KindID 0 resolves to the system "team" kind (or, when
-// a parent is given, to SuggestedChildKindKey of the parent's kind).
 type CreateTeamInput struct {
 	Name        string
 	Description string
@@ -18,18 +15,11 @@ type CreateTeamInput struct {
 	KindID      uint
 }
 
-// DeleteImpact is what deleting a team would touch. The handler serves it
-// before the destructive call so the dialog can list it; the destructive call
-// re-checks Children and refuses on its own.
 type DeleteImpact struct {
-	Team Team
-	// Children includes archived sub-teams: they still name this team as their
-	// parent, so they block the delete like live ones.
-	Children          []Team
-	DirectMembers     int
-	DescendantMembers int
-	// AttributedKeysUnknown is always true today: API keys live in auth and
-	// core does not count them. The UI says so rather than showing 0.
+	Team                  Team
+	Children              []Team
+	DirectMembers         int
+	DescendantMembers     int
 	AttributedKeysUnknown bool
 }
 
@@ -38,7 +28,6 @@ func conflictError(ctx context.Context, message, id string) error {
 		platformerrors.ErrorTypeConflict, message, nil, id)
 }
 
-// LoadTree indexes the organization's live teams.
 func (s *Service) LoadTree(ctx context.Context, organizationID uint) (*Tree, error) {
 	teams, err := s.ListTeams(ctx, organizationID, false)
 	if err != nil {
@@ -47,9 +36,6 @@ func (s *Service) LoadTree(ctx context.Context, organizationID uint) (*Tree, err
 	return NewTree(teams), nil
 }
 
-// resolveKind turns the caller's kind nomination into a kind the organization
-// may use: 0 means the default, anything else must be a live system kind or
-// one of the organization's own.
 func (s *Service) resolveKind(ctx context.Context, organizationID, kindID uint, parentKindKey string) (*Kind, error) {
 	if kindID == 0 {
 		k, err := s.store.GetKindByKey(ctx, organizationID, SuggestedChildKindKey(parentKindKey))
@@ -57,8 +43,6 @@ func (s *Service) resolveKind(ctx context.Context, organizationID, kindID uint, 
 			return nil, err
 		}
 		if k == nil {
-			// The system rows are seeded by the schema; missing them is a broken
-			// deployment, not a caller mistake.
 			return nil, validationError(ctx, "no default team kind is configured", "d3e4f5a6-b7c8-4d9e-8f0a-1b2c3d4e5f60")
 		}
 		return k, nil
@@ -73,9 +57,6 @@ func (s *Service) resolveKind(ctx context.Context, organizationID, kindID uint, 
 	return k, nil
 }
 
-// CreateTeamWithStructure creates a team under an optional parent with a kind.
-// Same owner-first ordering and failure handling as CreateTeam; the
-// hierarchy checks run first so a refused placement never seeds RBAC.
 func (s *Service) CreateTeamWithStructure(ctx context.Context, organizationID, ownerUserID uint, in CreateTeamInput) (*Team, error) {
 	if organizationID == 0 {
 		return nil, validationError(ctx, "organization is required", "a7b8c9d0-e1f2-4a3b-8c4d-5e6f7a8b9c82")
@@ -116,11 +97,6 @@ func (s *Service) CreateTeamWithStructure(ctx context.Context, organizationID, o
 	return created, nil
 }
 
-// MoveTeam places a team (and its whole subtree) under newParent, or at the
-// root when newParent is nil. Refuses cycles, cross-organization parents,
-// archived parents and anything deeper than MaxDepth. Attribution is
-// untouched: every key and usage row still names the same team id; only what
-// the team's usage rolls into changes, from the next read on.
 func (s *Service) MoveTeam(ctx context.Context, organizationID, teamID uint, newParent *uint) (*Team, error) {
 	var moved *Team
 	err := s.store.WithTreeLock(ctx, organizationID, func(store Store) error {
@@ -136,7 +112,6 @@ func (s *Service) MoveTeam(ctx context.Context, organizationID, teamID uint, new
 	return moved, nil
 }
 
-// moveTeam is MoveTeam under the tree lock.
 func (s *Service) moveTeam(ctx context.Context, organizationID, teamID uint, newParent *uint) (*Team, error) {
 	t, err := s.GetTeam(ctx, organizationID, teamID)
 	if err != nil {
@@ -159,9 +134,6 @@ func (s *Service) moveTeam(ctx context.Context, organizationID, teamID uint, new
 	if err != nil {
 		return nil, err
 	}
-	// Rewrite the moved team's chain and, beneath it, every descendant's:
-	// each descendant's new chain is the new prefix followed by the part of
-	// its old chain below the moved team.
 	byTeam := map[uint][]uint{t.ID: newAncestors}
 	oldDepth := len(t.AncestorIDs)
 	for _, d := range tree.Descendants(t.ID) {
@@ -182,8 +154,6 @@ func (s *Service) moveTeam(ctx context.Context, organizationID, teamID uint, new
 	return t, nil
 }
 
-// ArchiveTeam hides a team. Refused while it has live sub-teams, because an
-// archived parent would leave them orphaned in every tree read.
 func (s *Service) ArchiveTeam(ctx context.Context, organizationID, teamID uint) (*Team, error) {
 	t, err := s.GetTeam(ctx, organizationID, teamID)
 	if err != nil {
@@ -201,12 +171,6 @@ func (s *Service) ArchiveTeam(ctx context.Context, organizationID, teamID uint) 
 	return s.GetTeam(ctx, organizationID, teamID)
 }
 
-// UnarchiveTeam brings a team back under its parent, with the chain the parent
-// has NOW: the parent may have moved while the team was archived, and a move
-// rewrites live teams only. The team returns at the root when its parent is
-// archived or gone, so it is never re-attached to an invisible node, and when
-// its old place would be deeper than MaxDepth, because an archived team cannot
-// be moved out of the way first.
 func (s *Service) UnarchiveTeam(ctx context.Context, organizationID, teamID uint) (*Team, error) {
 	t, err := s.GetTeam(ctx, organizationID, teamID)
 	if err != nil {
@@ -239,7 +203,6 @@ func (s *Service) UnarchiveTeam(ctx context.Context, organizationID, teamID uint
 	return s.GetTeam(ctx, organizationID, teamID)
 }
 
-// DeleteImpact reports what a delete would touch, without touching anything.
 func (s *Service) DeleteImpact(ctx context.Context, organizationID, teamID uint) (*DeleteImpact, error) {
 	t, err := s.GetTeam(ctx, organizationID, teamID)
 	if err != nil {
@@ -265,7 +228,6 @@ func (s *Service) DeleteImpact(ctx context.Context, organizationID, teamID uint)
 	return out, nil
 }
 
-// subTeams lists the direct sub-teams of a team, sorted by name.
 func (s *Service) subTeams(ctx context.Context, organizationID, teamID uint, includeArchived bool) ([]Team, error) {
 	teams, err := s.ListTeams(ctx, organizationID, includeArchived)
 	if err != nil {
@@ -281,9 +243,6 @@ func (s *Service) subTeams(ctx context.Context, organizationID, teamID uint, inc
 	return out, nil
 }
 
-// refuseIfChildren is the shared guard for delete and archive. Archiving only
-// has to keep live sub-teams visible; deleting also has to count the archived
-// ones, whose parent_team_id is the same RESTRICT foreign key.
 func (s *Service) refuseIfChildren(ctx context.Context, organizationID, teamID uint, verb string, includeArchived bool) error {
 	kids, err := s.subTeams(ctx, organizationID, teamID, includeArchived)
 	if err != nil {
@@ -305,9 +264,6 @@ func (s *Service) refuseIfChildren(ctx context.Context, organizationID, teamID u
 		"d7e8f9a0-b1c2-4d3e-8f4a-5b6c7d8e9f37")
 }
 
-// SubtreeIDs returns the team and every live team beneath it — the set an
-// "include sub-teams" analytics read filters on. The team must be in the
-// organization; an archived team resolves to just itself.
 func (s *Service) SubtreeIDs(ctx context.Context, organizationID, teamID uint) ([]uint, error) {
 	t, err := s.GetTeam(ctx, organizationID, teamID)
 	if err != nil {
@@ -323,10 +279,6 @@ func (s *Service) SubtreeIDs(ctx context.Context, organizationID, teamID uint) (
 	return tree.SubtreeIDs(t.ID), nil
 }
 
-// ListMembersIncludingDescendants returns the rosters of the team and every
-// team beneath it. A person on two of those teams appears once per team, each
-// row naming the team it came through (Member.TeamID); the caller collapses
-// by user when it wants distinct people.
 func (s *Service) ListMembersIncludingDescendants(ctx context.Context, organizationID, teamID uint) ([]MemberView, error) {
 	ids, err := s.SubtreeIDs(ctx, organizationID, teamID)
 	if err != nil {
@@ -335,13 +287,6 @@ func (s *Service) ListMembersIncludingDescendants(ctx context.Context, organizat
 	return s.store.ListTeamMembersMany(ctx, ids)
 }
 
-// MemberCountsForTree returns both counts the Teams page shows — direct
-// members per team and distinct people across each team's subtree — from ONE
-// roster read. The list endpoint used to issue a grouped count for the direct
-// number and would have needed a second scan for the subtree number; reading
-// the org's rosters once (one indexed query, a few hundred rows at most) and
-// folding in Go answers both. When no team has a parent the fold is skipped:
-// the two numbers are the same by definition.
 func (s *Service) MemberCountsForTree(ctx context.Context, organizationID uint, tree *Tree) (direct map[uint]int, descendants map[uint]int, err error) {
 	ids := make([]uint, 0, len(tree.byID))
 	nested := false
@@ -385,9 +330,6 @@ func (s *Service) MemberCountsForTree(ctx context.Context, organizationID uint, 
 	return direct, descendants, nil
 }
 
-// --- kinds ------------------------------------------------------------------
-
-// ListKinds returns the kinds the organization may label a team with.
 func (s *Service) ListKinds(ctx context.Context, organizationID uint, includeArchived bool) ([]Kind, error) {
 	if organizationID == 0 {
 		return nil, validationError(ctx, "organization is required", "f9a0b1c2-d3e4-4f5a-8b6c-7d8e9f0a1b48")
@@ -395,7 +337,6 @@ func (s *Service) ListKinds(ctx context.Context, organizationID uint, includeArc
 	return s.store.ListKinds(ctx, organizationID, includeArchived)
 }
 
-// CreateKind adds an organization-defined label.
 func (s *Service) CreateKind(ctx context.Context, organizationID uint, key, label, description string, sortOrder int) (*Kind, error) {
 	if organizationID == 0 {
 		return nil, validationError(ctx, "organization is required", "1b2c3d4e-5f6a-4b7c-8d8e-9f0a1b2c3d59")
@@ -428,7 +369,6 @@ func (s *Service) CreateKind(ctx context.Context, organizationID uint, key, labe
 	return k, nil
 }
 
-// getOrgKind resolves a kind the organization OWNS (system kinds are read-only).
 func (s *Service) getOrgKind(ctx context.Context, organizationID, kindID uint) (*Kind, error) {
 	k, err := s.store.GetKindByID(ctx, kindID)
 	if err != nil {
@@ -440,7 +380,6 @@ func (s *Service) getOrgKind(ctx context.Context, organizationID, kindID uint) (
 	return k, nil
 }
 
-// UpdateKind relabels an organization-defined kind.
 func (s *Service) UpdateKind(ctx context.Context, organizationID, kindID uint, label, description *string, sortOrder *int) (*Kind, error) {
 	k, err := s.getOrgKind(ctx, organizationID, kindID)
 	if err != nil {
@@ -469,7 +408,6 @@ func (s *Service) UpdateKind(ctx context.Context, organizationID, kindID uint, l
 	return k, nil
 }
 
-// ArchiveKind retires an organization-defined kind that no live team uses.
 func (s *Service) ArchiveKind(ctx context.Context, organizationID, kindID uint) error {
 	k, err := s.getOrgKind(ctx, organizationID, kindID)
 	if err != nil {

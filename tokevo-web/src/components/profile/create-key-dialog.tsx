@@ -39,7 +39,6 @@ export function CreateKeyDialog({
   const user = useAuth((s) => s.user);
   const [name, setName] = useState("");
   const [payer, setPayer] = useState(organization.id);
-  // null until the user answers (or the answer is obvious); see TeamChoice.
   const [teamChoice, setTeamChoice] = useState<TeamChoice>(null);
   const [agentType, setAgentType] = useState<AgentType | "">("");
   const [agentLabel, setAgentLabel] = useState("");
@@ -56,16 +55,6 @@ export function CreateKeyDialog({
   }, [created]);
   const alive = useRef(true);
   const submitting = useRef(false);
-  // Teams follow the PAYER, not the browser's active organization: the key is
-  // billed to the payer, so its team has to be one of the payer's. Reloading on
-  // every payer change is what lets the form be a cascade — pick the
-  // organization, then pick from that organization's teams — instead of hiding
-  // the selector and asking the user to go and switch first.
-  //
-  // A stale response cannot win: each load owns a flag its cleanup clears, so
-  // a lookup still in flight when the payer changes (or a Retry starts) is
-  // discarded rather than overwriting the newer list. teamAttempt lets the
-  // user retry a failed lookup in place instead of closing the form.
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -91,12 +80,6 @@ export function CreateKeyDialog({
     };
   }, [payer, teamAttempt]);
 
-  // One team is not a question worth asking, so it is not asked: the single
-  // team is taken as the default. Two or more is a real choice the user has to
-  // make — the select starts on a placeholder and submit waits for an answer,
-  // with "no team attribution" one of the answers — because an unattributed
-  // key is a reporting gap, and a wrong team is a permanent mis-attribution on
-  // a value that cannot be edited afterwards. decideTeam holds the rule.
   const decision = decideTeam(teams, teamChoice, teamError);
   const teamId = decision.teamId ?? 0;
   const payerName =
@@ -341,9 +324,6 @@ export function CreateKeyDialog({
                     </option>
                   )}
                   <option value={0}>No team attribution</option>
-                  {/* Grouped by the top of each team's path, so
-                      two teams named "Infra" under different departments read
-                      apart; a top-level team is its own group. */}
                   {Object.entries(
                     (teams ?? []).reduce<Record<string, MyTeam[]>>((acc, team) => {
                       const group = team.path_names && team.path_names.length > 1 ? team.path_names.slice(0, -1).join(" / ") : "";

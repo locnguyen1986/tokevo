@@ -1,14 +1,9 @@
-// Formatting for the analytics surfaces. One module, so every tile, table and
-// tooltip agrees on how a number, a dollar amount or a duration reads.
-
-/** Parses the API's decimal-string money (or a number) into a finite number. */
 export function parseNumber(value: string | number | null | undefined): number {
   if (value == null) return 0;
   const n = typeof value === "number" ? value : Number.parseFloat(value);
   return Number.isFinite(n) ? n : 0;
 }
 
-/** 1234 → "1.2K", 5_600_000 → "5.6M", 12 → "12". Always ≤ 4 significant glyphs. */
 export function formatCompact(n: number): string {
   const abs = Math.abs(n);
   if (abs >= 1e12) return `${trimZeros((n / 1e12).toFixed(abs >= 1e13 ? 0 : 1))}T`;
@@ -22,22 +17,15 @@ function trimZeros(s: string): string {
   return s.includes(".") ? s.replace(/\.?0+$/, "") : s;
 }
 
-/** Full-precision integer with grouping, for tables and tooltips. */
 export function formatInt(n: number): string {
   return Math.round(n).toLocaleString("en-US");
 }
 
-/** A grouped integer with its noun agreed in number: "1 request", "12 requests". */
 export function formatCount(n: number, noun: string, plural = `${noun}s`): string {
   const rounded = Math.round(n);
   return `${formatInt(rounded)} ${rounded === 1 ? noun : plural}`;
 }
 
-/**
- * Dollars with precision that follows the magnitude: sub-cent spend shows
- * four decimals (a single cheap request is real money, not "$0.00"), whole
- * dollars show two.
- */
 export function formatCurrency(value: string | number | null | undefined): string {
   const n = parseNumber(value);
   if (n === 0) return "$0.00";
@@ -51,7 +39,6 @@ export function formatCurrency(value: string | number | null | undefined): strin
   })}`;
 }
 
-/** Compact dollars for axes: "$1.2K", "$0.004". */
 export function formatCurrencyCompact(value: string | number | null | undefined): string {
   const n = parseNumber(value);
   if (n === 0) return "$0";
@@ -63,13 +50,11 @@ export function formatCurrencyCompact(value: string | number | null | undefined)
   return `${n < 0 ? "-" : ""}$${trimZeros(abs.toFixed(2))}`;
 }
 
-/** 0.1234 → "12.3%". Rates are 0..1 on the wire. */
 export function formatPercent(rate: number | null | undefined, digits = 1): string {
   if (rate == null || !Number.isFinite(rate)) return "—";
   return `${(rate * 100).toFixed(digits)}%`;
 }
 
-/** 820 → "820 ms", 1240 → "1.24 s", 61000 → "1.0 min". */
 export function formatDuration(ms: number | null | undefined): string {
   if (ms == null || !Number.isFinite(ms)) return "—";
   if (ms < 1000) return `${Math.round(ms)} ms`;
@@ -80,12 +65,10 @@ export function formatDuration(ms: number | null | undefined): string {
 export type DeltaDirection = "up" | "down" | "flat" | "new";
 
 export interface Delta {
-  /** Relative change as a fraction (0.25 = +25%); null when there is no baseline. */
   ratio: number | null;
   direction: DeltaDirection;
 }
 
-/** Relative change from the previous window; "new" when nothing came before. */
 export function computeDelta(current: number, previous: number): Delta {
   if (previous === 0) {
     return { ratio: null, direction: current === 0 ? "flat" : "new" };
@@ -104,17 +87,14 @@ export function formatDelta(delta: Delta): string {
   return `${delta.direction === "up" ? "+" : "−"}${text}`;
 }
 
-/** Average tokens per request; 0 when nothing was requested. */
 export function tokensPerRequest(totalTokens: number, requests: number): number {
   return requests > 0 ? totalTokens / requests : 0;
 }
 
-/** Share of a part in a whole, 0..1; 0 when the whole is empty. */
 export function share(part: number, whole: number): number {
   return whole > 0 ? part / whole : 0;
 }
 
-/** "Aug 24, 2026 09:05:07" in the viewer's locale/zone. */
 export function formatDateTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -129,7 +109,6 @@ export function formatDateTime(iso: string): string {
   });
 }
 
-/** "Aug 24" or "Aug 24, 2026" when the year differs from now. */
 export function formatDate(iso: string, now: Date = new Date()): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -138,7 +117,6 @@ export function formatDate(iso: string, now: Date = new Date()): string {
   return d.toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
 }
 
-/** Relative "3h ago" for last-active columns. */
 export function formatRelative(iso: string, now: Date = new Date()): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
@@ -153,17 +131,11 @@ export function formatRelative(iso: string, now: Date = new Date()): string {
   return formatDate(iso, now);
 }
 
-/** Shortens "anthropic/claude-sonnet-4-5-20250929" for tight cells; full name goes in title. */
 export function shortModelName(model: string, max = 28): string {
   const tail = model.includes("/") ? model.slice(model.lastIndexOf("/") + 1) : model;
   return tail.length > max ? `${tail.slice(0, max - 1)}…` : tail;
 }
 
-/**
- * Built-in agent identities read as their product names; a custom identity
- * is opaque until auth's assignment projection names it (workspace redesign,
- * the schema).
- */
 export function agentIdentityLabel(key: string): string {
   switch (key) {
     case "claude_code":
@@ -177,7 +149,6 @@ export function agentIdentityLabel(key: string): string {
   }
 }
 
-/** "a3f1c5d2…5c6d" for a UUID no name was found for. */
 export function shortId(id: string): string {
   return id.length > 13 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
 }

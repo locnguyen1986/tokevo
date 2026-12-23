@@ -15,8 +15,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// VirtualModelGormRepository persists virtual models (ADR-0005). The table is
-// created by migration 000004; nothing here is auto-migrated.
 type VirtualModelGormRepository struct {
 	db *transaction.Database
 }

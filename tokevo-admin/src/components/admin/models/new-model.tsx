@@ -18,7 +18,6 @@ import { CatalogAccessGate } from "./catalog-access";
 import { PriceEditor } from "./price-editor";
 import { ReasonInput } from "./reason-dialog";
 
-// The fields of a model, shared by the create page and the edit dialog.
 export function ModelAttributesFields({
   draft,
   onChange,
@@ -97,9 +96,6 @@ export function ModelAttributesFields({
   );
 }
 
-// Creates a draft model. Started from the discovery inbox it carries
-// the discovered row, whose attributes prefill what is left empty here; it
-// does not map the row; that is done on the model's page.
 export function NewModel({ discoveredId, suggestedId }: { discoveredId?: number; suggestedId?: string }) {
   return (
     <CatalogAccessGate>
@@ -130,8 +126,6 @@ function NewModelBody({ discoveredId, suggestedId }: { discoveredId?: number; su
     setError(null);
     try {
       const { public_id, ...rest } = attrs.value;
-      // From a discovered row, an unticked capability means "take the
-      // discovered value", not "no".
       if (discoveredId) {
         for (const [key] of CAPABILITIES) if (!rest[key]) delete rest[key];
       }

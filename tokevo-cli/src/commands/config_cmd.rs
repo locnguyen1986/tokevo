@@ -1,5 +1,3 @@
-// Port of commands/config-cmd.ts — `tokevo config show / set / claude / vscode`.
-
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
@@ -21,11 +19,6 @@ use crate::ui::panel;
 use crate::ui::select::{opt, prompt_select, SelectConfig};
 use crate::ui::style;
 
-// ── VS Code config helpers ──────────────────────────────────────────
-
-/// The text of a VS Code file with `incoming` merged in: new keys are added,
-/// arrays gain the entries they lack, and everything already there, comments
-/// included, stays. `force` replaces the file.
 fn merged_json_file(
     file_path: &Path,
     incoming: &Map<String, Value>,
@@ -77,8 +70,6 @@ fn write_workspace_file(file_path: &Path, content: &str, dry_run: bool) -> Resul
     Ok(())
 }
 
-/// Write a file derived from AGENTS.md, but not over one that says something
-/// else, unless it was generated here (`marker`) or `force` is given.
 fn write_generated_file(
     file_path: &Path,
     content: &str,
@@ -100,8 +91,6 @@ fn write_generated_file(
     }
     write_workspace_file(file_path, content, dry_run)
 }
-
-// ── config show ─────────────────────────────────────────────────────
 
 pub fn run_config_show() {
     let cfg = match load_tokevo_config() {
@@ -134,8 +123,6 @@ pub fn run_config_show() {
     );
     println!("{}", panel::row("No-log header", logging_status, W));
 
-    // The model tiers are the config most worth seeing; the old screen
-    // omitted them entirely.
     println!();
     println!("{}", panel::section("Models"));
     println!(
@@ -164,7 +151,6 @@ pub fn run_config_show() {
     println!();
     println!("{}", panel::section("Claude runtime"));
     let timeout_ms = cfg.claude_timeout_ms.unwrap_or(DEFAULT_CLAUDE_TIMEOUT_MS);
-    // 3000000 ms is a wall of digits; say what it means.
     println!(
         "{}",
         panel::row(
@@ -192,8 +178,6 @@ pub fn run_config_show() {
             W
         )
     );
-    // "Nonessential: disabled" answered a question nobody asked; name the
-    // knob the way the setting names it.
     println!(
         "{}",
         panel::row(
@@ -287,8 +271,6 @@ pub fn run_config_show() {
     println!();
 }
 
-/// What a `tokevo launch` without `--tag`/`--capture` would send from this
-/// shell: `TOKEVO_TAG` over `default_tags`, and `TOKEVO_CAPTURE`.
 fn launch_labels(cfg: &TokevoConfig) -> (Attribution, Vec<String>) {
     resolve_attribution(
         &[],
@@ -309,11 +291,6 @@ fn launch_tags_source(cfg: &TokevoConfig) -> &'static str {
     }
 }
 
-// ── config set-tag / clear-tag ──────────────────────────────────────
-
-/// Replace the saved `default_tags` with `values`, normalised exactly as the
-/// server will (comma lists split, lower-cased, shape-checked, sorted, ≤ 16).
-/// The saved file only: an env-synthesized config must never be written back.
 pub fn run_config_set_tag(values: &[String]) {
     let (tags, dropped) = normalize_tags(values);
     if !dropped.is_empty() {
@@ -344,7 +321,6 @@ fn update_saved_config(change: impl FnOnce(&mut TokevoConfig)) {
     }
 }
 
-/// `config show`'s value for the Claude Code prompt-cache opt-in.
 fn claude_prompt_cache_label(cfg: &crate::config::TokevoConfig) -> &'static str {
     if cfg.claude_prompt_cache_1h.unwrap_or(false) {
         "1h main loop, 5m subagents (opted in)"
@@ -353,7 +329,6 @@ fn claude_prompt_cache_label(cfg: &crate::config::TokevoConfig) -> &'static str 
     }
 }
 
-/// `config show`'s value for the omp cache-retention opt-in.
 fn omp_cache_retention_label(cfg: &crate::config::TokevoConfig) -> &'static str {
     if cfg.omp_cache_retention_long.unwrap_or(false) {
         "long (opted in)"
@@ -362,8 +337,6 @@ fn omp_cache_retention_label(cfg: &crate::config::TokevoConfig) -> &'static str 
     }
 }
 
-/// What each enabled cache opt-in costs, so the choice is visible where it
-/// is reviewed.
 fn cache_opt_in_notes(cfg: &crate::config::TokevoConfig) -> Vec<&'static str> {
     let mut notes = Vec::new();
     if cfg.claude_prompt_cache_1h.unwrap_or(false) {
@@ -375,30 +348,12 @@ fn cache_opt_in_notes(cfg: &crate::config::TokevoConfig) -> Vec<&'static str> {
     notes
 }
 
-// ── config set ──────────────────────────────────────────────────────
-
-/// The saved settings `tokevo config set` changes. Each is a boolean the
-/// launcher already reads; `claude_disable_experimental_betas` can join later.
 pub const SETTABLE_KEYS: [&str; 1] = ["claude_disable_nonessential_traffic"];
 
-/// `config set` never creates a config: without a login there is nothing
-/// for the setting to belong to.
 pub const NO_SAVED_CONFIG: &str = "No saved config; run `tokevo auth` first.";
 
-/// What opting in gives up, per Claude Code 2.1.283. Shown in the help and
-/// after `config set … true`.
 pub const NONESSENTIAL_OPT_IN_COST: &str = "Opting in drops Claude Code's release notes, auto-generated session titles and usage metrics, along with its telemetry, error reports, feature flags, auto-update, the MCP registry, and feedback and transcript sharing. Off by default.";
 
-/// Write one setting to the saved config file and nothing else.
-///
-/// The env-aware loader can return a synthetic config (the
-/// TOKEVO_API_KEY/TOKEVO_BASE_URL bypass), so this reads and writes the
-/// saved file directly. It holds the credentials lock across the load and the
-/// save, as the launcher re-auth does: `tokevo auth` holds that lock through
-/// the browser login and then saves a copy it read earlier, so an unlocked
-/// write made meanwhile would be lost. The lock creates the config directory
-/// and `credentials.lock`; a missing or unreadable `config.json` is reported
-/// and never created or rewritten.
 pub fn set_saved_setting(key: &str, value: &str) -> Result<bool, String> {
     if !SETTABLE_KEYS.contains(&key) {
         return Err(format!(
@@ -412,8 +367,6 @@ pub fn set_saved_setting(key: &str, value: &str) -> Result<bool, String> {
         _ => return Err(format!("{key} takes true or false, not {value}")),
     };
     let _lock = crate::organizations::lock()?;
-    // The loader's missing-file error is an untyped string, so the file is
-    // checked here to give this command its own message.
     if !config_file().exists() {
         return Err(NO_SAVED_CONFIG.into());
     }
@@ -440,10 +393,7 @@ pub fn run_config_set(key: &str, value: &str) {
     log_info("Launched Claude Code sessions use the new value. If `tokevo config claude` wrote Tokevo into your shell profile, rerun it so a plain `claude` uses it too.");
 }
 
-// ── config claude ───────────────────────────────────────────────────
-
 fn remove_tokevo_block(content: &str) -> String {
-    // Equivalent of /# tokevo-config-start[\s\S]*?# tokevo-config-end\n?/g.
     const START: &str = "# tokevo-config-start";
     const END: &str = "# tokevo-config-end";
     let mut result = content.to_string();
@@ -482,8 +432,6 @@ pub fn run_config_claude(remove: bool, model_selection: bool) {
     let profile_file = get_shell_profile();
     let shell_name = get_shell_name();
 
-    // A profile that exists but cannot be read must never be overwritten —
-    // rewriting it from an empty string would destroy the user's shell config.
     let read_profile = || -> String {
         match std::fs::read_to_string(&profile_file) {
             Ok(content) => content,
@@ -567,10 +515,6 @@ pub fn run_config_claude(remove: bool, model_selection: bool) {
         cfg = run_claude_model_selection(&cfg);
     }
 
-    // The config path lands inside a shell profile that every new shell
-    // re-reads, so quote it the same way the env values are quoted rather than
-    // interpolating it into a double-quoted string — $HOME is not ours to
-    // assume is free of quotes, spaces or $.
     let cfg_file_path = config_file();
     let quoted_cfg_path = shell_quote_for(&shell_name, &cfg_file_path.display().to_string());
     let token_expression = if shell_name == "fish" {
@@ -600,7 +544,6 @@ pub fn run_config_claude(remove: bool, model_selection: bool) {
     block_lines.push("# tokevo-config-end".to_string());
     let block = block_lines.join("\n");
 
-    // Remove any existing block, then append the new one.
     let existing = read_profile();
     let cleaned = if existing.contains("# tokevo-config-start") {
         remove_tokevo_block(&existing)
@@ -665,8 +608,6 @@ pub fn run_config_claude(remove: bool, model_selection: bool) {
     );
 }
 
-// ── config vscode ───────────────────────────────────────────────────
-
 pub fn run_config_vscode(dry_run: bool, force: bool, agents: &str) {
     if let Err(err) = configure_vscode(dry_run, force, agents) {
         log_error(&err);
@@ -698,11 +639,8 @@ fn configure_vscode(dry_run: bool, force: bool, agents: &str) -> Result<(), Stri
     );
     println!();
 
-    // Every merge comes before the first write, so a file that cannot be read
-    // stops the command with nothing changed.
     let mut files: Vec<(PathBuf, String)> = Vec::new();
 
-    // 1. .vscode/extensions.json
     let mut recommendations: Vec<Value> = Vec::new();
     if includes("claude") {
         recommendations.push(Value::String("anthropic.claude-code".to_string()));
@@ -719,7 +657,6 @@ fn configure_vscode(dry_run: bool, force: bool, agents: &str) -> Result<(), Stri
         files.push((ext_path, content));
     }
 
-    // 2. .vscode/settings.json
     let mut settings = Map::new();
     settings.insert(
         "editor.inlineSuggest.enabled".to_string(),
@@ -743,7 +680,6 @@ fn configure_vscode(dry_run: bool, force: bool, agents: &str) -> Result<(), Stri
         write_workspace_file(path, content, dry_run)?;
     }
 
-    // 3. .github/copilot-instructions.md (from AGENTS.md)
     if includes("copilot") {
         let agents_path = PathBuf::from("AGENTS.md");
         if agents_path.exists() {
@@ -761,7 +697,6 @@ fn configure_vscode(dry_run: bool, force: bool, agents: &str) -> Result<(), Stri
         }
     }
 
-    // 4. .codex/AGENTS.md (copy for Codex CLI discovery)
     let agents_path = PathBuf::from("AGENTS.md");
     if includes("codex") && agents_path.exists() {
         write_generated_file(
@@ -854,9 +789,7 @@ mod set_tests {
         assert_eq!(env_view.claude_disable_nonessential_traffic, None);
         let plan = build_claude_env_plan(ClaudeMode::Tokevo, Some(&env_view));
         assert!(!plan.env.contains_key(FLAG));
-        // A shell export does not leak in either: the launcher unsets it.
         assert!(plan.unset_env.iter().any(|key| key == FLAG));
-        // The saved file carries the opt-in for non-env launches.
         let saved = crate::config::load_saved_tokevo_config().unwrap();
         assert_eq!(saved.claude_disable_nonessential_traffic, Some(true));
         let plan = build_claude_env_plan(ClaudeMode::Tokevo, Some(&saved));
@@ -971,7 +904,6 @@ mod tests {
         let content = "before\n# tokevo-config-start\nexport A=1\n# tokevo-config-end\nafter\n";
         assert_eq!(remove_tokevo_block(content), "before\nafter\n");
         assert_eq!(remove_tokevo_block("no block"), "no block");
-        // Multiple blocks are all removed (the TS regex was /g).
         let doubled = "x\n# tokevo-config-start\nA\n# tokevo-config-end\ny\n# tokevo-config-start\nB\n# tokevo-config-end\nz\n";
         assert_eq!(remove_tokevo_block(doubled), "x\ny\nz\n");
     }

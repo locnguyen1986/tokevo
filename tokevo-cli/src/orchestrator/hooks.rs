@@ -1,8 +1,3 @@
-// Observational shell hooks at orchestrator events. Port of src/orchestrator/hooks.ts.
-//
-// Hooks receive the JSON payload on stdin and TOKEVO_EVENT / TOKEVO_WORK_DIR /
-// TOKEVO_SESSION_DIR in the environment. Failures log warnings, never abort.
-
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::process::Stdio;
@@ -177,7 +172,6 @@ mod tests {
             Some(("true".to_string(), 5))
         );
         assert_eq!(resolve_hook(&unknown, &config.hook_definitions), None);
-        // Entries with neither command nor hook resolve to nothing.
         assert_eq!(
             resolve_hook(&HookEntry::default(), &config.hook_definitions),
             None

@@ -50,13 +50,6 @@ import {
   type ModelOption,
 } from "./audio-settings-model";
 
-// Audio — every speech and Realtime setting on one page: the model text is
-// read aloud with (a Realtime model; mini is the recommended default), its
-// fallback, voice, format and retries, and the Realtime session limits. A
-// dedicated page rather than thirteen rows in Platform settings because the
-// model fields need the catalog beside them (which models can serve, at what
-// price per minute), and a save is validated whole.
-
 const EMPTY = "__none__";
 
 export function AudioSettingsPage() {
@@ -100,7 +93,6 @@ function AudioSettingsForm() {
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
-  // Apart from load(), so that a retry keeps what the operator has typed.
   const loadModels = useCallback(async () => {
     try {
       const models = (await providerModelService.listProviderModels({ active: true, limit: 500 })).data ?? [];
@@ -122,8 +114,6 @@ function AudioSettingsForm() {
     }
   }, [loadModels]);
   useEffect(() => {
-    // Initial data fetch, the console-wide idiom (no query cache in this
-    // app). Every state update inside load() happens after the first await.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
@@ -293,7 +283,6 @@ function AudioFieldRow(props: {
   current: AudioSettingsResponse;
   changed: boolean;
   options: ModelOption[];
-  /** False when the model list could not be loaded, so `options` says nothing. */
   optionsKnown: boolean;
   onChange: (value: string | boolean) => void;
 }) {

@@ -1,18 +1,12 @@
-// Core orchestrator types. Port of src/orchestrator/types.ts — only the parts
-// the engine uses; the TUI event vocabulary stayed behind with the TUI.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-
-// ── Config (config.yaml) ─────────────────────────────────────────────
 
 #[derive(Debug, Clone, Default)]
 pub struct ModelProfile {
     pub name: String,
     pub env: BTreeMap<String, String>,
     pub unset_env: Vec<String>,
-    /// Internal bridge policy, not a catalog model or a persisted preference.
     pub reset_model_selection: bool,
 }
 
@@ -34,9 +28,7 @@ pub struct LimitsConfig {
 #[derive(Debug, Clone)]
 pub struct OrchestratorConfig {
     pub worker: StepConfig,
-    /// `--no-validators`: gates run shell checks only.
     pub no_validators: bool,
-    /// `--no-setup`: no planning agents; the session's checklist is the plan.
     pub no_planning: bool,
     pub cleanup: Vec<StepConfig>,
     pub profiles: BTreeMap<String, ModelProfile>,
@@ -62,8 +54,6 @@ pub struct HookDefinition {
     pub command: String,
     pub timeout: Option<u64>,
 }
-
-// ── Run results ──────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunStatus {
@@ -106,15 +96,9 @@ pub struct RunResult {
     pub files_changed: Vec<FileChange>,
     pub input_tokens: u64,
     pub output_tokens: u64,
-    /// Prompt tokens the last attempt read from the upstream prompt cache,
-    /// as Claude Code reports them. A retry that resumed its conversation
-    /// shows them here.
     pub cache_read_tokens: u64,
     pub validator_name: Option<String>,
-    /// The Claude Code session every attempt of this run shared; empty when
-    /// no agent ran. It tags the run on the wire (Claude Code's session id).
     pub session_id: String,
-    /// Attempts made, 1 without retries; 0 when no agent ran.
     pub attempts: u32,
 }
 
@@ -146,12 +130,6 @@ pub struct GateResult {
     pub shell_results: Vec<ShellCheckResult>,
     pub validator_results: Vec<ValidatorRunOutcome>,
 }
-
-// ── Checklist (CHECKLIST.json) ───────────────────────────────────────
-//
-// FROZEN FORMAT: the JSON shape (snake_case keys, `cycle_config`,
-// `acceptance_criteria`, `fail_reason`) is what the planner templates
-// instruct the agent to write and what TS-era sessions already contain.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -199,8 +177,6 @@ pub struct TaskItem {
         rename = "fail_reason"
     )]
     pub fail_reason: Option<String>,
-    /// Set on tasks the engine adds to repair a failed check: the id of the
-    /// task or phase they repair.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fix_for: Option<String>,
 }
@@ -288,8 +264,6 @@ pub struct ChecklistData {
     pub phases: Vec<Phase>,
 }
 
-// ── Sessions ─────────────────────────────────────────────────────────
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionMeta {
     #[serde(rename = "createdAt")]
@@ -311,8 +285,6 @@ pub struct SessionInfo {
     pub completed: bool,
 }
 
-// ── Checkpoint (checkpoint.json) ─────────────────────────────────────
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Checkpoint {
     #[serde(rename = "runCounter", default)]
@@ -325,12 +297,9 @@ pub struct Checkpoint {
     pub phase_run_ids: BTreeMap<String, Vec<u64>>,
     #[serde(default)]
     pub timestamp: String,
-    // Legacy field written by v1 checkpoints; read as an alias for completed.
     #[serde(rename = "exitApproved", default, skip_serializing)]
     pub exit_approved: bool,
 }
-
-// ── Worktrees ────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
 pub struct WorktreeInfo {

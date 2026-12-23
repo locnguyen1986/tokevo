@@ -1,33 +1,3 @@
-// Package main is the operator's way to run the settled-usage repair verb.
-//
-// Since the schema only a fold maintains token_usage_5min and token_usage_daily, and
-// until the schema the settlement's own row never folded — so every database that
-// settled a request before that schema change carries buckets short of their sealed source
-// rows: charges the customer sees once, in the request list, and never in the
-// Spend total. The schema ships two SQL verbs for that damage,
-// settled_usage_rollup_shortfall(from, to) (read-only) and
-// repair_settled_usage_rollups(from, to) (adds the shortfall back, idempotent),
-// and the reconciler now reports the condition as a B2 inconsistency. This tool
-// is how a human runs the verbs, because after the usage-maintenance boundary is
-// installed the runtime cannot touch a bucket and neither verb is a route.
-//
-//	go run ./cmd/repair_settled_usage_rollups \
-//	    -dsn "postgres://..." -schema llm_api \
-//	    -from 2026-01-01T00:00:00Z [-to 2026-03-01T00:00:00Z] \
-//	    [-set-role tokevo_usage_maintenance] [-apply]
-//
-// DRY RUN BY DEFAULT: without -apply it lists every shortfall in the window and
-// writes nothing. With -apply it runs the repair, then re-reads the window and
-// prints what remains, which must be nothing — the verb adds a positive delta and
-// a second pass computes zero.
-//
-// RUN IT AS THE MAINTENANCE OWNER once the boundary is installed. The repair
-// verb is SECURITY INVOKER and revoked from PUBLIC, and after
-// install_usage_maintenance_boundary the runtime role holds no rollup DML — so
-// either connect as the owner, or connect as a role that is a MEMBER of it and
-// pass -set-role, which issues SET ROLE before anything runs. Before the boundary
-// the single deployment role can run it directly. See
-// ee/docs/billing-activation-runbook.md §2.5.
 package main
 
 import (
@@ -41,7 +11,6 @@ import (
 	"tokevo/contract/dbutil"
 )
 
-// Options is one run.
 type Options struct {
 	Schema  string
 	From    time.Time
@@ -50,7 +19,6 @@ type Options struct {
 	Apply   bool
 }
 
-// Shortfall is one row of settled_usage_rollup_shortfall.
 type Shortfall struct {
 	Rollup       string
 	BucketStart  time.Time
@@ -67,14 +35,12 @@ type Shortfall struct {
 	MissingTotal int64
 }
 
-// Report is what a run found and did.
 type Report struct {
 	Before    []Shortfall
 	Repaired  int64
 	Remaining []Shortfall
 }
 
-// Validate refuses a window or a schema the verbs would misread.
 func (o Options) Validate() error {
 	if !dbutil.PgIdentRE.MatchString(o.Schema) {
 		return fmt.Errorf("invalid schema name %q (must match %s)", o.Schema, dbutil.PgIdentRE.String())
@@ -91,8 +57,6 @@ func (o Options) Validate() error {
 	return nil
 }
 
-// Run executes one pass on an open connection. Everything happens on ONE
-// connection so a SET ROLE applies to the verbs that follow it.
 func Run(ctx context.Context, db *sql.DB, opts Options) (Report, error) {
 	var out Report
 	if err := opts.Validate(); err != nil {
@@ -105,9 +69,6 @@ func Run(ctx context.Context, db *sql.DB, opts Options) (Report, error) {
 	defer conn.Close()
 
 	if opts.SetRole != "" {
-		// SET ROLE is authorized against the session user's memberships, which is
-		// exactly the arrangement the runbook describes: a DBA role that is a member
-		// of the maintenance owner, becoming it for the duration of the repair.
 		if _, err := conn.ExecContext(ctx, `SET ROLE `+quoteIdent(opts.SetRole)); err != nil {
 			return out, fmt.Errorf("SET ROLE %s: %w", opts.SetRole, err)
 		}
@@ -155,8 +116,6 @@ SELECT rollup, bucket_start, user_id, project_id, model, provider, organization_
 	return out, rows.Err()
 }
 
-// Print renders a report for a human. Money is printed as the decimal string
-// the database rendered, never as a float.
 func Print(w io.Writer, opts Options, r Report) {
 	mode := "DRY RUN (nothing written)"
 	if opts.Apply {
@@ -186,7 +145,4 @@ func printList(w io.Writer, title string, list []Shortfall) {
 	}
 }
 
-// quoteIdent double-quotes an identifier that Options.Validate has already
-// matched against dbutil.PgIdentRE, so the quoting is belt-and-braces rather
-// than the defence: a name that could carry a quote never reaches it.
 func quoteIdent(name string) string { return `"` + name + `"` }

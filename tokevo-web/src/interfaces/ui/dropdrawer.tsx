@@ -196,12 +196,10 @@ function DropDrawerSeparator({
 }: React.ComponentProps<typeof DropdownMenuSeparator>) {
   const { isMobile } = useDropDrawerContext();
 
-  // For mobile, render a simple divider
   if (isMobile) {
     return null;
   }
 
-  // For desktop, use the standard dropdown separator
   return (
     <DropdownMenuSeparator
       data-slot="drop-drawer-separator"

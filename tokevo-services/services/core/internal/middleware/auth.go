@@ -16,10 +16,6 @@ import (
 
 const principalContextKey = "principal"
 
-// RequireGatewayPrincipal turns the caller AcceptGatewayJWT verified into the
-// domain principal handlers read, and refuses a request that has none. Core
-// checks no credential of its own: sessions, API keys and identity-provider
-// tokens stop at the gateway.
 func RequireGatewayPrincipal(issuer string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ar, ok := contract.AuthorizedRequestFromContext(c)
@@ -57,17 +53,9 @@ func principalFromAuthorizedRequest(ar contract.AuthorizedRequest, fallbackIssue
 		"principal_type": string(ar.Principal.Type),
 		"request_id":     ar.RequestID,
 	}
-	// The canonical key id from the delegation JWT's
-	// tokevo.principal.api_key_id claim (billing A2a). Bridging it into
-	// Credentials is what makes APIKeyIDFromContext — and therefore
-	// usage-row key attribution — work on the gateway-fronted path, where
-	// core never sees the raw key.
 	if ar.Principal.APIKeyID != "" {
 		credentials["api_key_id"] = ar.Principal.APIKeyID
 	}
-	// The key's manual agent classification (tokevo.principal.agent_*),
-	// bridged the same way so usage capture stamps what the credential
-	// carried at admission. buildAR already refused it on non-key principals.
 	if ar.Principal.AgentID != "" {
 		credentials["agent_id"] = ar.Principal.AgentID
 		credentials["agent_type"] = ar.Principal.AgentType
@@ -85,7 +73,6 @@ func principalFromAuthorizedRequest(ar contract.AuthorizedRequest, fallbackIssue
 	}
 }
 
-// PrincipalFromContext returns the authenticated principal, if any.
 func PrincipalFromContext(c *gin.Context) (domain.Principal, bool) {
 	val, ok := c.Get(principalContextKey)
 	if !ok {
@@ -95,18 +82,11 @@ func PrincipalFromContext(c *gin.Context) (domain.Principal, bool) {
 	return principal, ok
 }
 
-// IsAPIKeyPrincipal reports whether the current request authenticated via API key.
 func IsAPIKeyPrincipal(c *gin.Context) bool {
 	p, ok := PrincipalFromContext(c)
 	return ok && p.AuthMethod == domain.AuthMethodAPIKey
 }
 
-// APIKeyIDFromContext returns the authenticated API key's id (the auth-side
-// api_keys.id UUID) when the request authenticated with an API key: validated
-// directly against core/auth, or gateway-fronted, where the delegation JWT's
-// tokevo.principal.api_key_id claim is bridged into Credentials by
-// principalFromAuthorizedRequest. Nil for any other principal, and for a
-// delegation token minted without the claim.
 func APIKeyIDFromContext(c *gin.Context) *string {
 	p, ok := PrincipalFromContext(c)
 	if !ok || p.AuthMethod != domain.AuthMethodAPIKey {
@@ -119,19 +99,12 @@ func APIKeyIDFromContext(c *gin.Context) *string {
 	return &id
 }
 
-// AgentAttribution is the API key's manual agent classification as the
-// delegation token carried it: the grouping identity, its type and the
-// assignment revision observed at admission. Zero value = unassigned.
 type AgentAttribution struct {
 	ID       string
 	Type     string
 	Revision int64
 }
 
-// AgentAttributionFromContext returns the agent classification bridged from
-// the tokevo.principal.agent_* claims, or nil when the request did not
-// authenticate with an assigned API key. It is attribution metadata for the
-// usage fact and never an authorization input.
 func AgentAttributionFromContext(c *gin.Context) *AgentAttribution {
 	p, ok := PrincipalFromContext(c)
 	if !ok || p.AuthMethod != domain.AuthMethodAPIKey {
@@ -150,7 +123,6 @@ func AgentAttributionFromContext(c *gin.Context) *AgentAttribution {
 
 func setPrincipal(c *gin.Context, principal domain.Principal) {
 	c.Set(principalContextKey, principal)
-	// expose commonly-used identity values for downstream handlers
 	c.Set("user_id", principal.ID)
 	c.Set("user_email", principal.Email)
 	if len(principal.Roles) > 0 {
@@ -216,7 +188,6 @@ func int64Attribute(value any) (int64, bool) {
 	return 0, false
 }
 
-// GetUserIDFromContext returns the authenticated user's ID as a string
 func GetUserIDFromContext(c *gin.Context) string {
 	principal, ok := PrincipalFromContext(c)
 	if !ok {
@@ -225,16 +196,6 @@ func GetUserIDFromContext(c *gin.Context) string {
 	return principal.ID
 }
 
-// AuditUserRef returns the caller's identity for uuid audit columns
-// (created_by / updated_by), or nil when no UUID-shaped identity is available.
-//
-// Principal.ID is the Keycloak subject (a UUID) for JWT logins but the numeric
-// tokevo user id for API-key callers. Writing the numeric id into a uuid
-// column fails with "invalid input syntax for type uuid", so callers must not
-// pass Principal.ID directly. This helper prefers Principal.ID when it is a
-// UUID, falls back to Principal.Subject (the Keycloak UUID, which API-key
-// principals still carry), and otherwise returns nil so the column is stored
-// NULL — matching rows created before attribution existed.
 func AuditUserRef(c *gin.Context) *string {
 	principal, ok := PrincipalFromContext(c)
 	if !ok {
@@ -243,9 +204,6 @@ func AuditUserRef(c *gin.Context) *string {
 	return PrincipalUUIDRef(principal)
 }
 
-// PrincipalUUIDRef returns a pointer to the first UUID-valid identifier on the
-// principal (ID, then Subject), or nil when neither is a UUID. Exposed for
-// handlers that already hold a resolved principal.
 func PrincipalUUIDRef(principal domain.Principal) *string {
 	for _, candidate := range []string{principal.ID, principal.Subject} {
 		s := strings.TrimSpace(candidate)

@@ -31,11 +31,9 @@ func TestReferencePriceMatchesOnlyTheNamedModel(t *testing.T) {
 		{ProviderOpenAI, "gpt-4o-2024-05-13", 3},
 		{ProviderGoogle, "models/gemini-2.5-pro", 4},
 		{ProviderMistral, "mistral-large", 5},
-		// A dated or smaller sibling can cost something else: no suggestion.
 		{ProviderOpenAI, "gpt-4o-2024-11-20", 0},
 		{ProviderOpenAI, "gpt-4o-mini", 0},
 		{ProviderAnthropic, "claude-opus-4-7", 0},
-		// Hosts set their own prices for other companies' models.
 		{ProviderGroq, "llama-3.3-70b", 0},
 		{ProviderCustom, "gpt-4o", 0},
 		{ProviderOpenAI, "", 0},

@@ -19,8 +19,6 @@ func conflict(ctx context.Context, msg string) error {
 }
 
 func (r *Repository) Upsert(ctx context.Context, o *outcome.Outcome) (bool, error) {
-	// Report validation enforces this too; independent sorted lock passes are
-	// safe only while run and execution linkage remain mutually exclusive.
 	if len(o.RunIDs) > 0 && len(o.ExecutionIDs) > 0 {
 		return false, conflict(ctx, "run and execution IDs must be used exclusively")
 	}
@@ -29,7 +27,6 @@ func (r *Repository) Upsert(ctx context.Context, o *outcome.Outcome) (bool, erro
 		if err := tx.Exec(`INSERT INTO outcome_reporters(organization_id,namespace,user_id,api_key_id) VALUES(?,?,?,?) ON CONFLICT DO NOTHING`, o.OrganizationID, o.ReporterNS, o.UserID, o.APIKeyID).Error; err != nil {
 			return err
 		}
-		// The namespace lock serializes first insert as well as amendments.
 		if err := tx.Exec(`SELECT 1 FROM outcome_reporters WHERE organization_id=? AND namespace=? FOR UPDATE`, o.OrganizationID, o.ReporterNS).Error; err != nil {
 			return err
 		}
@@ -57,7 +54,6 @@ func (r *Repository) Upsert(ctx context.Context, o *outcome.Outcome) (bool, erro
 				o.AttributedTokens = old.AttributedTokens
 				o.AttributedRequests = old.AttributedRequests
 			}
-			// Any amendment invalidates a previous verification until reviewed again.
 			o.AcceptanceStatus = "reported"
 		} else {
 			created = true
@@ -67,8 +63,6 @@ func (r *Repository) Upsert(ctx context.Context, o *outcome.Outcome) (bool, erro
 		if err := tx.Omit("RunIDs", "ExpectedRevision", "RevisionReason").Save(o).Error; err != nil {
 			return err
 		}
-		// Allocation is additive across revisions. Keep the reported order as evidence,
-		// but acquire run locks in the same ascending order as usage batches.
 		runIDs := append([]string(nil), o.RunIDs...)
 		sort.Strings(runIDs)
 		for _, id := range runIDs {
@@ -99,8 +93,6 @@ func (r *Repository) Upsert(ctx context.Context, o *outcome.Outcome) (bool, erro
 				}
 			}
 		}
-		// Execution UUID order does not imply parent-run order. Lock the complete
-		// parent set first, then order allocations without changing report evidence.
 		executionIDs := append([]string(nil), o.ExecutionIDs...)
 		sort.Strings(executionIDs)
 		if len(executionIDs) > 0 {
@@ -116,7 +108,6 @@ func (r *Repository) Upsert(ctx context.Context, o *outcome.Outcome) (bool, erro
 			if parentOwner != 0 && parentOwner != o.ID {
 				return conflict(ctx, "execution belongs to another outcome's run")
 			}
-			// Explicit IDs must already be observed under the reporting principal.
 			q := tx.Table("token_usage").Where("execution_id=? AND organization_id=?", id, o.OrganizationID)
 			if o.APIKeyID != nil {
 				q = q.Where("api_key_id=?", *o.APIKeyID)
@@ -135,9 +126,6 @@ func (r *Repository) Upsert(ctx context.Context, o *outcome.Outcome) (bool, erro
 			}
 		}
 		if o.Attribution == outcome.AttributionExecutions {
-			// Revisions add primary allocations; a new execution list may omit
-			// earlier IDs. Return the complete durable total, not a stale snapshot
-			// or just the newly submitted subset, before the async refresh runs.
 			var total attributedRow
 			if err := tx.Raw(`SELECT coalesce(sum(u.estimated_cost_usd),0) AS cost,coalesce(sum(u.total_tokens),0) AS tokens,count(*) AS requests FROM outcome_execution_allocations a JOIN token_usage u ON u.execution_id=a.execution_id WHERE a.outcome_id=? AND u.organization_id=?`, o.ID, o.OrganizationID).Scan(&total).Error; err != nil {
 				return err
@@ -178,16 +166,12 @@ func allocate(ctx context.Context, tx *gorm.DB, id string, outcomeID int64) erro
 func (r *Repository) ReconcileOutcomes(ctx context.Context, limit int) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var ids []int64
-		// Reports lock their outcome before enqueueing. Claim outcomes in ID
-		// order first, skipping active amendments, then lock the queue entries.
 		if err := tx.Raw(`SELECT o.id FROM usage_outcomes o WHERE o.id IN (SELECT outcome_id FROM outcome_projection_queue ORDER BY enqueued_at,outcome_id LIMIT ?) ORDER BY o.id FOR UPDATE OF o SKIP LOCKED`, limit).Scan(&ids).Error; err != nil {
 			return err
 		}
 		if len(ids) == 0 {
 			return nil
 		}
-		// Keep late-usage enqueueing blocked through projection and deletion so
-		// a notification arriving during this refresh survives as a new entry.
 		if err := tx.Exec(`SELECT 1 FROM outcome_projection_queue WHERE outcome_id=ANY(?::bigint[]) ORDER BY outcome_id FOR UPDATE`, pq.Array(ids)).Error; err != nil {
 			return err
 		}

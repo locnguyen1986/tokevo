@@ -2,12 +2,6 @@ import { useEffect, useState } from "react";
 
 import { platformSettingsService } from "@/services/platform-settings-service";
 
-/**
- * Where this deployment reads prices (core's PRICE_SOURCE). "legacy" covers
- * shadow, which only compares offering prices. "unknown" is an operator who may
- * manage models but not read platform settings, or a failed read: the server
- * still refuses what the mode does not allow.
- */
 export type PriceSource = "loading" | "unknown" | "offerings" | "legacy";
 
 export function usePriceSource(): PriceSource {

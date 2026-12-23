@@ -11,9 +11,6 @@ import (
 	"testing"
 )
 
-// install-status end to end: no schema, migrated but empty, one user, and a
-// bootstrap record alone. It runs without TOKEVO_AUTH_ENCRYPTION_SECRET and
-// never creates the schema itself.
 func TestInstallStatusCommand(t *testing.T) {
 	dsn := os.Getenv("TOKEVO_AUTH_TEST_DB_DSN")
 	if dsn == "" {
@@ -84,10 +81,6 @@ func TestInstallStatusCommand(t *testing.T) {
 	}
 }
 
-// claim-keyring binds the database to one keyring fingerprint, once, with
-// only the DSN and schema: refused before migrate, "claimed" for the first
-// and the same fingerprint, "mismatch" for another, never overwritten; and
-// the claim alone makes install-status report "initialized".
 func TestClaimKeyringCommand(t *testing.T) {
 	dsn := os.Getenv("TOKEVO_AUTH_TEST_DB_DSN")
 	if dsn == "" {
@@ -124,8 +117,6 @@ func TestClaimKeyringCommand(t *testing.T) {
 	if _, err := runCLI("migrate"); err != nil {
 		t.Fatal(err)
 	}
-	// check-keyring only reads: "none" any number of times, and the
-	// installation stays unclaimed and fresh.
 	for i := 0; i < 2; i++ {
 		if got, err := runCLI("check-keyring", "--fingerprint", "kr-1"); err != nil || got != "none\n" {
 			t.Fatalf("unclaimed: %q %v", got, err)

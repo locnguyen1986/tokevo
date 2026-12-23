@@ -8,7 +8,6 @@ import { AgentBadge } from "@tokevo/analytics";
 
 interface MemberFilterProps {
   members: { id: number; name: string }[] | null;
-  /** The organization's agents, by backing principal: filterable like a member, listed apart. */
   agents?: { id: number; name: string }[];
   selectedId?: string;
   failed: boolean;

@@ -10,17 +10,12 @@ import (
 type createCLIKeyRequest struct {
 	Name           string `json:"name"`
 	OrganizationID int64  `json:"organization_id"`
-	// DefaultTeamID attributes this key's usage to a team. Optional, and
-	// immutable once minted (api_keys the schema). Auth verifies the caller's
-	// live membership of it before the key exists.
 	DefaultTeamID  int64  `json:"default_team_id,omitempty"`
 	InstallationID string `json:"installation_id"`
 	ClientName     string `json:"client_name"`
 	ReplaceKeyID   string `json:"replace_key_id,omitempty"`
 }
 
-// A reusable inference credential cannot authorize issuing another device's
-// credential. This endpoint requires the authenticated account login flow.
 func handleCreateCLIKey(c *gin.Context, authz *authorizer, svc *application.CLILoginService) {
 	if authz == nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})

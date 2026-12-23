@@ -3,11 +3,6 @@ import { Download, Loader2 } from "lucide-react";
 import { Button, toast } from "@tokevo/ui";
 import type { AnalyticsQuery, AnalyticsSource } from "../types";
 
-// Export the current window as a FOCUS 1.2 CSV — the FinOps Foundation's open
-// cost-and-usage shape that FinOps tooling ingests for cloud bills. The button
-// fetches with the app's credentials and hands the browser a file; a plain link
-// could not carry the bearer token.
-
 export function focusFilename(query: AnalyticsQuery, ext: "csv" | "json"): string {
   const day = (s: string) => s.slice(0, 10);
   return `tokevo-focus-${day(query.window.start)}_${day(query.window.end)}.${ext}`;

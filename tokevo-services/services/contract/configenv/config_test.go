@@ -97,9 +97,6 @@ func TestCatalogNamesAreUniqueAndServiceScoped(t *testing.T) {
 	}
 }
 
-// prodCoreBase is the minimum a production core has to supply. Every field is a
-// production check in its own right (32-char non-default secrets, an explicit
-// JWKS URL), so a test that wants to assert ONE thing has to satisfy the rest.
 func prodCoreBase() map[string]string {
 	return map[string]string{
 		"TOKEVO_ENVIRONMENT":                "prod",
@@ -116,7 +113,6 @@ func TestProductionCoreResolves(t *testing.T) {
 	}
 }
 
-// A value that is neither on nor off is refused, not quietly read as off.
 func TestAmbiguousPermissiveRevocationIsRefused(t *testing.T) {
 	for _, v := range []string{"yes", "on", "maybe"} {
 		billing := map[string]string{
@@ -130,7 +126,6 @@ func TestAmbiguousPermissiveRevocationIsRefused(t *testing.T) {
 	}
 }
 
-// "TRUE" once slipped through a comparison against "", "0" and "false".
 func TestProductionBillingRejectsPermissiveRevocation(t *testing.T) {
 	for _, v := range []string{"1", "true", "TRUE", "t"} {
 		env := map[string]string{
@@ -144,9 +139,6 @@ func TestProductionBillingRejectsPermissiveRevocation(t *testing.T) {
 	}
 }
 
-// The default payment provider is the payments switch. Production loads its
-// secret item whole, so a staged provider key on its own must not demand the
-// live band; naming a provider does.
 func TestProductionBillingBandFollowsDefaultProvider(t *testing.T) {
 	env := map[string]string{
 		"TOKEVO_ENVIRONMENT":               "prod",

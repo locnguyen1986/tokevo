@@ -40,8 +40,6 @@ func testDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
-	// Every core migration, the schema included: the tables, the widened CHECK and
-	// the redefined batch writer are all exercised below.
 	if err := database.AutoMigrate(db, schema); err != nil {
 		t.Fatalf("migrate into %s: %v", schema, err)
 	}
@@ -93,7 +91,6 @@ func TestRepositoryRoundTripsPostgres(t *testing.T) {
 	if none, _ := repo.RouteCandidates(ctx, orgID, "anthropic/claude-fable-5"); len(none) != 0 {
 		t.Fatal("a disabled mapping must not route")
 	}
-	// A write computed from a secret that has since been replaced changes nothing.
 	old := *c
 	old.Ciphertext = "sealed-before-the-rotation"
 	if changed, err := repo.UpdateCiphertext(ctx, old, "resealed", "v9"); changed || err != nil {
@@ -108,14 +105,10 @@ func TestRepositoryRoundTripsPostgres(t *testing.T) {
 	if changed, _ := repo.MarkInvalid(ctx, c.ID, c.Ciphertext, "401", "again"); changed {
 		t.Fatal("marking an invalid key again is not a change")
 	}
-	// An invalid key is still a candidate, with its status: the domain decides
-	// whether it holds the model (org_only, a pin) or Tokevo may serve it.
 	if cands, _ := repo.RouteCandidates(ctx, orgID, "anthropic/claude-sonnet-5"); len(cands) != 1 || cands[0].Credential.Status != orgcredential.StatusInvalid {
 		t.Fatalf("an invalid key is returned with its status: %+v", cands)
 	}
 
-	// A rotation writes the secret and re-enables the key; it leaves the
-	// settings. An edit writes only the fields it names, never the secret.
 	alias, disabled, active, hdr := "renamed", orgcredential.StatusDisabled, orgcredential.StatusActive, map[string]string{"X-A": "1"}
 	if err := repo.UpdateSettings(ctx, c.ID, orgcredential.UpdateInput{Alias: &alias, Status: &active, UpstreamHeaders: &hdr}, nil); err != nil {
 		t.Fatal(err)
@@ -123,7 +116,7 @@ func TestRepositoryRoundTripsPostgres(t *testing.T) {
 	if got, _ := repo.GetCredential(ctx, orgID, "opc_test1"); got.Status != orgcredential.StatusInvalid || got.Alias != "renamed" || got.Ciphertext != "ct" {
 		t.Fatalf("an edit must not re-enable a rejected key or touch its secret: %+v", got)
 	}
-	rotated := *c // the row as it was read before the edit above
+	rotated := *c
 	rotated.Ciphertext, rotated.SecretHint = "ct2", "hint2"
 	if err := repo.RotateSecret(ctx, &rotated); err != nil {
 		t.Fatal(err)
@@ -153,7 +146,6 @@ func TestRepositoryRoundTripsPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The budget split and the platform-route check run against the real schema.
 	if _, err := repo.BudgetSplit(ctx, orgID); err != nil {
 		t.Fatalf("budget split: %v", err)
 	}
@@ -164,7 +156,6 @@ func TestRepositoryRoundTripsPostgres(t *testing.T) {
 		t.Fatalf("platform routable: %v", err)
 	}
 
-	// Settings, including the kinds array.
 	if st, _ := repo.GetSettings(ctx, orgID); st.Precedence != orgcredential.PrecedenceOrgFirst || len(st.AllowedKinds) != 2 {
 		t.Fatalf("default settings: %+v", st)
 	}
@@ -175,8 +166,6 @@ func TestRepositoryRoundTripsPostgres(t *testing.T) {
 	if st, _ := repo.GetSettings(ctx, orgID); st.Precedence != orgcredential.PrecedenceOrgOnly || st.FeeBPS != 500 || len(st.AllowedKinds) != 1 {
 		t.Fatalf("saved settings: %+v", st)
 	}
-	// Strict organizations: a key, org_only, and BYOK on. With the feature off
-	// the org's keys do not serve at all, so it is not listed.
 	if ids, err := repo.StrictOrganizations(ctx); err != nil || len(ids) != 0 {
 		t.Fatalf("BYOK off: strict %v %v", ids, err)
 	}
@@ -187,7 +176,6 @@ func TestRepositoryRoundTripsPostgres(t *testing.T) {
 		t.Fatalf("org_only with a key: strict %v %v", ids, err)
 	}
 
-	// Prices are append-only versions; clearing supersedes.
 	lines := domainmodel.Pricing{Lines: []domainmodel.PriceLine{{Unit: domainmodel.Per1KPromptTokens, Amount: 1600, Currency: "USD"}}}
 	for _, v := range []string{"org-v1-aaaa", "org-v1-bbbb"} {
 		if err := repo.SetPrice(ctx, orgcredential.PriceOverride{OrganizationID: orgID, ModelPublicID: "anthropic/claude-sonnet-5",
@@ -211,14 +199,11 @@ func TestRepositoryRoundTripsPostgres(t *testing.T) {
 		t.Fatal("clearing returns the model to list price")
 	}
 
-	// List price from the platform catalog row.
 	list, err := repo.ListPrices(ctx, []string{"anthropic/claude-sonnet-5", "anthropic/claude-nothing"})
 	if err != nil || len(list) != 1 || list["anthropic/claude-sonnet-5"].TokenLimits.MaxCompletionTokens != 128000 {
 		t.Fatalf("list prices: %+v %v", list, err)
 	}
 
-	// A BYOK row through the REAL batch writer: the widened CHECK and the two
-	// new columns must survive record_usage_batch.
 	credID := c.ID
 	src := "org_key"
 	internal := decimal.RequireFromString("0.0056")
@@ -248,11 +233,6 @@ func TestRepositoryRoundTripsPostgres(t *testing.T) {
 		t.Fatalf("per-key requests: %v", reqs)
 	}
 
-	// The budget split attributes key-served spend the way the reservation
-	// matched it: an org-key request reserves under the key's alias as its
-	// provider (passthrough.providerKeyOf of byok Route.Provider), and its usage
-	// row records the same alias. A policy scoped to that alias gets the share;
-	// one scoped to a platform provider gets none.
 	for _, provider := range []string{"prod", "Anthropic Platform"} {
 		var pid int64
 		if err := db.Raw(`INSERT INTO usage_limit_policies (scope_kind, scope_id, window_seconds, limit_usd, provider, enabled)
@@ -280,7 +260,6 @@ func TestRepositoryRoundTripsPostgres(t *testing.T) {
 		}
 	}
 
-	// Soft delete hides the key from every read.
 	if err := repo.SoftDeleteCredential(ctx, orgID, c.ID); err != nil {
 		t.Fatal(err)
 	}

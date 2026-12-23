@@ -91,8 +91,6 @@ func (h *Handler) Connect(c *gin.Context) {
 		query.Set("model", model.upstream)
 		provider = model.provider
 	} else {
-		// A transcription session bills only its transcribed items; it is
-		// probed for one item on the model it would most likely use.
 		tm, found := h.transcriptionDefault(c.Request.Context())
 		if !found {
 			writeError(c, http.StatusServiceUnavailable, "no realtime provider is configured", "service_unavailable")
@@ -111,8 +109,6 @@ func (h *Handler) Connect(c *gin.Context) {
 	}
 	defer leave()
 
-	// The session outlives the HTTP request's own lifecycle once upgraded;
-	// it is bound to the client socket, the drain signal and its limits.
 	ctx := context.WithoutCancel(c.Request.Context())
 	upstream, created, err := h.dial(ctx, provider, query)
 	if err != nil {
@@ -128,8 +124,6 @@ func (h *Handler) Connect(c *gin.Context) {
 		return
 	}
 	if binding != nil && len(binding.Session) > 0 {
-		// The session the client secret was minted with is applied as the
-		// first client update, under the same controls.
 		frame := mustJSON(map[string]any{"type": "session.update", "session": json.RawMessage(binding.Session)})
 		if out, problem := s.controlSessionUpdate(ctx, frame); problem == nil {
 			_ = s.writeUpstream(ctx, out)
@@ -139,7 +133,7 @@ func (h *Handler) Connect(c *gin.Context) {
 	client, err := websocket.Accept(c.Writer, c.Request, &websocket.AcceptOptions{
 		Subprotocols:       []string{"realtime"},
 		CompressionMode:    websocket.CompressionDisabled,
-		InsecureSkipVerify: true, // token auth, no cookies: an Origin check protects nothing here
+		InsecureSkipVerify: true,
 	})
 	if err != nil {
 		_ = upstream.CloseNow()
@@ -151,16 +145,11 @@ func (h *Handler) Connect(c *gin.Context) {
 	h.track(s, true)
 	defer h.track(s, false)
 
-	// The client's first event is session.created with the session as it
-	// stands after core's controls, shown with the client's own choices.
 	_ = created
 	s.writeClient(ctx, s.presented(updated, "session.created"))
 	h.relay(ctx, s)
 }
 
-// transcriptionDefault is the first priced transcription model: a
-// transcription-only session dials its provider (an OpenAI-shaped provider by
-// construction) before the client names a model, and is probed on it.
 func (h *Handler) transcriptionDefault(ctx context.Context) (pricedModel, bool) {
 	names := transcriptionDefaults
 	if configured := h.conf().transcriptionModel; configured != "" {
@@ -174,11 +163,8 @@ func (h *Handler) transcriptionDefault(ctx context.Context) (pricedModel, bool) 
 	return pricedModel{}, false
 }
 
-// transcriptionDefaults are tried, in order, to find the provider of a
-// transcription-only session.
 var transcriptionDefaults = []string{"gpt-live-transcribe", "gpt-realtime-whisper", "gpt-transcribe"}
 
-// relay runs both directions until either side ends the session, then drains.
 func (h *Handler) relay(ctx context.Context, s *session) {
 	upstreamClosed := make(chan struct{})
 	go func() {
@@ -236,7 +222,6 @@ func (h *Handler) relay(ctx context.Context, s *session) {
 	_ = s.client.Close(reason.code, reason.text)
 }
 
-// keepalive pings the client so an idle edge does not cut a quiet session.
 func (h *Handler) keepalive(ctx context.Context, s *session) {
 	t := time.NewTicker(15 * time.Second)
 	defer t.Stop()
@@ -266,7 +251,6 @@ func (h *Handler) track(s *session, open bool) {
 	}
 }
 
-// clientSecretRequest is OpenAI's POST /v1/realtime/client_secrets body.
 type clientSecretRequest struct {
 	ExpiresAfter *struct {
 		Anchor  string `json:"anchor"`

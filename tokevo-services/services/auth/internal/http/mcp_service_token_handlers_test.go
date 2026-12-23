@@ -21,8 +21,6 @@ import (
 	"tokevo/contract/insightsaccess"
 )
 
-// TestMCPServiceTokenHTTP drives the organization token surface and the
-// gateway's identity call end to end over auth's router and a real schema.
 func TestMCPServiceTokenHTTP(t *testing.T) {
 	dsn := os.Getenv("TOKEVO_AUTH_TEST_DB_DSN")
 	if dsn == "" {
@@ -101,8 +99,6 @@ func TestMCPServiceTokenHTTP(t *testing.T) {
 		}
 		logins[role], userIDs[role] = login, user.ID
 	}
-	// Neither may be acted for: one is in no organization, the other has
-	// never verified the email it would be named by.
 	if _, err := store.UpsertUser(ctx, identity.ExternalIdentity{EmailVerified: true, Provider: "local", Issuer: cfg.JWTIssuer, Subject: "mcp-sa-outsider", Email: "outsider@example.test", Name: "outsider"}); err != nil {
 		t.Fatal(err)
 	}
@@ -118,10 +114,9 @@ func TestMCPServiceTokenHTTP(t *testing.T) {
 	listPath := tokens + "?organization_id=901"
 	request := `{"organization_id":901,"name":"example-app","scopes":["tokevo.usage.read","tokevo.insights.read"],"expires_in_days":30}`
 
-	decode(call("POST", tokens, owner, "", request), 409) // MCP is still off for the organization
+	decode(call("POST", tokens, owner, "", request), 409)
 	decode(call("PUT", "/auth/mcp/organization-settings", owner, "", `{"organization_id":901,"enabled":true}`), 200)
 
-	// Tokens belong to the organization: only its administrators manage them.
 	for _, role := range []string{"billing_admin", "member"} {
 		if refused := decode(call("POST", tokens, logins[role], "", request), 403); refused["code"] != "permission_denied" {
 			t.Fatalf("%s issued: %v", role, refused)
@@ -144,8 +139,6 @@ func TestMCPServiceTokenHTTP(t *testing.T) {
 	}
 	tokenID := issued["token"].(map[string]any)["id"].(string)
 	principal := issued["token"].(map[string]any)["principal_user_id"].(float64)
-	// The organization's MCP principal is no person and no agent: no email, no
-	// membership, and nowhere in the agent list.
 	var principalKind, principalEmail string
 	var memberships int
 	if err := db.QueryRow(`SELECT principal_kind, COALESCE(email, ''), (SELECT COUNT(*) FROM memberships WHERE user_id = $1) FROM users WHERE id = $1`, int64(principal)).Scan(&principalKind, &principalEmail, &memberships); err != nil || principalKind != "service" || principalEmail != "" || memberships != 0 {
@@ -159,8 +152,6 @@ func TestMCPServiceTokenHTTP(t *testing.T) {
 		t.Fatalf("a second token got another principal: %v", second)
 	}
 
-	// A new organization accepts a member only by delegation: the legacy
-	// email actor is off until an org.admin turns it on.
 	if refused := decode(call("GET", "/api/auth/mcp/identity", secret, "owner@example.test", ""), 403); refused["code"] != "email_actor_disabled" {
 		t.Fatalf("email actor with the legacy path off: %v", refused)
 	}
@@ -169,8 +160,6 @@ func TestMCPServiceTokenHTTP(t *testing.T) {
 		t.Fatalf("legacy email actor on: %v", legacy)
 	}
 
-	// Acting for a member: their identity, their own permissions capped by
-	// the token's — which here conveys both.
 	for email, want := range map[string]struct {
 		role        string
 		permissions int
@@ -186,8 +175,6 @@ func TestMCPServiceTokenHTTP(t *testing.T) {
 			t.Fatalf("%s: delegated identity %v", email, acting)
 		}
 	}
-	// Identity domains: only org.admin sets them; an alias then names the
-	// member, and the grant says which address was asked for.
 	settings := "/auth/mcp/organization-settings"
 	decode(call("PUT", settings, logins["member"], "", `{"organization_id":901,"identity_domains":["example.test","alias.test"]}`), 403)
 	decode(call("PUT", settings, owner, "", `{"organization_id":901,"identity_domains":["example.test"]}`), 400)
@@ -208,7 +195,6 @@ func TestMCPServiceTokenHTTP(t *testing.T) {
 	if own := decode(call("GET", "/api/auth/mcp/identity", secret, "member@example.test", ""), 200); own["mcp_grant"].(map[string]any)["requested_as"] != nil {
 		t.Fatalf("the member's own address carries no alias: %v", own)
 	}
-	// Turning MCP off and on keeps the domains.
 	decode(call("PUT", settings, owner, "", `{"organization_id":901,"enabled":true}`), 200)
 	if read := decode(call("GET", settings+"?organization_id=901", owner, "", ""), 200); len(read["identity_domains"].([]any)) != 2 {
 		t.Fatalf("the switch dropped the domains: %v", read)
@@ -244,11 +230,9 @@ func TestMCPServiceTokenHTTP(t *testing.T) {
 	decode(call("DELETE", revoke, logins["admin"], "", ""), 204)
 	decode(call("GET", "/api/auth/mcp/identity", secret, "", ""), 401)
 	decode(call("DELETE", revoke, owner, "", ""), 404)
-	// Deleting an agent no longer touches the organization's tokens.
 	agent := decode(call("POST", "/auth/service-accounts", owner, "", `{"name":"slack-jan"}`), 201)["agent"].(map[string]any)["id"].(string)
 	decode(call("DELETE", "/auth/service-accounts/"+agent, owner, "", ""), 204)
 	decode(call("GET", "/api/auth/mcp/identity", second["secret"].(string), "", ""), 200)
-	// The agent token routes are gone.
 	if gone := call("GET", "/auth/service-accounts/"+agent+"/mcp-tokens", owner, "", ""); gone.Code != 404 {
 		t.Fatalf("agent token route: %d %s", gone.Code, gone.Body.String())
 	}

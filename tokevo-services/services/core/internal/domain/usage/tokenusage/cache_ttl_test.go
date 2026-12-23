@@ -13,7 +13,7 @@ func TestCacheCreationSplit(t *testing.T) {
 		{100, 0, 100, 0},
 		{100, 40, 60, 40},
 		{100, 100, 0, 100},
-		{100, 150, 0, 100}, // clamped: 1h is a subset
+		{100, 150, 0, 100},
 		{100, -5, 100, 0},
 		{-3, 2, 0, 0},
 	} {
@@ -25,10 +25,8 @@ func TestCacheCreationSplit(t *testing.T) {
 	}
 }
 
-// TestCostSplitsOneHourWrites: a price without a 1h rate costs 1h writes like 5m
-// writes; a price with one uses it for the 1h part only.
 func TestCostSplitsOneHourWrites(t *testing.T) {
-	price := cachedPrice() // 5m write $3.75/M
+	price := cachedPrice()
 	flatCost := price.Cost(Tokens{Prompt: 10, Completion: 5, CacheCreation: 1_000_000})
 	if got := price.Cost(Tokens{Prompt: 10, Completion: 5, CacheCreation: 1_000_000, CacheCreation1h: 400_000}); !got.Equal(flatCost) {
 		t.Fatalf("without a 1h rate: %s, want %s", got, flatCost)
@@ -37,15 +35,12 @@ func TestCostSplitsOneHourWrites(t *testing.T) {
 	oneHour := decimal.RequireFromString("0.000006")
 	price.CacheCreation1hPrice = &oneHour
 	got := price.Cost(Tokens{CacheCreation: 1_000_000, CacheCreation1h: 400_000})
-	// 600k x $3.75/M + 400k x $6/M = 2.25 + 2.40
 	want := decimal.RequireFromString("4.65")
 	if !got.Round(9).Equal(want) {
 		t.Fatalf("with a 1h rate: %s, want %s", got, want)
 	}
 }
 
-// TestModelPriceMarshalsAsBeforeWithoutAOneHourRate keeps the estimate-v1
-// pricing_version hash of every existing price unchanged.
 func TestModelPriceMarshalsAsBeforeWithoutAOneHourRate(t *testing.T) {
 	raw, err := json.Marshal(cachedPrice())
 	if err != nil {
@@ -60,8 +55,6 @@ func TestModelPriceMarshalsAsBeforeWithoutAOneHourRate(t *testing.T) {
 	}
 }
 
-// cachedPrice is a $3/$15 per 1M price with Anthropic-style cache lines
-// (write $3.75, read $0.30) and no 1h rate.
 func cachedPrice() ModelPrice {
 	return ModelPrice{
 		PromptPrice:        perM(3),
@@ -71,7 +64,6 @@ func cachedPrice() ModelPrice {
 	}
 }
 
-// ttlBaselinePrices prices one baseline model with a 1h cache-write rate.
 type ttlBaselinePrices struct{}
 
 func (ttlBaselinePrices) Lookup(string) (ModelPrice, bool) { return ModelPrice{}, false }
@@ -83,10 +75,6 @@ func (ttlBaselinePrices) LookupWithBasis(model string) (ModelPrice, bool, string
 	return ModelPrice{CacheCreationPrice: decimal.RequireFromString("0.0125"), CacheCreation1hPrice: &oneHour}, true, "catalog_estimate"
 }
 
-// TestWithRouteBaseline_PricesOneHourWritesAtTheBaselineRate: the routing
-// report's baseline prices the 1h part of the cache writes at the baseline's
-// 1h rate, as the request's own charge does, rather than
-// understating the baseline by pricing every write as 5m.
 func TestWithRouteBaseline_PricesOneHourWritesAtTheBaselineRate(t *testing.T) {
 	old := DefaultPriceLookup()
 	t.Cleanup(func() { SetDefaultPriceLookup(old) })
@@ -102,7 +90,6 @@ func TestWithRouteBaseline_PricesOneHourWritesAtTheBaselineRate(t *testing.T) {
 	if err := json.Unmarshal([]byte(*out), &got); err != nil {
 		t.Fatal(err)
 	}
-	// 60 x 0.0125 + 40 x 0.02
 	if want := decimal.RequireFromString("1.55"); !decimal.RequireFromString(got.ModelRoute.BaselineCostUSD).Equal(want) {
 		t.Fatalf("baseline = %s, want %s", got.ModelRoute.BaselineCostUSD, want)
 	}

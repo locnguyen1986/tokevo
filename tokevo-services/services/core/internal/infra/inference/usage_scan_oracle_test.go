@@ -1,11 +1,5 @@
 package inference
 
-// THIS FILE IS THE EQUIVALENCE ORACLE for the usage scanner. It is a verbatim
-// copy of the byte-at-a-time SSE scanner and JSON projection as they stood
-// before the chunk-wise rewrite (identifiers prefixed with legacy), kept only
-// so the equivalence tests and fuzz target can compare the two implementations
-// on the same bytes. Do not "fix" it: its quirks are the contract.
-
 import (
 	"bytes"
 	"encoding/json"
@@ -17,10 +11,7 @@ type legacyUsageProjection struct {
 	stack                                                  []legacyProjectionFrame
 	token                                                  []byte
 	inString, escape, keyToken, keepToken, scalar, invalid bool
-	// images counts the direct members of the envelope's top-level `data`
-	// array (the Images API's result list). The members themselves are not
-	// kept: a base64 image is megabytes the projection must not retain.
-	images int
+	images                                                 int
 }
 type legacyProjectionFrame struct {
 	kind            byte
@@ -61,7 +52,6 @@ func legacyProjectionRole(parent, key string) string {
 			return "cache_creation"
 		}
 	case "cache_creation":
-		// Anthropic's per-TTL split of cache_creation_input_tokens.
 		switch key {
 		case "ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens":
 			return "scalar"
@@ -229,9 +219,6 @@ func (p *legacyUsageProjection) Write(data []byte) {
 	}
 }
 
-// imagesArrayNext reports whether the value about to open is the envelope's
-// top-level `data` array: the Images API's result list, which the projection
-// does not keep but whose members it counts.
 func (p *legacyUsageProjection) imagesArrayNext(b byte) bool {
 	if b != '[' || len(p.stack) != 1 {
 		return false
@@ -240,8 +227,6 @@ func (p *legacyUsageProjection) imagesArrayNext(b byte) bool {
 	return f.kind == '{' && f.role == "envelope" && f.key == "data"
 }
 
-// countImage counts a value that starts as a direct member of the top-level
-// `data` array. Called at every value start; it is a no-op elsewhere.
 func (p *legacyUsageProjection) countImage() {
 	if len(p.stack) != 2 {
 		return
@@ -263,9 +248,6 @@ func (p *legacyUsageProjection) envelope() *wireEnvelope {
 	return &env
 }
 
-// continuable distinguishes truncated JSON from a malformed completed prefix.
-// SSE data lines may split an object, but cannot split a JSON string literal
-// across their inserted newline. The projection and pending token are bounded.
 func (p *legacyUsageProjection) continuable() bool {
 	if p.invalid || p.inString || len(p.stack) == 0 {
 		return false
@@ -336,8 +318,6 @@ func (u *legacyUsageScanner) flushSSELine() {
 			}
 			u.ledger.add(env)
 		}
-		// Keep only incomplete JSON for multi-line SSE data. A complete but
-		// invalid payload (including [DONE]) must not poison the next event.
 		if !u.projection.continuable() {
 			u.projection = legacyUsageProjection{}
 		}
@@ -356,7 +336,6 @@ func (u *legacyUsageScanner) Usage() *PassthroughUsage {
 	}
 
 	if u.sse {
-		// A stream that ended without a trailing newline still owes its last line.
 		u.flushSSELine()
 		if u.ledger == nil {
 			return out
@@ -369,9 +348,6 @@ func (u *legacyUsageScanner) Usage() *PassthroughUsage {
 		return out
 	}
 	mergeWireUsage(out, env.Usage)
-	// The Images API evidences its work with the images themselves: a
-	// response that carries some is a measured outcome whether or not the
-	// upstream also reported a usage block.
 	if u.projection.images > 0 {
 		out.Images = u.projection.images
 		out.Found = true

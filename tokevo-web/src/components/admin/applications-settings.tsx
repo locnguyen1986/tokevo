@@ -43,18 +43,11 @@ const SCOPE_LABEL: Record<DelegationScope, string> = {
 };
 const EXPIRY_OPTIONS = [7, 30, 90, 180, 365];
 
-/**
- * Organization settings → Applications. An admin enables connected
- * applications (example-app) and issues their directory tokens; every member
- * decides whether an enabled application may act for them on the MCP
- * resource. Keyed on the active organization so a switch remounts it.
- */
 export function ApplicationsSettings() {
   const organization = useOrganizationStore((state) => resolveActiveOrganization(state.organizations, state.activeOrganizationId));
   const userId = useAuth((s) => s.user?.id);
   const switching = useOrganizationStore((s) => s.isSwitching);
   const canManage = useOrgPermission(PlatformPermissions.OrgAdmin, organization?.id);
-  // An admin's enablement change decides what the member panel offers.
   const [revision, setRevision] = useState(0);
   if (!organization || switching) return null;
   return (
@@ -65,12 +58,6 @@ export function ApplicationsSettings() {
   );
 }
 
-/**
- * Account → Connected applications: the signed-in person's own consent in
- * the active organization. Every member reaches it from the account menu,
- * whatever their organization permissions; enabling applications and their
- * directory tokens stay in Organization settings for admins.
- */
 export function MyApplicationConsent() {
   const organization = useOrganizationStore((state) => resolveActiveOrganization(state.organizations, state.activeOrganizationId));
   const userId = useAuth((s) => s.user?.id);

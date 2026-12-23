@@ -13,20 +13,6 @@ var allPaymentStatuses = []PaymentStatus{
 	PaymentRequiresAction, PaymentSucceeded, PaymentFailed, PaymentCancelled,
 }
 
-// TestPaymentStatusTransitionTable pins every legal and illegal transition
-// explicitly, so the property test below has a specification to have been
-// checked against.
-//
-// Two rows carry the whole design:
-//
-//   - SUCCEEDED → FAILED / CANCELLED is REFUSED. That is the "no
-//     status regression": a late `payment_intent.payment_failed` arriving after
-//     a settled payment must not undo it.
-//   - FAILED / CANCELLED → SUCCEEDED is ALLOWED. This is not a lapse. A session
-//     Stripe reported as expired, which then settles through an async payment
-//     method, has to be able to reach SUCCEEDED — the money is real whatever the
-//     row said a minute ago, and `deposits_credited_implies_succeeded` makes
-//     reaching it a precondition of recording the credit at all.
 func TestPaymentStatusTransitionTable(t *testing.T) {
 	legal := map[PaymentStatus][]PaymentStatus{
 		PaymentCreated: {
@@ -37,21 +23,18 @@ func TestPaymentStatusTransitionTable(t *testing.T) {
 			PaymentProcessing, PaymentRequiresAction,
 			PaymentSucceeded, PaymentFailed, PaymentCancelled,
 		},
-		// The interchangeable pair, in both directions.
 		PaymentProcessing: {
 			PaymentRequiresAction, PaymentSucceeded, PaymentFailed, PaymentCancelled,
 		},
 		PaymentRequiresAction: {
 			PaymentProcessing, PaymentSucceeded, PaymentFailed, PaymentCancelled,
 		},
-		// Negative terminals may still be overtaken by a real settlement.
 		PaymentFailed:    {PaymentSucceeded},
 		PaymentCancelled: {PaymentSucceeded},
-		// SUCCEEDED is absorbing.
 		PaymentSucceeded: {},
 	}
 	for _, from := range allPaymentStatuses {
-		allowed := map[PaymentStatus]bool{from: true} // the no-op is always legal
+		allowed := map[PaymentStatus]bool{from: true}
 		for _, to := range legal[from] {
 			allowed[to] = true
 		}
@@ -64,19 +47,6 @@ func TestPaymentStatusTransitionTable(t *testing.T) {
 	}
 }
 
-// TestTransitionsAreMonotoneUnderAnyEventOrder is the property test.
-//
-// It applies a random sequence of provider events — which is exactly what an
-// out-of-order webhook world produces — and asserts three invariants after every
-// accepted step:
-//
-//  1. the rank never decreases;
-//  2. once SUCCEEDED, the status never changes again;
-//  3. a rejected transition leaves the status untouched.
-//
-// The random walk matters because the table test above enumerates PAIRS, and the
-// property that actually protects a settled payment is over SEQUENCES: no
-// ordering of events, however adversarial, can walk a deposit out of SUCCEEDED.
 func TestTransitionsAreMonotoneUnderAnyEventOrder(t *testing.T) {
 	rng := rand.New(rand.NewSource(20260823))
 	for trial := 0; trial < 4000; trial++ {
@@ -88,10 +58,6 @@ func TestTransitionsAreMonotoneUnderAnyEventOrder(t *testing.T) {
 			beforeRank, _ := paymentStatusRank(before)
 
 			if !CanTransition(before, proposed) {
-				// (3) A refusal changes nothing. Asserted rather than assumed,
-				// because the SQL side implements the refusal as a zero-row
-				// UPDATE and the Go side as a boolean — and a "refusal" that
-				// mutated would be the worse of the two.
 				if current != before {
 					t.Fatalf("a refused transition %s -> %s changed the status to %s",
 						before, proposed, current)
@@ -114,12 +80,6 @@ func TestTransitionsAreMonotoneUnderAnyEventOrder(t *testing.T) {
 	}
 }
 
-// TestUnknownStatusIsNeverTransitionable pins the fail-closed reading of a
-// status this binary does not know.
-//
-// A row carrying one is a schema newer than the code, and there is no safe
-// guess: treating it as nonterminal sweeps it forever, treating it as terminal
-// abandons a payment.
 func TestUnknownStatusIsNeverTransitionable(t *testing.T) {
 	unknown := PaymentStatus("PARTIALLY_REFUNDED_PENDING_REVIEW")
 	if unknown.Valid() {
@@ -135,7 +95,6 @@ func TestUnknownStatusIsNeverTransitionable(t *testing.T) {
 	}
 }
 
-// TestTerminalIsExactlyTheThreeEndStates pins what stops the sweep.
 func TestTerminalIsExactlyTheThreeEndStates(t *testing.T) {
 	want := map[PaymentStatus]bool{
 		PaymentSucceeded: true, PaymentFailed: true, PaymentCancelled: true,
@@ -147,12 +106,6 @@ func TestTerminalIsExactlyTheThreeEndStates(t *testing.T) {
 	}
 }
 
-// TestNonterminalRespectsAManualClose pins that a manual close stops the sweep
-// WITHOUT overwriting the provider's last word.
-//
-// The two facts stay separate on purpose: `payment_status` records what the
-// provider said, the close records that a human stopped asking. Collapsing them
-// would erase one, and which one you lose depends on which you overwrite.
 func TestNonterminalRespectsAManualClose(t *testing.T) {
 	closed := time.Date(2026, 8, 23, 12, 0, 0, 0, time.UTC)
 	d := Deposit{PaymentStatus: PaymentCheckoutCreated}
@@ -168,13 +121,6 @@ func TestNonterminalRespectsAManualClose(t *testing.T) {
 	}
 }
 
-// TestDisplayStatusDistinguishesPaidFromCredited pins the one derived value that
-// an operator most needs and that a naive mapping would hide.
-//
-// "Paid but not credited" is a REAL state — the settlement command has not run
-// or is mid-flight — and folding it into "credited" is how a stuck settlement
-// goes unnoticed. It is reachable precisely because payment status and credited
-// principal are orthogonal aggregates.
 func TestDisplayStatusDistinguishesPaidFromCredited(t *testing.T) {
 	credited := time.Now().UTC()
 	cases := []struct {
@@ -199,9 +145,6 @@ func TestDisplayStatusDistinguishesPaidFromCredited(t *testing.T) {
 			CreditedPrincipal: money.MustParse("25.00"),
 			RefundedTotal:     money.MustParse("10.00"),
 		}, "partially_refunded"},
-		// B4a: a chargeback is not a refund. The customer did not ask for this money
-		// back, the wallet may be in debt because of it, and support needs the
-		// difference at a glance.
 		{"charged back", Deposit{
 			PaymentStatus:      PaymentSucceeded,
 			CreditedPrincipal:  money.MustParse("25.00"),
@@ -214,8 +157,6 @@ func TestDisplayStatusDistinguishesPaidFromCredited(t *testing.T) {
 			ReversedTotal:      money.MustParse("10.00"),
 			ReversibleExposure: money.MustParse("15.00"),
 		}, "partially_charged_back"},
-		// A WON dispute reads as credited again: the compensation restored the lots,
-		// so the money is ours after all and the deposit carries no permanent mark.
 		{"charged back then won", Deposit{
 			PaymentStatus:            PaymentSucceeded,
 			CreditedPrincipal:        money.MustParse("25.00"),
@@ -223,9 +164,6 @@ func TestDisplayStatusDistinguishesPaidFromCredited(t *testing.T) {
 			ReversalCompensatedTotal: money.MustParse("25.00"),
 			ReversibleExposure:       money.MustParse("25.00"),
 		}, "credited"},
-		// A refund takes precedence over a later chargeback on the same deposit:
-		// the customer got the money back through the path they asked for, and the
-		// chargeback took nothing (the exposure was already gone).
 		{"refunded then charged back", Deposit{
 			PaymentStatus:     PaymentSucceeded,
 			CreditedPrincipal: money.MustParse("25.00"),
@@ -245,11 +183,6 @@ func TestDisplayStatusDistinguishesPaidFromCredited(t *testing.T) {
 	}
 }
 
-// TestPurchaseRequestHashSeparatesTerms pins the 409 condition.
-//
-// The hash covers exactly the fields that change what the customer is charged.
-// A retry differing only in a field with no monetary meaning is still a retry,
-// and hashing it would turn a harmless client difference into a conflict.
 func TestPurchaseRequestHashSeparatesTerms(t *testing.T) {
 	base := HashPurchaseRequest("USD", 2500)
 	if base == "" || len(base) != 64 {
@@ -264,19 +197,11 @@ func TestPurchaseRequestHashSeparatesTerms(t *testing.T) {
 	if HashPurchaseRequest("EUR", 2500) == base {
 		t.Error("a different currency must change the hash")
 	}
-	// The length-prefixed encoding is what stops two different field splits
-	// producing one string. Without it, ("USD", 25002) and ("USD2", 5002) could
-	// collide under a naive delimiter join.
 	if HashPurchaseRequest("USD", 25002) == HashPurchaseRequest("USD2", 5002) {
 		t.Error("the hash encoding is ambiguous across field boundaries")
 	}
 }
 
-// TestPurchaseRequestTermsHashCoversTheSelfServeFields: an intent-anchored
-// purchase is also defined by which card, whether it is kept, and whether the
-// customer is present. A retry under one key that changes any of those is a
-// different request (409), not a replay — and never the app-layer 404 the
-// old two-field hash let through.
 func TestPurchaseRequestTermsHashCoversTheSelfServeFields(t *testing.T) {
 	base := PurchaseRequestTerms{Currency: "usd", PrincipalMinor: 2500, Kind: DepositKindElements,
 		PaymentMethodID: "pm_a", SavePaymentMethod: true}
@@ -309,27 +234,19 @@ func TestPurchaseRequestTermsHashCoversTheSelfServeFields(t *testing.T) {
 			t.Errorf("a different %s must change the hash", name)
 		}
 	}
-	// The two families never collide: same currency and principal, different
-	// version tags.
 	plain := PurchaseRequestTerms{Currency: "USD", PrincipalMinor: 2500}
 	if HashPurchaseRequestTerms(plain) == HashPurchaseRequest("USD", 2500) {
 		t.Error("the intent-anchored hash must not collide with the checkout hash")
 	}
 }
 
-// TestStripeIdempotencyKeysAreNamespacedAndDeterministic pins both properties
-// the donor's key derivation depends on.
 func TestStripeIdempotencyKeysAreNamespacedAndDeterministic(t *testing.T) {
 	if got := CustomerIdempotencyKey("w-1"); got != "wallet:w-1:customer:v1" {
 		t.Errorf("customer key = %q, want the plan's wallet:<id>:customer:v1", got)
 	}
-	// Determinism is the whole mechanism: two concurrent creates must present
-	// the same key so Stripe returns the same customer.
 	if first, second := CustomerIdempotencyKey("w-1"), CustomerIdempotencyKey("w-1"); first != second {
 		t.Error("the customer key must be deterministic")
 	}
-	// Namespaced per operation, because Stripe replays by key ALONE — one string
-	// shared across two calls returns one call's result for the other.
 	if CheckoutIdempotencyKey("d-1") == CustomerIdempotencyKey("d-1") {
 		t.Error("the checkout and customer key namespaces must not collide")
 	}
@@ -338,12 +255,6 @@ func TestStripeIdempotencyKeysAreNamespacedAndDeterministic(t *testing.T) {
 	}
 }
 
-// TestDepositCreditCommandConverges pins the settlement-command key.
-//
-// Three Stripe event types mean one economic fact, so they must produce ONE
-// command. If they did not, each would credit once and the ledger would reject
-// two of them — which works, and hides the real invariant behind a constraint
-// violation.
 func TestDepositCreditCommandConverges(t *testing.T) {
 	want := "deposit:dep-1:credit"
 	if got := DepositCreditCommand("dep-1"); got != want {
@@ -354,11 +265,6 @@ func TestDepositCreditCommandConverges(t *testing.T) {
 	}
 }
 
-// TestInboxBackoffIsCapped pins that the retry schedule stays finite.
-//
-// An unbounded exponential eventually means "never" while still looking like
-// progress on a dashboard, which is the failure mode of a retry schedule nobody
-// plotted.
 func TestInboxBackoffIsCapped(t *testing.T) {
 	prev := time.Duration(0)
 	for attempts := 1; attempts <= 30; attempts++ {
@@ -376,12 +282,6 @@ func TestInboxBackoffIsCapped(t *testing.T) {
 	}
 }
 
-// TestStuckIgnoresState pins that the alert predicate treats every non-processed
-// state alike.
-//
-// An event stuck in `processing` because its worker keeps dying and one stuck in
-// `failed` because the command keeps refusing are the same operational problem,
-// and a predicate that only saw one of them would let the other rot.
 func TestStuckIgnoresState(t *testing.T) {
 	now := time.Date(2026, 8, 23, 12, 0, 0, 0, time.UTC)
 	old := now.Add(-2 * time.Hour)
@@ -399,12 +299,6 @@ func TestStuckIgnoresState(t *testing.T) {
 	}
 }
 
-// TestCapabilityTokenFailsClosed pins every refusal path of the redirect
-// capability.
-//
-// Each of these is a way the donor's version could have been asked to authorise
-// something: an empty stored hash (a row whose token was never minted), an empty
-// presented token, and — the case this version adds — an expired one.
 func TestCapabilityTokenFailsClosed(t *testing.T) {
 	now := time.Date(2026, 8, 23, 12, 0, 0, 0, time.UTC)
 	future := now.Add(time.Hour)
@@ -441,7 +335,6 @@ func TestCapabilityTokenFailsClosed(t *testing.T) {
 		}
 	}
 
-	// Two mints must differ, or the capability is not a capability.
 	other, otherHash, err := NewCapabilityToken()
 	if err != nil {
 		t.Fatal(err)
@@ -449,7 +342,6 @@ func TestCapabilityTokenFailsClosed(t *testing.T) {
 	if other == token || otherHash == hash {
 		t.Fatal("capability tokens must be unpredictable")
 	}
-	// One refusal shape for every failure mode, so there is no existence oracle.
 	if VerifyCapabilityToken(hash, &future, other, now).Error() !=
 		VerifyCapabilityToken("", &future, token, now).Error() {
 		t.Error("a wrong token and a missing hash must produce the SAME refusal")

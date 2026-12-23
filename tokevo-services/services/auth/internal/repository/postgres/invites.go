@@ -11,13 +11,6 @@ import (
 	"tokevo/auth/internal/domain/invite"
 )
 
-// This file is the platform's list of access requests. Organization invitations
-// share the table (org_invites.go) but belong to that organization, so every
-// query here leaves them out; only the access gate, HasApprovedInvite, counts
-// both.
-
-// CreateInvite inserts a fresh pending invite. Returns invite.ErrAlreadyExists
-// if a pending invite already exists for the same email.
 func (s *Store) CreateInvite(ctx context.Context, in invite.Invite) (invite.Invite, error) {
 	if s == nil {
 		return invite.Invite{}, ErrNoCredential
@@ -39,7 +32,6 @@ WHERE lower(email) = lower($1) AND status = 'pending' AND organization_id IS NUL
 LIMIT 1`, in.Email).Scan(&existingID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		// no conflict
 	case err != nil:
 		return invite.Invite{}, fmt.Errorf("check existing invite: %w", err)
 	default:
@@ -63,13 +55,6 @@ RETURNING id, email, status, invite_token, requested_at, reviewed_at, reviewed_b
 	return out, nil
 }
 
-// HasApprovedInvite reports whether email has an active (non-deleted) invite
-// that has been approved. A consumed invite (status 'used') still counts: the
-// approval is what grants access, and the recipient flips the row to 'used'
-// only after accepting — locking them out at that point would be wrong. This
-// is the canonical source the cross-service gate consults (Core's own
-// tokevo_core.invite_requests is legacy compat and no longer approved into).
-// Email match is case-insensitive to mirror the insert/approve path.
 func (s *Store) HasApprovedInvite(ctx context.Context, email string) (bool, error) {
 	if s == nil {
 		return false, ErrNoCredential
@@ -90,7 +75,6 @@ SELECT EXISTS (
 	return exists, nil
 }
 
-// FindInviteByID returns the invite row by primary key.
 func (s *Store) FindInviteByID(ctx context.Context, id string) (invite.Invite, error) {
 	if s == nil {
 		return invite.Invite{}, ErrNoCredential
@@ -114,8 +98,6 @@ WHERE id = $1 AND organization_id IS NULL AND deleted_at IS NULL`, id)
 	return out, nil
 }
 
-// FindInviteByToken returns an invite that holds the given approval token.
-// Used by the public token-validation endpoint.
 func (s *Store) FindInviteByToken(ctx context.Context, token string) (invite.Invite, error) {
 	if s == nil {
 		return invite.Invite{}, ErrNoCredential
@@ -139,8 +121,6 @@ WHERE invite_token = $1 AND organization_id IS NULL AND deleted_at IS NULL`, tok
 	return out, nil
 }
 
-// ListInvites returns invites optionally filtered by status. Pass an empty
-// status to return every non-deleted row, ordered by requested_at DESC.
 func (s *Store) ListInvites(ctx context.Context, status invite.Status) ([]invite.Invite, error) {
 	if s == nil {
 		return nil, ErrNoCredential
@@ -176,8 +156,6 @@ WHERE organization_id IS NULL AND deleted_at IS NULL`)
 	return out, nil
 }
 
-// ApproveInvite stamps the invite as approved, attaching the supplied token
-// and expiry. Returns invite.ErrAlreadyReviewed when not in pending state.
 func (s *Store) ApproveInvite(ctx context.Context, id, token string, expiresAt time.Time, reviewerID int64, notes string) (invite.Invite, error) {
 	if s == nil {
 		return invite.Invite{}, ErrNoCredential
@@ -198,7 +176,6 @@ RETURNING id, email, status, invite_token, requested_at, reviewed_at, reviewed_b
 	out, err := scanInviteRow(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			// Distinguish missing vs. already-reviewed.
 			existing, lookupErr := s.FindInviteByID(ctx, id)
 			if lookupErr != nil {
 				return invite.Invite{}, lookupErr
@@ -213,7 +190,6 @@ RETURNING id, email, status, invite_token, requested_at, reviewed_at, reviewed_b
 	return out, nil
 }
 
-// RejectInvite stamps the invite as rejected.
 func (s *Store) RejectInvite(ctx context.Context, id string, reviewerID int64, notes string) (invite.Invite, error) {
 	if s == nil {
 		return invite.Invite{}, ErrNoCredential
@@ -246,8 +222,6 @@ RETURNING id, email, status, invite_token, requested_at, reviewed_at, reviewed_b
 	return out, nil
 }
 
-// MarkInviteUsed stamps the invite as used when the recipient consumes the
-// token. Returns invite.ErrExpired or invite.ErrAlreadyUsed as appropriate.
 func (s *Store) MarkInviteUsed(ctx context.Context, token string) (invite.Invite, error) {
 	if s == nil {
 		return invite.Invite{}, ErrNoCredential
@@ -279,7 +253,6 @@ RETURNING id, email, status, invite_token, requested_at, reviewed_at, reviewed_b
 	return out, nil
 }
 
-// SoftDeleteInvite stamps deleted_at on the row.
 func (s *Store) SoftDeleteInvite(ctx context.Context, id string) error {
 	if s == nil {
 		return ErrNoCredential
@@ -300,8 +273,6 @@ WHERE id = $1 AND organization_id IS NULL AND deleted_at IS NULL`, id)
 	return nil
 }
 
-// CountPendingInvites returns the number of pending invites for admin
-// dashboard badges.
 func (s *Store) CountPendingInvites(ctx context.Context) (int64, error) {
 	if s == nil {
 		return 0, ErrNoCredential
@@ -316,11 +287,6 @@ WHERE status = 'pending' AND organization_id IS NULL AND deleted_at IS NULL`).Sc
 	return count, nil
 }
 
-// EnsureApprovedInvite upserts an approved invite for email so the
-// internal/invited access gate admits it. Idempotent: an existing approved or
-// used invite is returned unchanged; a pending/rejected one is flipped to
-// approved; otherwise a fresh approved row is inserted under newID. Wrapped in
-// a transaction so the lookup and write stay consistent.
 func (s *Store) EnsureApprovedInvite(ctx context.Context, newID, email string, reviewerID int64) (invite.Invite, error) {
 	if s == nil {
 		return invite.Invite{}, ErrNoCredential
@@ -350,9 +316,6 @@ func (s *Store) EnsureApprovedInvite(ctx context.Context, newID, email string, r
 	return out, nil
 }
 
-// EnsureApprovedInviteTx is EnsureApprovedInvite inside the caller's
-// transaction: the same lookup and write, committed (or rolled back) with
-// the caller's other writes.
 func (s *Store) EnsureApprovedInviteTx(ctx context.Context, tx *sql.Tx, newID, email string, reviewerID int64) (invite.Invite, error) {
 	if s == nil {
 		return invite.Invite{}, ErrNoCredential
@@ -364,8 +327,6 @@ func (s *Store) EnsureApprovedInviteTx(ctx context.Context, tx *sql.Tx, newID, e
 	return ensureApprovedInviteTx(ctx, tx, newID, email, reviewerID)
 }
 
-// ensureApprovedInviteTx is the single implementation behind both: email is
-// already normalised.
 func ensureApprovedInviteTx(ctx context.Context, tx *sql.Tx, newID, email string, reviewerID int64) (invite.Invite, error) {
 	var existingID, existingStatus string
 	err := tx.QueryRowContext(ctx, `

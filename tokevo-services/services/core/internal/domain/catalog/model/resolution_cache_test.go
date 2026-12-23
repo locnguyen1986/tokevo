@@ -42,8 +42,6 @@ func TestResolutionCacheServesFreshEntriesAndExpiresThem(t *testing.T) {
 }
 
 func TestResolutionCacheTTLIsWithinTheAgreedWindow(t *testing.T) {
-	// The agreed window is 30-60 s. Longer hides an admin's change on other
-	// replicas for longer; the admin copy promises about half a minute.
 	if ResolutionCacheTTL < 30*time.Second || ResolutionCacheTTL > 60*time.Second {
 		t.Fatalf("ResolutionCacheTTL = %s, want 30-60s", ResolutionCacheTTL)
 	}
@@ -67,7 +65,7 @@ func TestNoteCatalogWriteInvalidatesEveryEntry(t *testing.T) {
 func TestPutRefusesAResolutionReadBeforeAWrite(t *testing.T) {
 	c := NewResolutionCache()
 	before := CatalogVersion()
-	NoteCatalogWrite() // a write lands while the lookup runs
+	NoteCatalogWrite()
 	c.Put("a", false, before, found(1))
 	if _, ok := c.Get("a", false); ok {
 		t.Fatal("a resolution read before a write was cached")
@@ -83,7 +81,6 @@ func TestResolutionCacheIsBounded(t *testing.T) {
 			t.Fatalf("cache grew to %d entries past its bound", c.Len())
 		}
 	}
-	// Overwriting a stored key never evicts.
 	c.Put("x", false, CatalogVersion(), Resolution{Miss: ResolutionNoModel})
 	n := c.Len()
 	c.Put("x", false, CatalogVersion(), found(2))
@@ -110,14 +107,14 @@ func TestResolutionMemoIsPerRequest(t *testing.T) {
 	if _, ok := MemoizedResolution(context.Background(), "a", false); ok {
 		t.Fatal("a bare context has no memo")
 	}
-	MemoizeResolution(context.Background(), "a", false, found(1)) // no memo: a no-op
+	MemoizeResolution(context.Background(), "a", false, found(1))
 
 	ctx := WithResolutionMemo(context.Background())
 	if WithResolutionMemo(ctx) != ctx {
 		t.Fatal("a second WithResolutionMemo replaced the first memo")
 	}
 	MemoizeResolution(ctx, " a ", false, found(3))
-	NoteCatalogWrite() // the memo is the request's answer, whatever the cache does
+	NoteCatalogWrite()
 	if res, ok := MemoizedResolution(ctx, "a", false); !ok || res.Candidates[0].ID != 3 {
 		t.Fatalf("memo lost: %+v %v", res, ok)
 	}

@@ -1,4 +1,3 @@
-// Flow: login (qa/flows/01-login.md)
 import { test, expect } from '@playwright/test';
 import {
   API_URL,
@@ -15,15 +14,9 @@ test.describe('Login', () => {
   test('an unauthenticated visitor is sent to the sign-in page', async ({ page }) => {
     const state = loadState();
     test.skip(state.deploymentAuth === 'preview_local', 'a preview stack signs every visitor in by itself (scenario 3 covers it)');
-    // An organization page behind a permission guard. The old Overview
-    // bookmark is not one: it now forwards to Home, which is public and shows
-    // a visitor the landing page.
     await page.goto('/admin/organization/settings');
-    // The guard carries the requested page as `?redirect=`, so signing in
-    // returns the visitor to it rather than to Home.
     await expect(page).toHaveURL(/\/login\?redirect=%2Fadmin%2Forganization%2Fsettings$/);
     await expect(page.getByRole('button', { name: /continue with google/i })).toBeVisible();
-    // Nothing from the console leaks to a visitor.
     await expect(page.getByRole('link', { name: 'Members' })).toHaveCount(0);
   });
 
@@ -32,23 +25,13 @@ test.describe('Login', () => {
     test.skip(state.deploymentAuth === 'preview_local', 'a preview stack has no identity provider');
     const cfg = (await (await fetch(`${API_URL}/v1/auth-config`)).json()) as { auth_url: string };
     const idp = new URL(cfg.auth_url).host;
-    // Only the request matters: from a sandbox the provider is unreachable and
-    // the navigation itself would time out, so the hand-off is observed as
-    // the browser asking for the provider, not as the provider answering.
     const handoff = page.waitForRequest((req) => new URL(req.url()).host === idp, { timeout: 30_000 });
-    // The page first draws the Google button alone and adds the password form
-    // once both auth reads answer, so the check waits for them: before that,
-    // "no password field" would hold whatever the app goes on to render.
     const apiPath = (suffix: string) => (res: { url(): string }) => new URL(res.url()).pathname.endsWith(suffix);
     const configRead = page.waitForResponse(apiPath('/v1/auth-config'));
     const methodsRead = page.waitForResponse(apiPath('/auth/signin-methods'));
     await page.goto('/login');
     await Promise.all([configRead, methodsRead]);
     await page.waitForLoadState('networkidle').catch(() => {});
-    // The app shows a credential form of its own only when the auth service
-    // advertises the password method. Judged here, on the app: once the
-    // hand-off lands, the page is the provider's, and where the provider is
-    // reachable its own sign-in page has password fields.
     const methods = await fetch(`${API_URL}/auth/signin-methods`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
     if ((methods as { password?: boolean }).password !== true) {
       await expect(page.getByRole('button', { name: /continue with google/i })).toBeVisible();
@@ -67,13 +50,7 @@ test.describe('Login', () => {
     test.skip(state.deploymentAuth !== 'preview_local', 'this deployment authenticates through an identity provider');
     const net = watchServerErrors(page);
     await page.goto('/account');
-    // A fresh browser completes the post-login organization chooser before
-    // the modal releases the workspace navigation to accessibility queries.
     await page.getByRole('button', { name: /^(Continue with current organization|Get started)$/ }).click();
-    // Signed in: the workspace shell is up with its nav groups, and the
-    // browser is anywhere but /login. Where it lands is the dispatcher's
-    // business (an owner's "/" goes to the console), so only the sign-in is
-    // asserted and the landing URL is recorded.
     await expect(page.getByRole('link', { name: 'Home', exact: true }).first()).toBeVisible();
     await expect(page).not.toHaveURL(/\/login/);
     await page.waitForLoadState('networkidle').catch(() => {});
@@ -136,13 +113,10 @@ test.describe('Login', () => {
     await user.fill(creds!.email);
     await page.locator('#password, input[name="password"]').first().fill('definitely-not-' + creds!.password);
     await page.locator('#kc-login, button[type="submit"]').first().click();
-    // Still on the credential form, with an error; never back on the app.
     await expect(page.locator('#password, input[name="password"]').first()).toBeVisible();
     expect(page.url().startsWith(BASE_URL)).toBeFalsy();
   });
   test.describe("Tokevo's email and password form", () => {
-    // The auth service owns the Tokevo-served methods; the sign-in page
-    // reads them from it, and so does this check.
     async function passwordAdvertised(): Promise<boolean> {
       const res = await fetch(`${API_URL}/auth/signin-methods`);
       if (!res.ok) return false;

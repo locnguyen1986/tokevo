@@ -67,8 +67,6 @@ func TestSetRoutePositionsWritesZeroAndNullPostgres(t *testing.T) {
 	require.Error(t, f.models.SetRoutePositions(ctx, map[uint]*int{999999: intPtr(1)}), "an unknown offering is an error")
 }
 
-// A whole-row Update, as the old admin endpoints and sync do, must not undo
-// what the dedicated methods wrote, even from a stale or altered struct.
 func TestStructUpdateLeavesOfferingColumnsAndLifecyclePostgres(t *testing.T) {
 	f := newOfferingFixture(t)
 	ctx := context.Background()
@@ -136,7 +134,6 @@ func TestSetPricingMirrorMarksManualPostgres(t *testing.T) {
 	require.Equal(t, domainmodel.PricingSourceManual, row.PricingSource)
 }
 
-// SetActive writes active alone: a price another writer committed stays.
 func TestSetActiveWritesOnlyActivePostgres(t *testing.T) {
 	f := newOfferingFixture(t)
 	ctx := context.Background()
@@ -152,8 +149,6 @@ func TestSetActiveWritesOnlyActivePostgres(t *testing.T) {
 	require.Error(t, f.models.SetActive(ctx, 999999, true))
 }
 
-// SetUpstreamModelID writes provider_original_model_id alone: the public
-// route, price and activation stay.
 func TestSetUpstreamModelIDWritesOnlyTheUpstreamIDPostgres(t *testing.T) {
 	f := newOfferingFixture(t)
 	ctx := context.Background()
@@ -179,10 +174,6 @@ func TestLockByModelKeyNeedsTransactionPostgres(t *testing.T) {
 	}))
 }
 
-// The routing lookup returns rows in id order whatever order the database
-// would otherwise use. The lookup the analytics estimator prices from keeps
-// main's unordered query, so its estimate is the first priced row in the
-// database's own order, as before offerings existed.
 func TestModelKeyLookupOrdersByIDPostgres(t *testing.T) {
 	f := newOfferingFixture(t)
 	ctx := context.Background()
@@ -194,7 +185,6 @@ func TestModelKeyLookupOrdersByIDPostgres(t *testing.T) {
 	}
 	require.NoError(t, f.models.SetPricingMirror(ctx, f.pm1.ID, text(1000)))
 	require.NoError(t, f.models.SetPricingMirror(ctx, f.pm2.ID, text(2000)))
-	// Rewriting the first row moves it after the second in heap order.
 	require.NoError(t, f.db.Exec(`UPDATE provider_models SET category = 'moved' WHERE id = ?`, f.pm1.ID).Error)
 	var heap []uint
 	require.NoError(t, f.db.Raw(`SELECT id FROM provider_models WHERE model_public_id = ? AND deleted_at IS NULL`, f.catalog.PublicID).Scan(&heap).Error)
@@ -221,8 +211,6 @@ func rowIDs(rows []*domainmodel.ProviderModel) []uint {
 	return out
 }
 
-// The old PATCH writes only its own columns. Built from a read taken before a
-// Models-area write, it leaves that write's price, activation and pause alone.
 func TestUpdateEditableColumnsKeepsConcurrentWritesPostgres(t *testing.T) {
 	f := newOfferingFixture(t)
 	ctx := context.Background()
@@ -260,8 +248,6 @@ func TestUpdateEditableColumnsKeepsConcurrentWritesPostgres(t *testing.T) {
 	require.Error(t, f.models.UpdateEditableColumns(ctx, stale, []string{domainmodel.ProviderModelColumnDisplayName}), "an unknown offering is an error")
 }
 
-// The old catalog PATCH writes only its own columns, so a stale active flag
-// never undoes a lifecycle change.
 func TestCatalogUpdateEditableColumnsKeepsLifecyclePostgres(t *testing.T) {
 	f := newOfferingFixture(t)
 	ctx := context.Background()
@@ -287,9 +273,6 @@ func TestCatalogUpdateEditableColumnsKeepsLifecyclePostgres(t *testing.T) {
 	require.Error(t, f.catalogs.UpdateEditableColumns(ctx, stale, []string{"active"}))
 }
 
-// Legacy sync refreshes a catalog from a struct read before a retirement
-// committed. The refresh writes its fields but never active or lifecycle, so
-// the model stays retired and inactive.
 func TestCatalogRefreshFromAStaleStructKeepsRetirementPostgres(t *testing.T) {
 	f := newOfferingFixture(t)
 	ctx := context.Background()
@@ -313,9 +296,6 @@ func TestCatalogRefreshFromAStaleStructKeepsRetirementPostgres(t *testing.T) {
 	require.False(t, *stored.Active, "the stale active=true is not written back")
 }
 
-// SetMissListedAt records a miss's listing time and never moves it
-// backwards: a miss from an older listing applied late leaves the newer time.
-// A whole-row Update does not write it.
 func TestSetMissListedAtNeverMovesBackPostgres(t *testing.T) {
 	f := newOfferingFixture(t)
 	ctx := context.Background()

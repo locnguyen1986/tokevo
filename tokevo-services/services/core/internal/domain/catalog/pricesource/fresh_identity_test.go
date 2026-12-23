@@ -13,12 +13,6 @@ import (
 	"tokevo/core/internal/domain/routing/inferencemetrics"
 )
 
-// TestShadowPredictsTheRouteFromTheFreshIdentity:
-// shadow's prospective route and hold candidates come from the same fresh
-// identity offerings forwards from. A replica's cached row that the read
-// finds paused is served by legacy (shadow changes nothing), but shadow
-// counts the route as one offerings would serve from its sibling, and the
-// paused row is not among the holds.
 func TestShadowPredictsTheRouteFromTheFreshIdentity(t *testing.T) {
 	link := uint(7)
 	paused := time.Now()
@@ -46,9 +40,6 @@ func TestShadowPredictsTheRouteFromTheFreshIdentity(t *testing.T) {
 	require.Equal(t, "x-one", cached[0].ProviderOriginalModelID, "the cached rows are not written")
 	require.Nil(t, cached[0].PausedAt)
 
-	// The served row itself remapped (still a candidate), its sibling
-	// paused: shadow predicts the same offering, holds only it, and the row
-	// legacy serves still forwards to its cached upstream.
 	one.Identity = &domainmodel.OfferingIdentity{Found: true, ModelCatalogID: uintp(link), ModelPublicID: "acme/x",
 		Upstream: "x-one-remapped", Active: true, ProviderActive: true, RoutePosition: intp(1)}
 	two.Identity = &domainmodel.OfferingIdentity{Found: true, ModelCatalogID: uintp(link), ModelPublicID: "acme/x",
@@ -66,8 +57,6 @@ func routeDiffers() float64 {
 	return inferencemetrics.PriceShadowCount(inferencemetrics.PriceStageRoute, inferencemetrics.PriceResultDiffers)
 }
 
-// TestOfferingsSkipsAnOfferingDeactivatedWithoutAPause: an offering a fresh read finds active=false with paused_at NULL
-// is not a candidate: its sibling serves, and with no sibling nothing does.
 func TestOfferingsSkipsAnOfferingDeactivatedWithoutAPause(t *testing.T) {
 	link := uint(7)
 	cached := func() []*domainmodel.ProviderModel {

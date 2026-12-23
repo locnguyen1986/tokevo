@@ -30,7 +30,6 @@ func (f fakeRows) FindInferenceEligible(context.Context) ([]*domainmodel.Provide
 	return f.rows, f.err
 }
 
-// fakePrices serves the two reads offeringprice.Load makes.
 type fakePrices struct {
 	domainmodel.OfferingPriceRepository
 	sells map[uint][]domainmodel.SellPriceVersion
@@ -66,13 +65,13 @@ func TestPreflightNamesEveryRoutableOfferingItCannotPrice(t *testing.T) {
 	m1, m2 := uintp(100), uintp(200)
 	paused := time.Now()
 	rows := []*domainmodel.ProviderModel{
-		offering(1, 1, m1), // priced: default sell + cost
-		offering(2, 1, m1), // override sell, no cost
-		offering(3, 1, m2), // no sell at all (model 200 has none), cost
+		offering(1, 1, m1),
+		offering(2, 1, m1),
+		offering(3, 1, m2),
 		offering(4, 1, nil),
-		offering(5, 1, m1), // prompt-only override: unbillable for text
-		offering(6, 2, m2), // provider 2 is inactive: not routable
-		offering(7, 1, m2), // paused: not routable
+		offering(5, 1, m1),
+		offering(6, 2, m2),
+		offering(7, 1, m2),
 	}
 	rows[6].PausedAt = &paused
 	cost := func(id uint) []domainmodel.CostVersion {

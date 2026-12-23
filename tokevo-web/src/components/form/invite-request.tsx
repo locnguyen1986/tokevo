@@ -33,7 +33,6 @@ export function InviteRequestForm({
       return;
     }
 
-    // Basic email validation
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(email)) {
       setError("Please enter a valid email address");
@@ -54,7 +53,6 @@ export function InviteRequestForm({
       const data = await response.json();
 
       if (response.status === 409) {
-        // Already requested
         setError("An invite request already exists for this email. Please wait for approval.");
         return;
       }

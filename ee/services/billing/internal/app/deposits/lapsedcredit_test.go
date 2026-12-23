@@ -10,9 +10,6 @@ import (
 	"tokevo/billing/internal/domain/money"
 )
 
-// A wallet holding only lapsed credit is refused at admission, so auto top-up
-// has to treat it as empty: the candidate scan selects it and the claim, which
-// re-checks the threshold under the wallet lock, lets the charge through.
 func TestAutoTopupRunsWhenOnlyLapsedCreditIsLeft(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -47,8 +44,6 @@ func TestAutoTopupRunsWhenOnlyLapsedCreditIsLeft(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// writtenOffDispute gives a customer 100, spends 30 of it, writes the lapsed 70
-// off and opens a chargeback for the whole payment.
 func writtenOffDispute(t *testing.T, h *harness, subject, disputeID string) *fakeSession {
 	t.Helper()
 	depositID, sess := h.creditedDeposit(t, subject, disputeID, principal100)
@@ -71,10 +66,7 @@ func decide(h *harness, disputeID string, decision billing.WriteOffDecision) (bi
 	}, decision)
 }
 
-// A chargeback on written-off credit is not booked until a person has said who
-// bears that part. Until then the wallet is frozen and owes nothing.
 func TestAChargebackOnWrittenOffCreditWaitsForADecision(t *testing.T) {
-	// 5.5 is the fee, which the platform always bears.
 	for name, tc := range map[string]struct {
 		decision   billing.WriteOffDecision
 		debt, loss string
@@ -98,7 +90,6 @@ func TestAChargebackOnWrittenOffCreditWaitsForADecision(t *testing.T) {
 			}
 			assertAmount(t, "listed review amount", list[0].WriteOffReview, "70")
 
-			// The provider's verdict does not answer the question.
 			lost := h.stripe.setDisputeStatus("du_lapse", "lost")
 			h.deliver(t, disputeEvent("evt_du_lapse_lost", "charge.dispute.closed", lost))
 			if h.disputeRow(t, "du_lapse").DebitApplied() {
@@ -114,7 +105,6 @@ func TestAChargebackOnWrittenOffCreditWaitsForADecision(t *testing.T) {
 			if got := h.countAudit(t, "dispute_write_off", "du_lapse"); got != 1 {
 				t.Errorf("audit rows = %d, want 1", got)
 			}
-			// The answer is final.
 			if _, err := decide(h, "du_lapse", tc.decision); billing.AsProtocolError(err) == nil ||
 				billing.AsProtocolError(err).Code != billing.CodeDisputeNotInReview {
 				t.Errorf("a second decision = %v, want %s", err, billing.CodeDisputeNotInReview)
@@ -124,7 +114,6 @@ func TestAChargebackOnWrittenOffCreditWaitsForADecision(t *testing.T) {
 	}
 }
 
-// Winning the dispute returns the money, so nothing is left to decide.
 func TestAWonDisputeOnWrittenOffCreditNeedsNoDecision(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0x9103)
@@ -140,7 +129,6 @@ func TestAWonDisputeOnWrittenOffCreditNeedsNoDecision(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// A dispute the platform absorbed and then won gives back only what was debited.
 func TestWinningAfterThePlatformAbsorbedRestoresOnlyTheDebit(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0x9104)
@@ -156,7 +144,6 @@ func TestWinningAfterThePlatformAbsorbedRestoresOnlyTheDebit(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// An ordinary dispute asks nobody and refuses a decision.
 func TestAnOrdinaryDisputeTakesNoWriteOffDecision(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0x9105)

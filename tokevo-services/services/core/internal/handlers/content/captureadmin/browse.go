@@ -12,10 +12,6 @@ import (
 	"tokevo/core/internal/domain/content/capture"
 )
 
-// The browse surface: search, record detail, sessions, labels and exports.
-// Every read of captured content is audit-logged (who opened what); lists are
-// logged by filter.
-
 func splitList(v string) []string {
 	var out []string
 	for _, p := range strings.Split(v, ",") {
@@ -26,8 +22,6 @@ func splitList(v string) []string {
 	return out
 }
 
-// splitKeys splits a comma-separated list of opaque keys, keeping case (a
-// session key is a client-chosen id, not a tag).
 func splitKeys(v string) []string {
 	var out []string
 	for _, p := range strings.Split(v, ",") {
@@ -38,9 +32,6 @@ func splitKeys(v string) []string {
 	return out
 }
 
-// parseTime reads an optional time query parameter: absent is the zero time,
-// present must be RFC3339 (fractional seconds allowed, as the web's
-// toISOString sends) or a bare UTC date.
 func parseTime(v string) (time.Time, error) {
 	if v == "" {
 		return time.Time{}, nil
@@ -54,7 +45,6 @@ func parseTime(v string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("must be an RFC3339 time or a YYYY-MM-DD date, got %q", v)
 }
 
-// parseRange reads the from/to query pair.
 func parseRange(c *gin.Context) (time.Time, time.Time, error) {
 	from, err := parseTime(c.Query("from"))
 	if err != nil {
@@ -67,7 +57,6 @@ func parseRange(c *gin.Context) (time.Time, time.Time, error) {
 	return from, to, nil
 }
 
-// badRange answers a malformed from/to with 400; it reports whether it did.
 func badRange(c *gin.Context, err error) bool {
 	if err == nil {
 		return false
@@ -87,8 +76,6 @@ func filterFrom(c *gin.Context) (capture.Filter, error) {
 		To: to, Query: c.Query("q"), Cursor: c.Query("cursor"), Limit: limit}, nil
 }
 
-// previewRequestFrom reads the export preview's query parameters: the same
-// selection a CreateExport body carries, session_keys included.
 func previewRequestFrom(c *gin.Context) (capture.ExportRequest, error) {
 	from, to, err := parseRange(c)
 	if err != nil {
@@ -112,7 +99,6 @@ func (h *Handler) requireOrg(c *gin.Context) (uint, bool) {
 	return org, true
 }
 
-// List searches captured records.
 func (h *Handler) List(c *gin.Context) {
 	org, ok := h.requireOrg(c)
 	if !ok {
@@ -135,7 +121,6 @@ func (h *Handler) List(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": rows, "next_cursor": nextCursor, "summary": sum})
 }
 
-// Detail returns one record with its stored object rehydrated.
 func (h *Handler) Detail(c *gin.Context) {
 	org, ok := h.requireOrg(c)
 	if !ok {
@@ -152,7 +137,6 @@ func (h *Handler) Detail(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": d})
 }
 
-// Sessions lists trajectories.
 func (h *Handler) Sessions(c *gin.Context) {
 	org, ok := h.requireOrg(c)
 	if !ok {
@@ -174,7 +158,6 @@ func (h *Handler) Sessions(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": rows, "next_cursor": nextCursor})
 }
 
-// Session returns one trajectory with its records.
 func (h *Handler) Session(c *gin.Context) {
 	org, ok := h.requireOrg(c)
 	if !ok {
@@ -190,7 +173,6 @@ func (h *Handler) Session(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": d})
 }
 
-// SetLabels stores post-hoc labels on a session.
 func (h *Handler) SetLabels(c *gin.Context) {
 	org, ok := h.requireOrg(c)
 	if !ok {
@@ -220,7 +202,6 @@ func (h *Handler) SetLabels(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": row})
 }
 
-// CreateExport queues a training-data export.
 func (h *Handler) CreateExport(c *gin.Context) {
 	org, ok := h.requireOrg(c)
 	if !ok {
@@ -241,7 +222,6 @@ func (h *Handler) CreateExport(c *gin.Context) {
 	c.JSON(http.StatusAccepted, gin.H{"data": e})
 }
 
-// Exports lists exports.
 func (h *Handler) Exports(c *gin.Context) {
 	org, ok := h.requireOrg(c)
 	if !ok {
@@ -255,7 +235,6 @@ func (h *Handler) Exports(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": rows})
 }
 
-// Export returns one export with download links.
 func (h *Handler) Export(c *gin.Context) {
 	org, ok := h.requireOrg(c)
 	if !ok {
@@ -264,7 +243,6 @@ func (h *Handler) Export(c *gin.Context) {
 	id := c.Param("exportId")
 	e, err := h.svc.ExportWithLinks(c.Request.Context(), org, id, h.presignTTL())
 	serveLinks(&e, adminExportsLink)
-	// Download links open the exported content: audited like a record read.
 	links := 0
 	for _, f := range e.Files {
 		if f.URL != "" {
@@ -279,7 +257,6 @@ func (h *Handler) Export(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": e})
 }
 
-// PreviewExport counts what an export would select.
 func (h *Handler) PreviewExport(c *gin.Context) {
 	org, ok := h.requireOrg(c)
 	if !ok {
@@ -304,7 +281,6 @@ func (h *Handler) presignTTL() time.Duration {
 	return 15 * time.Minute
 }
 
-// Facets lists the filter values available in a window.
 func (h *Handler) Facets(c *gin.Context) {
 	org, ok := h.requireOrg(c)
 	if !ok {

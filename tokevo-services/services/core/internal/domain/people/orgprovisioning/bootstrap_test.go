@@ -9,8 +9,6 @@ import (
 	"tokevo/core/internal/domain/people/organization"
 )
 
-// fakeRequester models auth's ensure endpoint: one intent per user,
-// converging every call for the same user onto it (PP-4).
 type fakeRequester struct {
 	byUser map[uint]Intent
 	calls  int
@@ -125,7 +123,6 @@ func TestBootstrapReportsOldAuthRefusalAsUnavailable(t *testing.T) {
 	}
 }
 
-// A pending setup hurries both loops it waits for; a finished one hurries nobody.
 func TestBootstrapHurriesAPendingSetup(t *testing.T) {
 	synced := 0
 	requester := &fakeRequester{}
@@ -138,7 +135,7 @@ func TestBootstrapHurriesAPendingSetup(t *testing.T) {
 			return false
 		}
 	}
-	for range 3 { // unread hints merge and never block the request
+	for range 3 {
 		if _, err := svc.EnsurePersonalOrg(context.Background(), 7); err != nil {
 			t.Fatal(err)
 		}

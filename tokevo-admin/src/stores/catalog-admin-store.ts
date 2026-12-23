@@ -1,11 +1,6 @@
 import { create } from "zustand";
 import { catalogAdminService } from "@/services/admin-service";
 
-// The Models area's state: the model list and the one model open in
-// the detail page. Every update replaces the object it changes; nothing is
-// mutated in place. A response that arrives after the operator moved to
-// another model, or after an identity change, is dropped.
-
 export interface CatalogListFilters {
   lifecycle?: CatalogLifecycle;
   q?: string;
@@ -24,25 +19,16 @@ interface CatalogAdminState {
   detailStatus: Status;
   detailError: string | null;
 
-  // The manage API's own answer on whether this operator may use the Models
-  // area, asked only when the permission projection lacks
-  // admin.models.manage: the server stays the authority.
   manageProbe: "idle" | "probing" | "allowed" | "denied" | "error";
   manageProbeError: string | null;
   probeManageAccess: () => Promise<void>;
 
   loadModels: (filters?: CatalogListFilters) => Promise<void>;
-  // Only the newest read writes the page: one superseded by a newer read, a
-  // write's result or an identity reset is dropped.
   loadModel: (modelId: number) => Promise<void>;
   applyModel: (model: CatalogModel) => void;
   applyOffering: (offering: CatalogOffering) => void;
-  // The new route order of one model's offerings.
   applyOfferings: (modelId: number, offerings: CatalogOffering[]) => void;
 
-  // Provider names by numeric id. The providers list carries only public
-  // ids, so a name is learned from an offering on that provider. A provider
-  // with no offering yet stays unnamed.
   providerNames: Record<number, string>;
   noteProviderNames: (offerings: CatalogOffering[]) => void;
   resolveProviderNames: (providerIds: number[]) => Promise<void>;
@@ -66,15 +52,8 @@ const initial = {
 let listGeneration = 0;
 let detailGeneration = 0;
 let identityGeneration = 0;
-// Provider ids already asked about under this identity, so each is looked up
-// once.
 let askedProviders = new Set<number>();
 
-// A write's response is newer than any detail read sent before it: such a
-// read, still in flight, would put the pre-write state back over it. Each
-// apply* is a successful write's result, so it supersedes the pending read.
-// The status the dropped read set to "loading" goes back to what the
-// page shows.
 function dropPendingDetailRead() {
   detailGeneration += 1;
   const { detail, detailStatus } = useCatalogAdminStore.getState();
@@ -192,7 +171,6 @@ export const useCatalogAdminStore = create<CatalogAdminState>((set, get) => ({
     await Promise.all(
       wanted.map(async (providerId) => {
         try {
-          // A model offered on the provider, then that model's offering on it.
           const list = await catalogAdminService.listModels({ provider_id: providerId });
           const first = list.data?.[0];
           if (!first || generation !== identityGeneration) return;
@@ -200,7 +178,6 @@ export const useCatalogAdminStore = create<CatalogAdminState>((set, get) => ({
           if (generation !== identityGeneration) return;
           get().noteProviderNames(detail.offerings.filter((o) => o.provider_id === providerId));
         } catch {
-          // The id stays as the label; names are presentation only.
         }
       }),
     );

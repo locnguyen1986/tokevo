@@ -1,4 +1,3 @@
-//! Native desktop startup metadata and shared telemetry environment cleanup.
 use std::path::PathBuf;
 
 #[derive(Clone, Copy)]
@@ -36,9 +35,6 @@ pub fn startup(
     }
     match platform {
         "macos" => Ok(("/usr/bin/open".into(), vec!["-b".into(), bundle.into()])),
-        // Values interpolated here are fixed enum metadata, never user input.
-        // The OpenAI.Codex package is displayed as ChatGPT in newer releases.
-        // Match its installed package identity as well as the legacy app name.
         "windows" => Ok(("powershell.exe".into(), vec!["-NoProfile".into(), "-NonInteractive".into(), "-Command".into(), format!("$ErrorActionPreference = 'Stop'; $app = Get-StartApps | Where-Object {{ $_.AppID -like '{package}_*!*' -or $_.Name -eq '{name}' }} | Select-Object -First 1; if (!$app) {{ Write-Error '{name} app not found; set {variable} to its executable'; exit 1 }}; Start-Process ('shell:AppsFolder\\' + $app.AppID)")])),
         _ => Err(format!("Set {variable} to your installed desktop executable on this platform")),
     }

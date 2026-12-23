@@ -1,12 +1,5 @@
 import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 
-// Data capture, platform side (tokevo-services/docs/reference/data-capture.md):
-// an organization's capture settings, where its records go and the counters.
-// Never a record body — member grain is the organization's own admins'.
-//
-// Mirrors GET /v1/admin/organizations/:id/capture and
-// PUT /v1/admin/organizations/:id/capture-settings.
-
 declare const TOKEVO_API_BASE_URL: string;
 
 const ADMIN = `${TOKEVO_API_BASE_URL}v1/admin`;

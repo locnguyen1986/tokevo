@@ -18,70 +18,6 @@ import (
 	"tokevo/core/internal/domain/billing/billingattempt"
 )
 
-// ── The internal subject-status contract ────────────────────────────────────
-//
-// Core needs three facts before it may admit, and it needs them in ONE round trip
-// because the pre-flight is allowed exactly one call to billing:
-//
-//  1. the subject's ACTIVATION state, with the authority-issued `valid_until` and
-//     its epoch — without which a partitioned replica keeps treating stale SHADOW
-//     as authoritative after a cutover;
-//  2. an ADR-0001 §10 STATUS LEASE, so a free model can be admitted as
-//     FREE_STATUS_APPROVED rather than refused 503;
-//  3. the balance projection, so the refusal for a free model under debt can be
-//     a 402 rather than an opaque 503.
-//
-// Billing answers them on one service-token route:
-//
-//	GET /internal/v1/subjects/{billing_subject_id}/status
-//	Authorization: Bearer <core service token>
-//
-//	200 {
-//	  "billing_subject_id": "org_0123456789abcdef",
-//	  "activation": { "mode": "ENFORCED", "epoch": 12,
-//	                  "valid_until": "2026-08-28T12:00:30Z" },
-//	  "status":     { "lease_id": "lease_…", "status": "OK", "freeze_epoch": 4,
-//	                  "issued_at": "2026-08-28T12:00:00Z",
-//	                  "not_after": "2026-08-28T12:00:30Z" },
-//	  "credits":    { "ledger_balance": "12.500000000000",
-//	                  "available": "10.000000000000",
-//	                  "reserved": "2.500000000000",
-//	                  "outstanding_debt": "0.000000000000" }
-//	}
-//
-//	503 {"error":{"code":"billing_unavailable","message":"…",
-//	              "retry_after_seconds":5}}   unprovisioned subject, or no
-//	                                         lifecycle projection — mirrors what
-//	                                         Authorize answers
-//	503 {"error":{"code":"principal_provisioning", …}}   org not provisioned
-//	401 {"error":{"code":"unauthorized", …}}
-//
-// Two properties the billing side MUST honour, both of which are the reason the
-// fields exist rather than decoration:
-//
-//   - `activation.valid_until` is issued by the AUTHORITY, not computed by core.
-//     A cutover's `effective_at` has to be set beyond the maximum cache lifetime
-//     plus clock skew, and core cannot know that bound. A response with no
-//     valid_until is refused here (see decodeStatus) rather than defaulted,
-//     because a default would be core inventing the very bound it is supposed to
-//     be told.
-//   - `status.not_after - status.issued_at` MUST NOT exceed the activation
-//     entry's own remaining lifetime (AZ-35). Core checks it (Coordinator's
-//     StatusLeaseMaxLifetime) and refuses a longer lease, so an over-long lease
-//     is a visible refusal rather than a silent stale-SHADOW window.
-//
-// When billing cannot answer, every call returns ErrBillingUnavailable: enforcing
-// modes cannot be entered, and free models are refused 503 rather than
-// optimistically admitted.
-
-// StatusRefusalError carries a status-read refusal whose code the ADR-0001 §9
-// table defines, so the differentiated code survives to the client.
-//
-// It wraps ErrBillingUnavailable so every existing fail-closed check still matches
-// — the point is not to change WHETHER the admission is refused, only to keep
-// WHICH refusal it is. `principal_provisioning` and `billing_unavailable` are both
-// 503 and both retryable, and AZ-30 lists them separately because they say
-// different things about whose problem it is.
 type StatusRefusalError struct {
 	Code   string
 	Detail string
@@ -93,38 +29,15 @@ func (e *StatusRefusalError) Error() string {
 		billingadmission.ErrBillingUnavailable, e.Status, e.Code, e.Detail)
 }
 
-// Unwrap makes errors.Is(err, ErrBillingUnavailable) true, which is what every
-// fail-closed branch in the coordinator keys on.
 func (e *StatusRefusalError) Unwrap() error { return billingadmission.ErrBillingUnavailable }
 
-// RefusalCode implements billingadmission.CodedRefusal, so the code the peer sent
-// survives into the client's response instead of being flattened to
-// billing_unavailable.
 func (e *StatusRefusalError) RefusalCode() string { return e.Code }
 
-// statusRefusalCodes is the closed set of §9 codes a STATUS READ may legitimately
-// answer with.
-//
-// IT IS A WHITELIST, NOT "ANY CODE IN THE TABLE", and the difference is a false
-// 402. An earlier version accepted every admission code, so a status endpoint that
-// answered `insufficient_credit` — through a bug, a misrouted response, or a
-// misconfigured proxy — would have been rendered to the customer as a confirmed
-// 402 telling them to buy credits. A status READ is not a balance decision: the
-// only authority on whether credit suffices is the Authorize call, and AZ-30 gives
-// `insufficient_credit` to "CONFIRMED insufficient available credit" precisely so
-// that an unconfirmed one cannot borrow it.
-//
-// The two codes here are the two a status read can honestly report: the
-// credential's provisioning is incomplete, or the peer cannot answer.
 var statusRefusalCodes = map[string]bool{
 	"principal_provisioning":                true,
 	billingadmission.CodeBillingUnavailable: true,
 }
 
-// recognisedRefusalCode reports whether the code is one a status read may report.
-//
-// It is cross-checked against the §9 table so a code that is whitelisted here but
-// absent from the ADR is not silently honoured: the table remains the contract.
 func recognisedRefusalCode(code string) bool {
 	if !statusRefusalCodes[code] {
 		return false
@@ -137,41 +50,26 @@ func recognisedRefusalCode(code string) bool {
 	return false
 }
 
-// subjectStatusPathFor renders the status path for a subject.
-//
-// The subject is path-escaped even though its format is constrained to
-// `^org_[0-9a-f]{16}$`: the value arrives from a database column, and a client
-// that trusts a format it does not enforce is one schema change away from
-// building a request URL out of arbitrary bytes.
 func subjectStatusPathFor(subject string) string {
 	return "/internal/v1/subjects/" + url.PathEscape(subject) + "/status"
 }
 
-// SubjectSnapshot is one answer: activation, status lease and balances together.
 type SubjectSnapshot struct {
 	Activation billingadmission.Activation
 	Lease      billingadmission.StatusLease
 
-	// Credits is the balance projection. It is carried so a refusal can be
-	// specific; no admission decision is taken from it, because the authoritative
-	// answer to "can this be afforded" is the Authorize call itself.
 	LedgerBalance   decimal.Decimal
 	Available       decimal.Decimal
 	Reserved        decimal.Decimal
 	OutstandingDebt decimal.Decimal
 }
 
-// StatusClient reads the internal subject-status surface.
 type StatusClient struct {
 	cfg  ClientConfig
 	http *http.Client
 	log  zerolog.Logger
 }
 
-// NewStatusClient builds the client. As with the authorization client, an empty
-// BaseURL or ServiceToken does NOT disable it — every call answers
-// ErrBillingUnavailable, so a missing environment variable is an outage rather
-// than free inference.
 func NewStatusClient(cfg ClientConfig, log zerolog.Logger) *StatusClient {
 	cfg.BaseURL = strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
 	cfg.ServiceToken = strings.TrimSpace(cfg.ServiceToken)
@@ -185,18 +83,10 @@ func NewStatusClient(cfg ClientConfig, log zerolog.Logger) *StatusClient {
 	}
 }
 
-// Configured reports whether the client has somewhere to call.
 func (c *StatusClient) Configured() bool {
 	return c != nil && c.cfg.BaseURL != "" && c.cfg.ServiceToken != ""
 }
 
-// statusEnvelope is the wire shape.
-//
-// It reads `code` BOTH at the top level and nested under `error`, and the reason
-// is the billing service: every refusal it produces nests the code, message and
-// retry_after under `"error"`, while ADR-0001's own examples show them at the top
-// level. Accepting one shape only would turn every differentiated refusal into an
-// opaque one, which is the AZ-31 accuracy failure in a different costume.
 type statusEnvelope struct {
 	BillingSubjectID string `json:"billing_subject_id"`
 
@@ -233,7 +123,6 @@ type statusEnvelope struct {
 	} `json:"error"`
 }
 
-// code returns the protocol code from wherever the peer put it.
 func (e statusEnvelope) code() string {
 	if e.Code != "" {
 		return e.Code
@@ -262,7 +151,6 @@ func (e statusEnvelope) detail() string {
 	return "(no detail)"
 }
 
-// Snapshot reads one subject's activation, status lease and balances.
 func (c *StatusClient) Snapshot(ctx context.Context, billingSubjectID string) (SubjectSnapshot, error) {
 	if !c.Configured() {
 		return SubjectSnapshot{}, fmt.Errorf(
@@ -306,22 +194,6 @@ func (c *StatusClient) Snapshot(ctx context.Context, billingSubjectID string) (S
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		// Every non-2xx FAILS CLOSED, including a 404.
-		//
-		// A 404 is the tempting exception — "the subject has no wallet, so it is not
-		// enrolled, so proceed unbilled" — and it is exactly the reasoning that
-		// un-bills an enforced org during a routing mistake. Enrolment is the
-		// ACTIVATION state, and a response core could not read tells it nothing about
-		// that state. Billing's Authorize answers 503 for an unprovisioned subject
-		// for the same reason.
-		//
-		// But the CODE is preserved when the peer sent one the §9 table defines. An
-		// earlier version collapsed everything into ErrBillingUnavailable, so a
-		// `principal_provisioning` answer reached the client as `billing_unavailable`:
-		// both are 503 and both retryable, but they say different things about whose
-		// problem it is, and AZ-30 lists them as separate rows precisely so a client
-		// and a support engineer can tell "your credential is still being set up" from
-		// "our billing service is down".
 		if code := env.code(); code != "" && recognisedRefusalCode(code) {
 			return SubjectSnapshot{}, &StatusRefusalError{
 				Code:   code,
@@ -336,34 +208,7 @@ func (c *StatusClient) Snapshot(ctx context.Context, billingSubjectID string) (S
 	return c.decodeStatus(billingSubjectID, env)
 }
 
-// decodeStatus validates the answer before believing it.
-//
-// Every check below is one where accepting the peer's silence would make core
-// invent a fact it was supposed to be told:
-//
-//   - An UNKNOWN mode is fail-closed rather than DISABLED. Defaulting to DISABLED
-//     on an unrecognised string would silently un-bill an org whose mode this
-//     build has not learned yet.
-//   - A MISSING valid_until is refused rather than defaulted. The
-//     expiry is authority-issued because the authority is the only party
-//     that knows the cutover's effective_at; a core-invented expiry is the
-//     stale-SHADOW hazard with a timestamp on it.
-//   - A valid_until ALREADY IN THE PAST is refused. An entry that arrives expired
-//     is not a cache entry, and treating it as one would have the coordinator's
-//     Expired() check refuse the request one line later with a less specific
-//     reason.
 func (c *StatusClient) decodeStatus(subject string, env statusEnvelope) (SubjectSnapshot, error) {
-	// THE ANSWER MUST BE ABOUT THE SUBJECT THAT WAS ASKED ABOUT.
-	//
-	// The response carries billing_subject_id and an earlier version ignored it,
-	// overwriting the lease's subject with the requested one. That turns any
-	// misrouting — a proxy cache, a load balancer replaying a body, a bug in the
-	// peer's path parsing — into an authorization: org A's request is answered with
-	// org B's OK status and epoch, and A's free traffic is served while A is frozen
-	// or in debt. The check is one comparison and it closes the whole class.
-	//
-	// An ABSENT subject is refused too, for the same reason an absent currency is on
-	// a grant: a field that cannot be checked cannot be relied on.
 	if got := strings.TrimSpace(env.BillingSubjectID); got != subject {
 		return SubjectSnapshot{}, fmt.Errorf(
 			"%w: asked billing about %q and it answered about %q; a status answer for another "+
@@ -394,9 +239,6 @@ func (c *StatusClient) decodeStatus(subject string, env statusEnvelope) (Subject
 		},
 	}
 
-	// The lease is OPTIONAL: a peer that publishes activation but not leases is a
-	// legitimate intermediate state, and it degrades to "free models are refused
-	// 503" rather than to a failed status read.
 	if env.Status.LeaseID != "" {
 		issued := int64(0)
 		if env.Status.IssuedAt != nil {
@@ -425,11 +267,6 @@ func (c *StatusClient) decodeStatus(subject string, env statusEnvelope) (Subject
 	return snap, nil
 }
 
-// normalizeSubjectStatus maps the wire string onto the closed projection.
-//
-// Anything unrecognised becomes UNKNOWN rather than OK, which is the only safe
-// direction: LeaseAdmits refuses everything but OK, so an unknown string refuses
-// the free admission instead of granting one on a value nobody agreed on.
 func normalizeSubjectStatus(raw string) billingcontract.SubjectStatus {
 	switch billingcontract.SubjectStatus(strings.ToUpper(strings.TrimSpace(raw))) {
 	case billingcontract.SubjectStatusOK:
@@ -443,14 +280,6 @@ func normalizeSubjectStatus(raw string) billingcontract.SubjectStatus {
 	}
 }
 
-// parseWireAmount decodes a decimal string, answering zero for an absent or
-// malformed one.
-//
-// Zero is safe HERE and nowhere else in this package: these figures are carried
-// for the refusal DETAIL and for operator dashboards, never for an admission
-// decision — the authoritative answer to "can this be afforded" is the Authorize
-// call. A balance that failed to parse must not fail the status read, or a
-// cosmetic field would take a subject offline.
 func parseWireAmount(raw string) decimal.Decimal {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {

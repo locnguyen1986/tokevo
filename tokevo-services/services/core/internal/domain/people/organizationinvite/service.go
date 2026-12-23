@@ -1,4 +1,3 @@
-// Package organizationinvite coordinates auth-owned invitations and core-owned membership grants.
 package organizationinvite
 
 import (
@@ -150,8 +149,6 @@ type Acceptance struct {
 	Completed          bool    `json:"completed"`
 }
 
-// Accept can resume a consumed invite only for its original recipient. Completion
-// is written after all grants; an already completed link performs no grant writes.
 func (s *Service) Accept(ctx context.Context, token, email string, userID int64) (Acceptance, error) {
 	if _, err := s.Preview(ctx, token, email, userID); err != nil {
 		return Acceptance{}, err
@@ -185,7 +182,6 @@ func (s *Service) Accept(ctx context.Context, token, email string, userID int64)
 	if err != nil {
 		return Acceptance{}, err
 	}
-	// Never use a recovery link to change an existing member's current role.
 	if member == nil {
 		member, err = s.orgs.UpsertMemberForOrgID(ctx, orgID, uid, role)
 		if err != nil {

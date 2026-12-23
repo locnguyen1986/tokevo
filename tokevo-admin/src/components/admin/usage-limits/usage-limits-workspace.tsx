@@ -15,16 +15,12 @@ import { PolicyTable } from "./policy-table";
 import { WindowsPanel } from "./windows-panel";
 import { organizationTargetOption, userTargetOption, type PolicyScopeKind, type ScopeLabelMap, type ScopeTargetLoader } from "./shared";
 
-// The usage-limit page: the service decides which API the CRUD goes through,
-// the loader what the scope-target picker can see.
-
 type UsageLimitsWorkspaceProps = {
   title: string;
   description: string;
   service: UsageLimitScopedService;
   loadScopeTargets: ScopeTargetLoader;
   initialScope?: { kind: PolicyScopeKind; id?: string };
-  /** Hide the page chrome when embedded inside another dashboard. */
   embedded?: boolean;
 };
 
@@ -63,8 +59,6 @@ export function UsageLimitsWorkspace({
       try {
         const [policyData, statusData] = await Promise.all([
           service.listPolicies(),
-          // The caller's own live windows — matches policies that apply to
-          // the caller, used for reset buttons and the windows panel.
           usageLimitService.getCurrentStatus().catch(() => null),
         ]);
         if (cancelled) return;
@@ -86,7 +80,6 @@ export function UsageLimitsWorkspace({
     };
   }, [service, reloadKey]);
 
-  // Resolve display labels for the policies' scope targets.
   useEffect(() => {
     const idsByScope: Record<
       Exclude<UsageLimitScopeKind, "platform">,
@@ -117,7 +110,6 @@ export function UsageLimitsWorkspace({
               }
             }
           } catch {
-            // Keep numeric fallback labels when metadata is unavailable.
           }
         })(),
         (async () => {
@@ -131,7 +123,6 @@ export function UsageLimitsWorkspace({
               if (option) next.set(`user:${option.value}`, option.label);
             }
           } catch {
-            // Numeric fallback labels.
           }
         })(),
       ]);

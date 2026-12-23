@@ -17,22 +17,14 @@ import (
 	"tokevo/core/internal/domain/routing/credentialsource"
 )
 
-// RouteRequest asks whether the organization's own key serves a model.
 type RouteRequest struct {
-	OrgID   uint
-	Model   string // the catalog id after tokevo/auto and alias resolution
-	Dialect Dialect
-	// PlatformRoutable says Tokevo has its own route for the model; under
-	// platform_first the org key is only used when it does not.
-	PlatformRoutable bool
-	// PreferCredentialID, when set, is tried first: a Responses request that
-	// continues (previous_response_id) a response an org key minted must reach
-	// the same upstream account, which holds the earlier response.
+	OrgID              uint
+	Model              string
+	Dialect            Dialect
+	PlatformRoutable   bool
 	PreferCredentialID int64
 }
 
-// Route is a resolved org-key route for one request. It carries the plaintext
-// secret, so it is request-scoped and must never be logged or stored.
 type Route struct {
 	CredentialID       int64
 	CredentialPublicID string
@@ -42,27 +34,19 @@ type Route struct {
 	Endpoint           Endpoint
 	UpstreamModel      string
 	ModelPublicID      string
-	// InternalPricing is what the row is metered at (the owner's price, else
-	// the list price); ListPricing is Tokevo's list price, nil when the model
-	// has none.
-	InternalPricing domainmodel.Pricing
-	ListPricing     *domainmodel.Pricing
-	PricingVersion  string
-	TokenLimits     *domainmodel.TokenLimits
-	// Fallback says the organization's settings let a failure be served by
-	// Tokevo capacity instead of answering 503. MayFallBack is the request
-	// path's decision for this request: Fallback, a platform route for the
-	// model, and no pinned key of the kind (byokroute.Lookup sets it).
-	Fallback    bool
-	MayFallBack bool
+	InternalPricing    domainmodel.Pricing
+	ListPricing        *domainmodel.Pricing
+	PricingVersion     string
+	TokenLimits        *domainmodel.TokenLimits
+	Fallback           bool
+	MayFallBack        bool
 
 	secret      string
-	ciphertext  string // the stored form of secret
+	ciphertext  string
 	fingerprint string
 	headers     map[string]string
 }
 
-// Credential is the credentialsource value the inference layer forwards with.
 func (r *Route) Credential() *credentialsource.Credential {
 	id := r.CredentialID
 	return &credentialsource.Credential{
@@ -75,8 +59,6 @@ func (r *Route) Credential() *credentialsource.Credential {
 	}
 }
 
-// Provider is the synthetic provider row the forward targets: the template's
-// endpoint, the kind's auth header, and a public id no platform row has.
 func (r *Route) Provider() *domainmodel.Provider {
 	kind := domainmodel.ProviderOpenAI
 	if r.Kind == KindAnthropic {
@@ -90,16 +72,10 @@ func (r *Route) Provider() *domainmodel.Provider {
 		Category:       domainmodel.ProviderCategoryLLM,
 		BaseURL:        r.Endpoint.BaseURL,
 		Active:         true,
-		// Capacity is scoped to the key: every BYOK org talks to the same
-		// official endpoint, and one org's traffic must not count against
-		// another's provider bucket.
-		Metadata: map[string]string{"capacity_group": "byok-" + r.CredentialPublicID},
+		Metadata:       map[string]string{"capacity_group": "byok-" + r.CredentialPublicID},
 	}
 }
 
-// ProviderModel is the synthetic provider model the admission prices: the
-// INTERNAL price (so the usage-limit reservation is taken at it) and the
-// catalog's token limits (so the output bound is the model's own).
 func (r *Route) ProviderModel() *domainmodel.ProviderModel {
 	return &domainmodel.ProviderModel{
 		ModelPublicID:           r.ModelPublicID,
@@ -110,33 +86,18 @@ func (r *Route) ProviderModel() *domainmodel.ProviderModel {
 	}
 }
 
-// strictRefresh is how often the set of organizations whose keys must not fall
-// back is re-read from the database.
 const strictRefresh = time.Minute
 
-// strictSet is the organizations whose keys must not fall back, kept for the
-// moment a request's own lookup fails. It does not come from traffic: it is
-// read from the database at start (ProvideOrgCredentialService), re-read every
-// strictRefresh by whichever request notices it is due, and at once after a
-// local write; a write that makes the org strict also adds it synchronously
-// (markStrict). A failed re-read keeps the last set, so a database outage does
-// not empty it. Route also updates it from each successful lookup.
 type strictSet struct {
 	mu         sync.RWMutex
 	orgs       map[uint]bool
 	loadedAt   time.Time
 	refreshing atomic.Bool
-	// again asks for one more re-read: one was asked for while another ran,
-	// and the running one may have read the database before a write committed.
-	again atomic.Bool
-	// noted is what lookups learned while a re-read was in flight; it is
-	// applied over that re-read's result, which may predate it.
-	noted map[uint]bool
-	reads int
+	again      atomic.Bool
+	noted      map[uint]bool
+	reads      int
 }
 
-// RefreshStrict re-reads the set of strict organizations. A failure keeps the
-// previous set.
 func (s *Service) RefreshStrict(ctx context.Context) error {
 	s.strict.mu.Lock()
 	if s.strict.reads == 0 {
@@ -170,8 +131,6 @@ func (s *Service) RefreshStrict(ctx context.Context) error {
 	return nil
 }
 
-// refreshStrictAsync re-reads the set in the background, once at a time. A
-// call while a re-read runs is not dropped: that re-read runs once more.
 func (s *Service) refreshStrictAsync() {
 	s.strict.again.Store(true)
 	if !s.strict.refreshing.CompareAndSwap(false, true) {
@@ -191,8 +150,6 @@ func (s *Service) runStrictRefresh() {
 			}
 		}
 		s.strict.refreshing.Store(false)
-		// A call between the last read and the release above found a re-read
-		// running and left its turn to it.
 		if !s.strict.again.Load() || !s.strict.refreshing.CompareAndSwap(false, true) {
 			return
 		}
@@ -208,14 +165,6 @@ func (s *Service) maybeRefreshStrict() {
 	}
 }
 
-// OrgHasNoKeys reports that Route answers nil for this organization whatever
-// the model: BYOK is off for it, or it has no stored key. The model gate asks
-// it before traffic-guard, to know that an id the platform catalog does not
-// carry cannot be served by the organization's own key either. False means
-// "might route", and is also the answer to a failed lookup.
-//
-// It reads and fills the same short-lived per-organization cache Route does,
-// so for an organization without keys (almost all of them) it is one map read.
 func (s *Service) OrgHasNoKeys(ctx context.Context, orgID uint) bool {
 	if orgID == 0 || s.cipher == nil {
 		return true
@@ -224,19 +173,13 @@ func (s *Service) OrgHasNoKeys(ctx context.Context, orgID uint) bool {
 	return err == nil && absent
 }
 
-// keysAbsent is the cheap first half of Route: true when the organization has
-// no key Route could use. A failed feature lookup or count is returned, and
-// nothing is cached, so the next request asks again.
 func (s *Service) keysAbsent(ctx context.Context, orgID uint) (bool, error) {
-	// The cheap negative first: an org with no stored key (almost all of
-	// them) costs one cached map read per request.
 	if v, ok := s.hasKeys.Load(orgID); ok {
 		e := v.(hasKeysEntry)
 		if s.now().Before(e.expires) && !e.has {
 			return true, nil
 		}
 	}
-	// A failed feature lookup is not "BYOK off".
 	if err := s.requireEnabled(ctx, orgID); err != nil {
 		if !errors.Is(err, ErrFeatureDisabled) {
 			return false, err
@@ -257,14 +200,6 @@ func (s *Service) keysAbsent(ctx context.Context, orgID uint) (bool, error) {
 	return false, nil
 }
 
-// Route answers the request path: nil when the org key does not serve this
-// request (feature off, no key, precedence, dialect), a route when it does.
-// Errors are returned only for infrastructure failures, and the request path
-// treats them as "no route" after logging — BYOK must never take a working
-// platform route down with it. The exception is an organization whose keys
-// must not fall back ("Your key only", fallback switched off, or a pinned
-// key; see strictSet): serving it on Tokevo would be the charged fallback
-// those settings forbid, so a failed lookup answers ErrNoServableKey instead.
 func (s *Service) Route(ctx context.Context, req RouteRequest) (route *Route, err error) {
 	defer func() {
 		if err != nil && !errors.Is(err, ErrNoServableKey) && s.rememberedStrict(req.OrgID) {
@@ -288,8 +223,6 @@ func (s *Service) Route(ctx context.Context, req RouteRequest) (route *Route, er
 	if err != nil {
 		return nil, err
 	}
-	// Only added here: a pin of another kind can make the org strict too, so a
-	// permissive answer for this model is left to the database re-read.
 	if st.ForbidsFallback() {
 		s.noteStrict(req.OrgID, true)
 	}
@@ -310,9 +243,6 @@ func (s *Service) Route(ctx context.Context, req RouteRequest) (route *Route, er
 			return cands[i].Credential.ID == req.PreferCredentialID && cands[j].Credential.ID != req.PreferCredentialID
 		})
 	}
-	// held is the kind of a key that maps this model but cannot serve it now
-	// (disabled, invalid, or unreadable here). If no other key serves, the
-	// organization's settings decide whether Tokevo may.
 	held := ""
 	for _, cand := range cands {
 		c := cand.Credential
@@ -353,19 +283,12 @@ func (s *Service) Route(ctx context.Context, req RouteRequest) (route *Route, er
 		}
 		return r, nil
 	}
-	// "Your key only", a pin, or the platform's fallback switch mean the
-	// organization's keys are the only way to serve a model they map — also
-	// when every one of them is down. Serving it on Tokevo would be the
-	// charged fallback those settings exist to prevent. A model only the
-	// organization's keys serve has no Tokevo route at all: its answer is the
-	// same 503, not a 404 that says the model does not exist.
 	if held != "" && (!req.PlatformRoutable || !st.AllowFallback || st.Precedence == PrecedenceOrgOnly || s.PinnedForKind(ctx, req.OrgID, held)) {
 		return nil, ErrNoServableKey
 	}
 	return nil, nil
 }
 
-// noteStrict records what a successful lookup learned about the organization.
 func (s *Service) noteStrict(orgID uint, strict bool) {
 	s.strict.mu.Lock()
 	defer s.strict.mu.Unlock()
@@ -382,15 +305,6 @@ func (s *Service) noteStrict(orgID uint, strict bool) {
 	}
 }
 
-// markStrict adds the organization to the strict set synchronously when a
-// local write has made it strict. The re-read the write starts runs in the
-// background, and until it lands a failed lookup would be served and charged
-// on Tokevo, the fallback the write forbids; noteStrict also reaches a
-// re-read already in flight, which may have read the database before the
-// write. Lifting the org is left to the re-read: another pinned key or the
-// other setting may still keep it strict. A successful re-read, or the org's
-// next successful lookup, also drops an org the write did not make strict
-// after all (BYOK off, no stored key).
 func (s *Service) markStrict(orgID uint) {
 	s.noteStrict(orgID, true)
 }
@@ -401,12 +315,6 @@ func (s *Service) rememberedStrict(orgID uint) bool {
 	return s.strict.orgs[orgID]
 }
 
-// decryptForRoute opens a key for the request path. A failure is usually this
-// server's configuration (a missing or rotated encryption key), not the stored
-// secret: the key is skipped here and the owner told, but it is never disabled
-// in the shared database, or one misconfigured replica would switch off every
-// key it touches. The failure is remembered for a minute per secret version,
-// so a misconfigured server logs and writes once, not on every request.
 func (s *Service) decryptForRoute(ctx context.Context, c *Credential) (string, error) {
 	key := fmt.Sprintf("%s@%d", c.PublicID, c.UpdatedAt.UnixNano())
 	if v, ok := s.undecryptable.Load(key); ok {
@@ -428,7 +336,6 @@ func (s *Service) decryptForRoute(ctx context.Context, c *Credential) (string, e
 
 var errUndecryptable = errors.New("orgcredential: this server cannot decrypt the key (cached)")
 
-// priceRoute attaches the internal and list price to a route.
 func (s *Service) priceRoute(ctx context.Context, r *Route) error {
 	list, err := s.repo.ListPrices(ctx, []string{r.ModelPublicID})
 	if err != nil {
@@ -452,19 +359,12 @@ func (s *Service) priceRoute(ctx context.Context, r *Route) error {
 	return nil
 }
 
-// PinnedForKind reports whether any enabled key of the org for the model's
-// kind is pinned — "always use this key" applies per provider, so a request a
-// different, unpinned key was serving still may not fall back.
 func (s *Service) PinnedForKind(ctx context.Context, orgID uint, kind string) bool {
 	creds, err := s.repo.ListCredentials(ctx, orgID)
 	if err != nil {
-		// Fail closed: a pin exists to stop charged fallback, so an unreadable
-		// pin must not allow it.
 		log.Warn().Err(err).Uint("org_id", orgID).Msg("[byok] cannot read the pinned keys; not falling back")
 		return true
 	}
-	// A pin holds whatever the pinned key's status: "always use this key"
-	// does not lapse into charged fallback when that key goes down.
 	for _, c := range creds {
 		if c.Kind == kind && c.Pinned {
 			return true
@@ -473,7 +373,6 @@ func (s *Service) PinnedForKind(ctx context.Context, orgID uint, kind string) bo
 	return false
 }
 
-// Observe records what the upstream said about a route's key.
 func (s *Service) Observe(ctx context.Context, r *Route, status int, errorBody string) {
 	if r == nil || status == 0 {
 		return
@@ -486,9 +385,6 @@ func (s *Service) Observe(ctx context.Context, r *Route, status int, errorBody s
 		s.autoDisable(ctx, c, "401 "+upstreamErrorType(errorBody, "authentication_error"),
 			fmt.Sprintf("%s answered 401 %s on %s", providerName(r.Kind), upstreamErrorType(errorBody, "authentication_error"), r.UpstreamModel))
 	case status == http.StatusForbidden:
-		// A 403 is about this model (a plan or allow-list), not the key. One
-		// can also be about one request (a beta header or tool the account
-		// lacks), so the mapping is denied only once the model keeps refusing.
 		detail := "403 " + upstreamErrorType(errorBody, "permission_error")
 		_ = s.repo.RecordError(ctx, r.CredentialID, detail)
 		if !s.refusedRepeatedly(r.CredentialID, r.ModelPublicID) {
@@ -501,9 +397,6 @@ func (s *Service) Observe(ctx context.Context, r *Route, status int, errorBody s
 		s.event(ctx, c, EventModelDenied, fmt.Sprintf("%s: %s, %d times in %s", r.ModelPublicID, detail, deniedAfter, deniedWindow), nil)
 		s.invalidate(r.OrganizationID, r.CredentialPublicID)
 	case status == http.StatusNotFound && modelMissing(errorBody):
-		// The account no longer has the model (retired, or never there): only
-		// that mapping stops, the key keeps serving its other models, and
-		// Tokevo serves this one from now on.
 		detail := "404 " + upstreamErrorType(errorBody, "not_found")
 		_ = s.repo.RecordError(ctx, r.CredentialID, detail)
 		if err := s.repo.SetModelAccess(ctx, r.CredentialID, r.ModelPublicID, AccessUnlisted, detail); err != nil {
@@ -513,21 +406,15 @@ func (s *Service) Observe(ctx context.Context, r *Route, status int, errorBody s
 		s.event(ctx, c, EventModelDenied, fmt.Sprintf("%s: the provider no longer has %s (%s)", r.ModelPublicID, r.UpstreamModel, detail), nil)
 		s.invalidate(r.OrganizationID, r.CredentialPublicID)
 	case status == http.StatusTooManyRequests, status >= 500:
-		// Never disables: a rate limit or an upstream outage says nothing about
-		// the key. The capacity layer parks the account bucket on a 429.
 		_ = s.repo.RecordError(ctx, r.CredentialID, fmt.Sprintf("%d %s", status, upstreamErrorType(errorBody, "upstream_error")))
 	}
 }
 
-// A model mapping is denied after deniedAfter 403s within deniedWindow on one
-// server; fewer only fail (or fall back) the requests that got them.
 const (
 	deniedAfter  = 3
 	deniedWindow = 10 * time.Minute
 )
 
-// refusedRepeatedly counts a 403 for the key's model and reports whether it is
-// the one that reaches deniedAfter within deniedWindow.
 func (s *Service) refusedRepeatedly(credentialID int64, modelPublicID string) bool {
 	key := fmt.Sprintf("%d:%s", credentialID, modelPublicID)
 	now := s.now()
@@ -551,7 +438,6 @@ func (s *Service) refusedRepeatedly(credentialID int64, modelPublicID string) bo
 	return false
 }
 
-// providerName is the kind as a person writes it ("Anthropic", not "anthropic").
 func providerName(kind string) string {
 	if t, ok := TemplateFor(kind); ok && t.DisplayName != "" {
 		return t.DisplayName
@@ -570,8 +456,6 @@ func (s *Service) touch(ctx context.Context, id int64) {
 	}
 }
 
-// autoDisable disables c unless its secret was replaced after c was read: the
-// provider refused the old secret, not the new one.
 func (s *Service) autoDisable(ctx context.Context, c *Credential, code, reason string) {
 	changed, err := s.repo.MarkInvalid(ctx, c.ID, c.Ciphertext, code, reason)
 	if err != nil {
@@ -586,14 +470,10 @@ func (s *Service) autoDisable(ctx context.Context, c *Credential, code, reason s
 	}
 }
 
-// modelMissing says a 404 is the provider not having the model (OpenAI's
-// model_not_found, Anthropic's not_found_error), not some other missing thing.
 func modelMissing(body string) bool {
 	return strings.Contains(body, `"model_not_found"`) || strings.Contains(body, `"not_found_error"`)
 }
 
-// upstreamErrorType reads `error.type` (Anthropic) or `error.code` (OpenAI)
-// out of the head of an error body, without decoding more than it needs.
 func upstreamErrorType(body, fallback string) string {
 	for _, key := range []string{`"type":"`, `"code":"`} {
 		rest := body
@@ -611,19 +491,10 @@ func upstreamErrorType(body, fallback string) string {
 	return fallback
 }
 
-// RouteForResponse is the org key a stored Responses object lives behind, for
-// retrieve, delete, cancel and input_items. The object exists only in that
-// upstream account, so there is no fallback: a key that cannot serve now
-// (disabled, invalid, unreadable, or BYOK switched off) answers
-// ErrNoServableKey, a failed lookup is returned as an error, and a deleted key
-// reads as not found (nil).
 func (s *Service) RouteForResponse(ctx context.Context, orgID uint, credentialID int64) (*Route, error) {
 	if orgID == 0 || credentialID == 0 || s.cipher == nil {
 		return nil, nil
 	}
-	// The object lives in the organization's account whatever the feature
-	// says: with BYOK off its key cannot be used (503), and a failed feature
-	// read is an error, never a missing response (404).
 	if err := s.requireEnabled(ctx, orgID); err != nil {
 		if errors.Is(err, ErrFeatureDisabled) {
 			return nil, ErrNoServableKey

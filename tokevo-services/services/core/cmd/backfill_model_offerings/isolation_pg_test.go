@@ -12,10 +12,6 @@ import (
 	"tokevo/contract/dbutil"
 )
 
-// F1: the backfill writes price versions with plain SQL, so it
-// must run at READ COMMITTED like the price repository, even when the
-// server's default is REPEATABLE READ: an older snapshot could miss a
-// version a repository writer committed before the backfill's locks.
 func TestBackfillTransactionsAreReadCommittedPostgres(t *testing.T) {
 	_, schema := newBackfillDB(t)
 	dsn, err := dbutil.WithSearchPath(os.Getenv("TOKEVO_CORE_TEST_DB_DSN"), schema)

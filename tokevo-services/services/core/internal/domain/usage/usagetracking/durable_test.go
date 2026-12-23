@@ -170,7 +170,6 @@ func TestReplayRetainsLegacyTelemetryWithoutDuplicatingPoolMetering(t *testing.T
 	require.Equal(t, map[string]int{"proxy": 1}, finalizer.calls)
 	require.Equal(t, map[string]bool{"proxy": true}, journal.acked)
 	require.Contains(t, logs.String(), "usage_journal_nonbilling_telemetry_retained")
-	// Another pass containing only rejected evidence cannot reach any usage sink.
 	writer.replayBatch(context.Background(), []JournalEntry{entries[0], entries[2]})
 	require.Equal(t, []int{1}, repo.sizes)
 	require.Equal(t, map[string]int{"proxy": 1}, finalizer.calls)

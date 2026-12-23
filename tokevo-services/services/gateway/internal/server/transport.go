@@ -24,13 +24,6 @@ func routeClassFrom(ctx context.Context) routeClass {
 	return classControl
 }
 
-// newUpstreamTransport builds a pooled transport with a first-byte ceiling.
-//
-// ResponseHeaderTimeout is the right knob for this service and a context
-// deadline is the wrong one: it bounds time-to-first-byte only, so a
-// generation that streams for ten minutes is fine while a connected-but-
-// silent upstream still fails. A context deadline would bound the whole
-// exchange and cut SSE streams mid-flight.
 func newUpstreamTransport(cfg Config, headerTimeout time.Duration) http.RoundTripper {
 	dialer := &net.Dialer{
 		Timeout:   cfg.UpstreamConnectTimeout,
@@ -47,16 +40,6 @@ func newUpstreamTransport(cfg Config, headerTimeout time.Duration) http.RoundTri
 	})
 }
 
-// classAwareTransport routes each request to the transport whose first-byte
-// ceiling suits its traffic class.
-//
-// One global 5-minute ceiling was sized for the worst case — a large
-// non-streaming generation — and then applied to everything. A control-plane
-// read against a hung core therefore held its connection for five minutes
-// before the caller learned anything, which is both a bad answer and, at
-// volume, a way to exhaust the pool waiting on a service that is already
-// gone. Splitting by class keeps the generous ceiling exactly where it is
-// needed and gives every other route a timeout proportional to its work.
 type classAwareTransport struct {
 	byClass  map[routeClass]http.RoundTripper
 	fallback http.RoundTripper
@@ -68,17 +51,11 @@ func newClassAwareTransport(cfg Config) *classAwareTransport {
 	return &classAwareTransport{
 		byClass: map[routeClass]http.RoundTripper{
 			classInference: inference,
-			// OTLP ingest posts protobuf batches that core writes through
-			// before answering; it shares the generous ceiling rather than
-			// the control-plane one.
-			classIngest: inference,
-			classUpload: newUpstreamTransport(cfg, cfg.TimeoutInference),
-			// Billing, control and public share one pool: same ceiling, same
-			// traffic shape. Three identical transports would be three
-			// connection pools competing for the same upstream.
-			classBilling: control,
-			classControl: control,
-			classPublic:  control,
+			classIngest:    inference,
+			classUpload:    newUpstreamTransport(cfg, cfg.TimeoutInference),
+			classBilling:   control,
+			classControl:   control,
+			classPublic:    control,
 		},
 		fallback: control,
 	}

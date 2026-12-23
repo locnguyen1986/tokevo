@@ -14,11 +14,8 @@ import (
 	"tokevo/core/internal/domain/usage/usagereport"
 )
 
-// CSVFileNames are the files of the CSV bundle, in order.
 var CSVFileNames = []string{"summary.csv", "daily.csv", "teams.csv", "models.csv", "members.csv", "sessions.csv"}
 
-// Zip writes the CSV bundle. Money is written as exact decimals and
-// fractions as plain numbers, so a spreadsheet can sum them.
 func Zip(w io.Writer, s *usagereport.Snapshot) error {
 	zw := zip.NewWriter(w)
 	modified := s.GeneratedAt
@@ -49,9 +46,6 @@ func Zip(w io.Writer, s *usagereport.Snapshot) error {
 	return zw.Close()
 }
 
-// cell neutralises spreadsheet formula injection in free text (a member or
-// team name is chosen by a person): a leading =, +, -, @, tab or CR gets a
-// quote.
 func cell(s string) string {
 	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
 		return "'" + s
@@ -169,7 +163,6 @@ func sessionRows(s *usagereport.Snapshot) [][]string {
 	return rows
 }
 
-// FileBase is the download name stem: tokevo-usage-<slug>-<YYYY-MM>.
 func FileBase(s *usagereport.Snapshot) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(s.Organization.Name) {

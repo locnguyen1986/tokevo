@@ -47,11 +47,6 @@ function McpSettingsPanel({ userId, organizationId }: { userId: string; organiza
   </Panel>;
 }
 
-// IdentityDomains edits the domains one directory serves. A service token
-// asked to act for an address no member has exactly may then name the member
-// with the same name on another of these domains — only if exactly one live
-// member matches. Only list domains where a name is one person on every one
-// (a Google Workspace alias domain), never a domain people merely may join from.
 function IdentityDomains({ userId, organizationId, saved }: { userId: string; organizationId: number; saved: string[] }) {
   const state = useMcpOrganizationStore();
   const [domains, setDomains] = useState<string[]>(saved);

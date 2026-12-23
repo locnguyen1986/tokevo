@@ -1,25 +1,3 @@
-// user_directory_handlers.go — the service-token-gated surface core's
-// platform-admin People page reads to answer "what has this person got, and
-// when did they last use it".
-//
-//	GET  /api/auth/internal/users/{id}/api-keys       keys the person owns
-//	GET  /api/auth/internal/users/{id}/sessions       credential leases + CLI device logins
-//	POST /api/auth/internal/users/{id}/sessions/revoke  sign the person out everywhere
-//	GET  /api/auth/internal/users/{id}/organizations  memberships, personal org flagged
-//	GET  /api/auth/internal/users/directory?ids=1,2   one page of People rows, rolled up
-//	GET  /api/auth/internal/users/directory/platform-roles?roles=admin,owner
-//	                                                  who holds which platform role (complete set)
-//	GET  /api/auth/internal/users/directory/platform-role-names
-//	                                                  the platform-scope role catalog, by name
-//
-// Distinct from user_admin_handlers.go, which owns the suspend/activate kill
-// switch, and from the self-serve /auth/api-keys surface, which pins the
-// caller's own id. This file is the only place auth answers those questions
-// about SOMEONE ELSE, and it does so only for a peer service holding the
-// tokevo-auth service-token audience — core gates the human behind
-// admin.users.manage before it ever calls here.
-//
-// No hash, no token, no secret leaves this file.
 package httpapi
 
 import (
@@ -35,12 +13,6 @@ import (
 	authpostgres "tokevo/auth/internal/repository/postgres"
 )
 
-// directoryKeyResponse is the key projection the People page renders.
-//
-// Deliberately NOT apiKeyResponse: that shape carries binding-deadline and
-// provisioning fields whose meaning is "what must this key's OWNER do next",
-// which is advice for the owner, not a fact about them. The operator view
-// needs identity, lifecycle instants and what the key is being used as.
 type directoryKeyResponse struct {
 	ID             string     `json:"id"`
 	Name           string     `json:"name"`
@@ -107,11 +79,6 @@ type directorySummaryResponse struct {
 	PlatformRoles      []string   `json:"platform_roles"`
 }
 
-// handleUserDirectoryRoutes dispatches the read surface above. Returns true
-// once it has handled (or rejected) the request; false leaves the path to the
-// sibling dispatchers that share the /internal/users/ prefix — the suspend
-// verbs in user_admin_handlers.go and the system-key mint in
-// api_key_handlers.go.
 func handleUserDirectoryRoutes(c *gin.Context, store *authpostgres.Store, serviceTokens *application.ServiceTokenService) bool {
 	path := c.Request.URL.Path
 	if c.Request.Method == http.MethodGet &&
@@ -220,9 +187,6 @@ func handleUserDirectoryRoutes(c *gin.Context, store *authpostgres.Store, servic
 }
 
 func handleDirectoryAPIKeys(c *gin.Context, store *authpostgres.Store, userID int64) {
-	// includeSystem=true: an operator investigating a fault wants to see the
-	// system key too. The self-serve list hides them because they are not the
-	// owner's to manage, which is a different question.
 	keys, err := store.ListAPIKeys(c.Request.Context(), userID, true)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to list api keys"})
@@ -284,10 +248,6 @@ func handleDirectorySessions(c *gin.Context, store *authpostgres.Store, userID i
 		})
 	}
 
-	// CLI device-flow rows are swept shortly after they expire, so this list
-	// is "in flight right now", never a history. Reported under its own key so
-	// the console can say that rather than implying the person never used the
-	// CLI.
 	cli, err := store.ListCLILogins(ctx, userID, 20)
 	if err != nil {
 		cli = nil
@@ -353,9 +313,6 @@ func handleDirectorySummaries(c *gin.Context, store *authpostgres.Store) {
 		c.JSON(http.StatusOK, gin.H{"data": []directorySummaryResponse{}})
 		return
 	}
-	// One page of People is twenty rows; the cap is generous enough for a
-	// wider page and small enough that a mistyped query cannot ask auth to
-	// roll up the whole platform in one statement.
 	if len(ids) > 200 {
 		ids = ids[:200]
 	}
@@ -394,11 +351,6 @@ type platformRoleHolderResponse struct {
 	Roles  []string `json:"roles"`
 }
 
-// handlePlatformRoleHolders answers the People list's Platform role filter
-// with the COMPLETE holder set: core applies it in SQL before paginating, so
-// a partial answer would be a wrong page, not a short one. `complete: true`
-// lets core tell this answer apart from an older auth that does not know the
-// route. No roles (or roles=*) means every platform role.
 func handlePlatformRoleHolders(c *gin.Context, store *authpostgres.Store) {
 	var roles []string
 	raw := strings.TrimSpace(c.Query("roles"))
@@ -427,9 +379,6 @@ func handlePlatformRoleHolders(c *gin.Context, store *authpostgres.Store) {
 	c.JSON(http.StatusOK, gin.H{"data": data, "total": len(data), "complete": true})
 }
 
-// validRoleName admits the catalog's role-name shape (lowercase words joined
-// by underscores) and nothing else, so a filter value can never carry a
-// separator or SQL into the array literal.
 func validRoleName(name string) bool {
 	if name == "" || len(name) > 64 {
 		return false
@@ -449,10 +398,6 @@ func nonNilStrings(in []string) []string {
 	return in
 }
 
-// internalUserPathSegments parses /api/auth/internal/users/{id}/{rest...} and
-// returns the id plus the remaining segments. Unlike
-// internalUserActionFromPath it does not fix the segment count, because the
-// revoke verb is two deep.
 func internalUserPathSegments(path string) (int64, []string, bool) {
 	for _, prefix := range []string{"/api/auth/internal/users/", "/auth/internal/users/"} {
 		if !strings.HasPrefix(path, prefix) {

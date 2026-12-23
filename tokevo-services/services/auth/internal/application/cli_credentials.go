@@ -17,8 +17,6 @@ func workspaceRestricted(repo OrgBindingRepository) bool {
 	return ok && configured.WorkspaceOrganizationID() != 0
 }
 
-// ResolveCLIOrganization deliberately ignores the browser's active org when
-// there are several memberships. The approval must name the payer explicitly.
 func (s *APIKeyService) ResolveCLIOrganization(ctx context.Context, user identity.User, selected int64) (int64, error) {
 	repo, ok := s.repo.(OrgBindingRepository)
 	if !ok {

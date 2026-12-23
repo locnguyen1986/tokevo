@@ -10,16 +10,10 @@ import (
 	"github.com/google/uuid"
 )
 
-// SummarizePending claims just-in-time, at most pendingBatch attempts per sweep.
-// Independent replicas skip live claims; failed work is delayed durably and the
-// oldest last-attempt is selected first. A model call holds no database lock.
 func (s *Service) SummarizePending(ctx context.Context) (int, error) {
 	if !s.Enabled() {
 		return 0, nil
 	}
-	// Request prompts wait for the reconciler to build their session
-	// row; adopting them first lets this sweep claim those sessions. A failed
-	// adoption is retried by the next sweep and never blocks this one.
 	if _, err := s.store.AdoptRequestPrompts(ctx); err != nil {
 		s.log.Warn().Err(err).Msg("request prompt adoption failed; staged prompts kept for the next sweep")
 	}
@@ -80,8 +74,6 @@ func (s *Service) SummarizePending(ctx context.Context) (int, error) {
 	return done, ctx.Err()
 }
 
-// SummarizeSession uses the same durable ownership as the job. An empty,
-// deferred or already claimed session is a no-op, never a second model call.
 func (s *Service) SummarizeSession(ctx context.Context, sessionID string) error {
 	if !s.Enabled() {
 		return ErrUnavailable
@@ -128,8 +120,6 @@ func (s *Service) summarizeClaim(ctx context.Context, claim SessionClaim) (compl
 		if completed {
 			return
 		}
-		// Cancellation must not leave owned work waiting for the full lease;
-		// release has its own small budget and is fenced just like completion.
 		releaseCtx, releaseCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer releaseCancel()
 		delay := time.Duration(0)
@@ -192,9 +182,6 @@ func (s *Service) summarizeClaim(ctx context.Context, claim SessionClaim) (compl
 	return true, nil
 }
 
-// renewClaim cancels work on a lost lease OR a persistence outage. It never
-// renews an expired claim; persistence also caps renewal at acquisition + 5m.
-// The ticker seam permits deterministic expiry/renewal tests without sleeps.
 func (s *Service) renewClaim(ctx context.Context, cancelWork context.CancelFunc, claim SessionClaim) func() error {
 	renewCtx, cancel := context.WithCancel(ctx)
 	ticks, stopTicker := s.renewTicks(s.claimLease / 3)

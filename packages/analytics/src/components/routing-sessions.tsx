@@ -6,12 +6,6 @@ import { taskLabel } from "../lib/routing";
 import { BarList } from "../insights/bars";
 import { EmptyState, Panel } from "./states";
 
-/**
- * Follow-up turns: how often one corrected the answer before it, charged to
- * the route that gave that answer, and how often a long conversation was kept
- * on its model for the prompt cache. A high correction rate after a cheap tier
- * is the clearest sign the router sends that tier work it cannot do.
- */
 export function RoutingSessions({ report, onOpenRequests }: { report: RoutingReport; onOpenRequests?: (route: RouteFilter) => void }) {
   const s = report.totals.sessions;
   if (!s || (s.follow_ups === 0 && s.sticky === 0)) return null;

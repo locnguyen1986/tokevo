@@ -15,9 +15,6 @@ import (
 	"tokevo/core/internal/domain/content/guardrail/guardrailtest"
 )
 
-// A file transcription is refused for a key a guardrail policy applies to,
-// unless the policy allows unscreened voice; with no policy, or no guardrail
-// service wired, it is served.
 func TestUnscreenedVoiceRefused(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()

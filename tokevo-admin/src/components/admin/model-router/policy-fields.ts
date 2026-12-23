@@ -1,7 +1,3 @@
-// Field parsing for the routing-policy editor, kept apart from the dialog so
-// it can be tested without a DOM.
-
-/** parseModels splits a comma- or whitespace-separated list of catalog ids. */
 export function parseModels(text: string): string[] {
   return text
     .split(/[\s,]+/)
@@ -9,11 +5,6 @@ export function parseModels(text: string): string[] {
     .filter((m) => m !== "");
 }
 
-/**
- * parseBounded reads a numeric field. An empty, non-numeric or out-of-range
- * value is undefined — never 0, which `Number("")` would give and which the
- * backend accepts as a real confidence floor that switches escalation off.
- */
 export function parseBounded(text: string, min: number, max: number): number | undefined {
   if (text.trim() === "") return undefined;
   const value = Number(text);
@@ -21,11 +12,6 @@ export function parseBounded(text: string, min: number, max: number): number | u
   return value;
 }
 
-/**
- * pruneStrengths keeps only strengths of models still in the tier and kinds
- * of work the policy still names, and drops empty lists — the save then
- * never carries one the backend would refuse.
- */
 export function pruneStrengths(
   strengths: Record<string, string[]> | undefined,
   models: string[],
@@ -43,7 +29,6 @@ export function pruneStrengths(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-/** renameTask carries a renamed kind of work through a tier's strengths. */
 export function renameTask(
   strengths: Record<string, string[]> | undefined,
   from: string,
@@ -53,7 +38,6 @@ export function renameTask(
   return Object.fromEntries(Object.entries(strengths).map(([m, kinds]) => [m, kinds.map((k) => (k === from ? to : k))]));
 }
 
-/** toggleStrength adds or removes one kind of work for one model. */
 export function toggleStrength(
   strengths: Record<string, string[]> | undefined,
   model: string,
@@ -66,11 +50,6 @@ export function toggleStrength(
   return next;
 }
 
-/**
- * strengthHint names a tier whose strengths cannot change which model serves
- * — the "dead cell" of a routing matrix: one candidate only, or strengths on
- * the first model alone while no API preference could move another ahead.
- */
 export function strengthHint(models: string[], strengths: Record<string, string[]> | undefined, preferNativeAPI: boolean): string | null {
   const marked = Object.keys(strengths ?? {}).filter((m) => (strengths?.[m] ?? []).length > 0 && models.includes(m));
   if (marked.length === 0) return null;

@@ -1,6 +1,3 @@
-// Port of lib/launch-model-slug.ts: the /v1/models probe (doubles as the
-// launch-time API-key health check) and three-tier slug matching.
-
 use std::time::Duration;
 
 use serde_json::Value;
@@ -36,10 +33,6 @@ fn models_listing_request(api_endpoint: &str, api_key: &str) -> (String, Vec<(St
     )
 }
 
-/// `GET /v1/models` for this endpoint and key, fetched at most once per
-/// process. The launch access probe, the native-routing probe, the model
-/// metadata fallback and the Codex context window all read this one answer
-/// (status, headers and body) instead of each making its own request.
 pub fn fetch_models_listing(
     api_endpoint: &str,
     api_key: &str,
@@ -49,16 +42,11 @@ pub fn fetch_models_listing(
     shared_get(&url, headers, Some(timeout))
 }
 
-/// Start [`fetch_models_listing`] on a background thread; the access probe
-/// joins it. `timeout` must be the probe's own: the first caller's governs.
 pub fn prefetch_models_listing(api_endpoint: &str, api_key: &str, timeout: Duration) {
     let (url, headers) = models_listing_request(api_endpoint, api_key);
     crate::http::prefetch_get(url, headers, Some(timeout));
 }
 
-// GET /v1/models doubles as the launch-time API-key health check: 401/403 →
-// Unauthorized (the caller may offer an inline re-auth), any other failure →
-// Unreachable (validation degrades to a warning — it never blocks a launch).
 pub fn probe_tokevo_models(
     api_endpoint: &str,
     api_key: &str,
@@ -87,13 +75,6 @@ pub struct ModelSlugMatch {
     pub candidates: Vec<String>,
 }
 
-// Resolve a user-typed slug against the catalog, in order of strictness:
-//  1. exact id match            "minimaxai/minimax-m2.7"
-//  2. exact last-segment match  "minimax-m2.7" → "minimaxai/minimax-m2.7"
-//  3. family prefix match       "minimax" → all minimaxai/* models
-// All case-insensitive. A family match counts when any path segment of the id
-// starts with the input. A unique candidate resolves; multiple candidates are
-// returned for the caller to disambiguate (interactive picker / error).
 pub fn match_model_slug(input: &str, models: &[ModelInfo]) -> ModelSlugMatch {
     let needle = input.trim().to_lowercase();
 
@@ -281,7 +262,6 @@ mod tests {
             assert_eq!(req.path, "/v1/models");
             json(200, r#"{"data":[{"id":"minimaxai/minimax-m2.7"}]}"#)
         });
-        // Trailing slash must be stripped from the endpoint.
         let result = probe_tokevo_models(
             &format!("{}/", server.url),
             "tok_test",
@@ -305,7 +285,6 @@ mod tests {
                 expected
             );
         }
-        // Network failure → unreachable instead of an error.
         let result = probe_tokevo_models("http://127.0.0.1:1", "k", Duration::from_secs(1));
         assert_eq!(result.status, ModelsProbeStatus::Unreachable);
     }

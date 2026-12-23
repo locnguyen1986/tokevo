@@ -10,9 +10,6 @@ import (
 	"time"
 )
 
-// PurgeIncompleteError reports a purge that removed some records but could
-// not delete the objects of others; those index rows are kept, so repeating
-// the purge retries exactly them.
 type PurgeIncompleteError struct {
 	Purged int
 	Failed int
@@ -22,30 +19,17 @@ func (e *PurgeIncompleteError) Error() string {
 	return fmt.Sprintf("purge incomplete: %d records deleted, %d kept because their objects could not be deleted", e.Purged, e.Failed)
 }
 
-// PurgeScope names the records one purge removes: an organization's, created
-// in [From, To), only UserID's when it is set.
 type PurgeScope struct {
 	OrganizationID uint
 	UserID         string
 	From, To       time.Time
 }
 
-// purgePage is how many records one purge step handles, and purgeReaders how
-// many objects it reads at once.
 const (
 	purgePage    = 200
 	purgeReaders = 8
 )
 
-// Purge deletes an organization's records in [from, to), only userID's when
-// it is set (an agent's backing principal, say), with everything that holds
-// their content: records still waiting for upload, the prompt blocks and media
-// no other record uses, the objects, and the sessions left without a record.
-//
-// Content goes before the row that leads to it: a record whose object or
-// blocks could not be deleted, or whose blocks could not be checked, keeps its
-// row. Any such row makes Purge return *PurgeIncompleteError together with the
-// count that was deleted, and repeating the purge retries exactly those.
 func (s *Service) Purge(ctx context.Context, orgID uint, userID string, from, to time.Time) (int, error) {
 	scope := PurgeScope{OrganizationID: orgID, UserID: userID, From: from, To: to}
 	staged, err := s.repo.DeleteStaged(ctx, scope)
@@ -53,7 +37,7 @@ func (s *Service) Purge(ctx context.Context, orgID uint, userID string, from, to
 		return 0, err
 	}
 	total, failed := int(staged), 0
-	inUse := map[string]map[string]bool{} // provider → blocks a kept record uses
+	inUse := map[string]map[string]bool{}
 	var cursor RecordCursor
 	for {
 		rows, err := s.repo.RecordsInRange(ctx, orgID, userID, from, to, cursor, purgePage)
@@ -90,10 +74,6 @@ func (s *Service) Purge(ctx context.Context, orgID uint, userID string, from, to
 	return total, nil
 }
 
-// purgeBlocks deletes the blocks and blobs the given records reference and no
-// record outside the scope does. It returns the records that may go now, and
-// how many must stay because some of their blocks could not be deleted or
-// checked.
 func (s *Service) purgeBlocks(ctx context.Context, scope PurgeScope, rows []IndexRow, inUse map[string]map[string]bool) (clear []IndexRow, failed int, err error) {
 	byProvider := map[string][]IndexRow{}
 	for _, row := range rows {
@@ -139,19 +119,8 @@ func (s *Service) purgeBlocks(ctx context.Context, scope PurgeScope, rows []Inde
 	return clear, failed, ctx.Err()
 }
 
-// refWindowSlack widens a block's first_seen..last_seen window: both are
-// transaction start times, so two uploads that overlap can record them out of
-// order.
 const refWindowSlack = 5 * time.Minute
 
-// purgeCandidates deletes every wanted block no surviving record references,
-// adds the referenced ones to inUse, and returns those it could not settle.
-//
-// Nothing indexes which record uses which block, so the surviving records'
-// envelopes are read. A record touches its blocks when it is uploaded, so only
-// records uploaded within a block's first_seen..last_seen can use it, and the
-// newest of those are read first: a block that is still in use was touched
-// last by a record that is still there, or by one just before it.
 func (s *Service) purgeCandidates(ctx context.Context, scope PurgeScope, provider string, reader *refReader, wanted, inUse map[string]bool) (map[string]bool, error) {
 	unresolved := map[string]bool{}
 	shas := make([]string, 0, len(wanted))
@@ -197,7 +166,6 @@ func (s *Service) purgeCandidates(ctx context.Context, scope PurgeScope, provide
 			if readErrs[i] == nil {
 				continue
 			}
-			// This record may use any block of its window: keep them all.
 			for sha, b := range open {
 				if !row.UploadedAt.Before(b.FirstSeen.Add(-refWindowSlack)) && !row.UploadedAt.After(b.LastSeen.Add(refWindowSlack)) {
 					unresolved[sha] = true
@@ -216,8 +184,6 @@ func (s *Service) purgeCandidates(ctx context.Context, scope PurgeScope, provide
 	return unresolved, nil
 }
 
-// removeBlock deletes one block's object (or the blob under the same hash) and
-// its row, unless an upload touched it since it was read.
 func (s *Service) removeBlock(ctx context.Context, stores *storeCache, b StoredBlock) (bool, error) {
 	return s.repo.RemoveBlock(ctx, b, func() error {
 		if err := stores.delete(ctx, b.OrganizationID, b.StorageProvider,
@@ -229,10 +195,6 @@ func (s *Service) removeBlock(ctx context.Context, stores *storeCache, b StoredB
 	})
 }
 
-// deleteEmptySessions deletes sessions that have no record left, manifest
-// first: one organization's, or every organization's when orgID is 0. pages
-// bounds the pass; 0 means no bound. A session whose manifest could not be
-// deleted keeps its row for the next pass.
 func (s *Service) deleteEmptySessions(ctx context.Context, orgID uint, pages int) (deleted, failed int, err error) {
 	var after EmptySession
 	for i := 0; pages == 0 || i < pages; i++ {
@@ -269,14 +231,11 @@ func deleteManifest(ctx context.Context, stores *storeCache, se EmptySession) er
 	})
 }
 
-// refReader finds which blocks and blobs stored records reference.
 type refReader struct {
 	store ObjectStore
 	orgID uint
 
-	mu sync.Mutex
-	// blobs memoises the blobs each block's content references: the records of
-	// a session share almost all of their blocks.
+	mu    sync.Mutex
 	blobs map[string][]string
 }
 
@@ -284,7 +243,6 @@ func newRefReader(store ObjectStore, orgID uint) *refReader {
 	return &refReader{store: store, orgID: orgID, blobs: map[string][]string{}}
 }
 
-// records reads the references of each row, in order.
 func (r *refReader) records(ctx context.Context, rows []IndexRow) ([]map[string]bool, []error) {
 	refs, errs := make([]map[string]bool, len(rows)), make([]error, len(rows))
 	sem := make(chan struct{}, purgeReaders)
@@ -302,9 +260,6 @@ func (r *refReader) records(ctx context.Context, rows []IndexRow) ([]map[string]
 	return refs, errs
 }
 
-// record is every block and blob one envelope references, those inside its
-// blocks included. An object that is absent or is not an envelope references
-// nothing; one that could not be read is an error.
 func (r *refReader) record(ctx context.Context, key string) (map[string]bool, error) {
 	out := map[string]bool{}
 	env, err := r.object(ctx, key)
@@ -375,7 +330,6 @@ func (r *refReader) object(ctx context.Context, key string) (any, error) {
 	return v, nil
 }
 
-// collectBlobRefs adds every hoisted blob v refers to (blobRef).
 func collectBlobRefs(v any, out map[string]bool) {
 	switch t := v.(type) {
 	case []any:

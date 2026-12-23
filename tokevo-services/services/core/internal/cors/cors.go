@@ -7,7 +7,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// DefaultAllowedOrigins contains the standard origins allowed across all services.
 var DefaultAllowedOrigins = []string{
 	"http://localhost",
 	"http://localhost:3000",
@@ -23,7 +22,6 @@ var DefaultAllowedOrigins = []string{
 	"tauri://localhost",
 }
 
-// DefaultAllowedHeaders contains the standard headers allowed across all services.
 var DefaultAllowedHeaders = []string{
 	"Authorization",
 	"Content-Type",
@@ -36,12 +34,10 @@ var DefaultAllowedHeaders = []string{
 	"X-Tool-Call-ID",
 }
 
-// DefaultAllowedMethods contains the standard HTTP methods allowed.
 var DefaultAllowedMethods = []string{
 	"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS",
 }
 
-// DefaultExposedHeaders contains headers exposed to the browser.
 var DefaultExposedHeaders = []string{
 	"X-Request-Id",
 	"Content-Length",
@@ -49,33 +45,20 @@ var DefaultExposedHeaders = []string{
 	"Mcp-Protocol-Version",
 }
 
-// Config holds CORS configuration options.
 type Config struct {
-	// AllowedOrigins is the list of origins allowed to make requests.
-	// If empty, DefaultAllowedOrigins is used.
 	AllowedOrigins []string
 
-	// AllowedHeaders is the list of headers allowed in requests.
-	// If empty, DefaultAllowedHeaders is used.
 	AllowedHeaders []string
 
-	// AllowedMethods is the list of HTTP methods allowed.
-	// If empty, DefaultAllowedMethods is used.
 	AllowedMethods []string
 
-	// ExposedHeaders is the list of headers exposed to the browser.
-	// If empty, DefaultExposedHeaders is used.
 	ExposedHeaders []string
 
-	// AllowCredentials indicates whether credentials (cookies, auth headers) are allowed.
 	AllowCredentials bool
 
-	// MaxAge is the max age (in seconds) for preflight cache.
-	// Defaults to 3600 (1 hour).
 	MaxAge string
 }
 
-// DefaultConfig returns a Config with sensible defaults for all services.
 func DefaultConfig() Config {
 	return Config{
 		AllowedOrigins:   DefaultAllowedOrigins,
@@ -87,7 +70,6 @@ func DefaultConfig() Config {
 	}
 }
 
-// MergeOrigins returns a new Config with additional origins appended to the defaults.
 func (c Config) MergeOrigins(extra []string) Config {
 	seen := make(map[string]bool, len(c.AllowedOrigins))
 	for _, o := range c.AllowedOrigins {
@@ -114,8 +96,6 @@ func (c Config) MergeOrigins(extra []string) Config {
 	}
 }
 
-// ParseOrigins splits a comma-separated string of origins into a slice.
-// Useful for parsing environment variables like CORS_ALLOWED_ORIGINS.
 func ParseOrigins(raw string) []string {
 	if raw == "" {
 		return nil
@@ -131,7 +111,6 @@ func ParseOrigins(raw string) []string {
 	return origins
 }
 
-// GinMiddleware returns a Gin middleware handler that applies CORS headers.
 func GinMiddleware(cfg Config) gin.HandlerFunc {
 	if len(cfg.AllowedOrigins) == 0 {
 		cfg.AllowedOrigins = DefaultAllowedOrigins

@@ -1,10 +1,3 @@
-// Route components are code-split, so a tab opened before a deploy asks for
-// chunk files the new release no longer serves (nginx answers a missing hashed
-// asset with an uncached 404). Vite reports that as `vite:preloadError`; the
-// fix is to load the current index.html once. The timestamp guard stops a
-// chunk that is missing from the CURRENT release from reloading in a loop: a
-// second failure inside the window is left to surface as the route's error.
-
 const RELOAD_KEY = "tokevo:chunk-reload-at";
 export const CHUNK_RELOAD_WINDOW_MS = 10_000;
 
@@ -23,7 +16,6 @@ function sessionStore(): ReloadStore | null {
   }
 }
 
-/** shouldReloadForChunkError records and allows one reload per window. */
 export function shouldReloadForChunkError(store: ReloadStore | null, now: number): boolean {
   if (!store) return false;
   try {

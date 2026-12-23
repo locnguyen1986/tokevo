@@ -37,9 +37,6 @@ func finalizerWithEvidence(st *memStores, providers *memProviders, ev ProviderEv
 		FinalizerConfig{Batch: 10, Lease: time.Minute, OwnerID: "finalizer-test"}, zerolog.Nop())
 }
 
-// TestTheFinalizerChargesWhatWasReportedBeforeCoreDied: a request whose handler
-// never came back is charged for the usage the provider had reported, instead of
-// being released with nothing.
 func TestTheFinalizerChargesWhatWasReportedBeforeCoreDied(t *testing.T) {
 	s, kept := newStores(), memEvidence{}
 	a := abandon(s, billableAttempt(s, "2.000000000000"))
@@ -57,8 +54,6 @@ func TestTheFinalizerChargesWhatWasReportedBeforeCoreDied(t *testing.T) {
 	}
 }
 
-// TestProgressNeverBeatsTheProvidersOwnAnswer: AT-26 prefers authoritative
-// evidence, so a provider that can be asked is asked first.
 func TestProgressNeverBeatsTheProvidersOwnAnswer(t *testing.T) {
 	s, kept, providers := newStores(), memEvidence{}, newProviders()
 	a := abandon(s, billableAttempt(s, "2.000000000000"))
@@ -76,8 +71,6 @@ func TestProgressNeverBeatsTheProvidersOwnAnswer(t *testing.T) {
 	}
 }
 
-// TestProgressWaitsUntilTheRequestCannotBeRunning: a stranded attempt is
-// claimable at once, but its handler may still arrive with the final report.
 func TestProgressWaitsUntilTheRequestCannotBeRunning(t *testing.T) {
 	s, kept := newStores(), memEvidence{}
 	a := billableAttempt(s, "2.000000000000")

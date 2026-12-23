@@ -10,11 +10,6 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// The dispute discovery watermark. One row per
-// provider; the pass reads it at the start and writes it at the end, in its own
-// transaction after the last item's settlement committed.
-
-// ReadDisputeDiscoveryWatermark returns the provider's row, or found=false.
 func (s *Store) ReadDisputeDiscoveryWatermark(ctx context.Context, provider billing.ProviderName) (billing.DisputeDiscoveryWatermark, bool, error) {
 	if !provider.Valid() {
 		return billing.DisputeDiscoveryWatermark{}, false, billing.ErrInvalidRequest("a provider is required to read a discovery watermark")
@@ -39,8 +34,6 @@ FROM dispute_discovery_watermarks WHERE provider = $1`, string(provider)).
 	return out, true, nil
 }
 
-// PutDisputeDiscoveryWatermark upserts the row. `window_seconds` has a CHECK > 0,
-// so a zero window is refused here with a message rather than as a driver error.
 func (s *Store) PutDisputeDiscoveryWatermark(ctx context.Context, wm billing.DisputeDiscoveryWatermark) error {
 	if !wm.Provider.Valid() {
 		return billing.ErrInvalidRequest("a provider is required to write a discovery watermark")

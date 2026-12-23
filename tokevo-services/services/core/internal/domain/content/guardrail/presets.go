@@ -1,6 +1,5 @@
 package guardrail
 
-// Preset is a starting point an admin can edit ("a seed, not a lock").
 type Preset struct {
 	Key         string `json:"key"`
 	Name        string `json:"name"`
@@ -12,7 +11,6 @@ func rule(id string, t RuleType, stage Stage, a Action) Rule {
 	return Rule{ID: id, Type: t, Stage: stage, Action: a, Enabled: true}
 }
 
-// Presets are the built-in templates.
 func Presets() []Preset {
 	coding := rule("secrets", RuleSecrets, StageBoth, ActionMask)
 	pii := rule("pii", RulePII, StageInput, ActionFlag)
@@ -71,7 +69,6 @@ func Presets() []Preset {
 	}
 }
 
-// RuleTypeInfo describes a rule type for the editor.
 type RuleTypeInfo struct {
 	Type    RuleType `json:"type"`
 	Label   string   `json:"label"`
@@ -79,7 +76,6 @@ type RuleTypeInfo struct {
 	Stages  []Stage  `json:"stages"`
 }
 
-// Meta is the catalog the editor reads.
 type Meta struct {
 	RuleTypes      []RuleTypeInfo `json:"rule_types"`
 	Entities       []EntityInfo   `json:"entities"`
@@ -90,7 +86,6 @@ type Meta struct {
 	Limits         map[string]int `json:"limits"`
 }
 
-// Catalog returns the editor catalog.
 func (s *Service) Catalog() Meta {
 	all := []Action{ActionFlag, ActionMask, ActionBlock}
 	both := []Stage{StageInput, StageOutput, StageBoth}

@@ -12,7 +12,6 @@ import (
 	"tokevo/core/internal/domain/usage/analytics/pricing"
 )
 
-// versionRepo serves the two reads the preflight and the resolver make.
 type versionRepo struct {
 	model.OfferingPriceRepository
 	sells map[uint][]model.SellPriceVersion
@@ -53,10 +52,6 @@ func priceSourceInitializer(prices versionRepo, rows ...*model.ProviderModel) *D
 	return d
 }
 
-// TestPriceSourceOfferingsIsRefusedUntilEveryRoutableOfferingIsPriced is the
-// cutover's boot guard: PRICE_SOURCE=offerings fails boot while a
-// routable offering lacks a sell or cost version, and installs once none
-// does. Shadow boots either way and only reports.
 func TestPriceSourceOfferingsIsRefusedUntilEveryRoutableOfferingIsPriced(t *testing.T) {
 	t.Cleanup(func() { pricesource.Install(nil) })
 	ctx := context.Background()
@@ -78,8 +73,6 @@ func TestPriceSourceOfferingsIsRefusedUntilEveryRoutableOfferingIsPriced(t *test
 	}
 
 	sell := model.Pricing{Lines: []model.PriceLine{{Unit: model.Per1KPromptTokens, Amount: 3000}, {Unit: model.Per1KCompletionTokens, Amount: 15000}}}
-	// A row priced only by its versions: provider_models.pricing is empty,
-	// which the legacy readiness check would deactivate under AUTHORITY.
 	row := linkedRow(1, 100, "vendor/a")
 	row.Pricing = model.Pricing{}
 	repo := &fakeProviderModelRepo{rows: []*model.ProviderModel{row}}
@@ -106,7 +99,6 @@ func TestPriceSourceOfferingsIsRefusedUntilEveryRoutableOfferingIsPriced(t *test
 			t.Fatalf("the admission catalog reads the sell price (3000), got %d", l.Amount)
 		}
 	}
-	// The legacy readiness check no longer judges provider_models.pricing.
 	if err := versioned.checkPricingReadiness(ctx, &config.Config{BillingMode: config.BillingModeAuthority, PriceSource: "offerings"}); err != nil {
 		t.Fatalf("readiness under offerings: %v", err)
 	}
@@ -132,10 +124,6 @@ func TestPriceSourceUnknownOrUnsetRunsLegacy(t *testing.T) {
 	}
 }
 
-// TestPriceSourceOfferingsNeedsInboxSync: legacy
-// provider sync could publish a routable offering with no price versions
-// after the preflight passed, so PRICE_SOURCE=offerings refuses to boot
-// unless sync runs in inbox mode, however ready the catalog is.
 func TestPriceSourceOfferingsNeedsInboxSync(t *testing.T) {
 	t.Cleanup(func() { pricesource.Install(nil) })
 	sell := model.Pricing{Lines: []model.PriceLine{{Unit: model.Per1KPromptTokens, Amount: 3000}, {Unit: model.Per1KCompletionTokens, Amount: 15000}}}

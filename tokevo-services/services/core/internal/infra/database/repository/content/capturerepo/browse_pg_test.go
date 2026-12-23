@@ -57,8 +57,6 @@ func queueExport(t *testing.T, repo *Repository, id string, org uint, at time.Ti
 	require.NoError(t, repo.db.Exec(`UPDATE capture_exports SET created_at = ? WHERE id = ?`, at, id).Error)
 }
 
-// Many workers claiming at once start at most one export per organization,
-// and a busy organization does not starve the others.
 func TestClaimExportOnePerOrganizationUnderConcurrencyPostgres(t *testing.T) {
 	db := captureTestDB(t)
 	repo := New(db)
@@ -118,7 +116,6 @@ func TestClaimExportOnePerOrganizationUnderConcurrencyPostgres(t *testing.T) {
 		for _, r := range running {
 			require.Equal(t, 1, r.N, "round %d: org %d has %d running exports", round, r.OrganizationID, r.N)
 		}
-		// Sequentially, every organization is served: none waits behind org 1.
 		for {
 			e, err := repo.ClaimExport(ctx, time.Minute)
 			require.NoError(t, err)
@@ -131,8 +128,6 @@ func TestClaimExportOnePerOrganizationUnderConcurrencyPostgres(t *testing.T) {
 	}
 }
 
-// A lease is a fencing token: once reclaimed, the old holder can neither
-// renew nor finish, and the new holder can.
 func TestExportLeaseFencingPostgres(t *testing.T) {
 	db := captureTestDB(t)
 	repo := New(db)
@@ -150,7 +145,6 @@ func TestExportLeaseFencingPostgres(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, stale, "a renewal presenting a lease it does not hold is refused")
 
-	// The first worker stalls; its lease runs out and a second one reclaims.
 	require.NoError(t, db.Exec(`UPDATE capture_exports SET lease_until = now() - interval '1 second' WHERE id = ?`, first.ID).Error)
 	var expired time.Time
 	require.NoError(t, db.Raw(`SELECT lease_until FROM capture_exports WHERE id = ?`, first.ID).Scan(&expired).Error)
@@ -189,8 +183,6 @@ func TestExportLeaseFencingPostgres(t *testing.T) {
 	require.False(t, saved, "a finished export is not finished twice")
 }
 
-// The preview aggregate counts exactly what ExportSessions selects (plus
-// max_turns on the folded record count), session_keys included.
 func TestPreviewExportAggregatePostgres(t *testing.T) {
 	db := captureTestDB(t)
 	repo := New(db)

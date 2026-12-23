@@ -22,7 +22,6 @@ func parseUnsignedClaims(t *testing.T, raw string) *pkgdelegation.Claims {
 func TestMint_APIKeyIDClaimOnlyForAPIKeyPrincipals(t *testing.T) {
 	m := newTestMinter(t)
 
-	// api_key principal: the claim is minted verbatim (whitespace trimmed).
 	req := baseReq()
 	req.Type = pkgdelegation.PrincipalAPIKey
 	req.APIKeyID = "  3f1c9b70-key  "
@@ -34,7 +33,6 @@ func TestMint_APIKeyIDClaimOnlyForAPIKeyPrincipals(t *testing.T) {
 		t.Fatalf("api_key_id claim = %q, want %q", got, "3f1c9b70-key")
 	}
 
-	// api_key principal with no key id: claim is omitted, not defaulted.
 	req.APIKeyID = ""
 	signed, err = m.Mint(req)
 	if err != nil {
@@ -44,8 +42,6 @@ func TestMint_APIKeyIDClaimOnlyForAPIKeyPrincipals(t *testing.T) {
 		t.Fatalf("api_key_id claim = %q, want empty", got)
 	}
 
-	// A key id on any other principal type is refused outright: signing it
-	// would let a downstream service bill a session request to a key.
 	for _, pType := range []pkgdelegation.PrincipalType{
 		pkgdelegation.PrincipalUser,
 		pkgdelegation.PrincipalService,
@@ -61,9 +57,6 @@ func TestMint_APIKeyIDClaimOnlyForAPIKeyPrincipals(t *testing.T) {
 	}
 }
 
-// TestMint_ExistingClaimsUnchanged guards the "do not change any existing
-// claim" constraint: adding api_key_id must not perturb the claims the
-// verifier and downstream services already depend on.
 func TestMint_ExistingClaimsUnchanged(t *testing.T) {
 	m := newTestMinter(t)
 	req := baseReq()

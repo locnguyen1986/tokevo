@@ -7,20 +7,16 @@ import (
 	"time"
 )
 
-// Header values for X-Tokevo-Guardrail.
 const (
 	HeaderName      = "X-Tokevo-Guardrail"
 	HeaderCountName = "X-Tokevo-Guardrail-Count"
 )
 
-// Refusal codes.
 const (
 	CodeBlocked     = "guardrail_blocked"
 	CodeUnavailable = "guardrail_unavailable"
 )
 
-// RefusalBody renders a block in the dialect's own error shape. The message
-// names the policy, rule, entity and location — never the matched value.
 func RefusalBody(d Dialect, policy string, m *Match, stage Stage) (int, []byte) {
 	what := "Request"
 	if stage == StageOutput {
@@ -44,7 +40,6 @@ func RefusalBody(d Dialect, policy string, m *Match, stage Stage) (int, []byte) 
 	return http.StatusBadRequest, b
 }
 
-// UnavailableBody is the fail-closed answer: an outage, not a content refusal.
 func UnavailableBody(d Dialect) (int, []byte) {
 	msg := "Guardrail screening is temporarily unavailable, so the request was not sent. Retry shortly."
 	var body map[string]any
@@ -57,7 +52,6 @@ func UnavailableBody(d Dialect) (int, []byte) {
 	return http.StatusServiceUnavailable, b
 }
 
-// Runtime is one organization's resolved guardrail for one request.
 type Runtime struct {
 	OrgID    uint
 	APIKeyID string
@@ -68,11 +62,6 @@ type Runtime struct {
 	sink     func(Event)
 }
 
-// AllowsUnscreenedVoice reports whether a request whose audio cannot be
-// screened (a Realtime session or call, a file transcription) may be served
-// under rt: when no policy applies, when the platform enforces flag_only
-// (which observes and never refuses), or when the applying policy allows it
-// (Policy.AllowUnscreenedVoice).
 func (rt *Runtime) AllowsUnscreenedVoice() bool {
 	if rt == nil || rt.FlagOnly {
 		return true
@@ -80,27 +69,19 @@ func (rt *Runtime) AllowsUnscreenedVoice() bool {
 	return rt.Policy != nil && rt.Policy.Policy != nil && rt.Policy.Policy.AllowUnscreenedVoice
 }
 
-// InputResult is what the input stage decided.
 type InputResult struct {
-	Decision *Decision
-	Body     []byte
-	Dialect  Dialect
-	Output   *OutputPlan
-	Header   string
-	Count    int
-	Elapsed  time.Duration
-	// Unscreenable: the body is valid JSON that the forward accepts but the
-	// screen cannot read. The caller applies the organization's fail mode.
+	Decision     *Decision
+	Body         []byte
+	Dialect      Dialect
+	Output       *OutputPlan
+	Header       string
+	Count        int
+	Elapsed      time.Duration
 	Unscreenable bool
 }
 
-// Blocked reports a block.
 func (r *InputResult) Blocked() bool { return r != nil && r.Decision != nil && r.Decision.Block != nil }
 
-// Input screens a request body. A body that is not a JSON object is returned
-// unchanged with no decision (the forward refuses those itself). One the
-// forward would accept but the screen cannot read is recorded and marked
-// Unscreenable.
 func (rt *Runtime) Input(raw []byte, path string, meta EventMeta) *InputResult {
 	started := time.Now()
 	dialect := DialectForPath(path)
@@ -146,7 +127,6 @@ func (rt *Runtime) Input(raw []byte, path string, meta EventMeta) *InputResult {
 	return res
 }
 
-// outputPlan is nil when nothing on the way back needs screening.
 func (rt *Runtime) outputPlan(dialect Dialect, restore map[string]string, meta EventMeta) *OutputPlan {
 	hasOutput := false
 	for _, r := range rt.Policy.rules {
@@ -169,7 +149,6 @@ func (rt *Runtime) outputPlan(dialect Dialect, restore map[string]string, meta E
 	return p
 }
 
-// EventMeta is the request context recorded with every match.
 type EventMeta struct {
 	ExecutionID string
 	APIKeyID    string
@@ -202,13 +181,11 @@ func (rt *Runtime) emit(ms []Match, stage Stage, meta EventMeta, truncated bool)
 	}
 }
 
-// Entities of the events that record content no rule could read.
 const (
 	entityTruncated    = "scan_truncated"
 	entityUnscreenable = "unscreenable_body"
 )
 
-// emitUnscreened records content that was not (fully) screened.
 func (rt *Runtime) emitUnscreened(entity string, stage Stage, meta EventMeta) {
 	if rt.sink == nil {
 		return
@@ -220,8 +197,6 @@ func (rt *Runtime) emitUnscreened(entity string, stage Stage, meta EventMeta) {
 		UserID: meta.UserID, TeamID: meta.TeamID, CreatedAt: time.Now().UTC()})
 }
 
-// sampleOf is a matched value safe to store: secrets are never kept, other
-// values are capped at 256 characters.
 func sampleOf(m Match) string {
 	if m.RuleType == RuleSecrets {
 		return "[secret not stored]"

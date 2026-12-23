@@ -1,6 +1,3 @@
-// Spawn the claude subprocess with profile env, timeout, retries.
-// Port of src/orchestrator/runner.ts.
-
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -11,12 +8,6 @@ use serde_json::Value;
 use crate::orchestrator::types::{ModelProfile, RunResult, RunStatus};
 
 pub const CLAUDE_BINARY: &str = "claude";
-/// Non-interactive JSON mode. The prompt goes to the child's stdin, never on
-/// the command line: a rendered prompt carries up to `max_context_chars` of
-/// previous-run context (100,000 by default), past Windows' 32,767-character
-/// command-line limit and far past cmd.exe's 8,191 for an npm `.cmd` shim,
-/// and past Linux's 128 KiB limit for a single argument. `claude -p` with no
-/// prompt argument reads the prompt from stdin.
 pub const CLAUDE_FLAGS: [&str; 4] = [
     "--dangerously-skip-permissions",
     "--print",
@@ -43,9 +34,6 @@ struct RawExec {
     stderr: String,
     exit_code: i32,
     timed_out: bool,
-    /// Set when the prompt could not be fully written to the agent's stdin.
-    /// Kept apart from stderr, which stays exactly what the agent wrote: the
-    /// error fallback and the auth and transient-error checks all read stderr.
     prompt_write_error: Option<String>,
 }
 
@@ -65,8 +53,6 @@ pub(crate) fn read_capped(mut reader: impl Read, label: &str) -> String {
                         );
                     }
                 }
-                // Keep draining past the cap so the child never blocks on a
-                // full pipe.
             }
             Err(_) => break,
         }
@@ -74,7 +60,6 @@ pub(crate) fn read_capped(mut reader: impl Read, label: &str) -> String {
     String::from_utf8_lossy(&buf).to_string()
 }
 
-/// Ask the child to stop: SIGTERM first (unix), SIGKILL after a grace period.
 fn terminate(child: &mut std::process::Child) {
     #[cfg(unix)]
     {
@@ -93,12 +78,6 @@ fn terminate(child: &mut std::process::Child) {
     let _ = child.wait();
 }
 
-/// The program a Windows command line would run for `name`: the first entry
-/// on `dirs` (the PATH, in order) carrying one of `pathext`'s extensions, or
-/// `name` itself when it already has one. Neither `CreateProcess` nor
-/// `Command::new` applies PATHEXT, and npm installs Claude Code as
-/// `claude.cmd` beside an extensionless Unix shim that Windows cannot
-/// execute, so a bare `claude` is never found on its own.
 pub(crate) fn find_windows_program(
     name: &str,
     dirs: impl IntoIterator<Item = PathBuf>,
@@ -135,10 +114,6 @@ pub(crate) fn find_windows_program(
     None
 }
 
-/// `claude`, resolved through PATH and PATHEXT on Windows (as the launchers
-/// resolve agents) so an npm `claude.cmd` shim is found. Elsewhere the bare
-/// name is looked up by the OS. The prompt is on stdin, so a `.cmd` run
-/// through cmd.exe keeps a short command line.
 fn claude_program() -> PathBuf {
     if cfg!(windows) {
         let dirs = std::env::var_os("PATH")
@@ -153,26 +128,16 @@ fn claude_program() -> PathBuf {
     PathBuf::from(CLAUDE_BINARY)
 }
 
-/// Which Claude Code conversation an attempt runs in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Session<'a> {
-    /// A new conversation under this id (`--session-id`).
     Start(&'a str),
-    /// Continue the conversation a failed attempt left (`--resume`).
     Resume(&'a str),
 }
 
-/// What a retry sends into the resumed conversation. The original prompt is
-/// already in it, so it is not sent again.
 pub const RESUME_PROMPT: &str = "Your previous attempt at this was interrupted before it finished, and the orchestrator restarted you in the same conversation. Check what is already done, finish the remaining work, and end with the output format the original instructions require.";
 
-/// Claude Code's answer to `--resume` for an id it never saved.
 const NO_CONVERSATION: &str = "No conversation found with session ID";
 
-/// A version-4 UUID, the form `--session-id` requires. One per orchestrator
-/// run: every attempt of the run shares it, and Claude Code sends it as its
-/// session id (`X-Claude-Code-Session-Id`, `metadata.user_id`), so Tokevo
-/// sees the attempts of one run as one client session.
 pub fn new_session_id() -> String {
     let mut bytes: [u8; 16] = rand::random();
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
@@ -188,7 +153,6 @@ pub fn new_session_id() -> String {
     )
 }
 
-/// The command a run's attempt spawns, as the env-bridge tests inspect it.
 #[cfg(test)]
 pub(crate) fn build_command(
     profile: &ModelProfile,
@@ -232,10 +196,6 @@ fn build_command_for(
     command
 }
 
-/// One attempt in `session`: the prompt for a new conversation, the short
-/// continuation for a resumed one. A resume of a conversation the failed
-/// attempt never saved (it died before Claude Code wrote it) starts the run
-/// afresh under the same id instead.
 fn execute_attempt(
     program: &Path,
     prompt: &str,
@@ -286,12 +246,6 @@ fn execute(mut command: Command, prompt: &str, timeout_seconds: u64) -> RawExec 
         }
     };
 
-    // Feed the prompt on its own thread: a prompt larger than the pipe
-    // buffer blocks the write until the child reads, and the child may write
-    // output before it has read everything. Closing stdin ends the prompt. A
-    // child that exits without reading only makes this write fail, and that
-    // failure is reported back (see below) rather than dropped: an agent that
-    // exits 0 on a truncated prompt would otherwise look like a clean run.
     let stdin_pipe = child.stdin.take();
     let prompt_bytes = prompt.as_bytes().to_vec();
     let (stdin_result_tx, stdin_result_rx) = std::sync::mpsc::channel::<std::io::Error>();
@@ -303,7 +257,6 @@ fn execute(mut command: Command, prompt: &str, timeout_seconds: u64) -> RawExec 
         }
     });
 
-    // Drain both pipes on threads so neither can fill and deadlock the child.
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
     let stdout_thread = std::thread::spawn(move || {
@@ -317,7 +270,6 @@ fn execute(mut command: Command, prompt: &str, timeout_seconds: u64) -> RawExec 
             .unwrap_or_default()
     });
 
-    // 0 = no timeout.
     let deadline =
         (timeout_seconds > 0).then(|| Instant::now() + Duration::from_secs(timeout_seconds));
     let mut timed_out = false;
@@ -338,10 +290,6 @@ fn execute(mut command: Command, prompt: &str, timeout_seconds: u64) -> RawExec 
         }
     };
 
-    // Not joined: a descendant that inherited the pipe and never reads could
-    // hold the writer forever. The thread ends with the pipe. Its result is
-    // still read, briefly: once the child has exited a pending write fails at
-    // once (EPIPE), and a writer still blocked after that is left to the pipe.
     drop(stdin_thread);
     let stdin_error = stdin_result_rx
         .recv_timeout(Duration::from_millis(200))
@@ -366,9 +314,6 @@ fn execute(mut command: Command, prompt: &str, timeout_seconds: u64) -> RawExec 
     }
 }
 
-/// The run's error text: the agent's stderr, or when that is empty on a failed
-/// run its JSON error, error result or stdout tail, with any auth diagnosis.
-/// The prompt-write note goes on last, so it never stands in for those.
 fn compose_error(
     profile: &ModelProfile,
     status: &RunStatus,
@@ -405,9 +350,6 @@ fn compose_error(
     }
 }
 
-/// A run's error text with a note that its prompt was not fully delivered, so
-/// a run on a truncated prompt is visible whatever the agent's exit status.
-/// Appended last, after the agent's own diagnostics have been chosen.
 fn with_prompt_write_note(error: String, write_error: &str) -> String {
     let note =
         format!("[tokevo] the prompt was not fully written to the agent's stdin: {write_error}");
@@ -417,8 +359,6 @@ fn with_prompt_write_note(error: String, write_error: &str) -> String {
         format!("{}\n{note}", error.trim_end())
     }
 }
-
-// ── Claude JSON output ───────────────────────────────────────────────
 
 struct ParsedOutput {
     result_text: String,
@@ -472,8 +412,6 @@ fn parse_json_output(raw: &str) -> ParsedOutput {
     }
 }
 
-// ── Error classification ─────────────────────────────────────────────
-
 fn is_transient_error(stderr: &str) -> bool {
     let text = stderr.to_lowercase();
     const PATTERNS: [&str; 13] = [
@@ -494,8 +432,6 @@ fn is_transient_error(stderr: &str) -> bool {
     if PATTERNS.iter().any(|p| text.contains(p)) || text.contains("gateway timeout") {
         return true;
     }
-    // A 5xx status code anywhere in the message, as a number of its own: the
-    // text can be the tail of the agent's JSON, full of longer numbers.
     text.split(|c: char| !c.is_ascii_alphanumeric())
         .any(|word| {
             word.len() == 3 && word.starts_with('5') && word.bytes().all(|b| b.is_ascii_digit())
@@ -564,13 +500,6 @@ fn now_iso() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
-/// Run claude with retries and exponential backoff for transient errors.
-///
-/// The first attempt starts a conversation under `session_id`; a retry
-/// resumes it (`--resume`) with a short continuation instead of starting
-/// over. The retry's request then begins with the failed attempt's whole
-/// conversation, the prefix the upstream already cached, and keeps the work
-/// the attempt had done, where a fresh start paid for both again.
 pub fn run_claude(
     opts: &RunnerOptions,
     run_id: u64,
@@ -657,8 +586,6 @@ fn run_claude_with(
         if result.status == RunStatus::Success {
             return result;
         }
-        // The composed error: with JSON output the agent reports an overload
-        // on stdout and leaves stderr empty.
         let transient = is_transient_error(&result.error);
         last = Some(result);
         if attempt < attempts && transient {
@@ -689,8 +616,6 @@ mod tests {
     #[test]
     fn the_prompt_write_note_never_stands_in_for_the_agents_own_error() {
         let profile = ModelProfile::default();
-        // A failed run with empty stderr falls back to the agent's JSON error;
-        // the note is added after that choice, not in place of it.
         let stdout = r#"{"result":"","is_error":true,"error":"model not found: m"}"#;
         let parsed = parse_json_output(stdout);
         let without = compose_error(
@@ -715,7 +640,6 @@ mod tests {
             "the agent's own diagnostic is kept, the note follows it"
         );
 
-        // The agent's own stderr stays first.
         let error = compose_error(
             &profile,
             &RunStatus::Error,
@@ -724,7 +648,6 @@ mod tests {
         );
         assert!(error.starts_with("agent said no\n[tokevo]"), "{error}");
 
-        // A clean exit on a truncated prompt still says so.
         let error = compose_error(
             &profile,
             &RunStatus::Success,
@@ -740,8 +663,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn an_agent_that_exits_without_reading_its_prompt_is_reported() {
-        // Far above the pipe buffer, so the write is still pending when the
-        // child exits and fails with EPIPE instead of landing in the buffer.
         let prompt = "x".repeat(4 << 20);
         let mut command = Command::new("sh");
         command.args(["-c", "exit 0"]);
@@ -788,7 +709,6 @@ mod tests {
         assert_eq!((parsed.input_tokens, parsed.output_tokens), (100, 20));
         assert!(!parsed.is_error);
 
-        // Non-JSON stays verbatim.
         let plain = parse_json_output("plain text output");
         assert_eq!(plain.result_text, "plain text output");
     }
@@ -804,13 +724,9 @@ mod tests {
         assert!(is_auth_error("401 Unauthorized"));
         assert!(is_auth_error("invalid api key provided"));
         assert!(!is_auth_error("file not found"));
-        // A transient 503 is not an auth failure.
         assert!(!is_auth_error("503 service unavailable"));
     }
 
-    /// A stand-in `claude` that saves its argv and stdin, then answers in
-    /// Claude's JSON output shape with the prompt's byte count. It sets its
-    /// own PATH so it never depends on the test process's.
     #[cfg(unix)]
     fn fake_claude(dir: &Path) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
@@ -827,9 +743,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_prompt_past_the_argument_limits_goes_through_stdin() {
-        // 200 KB: past Linux's 128 KiB per-argument limit (E2BIG with the
-        // old `.arg(prompt)`), and past Windows' 32,767 and cmd.exe's 8,191
-        // character command lines. The 60 KB case is a subset.
         for size in [60 * 1024, 200 * 1024] {
             let dir = tempfile::tempdir().unwrap();
             let script = fake_claude(dir.path());
@@ -865,9 +778,6 @@ mod tests {
         }
     }
 
-    /// A stand-in `claude` that logs each attempt (argv on one line, then
-    /// stdin) and fails its first attempt with a transient error. With
-    /// `forget` set, `--resume` answers like Claude Code for an unknown id.
     #[cfg(unix)]
     fn flaky_claude(dir: &Path, forget: bool) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
@@ -928,8 +838,6 @@ mod tests {
             "--dangerously-skip-permissions --print --output-format json --session-id {session}\n"
         )));
         assert!(attempts[0].contains("the full worker prompt"));
-        // The retry continues the same conversation and does not resend the
-        // prompt it already holds.
         assert!(attempts[1].starts_with(&format!(
             "--dangerously-skip-permissions --print --output-format json --resume {session}\n"
         )));
@@ -967,12 +875,9 @@ mod tests {
 
     #[test]
     fn the_windows_npm_shim_is_found_through_pathext() {
-        // Pure PATH/PATHEXT logic, run on every platform.
         let empty = tempfile::tempdir().unwrap();
         let npm = tempfile::tempdir().unwrap();
         let later = tempfile::tempdir().unwrap();
-        // npm writes an extensionless Unix script next to the .cmd shim;
-        // Windows cannot execute the former.
         std::fs::write(npm.path().join("claude"), "#!/bin/sh").unwrap();
         std::fs::write(npm.path().join("claude.cmd"), "@echo off").unwrap();
         std::fs::write(later.path().join("claude.exe"), "").unwrap();
@@ -984,7 +889,6 @@ mod tests {
             ]
         };
         let pathext = ".COM;.EXE;.BAT;.CMD";
-        // PATH order wins over PATHEXT order, as on Windows.
         assert_eq!(
             find_windows_program("claude", dirs(), pathext),
             Some(npm.path().join("claude.cmd"))
@@ -993,7 +897,6 @@ mod tests {
             find_windows_program("claude.exe", dirs(), pathext),
             Some(later.path().join("claude.exe"))
         );
-        // Without .CMD in PATHEXT the shim is not a program.
         assert_eq!(
             find_windows_program("claude", dirs(), ".COM;.EXE"),
             Some(later.path().join("claude.exe"))
@@ -1015,9 +918,6 @@ mod tests {
             name: "default".to_string(),
             ..Default::default()
         };
-        // A program that does not exist, rather than emptying PATH: changing
-        // the process environment broke every other test spawning a shell
-        // script at the same time.
         let result = run_claude_with(
             Path::new("/nonexistent-dir-for-test/claude"),
             &opts,

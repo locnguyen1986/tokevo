@@ -39,18 +39,14 @@ func TestFirstVirtualCandidateServesTheFirstServableModel(t *testing.T) {
 	if rec.Header().Get(HeaderRoutedModel) != "a/opus" || rec.Header().Get(HeaderVirtualModel) != "acme/high" {
 		t.Fatalf("headers: %v", rec.Header())
 	}
-	// Not virtual: unchanged.
 	if got, virtual := FirstVirtualCandidate(context.Background(), c, vms, servable{}, "a/opus"); virtual || got != "a/opus" {
 		t.Fatalf("a catalog id passes through: %q %v", got, virtual)
 	}
-	// Nothing servable: the virtual id stays, and answers the ordinary 404.
 	if got, virtual := FirstVirtualCandidate(context.Background(), c, vms, servable{}, "acme/high"); !virtual || got != "acme/high" {
 		t.Fatalf("no servable candidate: %q %v", got, virtual)
 	}
 }
 
-// max_attempts bounds upstream attempts; a candidate that cannot be served is
-// skipped without using one.
 func TestFirstVirtualCandidateSkipsWithoutSpendingAnAttempt(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	vms := stubVirtuals{"acme/high": {PublicID: "acme/high", Enabled: true, MaxAttempts: 1, Candidates: []string{"a/off", "a/opus"}}}

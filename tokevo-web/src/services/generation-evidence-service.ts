@@ -27,10 +27,6 @@ export interface GenerationEvidence {
   settled_at?: string;
 }
 
-/** Preserve numeric JSON lexemes, including exact generation money, as strings.
- * Validate the original JSON first; quoted strings (including escaped quotes)
- * are consumed whole, so numbers inside names/IDs cannot be rewritten.
- */
 export function parseEvidenceJson(text: string): unknown {
   JSON.parse(text);
   return JSON.parse(
@@ -52,7 +48,6 @@ function record(value: unknown): GenerationEvidence {
   )
     throw new Error("Generation evidence is unavailable: unexpected response.");
   const source = value as Record<string, unknown>;
-  // Copy only scalar fields used by this view. No raw request/response content.
   const result: GenerationEvidence = {
     id: value.id,
     billing_status: value.billing_status,
@@ -105,8 +100,6 @@ export function generationEvidenceService(identity: {
     assertCurrent();
     const response = await fetchWithAuth(apiUrl(path), { signal });
     assertCurrent();
-    // The gateway asserts the acting organization. Another tab/device can
-    // change server-side context without updating this tab's local store.
     const assertedOrg = response.headers.get("X-Tokevo-Organization-Id");
     if (assertedOrg !== String(identity.organizationId))
       throw new Error(

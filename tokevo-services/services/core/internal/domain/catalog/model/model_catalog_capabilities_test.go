@@ -6,8 +6,6 @@ import (
 	"tokevo/core/internal/utils/httpclients/chat"
 )
 
-// upstreamModel builds a chat.Model whose Raw payload mirrors what a provider's
-// GET /v1/models actually returns.
 func upstreamModel(raw map[string]any) chat.Model {
 	id, _ := raw["id"].(string)
 	return chat.Model{ID: id, Raw: raw}
@@ -17,13 +15,6 @@ func providerWithMetadata(md map[string]string) *Provider {
 	return &Provider{Metadata: md}
 }
 
-// TestCapabilityFlags_FromUpstreamCapabilitiesObject covers the regression that
-// motivated this file: a provider advertising
-// {"capabilities":{"vision":true,"function_calling":true}} was synced with every
-// supports_* flag false, because the only signals read were the OpenRouter-style
-// architecture.input_modalities / supported_parameters, which such servers never
-// emit. supports_tools was additionally never assigned at all, so it took Go's
-// zero value and overrode the column's `default:true`.
 func TestCapabilityFlags_FromUpstreamCapabilitiesObject(t *testing.T) {
 	raw := map[string]any{
 		"id":       "tokevo-1-preview",
@@ -57,7 +48,6 @@ func TestCapabilityFlags_MissingOrMalformed(t *testing.T) {
 			if len(got) != 0 {
 				t.Errorf("want empty flags, got %v", got)
 			}
-			// Must be safe to index without a nil-map panic.
 			if got["vision"] {
 				t.Error("vision: want false")
 			}
@@ -72,10 +62,6 @@ func TestCapabilityFlags_KeysAreNormalised(t *testing.T) {
 	}
 }
 
-// TestResolveToolSupport pins the precedence rule: explicit provider metadata
-// wins in either direction; the upstream hint is only a fallback when the key is
-// absent. Without that, setting tool_support=false to deliberately disable tools
-// would be silently overridden by the upstream advertisement.
 func TestResolveToolSupport(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -136,10 +122,6 @@ func TestResolveToolSupport(t *testing.T) {
 	}
 }
 
-// TestBuildCatalog_ToolsNoLongerDefaultFalse is the end-to-end shape of the bug:
-// the exact upstream payload from the Tokevo LLM proxy, with a provider whose
-// metadata says tool_support=true, must produce supports_tools=true and
-// supports_images=true — and must list tools/tool_choice as supported params.
 func TestBuildCatalog_ToolsNoLongerDefaultFalse(t *testing.T) {
 	provider := providerWithMetadata(map[string]string{MetadataKeyToolSupport: "true"})
 	m := upstreamModel(map[string]any{
@@ -175,8 +157,6 @@ func TestBuildCatalog_ToolsNoLongerDefaultFalse(t *testing.T) {
 	}
 }
 
-// A provider that says nothing and an upstream that advertises nothing must stay
-// exactly as before this change — no capability inflation.
 func TestBuildCatalog_NoSignalsUnchanged(t *testing.T) {
 	catalog := buildModelCatalogFromModel(providerWithMetadata(nil), upstreamModel(map[string]any{
 		"id":     "plain-model",

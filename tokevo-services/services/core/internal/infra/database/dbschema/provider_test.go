@@ -9,9 +9,6 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// TestProvider_RoundTrip_PreservesOrgAndFields round-trips a fully populated
-// provider through NewSchemaProvider -> EtoD, with emphasis on the org id and
-// the jsonb endpoints/metadata.
 func TestProvider_RoundTrip_PreservesOrgAndFields(t *testing.T) {
 	synced := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	in := &domainmodel.Provider{
@@ -55,17 +52,12 @@ func TestProvider_RoundTrip_PreservesOrgAndFields(t *testing.T) {
 	require.Equal(t, &synced, out.LastSyncedAt)
 }
 
-// TestProvider_NewSchema_DefaultsCategoryWhenEmpty: an empty category maps to
-// the LLM default on the schema row.
 func TestProvider_NewSchema_DefaultsCategoryWhenEmpty(t *testing.T) {
 	in := &domainmodel.Provider{OrganizationID: 1, PublicID: "p", Category: ""}
 	schema := NewSchemaProvider(in)
 	require.Equal(t, string(domainmodel.ProviderCategoryLLM), schema.Category)
 }
 
-// TestProvider_EtoD_EmptyEndpointsFallBackToBaseURL: when no endpoints are
-// stored but a base URL exists, EtoD synthesises a single healthy endpoint,
-// and an empty category resolves to LLM.
 func TestProvider_EtoD_EmptyEndpointsFallBackToBaseURL(t *testing.T) {
 	schema := &Provider{
 		OrganizationID: uptr(3),

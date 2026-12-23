@@ -169,7 +169,6 @@ describe("describeAgentEvent", () => {
   it("writes one sentence per audit action", () => {
     expect(describeAgentEvent({ occurred_at: "", action: "service_account.created", actor_name: "Mai", detail: { first_key: "ci" } })).toBe("Mai created the agent and key ci.");
     expect(describeAgentEvent({ occurred_at: "", action: "service_account.key_revoked", actor_name: "Mai", detail: { key_name: "ci" } })).toBe("Mai revoked key ci.");
-    // Tokens agents held under the earlier agent-owned scheme stay in their history.
     expect(describeAgentEvent({ occurred_at: "", action: "service_account.mcp_token_created", actor_name: "Ana", detail: { token_name: "bot" } })).toBe("Ana created MCP token bot.");
     expect(describeAgentEvent({ occurred_at: "", action: "service_account.mcp_token_revoked", actor_name: "Ana", detail: { token_name: "bot" } })).toBe("Ana revoked MCP token bot.");
     expect(describeAgentEvent({ occurred_at: "", action: "service_account.disabled" })).toBe("Someone disabled the agent. Its keys stopped working.");

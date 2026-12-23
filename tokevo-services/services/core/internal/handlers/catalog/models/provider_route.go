@@ -21,10 +21,6 @@ func NewModelProviderRoute(modelHandler *ModelHandler) *ModelProviderRoute {
 	}
 }
 
-// RegisterRouter mounts /v1/models/providers.
-// Accepts a *contract.Registrar for the parent /models group; the
-// signature change is the only place the package-internal coupling
-// shows up.
 func (modelProviderRoute *ModelProviderRoute) RegisterRouter(parent *contract.Registrar) {
 	reg := parent.Group("providers")
 	reg.Register(http.MethodGet, "", contract.RoutePolicy{

@@ -1,17 +1,3 @@
-// user_directory_client.go — the core half of auth's internal People
-// directory surface (auth: internal/http/user_directory_handlers.go).
-//
-// Everything here is DISPLAY data for the platform console: what keys a
-// person holds, whether a credential lease is live, which organizations auth
-// believes they are in. None of it is an authorization input — core gates the
-// operator on admin.users.manage before calling, and auth re-checks the
-// service token on arrival.
-//
-// Every method degrades rather than fails. An unreachable auth means the
-// People page renders with the key and session columns unknown, which is a
-// visibly incomplete page; a propagated error would mean no page at all, and
-// the core-owned half (usage, activity, logins, memberships) is most of what
-// an operator came for.
 package auth
 
 import (
@@ -27,7 +13,6 @@ import (
 	"tokevo/core/internal/domain/people/persondirectory"
 )
 
-// UserAPIKeys lists the keys a user owns.
 func (c *RBACAdminClient) UserAPIKeys(ctx context.Context, userID uint) ([]persondirectory.AuthAPIKey, error) {
 	var body struct {
 		Data []persondirectory.AuthAPIKey `json:"data"`
@@ -38,7 +23,6 @@ func (c *RBACAdminClient) UserAPIKeys(ctx context.Context, userID uint) ([]perso
 	return body.Data, nil
 }
 
-// UserSessions lists credential leases and in-flight CLI device logins.
 func (c *RBACAdminClient) UserSessions(ctx context.Context, userID uint) (persondirectory.AuthSessions, error) {
 	var body persondirectory.AuthSessions
 	if err := c.directoryGet(ctx, fmt.Sprintf("users/%d/sessions", userID), &body); err != nil {
@@ -47,7 +31,6 @@ func (c *RBACAdminClient) UserSessions(ctx context.Context, userID uint) (person
 	return body, nil
 }
 
-// UserOrganizations lists auth's view of the person's memberships.
 func (c *RBACAdminClient) UserOrganizations(ctx context.Context, userID uint) ([]persondirectory.AuthOrg, error) {
 	var body struct {
 		Data []persondirectory.AuthOrg `json:"data"`
@@ -58,12 +41,6 @@ func (c *RBACAdminClient) UserOrganizations(ctx context.Context, userID uint) ([
 	return body.Data, nil
 }
 
-// DirectorySummaries rolls up a whole page of people in one call.
-//
-// Returned keyed by numeric user id so the caller can merge without parsing;
-// ids auth did not answer for are simply absent, which the caller renders as
-// "no keys" rather than "unknown" — auth answering for a user at all means it
-// looked, and a user with no keys produces zeroes.
 func (c *RBACAdminClient) DirectorySummaries(ctx context.Context, userIDs []uint) (map[uint]persondirectory.AuthSummary, error) {
 	out := make(map[uint]persondirectory.AuthSummary, len(userIDs))
 	if c == nil || len(userIDs) == 0 {
@@ -92,10 +69,6 @@ func (c *RBACAdminClient) DirectorySummaries(ctx context.Context, userIDs []uint
 	return out, nil
 }
 
-// RevokeUserSessions revokes every live lease the user holds and reports how
-// many were touched. Unlike the reads, a failure here IS propagated: an
-// operator told the console to sign someone out, and reporting success
-// without having done it would be a lie about a security action.
 func (c *RBACAdminClient) RevokeUserSessions(ctx context.Context, userID uint) (int64, error) {
 	if c == nil || c.authServiceURL == "" || c.authServiceToken == "" {
 		return 0, fmt.Errorf("auth directory client not configured (AUTH_SERVICE_URL / AUTH_SERVICE_TOKEN)")
@@ -125,14 +98,10 @@ func (c *RBACAdminClient) RevokeUserSessions(ctx context.Context, userID uint) (
 	return body.Revoked, nil
 }
 
-// directoryGet is the shared read path: service token in, JSON out, body
-// bounded so a misbehaving peer cannot exhaust core's memory.
 func (c *RBACAdminClient) directoryGet(ctx context.Context, suffix string, into any) error {
 	return c.directoryGetLimit(ctx, suffix, into, 4<<20)
 }
 
-// directoryGetLimit is directoryGet with an explicit body bound, for the one
-// read whose answer scales with the number of accounts.
 func (c *RBACAdminClient) directoryGetLimit(ctx context.Context, suffix string, into any, limit int64) error {
 	if c == nil || c.authServiceURL == "" || c.authServiceToken == "" {
 		return fmt.Errorf("auth directory client not configured (AUTH_SERVICE_URL / AUTH_SERVICE_TOKEN)")
@@ -159,12 +128,6 @@ func (c *RBACAdminClient) directoryGetLimit(ctx context.Context, suffix string, 
 	return nil
 }
 
-// AllDisabledUserIDs returns every suspended account on the platform.
-//
-// The People list's Enabled / Disabled filter has to narrow the candidate set
-// BEFORE it paginates, and suspension lives in auth. The set is small by
-// nature — a suspension is a deliberate operator action — so fetching it whole
-// is cheaper than any per-page negotiation would be.
 func (c *RBACAdminClient) AllDisabledUserIDs(ctx context.Context) (map[uint]bool, error) {
 	out := make(map[uint]bool)
 	var body struct {
@@ -175,10 +138,6 @@ func (c *RBACAdminClient) AllDisabledUserIDs(ctx context.Context) (map[uint]bool
 		return out, err
 	}
 	if !body.Complete {
-		// An older auth ignores ?all and answers for the (absent) id list,
-		// i.e. with an empty set. Treating that as "nobody is suspended"
-		// would silently show suspended people under the Enabled filter, so
-		// say so instead and let the caller drop the filter.
 		return out, fmt.Errorf("auth did not answer the complete disabled set")
 	}
 	for _, raw := range body.DisabledUserIDs {
@@ -189,12 +148,6 @@ func (c *RBACAdminClient) AllDisabledUserIDs(ctx context.Context) (map[uint]bool
 	return out, nil
 }
 
-// PlatformRoleHolders returns every user holding a direct, unexpired
-// platform-scope assignment of one of roles (nil: any platform role), mapped
-// to the matching role names. The People list's Platform role filter applies
-// this set in SQL before paginating, so unlike the display reads above an
-// incomplete answer is an ERROR, never a degraded result: an auth that does
-// not mark its answer complete (an older auth without the route) fails.
 func (c *RBACAdminClient) PlatformRoleHolders(ctx context.Context, roles []string) (map[uint][]string, error) {
 	out := make(map[uint][]string)
 	var body struct {
@@ -222,7 +175,6 @@ func (c *RBACAdminClient) PlatformRoleHolders(ctx context.Context, roles []strin
 	return out, nil
 }
 
-// PlatformRoleNames lists the platform-scope roles in auth's catalog.
 func (c *RBACAdminClient) PlatformRoleNames(ctx context.Context) ([]string, error) {
 	var body struct {
 		Data []string `json:"data"`

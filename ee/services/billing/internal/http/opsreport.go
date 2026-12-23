@@ -11,13 +11,6 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// The operator READ surface: the book at a glance, the wallets, one wallet in
-// full, and the fee schedules. Mounted only when OpsAPI.Report is wired
-// (presence gates mounting, like every other optional port here). Everything
-// is GET; the verbs that change the ledger live in ops.go and keep their audit
-// rules.
-
-// opsWalletResponse is the wire shape of one wallet for an operator.
 type opsWalletResponse struct {
 	SubjectID   string `json:"billing_subject_id"`
 	DisplayName string `json:"display_name"`
@@ -38,11 +31,10 @@ type opsWalletResponse struct {
 	PurchasedPrincipal     string `json:"purchased_principal"`
 	LifetimeSettledSpend   string `json:"lifetime_settled_spend"`
 
-	AutoTopupEnabled   bool   `json:"auto_topup_enabled"`
-	AutoTopupThreshold string `json:"auto_topup_threshold"`
-	AutoTopupAmount    string `json:"auto_topup_amount"`
-	// ProviderCustomers is one bound customer id per provider (MP-2), filled by the wallet read when the store can list them.
-	ProviderCustomers map[string]string `json:"provider_customers,omitempty"`
+	AutoTopupEnabled   bool              `json:"auto_topup_enabled"`
+	AutoTopupThreshold string            `json:"auto_topup_threshold"`
+	AutoTopupAmount    string            `json:"auto_topup_amount"`
+	ProviderCustomers  map[string]string `json:"provider_customers,omitempty"`
 
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -149,8 +141,6 @@ func opsReportToDTO(r billing.OpsReport) opsReportResponse {
 	return out
 }
 
-// boolQuery reads a flag: 1, true, yes (any case) are true; 0, false, no and
-// absent are false; anything else is false too rather than a surprise inverse.
 func boolQuery(c *gin.Context, name string) bool {
 	switch strings.ToLower(strings.TrimSpace(c.Query(name))) {
 	case "1", "true", "yes", "on":
@@ -159,10 +149,6 @@ func boolQuery(c *gin.Context, name string) bool {
 	return false
 }
 
-// stateCountsToDTO passes amounts through as the store reports them: a money
-// state carries its sum (a genuine zero included), a state with no money — the
-// inbox — carries an empty string. Nothing is blanked here; the distinction is
-// the store's, made where the query knows which table it read.
 func stateCountsToDTO(in []billing.OpsStateCount) []opsStateCountResponse {
 	out := make([]opsStateCountResponse, 0, len(in))
 	for _, c := range in {
@@ -202,8 +188,6 @@ func feeScheduleToDTO(f billing.FeeScheduleRow, now time.Time) feeScheduleRowRes
 	}
 }
 
-// GetReport is GET /internal/v1/ops/report. `days` bounds the daily deposit
-// series (default 30, max 365); the totals are all-time.
 func (o *OpsAPI) GetReport(c *gin.Context) {
 	now := o.now()
 	days := intQuery(c, "days", 30)
@@ -219,9 +203,6 @@ func (o *OpsAPI) GetReport(c *gin.Context) {
 	c.JSON(http.StatusOK, opsReportToDTO(rep))
 }
 
-// GetWallets is GET /internal/v1/ops/wallets?activation_state=&frozen=1&q=&limit=.
-// frozen is a boolean: 1/true/yes select only frozen wallets; 0/false/no or
-// absent mean all wallets. limit is clamped to billing.MaxWalletListLimit.
 func (o *OpsAPI) GetWallets(c *gin.Context) {
 	now := o.now()
 	q := billing.WalletListQuery{
@@ -245,9 +226,6 @@ func (o *OpsAPI) GetWallets(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"wallets": out, "count": len(out), "as_of": now})
 }
 
-// GetWallet is GET /internal/v1/ops/wallets/:billingSubjectId — one wallet with
-// its recent deposits and any active freeze holds, so an operator reading a
-// customer's state has the whole picture on one screen.
 func (o *OpsAPI) GetWallet(c *gin.Context) {
 	now := o.now()
 	subject := strings.TrimSpace(c.Param("billingSubjectId"))
@@ -305,9 +283,6 @@ func (o *OpsAPI) GetWallet(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
-// GetFeeSchedules is GET /internal/v1/ops/fee-schedules. Read-only: the table
-// is guarded by immutability and no-overlap triggers, and a successor is a
-// data change finance makes, not a verb this surface offers.
 func (o *OpsAPI) GetFeeSchedules(c *gin.Context) {
 	now := o.now()
 	rows, err := o.Report.ListFeeSchedules(c.Request.Context())
@@ -322,8 +297,6 @@ func (o *OpsAPI) GetFeeSchedules(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"fee_schedules": out, "count": len(out), "as_of": now})
 }
 
-// providerCustomerReader is the optional store surface listing a wallet's bound
-// provider customers (wallet_provider_customers), one per provider.
 type providerCustomerReader interface {
 	ReadProviderCustomers(ctx context.Context, subjectID string) (map[billing.ProviderName]string, error)
 }

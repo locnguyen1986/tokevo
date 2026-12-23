@@ -10,11 +10,6 @@ import (
 	"tokevo/contract"
 )
 
-// apiKeyOrganizationID has two sources on purpose: the gateway's verified
-// principal on the delegated path, and the value core's own auth middleware
-// stamps (setPrincipal → c.Set("organization_id")) when it validated the API
-// key itself. The second is what binds a directly-validated key to its
-// organization; this pins both and their precedence.
 func TestAPIKeyOrganizationID_ReadsBothSourcesInOrder(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	newCtx := func() *gin.Context {

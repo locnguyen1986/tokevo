@@ -20,15 +20,11 @@ import (
 	middlewares "tokevo/core/internal/middleware"
 )
 
-// replayStack mounts the gate in front of a stand-in dialect handler that
-// answers an unknown model the way the real ones do (404, JSON, the model in
-// the message) and counts how often it ran. X-Test-Org picks the request's
-// organization; X-Test-Anonymous drops the principal.
 type replayStack struct {
 	engine   *gin.Engine
 	handled  atomic.Int64
-	extraHdr bool // the handler sets a header of its own
-	plain404 bool // the handler answers 404 without noting an unknown model
+	extraHdr bool
+	plain404 bool
 }
 
 func newReplayStack(g *Gate) *replayStack {
@@ -109,11 +105,9 @@ func TestReplayAnswersARepeatByteForByteWithoutTheHandler(t *testing.T) {
 	if d := inferencemetrics.UnknownModelCount(inferencemetrics.EndpointChat, inferencemetrics.UnknownModelReplayed) - replayedBefore; d != 5 {
 		t.Fatalf("replayed counter moved by %v, want 5", d)
 	}
-	// Every unknown-model 404 stays on the existing reject series.
 	if d := inferencemetrics.RejectCount(inferencemetrics.StageModel, inferencemetrics.CodeModelNotFound) - rejectsBefore; d != 6 {
 		t.Fatalf("reject_total{model,model_not_found} moved by %v, want 6", d)
 	}
-	// Same model, padded and in another field order: the same record.
 	if got := s.post("/v1/chat/completions", `{"model":"  ghost/model ","stream":true}`, 9, false); got.Body.String() != first.Body.String() || s.handled.Load() != 1 {
 		t.Fatalf("padded repeat: %s (handler ran %d)", got.Body.String(), s.handled.Load())
 	}
@@ -124,19 +118,19 @@ func TestReplayIsScopedToTheOrganizationRouteAndPrincipal(t *testing.T) {
 	s := newReplayStack(g)
 	s.post("/v1/chat/completions", ghostBody, 9, false)
 
-	s.post("/v1/chat/completions", ghostBody, 10, false) // another organization
+	s.post("/v1/chat/completions", ghostBody, 10, false)
 	if s.handled.Load() != 2 {
 		t.Fatal("organization 10 was answered from organization 9's record")
 	}
-	s.post("/v1/responses", ghostBody, 9, false) // another route
+	s.post("/v1/responses", ghostBody, 9, false)
 	if s.handled.Load() != 3 {
 		t.Fatal("/v1/responses was answered from /v1/chat/completions' record")
 	}
-	s.post("/v1/chat/completions", ghostBody, 0, false) // no organization
+	s.post("/v1/chat/completions", ghostBody, 0, false)
 	if s.handled.Load() != 4 {
 		t.Fatal("a request without an organization was replayed")
 	}
-	s.post("/v1/chat/completions", ghostBody, 9, true) // unauthenticated
+	s.post("/v1/chat/completions", ghostBody, 9, true)
 	if s.handled.Load() != 5 {
 		t.Fatal("an unauthenticated request was replayed")
 	}
@@ -246,9 +240,6 @@ func TestReplayCanBeTurnedOffAndIsBounded(t *testing.T) {
 	}
 }
 
-// The documented difference: once a model is recorded for an organization, a
-// body malformed inside another member is answered with that 404 rather than
-// the handler's 400. Both are refusals and nothing is forwarded.
 func TestReplayAnswersAMalformedBodyNamingARecordedModelWith404(t *testing.T) {
 	g := New(&fakeResolver{known: map[string]bool{}}, fakeKeys{}, DefaultDialects()...)
 	s := newReplayStack(g)
@@ -260,7 +251,6 @@ func TestReplayAnswersAMalformedBodyNamingARecordedModelWith404(t *testing.T) {
 	if got := s.post("/v1/chat/completions", malformed, 9, false); got.Code != http.StatusNotFound {
 		t.Fatalf("after the record: %d, want the replayed 404", got.Code)
 	}
-	// A body whose top level cannot be read is never replayed.
 	if got := s.post("/v1/chat/completions", `{"model":"ghost/model"`, 9, false); got.Code != http.StatusBadRequest {
 		t.Fatalf("truncated body: %d, want the handler's 400", got.Code)
 	}

@@ -11,87 +11,43 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// ClaimJournal is a journal shared by every replica (the database journal,
-// infra/usagejournal.DB). Replicas lease disjoint pages, and every state change
-// of an entry commits in the same transaction as the effect that earned it:
-//
-//   - Persist writes the token_usage rows and, in that transaction, deletes
-//     the held entries that need nothing else and marks the rest persisted;
-//   - Settle finalizes one persisted entry's reservation and deletes it in
-//     that transaction.
-//
-// So there is no acknowledgement gap: a crash before a commit leaves the entry
-// as it was, a crash after it leaves the next step. A lease another replica
-// took over is not held, and its entry is skipped rather than processed twice.
 type ClaimJournal interface {
 	JournalIntake
-	// Claim leases up to limit due entries, oldest due first, to a fresh
-	// lease token.
 	Claim(ctx context.Context, limit int) (lease string, entries []ClaimedEntry, err error)
-	// Persist opens one transaction, locks the entries still held by lease
-	// and calls write with that transaction in its context. In the same
-	// transaction it deletes every held entry write did not return, and marks
-	// the returned ones persisted with their returned events.
 	Persist(ctx context.Context, lease string, entries []ClaimedEntry,
 		write func(ctx context.Context, held []ClaimedEntry) (settle []ClaimedEntry, err error)) error
-	// Settle opens one transaction, locks entry id when lease still holds it,
-	// runs settle with that transaction in its context and deletes the entry.
-	// held is false when the entry is gone or another lease owns it.
 	Settle(ctx context.Context, lease, id string, settle func(ctx context.Context) error) (held bool, err error)
-	// Fail returns held entries after a failed attempt: one more attempt,
-	// exponential backoff and a bounded last error. final, or reaching the
-	// attempt cap, dead-letters the entry; it is retained, never deleted.
 	Fail(ctx context.Context, lease string, ids []string, cause error, final bool) error
-	// Release returns held entries without counting an attempt.
 	Release(ctx context.Context, lease string, ids []string) error
-	// Drain moves entries a degraded intake parked elsewhere (the file
-	// fallback) into the journal. Idempotent on the entry key.
 	Drain(ctx context.Context, limit int) (int, error)
-	// Backlog reports the shared backlog, measured on the database clock.
 	Backlog(ctx context.Context) (JournalBacklog, error)
 }
 
-// JournalIntake is the request-path half of a journal.
 type JournalIntake interface {
 	Put(UsageEvent) error
 }
 
-// ClaimedEntry is one leased journal entry.
 type ClaimedEntry struct {
-	ID       string
-	Event    UsageEvent
-	Attempts int
-	// Persisted entries already have their token_usage row; only the
-	// reservation settlement remains.
+	ID        string
+	Event     UsageEvent
+	Attempts  int
 	Persisted bool
 }
 
-// JournalBacklog is the shared journal's state, for the gauges.
 type JournalBacklog struct {
 	Pending      int
 	DeadLettered int
 	OldestAge    time.Duration
 }
 
-// IsClientTelemetry reports whether an event came from the OTLP funnel, which
-// is never usage evidence.
 func IsClientTelemetry(event UsageEvent) bool { return isClientTelemetry(event) }
 
 const (
-	// claimBacklogEvery throttles the backlog query: the gauges are shared
-	// across replicas and a count over a large backlog is not free.
 	claimBacklogEvery = 10 * time.Second
-	// claimDrainBudget bounds how long one tick keeps claiming full pages
-	// before returning to the loop (so Stop is observed promptly).
-	claimDrainBudget = 2 * time.Second
-	// releaseTimeout bounds the end-of-tick lease release, which runs after
-	// the shared deadline may have expired.
-	releaseTimeout = 2 * time.Second
+	claimDrainBudget  = 2 * time.Second
+	releaseTimeout    = 2 * time.Second
 )
 
-// replayClaimed is one tick against a shared journal: migrate parked fallback
-// entries, refresh the backlog gauges, then claim and process pages under one
-// shared deadline until a page comes back short or the budget is spent.
 func (w *batchWriter) replayClaimed(j ClaimJournal) {
 	ctx, cancel := context.WithTimeout(context.Background(), flushTimeout)
 	defer cancel()
@@ -120,7 +76,6 @@ func (w *batchWriter) replayClaimed(j ClaimJournal) {
 	}
 }
 
-// replayClaimedPage claims and processes one page; it returns the page size.
 func (w *batchWriter) replayClaimedPage(ctx context.Context, j ClaimJournal) int {
 	lease, entries, err := j.Claim(ctx, w.cfg.BatchSize)
 	if err != nil {
@@ -134,9 +89,6 @@ func (w *batchWriter) replayClaimedPage(ctx context.Context, j ClaimJournal) int
 	for i, e := range entries {
 		ids[i] = e.ID
 	}
-	// Whatever this tick did not finish goes back without an attempt counted:
-	// a deadline is not evidence against an entry. Entries already deleted or
-	// failed no longer carry this lease and are untouched.
 	defer func() {
 		rctx, rcancel := context.WithTimeout(context.Background(), releaseTimeout)
 		defer rcancel()
@@ -149,8 +101,6 @@ func (w *batchWriter) replayClaimedPage(ctx context.Context, j ClaimJournal) int
 	for _, e := range entries {
 		switch {
 		case isClientTelemetry(e.Event):
-			// Intake refuses OTLP events and the fallback drain dead-letters
-			// them, so this is an operator insert. Retain it, never meter it.
 			w.svc.logger.Error().Err(ErrClientTelemetryNotUsage).Str("journal_id", e.ID).
 				Msg("usage_journal_nonbilling_telemetry_retained")
 			w.fail(ctx, j, lease, []ClaimedEntry{e}, ErrClientTelemetryNotUsage, true)
@@ -162,9 +112,6 @@ func (w *batchWriter) replayClaimedPage(ctx context.Context, j ClaimJournal) int
 			retried = append(retried, e)
 		}
 	}
-	// Fresh entries share one transaction (retry ladder, bisection on
-	// failure). An entry that failed before is tried alone, once, so a poison
-	// entry cannot fail its neighbours' batch again on every page.
 	settle = append(settle, w.persistClaimed(ctx, j, lease, fresh, true)...)
 	for _, e := range retried {
 		settle = append(settle, w.persistClaimed(ctx, j, lease, []ClaimedEntry{e}, false)...)
@@ -178,10 +125,6 @@ func (w *batchWriter) replayClaimedPage(ctx context.Context, j ClaimJournal) int
 	return len(entries)
 }
 
-// persistClaimed writes one chunk's token_usage rows in the journal's
-// transaction and returns the entries that still need settlement. A failed
-// chunk is bisected (single attempts below the top level); a failed single
-// entry counts an attempt unless the shared deadline caused it.
 func (w *batchWriter) persistClaimed(ctx context.Context, j ClaimJournal, lease string, entries []ClaimedEntry, ladder bool) []ClaimedEntry {
 	if len(entries) == 0 || ctx.Err() != nil {
 		return nil
@@ -223,9 +166,6 @@ func (w *batchWriter) persistClaimed(ctx context.Context, j ClaimJournal, lease 
 				if event.RecordTokenUsage {
 					row := rows[i]
 					i++
-					// The settled amount is the persisted row's cost, which
-					// RecordUsageBatch may have priced; keep it on the entry so a
-					// later settlement uses the same value.
 					event.CostUSD = row.EstimatedCostUSD
 					if row.Inserted || inserted == int64(len(rows)) {
 						seen = append(seen, event)
@@ -248,7 +188,7 @@ func (w *batchWriter) persistClaimed(ctx context.Context, j ClaimJournal, lease 
 	}
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil // the deferred release returns them; not evidence
+			return nil
 		}
 		if len(entries) > 1 {
 			mid := len(entries) / 2
@@ -262,8 +202,6 @@ func (w *batchWriter) persistClaimed(ctx context.Context, j ClaimJournal, lease 
 		}
 		usageWriteResults.WithLabelValues(result).Inc()
 		w.svc.logger.Error().Err(err).Str("journal_id", entries[0].ID).Msg("usage_journal_pending")
-		// An identity conflict cannot succeed on retry: retain it for an
-		// operator now instead of after the whole backoff ladder.
 		w.fail(ctx, j, lease, entries, err, conflict)
 		return nil
 	}
@@ -277,9 +215,6 @@ func (w *batchWriter) persistClaimed(ctx context.Context, j ClaimJournal, lease 
 	return settle
 }
 
-// settleClaimed finalizes one persisted entry's reservation and deletes the
-// entry in the same transaction. Finalization only settles reservations still
-// in status "reserved", so a redelivery after a lost commit receipt is a no-op.
 func (w *batchWriter) settleClaimed(ctx context.Context, j ClaimJournal, lease string, e ClaimedEntry) {
 	event := e.Event
 	err := w.svc.withRetry(ctx, "usage_limit_finalize", func() error {
@@ -312,6 +247,4 @@ func isIdentityConflict(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "usage_identity_conflict")
 }
 
-// errJournalIntakeUnsupported reports a journal that implements neither replay
-// contract; ConfigureJournal refuses it rather than silently never replaying.
 var errJournalIntakeUnsupported = errors.New("usage journal implements neither EventJournal nor ClaimJournal")

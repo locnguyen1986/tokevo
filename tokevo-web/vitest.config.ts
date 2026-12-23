@@ -2,9 +2,6 @@
 import { defineConfig } from "vitest/config";
 import path from "node:path";
 
-// Standalone Vitest config (kept separate from vite.config.ts so the build
-// pipeline is untouched). Tests run in `node`; a test that needs a browser says
-// so in its first line with `// @vitest-environment jsdom`.
 export default defineConfig({
   resolve: {
     alias: {
@@ -12,23 +9,15 @@ export default defineConfig({
       "@interfaces": path.resolve(__dirname, "./src/interfaces"),
     },
   },
-  // Build-time globals injected by vite's `define` in vite.config.ts. Mirror the
-  // ones modules read at import time so importing them under Vitest doesn't
-  // throw ReferenceError (e.g. admin-service reads TOKEVO_API_BASE_URL).
   define: {
     TOKEVO_API_BASE_URL: JSON.stringify("/"),
     VITE_REPORT_ISSUE_URL: JSON.stringify("/"),
     TOKEVO_CHECKOUT_ORIGINS: JSON.stringify(""),
-    // The card-entry adapter selection, mirrored as the PRODUCTION default so a
-    // test that imports the selector sees what a real build sees. The stub is
-    // tested by importing it directly with an injected fetch.
     TOKEVO_STRIPE_ADAPTER: JSON.stringify("real"),
     TOKEVO_FAKESTRIPE_URL: JSON.stringify(""),
   },
   test: {
     include: ["src/**/*.test.{ts,tsx}", "tooling/**/*.test.ts"],
-    // src/routes/**/*.test.tsx are TanStack route files (paths ending in
-    // /test), not Vitest specs — exclude them from test discovery.
     exclude: ["src/routes/**", "node_modules/**", "dist/**"],
   },
 });

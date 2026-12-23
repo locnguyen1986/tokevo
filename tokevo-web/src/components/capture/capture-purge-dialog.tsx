@@ -15,19 +15,12 @@ import {
 import { captureService } from "@/services/capture-service";
 import { errorMessage } from "./capture-access";
 
-// Purge: deletes captured records, their objects and prompt blocks in a date
-// range. Irreversible and audit-logged, so the range is explicit and the
-// admin types "purge" to confirm. With a userId it deletes only that
-// principal's records (an agent's, from its page).
-
 const CONFIRM = "purge";
 
 interface PurgeProps {
   onOpenChange: (open: boolean) => void;
   onPurged: () => void;
-  /** Purge only this principal's records. */
   userId?: string;
-  /** Whose records, in words (an agent's name). */
   subject?: string;
 }
 
@@ -41,7 +34,6 @@ export function PurgeDialog({ open, ...props }: PurgeProps & { open: boolean }) 
   );
 }
 
-/** Mounted only while the dialog is open, so every opening starts empty. */
 function PurgeForm({ onOpenChange, onPurged, userId, subject }: PurgeProps) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");

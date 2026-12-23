@@ -34,8 +34,6 @@ func (r *Repository) ReadExperiment(ctx context.Context, a outcome.Actor, id str
 	return e, err
 }
 func (r *Repository) ExperimentRows(ctx context.Context, a outcome.Actor, e outcome.Experiment, workload string) ([]outcome.ComparisonRow, error) {
-	// Run starts are collected for 90 days; the extra usage day covers requests
-	// from a run started at the collection boundary without admitting later runs.
 	rows := []outcome.ComparisonRow{}
 	err := r.db.WithContext(ctx).Raw(`SELECT w.id,o.id AS outcome_id,coalesce(o.acceptance_status,'pending') AS acceptance,w.state,w.acceptance AS acceptance_definition,coalesce(o.rubric_version,'') AS rubric_version,
  coalesce(sum(u.estimated_cost_usd) FILTER(WHERE u.cost_basis=?),0) AS cost,count(u.execution_id) AS executions,

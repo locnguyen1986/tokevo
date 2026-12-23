@@ -50,7 +50,6 @@ func TestMountOpenAPI_MissingFile404(t *testing.T) {
 	serviceruntime.MountOpenAPI(r, "/nonexistent/path/swagger.json")
 	rr := httptest.NewRecorder()
 	r.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/openapi.json", nil))
-	// gin's File() handler returns 404 when the file is absent.
 	if rr.Code != http.StatusNotFound {
 		t.Fatalf("missing spec should 404, got %d", rr.Code)
 	}

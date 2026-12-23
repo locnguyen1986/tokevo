@@ -13,8 +13,6 @@ import (
 	"tokevo/contract/mcpobserve"
 )
 
-// Both reads and writes bind an explicit organization. A member may read its
-// switch; only org.admin at that same organization may change it.
 func handleMCPSettings(c *gin.Context, authz *authorizer, service *application.MCPService, configuration bool) {
 	userID, ok := mcpBrowserUser(c, authz)
 	if !ok {

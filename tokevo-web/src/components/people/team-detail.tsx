@@ -25,22 +25,10 @@ import { periodWindow, readPeriod } from "./period-bar";
 import { ROSTER_PAGE } from "./teams-table";
 import { TeamBudgetsPanel } from "./team-budgets-panel";
 
-// One team: where it sits, its sub-teams, its roster and the usage attributed
-// to it. The analytics view state lives in this URL, and the People keys
-// (expanded teams, period) are carried back so "Back to teams" restores the
-// table.
-//
-// Scope: "Include sub-teams" widens every figure to the team
-// and everything beneath it (include_descendants on the pinned surface);
-// "Direct only" is the team's own attribution. The default follows the shape
-// of the team — a node with sub-teams opens on the subtree, a leaf on itself —
-// and the URL (?scope=) remembers a choice.
 export function TeamDetailPage() {
   const userId = useAuth((s) => s.user?.id);
   const orgId = useOrganizationStore((s) => s.activeOrganizationId);
   const { teamId } = useParams({ strict: false }) as { teamId?: string };
-  // Remount per team too: no roster, budget or open dialog of one team may
-  // show under another.
   return <ScopedTeamDetail key={`${userId}:${orgId}:${teamId}`} />;
 }
 
@@ -99,8 +87,6 @@ function ScopedTeamDetail() {
     return null;
   }, [team, authority.rbacReady, authority.canViewOrgUsage, onTeam, identity, subtree]);
 
-  // Sub-team shares: one org breakdown by team for the current period, folded
-  // up the tree client-side — the same fold the Teams table uses.
   const period = readPeriod(search);
   const window = periodWindow(period);
   const orgSource = useMemo(() => (authority.rbacReady && authority.canViewOrgUsage && org ? orgAnalyticsSource(identity, { admin: true, orgName: org.name }) : null), [authority.rbacReady, authority.canViewOrgUsage, org, identity]);
@@ -112,8 +98,6 @@ function ScopedTeamDetail() {
   const usageByTeam = useMemo(() => indexBreakdown(teamUsage.data), [teamUsage.data]);
   const totals = useMemo<Map<number, UsageRoll>>(() => rollUpUsage(tree, (id) => figuresFrom(usageByTeam.get(String(id)))), [tree, usageByTeam]);
 
-  // Transitive roster rows arrive once per team a person is on; collapse by
-  // user and keep the teams they came through.
   const members = useMemo(() => {
     const byUser = new Map<number, OrgTeamMember & { via: OrgTeam[]; direct: boolean }>();
     for (const m of roster.data ?? []) {
@@ -134,9 +118,6 @@ function ScopedTeamDetail() {
   const directCount = team?.member_count ?? 0;
   const totalCount = team?.descendant_member_count ?? directCount;
 
-  // Insights is an administrator view the organization has to switch on: the
-  // org surface pinned to the team, for usage administrators, when the
-  // organization's insights feature resolves on.
   const orgFeatures = useOrgFeatures(org?.id);
   const insights = useMemo(() => {
     if (!team || !authority.rbacReady || !authority.canViewInsights) return null;

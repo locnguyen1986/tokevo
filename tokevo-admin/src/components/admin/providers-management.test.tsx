@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-// What the Edit Provider dialog sends. A wrong address here sends the
-// provider's key to the wrong host, so the whole request body is pinned.
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

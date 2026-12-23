@@ -27,7 +27,6 @@ func (h *Handler) MoveTeam(c *gin.Context) {
 		return
 	}
 	var req struct {
-		// ParentID nil or 0 makes the team top-level.
 		ParentID *uint `json:"parent_id"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {

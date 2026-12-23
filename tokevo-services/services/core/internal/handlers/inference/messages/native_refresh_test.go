@@ -111,7 +111,6 @@ func TestKnownModelAndNonClaudeMissDoNotRefresh(t *testing.T) {
 	}
 }
 
-// recordingRouter serves nothing and records what the BYOK lookup was told.
 type recordingRouter struct{ asked []orgcredential.RouteRequest }
 
 func (r *recordingRouter) Route(_ context.Context, req orgcredential.RouteRequest) (*orgcredential.Route, error) {
@@ -121,9 +120,6 @@ func (r *recordingRouter) Route(_ context.Context, req orgcredential.RouteReques
 func (r *recordingRouter) Observe(context.Context, *orgcredential.Route, int, string) {}
 func (r *recordingRouter) PinnedForKind(context.Context, uint, string) bool           { return false }
 
-// The BYOK lookup runs after a not-yet-discovered Claude model is refreshed,
-// so it knows Tokevo can serve it: platform_first and fallback depend on
-// that. A discovery outage still lets the organization's key have its turn.
 func TestNativeRefreshRunsBeforeTheBYOKLookup(t *testing.T) {
 	r := &refreshingResolver{fakeResolver: fakeResolver{byModel: map[string]*domainmodel.ProviderModel{}}, enable: true}
 	router := &recordingRouter{}

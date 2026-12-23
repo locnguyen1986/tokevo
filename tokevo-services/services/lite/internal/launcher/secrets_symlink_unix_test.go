@@ -12,7 +12,7 @@ import (
 func TestASymlinkedSecretsDirectoryIsRefused(t *testing.T) {
 	base := t.TempDir()
 	data := filepath.Join(base, "data")
-	docs := filepath.Join(base, "docs") // a served tree
+	docs := filepath.Join(base, "docs")
 	for _, d := range []string{data, docs} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
@@ -29,7 +29,6 @@ func TestASymlinkedSecretsDirectoryIsRefused(t *testing.T) {
 		t.Fatalf("nothing may be written through the symlink: %v", entries)
 	}
 
-	// lite.env itself as a symlink out of the data directory.
 	data2 := filepath.Join(base, "data2")
 	if err := os.MkdirAll(filepath.Join(data2, "secrets"), 0o700); err != nil {
 		t.Fatal(err)
@@ -41,7 +40,6 @@ func TestASymlinkedSecretsDirectoryIsRefused(t *testing.T) {
 		t.Fatalf("symlinked lite.env: %v", err)
 	}
 
-	// A symlinked data directory is fine: the comparison is against its target.
 	realData := filepath.Join(base, "real-data")
 	if err := os.MkdirAll(realData, 0o700); err != nil {
 		t.Fatal(err)
@@ -57,8 +55,6 @@ func TestASymlinkedSecretsDirectoryIsRefused(t *testing.T) {
 
 func TestReadSecretsAppliesThePlacementRules(t *testing.T) {
 	base := t.TempDir()
-	// An initialized install, then its secrets directory swapped for a
-	// symlink into a served tree holding a copy.
 	data := filepath.Join(base, "data")
 	if err := os.MkdirAll(data, 0o700); err != nil {
 		t.Fatal(err)
@@ -77,7 +73,6 @@ func TestReadSecretsAppliesThePlacementRules(t *testing.T) {
 	if _, err := ReadSecrets(path, env(nil)); err == nil || !strings.Contains(err.Error(), "outside the data directory") {
 		t.Fatalf("user command through a symlinked secrets directory: %v", err)
 	}
-	// lite.env itself a symlink (to a file inside the data directory, even).
 	data2 := filepath.Join(base, "data2")
 	if err := os.MkdirAll(data2, 0o700); err != nil {
 		t.Fatal(err)

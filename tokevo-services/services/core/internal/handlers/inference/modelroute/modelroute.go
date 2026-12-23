@@ -1,8 +1,3 @@
-// Package modelroute is the seam the dialect handlers call between reading
-// the requested model and resolving it: when the request names
-// `tokevo/auto`, the router's chosen catalog id is resolved instead, and
-// everything after that — admission, limits, pricing, the forward, the usage
-// row — is exactly what naming that model would have done.
 package modelroute
 
 import (
@@ -24,50 +19,25 @@ import (
 	middlewares "tokevo/core/internal/middleware"
 )
 
-// HeaderRoutedModel names the catalog model that served an auto-routed
-// request or a virtual model's request. It is added only when the request
-// named `tokevo/auto` or a virtual model; the
-// provider's response is otherwise unchanged (its own `model` field already
-// says which upstream model answered).
 const HeaderRoutedModel = "X-Tokevo-Routed-Model"
 
-// HeaderVirtualModel names the virtual model a request asked for, on a
-// response that a virtual model's chain served (ADR-0005).
 const HeaderVirtualModel = "X-Tokevo-Virtual-Model"
 
-// HeaderFallbackAttempts is how many candidates of a virtual model were
-// abandoned before the one that answered (ADR-0005 VM-7).
 const HeaderFallbackAttempts = "X-Tokevo-Fallback-Attempts"
 
-// Router is the routing surface the handlers need (*modelrouter.Router).
 type Router interface {
 	Route(ctx context.Context, req modelrouter.Request) (*modelrouter.Decision, error)
 }
 
-// Options carry what only the calling handler knows about the request.
 type Options struct {
-	// CacheOnly: the call generates nothing (count_tokens), so it may reuse a
-	// classification but never pays for one.
-	CacheOnly bool
-	// Continuation: the request continues provider-held state.
+	CacheOnly    bool
 	Continuation *modelrouter.Continuation
 }
 
-// Resolve returns the model id the handler should resolve. For any id but
-// `tokevo/auto`, or when no router is wired, or when the caller's
-// organization has no enabled policy, that is the requested id unchanged — so
-// a disabled virtual model fails resolution with the same 404 as any unknown
-// id. Otherwise it is the chosen catalog id, the decision is recorded on the
-// request's routing record, and the response carries HeaderRoutedModel.
-//
-// A non-nil error is an *Error: the virtual model is enabled but the request
-// could not be routed.
 func Resolve(ctx context.Context, c *gin.Context, router Router, requested string, dialect modelrouter.Dialect, userID uint, opts Options) (string, error) {
 	if router == nil || !modelrouter.IsVirtualModel(requested) {
 		return requested, nil
 	}
-	// The classifier's wait lands in model_resolution and total; label them
-	// so the auto tail is not averaged into direct requests.
 	middlewares.MarkAdmissionAutoRoute(c)
 	raw, _ := middlewares.RawBody(c)
 	subject := modelrouter.Subject{
@@ -107,10 +77,6 @@ func Resolve(ctx context.Context, c *gin.Context, router Router, requested strin
 	return decision.Model, nil
 }
 
-// OrganizationOf is the organization a request is attributed to — the one
-// usage limits attribute it to, else the authorized principal's — and 0 when
-// it has none. It decides which routing policy governs the request, never
-// anything a caller-supplied header could set.
 func OrganizationOf(c *gin.Context) uint {
 	if org := usagelimitguard.PrincipalOrgID(c); org != nil {
 		return *org
@@ -121,11 +87,6 @@ func OrganizationOf(c *gin.Context) uint {
 	return 0
 }
 
-// Error is a Resolve failure: the virtual model is enabled for the caller but
-// the request cannot be routed. Status is 403 when every candidate was refused
-// by an access policy and 503 when none is available or the router could not
-// run; Message never carries an internal cause (a database error, a provider
-// host), which stays in Err for the log.
 type Error struct {
 	Status  int
 	Message string
@@ -148,8 +109,6 @@ func routeError(err error) *Error {
 		Message: modelrouter.VirtualModelID + ": model routing is temporarily unavailable", Err: err}
 }
 
-// Of adapts the concrete router for a handler field: a nil router stays a nil
-// interface, so Resolve's nil check sees it.
 func Of(r *modelrouter.Router) Router {
 	if r == nil {
 		return nil
@@ -157,22 +116,14 @@ func Of(r *modelrouter.Router) Router {
 	return r
 }
 
-// VirtualModels is what a handler needs from domainmodel.VirtualModelService.
 type VirtualModels interface {
 	Lookup(ctx context.Context, requested string) (*domainmodel.VirtualModel, bool)
 }
 
-// CandidateResolver resolves a catalog model to its servable offering.
 type CandidateResolver interface {
 	SelectProviderModelForModelPublicID(ctx context.Context, modelPublicID string) (*domainmodel.ProviderModel, *domainmodel.Provider, error)
 }
 
-// FirstVirtualCandidate is the dialects without a fallback loop yet (Chat
-// Completions, Responses; ADR-0005 scope): a request naming a virtual model is
-// served by its first servable candidate, exactly as a request naming that
-// model would be, and the response says so. It returns the id to resolve and
-// whether the request named a virtual model; a virtual model with no servable
-// candidate returns its own id, which then answers the ordinary 404.
 func FirstVirtualCandidate(ctx context.Context, c *gin.Context, vms VirtualModels, resolver CandidateResolver, requested string) (string, bool) {
 	if vms == nil || resolver == nil {
 		return requested, false
@@ -181,9 +132,6 @@ func FirstVirtualCandidate(ctx context.Context, c *gin.Context, vms VirtualModel
 	if !ok {
 		return requested, false
 	}
-	// A candidate that cannot be served is skipped without counting as an
-	// attempt, and this makes only one attempt, so max_attempts never ends the
-	// search (ADR-0005 VM-8).
 	for _, candidate := range vm.Candidates {
 		providerModel, provider, err := resolver.SelectProviderModelForModelPublicID(ctx, candidate)
 		if err != nil || providerModel == nil || provider == nil {

@@ -20,18 +20,6 @@ import (
 	"tokevo/contract/mcpobserve"
 )
 
-// MCP service tokens over HTTP (organization-owned since that schema change;
-// docs/reference/insights-mcp.md).
-//
-//	GET    /auth/mcp/service-tokens?organization_id=               list (org.admin there)
-//	POST   /auth/mcp/service-tokens                                one-time secret (org.admin there)
-//	DELETE /auth/mcp/service-tokens/{tokenId}?organization_id=     revoke (org.admin there)
-//
-// A token belongs to its organization, not to an agent or a person. Managing
-// tokens needs org.admin at that organization. Issuing a scope additionally
-// needs the permission it conveys: usage needs org.usage_limits.manage,
-// insights needs org.admin.
-
 const mcpServiceTokensPath = "/auth/mcp/service-tokens" //nolint:gosec // G101: a route path, not a credential
 
 type mcpServiceTokenResponse struct {
@@ -56,7 +44,6 @@ func toMCPServiceTokenResponses(tokens []mcpgrant.ServiceToken) []mcpServiceToke
 	return out
 }
 
-// issuableMCPScopes lists the scopes the caller's permissions let them issue.
 func issuableMCPScopes(permissions []string) []string {
 	out := []string{}
 	for _, scope := range []string{insightsaccess.UsageRead, insightsaccess.InsightsRead} {
@@ -71,7 +58,6 @@ func issuableMCPScopes(permissions []string) []string {
 	return out
 }
 
-// handleMCPServiceTokens dispatches the organization token surface.
 func handleMCPServiceTokens(c *gin.Context, authz *authorizer, service *application.MCPService, path string) {
 	tokenID := strings.TrimPrefix(strings.TrimPrefix(path, mcpServiceTokensPath), "/")
 	switch {
@@ -149,9 +135,6 @@ func mcpTokenAdministrator(c *gin.Context, authz *authorizer, organizationID int
 	return permissions, ok
 }
 
-// mcpTokenAdministratorUser admits a signed-in person holding org.admin at the
-// organization, and answers which of the permissions a token may convey they
-// hold there.
 func mcpTokenAdministratorUser(c *gin.Context, authz *authorizer, organizationID int64) (int64, []string, bool) {
 	userID, ok := mcpBrowserUser(c, authz)
 	if !ok {
@@ -171,13 +154,6 @@ func mcpTokenAdministratorUser(c *gin.Context, authz *authorizer, organizationID
 	return userID, mcpPermissions(snapshot, organizationID), true
 }
 
-// handleMCPServiceIdentity answers the gateway for a service token on the
-// MCP resource. Application-bound tokens require Act-For and live delegation.
-// An unbound token without an email acts as its organization's MCP
-// principal, with its scopes' fixed authority. With one — sent by the trusted
-// caller holding the token, never by a model — it acts for that live member:
-// the member's identity, and the member's own permissions capped by the
-// token's.
 func handleMCPServiceIdentity(c *gin.Context, authz *authorizer, service *application.MCPService, token string) {
 	identity, err := service.ResolveService(c.Request.Context(), token)
 	if err != nil {
@@ -206,15 +182,12 @@ func handleMCPServiceIdentity(c *gin.Context, authz *authorizer, service *applic
 		handleMCPDelegatedIdentity(c, authz, service, identity, grant, actFor)
 		return
 	case issued.ApplicationID != "":
-		// Application-bound credentials never fall back to organization or
-		// legacy email authority: their only authority is live member consent.
 		c.JSON(http.StatusForbidden, gin.H{"error": mcpgrant.ErrDelegation.Error(), "code": "delegation_required"})
 		return
 	case email == "":
 		c.JSON(http.StatusOK, gin.H{"id": strconv.FormatInt(issued.PrincipalUserID, 10), "subject": "organization:" + strconv.FormatInt(issued.OrganizationID, 10), "auth_method": insightsaccess.AuthMethodService, "organization_id": issued.OrganizationID, "mcp_grant": grant})
 		return
 	}
-	// Legacy: a member named by email, only while the organization allows it.
 	if legacy, err := service.LegacyEmailActor(c.Request.Context(), issued.OrganizationID); err != nil {
 		writeMCPError(c, mcpgrant.ErrUnavailable)
 		return
@@ -249,12 +222,6 @@ func handleMCPServiceIdentity(c *gin.Context, authz *authorizer, service *applic
 	c.JSON(http.StatusOK, gin.H{"id": strconv.FormatInt(member.UserID, 10), "subject": member.Subject, "email": member.Email, "email_verified": true, "auth_method": insightsaccess.AuthMethodService, "organization_id": issued.OrganizationID, "rbac_version": snapshot.Version, "mcp_grant": grant})
 }
 
-// handleMCPDelegatedIdentity resolves a service token acting for a member
-// by account id. The token must be issued to an application, and the member
-// must hold a live delegation to it in the token's organization, which still
-// has the application enabled. The grant reads as the member with the
-// narrowest of the token's scopes, the delegation's scopes and the member's
-// own permissions.
 func handleMCPDelegatedIdentity(c *gin.Context, authz *authorizer, service *application.MCPService, identity mcpgrant.ServiceIdentity, grant *insightsaccess.Grant, actFor string) {
 	issued := identity.Token
 	member, err := service.ResolveDelegatedMember(c.Request.Context(), identity, actFor)

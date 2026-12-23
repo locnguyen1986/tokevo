@@ -10,8 +10,6 @@ import (
 	"tokevo/core/internal/domain"
 )
 
-// ctxWithPrincipal builds a gin context carrying the given principal, mirroring
-// what the auth middleware stores under principalContextKey.
 func ctxWithPrincipal(p *domain.Principal) *gin.Context {
 	gin.SetMode(gin.TestMode)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -31,9 +29,6 @@ func TestPrincipalUUIDRef(t *testing.T) {
 	})
 
 	t.Run("numeric id falls back to uuid subject (API-key caller)", func(t *testing.T) {
-		// Regression: an API-key principal carries the numeric tokevo user id
-		// in ID. It must NOT be returned (writing it into a uuid column 500s);
-		// the Keycloak subject UUID is used instead.
 		ref := PrincipalUUIDRef(domain.Principal{ID: "9001", Subject: sampleUUID})
 		require.NotNil(t, ref)
 		require.Equal(t, sampleUUID, *ref, "must use the UUID subject, never the numeric id")

@@ -2,7 +2,6 @@ package media
 
 import "time"
 
-// MediaObject represents stored media metadata.
 type MediaObject struct {
 	OrganizationID  int64     `json:"organization_id"`
 	OwnerID         int64     `json:"owner_id"`
@@ -27,14 +26,12 @@ func (scope Scope) Valid() bool {
 	return scope.OrganizationID > 0 && scope.OwnerID > 0
 }
 
-// IngestRequest defines the payload for ingesting new media.
 type IngestRequest struct {
 	Source   Source `json:"source" binding:"required"`
 	Filename string `json:"filename"`
 	UserID   string `json:"user_id"`
 }
 
-// Source describes the media source.
 type Source struct {
 	Type    string `json:"type" binding:"required"`
 	DataURL string `json:"data_url"`

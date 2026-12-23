@@ -17,15 +17,11 @@ func init() {
 
 type Provider struct {
 	BaseModel
-	// OrganizationID is nullable — NULL means platform-wide (no owning
-	// org). Providers are a platform-admin-only resource (see
-	// admin_provider_route.go); this column is a leftover from migration
-	// the schema's per-org-scoping experiment, which never shipped.
 	OrganizationID  *uint          `gorm:"column:organization_id;index"`
 	PublicID        string         `gorm:"size:64;not null;uniqueIndex:providers_public_id_unique"`
 	DisplayName     string         `gorm:"size:255;not null"`
 	Kind            string         `gorm:"size:64;not null;index;index:idx_provider_active_kind,priority:2"`
-	Category        string         `gorm:"size:20;not null;default:'llm';index"` // "llm" or "ocr"
+	Category        string         `gorm:"size:20;not null;default:'llm';index"`
 	BaseURL         string         `gorm:"size:512"`
 	Endpoints       datatypes.JSON `gorm:"type:jsonb"`
 	EncryptedAPIKey string         `gorm:"type:text"`
@@ -63,7 +59,6 @@ func NewSchemaProvider(p *domainmodel.Provider) *Provider {
 		}
 	}
 
-	// Default category to LLM for backward compatibility
 	category := string(p.Category)
 	if category == "" {
 		category = string(domainmodel.ProviderCategoryLLM)
@@ -94,9 +89,6 @@ func NewSchemaProvider(p *domainmodel.Provider) *Provider {
 	}
 }
 
-// orgIDToPtr/orgIDFromPtr convert between the domain's uint (0 = platform-
-// wide) and the nullable DB column (NULL = platform-wide) — see Provider's
-// OrganizationID doc comment.
 func orgIDToPtr(orgID uint) *uint {
 	if orgID == 0 {
 		return nil
@@ -111,7 +103,6 @@ func orgIDFromPtr(orgID *uint) uint {
 	return *orgID
 }
 
-// EtoD converts a database provider into its domain representation.
 func (p *Provider) EtoD() *domainmodel.Provider {
 	var metadata map[string]string
 	if len(p.Metadata) > 0 {
@@ -151,7 +142,6 @@ func (p *Provider) EtoD() *domainmodel.Provider {
 		active = *p.Active
 	}
 
-	// Default category to LLM for backward compatibility
 	category := domainmodel.ProviderCategoryLLM
 	if p.Category != "" {
 		category = domainmodel.ProviderCategory(p.Category)

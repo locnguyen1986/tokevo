@@ -7,8 +7,6 @@ import { RoutePending } from "./components/route-pending";
 import { installChunkReload } from "@tokevo/session/chunk-reload";
 import "./index.css";
 
-// Route components are code-split (autoCodeSplitting in vite.config.ts); a
-// stale tab that asks for a chunk a newer deploy removed reloads once.
 installChunkReload();
 
 const router = createRouter({ routeTree, defaultPendingComponent: RoutePending });

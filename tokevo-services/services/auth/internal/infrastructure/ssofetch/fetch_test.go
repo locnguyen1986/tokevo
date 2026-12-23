@@ -32,11 +32,11 @@ func TestCheckURL(t *testing.T) {
 		}
 	}
 	for _, raw := range []string{
-		"http://example.com/md",           // public but not https
-		"https://127.0.0.1/md",            // loopback literal
-		"https://169.254.169.254/latest/", // metadata service
-		"https://localhost/md",            // resolves to loopback
-		"ftp://keycloak/md",               // allowed host, wrong scheme
+		"http://example.com/md",
+		"https://127.0.0.1/md",
+		"https://169.254.169.254/latest/",
+		"https://localhost/md",
+		"ftp://keycloak/md",
 		"not a url",
 	} {
 		if err := g.CheckURL(ctx, raw); !errors.Is(err, ErrBlocked) {
@@ -51,13 +51,11 @@ func TestFetchRefusesLoopbackAndItsRedirects(t *testing.T) {
 	if _, err := NewGuard("").Fetch(context.Background(), inner.URL); !errors.Is(err, ErrBlocked) {
 		t.Fatalf("loopback fetch: %v", err)
 	}
-	// An allowed host may be fetched over http on a private address...
 	g := NewGuard("127.0.0.1")
 	body, err := g.Fetch(context.Background(), inner.URL)
 	if err != nil || string(body) != "secret" {
 		t.Fatalf("allowed fetch: %q %v", body, err)
 	}
-	// ...but its redirect to a host that is not allowed is refused.
 	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "https://localhost:1/private", http.StatusFound)
 	}))
@@ -67,8 +65,6 @@ func TestFetchRefusesLoopbackAndItsRedirects(t *testing.T) {
 	}
 }
 
-// The private-host exemption belongs to the host being dialed, not to the URL
-// a fetch started from: a redirect hop is dialed under its own host's rules.
 func TestDialExemptionFollowsTheDialedHost(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -92,7 +88,6 @@ func TestDialExemptionFollowsTheDialedHost(t *testing.T) {
 	} else {
 		_ = c.Close()
 	}
-	// localhost resolves to the same private address but was not allowed.
 	if _, err := g.dialContext(ctx, "tcp", net.JoinHostPort("localhost", port)); !errors.Is(err, ErrBlocked) {
 		t.Fatalf("non-allowed host dialing a private address: %v", err)
 	}

@@ -1,20 +1,8 @@
-// Where the CLI looks for its own releases: `tokevo update`, the pre-launch
-// auto-update, `tokevo status` and the Claude Code pin all read the release
-// manifest from one place.
-//
-// A release source is a directory URL that serves `manifest.json` and one
-// binary per platform (`tokevo-linux-x64`, …, see scripts/release/). The
-// default is the latest GitHub Release of the open-source repository; point
-// TOKEVO_RELEASES_URL at a mirror or an internal artifact server to override
-// it. install.sh and install.ps1 read the same variable.
-
 pub const RELEASES_URL_ENV: &str = "TOKEVO_RELEASES_URL";
 
 pub const DEFAULT_RELEASES_URL: &str =
     "https://github.com/locnguyen1986/tokevo/releases/latest/download";
 
-/// The release source in effect: TOKEVO_RELEASES_URL when set and non-empty,
-/// otherwise the latest GitHub Release. Never ends in a slash.
 pub fn releases_url() -> String {
     let configured = std::env::var(RELEASES_URL_ENV).ok();
     resolve_releases_url(configured.as_deref())

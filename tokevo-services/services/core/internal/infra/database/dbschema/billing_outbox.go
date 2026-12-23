@@ -10,12 +10,6 @@ import (
 	"tokevo/core/internal/domain/billing/billingoutbox"
 )
 
-// BillingOutbox maps billing_outbox (org lifecycle facts).
-//
-// As with the attempt tables, this is deliberately NOT registered for
-// AutoMigrate: the schema owns the kind CHECK, the per-subject version
-// uniqueness constraint and the monotonicity trigger, none of which a GORM tag
-// can express.
 type BillingOutbox struct {
 	ID      uint      `gorm:"column:id;primarykey"`
 	EventID uuid.UUID `gorm:"column:event_id;type:uuid;not null"`
@@ -33,10 +27,8 @@ type BillingOutbox struct {
 	DispatchedAt  *time.Time `gorm:"column:dispatched_at"`
 }
 
-// TableName returns the table name for BillingOutbox.
 func (BillingOutbox) TableName() string { return "billing_outbox" }
 
-// EtoD converts the row to the domain event.
 func (e *BillingOutbox) EtoD() billingoutbox.Event {
 	return billingoutbox.Event{
 		EventID:          e.EventID,

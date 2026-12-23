@@ -14,8 +14,6 @@ import (
 	"tokevo/core/internal/domain/people/authsync"
 )
 
-// captureLogger returns a logger writing JSON lines into buf so the test can
-// assert on what an operator would actually see.
 func captureLogger(buf *bytes.Buffer) zerolog.Logger {
 	return zerolog.New(buf).Level(zerolog.DebugLevel)
 }
@@ -46,8 +44,6 @@ func stall(id uint) *authsync.StalledEvent {
 	}
 }
 
-// A newly stalled queue must be reported at once, with the numbers that
-// separate a transient blip from an outage.
 func TestReportStall_WarnsImmediatelyOnNewStall(t *testing.T) {
 	var buf bytes.Buffer
 	j := NewAuthSyncDispatcherJob(nil, time.Second, captureLogger(&buf))
@@ -68,8 +64,6 @@ func TestReportStall_WarnsImmediatelyOnNewStall(t *testing.T) {
 	}
 }
 
-// The loop ticks every few seconds; repeating the same warning every cycle
-// would bury the signal. The same stall must stay quiet inside the window.
 func TestReportStall_ThrottlesRepeatsOfTheSameStall(t *testing.T) {
 	var buf bytes.Buffer
 	j := NewAuthSyncDispatcherJob(nil, time.Second, captureLogger(&buf))
@@ -83,8 +77,6 @@ func TestReportStall_ThrottlesRepeatsOfTheSameStall(t *testing.T) {
 	}
 }
 
-// A stall that moves to a DIFFERENT event is new information — the previous
-// head drained and the next one is now stuck — so it must not be throttled.
 func TestReportStall_ReportsWhenTheStalledEventChanges(t *testing.T) {
 	var buf bytes.Buffer
 	j := NewAuthSyncDispatcherJob(nil, time.Second, captureLogger(&buf))
@@ -97,8 +89,6 @@ func TestReportStall_ReportsWhenTheStalledEventChanges(t *testing.T) {
 	}
 }
 
-// Recovery must be stated, or an operator who saw the warning has no way to
-// know from the log that it cleared.
 func TestReportStall_LogsRecoveryOnceWhenTheQueueDrains(t *testing.T) {
 	var buf bytes.Buffer
 	j := NewAuthSyncDispatcherJob(nil, time.Second, captureLogger(&buf))
@@ -120,8 +110,6 @@ func TestReportStall_LogsRecoveryOnceWhenTheQueueDrains(t *testing.T) {
 	}
 }
 
-// A queue that never stalled must stay silent — otherwise every healthy
-// deployment logs a recovery it never needed.
 func TestReportStall_SilentWhenNeverStalled(t *testing.T) {
 	var buf bytes.Buffer
 	j := NewAuthSyncDispatcherJob(nil, time.Second, captureLogger(&buf))
@@ -133,11 +121,6 @@ func TestReportStall_SilentWhenNeverStalled(t *testing.T) {
 	}
 }
 
-// --- end-to-end through dispatch(), the path the bots' finding lives on -----
-
-// stuckOutbox holds one event that a failing sender can never deliver, and
-// applies MarkRetry the way the real repository does (attempts + 1, and a
-// next_attempt_at in the future) so cycle 2 breaks at a backed-off head.
 type stuckOutbox struct {
 	event           authsync.Event
 	lockUnavailable bool
@@ -173,7 +156,7 @@ func newStuckJob(buf *bytes.Buffer) (*AuthSyncDispatcherJob, *stuckOutbox) {
 	outbox := &stuckOutbox{event: authsync.Event{
 		ID:            1,
 		Kind:          authsync.KindOrgUpsert,
-		NextAttemptAt: time.Now().Add(-time.Second), // due now
+		NextAttemptAt: time.Now().Add(-time.Second),
 		CreatedAt:     time.Now().Add(-2 * time.Minute),
 	}}
 	sender := failingSender{err: errors.New("auth sync unauthorized (401): check AUTH_SERVICE_TOKEN")}
@@ -192,16 +175,10 @@ func countMessages(t *testing.T, buf *bytes.Buffer, substr string) int {
 	return n
 }
 
-// The headline regression: a permanently stuck queue driven across several
-// ticks spanning its backoff window must warn once and NEVER claim recovery.
-// Before the fix, ticks that broke at the backed-off head returned a nil
-// Stalled and flapped WARN -> false "recovered" -> WARN for the whole outage.
 func TestDispatch_StuckQueueNeverLogsRecovery(t *testing.T) {
 	var buf bytes.Buffer
 	j, _ := newStuckJob(&buf)
 
-	// Cycle 1 attempts the send and fails; cycles 2-4 break at the backed-off
-	// head without attempting anything.
 	for range 4 {
 		j.dispatch()
 	}
@@ -214,13 +191,11 @@ func TestDispatch_StuckQueueNeverLogsRecovery(t *testing.T) {
 	}
 }
 
-// A replica that loses the dispatch-lock race attempted nothing, so it must
-// not interpret its zero result as the queue having drained.
 func TestDispatch_LostLockRaceDoesNotLogRecovery(t *testing.T) {
 	var buf bytes.Buffer
 	j, outbox := newStuckJob(&buf)
 
-	j.dispatch() // observes and warns about the stall
+	j.dispatch()
 	if n := countMessages(t, &buf, "stalled"); n != 1 {
 		t.Fatalf("setup: want one stall warning, got %d: %s", n, buf.String())
 	}
@@ -235,8 +210,6 @@ func TestDispatch_LostLockRaceDoesNotLogRecovery(t *testing.T) {
 	}
 }
 
-// Recovery must still be reported when the queue genuinely drains, or the
-// warning has no closing bracket.
 func TestDispatch_RealRecoveryIsStillLogged(t *testing.T) {
 	var buf bytes.Buffer
 	j, outbox := newStuckJob(&buf)
@@ -244,8 +217,6 @@ func TestDispatch_RealRecoveryIsStillLogged(t *testing.T) {
 	j.dispatch()
 	buf.Reset()
 
-	// The event delivers: an empty pending list is what a drained queue looks
-	// like to the dispatcher.
 	outbox.event = authsync.Event{}
 	drained := &emptyOutbox{}
 	j.dispatcher = authsync.NewDispatcher(drained, failingSender{err: nil})

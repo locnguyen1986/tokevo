@@ -15,11 +15,6 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// sharedKey is two live models whose offerings serve one key, "acme/m", as
-// legacy sync leaves them when providers report different canonical slugs:
-// model one has the cheapest billable offering (1 per unit) and an
-// expensive billable one (9), model two a middle-priced offering with only
-// a prompt rate (5).
 type sharedKey struct {
 	svc                    *catalogadmin.Service
 	db                     *gorm.DB
@@ -82,9 +77,6 @@ func (k sharedKey) paused(t *testing.T, id uint) bool {
 	return n > 0
 }
 
-// The bot's scenario on real repositories: pausing the cheapest offering
-// would send text requests to the other model's prompt-only offering, which
-// admission refuses, so the pause is refused and nothing is written.
 func TestRoutedGuardChecksEveryModelServingASharedKeyPostgres(t *testing.T) {
 	k := newSharedKey(t, true)
 	paused := true
@@ -94,13 +86,6 @@ func TestRoutedGuardChecksEveryModelServingASharedKeyPostgres(t *testing.T) {
 	require.False(t, k.paused(t, k.cheap))
 }
 
-// A write to one model serializes with a write to another model serving the
-// same key: the pause of model one's cheapest offering waits for model
-// two's row lock, held by a transaction that activates model two's
-// prompt-only offering, and once that commits the pause sees it and is
-// refused. Without the second lock the pause would read the offering still
-// inactive, pass, and both would commit, routing the key to an offering
-// admission refuses. The wait is observed in pg_stat_activity, not timed.
 func TestRoutedGuardSerializesWritesToModelsSharingAKeyPostgres(t *testing.T) {
 	k := newSharedKey(t, false)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -122,7 +107,6 @@ func TestRoutedGuardSerializesWritesToModelsSharingAKeyPostgres(t *testing.T) {
 		done <- err
 	}()
 
-	// The pause must block on model two's row lock, held by other.
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		var waiting int64
@@ -155,8 +139,6 @@ func TestRoutedGuardSerializesWritesToModelsSharingAKeyPostgres(t *testing.T) {
 	require.False(t, k.paused(t, k.cheap))
 }
 
-// holdModelLock begins a transaction on db that locks model id FOR UPDATE and
-// returns it with its backend PID.
 func holdModelLock(t *testing.T, ctx context.Context, db *gorm.DB, id uint) (*gorm.DB, int64) {
 	t.Helper()
 	tx := db.WithContext(ctx).Begin()
@@ -169,9 +151,6 @@ func holdModelLock(t *testing.T, ctx context.Context, db *gorm.DB, id uint) (*go
 	return tx, pid
 }
 
-// waitBlockedBy waits, up to 30 s, until some backend waits for a lock held
-// by pid (pg_blocking_pids), failing when done delivers first: the write
-// under test finished without waiting for the lock.
 func waitBlockedBy(t *testing.T, ctx context.Context, db *gorm.DB, pid int64, done <-chan error, what string) {
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
@@ -194,10 +173,6 @@ func waitBlockedBy(t *testing.T, ctx context.Context, db *gorm.DB, pid int64, do
 	}
 }
 
-// unlinkedKey is a live model "acme/u" with a prompt-only offering of the key
-// at 5 (inactive unless promptActive), and an offering of the same key with
-// no catalog link, complete at 1: inference routes the unlinked one, the
-// key's only billable route.
 type unlinkedKey struct {
 	svc              *catalogadmin.Service
 	db               *gorm.DB
@@ -243,10 +218,6 @@ func (k unlinkedKey) state(t *testing.T) (paused, active bool) {
 	return row.Paused, row.Active
 }
 
-// Pausing or deactivating an offering with no catalog link that is its key's
-// only billable route would route the key to the live model's prompt-only
-// offering, which admission refuses for text: both are refused and nothing
-// is written.
 func TestRoutedGuardProtectsAnOfferingWithNoModelPostgres(t *testing.T) {
 	k := newUnlinkedKey(t, true)
 	paused, inactive := true, false
@@ -260,13 +231,6 @@ func TestRoutedGuardProtectsAnOfferingWithNoModelPostgres(t *testing.T) {
 	require.True(t, a)
 }
 
-// The pause of the unlinked offering takes the lock of the model serving its
-// key before the model-key lock. The model's offering starts complete at 9,
-// a billable alternative, so the pause alone is allowed; a transaction
-// holding the model's lock cuts that offering to a prompt-only price. The
-// pause waits for it and, once it commits, sees the prompt-only price and is
-// refused. Without the model lock the pause reads the complete price,
-// passes, and both commit, routing the key to an offering admission refuses.
 func TestRoutedGuardSerializesAnUnlinkedPauseWithTheKeysModelPostgres(t *testing.T) {
 	k := newUnlinkedKey(t, true)
 	require.NoError(t, k.db.Exec(`UPDATE provider_models SET pricing = ? WHERE id = ?`,
@@ -298,11 +262,6 @@ func TestRoutedGuardSerializesAnUnlinkedPauseWithTheKeysModelPostgres(t *testing
 	require.False(t, p)
 }
 
-// Going live judges what inference would select among every row serving the
-// key: retired model one, with only its billable 9-rate offering serving,
-// competes with live model two's prompt-only 5-rate offering of the same
-// key, which routing selects and admission refuses for text, so the go-live
-// is blocked naming it.
 func TestGoLiveChecksEveryCatalogServingTheKeyPostgres(t *testing.T) {
 	k := newSharedKey(t, true)
 	ctx := context.Background()
@@ -330,13 +289,6 @@ func (k sharedKey) active(t *testing.T, id uint) bool {
 	return active
 }
 
-// Model one is retired, so its offerings are no routing candidates, but its
-// active complete rows still set the key's model-wide rate, which admission
-// charges model two's unpriced offering, the one routing selects. Its
-// cheaper row can go (the dearer one keeps the rate complete); a
-// prompt-only override on the dearer one, or deactivating it, would leave
-// the routed offering unbillable, so both are refused and nothing is
-// written.
 func TestRoutedGuardProtectsAFallbackRateFromANonLiveModelPostgres(t *testing.T) {
 	k := newSharedKey(t, true)
 	ctx := context.Background()
@@ -360,10 +312,6 @@ func TestRoutedGuardProtectsAFallbackRateFromANonLiveModelPostgres(t *testing.T)
 	require.True(t, k.active(t, k.expensive))
 }
 
-// Retiring model one leaves model two's prompt-only offering serving the
-// key alone, which admission refuses for text: the retirement is refused
-// naming it and the model stays live. With that offering inactive the key
-// has nothing else serving it and is withdrawn with the model.
 func TestRetiringChecksTheRoutesThatSurviveOnOtherCatalogsPostgres(t *testing.T) {
 	ctx := context.Background()
 	k := newSharedKey(t, true)
@@ -378,13 +326,6 @@ func TestRetiringChecksTheRoutesThatSurviveOnOtherCatalogsPostgres(t *testing.T)
 	require.Equal(t, "retired", alone.lifecycle(t, alone.one))
 }
 
-// Model one is a draft, so its offerings are no routing candidates, but its
-// active complete rows set the model-wide rate of "acme/m", which admission
-// charges model two's unpriced offering, the one routing selects. Renaming
-// the draft moves them to the new id and out of that rate, so the rename is
-// refused naming the routed offering and neither the model nor its
-// offerings change. With the routed offering priced on its own the rename
-// goes through.
 func TestRenamingADraftKeepsTheRoutesOfItsOldKeyBillablePostgres(t *testing.T) {
 	k := newSharedKey(t, true)
 	ctx := context.Background()

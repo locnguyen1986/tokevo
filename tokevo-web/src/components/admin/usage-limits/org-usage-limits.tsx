@@ -33,9 +33,6 @@ function OrganizationBudgets({
   const loadScopeTargets = useMemo<ScopeTargetLoader>(
     () => async (kind, query) => {
       if (kind === "agent") {
-        // Agents have no membership row in core, so the workspace only names
-        // the ones already budgeted; the full list comes from auth. A budget
-        // targets the agent's backing principal.
         const list = await agentService.list();
         if (list.organization_id !== organizationId)
           throw new Error("Organization changed. Reload budgets.");

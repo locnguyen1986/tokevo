@@ -16,9 +16,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// hookedAdminProviders is dbProviders that runs hook once, with the
-// caller's transaction context, around the locked provider read: before it
-// when before is set, else right after it.
 type hookedAdminProviders struct {
 	dbProviders
 	mu     sync.Mutex
@@ -41,9 +38,6 @@ func (p *hookedAdminProviders) ActiveForShare(ctx context.Context, ids []uint) (
 	return active, err
 }
 
-// goLiveRace is a draft model ready to go live: a complete default sell
-// price and one active offering on an active provider, its only eligible
-// offering.
 type goLiveRace struct {
 	providers  *hookedAdminProviders
 	db         *gorm.DB
@@ -76,8 +70,6 @@ func newGoLiveRace(t *testing.T) *goLiveRace {
 	}}
 }
 
-// disableRecordingPID disables the provider in a transaction of its own and
-// stores the backend running it in pid before its UPDATE.
 func (r *goLiveRace) disableRecordingPID(pid *atomic.Int64) error {
 	tx := r.db.Begin()
 	if tx.Error != nil {
@@ -103,9 +95,6 @@ func (r *goLiveRace) lifecycle(t *testing.T) domainmodel.Lifecycle {
 	return domainmodel.Lifecycle(l)
 }
 
-// A provider disable committed after go-live took the model lock but before
-// it read the providers is seen: the model has no eligible offering left and
-// stays a draft.
 func TestGoLiveSeesAProviderDisabledBeforeItsReadPostgres(t *testing.T) {
 	r := newGoLiveRace(t)
 	r.providers.before = true
@@ -121,12 +110,6 @@ func TestGoLiveSeesAProviderDisabledBeforeItsReadPostgres(t *testing.T) {
 	require.Equal(t, domainmodel.LifecycleDraft, r.lifecycle(t))
 }
 
-// A provider disable that starts while go-live decides, right after its
-// provider read, waits for the go-live transaction: the checklist is decided
-// on a provider state no disable has overtaken. The disabling backend is
-// blocked by go-live's backend (pg_blocking_pids). Without the FOR SHARE
-// read the disable commits first and the model goes live on a provider that
-// is already disabled.
 func TestGoLiveHoldsOffAConcurrentProviderDisablePostgres(t *testing.T) {
 	r := newGoLiveRace(t)
 	disabled := make(chan error, 1)

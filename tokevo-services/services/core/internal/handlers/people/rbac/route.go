@@ -1,13 +1,3 @@
-// Package rbacadmin mounts the centralized-RBAC admin REST endpoints
-// under /v1/admin/rbac/... and the caller-self introspection at
-// /v1/me/permissions. It also registers the team-admin transfer-
-// ownership endpoint at /v1/pm/teams/:id/admin/transfer-ownership.
-//
-// Mounting strategy: every admin endpoint runs under
-// authHandler's app-user chain so the app_user context key is
-// populated before the RBAC snapshot middleware fires; the org-level
-// admin gate uses org.admin. The transfer-ownership endpoint
-// additionally runs ResolveTeamRef + team.transfer_ownership.
 package rbacadmin
 
 import (
@@ -21,15 +11,12 @@ import (
 	middlewares "tokevo/core/internal/middleware"
 )
 
-// Route bundles the dependencies needed to register the RBAC admin
-// endpoints. Constructed by Wire DI.
 type Route struct {
 	handler     *Handler
 	authHandler contract.AuthGate
 	rbacMW      *middlewares.RBACMiddlewares
 }
 
-// NewRoute wires the route registrar.
 func NewRoute(
 	handler *Handler,
 	authH contract.AuthGate,
@@ -38,12 +25,6 @@ func NewRoute(
 	return &Route{handler: handler, authHandler: authH, rbacMW: rbacMW}
 }
 
-// RegisterAdminRouter mounts /v1/admin/rbac/... + /v1/me/permissions.
-// Caller passes the protected /v1 subrouter (already auth-gated by
-// http_server.go).
-//
-// Every endpoint in the admin tree requires org.admin through the central RBAC
-// middleware; /v1/me/permissions is the caller's own identity.
 func (r *Route) RegisterAdminRouter(v1 gin.IRouter) {
 	if r == nil || r.handler == nil {
 		return
@@ -63,7 +44,7 @@ func (r *Route) RegisterAdminRouter(v1 gin.IRouter) {
 		ScopeSource:     contract.ScopeStatic,
 		Permission:      rbac.PermOrgAdmin,
 	}
-	writePolicy := readPolicy // same permission gate, different audit posture handled by middleware chain
+	writePolicy := readPolicy
 
 	mwRead := []gin.HandlerFunc{authChain, loadAccess, requireAdmin}
 	mwWrite := []gin.HandlerFunc{authChain, loadAccess, requireAdmin, auditCtx}
@@ -88,17 +69,10 @@ func (r *Route) RegisterAdminRouter(v1 gin.IRouter) {
 	admin.Register(http.MethodPost, "/assignments", writePolicy, r.handler.Assign, mwWrite...)
 	admin.Register(http.MethodDelete, "/assignments/:assignmentId", writePolicy, r.handler.Revoke, mwWrite...)
 
-	// Scope Role Grants — attach a role to an ENTITY (platform / org /
-	// team) so every member inherits the role's permissions dynamically.
-	// Added to fix the "give Team A the Environment
-	// feature" UX problem (one click instead of per-user fan-out).
 	admin.Register(http.MethodGet, "/scope-role-grants", readPolicy, r.handler.ListScopeRoleGrants, mwRead...)
 	admin.Register(http.MethodPost, "/scope-role-grants", writePolicy, r.handler.AttachScopeRole, mwWrite...)
 	admin.Register(http.MethodDelete, "/scope-role-grants/:grantId", writePolicy, r.handler.DetachScopeRole, mwWrite...)
 
-	// Caller-self introspection. No org-admin gate — every authenticated
-	// user can read their own permissions; that's how the UI knows
-	// which buttons to show.
 	gw.Register(http.MethodGet, "/me/permissions", contract.RoutePolicy{
 		AuthzKind:       contract.AuthzAuthOnly,
 		TargetAuthzKind: contract.AuthzAuthOnly,

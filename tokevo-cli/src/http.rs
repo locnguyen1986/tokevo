@@ -1,9 +1,3 @@
-// FROZEN CONTRACT (headers): every outbound request must carry the stable
-// identity header set — User-Agent "tokevo/<ver> (+https://github.com/locnguyen1986/tokevo)" and
-// X-Tokevo-Client — to avoid default runtime user agents that edge WAF rules
-// block, plus X-Tokevo-No-Log after `tokevo disable-log`. Port of
-// lib/http-headers.ts + lib/api-client.ts.
-
 use std::collections::HashMap;
 use std::io::Read;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -22,7 +16,6 @@ pub fn tokevo_cli_client_id() -> String {
     format!("{CLI_NAME}/{CLI_VERSION}")
 }
 
-/// Ensure CLI outbound requests carry a stable identity header set.
 pub fn with_tokevo_client_headers(mut headers: Vec<(String, String)>) -> Vec<(String, String)> {
     fn has(headers: &[(String, String)], name: &str) -> bool {
         headers
@@ -53,7 +46,6 @@ impl HttpResponse {
         String::from_utf8_lossy(&self.body).to_string()
     }
 
-    /// Parse the body as JSON, degrading to `{}` like `res.json().catch(() => ({}))`.
     pub fn json_or_empty(&self) -> Value {
         serde_json::from_slice(&self.body).unwrap_or_else(|_| Value::Object(Default::default()))
     }
@@ -78,16 +70,9 @@ impl HttpResponse {
     }
 }
 
-/// Connect timeout for every request. A dead or black-holed host fails here
-/// instead of after the operating system's own limit, which can be minutes.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// Longest wait for any single socket read or write. It bounds a stalled
-/// transfer even for callers that set no overall deadline (downloads, login
-/// polls) without capping a large body that keeps arriving.
 pub const IO_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// Whether a URL names this machine. Such a request never goes through a
-/// proxy: the proxy's own loopback is another machine.
 pub fn is_loopback_url(url: &str) -> bool {
     url::Url::parse(url).is_ok_and(|u| match u.host() {
         Some(url::Host::Domain(name)) => name == "localhost",
@@ -97,10 +82,6 @@ pub fn is_loopback_url(url: &str) -> bool {
     })
 }
 
-/// The certificate authorities HTTPS trusts: the operating system's store, or
-/// what SSL_CERT_FILE and SSL_CERT_DIR name in its place, plus the built-in
-/// Mozilla roots. A company's own authority therefore works once the machine
-/// trusts it, and a container without a store still works.
 fn tls_config() -> ureq::tls::TlsConfig {
     static ROOTS: OnceLock<ureq::tls::RootCerts> = OnceLock::new();
     let roots = ROOTS.get_or_init(|| {
@@ -116,8 +97,6 @@ fn tls_config() -> ureq::tls::TlsConfig {
         .build()
 }
 
-/// The proxy and trust settings for requests to `url`. Reading the operating
-/// system's certificates takes time, so plain HTTP to this machine skips it.
 pub fn connection_config(url: &str) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
     let mut builder = ureq::Agent::config_builder();
     if is_loopback_url(url) {
@@ -129,9 +108,6 @@ pub fn connection_config(url: &str) -> ureq::config::ConfigBuilder<ureq::typesta
     builder.tls_config(tls_config())
 }
 
-/// The HTTP agent for `url`. Each kind is built on first use and keeps idle
-/// connections, so the calls a launch makes to one host share a TCP and TLS
-/// handshake instead of paying for a new one each time.
 fn agent(url: &str) -> &'static ureq::Agent {
     static REMOTE: OnceLock<ureq::Agent> = OnceLock::new();
     static LOCAL: OnceLock<ureq::Agent> = OnceLock::new();
@@ -143,17 +119,9 @@ fn agent(url: &str) -> &'static ureq::Agent {
     };
     slot.get_or_init(|| {
         let config = connection_config(url)
-            // Any HTTP status is a response, not an error (fetch semantics).
             .http_status_as_error(false)
             .max_redirects(5)
-            // Match what the TS client got from fetch: the Authorization header
-            // follows a same-host redirect (the API answers /auth/me with a 308 to
-            // /v1/me/identity and the bearer has to survive that hop) but is
-            // stripped the moment a redirect crosses hosts, so a redirect to
-            // another origin can never carry the API key. ureq's default is
-            // `Never`, which is safe but would break that same-host hop.
             .redirect_auth_headers(ureq::config::RedirectAuthHeaders::SameHost)
-            // ureq would otherwise send its own User-Agent; ours is set per-request.
             .user_agent(tokevo_cli_user_agent())
             .timeout_connect(Some(CONNECT_TIMEOUT))
             .timeout_per_read(Some(IO_TIMEOUT))
@@ -163,11 +131,6 @@ fn agent(url: &str) -> &'static ureq::Agent {
     })
 }
 
-/// Perform an HTTP request. Transport-level failures (DNS, refused, timeout)
-/// return Err; any HTTP status returns Ok, mirroring fetch semantics.
-///
-/// `timeout` is an overall deadline for this one call. The shared agent's
-/// connect and per-read limits apply with or without it.
 pub fn http_request(
     method: &str,
     url: &str,
@@ -200,8 +163,6 @@ pub fn http_request(
     })
 }
 
-/// The body of a successful GET, read as it arrives: for a download too large
-/// to hold in memory.
 pub fn http_download(url: &str, timeout: Duration) -> Result<impl Read, String> {
     let response = run("GET", url, vec![], None, Some(timeout))?;
     let status = response.status().as_u16();
@@ -242,11 +203,6 @@ pub fn http_get(
     http_request("GET", url, headers, None, timeout)
 }
 
-// ── Shared reads: one request per process for the same GET ─────────
-
-/// A process-wide, single-flight memo. The first caller for a key computes
-/// the value; a caller that arrives while that is still running waits for it
-/// instead of starting its own; every later caller gets the stored value.
 pub struct Memo<T> {
     entries: Mutex<HashMap<String, Arc<OnceLock<Arc<T>>>>>,
 }
@@ -264,9 +220,6 @@ impl<T> Memo<T> {
         self.get_or_init_keeping(key, init, |_| true)
     }
 
-    /// Like [`Memo::get_or_init`], but a value `keep` rejects is only shared
-    /// with the callers that were already waiting for it: the entry is then
-    /// dropped, so a caller that arrives later computes it again.
     pub fn get_or_init_keeping(
         &self,
         key: &str,
@@ -279,13 +232,9 @@ impl<T> Memo<T> {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
         };
         let cell = lock().entry(key.to_string()).or_default().clone();
-        // The map lock is released first, so a slow fetch for one key never
-        // holds up a caller for another. OnceLock runs one initializer and
-        // blocks concurrent callers until it has finished.
         let value = cell.get_or_init(|| Arc::new(init())).clone();
         if !keep(&value) {
             let mut entries = lock();
-            // Only this attempt's entry: a retry may already have replaced it.
             if entries
                 .get(key)
                 .is_some_and(|current| Arc::ptr_eq(current, &cell))
@@ -304,8 +253,6 @@ fn shared_reads() -> &'static Memo<Result<HttpResponse, String>> {
     READS.get_or_init(Memo::default)
 }
 
-/// The memo key: the URL plus every header, so a read made with another
-/// credential never sees this one's answer.
 fn shared_key(url: &str, headers: &[(String, String)]) -> String {
     let mut key = url.to_string();
     for (name, value) in headers {
@@ -317,18 +264,6 @@ fn shared_key(url: &str, headers: &[(String, String)]) -> String {
     key
 }
 
-/// A GET whose answer is shared by every caller in this process that asks
-/// for the same URL with the same headers, including callers that arrive
-/// while it is still in flight. Any HTTP status is an answer and is kept. A
-/// transport failure (refused, reset, timed out) reaches only the callers
-/// already waiting on that request; a caller that asks afterwards sends the
-/// request again, as it did before the memo, so one dropped connection on
-/// the access probe does not also fail the routing check. The first caller's
-/// `timeout` governs the request.
-///
-/// Only for reads whose answer cannot change in a way that matters during
-/// one short-lived command (a launch). Unit tests bypass the memo: their
-/// fixture servers reuse ports, and a stored answer would leak between tests.
 pub fn shared_get(
     url: &str,
     headers: Vec<(String, String)>,
@@ -344,8 +279,6 @@ pub fn shared_get(
     )
 }
 
-/// Start a [`shared_get`] on a background thread, so it runs while the caller
-/// does other work; the caller's own `shared_get` for it later joins it.
 pub fn prefetch_get(url: String, headers: Vec<(String, String)>, timeout: Option<Duration>) {
     if cfg!(test) {
         return;
@@ -354,8 +287,6 @@ pub fn prefetch_get(url: String, headers: Vec<(String, String)>, timeout: Option
         shared_get(&url, headers, timeout);
     });
 }
-
-// ── Config-bound client (lib/api-client.ts) ─────────────────────────
 
 pub struct ApiResponse {
     pub ok: bool,
@@ -407,8 +338,6 @@ pub fn api_post(path: &str, config: &TokevoConfig, body: &Value) -> Result<ApiRe
     api_request("POST", path, config, Some(body))
 }
 
-// ── Token-bound raw client (pre-config flows: login, key mint) ──────
-
 fn token_headers(token: &str) -> Vec<(String, String)> {
     vec![
         ("Authorization".to_string(), format!("Bearer {token}")),
@@ -416,15 +345,10 @@ fn token_headers(token: &str) -> Vec<(String, String)> {
     ]
 }
 
-/// GET that throws on non-2xx with the server's error detail — without this,
-/// a 401 fell through as a normal object and surfaced as a vague downstream
-/// message instead of the real cause.
 pub fn api_get_raw(url: &str, token: &str) -> Result<Value, String> {
     api_get_raw_with_timeout(url, token, None)
 }
 
-/// `api_get_raw` with a request timeout, for best-effort reads that must not
-/// hold a command open (the post-login readiness check).
 pub fn api_get_raw_with_timeout(
     url: &str,
     token: &str,
@@ -433,9 +357,6 @@ pub fn api_get_raw_with_timeout(
     raw_value(&http_get(url, token_headers(token), timeout)?)
 }
 
-/// [`api_get_raw_with_timeout`] through [`shared_get`]: a launch read that
-/// [`prefetch_get_raw`] may already have started joins it instead of asking
-/// again.
 pub fn shared_get_raw(url: &str, token: &str, timeout: Duration) -> Result<Value, String> {
     match shared_get(url, token_headers(token), Some(timeout)).as_ref() {
         Ok(response) => raw_value(response),
@@ -443,7 +364,6 @@ pub fn shared_get_raw(url: &str, token: &str, timeout: Duration) -> Result<Value
     }
 }
 
-/// Start a [`shared_get_raw`] on a background thread.
 pub fn prefetch_get_raw(url: String, token: &str, timeout: Duration) {
     prefetch_get(url, token_headers(token), Some(timeout));
 }
@@ -493,8 +413,6 @@ mod tests {
     use std::io::{BufRead, BufReader, Write};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// A keep-alive HTTP/1.1 server that counts the TCP connections it
-    /// accepts, to see whether calls share one.
     fn keep_alive_server(connections: Arc<AtomicUsize>) -> String {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -547,8 +465,6 @@ mod tests {
 
     #[test]
     fn a_silent_server_fails_at_the_callers_deadline() {
-        // Accepts and never answers: without a deadline this read would sit
-        // on the shared agent's per-read limit.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         std::thread::spawn(move || {
@@ -580,7 +496,6 @@ mod tests {
         assert_eq!(runs.load(Ordering::SeqCst), 1);
         assert!(values.iter().all(|value| *value == 41));
         assert_eq!(*memo.get_or_init("GET /v1/models", || 0), 41);
-        // Another key is another read.
         assert_eq!(*memo.get_or_init("GET /v1/version", || 7), 7);
     }
 
@@ -599,10 +514,8 @@ mod tests {
                 .collect();
             handles.into_iter().map(|h| h.join().unwrap()).collect()
         });
-        // Callers that were waiting share the one failed attempt.
         assert_eq!(runs.load(Ordering::SeqCst), 1);
         assert!(values.iter().all(|value| value.is_err()));
-        // A later caller tries again; its success is then kept.
         let ok = memo.get_or_init_keeping("k", || Ok(5), Result::is_ok);
         assert_eq!(*ok, Ok(5));
         let again = memo.get_or_init_keeping("k", || Ok(6), Result::is_ok);

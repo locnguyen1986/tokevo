@@ -12,31 +12,8 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// minServiceTokenLength is the shortest secret this service will boot with.
-// 32 characters of a random token is ~192 bits at base64; anything shorter is
-// guessable at the rate a cluster-private HTTP endpoint can be probed.
 const minServiceTokenLength = 32
 
-// ServiceTokenAuth authenticates the /internal/v1/* surface.
-//
-// # Why this is a SECOND, SEPARATE credential
-//
-// TOKEVO_BILLING_INTERNAL_TOKENS authenticates core on the internal money API,
-// and the operator surface has its own variable. Rotating or revoking one caller's
-// secret must not break another caller.
-//
-// Each variable is comma-separated so a rotation can hold the old and the new
-// secret at once, which is the other half of making rotation actually happen.
-//
-// # Constant-time comparison
-//
-// Every candidate is compared as a fixed-length SHA-256 digest with
-// subtle.ConstantTimeCompare. Hashing first is what makes the comparison
-// genuinely constant-time: comparing the raw strings leaks the token's LENGTH
-// through the early-exit in the length check, and a length oracle plus a
-// byte-at-a-time timing signal is a practical attack on a long-lived secret.
-// Every configured token is checked even after a match, so the number of
-// comparisons does not depend on which token matched.
 func ServiceTokenAuth(tokens [][32]byte, realm string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		presented, ok := bearerToken(c.Request.Header.Get("Authorization"))
@@ -54,20 +31,13 @@ func ServiceTokenAuth(tokens [][32]byte, realm string) gin.HandlerFunc {
 			unauthorized(c, realm)
 			return
 		}
-		// The PRINCIPAL, for the verbs that audit an actor: the realm plus a
-		// fingerprint of the token that matched. A shared token has no per-person
-		// identity, and a fingerprint is the honest amount of one — it tells an
-		// auditor WHICH configured secret acted, never what the secret is, and a
-		// body-supplied actor tells them only what the caller chose to claim.
 		c.Set(servicePrincipalKey, realm+":"+hex.EncodeToString(digest[:4]))
 		c.Next()
 	}
 }
 
-// servicePrincipalKey is the gin context key the ops verbs read their actor from.
 const servicePrincipalKey = "service.principal"
 
-// servicePrincipal returns the authenticated service principal, or "".
 func servicePrincipal(c *gin.Context) string {
 	return c.GetString(servicePrincipalKey)
 }
@@ -81,9 +51,6 @@ func bearerToken(header string) (string, bool) {
 	return token, token != ""
 }
 
-// unauthorized answers with the same body for a missing and for a wrong token.
-// Distinguishing them would tell a prober whether it had found the header name,
-// which is free information about a cluster-private surface.
 func unauthorized(c *gin.Context, realm string) {
 	c.Header("WWW-Authenticate", `Bearer realm="`+realm+`"`)
 	c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
@@ -91,13 +58,6 @@ func unauthorized(c *gin.Context, realm string) {
 	})
 }
 
-// ParseServiceTokens turns the configured comma-separated secrets into digests.
-//
-// It fails closed on a short secret rather than warning: a weak token on a money
-// API is not a configuration smell to log, it is the whole boundary. An empty
-// configuration returns no digests, and the caller then declines to register the
-// surface at all — the same fail-closed shape B1 uses for a missing JWKS URL,
-// because an unauthenticated internal money endpoint is worse than a missing one.
 func ParseServiceTokens(raw string) ([][32]byte, error) {
 	var out [][32]byte
 	for _, part := range strings.Split(raw, ",") {

@@ -1,4 +1,3 @@
-// Package githubsignals is the narrow metadata/check adapter described in ADR 0004.
 package githubsignals
 
 import (
@@ -27,11 +26,6 @@ type Client struct {
 	base     string
 }
 
-// New builds the GitHub evidence client. uiOrigin is a provider rather than a
-// captured string because it comes from OAUTH_FRONTEND_URL, a hot-reloadable
-// platform setting: each check render reads the current value, and the
-// https-only sanitization runs per read (sanitizeUIOrigin) instead of once at
-// construction. A nil provider disables run links.
 func New(appID int64, pem string, uiOrigin func() string) (*Client, error) {
 	key, err := jwt.ParseRSAPrivateKeyFromPEM([]byte(pem))
 	if err != nil {
@@ -40,8 +34,6 @@ func New(appID int64, pem string, uiOrigin func() string) (*Client, error) {
 	return &Client{uiOrigin: uiOrigin, appID: appID, key: key, base: "https://api.github.com", http: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
-// sanitizeUIOrigin keeps the previous constructor-time validation, applied at
-// use: only a clean https origin may be embedded in a check summary link.
 func sanitizeUIOrigin(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {

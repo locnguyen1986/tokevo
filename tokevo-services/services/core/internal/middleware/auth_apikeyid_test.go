@@ -11,10 +11,6 @@ import (
 	"tokevo/core/internal/domain"
 )
 
-// TestDelegatedPrincipalCarriesAPIKeyID pins the A5 seam: the canonical key
-// id from the delegation JWT's tokevo.principal.api_key_id claim must
-// surface through APIKeyIDFromContext on the gateway-fronted path, where
-// core never sees the raw key.
 func TestDelegatedPrincipalCarriesAPIKeyID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	keyID := "a3f1c5d2-8b4e-4f6a-9c7d-1e2f3a4b5c6d"
@@ -42,7 +38,6 @@ func TestDelegatedPrincipalCarriesAPIKeyID(t *testing.T) {
 		t.Fatalf("APIKeyIDFromContext = %v, want %s", got, keyID)
 	}
 
-	// A session principal (no key claim) must resolve nil, not empty string.
 	session := principalFromAuthorizedRequest(contract.AuthorizedRequest{
 		Principal: contract.Principal{ID: 42, Type: contract.PrincipalUser},
 		RequestID: "req-2",

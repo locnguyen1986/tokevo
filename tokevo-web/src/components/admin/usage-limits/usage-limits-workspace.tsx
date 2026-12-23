@@ -59,8 +59,6 @@ export function UsageLimitsWorkspace({
   );
   const editor = localEditor ?? (location.hash === "set-budget" ? "new" : null);
   const [action, setAction] = useState<Action | null>(null);
-  // Bring your own key: how much of each shared budget's usage the
-  // organization's own keys served. Only for an organization's budgets.
   const byok = useByokAccess();
   const [splits, setSplits] = useState<Map<number, BudgetSplit>>(new Map());
   const [pending, setPending] = useState(false);
@@ -151,7 +149,7 @@ export function UsageLimitsWorkspace({
       .then((rows) => {
         if (!cancelled) setSplits(new Map(rows.map((r) => [r.policy_id, r])));
       })
-      .catch(() => undefined); // the split is an annotation; the budget still shows
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };

@@ -15,25 +15,16 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// recordRetryBackoff is the wait schedule between retry attempts for
-// analytics writes (attempts = len+1). Usage records are fire-and-forget
-// from the request path, so a failed write is silent data loss — a brief
-// transient DB error (pool exhaustion, failover, deadlock) should not
-// drop the row.
 var recordRetryBackoff = []time.Duration{200 * time.Millisecond, time.Second}
 
 type UsageLimitFinalizer interface {
 	FinalizeReservationGroup(ctx context.Context, groupID string, actual usagelimits.Amount) error
 }
 
-// SubjectResolver attributes a usage event to its owning organization when the
-// caller could not do so explicitly. It mirrors the inference usage-limit
-// subject resolution; client telemetry never uses this metering service.
 type SubjectResolver interface {
 	ResolveSubject(ctx context.Context, userID uint, explicitOrgID, explicitTeamID *uint) usagelimits.Subject
 }
 
-// Service records normalized usage events into the analytics tables.
 type Service struct {
 	tokenUsageSvc       *tokenusage.Service
 	usageLimitFinalizer UsageLimitFinalizer
@@ -45,7 +36,6 @@ type Service struct {
 	writer    atomic.Pointer[batchWriter]
 }
 
-// NewService creates a new usage tracking service.
 func NewService(
 	tokenUsageSvc *tokenusage.Service,
 	usageLimitFinalizer UsageLimitFinalizer,
@@ -60,8 +50,6 @@ func NewService(
 	}
 }
 
-// ConfigureWriter sizes the batch writer Start will launch. Call before
-// Start; calling it later has no effect on a running writer.
 func (s *Service) ConfigureWriter(cfg WriterConfig) {
 	if s == nil {
 		return
@@ -69,10 +57,6 @@ func (s *Service) ConfigureWriter(cfg WriterConfig) {
 	s.writerCfg = cfg
 }
 
-// Start launches the batch writer (startable contract for runtime.runJob —
-// core-owned). Until Start runs, Submit falls back to the legacy synchronous
-// per-event path, which keeps gateway-mode binaries and unit tests working
-// with no writer goroutine.
 func (s *Service) Start() {
 	if s == nil || s.writer.Load() != nil {
 		return
@@ -87,7 +71,6 @@ func (s *Service) Start() {
 		Msg("usage batch writer started")
 }
 
-// Stop drains and stops the batch writer. Safe when never started.
 func (s *Service) Stop() {
 	if s == nil {
 		return
@@ -97,9 +80,6 @@ func (s *Service) Stop() {
 	}
 }
 
-// Submit takes ownership only after durable intake when a journal is configured.
-// False leaves reservation compensation with the caller. The production runtime
-// always installs a journal; locally constructed services may use the batch writer.
 func (s *Service) Submit(event UsageEvent) bool {
 	if isClientTelemetry(event) {
 		return false
@@ -114,8 +94,6 @@ func (s *Service) Submit(event UsageEvent) bool {
 				w.mu.Unlock()
 				return false
 			}
-			// Stop closes admission under this lock, then waits for accepted
-			// submissions. Organization lookup and durable I/O run concurrently.
 			w.intake.Add(1)
 			w.mu.Unlock()
 			defer w.intake.Done()
@@ -138,19 +116,15 @@ func (s *Service) Submit(event UsageEvent) bool {
 	if w := s.writer.Load(); w != nil {
 		return w.submit(event)
 	}
-	// Without a worker, complete the write synchronously before returning ownership.
 	ctx, cancel := context.WithTimeout(context.Background(), flushTimeout)
 	defer cancel()
 	err := s.Record(ctx, event)
 	if err == nil {
-		_ = s.settleSkipped(ctx, event) // failures are logged inside settleSkipped
+		_ = s.settleSkipped(ctx, event)
 	}
 	return err == nil
 }
 
-// settleSkipped finalizes the reservation of an event that wrote no row
-// because RecordTokenUsage was false. Events that do write a row settle
-// inside Record, next to the insert that earned it.
 func (s *Service) settleSkipped(ctx context.Context, event UsageEvent) error {
 	if isClientTelemetry(event) {
 		return ErrClientTelemetryNotUsage
@@ -177,7 +151,6 @@ func (s *Service) settleSkipped(ctx context.Context, event UsageEvent) error {
 	return nil
 }
 
-// Record writes the normalized usage event to token_usage.
 func (s *Service) Record(ctx context.Context, event UsageEvent) error {
 	if isClientTelemetry(event) {
 		return ErrClientTelemetryNotUsage
@@ -211,9 +184,6 @@ func (s *Service) record(ctx context.Context, event UsageEvent) error {
 	if normalized.RecordTokenUsage && s.tokenUsageSvc != nil {
 		normalized = s.ensureExecutionID(normalized)
 		if err := s.withRetry(ctx, "token_usage", s.writeTokenUsage(ctx, normalized)); err != nil {
-			// A key conflict and a lost write need different investigations, so
-			// they get different alerts. Both are alertable: a conflict is not
-			// known to be harmless.
 			if errors.Is(err, errKeyConflict) {
 				s.logKeyConflict(err, normalized)
 			} else {
@@ -238,10 +208,6 @@ func (s *Service) record(ctx context.Context, event UsageEvent) error {
 	return errors.Join(errs...)
 }
 
-// writeTokenUsage retries the same identity and evidence. The database registry
-// verifies replays before returning zero inserted rows; conflicting evidence is
-// an alertable, non-retryable error. Older schema unique-index errors remain
-// failures because those versions cannot verify the stored payload.
 func (s *Service) writeTokenUsage(ctx context.Context, event UsageEvent) func() error {
 	return func() error {
 		inserted, err := s.tokenUsageSvc.RecordUsageBatch(ctx, []*tokenusage.TokenUsage{buildTokenUsage(event)})
@@ -261,16 +227,12 @@ func (s *Service) writeTokenUsage(ctx context.Context, event UsageEvent) func() 
 		if err == nil || !isDuplicateTokenUsageKey(err) {
 			return err
 		}
-		// The driver error stays in the chain: callers can classify legacy
-		// redeliveries by matching the index name in this text.
 		return fmt.Errorf("%w: %w: execution_id=%s request_id=%s: %w",
 			errNoRetry, errKeyConflict,
 			executionIDForLog(event), requestIDForLog(event), err)
 	}
 }
 
-// executionIDForLog renders the event's execution id without dereferencing a
-// nil pointer.
 func executionIDForLog(event UsageEvent) string {
 	if !hasExecutionID(event) {
 		return "(none)"
@@ -285,29 +247,6 @@ func requestIDForLog(event UsageEvent) string {
 	return *event.RequestID
 }
 
-// ensureExecutionID repairs a billable event whose funnel failed to mint an
-// execution id, and does it BEFORE the retry loop so every attempt carries the
-// same value.
-//
-// WHY A SYNTHETIC ID RATHER THAN NULL. Writing the row with execution_id = NULL
-// looks like the conservative choice and is not: chat, messages and passthrough
-// leave request_id NULL too, so such a row is covered by NO partial unique index
-// at all. If attempt 1 commits and reports a transport failure, attempt 2
-// inserts a SECOND row and the request's tokens and cost are double-counted in
-// token_usage and in both rollups. An over-count is worse than a missing row —
-// it is wrong data that looks right, and no later reconciliation can tell which
-// of the two rows was the duplicate.
-//
-// WHY NOT REJECT THE EVENT. Dropping it would also lose the org, model, token
-// counts and cost of real provider spend. A synthetic id gives up nothing that
-// was not already lost: it is unjoinable to an attempt, which is exactly what
-// the missing id meant, and the alert below names it so the join can be repaired
-// by hand.
-//
-// Minting once here rather than per attempt is the whole point: a fresh id per
-// retry would defeat the index just as thoroughly as NULL.
-//
-// Client telemetry is rejected at intake before this inference-only helper.
 func (s *Service) ensureExecutionID(event UsageEvent) UsageEvent {
 	if hasExecutionID(event) {
 		return event
@@ -327,9 +266,6 @@ func (s *Service) ensureExecutionID(event UsageEvent) UsageEvent {
 	return event
 }
 
-// withOrganization fills a missing OrganizationID so org-scoped usage
-// analytics see every row. Events that already carry an org (proxy paths
-// attribute via the usage-limit subject) pass through unchanged.
 func (s *Service) withOrganization(ctx context.Context, event UsageEvent) UsageEvent {
 	if event.OrganizationID != nil || event.OrganizationResolved {
 		return event
@@ -338,10 +274,6 @@ func (s *Service) withOrganization(ctx context.Context, event UsageEvent) UsageE
 	return event
 }
 
-// ResolveOrganization resolves the owning organization for a user via the
-// attribution chain Record applies to org-less events: the user's sole org
-// membership. Returns nil when attribution is ambiguous. Batch callers can
-// stamp each event so the per-event fallback short-circuits.
 func (s *Service) ResolveOrganization(ctx context.Context, userID uint) *uint {
 	if s == nil || s.subjectResolver == nil || userID == 0 {
 		return nil
@@ -350,9 +282,6 @@ func (s *Service) ResolveOrganization(ctx context.Context, userID uint) *uint {
 	return subject.OrganizationID
 }
 
-// withRetry runs fn up to len(recordRetryBackoff)+1 times, backing off
-// between attempts. It gives up immediately once ctx is done so a
-// cancelled caller doesn't keep hammering the database.
 func (s *Service) withRetry(ctx context.Context, op string, fn func() error) error {
 	var err error
 	for attempt := 0; ; attempt++ {
@@ -377,9 +306,6 @@ func (s *Service) withRetry(ctx context.Context, op string, fn func() error) err
 	}
 }
 
-// logDropped emits the alertable signal for a usage record that was
-// permanently lost after retries. Keep the message stable — Loki alerts
-// match on "usage_record_dropped".
 func (s *Service) logDropped(err error, op string, event UsageEvent) {
 	if s.journal != nil {
 		s.logger.Error().Err(err).Str("op", op).Msg("usage_record_pending: durable evidence retained for replay")
@@ -395,19 +321,6 @@ func (s *Service) logDropped(err error, op string, event UsageEvent) {
 		Msg("usage_record_dropped: analytics write lost after retries")
 }
 
-// logKeyConflict reports an insert refused because the key was already taken.
-//
-// IT DOES NOT CLAIM THE DATA IS SAFE. Without reading the existing row back,
-// this code cannot tell whether the row belongs to this call — an earlier
-// attempt that committed and reported a transport failure — or to a different
-// one, which is what an id reuse or a request_id collision looks like. In the
-// second case THIS request's metering is genuinely missing.
-//
-// So it is a distinct alertable signal rather than a downgrade: separate from
-// usage_record_dropped, because the remedy differs (find the conflicting row,
-// not the lost one), but not reassuring, because "nothing was lost" is exactly
-// the thing that has not been established. Client telemetry retries are
-// handled independently in their activity store.
 func (s *Service) logKeyConflict(err error, event UsageEvent) {
 	s.logger.Error().Err(err).
 		Str("model", event.Model).
@@ -427,10 +340,6 @@ func buildTokenUsage(event UsageEvent) *tokenusage.TokenUsage {
 		orgID = &v
 	}
 
-	// The team is carried, never derived. Leaving it nil when the event has no
-	// team is the honest answer: a personal key with no default team and a
-	// session caller genuinely have no container, and guessing one by joining
-	// team_members would be wrong for anyone in two teams.
 	var teamID *int64
 	if event.TeamID != nil {
 		v := int64(*event.TeamID) //nolint:gosec // G115: database-issued id; the conversion cannot overflow
@@ -506,8 +415,6 @@ func buildTokenUsage(event UsageEvent) *tokenusage.TokenUsage {
 	}
 }
 
-// credentialSourceColumn maps the event's credential source onto the nullable
-// token_usage column: empty means "not captured", never a fake default.
 func credentialSourceColumn(src string) *string {
 	if src == "" {
 		return nil
@@ -516,7 +423,6 @@ func credentialSourceColumn(src string) *string {
 	return &v
 }
 
-// tagsColumn keeps an untagged row's tags NULL rather than an empty array.
 func tagsColumn(tags []string) pq.StringArray {
 	if len(tags) == 0 {
 		return nil

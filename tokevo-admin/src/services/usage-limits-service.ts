@@ -2,15 +2,10 @@ import type { PolicyScopeKind } from "@/components/admin/usage-limits/shared";
 import { fetchJsonWithAuth, fetchWithAuth } from "@tokevo/session/api-client";
 import { notifyAdminWriteOccurred } from "@/stores/admin-store";
 
-// Usage-limit policies for platform administrators (/v1/admin/usage-limits).
-
 declare const TOKEVO_API_BASE_URL: string;
 
 const API = TOKEVO_API_BASE_URL;
 
-/** Thrown when a write is rejected because a child limit exceeds a parent
- * policy (HTTP 422 limit_exceeds_parent). Carries the per-dimension
- * violations so forms can render inline field errors. */
 export class UsageLimitClampError extends Error {
   violations: UsageLimitClampViolation[];
 
@@ -39,7 +34,6 @@ async function writePolicy(
     try {
       parsed = await response.json();
     } catch {
-      // fall through to the generic error below
     }
     if (response.status === 422 && parsed.violations?.length) {
       throw new UsageLimitClampError(parsed.violations);
@@ -52,7 +46,6 @@ async function writePolicy(
 }
 
 export interface UsageLimitScopedService {
-  /** Scopes this surface may create policies for. */
   allowedScopes: PolicyScopeKind[];
   listPolicies(): Promise<UsageLimitPolicy[]>;
   createPolicy(data: UsageLimitPolicyPayload): Promise<UsageLimitWriteResult>;
@@ -107,15 +100,10 @@ function makeScopedService(
   };
 }
 
-/** Platform admins: every scope, gated by admin.workspace.manage. */
 export const platformUsageLimitService = makeScopedService(
   `${API}v1/admin/usage-limits`,
   ["platform", "organization", "user"],
 );
-
-// ---------------------------------------------------------------------------
-// Usage of one organization
-// ---------------------------------------------------------------------------
 
 export interface ScopedUsageService {
   getUsage(startDate: string, endDate: string): Promise<PlatformUsageResponse>;
@@ -149,9 +137,6 @@ function makeScopedUsageService(base: string): ScopedUsageService {
   };
 }
 
-// Platform-admin view of a specific organization (no active-org switch
-// needed) — backed by /v1/usage/organizations/:orgId on the internal-email
-// platform usage surface.
 export function platformOrgUsageService(
   orgId: number | string,
 ): ScopedUsageService {

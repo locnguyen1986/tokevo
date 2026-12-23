@@ -13,8 +13,6 @@ import (
 	"tokevo/core/internal/domain/routing/responseroute"
 )
 
-// keyRouter answers RouteForResponse with a fixed result; it serves no new
-// requests.
 type keyRouter struct {
 	route *orgcredential.Route
 	err   error
@@ -33,10 +31,6 @@ type failingBody struct{}
 
 func (failingBody) Read([]byte) (int, error) { return 0, errors.New("connection reset") }
 
-// A follow-up for a response an org key minted goes to that key; a key that
-// cannot serve, or a lookup that fails, is a retryable 503, a deleted key a
-// 404, and a body that could not be captured is refused as on the platform
-// path rather than forwarded empty on the organization's key.
 func TestOrgKeyFollowUps(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	cred, org := int64(5), uint(42)

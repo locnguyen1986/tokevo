@@ -12,23 +12,6 @@ import {
 import { platformAnalyticsSource } from "@/services/analytics-service";
 import { useAuth } from "@/stores/auth-store";
 
-// Platform usage analytics: the shared @tokevo/analytics workspace at the
-// platform level. Every control lives in the URL so a drilled-in view (one
-// organization, one model, a member) is a link an operator can hand over.
-//
-// Replaces the AdminUsage overview (preset buttons, two summary cards, the
-// by-organization table, three trend charts and the statistics strip): the
-// same figures are here as the KPI tiles, the split-by-organization series and
-// the Organizations breakdown, plus the reliability figures the old page never
-// had. It stops at cross-organization aggregates — no member list, no raw
-// requests — because that is where the Platform -> Organization wall stops
-// platform standing; the legacy internal-email /v1/usage/* surface stays
-// registered for the CLI while this page reads the RBAC-gated
-// /v1/admin/analytics family.
-
-// Numbers stay numbers so the router writes `org=1` rather than the
-// JSON-quoted `org=%221%22` it uses to preserve a string's type; the view
-// state parser accepts both.
 type AnalyticsSearch = Record<string, string | number>;
 
 function validateSearch(search: Record<string, unknown>): AnalyticsSearch {
@@ -46,8 +29,6 @@ function PlatformAnalyticsPage() {
   const state = useMemo(() => parseViewState(search), [search]);
   const userId = useAuth((s) => s.user?.id ?? "anonymous");
   const source = useMemo(() => platformAnalyticsSource({ userId }), [userId]);
-  // A different principal on the same SPA (sign-out, sign-in) must not see
-  // the previous operator's cached answers.
   useLayoutEffect(() => {
     invalidateAnalytics();
   }, [userId]);

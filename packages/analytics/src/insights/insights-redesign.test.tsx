@@ -90,7 +90,6 @@ describe("insights format helpers", () => {
     const profile = hourProfile([{ cells: [{ hour: 20, active_minutes: 30 }, { hour: 1, active_minutes: 10 }] }, { cells: [{ hour: 20, active_minutes: 20 }, { hour: 9, active_minutes: 40 }] }]);
     expect(profile[20]).toBe(50);
     expect(profile[9]).toBe(40);
-    // 17:00–02:00 wraps midnight: 50 (20h) + 10 (1h) of 100.
     expect(hourShare(profile, 17, 2)).toBeCloseTo(0.6);
     expect(hourShare(new Array(24).fill(0), 17, 2)).toBeNull();
   });
@@ -106,18 +105,14 @@ describe("PeopleTable", () => {
     expect(screen.getByTestId("insights-sparkline")).toBeTruthy();
 
     rerender(<PeopleTable members={[member()]} depth="advanced" sort="active" />);
-    // Advanced keeps the columns a manager scans; the rest waits behind Details.
     const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
     expect(headers).toEqual(expect.arrayContaining(["Sessions", "Prompts", "Cost"]));
     expect(headers).not.toContain("Models");
     expect(headers).not.toContain("Errors");
     expect(headers).not.toContain("vs prev");
-    // Metered cost, marked as an upper bound, is in the row.
     expect(screen.getByText(/\$155\.91/)).toBeTruthy();
     expect(screen.queryByText("15.9 h")).toBeNull();
-    // No Details button without a side panel to open.
     expect(screen.queryByTestId("insights-people-details")).toBeNull();
-    // Details hands the person to the side panel, without opening their page.
     const onSelect = vi.fn();
     const onDetails = vi.fn();
     rerender(<PeopleTable members={[member()]} depth="advanced" sort="active" onSelect={onSelect} onDetails={onDetails} />);
@@ -129,7 +124,6 @@ describe("PeopleTable", () => {
   it("lists silent roster members under their own tab, and every click opens the person", () => {
     const onSelect = vi.fn();
     render(<PeopleTable members={[member()]} silent={[{ user_id: 9, name: "Noor Vale", email: "" }, { user_id: 10, name: "", email: "daniel@example.test" }]} depth="simple" sort="active" onSelect={onSelect} />);
-    // The table is the default tab; the silent list is not inlined under it.
     expect(screen.queryByTestId("insights-people-silent")).toBeNull();
     expect(screen.getByTestId("insights-people-tab-silent").textContent).toContain("2");
     screen.getByTestId("insights-people-row").click();
@@ -151,7 +145,6 @@ describe("PeopleTable", () => {
     expect(screen.getByText("Working on")).toBeTruthy();
     expect(screen.getByText("Fixing the platform aggregate")).toBeTruthy();
     expect(screen.getByText("insights aggregate")).toBeTruthy();
-    // A member with sessions but no summary yet says so; the column never invents text.
     rerender(<PeopleTable members={[member({ working_on: "", themes: [] })]} depth="simple" sort="active" workingOn />);
     expect(screen.getByTestId("insights-working-on").textContent).toBe("Not summarised yet");
   });
@@ -186,7 +179,6 @@ describe("DigestPanel", () => {
     expect(within(screen.getByTestId("insights-themes")).getByText("rollback")).toBeTruthy();
     expect(screen.getByText(/4 of 7 sessions summarised/)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Refresh today/ })).toBeTruthy();
-    // One row per day; the two newest start open.
     const days = screen.getAllByTestId("insights-digest-day");
     expect(days).toHaveLength(4);
     expect(days[0].getAttribute("data-status")).toBe("live");
@@ -198,7 +190,6 @@ describe("DigestPanel", () => {
     expect(within(days[2]).queryByTestId("insights-digest-day-body")).toBeNull();
     expect(days[2].textContent).toContain("No prompt summaries");
     expect(days[3].textContent).toContain("Being written");
-    // A click opens a day; another closes it.
     fireEvent.click(within(days[2]).getByTestId("insights-digest-day-toggle"));
     expect(within(days[2]).getByTestId("insights-digest-day-body").textContent).toContain("1 session");
     fireEvent.click(within(days[0]).getByTestId("insights-digest-day-toggle"));
@@ -225,7 +216,6 @@ describe("DigestPanel", () => {
     expect(row).toBeTruthy();
     expect(within(row as HTMLElement).getByTestId("insights-digest-day-body")).toBeTruthy();
     expect(scroll).toHaveBeenCalledTimes(1);
-    // The compact digest has no day list, so its days are not links.
     rerender(<DigestPanel title="t" digest={{ ...digest, highlights, by_day: days }} compact />);
     expect(screen.queryByTitle("Jump to this day")).toBeNull();
     expect(screen.getByTestId("insights-digest-highlight").textContent).toContain("12");
@@ -255,7 +245,6 @@ describe("DigestPanel", () => {
   it("says it is writing the digest while the first read runs, and keeps the old text while a refresh runs", () => {
     const { rerender } = render(<DigestPanel title="t" digest={undefined} loading />);
     expect(screen.getByTestId("insights-digest-loading").textContent).toContain("Writing the digest for this period");
-    // A refresh with an earlier digest on screen: the text stays, a status line appears.
     rerender(<DigestPanel title="t" digest={digest} fetching onRegenerate={() => undefined} />);
     expect(screen.getByText("Two threads of work.")).toBeTruthy();
     expect(screen.getByTestId("insights-digest-refreshing").textContent).toContain("Updating the digest");
@@ -436,7 +425,6 @@ describe("side panels", () => {
     const list = [session({ id: "a", user_name: "Sam Reed" }), session({ id: "b", user_name: "Ash" }), session({ id: "c", user_name: "Long" })];
     render(<SessionSheet sessionId="b" sessions={list} timeline={undefined} depth="simple" onSelect={onSelect} />);
     const sheet = screen.getByTestId("insights-session-sheet");
-    // The row names the panel before the timeline arrives.
     expect(within(sheet).getByText("Ash")).toBeTruthy();
     expect(sheet.textContent).toContain("2 / 3");
     fireEvent.click(screen.getByTestId("insights-session-newer"));
@@ -483,7 +471,6 @@ describe("side panels", () => {
     expect(facts.textContent).toContain("$155.91");
     expect(screen.getByText("Fixing the aggregate.")).toBeTruthy();
     const rows = await screen.findByTestId("insights-person-sessions");
-    // Read with the page's filters plus the person's id.
     expect(calls[0]).toEqual({ window: { start: "2026-09-18", end: "2026-09-24" }, filters: { teamId: "5", userId: "1" } });
     fireEvent.click(within(rows).getByText(/locnguyen1986\/tokevo/));
     expect(onOpenSession).toHaveBeenCalledWith(expect.objectContaining({ id: "x" }));

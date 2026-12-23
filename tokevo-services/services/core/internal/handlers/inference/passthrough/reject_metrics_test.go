@@ -11,7 +11,6 @@ import (
 	"tokevo/core/internal/domain/routing/inferencemetrics"
 )
 
-// refusingForwarder is a capacity limiter that refuses every reservation.
 type refusingForwarder struct {
 	fakeForwarder
 	err error
@@ -21,10 +20,6 @@ func (r *refusingForwarder) ReservePassthrough(context.Context, *domainmodel.Pro
 	return nil, nil, r.err
 }
 
-// A refusal from the provider capacity step is counted at stage=cooldown with
-// the refusal's own code, which is what says whether the upstream's cooldown
-// or the provider's concurrency limit refused. It is rendered with the
-// same body as traffic-guard's, so it must not be counted there as well.
 func TestForward_CapacityRefusalIsCountedAtTheCooldownStage(t *testing.T) {
 	for _, code := range []string{"upstream_cooldown", "concurrency_limit"} {
 		fwd := &refusingForwarder{err: &trafficlimit.Refusal{Code: code, RetryAfter: 60}}
@@ -44,8 +39,6 @@ func TestForward_CapacityRefusalIsCountedAtTheCooldownStage(t *testing.T) {
 	}
 }
 
-// A refusal handed back to an organization-key caller is served another way,
-// so it is not a request that died.
 func TestForward_AbandonedCapacityRefusalIsNotCounted(t *testing.T) {
 	fwd := &refusingForwarder{err: &trafficlimit.Refusal{Code: "upstream_cooldown", RetryAfter: 60}}
 	c, _ := newCtx(`{"model":"m","messages":[]}`, true)

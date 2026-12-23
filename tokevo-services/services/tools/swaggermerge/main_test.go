@@ -84,8 +84,6 @@ func TestMergeSchemasConflict(t *testing.T) {
 }
 
 func TestMergePathsSharedInfraSilent(t *testing.T) {
-	// Every service declares /healthz; the merger must not error on
-	// the dup — first declaration wins.
 	dst := document{"paths": map[string]any{
 		"/healthz": map[string]any{"get": map[string]any{"summary": "from core"}},
 	}}
@@ -106,8 +104,8 @@ func TestMergeTagsDeduplicate(t *testing.T) {
 		map[string]any{"name": "auth"},
 	}}
 	src := document{"tags": []any{
-		map[string]any{"name": "auth"},  // dup
-		map[string]any{"name": "usage"}, // new
+		map[string]any{"name": "auth"},
+		map[string]any{"name": "usage"},
 	}}
 	mergeTags(dst, src)
 	tags := dst["tags"].([]any)
@@ -134,8 +132,6 @@ func TestDescribeDrift(t *testing.T) {
 	if d := describeDrift(committed, info); d != "section \"info\" differs" {
 		t.Fatalf("section drift not named: %q", d)
 	}
-	// A section only the committed file has is named too, not lost in the
-	// generic message.
 	extra := document{"paths": map[string]any{"/a": map[string]any{"get": map[string]any{}}}, "info": map[string]any{"title": "t"}, "x-legacy": true}
 	if d := describeDrift(extra, committed); d != "section \"x-legacy\" differs" {
 		t.Fatalf("committed-only section not named: %q", d)

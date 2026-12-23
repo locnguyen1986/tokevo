@@ -11,9 +11,6 @@ import (
 )
 
 func TestNewError_DefaultUUIDIsRealUUID(t *testing.T) {
-	// When a caller passes "" for customUUID, NewError used to set the literal
-	// "auto-generated-uuid" — making error responses uncorrelatable to a call
-	// site. The fix is uuid.NewString(); guard the contract.
 	err := NewError(context.Background(), LayerRepository, ErrorTypeInternal, "x", nil, "")
 	if err.UUID == "" || err.UUID == placeholderUUID {
 		t.Fatalf("default UUID must be a freshly-generated string, got %q", err.UUID)
@@ -32,9 +29,6 @@ func TestNewError_PreservesCustomUUID(t *testing.T) {
 }
 
 func TestAsErrorWithUUID_ReplacesPlaceholderOnWrap(t *testing.T) {
-	// A wrapped PlatformError that still carries the legacy placeholder
-	// (e.g. an error in flight from a deploy that crossed the change) should
-	// be replaced with the explicit uuid passed to AsErrorWithUUID.
 	inner := &PlatformError{UUID: placeholderUUID, Type: ErrorTypeInternal, Message: "deep"}
 	want := "abcdef00-1111-2222-3333-444444444444"
 	wrapped := AsErrorWithUUID(context.Background(), LayerRepository, inner, "wrap", want)
@@ -53,8 +47,6 @@ func TestAsErrorWithUUID_KeepsRealInnerUUID(t *testing.T) {
 }
 
 func TestNewError_NoLiteralPlaceholderInOutput(t *testing.T) {
-	// Belt-and-braces: the literal "auto-generated-uuid" must not appear in
-	// any default-UUID output. Catches accidental regression of the const.
 	for i := 0; i < 100; i++ {
 		err := NewError(context.Background(), LayerRepository, ErrorTypeInternal, "x", nil, "")
 		if strings.Contains(err.UUID, "auto-generated-uuid") {

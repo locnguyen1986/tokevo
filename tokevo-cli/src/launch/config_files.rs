@@ -1,15 +1,8 @@
-//! Strict reads and atomic writes for client configuration.
 use jsonc_parser::cst::{CstInputValue, CstObject, CstRootNode};
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::Path;
 
-/// Why a managed client configuration could not be written.
-///
-/// `Conflict` is drift the reconcile flow can clear by rebuilding the managed
-/// values from the recorded baseline; `Fatal` is an I/O failure that rebuilding
-/// cannot fix, so the launcher stops instead of offering a repair it knows
-/// would fail.
 #[derive(Debug)]
 pub enum ConfigError {
     Conflict(String),
@@ -24,8 +17,6 @@ impl ConfigError {
     }
 }
 
-// Preflight refusals travel as plain strings through `?`; they describe
-// reconcilable drift unless a call site marks them fatal.
 impl From<String> for ConfigError {
     fn from(message: String) -> Self {
         ConfigError::Conflict(message)
@@ -38,7 +29,6 @@ impl From<&str> for ConfigError {
     }
 }
 
-/// Remove a file that may already be gone.
 pub fn remove_optional(path: &Path) -> Result<(), String> {
     match std::fs::remove_file(path) {
         Ok(()) => Ok(()),
@@ -62,8 +52,6 @@ pub fn read_object(path: &Path) -> Result<Value, String> {
     }
 }
 
-/// JSON as editors and Node tools accept it in their settings files: comments
-/// and trailing commas, but no JSON5 extensions and no missing commas.
 pub fn jsonc_options() -> jsonc_parser::ParseOptions {
     jsonc_parser::ParseOptions {
         allow_comments: true,
@@ -79,10 +67,6 @@ pub fn jsonc_options() -> jsonc_parser::ParseOptions {
     }
 }
 
-/// The text of a person's settings file after `edit`, with their comments,
-/// order and formatting kept. A missing or empty file starts as `{}`. A file
-/// that cannot be read or parsed is an error that names it, never an empty
-/// object: writing that back would erase the file.
 pub fn edited_object(
     path: &Path,
     edit: impl FnOnce(&CstObject) -> Result<(), String>,
@@ -106,7 +90,6 @@ pub fn edited_object(
     Ok(root.to_string())
 }
 
-/// Set a property to `value`, touching the text only when it changes.
 pub fn set_property(object: &CstObject, name: &str, value: &Value) {
     match object.get(name) {
         Some(property) => {
@@ -178,22 +161,12 @@ pub fn object_field(value: &mut Value, field: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Set the two Tokevo-owned request headers — the client label and this
-/// process's launch id — while preserving unrelated client headers. Header
-/// names are case-insensitive; an old spelling must not create duplicates.
 pub fn set_client_header(value: &mut Value, field: &str, client: &str) -> Result<(), String> {
     object_field(value, field)?;
     super::telemetry::set_json_headers(value[field].as_object_mut().unwrap(), client);
     Ok(())
 }
 
-/// Keep the original once, alongside the settings. Never replace an earlier backup.
-///
-/// A file that already holds exactly `content`, privately, is left alone:
-/// rewriting it would only bump its mtime and wake the agent's file watcher.
-/// A launcher keeps that true by writing nothing per-launch into a persistent
-/// file (see `telemetry::LAUNCH_ENV`); a file that still carries the launch id
-/// differs every launch and is rewritten as before.
 pub fn write_with_backup(path: &Path, content: &[u8]) -> Result<(), String> {
     if path.exists() {
         let mut backup_name = path.as_os_str().to_os_string();
@@ -217,8 +190,6 @@ pub fn write_with_backup(path: &Path, content: &[u8]) -> Result<(), String> {
     write_private(path, content)
 }
 
-/// Whether the file already has the mode `write_private` would give it, so
-/// skipping an identical write never leaves a readable secret behind.
 fn is_private(path: &Path) -> bool {
     #[cfg(unix)]
     {
@@ -227,7 +198,6 @@ fn is_private(path: &Path) -> bool {
     }
     #[cfg(not(unix))]
     {
-        // write_private sets no mode off Unix; an identical file is as good.
         let _ = path;
         true
     }
@@ -328,7 +298,6 @@ mod tests {
         assert_eq!(std::fs::read(&file).unwrap(), b"changed");
     }
 
-    /// Cfg-gated: off Unix there is no mode to check, so the skip holds.
     #[cfg(unix)]
     #[test]
     fn identical_content_with_a_readable_mode_is_rewritten_privately() {

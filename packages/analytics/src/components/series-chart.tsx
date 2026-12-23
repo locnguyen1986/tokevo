@@ -23,7 +23,6 @@ export interface SeriesChartProps {
   window: DateWindow;
   granularity: Granularity;
   metric: Metric;
-  /** Set when the series carries groups; names the legend. */
   groupBy?: BreakdownDimension;
   labelFor: (dimension: BreakdownDimension, key: string) => string;
   loading?: boolean;
@@ -63,13 +62,6 @@ function formatAxis(metric: Metric, v: number): string {
   return metric === "cost" ? formatCurrencyCompact(v) : formatCompact(v);
 }
 
-/**
- * The main activity chart. Ungrouped it shows the metric over time (tokens
- * split into prompt/completion); grouped it stacks the top groups of a
- * dimension with the remainder folded into "Other" so the stack still sums to
- * the true total. Buckets are zero-filled from the window, never from the
- * data, so a quiet hour is a visible gap rather than a missing point.
- */
 export function SeriesChart({
   series,
   window,
@@ -99,8 +91,6 @@ export function SeriesChart({
       cost: p.cost,
     }));
     if (grouped && series.groups) {
-      // Rank groups by their metric over the whole window; that order is the
-      // stack order and the palette assignment.
       const totals = new Map<string, number>();
       for (const g of series.groups) {
         const v = metricValue(metric, {
@@ -123,9 +113,6 @@ export function SeriesChart({
         bucket.set(g.key, (bucket.get(g.key) ?? 0) + v);
         byBucket.set(t, bucket);
       }
-      // "Other" is whatever the top groups do not account for. Cost arrives
-      // as decimal strings summed in floating point, so a residue below a
-      // millionth of the bucket is rounding, not a group.
       let anyOther = false;
       for (const row of rows) {
         const bucket = byBucket.get(row.time);
@@ -211,7 +198,6 @@ export function SeriesChart({
   const useBars = metric === "requests";
   const selectBucket = (time: number) => {
     const step = granularity === "day" ? 86400000 : granularity === "hour" ? 3600000 : 300000;
-    // The current bucket has not ended yet, and a window may not reach past now.
     const end = Math.min(time + step - 1, Date.now());
     onBucketSelect?.(new Date(time).toISOString(), new Date(end).toISOString());
   };

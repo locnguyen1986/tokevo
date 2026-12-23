@@ -8,13 +8,10 @@ import (
 	"tokevo/core/internal/domain/routing/credentialsource"
 )
 
-// A credential's configured headers go out with it and replace a caller's value
-// of the same name; a configured Anthropic-Version replaces the default.
 func TestApplyProviderAuth_SendsTheCredentialsUpstreamHeaders(t *testing.T) {
 	anthropic := &domainmodel.Provider{Kind: domainmodel.ProviderAnthropic,
 		UpstreamHeaders: map[string]string{"Anthropic-Workspace-Id": "wrkspc_platform"}}
 
-	// The caller asks for a workspace of the platform's key: the row decides.
 	h := http.Header{"Anthropic-Workspace-Id": {"wrkspc_caller"}}
 	applyProviderAuth(h, anthropic, credentialsource.ProviderKeyWithHeaders("sk-ant-api03-key", anthropic.UpstreamHeaders))
 	if got := h.Values("Anthropic-Workspace-Id"); len(got) != 1 || got[0] != "wrkspc_platform" {
@@ -31,8 +28,6 @@ func TestApplyProviderAuth_SendsTheCredentialsUpstreamHeaders(t *testing.T) {
 	}
 }
 
-// The provider row's headers belong to its key: a pooled account or an
-// organization's key never carries them, whatever the provider says.
 func TestApplyProviderAuth_ProviderHeadersNeverRideAnotherCredential(t *testing.T) {
 	anthropic := &domainmodel.Provider{Kind: domainmodel.ProviderAnthropic,
 		UpstreamHeaders: map[string]string{"Anthropic-Workspace-Id": "wrkspc_platform"}}

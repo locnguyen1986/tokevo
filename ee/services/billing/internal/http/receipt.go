@@ -13,18 +13,6 @@ import (
 	"tokevo/billing/internal/domain/money"
 )
 
-// The Tokevo receipt (P2): GET /v1/billing/deposits/:depositId/receipt.
-//
-// Self-contained HTML with no external assets — a receipt that loads a script or
-// a stylesheet from somewhere is a receipt whose contents somebody else can
-// change — and the SAME fields as JSON for a client that says so with Accept.
-//
-// It is scoped to the caller's own subject like every other deposit read (a
-// foreign deposit is the same 404 as a missing one), and it exists only for a
-// SUCCEEDED deposit: a receipt for an unsettled payment is a receipt for nothing,
-// so anything else is a 409.
-
-// receiptView is the receipt's data, rendered to HTML or to JSON.
 type receiptView struct {
 	DepositID       string     `json:"deposit_id"`
 	Seller          string     `json:"seller"`
@@ -44,7 +32,6 @@ type receiptView struct {
 	StripeReceipt   string     `json:"receipt_url,omitempty"`
 }
 
-// GetReceipt renders the receipt.
 func (a *DepositAPI) GetReceipt(c *gin.Context) {
 	subjectID, err := a.SubjectResolver.Resolve(c)
 	if err != nil {
@@ -74,18 +61,11 @@ func (a *DepositAPI) GetReceipt(c *gin.Context) {
 	c.Header("Content-Type", "text/html; charset=utf-8")
 	c.Status(http.StatusOK)
 	if err := receiptTemplate.Execute(c.Writer, view); err != nil {
-		// Headers are gone; the best that can be done is to log. The client sees a
-		// truncated page rather than a JSON envelope inside an HTML document, so
-		// the log line is the ONLY record that a receipt went out incomplete — a
-		// discarded error here would make a broken template invisible until a
-		// customer forwarded the half-page.
 		log.Error().Err(err).Str("deposit_id", dep.DepositID).Str("billing_subject_id", subjectID).
 			Msg("receipt template render failed after the headers were sent; the client received a truncated page")
 	}
 }
 
-// wantsJSON is deliberately narrow: only an explicit application/json wins, so
-// a browser's `text/html,*/*` gets the page.
 func wantsJSON(accept string) bool {
 	for _, part := range strings.Split(accept, ",") {
 		if mt := strings.TrimSpace(strings.SplitN(part, ";", 2)[0]); mt == "application/json" {
@@ -127,8 +107,6 @@ func receiptOf(d billing.Deposit) receiptView {
 	}
 }
 
-// trimScale renders a 12-fraction-digit money string at the currency's scale.
-// Display only; nothing computes with the result.
 func trimScale(s string, scale int) string {
 	dot := strings.IndexByte(s, '.')
 	if dot < 0 {
@@ -143,7 +121,6 @@ func trimScale(s string, scale int) string {
 	return s
 }
 
-// receiptTemplate is inline CSS only: no fonts, no scripts, no images.
 var receiptTemplate = template.Must(template.New("receipt").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Receipt {{.DepositID}}</title>

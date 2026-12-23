@@ -32,8 +32,8 @@ describe("internal price arithmetic", () => {
   it("discounts every line exactly, without float drift", () => {
     expect(discountPrice(list, 2000)).toEqual({ input_per_m: "3.20", output_per_m: "16", cache_write_per_m: "4", cache_read_per_m: "0.16" });
     expect(applyDiscount("0.10", 2000)).toBe("0.08");
-    expect(applyDiscount("1.25", 1250)).toBe("1.094"); // stored to $0.001 per 1M, half-up
-    expect(applyDiscount("0.075", 1500)).toBe("0.064"); // what the server saves, not 0.06375
+    expect(applyDiscount("1.25", 1250)).toBe("1.094");
+    expect(applyDiscount("0.075", 1500)).toBe("0.064");
     expect(applyDiscount("0.001", 5000)).toBe("0.001");
   });
 
@@ -126,7 +126,7 @@ describe("add-key model selection", () => {
   });
 
   it("offers a kind unless the platform narrowed allowed_kinds", () => {
-    expect(kindAllowed("openai", [])).toBe(false); // the server allows nothing for an empty list
+    expect(kindAllowed("openai", [])).toBe(false);
     expect(kindAllowed("openai", undefined)).toBe(true);
     expect(kindAllowed("openai", ["anthropic"])).toBe(false);
   });
@@ -167,7 +167,7 @@ describe("shared labels", () => {
 
 describe("modelFallsBack", () => {
   it("follows the server, and the routing choice only when the server did not say", () => {
-    expect(modelFallsBack({ falls_back: false }, "org_first")).toBe(false); // pinned, or fallback off
+    expect(modelFallsBack({ falls_back: false }, "org_first")).toBe(false);
     expect(modelFallsBack({ falls_back: true }, "org_first")).toBe(true);
     expect(modelFallsBack({}, "org_only")).toBe(false);
     expect(modelFallsBack({}, "org_first")).toBe(true);

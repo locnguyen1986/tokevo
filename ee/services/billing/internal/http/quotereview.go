@@ -8,8 +8,6 @@ import (
 	"tokevo/billing/internal/app/deposits"
 )
 
-// GetDepositQuote is a read under the gateway's org.billing.view permission.
-// Payer identity comes exclusively from verified delegation claims.
 func (a *DepositAPI) GetDepositQuote(c *gin.Context) {
 	subjectID, err := a.SubjectResolver.Resolve(c)
 	if err != nil {

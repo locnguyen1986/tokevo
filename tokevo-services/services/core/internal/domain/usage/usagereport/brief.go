@@ -5,13 +5,8 @@ import (
 	"time"
 )
 
-// noTeamBriefShare is the no-team share of cost from which the brief calls it
-// out: below it, unbound keys are noise rather than a finding.
 const noTeamBriefShare = 0.10
 
-// Brief writes the "Month in brief" bullets from the snapshot's own figures.
-// It is deterministic — the same snapshot always gives the same text — and
-// says nothing the sections below do not show.
 func Brief(s *Snapshot) []string {
 	sum := s.Summary
 	if sum.Requests == 0 {

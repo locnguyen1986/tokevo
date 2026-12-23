@@ -5,11 +5,10 @@ import (
 	"strings"
 )
 
-// ProviderBootstrapEntry describes a provider that should be bootstrapped on startup.
 type ProviderBootstrapEntry struct {
 	Name                string
 	Vendor              string
-	Category            string // "llm" or "image"; defaults to "llm"
+	Category            string
 	BaseURL             string
 	Endpoints           []EndpointConfig
 	APIKey              string
@@ -19,15 +18,12 @@ type ProviderBootstrapEntry struct {
 	SyncModels          bool
 }
 
-// EndpointConfig describes a single endpoint for a provider.
 type EndpointConfig struct {
 	URL      string `yaml:"url"`
 	Weight   int    `yaml:"weight"`
 	Priority int    `yaml:"priority"`
 }
 
-// remoteProviderEntry is the provider REMOTE_LLM_ENABLED, REMOTE_LLM_PROVIDER_URL
-// and REMOTE_API_KEY describe. Nil unless it is enabled and has a usable URL.
 func (c *Config) remoteProviderEntry() *ProviderBootstrapEntry {
 	if !c.RemoteLLMEnabled {
 		return nil

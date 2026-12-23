@@ -13,24 +13,16 @@ import {
 
 import { organizationRoleHelp, organizationRoleLabels, teamPathLabel, type PeopleRole } from "@/components/admin/people-model";
 
-// The confirm dialogs of People › Members.
-
 export type TakeOutMode = "disable" | "remove";
 
 function memberName(m: OrganizationMember): string {
   return m.name || m.email || `Member ${m.user_id}`;
 }
 
-/**
- * One dialog for taking someone out of the organization: Disable (reversible,
- * the default) or Remove. Their personal organization and other memberships
- * are untouched either way.
- */
 export function TakeOutDialog({ member, orgName, busy, initialMode = "disable", onCancel, onConfirm }: {
   member: OrganizationMember;
   orgName: string;
   busy: boolean;
-  /** Disable is the default; the menu's Remove… (and a disabled member) opens on Remove. */
   initialMode?: TakeOutMode;
   onCancel: () => void;
   onConfirm: (mode: TakeOutMode) => void;
@@ -83,7 +75,6 @@ export function TakeOutDialog({ member, orgName, busy, initialMode = "disable", 
   );
 }
 
-/** Re-enable a disabled member: their role and team places come back. */
 export function EnableDialog({ member, orgName, busy, onCancel, onConfirm }: {
   member: OrganizationMember;
   orgName: string;
@@ -110,7 +101,6 @@ export function EnableDialog({ member, orgName, busy, onCancel, onConfirm }: {
   );
 }
 
-/** Change role from the row menu; the same choices as the inline select. */
 export function RoleDialog({ member, roles, busy, onCancel, onConfirm }: {
   member: OrganizationMember;
   roles: PeopleRole[];

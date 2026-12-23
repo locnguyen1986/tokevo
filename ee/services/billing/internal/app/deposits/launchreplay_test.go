@@ -1,10 +1,5 @@
 package deposits
 
-// In-package checks for two pure rules the DB-backed `deposits_test` suite can
-// only reach through a provider: the launch-shape rule the service applies
-// before a hosted payment is recorded and the replay rule for a
-// persisted customer request (MP-10).
-
 import (
 	"encoding/json"
 	"testing"
@@ -78,7 +73,6 @@ func TestHostedLaunchSessionProvenanceIsNotPublished(t *testing.T) {
 func TestReplayCustomerRequestPresentsThePersistedBodyWhole(t *testing.T) {
 	first := billing.CreateCustomerInput{WalletID: "w_1", SubjectID: "org_1", IdempotencyKey: "wallet:w_1:customer:v1"}
 	persisted, _ := json.Marshal(first)
-	// The retrying request now carries an email the first body did not.
 	retry := first
 	retry.Email = "later@example.com"
 	got, err := replayCustomerRequest(retry, persisted)
@@ -88,11 +82,9 @@ func TestReplayCustomerRequestPresentsThePersistedBodyWhole(t *testing.T) {
 	if got != first {
 		t.Fatalf("a replay must present the FIRST body under the original key, got %+v", got)
 	}
-	// No persisted body (a first attempt): the current request is the body.
 	if got, err = replayCustomerRequest(retry, nil); err != nil || got != retry {
 		t.Fatalf("first attempt = %+v, %v", got, err)
 	}
-	// A persisted row without the key keeps the deterministic current one.
 	if got, err = replayCustomerRequest(retry, []byte(`{"WalletID":"w_1","SubjectID":"org_1"}`)); err != nil ||
 		got.IdempotencyKey != retry.IdempotencyKey || got.Email != "" {
 		t.Fatalf("keyless replay = %+v, %v", got, err)

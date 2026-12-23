@@ -1,14 +1,3 @@
-// Package guardrail is the content policy an organization applies to its own
-// inference traffic: rules that find PII, secrets and denylisted content in
-// what a caller sends (and what the model answers) and flag, mask, cloak or
-// block it. Detection is deterministic and in-process — regular expressions
-// with checksum and context validation, the vendored gitleaks secret rules and
-// a small prompt-injection heuristic set; nothing leaves core to classify a
-// request.
-//
-// Guardrail decisions are never billing evidence and never authorization:
-// cost stays on token_usage, and a request tag or header can neither select
-// nor skip a policy. See docs/reference/guardrails.md.
 package guardrail
 
 import (
@@ -21,7 +10,6 @@ import (
 	"unicode/utf8"
 )
 
-// Action is what a rule does to a match.
 type Action string
 
 const (
@@ -31,7 +19,6 @@ const (
 	ActionBlock Action = "block"
 )
 
-// severity orders actions for "stricter wins": block > cloak > mask > flag.
 func (a Action) severity() int {
 	switch a {
 	case ActionBlock:
@@ -46,7 +33,6 @@ func (a Action) severity() int {
 	return 0
 }
 
-// Stricter returns the stricter of two actions.
 func Stricter(a, b Action) Action {
 	if b.severity() > a.severity() {
 		return b
@@ -56,7 +42,6 @@ func Stricter(a, b Action) Action {
 
 func (a Action) valid() bool { return a.severity() > 0 }
 
-// Stage is which side of the exchange a rule screens.
 type Stage string
 
 const (
@@ -67,7 +52,6 @@ const (
 
 func (s Stage) covers(at Stage) bool { return s == StageBoth || s == at }
 
-// RuleType is the detector a rule runs.
 type RuleType string
 
 const (
@@ -79,19 +63,16 @@ const (
 	RulePromptInjection RuleType = "prompt_injection"
 )
 
-// Block scopes.
 const (
 	BlockScopeWhole  = "whole_request"
 	BlockScopeLatest = "latest_turn"
 )
 
-// Prompt-injection segment scopes.
 const (
 	SegmentsUntrusted = "untrusted"
 	SegmentsAll       = "all"
 )
 
-// Limits enforced when a policy is saved.
 const (
 	MaxRules          = 32
 	MaxCustomEntities = 25
@@ -102,15 +83,13 @@ const (
 	DefaultThreshold  = 0.5
 )
 
-// CustomEntity is an organization-defined PII pattern.
 type CustomEntity struct {
 	Name     string `json:"name"`
 	Pattern  string `json:"pattern"`
-	Checksum string `json:"checksum,omitempty"` // "", "luhn"
+	Checksum string `json:"checksum,omitempty"`
 	MaskWith string `json:"mask_with,omitempty"`
 }
 
-// Rule is one detector plus what to do with its matches.
 type Rule struct {
 	ID      string   `json:"id"`
 	Name    string   `json:"name,omitempty"`
@@ -119,42 +98,29 @@ type Rule struct {
 	Action  Action   `json:"action"`
 	Enabled bool     `json:"enabled"`
 
-	// pii
 	Entities      []string          `json:"entities,omitempty"`
 	EntityActions map[string]Action `json:"entity_actions,omitempty"`
 	Custom        []CustomEntity    `json:"custom,omitempty"`
 	Threshold     float64           `json:"threshold,omitempty"`
-	// secrets: rule ids to skip (empty = all rules)
-	Exclude []string `json:"exclude,omitempty"`
-	// keyword
-	Words     []string `json:"words,omitempty"`
-	WholeWord bool     `json:"whole_word,omitempty"`
-	// regex
-	Patterns []string `json:"patterns,omitempty"`
-	MaskWith string   `json:"mask_with,omitempty"`
-	// max_chars
-	Limit int `json:"limit,omitempty"`
-	// prompt_injection
-	Segments string `json:"segments,omitempty"`
-	// block behaviour
-	BlockScope string `json:"block_scope,omitempty"`
+	Exclude       []string          `json:"exclude,omitempty"`
+	Words         []string          `json:"words,omitempty"`
+	WholeWord     bool              `json:"whole_word,omitempty"`
+	Patterns      []string          `json:"patterns,omitempty"`
+	MaskWith      string            `json:"mask_with,omitempty"`
+	Limit         int               `json:"limit,omitempty"`
+	Segments      string            `json:"segments,omitempty"`
+	BlockScope    string            `json:"block_scope,omitempty"`
 }
 
-// Policy is a named, versioned, ordered rule set owned by one organization.
 type Policy struct {
-	ID             int64  `json:"-"`
-	PublicID       string `json:"id"`
-	OrganizationID uint   `json:"-"`
-	Name           string `json:"name"`
-	Description    string `json:"description"`
-	Enabled        bool   `json:"enabled"`
-	IsDefault      bool   `json:"is_default"`
-	Rules          []Rule `json:"rules"`
-	// AllowUnscreenedVoice lets the voice surfaces that cannot be screened —
-	// Realtime sessions and calls, and file transcription, whose audio goes to
-	// the provider as recorded — serve keys this policy applies to. Off, they
-	// are refused (403 guardrail_policy_unsupported) rather than served past
-	// the policy. Text to speech is screened like any prompt either way.
+	ID                   int64     `json:"-"`
+	PublicID             string    `json:"id"`
+	OrganizationID       uint      `json:"-"`
+	Name                 string    `json:"name"`
+	Description          string    `json:"description"`
+	Enabled              bool      `json:"enabled"`
+	IsDefault            bool      `json:"is_default"`
+	Rules                []Rule    `json:"rules"`
 	AllowUnscreenedVoice bool      `json:"allow_unscreened_voice"`
 	Version              int       `json:"version"`
 	CreatedBy            string    `json:"created_by"`
@@ -163,20 +129,17 @@ type Policy struct {
 	UpdatedAt            time.Time `json:"updated_at"`
 }
 
-// PolicyVersion is one immutable history entry.
 type PolicyVersion struct {
-	Version int    `json:"version"`
-	Name    string `json:"name"`
-	Enabled bool   `json:"enabled"`
-	Rules   []Rule `json:"rules"`
-	// AllowUnscreenedVoice is the version's Policy.AllowUnscreenedVoice.
+	Version              int       `json:"version"`
+	Name                 string    `json:"name"`
+	Enabled              bool      `json:"enabled"`
+	Rules                []Rule    `json:"rules"`
 	AllowUnscreenedVoice bool      `json:"allow_unscreened_voice"`
 	ChangedBy            string    `json:"changed_by"`
 	ChangedAt            time.Time `json:"changed_at"`
 	ChangeNote           string    `json:"change_note,omitempty"`
 }
 
-// ErrInvalid wraps every policy validation failure; handlers render it 400.
 var ErrInvalid = errors.New("invalid guardrail")
 
 func invalid(format string, args ...any) error {
@@ -186,8 +149,6 @@ func invalid(format string, args ...any) error {
 var ruleIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,47}$`)
 var customNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 
-// Normalize fills defaults and validates the policy. It compiles every
-// pattern, so a saved policy always compiles at request time.
 func (p *Policy) Normalize() error {
 	p.Name = strings.TrimSpace(p.Name)
 	if p.Name == "" || utf8.RuneCountInString(p.Name) > MaxNameLen {
@@ -353,7 +314,6 @@ func checkPattern(pat string) error {
 	return nil
 }
 
-// actionFor is the effective action for an entity under this rule.
 func (r *Rule) actionFor(entity string) Action {
 	if a, ok := r.EntityActions[entity]; ok {
 		return a

@@ -109,7 +109,6 @@ func (h *ProviderModelHandler) ListProviderModels(
 		}
 	}
 
-	// Convert maps to slices for batch lookup
 	providerIDSlice := make([]uint, 0, len(providerIDs))
 	for id := range providerIDs {
 		providerIDSlice = append(providerIDSlice, id)
@@ -120,7 +119,6 @@ func (h *ProviderModelHandler) ListProviderModels(
 		catalogIDSlice = append(catalogIDSlice, id)
 	}
 
-	// Batch fetch providers and catalogs
 	providerMap, err := h.providerService.GetByIDs(ctx, providerIDSlice)
 	if err != nil {
 		return nil, 0, platformerrors.AsError(ctx, platformerrors.LayerHandler, err, "failed to fetch providers")
@@ -165,19 +163,10 @@ func (h *ProviderModelHandler) UpdateProviderModel(
 	if providerModel == nil {
 		return nil, platformerrors.NewError(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeNotFound, "provider model not found", nil, "bef76423-07b2-438a-9899-c7f8ecac3e09")
 	}
-	// A price or activation change goes through the Models area, which
-	// versions and audits it. The console's edit dialog sends both on
-	// every save, so a value equal to the row's is accepted and ignored.
-	// An offering with no model has no sell price; its price is written by
-	// PUT /v1/admin/models/manage/offerings/:offeringId/price, guarded as a
-	// sell-price write.
 	if changesPriceOrActivation(providerModel, req) {
 		return nil, errUseModelsArea(ctx, "an offering's price or activation", "8dfc8236-5d60-4392-9174-4d00d45e2ac2")
 	}
 
-	// Only the columns this endpoint may still change are written, so a
-	// Models-area write (a sell price, an activation, a pause) that lands
-	// after the read above is not reverted by the stale row.
 	var columns []string
 	if req.ModelDisplayName != nil {
 		providerModel.ModelDisplayName = *req.ModelDisplayName
@@ -205,7 +194,6 @@ func (h *ProviderModelHandler) UpdateProviderModel(
 		}
 	}
 
-	// The response shows the row as stored, including any concurrent write.
 	updatedModel, err := h.providerModelService.FindByPublicID(ctx, publicID)
 	if err != nil {
 		return nil, platformerrors.AsError(ctx, platformerrors.LayerHandler, err, "failed to get provider model")
@@ -228,8 +216,6 @@ func (h *ProviderModelHandler) UpdateProviderModel(
 	return &response, nil
 }
 
-// changesPriceOrActivation reports whether the request would change the row's
-// price, price source or activation.
 func changesPriceOrActivation(pm *domainmodel.ProviderModel, req requestmodels.UpdateProviderModelRequest) bool {
 	if req.Pricing != nil && domainmodel.PricingHash(req.Pricing.Lines) != domainmodel.PricingHash(pm.Pricing.Lines) {
 		return true
@@ -240,10 +226,6 @@ func changesPriceOrActivation(pm *domainmodel.ProviderModel, req requestmodels.U
 	return req.RevertPricingToSynced && domainmodel.NormalizePricingSource(pm.PricingSource) != domainmodel.PricingSourceSynced
 }
 
-// BulkEnableDisableProviderModels no longer changes activation: that goes
-// through the Models area, which audits it. A request that would change
-// no row is a no-op that reports every row as skipped; one that would change
-// any row is refused with 409.
 func (h *ProviderModelHandler) BulkEnableDisableProviderModels(
 	ctx context.Context,
 	req requestmodels.BulkEnableModelsRequest,

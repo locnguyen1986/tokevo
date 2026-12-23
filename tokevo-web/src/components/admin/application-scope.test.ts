@@ -37,7 +37,6 @@ describe("connected application mutation scope", () => {
     if (change === "identity") useAuth.setState({ user: { ...user, id: "usr_other" } });
     if (change === "logout") useAuth.setState({ user: null });
     if (change === "unmount") guard.dispose();
-    // Even returning to the same organization/account must not revive a request.
     useOrganizationStore.setState({ organizations: [org], isSwitching: false });
     useAuth.setState({ user });
     resolve("synthetic-one-time-secret");

@@ -16,8 +16,6 @@ import (
 	"tokevo/auth/internal/domain/sso"
 )
 
-// ssoDiscoverLimiter bounds the unauthenticated discovery probe, which tells
-// a caller whether a domain uses single sign-on.
 var ssoDiscoverLimiter = newRateLimiter(60, time.Minute)
 
 type ssoConnectionResponse struct {
@@ -63,14 +61,6 @@ func writeSSOError(c *gin.Context, err error) {
 	c.JSON(status, gin.H{"error": msg, "code": code})
 }
 
-// handleSSORoutes serves organization single sign-on:
-//
-//	POST /auth/sso/discover {"email"}               public: which provider a domain uses
-//	GET|PUT|DELETE /api/auth/internal/sso-connections/{orgId}
-//	DELETE /api/auth/internal/sso-connections/{orgId}/domains/{domain}
-//
-// The internal routes take core's service token. Core has already checked the
-// caller is the organization's admin and that every domain is verified for it.
 func handleSSORoutes(c *gin.Context, svc *application.SSOService, tokens *application.ServiceTokenService) bool {
 	if svc == nil {
 		return false
@@ -163,11 +153,6 @@ func handleSSODiscover(c *gin.Context, svc *application.SSOService) {
 	c.JSON(http.StatusOK, gin.H{"sso": true, "provider": conn.Alias, "display_name": conn.DisplayName, "enforced": conn.Enforced})
 }
 
-// handleSSOLoginGuard refuses a password sign-in or an emailed-code request
-// for a domain whose organization requires its own SSO, with the provider to
-// use instead. The session check in the store refuses such credentials anyway;
-// this only answers early and explains. It never consumes the request: on
-// anything but a refusal the body is restored for the real handler.
 func handleSSOLoginGuard(c *gin.Context, svc *application.SSOService) bool {
 	if svc == nil || c.Request.Method != http.MethodPost {
 		return false

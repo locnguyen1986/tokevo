@@ -1,5 +1,3 @@
-// Package orgscope holds the check that org-owned repositories scope their
-// reads.
 package orgscope
 
 import (
@@ -11,17 +9,6 @@ import (
 	"testing"
 )
 
-// orgOwnedRepoFiles are the per-organization resource repositories whose rows
-// are isolated by the caller's ACTIVE organization. A multi-row read in one of these files
-// that does not apply the per-org filter is a cross-org data leak.
-//
-// TestOrgOwnedReposScopeEveryListRead turns that class of regression into a CI
-// failure: every multi-row read (gorm's .Find) must carry an organization_id
-// predicate.
-//
-// When you add a new per-organization resource repository, add its file here.
-// A read that is intentionally cross-org (system/background path) or is scoped
-// by a parent id (child/junction table whose parent is already org-scoped) must
 // carry an `// orgscope:exempt <reason>` comment inside the method body.
 var orgOwnedRepoFiles = []string{
 	"../repository/catalog/modelrepo/provider_repository.go",
@@ -29,9 +16,6 @@ var orgOwnedRepoFiles = []string{
 	"../repository/catalog/modelrepo/model_catalog_repository.go",
 }
 
-// exemptMarker opts a method out of the check (with a reason) when it reads
-// across orgs by design (system/background) or is scoped by an already
-// org-scoped parent id.
 const exemptMarker = "orgscope:exempt"
 
 func TestOrgOwnedReposScopeEveryListRead(t *testing.T) {
@@ -50,20 +34,15 @@ func TestOrgOwnedReposScopeEveryListRead(t *testing.T) {
 			if !ok || fn.Recv == nil || fn.Body == nil {
 				continue
 			}
-			// gorm's .Find scans every matching row into a slice, so an
-			// unfiltered call enumerates across organizations. Detect it
-			// structurally (AST) so a chain that puts .Find on its own line
-			// is not missed. Single-row by-id reads (.First/.Take) are guarded
-			// by handler-level authorization and are intentionally not covered.
 			if !callsMethod(fn.Body, "Find") {
 				continue
 			}
 			body := string(src[fset.Position(fn.Pos()).Offset:fset.Position(fn.End()).Offset])
 			if strings.Contains(body, exemptMarker) {
-				continue // explicitly opted out, with a reason
+				continue
 			}
 			if strings.Contains(body, "orgscope") || strings.Contains(body, "organization_id") {
-				continue // scoped to the caller's org
+				continue
 			}
 			t.Errorf("%s: %s.%s runs a multi-row .Find without an org filter "+
 				"(expected an organization_id predicate). Add the "+
@@ -75,8 +54,6 @@ func TestOrgOwnedReposScopeEveryListRead(t *testing.T) {
 	}
 }
 
-// callsMethod reports whether n contains a call to a method named method
-// (e.g. a `.Find(...)` selector call) anywhere in the subtree.
 func callsMethod(n ast.Node, method string) bool {
 	found := false
 	ast.Inspect(n, func(node ast.Node) bool {

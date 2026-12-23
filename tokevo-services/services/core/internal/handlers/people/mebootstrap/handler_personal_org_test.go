@@ -106,8 +106,6 @@ func TestBootstrapCreatesPersonalIntentIndependentOfSharedMembership(t *testing.
 	}
 }
 
-// TestBootstrapNeverFailsLoginOnPersonalOrgError: bootstrap is the login path.
-// An auth outage on the ensure call reports `unavailable` and still answers 200.
 func TestBootstrapNeverFailsLoginOnPersonalOrgError(t *testing.T) {
 	requester := &stubRequester{err: errors.New("auth down")}
 	h := NewHandler(nil, nil, orgprovisioning.NewBootstrapService(true, &stubLister{}, requester, zerolog.New(io.Discard)), nil)

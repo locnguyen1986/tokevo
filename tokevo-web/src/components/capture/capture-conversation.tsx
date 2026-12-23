@@ -5,11 +5,6 @@ import { cn } from "@/lib/utils";
 import { formatBytes } from "./capture-model";
 import type { Conversation, ConversationItem, ToolDefinition } from "./capture-conversation-model";
 
-// The record drawer's Conversation and Tools tabs. Input is the normalized
-// conversation (capture-conversation-model.ts), so nothing here knows which
-// dialect a record spoke. Each item is one card whose eyebrow names the role
-// and the block kind, the way the mockup reads: "ASSISTANT · TOOL_USE · EDIT".
-
 const CLIP = 2400;
 
 function Eyebrow({ children }: { children: ReactNode }) {
@@ -20,7 +15,6 @@ function Code({ text }: { text: string }) {
   return <pre className="mt-1.5 max-h-80 overflow-auto whitespace-pre-wrap break-all rounded-md bg-foreground/95 p-3 font-mono text-xs leading-5 text-background">{text}</pre>;
 }
 
-/** Long text shows its head with a toggle, so a 40K-token tool result does not freeze the drawer. */
 function Clipped({ text, render }: { text: string; render: (shown: string) => ReactNode }) {
   const [all, setAll] = useState(false);
   const long = text.length > CLIP;
@@ -109,7 +103,6 @@ function ConversationItemCard({ item }: { item: ConversationItem }) {
   );
 }
 
-/** The whole Conversation tab: request items, a divider, the response items. */
 export function ConversationView({ conversation }: { conversation: Conversation }) {
   if (!conversation.hasContent) {
     return <p role="status" className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">Content not recorded (metadata only).</p>;

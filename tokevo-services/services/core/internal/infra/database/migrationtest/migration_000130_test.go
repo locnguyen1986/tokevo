@@ -18,10 +18,6 @@ import (
 	"tokevo/core/internal/infra/database/repository/content/capturerepo"
 )
 
-// proxiedStore behaves like an S3-compatible bucket behind Cloudflare: it keeps
-// the bytes it was given, remembers the Content-Encoding each Put declared, and
-// hands a gzip object back DECODED, as the proxy does for a reader that sends
-// Accept-Encoding: identity (the AWS SDK on every GetObject).
 type proxiedStore struct {
 	*memStore
 	mu        sync.Mutex
@@ -54,7 +50,6 @@ func gunzipBytes(b []byte) ([]byte, error) {
 	return capture.Gunzip(b)
 }
 
-// brokenStore accepts writes and refuses every read.
 type brokenStore struct{ *memStore }
 
 func (brokenStore) Get(context.Context, string) ([]byte, error) {
@@ -68,12 +63,9 @@ func (f storeFactory) ForDestination(context.Context, capture.Destination) (capt
 	return f.store, nil
 }
 
-// the schema: objects are stored without Content-Encoding, a record that comes back
-// decoded by a proxy still reads, and an export counts the records it could not
-// read instead of finishing clean and empty.
 func Test000130_CaptureExportSurvivesProxyDecodingAndCountsSkips(t *testing.T) {
 	h := New(t)
-	h.MigrateTo(t, baselineVersion) // the repository writes the schema's columns
+	h.MigrateTo(t, baselineVersion)
 	require.True(t, h.HasColumn(t, "capture_exports", "skipped"))
 	_, err := h.DB.Exec(`INSERT INTO users (id, issuer, subject, email, name) VALUES (42, 't', 'u42', 'james@acme.test', 'James')`)
 	require.NoError(t, err)
@@ -102,7 +94,6 @@ func Test000130_CaptureExportSurvivesProxyDecodingAndCountsSkips(t *testing.T) {
 	}
 	require.EqualValues(t, 2, h.QueryInt(t, `SELECT count(*) FROM capture_records`))
 
-	// Every stored object is gzip bytes under a .gz key with NO Content-Encoding.
 	bucket.mu.Lock()
 	require.NotEmpty(t, bucket.encodings)
 	for key, enc := range bucket.encodings {
@@ -110,12 +101,11 @@ func Test000130_CaptureExportSurvivesProxyDecodingAndCountsSkips(t *testing.T) {
 	}
 	bucket.mu.Unlock()
 	for _, key := range bucket.keys("/dt=") {
-		stored, err := bucket.memStore.Get(ctx, key) // the raw store, under its own lock, not the decoding proxy
+		stored, err := bucket.memStore.Get(ctx, key)
 		require.NoError(t, err)
 		require.True(t, capture.IsGzip(stored), "record %s is stored gzipped", key)
 	}
 
-	// The record view reads through the decoding proxy.
 	d, err := svc.Record(ctx, 9, turns[1].ExecutionID, time.Minute)
 	require.NoError(t, err)
 	body := d.Envelope["request"].(map[string]any)["body"].(map[string]any)
@@ -125,7 +115,6 @@ func Test000130_CaptureExportSurvivesProxyDecodingAndCountsSkips(t *testing.T) {
 	folded, _ := man.Pass(ctx)
 	require.EqualValues(t, 1, folded)
 
-	// The export reads every record through the proxy and writes the dataset.
 	x := capture.NewExporter(svc, time.Hour, zerolog.Nop())
 	e, err := svc.CreateExport(ctx, 9, capture.ExportRequest{Format: capture.FormatATIF}, nil)
 	require.NoError(t, err)
@@ -148,8 +137,6 @@ func Test000130_CaptureExportSurvivesProxyDecodingAndCountsSkips(t *testing.T) {
 	require.NoError(t, json.Unmarshal(man1, &manifest))
 	require.EqualValues(t, 0, manifest["skipped"])
 
-	// A bucket that refuses reads: the export fails with the count, never
-	// "done" with an empty dataset.
 	broken := capture.NewService(capture.Config{Enabled: true}, repo, featuresOn{}, storeFactory{brokenStore{bucket.memStore}}, plainCipher{}, zerolog.Nop())
 	xb := capture.NewExporter(broken, time.Hour, zerolog.Nop())
 	e2, err := broken.CreateExport(ctx, 9, capture.ExportRequest{Format: capture.FormatATIF}, nil)

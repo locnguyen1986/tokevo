@@ -9,7 +9,6 @@ import (
 	"strings"
 )
 
-// Service names a child. Billing runs only when Config.Billing is set.
 type Service string
 
 const (
@@ -19,11 +18,8 @@ const (
 	Billing Service = "billing"
 )
 
-// prefix is the configuration contract's runtime prefix for a service.
 func (s Service) prefix() string { return "TOKEVO_" + strings.ToUpper(string(s)) + "_" }
 
-// passthrough are process-level variables every child may need (TLS roots,
-// outbound proxies to model providers, locale). Nothing service-specific.
 var passthrough = []string{
 	"PATH", "HOME", "TZ", "LANG", "LC_ALL", "TMPDIR",
 	"SSL_CERT_FILE", "SSL_CERT_DIR",
@@ -31,21 +27,12 @@ var passthrough = []string{
 	"TOKEVO_IMAGE_VERSION",
 }
 
-// Schemas Lite places the services in. Bootstrap (migrations, the service
-// token, the first administrator) and the user command write to the auth
-// schema, so the running auth service must read the same one.
 const (
 	authSchema    = "tokevo_auth"
 	coreSchema    = "llm_api"
 	billingSchema = "tokevo_billing"
 )
 
-// owned are settings Lite must control: for the processes to find each
-// other, for the launcher's health checks to mean anything, and for
-// settings that must agree with bootstrap or with another service (schemas,
-// secrets, the service token, the delegation key id and audience). Secrets
-// are supplied through their TOKEVO_LITE_* names instead. An operator value
-// for one of these is ignored with a warning.
 var owned = map[string]bool{}
 
 func init() {
@@ -97,9 +84,6 @@ func local(port int) string { return fmt.Sprintf("http://127.0.0.1:%d", port) }
 
 func jwksURL() string { return local(GatewayPort) + "/.well-known/tokevo-authz-jwks.json" }
 
-// Defaults returns Lite's configuration for one service, before operator
-// overrides. Every key is a runtime name from the configuration catalog
-// (contract/configenv/catalog.json); a test holds them to it.
 func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 	origins := cfg.PublicURL + "," + cfg.AdminPublicURL
 	secure := fmt.Sprint(cfg.HTTPS())
@@ -125,8 +109,6 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 			"TOKEVO_GATEWAY_MCP_PUBLIC_URL":               cfg.PublicURL,
 		}
 	case Core:
-		// Versioned prices need the Discovery inbox: core refuses the other
-		// combination. An operator may set both to switch either way.
 		priceSource, syncMode := "legacy", "legacy"
 		if sec.VersionedPrices {
 			priceSource, syncMode = "offerings", "inbox"
@@ -148,34 +130,26 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 			"TOKEVO_CORE_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY":    sec.PoolEncryptionKey,
 			"TOKEVO_CORE_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY_ID": "lite-v1",
 			"TOKEVO_CORE_GUARDRAILS_CLOAK_SECRET":             sec.GuardrailsCloak,
-			// No billing service: nothing is authorized or debited, usage is
-			// still metered, and the apps hide wallets and deposits.
-			"TOKEVO_CORE_BILLING_URL":         billingURL,
-			"TOKEVO_CORE_BILLING_MODE":        "DISABLED",
-			"TOKEVO_CORE_BILLING_UI_DISABLED": "true",
-			// Personal organizations are provisioned at first sign-in, as in
-			// the production profile.
-			"TOKEVO_CORE_ORG_PROVISIONING_ENABLED": "true",
-			// Lite gets its sign-in methods from auth.
-			"TOKEVO_CORE_LOGIN_METHODS":        "none",
-			"TOKEVO_CORE_PREVIEW_AUTH_MODE":    "oauth",
-			"TOKEVO_CORE_OAUTH_FRONTEND_URL":   cfg.PublicURL,
-			"TOKEVO_CORE_OAUTH_REDIRECT_URI":   cfg.PublicURL + "/auth/callback",
-			"TOKEVO_CORE_NOTIFICATION_APP_URL": cfg.PublicURL,
-			"TOKEVO_CORE_MCP_ALLOWED_ORIGINS":  cfg.PublicURL,
-			// One host, local disk: no Redis, no S3.
-			"TOKEVO_CORE_MEDIA_STORAGE_BACKEND":      "local",
-			"TOKEVO_CORE_MEDIA_LOCAL_STORAGE_PATH":   filepath.Join(cfg.DataDir, "media"),
-			"TOKEVO_CORE_MEDIA_PUBLIC_URL":           cfg.PublicURL,
-			"TOKEVO_CORE_CAPTURE_LOCAL_STORAGE_PATH": filepath.Join(cfg.DataDir, "capture"),
-			"TOKEVO_CORE_USAGE_JOURNAL_DIR":          filepath.Join(cfg.DataDir, "usage-journal"),
-			"TOKEVO_CORE_REMOTE_LLM_ENABLED":         "false",
-			"TOKEVO_CORE_MODEL_SYNC_ENABLED":         "false",
+			"TOKEVO_CORE_BILLING_URL":                         billingURL,
+			"TOKEVO_CORE_BILLING_MODE":                        "DISABLED",
+			"TOKEVO_CORE_BILLING_UI_DISABLED":                 "true",
+			"TOKEVO_CORE_ORG_PROVISIONING_ENABLED":            "true",
+			"TOKEVO_CORE_LOGIN_METHODS":                       "none",
+			"TOKEVO_CORE_PREVIEW_AUTH_MODE":                   "oauth",
+			"TOKEVO_CORE_OAUTH_FRONTEND_URL":                  cfg.PublicURL,
+			"TOKEVO_CORE_OAUTH_REDIRECT_URI":                  cfg.PublicURL + "/auth/callback",
+			"TOKEVO_CORE_NOTIFICATION_APP_URL":                cfg.PublicURL,
+			"TOKEVO_CORE_MCP_ALLOWED_ORIGINS":                 cfg.PublicURL,
+			"TOKEVO_CORE_MEDIA_STORAGE_BACKEND":               "local",
+			"TOKEVO_CORE_MEDIA_LOCAL_STORAGE_PATH":            filepath.Join(cfg.DataDir, "media"),
+			"TOKEVO_CORE_MEDIA_PUBLIC_URL":                    cfg.PublicURL,
+			"TOKEVO_CORE_CAPTURE_LOCAL_STORAGE_PATH":          filepath.Join(cfg.DataDir, "capture"),
+			"TOKEVO_CORE_USAGE_JOURNAL_DIR":                   filepath.Join(cfg.DataDir, "usage-journal"),
+			"TOKEVO_CORE_REMOTE_LLM_ENABLED":                  "false",
+			"TOKEVO_CORE_MODEL_SYNC_ENABLED":                  "false",
 		}
 		maps.Copy(env, cfg.smtpSettings("TOKEVO_CORE_NOTIFICATION_SMTP_"))
 		if cfg.Billing {
-			// AUTHORITY is a ceiling: an organization is charged only once an
-			// administrator enforces billing for it.
 			env["TOKEVO_CORE_BILLING_MODE"] = "AUTHORITY"
 			env["TOKEVO_CORE_BILLING_UI_DISABLED"] = "false"
 			env["TOKEVO_CORE_BILLING_RECONCILE_ENABLED"] = "true"
@@ -184,8 +158,6 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 		}
 		return env
 	case Billing:
-		// No payment provider: there are wallets but no way to buy credit until
-		// the operator sets TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER and its keys.
 		return map[string]string{
 			"TOKEVO_BILLING_HTTP_HOST":                "127.0.0.1",
 			"TOKEVO_BILLING_HTTP_PORT":                fmt.Sprint(BillingPort),
@@ -201,11 +173,6 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 			"TOKEVO_BILLING_CHECKOUT_APP_RETURN_URL":  cfg.PublicURL + "/settings/billing",
 		}
 	case Auth:
-		// TOKEVO_LITE_ADMIN_EMAIL is deliberately not passed on as
-		// TOKEVO_AUTH_SYSTEM_ADMIN_EMAIL: bootstrap-admin grants the first
-		// administrator a durable platform Owner role by user id, and an
-		// email allowlist would keep granting platform standing to that
-		// address after the owner is retired.
 		env := map[string]string{
 			"TOKEVO_AUTH_HTTP_HOST":                "127.0.0.1",
 			"TOKEVO_AUTH_HTTP_PORT":                fmt.Sprint(AuthPort),
@@ -235,10 +202,6 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 	return nil
 }
 
-// gatewayTrustedProxies names the hops the gateway skips when it looks for the
-// caller's address: the launcher's own front door, and the proxies the
-// operator put in front of that. The front door drops forwarding headers from
-// every other peer, so the gateway never sees an address a stranger claimed.
 func gatewayTrustedProxies(cfg Config) string {
 	hops := []string{"127.0.0.1/32"}
 	for _, p := range cfg.TrustedProxies {
@@ -247,10 +210,6 @@ func gatewayTrustedProxies(cfg Config) string {
 	return strings.Join(hops, ",")
 }
 
-// Environ builds one child's environment: the process basics, Lite's
-// defaults for that service, then the operator's own TOKEVO_<SERVICE>_*
-// values. Another service's variables never leak in. It returns the
-// environment and the operator keys it ignored because Lite owns them.
 func Environ(svc Service, cfg Config, sec Secrets, parent []string) ([]string, []string) {
 	vals := map[string]string{"TOKEVO_ENVIRONMENT": cfg.Environment}
 	parentMap := map[string]string{}
@@ -279,7 +238,6 @@ func Environ(svc Service, cfg Config, sec Secrets, parent []string) ([]string, [
 			}
 			continue
 		}
-		// Compose passes a setting nobody made as an empty value.
 		if _, ours := vals[k]; v == "" && !ours {
 			continue
 		}
@@ -294,13 +252,8 @@ func Environ(svc Service, cfg Config, sec Secrets, parent []string) ([]string, [
 	return out, ignored
 }
 
-// localUserKeys are the auth settings the auth local-user command shares
-// with the running auth service. All are launcher-owned, so both always see
-// the same values.
 var localUserKeys = []string{"TOKEVO_AUTH_DB_DSN", "TOKEVO_AUTH_DB_SCHEMA", "TOKEVO_AUTH_ENCRYPTION_SECRET"}
 
-// LocalUserEnviron is the environment for the auth local-user command: the
-// auth database settings only, taken from the auth service's own defaults.
 func LocalUserEnviron(cfg Config, sec Secrets, parent []string, extra map[string]string) []string {
 	defaults := Defaults(Auth, cfg, sec)
 	vals := map[string]string{}
@@ -324,9 +277,6 @@ func LocalUserEnviron(cfg Config, sec Secrets, parent []string, extra map[string
 	return out
 }
 
-// describeDSN names the database for logs: host, port and database name
-// only. Credentials may sit in the userinfo or in query parameters, so
-// nothing else is printed.
 func describeDSN(dsn string) string {
 	u, err := url.Parse(dsn)
 	if err != nil {

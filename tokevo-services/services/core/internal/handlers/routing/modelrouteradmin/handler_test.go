@@ -67,7 +67,6 @@ func (m *memRepo) Delete(_ context.Context, org uint) (bool, error) {
 	return ok, nil
 }
 
-// catalog knows jev/jev-latest (a classifier) and three generative models.
 type catalog struct{}
 
 func (catalog) ProviderKind(_ context.Context, id string) (domainmodel.ProviderKind, bool, error) {
@@ -332,7 +331,6 @@ func TestPreview_TriesAFollowUpAfterAPreviousModel(t *testing.T) {
 	draft.EscalateOnCorrection = true
 	draft.StickyMinContextTokens = 20000
 
-	// "That didn't work" after acme/small's answer starts a tier higher.
 	rec := call(t, h, http.MethodPost, "/v1/admin/models/router/preview", PreviewRequest{Prompt: "that didn't work",
 		EarlierPrompts: []string{"write the parser"}, PreviousModel: "acme/small", Policy: &draft})
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -343,7 +341,6 @@ func TestPreview_TriesAFollowUpAfterAPreviousModel(t *testing.T) {
 	require.Equal(t, "acme/medium", out.Decision.Model)
 	require.Equal(t, "acme/small", out.Decision.PreviousModel)
 
-	// A cheap follow-up of a long conversation on acme/large stays there.
 	h.router = modelrouter.NewRouter(h.policies, classifier{choice: "fast", correction: 0.04}, catalog{}, nil)
 	rec = call(t, h, http.MethodPost, "/v1/admin/models/router/preview", PreviewRequest{Prompt: "thanks, now add a docstring",
 		EarlierPrompts: []string{"design the migration"}, PreviousModel: "acme/large", ContextTokens: 48000, Policy: &draft})

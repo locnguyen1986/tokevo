@@ -18,14 +18,6 @@ func edgeRollup(start, end time.Time) rollupSource {
 	}
 	boundaryStart := interiorStart.Format(time.RFC3339Nano)
 	boundaryEnd := interiorEnd.Format(time.RFC3339Nano)
-	// Each raw edge is its own branch, bounded on both sides in literals, so a
-	// cached generic plan (which cannot see the caller's start/end parameters)
-	// still uses two narrow index ranges. A single OR-ed edge predicate was
-	// only applied as a filter after scanning the whole window (on a large
-	// 30-day window, over ten times slower than split branches). The outer
-	// bounds are rounded outward to PostgreSQL's microsecond precision, so this
-	// fragment never excludes a row; the caller's exact half-open predicate
-	// still decides membership.
 	outerStart := start.UTC().Truncate(time.Microsecond)
 	outerEnd := end.UTC().Truncate(time.Microsecond)
 	if outerEnd.Before(end.UTC()) {
@@ -53,9 +45,6 @@ func edgeRollup(start, end time.Time) rollupSource {
  )`, boundaryStart, boundaryEnd, rawRollup.table, lower, upper)}
 }
 
-// Present individual facts in the same shape as a rollup so all dimensions,
-// totals and series share exact predicates for partial five-minute windows.
-// PostgreSQL can push the scope and time predicates into this simple subquery.
 var rawRollup = rollupSource{
 	timeCol: "created_at",
 	table: `(SELECT created_at, project_id, user_id, model, provider, source,
@@ -71,7 +60,6 @@ var rawRollup = rollupSource{
 		FROM token_usage)`,
 }
 
-// Legacy readers share exact edge selection while retaining their wire shapes.
 func exactLegacyQuery(query string, start, end time.Time) string {
 	if strings.Contains(query, "FROM token_usage_daily") && !tokenusage.DayAligned(start, end) {
 		query = strings.ReplaceAll(query, "FROM token_usage_daily", "FROM "+rawRollup.table+" legacy_facts")

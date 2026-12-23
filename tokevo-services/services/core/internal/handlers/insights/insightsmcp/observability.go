@@ -49,8 +49,6 @@ func (o *protocolObservation) set(method, tool, outcome string, dispatched bool)
 	o.dispatched = o.dispatched || dispatched
 }
 
-// Wrap SDK dispatch, including unknown tools and schema validation. Never emit
-// SDK errors: validation errors can contain the caller's argument values.
 func observeProtocol(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, request mcp.Request) (result mcp.Result, err error) {
 		observed := observation(ctx)
@@ -107,8 +105,6 @@ func recordToolError(ctx context.Context, err error) {
 	observation(ctx).set("", "", outcome, true)
 }
 
-// Exactly one protocol record for each POST reaching core, including messages
-// the SDK rejects before receiving middleware runs.
 func (o *protocolObservation) finish(c *gin.Context, parent context.Context, started time.Time) {
 	if c.Request.Method != http.MethodPost {
 		return
@@ -118,7 +114,6 @@ func (o *protocolObservation) finish(c *gin.Context, parent context.Context, sta
 	if !o.dispatched && c.Writer.Status() >= 400 {
 		outcome = mcpobserve.HTTPOutcome(c.Writer.Status())
 	} else if !o.dispatched && c.Writer.Status() == http.StatusAccepted && (method == "notifications/initialized" || method == "notifications/cancelled") {
-		// Stateless transport accepts these without invoking SDK middleware.
 		outcome = "success"
 	}
 	o.mu.Unlock()

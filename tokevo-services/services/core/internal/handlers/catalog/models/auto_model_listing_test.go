@@ -64,7 +64,6 @@ func TestGetModels_ListsAutoOnlyForOrganizationsThatCanUseIt(t *testing.T) {
 	if last.ID != modelrouter.VirtualModelID || last.DisplayName != "Tokevo Auto" {
 		t.Fatalf("tokevo/auto must be listed last, got %v", modelIDs(got))
 	}
-	// The smallest window and cap among the CANDIDATES — "other" (8k) is not one.
 	if last.ContextLength != 200000 || last.MaxCompletionTokens != 32000 {
 		t.Fatalf("context=%d max_completion=%d", last.ContextLength, last.MaxCompletionTokens)
 	}

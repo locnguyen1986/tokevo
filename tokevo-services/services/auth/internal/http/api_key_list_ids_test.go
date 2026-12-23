@@ -16,9 +16,6 @@ func keyIDsCtx(query string) (*gin.Context, *httptest.ResponseRecorder) {
 	return c, rec
 }
 
-// TestParseKeyIDsQuery: ?ids= is trimmed, deduplicated and bounded; a value
-// that is not a key id, or a list over the cap, is answered 400 by the parser
-// itself so the handler never reaches the store.
 func TestParseKeyIDsQuery(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

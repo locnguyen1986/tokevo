@@ -21,19 +21,10 @@ import (
 	"tokevo/core/internal/utils/httpclients/chat"
 )
 
-// AuthServiceKeyMarker is the sentinel stored in Provider.EncryptedAPIKey to
-// indicate the real key lives in the external auth service rather than as local
-// ciphertext. It is the contract between the domain (which writes it) and the
-// infra client (which resolves it) — defined here so the domain stays neutral.
 const AuthServiceKeyMarker = "___auth_service_stored___"
 
-// SystemOrgID scopes provider API keys in the auth service. Provider keys are
-// global (not per-tenant) today, so a single system org is used for every call.
 const SystemOrgID uint = 1
 
-// ProviderAPIKeyManager abstracts provider API key storage and resolution so the
-// domain depends on a port rather than the infra HTTP client (clean-architecture
-// boundary: domain must not import infra).
 type ProviderAPIKeyManager interface {
 	StoreProviderAPIKey(ctx context.Context, orgID uint, providerID, apiKey string) error
 	DeleteProviderAPIKey(ctx context.Context, orgID uint, providerID string) error
@@ -45,12 +36,9 @@ type ProviderService struct {
 	providerModelService *ProviderModelService
 	modelCatalogService  *ModelCatalogService
 	providerAPIKeyClient ProviderAPIKeyManager
-	// inbox is what inbox-mode sync writes through; its Mode picks the sync
-	// mode.
-	inbox InboxSync
+	inbox                InboxSync
 }
 
-// NewProviderService builds a service that syncs in legacy mode.
 func NewProviderService(
 	providerRepo ProviderRepository,
 	providerModelService *ProviderModelService,
@@ -65,8 +53,6 @@ func NewProviderService(
 	}
 }
 
-// NewProviderServiceWithSync builds a service whose sync mode and inbox-mode
-// collaborators come from inbox (wired from TOKEVO_CORE_CATALOG_SYNC_MODE).
 func NewProviderServiceWithSync(
 	providerRepo ProviderRepository,
 	providerModelService *ProviderModelService,
@@ -80,28 +66,25 @@ func NewProviderServiceWithSync(
 }
 
 type RegisterProviderInput struct {
-	Name      string
-	Vendor    string
-	Category  ProviderCategory // "llm" or "ocr"; defaults to "llm"
-	BaseURL   string
-	Endpoints EndpointList
-	APIKey    string
-	Metadata  map[string]string
-	Active    bool
-	// UpstreamHeaders are sent with the provider's own key on every upstream
-	// call; see credentialsource.NormalizeUpstreamHeaders for the rules.
+	Name            string
+	Vendor          string
+	Category        ProviderCategory
+	BaseURL         string
+	Endpoints       EndpointList
+	APIKey          string
+	Metadata        map[string]string
+	Active          bool
 	UpstreamHeaders map[string]string
 }
 
 type UpdateProviderInput struct {
-	Name      *string
-	BaseURL   *string
-	Endpoints *EndpointList
-	APIKey    *string
-	Metadata  *map[string]string
-	Active    *bool
-	Category  *ProviderCategory // Optional category update
-	// UpstreamHeaders replaces the whole set when non-nil; an empty map clears it.
+	Name            *string
+	BaseURL         *string
+	Endpoints       *EndpointList
+	APIKey          *string
+	Metadata        *map[string]string
+	Active          *bool
+	Category        *ProviderCategory
 	UpstreamHeaders *map[string]string
 }
 
@@ -180,13 +163,10 @@ func (s *ProviderService) RegisterProvider(ctx context.Context, input RegisterPr
 
 	kind := ProviderKindFromVendor(input.Vendor)
 
-	// Validated before the key is stored, so a bad header set orphans nothing.
 	upstreamHeaders, err := normalizeProviderUpstreamHeaders(ctx, input.UpstreamHeaders)
 	if err != nil {
 		return nil, err
 	}
-
-	// Allow multiple providers with the same kind.
 
 	publicID, err := idgen.GenerateSecureID("prov", 16)
 	if err != nil {
@@ -201,8 +181,6 @@ func (s *ProviderService) RegisterProvider(ctx context.Context, input RegisterPr
 		metadata = setDefaultCapabilities(kind, metadata)
 	}
 
-	// Default category to LLM if not specified.
-	// Auto-detect category for known image/OCR providers.
 	category := defaultProviderCategory(input.Category, kind)
 
 	provider := &Provider{
@@ -215,7 +193,6 @@ func (s *ProviderService) RegisterProvider(ctx context.Context, input RegisterPr
 		Active:          input.Active,
 		Metadata:        metadata,
 	}
-	// SetEndpoints updates both Endpoints and BaseURL (for backward compat)
 	provider.SetEndpoints(endpoints)
 	if err := validateNativeProviderMetadata(ctx, provider); err != nil {
 		return nil, err
@@ -224,9 +201,6 @@ func (s *ProviderService) RegisterProvider(ctx context.Context, input RegisterPr
 		return nil, err
 	}
 
-	// The key is stored last, after every check, so a refused provider leaves
-	// nothing behind in the auth service. A failed Create still leaves a key no
-	// provider refers to: the public id is random, so nothing overwrites it.
 	if key := strings.TrimSpace(input.APIKey); key != "" {
 		if err := s.storeAPIKey(ctx, provider, key); err != nil {
 			return nil, err
@@ -255,8 +229,6 @@ func (s *ProviderService) FindProviderByVendor(ctx context.Context, vendor strin
 	return result[0], nil
 }
 
-// defaultProviderCategory is the category a provider gets when none is sent:
-// OCR and web search kinds have their own, everything else is an LLM.
 func defaultProviderCategory(category ProviderCategory, kind ProviderKind) ProviderCategory {
 	if category != "" {
 		return category
@@ -343,10 +315,6 @@ func (s *ProviderService) FindByPublicID(ctx context.Context, publicID string) (
 	return s.providerRepo.FindByPublicID(ctx, publicID)
 }
 
-// ActiveForShare reads whether each provider is active, locking the rows
-// for the caller's transaction (ProviderRepository.ActiveForShare). The
-// catalog admin guard reads its providers' state with it, after the model
-// lock.
 func (s *ProviderService) ActiveForShare(ctx context.Context, ids []uint) (map[uint]bool, error) {
 	return s.providerRepo.ActiveForShare(ctx, ids)
 }
@@ -399,8 +367,6 @@ func (s *ProviderService) DeleteProviderByPublicID(ctx context.Context, publicID
 		return platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "failed to delete provider")
 	}
 
-	// Nothing refers to the key once the row is gone. A failure is logged and
-	// not returned: the provider is deleted either way.
 	if s.providerAPIKeyClient != nil && provider.EncryptedAPIKey != "" {
 		if err := s.providerAPIKeyClient.DeleteProviderAPIKey(ctx, SystemOrgID, provider.PublicID); err != nil {
 			log.Error().Err(err).Str("provider_id", provider.PublicID).
@@ -411,9 +377,6 @@ func (s *ProviderService) DeleteProviderByPublicID(ctx context.Context, publicID
 	return nil
 }
 
-// EnsureProvider returns the provider with this name, creating it from input
-// when there is none. An existing row is returned as it is: what an
-// administrator saved, the key above all, is never replaced by a seed.
 func (s *ProviderService) EnsureProvider(ctx context.Context, input RegisterProviderInput) (*Provider, error) {
 	providers, err := s.providerRepo.FindByFilter(ctx, ProviderFilter{}, nil)
 	if err != nil {
@@ -428,8 +391,6 @@ func (s *ProviderService) EnsureProvider(ctx context.Context, input RegisterProv
 }
 
 func (s *ProviderService) UpdateProvider(ctx context.Context, provider *Provider, input UpdateProviderInput) (*Provider, error) {
-	// Validated before anything else changes (the key store above all), so a
-	// bad header set leaves the provider as it was.
 	var upstreamHeaders map[string]string
 	if input.UpstreamHeaders != nil {
 		normalized, err := normalizeProviderUpstreamHeaders(ctx, *input.UpstreamHeaders)
@@ -450,7 +411,6 @@ func (s *ProviderService) UpdateProvider(ctx context.Context, provider *Provider
 		if err != nil {
 			return nil, platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "invalid endpoints")
 		}
-		// Always delegate to SetEndpoints to keep BaseURL in sync
 		provider.SetEndpoints(endpoints)
 	}
 	if input.BaseURL != nil && (input.Endpoints == nil || len(*input.Endpoints) == 0) {
@@ -469,7 +429,6 @@ func (s *ProviderService) UpdateProvider(ctx context.Context, provider *Provider
 		if err := validateSyncExcludePattern(ctx, sanitized); err != nil {
 			return nil, err
 		}
-		// Apply default capabilities for missing keys (don't override user-provided values)
 		if IsWebSearchKind(provider.Kind) {
 			provider.Metadata = sanitized
 		} else {
@@ -495,10 +454,6 @@ func (s *ProviderService) UpdateProvider(ctx context.Context, provider *Provider
 	if err := validateWebSearchProvider(ctx, provider); err != nil {
 		return nil, err
 	}
-	// The key changes only after every check has passed, so a refused edit
-	// leaves the stored key alone. It is not atomic with the Update below: if
-	// that fails, the row and the auth service can disagree until the next
-	// successful update.
 	if input.APIKey != nil {
 		if key := strings.TrimSpace(*input.APIKey); key != "" {
 			if err := s.storeAPIKey(ctx, provider, key); err != nil {
@@ -522,7 +477,6 @@ func (s *ProviderService) UpdateProvider(ctx context.Context, provider *Provider
 	}
 
 	if shouldDisableProviderModels {
-		// Disable all provider models when the provider is disabled to keep routing consistent
 		filter := ProviderModelFilter{
 			ProviderID: ptr.ToUint(provider.ID),
 		}
@@ -534,8 +488,6 @@ func (s *ProviderService) UpdateProvider(ctx context.Context, provider *Provider
 	return provider, nil
 }
 
-// storeAPIKey puts the key in the auth service and marks the provider as having
-// one there. No client is an error rather than a silently dropped key.
 func (s *ProviderService) storeAPIKey(ctx context.Context, provider *Provider, key string) error {
 	if s.providerAPIKeyClient == nil {
 		return platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeInternal,
@@ -573,25 +525,13 @@ func normalizeAndValidateEndpoints(endpoints EndpointList) (EndpointList, error)
 	return normalized, nil
 }
 
-// ListingStart is the time a provider's model listing starts, on the clock
-// inbox sync stamps sightings and misses with. A caller reads it BEFORE
-// fetching the listing and passes it to SyncProviderModelsWithOptions or
-// SyncProviderModelsWithSelection as listedAt: a listing's age is when the
-// provider produced it, not when its response arrived, so a delayed older
-// response is never taken for a newer one that already recorded a miss or
-// pause.
 func (s *ProviderService) ListingStart() time.Time { return s.inbox.now() }
 
 func (s *ProviderService) SyncProviderModelsWithOptions(ctx context.Context, provider *Provider, listedAt time.Time, models []chat.Model, autoEnableNewModels bool) ([]*ProviderModel, error) {
 	return s.SyncProviderModelsWithSelection(ctx, provider, listedAt, models, autoEnableNewModels, nil)
 }
 
-// SyncProviderModelsWithSelection syncs the provider's listing, fetched
-// from listedAt (ListingStart, read before the fetch).
 func (s *ProviderService) SyncProviderModelsWithSelection(ctx context.Context, provider *Provider, listedAt time.Time, models []chat.Model, autoEnableNewModels bool, selectedModelIDs *[]string) ([]*ProviderModel, error) {
-	// Ids the admin excluded (sync_exclude_pattern) are dropped before any
-	// mode sees them: they are neither created nor recorded in the inbox, and
-	// an existing offering of one reads as no longer listed.
 	models = ExcludeSyncedModels(provider, models)
 	if NativeModelsEnabled(provider) {
 		return s.syncNativeModels(ctx, provider, listedAt, models, autoEnableNewModels, selectedModelIDs)
@@ -600,11 +540,6 @@ func (s *ProviderService) SyncProviderModelsWithSelection(ctx context.Context, p
 	if s.CatalogSyncMode() == CatalogSyncInbox {
 		return s.syncToInbox(ctx, provider, listedAt, models, selectedModelIDs, true)
 	}
-	// Snapshot every model_public_id the provider actually has upstream RIGHT
-	// NOW, before selection filtering narrows `models` below. Selecting a
-	// subset to sync must not be mistaken for those models having been
-	// removed upstream — deactivateRemovedProviderModels compares against
-	// this full snapshot, not the filtered list.
 	kind := ProviderKind(provider.Kind)
 	remotePublicIDs := make(map[string]bool, len(models))
 	remoteUpstreamIDs := make(map[string]bool, len(models))
@@ -619,19 +554,6 @@ func (s *ProviderService) SyncProviderModelsWithSelection(ctx context.Context, p
 
 	models = filterModelsForSelection(provider.Kind, models, selectedModelIDs)
 
-	// Batch upsert catalogs (eliminates N+1 queries).
-	//
-	// createdFlags gates autoEnableNewModels: a provider_model is auto-activated
-	// only when its model_catalog row was genuinely new, not when the model is
-	// already served by another provider.
-	//
-	// This gate is load-bearing again. It was removed while an external LLM proxy
-	// owned model resolution, on the explicit reasoning that
-	// provider_models.Active "has no effect on what a caller can actually
-	// invoke". That is false now: /v1/models, /v1/chat/completions, /v1/messages
-	// and /v1/responses all resolve through provider_models again
-	// (ProviderHandler.SelectProviderModelForModelPublicID), so without the gate
-	// a sync would silently expose every model an upstream advertises.
 	catalogs, createdFlags, err := s.modelCatalogService.BatchUpsertCatalogs(ctx, provider, models)
 	if err != nil {
 		log.Error().
@@ -641,7 +563,6 @@ func (s *ProviderService) SyncProviderModelsWithSelection(ctx context.Context, p
 		return nil, err
 	}
 
-	// Batch fetch existing provider models to check what already exists
 	existingModels, err := s.providerModelService.FindByFilter(ctx, ProviderModelFilter{
 		ProviderID: ptr.ToUint(provider.ID),
 	})
@@ -653,18 +574,15 @@ func (s *ProviderService) SyncProviderModelsWithSelection(ctx context.Context, p
 		return nil, err
 	}
 
-	// Build a map of existing modelPublicIDs for fast lookup
 	existingModelPublicIDs := make(map[string]bool)
 	for _, existingModel := range existingModels {
 		existingModelPublicIDs[existingModel.ModelPublicID] = true
 	}
 
-	// Process provider models - only insert new ones
 	results := make([]*ProviderModel, 0, len(models))
 	skippedCount := 0
 
 	for _, model := range models {
-		// Get catalog from batch results
 		publicID := catalogPublicID(provider.Kind, model.ID, model.CanonicalSlug)
 		catalog, exists := catalogs[publicID]
 		if !exists || catalog == nil {
@@ -676,18 +594,13 @@ func (s *ProviderService) SyncProviderModelsWithSelection(ctx context.Context, p
 			continue
 		}
 
-		// Generate ModelPublicID to check if it already exists
 		modelPublicID := NormalizeModelKey(kind, model.ID)
 
-		// Skip if model already exists in provider_models
 		if existingModelPublicIDs[modelPublicID] {
 			skippedCount++
 			continue
 		}
 
-		// Only create new models, and auto-activate one only when its
-		// model_catalog row was genuinely new — see the createdFlags note above
-		// BatchUpsertCatalogs.
 		shouldAutoEnable := shouldAutoEnableProviderModel(autoEnableNewModels, createdFlags, publicID)
 		providerModel, err := s.providerModelService.UpsertProviderModelWithOptions(ctx, provider, catalog, model, shouldAutoEnable)
 		if err != nil {
@@ -717,30 +630,17 @@ func (s *ProviderService) SyncProviderModelsWithSelection(ctx context.Context, p
 			Msg("failed to deactivate provider models removed upstream")
 	}
 
-	// The sync is recorded in last_synced_at alone. The provider struct was
-	// read before the listing, so writing it back would overwrite an
-	// operator's edit committed meanwhile, such as turning auto-enable off.
-	// Production wires Stamps in every sync mode (ProvideInboxSync);
-	// a service built without it (tests) records no sync time.
 	if s.inbox.Stamps != nil {
 		if err := s.inbox.Stamps.Stamp(ctx, provider.ID); err != nil {
 			return nil, err
 		}
 	}
-	// Only so a caller that returns this provider shows the sync; never
-	// persisted from here.
 	now := time.Now().UTC()
 	provider.LastSyncedAt = &now
 
 	return results, nil
 }
 
-// deactivateRemovedProviderModels turns off any currently-active provider
-// model the provider's live catalog no longer lists, by its stored upstream
-// id (remoteUpstreamIDs), or by model key (remotePublicIDs) for a row with
-// none (modelsRemovedUpstream) — the model was
-// removed or renamed upstream, as opposed to merely excluded from this sync
-// call's selection (selection is filtered out of both before this runs).
 func (s *ProviderService) deactivateRemovedProviderModels(ctx context.Context, provider *Provider, remotePublicIDs, remoteUpstreamIDs map[string]bool) error {
 	activeModels, err := s.providerModelService.FindByFilter(ctx, ProviderModelFilter{
 		ProviderID: ptr.ToUint(provider.ID),
@@ -750,21 +650,11 @@ func (s *ProviderService) deactivateRemovedProviderModels(ctx context.Context, p
 		return err
 	}
 
-	// Offerings the admin keeps while unlisted (sync_keep_unlisted_pattern)
-	// are never treated as removed.
 	missing := withoutKept(modelsRemovedUpstream(activeModels, remotePublicIDs, remoteUpstreamIDs), keepUnlisted(provider))
 	if len(missing) == 0 {
 		return nil
 	}
 
-	// Each row is deactivated only while it still is what was read: the
-	// same row, still active, still under the model key and the upstream id
-	// judged missing. One conditional UPDATE per row, so an administrator's
-	// remap to a listed upstream id (or key) committed after the read leaves
-	// the row running; one still being committed holds the row, and the
-	// UPDATE rechecks its condition on the committed row once it gets it
-	// (READ COMMITTED; under REPEATABLE READ or SERIALIZABLE it fails with a
-	// serialization error instead, writing nothing).
 	deactivated := int64(0)
 	for _, pm := range missing {
 		n, err := s.providerModelService.BatchUpdateActive(ctx, ProviderModelFilter{
@@ -788,40 +678,10 @@ func (s *ProviderService) deactivateRemovedProviderModels(ctx context.Context, p
 	return nil
 }
 
-// shouldAutoEnableProviderModel decides whether a newly discovered
-// provider_model starts out Active.
-//
-// Both conditions are required: the sync must have asked for auto-enable, AND
-// the model's model_catalog row must be genuinely new. A model already in the
-// catalog is already served by another provider, so silently activating a second
-// route to it is a routing change nobody requested.
-//
-// Named rather than inlined because this gate has been deleted once already. It
-// was dropped while an external LLM proxy owned model resolution, on the
-// reasoning that provider_models.Active could not affect what a caller invokes.
-// That reasoning no longer holds — every inference endpoint resolves through
-// provider_models again — so removing it now silently exposes every model an
-// upstream advertises.
 func shouldAutoEnableProviderModel(autoEnableNewModels bool, createdFlags map[string]bool, catalogPublicID string) bool {
 	return autoEnableNewModels && createdFlags[catalogPublicID]
 }
 
-// modelsRemovedUpstream returns the active provider models the provider no
-// longer advertises, i.e. renamed or deleted upstream.
-// An offering is judged by what it forwards: its stored upstream id
-// (ProviderOriginalModelID), exactly. It is present while that id is listed,
-// so an offering mapped explicitly to a model whose public id differs from
-// the normalized upstream key is still served, including after a switch
-// from inbox back to legacy sync; and it is missing once that id is gone,
-// even when another listing entry normalizes to its model key: the sync's
-// creation loop skips an existing key, so that entry never replaces the
-// upstream id requests are forwarded to. Only a row with no stored upstream
-// id falls back to its model key (remotePublicIDs).
-//
-// remotePublicIDs must be the provider's FULL upstream catalog, snapshotted
-// before any selection filtering. Passing a selection-narrowed list would read
-// "the operator synced a subset" as "everything else was deleted upstream" and
-// deactivate healthy models.
 func modelsRemovedUpstream(activeModels []*ProviderModel, remotePublicIDs, remoteUpstreamIDs map[string]bool) []*ProviderModel {
 	missing := make([]*ProviderModel, 0)
 	for _, pm := range activeModels {
@@ -837,14 +697,6 @@ func modelsRemovedUpstream(activeModels []*ProviderModel, remotePublicIDs, remot
 	return missing
 }
 
-// offeringListed reports whether a provider's listing still names the model
-// an offering forwards to. An offering with a stored upstream id
-// (ProviderOriginalModelID) is listed exactly while that id is
-// (upstreamListed); another entry normalizing to its model key does not
-// keep it, since requests are forwarded to the stored id. Only a row with no
-// stored upstream id falls back to its model key (keyListed). It is the one
-// presence rule of inbox miss counting (planOfferingSync) and legacy
-// removal (modelsRemovedUpstream).
 func offeringListed(pm *ProviderModel, upstreamListed, keyListed func(string) bool) bool {
 	if upstream := strings.TrimSpace(pm.ProviderOriginalModelID); upstream != "" {
 		return upstreamListed(upstream)
@@ -985,8 +837,6 @@ func (s *ProviderService) PreviewProviderModels(ctx context.Context, provider *P
 	return previews, nil
 }
 
-// normalizeProviderUpstreamHeaders validates a provider's configured upstream
-// headers (credentialsource.NormalizeUpstreamHeaders) as a validation error.
 func normalizeProviderUpstreamHeaders(ctx context.Context, headers map[string]string) (map[string]string, error) {
 	normalized, err := credentialsource.NormalizeUpstreamHeaders(headers)
 	if err != nil {
@@ -995,8 +845,6 @@ func normalizeProviderUpstreamHeaders(ctx context.Context, headers map[string]st
 	return normalized, nil
 }
 
-// validateSyncExcludePattern refuses a sync_exclude_pattern that is not a
-// valid regular expression, so a typo cannot silently exclude nothing.
 func validateSyncExcludePattern(ctx context.Context, metadata map[string]string) error {
 	for _, key := range []string{MetadataKeySyncExcludePattern, MetadataKeySyncKeepUnlistedPattern} {
 		pattern := strings.TrimSpace(metadata[key])
@@ -1030,24 +878,19 @@ func sanitizeMetadata(metadata map[string]string) map[string]string {
 	return result
 }
 
-// setDefaultCapabilities sets default capability metadata based on provider kind
-// if not already present in the metadata map
 func setDefaultCapabilities(kind ProviderKind, metadata map[string]string) map[string]string {
 	if metadata == nil {
 		metadata = make(map[string]string)
 	}
 
-	// Get default capabilities from hardcoded defaults
 	defaults := GetDefaultCapabilities(kind)
 
-	// Set image_input capability if not already configured
 	if _, exists := metadata[MetadataKeyImageInput]; !exists {
 		if imageInputJSON, err := json.Marshal(defaults.ImageInput); err == nil {
 			metadata[MetadataKeyImageInput] = string(imageInputJSON)
 		}
 	}
 
-	// Set file_attachment capability if not already configured
 	if _, exists := metadata[MetadataKeyFileAttachment]; !exists {
 		if fileAttachmentJSON, err := json.Marshal(defaults.FileAttachment); err == nil {
 			metadata[MetadataKeyFileAttachment] = string(fileAttachmentJSON)
@@ -1057,11 +900,6 @@ func setDefaultCapabilities(kind ProviderKind, metadata map[string]string) map[s
 	return metadata
 }
 
-// DecryptProviderAPIKey returns the plaintext API key for the given provider.
-// It resolves the key the same way as the inference read path: auth-service-backed
-// keys (marker) are fetched from the auth service, legacy ciphertext is decrypted
-// locally. Returns empty string when no key is configured. ctx is propagated to the
-// auth-service call so it honors the caller's cancellation/deadline.
 func (s *ProviderService) DecryptProviderAPIKey(ctx context.Context, p *Provider) (string, error) {
 	if p == nil || strings.TrimSpace(p.EncryptedAPIKey) == "" {
 		return "", nil
@@ -1069,7 +907,6 @@ func (s *ProviderService) DecryptProviderAPIKey(ctx context.Context, p *Provider
 	if s.providerAPIKeyClient != nil {
 		return s.providerAPIKeyClient.ResolveAPIKey(ctx, p.EncryptedAPIKey, p.PublicID)
 	}
-	// Fallback: legacy local decryption when no auth client is wired.
 	secret := strings.TrimSpace(config.GetGlobal().ModelProviderSecret)
 	if secret == "" {
 		return "", fmt.Errorf("model provider secret is not configured")
@@ -1077,7 +914,6 @@ func (s *ProviderService) DecryptProviderAPIKey(ctx context.Context, p *Provider
 	return crypto.DecryptWithPrevious(secret, config.GetGlobal().ModelProviderSecretPrevious, p.EncryptedAPIKey)
 }
 
-// FindAllActiveProvidersByCategory returns all active providers of a specific category
 func (s *ProviderService) FindAllActiveProvidersByCategory(ctx context.Context, category ProviderCategory) ([]*Provider, error) {
 	filter := ProviderFilter{
 		Active:   ptr.ToBool(true),

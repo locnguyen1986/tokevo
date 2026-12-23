@@ -3,8 +3,6 @@ import { Globe } from "lucide-react";
 import { Button, toast } from "@tokevo/ui";
 import { commonTimeZones } from "./shared";
 
-// The organization's default zone for new budgets. Changing it never moves an
-// existing budget: each budget keeps the zone it was written with.
 export function BudgetTimeZoneControl({
   zone,
   save,
@@ -27,7 +25,6 @@ export function BudgetTimeZoneControl({
           type="button"
           className="underline"
           onClick={() => {
-            // Start from the zone as it is now, not as it was on first render.
             setValue(zone);
             setEditing(true);
           }}

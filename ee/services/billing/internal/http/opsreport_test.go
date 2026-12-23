@@ -15,7 +15,6 @@ import (
 
 var reportNow = time.Date(2026, 9, 5, 12, 0, 0, 0, time.UTC)
 
-// fakeReportStore answers the read port from memory.
 type fakeReportStore struct {
 	wallets   []billing.OpsWalletRow
 	schedules []billing.FeeScheduleRow
@@ -94,8 +93,6 @@ func getJSON(t *testing.T, r *gin.Engine, path string) (int, map[string]any) {
 	return rec.Code, body
 }
 
-// TestOpsReport_ShapeAndBounds pins the report envelope an admin console will
-// build on, and that `days` becomes the daily-series bound (default 30).
 func TestOpsReport_ShapeAndBounds(t *testing.T) {
 	store := &fakeReportStore{}
 	r := newReportRouter(store)
@@ -119,7 +116,6 @@ func TestOpsReport_ShapeAndBounds(t *testing.T) {
 	if body["active_fee_schedules"].(float64) != 1 {
 		t.Errorf("active_fee_schedules: %v", body["active_fee_schedules"])
 	}
-	// Empty queues serialize as [] rather than null, so a client can iterate.
 	if _, ok := body["refunds_by_state"].([]any); !ok {
 		t.Errorf("refunds_by_state must be an array, got %T", body["refunds_by_state"])
 	}
@@ -137,9 +133,6 @@ func TestOpsReport_ShapeAndBounds(t *testing.T) {
 	}
 }
 
-// TestOpsWallets_ListFiltersAndAvailable pins that the query string reaches
-// the store as a filter, and that `available` is ledger minus holds — the same
-// number the customer's own credits endpoint shows.
 func TestOpsWallets_ListFiltersAndAvailable(t *testing.T) {
 	store := &fakeReportStore{wallets: []billing.OpsWalletRow{acmeWallet()}}
 	r := newReportRouter(store)
@@ -178,8 +171,6 @@ func TestOpsWallet_DetailAnd404(t *testing.T) {
 	if body["wallet"].(map[string]any)["billing_subject_id"] != "org_00000000000000c1" {
 		t.Errorf("detail: %v", body)
 	}
-	// No deposit store and no dispute store are wired in this router, so the
-	// optional sections are simply absent rather than failing the read.
 	if _, present := body["recent_deposits"]; present {
 		t.Errorf("recent_deposits must be omitted when no deposit store is wired")
 	}

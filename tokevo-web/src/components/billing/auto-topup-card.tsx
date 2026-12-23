@@ -62,7 +62,6 @@ export function AutoTopupCard({
 
   const threshold = draft?.threshold ?? editableAmount(rule?.threshold);
   const amount = draft?.amount ?? editableAmount(rule?.amount);
-  // An unsuccessful card read is not evidence of a usable default card.
   const defaultCard =
     cardsLoaded && !cardsError
       ? cards.find((card) => card.is_default)
@@ -101,7 +100,6 @@ export function AutoTopupCard({
   }
   async function act(action: AutoTopupAction) {
     if (!canManage || saving) return;
-    // Turning off must work even when current amounts/card/pricing are invalid.
     if (
       action !== "disable" &&
       (unavailable || invalid || !defaultCard || !reviewed || !quote)
@@ -115,7 +113,6 @@ export function AutoTopupCard({
       );
       close(false);
     } catch {
-      /* The scoped store retains the error for recovery. */
     }
   }
 

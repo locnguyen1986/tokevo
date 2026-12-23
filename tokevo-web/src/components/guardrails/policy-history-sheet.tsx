@@ -18,9 +18,6 @@ import { guardrailService, type GuardrailPolicy } from "@/services/guardrail-ser
 import { useGuardrailStore } from "@/stores/guardrail-store";
 import { RuleChipList } from "./guardrail-ui";
 
-// A policy's saved versions, newest first, with Revert: reverting saves the
-// chosen version's rules as a new version (history is never rewritten).
-
 export function PolicyHistorySheet({ open, onOpenChange, orgId, policy, onReverted }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;

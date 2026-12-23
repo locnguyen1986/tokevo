@@ -29,11 +29,6 @@ func TestHistoricalClientVocabularyMatchesCurrentNormalization(t *testing.T) {
 	}
 }
 
-// TestEveryNormalizedAliasHasItsSQLBranch is the reverse direction of the
-// test above, which only checks that each SQL branch agrees with Normalize: an
-// alias added to clientidentity and forgotten here would pass it, and the Tools
-// panel would then group that client's historical rows as unknown. Both checks
-// run over the one alias table Normalize itself reads.
 func TestEveryNormalizedAliasHasItsSQLBranch(t *testing.T) {
 	sql := map[string]string{}
 	for _, branch := range regexp.MustCompile(`WHEN '([^']+)' THEN '([^']+)'`).FindAllStringSubmatch(clientExpr, -1) {
@@ -60,12 +55,6 @@ func TestEveryNormalizedAliasHasItsSQLBranch(t *testing.T) {
 	}
 }
 
-// The Tools statements moved into builders; these are the original inline
-// statements. Activity is still generated unchanged. Inference was rewritten
-// (per-owner fold); its original text survives as legacyToolInferenceSQL, the
-// oracle TestToolInferenceMatchesLegacyPostgres compares results against, so
-// this pins that oracle to the original and checks the rewrite binds the same
-// placeholders once each.
 func TestToolInsightsSQLMatchesOriginalStatements(t *testing.T) {
 	for _, scope := range []string{"", " AND r.organization_id = ?", " AND r.organization_id = ? AND r.team_id IN ?"} {
 		where := "r.created_at>=? AND r.created_at<? AND r.source IN ('proxy','passthrough','image')" + scope

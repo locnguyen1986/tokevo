@@ -154,18 +154,12 @@ func assertAnalyticsJSON(test testing.TB, expected, actual interface{}) {
 	require.JSONEq(test, string(expectedJSON), string(actualJSON))
 }
 
-// TestAnalyticsTagFilterPostgres pins the tag filter against hand-counted
-// fixtures rather than applyRawScope, which the exhaustive test above uses as
-// its reference and which carries the same predicate.
 func TestAnalyticsTagFilterPostgres(test *testing.T) {
 	db := analyticsTestDB(test)
 	repository := &TokenUsageGormRepository{db: db}
 	ctx := context.Background()
 	require.NoError(test, db.Exec(`INSERT INTO organizations(id, public_id, name, slug) VALUES (930001,'org_tags','Tags','tags'),(930002,'org_tags_other','Other','tags-other')`).Error)
 	organization, other := int64(930001), int64(930002)
-	// A day-aligned window reads the rollups when unfiltered, so a tag filter
-	// must switch it to the fact table; the 13:25:40 rows straddle a
-	// five-minute edge as well.
 	day := time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)
 	at := day.Add(13*time.Hour + 25*time.Minute + 40*time.Second)
 	price := decimal.RequireFromString("0.01")
@@ -178,7 +172,6 @@ func TestAnalyticsTagFilterPostgres(test *testing.T) {
 		{organization, pq.StringArray{"exp-42"}, true},
 		{organization, nil, false},
 		{organization, pq.StringArray{"exp-41"}, false},
-		// Another organization's exp-42 must never leak into this scope.
 		{other, pq.StringArray{"exp-42"}, false},
 	}
 	var usages []*tokenusage.TokenUsage
@@ -203,7 +196,7 @@ func TestAnalyticsTagFilterPostgres(test *testing.T) {
 	expected := []struct {
 		tag      string
 		requests int64
-		inLate   int64 // inside the second window, which starts after the first row
+		inLate   int64
 	}{
 		{"exp-42", 2, 1}, {"task:a", 1, 0}, {"exp-41", 1, 1}, {tokenusage.UnattributedBreakdownKey, 1, 1}, {"absent", 0, 0},
 	}
@@ -247,8 +240,6 @@ func TestAnalyticsTagFilterPostgres(test *testing.T) {
 		}
 	}
 
-	// by=tag under a tag filter lists the tags the matching requests carry:
-	// the filtered tag at 100% and its co-occurring tags.
 	query := tokenusage.AnalyticsQuery{Scope: tokenusage.AnalyticsScope{OrganizationID: &orgScope, Tag: "exp-42"}, StartDate: day, EndDate: day.Add(24 * time.Hour)}
 	rows, total, err := repository.GetAnalyticsBreakdown(ctx, query, tokenusage.BreakdownTag, tokenusage.BreakdownSortRequests, 10, 0)
 	require.NoError(test, err)
@@ -259,8 +250,6 @@ func TestAnalyticsTagFilterPostgres(test *testing.T) {
 	}
 	require.Equal(test, map[string]int64{"exp-42": 2, "task:a": 1}, got)
 
-	// A tag filter combines with a rollup dimension breakdown (model) by
-	// reading the fact-table projection.
 	rows, _, err = repository.GetAnalyticsBreakdown(ctx, query, tokenusage.BreakdownModel, tokenusage.BreakdownSortRequests, 10, 0)
 	require.NoError(test, err)
 	require.Len(test, rows, 1)

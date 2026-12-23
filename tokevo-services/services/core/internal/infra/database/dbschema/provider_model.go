@@ -16,8 +16,6 @@ func init() {
 
 type ProviderModel struct {
 	BaseModel
-	// OrganizationID is nullable — NULL means platform-wide, inherited from
-	// the parent Provider (see dbschema/provider.go's OrganizationID doc).
 	OrganizationID          *uint          `gorm:"column:organization_id;index"`
 	ProviderID              uint           `gorm:"not null;index;index:idx_provider_model_active,priority:1;index:idx_provider_model_catalog_active,priority:1;uniqueIndex:ux_provider_model_public_id,priority:1"`
 	PublicID                string         `gorm:"size:64;not null;uniqueIndex:provider_models_public_id_unique"`
@@ -38,16 +36,11 @@ type ProviderModel struct {
 	ReasoningConfig         datatypes.JSON `gorm:"type:jsonb"`
 	ProviderFlags           datatypes.JSON `gorm:"type:jsonb"`
 	Active                  *bool          `gorm:"not null;default:true;index;index:idx_provider_model_active,priority:2;index:idx_provider_model_catalog_active,priority:3"`
-	// The offering columns are mapped for reads only. NewSchemaProviderModel
-	// leaves them zero, so Create takes NULL or the column default and a
-	// struct Updates skips them; the dedicated repository methods are their
-	// only writers.
-	RoutePosition *int       `gorm:"column:route_position"`
-	PausedAt      *time.Time `gorm:"column:paused_at"`
-	PausedReason  *string    `gorm:"column:paused_reason;size:16"`
-	MissedSyncs   int        `gorm:"column:missed_syncs;not null;default:0"`
-	// LastMissListedAt is the listing time of the last missed sync applied.
-	LastMissListedAt *time.Time `gorm:"column:last_miss_listed_at"`
+	RoutePosition           *int           `gorm:"column:route_position"`
+	PausedAt                *time.Time     `gorm:"column:paused_at"`
+	PausedReason            *string        `gorm:"column:paused_reason;size:16"`
+	MissedSyncs             int            `gorm:"column:missed_syncs;not null;default:0"`
+	LastMissListedAt        *time.Time     `gorm:"column:last_miss_listed_at"`
 }
 
 func NewSchemaProviderModel(m *domainmodel.ProviderModel) (*ProviderModel, error) {
@@ -118,7 +111,6 @@ func NewSchemaProviderModel(m *domainmodel.ProviderModel) (*ProviderModel, error
 	}, nil
 }
 
-// EtoD converts a database provider model into its domain representation.
 func (m *ProviderModel) EtoD() (*domainmodel.ProviderModel, error) {
 	var pricing domainmodel.Pricing
 	if len(m.Pricing) > 0 {

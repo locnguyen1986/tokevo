@@ -49,6 +49,7 @@ The [setup skill](.agents/skills/tokevo-setup/SKILL.md) has the whole procedure.
 - Money is a decimal string or the backend money type. Move credit only through typed billing operations. A credit refusal is not an outage.
 - Use the components and colour tokens in `packages/ui`; CI refuses raw palette classes in new lines.
 - Use specific TypeScript types and immutable Zustand updates, and keep the route, service and store layers apart.
+- No comments in code, except those a tool reads. What the code cannot say goes in [docs/code](docs/code/README.md), in the page of that directory; read it before changing the code, and change both together.
 - The code, route tables and migrations outrank prose. Take the next free migration number from the current tree.
 - Never put `.env` files, tokens, customer records or real payment data in the repository.
 - Keep changes you did not make. Commit or push only when asked.
@@ -69,6 +70,7 @@ The [setup skill](.agents/skills/tokevo-setup/SKILL.md) has the whole procedure.
 | Backend reference | [tokevo-services/docs/](tokevo-services/docs/README.md) |
 | Billing and the multi-container stack | [ee/docs/](ee/README.md) |
 | One project's setup | that project's `README.md` |
+| Notes on the code, by directory | [docs/code/](docs/code/README.md), [ee/docs/code/](ee/docs/code/README.md) |
 | Customer guides | `tokevo-docs/content/docs/` |
 
 Documents describe the current state. Plans, reviews and progress notes belong in issues and pull requests.

@@ -27,8 +27,6 @@ func TestInternalUserPathSegmentsParsesBothPrefixes(t *testing.T) {
 }
 
 func TestInternalUserPathSegmentsKeepsDeeperVerbs(t *testing.T) {
-	// The revoke verb is two segments deep; the sibling parser in
-	// user_admin_handlers.go fixes the count at two and would reject it.
 	id, segments, ok := internalUserPathSegments("/api/auth/internal/users/7/sessions/revoke")
 	if !ok || id != 7 {
 		t.Fatalf("expected user 7, got id=%d ok=%v", id, ok)
@@ -53,9 +51,6 @@ func TestInternalUserPathSegmentsRejectsNonsense(t *testing.T) {
 	}
 }
 
-// The directory dispatcher shares its prefix with two siblings. It must
-// decline everything it does not own, or the suspend verbs and the system-key
-// mint stop working.
 func TestDirectoryDispatcherDeclinesItsSiblingsRoutes(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, tc := range []struct{ method, path string }{
@@ -64,9 +59,7 @@ func TestDirectoryDispatcherDeclinesItsSiblingsRoutes(t *testing.T) {
 		{http.MethodPost, "/api/auth/internal/users/1/system-key"},
 		{http.MethodGet, "/api/auth/internal/users/disabled"},
 		{http.MethodGet, "/api/auth/rbac/roles"},
-		// Right shape, wrong verb: a GET on the revoke path is not a read.
 		{http.MethodGet, "/api/auth/internal/users/1/sessions/revoke"},
-		// Right verb, wrong shape.
 		{http.MethodPost, "/api/auth/internal/users/1/api-keys"},
 	} {
 		rec := httptest.NewRecorder()
@@ -79,8 +72,6 @@ func TestDirectoryDispatcherDeclinesItsSiblingsRoutes(t *testing.T) {
 	}
 }
 
-// Every route it does own must demand a service token before it touches the
-// store — the whole surface reads other people's accounts.
 func TestDirectoryRoutesRefuseAnUnauthenticatedCaller(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, tc := range []struct{ method, path string }{
@@ -100,8 +91,6 @@ func TestDirectoryRoutesRefuseAnUnauthenticatedCaller(t *testing.T) {
 		if !handled {
 			t.Fatalf("%s %s should be claimed by the directory dispatcher", tc.method, tc.path)
 		}
-		// nil service-token service answers 503; what matters is that it
-		// never fell through to the store with no credential checked.
 		if rec.Code == http.StatusOK {
 			t.Fatalf("%s %s answered 200 without a service token", tc.method, tc.path)
 		}

@@ -9,9 +9,6 @@ import (
 	"tokevo/auth/internal/domain/apikey"
 )
 
-// seedClassedAPIKey inserts a live key with an explicit class and returns its
-// id. It goes through raw SQL (not CreateAPIKey) so the test also proves the
-// column's DEFAULT/CHECK behave as the migration intends.
 func seedClassedAPIKey(t *testing.T, store *Store, userID int64, raw, kind string) string {
 	t.Helper()
 	var id string
@@ -27,24 +24,17 @@ VALUES ($1, 'class-test', 'sk_test', 'tail', $2, 'manual', $3, now() + interval 
 RETURNING id::text`
 		args = append(args, kind)
 	}
-	// These fixtures carry no binding, which the schema's PB-4 guard
-	// forbids for any new key — so they are inserted as pre-migration rows.
-	// The class/disable behaviour under test is orthogonal to the binding.
 	insertBypassingBindingGuard(t, store, func() error {
 		return store.db.QueryRowContext(context.Background(), query, args...).Scan(&id)
 	})
 	return id
 }
 
-// TestAPIKeyKindDefaultsToInferenceAndRejectsUnknown drives migration
-// the schema's column contract against a real Postgres: the DEFAULT backfills
-// pre-existing rows as inference, and the CHECK closes the value set.
 func TestAPIKeyKindDefaultsToInferenceAndRejectsUnknown(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	uid := seedUser(t, store, "uuid-kind-1", "kind@example.com")
 
-	// No kind supplied -> DEFAULT 'inference'.
 	id := seedClassedAPIKey(t, store, uid, "sk_test_kind_default", "")
 	key, ok, err := store.FindAPIKeyByID(ctx, id)
 	if err != nil || !ok {
@@ -57,7 +47,6 @@ func TestAPIKeyKindDefaultsToInferenceAndRejectsUnknown(t *testing.T) {
 		t.Fatalf("new key disabled_at = %v, want nil", key.DisabledAt)
 	}
 
-	// Explicit management class round-trips.
 	mgmtID := seedClassedAPIKey(t, store, uid, "sk_test_kind_mgmt", string(apikey.KindManagement))
 	mgmt, _, err := store.FindAPIKeyByID(ctx, mgmtID)
 	if err != nil {
@@ -67,8 +56,6 @@ func TestAPIKeyKindDefaultsToInferenceAndRejectsUnknown(t *testing.T) {
 		t.Fatalf("management kind = %q", mgmt.Kind)
 	}
 
-	// The CHECK constraint refuses anything else, so an unvalidated write
-	// path can never invent a third class.
 	_, err = store.db.ExecContext(ctx, `
 INSERT INTO api_keys (user_id, name, prefix, suffix, hash, source, kind, expires_at)
 VALUES ($1, 'bad', 'sk_test', 'tail', $2, 'manual', 'root', now() + interval '1 hour')`,
@@ -78,13 +65,6 @@ VALUES ($1, 'bad', 'sk_test', 'tail', $2, 'manual', 'root', now() + interval '1 
 	}
 }
 
-// TestValidateAPIKeySurfacesClassAndRefusesDisabled is the fail-closed
-// acceptance test for reversible disable:
-//   - a live key resolves and reports its class;
-//   - a disabled key is refused with exactly the revoked/expired shape;
-//   - a refused attempt does NOT move last_used_at;
-//   - re-enabling restores resolution (reversible);
-//   - revoking is terminal — SetAPIKeyDisabled cannot bring it back.
 func TestValidateAPIKeySurfacesClassAndRefusesDisabled(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -108,7 +88,6 @@ func TestValidateAPIKeySurfacesClassAndRefusesDisabled(t *testing.T) {
 		t.Fatal("successful validation did not stamp last_used_at")
 	}
 
-	// --- disable ---
 	disabled, ok, err := store.SetAPIKeyDisabled(ctx, id, true)
 	if err != nil || !ok {
 		t.Fatalf("SetAPIKeyDisabled(true) = (%v, %v)", ok, err)
@@ -121,13 +100,10 @@ func TestValidateAPIKeySurfacesClassAndRefusesDisabled(t *testing.T) {
 	if _, ok, err := store.ValidateAPIKey(ctx, rawKey); ok || !errors.Is(err, ErrIdentityNotFound) {
 		t.Fatalf("disabled key: ValidateAPIKey = (ok=%v, err=%v), want ok=false ErrIdentityNotFound", ok, err)
 	}
-	// The refused attempt must leave the usage trail untouched — otherwise a
-	// disabled key would look "in use" to any per-key accounting built on it.
 	if after := lastUsedAt(t, store, id); after == nil || !after.Equal(*usedBefore) {
 		t.Fatalf("refused attempt moved last_used_at: %v -> %v", usedBefore, after)
 	}
 
-	// Idempotent: the original instant survives a repeat disable.
 	again, ok, err := store.SetAPIKeyDisabled(ctx, id, true)
 	if err != nil || !ok {
 		t.Fatalf("second SetAPIKeyDisabled(true) = (%v, %v)", ok, err)
@@ -136,7 +112,6 @@ func TestValidateAPIKeySurfacesClassAndRefusesDisabled(t *testing.T) {
 		t.Fatalf("re-disable moved disabled_at: %v -> %v", firstInstant, again.DisabledAt)
 	}
 
-	// --- re-enable: reversible ---
 	enabled, ok, err := store.SetAPIKeyDisabled(ctx, id, false)
 	if err != nil || !ok {
 		t.Fatalf("SetAPIKeyDisabled(false) = (%v, %v)", ok, err)
@@ -148,7 +123,6 @@ func TestValidateAPIKeySurfacesClassAndRefusesDisabled(t *testing.T) {
 		t.Fatalf("re-enabled key: ValidateAPIKey = (ok=%v, err=%v), want ok", ok, err)
 	}
 
-	// --- revoke is terminal ---
 	if err := store.RevokeAPIKey(ctx, id, time.Now().UTC()); err != nil {
 		t.Fatalf("RevokeAPIKey: %v", err)
 	}
@@ -163,8 +137,6 @@ func TestValidateAPIKeySurfacesClassAndRefusesDisabled(t *testing.T) {
 	}
 }
 
-// TestSetAPIKeyDisabledMissingKey: an unknown id is reported as "no live row"
-// so the HTTP layer can 404 rather than silently succeeding.
 func TestSetAPIKeyDisabledMissingKey(t *testing.T) {
 	store := openTestStore(t)
 	if _, ok, err := store.SetAPIKeyDisabled(context.Background(), "00000000-0000-0000-0000-000000000000", true); ok || err != nil {

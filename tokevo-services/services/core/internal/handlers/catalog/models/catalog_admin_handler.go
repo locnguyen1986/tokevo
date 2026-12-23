@@ -23,8 +23,6 @@ import (
 	modelresponses "tokevo/core/internal/responses/model"
 )
 
-// catalogAdminService is what the catalog admin routes call;
-// *catalogadmin.Service implements it.
 type catalogAdminService interface {
 	ListModels(ctx context.Context, f catalogadmin.ListFilter) ([]catalogadmin.ModelSummary, error)
 	CreateModel(ctx context.Context, actorID string, in catalogadmin.CreateModelInput) (*domainmodel.ModelCatalog, error)
@@ -51,21 +49,14 @@ type catalogAdminService interface {
 
 var _ catalogAdminService = (*catalogadmin.Service)(nil)
 
-// CatalogAdminHandler serves /v1/admin/models/manage: models, their
-// provider offerings, sell prices, costs and the discovery inbox. Each route
-// binds and validates its input, calls one service method and converts the
-// result; the rules live in catalogadmin.
 type CatalogAdminHandler struct {
 	svc catalogAdminService
 }
 
-// NewCatalogAdminHandler builds the handler.
 func NewCatalogAdminHandler(svc *catalogadmin.Service) *CatalogAdminHandler {
 	return &CatalogAdminHandler{svc: svc}
 }
 
-// registerManageRoutes mounts the manage sub-group. Model public ids contain
-// "/", so models are addressed by numeric id.
 func (h *CatalogAdminHandler) registerManageRoutes(reg *contract.Registrar, policy contract.RoutePolicy) {
 	m := reg.Group("manage")
 	m.Register(http.MethodGet, "/models", policy, h.ListModels)
@@ -88,8 +79,6 @@ func (h *CatalogAdminHandler) registerManageRoutes(reg *contract.Registrar, poli
 	m.Register(http.MethodPost, "/discovery/:discoveredId/ignore", policy, h.IgnoreDiscovered)
 	m.Register(http.MethodPost, "/discovery/:discoveredId/cost-decision", policy, h.DecideCost)
 }
-
-// ── helpers ─────────────────────────────────────────────────────────────────
 
 func catalogActor(c *gin.Context) string {
 	if ar, ok := contract.AuthorizedRequestFromContext(c); ok && ar.Principal.ID > 0 {
@@ -117,9 +106,6 @@ func bindJSON(c *gin.Context, dst any) bool {
 	return true
 }
 
-// bindErrorMessage says what is wrong with a request body in terms of its JSON
-// fields. The validator's own text names Go structs, fields and tags, which
-// are not the API.
 func bindErrorMessage(dst any, err error) string {
 	var verrs validator.ValidationErrors
 	if errors.As(err, &verrs) && len(verrs) > 0 {
@@ -140,10 +126,6 @@ func bindErrorMessage(dst any, err error) string {
 	return "the body could not be read"
 }
 
-// typeErrPath drops the Go type names encoding/json puts in the path of a
-// field that belongs to an embedded struct ("CatalogModelAttributes.display_name"
-// becomes "display_name"). Segments that are real JSON names, including nested
-// objects such as "token_limits.context_length", are kept.
 func typeErrPath(t reflect.Type, field string) string {
 	parts := strings.Split(field, ".")
 	out := make([]string, 0, len(parts))
@@ -174,9 +156,6 @@ func typeErrPath(t reflect.Type, field string) string {
 	return strings.Join(out, ".")
 }
 
-// jsonPath turns a validator namespace such as
-// "ReorderOfferingsRequest.OfferingIDs[1]" into "offering_ids[1]", following
-// embedded structs and json tags.
 func jsonPath(t reflect.Type, namespace string) string {
 	parts := strings.Split(namespace, ".")
 	if len(parts) > 1 {
@@ -195,7 +174,6 @@ func jsonPath(t reflect.Type, namespace string) string {
 		if t != nil && t.Kind() == reflect.Struct {
 			if f, ok := t.FieldByName(name); ok {
 				if f.Anonymous {
-					// An embedded struct's fields sit at this level in JSON.
 					t = f.Type
 					continue
 				}
@@ -258,8 +236,6 @@ func (h *CatalogAdminHandler) writeOffering(c *gin.Context, status int, pm *doma
 	}
 	c.JSON(status, modelresponses.BuildCatalogOfferingResponse(views[0]))
 }
-
-// ── models ──────────────────────────────────────────────────────────────────
 
 // ListModels
 // @Summary List models
@@ -428,8 +404,6 @@ func nonNil(xs []string) []string {
 	return xs
 }
 
-// ── offerings ───────────────────────────────────────────────────────────────
-
 // MapDiscovered
 // @Summary Add an offering from a discovered model
 // @Description Maps a discovered upstream model to a new offering of the model, placed last in the order. With offering_id it instead maps the row onto that existing offering of the model on the same provider, replacing the upstream id it forwards and keeping its public route, prices and state; active is then ignored and the answer is 200.
@@ -538,8 +512,6 @@ func (h *CatalogAdminHandler) ReorderOfferings(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, modelresponses.BuildReorderResponse(views, res))
 }
-
-// ── prices ──────────────────────────────────────────────────────────────────
 
 // ListSellPrices
 // @Summary List a model's sell prices
@@ -771,8 +743,6 @@ func (h *CatalogAdminHandler) RevertCostToSynced(c *gin.Context) {
 	}
 	h.writeOffering(c, http.StatusOK, pm)
 }
-
-// ── discovery ───────────────────────────────────────────────────────────────
 
 // ListDiscovery
 // @Summary List the discovery inbox

@@ -23,8 +23,6 @@ for (const theme of ['light', 'dark'] as const) {
     await page.goto('/cli/authorize?code=ABCD2345');
     const picker = page.getByRole('combobox', { name: 'Organization paying for requests' });
     await expect(picker).toBeVisible();
-    // Force the inherited theme too, so the regression cannot pass just because
-    // this browser's theme-storage preference differs from the application.
     await page.evaluate((theme) => { document.documentElement.classList.toggle('dark', theme === 'dark'); }, theme);
     await expect(picker).toHaveCSS('color', 'rgb(3, 3, 2)');
     await expect(picker).toHaveCSS('background-color', 'rgb(255, 255, 255)');

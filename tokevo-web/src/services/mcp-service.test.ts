@@ -40,9 +40,7 @@ it("binds approval to the chosen organization", async () => {
   fetchJsonWithAuth.mockResolvedValue({ redirect_uri: callback.href });
   expect(await mcpService.decide(request, 42, true, ["tokevo.usage.read"], configuration)).toBe(callback.href);
   expect(JSON.parse((fetchJsonWithAuth.mock.calls[0] as [string, RequestInit])[1].body as string)).toMatchObject({ organization_id: 42, approve: true });
-  // The configuration must be the chosen organization's.
   await expect(mcpService.decide(request, 43, true, ["tokevo.usage.read"], configuration)).rejects.toThrow("Invalid consent");
-  // A client that named an organization cannot be approved for another.
   const pinned = parseMcpAuthorization(query().toString())!;
   await expect(mcpService.decide(pinned, 43, true, ["tokevo.usage.read"], { ...configuration, organization_id: 43 })).rejects.toThrow("Invalid consent");
   expect(fetchJsonWithAuth).toHaveBeenCalledTimes(1);

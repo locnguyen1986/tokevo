@@ -37,18 +37,6 @@ import {
   type Draft,
 } from "./sign-in-methods-model";
 
-// Sign-in methods — which ways people can sign in to Tokevo.
-//
-// The deployment's environment decides what CAN run (Keycloak, mail delivery
-// and signing secrets) and supplies each switch's default. This page decides
-// what DOES run, live, without a restart. A method the deployment is not set
-// up for says what is missing and cannot be turned on from here.
-//
-// Google and Microsoft are enabled in the Keycloak realm; turning one off here
-// hides its button, it does not disable the provider. The page cannot tell
-// whether a provider is working, so the one thing it guards is that something
-// stays on.
-
 function SourceBadge({ method }: { method: SignInMethod }) {
   return method.source === "console" ? (
     <Badge variant="secondary">Set here</Badge>
@@ -119,7 +107,6 @@ export function SignInMethods() {
   }, []);
 
   useEffect(() => {
-    // Initial data fetch, the console-wide idiom (no query cache in this app).
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
@@ -139,8 +126,6 @@ export function SignInMethods() {
       toast.success("Sign-in methods saved. They apply now.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save sign-in methods");
-      // The server may have refused for a reason the page could not see;
-      // re-read so the switches show what is actually in force.
       await load();
     } finally {
       setSaving(false);

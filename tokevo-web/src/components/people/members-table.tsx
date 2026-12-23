@@ -8,22 +8,13 @@ import { organizationRoleLabels } from "@/components/admin/people-model";
 import { type AgentEntry, agentEntries, compareMembersByName, figuresFrom, shareOf, usageInsight } from "./people-data";
 import { AdvancedUsageCells, HEADER_CELL, InsightCell, ProgressCell, TableShell, UsageCell } from "./people-cells";
 
-// The Members table of People: the complete directory, joined to one bulk
-// usage breakdown. Top 10 is an OPTIONAL ranked consumption view inside it —
-// it never replaces the directory, it shows the overall scope total, the
-// ranking metric and an explicit Other row, and cost is descriptive: nobody is
-// ranked by inferred productivity.
-
 interface MembersTableProps {
-  /** The people listed. */
   members: OrganizationMember[];
-  /** Everyone in the organization, disabled members too: their usage is still a member's. */
   directory: OrganizationMember[];
   canViewUsage: boolean;
   usageByUser: Map<string, BreakdownRow>;
   usageLoading: boolean;
   usageError: boolean;
-  /** Every usage row was read, so a member without one has no usage. */
   usageComplete: boolean;
   totals: Totals | undefined;
   top10: boolean;
@@ -32,22 +23,10 @@ interface MembersTableProps {
   linkSearch: SearchRecord;
   selected?: string;
   onSelect?: (key: string) => void;
-  /**
-   * Team paths per member, from rosters the page has ALREADY loaded (core
-   * the schema). Absent for members whose teams were not loaded — the directory
-   * never issues one roster read per member to fill this in.
-   */
   teamPathsByUser?: Map<number, string[]>;
-  /**
-   * The organization's agents by backing principal. An agent is not a member,
-   * but its usage is the organization's: it is listed as its own row, marked
-   * as an agent and linked to its page, never folded into "not in the
-   * directory".
-   */
   agents?: Map<string, ManagedAgent>;
 }
 
-/** One row of the table: a directory member, or an agent with usage. */
 type Entry = { kind: "member"; key: string; member: OrganizationMember } | AgentEntry;
 
 export function MembersTable({ members, directory, canViewUsage, usageByUser, usageLoading, usageError, usageComplete, totals, top10, onToggleTop10, advanced, linkSearch, selected, onSelect, teamPathsByUser, agents }: MembersTableProps) {
@@ -56,7 +35,6 @@ export function MembersTable({ members, directory, canViewUsage, usageByUser, us
   const agentRows = useMemo(() => (canViewUsage ? agentEntries(usageByUser, memberIds, agents) : []), [canViewUsage, usageByUser, memberIds, agents]);
   const sorted = useMemo<Entry[]>(() => {
     const byName: Entry[] = [...members].sort(compareMembersByName).map((member) => ({ kind: "member", key: String(member.user_id), member }));
-    // The full directory lists people by name, then the agents that ran.
     if (!top10 || !canViewUsage) return [...byName, ...agentRows];
     return [...byName, ...agentRows]
       .map((entry) => ({ entry, cost: figuresFrom(usageByUser.get(entry.key))?.cost ?? 0 }))
@@ -67,8 +45,6 @@ export function MembersTable({ members, directory, canViewUsage, usageByUser, us
 
   const top10Cost = top10 ? sorted.reduce((sum, e) => sum + (figuresFrom(usageByUser.get(e.key))?.cost ?? 0), 0) : 0;
   const top10Requests = top10 ? sorted.reduce((sum, e) => sum + (figuresFrom(usageByUser.get(e.key))?.requests ?? 0), 0) : 0;
-  // Usage recorded for principals who are no longer members of the directory
-  // (removed members) is not attributable to any row. Agents have rows.
   const agentKeys = useMemo(() => new Set(agentRows.map((a) => a.key)), [agentRows]);
   let outsideCost = 0;
   let outsideRequests = 0;

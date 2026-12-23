@@ -19,7 +19,6 @@ import (
 	"tokevo/core/internal/domain/people/user"
 )
 
-// refusingRBAC answers every change with err.
 type refusingRBAC struct {
 	RBACAdmin
 	err error
@@ -119,7 +118,6 @@ func (*brokenUsers) FindByID(context.Context, uint) (*user.User, error) {
 	return nil, fmt.Errorf("connection refused")
 }
 
-// An outage must not tell the operator that the account does not exist.
 func TestImpersonationLookupFailureIsNotNotFound(t *testing.T) {
 	owner := uint(42)
 	h, issuer, orgID := newImpersonateHarness(t, true, &owner)

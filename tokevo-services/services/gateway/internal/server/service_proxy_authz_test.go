@@ -16,46 +16,24 @@ import (
 	pkgdelegation "tokevo/contract/authz/delegation"
 )
 
-// billingAuthStub stands in for tokevo-auth on the two endpoints the
-// gateway calls before it forwards: GET /api/auth/identity (identity
-// resolution) and POST /api/auth/authorize (the RBAC decision).
-// The caller's resolved identity in every test: user 42, org 7, rbac v3.
-// The authorize stub echoes the same org/snapshot unless a test overrides
-// them to simulate a decision that describes a different principal.
 const (
 	testIdentityOrg      = int64(7)
 	testIdentitySnapshot = int64(3)
 )
 
 type billingAuthStub struct {
-	// allow drives the authorize verdict.
-	allow bool
-	// authorizeStatus, when non-zero, replaces the 200 on /authorize.
-	authorizeStatus int
-	// identityStatus, when non-zero, replaces the 200 on /identity. A 4xx
-	// is how Auth reports an invalid or expired credential; a 5xx is how it
-	// reports that it could not decide.
-	identityStatus int
-	// identityGarbage makes /identity answer 200 with a body that is not
-	// valid JSON — a broken dependency, not a bad credential.
-	identityGarbage bool
-	// respOrg / respSnapshot override what the decision claims it was
-	// evaluated against. Zero means "echo the identity"; use the
-	// omit* flags below to assert a field is absent entirely.
-	respOrg      int64
-	respSnapshot int64
-	// omitRespOrg / omitRespSnapshot make the decision leave the field at
-	// zero, i.e. Auth vouching for nothing. On a permission-checked route
-	// that must NOT be read as a wildcard.
+	allow            bool
+	authorizeStatus  int
+	identityStatus   int
+	identityGarbage  bool
+	respOrg          int64
+	respSnapshot     int64
 	omitRespOrg      bool
 	omitRespSnapshot bool
 
-	mu sync.Mutex
-	// authorizeCalls records every check request Auth received.
+	mu             sync.Mutex
 	authorizeCalls []contract.AuthorizationCheckRequest
-	// identityCalls counts identity resolutions, so a test can prove the
-	// caller is resolved exactly once per request.
-	identityCalls int
+	identityCalls  int
 }
 
 func (s *billingAuthStub) calls() []contract.AuthorizationCheckRequest {
@@ -139,7 +117,6 @@ func (s *billingAuthStub) start(t *testing.T) string {
 	return srv.URL
 }
 
-// billingUpstream records what the billing service actually receives.
 type billingUpstream struct {
 	mu     sync.Mutex
 	hits   int
@@ -170,10 +147,6 @@ func (u *billingUpstream) snapshot() (int, http.Header, string) {
 	return u.hits, u.header, u.path
 }
 
-// billingGateway wires auth stub + billing upstream behind a real gateway
-// listener. A live listener (rather than httptest.ResponseRecorder) is
-// required because httputil.ReverseProxy reaches for http.CloseNotifier
-// on requests whose context cannot be cancelled.
 func billingGateway(t *testing.T, auth *billingAuthStub, upstream *billingUpstream, mountBilling bool) string {
 	t.Helper()
 	authURL := auth.start(t)
@@ -187,9 +160,6 @@ func billingGateway(t *testing.T, auth *billingAuthStub, upstream *billingUpstre
 	return gw.URL
 }
 
-// callBilling issues a credentialed request through the gateway. Every
-// credential shape the gateway knows about is attached so the
-// header-stripping assertions have something to catch.
 func callBilling(t *testing.T, gatewayURL, method, path string, withCredential bool) *http.Response {
 	t.Helper()
 	req, err := http.NewRequest(method, gatewayURL+path, nil)
@@ -223,9 +193,6 @@ func parseForwardedClaims(t *testing.T, header http.Header) *pkgdelegation.Claim
 	return claims
 }
 
-// TestBillingProxy_MintsBillingScopedToken is the heart of the revived
-// mintForward path: what billing sees must be a fresh delegation JWT
-// scoped to billing, not the caller's own credential.
 func TestBillingProxy_MintsBillingScopedToken(t *testing.T) {
 	auth := &billingAuthStub{allow: true}
 	upstream := &billingUpstream{}
@@ -260,10 +227,6 @@ func TestBillingProxy_MintsBillingScopedToken(t *testing.T) {
 	}
 }
 
-// TestBillingProxy_StripsCallerCredentials pins that the delegation JWT is
-// the ONLY inbound credential billing sees. Forwarding the caller's raw
-// bearer / API key / cookie would let a compromised billing service replay
-// a user credential against the rest of the platform.
 func TestBillingProxy_StripsCallerCredentials(t *testing.T) {
 	auth := &billingAuthStub{allow: true}
 	upstream := &billingUpstream{}
@@ -316,8 +279,6 @@ func TestBillingProxy_403WhenAuthorizeDenies(t *testing.T) {
 	}
 }
 
-// TestBillingProxy_403WhenAuthorizeReturnsNotAllowed covers the other deny
-// shape: HTTP 200 carrying allowed=false.
 func TestBillingProxy_403WhenAuthorizeReturnsNotAllowed(t *testing.T) {
 	auth := &billingAuthStub{allow: false}
 	upstream := &billingUpstream{}
@@ -332,8 +293,6 @@ func TestBillingProxy_403WhenAuthorizeReturnsNotAllowed(t *testing.T) {
 	}
 }
 
-// TestBillingProxy_PermissionPerMethod pins the read/write split: reads ask
-// Auth for org.billing.view, mutations for org.billing.manage.
 func TestBillingProxy_PermissionPerMethod(t *testing.T) {
 	cases := []struct {
 		method string
@@ -373,8 +332,6 @@ func TestBillingProxy_PermissionPerMethod(t *testing.T) {
 	}
 }
 
-// TestBillingProxy_OptionsShortCircuits pins that CORS preflights never
-// reach Auth or billing.
 func TestBillingProxy_OptionsShortCircuits(t *testing.T) {
 	auth := &billingAuthStub{allow: true}
 	upstream := &billingUpstream{}
@@ -390,9 +347,6 @@ func TestBillingProxy_OptionsShortCircuits(t *testing.T) {
 	}
 }
 
-// TestBillingProxy_NotMountedWithoutURL pins the config gate: with
-// TOKEVO_BILLING_URL unset the gateway must not advertise a billing
-// surface, so nothing reaches a billing upstream.
 func TestBillingProxy_NotMountedWithoutURL(t *testing.T) {
 	auth := &billingAuthStub{allow: true}
 	upstream := &billingUpstream{}
@@ -404,14 +358,6 @@ func TestBillingProxy_NotMountedWithoutURL(t *testing.T) {
 	}
 }
 
-// ── Identity/decision binding (identity resolved once, before authorize) ──
-
-// TestBillingProxy_InvalidCredentialIs401BeforeAuthorize pins the ordering
-// fix. A credential Auth cannot validate must fail as a clean 401 *before*
-// Auth is asked to authorize anything. Previously authorization ran first
-// and Auth answered the authorize call with 502 "identity validation
-// failed", which the gateway surfaced as 502 "authorization unavailable" —
-// telling a client with a bad token to retry.
 func TestBillingProxy_InvalidCredentialIs401BeforeAuthorize(t *testing.T) {
 	auth := &billingAuthStub{allow: true, identityStatus: http.StatusUnauthorized}
 	upstream := &billingUpstream{}
@@ -429,12 +375,6 @@ func TestBillingProxy_InvalidCredentialIs401BeforeAuthorize(t *testing.T) {
 	}
 }
 
-// TestBillingProxy_AuthFailureIsDependencyFailureNot401 pins the other half
-// of the classification: when Auth cannot render a verdict, the caller's
-// credential may be perfectly good. Answering 401 would send a client into
-// a pointless re-authentication loop while a dependency is down, so these
-// are 502 "authorization unavailable" — and still never reach /authorize or
-// billing.
 func TestBillingProxy_AuthFailureIsDependencyFailureNot401(t *testing.T) {
 	cases := []struct {
 		name string
@@ -464,10 +404,7 @@ func TestBillingProxy_AuthFailureIsDependencyFailureNot401(t *testing.T) {
 	}
 }
 
-// TestBillingProxy_AuthUnreachableIsDependencyFailure covers a dead Auth
-// (transport failure, not an HTTP status) rather than one returning 5xx.
 func TestBillingProxy_AuthUnreachableIsDependencyFailure(t *testing.T) {
-	// Bind and immediately close so the port is almost certainly dead.
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -492,9 +429,6 @@ func TestBillingProxy_AuthUnreachableIsDependencyFailure(t *testing.T) {
 	}
 }
 
-// TestBillingProxy_RejectedCredentialShapesAre401 keeps the credential side
-// of the classification explicit: a 4xx from Auth is a verdict about this
-// credential, so it stays a 401.
 func TestBillingProxy_RejectedCredentialShapesAre401(t *testing.T) {
 	for _, status := range []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
@@ -516,10 +450,6 @@ func TestBillingProxy_RejectedCredentialShapesAre401(t *testing.T) {
 	}
 }
 
-// TestBillingProxy_ResolvesIdentityExactlyOnce pins that the request makes
-// a single /api/auth/identity round-trip. Two resolutions were the
-// TOCTOU window: the authorize call and the minted token could observe
-// different identity state.
 func TestBillingProxy_ResolvesIdentityExactlyOnce(t *testing.T) {
 	auth := &billingAuthStub{allow: true}
 	upstream := &billingUpstream{}
@@ -534,9 +464,6 @@ func TestBillingProxy_ResolvesIdentityExactlyOnce(t *testing.T) {
 	}
 }
 
-// TestBillingProxy_AuthorizesResolvedOrganization pins that the check is
-// bound to the resolved principal's organization rather than left for Auth
-// to infer, so "authorized for org X" and "token says org X" are the same X.
 func TestBillingProxy_AuthorizesResolvedOrganization(t *testing.T) {
 	auth := &billingAuthStub{allow: true}
 	upstream := &billingUpstream{}
@@ -560,10 +487,6 @@ func TestBillingProxy_AuthorizesResolvedOrganization(t *testing.T) {
 	}
 }
 
-// TestBillingProxy_OrganizationMismatchFailsClosed is the TOCTOU guard:
-// when Auth reports it authorized a different organization than the one
-// the token would carry, the gateway must refuse rather than hand billing
-// a token whose org disagrees with the permission that was granted.
 func TestBillingProxy_OrganizationMismatchFailsClosed(t *testing.T) {
 	auth := &billingAuthStub{allow: true, respOrg: 999}
 	upstream := &billingUpstream{}
@@ -578,10 +501,6 @@ func TestBillingProxy_OrganizationMismatchFailsClosed(t *testing.T) {
 	}
 }
 
-// TestBillingProxy_SnapshotMismatchFailsClosed covers the other half of
-// the binding: an RBAC write landing between identity resolution and the
-// authorize call means the decision was taken against state the token
-// would misreport. Transient and retryable, so fail closed.
 func TestBillingProxy_SnapshotMismatchFailsClosed(t *testing.T) {
 	auth := &billingAuthStub{allow: true, respSnapshot: testIdentitySnapshot + 1}
 	upstream := &billingUpstream{}
@@ -596,8 +515,6 @@ func TestBillingProxy_SnapshotMismatchFailsClosed(t *testing.T) {
 	}
 }
 
-// TestBillingProxy_NoUpstreamHitOnAnyFailure is the blanket invariant: no
-// failure mode may leak a request to billing.
 func TestBillingProxy_NoUpstreamHitOnAnyFailure(t *testing.T) {
 	cases := []struct {
 		name           string
@@ -613,8 +530,6 @@ func TestBillingProxy_NoUpstreamHitOnAnyFailure(t *testing.T) {
 		{"authorize errors (500)", &billingAuthStub{allow: false, authorizeStatus: http.StatusInternalServerError}, true},
 		{"organization mismatch", &billingAuthStub{allow: true, respOrg: 999}, true},
 		{"snapshot mismatch", &billingAuthStub{allow: true, respSnapshot: 99}, true},
-		// A decision that vouches for nothing must not pass the binding
-		// guard on a permission-checked route.
 		{"decision omits organization", &billingAuthStub{allow: true, omitRespOrg: true}, true},
 		{"decision omits snapshot", &billingAuthStub{allow: true, omitRespSnapshot: true}, true},
 		{"decision omits both", &billingAuthStub{allow: true, omitRespOrg: true, omitRespSnapshot: true}, true},
@@ -635,12 +550,8 @@ func TestBillingProxy_NoUpstreamHitOnAnyFailure(t *testing.T) {
 	}
 }
 
-// TestVerifyDecisionBinding unit-tests the binding rules directly,
-// including the cases that must NOT trip it.
 func TestVerifyDecisionBinding(t *testing.T) {
 	identity := identityResponse{ID: "42", OrganizationID: 7, RBACVersion: 3}
-	// A permission-checked request: Auth really rendered this decision, so
-	// every field it omits is a field it declined to vouch for.
 	orgScoped := contract.AuthorizationCheckRequest{
 		Scope:      contract.ScopeRef{Kind: contract.ScopeOrg},
 		Permission: "org.billing.view",
@@ -649,9 +560,6 @@ func TestVerifyDecisionBinding(t *testing.T) {
 		Scope:      contract.ScopeRef{Kind: contract.ScopePlatform},
 		Permission: "admin.workspace.manage",
 	}
-	// Auth-only / purpose-based routes: wrapServiceProxy synthesizes
-	// {Allowed: true} without calling /authorize, so there is nothing to
-	// bind against and the omissions are expected.
 	synthesized := contract.AuthorizationCheckRequest{Scope: contract.ScopeRef{Kind: contract.ScopeOrg}}
 
 	cases := []struct {
@@ -668,7 +576,6 @@ func TestVerifyDecisionBinding(t *testing.T) {
 			contract.AuthorizationCheckResponse{OrganizationID: 999, SnapshotVersion: 3}, 7, true},
 		{"snapshot mismatch", identity, orgScoped,
 			contract.AuthorizationCheckResponse{OrganizationID: 7, SnapshotVersion: 4}, 7, true},
-		// Missing fields are NOT wildcards on a permission-checked route.
 		{"checked route: decision omits org", identity, orgScoped,
 			contract.AuthorizationCheckResponse{SnapshotVersion: 3}, 7, true},
 		{"checked route: decision omits snapshot", identity, orgScoped,
@@ -677,18 +584,12 @@ func TestVerifyDecisionBinding(t *testing.T) {
 			contract.AuthorizationCheckResponse{}, 7, true},
 		{"checked route: token carries no org", identity, orgScoped,
 			contract.AuthorizationCheckResponse{OrganizationID: 7, SnapshotVersion: 3}, 0, true},
-		// The exemption survives only for synthesized decisions.
 		{"synthesized decision omits both", identity, synthesized,
 			contract.AuthorizationCheckResponse{Allowed: true}, 7, false},
-		// Platform-scoped routes deliberately mint with no org attribution,
-		// so an echoed org must not be read as a mismatch.
 		{"platform scope ignores org", identity, platformScoped,
 			contract.AuthorizationCheckResponse{OrganizationID: 7, SnapshotVersion: 3}, 0, false},
-		// Mint falls back to the decision's snapshot when the identity has
-		// none, so those agree by construction.
 		{"identity omits snapshot", identityResponse{ID: "42", OrganizationID: 7}, orgScoped,
 			contract.AuthorizationCheckResponse{OrganizationID: 7, SnapshotVersion: 9}, 7, false},
-		// Nobody carries an org (org-less caller): nothing to disagree about.
 		{"no org anywhere", identityResponse{ID: "42", RBACVersion: 3}, orgScoped,
 			contract.AuthorizationCheckResponse{SnapshotVersion: 3}, 0, false},
 	}

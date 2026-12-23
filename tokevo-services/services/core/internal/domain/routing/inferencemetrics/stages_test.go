@@ -7,8 +7,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-// Every stage, outcome and endpoint has a fixed label, and an out-of-range
-// value folds to "other" instead of minting a series.
 func TestStageLabelsAreBounded(t *testing.T) {
 	seen := map[string]bool{}
 	for s := AdmissionStage(0); s < admissionStageCount; s++ {
@@ -54,9 +52,6 @@ func TestEndpointFamily(t *testing.T) {
 	}
 }
 
-// The new series register, carry exactly their declared label names, and
-// expose a bounded, pre-created set of children whose values are all on the
-// allow-lists.
 func TestStageSeriesRegistrationAndCardinality(t *testing.T) {
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(PrometheusCollectors()...)
@@ -121,8 +116,6 @@ func TestStageSeriesRegistrationAndCardinality(t *testing.T) {
 			}
 		}
 	}
-	// Pre-created: every stage's ok child (both route kinds of a split stage)
-	// and every endpoint/stream pair.
 	if found["tokevo_inference_admission_stage_seconds"] < int(admissionStageCount)+splitStages {
 		t.Fatalf("admission ok children not pre-created: %d", found["tokevo_inference_admission_stage_seconds"])
 	}
@@ -133,8 +126,6 @@ func TestStageSeriesRegistrationAndCardinality(t *testing.T) {
 	}
 }
 
-// route_kind is set exactly on the stages the router's latency lands in;
-// every other stage keeps the series it had before the label existed.
 func assertRouteKindOnlyOnSplitStages(t *testing.T, stage, route string) {
 	t.Helper()
 	split := stage == AdmissionModelResolution.String() || stage == AdmissionTotal.String()
@@ -155,9 +146,6 @@ func TestSplitStagesAreModelResolutionAndTotal(t *testing.T) {
 	}
 }
 
-// An auto request's model_resolution and total land on route_kind=auto and
-// leave the direct children alone; a stage that does not split ignores the
-// kind; the unlabelled reader sums both kinds.
 func TestObserveAdmissionStageRoute(t *testing.T) {
 	autoRes := AdmissionStageRouteSamples(AdmissionModelResolution, RouteAuto, OutcomeOK)
 	directRes := AdmissionStageRouteSamples(AdmissionModelResolution, RouteDirect, OutcomeOK)
@@ -217,7 +205,7 @@ func TestObserveAdmissionStage(t *testing.T) {
 	}
 	before = AdmissionStageSamples(AdmissionTotal, OutcomeOK)
 	ObserveAdmissionSince(AdmissionTotal, OutcomeOK, time.Now().Add(-time.Millisecond))
-	ObserveAdmissionStage(AdmissionTotal, OutcomeOK, -time.Second) // clock skew is clamped, not dropped
+	ObserveAdmissionStage(AdmissionTotal, OutcomeOK, -time.Second)
 	if got := AdmissionStageSamples(AdmissionTotal, OutcomeOK) - before; got != 2 {
 		t.Fatalf("ok sample delta = %d", got)
 	}
@@ -225,14 +213,13 @@ func TestObserveAdmissionStage(t *testing.T) {
 	ObserveUpstreamHeaders(Endpoint(99), true, time.Second)
 	ObserveUpstreamFirstByte(Endpoint(99), true, time.Millisecond)
 	ObserveUpstreamFirstContent(Endpoint(99), true, 2*time.Second)
-	ObserveUpstreamFirstContent(Endpoint(99), true, -time.Second) // negative is dropped
+	ObserveUpstreamFirstContent(Endpoint(99), true, -time.Second)
 	h1, f1, c1 := UpstreamSamples(EndpointOther, true)
 	if h1-h0 != 1 || f1-f0 != 1 || c1-c0 != 1 {
 		t.Fatalf("an out-of-range endpoint must land on other once each: %d/%d/%d", h1-h0, f1-f0, c1-c0)
 	}
 }
 
-// The success-path observation is an array index and one histogram update.
 func BenchmarkObserveAdmissionStageOK(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {

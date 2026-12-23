@@ -1,9 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 
-// The callback only accepts a state the app itself stored in sessionStorage
-// (`storeOAuthState`): 32 URL-safe characters, a 43+ character PKCE verifier
-// and a recent timestamp. Seed the same record before landing on the callback.
 const OAUTH_STATE = "synthetic-oauth-state-0123456789a".slice(0, 32);
 async function openOidcCallback(page: Page, redirectUrl: string) {
   await page.addInitScript(([key, value]) => sessionStorage.setItem(key, value), [
@@ -119,7 +116,6 @@ test("a returning user lands in the remembered organization without the chooser"
   await dialog.getByRole("button", { name: /Personal account/ }).click();
   await expect(dialog).toHaveCount(0);
   await expect.poll(() => state.switches).toEqual([7]);
-  // Signing out clears the session only; the answered chooser is remembered.
   await page.evaluate(() => localStorage.removeItem("auth-storage"));
   const before = state.bootstrap;
   await signIn(page);

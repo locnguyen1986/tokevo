@@ -64,12 +64,10 @@ func TestIdPSyncStoreLifecycle(t *testing.T) {
 		t.Fatalf("an operator suspension records its source: %v %q", d, src)
 	}
 
-	// Candidates: the issuer's live humans that are active or sync-held.
 	if got := candidateIDs(t, store, 0, 10); len(got) != 1 || got[0] != active {
 		t.Fatalf("candidates: %v (other issuer %d, admin-held %d, deleted %d must be absent)", got, other, adminHeld, gone)
 	}
 
-	// A live refresh token, to prove suspension ends sessions.
 	if _, err := store.db.Exec(`INSERT INTO refresh_tokens (user_id, token_hash, expires_at) VALUES ($1, 'rt-active', now() + interval '1 day')`, active); err != nil {
 		t.Fatal(err)
 	}
@@ -101,13 +99,11 @@ func TestIdPSyncStoreLifecycle(t *testing.T) {
 	if applied, err := store.ApplyIdPSyncChange(ctx, kcIssuer, runID, suspend); err != nil || applied {
 		t.Fatalf("suspending twice is a no-op: %v %v", applied, err)
 	}
-	// Still a candidate (sync-held), flagged as such.
 	cs, err := store.ListIdPSyncCandidates(ctx, kcIssuer, 0, 10)
 	if err != nil || len(cs) != 1 || !cs[0].IdPSuspended {
 		t.Fatalf("a sync-held user stays a candidate: %+v %v", cs, err)
 	}
 
-	// The audit row names the system actor and the run.
 	var action, actorKind, reason, requestID string
 	if err := store.db.QueryRow(`SELECT action, actor_kind, reason, request_id FROM rbac_audit_log WHERE target_kind = 'user' AND target_id = $1 ORDER BY id DESC LIMIT 1`, active).
 		Scan(&action, &actorKind, &reason, &requestID); err != nil {
@@ -117,7 +113,6 @@ func TestIdPSyncStoreLifecycle(t *testing.T) {
 		t.Fatalf("audit: %s %s %s %s", action, actorKind, reason, requestID)
 	}
 
-	// Restoring an operator-held user is refused by the store itself.
 	if applied, err := store.ApplyIdPSyncChange(ctx, kcIssuer, runID, idpsync.Change{
 		Candidate: idpsync.Candidate{UserID: adminHeld, Subject: "kc-admin", IdPSuspended: true}, Action: idpsync.ActionRestore, State: idpsync.AccountEnabled,
 	}); err != nil || applied {
@@ -127,7 +122,6 @@ func TestIdPSyncStoreLifecycle(t *testing.T) {
 		t.Fatal("operator suspension cleared")
 	}
 
-	// An operator who suspends a sync-held user takes it over.
 	if _, err := store.SetUserDisabled(ctx, active, true); err != nil {
 		t.Fatal(err)
 	}
@@ -139,8 +133,6 @@ func TestIdPSyncStoreLifecycle(t *testing.T) {
 		t.Fatalf("a taken-over suspension is not the sync's to lift: %v %v", applied, err)
 	}
 
-	// Operator re-activates, sync suspends again, directory comes back:
-	// the sync lifts its own suspension.
 	if _, err := store.SetUserDisabled(ctx, active, false); err != nil {
 		t.Fatal(err)
 	}
@@ -157,13 +149,11 @@ func TestIdPSyncStoreLifecycle(t *testing.T) {
 		t.Fatalf("restored: %v %q", d, src)
 	}
 
-	// A change aimed at the wrong issuer never lands.
 	wrong := idpsync.Change{Candidate: idpsync.Candidate{UserID: other, Subject: "g-1"}, Action: idpsync.ActionSuspend, State: idpsync.AccountMissing}
 	if applied, err := store.ApplyIdPSyncChange(ctx, kcIssuer, runID, wrong); err != nil || applied {
 		t.Fatalf("other issuer: %v %v", applied, err)
 	}
 
-	// Status reads.
 	if applied, err := store.ApplyIdPSyncChange(ctx, kcIssuer, runID, suspend); err != nil || !applied {
 		t.Fatalf("suspend for status: %v %v", applied, err)
 	}

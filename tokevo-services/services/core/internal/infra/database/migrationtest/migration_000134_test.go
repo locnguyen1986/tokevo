@@ -17,8 +17,6 @@ import (
 func guardrailRepo(t *testing.T) (*Harness, *guardrailrepo.Repository, int64, int64) {
 	t.Helper()
 	h := New(t)
-	// The repository reads every guardrail column, so it runs at the newest
-	// guardrail schema (the schema added allow_unscreened_voice).
 	h.MigrateTo(t, baselineVersion)
 	owner := seedUser(t, h, "guardrail-owner")
 	org := seedOrg(t, h, "org_"+padID("guardrails"), "guardrails", &owner)
@@ -32,8 +30,6 @@ func guardrailRepo(t *testing.T) (*Harness, *guardrailrepo.Repository, int64, in
 	return h, guardrailrepo.NewRepository(transaction.NewDatabase(gdb)), org, other
 }
 
-// The repository keeps one default, versions every write with optimistic
-// concurrency, binds keys, isolates organizations and summarizes events.
 func Test000134_GuardrailRepository(t *testing.T) {
 	h, repo, org, other := guardrailRepo(t)
 	ctx := context.Background()
@@ -140,7 +136,6 @@ func Test000134_GuardrailRepository(t *testing.T) {
 	require.EqualValues(t, 1, mine.ByAction["block"])
 	require.Equal(t, guardrail.FailClosed, mine.FailMode)
 
-	// retention: org has 7 days → the 10-day-old event goes; the other org keeps its fresh event
 	n, err := repo.PurgeEvents(ctx, now)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, n)

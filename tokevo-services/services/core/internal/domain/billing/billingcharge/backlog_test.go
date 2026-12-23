@@ -11,20 +11,6 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// ── E1: a failed backlog count must not publish 0 ───────────────────────────
-
-// TestAFailedBacklogCountIsNotZero pins the money-gauge failure mode.
-//
-// The three figures are published on gauges an alert reads as "money is
-// outstanding". A query error used to leave them at their zero value, so ONE
-// transient database failure silently RESOLVED every one of those alerts: a
-// deployment holding a thousand undelivered resolutions reported nothing pending,
-// nothing old and nothing dead-lettered — indistinguishable from a system that
-// had finished its work. The alarm went quiet at exactly the moment nobody could
-// read the queue.
-//
-// Each figure is broken on its own, because they are three separate statements in
-// production and two succeeding while the third fails is the ordinary case.
 func TestAFailedBacklogCountIsNotZero(t *testing.T) {
 	boom := errors.New("connection reset by peer")
 
@@ -60,8 +46,6 @@ func TestAFailedBacklogCountIsNotZero(t *testing.T) {
 				if out.OldestPending != UnknownAge {
 					t.Errorf("oldest = %s, want the %s sentinel", out.OldestPending, UnknownAge)
 				}
-				// The gauge is denominated in seconds, and the value an operator sees has to
-				// be unmistakably not a reading.
 				if got := out.OldestPending.Seconds(); got != -1 {
 					t.Errorf("oldest in seconds = %v, want exactly -1", got)
 				}
@@ -86,8 +70,6 @@ func TestAFailedBacklogCountIsNotZero(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := newMemRepo()
-			// A REAL BACKLOG behind the broken query, so a zero reading is provably a lie
-			// rather than an accurate reading of an empty queue.
 			row := validRow(testNow.Add(-3 * time.Hour))
 			row.NextAttemptAt = testNow.Add(time.Hour)
 			if err := repo.Append(context.Background(), row); err != nil {
@@ -105,9 +87,6 @@ func TestAFailedBacklogCountIsNotZero(t *testing.T) {
 			}
 			tc.check(t, out)
 
-			// EVERY failed figure is logged, under a stable event name an alert rule can
-			// key on. Only PendingCount was logged before, so a failure of the other two
-			// published a sentinel with no explanation anywhere.
 			line := logged.String()
 			if !strings.Contains(line, BacklogUnreadableEvent) {
 				t.Errorf("the failure was not logged under %q; log was:\n%s",
@@ -124,12 +103,8 @@ func TestAFailedBacklogCountIsNotZero(t *testing.T) {
 	}
 }
 
-// quoted renders a JSON string token, so the assertions above can look for
-// `"figure":"pending"` without a wall of escapes.
 func quoted(s string) string { return `"` + s + `"` }
 
-// TestAllThreeFiguresAreReportedIndependently: one failure must not take the
-// other two readings with it, and it must not be the only one reported.
 func TestAllThreeFiguresAreReportedIndependently(t *testing.T) {
 	repo := newMemRepo()
 	repo.failPending = errors.New("pending is broken")
@@ -153,11 +128,6 @@ func TestAllThreeFiguresAreReportedIndependently(t *testing.T) {
 	}
 }
 
-// TestAnInertDispatcherReportsUnknownRatherThanEmpty.
-//
-// A dispatcher with no store read nothing, so it knows nothing. A zero-valued
-// result there hands the job loop an "empty outbox" reading to publish — the same
-// lie by a different route.
 func TestAnInertDispatcherReportsUnknownRatherThanEmpty(t *testing.T) {
 	d := NewDispatcher(nil, &stubResolver{}, openGate{on: true}, &stubClock{at: testNow},
 		"w", DispatcherConfig{}, zerolog.Nop())
@@ -171,9 +141,6 @@ func TestAnInertDispatcherReportsUnknownRatherThanEmpty(t *testing.T) {
 	}
 }
 
-// TestAFailedClaimLeavesTheFiguresUnknown: the pass aborted before observe() ran,
-// so nothing read the backlog — and a claim that fails is exactly when the queue
-// is most likely to be growing.
 func TestAFailedClaimLeavesTheFiguresUnknown(t *testing.T) {
 	d := NewDispatcher(&claimFailRepo{memRepo: newMemRepo()}, &stubResolver{}, openGate{on: true},
 		&stubClock{at: testNow}, "w", DispatcherConfig{}, zerolog.Nop())
@@ -187,16 +154,12 @@ func TestAFailedClaimLeavesTheFiguresUnknown(t *testing.T) {
 	}
 }
 
-// claimFailRepo breaks only the claim.
 type claimFailRepo struct{ *memRepo }
 
 func (r *claimFailRepo) ClaimBatch(context.Context, string, time.Time, time.Time, int) ([]Row, error) {
 	return nil, errors.New("claim is broken")
 }
 
-// TestAHealthyPassStillReportsRealZeroes guards the other direction: the sentinel
-// must not swallow a genuine empty queue, or the alert fires forever on an idle
-// deployment and gets muted.
 func TestAHealthyPassStillReportsRealZeroes(t *testing.T) {
 	d := NewDispatcher(newMemRepo(), &stubResolver{}, openGate{on: true},
 		&stubClock{at: testNow}, "w", DispatcherConfig{}, zerolog.Nop())

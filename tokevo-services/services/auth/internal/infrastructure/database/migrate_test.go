@@ -17,11 +17,8 @@ import (
 )
 
 const (
-	baselineUp   = "000001_baseline.up.sql"
-	baselineDown = "000001_baseline.down.sql"
-	// localCredentialsUp/Down is the first forward migration (Tokevo Lite's
-	// local password directory). It adds three tables: local_credentials,
-	// local_bootstrap and local_install.
+	baselineUp           = "000001_baseline.up.sql"
+	baselineDown         = "000001_baseline.down.sql"
 	localCredentialsUp   = "000002_local_credentials.up.sql"
 	localCredentialsDown = "000002_local_credentials.down.sql"
 	baselineTables       = 39
@@ -31,10 +28,6 @@ const (
 	allMigrationTables   = baselineTables + 4
 )
 
-// openMigrationTestDB provisions a throwaway schema, runs the real auth
-// migrations into it, and returns the handle plus the schema name and its
-// quoted form. Skipped when TOKEVO_AUTH_TEST_DB_DSN is unset, so
-// `go test ./...` needs no infrastructure.
 func openMigrationTestDB(t *testing.T) (*sql.DB, string, string) {
 	t.Helper()
 	db, schema, quoted := openEmptySchema(t)
@@ -44,8 +37,6 @@ func openMigrationTestDB(t *testing.T) (*sql.DB, string, string) {
 	return db, schema, quoted
 }
 
-// openEmptySchema returns a handle and the name of a schema that does not
-// exist yet; it is dropped at the end of the test.
 func openEmptySchema(t *testing.T) (*sql.DB, string, string) {
 	t.Helper()
 	dsn := os.Getenv("TOKEVO_AUTH_TEST_DB_DSN")
@@ -70,8 +61,6 @@ func openEmptySchema(t *testing.T) (*sql.DB, string, string) {
 	return db, schema, `"` + schema + `"`
 }
 
-// applyMigrationFile runs one migration file with {{SCHEMA}} substituted the
-// way the runner does, inside the caller's single statement batch.
 func applyMigrationFile(t *testing.T, db *sql.DB, quotedSchema, name string) error {
 	t.Helper()
 	body, err := migrations.FS.ReadFile(name)
@@ -101,8 +90,6 @@ func TestAuthMigrationsUseOrganizationID(t *testing.T) {
 	}
 }
 
-// TestMigrationsStartAtTheBaselineWithoutGaps: the baseline comes first, later
-// migrations are numbered consecutively, and each has a down file.
 func TestMigrationsStartAtTheBaselineWithoutGaps(t *testing.T) {
 	entries, err := fs.ReadDir(migrations.FS, ".")
 	if err != nil {

@@ -22,7 +22,6 @@ func TestCrossedThresholds(t *testing.T) {
 		{"exactly 50%", usd(90, 2), usd(100, 3), []int{50}, DimensionUSD},
 		{"one settlement across two", usd(90, 2), usd(170, 3), []int{50, 80}, DimensionUSD},
 		{"already past", usd(170, 3), usd(180, 4), nil, ""},
-		// Requests are furthest along (9/10 = 90%) though USD is at 20%.
 		{"the furthest dimension decides", usd(30, 7), usd(40, 9), []int{80}, DimensionRequests},
 		{"over the limit", usd(190, 4), usd(260, 5), []int{100}, DimensionUSD},
 	} {

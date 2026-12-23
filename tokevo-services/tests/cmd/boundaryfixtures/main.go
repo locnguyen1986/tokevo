@@ -1,21 +1,3 @@
-// Command boundaryfixtures provisions the identities and organizations the
-// Platform -> Organization boundary suite needs, and prints them as shell
-// exports.
-//
-// Why this exists: the suite's denial cases are the whole point of the wall,
-// and they skip loudly when their env knobs are unset. Skipping is the right
-// default for a developer running against an arbitrary stack, but it leaves the
-// wall untested; this command sets those knobs.
-//
-// It needs a stack in preview-auth mode (for the platform-admin session) and
-// direct Postgres access, because the platform-only operator — a platform
-// admin who belongs to no organization — is an identity the product
-// deliberately offers no API to create.
-//
-// Usage:
-//
-//	eval "$(cd tests && go run ./cmd/boundaryfixtures)"
-//	make test-e2e-boundary
 package main
 
 import (
@@ -37,23 +19,8 @@ import (
 	_ "github.com/lib/pq"
 )
 
-// platformOnlyUserID is fixed so re-running is idempotent, and far above any id
-// a test stack allocates naturally.
 const platformOnlyUserID = 900900
 
-// platformOnlyAddress derives the fixture identity's address from the preview
-// admin's domain.
-//
-// The internal/invited access gate admits internal-domain addresses, and
-// anything else only via an approved invite — which core resolves by calling
-// auth over a SERVICE TOKEN, and fails closed when it cannot. A stack that has
-// not seeded that token therefore refuses every non-internal address with
-// "Access restricted to internal and invited users only".
-//
-// Borrowing the preview admin's domain sidesteps that entirely: that identity
-// demonstrably clears the gate, or nothing in this suite would run. The gate is
-// about product access and is orthogonal to the platform-vs-organization
-// boundary under test, so it should not be a variable here.
 func platformOnlyAddress() string {
 	preview := previewEmail()
 	if at := strings.LastIndex(preview, "@"); at > 0 && at < len(preview)-1 {
@@ -82,11 +49,6 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("preview login: %w", err)
 	}
-	// Preview login upserts into AUTH's users table. Core keeps its own, and
-	// creating an organization resolves owner_email against core's — so on a
-	// fresh database the freshly-logged-in admin is "no user found with that
-	// email". /v1/me/bootstrap is the product's own answer: it is what the SPA
-	// calls after login, and ensureCoreUser materialises the core row.
 	if err := bootstrap(gateway, adminToken); err != nil {
 		return fmt.Errorf("bootstrap admin into core: %w", err)
 	}
@@ -114,12 +76,6 @@ func run() error {
 	if err := ensurePlatformOnlyUser(db, authSchema, coreSchema); err != nil {
 		return fmt.Errorf("platform-only user: %w", err)
 	}
-	// Core writes the roster row synchronously but mirrors the RBAC grant to
-	// auth through an ASYNCHRONOUS outbox. Until that lands the owner holds no
-	// org-scope standing, so impersonating them yields a session that fails the
-	// very check it is supposed to pass. Handing back a fixture that is not
-	// ready yet is the tool's bug, not the suite's — so wait for the grant
-	// rather than leaving the suite to race it.
 	if err := waitForOwnerGrant(db, authSchema, ownedOrg, ownerID); err != nil {
 		return fmt.Errorf("owner rbac grant: %w", err)
 	}
@@ -139,8 +95,6 @@ func run() error {
 	return nil
 }
 
-// bootstrap materialises the caller in core. Idempotent, and safe on a stack
-// with no default organization — auto-enrollment simply has no target there.
 func bootstrap(gateway, token string) error {
 	req, err := http.NewRequest(http.MethodPost,
 		strings.TrimRight(gateway, "/")+"/v1/me/bootstrap", strings.NewReader("{}"))
@@ -182,10 +136,6 @@ func previewLogin(gateway string) (string, error) {
 	return out.AccessToken, nil
 }
 
-// ensureOwnedOrg returns an organization that HAS an owner, creating one if the
-// stack has none. The suite impersonates this org's owner, and impersonating
-// yourself is refused, so the owner must not be the platform-only operator —
-// it is the preview admin, which the platform-only identity never is.
 func ensureOwnedOrg(gateway, token string) (int64, int64, error) {
 	orgs, err := listOrgs(gateway, token)
 	if err != nil {
@@ -200,8 +150,6 @@ func ensureOwnedOrg(gateway, token string) (int64, int64, error) {
 	if err != nil {
 		return 0, 0, err
 	}
-	// Re-read: the create response carries the owner, but re-reading also
-	// proves the org is visible on the surface the suite will query.
 	orgs, err = listOrgs(gateway, token)
 	if err != nil {
 		return 0, 0, err
@@ -214,8 +162,6 @@ func ensureOwnedOrg(gateway, token string) (int64, int64, error) {
 	return 0, 0, fmt.Errorf("organization %d was created without an owner", id)
 }
 
-// waitForOwnerGrant blocks until the owner's org-scope RBAC assignment appears
-// in auth, or gives up with an error naming exactly what never arrived.
 func waitForOwnerGrant(db *sql.DB, authSchema string, orgID, ownerID int64) error {
 	query := fmt.Sprintf(`
 SELECT EXISTS (
@@ -242,11 +188,6 @@ SELECT EXISTS (
 	}
 }
 
-// ensureOrphanOrg returns an organization with NO owner, which
-// TestImpersonateOwnerRefusesOrphanedOrg needs. There is deliberately no API
-// that produces one — POST /v1/admin/organizations requires owner_email
-// precisely so an ownerless org cannot be created — so it is made by creating
-// a normal org and then clearing its owner directly.
 func ensureOrphanOrg(gateway, token string, db *sql.DB, coreSchema string) (int64, error) {
 	orgs, err := listOrgs(gateway, token)
 	if err != nil {
@@ -333,8 +274,6 @@ func createOrg(gateway, token, name, ownerEmail string) (int64, error) {
 	return out.Data.ID, nil
 }
 
-// ensurePlatformOnlyUser mints a platform admin who is a member of NO
-// organization — the operator the wall is designed around.
 func ensurePlatformOnlyUser(db *sql.DB, authSchema, coreSchema string) error {
 	for _, schema := range []string{authSchema, coreSchema} {
 		query := fmt.Sprintf(`
@@ -345,9 +284,6 @@ ON CONFLICT (id) DO NOTHING`, schema)
 			return fmt.Errorf("insert user into %s: %w", schema, err)
 		}
 	}
-	// Platform-scope admin, and nothing at org scope. The suite asserts this
-	// identity is refused everywhere org-scoped and served everywhere
-	// platform-scoped, so any org grant here would silently void the denials.
 	grant := fmt.Sprintf(`
 INSERT INTO %s.rbac_assignments (public_id, principal_kind, principal_id, role_id, scope_kind, scope_id)
 SELECT 'rba_boundary_platform_only', 'user', $1::text, id, 'platform', NULL
@@ -357,11 +293,6 @@ ON CONFLICT DO NOTHING`, authSchema, authSchema)
 	if _, err := db.Exec(grant, platformOnlyUserID); err != nil {
 		return fmt.Errorf("grant platform admin: %w", err)
 	}
-	// The internal/invited access gate admits internal-domain addresses and
-	// anyone holding an approved invite. This fixture's address is
-	// deliberately on an unroutable domain, so it needs the invite — without
-	// it every request answers "Access restricted to internal and invited
-	// users only" and the suite's denials pass for the wrong reason.
 	invite := fmt.Sprintf(`
 INSERT INTO %s.invite_requests (id, email, status, reviewed_at)
 VALUES ('inv_boundary_platform_only', $1, 'approved', now())
@@ -392,9 +323,6 @@ func rbacVersion(db *sql.DB, authSchema string) (int64, error) {
 	return v, err
 }
 
-// mintToken builds the same HS256 access token the auth service issues. Signed
-// with JWT_SIGNING_SECRET, so it is only ever valid against the stack under
-// test.
 func mintToken(secret string, userID int64, email string, rbacVer int64) (string, error) {
 	jti := make([]byte, 16)
 	if _, err := rand.Read(jti); err != nil {

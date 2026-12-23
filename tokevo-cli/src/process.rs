@@ -1,14 +1,8 @@
-// Port of lib/process-launcher.ts: npm tool install, command probing, the
-// native Claude installer, and agent spawning with stdio inheritance.
-
 use std::process::{Command, Stdio};
 
 use crate::platform::{command_version_output, is_command_available, is_windows, shell_command};
 use crate::ui::logger::{log_error, log_info, log_success, log_warning};
 
-/// Version strings reach shell command lines (npm install, the native Claude
-/// installer), and can originate from the server manifest or user flags —
-/// refuse anything outside the version-ish charset before interpolating.
 pub fn is_safe_version(version: &str) -> bool {
     !version.is_empty()
         && version
@@ -25,8 +19,6 @@ fn ensure_safe_version(version: &str) {
     }
 }
 
-// Append an exact `@version` to an npm package spec. A bare package name (no
-// version) keeps the registry default (`latest`).
 fn npm_package_spec(package_name: &str, version: Option<&str>) -> String {
     match version {
         Some(v) => format!("{package_name}@{v}"),
@@ -34,12 +26,6 @@ fn npm_package_spec(package_name: &str, version: Option<&str>) -> String {
     }
 }
 
-/// The `<cmd> --version` probe, shared by every caller in this process: a
-/// launch asks it once whether the client is installed and which version it
-/// is, and may start it early on a background thread
-/// ([`prefetch_command_probe`]) so it overlaps the launch's network reads.
-/// Only a found command is remembered; a missing one is probed again, so the
-/// check after an install sees the new binary.
 fn probe_command(cmd: &str) -> std::sync::Arc<Option<String>> {
     static PROBES: std::sync::OnceLock<crate::http::Memo<Option<String>>> =
         std::sync::OnceLock::new();
@@ -50,9 +36,6 @@ fn probe_command(cmd: &str) -> std::sync::Arc<Option<String>> {
     )
 }
 
-/// Start [`probe_command`] for `cmd` on a background thread. Read-only: it
-/// runs `<cmd> --version` with no stdin and captured output, and installs
-/// nothing; the launch's own check later joins it.
 pub fn prefetch_command_probe(cmd: &'static str) {
     if cfg!(test) {
         return;
@@ -62,7 +45,6 @@ pub fn prefetch_command_probe(cmd: &'static str) {
     });
 }
 
-/// The first command that answers `--version`, with what it printed.
 fn find_available_command<'a>(command_names: &[&'a str]) -> Option<(&'a str, String)> {
     command_names.iter().copied().find_map(|command| {
         probe_command(command)
@@ -111,9 +93,6 @@ pub fn install_npm_tool(
     installed.to_string()
 }
 
-// Best-effort read of a CLI tool's reported version. Runs `<cmd> --version`
-// and returns the raw stdout for the caller to parse, or None when the
-// command is absent / errors.
 pub fn get_installed_command_version(cmd: &str) -> Option<String> {
     let output = shell_command(&format!("{cmd} --version"))
         .stdin(Stdio::null())
@@ -132,8 +111,6 @@ pub fn get_installed_command_version(cmd: &str) -> Option<String> {
     }
 }
 
-// Resolve the absolute path a command name resolves to on PATH — i.e. the
-// binary that actually runs when you type it. Returns None when not found.
 pub fn resolve_command_path(cmd: &str) -> Option<String> {
     if is_windows() {
         let path = std::path::Path::new(cmd);
@@ -141,8 +118,6 @@ pub fn resolve_command_path(cmd: &str) -> Option<String> {
             if is_windows_program(cmd) && path.is_file() {
                 return Some(cmd.to_owned());
             }
-            // `where C:\path\agent` can return only the literal Unix shim,
-            // without expanding PATHEXT as it does for a bare command name.
             if path.extension().is_none() {
                 for ext in ["exe", "com", "cmd", "bat"] {
                     let candidate = path.with_extension(ext);
@@ -181,9 +156,6 @@ fn resolved_path_from_output(output: &str, windows: bool) -> Option<String> {
 }
 
 fn is_windows_program(path: &str) -> bool {
-    // npm installs a Unix script, a PowerShell script and a batch shim side by
-    // side. `where` can list the extensionless Unix script first; CreateProcess
-    // cannot execute it (error 193). Rust supports native and batch programs.
     std::path::Path::new(path)
         .extension()
         .and_then(|ext| ext.to_str())
@@ -194,11 +166,6 @@ fn is_windows_program(path: &str) -> bool {
         })
 }
 
-// Install/pin Claude Code via Anthropic's official native installer, which
-// writes the binary to ~/.local/bin/claude (macOS/Linux) or
-// %USERPROFILE%\.local\bin\claude.exe (Windows). A native install shadows
-// `npm install -g`, so when the active `claude` is a native install the pin
-// must go through this path to land on the binary that actually runs.
 pub fn install_claude_via_native_installer(version: &str) {
     ensure_safe_version(version);
     log_info(&format!(
@@ -222,16 +189,10 @@ pub fn install_claude_via_native_installer(version: &str) {
     }
 }
 
-// Avoid a cmd.exe -> PowerShell quoting round trip, which can turn the entire
-// installer invocation into a string literal and exit successfully without
-// executing it. PowerShell's encoded command format is UTF-16LE.
 fn powershell_script_command(script: &str) -> Command {
     use base64::Engine;
     let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
     let mut command = Command::new("powershell.exe");
-    // A parent PowerShell 7 process can export its incompatible module path.
-    // Let Windows PowerShell rebuild its own path (the installer needs
-    // Get-FileHash from Microsoft.PowerShell.Utility).
     command.env_remove("PSModulePath");
     command.args([
         "-NoProfile",
@@ -258,16 +219,6 @@ fn powershell_installer_script_executes_instead_of_echoing() {
     );
 }
 
-/// Keep this process alive while the child it is about to spawn uses the
-/// terminal. Ctrl+C reaches both, and only the child should react (two
-/// processes reacting fight over the same TTY), so SIGINT is caught and
-/// dropped here. SIGTERM is sent to this process alone by CI, `docker stop`
-/// and `timeout`, so it is passed on to the child.
-///
-/// The signals are caught, not ignored: an ignored signal stays ignored across
-/// exec, so the agent and everything it starts would ignore it too, while a
-/// caught one returns to its default there. A signal this process was started
-/// with ignored (`nohup`, a background job) is left alone.
 pub fn hold_terminal_signals() {
     #[cfg(unix)]
     for (signal, handler) in [
@@ -303,8 +254,6 @@ extern "C" fn forward_signal(signal: libc::c_int) {
     }
 }
 
-/// Wait for a child spawned after [`hold_terminal_signals`], passing on the
-/// signals it is owed, including one that arrived before the spawn returned.
 pub fn wait_forwarding_signals(
     child: &mut std::process::Child,
 ) -> std::io::Result<std::process::ExitStatus> {
@@ -324,8 +273,6 @@ pub fn wait_forwarding_signals(
     status
 }
 
-/// Exit status → process exit code, mirroring a signal-terminated child with
-/// the conventional 128+signal status.
 pub fn exit_code_from_status(status: std::process::ExitStatus) -> i32 {
     if let Some(code) = status.code() {
         return code;
@@ -340,22 +287,8 @@ pub fn exit_code_from_status(status: std::process::ExitStatus) -> i32 {
     1
 }
 
-/// Resolve the program to spawn for an agent.
-///
-/// The TS spawned through the shell on Windows (`shell: true`) purely so npm
-/// `.cmd` shims resolve, since neither CreateProcess nor `Command::new` applies
-/// PATHEXT. Handing arguments to a shell command line is the wrong tool for
-/// that job: quoting stops `&`/`|`/`^` from starting a second command, but
-/// cmd.exe still expands `%VAR%` *inside* double quotes, so a passthrough
-/// argument like `-p "80%PATH%"` gets silently rewritten. Resolving the
-/// command to a full path instead lets `std` spawn it directly — and for a
-/// `.cmd`/`.bat` target std wraps it in cmd.exe with its own audited escaping
-/// (the CVE-2024-24576 fix, rustc >= 1.77.2; this crate pins 1.96.1) — so no
-/// shell command line is ever built by hand.
 fn agent_program(command: &str, windows: bool, resolve: impl Fn(&str) -> Option<String>) -> String {
     if windows {
-        // Fall back to the bare name when resolution fails, so the spawn
-        // error names the command the user asked for.
         resolve(command).unwrap_or_else(|| command.to_string())
     } else {
         command.to_string()
@@ -369,8 +302,6 @@ fn build_agent_command(command: &str, args: &[String]) -> Command {
     cmd
 }
 
-/// Spawn an agent with inherited stdio, wait for it, run the optional exit
-/// hook, and exit with the child's code. Never returns.
 pub fn spawn_agent(
     command: &str,
     args: &[String],
@@ -395,8 +326,6 @@ pub fn spawn_agent(
     let mut child = match child {
         Ok(child) => child,
         Err(err) => {
-            // Per-run settings may contain credentials. Run their cleanup hook
-            // on spawn failure too, so a missing binary does not strand files.
             if let Some(hook) = on_exit {
                 hook(1);
             }
@@ -423,10 +352,6 @@ pub fn ensure_agent_installed(
     ensure_agent_installed_with_version(package_name, command_names, version).0
 }
 
-/// [`ensure_agent_installed`], plus the `--version` output of the probe that
-/// found the command, so the caller can read the installed version without
-/// starting the client again. None after a fresh install or when the client
-/// printed nothing; the caller then asks for the version itself.
 pub fn ensure_agent_installed_with_version(
     package_name: &str,
     command_names: &[&str],
@@ -460,7 +385,6 @@ mod tests {
             assert_eq!(exit_code_from_status(status), code, "{signal}");
         }
 
-        // Before the child is known and while it runs.
         for early in [true, false] {
             let raise = || unsafe { libc::kill(libc::getpid(), libc::SIGTERM) };
             if early {
@@ -499,7 +423,6 @@ mod tests {
         let (command, output) = ensure_agent_installed_with_version("unused", &[name], None);
         assert_eq!(command, name);
         assert_eq!(output.as_deref(), Some("fixture-agent 1.2.3"));
-        // A second check in the same process reuses the answer.
         assert_eq!(ensure_agent_installed("unused", &[name], None), name);
         assert_eq!(std::fs::read_to_string(&count).unwrap().lines().count(), 1);
     }
@@ -561,15 +484,11 @@ mod tests {
 
     #[test]
     fn agent_program_resolves_through_path_only_on_windows() {
-        // Windows: resolve so std can spawn an npm `.cmd` shim directly
-        // instead of us hand-building a cmd.exe command line.
         assert_eq!(
             agent_program("codex", true, |_| Some("C:\\npm\\codex.cmd".to_string())),
             "C:\\npm\\codex.cmd"
         );
-        // Unresolvable: keep the bare name so the spawn error names it.
         assert_eq!(agent_program("codex", true, |_| None), "codex");
-        // Elsewhere PATH lookup is the OS's job — never rewrite the program.
         assert_eq!(
             agent_program("codex", false, |_| Some("/never/used".to_string())),
             "codex"
@@ -583,8 +502,6 @@ mod tests {
             .get_args()
             .map(|a| a.to_string_lossy().to_string())
             .collect();
-        // Arguments reach the child verbatim — no shell, so nothing to quote
-        // and nothing for cmd.exe to expand.
         assert_eq!(args, vec!["a b".to_string(), "%PATH%".to_string()]);
     }
 

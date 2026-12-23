@@ -11,18 +11,14 @@ import (
 	middleware "tokevo/core/internal/middleware"
 )
 
-// InviteHandler handles invite-related HTTP requests
 type InviteHandler struct {
 	service *invite.Service
 }
 
-// NewInviteHandler creates a new invite handler
 func NewInviteHandler(service *invite.Service) *InviteHandler {
 	return &InviteHandler{service: service}
 }
 
-// CreateRequest handles public invite request submission
-// POST /auth/invite-request
 func (h *InviteHandler) CreateRequest(c *gin.Context) {
 	var req invite.CreateInviteRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -49,8 +45,6 @@ func (h *InviteHandler) CreateRequest(c *gin.Context) {
 	})
 }
 
-// ValidateToken validates an invite token
-// GET /auth/invite/:token
 func (h *InviteHandler) ValidateToken(c *gin.Context) {
 	token := c.Param("token")
 	if token == "" {
@@ -79,10 +73,6 @@ func (h *InviteHandler) ValidateToken(c *gin.Context) {
 	})
 }
 
-// --- Admin Handlers ---
-
-// ListInvites lists invite requests (admin only)
-// GET /admin/invites
 func (h *InviteHandler) ListInvites(c *gin.Context) {
 	var req invite.ListInvitesRequest
 	if err := c.ShouldBindQuery(&req); err != nil {
@@ -90,7 +80,6 @@ func (h *InviteHandler) ListInvites(c *gin.Context) {
 		return
 	}
 
-	// Parse status if provided
 	if statusStr := c.Query("status"); statusStr != "" {
 		status := invite.Status(statusStr)
 		req.Status = &status
@@ -105,8 +94,6 @@ func (h *InviteHandler) ListInvites(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
-// GetInvite retrieves a single invite (admin only)
-// GET /admin/invites/:id
 func (h *InviteHandler) GetInvite(c *gin.Context) {
 	id := c.Param("id")
 
@@ -123,8 +110,6 @@ func (h *InviteHandler) GetInvite(c *gin.Context) {
 	c.JSON(http.StatusOK, inv.ToResponse(h.service.GetBaseURL()))
 }
 
-// ApproveInvite approves an invite request (admin only)
-// POST /admin/invites/:id/approve
 func (h *InviteHandler) ApproveInvite(c *gin.Context) {
 	id := c.Param("id")
 
@@ -135,8 +120,6 @@ func (h *InviteHandler) ApproveInvite(c *gin.Context) {
 	}
 
 	var req invite.ApproveInviteRequest
-	// The body is optional; one that cannot be read is refused, so a decision is
-	// never recorded without what the caller sent with it.
 	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
 		return
@@ -155,8 +138,6 @@ func (h *InviteHandler) ApproveInvite(c *gin.Context) {
 	c.JSON(http.StatusOK, inv.ToResponse(h.service.GetBaseURL()))
 }
 
-// RejectInvite rejects an invite request (admin only)
-// POST /admin/invites/:id/reject
 func (h *InviteHandler) RejectInvite(c *gin.Context) {
 	id := c.Param("id")
 
@@ -167,8 +148,6 @@ func (h *InviteHandler) RejectInvite(c *gin.Context) {
 	}
 
 	var req invite.RejectInviteRequest
-	// The body is optional; one that cannot be read is refused, so a decision is
-	// never recorded without what the caller sent with it.
 	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
 		return
@@ -187,8 +166,6 @@ func (h *InviteHandler) RejectInvite(c *gin.Context) {
 	c.JSON(http.StatusOK, inv.ToResponse(h.service.GetBaseURL()))
 }
 
-// DeleteInvite deletes an invite request (admin only)
-// DELETE /admin/invites/:id
 func (h *InviteHandler) DeleteInvite(c *gin.Context) {
 	id := c.Param("id")
 
@@ -200,8 +177,6 @@ func (h *InviteHandler) DeleteInvite(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "Invite deleted"})
 }
 
-// CountPending returns the count of pending invites (admin only)
-// GET /admin/invites/pending-count
 func (h *InviteHandler) CountPending(c *gin.Context) {
 	count, err := h.service.CountPending(c.Request.Context())
 	if err != nil {

@@ -92,7 +92,6 @@ export {
   type Experiment,
 } from "./components/workload-comparison";
 
-// Insights: coding-tool sessions reconstructed from nonbilling client telemetry.
 export * from "./insights/types";
 export {
   createHttpInsightsSource,

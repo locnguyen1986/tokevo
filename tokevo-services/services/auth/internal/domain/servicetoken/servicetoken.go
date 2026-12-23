@@ -1,10 +1,3 @@
-// Package servicetoken owns service-to-service tokens issued by Auth.
-//
-// Service tokens authenticate one Tokevo service to another (e.g. an
-// ingest endpoint authenticating to a peer) without binding a
-// human user. They are opaque, prefixed strings (`svc_*`) stored as a
-// SHA-256 hash in `tokevo_auth.service_tokens`. Validation is a hash
-// lookup; issuance returns the secret once and never again.
 package servicetoken
 
 import (
@@ -16,18 +9,12 @@ import (
 	"time"
 )
 
-// Prefix is the canonical prefix for issued tokens.
 const Prefix = "svc"
 
-// DefaultTTL is the lifetime applied when a caller does not request a
-// shorter value. 30 days is short enough for routine rotation; production
-// callers may pass a tighter TTL.
 const DefaultTTL = 30 * 24 * time.Hour
 
-// MaxTTL caps how long an issued token can live.
 const MaxTTL = 365 * 24 * time.Hour
 
-// Errors returned by the package; the HTTP layer maps these to status codes.
 var (
 	ErrInvalidServiceName = errors.New("service token: service_name is required")
 	ErrInvalidAudience    = errors.New("service token: audience is required")
@@ -37,7 +24,6 @@ var (
 	ErrExpired            = errors.New("service token: expired")
 )
 
-// Token is one row of tokevo_auth.service_tokens.
 type Token struct {
 	ID          string     `json:"id"`
 	ServiceName string     `json:"service_name"`
@@ -51,7 +37,6 @@ type Token struct {
 	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
-// IssueInput is the validated payload to issue a new token.
 type IssueInput struct {
 	ServiceName string
 	Audience    string
@@ -59,7 +44,6 @@ type IssueInput struct {
 	TTL         time.Duration
 }
 
-// Status returns a human-readable status for the token at the given time.
 func Status(t Token, now time.Time) string {
 	if t.RevokedAt != nil {
 		return "revoked"
@@ -70,8 +54,6 @@ func Status(t Token, now time.Time) string {
 	return "active"
 }
 
-// Validate normalises and validates an IssueInput. Caps TTL at MaxTTL and
-// applies DefaultTTL when ttl <= 0.
 func (in *IssueInput) Validate() error {
 	in.ServiceName = strings.TrimSpace(in.ServiceName)
 	in.Audience = strings.TrimSpace(in.Audience)
@@ -98,10 +80,8 @@ func (in *IssueInput) Validate() error {
 	return nil
 }
 
-// GenerateSecret returns a freshly generated opaque token and its sha256
-// hex digest. The plaintext is returned once at issuance and never stored.
 func GenerateSecret() (token string, hash string, err error) {
-	body := make([]byte, 24) // 192 bits of entropy
+	body := make([]byte, 24)
 	if _, err := rand.Read(body); err != nil {
 		return "", "", err
 	}
@@ -112,8 +92,6 @@ func GenerateSecret() (token string, hash string, err error) {
 	return token, hash, nil
 }
 
-// HashToken returns the canonical digest for an already-issued token. Used
-// by Validate to look up the row.
 func HashToken(rawToken string) string {
 	rawToken = strings.TrimSpace(rawToken)
 	if rawToken == "" {
@@ -123,8 +101,6 @@ func HashToken(rawToken string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// SuffixOf returns the last `n` characters of the token plaintext for
-// display purposes. Defaults to the last 6 characters.
 func SuffixOf(rawToken string) string {
 	rawToken = strings.TrimSpace(rawToken)
 	if rawToken == "" {

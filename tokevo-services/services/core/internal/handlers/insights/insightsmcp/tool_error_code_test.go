@@ -7,8 +7,6 @@ import (
 	"tokevo/core/internal/domain/insights/insightsummary"
 )
 
-// The summary tool answers the same codes as the analytics route: pending
-// while a summary may come, no_prompts when none will, never an outage.
 func TestToolErrorCodeMapsSummaryStates(t *testing.T) {
 	for err, want := range map[error]string{
 		insightsummary.ErrNotFound:                             "summary_pending",

@@ -71,9 +71,6 @@ type mediaRevocationChecker struct{}
 
 func (mediaRevocationChecker) IsRevoked(string) (bool, error) { return false, nil }
 
-// Exercise the real delegation verifier, principal plumbing and RequireAuth with
-// a nonnil user service. A fake gate setting AuthorizedRequest misses the bug:
-// RequireAuth also needs the domain principal created by RequireGatewayPrincipal.
 func TestMediaCompatibilityAliasUsesRealAuthChain(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
@@ -166,9 +163,6 @@ func TestMediaCompatibilityAliasUsesRealAuthChain(t *testing.T) {
 		})
 	}
 
-	// The gateway's identity-only media policy must leave an orgless principal
-	// orgless. Core then refuses it before inspecting the upload or repository,
-	// even when request fields or headers nominate a real organization's ID.
 	for _, kind := range []delegation.PrincipalType{delegation.PrincipalUser, delegation.PrincipalAPIKey} {
 		for _, route := range []struct{ method, path string }{
 			{http.MethodPost, "/v1/media"}, {http.MethodPost, "/v1/media/upload"},
@@ -202,9 +196,6 @@ func TestMediaCompatibilityAliasUsesRealAuthChain(t *testing.T) {
 	}
 }
 
-// Full mountRoutes constructs every unrelated feature route. Pin the production
-// mount here so the real-chain test above cannot silently diverge onto a private
-// test-only registration when the v1 aggregator or HTTP server changes.
 func TestMediaProductionMountRemainsProtected(t *testing.T) {
 	mount := mediaFunctionSource(t, "http_server.go", "mountRoutes")
 	for _, want := range []string{"protected.Use(", "middleware.RequireGatewayPrincipal(", "httpServer.v1Route.RegisterRouter(protected)"} {

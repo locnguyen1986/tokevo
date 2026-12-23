@@ -1,10 +1,3 @@
-// Flow: Inference through the gateway (qa/flows/08-inference.md)
-//
-// The product's core path: a key calls a model and is billed for it. Every
-// assertion is about the CONTRACT — status, shape, token accounting, stream
-// framing — never about what the model wrote, so a run stays deterministic
-// while still calling a real model. Requests are capped at a handful of
-// output tokens on the cheap model E2E_INFERENCE_MODEL names.
 import { test, expect, type APIRequestContext, type APIResponse } from '@playwright/test';
 import { anonymousApi, apiWithBearer, credential, credentialVar } from './fixtures';
 
@@ -18,8 +11,6 @@ function requireModel(): void {
 
 function ownerKey(): string {
   const key = credential('E2E_API_KEY');
-  // Inference needs a real key: a session JWT from a password login is not an
-  // inference credential, and preview tokens are refused by the model routes.
   test.skip(!key, `no ${credentialVar('E2E_API_KEY')}; the inference flow calls models with the owner's key`);
   return key as string;
 }
@@ -36,12 +27,9 @@ interface ChatCompletion {
   usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
 }
 
-/** The assertions every successful chat completion must satisfy, whichever credential asked. */
 function expectCompletion(c: ChatCompletion, label: string): void {
   expect(c.object, `${label}: object`).toBe('chat.completion');
   expect(c.id, `${label}: a completion has an id`).toBeTruthy();
-  // An upstream stub (a retired model answering "no longer available" as a
-  // 200) arrives with model "model" and zero usage; it is not a completion.
   expect(c.model, `${label}: the served model is named`).toBeTruthy();
   expect(c.model, `${label}: the served model is a real model, not a placeholder`).not.toBe('model');
   const choice = c.choices?.[0];
@@ -59,7 +47,6 @@ async function chat(api: APIRequestContext, extra: Record<string, unknown> = {})
   });
 }
 
-/** Split a text/event-stream body into its events: `event:` name (if any) and the parsed `data:` payload. */
 function sse(text: string): { event?: string; data: string }[] {
   const out: { event?: string; data: string }[] = [];
   for (const block of text.split(/\r?\n\r?\n/)) {
@@ -83,7 +70,6 @@ test.describe('Inference through the gateway', () => {
     const r = await chat(api);
     expect(r.status(), `POST /v1/chat/completions (${MODEL}): ${await body(r)}`).toBe(200);
     expect(r.headers()['content-type'] ?? '').toContain('application/json');
-    // The two ids an operator correlates a customer report with.
     expect(r.headers()['x-request-id'], 'the gateway names the request').toBeTruthy();
     expect(r.headers()['x-tokevo-execution-id'], 'core names the execution').toBeTruthy();
     const c = (await r.json()) as ChatCompletion;

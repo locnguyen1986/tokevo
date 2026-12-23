@@ -6,15 +6,12 @@ import { cn } from "../lib/cn";
 
 export interface FilterChipsProps {
   filters: AnalyticsFilters;
-  /** Resolves a value to its display name (an API key's name, a member's email). */
   labelFor: (key: FilterKey, value: string) => string;
   onRemove: (key: FilterKey) => void;
   onClear: () => void;
   className?: string;
 }
 
-// Keyed by every filter, so a new filter key does not compile until it has a
-// place here: a filter without a chip narrows the page with nothing saying so.
 const POSITION: Record<FilterKey, number> = {
   organizationId: 0,
   teamId: 1,
@@ -28,7 +25,6 @@ const POSITION: Record<FilterKey, number> = {
 };
 const ORDER = (Object.keys(POSITION) as FilterKey[]).sort((a, b) => POSITION[a] - POSITION[b]);
 
-/** The active filters as removable chips; renders nothing when there are none. */
 export function FilterChips({ filters, labelFor, onRemove, onClear, className }: FilterChipsProps) {
   const active = ORDER.filter((k) => filters[k]);
   if (active.length === 0) return null;

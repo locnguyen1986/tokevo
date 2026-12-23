@@ -8,14 +8,6 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// TestUpsertPaymentMethodReportsInsertedFromTheStatementItself pins the
-// `RETURNING (xmax = 0)` answer directly. It was previously exercised only
-// through the deposits package's list-before-webhook test, which proves the
-// default-card rule and not the boolean. The boolean is what the service uses to
-// tell "a new card was attached" from "a known card was refreshed", so it gets a
-// test of its own: true on the first insert, false on a conflicting upsert of the
-// same provider id, and the refresh actually lands — including in the same clock
-// instant, which is exactly the case an attached_at-based inference got wrong.
 func TestUpsertPaymentMethodReportsInsertedFromTheStatementItself(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 1)
@@ -38,8 +30,6 @@ func TestUpsertPaymentMethodReportsInsertedFromTheStatementItself(t *testing.T) 
 		t.Fatalf("first card = %+v, want the default with last4 4242", first)
 	}
 
-	// The same provider id, same instant, fresher details: an UPDATE, and the
-	// statement says so.
 	card.Last4, card.ExpYear = "4243", 2031
 	second, inserted, err := h.store.UpsertPaymentMethod(ctx, billing.UpsertPaymentMethodCommand{
 		SubjectID: subject, Card: card, MakeDefaultIfFirst: true, Now: fixedNow,
@@ -61,8 +51,6 @@ func TestUpsertPaymentMethodReportsInsertedFromTheStatementItself(t *testing.T) 
 		t.Fatal("a refresh must not demote the default card")
 	}
 
-	// A DIFFERENT provider id on the same wallet is an insert again, and with a
-	// default already present it is not promoted.
 	third, inserted, err := h.store.UpsertPaymentMethod(ctx, billing.UpsertPaymentMethodCommand{
 		SubjectID: subject, MakeDefaultIfFirst: true, Now: fixedNow.Add(time.Second),
 		Card: billing.ProviderPaymentMethod{Provider: billing.ProviderStripe, ID: "pm_second", Brand: "mastercard", Last4: "5555", ExpMonth: 2, ExpYear: 2032},
@@ -77,7 +65,6 @@ func TestUpsertPaymentMethodReportsInsertedFromTheStatementItself(t *testing.T) 
 		t.Fatal("a second card must not be promoted while a default exists")
 	}
 
-	// The same provider id from ANOTHER wallet is refused, not re-pointed.
 	other := h.subject(t, 2)
 	if _, _, err := h.store.UpsertPaymentMethod(ctx, billing.UpsertPaymentMethodCommand{
 		SubjectID: other, Card: card, Now: fixedNow,

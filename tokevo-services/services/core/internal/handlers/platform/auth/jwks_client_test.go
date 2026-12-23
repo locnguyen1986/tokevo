@@ -61,7 +61,6 @@ func TestJWKSClient_FetchAndResolve(t *testing.T) {
 	if atomic.LoadInt32(hits) != 1 {
 		t.Fatalf("expected 1 fetch, got %d", atomic.LoadInt32(hits))
 	}
-	// Second call within refresh interval should be served from cache.
 	if _, err := c.PublicKey("kid-1"); err != nil {
 		t.Fatalf("PublicKey cached: %v", err)
 	}
@@ -125,8 +124,6 @@ func TestNewJWKSClient_Validation(t *testing.T) {
 	}
 }
 
-// A gateway that cannot be reached must cost one waiting request at most, not
-// one fetch per request.
 func TestJWKSClient_FailedRefreshBacksOffAndServesTheCachedKey(t *testing.T) {
 	pub, _, _ := ed25519.GenerateKey(rand.Reader)
 	var hits int32
@@ -168,15 +165,13 @@ func TestJWKSClient_StaleKeyIsServedWhileAnotherRequestRefreshes(t *testing.T) {
 	done := make(chan struct{})
 	go func() { defer close(done); _, _ = c.PublicKey("kid-1") }()
 	<-entered
-	if _, err := c.PublicKey("kid-1"); err != nil { // would deadlock if it waited
+	if _, err := c.PublicKey("kid-1"); err != nil {
 		t.Fatalf("stale key: %v", err)
 	}
 	close(release)
 	<-done
 }
 
-// A service can start before the gateway. Its first fetch fails, and the first
-// request, moments later, must still be accepted.
 func TestJWKSClient_AcceptsTheFirstRequestAfterAFailedStart(t *testing.T) {
 	pub, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {

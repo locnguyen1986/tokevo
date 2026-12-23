@@ -117,7 +117,6 @@ func TestNormalizeLowercasesModelIdentifiers(t *testing.T) {
 	if e.RoutingTarget != "openai/gpt-4o-mini" {
 		t.Fatalf("routing target not lowercased: %q", e.RoutingTarget)
 	}
-	// Provider is a display name, not a filter key — casing is preserved.
 	if e.Provider != "OpenAI" {
 		t.Fatalf("provider casing must be preserved: %q", e.Provider)
 	}

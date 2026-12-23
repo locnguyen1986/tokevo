@@ -15,14 +15,7 @@ type HTTPClientStartsAt struct{}
 type HTTPClientRequestBody struct{}
 
 func NewClient(clientName string) *resty.Client {
-	// Route resty through the process default transport. When OTEL_ENABLED
-	// is on, runtime.startTracerProvider has replaced http.DefaultTransport
-	// with an otelhttp-wrapped one, so resty calls get client spans +
-	// traceparent injection too (resty builds its own transport otherwise,
-	// which would bypass the global wrap).
 	client := resty.New().SetTimeout(30 * time.Second).SetTransport(http.DefaultTransport)
-	// Provider credentials must stay at the selected endpoint. Keep the original
-	// response available to callers without replaying the request at Location.
 	client.SetRedirectPolicy(resty.RedirectNoPolicy())
 	client.AddRequestMiddleware(func(c *resty.Client, r *resty.Request) error {
 		start := time.Now()

@@ -6,17 +6,14 @@ import (
 	"time"
 )
 
-// FeatureKey is the per-organization feature that unlocks guardrails.
 const FeatureKey = "guardrails"
 
-// Platform enforcement modes (the incident lever).
 const (
 	EnforcementEnforce  = "enforce"
 	EnforcementFlagOnly = "flag_only"
 	EnforcementOff      = "off"
 )
 
-// Fail modes and truncation behaviour.
 const (
 	FailOpen          = "open"
 	FailClosed        = "closed"
@@ -32,7 +29,6 @@ var (
 	ErrConflict = errors.New("guardrail changed since it was read")
 )
 
-// Settings are an organization's guardrail settings.
 type Settings struct {
 	FailMode          string    `json:"fail_mode"`
 	LogMatchedContent bool      `json:"log_matched_content"`
@@ -45,13 +41,11 @@ type Settings struct {
 	UpdatedAt         time.Time `json:"updated_at"`
 }
 
-// DefaultSettings applies when an organization never saved any.
 func DefaultSettings() Settings {
 	return Settings{FailMode: FailOpen, RetentionDays: DefaultRetention, MaxScanBytes: DefaultMaxScan,
 		OnTruncate: OnTruncateAllow, CloakKeyVersion: 1}
 }
 
-// Normalize validates settings.
 func (s *Settings) Normalize() error {
 	if s.FailMode == "" {
 		s.FailMode = FailOpen
@@ -83,14 +77,12 @@ func (s *Settings) Normalize() error {
 	return nil
 }
 
-// PlatformSettings is the platform-wide switch.
 type PlatformSettings struct {
 	Enforcement string    `json:"enforcement"`
 	UpdatedBy   string    `json:"updated_by"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
-// Binding attaches a policy to one API key.
 type Binding struct {
 	APIKeyID   string    `json:"api_key_id"`
 	KeyName    string    `json:"key_name"`
@@ -100,7 +92,6 @@ type Binding struct {
 	BoundAt    time.Time `json:"bound_at"`
 }
 
-// Event is one recorded match. Never billing evidence.
 type Event struct {
 	ID             int64      `json:"-"`
 	PublicID       string     `json:"id"`
@@ -131,7 +122,6 @@ type Event struct {
 	CreatedAt      time.Time  `json:"created_at"`
 }
 
-// EventFilter narrows an events listing.
 type EventFilter struct {
 	Days     int
 	PolicyID string
@@ -139,11 +129,10 @@ type EventFilter struct {
 	Stage    string
 	APIKeyID string
 	RuleID   string
-	Before   int64 // cursor: events with id < Before
+	Before   int64
 	Limit    int
 }
 
-// DayCount is one day's counts by action.
 type DayCount struct {
 	Day   string `json:"day"`
 	Block int64  `json:"block"`
@@ -152,7 +141,6 @@ type DayCount struct {
 	Flag  int64  `json:"flag"`
 }
 
-// RuleCount is how often one rule/entity fired.
 type RuleCount struct {
 	Policy string `json:"policy"`
 	RuleID string `json:"rule_id"`
@@ -160,7 +148,6 @@ type RuleCount struct {
 	Count  int64  `json:"count"`
 }
 
-// Stats summarizes an organization's events.
 type Stats struct {
 	Days           int              `json:"days"`
 	Total          int64            `json:"total"`
@@ -173,7 +160,6 @@ type Stats struct {
 	PerPolicy      map[string]int64 `json:"per_policy"`
 }
 
-// OrgSummary is the platform console's content-free view of one org.
 type OrgSummary struct {
 	OrganizationID uint                        `json:"organization_id"`
 	Name           string                      `json:"name,omitempty"`
@@ -191,13 +177,10 @@ type OrgSummary struct {
 	LastChangeBy   string                      `json:"last_change_by,omitempty"`
 }
 
-// Repository is the persistence port.
 type Repository interface {
 	ListPolicies(ctx context.Context, orgID uint) ([]Policy, error)
 	GetPolicy(ctx context.Context, orgID uint, publicID string) (*Policy, error)
 	CreatePolicy(ctx context.Context, p *Policy) error
-	// UpdatePolicy writes p when the stored version equals expectVersion and
-	// appends the version row; ErrConflict otherwise.
 	UpdatePolicy(ctx context.Context, p *Policy, expectVersion int, note string) error
 	DeletePolicy(ctx context.Context, orgID uint, publicID string) error
 	SetDefault(ctx context.Context, orgID uint, publicID string, by string) error
@@ -220,7 +203,6 @@ type Repository interface {
 	OrgSummaries(ctx context.Context, days int) ([]OrgSummary, error)
 }
 
-// FeatureSource answers whether an organization has the feature on.
 type FeatureSource interface {
 	FeatureEnabled(ctx context.Context, orgID uint, key string) (bool, error)
 }

@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// Fake credentials shaped like the real ones (not documentation examples,
-// which the vendored ruleset allowlists on purpose).
 var (
 	fakeAWS       = "AKIAZ7Q4W2E6R3T5Y7UA"
 	fakeGitHub    = "ghp_" + repeatTo("aB3dE5gH7jK9mN1pQ3sT5vW7yZ0bC2eF4hJ6", 36)
@@ -116,8 +114,6 @@ func TestOwnTagsAndRestoredValuesAreNotFindings(t *testing.T) {
 
 func TestPasswordInURLAndPrivateKey(t *testing.T) {
 	rt := runtimeFor(t, secretsPolicy(ActionMask))
-	// The armor is assembled so the repository's own secret scan does not read
-	// this synthetic fixture as a key.
 	armor := "RSA " + "PRIVATE KEY-----"
 	pem := "-----BEGIN " + armor + "\n" + strings.Repeat("MIIEowIBAAKCAQEA0Z3VS5JJcds3xfn/ygWyF8PbnGy0AHB7MaGqs1bYw\n", 4) + "-----END " + armor
 	body, _ := json.Marshal(map[string]any{"model": "m", "messages": []any{map[string]any{"role": "user",
@@ -155,9 +151,9 @@ func TestPIIValidators(t *testing.T) {
 	}
 	negatives := []string{
 		"build 2026.10.02.1453 ok",
-		"card 4111 1111 1111 1112", // Luhn fails
-		"ssn 666-12-3456",          // never issued
-		"order 9123 4567",          // a local SG number needs a context word
+		"card 4111 1111 1111 1112",
+		"ssn 666-12-3456",
+		"order 9123 4567",
 		"version 1.2.3.4 and 10.0.0.1 and 192.0.2.5",
 		"logo@2x.png",
 		"postgres://app:Pa55w0rd!q7@db.internal:5432/billing",
@@ -192,11 +188,11 @@ func TestNationalIDs(t *testing.T) {
 		"NIR 1 85 05 78 006 084 91":                  "fr_insee",
 		"numéro de sécurité sociale 185057800608491": "fr_insee",
 		"CF RSSMRA85T10A562S":                        "it_fiscal_code",
-		"codice fiscale RSSMRA85T10A56NH":            "it_fiscal_code", // omocodia
+		"codice fiscale RSSMRA85T10A56NH":            "it_fiscal_code",
 		"NRIC S1234567D":                             "sg_nric",
 		"FIN T1234567J":                              "sg_nric",
 		"FIN G1234567X":                              "sg_nric",
-		"FIN M1234567K":                              "sg_nric", // M series adds 3
+		"FIN M1234567K":                              "sg_nric",
 		"reach me at +65 9123 4567":                  "sg_phone",
 	}
 	for s, want := range positives {
@@ -206,21 +202,21 @@ func TestNationalIDs(t *testing.T) {
 		}
 	}
 	negatives := []string{
-		"ref 912-40-1234",              // ITIN group 40 is never issued
-		"lot 912701234",                // a bare ITIN needs a context word
-		"id 011000015",                 // a routing number needs a context word
-		"routing 011000016",            // checksum fails
-		"code QQ123456C and AB123456E", // Q prefix and E suffix are not allocated
-		"build ab123456c",              // NINO has no check letter, so only upper case counts
-		"nhs 9434765918",               // mod-11 fails
-		"order 943 476 5919",           // NHS needs a context word
-		"DNI 12345678A",                // wrong check letter
-		"NIR 1 85 05 78 006 084 92",    // wrong key
-		"id 185057800608491",           // unspaced NIR needs a context word
-		"CF RSSMRA85T10A562T",          // wrong check character
-		"NRIC S1234567A",               // wrong check letter
-		"FIN M1234567N",                // the F/G table, not the M one
-		"ticket 6512345678",            // no +, no context
+		"ref 912-40-1234",
+		"lot 912701234",
+		"id 011000015",
+		"routing 011000016",
+		"code QQ123456C and AB123456E",
+		"build ab123456c",
+		"nhs 9434765918",
+		"order 943 476 5919",
+		"DNI 12345678A",
+		"NIR 1 85 05 78 006 084 92",
+		"id 185057800608491",
+		"CF RSSMRA85T10A562T",
+		"NRIC S1234567A",
+		"FIN M1234567N",
+		"ticket 6512345678",
 		"hash 9f86d081884c7d65 S1234567D_x",
 	}
 	for _, s := range negatives {
@@ -270,7 +266,6 @@ func TestCloakRoundTrip(t *testing.T) {
 	if strings.Count(out, "@example.com") != 2 {
 		t.Fatalf("expected two stand-ins: %s", out)
 	}
-	// the same value (case-folded) gets the same stand-in
 	again := rt.Input([]byte(body), "/chat/completions", EventMeta{})
 	if string(again.Body) != out {
 		t.Fatal("cloak must be deterministic across requests")
@@ -284,14 +279,12 @@ func TestCloakRoundTrip(t *testing.T) {
 	if !validIBAN(standInIBAN) {
 		t.Fatalf("IBAN stand-in %q must be valid", standInIBAN)
 	}
-	// non-streaming answer is restored, including tool-call arguments
 	answer := `{"id":"x","choices":[{"index":0,"message":{"role":"assistant","content":"Wrote to ` + standInIBAN +
 		`","tool_calls":[{"id":"c","type":"function","function":{"name":"edit","arguments":"{\"row\":\"` + standInIBAN + `\"}"}}]}}]}`
 	status, restored := res.Output.Body(200, []byte(answer))
 	if status != 200 || strings.Contains(string(restored), standInIBAN) || !strings.Contains(string(restored), "DE89 3704 0044 0532 0130 00") {
 		t.Fatalf("restore failed: %d %s", status, restored)
 	}
-	// a different org key yields different stand-ins
 	other := &Runtime{OrgID: 8, Policy: rt.Policy, Settings: DefaultSettings(), Cloaker: NewCloaker([]byte("test-secret"), 8, 1)}
 	if string(other.Input([]byte(body), "/chat/completions", EventMeta{}).Body) == out {
 		t.Fatal("organizations must not share stand-ins")
@@ -387,8 +380,6 @@ func TestPolicyValidation(t *testing.T) {
 	}
 }
 
-// ── streaming ──────────────────────────────────────────────────────────────
-
 func sse(events ...string) []string { return events }
 
 func runStream(t *testing.T, plan *OutputPlan, chunks []string) string {
@@ -463,7 +454,6 @@ func TestStreamToolUseRestoredWhole(t *testing.T) {
 func TestStreamBlockEndsEachDialect(t *testing.T) {
 	rt := runtimeFor(t, piiPolicy(ActionBlock, "us_ssn"))
 	text := "Your SSN is 536-22-8847, keep it safe. " + strings.Repeat("More text. ", 40)
-	// Anthropic
 	plan := rt.outputPlan(DialectMessages, nil, EventMeta{})
 	out := runStream(t, plan, sse(
 		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
@@ -473,7 +463,6 @@ func TestStreamBlockEndsEachDialect(t *testing.T) {
 	if strings.Contains(out, "536-22") || !strings.Contains(out, `"stop_reason":"refusal"`) || !strings.Contains(out, "message_stop") || strings.Contains(out, "after") {
 		t.Fatalf("anthropic block:\n%s", out)
 	}
-	// Chat
 	plan = rt.outputPlan(DialectChat, nil, EventMeta{})
 	chunk := func(s string) string {
 		b, _ := json.Marshal(map[string]any{"id": "c1", "object": "chat.completion.chunk", "model": "m",
@@ -484,7 +473,6 @@ func TestStreamBlockEndsEachDialect(t *testing.T) {
 	if strings.Contains(out, "536-22") || !strings.Contains(out, `"finish_reason":"content_filter"`) || strings.Count(out, "[DONE]") != 1 {
 		t.Fatalf("chat block:\n%s", out)
 	}
-	// Responses
 	plan = rt.outputPlan(DialectResponses, nil, EventMeta{})
 	rd := func(s string) string {
 		b, _ := json.Marshal(map[string]any{"type": "response.output_text.delta", "item_id": "msg_1", "output_index": 0, "content_index": 0, "delta": s})
@@ -565,9 +553,6 @@ func BenchmarkInput4K(b *testing.B) {
 	}
 }
 
-// Text that only appears in a summary event (here response.output_item.done
-// with no deltas before it) still ends the stream on a block rule, instead of
-// going out restored and unmasked.
 func TestStreamBlockInSummaryOnlyText(t *testing.T) {
 	rt := runtimeFor(t, piiPolicy(ActionBlock, "us_ssn"))
 	plan := rt.outputPlan(DialectResponses, nil, EventMeta{})
@@ -581,7 +566,6 @@ func TestStreamBlockInSummaryOnlyText(t *testing.T) {
 	}
 }
 
-// The Tokevo key rule follows the configured key prefix.
 func TestTokevoKeyRuleFollowsPrefix(t *testing.T) {
 	rules := tokevoRules("tk_test")
 	var rule *gitleaksRule
@@ -602,8 +586,6 @@ func TestTokevoKeyRuleFollowsPrefix(t *testing.T) {
 	}
 }
 
-// An upstream that ends without the final blank line still has its last
-// event screened, not relayed raw.
 func TestStreamUnterminatedTailIsScreened(t *testing.T) {
 	rt := runtimeFor(t, secretsPolicy(ActionMask))
 	plan := rt.outputPlan(DialectChat, nil, EventMeta{})
@@ -638,13 +620,13 @@ func TestPIIBesideOtherNumbers(t *testing.T) {
 		}
 	}
 	for _, s := range []string{
-		"DE00370400440532013000 EUR",                 // check digits fail
-		"rows 4000 1200 1111 0000 3112 9500 2210",    // no card in the row
-		"contact 1200 9123 4567 8000",                // four-digit groups, not a phone
-		"1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17",  // a count
-		"4 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 22 33",      // Luhn passes, not written like a card
-		"ref 4111111111111111abc 12",                 // glued to a word
-		"https://user@acme.com/x http://a:b@acme.io", // credentials in a URL
+		"DE00370400440532013000 EUR",
+		"rows 4000 1200 1111 0000 3112 9500 2210",
+		"contact 1200 9123 4567 8000",
+		"1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17",
+		"4 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 22 33",
+		"ref 4111111111111111abc 12",
+		"https://user@acme.com/x http://a:b@acme.io",
 	} {
 		if got := mask(s); got != s {
 			t.Errorf("%q: false positive %q", s, got)
@@ -652,7 +634,6 @@ func TestPIIBesideOtherNumbers(t *testing.T) {
 	}
 }
 
-// Text that begins with "data:" is not a data URL.
 func TestOnlyDataURLsAreSkipped(t *testing.T) {
 	rt := runtimeFor(t, secretsPolicy(ActionMask))
 	text := "data: " + strings.Repeat("some text ", 30) + fakeAnthropic
@@ -667,8 +648,6 @@ func TestOnlyDataURLsAreSkipped(t *testing.T) {
 
 func deepJSON(depth int) string { return strings.Repeat("[", depth) + strings.Repeat("]", depth) }
 
-// The forward accepts any body encoding/json does, so the screen has to read
-// it or say that it cannot.
 func TestInputReadsWhatTheForwardAccepts(t *testing.T) {
 	body := func(extra string) []byte {
 		return []byte(`{"model":"m",` + extra + `"messages":[{"role":"user","content":"` + fakeAnthropic + `"}]}`)

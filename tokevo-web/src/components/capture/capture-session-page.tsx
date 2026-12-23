@@ -14,11 +14,6 @@ import { ExportDialog } from "./capture-export-dialog";
 import { LabelsForm } from "./capture-labels-form";
 import { Pill, TagChips } from "./capture-ui";
 
-// One captured session (/insights/captures/sessions/<session key>): who ran
-// it, what it cost, the client's own telemetry (tool decisions, delivered
-// lines and commits), a trajectory of its requests in time order — each opens
-// in the record drawer (?record=<execution id>) — and the labels form.
-
 export function SessionOutcome({ session }: { session: Pick<SessionRow, "resolved" | "reward"> }) {
   return (
     <span className="flex flex-wrap gap-1">
@@ -39,7 +34,6 @@ export function CaptureSessionPage({ sessionKey, record, onRecord }: { sessionKe
 
 function SessionBody({ sessionKey, record, onRecord }: { sessionKey: string; record: string | undefined; onRecord: (id: string | undefined) => void }) {
   const detail = useLoaded(() => captureService.getSession(sessionKey), [sessionKey]);
-  // A save answers the updated row; it replaces the loaded one without a refetch.
   const [labelled, setLabelled] = useState<SessionRow | null>(null);
   const [exporting, setExporting] = useState(false);
   const d = detail.data;
@@ -118,7 +112,6 @@ const DOT: Record<string, string> = {
   muted: "border-primary bg-primary/20",
 };
 
-/** One line per request: its time, what ended it and the searchable preview. */
 function stepTone(r: CaptureRow): string {
   const status = statusTone(r.status);
   if (status !== "success") return status;

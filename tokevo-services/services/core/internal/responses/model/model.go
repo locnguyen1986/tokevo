@@ -9,14 +9,6 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// getModelDisplayName returns ModelDisplayName if set, otherwise falls back to ModelPublicID
-//
-// It fills two response keys with the same name: `model_display_name`, which
-// this API has always published, and `display_name`, the key OpenAI-compatible
-// gateways use. Clients that discover models from /v1/models — the Claude Code
-// model picker among them — read `display_name` and otherwise fall back to
-// formatting the raw id, so the alias is what makes a discovered catalog
-// readable. Additive: nothing is removed and no existing client changes.
 func getModelDisplayName(pm *domainmodel.ProviderModel) string {
 	if pm.ModelDisplayName != "" {
 		return pm.ModelDisplayName
@@ -161,7 +153,6 @@ type ProviderResponseList struct {
 	Data   []ProviderResponse `json:"data"`
 }
 
-// catalogOf is pm's catalog row from catalogs, or nil.
 func catalogOf(pm *domainmodel.ProviderModel, catalogs map[uint]*domainmodel.ModelCatalog) *domainmodel.ModelCatalog {
 	if pm == nil || pm.ModelCatalogID == nil {
 		return nil
@@ -201,21 +192,16 @@ func BuildModelResponseListWithProvider(
 		})
 	}
 
-	// Sort by category_order_number (ASC), then model_order_number (ASC)
-	// Treat 0 values as undefined and put them at the end
 	sort.Slice(items, func(i, j int) bool {
 		catI := items[i].CategoryOrderNumber
 		catJ := items[j].CategoryOrderNumber
 		modelI := items[i].ModelOrderNumber
 		modelJ := items[j].ModelOrderNumber
 
-		// If both category order numbers are 0, treat as undefined - compare by model order
 		if catI == 0 && catJ == 0 {
-			// If both model orders are also 0, keep original order (stable)
 			if modelI == 0 && modelJ == 0 {
 				return false
 			}
-			// Put 0 model order at the end
 			if modelI == 0 {
 				return false
 			}
@@ -225,7 +211,6 @@ func BuildModelResponseListWithProvider(
 			return modelI < modelJ
 		}
 
-		// Put category order 0 at the end
 		if catI == 0 {
 			return false
 		}
@@ -233,12 +218,10 @@ func BuildModelResponseListWithProvider(
 			return true
 		}
 
-		// Normal comparison: category first, then model order
 		if catI != catJ {
 			return catI < catJ
 		}
 
-		// Within same category, put model order 0 at the end
 		if modelI == 0 {
 			return false
 		}
@@ -280,21 +263,16 @@ func BuildModelResponseList(
 		})
 	}
 
-	// Sort by category_order_number (ASC), then model_order_number (ASC)
-	// Treat 0 values as undefined and put them at the end
 	sort.Slice(items, func(i, j int) bool {
 		catI := items[i].CategoryOrderNumber
 		catJ := items[j].CategoryOrderNumber
 		modelI := items[i].ModelOrderNumber
 		modelJ := items[j].ModelOrderNumber
 
-		// If both category order numbers are 0, treat as undefined - compare by model order
 		if catI == 0 && catJ == 0 {
-			// If both model orders are also 0, keep original order (stable)
 			if modelI == 0 && modelJ == 0 {
 				return false
 			}
-			// Put 0 model order at the end
 			if modelI == 0 {
 				return false
 			}
@@ -304,7 +282,6 @@ func BuildModelResponseList(
 			return modelI < modelJ
 		}
 
-		// Put category order 0 at the end
 		if catI == 0 {
 			return false
 		}
@@ -312,12 +289,10 @@ func BuildModelResponseList(
 			return true
 		}
 
-		// Normal comparison: category first, then model order
 		if catI != catJ {
 			return catI < catJ
 		}
 
-		// Within same category, put model order 0 at the end
 		if modelI == 0 {
 			return false
 		}
@@ -601,7 +576,6 @@ func BuildProviderModelResponse(
 		modelCatalogID = &modelCatalog.PublicID
 	}
 
-	// Get capabilities from model catalog (canonical source)
 	var family *string
 	var supportsImages, supportsEmbeddings, supportsReasoning, supportsInstruct, supportsAudio, supportsVideo bool
 	if modelCatalog != nil {

@@ -11,8 +11,6 @@ import (
 	requestmodels "tokevo/core/internal/requests/models"
 )
 
-// catalogRows answers FindByPublicID only; every other repository method is
-// the embedded nil interface and would panic.
 type catalogRows struct {
 	domainmodel.ModelCatalogRepository
 	rows map[string]*domainmodel.ModelCatalog
@@ -26,7 +24,6 @@ func (c *catalogRows) FindByPublicID(ctx context.Context, publicID string) (*dom
 	return nil, platformerrors.NewError(ctx, platformerrors.LayerRepository, platformerrors.ErrorTypeNotFound, "model catalog not found", nil, "test")
 }
 
-// modelsByCatalog answers FindByFilter on ModelCatalogID (+Active).
 type modelsByCatalog struct {
 	domainmodel.ProviderModelRepository
 	rows []*domainmodel.ProviderModel
@@ -50,9 +47,6 @@ func (m *modelsByCatalog) FindByFilter(_ context.Context, f domainmodel.Provider
 	return out, nil
 }
 
-// Providers come from providersByID (provider_alias_resolution_test.go). One
-// missing from its map is what a soft-deleted provider looks like: the read
-// skips it.
 const (
 	liveProvider     uint = 1
 	disabledProvider uint = 2
@@ -77,17 +71,14 @@ func catalogHandler(catalogs map[string]*domainmodel.ModelCatalog, models *model
 	return NewModelCatalogHandler(domainmodel.NewModelCatalogService(&catalogRows{rows: catalogs}), pms, providers)
 }
 
-// A provider whose /v1/models lists ids only leaves the catalog without a
-// window while its model rows carry the real one. tokevo-cli reads this
-// endpoint first, so a NULL here pinned its 200k built-in for a 1M model.
 func TestClientCatalogFallsBackToTheServedWindow(t *testing.T) {
 	fable := &domainmodel.ModelCatalog{ID: 25, PublicID: "anthropic/claude-fable-5-1"}
 	h := catalogHandler(map[string]*domainmodel.ModelCatalog{fable.PublicID: fable}, &modelsByCatalog{rows: []*domainmodel.ProviderModel{
 		servedBy(25, true, 1_000_000),
 		servedBy(25, true, 900_000),
-		servedBy(25, false, 200_000),                     // an inactive row serves nothing
-		servedUnder(disabledProvider, 25, true, 300_000), // nor does a disabled provider's row
-		servedBy(99, true, 50_000),                       // another catalog's row
+		servedBy(25, false, 200_000),
+		servedUnder(disabledProvider, 25, true, 300_000),
+		servedBy(99, true, 50_000),
 	}})
 
 	got, err := h.GetCatalogForClient(context.Background(), fable.PublicID)
@@ -136,8 +127,6 @@ func TestClientCatalogWithoutAServedWindowStaysEmpty(t *testing.T) {
 	}
 }
 
-// The client catalog answers only for what /v1/models lists. Everything else
-// is 404, the same answer as a catalog that does not exist.
 func TestClientCatalogHidesWhatTheListingHides(t *testing.T) {
 	off := false
 	for name, tc := range map[string]struct {
@@ -171,7 +160,6 @@ func TestClientCatalogHidesWhatTheListingHides(t *testing.T) {
 			if !platformerrors.IsErrorType(err, platformerrors.ErrorTypeNotFound) {
 				t.Errorf("err = %v, want not found", err)
 			}
-			// The admin read still shows it: the console edits inactive catalogs.
 			if _, err := h.GetCatalog(context.Background(), tc.catalog.PublicID); err != nil {
 				t.Errorf("admin GetCatalog: %v, want the stored row", err)
 			}
@@ -187,8 +175,6 @@ func TestClientCatalogHidesWhatTheListingHides(t *testing.T) {
 	})
 }
 
-// A failed serving-row lookup decides visibility, so it is an error rather
-// than a guess in either direction.
 func TestClientCatalogSurfacesAFailedServingLookup(t *testing.T) {
 	bare := &domainmodel.ModelCatalog{ID: 7, PublicID: "vendor/model"}
 	h := catalogHandler(map[string]*domainmodel.ModelCatalog{bare.PublicID: bare},
@@ -201,8 +187,6 @@ func TestClientCatalogSurfacesAFailedServingLookup(t *testing.T) {
 
 func ptrUint(v uint) *uint { return &v }
 
-// columnCatalog serves one model and records column-scoped writes; a
-// whole-row Update would hit the embedded nil interface and panic.
 type columnCatalog struct {
 	domainmodel.ModelCatalogRepository
 	row     *domainmodel.ModelCatalog
@@ -211,7 +195,6 @@ type columnCatalog struct {
 
 func (c *columnCatalog) FindByPublicID(context.Context, string) (*domainmodel.ModelCatalog, error) {
 	cp := *c.row
-	// A lifecycle change lands between the handler's read and its write.
 	retired := false
 	c.row.Active = &retired
 	return &cp, nil
@@ -235,8 +218,6 @@ func (c *columnCatalog) UpdateEditableColumns(_ context.Context, m *domainmodel.
 	return nil
 }
 
-// The old catalog PATCH writes only the columns it edits, so a stale active
-// flag never undoes a lifecycle change.
 func TestUpdateCatalogWritesOnlyItsOwnColumns(t *testing.T) {
 	live := true
 	repo := &columnCatalog{row: &domainmodel.ModelCatalog{ID: 7, PublicID: "acme/m", Active: &live}}

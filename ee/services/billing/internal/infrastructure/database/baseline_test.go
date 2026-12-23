@@ -8,10 +8,6 @@ import (
 	"testing"
 )
 
-// TestFreshInstallAppliesTheBaselineOnce pins the fresh-install contract of the
-// squashed baseline: a clean schema is migrated by RunMigrations alone, the
-// ledger records the baseline, the launch fee schedule is seeded, readiness
-// passes, and a second run is a no-op that neither fails nor re-seeds.
 func TestFreshInstallAppliesTheBaselineOnce(t *testing.T) {
 	db, schema, quoted := openMigrationTestDB(t)
 	dsn := os.Getenv(testDBEnv)
@@ -26,8 +22,6 @@ func TestFreshInstallAppliesTheBaselineOnce(t *testing.T) {
 		t.Fatalf("a freshly migrated schema must be ready: %v", err)
 	}
 
-	// The one seed a fresh install needs: without a fee schedule no deposit can
-	// be quoted.
 	var n int
 	if err := db.QueryRow(fmt.Sprintf(
 		`SELECT count(*) FROM %s.fee_schedules WHERE fee_schedule_id = 'launch-usd-v1' AND currency = 'USD' AND effective_to IS NULL`,
@@ -38,7 +32,6 @@ func TestFreshInstallAppliesTheBaselineOnce(t *testing.T) {
 		t.Fatalf("launch fee schedule rows = %d, want 1", n)
 	}
 
-	// Every other table starts empty.
 	for _, table := range []string{"wallets", "credit_grants", "ledger_effects", "deposits", "refund_orders", "payment_methods"} {
 		if err := db.QueryRow(fmt.Sprintf(`SELECT count(*) FROM %s.%s`, quoted, table)).Scan(&n); err != nil {
 			t.Fatal(err)
@@ -59,9 +52,6 @@ func TestFreshInstallAppliesTheBaselineOnce(t *testing.T) {
 	}
 }
 
-// TestBaselineDownRemovesEveryObject runs the baseline's down file and asserts
-// the schema holds nothing but the runner-owned schema_migrations ledger, then
-// that the baseline applies cleanly again.
 func TestBaselineDownRemovesEveryObject(t *testing.T) {
 	db, schema, quoted := openMigrationTestDB(t)
 
@@ -90,7 +80,6 @@ ORDER BY 1`, schema)
 	}
 }
 
-// queryStrings runs a single-column text query and returns every row.
 func queryStrings(t *testing.T, db *sql.DB, query string, args ...any) []string {
 	t.Helper()
 	rows, err := db.QueryContext(context.Background(), query, args...)

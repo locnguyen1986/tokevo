@@ -15,28 +15,14 @@ import (
 	"tokevo/core/internal/config"
 )
 
-// orgInviteBodyLimit bounds the response we will read from auth. Invitation
-// payloads are small; anything larger is a misconfigured upstream, not data.
 const orgInviteBodyLimit = 64 * 1024
 
-// OrgInviteClient reaches auth's internal organization-invitation API.
-//
-// Auth owns the invitation record (it lives in tokevo_auth.invite_requests
-// alongside platform access requests, which the access gate reads across).
-// Core owns the act of joining, because granting a membership means writing
-// core's roster AND auth's membership + RBAC rows, and the only path that does
-// all three is core's upsertMemberForOrg with its outbox mirror.
-//
-// Service-token authenticated, mirroring InviteChecker — these routes are
-// never reachable with a user credential.
 type OrgInviteClient struct {
 	authBaseURL  string
 	serviceToken string
 	httpClient   *http.Client
 }
 
-// NewOrgInviteClient reads the same auth URL + service-token pair the RBAC
-// admin client and invite checker use.
 func NewOrgInviteClient(cfg *config.Config) *OrgInviteClient {
 	authURL, authToken := "", ""
 	if cfg != nil {
@@ -50,16 +36,12 @@ func NewOrgInviteClient(cfg *config.Config) *OrgInviteClient {
 	}
 }
 
-// OrgInviteError carries auth's stable error code and status so core's
-// handlers can map them without string-matching the message.
 type OrgInviteError struct {
 	Status  int
 	Code    string
 	Message string
 }
 
-// OrgInviteCode satisfies contract.OrgInviteCoded so handlers can branch on
-// the store's stable code without matching message text.
 func (e *OrgInviteError) OrgInviteCode() string {
 	if e == nil {
 		return ""
@@ -81,7 +63,6 @@ func (c *OrgInviteClient) configured() error {
 	return nil
 }
 
-// do performs the request and decodes either {"data": ...} or an error body.
 func (c *OrgInviteClient) do(ctx context.Context, method, endpoint string, payload any, out any) error {
 	if err := c.configured(); err != nil {
 		return err
@@ -133,7 +114,6 @@ func (c *OrgInviteClient) do(ctx context.Context, method, endpoint string, paylo
 	return nil
 }
 
-// Create persists the link and attempts delivery when configured.
 func (c *OrgInviteClient) Create(ctx context.Context, orgID int64, email, role string, invitedBy int64, options contract.OrgInviteOptions) (contract.OrgInvite, error) {
 	var out struct {
 		Data contract.OrgInvite `json:"data"`
@@ -149,7 +129,6 @@ func (c *OrgInviteClient) Create(ctx context.Context, orgID int64, email, role s
 	return out.Data, err
 }
 
-// List returns orgID's invitations. Tokens are omitted by auth.
 func (c *OrgInviteClient) List(ctx context.Context, orgID int64) ([]contract.OrgInvite, error) {
 	var out struct {
 		Data []contract.OrgInvite `json:"data"`
@@ -159,14 +138,11 @@ func (c *OrgInviteClient) List(ctx context.Context, orgID int64) ([]contract.Org
 	return out.Data, err
 }
 
-// Revoke withdraws an invitation. orgID is enforced server-side, so an id from
-// another organization cannot be revoked by guessing it.
 func (c *OrgInviteClient) Revoke(ctx context.Context, orgID int64, id string) error {
 	endpoint := fmt.Sprintf("/api/auth/internal/org-invites/revoke/%s?organization_id=%d", url.PathEscape(id), orgID)
 	return c.do(ctx, http.MethodDelete, endpoint, nil, nil)
 }
 
-// Lookup previews an invitation without consuming it.
 func (c *OrgInviteClient) Lookup(ctx context.Context, token string) (contract.OrgInvite, error) {
 	var out struct {
 		Data contract.OrgInvite `json:"data"`
@@ -176,7 +152,6 @@ func (c *OrgInviteClient) Lookup(ctx context.Context, token string) (contract.Or
 	return out.Data, err
 }
 
-// Accept binds the invitation to this recipient for recoverable grants.
 func (c *OrgInviteClient) Accept(ctx context.Context, token, email string, userID int64) (contract.OrgInvite, error) {
 	var out struct {
 		Data contract.OrgInvite `json:"data"`

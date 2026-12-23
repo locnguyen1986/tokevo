@@ -7,9 +7,6 @@ import (
 	"testing"
 )
 
-// TestGatewayAnonymousRequestTo401Path proves a non-public core route
-// without credentials still 401s — guards against accidentally
-// widening isPublicCorePath in future refactors.
 func TestGatewayAnonymousRequestTo401Path(t *testing.T) {
 	var coreHit int32
 	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -36,12 +33,8 @@ func TestGatewayAnonymousRequestTo401Path(t *testing.T) {
 	}
 }
 
-// TestGatewayAuthIdentityFailureReturns401 covers the mintForward
-// fail-closed path: when Auth returns a non-2xx on /identity, the
-// gateway must 401 and NOT forward to the downstream service.
 func TestGatewayAuthIdentityFailureReturns401(t *testing.T) {
 	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		// Simulate Auth being broken / token rejected.
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 	}))
 	defer auth.Close()

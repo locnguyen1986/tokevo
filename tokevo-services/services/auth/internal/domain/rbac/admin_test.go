@@ -35,9 +35,6 @@ func TestAssignInputValidate(t *testing.T) {
 		}
 	})
 
-	// The router has three RBAC scopes (platform, org, team); any other kind
-	// is rejected so the admin API cannot create assignments against entities
-	// that do not exist.
 	t.Run("unknown scope kinds are rejected", func(t *testing.T) {
 		for _, kind := range []string{"project", "unknown"} {
 			id := int64(3)

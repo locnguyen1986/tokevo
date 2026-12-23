@@ -1,14 +1,5 @@
 package auth
 
-// member_sync_pg_test.go — the People unit of work against a REAL
-// Postgres with the real core migrations, the real organization and outbox
-// repositories, the real dispatcher and a recording sender. Billing jobs are
-// OFF here (SetBillingLifecycle is never called): the People actions must be
-// atomic on their own unit of work.
-//
-//	TOKEVO_CORE_TEST_DB_DSN=postgres://user:pass@localhost:5432/db?sslmode=disable \
-//	  go test ./internal/infra/auth/ -run TestMemberSyncPG -v
-
 import (
 	"context"
 	"crypto/rand"
@@ -131,8 +122,6 @@ func (p *memberPG) facts(t *testing.T) []string {
 	return out
 }
 
-// waitLockWaiters polls (bound 30 s) until n backends of this database wait
-// on a lock.
 func (p *memberPG) waitLockWaiters(t *testing.T, n int) {
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
@@ -147,8 +136,6 @@ func (p *memberPG) waitLockWaiters(t *testing.T, n int) {
 	t.Fatalf("timed out waiting for %d lock waiters", n)
 }
 
-// pausingStore pauses a People action right after LockMemberMutation returned
-// (the reviewer's "pause after read"), holding its locks.
 type pausingStore struct {
 	*organizationrepo.PostgresRepository
 	locked   chan struct{}
@@ -156,11 +143,6 @@ type pausingStore struct {
 	unblockO sync.Once
 }
 
-// newPausingStore releases the paused action in t.Cleanup as well, so a
-// t.Fatalf before the test's own unblock() does not leave it holding its
-// locks (the schema drop in cleanup would then wait on it until go test's
-// timeout). Cleanups run after the test's defers, so the action's context is
-// already cancelled when it resumes, and it rolls back.
 func newPausingStore(t *testing.T, repo *organizationrepo.PostgresRepository) *pausingStore {
 	t.Helper()
 	s := &pausingStore{PostgresRepository: repo, locked: make(chan struct{}), release: make(chan struct{})}
@@ -168,10 +150,8 @@ func newPausingStore(t *testing.T, repo *organizationrepo.PostgresRepository) *p
 	return s
 }
 
-// unblock lets the paused action continue; safe to call more than once.
 func (s *pausingStore) unblock() { s.unblockO.Do(func() { close(s.release) }) }
 
-// waitLocked waits (bound 30 s) until the paused action holds its locks.
 func (s *pausingStore) waitLocked(t *testing.T) {
 	t.Helper()
 	select {
@@ -188,8 +168,6 @@ func (s *pausingStore) LockMemberMutation(ctx context.Context, orgID, callerID, 
 	return rows, err
 }
 
-// Item 1: 200 (applied) only after the sender delivered the fact; an auth
-// that never acknowledges -> pending, the fact still queued.
 func TestMemberSyncPGAckOnlyAfterDelivery(t *testing.T) {
 	p := openMemberPG(t, 500*time.Millisecond)
 	svc := p.service(p.repo)
@@ -217,15 +195,10 @@ func TestMemberSyncPGAckOnlyAfterDelivery(t *testing.T) {
 	}
 }
 
-// Item 3 (billing jobs off): the roster change and its fact commit together.
-// While the outbox insert is blocked, no other connection sees the roster
-// change; when the insert fails (lock_timeout), nothing is committed.
 func TestMemberSyncPGRosterAndFactCommitTogether(t *testing.T) {
 	p := openMemberPG(t, 500*time.Millisecond)
 	svc := p.service(p.repo)
 	blocker := p.db.Begin()
-	// In t.Cleanup (not only at the end): a t.Fatalf before the explicit
-	// rollback must not leave the outbox table locked for the schema drop.
 	t.Cleanup(func() { blocker.Rollback() })
 	if err := blocker.Exec(`LOCK TABLE auth_sync_outbox IN EXCLUSIVE MODE`).Error; err != nil {
 		t.Fatal(err)
@@ -243,7 +216,7 @@ func TestMemberSyncPGRosterAndFactCommitTogether(t *testing.T) {
 	}
 	var err error
 	select {
-	case err = <-done: // lock_timeout (3 s) on the outbox insert
+	case err = <-done:
 	case <-time.After(30 * time.Second):
 		t.Fatal("the blocked disable did not fail within 30 s (no lock_timeout?)")
 	}
@@ -257,7 +230,6 @@ func TestMemberSyncPGRosterAndFactCommitTogether(t *testing.T) {
 	if f := p.facts(t); len(f) != 0 {
 		t.Fatalf("facts = %v, want none", f)
 	}
-	// Unblocked: both commit.
 	if _, err := svc.DisableMemberAs(context.Background(), p.org, p.users["owner"], p.users["member"]); err != nil {
 		t.Fatal(err)
 	}
@@ -266,9 +238,6 @@ func TestMemberSyncPGRosterAndFactCommitTogether(t *testing.T) {
 	}
 }
 
-// Item 2, the reviewer's reproduction, order A: the admin's disable read the
-// member and paused; the owner's promotion to admin must wait for it, and the
-// disable's fact must not carry a role (auth then ends with admin).
 func TestMemberSyncPGDisableThenConcurrentRoleChange(t *testing.T) {
 	p := openMemberPG(t, 2*time.Second)
 	paused := newPausingStore(t, p.repo)
@@ -288,7 +257,7 @@ func TestMemberSyncPGDisableThenConcurrentRoleChange(t *testing.T) {
 		defer wg.Done()
 		_, roleErr = ownerSvc.ChangeMemberRoleAs(c, p.org, p.users["owner"], p.users["member"], organization.RoleAdmin)
 	}()
-	p.waitLockWaiters(t, 1) // the role change waits on the member row
+	p.waitLockWaiters(t, 1)
 	paused.unblock()
 	wg.Wait()
 	if disableErr != nil || roleErr != nil {
@@ -304,8 +273,6 @@ func TestMemberSyncPGDisableThenConcurrentRoleChange(t *testing.T) {
 	}
 }
 
-// Item 2, order B: the owner's promotion locked first and paused; the admin's
-// disable waits, then authorizes on the NEW role and is refused.
 func TestMemberSyncPGAuthorizeSeesTheConcurrentRoleChange(t *testing.T) {
 	p := openMemberPG(t, 2*time.Second)
 	paused := newPausingStore(t, p.repo)
@@ -342,7 +309,6 @@ func TestMemberSyncPGAuthorizeSeesTheConcurrentRoleChange(t *testing.T) {
 	}
 }
 
-// The People lock refuses to run outside a transaction.
 func TestMemberSyncPGLockNeedsATransaction(t *testing.T) {
 	p := openMemberPG(t, time.Second)
 	_, err := p.repo.LockMemberMutation(context.Background(), p.org, p.users["owner"], p.users["member"])
@@ -351,10 +317,6 @@ func TestMemberSyncPGLockNeedsATransaction(t *testing.T) {
 	}
 }
 
-// Review F2: the REAL UndoMemberDisable predicate. It re-enables a membership
-// only while disabled_at is exactly the instant the refused disable wrote; a
-// newer disable (another instant), or an enable followed by a re-disable, is
-// someone else's decision and is not undone.
 func TestMemberSyncPGUndoMemberDisableOnlyUndoesItsOwnInstant(t *testing.T) {
 	p := openMemberPG(t, time.Second)
 	ctx := context.Background()
@@ -382,17 +344,14 @@ func TestMemberSyncPGUndoMemberDisableOnlyUndoesItsOwnInstant(t *testing.T) {
 		}
 		return undone
 	}
-	// The instants as the service writes them (UTC, microseconds).
 	t1 := time.Now().UTC().Truncate(time.Microsecond)
 	t2 := t1.Add(time.Millisecond)
 
-	// Its own instant: undone.
 	set(true, t1)
 	if !undo(t1) || disabledAt() != nil {
 		t.Fatalf("own disable not undone: disabled_at=%v", disabledAt())
 	}
 
-	// A newer disable at another instant replaced it: not undone.
 	set(true, t2)
 	if undo(t1) {
 		t.Fatal("undo of t1 re-enabled a disable written at t2")
@@ -401,8 +360,6 @@ func TestMemberSyncPGUndoMemberDisableOnlyUndoesItsOwnInstant(t *testing.T) {
 		t.Fatalf("disabled_at = %v, want %v", at, t2)
 	}
 
-	// Enable, then re-disable at the SAME instant the undo carries is the only
-	// match; an enable then re-disable at another instant is not.
 	set(false, time.Time{})
 	if undo(t2) {
 		t.Fatal("undo matched an enabled membership")
@@ -420,10 +377,6 @@ func TestMemberSyncPGUndoMemberDisableOnlyUndoesItsOwnInstant(t *testing.T) {
 	}
 }
 
-// A retried pending disable is not reported
-// applied. The retry changes nothing in core and records no fact; it awaits
-// the first call's fact, so it answers pending while auth is unavailable and
-// applied only after that fact is delivered.
 func TestMemberSyncPGRetriedPendingDisableStaysPendingUntilDelivered(t *testing.T) {
 	p := openMemberPG(t, 300*time.Millisecond)
 	svc := p.service(p.repo)
@@ -443,7 +396,6 @@ func TestMemberSyncPGRetriedPendingDisableStaysPendingUntilDelivered(t *testing.
 		t.Fatalf("the retry recorded a fact: %v", facts)
 	}
 
-	// Auth is back; release the dispatcher's back-off so the head fact is due.
 	p.sender.respond = nil
 	if err := p.db.Exec(`UPDATE auth_sync_outbox SET next_attempt_at = now() WHERE dispatched_at IS NULL`).Error; err != nil {
 		t.Fatal(err)
@@ -459,9 +411,6 @@ func TestMemberSyncPGRetriedPendingDisableStaysPendingUntilDelivered(t *testing.
 	}
 }
 
-// The repeat awaits the newest fact that set the SAME state. A disable auth
-// refused (and core undid) is newer than the applied enable, yet an enable
-// repeated afterwards answers from the enable: applied, not 409.
 func TestMemberSyncPGRepeatAnswersFromTheFactOfItsOwnState(t *testing.T) {
 	p := openMemberPG(t, 2*time.Second)
 	svc := p.service(p.repo)
@@ -488,10 +437,6 @@ func TestMemberSyncPGRepeatAnswersFromTheFactOfItsOwnState(t *testing.T) {
 	}
 }
 
-// The repeat's fact belongs to the current
-// enrollment. An enable auth refused, then the member removed and re-added:
-// an enable repeated on the new (enabled) membership answers applied, not the
-// old refusal.
 func TestMemberSyncPGRepeatIgnoresFactsBeforeTheLastRemoval(t *testing.T) {
 	p := openMemberPG(t, 2*time.Second)
 	svc := p.service(p.repo)
@@ -510,7 +455,6 @@ func TestMemberSyncPGRepeatIgnoresFactsBeforeTheLastRemoval(t *testing.T) {
 	if pending, err := svc.RemoveMemberAs(ctx, p.org, owner, member); err != nil || pending {
 		t.Fatalf("remove: pending=%v err=%v", pending, err)
 	}
-	// Re-added (an enabled roster row, as any add writes).
 	if err := p.db.Exec(`INSERT INTO organization_members (public_id, organization_id, user_id, role) VALUES ('om_mpg_readd', ?, ?, 'member')`,
 		p.org, member).Error; err != nil {
 		t.Fatal(err)
@@ -521,9 +465,6 @@ func TestMemberSyncPGRepeatIgnoresFactsBeforeTheLastRemoval(t *testing.T) {
 	}
 }
 
-// A membership STATE fact carries the ids of
-// every team of the organization (from core's teams table, in the action's
-// transaction), which auth uses to give their grants the organization id.
 func TestMemberSyncPGStateFactCarriesTheOrgTeamIDs(t *testing.T) {
 	p := openMemberPG(t, 2*time.Second)
 	svc := p.service(p.repo)

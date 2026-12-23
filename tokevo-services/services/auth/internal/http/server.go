@@ -32,59 +32,31 @@ import (
 const ServiceName = "tokevo-auth"
 
 type Config struct {
-	MCP                  application.MCPConfig
-	APIKeyIssuanceLimits apikey.IssuanceLimits
-	HTTPPort             int
-	MetricsPort          int
-	CoreURL              string
-	CoreCompat           bool
-	DBDSN                string
-	DBSchema             string
-	JWTSecret            string
-	JWTIssuer            string
-	JWTAudience          string
-	AccessTTL            time.Duration
-	RefreshTTL           time.Duration
-	// nil means Secure=true, including programmatically built configurations.
-	RefreshCookieSecure *bool
-	BrowserOrigins      []string
-	AdminEmails         []string
-	APIKeyTTL           time.Duration
-	APIKeyMaxTTL        time.Duration
-	APIKeyPrefix        string
-	// APIKeyLastUsedInterval (5m) is how
-	// often an accepted key's last_used_at is written: at most once per key
-	// per interval, so the column means "used within the interval". 0 writes
-	// on every validation (the earlier behaviour).
+	MCP                    application.MCPConfig
+	APIKeyIssuanceLimits   apikey.IssuanceLimits
+	HTTPPort               int
+	MetricsPort            int
+	CoreURL                string
+	CoreCompat             bool
+	DBDSN                  string
+	DBSchema               string
+	JWTSecret              string
+	JWTIssuer              string
+	JWTAudience            string
+	AccessTTL              time.Duration
+	RefreshTTL             time.Duration
+	RefreshCookieSecure    *bool
+	BrowserOrigins         []string
+	AdminEmails            []string
+	APIKeyTTL              time.Duration
+	APIKeyMaxTTL           time.Duration
+	APIKeyPrefix           string
 	APIKeyLastUsedInterval time.Duration
 
-	// APIKeyBindingDeadline is the optional API_KEY_BINDING_DEADLINE
-	// (RFC3339): the instant after which grandfathered UNBOUND API keys are
-	// expected to have been bound to an organization (contract PB-1a/PB-4).
-	//
-	// nil (the default, and the value for an absent or unparseable env var)
-	// means no deadline is advertised and nothing is enforced on one. That is
-	// deliberate: the cutoff is an operational decision per deployment, and
-	// a date compiled into the binary could not be moved without a release.
-	// The deadline does NOT refuse unbound keys — the admission gate is the
-	// billing path's (plan C1). Here it is surfaced on unbound keys so
-	// clients can warn, and referenced when an unbound key's properties are
-	// edited.
 	APIKeyBindingDeadline *time.Time
 
-	// OrgProvisioningDeadline bounds one personal-org provisioning intent
-	// (contract PP-5, default 15 minutes). Past it the reaper fails the
-	// intent and revokes the keys waiting on it.
 	OrgProvisioningDeadline time.Duration
 
-	// OrgProvisioningEnabled gates the personal-org path for zero-org users
-	// (ORG_PROVISIONING_ENABLED). Default FALSE.
-	//
-	// Auth can create a provisioning intent, but only core's provisioning
-	// driver job can advance one. With this on and that job not running, a
-	// zero-org user's first key is minted, answers 503 on every request, and is
-	// revoked by the reaper when the deadline passes. Off, the mint is refused
-	// up front with a 503 that says so. Set it the same way on auth and core.
 	OrgProvisioningEnabled bool
 
 	PreviewAuthMode    string
@@ -93,41 +65,19 @@ type Config struct {
 	PreviewAuthEmail   string
 	PreviewAuthName    string
 
-	// OIDC configuration. KeycloakEnabled gates RS256 validation; when
-	// false the Auth service ignores the JWKS / issuer / client settings.
 	KeycloakEnabled   bool
 	KeycloakJWKSURL   string
 	KeycloakIssuer    string
 	KeycloakClientID  string
 	KeycloakClockSkew time.Duration
 
-	// Tokevo's own email-and-password sign-in (Keycloak stays the
-	// credential store). PasswordLoginEnabled turns on the sign-in form's
-	// backend; SelfSignupEnabled allows self-service
-	// registration, which also needs the account emails (SMTP) to work.
-	//
-	// KeycloakBaseURL / KeycloakRealm address the realm from THIS service
-	// (often an in-cluster URL). The password grant uses KeycloakClientID —
-	// the browser's public client — so its refresh token works with core's
-	// existing token proxy. Account administration uses the confidential
-	// service client, whose service account needs realm-management's
-	// manage-users and view-users roles.
-	PasswordLoginEnabled bool
-	SelfSignupEnabled    bool
-	// PasswordDirectory is who checks a password: "keycloak" (the default,
-	// the realm holds the hash) or "local", where Tokevo stores an argon2id
-	// hash itself and issues its own sessions (Tokevo Lite). "local" has no
-	// self-service sign-up, verification or reset email; an operator sets
-	// passwords with the auth local-user command.
-	PasswordDirectory     string
-	GoogleClientID        string
-	GoogleClientSecret    string
-	GoogleWorkspaceDomain string
-	WorkspaceOrganization string
-	// EmailCodeLoginEnabled turns on sign-in by a one-time code or link sent
-	// by email. It shares the Keycloak settings above (to resolve the
-	// address to an account), the invitation SMTP settings, and issues
-	// Tokevo's own session, so it also needs JWT_SIGNING_SECRET.
+	PasswordLoginEnabled        bool
+	SelfSignupEnabled           bool
+	PasswordDirectory           string
+	GoogleClientID              string
+	GoogleClientSecret          string
+	GoogleWorkspaceDomain       string
+	WorkspaceOrganization       string
 	EmailCodeLoginEnabled       bool
 	KeycloakBaseURL             string
 	KeycloakRealm               string
@@ -137,19 +87,12 @@ type Config struct {
 	EncryptionSecret string
 	InvitationMail   invitemail.Config
 
-	// IdPSync is the directory lifecycle sync; see idp_sync.go.
 	IdPSync IdPSyncConfig
 
-	// Applications are the connected applications (domain/appaccess):
-	// TOKEVO_AUTH_APPLICATIONS, comma-separated id=client_id[=name].
-	Applications string
-	// AppEligibilityTTL bounds an eligibility allow.
-	AppEligibilityTTL time.Duration
-	// IdentityEventRetention is how long the change feed keeps events.
+	Applications           string
+	AppEligibilityTTL      time.Duration
 	IdentityEventRetention time.Duration
-	// RebindFromIssuers are the issuers an account may be re-keyed away
-	// from by verified email (authpostgres.DefaultRebindIssuers).
-	RebindFromIssuers []string
+	RebindFromIssuers      []string
 }
 
 func LoadConfig() Config {
@@ -157,8 +100,6 @@ func LoadConfig() Config {
 	if err := json.Unmarshal([]byte(serviceruntime.Env("TOKEVO_MCP_CLIENTS", "[]")), &clients); err != nil {
 		log.Fatal().Err(err).Msg("invalid TOKEVO_MCP_CLIENTS")
 	}
-	// configenv rejects malformed booleans before this loader. Direct callers
-	// also fail secure rather than treating an invalid value as local opt-out.
 	secure, err := strconv.ParseBool(serviceruntime.Env("TOKEVO_AUTH_REFRESH_COOKIE_SECURE", "true"))
 	if err != nil {
 		secure = true
@@ -251,11 +192,6 @@ func Run() {
 	}()
 	serviceruntime.StartMetricsListener(ctx, ServiceName, cfg.MetricsPort)
 
-	// Migrations always run on boot — deliberately not configurable. The
-	// runner is idempotent (tracked in schema_migrations), and the old
-	// TOKEVO_AUTH_AUTO_MIGRATE opt-in let prod run binaries newer than the
-	// schema they query. Only a DB-less deployment (core-compat proxy mode)
-	// skips, since it has nothing to migrate.
 	if strings.TrimSpace(cfg.DBDSN) == "" {
 		log.Warn().Msg("no auth db dsn configured; skipping migrations")
 	} else if err := authdatabase.RunMigrations(ctx, authdatabase.Config{DSN: cfg.DBDSN, Schema: cfg.DBSchema}); err != nil {
@@ -278,8 +214,6 @@ func Run() {
 	}
 }
 
-// NewRouter builds the auth service router. ctx bounds the lifecycle of the
-// background goroutines it starts (expiry sweeper).
 func NewRouter(ctx context.Context, cfg Config) (*gin.Engine, error) {
 	secure := cfg.RefreshCookieSecure == nil || *cfg.RefreshCookieSecure
 	refreshPolicy, err := browserauth.NewPolicy(secure, cfg.BrowserOrigins)
@@ -380,8 +314,6 @@ func NewRouter(ctx context.Context, cfg Config) (*gin.Engine, error) {
 	var orgProvisioningSvc *application.OrgProvisioningService
 	if store != nil {
 		orgProvisioningSvc = application.NewOrgProvisioningService(store, cfg.OrgProvisioningDeadline)
-		// The web-bootstrap entry point (D1) shares the API-key path's deploy
-		// gate: an intent nobody drives is a "pending" the web app shows forever.
 		orgProvisioningSvc.SetProvisioningEnabled(cfg.OrgProvisioningEnabled)
 		startProvisioningReaper(ctx, orgProvisioningSvc)
 	}
@@ -489,7 +421,6 @@ func NewRouter(ctx context.Context, cfg Config) (*gin.Engine, error) {
 	return router, nil
 }
 
-// authProxyDeps carries the collaborators the auth proxy dispatch needs.
 type authProxyDeps struct {
 	mcpService         *application.MCPService
 	refreshPolicy      *browserauth.Policy
@@ -514,16 +445,10 @@ type authProxyDeps struct {
 	google             *googleSignIn
 }
 
-// newAuthProxy builds the single gin handler mounted at the auth prefixes. It
-// dispatches to the first matching route group and otherwise falls through to
-// the core-compat reverse proxy (or 404). Extracted from NewRouter, and the
-// per-group matching kept in small handle*Routes helpers, so each function
-// stays within the cognitive-complexity budget.
 func newAuthProxy(deps authProxyDeps) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Set(refreshPolicyKey, deps.refreshPolicy)
 		credentialRouteCacheHeaders(c)
-		// Unsupported logout methods must never reach CoreCompat or auth checks.
 		if strings.TrimPrefix(c.Request.URL.Path, "/api") == "/auth/logout" && c.Request.Method != http.MethodPost {
 			handleTokenRoutes(c, deps.tokenSvc)
 			return
@@ -534,8 +459,6 @@ func newAuthProxy(deps authProxyDeps) gin.HandlerFunc {
 		if handleAppAccessRoutes(c, deps.authz, deps.appAccessSvc) {
 			return
 		}
-		// Agent keys reach only the credential checks the gateway makes on
-		// their behalf; every account route answers 403.
 		if refuseServicePrincipal(c, deps.store) {
 			return
 		}
@@ -578,12 +501,6 @@ func newAuthProxy(deps authProxyDeps) gin.HandlerFunc {
 		if handleUserAdminRoutes(c, deps.store, deps.serviceTokenSvc) {
 			return
 		}
-		// Shares the /internal/users/ prefix with the two dispatchers on
-		// either side of it: the suspend verbs above (POST {id}/activate |
-		// deactivate) and the system-key mint in handleAPIKeyRoutes (POST
-		// {id}/system-key). All three decline paths they do not own, so order
-		// between them is not load-bearing — but keeping the read surface
-		// adjacent to the write surface it reports on is.
 		if handleUserDirectoryRoutes(c, deps.store, deps.serviceTokenSvc) {
 			return
 		}
@@ -596,8 +513,6 @@ func newAuthProxy(deps authProxyDeps) gin.HandlerFunc {
 		if handleInviteRoutes(c, deps.authz, deps.inviteSvc, deps.serviceTokenSvc) {
 			return
 		}
-		// Organization invitations. Matched before nothing in particular, but
-		// kept adjacent to the platform invite surface it shares a table with.
 		if handleOrgInviteRoutes(c, deps.inviteSvc, deps.serviceTokenSvc) {
 			return
 		}
@@ -607,14 +522,9 @@ func newAuthProxy(deps authProxyDeps) gin.HandlerFunc {
 		if handleProvisioningIntentRoutes(c, deps.orgProvisioningSvc, deps.serviceTokenSvc) {
 			return
 		}
-		// BEFORE handleOrgSyncRoutes: both match the /internal/organizations
-		// prefix, and org-sync's POST branch would otherwise be free to claim
-		// /lifecycle/... and answer a financial fact as a malformed org upsert.
 		if handleOrgLifecycleRoutes(c, deps.store, deps.serviceTokenSvc) {
 			return
 		}
-		// Same prefix, same reason: this dispatcher's POST branch would
-		// otherwise claim /{id}/revoke-keys and read it as an org upsert body.
 		if handleOrgKeyRevocationRoutes(c, deps.store, deps.serviceTokenSvc) {
 			return
 		}
@@ -644,12 +554,6 @@ func newAuthProxy(deps authProxyDeps) gin.HandlerFunc {
 	}
 }
 
-// handleSelfIdentityRoutes dispatches the caller-self auth endpoints
-// (authorize, identity, org list/switch, the deprecated /me redirect, and
-// api-key validation). It returns true when it has fully handled the request.
-// For the identity and validate-api-key endpoints, when the handler declines
-// and a core-compat proxy is configured, it returns false so the caller falls
-// through to the proxy — preserving the original dispatch semantics.
 func handleSelfIdentityRoutes(c *gin.Context, authz *authorizer, proxy gin.HandlerFunc) bool {
 	method, path := c.Request.Method, c.Request.URL.Path
 	switch {
@@ -689,14 +593,6 @@ func handleSelfIdentityRoutes(c *gin.Context, authz *authorizer, proxy gin.Handl
 	return false
 }
 
-// timeEnv parses an RFC3339 instant, returning nil when the variable is
-// absent, blank, or unparseable.
-//
-// An unparseable value degrades to nil rather than failing boot, and warns.
-// The alternative was considered and rejected: this deadline is advisory (it
-// surfaces a date and colours a refusal message; it gates nothing), so
-// refusing to start the auth service over a typo'd date would trade a
-// cosmetic problem for an outage.
 func timeEnv(key string) *time.Time {
 	raw := strings.TrimSpace(serviceruntime.Env(key, ""))
 	if raw == "" {
@@ -736,9 +632,6 @@ func splitCSV(raw string) []string {
 	return out
 }
 
-// newKeycloakDirectory builds the Keycloak account client shared by the
-// sign-in methods and the IdP lifecycle sync. A nil directory comes with the
-// human-readable reason it could not be built.
 func newKeycloakDirectory(cfg Config) (*keycloakdir.Directory, string) {
 	if !cfg.KeycloakEnabled {
 		return nil, "Keycloak is not enabled (KEYCLOAK_ENABLED)."
@@ -759,18 +652,6 @@ func newKeycloakDirectory(cfg Config) (*keycloakdir.Directory, string) {
 	return d, ""
 }
 
-// newSignInServices wires Tokevo's own sign-in methods: the email and
-// password form, and the emailed one-time code.
-//
-// A method is BUILT whenever the deployment can serve it (Keycloak, SMTP and
-// the signing secrets are configured) and is ON according to a live policy:
-// the env switch is only the default, and a platform admin may override it
-// from the console. A method the deployment cannot serve is never built and
-// can never be switched on.
-//
-// An env switch that is on while its dependencies are missing is still a boot
-// failure: that is a deployment mistake, and answering every sign-in attempt
-// with an outage would hide it.
 func newSignInServices(cfg Config, store *authpostgres.Store, tokenSvc *application.TokenService, sender *invitemail.Sender, dir *keycloakdir.Directory, dirReason string) (*application.PasswordAuthService, *application.EmailLoginService, *application.SignInPolicy) {
 	switch cfg.PasswordDirectory {
 	case "", "keycloak":
@@ -818,7 +699,6 @@ func newSignInServices(cfg Config, store *authpostgres.Store, tokenSvc *applicat
 	}
 	emailCodeCapable := emailSvc != nil
 
-	// Sign-up needs a way to email the person back, through either method.
 	signupCapable := sender != nil && (passwordCapable || emailCodeCapable)
 	if !signupCapable {
 		switch sender {
@@ -849,12 +729,6 @@ func newSignInServices(cfg Config, store *authpostgres.Store, tokenSvc *applicat
 	return passwordSvc, emailSvc, policy
 }
 
-// newLocalSignInServices wires sign-in for a deployment where Tokevo checks
-// passwords itself (PASSWORD_DIRECTORY=local, Tokevo Lite). Email and
-// password is the only method; there is no emailed code and no self-service
-// sign-up, because there is no identity provider or mail delivery to back
-// them. Mixing it with Keycloak is a boot failure: two places holding a
-// password for one address is how accounts get confused.
 func newLocalSignInServices(cfg Config, store *authpostgres.Store, tokenSvc *application.TokenService) (*application.PasswordAuthService, *application.EmailLoginService, *application.SignInPolicy) {
 	switch {
 	case cfg.KeycloakEnabled:
@@ -874,8 +748,6 @@ func newLocalSignInServices(cfg Config, store *authpostgres.Store, tokenSvc *app
 		Issuer:       localpassword.Issuer,
 	})
 	passwordSvc.SetSessionRevoker(store)
-	// Local password remains available for operators and first-time Google
-	// linking, independent of the console's sign-in settings.
 	policy := application.NewSignInPolicy(nil,
 		application.SignInSwitches{Password: true},
 		application.SignInSwitches{Password: true},
@@ -895,8 +767,6 @@ func newPasswordAuthService(cfg Config, store *authpostgres.Store, dir *keycloak
 		log.Warn().Err(err).Msg("password sign-in: no encryption secret, so verification and reset links are off")
 		signer = nil
 	}
-	// Assign through the interface only when non-nil: a nil *Sender stored in
-	// an interface is not a nil interface.
 	var mailer application.AccountMailer
 	if sender != nil {
 		mailer = sender
@@ -908,7 +778,6 @@ func newPasswordAuthService(cfg Config, store *authpostgres.Store, dir *keycloak
 		SignupEnabled: cfg.SelfSignupEnabled,
 		Issuer:        cfg.KeycloakIssuer,
 	})
-	// A nil store must not become a non-nil interface holding a nil pointer.
 	if store != nil {
 		svc.SetSessionRevoker(store)
 	}
@@ -927,10 +796,6 @@ func newEmailLoginService(cfg Config, store *authpostgres.Store, dir *keycloakdi
 	})
 }
 
-// newAppAccessService wires connected applications. The eligibility
-// validator checks the realm's signature, issuer and expiry only; the
-// service applies the strict per-application audience itself. A bad
-// application registry is a boot failure: it is deployment configuration.
 func newAppAccessService(cfg Config, store *authpostgres.Store) (*application.AppAccessService, error) {
 	registry, err := appaccess.ParseRegistry(cfg.Applications)
 	if err != nil {
@@ -958,10 +823,6 @@ func newAppAccessService(cfg Config, store *authpostgres.Store) (*application.Ap
 	}), nil
 }
 
-// newSSOService wires organization single sign-on (domain/sso). The policy
-// check runs on every session credential whenever the database is available;
-// creating connections additionally needs the Keycloak service client, which
-// must hold realm-management's manage-identity-providers and manage-clients.
 func newSSOService(cfg Config, store *authpostgres.Store) *application.SSOService {
 	if store == nil {
 		return nil
@@ -981,9 +842,6 @@ func newSSOService(cfg Config, store *authpostgres.Store) *application.SSOServic
 			provider = dir
 		}
 	}
-	// The metadata URL is tenant-supplied: auth fetches it only to public
-	// addresses, except hosts the operator lists (a private IdP, the local
-	// stack's Keycloak).
 	fetcher := ssofetch.NewGuard(serviceruntime.Env("SSO_ALLOWED_PRIVATE_HOSTS", ""))
 	svc := application.NewSSOService(store, provider, fetcher, cfg.KeycloakIssuer)
 	store.SetLoginCheck(svc.CheckLogin)

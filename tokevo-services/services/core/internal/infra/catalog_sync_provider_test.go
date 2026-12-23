@@ -20,8 +20,6 @@ func (fakeStamps) ClaimMissCount(context.Context, uint, time.Duration) (bool, er
 
 func (fakeStamps) Stamp(context.Context, uint) error { return nil }
 
-// Legacy sync records last_synced_at through Stamps alone, so the stamps are
-// wired in every sync mode, not only inbox.
 func TestProvideInboxSyncWiresStampsInEveryMode(t *testing.T) {
 	stamps := fakeStamps{}
 	for _, mode := range []string{"legacy", "inbox", ""} {
@@ -31,7 +29,6 @@ func TestProvideInboxSyncWiresStampsInEveryMode(t *testing.T) {
 	require.Equal(t, model.SyncStamps(stamps), ProvideInboxSync(nil, nil, stamps, nil, nil, nil, nil).Stamps)
 }
 
-// openVersions answers the two open-version reads offeringprice.Load makes.
 type openVersions struct {
 	model.OfferingPriceRepository
 	sells map[uint][]model.SellPriceVersion
@@ -46,10 +43,6 @@ func (o openVersions) OpenCosts(context.Context, []uint) (map[uint][]model.CostV
 	return o.costs, nil
 }
 
-// TestProvideInboxSyncWiresTheOfferingsVersionGuard: the InboxSync wire builds
-// judges an offering by the boot preflight's rule over its versions, read
-// through the wired price repository, once PRICE_SOURCE=offerings is
-// installed, and does not apply before it.
 func TestProvideInboxSyncWiresTheOfferingsVersionGuard(t *testing.T) {
 	t.Cleanup(func() { pricesource.Install(nil) })
 	modelID := uint(4)

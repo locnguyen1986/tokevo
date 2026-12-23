@@ -13,17 +13,6 @@ import (
 	"tokevo/core/internal/infra/inference"
 )
 
-// TestRecordUsage_SuccessRowCarriesLatencyMetaAndUpstreamStatus pins the half
-// of the table that was empty.
-//
-// The failure-only row always carried the relay's latency and the request
-// envelope (user agent, request id, api key). The row every SUCCESSFUL forward
-// writes carried neither: every passthrough 200 had NULL
-// duration_ms, user_agent, request_id and api_key_id while every 502 had all
-// four. Latency monitoring, per-key attribution and request-id lookups were
-// therefore keyed off the failures. It also pins upstream_status on a relayed
-// response, which used to stay NULL by design and made every passthrough row
-// indistinguishable from "the upstream never answered".
 func TestRecordUsage_SuccessRowCarriesLatencyMetaAndUpstreamStatus(t *testing.T) {
 	repo := &capturingTokenRepo{}
 	limits := usagelimits.NewService(&recordingLimitRepo{})
@@ -66,11 +55,6 @@ func TestRecordUsage_SuccessRowCarriesLatencyMetaAndUpstreamStatus(t *testing.T)
 	}
 }
 
-// TestRecordUsage_SynthesizedFailureLeavesUpstreamStatusNull pins the marker.
-// When the forward obtained no status line, core synthesizes a 502 and records
-// an empty PassthroughUsage; upstream_status must stay NULL there, because
-// that NULL is now the one signal that separates "the upstream said 502" from
-// "we never reached the upstream".
 func TestRecordUsage_SynthesizedFailureLeavesUpstreamStatusNull(t *testing.T) {
 	repo := &capturingTokenRepo{}
 	tracking := usagetracking.NewService(tokenusage.NewService(repo), nil, nil, zerolog.Nop())
@@ -92,9 +76,6 @@ func TestRecordUsage_SynthesizedFailureLeavesUpstreamStatusNull(t *testing.T) {
 	}
 }
 
-// waitForRows polls the capturing repo: the failure-only path submits its row
-// through the tracking service's asynchronous Submit, so the write is not
-// observable synchronously.
 func waitForRows(t *testing.T, repo *capturingTokenRepo, n int) []tokenusage.TokenUsage {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)

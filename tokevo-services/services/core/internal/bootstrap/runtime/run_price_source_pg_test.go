@@ -16,12 +16,6 @@ import (
 	"tokevo/core/internal/infra/database"
 )
 
-// TestRefusedPriceSourceCreatesNoSchemaPostgres:
-// PRICE_SOURCE=offerings with legacy catalog sync is refused from the
-// configuration alone, before the data initializer is built, so the
-// database is not opened and AUTO_MIGRATE creates no schema. The accepted
-// combination runs the same constructor, which does create it (the control
-// that the constructor under test is the one that migrates).
 func TestRefusedPriceSourceCreatesNoSchemaPostgres(t *testing.T) {
 	base := os.Getenv("TOKEVO_CORE_TEST_DB_DSN")
 	if base == "" {

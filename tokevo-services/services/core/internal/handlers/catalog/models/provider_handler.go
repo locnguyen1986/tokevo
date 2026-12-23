@@ -17,15 +17,9 @@ type ProviderHandler struct {
 	nativeRefresh        nativeRefreshState
 	providerService      *domainmodel.ProviderService
 	providerModelService *domainmodel.ProviderModelService
-	// modelAliasService answers "is this string an alias of a model id?" when
-	// an exact lookup misses. Nil is a supported state (tests, and any caller
-	// that never configured aliases): resolution then stays exact-only.
-	modelAliasService *domainmodel.ModelAliasService
-	inferenceProvider *inference.InferenceProvider
-	// resolutions caches what a public model id resolves to, found or not
-	// (domainmodel.ResolutionCache). Nil caches nothing, which is what a
-	// handler built as a struct literal in a test gets.
-	resolutions *domainmodel.ResolutionCache
+	modelAliasService    *domainmodel.ModelAliasService
+	inferenceProvider    *inference.InferenceProvider
+	resolutions          *domainmodel.ResolutionCache
 }
 
 func NewProviderHandler(
@@ -43,13 +37,6 @@ func NewProviderHandler(
 	}
 }
 
-// aliasTarget returns the model id behind `requested` when it is a published
-// alias and not a model id of its own. Called only after an exact lookup on
-// `requested` found nothing, so a real id is never shadowed by an alias.
-//
-// A failed lookup is returned, not read as "not an alias": an unreachable
-// alias table would otherwise turn every aliased request into a 404
-// "model not found" with nothing logged and no 5xx to alert on.
 func (providerHandler *ProviderHandler) aliasTarget(ctx context.Context, requested string) (string, bool, error) {
 	if providerHandler.modelAliasService == nil {
 		return "", false, nil
@@ -66,9 +53,6 @@ func (providerHandler *ProviderHandler) aliasTarget(ctx context.Context, request
 
 func (providerHandler *ProviderHandler) RegisterProvider(addProviderRequest requestmodels.AddProviderRequest, ctx context.Context) (*modelresponses.ProviderWithModelsResponse, error) {
 
-	// Check if provider with the same vendor already exists if vendor != "custom".
-	// Web search providers are exempt: the same search engine may be added
-	// twice with different modes and prices (Exa auto and Exa deep).
 	provider, err := providerHandler.providerService.FindProviderByVendor(ctx, addProviderRequest.Vendor)
 	if err == nil && provider != nil && provider.Kind != domainmodel.ProviderCustom &&
 		!domainmodel.IsWebSearchKind(provider.Kind) {
@@ -101,7 +85,6 @@ func (providerHandler *ProviderHandler) RegisterProvider(addProviderRequest requ
 		return nil, platformerrors.AsError(ctx, platformerrors.LayerHandler, err, "register provider failed")
 	}
 
-	// Only LLM providers expose /v1/models; skip sync for OCR/custom non-LLM categories.
 	if result.Category != domainmodel.ProviderCategoryLLM {
 		return modelresponses.BuildProviderResponseWithModels(result, nil), nil
 	}
@@ -123,9 +106,6 @@ func (providerHandler *ProviderHandler) RegisterProvider(addProviderRequest requ
 	return modelresponses.BuildProviderResponseWithModels(result, syncModels), nil
 }
 
-// registerAutoEnableNewModels is the auto_enable_new_models a registered
-// provider gets: the request's value, else off, so synced models arrive
-// inactive until an admin enables them.
 func registerAutoEnableNewModels(requested *bool) bool {
 	if requested != nil {
 		return *requested
@@ -314,24 +294,6 @@ func (providerHandler *ProviderHandler) GetProviderByPublicID(ctx context.Contex
 	return &response, nil
 }
 
-// keepServableProviderModels drops candidates whose parent provider cannot
-// actually serve a request: inactive, soft-deleted, or missing.
-//
-// FindActiveByModelKey / FindActiveByProviderOriginalModelID filter on
-// provider_models.active ONLY — they never look at the parent provider. That
-// gap is not theoretical: the schema seeds a deliberately INACTIVE
-// "Tokevo (in-house)" provider carrying an active provider_models row for
-// tokevo-1-preview purely so the cost calculator has an admin-editable
-// pricing source. It has no base_url and no endpoints. Because
-// routingcost.Select prefers the candidate with the lowest known price, and the
-// pricing stub is the only candidate WITH a price, it used to win every
-// selection for that model — producing "provider has no endpoints configured"
-// while /v1/models happily advertised the live provider (that listing goes
-// through BuildAccessibleProviderModels, which does filter on active
-// providers). Listing and routing must agree.
-//
-// Returns the survivors plus the providers it resolved, so callers do not have
-// to look the winner up a second time.
 func (providerHandler *ProviderHandler) keepServableProviderModels(
 	ctx context.Context,
 	providerModels []*domainmodel.ProviderModel,
@@ -361,11 +323,6 @@ func (providerHandler *ProviderHandler) keepServableProviderModels(
 	return filterServableProviderModels(providerModels, providers), providers, nil
 }
 
-// filterServableProviderModels is the pure decision half of
-// keepServableProviderModels, split out so it can be unit-tested without a
-// ProviderService. Keeps only models whose provider was resolved and is
-// active: domainmodel.ServableRows, the rule bring your own key's list price
-// shares.
 func filterServableProviderModels(
 	providerModels []*domainmodel.ProviderModel,
 	providers map[uint]*domainmodel.Provider,
@@ -384,16 +341,6 @@ func (providerHandler *ProviderHandler) SelectProviderModelForModelPublicID(ctx 
 	return selectFromResolution(ctx, res, "caa8476d-1b95-42a7-a96b-18b0c11b2f64", "265747b1-0aee-4a99-863e-99a7af8ada5e")
 }
 
-// SelectProviderModelAtLegacyPrices is SelectProviderModelForModelPublicID
-// as PRICE_SOURCE=legacy selects, in EVERY mode: routingcost.Select over
-// the servable rows at provider_models.pricing, with no offering price read
-// and no route order. Realtime (WebSocket and WebRTC sessions, their
-// re-attachment and input transcription, and speech, which runs on a
-// realtime session) stays on legacy pricing until its own cutover
-// (decision D-6a2): under offerings the catalog admin mirror keeps that
-// column at each offering's current sell price (its override, else the
-// model default), so realtime charges the sell price of the offering the
-// legacy selection picks.
 func (providerHandler *ProviderHandler) SelectProviderModelAtLegacyPrices(ctx context.Context, modelPublicID string) (*domainmodel.ProviderModel, *domainmodel.Provider, error) {
 	if strings.TrimSpace(modelPublicID) == "" {
 		return nil, nil, platformerrors.NewError(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeValidation, "model key is required", nil, "abeb247f-ef80-44bf-921b-6e2c92ffca73")
@@ -405,16 +352,10 @@ func (providerHandler *ProviderHandler) SelectProviderModelAtLegacyPrices(ctx co
 	return pickFromResolution(ctx, res, legacySelect, "caa8476d-1b95-42a7-a96b-18b0c11b2f64", "265747b1-0aee-4a99-863e-99a7af8ada5e")
 }
 
-// legacySelect is routingcost.Select as a pick: what PRICE_SOURCE=legacy
-// selects, no price read.
 func legacySelect(ctx context.Context, candidates []*domainmodel.ProviderModel) (*domainmodel.ProviderModel, error) {
 	return routingcost.Select(ctx, candidates), nil
 }
 
-// ModelResolvable reports whether a public model id resolves to at least one
-// servable candidate, through the same cache and per-request memo the Select
-// methods read. The model gate calls it before traffic-guard; a later Select
-// for the same id in the same request then answers from the memo.
 func (providerHandler *ProviderHandler) ModelResolvable(ctx context.Context, modelPublicID string, includeInactive bool) (bool, error) {
 	if strings.TrimSpace(modelPublicID) == "" {
 		return false, nil
@@ -426,14 +367,6 @@ func (providerHandler *ProviderHandler) ModelResolvable(ctx context.Context, mod
 	return res.Found(), nil
 }
 
-// resolveCandidates is the cached half of public-id resolution: the servable
-// candidates after alias resolution, or which kind of miss it was, before
-// routingcost.Select (B2, B15). Order of reads: this request's memo, then the
-// process-wide cache, then the database. A failed lookup is returned and never
-// cached, so the next request asks again.
-//
-// The key is the trimmed lookup string plus includeInactive. The two
-// finders already trim, so "  x " and "x" are one resolution.
 func (providerHandler *ProviderHandler) resolveCandidates(ctx context.Context, modelPublicID string, includeInactive bool) (domainmodel.Resolution, error) {
 	key := strings.TrimSpace(modelPublicID)
 	if res, ok := domainmodel.MemoizedResolution(ctx, key, includeInactive); ok {
@@ -443,8 +376,6 @@ func (providerHandler *ProviderHandler) resolveCandidates(ctx context.Context, m
 		domainmodel.MemoizeResolution(ctx, key, includeInactive, res)
 		return res, nil
 	}
-	// Read BEFORE the lookups: a catalog write that lands while they run moves
-	// the version on, and Put then refuses to store what may be stale.
 	version := domainmodel.CatalogVersion()
 	res, err := providerHandler.lookupCandidates(ctx, key, includeInactive)
 	if err != nil {
@@ -455,13 +386,6 @@ func (providerHandler *ProviderHandler) resolveCandidates(ctx context.Context, m
 	return res, nil
 }
 
-// lookupCandidates reads the catalog: the exact id, then an alias on a miss,
-// then (inference only) for an id without a vendor namespace the one catalog
-// id carrying it under one, then the servable filter. includeInactive
-// selects FindByModelKey (inactive provider MODELS allowed) over
-// FindActiveByModelKey; an inactive PROVIDER never serves either way. Only
-// the model router's policy catalog check asks for inactive rows; every
-// inference route resolves active ones.
 func (providerHandler *ProviderHandler) lookupCandidates(ctx context.Context, modelPublicID string, includeInactive bool) (domainmodel.Resolution, error) {
 	find := providerHandler.providerModelService.FindActiveByModelKey
 	if includeInactive {
@@ -472,9 +396,6 @@ func (providerHandler *ProviderHandler) lookupCandidates(ctx context.Context, mo
 		return domainmodel.Resolution{}, err
 	}
 
-	// The exact id wins; an alias is consulted only when nothing carries the
-	// requested spelling. The rows returned are the TARGET's, so everything
-	// downstream (pricing, usage, limits) sees the real model_public_id.
 	aliased := false
 	if len(providerModels) == 0 {
 		target, ok, aliasErr := providerHandler.aliasTarget(ctx, modelPublicID)
@@ -489,12 +410,6 @@ func (providerHandler *ProviderHandler) lookupCandidates(ctx context.Context, mo
 			}
 		}
 	}
-	// The bare step serves clients with a built-in model list, so inference
-	// only. The policy catalog check (includeInactive) validates ids a routing
-	// policy then stores as written; it must name a catalog id, not a bare one
-	// a later sync could make ambiguous. A published alias is the admin's
-	// answer for its spelling: when its target cannot serve, the request
-	// misses rather than reaching another vendor's model of that name.
 	if len(providerModels) == 0 && !includeInactive && !aliased {
 		if res, ok, err := providerHandler.lookupNamespacedBareCandidates(ctx, modelPublicID); err != nil {
 			return domainmodel.Resolution{}, err
@@ -507,9 +422,6 @@ func (providerHandler *ProviderHandler) lookupCandidates(ctx context.Context, mo
 		return domainmodel.Resolution{Miss: domainmodel.ResolutionNoModel}, nil
 	}
 
-	// Drop candidates whose parent provider cannot serve (see
-	// keepServableProviderModels) BEFORE ranking, so a cheaper-but-dead
-	// provider cannot win the selection.
 	providerModels, providers, err := providerHandler.keepServableProviderModels(ctx, providerModels)
 	if err != nil {
 		return domainmodel.Resolution{}, platformerrors.AsError(ctx, platformerrors.LayerHandler, err, "failed to resolve provider details")
@@ -520,13 +432,6 @@ func (providerHandler *ProviderHandler) lookupCandidates(ctx context.Context, mo
 	return domainmodel.Resolution{Miss: domainmodel.ResolutionFound, Candidates: providerModels, Providers: providers}, nil
 }
 
-// lookupBareCandidates is the last step, for an id no model or alias carries:
-// a bare id ("gpt-6-astra", which the Codex app's built-in picker sends)
-// resolves to the one catalog id carrying it under a vendor namespace
-// ("openai/gpt-6-astra"). Vendors are counted AFTER the servable filter, so
-// a duplicate under a disabled or deleted provider never hides the model
-// that can serve; two servable vendors stay a miss, never a guess. Like an
-// alias it returns the target's own rows.
 func (providerHandler *ProviderHandler) lookupBareCandidates(ctx context.Context, requested string) (domainmodel.Resolution, error) {
 	rows, err := providerHandler.providerModelService.FindByBareModelKey(ctx, requested)
 	if err != nil {
@@ -542,19 +447,12 @@ func (providerHandler *ProviderHandler) lookupBareCandidates(ctx context.Context
 	if _, ok := domainmodel.SingleModelPublicID(servable); ok {
 		return domainmodel.Resolution{Miss: domainmodel.ResolutionFound, Candidates: servable, Providers: providers}, nil
 	}
-	// One id with no provider left answers as that id would.
 	if _, ok := domainmodel.SingleModelPublicID(rows); ok && len(servable) == 0 {
 		return domainmodel.Resolution{Miss: domainmodel.ResolutionNoActiveProvider}, nil
 	}
 	return domainmodel.Resolution{Miss: domainmodel.ResolutionNoModel}, nil
 }
 
-// lookupNamespacedBareCandidates serves a namespaced request from rows stored
-// under the legacy bare spelling: "google/gemini-4-x" reaches "gemini-4-x".
-// It is the inverse of the bare-id step and applies only when the requested
-// namespace is the vendor the model family itself implies, so "acme/gpt-6-x"
-// never claims "gpt-6-x". A namespaced row was already tried by the exact
-// lookup above, so only bare rows qualify here.
 func (providerHandler *ProviderHandler) lookupNamespacedBareCandidates(ctx context.Context, requested string) (domainmodel.Resolution, bool, error) {
 	vendor, bare, ok := strings.Cut(strings.TrimSpace(requested), "/")
 	if !ok || vendor == "" || bare == "" || strings.Contains(bare, "/") {
@@ -587,19 +485,10 @@ func (providerHandler *ProviderHandler) lookupNamespacedBareCandidates(ctx conte
 	return domainmodel.Resolution{Miss: domainmodel.ResolutionFound, Candidates: servable, Providers: providers}, true, nil
 }
 
-// selectFromResolution turns a resolution into the (model, provider) pair,
-// with the same 404s the uncached path answered: noModelUUID when nothing
-// carries the id, noProviderUUID when nothing servable does.
-//
-// Selection runs per request (it reads this request's units and records its
-// decision). The winner and its provider are returned as COPIES: the cached
-// values are shared across requests, and a caller that set a field on what it
-// was handed must not change the next request's answer.
 func selectFromResolution(ctx context.Context, res domainmodel.Resolution, noModelUUID, noProviderUUID string) (*domainmodel.ProviderModel, *domainmodel.Provider, error) {
 	return pickFromResolution(ctx, res, selectPriced, noModelUUID, noProviderUUID)
 }
 
-// pickFromResolution is selectFromResolution with the pick passed in.
 func pickFromResolution(ctx context.Context, res domainmodel.Resolution, pick func(context.Context, []*domainmodel.ProviderModel) (*domainmodel.ProviderModel, error), noModelUUID, noProviderUUID string) (*domainmodel.ProviderModel, *domainmodel.Provider, error) {
 	switch {
 	case res.Miss == domainmodel.ResolutionNoModel:
@@ -624,14 +513,6 @@ func pickFromResolution(ctx context.Context, res domainmodel.Resolution, pick fu
 	return &selected, provider, nil
 }
 
-// offeringDisplayRows are the rows /v1/models lists a model from. Until PRICE_SOURCE=offerings they are rows, which MergeModels reduces
-// to one per model by their legacy price. From then on each model key's
-// eligible rows go through the process's selector
-// (pricesource.Source.SelectEach: the admins' route order, one price read
-// for every key in the response), and the one row it
-// would serve the model from is listed, priced at its sell version, so the
-// list shows what a request is charged, not provider_models.pricing. A
-// price read failure is returned.
 func offeringDisplayRows(ctx context.Context, rows []*domainmodel.ProviderModel) ([]*domainmodel.ProviderModel, error) {
 	src := pricesource.Current()
 	if !src.Authoritative() {
@@ -653,8 +534,6 @@ func offeringDisplayRows(ctx context.Context, rows []*domainmodel.ProviderModel)
 	for _, key := range order {
 		groups = append(groups, byKey[key])
 	}
-	// One price read for every key in the response.
-	// Detached: listing a model routes no request.
 	selected, err := src.SelectEach(routingcost.Detached(ctx), groups)
 	if err != nil {
 		return nil, platformerrors.NewError(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeInternal, "failed to read the offering prices", err, "4d8a2f61-c3e9-4b57-a0d2-96f1e7b34c08")
@@ -668,13 +547,6 @@ func offeringDisplayRows(ctx context.Context, rows []*domainmodel.ProviderModel)
 	return out, nil
 }
 
-// offeringProviderRows are the rows the X-PROVIDER-DATA variant of
-// /v1/models lists, one per provider model, in the same response shape.
-// Until PRICE_SOURCE=offerings they are rows; from then on each row is a
-// copy priced at ITS OWN resolved sell version (pricesource.Source
-// .Annotate: empty when it has none), never at provider_models.pricing nor
-// at another offering's price. A price read failure
-// is returned.
 func offeringProviderRows(ctx context.Context, rows []*domainmodel.ProviderModel) ([]*domainmodel.ProviderModel, error) {
 	src := pricesource.Current()
 	if !src.Authoritative() {
@@ -687,11 +559,6 @@ func offeringProviderRows(ctx context.Context, rows []*domainmodel.ProviderModel
 	return priced, nil
 }
 
-// ProviderModelByID reads an offering and its provider by id, whatever
-// their state, with NO selection and NO price read: what a realtime call
-// recorded on the offering it was created on needs to hang up or re-attach
-// to the same offering, whatever the routing (or the price source) would
-// pick now. Copies, like every selection.
 func (providerHandler *ProviderHandler) ProviderModelByID(ctx context.Context, id uint) (*domainmodel.ProviderModel, *domainmodel.Provider, error) {
 	pm, err := providerHandler.providerModelService.FindByID(ctx, id)
 	if err != nil {
@@ -712,13 +579,6 @@ func (providerHandler *ProviderHandler) ProviderModelByID(ctx context.Context, i
 	return &row, &provider, nil
 }
 
-// CallProviderForModelKey is the provider a realtime call recorded before
-// the offering ids were kept was most likely created on: the key's rows
-// (inactive provider models included, an inactive provider never) picked
-// by the legacy selection (routingcost.LegacySelect), which is what
-// created such a call. It reads NO offering price and goes through no
-// price source, so ending an old call works the same in every
-// PRICE_SOURCE mode, an unpriced or unreadable offering included. Nil when nothing serves the key.
 func (providerHandler *ProviderHandler) CallProviderForModelKey(ctx context.Context, modelPublicID string) (*domainmodel.Provider, error) {
 	res, err := providerHandler.resolveCandidates(ctx, modelPublicID, true)
 	if err != nil {
@@ -736,12 +596,6 @@ func (providerHandler *ProviderHandler) CallProviderForModelKey(ctx context.Cont
 	return &provider, nil
 }
 
-// selectPriced picks the offering a request is routed to through the
-// process's price source (pricesource.Current): the legacy selection, or,
-// with PRICE_SOURCE=offerings, the admins' route order, the winner carrying
-// its offering prices for admission and the usage row. An offering
-// price that cannot be read is a retryable error: the request cannot be
-// priced.
 func selectPriced(ctx context.Context, candidates []*domainmodel.ProviderModel) (*domainmodel.ProviderModel, error) {
 	pm, err := pricesource.Current().Select(ctx, candidates)
 	if err != nil {
@@ -764,9 +618,6 @@ func (providerHandler *ProviderHandler) SelectProviderModelForProviderOriginalMo
 		return nil, nil, platformerrors.NewError(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeNotFound, "model not found in accessible providers", nil, "7ad98cc6-2d1d-4ed6-9e1b-7b74855958ee")
 	}
 
-	// Drop candidates whose parent provider cannot serve (see
-	// keepServableProviderModels) BEFORE ranking, so a cheaper-but-dead
-	// provider cannot win the selection.
 	providerModels, providers, err := providerHandler.keepServableProviderModels(ctx, providerModels)
 	if err != nil {
 		return nil, nil, platformerrors.AsError(ctx, platformerrors.LayerHandler, err, "failed to resolve provider details")
@@ -783,7 +634,6 @@ func (providerHandler *ProviderHandler) SelectProviderModelForProviderOriginalMo
 		return nil, nil, platformerrors.NewError(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeNotFound, "no valid provider found for model", nil, "ca2e22b9-7c5b-42f6-a8b7-22b9c6a533a2")
 	}
 
-	// Already resolved above; no second lookup.
 	selectedProvider := providers[selectedProviderModel.ProviderID]
 	return selectedProviderModel, selectedProvider, nil
 }
@@ -792,23 +642,13 @@ func (providerHandler *ProviderHandler) SelectProviderModelForModelPublicIDInclu
 	if strings.TrimSpace(modelPublicID) == "" {
 		return nil, nil, platformerrors.NewError(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeValidation, "model key is required", nil, "0eb0c36b-5c68-4a03-9ab5-acde7c967713")
 	}
-	// Same alias fallback and servable filter as
-	// SelectProviderModelForModelPublicID. "IncludingInactive" refers to the
-	// provider_MODEL being inactive; an inactive or deleted PROVIDER still
-	// cannot serve.
 	res, err := providerHandler.resolveCandidates(ctx, modelPublicID, true)
 	if err != nil {
 		return nil, nil, err
 	}
-	// It answers whether a model key is known (policy validation, the JEV
-	// classifier's catalog check), not which offering serves: the legacy
-	// pick, with NO price read and no serving eligibility, in every
-	// PRICE_SOURCE mode, so a model with only inactive offerings is known as
-	// in legacy.
 	return pickFromResolution(ctx, res, legacyPick, "1c8f485c-78b0-4a79-9605-213e96c4ef7a", "2d66c2d4-49ef-4f7d-9136-c27f2a1f6d5f")
 }
 
-// legacyPick is routingcost.LegacySelect as a pick: no price read.
 func legacyPick(_ context.Context, candidates []*domainmodel.ProviderModel) (*domainmodel.ProviderModel, error) {
 	return routingcost.LegacySelect(candidates), nil
 }
@@ -827,9 +667,6 @@ func (providerHandler *ProviderHandler) SelectProviderModelForProviderOriginalMo
 		return nil, nil, platformerrors.NewError(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeNotFound, "model not found in accessible providers", nil, "83c1c7d6-c9a1-43b0-85b4-e21ef46e33b5")
 	}
 
-	// "IncludingInactive" refers to the provider_MODEL being inactive — an
-	// inactive or deleted PROVIDER still cannot serve, so filter it out here
-	// too (see keepServableProviderModels).
 	providerModels, providers, err := providerHandler.keepServableProviderModels(ctx, providerModels)
 	if err != nil {
 		return nil, nil, platformerrors.AsError(ctx, platformerrors.LayerHandler, err, "failed to resolve provider details")

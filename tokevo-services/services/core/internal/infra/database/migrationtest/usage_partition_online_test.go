@@ -17,8 +17,6 @@ func TestUsagePartitionOnlineCreationDoesNotLockLiveParentExclusively(t *testing
 	live, err := h.DB.Begin()
 	require.NoError(t, err)
 	defer live.Rollback()
-	// An active writer holds this parent lock. It conflicts with ACCESS EXCLUSIVE
-	// but not the SHARE UPDATE EXCLUSIVE required by ATTACH PARTITION.
 	_, err = live.Exec(`LOCK TABLE ONLY token_usage IN ROW EXCLUSIVE MODE`)
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -35,8 +33,6 @@ func TestUsagePartitionOnlineCreationDoesNotLockLiveParentExclusively(t *testing
 	require.NoError(t, err)
 	require.False(t, exclusive, "routine creation must not lock the parent exclusively")
 	require.NoError(t, create.Commit())
-	// Even with another DDL operation holding SUE, an already-created partition is
-	// a catalog-only no-op and cannot queue behind that operation.
 	require.NoError(t, live.Rollback())
 	ddl, err := h.DB.Begin()
 	require.NoError(t, err)
@@ -68,11 +64,8 @@ func TestUsagePartitionOnlineDefersBusyAndPopulatedDefault(t *testing.T) {
 	require.ErrorContains(t, err, "usage_partition_maintenance_required")
 	require.EqualValues(t, 1, h.QueryInt(t, fmt.Sprintf(`SELECT count(*) FROM %s`, pq.QuoteIdentifier(defaultName))))
 	require.EqualValues(t, 0, h.QueryInt(t, `SELECT count(*) FROM pg_class WHERE relname='token_usage_y2037m01'`), "deferred creation leaves no orphan table")
-	// Historical DEFAULT facts must not cause a full scan under an exclusive lock
-	// even when the requested future month itself contains no rows.
 	_, err = h.DB.Exec(`SELECT ensure_usage_partition('2038-01-01T00:00:00Z')`)
 	require.ErrorContains(t, err, "usage_partition_maintenance_required")
-	// Preserve ALWAYS modes during explicit maintenance relocation.
 	h.Exec(t, `ALTER TABLE token_usage ENABLE ALWAYS TRIGGER token_usage_identity_guard`)
 	modes := func() string {
 		var s string

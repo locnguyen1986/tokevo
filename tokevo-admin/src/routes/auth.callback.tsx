@@ -9,18 +9,6 @@ import {
   snapshotAndCleanOAuthCallback,
 } from "@tokevo/session/oauth-callback";
 
-// The console's OAuth landing page.
-//
-// This route exists because the console is served from its own origin and
-// therefore needs its own callback: the customer app's callback completes the
-// exchange against ITS origin, so a code delivered there can never establish a
-// session here. It renders OUTSIDE SignInGate (see __root.tsx) — gating the
-// page whose job is to finish signing in would deadlock.
-//
-// Once tokens are stored, SignInGate takes over and decides admin standing;
-// this component deliberately does not, so there is exactly one place in the
-// console that answers "is this caller an administrator".
-
 export const Route = createFileRoute("/auth/callback")({
   component: OAuthCallbackPage,
 });
@@ -32,9 +20,6 @@ function OAuthCallbackPage() {
   const [linkEmail, setLinkEmail] = useState<string | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [linking, setLinking] = useState(false);
-  // An authorization code is single-use: a second exchange fails with
-  // invalid_grant and would turn a good login into a failure screen. The ref
-  // guards the double effect invocation StrictMode performs in development.
   const startedRef = useRef(false);
 
   const finish = useCallback(async (tokens: OAuthTokenResponse) => {
@@ -78,7 +63,6 @@ function OAuthCallbackPage() {
           await finish(await exchangeCodeForTokens(code, oauthData.codeVerifier));
         }
       } catch {
-        // Raw provider/fetch errors may echo a code, verifier or token.
         setError("Authentication failed. Please try signing in again.");
       }
     })();

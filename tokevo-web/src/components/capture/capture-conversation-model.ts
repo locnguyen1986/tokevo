@@ -1,15 +1,3 @@
-// Turns a stored capture envelope into one flat, ordered list of conversation
-// items the drawer renders: the request's system prompt and messages as the
-// client sent them, then the reassembled response. Three request dialects
-// (Anthropic messages, OpenAI chat completions, OpenAI Responses) and their
-// three response shapes fold into the same item kinds, so the renderer never
-// branches on a dialect.
-//
-// Everything here is defensive: the envelope is the client's own JSON, a
-// field may be a string where another client sends blocks, and an unknown
-// block is shown as JSON rather than dropped. Media hoisted out of the record
-// arrives as a `{"$tokevo_blob": <hash>, media_type, bytes}` reference.
-
 export type ItemRole = "system" | "user" | "assistant" | "tool";
 export type ItemKind = "text" | "thinking" | "tool_use" | "tool_result" | "image" | "json" | "note";
 
@@ -17,17 +5,12 @@ export interface ConversationItem {
   key: string;
   role: ItemRole;
   kind: ItemKind;
-  /** Where it came from: the request the client sent, or the response it got. */
   source: "request" | "response";
   text: string;
-  /** Tool name for tool_use; the tool a tool_result answers. */
   name?: string;
-  /** tool_use id / call id. */
   callId?: string;
   isError?: boolean;
-  /** 1-based index of the user turn this item belongs to (request side). */
   turn?: number;
-  /** System blocks: how many, and whether any carried cache_control. */
   blocks?: number;
   cached?: boolean;
   mediaType?: string;
@@ -42,11 +25,9 @@ export interface ToolDefinition {
 
 export interface Conversation {
   dialect: string;
-  /** false in metadata_only, or when the record kept no body. */
   hasContent: boolean;
   items: ConversationItem[];
   tools: ToolDefinition[];
-  /** The response's own note when it is not a message (omitted, error body). */
   responseNote?: string;
 }
 
@@ -58,7 +39,6 @@ const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 const OMITTED = "[OMITTED]";
 
-/** Pretty JSON for arguments that arrive as a JSON string or as an object. */
 function prettyArgs(v: unknown): string {
   if (typeof v === "string") {
     try {
@@ -71,7 +51,6 @@ function prettyArgs(v: unknown): string {
   return JSON.stringify(v);
 }
 
-/** Finds a hoisted-media reference up to three levels deep. */
 function findBlob(v: unknown, depth = 0): Obj | null {
   if (!isObj(v) || depth > 3) return null;
   if ("$tokevo_blob" in v) return v;
@@ -108,7 +87,6 @@ function imageItem(role: ItemRole, blob: Obj | null, turn?: number): Omit<Conver
   };
 }
 
-/** Anthropic content (string or blocks) into items; also used for Anthropic responses. */
 function anthropicContent(b: Builder, role: ItemRole, content: unknown, turn?: number) {
   if (typeof content === "string") {
     if (content) b.push({ role, kind: "text", text: content, turn });
@@ -146,7 +124,6 @@ function anthropicSystem(b: Builder, system: unknown) {
   });
 }
 
-/** OpenAI chat content: string, or parts [{type:text}|{type:image_url}]. */
 function chatContent(b: Builder, role: ItemRole, content: unknown, turn?: number) {
   if (typeof content === "string") {
     if (content) b.push({ role, kind: "text", text: content, turn });
@@ -179,7 +156,6 @@ function chatMessage(b: Builder, m: Obj, turn?: number) {
   }
 }
 
-/** One Responses item (request `input[]` or response `output[]`). */
 function responsesItem(b: Builder, item: unknown, turn?: number) {
   if (!isObj(item)) return;
   const type = str(item.type) || (item.role ? "message" : "");
@@ -203,7 +179,6 @@ function responsesItem(b: Builder, item: unknown, turn?: number) {
 
 function isUserTurn(m: unknown): boolean {
   if (!isObj(m) || m.role !== "user") return false;
-  // An Anthropic user message made only of tool results is the tool loop, not a new turn.
   const content = m.content;
   if (Array.isArray(content) && content.length && content.every((c) => isObj(c) && c.type === "tool_result")) return false;
   return true;

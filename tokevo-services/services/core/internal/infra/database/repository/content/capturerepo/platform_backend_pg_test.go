@@ -31,7 +31,6 @@ func platformRecord(t *testing.T, repo *Repository, id, provider, bucket string)
 func TestClaimPlatformBackendFreshInstall(t *testing.T) {
 	repo := New(captureTestDB(t))
 	ctx := context.Background()
-	// Org-destination rows are no evidence of a platform owner.
 	platformRecord(t, repo, "e_org", capture.DestinationOrg, "their-bucket")
 	got, err := repo.PlatformBackend(ctx)
 	require.NoError(t, err)
@@ -39,22 +38,17 @@ func TestClaimPlatformBackendFreshInstall(t *testing.T) {
 	got, err = repo.ClaimPlatformBackend(ctx, "local")
 	require.NoError(t, err)
 	require.Equal(t, "local", got)
-	// Later claims keep the recorded owner.
 	got, err = repo.ClaimPlatformBackend(ctx, "s3")
 	require.NoError(t, err)
 	require.Equal(t, "local", got)
 	require.Equal(t, "local", owner(t, repo))
-	// The table admits only the two backends and a single row.
 	require.Error(t, repo.db.Exec(`UPDATE capture_platform_backend SET backend = 'gcs'`).Error)
 	require.Error(t, repo.db.Exec(`INSERT INTO capture_platform_backend (id, backend) VALUES (2, 's3')`).Error)
 }
 
-// An S3 bucket may be literally called "local": an upgrade's existing
-// platform records are S3's whatever the bucket name.
 func TestClaimPlatformBackendUpgradeBucketNamedLocal(t *testing.T) {
 	repo := New(captureTestDB(t))
 	platformRecord(t, repo, "e1", capture.DestinationPlatform, "local")
-	// The read-only answer already says s3, and records nothing.
 	got, err := repo.PlatformBackend(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, "s3", got)
@@ -64,7 +58,6 @@ func TestClaimPlatformBackendUpgradeBucketNamedLocal(t *testing.T) {
 	require.Equal(t, "s3", got)
 }
 
-// An upgrade whose only platform reference is a finished export.
 func TestClaimPlatformBackendUpgradeExportOnly(t *testing.T) {
 	repo := New(captureTestDB(t))
 	queueExport(t, repo, "cex_old", 1, time.Now())
@@ -74,7 +67,6 @@ func TestClaimPlatformBackendUpgradeExportOnly(t *testing.T) {
 	require.Equal(t, "s3", got)
 }
 
-// Concurrent first claims with different backends settle on one owner.
 func TestClaimPlatformBackendConcurrent(t *testing.T) {
 	repo := New(captureTestDB(t))
 	var wg sync.WaitGroup
@@ -99,10 +91,6 @@ func TestClaimPlatformBackendConcurrent(t *testing.T) {
 	require.Equal(t, results[0], owner(t, repo))
 }
 
-// The documented move, run for real: a legacy database (platform rows, no
-// owner row, so the owner is inferred as s3) moved to local disk with the
-// exact statement the mismatch log prints, then admitted as local. The same
-// statement also replaces an existing row.
 func TestRecordOwnerSQLMovesLegacyDatabase(t *testing.T) {
 	repo := New(captureTestDB(t))
 	ctx := context.Background()
@@ -112,12 +100,10 @@ func TestRecordOwnerSQLMovesLegacyDatabase(t *testing.T) {
 	require.Equal(t, "s3", got)
 	require.Empty(t, owner(t, repo), "an inferred owner has no row")
 
-	// A plain UPDATE would change nothing here.
 	res := repo.db.Exec(`UPDATE capture_platform_backend SET backend = 'local', recorded_at = now()`)
 	require.NoError(t, res.Error)
 	require.Zero(t, res.RowsAffected)
 
-	// The documented upsert records the new owner.
 	require.NoError(t, repo.db.Exec(RecordOwnerSQL("local")).Error)
 	var rows []struct {
 		ID      int
@@ -127,7 +113,6 @@ func TestRecordOwnerSQLMovesLegacyDatabase(t *testing.T) {
 	require.Len(t, rows, 1)
 	require.Equal(t, 1, rows[0].ID)
 	require.Equal(t, "local", rows[0].Backend)
-	// Admission of the new backend: the pre-check and the claim both say local.
 	got, err = repo.PlatformBackend(ctx)
 	require.NoError(t, err)
 	require.Equal(t, "local", got)
@@ -135,7 +120,6 @@ func TestRecordOwnerSQLMovesLegacyDatabase(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "local", got)
 
-	// Moving back replaces the existing row.
 	require.NoError(t, repo.db.Exec(RecordOwnerSQL("s3")).Error)
 	got, err = repo.ClaimPlatformBackend(ctx, "s3")
 	require.NoError(t, err)

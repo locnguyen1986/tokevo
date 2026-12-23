@@ -1,27 +1,3 @@
-// Command byokstub is a deterministic fake of the Anthropic and OpenAI APIs
-// for bring-your-own-key runs (compose.dev.yml): core's
-// TOKEVO_BYOK_ENDPOINT_OVERRIDES points both kinds at it, so an organization
-// can add "its own" key, route real requests through it and watch the key
-// fail, without a real provider account.
-//
-// Keys:
-//   - sk-ant-test-good…, sk-proj-test-good…  succeed with fixed usage
-//   - sk-ant-test-revoked…, sk-proj-test-revoked…  answer 401
-//   - sk-…-test-ratelimited…  answer 429;  sk-…-test-5xx…  answer 500
-//
-// A model id starting "retired-" answers 404 in the provider's shape, as a
-// retired model does.
-//
-// Responses created with store (the default) can be retrieved and deleted at
-// /responses/{id} by the same key only.
-//
-// Models: claude-fable-5 answers 403 for every organization key (the "your
-// plan does not include this model" case); a key containing "-platform" — the
-// one a local platform provider is pointed here with — may use it, so Tokevo
-// can serve the model the organization's key cannot. POST /_stub/revoke {"key": "..."} makes a good
-// key answer 401 from then on, and POST /_stub/reset forgets every revocation.
-//
-// Usage: go run ./cmd/byokstub -addr :9877
 package main
 
 import (
@@ -73,11 +49,8 @@ func main() {
 	log.Fatal(srv.ListenAndServe())
 }
 
-// probeLatency is the fixed delay of the model list, the call a key test makes.
 const probeLatency = 140 * time.Millisecond
 
-// keyOf reads the caller's key in either provider's shape and says which API
-// it is speaking.
 func keyOf(r *http.Request) (key string, anthropic bool) {
 	if k := r.Header.Get("X-Api-Key"); k != "" {
 		return k, true
@@ -85,8 +58,6 @@ func keyOf(r *http.Request) (key string, anthropic bool) {
 	return strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), false
 }
 
-// authorize answers the key's failure, or returns false when the key may
-// proceed.
 func authorize(w http.ResponseWriter, r *http.Request) (anthropic bool, failed bool) {
 	key, anthropic := keyOf(r)
 	mu.Lock()
@@ -138,7 +109,7 @@ func handleRevoke(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleModels(w http.ResponseWriter, r *http.Request) {
-	time.Sleep(probeLatency) // a key test that reads "0 ms" looks broken in a screenshot
+	time.Sleep(probeLatency)
 	anthropic, failed := authorize(w, r)
 	if failed {
 		return
@@ -175,10 +146,7 @@ type genRequest struct {
 	Store  *bool  `json:"store"`
 }
 
-// stored holds the Responses objects created with store (the default), per
-// key: like OpenAI, a stored response is visible only to the account that
-// made it.
-var stored = map[string]map[string]any{} // "key|id" → response
+var stored = map[string]map[string]any{}
 
 func decode(w http.ResponseWriter, r *http.Request, anthropic bool) (genRequest, bool) {
 	var req genRequest
@@ -187,7 +155,6 @@ func decode(w http.ResponseWriter, r *http.Request, anthropic bool) (genRequest,
 		return req, false
 	}
 	if strings.HasPrefix(req.Model, "retired-") {
-		// A model the account no longer has: each provider's own 404 shape.
 		if anthropic {
 			writeJSON(w, http.StatusNotFound, map[string]any{"type": "error", "error": map[string]any{"type": "not_found_error", "message": "model: " + req.Model}})
 		} else {
@@ -314,8 +281,6 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleStoredResponse is GET and DELETE /responses/{id}: the stored object,
-// for the key that created it only.
 func handleStoredResponse(w http.ResponseWriter, r *http.Request) {
 	_, failed := authorize(w, r)
 	if failed {
@@ -340,8 +305,6 @@ func handleStoredResponse(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// sse writes one event stream. Only the Chat Completions dialect terminates
-// with "data: [DONE]"; Anthropic and Responses streams end on their own event.
 func sse(w http.ResponseWriter, done bool, body func(event func(name string, v map[string]any))) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")

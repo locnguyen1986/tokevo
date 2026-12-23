@@ -10,44 +10,18 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// TestFrozenPublicAPI_WireContract pins the wire-level surface of the
-// three frozen public-API endpoints:
-//
-//	POST /v1/chat/completions
-//	GET|POST /v1/messages and /v1/messages/count_tokens
-//	POST /v1/responses (and 8 sub-paths)
-//
-// The plan says the wire contract is immutable — path, method,
-// accepted Authorization shapes (Bearer JWT or Bearer sk_*), request
-// shape, response shape, SSE event names. This test asserts the path
-// + method matrix; response-shape pinning belongs in a separate
-// captured-baseline test once the handlers are exercisable from
-// inside the test process.
-//
-// This is the automated guard
-// that future changes to chat/responses/messages handlers must not
-// alter wire contract without intent.
 func TestFrozenPublicAPI_WireContract(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	engine := gin.New()
 	root := engine.Group("/v1")
 
-	// Mount stub handlers at every frozen path. We deliberately don't
-	// pull in the real handler types — what matters here is that the
-	// registered method+path tree matches the frozen spec exactly.
 	stub := func(c *gin.Context) { c.Status(http.StatusOK) }
 
-	// /v1/chat/completions
 	root.POST("/chat/completions", stub)
-	// /v1/messages
 	root.POST("/messages", stub)
 	root.POST("/messages/count_tokens", stub)
-	// /v1/responses
 	root.POST("/responses", stub)
-	// The real router registers GET /responses only to answer a WebSocket
-	// upgrade with 426 (B8); handlers/inference/responses/websocket_upgrade_test.go
-	// tests that registration, which this stub tree cannot see.
 	root.GET("/responses", stub)
 	root.GET("/responses/:response_id", stub)
 	root.DELETE("/responses/:response_id", stub)
@@ -57,8 +31,6 @@ func TestFrozenPublicAPI_WireContract(t *testing.T) {
 	root.GET("/responses/:response_id/plan/details", stub)
 	root.POST("/responses/:response_id/plan/cancel", stub)
 
-	// Compare against the golden frozen spec. Both lists are sorted so
-	// the diff message is stable when something drifts.
 	want := []string{
 		"DELETE /v1/responses/:response_id",
 		"GET /v1/responses",
@@ -88,11 +60,6 @@ func TestFrozenPublicAPI_WireContract(t *testing.T) {
 	}
 }
 
-// TestFrozenPublicAPI_BearerAcceptance asserts that every frozen
-// endpoint accepts BOTH Bearer-JWT and Bearer-sk_ shapes — the
-// AuthzAPIKeyOrJWT contract. The test mounts the routes
-// behind a stub auth middleware that records which auth shape the
-// request carried, then drives a request per shape.
 func TestFrozenPublicAPI_BearerAcceptance(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

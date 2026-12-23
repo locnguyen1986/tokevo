@@ -1,6 +1,3 @@
-// Package browserauth defines deployment-owned refresh-cookie policy. It is
-// shared by startup validation and auth HTTP handling; request headers never
-// decide whether a cookie is Secure or which origins are trusted.
 package browserauth
 
 import (
@@ -16,7 +13,6 @@ type Policy struct {
 	origins map[string]struct{}
 }
 
-// Origins splits configured CSV while retaining empty entries for validation.
 func Origins(raw string) []string {
 	if raw == "" {
 		return nil
@@ -46,11 +42,8 @@ func NewPolicy(secure bool, origins []string) (*Policy, error) {
 	return p, nil
 }
 
-// A nil policy is safe for disabled services and direct handler callers.
 func (p *Policy) Secure() bool { return p == nil || p.secure }
 
-// Allows requires exactly one serialized Origin, not null, lists, paths,
-// wildcards or a host inferred from the request. Comparison is exact.
 func (p *Policy) Allows(values []string) bool {
 	if p == nil || len(values) != 1 {
 		return false

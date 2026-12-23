@@ -10,24 +10,11 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// PostProviderCustomerBind is
-// POST /internal/v1/ops/wallets/:billingSubjectId/provider-customers/:provider.
-//
-// A wallet's customer create at a provider that ended ambiguously past the
-// retry budget is PARKED (MP-10): purchases on that provider answer
-// 503 and nothing automatic touches the row again, because re-presenting a
-// create under a key the provider may have forgotten mints a second customer.
-// This verb is the way back: the operator finds the customer at the provider
-// and offers its id. The id is verified through the adapter's own lookup — the
-// provider must hold it under this wallet's merchant reference — before the
-// store binds it and writes the audit row in the same transaction.
 func (o *OpsAPI) PostProviderCustomerBind(c *gin.Context) {
 	if o.Customers == nil {
 		writeError(c, billing.ErrInternal("no provider customer binder is wired into the ops surface", nil))
 		return
 	}
-	// The shared action envelope (on_behalf_of / actor / reason and their fold,
-	// ops.go) plus this verb's one field, so the fold is defined once.
 	var req struct {
 		opsActionRequest
 		ProviderCustomerID string `json:"provider_customer_id"`

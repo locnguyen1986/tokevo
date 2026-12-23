@@ -23,14 +23,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # stdlib only, no pip install. The tests use an in-memory fake gateway,
-      # so they need neither Docker nor a network.
       - name: Unit tests (Python 3.10+)
         run: python3 -m unittest discover -s scripts/onboard/tests -p 'test_*.py' -v
       - name: Shell syntax and shellcheck
         run: |
           bash -n scripts/onboard/e2e.sh
           shellcheck -S warning scripts/onboard/e2e.sh
-      # The real fresh-stack run (scripts/onboard/e2e.sh) builds every image and
-      # takes about 15 minutes, so it stays a local acceptance gate. See
-      # ee/docs/onboarding.md, "Verifying the onboarding yourself".

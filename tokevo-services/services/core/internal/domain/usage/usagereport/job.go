@@ -8,9 +8,6 @@ import (
 	"tokevo/core/internal/domain/platform/jobmetrics"
 )
 
-// Job drives the service in the background: it generates queued reports
-// every interval, and every periodic interval queues the scheduled monthly
-// reports and sends their announcements.
 type Job struct {
 	svc      *Service
 	interval time.Duration
@@ -19,7 +16,6 @@ type Job struct {
 	done     chan struct{}
 }
 
-// NewJob builds the job; zero intervals take 5 s and 5 min.
 func NewJob(svc *Service, interval, periodic time.Duration) *Job {
 	if interval <= 0 {
 		interval = 5 * time.Second
@@ -30,7 +26,6 @@ func NewJob(svc *Service, interval, periodic time.Duration) *Job {
 	return &Job{svc: svc, interval: interval, periodic: periodic, stop: make(chan struct{}), done: make(chan struct{})}
 }
 
-// Start begins the loop.
 func (j *Job) Start() {
 	go func() {
 		defer close(j.done)
@@ -48,9 +43,6 @@ func (j *Job) Start() {
 	}()
 }
 
-// tick is one pass. Each phase recovers its own panic, so a panic while
-// scheduling or announcing still lets the queued reports be generated (and
-// the reverse); RunOnce already fails the report whose build panicked.
 func (j *Job) tick(last *time.Time) {
 	start := time.Now()
 	var failed error
@@ -82,8 +74,6 @@ func (j *Job) tick(last *time.Time) {
 	})
 }
 
-// guard runs one phase of a tick; an error or a recovered panic is recorded
-// in failed for the run metric.
 func (j *Job) guard(phase string, failed *error, fn func() error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -96,7 +86,6 @@ func (j *Job) guard(phase string, failed *error, fn func() error) {
 	}
 }
 
-// Stop ends the loop and waits for it.
 func (j *Job) Stop() {
 	select {
 	case <-j.done:

@@ -1,9 +1,3 @@
-// FROZEN CONTRACT: ~/.tokevo/config.json — field names, the v5 migration
-// ladder (including the DEPRECATED_ENDPOINTS rewrites and their order), the
-// TOKEVO_API_KEY/TOKEVO_BASE_URL env bypass, 2-space JSON, and mode 0600
-// must match the TS CLI exactly or existing users' configs break.
-// Port of lib/tokevo-config.ts.
-
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -21,14 +15,10 @@ pub struct ClaudeModelMetadata {
     pub supports_tools: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub validated_at: Option<String>,
-    /// "api" | "builtin"
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
 }
 
-// Field order mirrors the TS interface so saved files keep the familiar key
-// order. Option fields are omitted when absent, matching JSON.stringify's
-// treatment of `undefined`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct TokevoConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -37,10 +27,8 @@ pub struct TokevoConfig {
     pub api_endpoint: String,
     #[serde(default)]
     pub api_key: String,
-    /// Server-side id of the CLI API key, so logout can revoke it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_id: Option<String>,
-    /// ISO expiry of the CLI API key, so expiry warnings beat mid-launch 401s.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_expires_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -61,22 +49,14 @@ pub struct TokevoConfig {
     pub claude_disable_nonessential_traffic: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claude_disable_experimental_betas: Option<bool>,
-    /// Opt-in: launched Claude Code sessions cache the main conversation for
-    /// one hour (`promptCacheTtl: "1h"`) while subagents stay at five minutes.
-    /// Off (absent or false) by default: a 1h cache write costs more than a 5m
-    /// one and only pays off for sessions that pause for more than 5 minutes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claude_prompt_cache_1h: Option<bool>,
-    /// Opt-in: launched omp sessions ask for long prompt-cache retention
-    /// (`PI_CACHE_RETENTION=long`). Off (absent or false) by default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub omp_cache_retention_long: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_compact_pct: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_metadata: Option<Map<String, Value>>,
-    /// Tags every launch sends as `X-Tokevo-Tag` when neither `--tag` nor
-    /// `TOKEVO_TAG` is given (`tokevo config set-tag` / `clear-tag`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub default_tags: Vec<String>,
     #[serde(default)]
@@ -85,7 +65,6 @@ pub struct TokevoConfig {
     pub logging_enabled: bool,
     #[serde(default)]
     pub created_at: String,
-    /// Fields written by newer CLI versions must survive a load/save cycle.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -110,41 +89,19 @@ pub struct MigrationResult {
     pub changes: Vec<String>,
 }
 
-// Order matters: entries are checked first to last and the first match wins.
-// Note "https://api-dev.example.com" does not start with
-// "https://dev.example.com", so a correct endpoint is never rewritten by these
-// web-URL self-heal entries.
-//
-// Matching is on host boundaries, not a bare prefix. The TS original used
-// endpoint.startsWith(oldUrl), which also swallowed anything that merely began
-// with those characters — "https://dev.example.com.evil.example" is not
-// dev.example.com, but it starts with it. See matches_deprecated_endpoint.
 const DEPRECATED_ENDPOINTS: [(&str, &str); 3] = [
-    // Self-heal configs where the *web* URL leaked into api_endpoint.
     ("http://localhost:3001", "http://localhost:8080"),
     ("https://dev.example.com", "https://api-dev.example.com"),
     ("https://stag.example.com", "https://api-stag.example.com"),
 ];
 
-/// Does `endpoint` name the same host as the deprecated `old_url`?
-///
-/// True for the URL itself and for anything below it — a port, a path, a query
-/// — but not for a different host that happens to share the leading
-/// characters. Without the boundary check a custom endpoint like
-/// "https://dev.example.com.evil.example" matched "https://dev.example.com"
-/// and was rewritten out from under the user.
 fn matches_deprecated_endpoint(endpoint: &str, old_url: &str) -> bool {
     let Some(rest) = endpoint.strip_prefix(old_url) else {
         return false;
     };
-    // Exactly the host, or the host followed by something that can only start
-    // a new URL component.
     rest.is_empty() || rest.starts_with('/') || rest.starts_with(':') || rest.starts_with('?')
 }
 
-/// `~/.tokevo` for the prod band, `~/.tokevo-dev` / `~/.tokevo-stag` for the
-/// others (see band.rs). Everything per-user the CLI persists lives under here,
-/// which is what keeps the bands isolated from one another.
 pub fn config_dir() -> PathBuf {
     home_dir().join(crate::band::current().config_dir_name())
 }
@@ -166,8 +123,6 @@ pub fn config_exists() -> bool {
     config_file().exists()
 }
 
-/// True when both `TOKEVO_API_KEY` and `TOKEVO_BASE_URL` are set and
-/// non-empty: the pair `load_tokevo_config` accepts in place of the saved file.
 pub fn env_credentials_active() -> bool {
     env_trimmed("TOKEVO_API_KEY").is_some() && env_trimmed("TOKEVO_BASE_URL").is_some()
 }
@@ -185,9 +140,6 @@ pub fn now_iso() -> String {
         .to_string()
 }
 
-/// Load the effective config. Sandbox / CI path: when both TOKEVO_API_KEY and
-/// TOKEVO_BASE_URL are present, skip the config file entirely (for
-/// sandboxes and CI that cannot run `tokevo auth`). Either env var individually overrides the corresponding file field.
 pub fn load_tokevo_config() -> Result<TokevoConfig, String> {
     let env_key = env_trimmed("TOKEVO_API_KEY");
     let env_base = env_trimmed("TOKEVO_BASE_URL");
@@ -214,8 +166,6 @@ pub fn load_tokevo_config() -> Result<TokevoConfig, String> {
     crate::launch::timing::record("config file read", began);
     let mut config: TokevoConfig = serde_json::from_str(&raw)
         .map_err(|_| "Invalid configuration. Run 'tokevo auth' to re-authenticate.".to_string())?;
-    // Saved identity belongs to the saved credential/endpoint pair. A partial
-    // override must resolve identity again before configuring client telemetry.
     if env_key.as_ref().is_some_and(|key| key != &config.api_key)
         || env_base
             .as_ref()
@@ -235,9 +185,6 @@ pub fn load_tokevo_config() -> Result<TokevoConfig, String> {
     Ok(config)
 }
 
-/// Load exactly what ~/.tokevo/config.json holds — no env shortcut and no env
-/// overrides. For code that mutates the saved file (logout): writing back an
-/// env-synthesized config would destroy the user's real saved credentials.
 pub fn load_saved_tokevo_config() -> Result<TokevoConfig, String> {
     load_saved_tokevo_config_for_band(crate::band::current())
 }
@@ -255,10 +202,6 @@ pub fn load_saved_tokevo_config_for_band(band: crate::band::Band) -> Result<Toke
         .map_err(|_| "Invalid configuration. Run 'tokevo auth' to re-authenticate.".to_string())
 }
 
-/// Persist the config. Errors are returned rather than swallowed: this file
-/// holds the API key, so a silent no-op on a full disk or a permission problem
-/// would let `auth` report a successful login (and `logout` a successful
-/// sign-out) that never reached disk.
 pub fn save_tokevo_config(config: &TokevoConfig) -> Result<(), String> {
     ensure_config_dir()?;
     let json = serde_json::to_string_pretty(config).expect("config serializes");
@@ -267,9 +210,6 @@ pub fn save_tokevo_config(config: &TokevoConfig) -> Result<(), String> {
         .map_err(|err| format!("Could not write {}: {err}", path.display()))
 }
 
-/// Write via a private temp file and rename into place, so an ENOSPC or a kill
-/// mid-write leaves the previous credentials intact instead of a truncated
-/// file with the old key gone and the new one absent.
 pub fn write_private_file(path: &std::path::Path, contents: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let parent = path
@@ -317,7 +257,6 @@ pub fn build_full_config(params: SaveFullConfigParams) -> TokevoConfig {
         claude_timeout_ms: Some(3_000_000),
         claude_disable_nonessential_traffic: Some(false),
         claude_disable_experimental_betas: Some(false),
-        // The 1h/long cache opt-ins stay absent (off) on a fresh config.
         claude_prompt_cache_1h: None,
         omp_cache_retention_long: None,
         auto_compact_pct: Some(80),
@@ -338,11 +277,6 @@ pub fn migrate_config() -> MigrationResult {
         };
     }
 
-    // Migrate the SAVED file, never the env-aware view: with the
-    // TOKEVO_API_KEY/TOKEVO_BASE_URL bypass active, the env-aware loader
-    // returns a synthetic config and saving it back would destroy the real
-    // credentials on disk. (The TS loaded env-aware here — a latent clobber
-    // this port deliberately does not preserve.)
     let Ok(config) = load_saved_tokevo_config() else {
         return MigrationResult {
             migrated: false,
@@ -408,8 +342,6 @@ pub fn migrate_config() -> MigrationResult {
 
     if !changes.is_empty() {
         if let Err(err) = save_tokevo_config(&updated) {
-            // Migration is best-effort — the caller carries on with the
-            // in-memory config — but never claim a rewrite that did not land.
             crate::ui::logger::log_warning(&format!("Could not persist config migration: {err}"));
             return MigrationResult {
                 migrated: false,
@@ -428,24 +360,10 @@ pub fn migrate_config() -> MigrationResult {
     }
 }
 
-/// Merge target for a background write: the saved file, when there is one.
-///
-/// Code that updates a *field* (caching a user id, persisting refreshed
-/// credentials) must never write back the config it happens to be holding —
-/// with the TOKEVO_API_KEY/TOKEVO_BASE_URL bypass active that config is
-/// env-synthesized, so saving it would replace the real credentials and drop
-/// the saved model preferences and metadata. `None` means there is nothing on
-/// disk to merge into, and the caller should skip persisting rather than
-/// create a config the user never had.
 pub fn saved_config_for_update() -> Option<TokevoConfig> {
     load_saved_tokevo_config().ok()
 }
 
-/// Change the saved file under the credentials lock, so a login that finishes
-/// meanwhile is not written over. The saved file only: the env-aware loader
-/// can hand back a synthetic config (the TOKEVO_API_KEY/TOKEVO_BASE_URL
-/// bypass), and writing that back would destroy the real credentials.
-/// Callers must not hold the lock already.
 pub fn update_saved(change: impl FnOnce(&mut TokevoConfig)) -> Result<(), String> {
     let _lock = crate::organizations::lock()?;
     let mut config = load_saved_tokevo_config()?;
@@ -453,9 +371,6 @@ pub fn update_saved(change: impl FnOnce(&mut TokevoConfig)) -> Result<(), String
     save_tokevo_config(&config)
 }
 
-/// Human warning when the saved API key is expired or expiring within a week.
-/// Returns None when no expiry is recorded (pre-v5 configs) or the key has
-/// plenty of runway.
 pub fn api_key_expiry_warning(
     config: &TokevoConfig,
     now: chrono::DateTime<chrono::Utc>,
@@ -483,11 +398,9 @@ pub mod tests {
     use super::*;
     use std::sync::{Mutex, MutexGuard};
 
-    // Env vars and $HOME are process-global; serialize every test that
-    // touches them.
     pub static ENV_LOCK: Mutex<()> = Mutex::new(());
 
-    #[allow(dead_code)] // dir must live for the guard's lifetime
+    #[allow(dead_code)]
     pub struct HomeGuard {
         _lock: MutexGuard<'static, ()>,
         old_home: Option<std::ffi::OsString>,
@@ -495,10 +408,6 @@ pub mod tests {
         pub dir: tempfile::TempDir,
     }
 
-    /// Point every home-dir lookup at a fresh temp dir. Both HOME and
-    /// USERPROFILE are overridden: `platform::home_dir()` prefers USERPROFILE
-    /// on Windows, and overriding HOME alone let these tests write their
-    /// fixtures straight into the developer's real ~/.tokevo/config.json.
     pub fn isolated_home() -> HomeGuard {
         let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().unwrap();
@@ -592,7 +501,6 @@ pub mod tests {
             Some("123")
         );
 
-        // load_saved skips env handling entirely.
         std::env::set_var("TOKEVO_API_KEY", "sk_env_only");
         let saved = load_saved_tokevo_config().unwrap();
         assert_eq!(saved.api_key, "sk_file");
@@ -643,7 +551,6 @@ pub mod tests {
         assert_eq!(migrated.claude_timeout_ms, Some(3_000_000));
         assert_eq!(migrated.auto_compact_pct, Some(80));
 
-        // A second run is a no-op.
         let second = migrate_config();
         assert!(!second.migrated);
         assert!(second.changes.is_empty());
@@ -662,8 +569,6 @@ pub mod tests {
         std::env::remove_var("TOKEVO_BASE_URL");
         assert!(result.migrated);
         let migrated = load_saved_tokevo_config().unwrap();
-        // The saved credentials and endpoint migration are intact — nothing
-        // env-synthesized leaked to disk.
         assert_eq!(migrated.api_key, "sk_saved");
         assert_eq!(migrated.api_endpoint, "https://api-dev.example.com");
     }
@@ -683,7 +588,6 @@ pub mod tests {
             ]
         );
 
-        // Correct endpoint untouched.
         let noop = migrate_config();
         assert!(!noop.migrated);
     }
@@ -710,12 +614,10 @@ pub mod tests {
         std::env::set_var("TOKEVO_API_KEY", "sk_env");
         std::env::set_var("TOKEVO_BASE_URL", "https://api.example.com");
 
-        // The env-aware view is synthetic — no key_id, no model preferences.
         let env_view = load_tokevo_config().unwrap();
         assert_eq!(env_view.api_key, "sk_env");
         assert!(env_view.key_id.is_none());
 
-        // A field update must merge into the real saved config instead.
         let target = saved_config_for_update().unwrap();
         std::env::remove_var("TOKEVO_API_KEY");
         std::env::remove_var("TOKEVO_BASE_URL");
@@ -752,7 +654,6 @@ pub mod tests {
         let target = saved_config_for_update();
         std::env::remove_var("TOKEVO_API_KEY");
         std::env::remove_var("TOKEVO_BASE_URL");
-        // Pure env run: skip persisting rather than materialise a config file.
         assert!(target.is_none());
     }
 
@@ -760,10 +661,6 @@ pub mod tests {
     fn save_surfaces_write_failures_instead_of_dropping_them() {
         let _home = isolated_home();
         ensure_config_dir().unwrap();
-        // A directory where config.json belongs makes the write fail. The save
-        // path must report that rather than let `auth` claim a login that
-        // never reached disk. (A directory — not a read-only parent — so the
-        // test still fails the write when the suite runs as root.)
         std::fs::create_dir_all(config_file()).unwrap();
 
         let config = TokevoConfig {
@@ -797,7 +694,6 @@ pub mod tests {
             serde_json::from_str(r#"{"api_endpoint":"e","api_key":"k","default_tags":["exp-42"]}"#)
                 .unwrap();
         assert_eq!(tagged.default_tags, vec!["exp-42".to_string()]);
-        // A declared field, not swallowed by the forward-compat `extra` map.
         assert!(tagged.extra.is_empty());
         assert_eq!(
             serde_json::to_value(&tagged).unwrap()["default_tags"],
@@ -827,10 +723,6 @@ pub mod tests {
         assert_eq!(mode & 0o777, 0o600);
     }
 
-    /// A write that was killed mid-flight leaves config.json.tmp behind.
-    /// `OpenOptions::mode` is the *creation* mode, so reopening that leftover
-    /// keeps whatever bits it had, and the rename would carry them onto the
-    /// live config — which holds the plaintext API key.
     #[cfg(unix)]
     #[test]
     fn a_leftover_temp_file_cannot_loosen_the_config_mode() {
@@ -838,7 +730,6 @@ pub mod tests {
         let _home = isolated_home();
         ensure_config_dir().unwrap();
 
-        // Simulate the orphan, world-readable.
         let tmp = config_file().with_extension("json.tmp");
         std::fs::write(&tmp, b"{}").unwrap();
         std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644)).unwrap();
@@ -869,13 +760,8 @@ pub mod tests {
         );
     }
 
-    /// The TS original matched with a bare startsWith, so a custom endpoint
-    /// that merely began with a deprecated host was rewritten out from under
-    /// the user — contradicting this module's own claim that "a correct
-    /// endpoint is never rewritten".
     #[test]
     fn only_the_deprecated_host_itself_is_rewritten() {
-        // The deprecated hosts, and anything genuinely below them.
         assert!(matches_deprecated_endpoint(
             "https://dev.example.com",
             "https://dev.example.com"
@@ -893,7 +779,6 @@ pub mod tests {
             "https://dev.example.com"
         ));
 
-        // Different hosts that share the leading characters.
         assert!(!matches_deprecated_endpoint(
             "https://dev.example.com.evil.example",
             "https://dev.example.com"
@@ -903,7 +788,6 @@ pub mod tests {
             "https://dev.example.com"
         ));
 
-        // And end to end through the migration: a lookalike host survives.
         let _home = isolated_home();
         write_config(
             r#"{"config_version":5,"api_endpoint":"https://dev.example.com.evil.example","api_key":"sk","default_model":"m","claude_subagent_model":"m","claude_timeout_ms":3000000,"claude_disable_nonessential_traffic":true,"claude_disable_experimental_betas":true,"auto_compact_pct":80,"email":"a@b.c","logging_enabled":true,"created_at":"2026-01-01T00:00:00.000Z"}"#,
@@ -919,7 +803,6 @@ pub mod tests {
             "https://dev.example.com.evil.example"
         );
 
-        // While the real deprecated host is still healed.
         write_config(
             r#"{"config_version":5,"api_endpoint":"https://dev.example.com","api_key":"sk","default_model":"m","claude_subagent_model":"m","claude_timeout_ms":3000000,"claude_disable_nonessential_traffic":true,"claude_disable_experimental_betas":true,"auto_compact_pct":80,"email":"a@b.c","logging_enabled":true,"created_at":"2026-01-01T00:00:00.000Z"}"#,
         );

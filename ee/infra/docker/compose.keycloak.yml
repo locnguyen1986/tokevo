@@ -1,51 +1,3 @@
-# Docker Compose override: real OAuth sign-in against a LOCAL Keycloak, with
-# Tokevo's own email-and-password form, sign-in by emailed code, Google and
-# Microsoft buttons, and a mail catcher for the account emails. No Keycloak, Google or Microsoft
-# account is needed to run it.
-#
-#   docker compose -f compose.yml -f compose.keycloak.yml --profile api --profile web up -d
-#   (add it AFTER compose.dev.yml when both are listed: this file turns
-#   preview mode back off)
-#
-# What it starts and changes:
-#
-#   * keycloak    realm `tokevo` imported from keycloak/realm-tokevo.local.json.
-#                 Browser URL http://localhost:8085 (admin console admin/admin);
-#                 containers use http://keycloak:8080. Tokens always carry the
-#                 browser issuer http://localhost:8085/realms/tokevo.
-#   * realm `acme-idp` (keycloak/realm-acme-idp.local.json) plays a customer's
-#                 corporate identity provider for organization single sign-on:
-#                 users alice@acme.test, gina@globex.test and
-#                 mallory@victim.test (password local-idp-password). Its OIDC
-#                 client is tokevo-oidc / local-idp-oidc-secret, discovery
-#                 http://keycloak:8080/realms/acme-idp/.well-known/openid-configuration;
-#                 its SAML metadata is
-#                 http://keycloak:8080/realms/acme-idp/protocol/saml/descriptor.
-#                 Its SAML client id is the tokevo realm's issuer at the default
-#                 KEYCLOAK_LOCAL_PORT (8085); rename it if you change the port.
-#   * mailpit     catches every email. Read them at http://localhost:8025.
-#   * tokevo-auth  validates Keycloak tokens and serves /auth/password/*.
-#                   ops@tokevo.local is a platform administrator once you
-#                   create it through the sign-up form, and the tokevo.local
-#                   domain counts as internal.
-#   * tokevo-core  draws the Google and Microsoft buttons from
-#                   /v1/auth-config and proxies the code exchange.
-#
-# The email methods and self sign-up are switched on below as DEFAULTS. Once
-# running, the platform console's Sign-in methods page overrides them live;
-# its "Reset to deployment defaults" returns to what this file sets.
-#
-# The Google and Microsoft buttons redirect to the real providers with
-# placeholder client ids, so they reach the provider's page and stop there.
-# Set KC_GOOGLE_CLIENT_ID / KC_GOOGLE_CLIENT_SECRET and KC_MICROSOFT_CLIENT_ID
-# / KC_MICROSOFT_CLIENT_SECRET (with http://localhost:8085/realms/tokevo/broker/
-# <alias>/endpoint as the provider's redirect URI) before the first start to
-# complete them. The realm is imported once; `docker compose rm -sf keycloak`
-# re-imports it.
-#
-# Everything here is local-dev only: the service-client secret below is a
-# placeholder, Keycloak runs in start-dev mode over HTTP, and TLS is off.
-
 services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.6
@@ -65,13 +17,10 @@ services:
       KC_MICROSOFT_CLIENT_SECRET: ${KC_MICROSOFT_CLIENT_SECRET:-replace-me}
     volumes:
       - ./keycloak/realm-tokevo.local.json:/opt/keycloak/data/import/realm-tokevo.json:ro
-      # A stand-in for a customer's corporate identity provider, for trying
-      # organization single sign-on (OIDC and SAML) without a real one.
       - ./keycloak/realm-acme-idp.local.json:/opt/keycloak/data/import/realm-acme-idp.json:ro
     ports:
       - "127.0.0.1:${KEYCLOAK_LOCAL_PORT:-8085}:8080"
     healthcheck:
-      # The image ships no curl; probe the management port with bash.
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
       interval: 10s
       timeout: 5s
@@ -90,8 +39,6 @@ services:
     environment:
       TOKEVO_AUTH_PREVIEW_AUTH_MODE: oauth
       TOKEVO_AUTH_SYSTEM_ADMIN_EMAIL: "${SYSTEM_ADMIN_EMAIL:-},ops@tokevo.local"
-      # The local realm's test domain counts as internal, so accounts made
-      # here pass the internal-or-invited gate.
       TOKEVO_AUTH_INTERNAL_EMAIL: "${INTERNAL_EMAIL:-},tokevo.local"
       TOKEVO_AUTH_KEYCLOAK_ENABLED: "true"
       TOKEVO_AUTH_KEYCLOAK_ISSUER: http://localhost:${KEYCLOAK_LOCAL_PORT:-8085}/realms/tokevo
@@ -102,17 +49,11 @@ services:
       TOKEVO_AUTH_KEYCLOAK_SERVICE_CLIENT_ID: tokevo-auth
       TOKEVO_AUTH_KEYCLOAK_SERVICE_CLIENT_SECRET: ${KEYCLOAK_LOCAL_SERVICE_CLIENT_SECRET:-local-dev-only-not-a-secret}
       TOKEVO_AUTH_PASSWORD_LOGIN_ENABLED: "true"
-      # Organization SSO fetches provider metadata only from public addresses;
-      # the local stand-in IdP is this Keycloak, reached by its service name.
       TOKEVO_AUTH_SSO_ALLOWED_PRIVATE_HOSTS: keycloak
       TOKEVO_AUTH_EMAIL_CODE_LOGIN_ENABLED: "true"
       TOKEVO_AUTH_SELF_SIGNUP_ENABLED: "true"
-      # Disabling or deleting a user in the realm suspends their Tokevo
-      # access (API keys included) within one interval; re-enabling restores it.
       TOKEVO_AUTH_IDP_SYNC_ENABLED: ${TOKEVO_AUTH_IDP_SYNC_ENABLED:-true}
       TOKEVO_AUTH_IDP_SYNC_INTERVAL: ${TOKEVO_AUTH_IDP_SYNC_INTERVAL:-1m}
-      # The realm's example-app client (realm-tokevo.local.json) as a connected
-      # application: eligibility, directory tokens and delegations.
       TOKEVO_AUTH_APPLICATIONS: ${TOKEVO_AUTH_APPLICATIONS:-example-app=example-app=Example app}
       TOKEVO_AUTH_INVITATION_SMTP_HOST: mailpit
       TOKEVO_AUTH_INVITATION_SMTP_PORT: "1025"

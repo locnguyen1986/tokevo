@@ -1,35 +1,3 @@
-// rbac_admin_client.go — HTTP client for tokevo-auth's service-token-gated
-// internal RBAC admin API. Core's /v1/admin/rbac/* handlers forward through
-// this client so auth stays the single RBAC store; core no longer reads or
-// writes its own rbac tables on the admin path.
-//
-// Wire contract (see auth's internal_rbac_handlers.go):
-//
-//	GET    /api/auth/internal/rbac/roles?scope_kind=&organization_id=
-//	GET    /api/auth/internal/rbac/role-details?scope_kind=&organization_id=
-//	POST   /api/auth/internal/rbac/roles
-//	GET    /api/auth/internal/rbac/roles/{id}/detail
-//	PATCH  /api/auth/internal/rbac/roles/{id}
-//	DELETE /api/auth/internal/rbac/roles/{id}
-//	PUT    /api/auth/internal/rbac/roles/{id}/grants
-//	POST   /api/auth/internal/rbac/roles/{id}/inheritance
-//	DELETE /api/auth/internal/rbac/roles/{id}/inheritance/{parentId}
-//	GET    /api/auth/internal/rbac/permissions
-//	GET    /api/auth/internal/rbac/permissions/{id}/roles
-//	GET    /api/auth/internal/rbac/assignments?principal_kind=&principal_id=&scope_kind=&scope_id=
-//	POST   /api/auth/internal/rbac/assignments
-//	DELETE /api/auth/internal/rbac/assignments/{publicId}
-//	GET    /api/auth/internal/rbac/scope-role-grants?scope_kind=&scope_id=
-//	POST   /api/auth/internal/rbac/scope-role-grants
-//	DELETE /api/auth/internal/rbac/scope-role-grants/{publicId}
-//	GET    /api/auth/internal/rbac/audit-log?...
-//	POST   /api/auth/internal/rbac/transfer-ownership
-//	GET    /api/auth/internal/principals/{id}/effective-permissions?principal_kind=
-//
-// Auth principal ids are STRINGS on the wire; core uses uint — converted at
-// this boundary. Deletes are by public_id on the auth side while core's REST
-// surface keys on numeric ids, so Revoke / DetachScopeRole resolve the
-// numeric id to the matching public_id via a list read first.
 package auth
 
 import (
@@ -51,18 +19,12 @@ import (
 	"tokevo/core/internal/domain/people/rbac"
 )
 
-// RBACAdminClient forwards core's RBAC admin surface to tokevo-auth.
-// It implements the consumer-side ports declared by handlers/people/rbac
-// (rbacadmin.RBACAdmin) and handlers/pm (RBACAssignmentReader).
 type RBACAdminClient struct {
 	authServiceURL   string
 	authServiceToken string
 	httpClient       *http.Client
 }
 
-// NewRBACAdminClient builds the client from core's config (AUTH_SERVICE_URL /
-// AUTH_SERVICE_TOKEN). Mirrors the construction style of NewAccessClient and
-// NewSyncSender in this package.
 func NewRBACAdminClient(cfg *config.Config) *RBACAdminClient {
 	authURL, authToken := "", ""
 	if cfg != nil {
@@ -75,8 +37,6 @@ func NewRBACAdminClient(cfg *config.Config) *RBACAdminClient {
 		httpClient:       &http.Client{Timeout: 15 * time.Second},
 	}
 }
-
-// ── wire DTOs (auth's JSON shapes) ───────────────────────────────────
 
 type authRole struct {
 	ID             int64     `json:"id"`
@@ -188,23 +148,11 @@ type authAuditLogPage struct {
 	Total    int64               `json:"total"`
 }
 
-// authErrorBody is auth's error envelope: {"error": "...", "code": "..."}.
 type authErrorBody struct {
 	Error string `json:"error"`
 	Code  string `json:"code"`
 }
 
-// ── transport + error mapping ────────────────────────────────────────
-
-// do issues one request against auth and maps non-2xx statuses onto the
-// platformerrors the handlers already surface to the web UI:
-//
-//	400               -> ErrorTypeValidation (HTTP 400)
-//	403 system_role_immutable -> ErrorTypeForbidden wrapping rbac.ErrSystemRoleProtected (HTTP 403)
-//	404               -> ErrorTypeNotFound wrapping rbac.ErrNotFound (HTTP 404)
-//	409 owner_floor   -> ErrorTypeConflict wrapping rbac.ErrOwnerFloorViolation (HTTP 409)
-//	409 hierarchy_cycle / not_owner / other -> ErrorTypeConflict (HTTP 409)
-//	401/403 (service token) and everything else -> ErrorTypeInternal (HTTP 500)
 func (c *RBACAdminClient) do(ctx context.Context, method, path string, query url.Values, body any, out any) error {
 	if c == nil || c.authServiceURL == "" || c.authServiceToken == "" {
 		return platformerrors.NewError(ctx,
@@ -329,10 +277,6 @@ func (c *RBACAdminClient) do(ctx context.Context, method, path string, query url
 				"1a8f4d06-5c92-4e37-a014-7b3e9f52d18c")
 		}
 	case http.StatusUnauthorized, http.StatusForbidden:
-		// Auth uses 403 {"code":"system_role_immutable"} for system-role
-		// mutations (update/delete/grant replace). The legacy engine wrapped
-		// rbac.ErrSystemRoleProtected in an ErrorTypeForbidden, so this maps
-		// the same way to keep the handler's 403 and errors.Is contract.
 		if resp.StatusCode == http.StatusForbidden && authErr.Code == "system_role_immutable" {
 			return platformerrors.NewError(ctx,
 				platformerrors.LayerInfrastructure,
@@ -357,11 +301,6 @@ func (c *RBACAdminClient) do(ctx context.Context, method, path string, query url
 	}
 }
 
-// ── Roles ────────────────────────────────────────────────────────────
-
-// ListRoles returns role definitions matching the scope/org filter.
-// Routed through role-details so each row carries its direct
-// PermissionIDs, matching the legacy engine's list shape.
 func (c *RBACAdminClient) ListRoles(ctx context.Context, scopeKind rbac.ScopeKind, organizationID *uint) ([]rbac.Role, error) {
 	details, err := c.ListRoleDetails(ctx, scopeKind, organizationID)
 	if err != nil {
@@ -374,12 +313,6 @@ func (c *RBACAdminClient) ListRoles(ctx context.Context, scopeKind rbac.ScopeKin
 	return out, nil
 }
 
-// ListRoleDetails returns RoleDetail rows for the admin Roles tab.
-//
-// Org-filter parity: the legacy engine treated a nil organizationID as
-// "global rows only" (organization_id IS NULL), while auth's unfiltered
-// list returns every org's custom roles. The nil case is re-filtered
-// client-side so an org admin can't enumerate another org's roles.
 func (c *RBACAdminClient) ListRoleDetails(ctx context.Context, scopeKind rbac.ScopeKind, organizationID *uint) ([]rbac.RoleDetail, error) {
 	query := url.Values{}
 	if scopeKind != "" {
@@ -405,8 +338,6 @@ func (c *RBACAdminClient) ListRoleDetails(ctx context.Context, scopeKind rbac.Sc
 	return out, nil
 }
 
-// listRolesLite fetches the raw (unfiltered) role list without the
-// per-role detail fan-out. Used for role-name enrichment only.
 func (c *RBACAdminClient) listRolesLite(ctx context.Context) ([]authRole, error) {
 	var payload struct {
 		Roles []authRole `json:"roles"`
@@ -417,7 +348,6 @@ func (c *RBACAdminClient) listRolesLite(ctx context.Context) ([]authRole, error)
 	return payload.Roles, nil
 }
 
-// GetRoleDetail returns one role with hierarchy + permission metadata.
 func (c *RBACAdminClient) GetRoleDetail(ctx context.Context, id uint) (*rbac.RoleDetail, error) {
 	var payload authRoleDetail
 	path := fmt.Sprintf("/api/auth/internal/rbac/roles/%d/detail", id)
@@ -428,14 +358,6 @@ func (c *RBACAdminClient) GetRoleDetail(ctx context.Context, id uint) (*rbac.Rol
 	return &detail, nil
 }
 
-// CreateRole authors a custom role in auth and back-fills the created row's
-// identifiers onto role so the handler's 201 echo keeps its shape.
-//
-// When the caller supplied permissionIDs, the grants are forwarded after the
-// create via PUT roles/{id}/grants (replace-all, like the legacy engine's
-// single-txn create+grants). Create and grant-replace are two HTTP calls, so
-// a grant failure (e.g. unknown permission id -> 400) leaves the role
-// existing grantless in auth while this call returns the error.
 func (c *RBACAdminClient) CreateRole(ctx context.Context, role *rbac.Role, permissionIDs []uint) error {
 	if role == nil {
 		return platformerrors.NewError(ctx,
@@ -466,12 +388,8 @@ func (c *RBACAdminClient) CreateRole(ctx context.Context, role *rbac.Role, permi
 	if err := c.replaceRoleGrants(ctx, mapped.ID, permissionIDs); err != nil {
 		return err
 	}
-	// Re-fetch the detail so the handler's 201 echo carries the authoritative
-	// grant set on Role.PermissionIDs, matching the legacy engine's response.
 	detail, err := c.GetRoleDetail(ctx, mapped.ID)
 	if err != nil || detail == nil {
-		// Role + grants are already committed in auth — degrade to echoing
-		// the supplied ids rather than failing a write that succeeded.
 		role.PermissionIDs = append([]uint(nil), permissionIDs...)
 		return nil
 	}
@@ -479,11 +397,6 @@ func (c *RBACAdminClient) CreateRole(ctx context.Context, role *rbac.Role, permi
 	return nil
 }
 
-// UpdateRole rewrites a custom role's display fields. When the caller
-// supplied permission_ids (non-nil — an explicit empty list clears every
-// grant), the grant set is then replaced wholesale via PUT
-// roles/{id}/grants, matching the legacy engine's replace-all semantics.
-// A nil slice (field omitted from the payload) leaves grants untouched.
 func (c *RBACAdminClient) UpdateRole(ctx context.Context, id uint, displayName string, description *string, permissionIDs []uint) error {
 	body := map[string]any{
 		"display_name": displayName,
@@ -502,10 +415,6 @@ func (c *RBACAdminClient) UpdateRole(ctx context.Context, id uint, displayName s
 	return c.replaceRoleGrants(ctx, id, permissionIDs)
 }
 
-// replaceRoleGrants rewrites a role's direct permission grants to exactly
-// permissionIDs (PUT semantics). Auth answers 204 on success, 403
-// {"code":"system_role_immutable"} for system rows, and 400 on unknown
-// permission ids — all mapped by do().
 func (c *RBACAdminClient) replaceRoleGrants(ctx context.Context, roleID uint, permissionIDs []uint) error {
 	ids := make([]int64, 0, len(permissionIDs))
 	for _, permissionID := range permissionIDs {
@@ -516,15 +425,11 @@ func (c *RBACAdminClient) replaceRoleGrants(ctx context.Context, roleID uint, pe
 	return c.do(ctx, http.MethodPut, path, nil, body, nil)
 }
 
-// DeleteRole removes a custom role; system rows are refused by auth.
 func (c *RBACAdminClient) DeleteRole(ctx context.Context, id uint) error {
 	path := fmt.Sprintf("/api/auth/internal/rbac/roles/%d", id)
 	return c.do(ctx, http.MethodDelete, path, nil, nil, nil)
 }
 
-// AddRoleInheritance creates one inheritance edge. Cycles surface as a 409
-// {"code":"hierarchy_cycle"} which maps to an ErrorTypeConflict (HTTP 409),
-// matching the legacy engine's cycle conflict.
 func (c *RBACAdminClient) AddRoleInheritance(ctx context.Context, roleID, inheritsFromRoleID uint) (*rbac.RoleHierarchyEdge, error) {
 	body := map[string]any{"inherits_from_role_id": int64(inheritsFromRoleID)} //nolint:gosec // G115: database IDs are positive identity values far below 2^63
 	path := fmt.Sprintf("/api/auth/internal/rbac/roles/%d/inheritance", roleID)
@@ -540,16 +445,11 @@ func (c *RBACAdminClient) AddRoleInheritance(ctx context.Context, roleID, inheri
 	}, nil
 }
 
-// DeleteRoleInheritance removes one inheritance edge.
 func (c *RBACAdminClient) DeleteRoleInheritance(ctx context.Context, roleID, inheritsFromRoleID uint) error {
 	path := fmt.Sprintf("/api/auth/internal/rbac/roles/%d/inheritance/%d", roleID, inheritsFromRoleID)
 	return c.do(ctx, http.MethodDelete, path, nil, nil, nil)
 }
 
-// ── Permissions ──────────────────────────────────────────────────────
-
-// ListPermissions returns the permission catalog with core's call-site
-// counts overlaid (the manifest lives in core, not auth).
 func (c *RBACAdminClient) ListPermissions(ctx context.Context) ([]rbac.Permission, error) {
 	var payload struct {
 		Permissions []authPermission `json:"permissions"`
@@ -572,13 +472,11 @@ func (c *RBACAdminClient) ListPermissions(ctx context.Context) ([]rbac.Permissio
 	return rbac.WithPermissionCallSiteCounts(out), nil
 }
 
-// permissionRolesResponse is the combined direct + inherited payload.
 type permissionRolesResponse struct {
 	Direct    []authRoleRef          `json:"direct"`
 	Inherited []authInheritedRoleRef `json:"inherited"`
 }
 
-// RolesForPermission returns roles that directly grant a permission.
 func (c *RBACAdminClient) RolesForPermission(ctx context.Context, permissionID uint) ([]rbac.PermissionRoleGrant, error) {
 	payload, err := c.permissionRoles(ctx, permissionID)
 	if err != nil {
@@ -595,8 +493,6 @@ func (c *RBACAdminClient) RolesForPermission(ctx context.Context, permissionID u
 	return out, nil
 }
 
-// InheritedRolesForPermission returns roles that inherit a permission, with
-// the single-element Via chain auth provides.
 func (c *RBACAdminClient) InheritedRolesForPermission(ctx context.Context, permissionID uint) ([]rbac.PermissionInheritedRoleGrant, error) {
 	payload, err := c.permissionRoles(ctx, permissionID)
 	if err != nil {
@@ -627,9 +523,6 @@ func (c *RBACAdminClient) permissionRoles(ctx context.Context, permissionID uint
 	return &payload, nil
 }
 
-// ── Assignments ──────────────────────────────────────────────────────
-
-// ListAssignmentsByPrincipal returns the principal's active assignments.
 func (c *RBACAdminClient) ListAssignmentsByPrincipal(ctx context.Context, principalKind rbac.PrincipalKind, principalID uint) ([]rbac.Assignment, error) {
 	query := url.Values{}
 	query.Set("principal_kind", string(principalKind))
@@ -637,7 +530,6 @@ func (c *RBACAdminClient) ListAssignmentsByPrincipal(ctx context.Context, princi
 	return c.listAssignments(ctx, query)
 }
 
-// ListAssignmentsByScope returns every active assignment at a scope.
 func (c *RBACAdminClient) ListAssignmentsByScope(ctx context.Context, scope rbac.Scope) ([]rbac.Assignment, error) {
 	query := url.Values{}
 	query.Set("scope_kind", string(scope.Kind))
@@ -666,9 +558,6 @@ func (c *RBACAdminClient) listAssignments(ctx context.Context, query url.Values)
 	return out, nil
 }
 
-// EffectivePermissionsForPrincipal flattens assignments × role permissions.
-// The principal kind rides as ?principal_kind= (auth defaults a missing
-// value to "user"), so api_key principals resolve like users do.
 func (c *RBACAdminClient) EffectivePermissionsForPrincipal(ctx context.Context, principalKind rbac.PrincipalKind, principalID uint) ([]rbac.EffectivePermission, error) {
 	query := url.Values{}
 	if principalKind != "" {
@@ -700,10 +589,6 @@ func (c *RBACAdminClient) EffectivePermissionsForPrincipal(ctx context.Context, 
 	return out, nil
 }
 
-// Assign grants a role to a principal at a scope. Auth's internal assign
-// API carries no reason field (auth records its own audit row); the
-// caller-supplied reason is echoed back on the created assignment so the
-// 201 response keeps the legacy shape.
 func (c *RBACAdminClient) Assign(ctx context.Context, principalKind rbac.PrincipalKind, principalID, roleID uint, scope rbac.Scope, grantedBy uint, expiresAt *time.Time, reason string) (*rbac.Assignment, error) {
 	body := map[string]any{
 		"principal_kind": string(principalKind),
@@ -727,8 +612,6 @@ func (c *RBACAdminClient) Assign(ctx context.Context, principalKind rbac.Princip
 	names := c.roleNamesByID(ctx)
 	mapped, ok := coreAssignmentFromAuth(created, names)
 	if !ok {
-		// Principal id didn't round-trip as numeric — return the essentials
-		// rather than failing a write that already committed.
 		mapped = rbac.Assignment{
 			ID:            uint(created.ID), //nolint:gosec // G115: database IDs are non-negative identity values
 			PublicID:      created.PublicID,
@@ -749,10 +632,6 @@ func (c *RBACAdminClient) Assign(ctx context.Context, principalKind rbac.Princip
 	return &mapped, nil
 }
 
-// Revoke deletes one assignment. Core's REST surface keys on the numeric
-// assignment id while auth deletes by public_id, so the id is resolved via
-// the principal's assignment list first (the handler already requires
-// principal_kind + principal_id for cache invalidation).
 func (c *RBACAdminClient) Revoke(ctx context.Context, id uint, principalKind rbac.PrincipalKind, principalID uint) error {
 	publicID, err := c.assignmentPublicID(ctx, id, principalKind, principalID)
 	if err != nil {
@@ -785,17 +664,10 @@ func (c *RBACAdminClient) assignmentPublicID(ctx context.Context, id uint, princ
 		"d6f2a8c0-4b71-4e59-9325-8e0c1f7d36a4")
 }
 
-// ── Ownership transfer ───────────────────────────────────────────────
-
-// TransferOwnership atomically promotes toUserID and demotes fromUserID at
-// the scope. A 409 {"code":"not_owner"} (caller is not the current owner)
-// maps to an ErrorTypeConflict.
 func (c *RBACAdminClient) TransferOwnership(ctx context.Context, scope rbac.Scope, fromUserID, toUserID, grantedBy uint) error {
 	return c.TransferOwnershipInOrg(ctx, scope, 0, fromUserID, toUserID, grantedBy)
 }
 
-// TransferOwnershipInOrg is TransferOwnership naming the scope's organization
-// (team scope; 0 = not sent).
 func (c *RBACAdminClient) TransferOwnershipInOrg(ctx context.Context, scope rbac.Scope, organizationID, fromUserID, toUserID, grantedBy uint) error {
 	body := map[string]any{
 		"scope_kind":   string(scope.Kind),
@@ -812,9 +684,6 @@ func (c *RBACAdminClient) TransferOwnershipInOrg(ctx context.Context, scope rbac
 	return c.do(ctx, http.MethodPost, "/api/auth/internal/rbac/transfer-ownership", nil, body, nil)
 }
 
-// ── Scope role grants ────────────────────────────────────────────────
-
-// ListScopeRoleGrants returns active entity-attached role grants at a scope.
 func (c *RBACAdminClient) ListScopeRoleGrants(ctx context.Context, scope rbac.Scope) ([]rbac.ScopeRoleGrant, error) {
 	query := url.Values{}
 	query.Set("scope_kind", string(scope.Kind))
@@ -843,7 +712,6 @@ func (c *RBACAdminClient) listScopeRoleGrants(ctx context.Context, query url.Val
 	return payload.Grants, nil
 }
 
-// AttachScopeRole binds a role to an entity scope.
 func (c *RBACAdminClient) AttachScopeRole(ctx context.Context, scope rbac.Scope, roleID uint, grantedByUserID uint, expiresAt *time.Time, reason string) (*rbac.ScopeRoleGrant, error) {
 	body := map[string]any{
 		"scope_kind": string(scope.Kind),
@@ -868,9 +736,6 @@ func (c *RBACAdminClient) AttachScopeRole(ctx context.Context, scope rbac.Scope,
 	return &grant, nil
 }
 
-// DetachScopeRole removes one grant. Core's REST surface keys on the
-// numeric grant id; auth deletes by public_id, so resolve the public_id
-// through the id-filtered grant list first.
 func (c *RBACAdminClient) DetachScopeRole(ctx context.Context, id uint) error {
 	query := url.Values{}
 	query.Set("id", strconv.FormatUint(uint64(id), 10))
@@ -892,9 +757,6 @@ func (c *RBACAdminClient) DetachScopeRole(ctx context.Context, id uint) error {
 		"f0c4e6a8-1d29-4b75-8362-9a5e0d7f31c2")
 }
 
-// ── Audit log ────────────────────────────────────────────────────────
-
-// ListAuditLog reads append-only RBAC audit rows from auth.
 func (c *RBACAdminClient) ListAuditLog(ctx context.Context, q rbac.AuditLogQuery) (*rbac.AuditLogPage, error) {
 	query := url.Values{}
 	if q.ActorKind != "" {
@@ -951,12 +813,6 @@ func (c *RBACAdminClient) ListAuditLog(ctx context.Context, q rbac.AuditLogQuery
 	return page, nil
 }
 
-// ── mapping helpers ──────────────────────────────────────────────────
-
-// roleNamesByID fetches the full role list once and indexes id → name so
-// assignment / scope-grant rows keep the RoleName the legacy engine joined
-// in SQL. Degrades to an empty map on error — name enrichment is cosmetic
-// and must not fail the primary read.
 func (c *RBACAdminClient) roleNamesByID(ctx context.Context) map[uint]rbac.RoleName {
 	names := map[uint]rbac.RoleName{}
 	roles, err := c.listRolesLite(ctx)
@@ -999,7 +855,6 @@ func coreRoleDetailFromAuth(in authRoleDetail) rbac.RoleDetail {
 	for _, ref := range in.InheritedBy {
 		detail.InheritedBy = append(detail.InheritedBy, coreRoleRefFromAuth(ref))
 	}
-	// Mirror the legacy engine: Role.PermissionIDs carried the direct grants.
 	detail.PermissionIDs = uintsFromInt64s(in.DirectPermissionIDs)
 	return detail
 }
@@ -1013,8 +868,6 @@ func coreRoleRefFromAuth(in authRoleRef) rbac.RoleHierarchyRef {
 	}
 }
 
-// coreAssignmentFromAuth converts one wire assignment. Returns ok=false when
-// the auth principal id is not numeric (cannot be represented as core uint).
 func coreAssignmentFromAuth(in authAssignment, roleNames map[uint]rbac.RoleName) (rbac.Assignment, bool) {
 	pid, err := strconv.ParseUint(strings.TrimSpace(in.PrincipalID), 10, 64)
 	if err != nil || pid == 0 {

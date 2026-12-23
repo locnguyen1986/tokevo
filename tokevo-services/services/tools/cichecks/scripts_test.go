@@ -1,4 +1,3 @@
-// Package cichecks tests the shell checks in tokevo-services/scripts/ci.
 package cichecks
 
 import (
@@ -24,7 +23,6 @@ func run(t *testing.T, dir string, env []string, name string, args ...string) (s
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), name, args...)
 	cmd.Dir = dir
-	// Nothing of the surrounding repository or CI run may reach the script.
 	cmd.Env = append([]string{
 		"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "NO_PROXY=*",
 		"GIT_CONFIG_NOSYSTEM=1",
@@ -102,7 +100,6 @@ func TestFrozenAPIPinNeedsAWorkingGateway(t *testing.T) {
 		if ok {
 			continue
 		}
-		// The same address with nothing listening.
 		if out, err := run(t, t.TempDir(), []string{"GATEWAY_URL=" + gateway.URL}, "bash", script(t, "frozen-api-pin.sh")); err == nil {
 			t.Errorf("no gateway: accepted\n%s", out)
 		}

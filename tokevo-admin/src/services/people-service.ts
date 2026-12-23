@@ -1,17 +1,3 @@
-// people-service.ts — the platform People directory and the person page.
-//
-// Every endpoint here is platform-admin only; the gateway gates the
-// /v1/admin/users, /v1/admin/directory and /v1/admin/audit prefixes on
-// admin.users.manage before a request reaches core.
-//
-// Two things the shapes encode, because getting them wrong would be a lie
-// rather than a bug:
-//
-//   * `keys.known` distinguishes "this person has no API keys" from "auth
-//     could not be reached". The console renders the second as a dash.
-//   * usage figures are METERED — core's own token_usage, the billing
-//     authority. They are never blended with client-reported Insights telemetry,
-//     which counts something else.
 import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 import { notifyAdminWriteOccurred } from "@/stores/admin-store";
 
@@ -65,11 +51,9 @@ export interface PersonKeys {
   live: number;
   last_used_at?: string;
   first_created_at?: string;
-  /** False when auth could not be reached — render as unknown, not zero. */
   known: boolean;
 }
 
-/** One row of the directory. A superset of the old admin user DTO. */
 export interface Person {
   id: string;
   email?: string;
@@ -96,18 +80,8 @@ export interface Person {
   primary_org?: string;
   primary_org_role?: string;
   primary_org_is_personal: boolean;
-  /**
-   * Direct platform-scope roles from auth. null/absent when auth did not
-   * answer (render as unknown), [] when the person holds none.
-   */
   platform_roles?: string[] | null;
-  /** The person's teams in the filtered organization; only with `org_id`. */
   org_teams?: PersonTeamRef[];
-  /**
-   * Only with `org_id`: whether the person's membership in that organization
-   * is disabled, and since when. Disabled members are listed only with
-   * `include_disabled`.
-   */
   org_disabled?: boolean;
   org_disabled_at?: string | null;
 }
@@ -116,11 +90,9 @@ export interface PersonTeamRef {
   id: number;
   public_id: string;
   name: string;
-  /** Root-first, "Engineering / Research". */
   path: string;
 }
 
-/** One team of an organization, names only (the console's Team filter). */
 export interface OrgTeamOption {
   id: number;
   public_id: string;
@@ -131,7 +103,6 @@ export interface OrgTeamOption {
   depth: number;
 }
 
-/** The fields of an organization the Organization filter needs. */
 export interface OrgOption {
   id: number;
   public_id: string;
@@ -153,7 +124,6 @@ export interface DirectoryStats {
   never_requested: number;
   never_logged_in: number;
   errors_24h: number;
-  /** Absent when auth could not be reached. */
   disabled?: number;
   enabled?: number;
 }
@@ -211,7 +181,6 @@ export interface PersonSessionsResponse {
   data: PersonSession[];
   live: number;
   cli_logins: PersonCliLogin[];
-  /** CLI device rows are swept; an empty list is "none in flight". */
   cli_ephemeral: boolean;
   login_history: PersonLoginEvent[];
 }
@@ -252,7 +221,6 @@ export interface PersonDetailResponse {
   daily: DayPoint[] | null;
   breakdown: PersonBreakdown;
   window: { start: string; end: string };
-  /** When login history started being kept. Absent means never. */
   login_history_from?: string;
 }
 
@@ -300,23 +268,15 @@ export interface PersonListParams {
   offset?: number;
   search?: string;
   enabled?: boolean;
-  /** One of the activity filters the backend can answer exactly. */
   activity?: string;
-  /** Organization id or public id. */
   orgId?: number | string;
-  /** Team id or public id; requires orgId. */
   teamId?: number | string;
-  /** With teamId: include sub-teams. */
   includeDescendants?: boolean;
-  /** owner, admin, billing_admin, member. */
   orgRoles?: string[];
-  /** Platform role names and/or "none". */
   platformRoles?: string[];
-  /** With orgId: also list members disabled in that organization. */
   includeDisabled?: boolean;
   personalOnly?: boolean;
   sort?: string;
-  /** "7d" | "30d" | "90d" */
   window?: string;
   ids?: number[];
 }
@@ -358,7 +318,6 @@ export const peopleService = {
     );
   },
 
-  /** Organizations for the Organization filter, by name/slug/public id. */
   searchOrganizations: async (search: string, limit = 20): Promise<OrgOption[]> => {
     const res = await fetchJsonWithAuth<{ data: OrgOption[] }>(
       `${TOKEVO_API_BASE_URL}v1/admin/organizations${qs({ search: search.trim(), limit })}`,
@@ -366,7 +325,6 @@ export const peopleService = {
     return res.data ?? [];
   },
 
-  /** An organization's teams (names only) for the Team filter. */
   orgTeams: async (orgRef: string | number): Promise<OrgTeamOption[]> => {
     const res = await fetchJsonWithAuth<{ data: OrgTeamOption[] }>(
       `${TOKEVO_API_BASE_URL}v1/admin/organizations/${encodeURIComponent(String(orgRef))}/teams`,
@@ -374,7 +332,6 @@ export const peopleService = {
     return res.data ?? [];
   },
 
-  /** Platform-scope role names from auth's catalog, for the Platform role filter. */
   platformRoles: async (): Promise<string[]> => {
     const res = await fetchJsonWithAuth<{ data: string[] }>(
       `${TOKEVO_API_BASE_URL}v1/admin/directory/platform-roles`,

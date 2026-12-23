@@ -15,14 +15,9 @@ import {
   useAnalyticsQuery,
 } from "@tokevo/analytics";
 
-// Compact Insights panels for the People pages. They read the same Insights source
-// the /insights page would build for the entity, over a fixed recent window, and
-// link out to the full page for filters, the session list and timelines.
-
 const TEAM_RANGE = "30d" as const;
 const MEMBER_RANGE = "90d" as const;
 
-/** Team detail: who is live, and the member × hour grid for the last 30 days. */
 export function TeamInsightsPanel({ source, teamId }: { source: InsightsSource; teamId: number }) {
   const tz = useMemo(() => localTZOffset(), []);
   const window = useMemo(() => resolveWindow(TEAM_RANGE, undefined, undefined), []);
@@ -57,7 +52,6 @@ export function TeamInsightsPanel({ source, teamId }: { source: InsightsSource; 
   );
 }
 
-/** Member detail: the 90-day contribution calendar with a link to their sessions. */
 export function MemberInsightsCalendar({ source, memberId }: { source: InsightsSource; memberId: number }) {
   const tz = useMemo(() => localTZOffset(), []);
   const window = useMemo(() => resolveWindow(MEMBER_RANGE, undefined, undefined), []);

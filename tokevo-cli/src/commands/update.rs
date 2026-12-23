@@ -1,11 +1,3 @@
-// The self-update wire format: one binary per platform named
-// `tokevo-<os>-<arch>` (`.exe` on Windows) plus a flat `manifest.json`
-// (`version` and `sha256_<binary>` keys, see scripts/release/make-manifest.py),
-// both served from the release source (src/release.rs). The install dirs
-// (~/.local/bin, ~/.tokevo/bin on Windows) are fixed. On Windows `bin` is now a junction to the current
-// release under ~/.tokevo/versions (see update/windows_layout.rs), so the
-// path old binaries and PATH use still resolves. Port of commands/update.ts.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -22,12 +14,7 @@ pub mod windows_layout;
 pub use windows_layout::Layout as WindowsLayout;
 
 pub const LAUNCH_AUTO_UPDATE_COOLDOWN_MS: i64 = 6 * 60 * 60 * 1000;
-/// The manifest is a few hundred bytes; the pre-launch check reads it before
-/// every launch past the cooldown, so it must not hold the launch for long.
 const MANIFEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-/// The binary download. The shared agent's connect and per-read limits
-/// (`http::CONNECT_TIMEOUT`, `http::IO_TIMEOUT`) catch a dead or stalled
-/// server; this caps a download that trickles in below them.
 pub const DOWNLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
 #[derive(Debug, Clone, PartialEq)]
@@ -36,8 +23,6 @@ pub struct CliDownloadPlan {
     pub binary_name: String,
     pub binary_url: String,
     pub version: Option<String>,
-    /// Expected SHA-256 of the binary: the manifest's `sha256_<binary>` key.
-    /// A manifest without one does not publish that binary.
     pub sha256: String,
 }
 
@@ -48,9 +33,6 @@ pub struct LaunchAutoUpdateState {
     pub last_installed_version: Option<String>,
 }
 
-/// Release asset name for a platform. The prod band keeps the frozen
-/// `tokevo-<os>-<arch>` names; the other bands prefix with their own command
-/// name (`tokevo-stag-linux-x64`), so one manifest can carry all three.
 pub fn resolve_update_binary_name(platform: &str, arch: &str) -> String {
     resolve_update_binary_name_for_band(platform, arch, crate::band::current())
 }
@@ -82,8 +64,6 @@ pub fn resolve_update_install_dir(windows: bool, home: &Path) -> PathBuf {
     resolve_update_install_dir_for_band(windows, home, crate::band::current())
 }
 
-/// Windows installs live under the band's config dir (`~/.tokevo-stag/bin`);
-/// POSIX installs share `~/.local/bin` and differ by file name only.
 pub fn resolve_update_install_dir_for_band(windows: bool, home: &Path, band: Band) -> PathBuf {
     if windows {
         home.join(band.config_dir_name()).join("bin")
@@ -115,8 +95,6 @@ pub fn resolve_installed_binary_path_for_band(
         .file_name()
         .map(|name| name.to_string_lossy().to_lowercase() == expected_name.to_lowercase())
         .unwrap_or(false);
-    // A Windows binary running from its release directory is reached through
-    // the `bin` junction; updates and relaunches go through the junction too.
     if windows && matches {
         if let Some(root) = install_dir.parent() {
             let layout = WindowsLayout {
@@ -134,7 +112,6 @@ pub fn resolve_installed_binary_path_for_band(
     install_dir.join(expected_name)
 }
 
-/// `tokevo` / `tokevo.exe` for prod, `tokevo-stag` / `tokevo-stag.exe` for stag, …
 pub fn installed_binary_file_name(windows: bool, band: Band) -> String {
     if windows {
         format!("{}.exe", band.cli_name())
@@ -179,9 +156,6 @@ pub fn save_launch_auto_update_state(state: &LaunchAutoUpdateState, state_path: 
             Value::String(checked.clone()),
         );
     }
-    // Mirror the TS: null values are written explicitly (JSON.stringify keeps
-    // null, drops undefined) — but the TS only ever assigns strings or null
-    // from normalizeVersion; keep it simple and write what we have.
     map.insert(
         "last_seen_version".to_string(),
         state
@@ -199,8 +173,6 @@ pub fn save_launch_auto_update_state(state: &LaunchAutoUpdateState, state_path: 
     let json = serde_json::to_string_pretty(&Value::Object(map)).expect("state serializes");
     if let Ok(mut file) = std::fs::File::create(state_path) {
         use std::io::Write;
-        // Best-effort but durable: a torn cooldown file only re-triggers the
-        // update check, so failures stay silent.
         let _ = file
             .write_all(format!("{json}\n").as_bytes())
             .and_then(|()| file.sync_all());
@@ -216,9 +188,6 @@ pub fn normalize_version(value: Option<&str>) -> Option<String> {
     }
 }
 
-/// The version inside a release tag: prod stamps the binary and its manifest
-/// with the tag itself (`tokevo-v0.1.55`, see release.yml), the
-/// band workflows with the bare number. Anything else is returned unchanged.
 fn release_number(value: &str) -> &str {
     let value = value.trim();
     let Some(rest) = value.strip_prefix("tokevo-") else {
@@ -230,15 +199,11 @@ fn release_number(value: &str) -> &str {
         .unwrap_or(rest)
 }
 
-/// Compare dotted numeric versions; None when either side doesn't parse.
-/// Mirrors /^(\d+(?:\.\d+)+)(?:[-+].*)?$/ — at least two numeric parts —
-/// after a release tag's `tokevo-[band-]` prefix.
 pub fn compare_versions(a: &str, b: &str) -> Option<std::cmp::Ordering> {
     fn parse(value: &str) -> Option<Vec<u64>> {
         let normalized = normalize_version(Some(release_number(value)))?;
         let numeric_end = normalized.find(['-', '+']).unwrap_or(normalized.len());
         let numeric = &normalized[..numeric_end];
-        // Anything after the numeric part must have been a -/+ suffix.
         let parts: Vec<&str> = numeric.split('.').collect();
         if parts.len() < 2 {
             return None;
@@ -282,18 +247,10 @@ pub fn should_check_launch_auto_update(
     (now - parsed).num_milliseconds() >= cooldown_ms
 }
 
-/// Re-exec the updated binary with the same args and mirror its exit code.
-/// The parent leaves terminal signals to the child (see
-/// process::hold_terminal_signals). Never returns.
 pub fn relaunch_updated_binary(binary_path: &Path, args: &[String]) -> ! {
     crate::process::hold_terminal_signals();
     let mut command = Command::new(binary_path);
-    command.args(args).env(
-        // The child is the updated binary re-running the same command; this
-        // guard stops it from auto-updating again (update→relaunch→update loop).
-        "TOKEVO_SKIP_AUTO_UPDATE",
-        "1",
-    );
+    command.args(args).env("TOKEVO_SKIP_AUTO_UPDATE", "1");
     let status = command
         .spawn()
         .and_then(|mut child| crate::process::wait_forwarding_signals(&mut child));
@@ -306,14 +263,6 @@ pub fn relaunch_updated_binary(binary_path: &Path, args: &[String]) -> ! {
     }
 }
 
-/// Ad-hoc codesign a downloaded macOS binary. No-op elsewhere.
-///
-/// macOS refuses to run a downloaded binary carrying the quarantine attribute,
-/// and arm64 requires *a* signature, so the fresh download is stripped and
-/// ad-hoc signed. No entitlements: the Bun build needed a JIT/W^X set
-/// (allow-jit, allow-unsigned-executable-memory, …) for its JavaScript engine;
-/// the Rust binary needs none of them and granting them would weaken the
-/// process for nothing. install.sh does exactly the same thing.
 pub fn prepare_platform_binary(binary_path: &Path, platform: &str) -> Result<(), String> {
     if platform != "darwin" && platform != "macos" {
         return Ok(());
@@ -344,12 +293,6 @@ pub fn prepare_platform_binary(binary_path: &Path, platform: &str) -> Result<(),
     }
 }
 
-/// Install the already-downloaded `<binaryPath>.tmp` over the binary and
-/// return the path new runs use. Unix: chmod + codesign + atomic rename.
-/// Windows: a new release directory behind the `bin` junction
-/// ([`windows_layout`]), or for a binary outside the managed layout a rename
-/// of the running exe aside; either way the new binary has answered
-/// `--version` with `version` before this reports success.
 pub fn install_downloaded_binary(
     windows: bool,
     install_dir: &Path,
@@ -358,8 +301,6 @@ pub fn install_downloaded_binary(
     version: Option<&str>,
 ) -> Result<PathBuf, String> {
     if windows {
-        // Never create `bin` here: on Windows it is a junction the layout
-        // creates or migrates itself.
         return install_windows_binary(install_dir, binary_path, downloaded, version);
     }
     let tmp_path = downloaded;
@@ -400,7 +341,6 @@ fn install_windows_binary(
                 &keep,
             )
         }
-        // Installed somewhere of the user's choosing: replace it in place.
         _ => {
             windows_layout::reap_aside_files(binary_path);
             windows_layout::swap_in_place(binary_path, tmp_path, false)?;
@@ -424,7 +364,6 @@ fn install_windows_binary(
     Err("Windows installs can only be updated by a Windows binary".to_string())
 }
 
-/// The managed Windows layout whose `bin` is `install_dir`.
 fn windows_layout_for(install_dir: &Path) -> Option<WindowsLayout> {
     install_dir.parent().map(|root| WindowsLayout {
         root: root.to_path_buf(),
@@ -432,9 +371,6 @@ fn windows_layout_for(install_dir: &Path) -> Option<WindowsLayout> {
     })
 }
 
-/// Where to write the download that [`install_downloaded_binary`] installs:
-/// next to the binary, except in the managed Windows layout, where `bin` is
-/// a junction another update may retarget before this one takes the lock.
 pub fn download_path_for(windows: bool, install_dir: &Path, binary_path: &Path) -> PathBuf {
     if windows {
         if let Some(layout) = windows_layout_for(install_dir).filter(|l| l.owns(binary_path)) {
@@ -446,15 +382,10 @@ pub fn download_path_for(windows: bool, install_dir: &Path, binary_path: &Path) 
 
 pub fn tmp_download_path(binary_path: &Path) -> PathBuf {
     let mut os_string = binary_path.as_os_str().to_os_string();
-    // Two updates at once must not write the same file.
     os_string.push(format!(".{}.tmp", std::process::id()));
     PathBuf::from(os_string)
 }
 
-/// The SHA-256 the manifest publishes for `binary_name` (key
-/// `sha256_<binary_name>`). A manifest is the only thing that says a binary
-/// exists, and it always carries the checksum with it, so an entry-less
-/// manifest is an error rather than an unverified install.
 pub fn parse_cli_manifest(manifest_text: &str, binary_name: &str) -> Result<String, String> {
     let lowered = manifest_text.to_lowercase();
     if lowered.contains("<!doctype") || lowered.contains("<html") {
@@ -497,8 +428,6 @@ pub fn fetch_cli_download_plan(
     })
 }
 
-/// Verify the download against the manifest's published SHA-256, removing it
-/// on a mismatch.
 pub fn verify_downloaded_binary(path: &Path, expected_sha256: &str) -> Result<(), String> {
     use sha2::{Digest, Sha256};
     let bytes = std::fs::read(path).map_err(|err| err.to_string())?;
@@ -531,10 +460,6 @@ pub fn download_cli_binary_to_file(binary_url: &str, output_path: &Path) -> Resu
         let mut file = std::fs::File::create(output_path).map_err(|err| err.to_string())?;
         file.write_all(&response.body)
             .map_err(|err| err.to_string())?;
-        // flush() on a File is a no-op: without sync_all the binary is still
-        // only in page cache when it is renamed over the running executable,
-        // so a crash in between can leave a truncated tokevo that the
-        // updater itself can no longer repair.
         file.sync_all().map_err(|err| err.to_string())
     };
     if let Err(err) = download() {
@@ -544,12 +469,6 @@ pub fn download_cli_binary_to_file(binary_url: &str, output_path: &Path) -> Resu
     Ok(())
 }
 
-/// Whether the pre-launch auto-update should be skipped based on the environment.
-///
-/// - `TOKEVO_SKIP_AUTO_UPDATE=1` — set on the relaunched child so it never tries
-///   to update again (prevents an update→relaunch→update loop).
-/// - `TOKEVO_DISABLE_AUTO_UPDATE=1` — user opt-out (managed installs, CI, etc.).
-/// - `BUN_TEST` / `NODE_ENV=test` — never auto-update inside a test runner.
 pub fn should_skip_auto_update_from_env(env: &dyn Fn(&str) -> Option<String>) -> bool {
     env("TOKEVO_SKIP_AUTO_UPDATE").as_deref() == Some("1")
         || env("TOKEVO_DISABLE_AUTO_UPDATE").as_deref() == Some("1")
@@ -561,9 +480,6 @@ fn real_env(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
-/// What the pre-launch auto-update did. There is deliberately no "Restarted"
-/// outcome: a direct install ends in `relaunch_updated_binary`, which is typed
-/// `-> !` and exits the process, so control never comes back here to report it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AutoUpdateOutcome {
     Skipped,
@@ -571,19 +487,10 @@ pub enum AutoUpdateOutcome {
     Failed,
 }
 
-/// Transparent pre-launch self-update behind a 6-hour cooldown. A newer
-/// binary is installed and re-executed (never returns in that case); on
-/// Windows the relaunch goes through the retargeted `bin` junction.
-///
-/// The check reads the release source (`crate::release`), never the gateway.
 pub fn maybe_auto_update_before_launch(command_args: &[String]) -> AutoUpdateOutcome {
     auto_update_before_launch(command_args, true)
 }
 
-/// The same update, past the cooldown: for a launch this binary cannot serve
-/// (an agent added in a later release), where waiting out the cooldown would
-/// only refuse it. Still a no-op when no newer version is published, and the
-/// relaunched child skips it like any other (`TOKEVO_SKIP_AUTO_UPDATE`).
 pub fn auto_update_for_unknown_launch(command_args: &[String]) -> AutoUpdateOutcome {
     auto_update_before_launch(command_args, false)
 }
@@ -689,11 +596,6 @@ fn auto_update_before_launch(command_args: &[String], respect_cooldown: bool) ->
     }
 }
 
-/// `tokevo update` — explicit self-update.
-///
-/// `force` skips the never-downgrade guard, for the one case where installing
-/// what the manifest currently serves is the point: repairing a corrupted
-/// install, or deliberately stepping back to a rolled-back release.
 pub fn run_update(force: bool) {
     let releases_url = crate::release::releases_url();
     let binary_name = host_update_binary_name();
@@ -707,15 +609,6 @@ pub fn run_update(force: bool) {
         }
     };
 
-    // Never downgrade unless asked to. maybe_auto_update_before_launch has
-    // always gated on Ordering::Less, but this path — the command users
-    // actually run — installed whatever the manifest served, in the TS
-    // original too. A manifest can legitimately be behind the installed
-    // binary: a stale CDN edge, a cached response, or a release that was
-    // rolled back. Silently reinstalling an older binary there is the one
-    // outcome nobody asked for, and it is what made the rollback story
-    // ("re-release with a higher version and everything upgrades onto it")
-    // only half true.
     match plan
         .version
         .as_deref()
@@ -735,8 +628,6 @@ pub fn run_update(force: bool) {
                 "Reinstalling {latest} over {CLI_VERSION} because --force was given."
             ));
         }
-        // An unparseable or absent manifest version tells us nothing, so fall
-        // through and install rather than refusing to update at all.
         _ => {}
     }
 
@@ -767,7 +658,6 @@ pub fn run_update(force: bool) {
             ));
             log_info(&format!("Installed at {}", installed.display()));
             if is_windows() {
-                // The running process keeps its own release directory.
                 log_info(
                     "Tokevo sessions already running stay on the old version until they exit.",
                 );
@@ -851,7 +741,6 @@ mod tests {
 
     #[test]
     fn resolves_installed_binary_paths() {
-        // Prefers the running executable when it already is the binary.
         assert_eq!(
             resolve_installed_binary_path(
                 false,
@@ -860,7 +749,6 @@ mod tests {
             ),
             PathBuf::from("/opt/somewhere/tokevo")
         );
-        // Falls back to the install dir when running under a different name.
         assert_eq!(
             resolve_installed_binary_path(
                 false,
@@ -877,7 +765,6 @@ mod tests {
             ),
             PathBuf::from("C:/Users/me/.tokevo/bin/tokevo.exe")
         );
-        // A Windows binary inside its release directory updates through `bin`.
         assert_eq!(
             resolve_installed_binary_path(
                 true,
@@ -886,7 +773,6 @@ mod tests {
             ),
             PathBuf::from("C:/Users/me/.tokevo/bin/tokevo.exe")
         );
-        // One installed elsewhere is updated where it is.
         assert_eq!(
             resolve_installed_binary_path(
                 true,
@@ -924,7 +810,6 @@ mod tests {
     fn rejects_manifests_without_the_binary() {
         let err = parse_cli_manifest(r#"{"version":"1"}"#, "tokevo-linux-x64").unwrap_err();
         assert!(err.contains("No CLI binary published for tokevo-linux-x64"));
-        // A malformed checksum is no checksum.
         let err = parse_cli_manifest(
             r#"{"sha256_tokevo-linux-x64":"deadbeef"}"#,
             "tokevo-linux-x64",
@@ -953,7 +838,6 @@ mod tests {
             compare_versions("2.3.0", "2.3.0"),
             Some(std::cmp::Ordering::Equal)
         );
-        // Multi-part release versions (99.0.0.102) compare correctly.
         assert_eq!(
             compare_versions("2.5.0", "99.0.0.102"),
             Some(std::cmp::Ordering::Less)
@@ -964,7 +848,6 @@ mod tests {
     #[test]
     fn release_tags_compare_by_their_number() {
         use std::cmp::Ordering;
-        // Prod stamps the binary and its manifest with the tag itself.
         assert_eq!(
             compare_versions("tokevo-v0.1.55", "tokevo-v0.1.55"),
             Some(Ordering::Equal)
@@ -1030,8 +913,6 @@ mod tests {
 
     #[test]
     fn manifest_and_binaries_follow_redirects_to_a_separate_asset_origin() {
-        // GitHub Releases answers `latest/download/<name>` with a redirect to
-        // its asset CDN.
         let checksum = "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9";
         for prefix in ["tokevo", "tokevo-stag"] {
             let binaries: Vec<String> = [
@@ -1081,7 +962,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("tokevo-download");
         std::fs::write(&path, b"hello world").unwrap();
-        // sha256("hello world")
         let good = "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9";
 
         assert!(verify_downloaded_binary(&path, good).is_ok());
@@ -1090,7 +970,6 @@ mod tests {
 
         let err = verify_downloaded_binary(&path, "deadbeef").unwrap_err();
         assert!(err.contains("checksum"));
-        // A failed verification removes the poisoned download.
         assert!(!path.exists());
     }
 
@@ -1202,29 +1081,19 @@ mod tests {
         ])));
     }
 
-    /// The rollback story ("re-release with a higher version and everything
-    /// upgrades onto it") only holds if nothing installs backwards. The
-    /// auto-update path always gated on Less; `tokevo update` did not, in TS
-    /// or in the first Rust port, so a stale or rolled-back manifest could
-    /// silently reinstall an older binary over a newer one.
     #[test]
     fn the_update_guard_only_admits_a_strictly_newer_manifest() {
         use std::cmp::Ordering;
 
-        // Newer: proceed.
         assert_eq!(compare_versions("2.6.0", "2.6.1"), Some(Ordering::Less));
-        // Same or older: refuse (unless --force).
         assert_eq!(compare_versions("2.6.0", "2.6.0"), Some(Ordering::Equal));
         assert_eq!(compare_versions("2.6.0", "2.5.0"), Some(Ordering::Greater));
-        // Unparseable tells us nothing, so the caller falls through to install
-        // rather than refusing every update.
         assert_eq!(compare_versions("2.6.0", "not-a-version"), None);
         assert_eq!(compare_versions("2.6.0", ""), None);
     }
 
     #[test]
     fn band_binaries_carry_their_own_asset_names() {
-        // prod is the frozen contract
         assert_eq!(
             resolve_update_binary_name_for_band("linux", "x64", Band::Prod),
             "tokevo-linux-x64"
@@ -1254,7 +1123,6 @@ mod tests {
             resolve_update_install_dir_for_band(true, home, Band::Stag),
             PathBuf::from("C:/Users/me/.tokevo-stag/bin")
         );
-        // POSIX shares ~/.local/bin and differs by file name only
         assert_eq!(
             resolve_update_install_dir_for_band(false, Path::new("/home/me"), Band::Stag),
             PathBuf::from("/home/me/.local/bin")
@@ -1266,7 +1134,6 @@ mod tests {
         assert_eq!(installed_binary_file_name(false, Band::Dev), "tokevo-dev");
         assert_eq!(installed_binary_file_name(false, Band::Prod), "tokevo");
 
-        // a stag exec path is recognised as the installed binary; a prod one is not
         let dir = Path::new("/home/me/.local/bin");
         assert_eq!(
             resolve_installed_binary_path_for_band(

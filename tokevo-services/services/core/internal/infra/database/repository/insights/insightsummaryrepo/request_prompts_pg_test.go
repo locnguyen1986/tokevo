@@ -18,11 +18,6 @@ import (
 	"tokevo/core/internal/infra/database/repository/insights/requestpromptrepo"
 )
 
-// Staged request prompts wait for their session row, are adopted
-// once into the captures the summariser reads, stay as the replay ledger so a
-// resent turn is never adopted twice, raise a summarised session's pending
-// count, and are swept with the captures. Resets the standard migration-test
-// schema: serial, on a disposable TOKEVO_TEST_DATABASE_URL only.
 func TestRequestPromptAdoptionPostgres(t *testing.T) {
 	h := migrationtest.New(t)
 	h.MigrateTo(t, 1)
@@ -64,15 +59,12 @@ func TestRequestPromptAdoptionPostgres(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, n, "adoption is once")
 
-	// Summarised and consumed, then the agent resends the same turn: the
-	// ledger keeps it from being summarised a second time.
 	h.Exec(t, `DELETE FROM client_prompt_captures WHERE session_row_id=$1`, built)
 	require.NoError(t, staging.StagePrompts(ctx, []requestprompt.Capture{capture(built, 2, "and B")}))
 	n, err = summaries.AdoptRequestPrompts(ctx)
 	require.NoError(t, err)
 	require.Zero(t, n)
 
-	// A new turn on a summarised session raises its pending count.
 	h.Exec(t, `INSERT INTO client_session_summaries(session_row_id,organization_id,user_id,summary,prompts_covered) VALUES ($1,930001,940001,'did things',2)`, built)
 	require.NoError(t, staging.StagePrompts(ctx, []requestprompt.Capture{capture(built, 4, "now ship it")}))
 	n, err = summaries.AdoptRequestPrompts(ctx)
@@ -80,7 +72,6 @@ func TestRequestPromptAdoptionPostgres(t *testing.T) {
 	require.Equal(t, 1, n)
 	require.Equal(t, int64(1), h.QueryInt(t, `SELECT prompts_pending FROM client_session_summaries WHERE session_row_id=$1`, built))
 
-	// A session with telemetry may still receive prompts: never no_prompts.
 	otel := row("otel")
 	h.Exec(t, `INSERT INTO client_sessions(id,organization_id,user_id,client_name,session_id,source,started_at,last_seen_at)
  VALUES ($1,930001,940001,'claude-code','otel-1','otel',now()-interval '2 hours',now()-interval '1 hour')`, otel)
@@ -88,8 +79,6 @@ func TestRequestPromptAdoptionPostgres(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, waiting)
 
-	// Retention drops unadopted text; the text-free ledger outlives it while
-	// its session row exists, so a turn resent days later is still refused.
 	h.Exec(t, `UPDATE request_prompt_captures SET created_at=now()-interval '4 days'`)
 	_, err = summaries.SweepCaptures(ctx, time.Now().Add(-72*time.Hour))
 	require.NoError(t, err)
@@ -106,10 +95,6 @@ func TestRequestPromptAdoptionPostgres(t *testing.T) {
 	require.Zero(t, h.QueryInt(t, `SELECT count(*) FROM request_prompt_captures`), "the ledger goes with its session row")
 }
 
-// A prompt sent while a telemetry session of the same owner and key was open
-// belongs to that session (its request window-joins it): it is retired, not
-// summarised on the conversation session too. Another key's telemetry, or
-// none, leaves it to the conversation.
 func TestRequestPromptsCoveredByTelemetryAreRetiredPostgres(t *testing.T) {
 	h := migrationtest.New(t)
 	h.MigrateTo(t, 1)

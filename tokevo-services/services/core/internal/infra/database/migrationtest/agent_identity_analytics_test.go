@@ -26,19 +26,12 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// TestAgentIdentityAcrossAnalytics drives an organization's agent (a
-// service-account backing principal) through every per-member
-// surface against a real schema: usage analytics, the scoped member list,
-// the BYOK split, the monthly report, a budget breakdown and the directory
-// stats name it and mark it as an agent (never as a nameless person), and
-// Insights leave it out.
 func TestAgentIdentityAcrossAnalytics(t *testing.T) {
 	h := New(t)
 	h.MigrateTo(t, baselineVersion)
 	for _, stmt := range []string{
 		`INSERT INTO organizations (id, public_id, name, slug) VALUES (5, 'org_acme', 'Acme', 'acme')`,
 		`INSERT INTO users (id, issuer, subject, email, name) VALUES (9, 't', 'u9', 'ada@acme.test', 'Ada')`,
-		// Mirrored before the name claim existed: named by its sa_… id.
 		`INSERT INTO users (id, issuer, subject, auth_provider, name) VALUES (50, 'tokevo-gateway', '50', 'service_account', 'sa_0123456789abcdef0123')`,
 		`INSERT INTO organization_members (public_id, organization_id, user_id, role) VALUES ('om_ada', 5, 9, 'owner')`,
 	} {
@@ -49,8 +42,6 @@ func TestAgentIdentityAcrossAnalytics(t *testing.T) {
 	require.NoError(t, err)
 	ctx := context.Background()
 
-	// The agent's next request renames its row; a person's row is never
-	// touched by the same call.
 	users := userrepo.NewUserGormRepository(gdb)
 	require.NoError(t, users.RenameServicePrincipal(ctx, 50, "invoice-reader"))
 	require.NoError(t, users.RenameServicePrincipal(ctx, 9, "invoice-reader"))

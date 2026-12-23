@@ -1,17 +1,4 @@
 #!/usr/bin/env bash
-#
-# Register tests/cmd/usagestub as a PRICED provider on a local stack, so paid
-# inference can run through the credit gate with no real provider key.
-#
-# Idempotent: re-running finds the existing provider and re-applies the price.
-# Prints `TEST_BILLING_PAID_MODEL=<model_public_id>` last, for the e2e suite.
-#
-#   GW=http://localhost:8080 USAGESTUB_URL=http://usagestub:9876/v1 bash scripts/dev/seed-usagestub-provider.sh
-#
-# USAGESTUB_URL is the address CORE reaches the stub on (the compose service
-# name), not the host port. The price is $1.00 per 1K prompt tokens and $2.00
-# per 1K completion tokens — deliberately large, so the stub's fixed 13/7
-# tokens settle as a visible $0.027 rather than a rounding artefact.
 set -euo pipefail
 GW=${GW:-http://localhost:8080}
 USAGESTUB_URL=${USAGESTUB_URL:-http://usagestub:9876/v1}
@@ -22,13 +9,9 @@ py(){ python3 -c "$1"; }
 J=${TOKEN:-$(curl -sS -X POST "$GW/auth/preview-login" -H 'Content-Type: application/json' \
   | py 'import sys,json;print(json.load(sys.stdin)["access_token"])')}
 auth=(-H "Authorization: Bearer $J" -H 'Content-Type: application/json')
-# On a fresh database core has no row for this user until bootstrap runs, and a
-# price names its author.
 curl -fsS -o /dev/null -X POST "$GW/v1/me/bootstrap" "${auth[@]}" -d '{}'
 
 PROVIDERS=$(curl -sS "$GW/v1/admin/providers" "${auth[@]}")
-# Operator-supplied names reach python through the environment, not the
-# source text — a value spliced into `-c` is code.
 PID=$(echo "$PROVIDERS" | NAME="$PROVIDER_NAME" py "import os,sys,json
 d=json.load(sys.stdin); d=d if isinstance(d,list) else d.get('data',[])
 print(next((p['id'] for p in d if p.get('name')==os.environ['NAME']),''))")
@@ -47,19 +30,6 @@ else
     -d "{\"auto_enable_new_models\":true,\"selected_model_ids\":[\"$MODEL_ID\",\"usagestub-error\"]}" | cut -c1-200; echo
 fi
 
-# Price EVERY model the provider serves, not just the one we chat with: core
-# refuses to boot at TOKEVO_BILLING_MODE=AUTHORITY while any servable
-# provider-model row has no catalog pricing (its cost would be invented at the
-# $3/$6 per 1M fallback), and usagestub also exposes "usagestub-error".
-#
-# Prices and activation go through the catalog admin API: the price is
-# an OVERRIDE on the offering itself, because only an edit that targets an
-# offering writes its provider_models.pricing when that is still empty (a model
-# default is not mirrored into such an offering, which then stays unbillable and
-# bypasses the credit gate). The offering is activated after it is priced. An
-# offering already on the fixture price with a populated billing price gets no
-# new version, so a re-run writes nothing. The script fails unless the
-# offering's billing price is populated afterwards.
 ROWS=$(curl -sS "$GW/v1/admin/models/provider-models" "${auth[@]}" | PID="$PID" py "import os,sys,json
 d=json.load(sys.stdin); d=d if isinstance(d,list) else d.get('data',[])
 for x in d:

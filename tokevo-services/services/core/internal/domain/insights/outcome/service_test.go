@@ -21,7 +21,7 @@ type fakeRepo struct {
 	execUntil  time.Time
 	windowCall *[2]time.Time
 	attributed Attributed
-	aggregate  map[string]Aggregate // keyed by start date
+	aggregate  map[string]Aggregate
 	recent     []Outcome
 }
 
@@ -78,10 +78,6 @@ func wantValidation(t *testing.T, err error, fragment string) {
 	}
 }
 
-// TestRecord_ExecutionsAreAttributedInsideTheLookback: the preferred linkage.
-// Ids are normalised and deduplicated; the fact-table query is bounded to the
-// lookback before occurred_at and a day after; the reporter's identity comes
-// from the actor, never the body.
 func TestRecord_ExecutionsAreAttributedInsideTheLookback(t *testing.T) {
 	repo := &fakeRepo{attributed: Attributed{CostUSD: decimal.RequireFromString("1.25"), Tokens: 4000, Requests: 3}}
 	svc := newTestService(repo)
@@ -214,17 +210,12 @@ func TestRecord_Refusals(t *testing.T) {
 	for i := range tooMany {
 		tooMany[i] = "6c2f9b84-5d31-4e70-bf16-83a4c9e07d52"
 	}
-	// 501 copies of one id dedupe to one — the cap is on what was sent.
 	_, err = svc.Record(ctx, actor, Report{Kind: "deploy", ExecutionIDs: tooMany})
 	wantValidation(t, err, "at most 500")
 }
 
 func ptrTime(t time.Time) *time.Time { return &t }
 
-// TestValue_RatiosAndOrdering pins the arithmetic the console shows: spend per
-// outcome is the window's WHOLE spend over its outcomes, attributed share is
-// attributed cost over that spend, cost per KLOC divides by thousands of
-// lines, and nothing divides by zero — it reports null instead.
 func TestValue_RatiosAndOrdering(t *testing.T) {
 	start := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
 	end := time.Date(2026, 9, 30, 23, 59, 59, 0, time.UTC)
@@ -269,7 +260,6 @@ func TestValue_RatiosAndOrdering(t *testing.T) {
 	if rep.ByKind[1].CostPerOutcome == nil || !rep.ByKind[1].CostPerOutcome.IsZero() || rep.ByKind[1].CostPerKLOC != nil {
 		t.Errorf("deploy: zero cost over one outcome is 0; over zero lines is null: %+v", rep.ByKind[1])
 	}
-	// The previous window had no outcomes: every ratio is null, never zero.
 	p := rep.PreviousOutcomes
 	if p.Count != 0 || p.SpendPerOutcome != nil || p.SpendPerKLOC != nil || p.AttributedShare == nil || !p.AttributedShare.IsZero() {
 		t.Errorf("previous window with no outcomes: %+v", p)

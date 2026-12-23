@@ -46,7 +46,6 @@ describe("insights source", () => {
 
   it("signs the browser offset the way the server reads it", () => {
     const utcPlus7 = new Date("2026-09-17T00:00:00Z");
-    // getTimezoneOffset is -420 in UTC+7; the server wants +420.
     expect(localTZOffset(utcPlus7)).toBe(-utcPlus7.getTimezoneOffset());
   });
 });

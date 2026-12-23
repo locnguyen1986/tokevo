@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// newFixture migrates a schema with four active providers.
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	db, schema := newBackfillDB(t)
@@ -19,17 +18,11 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
-// A model reordered in the catalog admin before the backfill ran has a
-// position on every offering. Completion is the backfill's own stamp, not
-// the position, so the key is still processed: cost and sell versions,
-// pricing_source manual, and the admin's order kept. A rerun writes nothing.
 func TestBackfillProcessesAKeyReorderedBeforeItPostgres(t *testing.T) {
 	f := newFixture(t)
 	c := f.catalog("acme/reordered", true)
 	cheap := f.row(0, "acme/reordered", c, price(perRequest(10)), "synced", true)
 	dear := f.row(1, "acme/reordered", c, price(perRequest(30)), "synced", true)
-	// The admin's reorder: the dearer offering first, the reverse of
-	// LegacySelect's order.
 	f.exec(`UPDATE provider_models SET route_position = 1 WHERE id = $1`, dear)
 	f.exec(`UPDATE provider_models SET route_position = 2 WHERE id = $1`, cheap)
 
@@ -52,9 +45,6 @@ func TestBackfillProcessesAKeyReorderedBeforeItPostgres(t *testing.T) {
 	require.Zero(t, st.processed)
 }
 
-// A row added after the backfill that already has a position (the catalog
-// admin's map places it after its siblings) is not backfilled: the key needs
-// -reconcile, and a manual price on it gets a manual cost.
 func TestBackfillPositionedNewRowNeedsReconcilePostgres(t *testing.T) {
 	f := newFixture(t)
 	c := f.catalog("acme/mapped", true)
@@ -75,9 +65,6 @@ func TestBackfillPositionedNewRowNeedsReconcilePostgres(t *testing.T) {
 	require.Equal(t, "manual true", f.str(`SELECT pricing_source || ' ' || (offerings_backfilled_at IS NOT NULL)::text FROM provider_models WHERE id = $1`, mapped))
 }
 
-// The default sell price is seeded only from an offering inference can
-// route to: a priced offering on a disabled provider, or a paused one, that
-// ranks first is passed over, and keeps its own price as an override.
 func TestBackfillSeedsTheDefaultFromARoutableOfferingPostgres(t *testing.T) {
 	f := newFixture(t)
 	f.exec(`UPDATE providers SET active = false WHERE id = $1`, f.provider[0])
@@ -91,13 +78,11 @@ func TestBackfillSeedsTheDefaultFromARoutableOfferingPostgres(t *testing.T) {
 	f.exec(`UPDATE provider_models SET paused_at = now(), paused_reason = 'admin' WHERE id = $1`, paused)
 	servedP := f.row(2, "acme/paused-first", cPaused, price(perRequest(60)), "synced", true)
 
-	// A soft-deleted provider serves nothing, whatever its active flag.
 	f.exec(`UPDATE providers SET deleted_at = now() WHERE id = $1`, f.provider[3])
 	cDeleted := f.catalog("acme/deleted-first", true)
 	onDeleted := f.row(3, "acme/deleted-first", cDeleted, price(perRequest(4)), "synced", true)
 	f.row(2, "acme/deleted-first", cDeleted, price(perRequest(40)), "synced", true)
 
-	// Its only priced offering is on the disabled provider: no default.
 	cOnly := f.catalog("acme/disabled-only", true)
 	f.row(0, "acme/disabled-only", cOnly, price(perRequest(7)), "synced", true)
 	unpriced := f.row(1, "acme/disabled-only", cOnly, price(), "synced", true)
@@ -122,21 +107,12 @@ func TestBackfillSeedsTheDefaultFromARoutableOfferingPostgres(t *testing.T) {
 	require.Contains(t, out, fmt.Sprintf("note: model %d has priced offerings but no routable one", cOnly))
 }
 
-// A sell edit made in the catalog admin before the backfill reached its key
-// marks the offering pricing_source manual and, before cutover, keeps a
-// legacy cost equal to the new price (mirrorOffering). That manual mark is
-// the mirror's, not an administrator's pre-#666 price, so the backfill keeps
-// the legacy cost and creates no manual one, which would outrank the legacy
-// cost and stop following later sell edits.
 func TestBackfillKeepsAMirroredSellEditsCostLegacyPostgres(t *testing.T) {
 	f := newFixture(t)
 	c := f.catalog("acme/edited", true)
 	edited := f.row(0, "acme/edited", c, price(perRequest(10)), "synced", true)
-	// The pre-cutover sell edit's mirror: the price, the manual mark and a
-	// legacy cost equal to it.
 	f.exec(`UPDATE provider_models SET pricing = $1::jsonb, pricing_source = 'manual' WHERE id = $2`, price(perRequest(20)), edited)
 	f.exec(`INSERT INTO offering_costs (provider_model_id, price, source, reason) VALUES ($1, $2::jsonb, 'legacy', 'admin edit')`, edited, price(perRequest(20)))
-	// A price an administrator set before offerings existed: manual, with no cost yet.
 	old := f.row(1, "acme/edited", c, price(perRequest(30)), "manual", true)
 
 	st, out := f.run(options{})
@@ -144,8 +120,6 @@ func TestBackfillKeepsAMirroredSellEditsCostLegacyPostgres(t *testing.T) {
 	require.Equal(t, []string{"legacy:" + f.jsonb(price(perRequest(20)))}, f.costs(edited), "no manual cost from the mirror's mark")
 	require.Equal(t, []string{"manual:" + f.jsonb(price(perRequest(30)))}, f.costs(old), "a pre-#666 manual price keeps a manual cost")
 
-	// A later pre-cutover sell edit moves the legacy cost, which stays the
-	// cost in effect: nothing outranks it.
 	f.exec(`UPDATE offering_costs SET superseded_at = now() WHERE provider_model_id = $1 AND source = 'legacy' AND superseded_at IS NULL`, edited)
 	f.exec(`INSERT INTO offering_costs (provider_model_id, price, source, reason) VALUES ($1, $2::jsonb, 'legacy', 'admin edit')`, edited, price(perRequest(25)))
 	require.Equal(t, []string{"legacy:" + f.jsonb(price(perRequest(25)))}, f.costs(edited))

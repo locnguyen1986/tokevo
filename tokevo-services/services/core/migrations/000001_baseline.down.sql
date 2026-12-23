@@ -1,10 +1,3 @@
--- 000001_baseline down: remove every object the baseline created.
---
--- The schema itself and schema_migrations are left in place: golang-migrate
--- still has to record the new version in that table after this runs, and the
--- schema may hold objects the application owns. Nothing here uses CASCADE
--- beyond the dependent objects of the dropped tables themselves.
-
 DO $down$
 DECLARE
     r record;

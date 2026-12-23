@@ -15,12 +15,7 @@ export const Route = createFileRoute("/login")({
 function LoginRoute() {
   const navigate = useNavigate();
   const isAuthenticated = useAuth((state) => state.isAuthenticated);
-  // Prevents double OAuth redirect in React Strict Mode (effect fires twice in dev)
   const hasInitiatedOAuthRef = useRef(false);
-  // null = not resolved yet. The IdP redirect below must not fire until this
-  // is known: getAuthConfig() is async, so an "is it preview?" boolean alone
-  // still reads false on the first render and loses the race it was meant to
-  // prevent.
   const [authMode, setAuthMode] = useState<string | null>(null);
   const [methods, setMethods] = useState<LoginMethod[]>(["google"]);
 
@@ -50,13 +45,6 @@ function LoginRoute() {
   );
 
   useEffect(() => {
-    // CLI login: auto-redirect to PKCE OAuth when not authenticated — but
-    // only when one identity provider is the deployment's sole sign-in
-    // option. With a choice to make (several providers, or the password
-    // form) the login dialog renders instead and returns to the CLI callback.
-    // Skipped under preview_local: the root layout bootstraps a sandbox
-    // session itself, and firing the IdP redirect here would win the race and
-    // strand the user at an identity provider the local stack does not use.
     const soleProvider = soleIdentityProvider(methods);
     if (
       loginType === URL_PARAM_VALUE.CLI &&
@@ -81,13 +69,11 @@ function LoginRoute() {
       return;
     }
 
-    // CLI login: redirect to cli-callback page to show the token
     if (loginType === URL_PARAM_VALUE.CLI) {
       navigate({ to: ROUTE.AUTH_CLI_CALLBACK });
       return;
     }
 
-    // Only a path of this application: the session never leaves this origin.
     navigate({ to: isInternalPath(redirectUrl) ? redirectUrl : "/" });
   }, [isAuthenticated, navigate, loginType, redirectUrl, authMode, methods]);
 

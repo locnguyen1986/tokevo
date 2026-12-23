@@ -103,8 +103,6 @@ func TestMalformedEventFiltersAreRefused(t *testing.T) {
 	}
 }
 
-// pagedEvents returns full pages until failAt, which answers an error; 0 never
-// fails and never ends.
 type pagedEvents struct {
 	*guardrailtest.Repo
 	failAt, calls int

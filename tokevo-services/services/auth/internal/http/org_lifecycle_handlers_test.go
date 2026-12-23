@@ -14,19 +14,14 @@ import (
 	authpostgres "tokevo/auth/internal/repository/postgres"
 )
 
-// fakeLifecycleStore records the calls the receiver makes and lets a test
-// script the mirror's state (absent, tombstoned, already archived).
 type fakeLifecycleStore struct {
-	mirrorFound bool
-	tombstoned  bool
-	archived    bool
-	liveKeys    int64
-	// mirrorPublicID is the subject the mirror row carries. Empty means "the
-	// mirror has no public_id yet", which the real store treats as
-	// not-a-mismatch rather than a refusal.
+	mirrorFound    bool
+	tombstoned     bool
+	archived       bool
+	liveKeys       int64
 	mirrorPublicID string
 
-	archiveCalls []bool // the `archived` argument of each call, in order
+	archiveCalls []bool
 	tombstones   int
 	facts        []authpostgres.OrgLifecycleFact
 	outcomes     []authpostgres.OrgLifecycleOutcome
@@ -50,16 +45,13 @@ func (f *fakeLifecycleStore) SetOrganizationMirrorArchived(_ *gin.Context, _ int
 		return out, nil
 	}
 	if archived == f.archived {
-		return out, nil // duplicate: nothing changed
+		return out, nil
 	}
 	f.archived = archived
 	out.Applied = true
 	return out, nil
 }
 
-// TerminalizeOrganizationMirror models the real store's single transaction:
-// the revocation and the tombstone succeed or fail together, so the fake has no
-// way to express "revoked but not tombstoned".
 func (f *fakeLifecycleStore) TerminalizeOrganizationMirror(_ *gin.Context, _ int64, billingSubjectID string, _ time.Time) (authpostgres.OrgLifecycleOutcome, error) {
 	f.tombstones++
 	if f.failTerminalize != nil {
@@ -126,9 +118,6 @@ func singleSubjectBody() map[string]any {
 	}
 }
 
-// TestOrgLifecycleSwitchIsTotal proves applyOrgLifecycleFact handles every
-// kind orgLifecycleKinds() declares. A kind added to core's authsync without a
-// branch here would otherwise be answered 400 and the fact dropped.
 func TestOrgLifecycleSwitchIsTotal(t *testing.T) {
 	for _, kind := range orgLifecycleKinds() {
 		t.Run(kind, func(t *testing.T) {
@@ -209,9 +198,6 @@ func TestOrgUnarchivedClearsArchivedAt(t *testing.T) {
 	}
 }
 
-// TestOrgLifecycleReplayIsANoOp: at-least-once delivery makes redelivery a
-// certainty. The second archive changes nothing, is reported as not-applied,
-// and is still recorded.
 func TestOrgLifecycleReplayIsANoOp(t *testing.T) {
 	store := &fakeLifecycleStore{mirrorFound: true}
 	for i := range 2 {
@@ -232,9 +218,6 @@ func TestOrgLifecycleReplayIsANoOp(t *testing.T) {
 	}
 }
 
-// TestReversibleTransitionOnATombstonedOrgIsRefused pins BS-11c: DELETED is
-// terminal. A reordered or redelivered org.unarchived must not resurrect a
-// tombstoned org, and the refusal must be RECORDED, not silently ignored.
 func TestReversibleTransitionOnATombstonedOrgIsRefused(t *testing.T) {
 	store := &fakeLifecycleStore{mirrorFound: true, tombstoned: true, archived: true}
 	c, rec := lifecycleRequest(t, kindOrgUnarchived, singleSubjectBody())
@@ -258,13 +241,6 @@ func TestReversibleTransitionOnATombstonedOrgIsRefused(t *testing.T) {
 	}
 }
 
-// TestOrgDeletedTombstonesAndRevokesInOneCall: the tombstone and the key
-// revocation are ONE transaction in the store, so the receiver makes one call
-// and cannot observe a half-applied terminalization.
-//
-// The two-statement version (revoke, then tombstone) left a window in which a
-// key bound between them stayed LIVE on an org the caller had just been told
-// was terminal — the PB-3 downgrade hazard, and unfixable by reordering.
 func TestOrgDeletedTombstonesAndRevokesInOneCall(t *testing.T) {
 	store := &fakeLifecycleStore{mirrorFound: true, liveKeys: 3}
 	c, rec := lifecycleRequest(t, kindOrgDeleted, singleSubjectBody())
@@ -288,8 +264,6 @@ func TestOrgDeletedTombstonesAndRevokesInOneCall(t *testing.T) {
 	}
 }
 
-// TestOrgDeletedRetriesWhenTerminalizationFails: a failed transaction leaves
-// nothing applied and must answer 5xx so core retries.
 func TestOrgDeletedRetriesWhenTerminalizationFails(t *testing.T) {
 	store := &fakeLifecycleStore{mirrorFound: true, liveKeys: 2, failTerminalize: errMissingOrgID}
 	c, rec := lifecycleRequest(t, kindOrgDeleted, singleSubjectBody())
@@ -309,11 +283,6 @@ func TestOrgDeletedRetriesWhenTerminalizationFails(t *testing.T) {
 	}
 }
 
-// TestAppliedFactThatCannotBeRecordedIsRetried. The audit row is the only
-// durable record on the auth side that a financial fact arrived. Answering 200
-// with it missing makes core mark the outbox row dispatched and never re-send —
-// the silently-dropped event BS-11 forbids. So a record failure is a 5xx, and
-// the retry is safe because the materializing writes are idempotent.
 func TestAppliedFactThatCannotBeRecordedIsRetried(t *testing.T) {
 	store := &fakeLifecycleStore{mirrorFound: true, failRecord: errMissingOrgID}
 	c, rec := lifecycleRequest(t, kindOrgArchived, singleSubjectBody())
@@ -324,10 +293,6 @@ func TestAppliedFactThatCannotBeRecordedIsRetried(t *testing.T) {
 	}
 }
 
-// TestSubjectMismatchIsRefusedAndRecorded: the numeric org id and the canonical
-// subject in one fact name DIFFERENT organizations. Applying either reading
-// would revoke or tombstone the wrong org while the audit trail claimed the
-// other — the corruption BS-3 exists to prevent. Fail closed.
 func TestSubjectMismatchIsRefusedAndRecorded(t *testing.T) {
 	for _, kind := range []string{kindOrgArchived, kindOrgUnarchived, kindOrgDeleted} {
 		t.Run(kind, func(t *testing.T) {
@@ -359,17 +324,14 @@ func TestSubjectMismatchIsRefusedAndRecorded(t *testing.T) {
 	}
 }
 
-// TestMalformedSubjectIsRefused: a non-empty check is not enough. Without the
-// shape check any string — whitespace, a numeric id, another tenant's id — is
-// accepted as the subject a tombstone and a key revocation get attributed to.
 func TestMalformedSubjectIsRefused(t *testing.T) {
 	for _, subject := range []string{
 		"not-a-subject",
 		"org_TOOSHORT",
-		"org_0123456789ABCDEF",        // uppercase hex
-		"org_0123456789abcdef0",       // 17 chars
-		"prefix-org_0123456789abcdef", // not anchored at the start
-		"org_0123456789abcdef-suffix", // not anchored at the end
+		"org_0123456789ABCDEF",
+		"org_0123456789abcdef0",
+		"prefix-org_0123456789abcdef",
+		"org_0123456789abcdef-suffix",
 	} {
 		t.Run(subject, func(t *testing.T) {
 			store := &fakeLifecycleStore{mirrorFound: true}
@@ -388,9 +350,6 @@ func TestMalformedSubjectIsRefused(t *testing.T) {
 	}
 }
 
-// TestMissingSubjectVersionIsRefused: subject_version is the order-carrier of
-// BS-11a. A fact without one cannot be ordered against any other, so accepting
-// it would put an unorderable row in the ledger of what auth saw.
 func TestMissingSubjectVersionIsRefused(t *testing.T) {
 	store := &fakeLifecycleStore{mirrorFound: true}
 	body := singleSubjectBody()
@@ -406,9 +365,6 @@ func TestMissingSubjectVersionIsRefused(t *testing.T) {
 	}
 }
 
-// TestMalformedOccurredAtIsRefused: substituting now() for an unparseable
-// timestamp silently rewrites the fact, and that timestamp is stamped into the
-// tombstone and the audit row — a permanent financial record.
 func TestMalformedOccurredAtIsRefused(t *testing.T) {
 	store := &fakeLifecycleStore{mirrorFound: true}
 	body := singleSubjectBody()
@@ -424,9 +380,6 @@ func TestMalformedOccurredAtIsRefused(t *testing.T) {
 	}
 }
 
-// TestOrgMergedTombstonesTheAbsorbedSide: the absorbed org is the subject
-// under transition, and the survivor must be carried through to the audit
-// record because auth has no alias table to resolve it in.
 func TestOrgMergedTombstonesTheAbsorbedSide(t *testing.T) {
 	store := &fakeLifecycleStore{mirrorFound: true, liveKeys: 1}
 	body := map[string]any{
@@ -493,9 +446,6 @@ func TestOrgMergedRequiresTheSurvivor(t *testing.T) {
 	}
 }
 
-// TestLifecycleFactWithoutABillingSubjectIsRefused: BS-1 makes public_id the
-// only org identifier a financial row may carry, so a fact without one cannot
-// be replayed to billing later and is refused rather than half-applied.
 func TestLifecycleFactWithoutABillingSubjectIsRefused(t *testing.T) {
 	store := &fakeLifecycleStore{mirrorFound: true}
 	c, rec := lifecycleRequest(t, kindOrgArchived, map[string]any{"org_id": int64(7)})
@@ -508,9 +458,6 @@ func TestLifecycleFactWithoutABillingSubjectIsRefused(t *testing.T) {
 	}
 }
 
-// TestLifecycleFactForAnUnmirroredOrgIsRecorded is BS-11b's delete-before-
-// create ordering seen from auth: the fact arrives for an org auth has never
-// mirrored. Nothing to materialize, but the arrival is still durable.
 func TestLifecycleFactForAnUnmirroredOrgIsRecorded(t *testing.T) {
 	store := &fakeLifecycleStore{mirrorFound: false}
 	c, rec := lifecycleRequest(t, kindOrgDeleted, singleSubjectBody())
@@ -528,9 +475,6 @@ func TestLifecycleFactForAnUnmirroredOrgIsRecorded(t *testing.T) {
 	}
 }
 
-// TestOrgLifecycleDispatch covers the route matcher: the two live mount
-// prefixes are accepted, an unknown kind under the mount is still claimed (so
-// it cannot fall through to the core-compat proxy), and anything else declines.
 func TestOrgLifecycleDispatch(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -559,8 +503,6 @@ func TestOrgLifecycleDispatch(t *testing.T) {
 	}
 }
 
-// TestOrgLifecycleRoutesRequireAServiceToken: the receiver mutates tenancy and
-// revokes credentials, so an unauthenticated call must never reach the store.
 func TestOrgLifecycleRoutesRequireAServiceToken(t *testing.T) {
 	c, rec := lifecycleRequest(t, kindOrgDeleted, singleSubjectBody())
 	if handled := handleOrgLifecycleRoutes(c, nil, nil); !handled {
@@ -571,10 +513,6 @@ func TestOrgLifecycleRoutesRequireAServiceToken(t *testing.T) {
 	}
 }
 
-// TestParseOrgLifecycleTime pins the asymmetry: an ABSENT timestamp falls back
-// to receipt time (the fact still happened), a PRESENT-BUT-MALFORMED one is
-// refused (substituting now() would silently rewrite a fact that is about to be
-// stamped into a tombstone and an audit row).
 func TestParseOrgLifecycleTime(t *testing.T) {
 	before := time.Now().UTC().Add(-time.Second)
 	for _, raw := range []string{"", "   "} {
@@ -599,8 +537,6 @@ func TestParseOrgLifecycleTime(t *testing.T) {
 	if !got.Equal(want) {
 		t.Errorf("parseOrgLifecycleTime(rfc3339) = %s, want %s", got, want)
 	}
-	// Go marshals time.Time with nanosecond precision, so the RFC3339 layout
-	// must accept a fractional second — core's payloads carry one.
 	if _, err := parseOrgLifecycleTime("2026-08-23T09:30:00.123456789Z"); err != nil {
 		t.Errorf("fractional seconds rejected: %v", err)
 	}

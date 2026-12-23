@@ -10,22 +10,12 @@ import (
 	"tokevo/core/internal/domain/platform/adminconfig"
 )
 
-// A TYPED surface over the audio settings (domain/platform/adminconfig/audio.go):
-// speech (POST /v1/audio/speech) and the Realtime API. The console edits them
-// as one form, so the page never handles thirteen keys one PATCH at a time,
-// and a save is validated whole before any key is stored.
-//
-// Storage is adminconfig.UpdateEntry, the same override store, audit record,
-// hot-reload publish and validators as the generic /config editor. Every key
-// is hot: handlers/inference/realtime reads the runtime snapshot per request.
-
 type audioField struct {
 	name string
 	key  string
-	kind string // bool, int, string
+	kind string
 }
 
-// audioFields map the form's field names to the settings, in AudioKeys order.
 var audioFields = []audioField{
 	{"speech_enabled", adminconfig.KeySpeechEnabled, "bool"},
 	{"speech_model", adminconfig.KeySpeechModel, "string"},
@@ -52,18 +42,15 @@ type audioOptions struct {
 	Formats []string `json:"formats"`
 }
 
-// audioSettingsResponse is the whole form: current values, the values a reset
-// returns to, where each value comes from, and what each field accepts.
 type audioSettingsResponse struct {
 	Settings map[string]any        `json:"settings"`
 	Defaults map[string]any        `json:"defaults"`
-	Sources  map[string]string     `json:"sources"` // admin | env
+	Sources  map[string]string     `json:"sources"`
 	Bounds   map[string]audioBound `json:"bounds"`
 	Options  audioOptions          `json:"options"`
 	Hot      bool                  `json:"hot"`
 }
 
-// typed reads a stored string as the field's JSON type.
 func (f audioField) typed(raw string) any {
 	raw = strings.TrimSpace(raw)
 	switch f.kind {
@@ -77,8 +64,6 @@ func (f audioField) typed(raw string) any {
 	return raw
 }
 
-// encode spells a submitted JSON value the way config.Config parses it, or
-// answers false when it is not of the field's type.
 func (f audioField) encode(v any) (string, bool) {
 	switch f.kind {
 	case "bool":
@@ -95,7 +80,6 @@ func (f audioField) encode(v any) (string, bool) {
 	return strings.TrimSpace(s), ok
 }
 
-// optionalAudioModels may be empty: clearing one resets its override.
 var optionalAudioModels = map[string]bool{
 	adminconfig.KeySpeechFallbackModel:        true,
 	adminconfig.KeyRealtimeTranscriptionModel: true,
@@ -124,8 +108,6 @@ func (h *Handler) audioSettings(c *gin.Context) (audioSettingsResponse, error) {
 			return resp, err
 		}
 		resp.Settings[f.name] = f.typed(entry.ConfigValue)
-		// A reset returns to the deployment's environment value, which is
-		// the catalog default when the environment sets none.
 		def := entry.EnvValue
 		if strings.TrimSpace(def) == "" {
 			def = entry.DefaultValue
@@ -139,7 +121,6 @@ func (h *Handler) audioSettings(c *gin.Context) (audioSettingsResponse, error) {
 	return resp, nil
 }
 
-// GetAudioSettings handles GET /v1/admin/audio-settings.
 func (h *Handler) GetAudioSettings(c *gin.Context) {
 	resp, err := h.audioSettings(c)
 	if err != nil {
@@ -149,10 +130,6 @@ func (h *Handler) GetAudioSettings(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
-// UpdateAudioSettings handles PUT /v1/admin/audio-settings: the fields sent
-// are stored as admin overrides, the others left as they are. Every field is
-// validated before any is written, so a refused field cannot leave the save
-// half-applied.
 func (h *Handler) UpdateAudioSettings(c *gin.Context) {
 	var body map[string]any
 	if err := c.ShouldBindJSON(&body); err != nil {
@@ -180,9 +157,6 @@ func (h *Handler) UpdateAudioSettings(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": name + " must be a " + f.kind})
 			return
 		}
-		// An optional model cleared in the form drops its override: the
-		// store keeps no empty values, and the deployment's value (empty
-		// unless the environment sets one) applies again.
 		if value == "" && optionalAudioModels[f.key] {
 			writes = append(writes, write{field: f, reset: true})
 			continue
@@ -217,8 +191,6 @@ func (h *Handler) UpdateAudioSettings(c *gin.Context) {
 	h.GetAudioSettings(c)
 }
 
-// ResetAudioSettings handles DELETE /v1/admin/audio-settings/override: every
-// audio setting returns to the deployment's environment value.
 func (h *Handler) ResetAudioSettings(c *gin.Context) {
 	for _, f := range audioFields {
 		entry, err := h.service.ResetEntry(c.Request.Context(), f.key)

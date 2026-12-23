@@ -44,7 +44,6 @@ func TestSignInPolicyEffectiveIsCapableAndOverrideElseDefault(t *testing.T) {
 		t.Fatalf("overrides win over the env default in both directions: %+v", got)
 	}
 
-	// A method the deployment cannot serve stays off, whatever is stored.
 	limited := NewSignInPolicy(&fakeOverrides{values: map[string]bool{"email_code": true, "self_signup": true}},
 		SignInSwitches{Password: true}, SignInSwitches{Password: true}, time.Hour)
 	if got := limited.Effective(ctx); got != (SignInSwitches{Password: true}) {
@@ -121,8 +120,6 @@ func TestSignInPolicyStateExplainsWhatIsMissing(t *testing.T) {
 	}
 }
 
-// The services consult the policy on every call, so a console change takes
-// effect without a restart.
 func TestPasswordServiceFollowsLiveSwitches(t *testing.T) {
 	ctx := context.Background()
 	svc, dir, _ := newPasswordTestService(t, true)
@@ -174,7 +171,6 @@ func TestEmailCodeServiceFollowsLiveSwitches(t *testing.T) {
 		t.Fatalf("sign-up switched on in the console: %v %d", err, len(f.mailer.sent))
 	}
 
-	// Switching the method off also stops redemption of a code already sent.
 	src.values["email_code"] = false
 	policy.Invalidate()
 	issued := f.mailer.sent[0]

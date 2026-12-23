@@ -24,7 +24,6 @@ func TestNormalizeLoginMethods(t *testing.T) {
 	}
 	for _, bad := range [][]string{
 		{"google", "gogle"},
-		// The Tokevo-served methods belong to the auth service, not this list.
 		{"password"}, {"email_code"},
 		{"none", "google"},
 	} {

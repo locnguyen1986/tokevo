@@ -10,10 +10,6 @@ import (
 	"tokevo/core/internal/domain/usage/usagereport"
 )
 
-// Every usage read below is confined to one organization and one half-open
-// month on the raw fact table, which the monthly token_usage partitions
-// prune to a single partition.
-
 func (r *Repository) Organization(ctx context.Context, orgID uint) (usagereport.OrgInfo, error) {
 	var rows []struct {
 		ID        uint
@@ -37,8 +33,6 @@ func (r *Repository) Organization(ctx context.Context, orgID uint) (usagereport.
 
 func (r *Repository) Totals(ctx context.Context, orgID uint, start, end time.Time) (usagereport.Totals, error) {
 	var t usagereport.Totals
-	// Active members are people: an organization's agents are
-	// counted apart, since the roster they are compared with has no agents.
 	err := r.conn(ctx).Raw(`
 		WITH principals AS (
 			SELECT DISTINCT user_id FROM token_usage
@@ -159,7 +153,6 @@ func (r *Repository) Members(ctx context.Context, orgID uint, start, end time.Ti
 }
 
 func (r *Repository) Sessions(ctx context.Context, orgID uint, start, end time.Time) (usagereport.SessionTotals, error) {
-	// Scanned flat: gorm reads the Clients slice as a relation and refuses it.
 	var row struct {
 		Sessions       int64
 		Members        int64

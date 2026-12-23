@@ -10,8 +10,6 @@ import (
 	pkgdelegation "tokevo/contract/authz/delegation"
 )
 
-// A clock the tests move by hand, so staleness is asserted rather than waited
-// for. Every test below would otherwise be a sleep.
 type fakeClock struct {
 	mu sync.Mutex
 	t  time.Time
@@ -43,8 +41,6 @@ func newTestSnapshot(t *testing.T, clock *fakeClock, load func(context.Context) 
 	return s
 }
 
-// The whole point of the type: a jti in the store is refused, one that is not
-// is admitted, and neither answer costs a round trip.
 func TestSnapshotAnswersFromTheLoadedSet(t *testing.T) {
 	clock := &fakeClock{t: time.Unix(1_700_000_000, 0)}
 	s := newTestSnapshot(t, clock, func(context.Context) ([]string, error) {
@@ -59,9 +55,6 @@ func TestSnapshotAnswersFromTheLoadedSet(t *testing.T) {
 	}
 }
 
-// A process that has never read the set cannot tell an empty set from an
-// unreachable one, so it must not start. This is the assertion that stops the
-// type from silently degrading to the permissive behaviour it replaces.
 func TestFirstLoadFailureRefusesToStart(t *testing.T) {
 	_, err := NewSnapshotRevocation(context.Background(), SnapshotRevocationConfig{
 		Load: func(context.Context) ([]string, error) { return nil, errors.New("database is down") },
@@ -71,9 +64,6 @@ func TestFirstLoadFailureRefusesToStart(t *testing.T) {
 	}
 }
 
-// Sustained refresh failure must stop admitting tokens, and the error has to be
-// the one pkgdelegation's verifier recognizes as "unavailable" so it fails
-// closed rather than surfacing a 500.
 func TestStaleSnapshotFailsClosed(t *testing.T) {
 	clock := &fakeClock{t: time.Unix(1_700_000_000, 0)}
 	var fail bool
@@ -94,8 +84,6 @@ func TestStaleSnapshotFailsClosed(t *testing.T) {
 	mu.Lock()
 	fail = true
 	mu.Unlock()
-	// Refreshes are now failing; move past the staleness bound without any
-	// succeeding.
 	clock.advance(11 * time.Second)
 	_ = s.reload(context.Background())
 
@@ -111,10 +99,6 @@ func TestStaleSnapshotFailsClosed(t *testing.T) {
 	}
 }
 
-// A revoked jti does not become un-revoked, so a positive answer stays valid
-// even when the snapshot has gone stale. Returning an error here instead would
-// turn a store outage into an outage that also ADMITS nothing while forgetting
-// what it already knew — strictly worse than answering.
 func TestStaleSnapshotStillReportsKnownRevocations(t *testing.T) {
 	clock := &fakeClock{t: time.Unix(1_700_000_000, 0)}
 	s := newTestSnapshot(t, clock, func(context.Context) ([]string, error) {
@@ -127,8 +111,6 @@ func TestStaleSnapshotStillReportsKnownRevocations(t *testing.T) {
 	}
 }
 
-// An empty jti is not "a token that happens not to be revoked" — it is a
-// credential with no kill switch, and admitting it defeats the mechanism.
 func TestEmptyJTIIsRefused(t *testing.T) {
 	clock := &fakeClock{t: time.Unix(1_700_000_000, 0)}
 	s := newTestSnapshot(t, clock, func(context.Context) ([]string, error) { return nil, nil })
@@ -137,8 +119,6 @@ func TestEmptyJTIIsRefused(t *testing.T) {
 	}
 }
 
-// A refresh that fails and then succeeds must clear the staleness, so a blip
-// does not need a restart.
 func TestRecoveryClearsStaleness(t *testing.T) {
 	clock := &fakeClock{t: time.Unix(1_700_000_000, 0)}
 	var fail bool
@@ -178,8 +158,6 @@ func TestRecoveryClearsStaleness(t *testing.T) {
 	}
 }
 
-// StaleAfter <= Refresh would declare the snapshot stale before the first
-// refresh could run, which is a configuration that can only ever fail closed.
 func TestRefreshMustBeShorterThanStaleness(t *testing.T) {
 	_, err := NewSnapshotRevocation(context.Background(), SnapshotRevocationConfig{
 		Load:       func(context.Context) ([]string, error) { return nil, nil },
@@ -191,7 +169,6 @@ func TestRefreshMustBeShorterThanStaleness(t *testing.T) {
 	}
 }
 
-// The background refresher must pick up a change without anyone calling reload.
 func TestStartRefreshesInBackground(t *testing.T) {
 	clock := &fakeClock{t: time.Unix(1_700_000_000, 0)}
 	var mu sync.Mutex

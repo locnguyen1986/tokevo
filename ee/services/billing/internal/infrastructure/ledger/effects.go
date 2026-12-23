@@ -15,46 +15,24 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// effect is one ledger row to append.
 type effect struct {
-	Type   billingcontract.EffectType
-	Source string
-	Amount money.Amount
-	// LinkedChargeEventID is mandatory for spend_capture and
-	// charge_correction_credit (a table CHECK enforces it): a spend nobody can
-	// attribute to a charge cannot be reconciled.
+	Type                billingcontract.EffectType
+	Source              string
+	Amount              money.Amount
 	LinkedChargeEventID string
 	LinkedEffectID      string
 	Payload             map[string]any
 }
 
-// appendEffect is the conditional-insert half of the effect primitive (LG-7).
-//
-// A duplicate `(effect_type, source_id)` is compared for SEMANTIC equality:
-// equal returns the stored effect and writes nothing further, unequal is a 409
-// plus an alert. It is never an overwrite and never a silent second row —
-// `(effect_type, source_id)` is UNIQUE precisely so an economic event maps to
-// exactly one effect, which is the basis of the reconciliation.
-//
-// The comparison is on the fields that make the effect a financial statement:
-// the wallet, the amount and the currency, plus the charge it is linked to.
-// It is deliberately NOT on the payload JSON, which carries diagnostic context
-// that a legitimate retry may well render differently (a re-serialised map, a
-// new trace id) without asserting anything different about the money.
 func (t *txn) appendEffect(ctx context.Context, e effect) (billing.EffectResult, error) {
 	if t.wallet == nil {
 		return billing.EffectResult{}, billing.ErrInternal("appendEffect requires a locked wallet", nil)
 	}
 	if e.Source == "" {
-		// An empty source id is not an idempotency key: every effect of this type
-		// would collapse onto one row, so the second economic event of the day
-		// would be silently dismissed as a replay of the first.
 		return billing.EffectResult{}, billing.ErrInvalidRequest(
 			"an effect must carry a non-empty source_id: it is its idempotency key (LG-7)")
 	}
 	if e.Amount.IsZero() {
-		// LG-7a: a zero-amount effect breaks the one-effect-per-economic-event
-		// basis of reconciliation, so it is refused rather than skipped.
 		return billing.EffectResult{}, billing.ErrInvariant("LG-7a",
 			"a zero-amount "+string(e.Type)+" effect is not a lawful ledger row")
 	}
@@ -98,7 +76,6 @@ RETURNING effect_id`,
 		return billing.EffectResult{}, translateCommitError(err)
 	}
 
-	// Conflict: read the stored effect and compare.
 	var (
 		storedID, storedWallet, storedCurrency string
 		storedAmount                           string
@@ -141,31 +118,15 @@ func derefEq(stored *string, incoming string) bool {
 	return *stored == incoming
 }
 
-// semanticPayloadFields is the per-effect-type projection of the payload that
-// carries ECONOMIC meaning, and therefore participates in LG-7's equality.
-//
-// Comparing the whole payload would make a re-serialised map or a new trace id
-// look divergent; comparing NONE of it let genuinely different financial
-// statements through — a spend at a different `pricing_version`, a reversal
-// against a different deposit, a manual adjustment with a different approver.
-// So the set is explicit and closed, and a type absent from the map contributes
-// no payload comparison at all.
 var semanticPayloadFields = map[billingcontract.EffectType][]string{
 	billingcontract.EffectSpendCapture:         {"pricing_version"},
 	billingcontract.EffectReversal:             {"deposit_id"},
 	billingcontract.EffectReversalCompensation: {"deposit_id"},
 	billingcontract.EffectChargeCorrectionCred: {"evidence_id"},
 	billingcontract.EffectManualAdjustment:     {"reason", "actor", "approver"},
-	// B4b: a refund order gets ONE effect (LG-7), and the provider refund object it
-	// names is what B4a's external-refund path reads to decide the refund was ours.
-	// A duplicate asserting a DIFFERENT refund object is therefore not a replay —
-	// it is a second movement of money trying to reuse the first one's key, and
-	// accepting it would leave one of the two provider refunds accounted for by
-	// nothing.
-	billingcontract.EffectRefundDebit: {"provider_refund_id"},
+	billingcontract.EffectRefundDebit:          {"provider_refund_id"},
 }
 
-// semanticPayloadEqual compares only the fields semanticPayloadFields declares.
 func semanticPayloadEqual(kind billingcontract.EffectType, stored []byte, incoming map[string]any) (bool, string) {
 	fields := semanticPayloadFields[kind]
 	if len(fields) == 0 {
@@ -196,13 +157,6 @@ func orEmptyMap(m map[string]any) map[string]any {
 	return m
 }
 
-// grantColumns is the projection every lot read uses.
-//
-// `provenance` is part of it because LG-13c makes the restitution triple
-// MANDATORY and LG-14b makes a replacement lot's provenance part of its
-// specification. A projection that wrote provenance but never read it back would
-// satisfy the write side of both rules while making neither checkable — and the
-// join a finance query needs is exactly the one it would break.
 const grantColumns = `grant_id, wallet_id, org_public_id, kind, source_key,
 	original::text, spend_allocations::text, refunds::text, expiries::text,
 	revocation_allocations::text, merge_transfers_out::text, restorations::text,
@@ -253,15 +207,6 @@ func scanGrant(row pgx.Row) (billing.Grant, error) {
 	return g, nil
 }
 
-// loadSpendableLots reads the wallet's lots that still hold value, in LG-10
-// order, under the wallet lock.
-//
-// The ORDER BY mirrors LG-10's tuple exactly and the planner re-sorts in Go on
-// the same rule. Two implementations of one order sounds redundant; it is not.
-// The SQL order is what makes the index useful, the Go order is what LG-I13's
-// determinism test can actually assert, and a conformance test compares them —
-// so a collation surprise in Postgres or a comparator bug in Go shows up as a
-// test failure rather than as two wallets allocating differently.
 func (t *txn) loadSpendableLots(ctx context.Context, now time.Time) ([]billing.Grant, error) {
 	rows, err := t.tx.Query(ctx, `
 SELECT `+grantColumns+`
@@ -287,18 +232,6 @@ ORDER BY spend_priority ASC, expires_at ASC NULLS LAST, created_at ASC, grant_id
 	return out, rows.Err()
 }
 
-// activeHolds is the amount held against each lot by ACTIVE or STRANDED
-// authorizations.
-//
-// It does NOT include refund reservations. Those are the lot's own
-// `refund_reservation_state`, which `loadSpendableLots` excludes outright, with
-// the wallet-level total in `reserved_refunds`. Anyone reading this for LG-3's
-// full `reserved` figure must add that column.
-//
-// STRANDED is included, and that is the whole point of AZ-1: STRANDED is ACTIVE
-// with an alarm attached, the hold DELIBERATELY stays, and an allocation planner
-// that ignored it would hand the same money to a second authorization while the
-// first was still outstanding.
 func (t *txn) activeHolds(ctx context.Context) (map[string]money.Amount, error) {
 	rows, err := t.tx.Query(ctx, `
 SELECT aa.grant_id, sum(aa.amount)::text
@@ -327,24 +260,6 @@ GROUP BY aa.grant_id`, t.wallet.WalletID)
 	return holds, rows.Err()
 }
 
-// allocationSQL maps an allocation kind onto the LG-2 column it moves and the
-// full `remaining` expression for that move.
-//
-// The `remaining` expression is spelled out per kind, with the delta placed in
-// the one term that changes, because a single Postgres UPDATE evaluates every
-// SET expression against the OLD row: a recomputation that read
-// `spend_allocations` after "updating" it would read the pre-update value and
-// silently leave `remaining` one delta stale. Writing the six expressions out
-// makes that placement visible in review instead of hidden in a helper, and
-// the schema's `credit_grants_remaining_equation` CHECK fails the
-// transaction if any of them is wrong.
-//
-// A map rather than a switch so the set is enumerable: a new allocation kind
-// with no entry is a missing key a test can find, whereas a switch's default
-// case would move nothing and leave the identity intact but the lot wrong.
-//
-// `restoration` is LG-2's only additive term. Every other kind accumulates into
-// a column that `remaining` SUBTRACTS, so its column always grows too.
 var allocationSQL = map[string]struct{ column, remaining string }{
 	"spend": {"spend_allocations", `original - (spend_allocations + $3::numeric) - refunds - expiries
 		- revocation_allocations - merge_transfers_out + restorations`},
@@ -360,17 +275,6 @@ var allocationSQL = map[string]struct{ column, remaining string }{
 		- revocation_allocations - merge_transfers_out + (restorations + $3::numeric)`},
 }
 
-// applyAllocation records one allocation row and moves the lot's corresponding
-// LG-2 column, recomputing `remaining` in the same statement.
-//
-// `restoration` is the one ADDITIVE direction (LG-2's only `+` term), which is
-// why `remaining` may exceed `original` — a downward correction adds to
-// `restorations` rather than decrementing `spend_allocations`, so
-// `spend_allocations` stays the record of what was actually charged.
-//
-// The allocation row's UNIQUE (kind, source_id, grant_id) is the idempotency
-// primitive: a replayed operation conflicts here rather than double-moving the
-// column.
 func (t *txn) applyAllocation(ctx context.Context, kind, sourceID string, alloc billing.Allocation) error {
 	spec, ok := allocationSQL[kind]
 	if !ok {
@@ -385,12 +289,6 @@ ON CONFLICT (kind, source_id, grant_id) DO NOTHING`,
 		return translateCommitError(err)
 	}
 	if tag.RowsAffected() == 0 {
-		// Already applied — but only a MATCHING allocation is a replay. The
-		// stored amount and ordinal are compared, because a retry claiming a
-		// different share of the same lot for the same event is a divergent
-		// assertion, and returning nil for it would classify two different
-		// intents as one (LG-7's rule, applied to the allocation rather than to
-		// the effect).
 		var storedAmount string
 		var storedOrdinal int
 		if serr := t.tx.QueryRow(ctx, `
@@ -412,11 +310,6 @@ WHERE kind = $1 AND source_id = $2 AND grant_id = $3`,
 		}
 		return nil
 	}
-	// The UPDATE is WALLET-SCOPED and its affected row asserted. Without the
-	// predicate a lot belonging to another wallet could be mutated while THIS
-	// wallet's aggregates moved — both wallets end up wrong and this one's
-	// equations still balance. The composite FK on grant_allocations makes that
-	// unrepresentable; this is the second lock on the same door.
 	tag, err = t.tx.Exec(ctx, fmt.Sprintf(`
 UPDATE credit_grants SET
   %s = %s + $3::numeric,
@@ -434,8 +327,6 @@ WHERE grant_id = $1 AND wallet_id = $2`, spec.column, spec.column, spec.remainin
 	return t.trackLotDelta(kind, alloc.Amount)
 }
 
-// trackLotDelta accumulates the wallet-level `grant_remaining_total` movement a
-// lot allocation causes. `restoration` raises it; every other kind lowers it.
 func (t *txn) trackLotDelta(kind string, delta money.Amount) error {
 	var err error
 	if kind == "restoration" {

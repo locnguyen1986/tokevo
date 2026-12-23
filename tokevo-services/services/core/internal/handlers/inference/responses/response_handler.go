@@ -35,14 +35,10 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// providerResolver is the narrow resolution surface the handler needs. Tests
-// inject a fake; production injects the concrete *ProviderHandler.
 type providerResolver interface {
 	SelectProviderModelForModelPublicID(ctx context.Context, modelPublicID string) (*domainmodel.ProviderModel, *domainmodel.Provider, error)
 }
 
-// providerLookup resolves a provider row by id, for requests that name a
-// response id rather than a model.
 type providerLookup interface {
 	GetByID(ctx context.Context, providerID uint) (*domainmodel.Provider, error)
 }
@@ -63,7 +59,6 @@ type ErrorBody struct {
 	Param   *string `json:"param"`
 }
 
-// writeError renders ErrorResponse with the dialect's type for the status.
 func writeError(c *gin.Context, status int, message string, code string) {
 	typ := "invalid_request_error"
 	switch {
@@ -83,14 +78,6 @@ func writeError(c *gin.Context, status int, message string, code string) {
 	c.JSON(status, ErrorResponse{Error: ErrorBody{Message: message, Type: typ, Code: codePtr}})
 }
 
-// ResponseHandler forwards the Responses dialect.
-//
-// POST /v1/responses goes to the provider that serves the requested model,
-// byte-for-byte except for the provider's own model id. The provider owns the
-// state the dialect implies — previous_response_id chains, stored responses,
-// input items — so retrieve / delete / cancel / input_items are forwarded to
-// the provider that minted the response id, which core remembers in
-// responseroute as it streams past. Nothing is emulated, stored or replayed.
 type ResponseHandler struct {
 	forwarder        passthrough.Forwarder
 	resolver         providerResolver
@@ -99,24 +86,13 @@ type ResponseHandler struct {
 	usageTrackingSvc *usagetracking.Service
 	usageLimitSvc    *usagelimits.Service
 	creditGate       *creditgate.Gate
-	// modelRouter serves `tokevo/auto` (handlers/inference/modelroute); nil leaves it an
-	// unknown id.
-	modelRouter modelroute.Router
-	// byok is the organization's own provider keys (domain/routing/orgcredential),
-	// tried before the platform route on create; nil means Tokevo serves
-	// everything.
-	byok byokroute.Router
-	// virtual serves virtual models by their first servable candidate
-	// (ADR-0005); nil means none exist.
-	virtual modelroute.VirtualModels
+	modelRouter      modelroute.Router
+	byok             byokroute.Router
+	virtual          modelroute.VirtualModels
 
-	// forward is passthrough.Forward; nil means exactly that. A test sets it
-	// to read the Admission, the one place the credit gate's and the limits'
-	// model key is visible without a billing stack.
 	forward forwardFunc
 }
 
-// forwardFunc is passthrough.Forward's signature.
 type forwardFunc func(context.Context, *gin.Context, passthrough.Forwarder, *domainmodel.Provider, string, passthrough.UsageRecorder, passthrough.Admission) (bool, error)
 
 func (h *ResponseHandler) forwardPassthrough() forwardFunc {
@@ -126,7 +102,6 @@ func (h *ResponseHandler) forwardPassthrough() forwardFunc {
 	return passthrough.Forward
 }
 
-// NewResponseHandler creates the handler.
 func NewResponseHandler(
 	inferenceProvider *inference.InferenceProvider,
 	providerHandler *modelhandler.ProviderHandler,
@@ -193,11 +168,7 @@ func (h *ResponseHandler) CreateResponse(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, "model is required", "invalid_request")
 		return
 	}
-	// A virtual model is served by its first servable candidate, never with a
-	// fallback: a continuation must stay with its provider (ADR-0005 VM-10).
 	model, _ = modelroute.FirstVirtualCandidate(ctx, c, h.virtual, h.resolver, model)
-	// `tokevo/auto` becomes the catalog model the router chose; from here on
-	// the request is exactly one that named it.
 	resolveStart := time.Now()
 	model, routeErr := modelroute.Resolve(ctx, c, h.modelRouter, model, modelrouter.DialectResponses, user.ID,
 		modelroute.Options{Continuation: h.continuationOf(ctx, c, raw, model, user.ID)})
@@ -213,17 +184,9 @@ func (h *ResponseHandler) CreateResponse(c *gin.Context) {
 		return
 	}
 
-	// Only active models are served, whatever the principal.
 	providerModel, provider, err := h.resolver.SelectProviderModelForModelPublicID(ctx, model)
-	// Only an unknown model is a 404. Any other resolver error (the alias table
-	// unreachable, a database failure) is ours, and must not read as a caller
-	// asking for a model that does not exist.
 	limitSubject := usagelimitguard.ResolveSubject(ctx, c, h.usageLimitSvc, user.ID)
 
-	// Bring your own key: the organization's own key for this model is tried
-	// before the platform route (domain/routing/orgcredential); see byokroute. The
-	// response it mints lives in the org's upstream account: it is remembered
-	// with that key, so follow-ups and continuations reach the same account.
 	platformRoutable := err == nil && providerModel != nil && provider != nil
 	passthrough.ObserveModelResolution(c, resolveStart, passthrough.ModelResolutionOutcome(err, platformRoutable))
 	byokModel := model
@@ -245,7 +208,6 @@ func (h *ResponseHandler) CreateResponse(c *gin.Context) {
 			h.finish(c, handled, ferr)
 			return
 		case byokroute.FallBack:
-			// run the platform path below
 		case byokroute.Unavailable:
 			writeError(c, http.StatusServiceUnavailable, byokroute.UnavailableMessage, byokroute.ErrorType)
 			return
@@ -262,17 +224,10 @@ func (h *ResponseHandler) CreateResponse(c *gin.Context) {
 		writeError(c, http.StatusNotFound, fmt.Sprintf("model not found: %s", model), "model_not_found")
 		return
 	}
-	// Record and admit under the catalog id, not the caller's spelling (which
-	// may be an alias); see passthrough.CanonicalModelKey.
 	model = passthrough.CanonicalModelKey(model, providerModel)
-	// Always handed to RewriteBody, which leaves an already-matching value alone.
 	upstream := domainmodel.UpstreamModelID(providerModel)
 
 	classification := billingroute.MustLookup("POST", "/v1/responses")
-	// No Claude Pool here, deliberately: pooled credentials are Anthropic
-	// subscription tokens that only serve Claude Code's Messages-dialect
-	// requests; the Responses dialect is OpenAI's and is always served by the
-	// provider's own key.
 	handled, err := h.forwardPassthrough()(ctx, c, h.forwarder, provider, "/responses",
 		func(status int, usage *inference.PassthroughUsage, ids passthrough.UsageIdentity) bool {
 			h.remember(ctx, usage, provider, providerModel.ModelPublicID, user.ID, limitSubject.OrganizationID)
@@ -295,8 +250,6 @@ func (h *ResponseHandler) CreateResponse(c *gin.Context) {
 	h.finish(c, handled, err)
 }
 
-// forwardOrgKey serves a create through the organization's own key, metered at
-// the internal price and charged nothing (byokroute.Configure).
 func (h *ResponseHandler) forwardOrgKey(ctx context.Context, c *gin.Context, userID uint, model string,
 	route *orgcredential.Route, subject usagelimits.Subject) (bool, error) {
 	orgID := byokroute.OrgID(c, subject)
@@ -319,9 +272,6 @@ func (h *ResponseHandler) forwardOrgKey(ctx context.Context, c *gin.Context, use
 		}, adm)
 }
 
-// remember records which provider minted the response id the upstream
-// reported, so the follow-up routes below can find it. Best effort: a miss
-// means a later retrieve answers 404, never a wrong provider.
 func (h *ResponseHandler) remember(ctx context.Context, usage *inference.PassthroughUsage, provider *domainmodel.Provider, modelPublicID string, userID uint, orgID *uint) {
 	if h.routes == nil || usage == nil || usage.ResponseID == "" || provider == nil {
 		return
@@ -334,19 +284,14 @@ func (h *ResponseHandler) remember(ctx context.Context, usage *inference.Passthr
 	}
 }
 
-// saveRouteTimeout bounds the write of one response route.
 const saveRouteTimeout = 5 * time.Second
 
-// saveRoute outlives the request: the forward goes on after the client
-// disconnects, and the provider still stores the response.
 func (h *ResponseHandler) saveRoute(ctx context.Context, route responseroute.Route) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveRouteTimeout)
 	defer cancel()
 	return h.routes.Save(ctx, route)
 }
 
-// rememberOrgKey is remember for a response an organization's own key minted:
-// the route names the key, not a provider row.
 func (h *ResponseHandler) rememberOrgKey(ctx context.Context, usage *inference.PassthroughUsage, credentialID int64, modelPublicID string, userID uint, orgID *uint) {
 	if h.routes == nil || usage == nil || usage.ResponseID == "" || credentialID == 0 {
 		return
@@ -359,8 +304,6 @@ func (h *ResponseHandler) rememberOrgKey(ctx context.Context, usage *inference.P
 	}
 }
 
-// previousRoute is the caller's route for the request's previous_response_id,
-// or nil when there is none or another organization created it.
 func (h *ResponseHandler) previousRoute(ctx context.Context, c *gin.Context, raw []byte, userID uint) *responseroute.Route {
 	if h.routes == nil {
 		return nil
@@ -378,9 +321,6 @@ func (h *ResponseHandler) previousRoute(ctx context.Context, c *gin.Context, raw
 	return route
 }
 
-// ownedByRequestOrg reports whether the request is for the organization that
-// created the stored response. A route with no organization belongs to the
-// person alone.
 func (h *ResponseHandler) ownedByRequestOrg(ctx context.Context, c *gin.Context, route *responseroute.Route) bool {
 	if route.OrganizationID == nil || *route.OrganizationID == 0 {
 		return true
@@ -389,10 +329,6 @@ func (h *ResponseHandler) ownedByRequestOrg(ctx context.Context, c *gin.Context,
 	return byokroute.OrgID(c, subject) == *route.OrganizationID
 }
 
-// continuationOf describes the conversation a `tokevo/auto` request
-// continues through previous_response_id: the provider that minted that id
-// holds the conversation, and the route remembers which model answered. nil
-// for any other request, or when the caller has no route for the id.
 func (h *ResponseHandler) continuationOf(ctx context.Context, c *gin.Context, raw []byte, requested string, userID uint) *modelrouter.Continuation {
 	if !modelrouter.IsVirtualModel(requested) {
 		return nil
@@ -461,9 +397,6 @@ func (h *ResponseHandler) ListInputItems(c *gin.Context) {
 	h.forwardByID(c, "/input_items")
 }
 
-// forwardByID resolves the provider behind a response id and forwards the
-// request to it. These are not generations: nothing is admitted, metered or
-// archived, and the query string is forwarded with the path.
 func (h *ResponseHandler) forwardByID(c *gin.Context, suffix string) {
 	ctx := c.Request.Context()
 	user, ok := contract.AppUserFromContext(c)
@@ -481,10 +414,6 @@ func (h *ResponseHandler) forwardByID(c *gin.Context, suffix string) {
 		writeError(c, http.StatusInternalServerError, "could not resolve the response", "internal_error")
 		return
 	}
-	// A response is visible to the person who created it, in the organization
-	// that created it: another organization of the same person never reaches
-	// its provider account. An unknown id and somebody else's id read the same,
-	// so nothing is disclosed.
 	if route == nil || route.UserID != user.ID || !h.ownedByRequestOrg(ctx, c, route) {
 		writeError(c, http.StatusNotFound, "response not found", "response_not_found")
 		return
@@ -493,11 +422,6 @@ func (h *ResponseHandler) forwardByID(c *gin.Context, suffix string) {
 		h.forwardByIDOrgKey(c, route, suffix)
 		return
 	}
-	// A provider deleted after minting the id leaves its routes pointing at
-	// nothing: those ids answer 404 from here on, deliberately — the stored
-	// response lived on that provider's account and is not reachable through any
-	// other, so there is nothing to reconcile to. The retention reaper removes
-	// the rows in time.
 	provider, err := h.providers.GetByID(ctx, route.ProviderID)
 	if err != nil || provider == nil {
 		writeError(c, http.StatusNotFound, "response not found", "response_not_found")
@@ -505,9 +429,6 @@ func (h *ResponseHandler) forwardByID(c *gin.Context, suffix string) {
 	}
 
 	middlewares.CaptureRawBody(c)
-	// These routes usually carry no body, which AllowEmptyBody permits — but a
-	// body that WAS sent and could not be captured must not be forwarded as if
-	// it were empty.
 	if middlewares.RawBodyTooLarge(c) {
 		writeError(c, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body must be at most %d bytes", middlewares.MaxRawBodyBytes), "request_too_large")
 		return
@@ -530,16 +451,10 @@ func (h *ResponseHandler) forwardByID(c *gin.Context, suffix string) {
 	h.finish(c, handled, err)
 }
 
-// responseKeyRouter resolves the org key behind a stored response
-// (orgcredential.Service).
 type responseKeyRouter interface {
 	RouteForResponse(ctx context.Context, orgID uint, credentialID int64) (*orgcredential.Route, error)
 }
 
-// forwardByIDOrgKey forwards a follow-up to the organization key that minted
-// the response. The object lives only in that upstream account, so there is
-// no fallback: a key that cannot serve now answers 503 byok_key_unavailable,
-// and a deleted key reads as an unknown id.
 func (h *ResponseHandler) forwardByIDOrgKey(c *gin.Context, route *responseroute.Route, suffix string) {
 	ctx := c.Request.Context()
 	var orgID uint
@@ -555,8 +470,6 @@ func (h *ResponseHandler) forwardByIDOrgKey(c *gin.Context, route *responseroute
 		writeError(c, http.StatusServiceUnavailable, byokroute.UnavailableMessage, byokroute.ErrorType)
 		return
 	}
-	// A failed lookup is transient: the object still exists in the org's
-	// account, so it is a retryable 503, never a 404 that says it is gone.
 	if err != nil {
 		log.Warn().Err(err).Uint("org_id", orgID).Msg("[responses] org key lookup for a stored response failed")
 		writeError(c, http.StatusServiceUnavailable, "the organization's provider key could not be looked up; retry", "service_unavailable")
@@ -567,9 +480,6 @@ func (h *ResponseHandler) forwardByIDOrgKey(c *gin.Context, route *responseroute
 		return
 	}
 	middlewares.CaptureRawBody(c)
-	// The same preconditions as the platform path (forwardByID): a body that
-	// was sent and could not be captured is not forwarded as if it were empty,
-	// least of all on the organization's own key.
 	if middlewares.RawBodyTooLarge(c) {
 		writeError(c, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body must be at most %d bytes", middlewares.MaxRawBodyBytes), "request_too_large")
 		return
@@ -594,8 +504,6 @@ func (h *ResponseHandler) forwardByIDOrgKey(c *gin.Context, route *responseroute
 	h.finish(c, handled, ferr)
 }
 
-// finish renders what Forward handed back. Success means the provider's
-// response has already been relayed.
 func (h *ResponseHandler) finish(c *gin.Context, handled bool, err error) {
 	if !handled {
 		writeError(c, http.StatusInternalServerError, "request was not forwarded", "internal_error")

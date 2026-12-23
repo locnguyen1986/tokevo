@@ -13,8 +13,6 @@ import (
 	"tokevo/core/internal/domain/catalog/pricesource"
 )
 
-// activeProviders lists the fixture's active providers, the one read the
-// preflight needs from the provider service.
 type activeProviders struct{ db *gorm.DB }
 
 func (a activeProviders) FindAllActiveProviders(ctx context.Context) ([]*domainmodel.Provider, error) {
@@ -36,25 +34,11 @@ func textPrice(prompt, completion domainmodel.MicroUSD) domainmodel.Pricing {
 	}}
 }
 
-// TestPriceSourcePreflightAndCutoverPostgres runs PRICE_SOURCE's boot
-// preflight and the offerings-mode selection against the real repositories
-// on a throwaway schema:
-//
-//  1. two routable offerings with no price versions: the preflight names
-//     both, so boot refuses PRICE_SOURCE=offerings;
-//  2. a model default sell price, an override on the second offering and a
-//     cost version on each (what the offerings backfill writes): ready;
-//  3. the offerings-mode selection serves the admins' first offering
-//     (route_position), priced at its resolved sell version with the
-//     version ids the database assigned, and the hold lists both sells;
-//  4. a closed cost version makes the preflight refuse again, naming only
-//     that offering.
 func TestPriceSourcePreflightAndCutoverPostgres(t *testing.T) {
 	f := newOfferingFixture(t)
 	ctx := context.Background()
 	require.NoError(t, f.db.Exec(`UPDATE providers SET active = true WHERE id IN (?, ?)`, f.pm1.ProviderID, f.pm2.ProviderID).Error)
 	require.NoError(t, f.db.Exec(`UPDATE model_catalogs SET active = true, lifecycle = 'live' WHERE id = ?`, f.catalog.ID).Error)
-	// The admins' order: the dearer legacy row first.
 	require.NoError(t, f.models.SetRoutePositions(ctx, map[uint]*int{f.pm1.ID: intPtr(2), f.pm2.ID: intPtr(1)}))
 
 	prices := NewOfferingPriceRepository(f.tx)
@@ -111,11 +95,6 @@ func TestPriceSourcePreflightAndCutoverPostgres(t *testing.T) {
 	require.Equal(t, []string{pricesource.ProblemNoCost}, report.Violations[0].Problems)
 }
 
-// TestResolverReadsSellAndCostInOneStatementPostgres: the open sell and cost versions are read
-// by ONE statement (one snapshot at any isolation level, one round trip),
-// so a sell and a cost published together are never paired with the
-// other's old version; and the resolver, which keeps no cache, returns
-// what was published since its last read.
 func TestResolverReadsSellAndCostInOneStatementPostgres(t *testing.T) {
 	f := newOfferingFixture(t)
 	ctx := context.Background()

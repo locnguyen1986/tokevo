@@ -42,11 +42,6 @@ import { ActionBadge, Callout, EnforcementBanner, Field } from "./guardrail-ui";
 import { PolicyHistorySheet } from "./policy-history-sheet";
 import { RuleSheet } from "./rule-sheet";
 
-// One guardrail policy (/admin/organization/guardrails/$policyId; `new` starts
-// one, from `?preset=`). Rules run in order; each opens a drawer for its own
-// settings. Saving sends the version the edit started from, so two admins
-// editing at once get a clear conflict instead of overwriting each other.
-
 const BLANK: GuardrailPolicyInput = { name: "", description: "", enabled: true, is_default: false, rules: [], allow_unscreened_voice: false };
 
 export function PolicyEditorPage({ policyId, preset }: { policyId: string; preset?: string }) {
@@ -71,13 +66,10 @@ function Loader({ access, policyId, preset }: { access: GuardrailAccess; policyI
   if (isNew && preset && !meta.data) {
     return meta.error ? <ErrorBanner message={`Could not load presets: ${meta.error}`} onRetry={meta.reload} /> : <p role="status" className="text-sm text-muted-foreground">Loading preset…</p>;
   }
-  // Whether a new policy starts as the default depends on the overview, and the
-  // form takes its first values only once.
   if (isNew && !overview.data && !overview.error) return <p role="status" className="text-sm text-muted-foreground">Loading guardrails…</p>;
   if (!isNew && !loaded.data) return <p role="status" className="text-sm text-muted-foreground">Loading guardrail…</p>;
 
   const fromPreset = isNew && preset ? meta.data?.presets.find((p) => p.key === preset)?.policy : undefined;
-  // The first policy of an organization starts as its default.
   const first = isNew && overview.data !== null && overview.data.policies.length === 0;
   const initial: GuardrailPolicyInput = loaded.data
     ? policyInput(loaded.data)

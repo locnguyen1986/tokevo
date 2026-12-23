@@ -54,7 +54,6 @@ func enrollmentTestRepository(t *testing.T) (*PostgresRepository, *gorm.DB, stri
 	if err := db.Exec(strings.ReplaceAll(string(migration), "{{SCHEMA}}", schema)).Error; err != nil {
 		t.Fatal(err)
 	}
-	// organization_members.user_id is a real foreign key in the full schema.
 	if err := db.Exec(`INSERT INTO users (id, issuer, subject, email) VALUES
 		(9, 't', 'u9', 'u9@example.test'), (42, 't', 'u42', 'u42@example.test')`).Error; err != nil {
 		t.Fatal(err)
@@ -63,7 +62,6 @@ func enrollmentTestRepository(t *testing.T) (*PostgresRepository, *gorm.DB, stri
 	return repo, db, schema
 }
 
-// claimDomain inserts a domain claim for org in the given state.
 func claimDomain(t *testing.T, db *gorm.DB, orgID uint, domain string, verified, autoJoin bool) {
 	t.Helper()
 	status, verifiedAt := "pending", "NULL"
@@ -146,8 +144,6 @@ func TestEnrollmentTransactionRechecksDomainAndPreservesConcurrentRole(t *testin
 func TestDomainCandidatesRequireVerifiedAutoJoinDomain(t *testing.T) {
 	repo, db, _ := enrollmentTestRepository(t)
 	archived := time.Now()
-	// The legacy allow-list column no longer grants anything: every org below
-	// lists example.invalid there, and only the claims decide.
 	orgs := []dbschema.Organization{
 		{PublicID: "org_0000000000000001", Name: "Match", Slug: "match"},
 		{PublicID: "org_0000000000000002", Name: "Pending", Slug: "pending"},
@@ -280,7 +276,6 @@ func TestOrganizationDomainLockSerializes(t *testing.T) {
 			return nil
 		})
 	}()
-	// Another organization is not blocked.
 	if err := repo.WithOrganizationDomainLock(ctx, 8, func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}

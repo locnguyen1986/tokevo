@@ -13,9 +13,6 @@ import (
 	"tokevo/core/internal/domain/people/user"
 )
 
-// fakeProvisionRepo is a user.Repository that only exercises the FindByID /
-// ProvisionByID pair the self-heal path touches; every other method panics so
-// an accidental dependency surfaces loudly.
 type fakeProvisionRepo struct {
 	provisioned    *user.User
 	provisionCalls int
@@ -60,9 +57,6 @@ func newTestContext(t *testing.T, p coredomain.Principal) (*gin.Context, *httpte
 	return c, rec
 }
 
-// A gateway delegation (auth_method=gateway_delegation) for an account that
-// has no Core row yet must be self-healed: provisioned under the delegation's
-// subject (the auth user id) and allowed through.
 func TestEnsureAppUser_SelfHealsDelegatedUser(t *testing.T) {
 	repo := &fakeProvisionRepo{}
 	h := NewAuthHandler(user.NewService(repo), zerolog.Nop())
@@ -118,8 +112,6 @@ func TestEnsureAppUser_SelfHealsDelegatedUserWithExternalSubject(t *testing.T) {
 	}
 }
 
-// A delegation with no email (e.g. a service principal) must not be
-// provisioned — email is the meaningful field for a human account.
 func TestEnsureAppUser_DoesNotSelfHealWithoutEmail(t *testing.T) {
 	repo := &fakeProvisionRepo{}
 	h := NewAuthHandler(user.NewService(repo), zerolog.Nop())

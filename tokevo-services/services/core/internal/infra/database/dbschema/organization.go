@@ -10,7 +10,6 @@ import (
 	"tokevo/core/internal/infra/database"
 )
 
-// StringSliceJSON stores a string slice as JSONB.
 type StringSliceJSON []string
 
 func (s StringSliceJSON) Value() (driver.Value, error) {
@@ -46,7 +45,6 @@ func (s *StringSliceJSON) Scan(value any) error {
 	return nil
 }
 
-// FeatureMapJSON stores a feature key -> enabled map as JSONB.
 type FeatureMapJSON map[string]bool
 
 func (m FeatureMapJSON) Value() (driver.Value, error) {
@@ -98,18 +96,11 @@ type Organization struct {
 	AllowedEmailDomains StringSliceJSON `gorm:"column:allowed_email_domains;type:jsonb;not null;default:'[]'"`
 	EnabledFeatures     FeatureMapJSON  `gorm:"column:enabled_features;type:jsonb;not null;default:'{}'"`
 	InternalModel       string          `gorm:"column:internal_model;type:varchar(128);not null;default:''"`
-	// OwnerID is the org's single owner. Nullable: the FK
-	// is ON DELETE SET NULL, so deleting the owning user orphans the org
-	// rather than cascading it away — recoverable via the platform
-	// owner-assignment endpoint.
-	OwnerID *uint `gorm:"column:owner_id;index"`
-	// IsPersonal marks the D2 auto-provisioned personal org (
-	// billing subject contract PP-8). Partial unique index
-	// uq_organizations_personal_owner enforces one per owner (PP-4).
-	IsPersonal bool       `gorm:"column:is_personal;not null;default:false"`
-	ArchivedAt *time.Time `gorm:"column:archived_at;type:timestamptz;index"`
-	CreatedAt  time.Time  `gorm:"not null;autoCreateTime"`
-	UpdatedAt  time.Time  `gorm:"not null;autoUpdateTime"`
+	OwnerID             *uint           `gorm:"column:owner_id;index"`
+	IsPersonal          bool            `gorm:"column:is_personal;not null;default:false"`
+	ArchivedAt          *time.Time      `gorm:"column:archived_at;type:timestamptz;index"`
+	CreatedAt           time.Time       `gorm:"not null;autoCreateTime"`
+	UpdatedAt           time.Time       `gorm:"not null;autoUpdateTime"`
 }
 
 func (Organization) TableName() string { return "organizations" }
@@ -133,17 +124,16 @@ func (o *Organization) EtoD() *organization.Organization {
 }
 
 type OrganizationMember struct {
-	ID             uint   `gorm:"primarykey"`
-	PublicID       string `gorm:"size:32;not null;uniqueIndex"`
-	OrganizationID uint   `gorm:"not null;uniqueIndex:uq_org_member"`
-	UserID         uint   `gorm:"not null;uniqueIndex:uq_org_member;index"`
-	Role           string `gorm:"size:20;not null;default:'member'"`
-	// DisabledAt / DisabledBy: per-organization disable.
-	DisabledAt *time.Time `gorm:"column:disabled_at;type:timestamptz"`
-	DisabledBy *uint      `gorm:"column:disabled_by"`
-	JoinedAt   time.Time  `gorm:"not null;default:now()"`
-	CreatedAt  time.Time  `gorm:"not null;autoCreateTime"`
-	UpdatedAt  time.Time  `gorm:"not null;autoUpdateTime"`
+	ID             uint       `gorm:"primarykey"`
+	PublicID       string     `gorm:"size:32;not null;uniqueIndex"`
+	OrganizationID uint       `gorm:"not null;uniqueIndex:uq_org_member"`
+	UserID         uint       `gorm:"not null;uniqueIndex:uq_org_member;index"`
+	Role           string     `gorm:"size:20;not null;default:'member'"`
+	DisabledAt     *time.Time `gorm:"column:disabled_at;type:timestamptz"`
+	DisabledBy     *uint      `gorm:"column:disabled_by"`
+	JoinedAt       time.Time  `gorm:"not null;default:now()"`
+	CreatedAt      time.Time  `gorm:"not null;autoCreateTime"`
+	UpdatedAt      time.Time  `gorm:"not null;autoUpdateTime"`
 }
 
 func (OrganizationMember) TableName() string { return "organization_members" }

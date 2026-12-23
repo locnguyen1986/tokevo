@@ -11,25 +11,20 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// ProviderSource lists the active web search providers and resolves their
-// keys. domainmodel.ProviderService implements it.
 type ProviderSource interface {
 	FindAllActiveProvidersByCategory(ctx context.Context, category domainmodel.ProviderCategory) ([]*domainmodel.Provider, error)
 	DecryptProviderAPIKey(ctx context.Context, p *domainmodel.Provider) (string, error)
 }
 
-// Service selects the provider for a call.
 type Service struct {
 	providers ProviderSource
 	clients   Clients
 }
 
-// NewService is the DI constructor.
 func NewService(providers ProviderSource, clients Clients) *Service {
 	return &Service{providers: providers, clients: clients}
 }
 
-// Selected is the provider one call goes to, with everything the call needs.
 type Selected struct {
 	Provider *domainmodel.Provider
 	Settings domainmodel.WebSearchSettings
@@ -37,18 +32,12 @@ type Selected struct {
 	Client   Client
 }
 
-// PublicName is what the response's `provider` field says: the provider's
-// public id, which is also what a caller passes to choose it.
 func (s *Selected) PublicName() string { return s.Provider.PublicID }
 
-// ModelKey is the usage and billing key of a call: the engine and what was
-// done, e.g. "exa/web_search". It is not a catalog model.
 func (s *Selected) ModelKey(capability domainmodel.WebCapability) string {
 	return KindSlug(s.Provider.Kind) + "/web_" + string(capability)
 }
 
-// KindSlug is the short engine name of a provider kind, which a caller may
-// also pass as `provider` when exactly one such provider exists.
 func KindSlug(kind domainmodel.ProviderKind) string {
 	if kind == domainmodel.ProviderDeepSeekSearch {
 		return "deepseek"
@@ -56,11 +45,6 @@ func KindSlug(kind domainmodel.ProviderKind) string {
 	return string(kind)
 }
 
-// Select picks the provider for capability. name is the caller's `provider`
-// field: empty takes the default; otherwise a provider public id, or an engine
-// name (serper, exa, deepseek) when exactly one active provider of that
-// engine supports the capability. There is no fallback: a named provider that
-// cannot serve the call is an error, never a silent switch to another.
 func (s *Service) Select(ctx context.Context, capability domainmodel.WebCapability, name string) (*Selected, error) {
 	providers, err := s.providers.FindAllActiveProvidersByCategory(ctx, domainmodel.ProviderCategoryWebSearch)
 	if err != nil {
@@ -77,8 +61,6 @@ func (s *Service) Select(ctx context.Context, capability domainmodel.WebCapabili
 		}
 		settings, err := domainmodel.ParseWebSearchSettings(p.Kind, p.Metadata)
 		if err != nil {
-			// Saved settings are validated, so this is a row edited outside the
-			// console. It cannot be priced, so it is never served.
 			log.Warn().Err(err).Str("provider", p.PublicID).Msg("[websearch] skipping a provider whose settings do not parse")
 			continue
 		}

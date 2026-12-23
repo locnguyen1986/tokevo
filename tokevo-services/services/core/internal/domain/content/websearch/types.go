@@ -1,14 +1,3 @@
-// Package websearch serves POST /v1/web_search and POST /v1/web_fetch: one
-// Tokevo request shape, answered by whichever web search provider (Serper,
-// Exa, DeepSeek) the caller names or the console marks as the default.
-//
-// These are standalone API calls a client makes on purpose. Nothing here
-// touches a model request: Anthropic's web_search / web_fetch server tools on
-// /v1/messages are still forwarded to the provider as declared, and Tokevo
-// runs no tool loop of its own.
-//
-// The domain owns the request and response shapes, provider selection and
-// the URL rules; infra/websearch owns one adapter per provider kind.
 package websearch
 
 import (
@@ -18,7 +7,6 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// SearchQuery is a search after validation, in the provider-neutral shape.
 type SearchQuery struct {
 	Query           string
 	MaxResults      int
@@ -27,13 +15,8 @@ type SearchQuery struct {
 	PublishedAfter  *time.Time
 	PublishedBefore *time.Time
 	IncludeContent  bool
-	// ProviderOptions is passed to the one adapter that serves the call; each
-	// adapter refuses keys it does not know.
 	ProviderOptions map[string]any
-	// Mode is the provider's configured search mode (Exa's type). It is set
-	// from the provider's settings, never from the caller, because it sets the
-	// price.
-	Mode string
+	Mode            string
 }
 
 // Result is one search hit.
@@ -46,18 +29,15 @@ type Result struct {
 	SiteName    string     `json:"site_name,omitempty"`
 }
 
-// SearchResults is what an adapter found.
 type SearchResults struct {
 	Results []Result
 }
 
-// FetchQuery is a fetch after validation.
 type FetchQuery struct {
 	URL           string
 	MaxCharacters int
 }
 
-// FetchedPage is one fetched page, as Markdown or plain text.
 type FetchedPage struct {
 	URL       string
 	Title     string
@@ -65,28 +45,21 @@ type FetchedPage struct {
 	Truncated bool
 }
 
-// Endpoint is where and how to reach one configured provider.
 type Endpoint struct {
 	Kind    domainmodel.ProviderKind
 	BaseURL string
 	APIKey  string
 }
 
-// Client is one provider kind's adapter.
 type Client interface {
 	Search(ctx context.Context, ep Endpoint, req SearchQuery) (*SearchResults, error)
 	Fetch(ctx context.Context, ep Endpoint, req FetchQuery) (*FetchedPage, error)
 }
 
-// Clients finds the adapter of a provider kind.
 type Clients interface {
 	ClientFor(kind domainmodel.ProviderKind) (Client, bool)
 }
 
-// HostGuard decides whether a fetch may name a host: it refuses hosts that
-// resolve to private, loopback, link-local or otherwise internal addresses.
-// The provider does the fetching, but a fetch must not become a way to probe
-// internal names through it.
 type HostGuard interface {
 	CheckHost(ctx context.Context, host string) error
 }

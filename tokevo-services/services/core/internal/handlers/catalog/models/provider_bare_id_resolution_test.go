@@ -25,9 +25,6 @@ func notFound(err error) bool {
 	return err != nil && platformerrors.IsErrorType(err, platformerrors.ErrorTypeNotFound)
 }
 
-// The Codex app's picker lists Codex's built-in OpenAI models and sends their
-// bare ids. The catalog carries them under "openai/", and a bare id resolves
-// to that model's own rows, so pricing and usage see the real id.
 func TestSelectProviderModel_BareIDResolvesToTheOneNamespacedModel(t *testing.T) {
 	astra := &domainmodel.ProviderModel{ID: 10, ProviderID: 1, ModelPublicID: "openai/gpt-6-astra", ProviderOriginalModelID: "gpt-6-astra", Active: true}
 	h := newAliasAwareHandler(map[string]string{}, astra)
@@ -40,16 +37,12 @@ func TestSelectProviderModel_BareIDResolvesToTheOneNamespacedModel(t *testing.T)
 		if pm.ModelPublicID != "openai/gpt-6-astra" || pm.ID != 10 {
 			t.Fatalf("%q resolved %+v", requested, pm)
 		}
-		// The model gate asks the same question before traffic-guard.
 		if ok, err := h.ModelResolvable(context.Background(), requested, false); err != nil || !ok {
 			t.Fatalf("ModelResolvable(%q) = %v, %v", requested, ok, err)
 		}
 	}
 }
 
-// The exact id and an alias are both asked before the namespace: a bare
-// catalog id ("tokevo-1-preview" is seeded that way) or an alias of that
-// spelling is never redirected to a vendor's model.
 func TestSelectProviderModel_ExactIDAndAliasBeatTheNamespace(t *testing.T) {
 	bare := &domainmodel.ProviderModel{ID: 1, ProviderID: 1, ModelPublicID: "tokevo-1-preview", ProviderOriginalModelID: "bare", Active: true}
 	vendor := &domainmodel.ProviderModel{ID: 2, ProviderID: 1, ModelPublicID: "acme/tokevo-1-preview", ProviderOriginalModelID: "vendor", Active: true}
@@ -63,8 +56,6 @@ func TestSelectProviderModel_ExactIDAndAliasBeatTheNamespace(t *testing.T) {
 			t.Fatalf("%q: got %+v, %v; want %s", requested, pm, err, want)
 		}
 	}
-	// A case variant of the bare catalog id misses the exact step, and the
-	// bare step must not then serve (and bill) it as "acme/tokevo-1-preview".
 	for name, sel := range bothPaths(h) {
 		if _, _, err := sel(context.Background(), "Tokevo-1-Preview"); !notFound(err) {
 			t.Fatalf("%s: a case variant of a catalog id must stay not found, got %v", name, err)
@@ -72,9 +63,6 @@ func TestSelectProviderModel_ExactIDAndAliasBeatTheNamespace(t *testing.T) {
 	}
 }
 
-// A published alias is the admin's answer for its spelling. When its target
-// cannot serve, the request misses as it did before the bare step existed,
-// rather than reaching another vendor's model of the same name.
 func TestSelectProviderModel_AliasWithAnUnservableTargetNeverFallsToTheNamespace(t *testing.T) {
 	h := newAliasAwareHandler(map[string]string{"gpt-x": "acme/aliased-target"},
 		&domainmodel.ProviderModel{ID: 3, ProviderID: 1, ModelPublicID: "acme/aliased-target", Active: false},
@@ -83,7 +71,6 @@ func TestSelectProviderModel_AliasWithAnUnservableTargetNeverFallsToTheNamespace
 	if pm, _, err := h.SelectProviderModelForModelPublicID(context.Background(), "gpt-x"); !notFound(err) {
 		t.Fatalf("the alias's inactive target must answer 404, got %+v, %v", pm, err)
 	}
-	// The same id with no alias published is a plain bare id.
 	plain := newAliasAwareHandler(map[string]string{},
 		&domainmodel.ProviderModel{ID: 4, ProviderID: 1, ModelPublicID: "openai/gpt-x", Active: true},
 	)
@@ -92,8 +79,6 @@ func TestSelectProviderModel_AliasWithAnUnservableTargetNeverFallsToTheNamespace
 	}
 }
 
-// A bare catalog id that is itself inactive misses the exact step, and its
-// spelling still never reaches another vendor's copy.
 func TestSelectProviderModel_InactiveBareCatalogIDNeverFallsToTheNamespace(t *testing.T) {
 	h := newAliasAwareHandler(map[string]string{},
 		&domainmodel.ProviderModel{ID: 1, ProviderID: 1, ModelPublicID: "tokevo-1-preview", Active: false},
@@ -104,9 +89,6 @@ func TestSelectProviderModel_InactiveBareCatalogIDNeverFallsToTheNamespace(t *te
 	}
 }
 
-// Two vendors carrying the same bare id is a question only the caller can
-// answer, so neither is guessed. Ids with a namespace, or with more than one,
-// are never retried under another.
 func TestSelectProviderModel_AmbiguousOrNamespacedIDsStayNotFound(t *testing.T) {
 	h := newAliasAwareHandler(map[string]string{},
 		&domainmodel.ProviderModel{ID: 1, ProviderID: 1, ModelPublicID: "openai/gpt-oss", Active: true},
@@ -123,8 +105,6 @@ func TestSelectProviderModel_AmbiguousOrNamespacedIDsStayNotFound(t *testing.T) 
 	}
 }
 
-// The bare id follows the target's own active state, like an alias does, and
-// an inactive duplicate does not make the active path's model ambiguous.
 func TestSelectProviderModel_BareIDFollowsTheActiveRule(t *testing.T) {
 	h := newAliasAwareHandler(map[string]string{},
 		&domainmodel.ProviderModel{ID: 1, ProviderID: 1, ModelPublicID: "openai/gpt-6-sol", Active: true},
@@ -139,10 +119,6 @@ func TestSelectProviderModel_BareIDFollowsTheActiveRule(t *testing.T) {
 	}
 }
 
-// The policy catalog check (the only includeInactive caller) validates ids a
-// routing policy then stores as written, so it accepts catalog ids only: a
-// bare id it accepted would be stored bare and could become ambiguous after a
-// later sync. It never resolves one, and never loads the bare-id index.
 func TestSelectProviderModel_PolicyCatalogCheckNeverResolvesABareID(t *testing.T) {
 	h, models := newBareIDHandler(map[uint]*domainmodel.Provider{1: {ID: 1, Active: true}},
 		&domainmodel.ProviderModel{ID: 1, ProviderID: 1, ModelPublicID: "openai/gpt-6-astra", Active: true},
@@ -164,8 +140,6 @@ func TestSelectProviderModel_PolicyCatalogCheckNeverResolvesABareID(t *testing.T
 	}
 }
 
-// A model whose catalog is hidden is not served by id, so it does not compete
-// with a listed model for the same bare id either.
 func TestSelectProviderModel_HiddenCatalogDoesNotMakeABareIDAmbiguous(t *testing.T) {
 	listed, hidden := uint(1), uint(2)
 	off := false
@@ -181,8 +155,6 @@ func TestSelectProviderModel_HiddenCatalogDoesNotMakeABareIDAmbiguous(t *testing
 	}
 }
 
-// listCountingModels counts the id listings the bare-id index loads, and can
-// fail them or the row reads that follow.
 type listCountingModels struct {
 	modelsByKey
 	lists, finds int
@@ -210,20 +182,14 @@ func newBareIDHandler(providers map[uint]*domainmodel.Provider, rows ...*domainm
 	models := &listCountingModels{modelsByKey: modelsByKey{rows: rows}}
 	pmService := domainmodel.NewProviderModelService(models, nil)
 	h := NewProviderHandler(domainmodel.NewProviderService(&providersByID{rows: providers}, pmService, nil, nil), pmService, nil, nil)
-	// No resolution cache: every lookup below reaches the catalog.
 	h.resolutions = nil
 	return h, models
 }
 
-// Vendors are counted among rows a provider can serve. A copy left under a
-// disabled provider, or one whose provider is gone, never hides the model
-// that can serve; a bare id whose only copy has no live provider answers as
-// that id would ("model has no active provider").
 func TestSelectProviderModel_UnservableDuplicateDoesNotMakeABareIDAmbiguous(t *testing.T) {
 	h, _ := newBareIDHandler(map[uint]*domainmodel.Provider{
 		1: {ID: 1, Active: true},
 		2: {ID: 2, Active: false},
-		// 3: deleted, so it is never returned
 	},
 		&domainmodel.ProviderModel{ID: 1, ProviderID: 1, ModelPublicID: "openai/gpt-6-astra", Active: true},
 		&domainmodel.ProviderModel{ID: 2, ProviderID: 2, ModelPublicID: "azure/gpt-6-astra", Active: true},
@@ -239,11 +205,6 @@ func TestSelectProviderModel_UnservableDuplicateDoesNotMakeABareIDAmbiguous(t *t
 	}
 }
 
-// A bare id of a family a dialect pins ("claude-" to anthropic, "jev-" to jev)
-// only ever names that vendor's copy: another vendor's "acme/claude-x" never
-// answers a bare "claude-x", even when Anthropic's row is missing (the
-// Messages handler then discovers Anthropic's models instead), and it does
-// not make Anthropic's own copy ambiguous.
 func TestSelectProviderModel_PinnedFamilyResolvesOnlyUnderItsVendor(t *testing.T) {
 	providers := map[uint]*domainmodel.Provider{1: {ID: 1, Active: true}}
 	alone, _ := newBareIDHandler(providers,
@@ -268,8 +229,6 @@ func TestSelectProviderModel_PinnedFamilyResolvesOnlyUnderItsVendor(t *testing.T
 	}
 }
 
-// An id no vendor carries costs no row query: the index of catalog ids
-// answers it, and the index is loaded once, not per request.
 func TestSelectProviderModel_UnknownBareIDsNeverQueryRows(t *testing.T) {
 	h, models := newBareIDHandler(map[uint]*domainmodel.Provider{1: {ID: 1, Active: true}},
 		&domainmodel.ProviderModel{ID: 1, ProviderID: 1, ModelPublicID: "openai/gpt-6-astra", Active: true},
@@ -288,8 +247,6 @@ func TestSelectProviderModel_UnknownBareIDsNeverQueryRows(t *testing.T) {
 	}
 }
 
-// A catalog write in this process rebuilds the index, so a model added after
-// the first bare lookup resolves at once.
 func TestSelectProviderModel_BareIDIndexFollowsCatalogWrites(t *testing.T) {
 	h, models := newBareIDHandler(map[uint]*domainmodel.Provider{1: {ID: 1, Active: true}},
 		&domainmodel.ProviderModel{ID: 1, ProviderID: 1, ModelPublicID: "openai/gpt-6-astra", Active: true},
@@ -304,9 +261,6 @@ func TestSelectProviderModel_BareIDIndexFollowsCatalogWrites(t *testing.T) {
 	}
 }
 
-// The exact step matches the stored spelling; the bare step (like the alias
-// step) is case-insensitive, including against a stored id that is not
-// lowercase.
 func TestSelectProviderModel_BareIDMatchesAMixedCaseStoredID(t *testing.T) {
 	h, _ := newBareIDHandler(map[uint]*domainmodel.Provider{1: {ID: 1, Active: true}},
 		&domainmodel.ProviderModel{ID: 1, ProviderID: 1, ModelPublicID: "Acme/Mixed-Case", Active: true},
@@ -321,9 +275,6 @@ func TestSelectProviderModel_BareIDMatchesAMixedCaseStoredID(t *testing.T) {
 	}
 }
 
-// A failed index load or row read is ours, not the caller's unknown model: a
-// 404 would hide the outage. Nothing failed is cached, so the next request
-// asks again.
 func TestSelectProviderModel_BareIDLookupFailureIsAnErrorNotANotFound(t *testing.T) {
 	for name, fail := range map[string]func(*listCountingModels){
 		"index load": func(m *listCountingModels) { m.listErr = errors.New("catalog unavailable") },
@@ -348,9 +299,6 @@ func TestSelectProviderModel_BareIDLookupFailureIsAnErrorNotANotFound(t *testing
 	}
 }
 
-// A namespaced Google id reaches a row stored under the legacy bare spelling
-// only while the namespace is the vendor the family implies. The same rule
-// keeps another vendor's namespace from claiming it.
 func TestSelectProviderModel_NamespacedGoogleIDReachesABareLegacyRow(t *testing.T) {
 	legacy := &domainmodel.ProviderModel{ID: 20, ProviderID: 1, ModelPublicID: "gemini-4-hydrogen-medium", ProviderOriginalModelID: "gemini-4-hydrogen-medium", Active: true}
 	current := &domainmodel.ProviderModel{ID: 21, ProviderID: 1, ModelPublicID: "google/gemini-4-carbon-medium", ProviderOriginalModelID: "gemini-4-carbon-medium", Active: true}

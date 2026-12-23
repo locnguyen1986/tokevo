@@ -15,18 +15,12 @@ import (
 	"tokevo/core/internal/infra/notifymail"
 )
 
-// reportMailer adapts the notification SMTP sender to usagereport.Notifier.
 type reportMailer struct{ sender *notifymail.Sender }
 
 func (m reportMailer) Notify(ctx context.Context, to, subject, body string) error {
 	return m.sender.Send(ctx, budgetalerts.Message{To: to, Subject: subject, Body: body})
 }
 
-// ProvideUsageReportService wires the monthly usage report (domain/usage/usagereport). It reads usage through its own repository, reliability through
-// the token-usage service and the tokevo/auto figures through the routing
-// report, and announces scheduled reports over the same SMTP settings as
-// budget alerts — when none are configured, reports are still generated and
-// nothing is emailed.
 func ProvideUsageReportService(cfg *config.Config, repo *usagereportrepo.Repository, usage *tokenusage.Service,
 	routing *routinginsights.Service, orgs *organization.Service, log zerolog.Logger) (*usagereport.Service, error) {
 	sender, err := notifymail.New(notifymail.Config{
@@ -49,7 +43,6 @@ func ProvideUsageReportService(cfg *config.Config, repo *usagereportrepo.Reposit
 	return usagereport.NewService(repo, builder, repo, notifier, cfg.NotificationAppURL, log), nil
 }
 
-// ProvideUsageReportJob generates queued reports and runs the monthly schedule.
 func ProvideUsageReportJob(svc *usagereport.Service) *usagereport.Job {
 	return usagereport.NewJob(svc, 0, 0)
 }

@@ -12,11 +12,6 @@ import (
 	"tokevo/core/internal/domain/routing/inferencemetrics"
 )
 
-// The unknown-model replay against the REAL dialect
-// handlers behind the real /v1 admission chain: a repeat is answered by the
-// model gate with the handler's own 404, byte for byte and header for header,
-// without the user load and without the handler; and it stops the moment the
-// catalog carries the model.
 func TestUnknownModelRepeatIsReplayedByteForByte(t *testing.T) {
 	for _, tc := range goldenCases {
 		s := newGoldenStack(t, true, defaultPolicy(t), contract.PrincipalAPIKey)
@@ -50,8 +45,6 @@ func TestUnknownModelRepeatIsReplayedByteForByte(t *testing.T) {
 			t.Fatalf("%s: %d capacity transactions", tc.path, s.store.transactions())
 		}
 
-		// The model appears in the catalog: the next request is no longer
-		// refused. The store refuses it with 429, so it never needs an upstream.
 		s.catalog.mu.Lock()
 		s.catalog.rows = append(s.catalog.rows, &domainmodel.ProviderModel{ID: 2, ProviderID: 1, ModelPublicID: "ghost/model", ProviderOriginalModelID: "ghost", Active: true})
 		s.catalog.mu.Unlock()

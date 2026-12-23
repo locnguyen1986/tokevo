@@ -1,17 +1,4 @@
 #!/usr/bin/env bash
-# Bring your own key, end to end against a running stack with
-# compose.dev.yml (byokstub fakes Anthropic and OpenAI):
-#
-#   add a key → it serves → metered at the internal price, charged nothing →
-#   the key is revoked upstream → auto-disabled → fallback to Tokevo →
-#   Your key only → 503 → an inference API key cannot touch provider keys.
-#
-# Usage: tokevo-services/tests/e2e/byok/walk.sh
-#   GW=http://localhost:8080  STUB=http://localhost:9877
-#   ORG_ID=<an existing org to walk in; omitted = a fresh org, archived at the end>
-#   FALLBACK_PROVIDER=<platform provider public id to point at byokstub for the
-#   fallback leg; omitted = fallback assertions are skipped>
-#   DB_CONTAINER=tokevo-api-db-1  DB_SCHEMA=llm_api
 set -euo pipefail
 
 GW=${GW:-http://localhost:8080}
@@ -34,8 +21,6 @@ token() {
 }
 J=$(token)
 H=(-H "Authorization: Bearer $J" -H 'Content-Type: application/json')
-# Without ORG_ID the walk makes its own organization and archives it at the
-# end, so it never switches features on, adds keys or writes usage in a real one.
 if [ -z "$ORG_ID" ]; then
   ORG_ID=$(curl -fsS -X POST "$GW/v1/admin/organizations" "${H[@]}" \
     -d "{\"name\":\"BYOK API walk $(date +%s)\",\"owner_email\":\"${OWNER_EMAIL:-dev@tokevo.local}\"}" | json "d['data']['id']")
@@ -62,7 +47,6 @@ curl -fsS -X PUT "$GW/v1/admin/organizations/$ORG_ID/byok" "${H[@]}" -d '{"fee_b
 curl -fsS -X PUT "$GW/v1/admin/active-org/provider-credentials/settings" "${H[@]}" -d '{"precedence":"org_first"}' >/dev/null
 ok "byok on, org_first"
 
-# Remove keys a previous run left, so the walk starts from zero.
 for id in $(curl -fsS "$GW/v1/admin/active-org/provider-credentials" "${H[@]}" | json "' '.join(c['id'] for c in d['data']['credentials'])"); do
   curl -fsS -X DELETE "$GW/v1/admin/active-org/provider-credentials/$id" "${H[@]}" >/dev/null
 done
@@ -103,7 +87,6 @@ grep -qi "X-Tokevo-Credential-Source: org_key" /tmp/byok-h.txt || die "credentia
 ok "answered by byokstub through the org key (bare claude-sonnet-5 normalized)"
 sleep 2
 row=$(sql "SELECT credential_source||'|'||cost_basis||'|'||estimated_cost_usd::numeric(20,6)||'|'||list_cost_usd::numeric(20,6)||'|'||provider_cost_usd::numeric(20,6)||'|'||(org_credential_id IS NOT NULL) FROM token_usage WHERE organization_id=$ORG_ID AND credential_source='org_key' ORDER BY created_at DESC LIMIT 1")
-# 1200 in + 300 out + 800 cache-read at $1.6/$8/$0.16 per M = 0.00192+0.0024+0.000128
 [ "$row" = "org_key|byok_internal|0.004448|0.005560|0.000000|true" ] || die "usage row: $row"
 ok "row: org_key, byok_internal, internal \$0.004448, list \$0.005560, cost to serve 0"
 curl -fsS "$GW/v1/messages" "${H[@]}" -H 'anthropic-version: 2023-06-01' \
@@ -114,7 +97,6 @@ echo "$c" | grep -q "your own OpenAI key" || die "chat: $c"
 rs=$(curl -fsS "$GW/v1/responses" "${H[@]}" -d '{"model":"openai/gpt-6-sol","input":"hi","store":false}')
 echo "$rs" | grep -q "your own OpenAI key" || die "responses: $rs"
 ok "chat completions and responses served by the OpenAI key"
-# A stored response lives in the org's OpenAI account: its follow-ups go there.
 st=$(curl -fsS "$GW/v1/responses" "${H[@]}" -d '{"model":"openai/gpt-6-sol","input":"remember this"}')
 RID=$(echo "$st" | json "d['id']")
 sleep 1
@@ -186,7 +168,7 @@ fable() { curl -sS -o /dev/null "$GW/v1/messages" "${H[@]}" -H 'anthropic-versio
 fable
 st=$(curl -fsS "$GW/v1/admin/active-org/provider-credentials/$AID" "${H[@]}")
 [ "$(echo "$st" | json "[m['access'] for m in d['data']['models'] if m['model_public_id']=='anthropic/claude-fable-5'][0]")" != denied ] || die "one 403 must not deny the mapping"
-fable; fable  # the third 403 within 10 minutes denies it
+fable; fable
 st=$(curl -fsS "$GW/v1/admin/active-org/provider-credentials/$AID" "${H[@]}")
 [ "$(echo "$st" | json "d['data']['status']")" = active ] || die "403 must not disable the key"
 [ "$(echo "$st" | json "[m['access'] for m in d['data']['models'] if m['model_public_id']=='anthropic/claude-fable-5'][0]")" = denied ] || die "mapping not denied"
@@ -203,7 +185,6 @@ if [ -n "${FALLBACK_PROVIDER:-}" ]; then
   sleep 2
   [ "$(sql "SELECT credential_source FROM token_usage WHERE organization_id=$ORG_ID ORDER BY created_at DESC LIMIT 1")" = org_key_fallback ] || die "fallback row"
   ok "served on Tokevo capacity, key auto-disabled, row tagged org_key_fallback"
-  # What a member is told must match what just happened: Tokevo serves it.
   fb=$(curl -fsS "$GW/v1/me/org-provider-models" "${H[@]}" | json "[m['falls_back'] for m in d['data']['models'] if m['model_public_id']=='anthropic/claude-sonnet-5'][0]")
   [ "$fb" = True ] || die "member view: sonnet-5 should fall back, got $fb"
   ok "the member view says the failed key's model falls back to Tokevo"
@@ -217,7 +198,6 @@ if [ -n "${FALLBACK_PROVIDER:-}" ]; then
   n=$(curl -sS -w '\n%{http_code}' "$GW/v1/messages" "${H[@]}" -H 'anthropic-version: 2023-06-01' \
     -d '{"model":"anthropic/claude-sonnet-5","max_tokens":8,"messages":[{"role":"user","content":"hi"}]}')
   [ "$(echo "$n" | code)" = 503 ] && echo "$n" | grep -q byok_key_unavailable || die "org_only: $n"
-  # The key is now disabled; the next request must still refuse, not reach Tokevo.
   n=$(curl -sS -w '\n%{http_code}' "$GW/v1/messages" "${H[@]}" -H 'anthropic-version: 2023-06-01' \
     -d '{"model":"anthropic/claude-sonnet-5","max_tokens":8,"messages":[{"role":"user","content":"hi"}]}')
   [ "$(echo "$n" | code)" = 503 ] && echo "$n" | grep -q byok_key_unavailable || die "org_only after the key went down: $n"

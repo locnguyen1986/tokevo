@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// stubUserRepo is a minimal Repository for the post-upsert hook test. Only
-// Upsert is exercised; the rest panic to surface accidental dependencies.
 type stubUserRepo struct {
 	upsertFn func(ctx context.Context, u *User) (*User, error)
 }
@@ -103,7 +101,7 @@ func TestEnsureUser_NilHookIsIgnored(t *testing.T) {
 	t.Parallel()
 
 	svc := NewService(&stubUserRepo{})
-	svc.AddPostUpsertHook(nil) // shouldn't blow up or be counted
+	svc.AddPostUpsertHook(nil)
 
 	_, err := svc.EnsureUser(context.Background(), Identity{
 		Issuer:  "preview_local",
@@ -146,8 +144,6 @@ func TestProvisionByID(t *testing.T) {
 
 	svc := NewService(&stubUserRepo{})
 
-	// Rejects a zero id (the auth user id is the whole point) and missing
-	// issuer/subject placeholders.
 	if _, err := svc.ProvisionByID(context.Background(), &User{Issuer: "tokevo-gateway", Subject: "1"}); err == nil {
 		t.Fatal("expected error when id is zero")
 	}
@@ -155,7 +151,6 @@ func TestProvisionByID(t *testing.T) {
 		t.Fatal("expected error when issuer is empty")
 	}
 
-	// Happy path: persists under the supplied id and defaults auth_provider.
 	out, err := svc.ProvisionByID(context.Background(), &User{
 		ID:      190793,
 		Issuer:  "tokevo-gateway",
@@ -173,9 +168,6 @@ func TestProvisionByID(t *testing.T) {
 	}
 }
 
-// ProvisionByID must fire the same post-upsert hooks as EnsureUser — it's the
-// only reachable materialization point for new SSO users (team-link, org
-// enroll, RBAC platform-member), since /auth/post-login is gateway-shadowed.
 func TestProvisionByID_FiresPostUpsertHooks(t *testing.T) {
 	t.Parallel()
 

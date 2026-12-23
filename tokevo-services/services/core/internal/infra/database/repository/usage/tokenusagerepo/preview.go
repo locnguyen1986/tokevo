@@ -13,47 +13,16 @@ import (
 	"tokevo/core/internal/domain/catalog/offeringprice"
 )
 
-// OfferingUsageReader reads the usage a catalog price preview re-rates.
 type OfferingUsageReader struct {
 	db *gorm.DB
 }
 
 var _ offeringprice.UsageReader = (*OfferingUsageReader)(nil)
 
-// NewOfferingUsageReader returns a reader on the given handle.
 func NewOfferingUsageReader(db *gorm.DB) *OfferingUsageReader {
 	return &OfferingUsageReader{db: db}
 }
 
-// offeringUsageQuery has two branches.
-//
-//   - Rows whose routing decision chose one of the offerings. The id is
-//     compared as text, so a decision without the key never reaches the cast.
-//   - Rows with no chosen offering whose model and provider column (the
-//     provider's display name at record time) match one of the fallback
-//     (provider, model key) pairs: each affected offering's own routing key,
-//     which can differ from its model's public id. A name two providers
-//     share counts once per key, for the lowest id, and is marked
-//     ambiguous when more than one live provider of that name has an
-//     offering under the key, affected or not: the row cannot tell which
-//     of them served it. Each row carries the pair's key, so the preview
-//     attributes it per provider and key.
-//
-// Each row carries its source, so the preview can tell a Realtime turn,
-// whose token columns sum every class, from a text request, and the billing
-// dialect settlement rated it under (offeringprice.UsageDialect); and its
-// usage_reported, so a row whose upstream reported no usage, which
-// settlement does not rate, is not re-rated as a zero-token request.
-//
-// Bring-your-own-key rows (org_credential_id set) are never charged at the
-// catalog's price, so both branches leave them out.
-//
-// estimated_cost_usd is a settled customer charge only on a row the settle
-// transaction sealed (settled_at set; the seal trigger requires it to equal
-// the settlement's customer charge). On any other row (billing bypassed or
-// not enabled, a shadow or free settlement, one not settled yet) it is an
-// analytics estimate that may never be charged, so each row carries
-// settled and the preview keeps the two apart.
 const offeringUsageQuery = `
 SELECT (tu.routing_decision->>'chosen_provider_model_id')::bigint AS chosen_offering_id,
        NULL::bigint AS provider_id, NULL::text AS model_key, false AS ambiguous,
@@ -101,7 +70,6 @@ type offeringUsageScan struct {
 	UsageReported         *bool               `gorm:"column:usage_reported"`
 }
 
-// UsageForOfferings implements offeringprice.UsageReader.
 func (r *OfferingUsageReader) UsageForOfferings(ctx context.Context, offeringIDs []uint, fallbacks []offeringprice.FallbackKey, since time.Time) ([]offeringprice.UsageRow, error) {
 	if len(offeringIDs) == 0 {
 		return nil, nil

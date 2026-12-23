@@ -14,7 +14,6 @@ func TestCreateProbesWithTheKeysHeadersAndRoutesWithThem(t *testing.T) {
 	svc.prober = p
 	ctx := context.Background()
 
-	// Without the header the upstream refuses the probe, so the key is refused.
 	if _, err := svc.Create(ctx, org, nil, CreateInput{Kind: KindAnthropic, Alias: "ws", APIKey: "good-key-ws-0001"}); !errors.Is(err, ErrKeyRejected) {
 		t.Fatalf("a key whose upstream needs the header must be refused without it: %v", err)
 	}
@@ -78,7 +77,6 @@ func TestUpdateReplacesAndClearsHeadersAndLogsNamesOnly(t *testing.T) {
 	if len(d.Credential.UpstreamHeaders) != 0 {
 		t.Fatalf("{} clears the set: %v", d.Credential.UpstreamHeaders)
 	}
-	// An update that does not mention headers keeps them.
 	if _, err := svc.Update(ctx, org, nil, id, UpdateInput{UpstreamHeaders: &set}); err != nil {
 		t.Fatal(err)
 	}

@@ -11,12 +11,6 @@ import (
 	"tokevo/core/internal/domain/billing/billingattempt"
 )
 
-// TestTheSettledRowKeepsTheJoinLabelsLiveAndReplayed: the settler overwrites
-// the money fields of the usage row and nothing else, so the Insights join
-// labels reach the insert on a live CREDIT_AUTHORIZED settlement, on a
-// SHADOW observation, and on a finalizer replay of durable evidence, which
-// stores the whole SettleRequest as JSON (billingsettlerepo.Remember) and
-// decodes it back.
 func TestTheSettledRowKeepsTheJoinLabelsLiveAndReplayed(t *testing.T) {
 	launch, session, upstream := "0123456789abcdef0123456789abcdef", "5b3c7d52-7e0a-4f0e-9a51-3f7c1b2a9d10", "req_011CUpstream"
 	request := func(a *billingattempt.Attempt) SettleRequest {
@@ -47,12 +41,12 @@ func TestTheSettledRowKeepsTheJoinLabelsLiveAndReplayed(t *testing.T) {
 		s := newStores()
 		a := billableAttempt(s, "2")
 		live := request(a)
-		live.Attempt = nil // Remember archives the request without its attempt
+		live.Attempt = nil
 		payload, err := json.Marshal(live)
 		require.NoError(t, err)
 		var replayed SettleRequest
 		require.NoError(t, json.Unmarshal(payload, &replayed))
-		replayed.Attempt, replayed.Now = a, testNow // as the finalizer does
+		replayed.Attempt, replayed.Now = a, testNow
 		_, err = testSettler(s).Settle(context.Background(), replayed)
 		require.NoError(t, err)
 		row := s.usage[a.ExecutionID]

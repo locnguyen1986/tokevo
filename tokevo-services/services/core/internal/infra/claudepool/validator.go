@@ -15,18 +15,12 @@ import (
 	domain "tokevo/core/internal/domain/routing/claudepool"
 )
 
-// Validator implements domain/routing/claudepool.TokenValidator with one cheap
-// count_tokens call against Anthropic, using the Claude Code identity block so
-// the call is shaped exactly like the traffic the pool will serve.
 type Validator struct {
 	allowedHosts []string
 	baseURL      string
 	client       *http.Client
 }
 
-// NewValidator builds a validator against baseURL ("./v1"). The target must be
-// an HTTPS URL on the pool's host allowlist: every plaintext token an admin
-// registers is sent here once, so a misconfigured URL would leak all of them.
 func NewValidator(baseURL string, allowedHosts []string) (*Validator, error) {
 	if !domain.HostAllowed(baseURL, allowedHosts) {
 		return nil, fmt.Errorf("claude pool: validation URL %q is not an HTTPS URL on the allowlist %v", baseURL, allowedHosts)
@@ -35,15 +29,12 @@ func NewValidator(baseURL string, allowedHosts []string) (*Validator, error) {
 		allowedHosts: append([]string(nil), allowedHosts...),
 		baseURL:      strings.TrimRight(baseURL, "/"),
 		client: &http.Client{
-			Timeout: 15 * time.Second,
-			// A redirect would carry the bearer token to whatever host the upstream
-			// names; the validation target is fixed, so refuse to follow.
+			Timeout:       15 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}, nil
 }
 
-// Validate implements domain.TokenValidator.
 func (v *Validator) Validate(ctx context.Context, token string) (domain.ValidationResult, error) {
 	body := map[string]any{
 		"model":    "claude-haiku-4-5",

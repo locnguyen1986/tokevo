@@ -10,10 +10,6 @@ import (
 	"tokevo/core/internal/domain/insights/clientsessions"
 )
 
-// A derived conversation id is weaker than telemetry: a launched client whose
-// telemetry carries no launch id (no request header slot) still joins its
-// telemetry session by window. Only without one does the conversation build
-// its own request-derived session, one per conversation, never a gap lump.
 func TestConversationIdsYieldToTheTelemetryWindow(t *testing.T) {
 	t0 := time.Date(2026, 11, 7, 9, 0, 0, 0, time.UTC)
 	const org, user = uint(7), uint(3)
@@ -24,10 +20,10 @@ func TestConversationIdsYieldToTheTelemetryWindow(t *testing.T) {
 	repo := &fakeRepo{byWindow: map[int64]string{1: "tel-window"}, sources: map[string]string{}}
 	svc := NewService(repo, Config{}, zerolog.Nop())
 	res, err := svc.Resolve(context.Background(), []Request{
-		conv(1, "k", "conv:aaaa"),  // telemetry window exists: joins it
-		conv(2, "k2", "conv:bbbb"), // no telemetry: its conversation's session
-		conv(3, "k2", "conv:cccc"), // a parallel conversation: a separate session
-		conv(4, "", "conv:dddd"),   // no key: still its conversation's session
+		conv(1, "k", "conv:aaaa"),
+		conv(2, "k2", "conv:bbbb"),
+		conv(3, "k2", "conv:cccc"),
+		conv(4, "", "conv:dddd"),
 	})
 	if err != nil {
 		t.Fatal(err)

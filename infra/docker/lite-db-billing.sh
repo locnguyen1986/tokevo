@@ -1,11 +1,4 @@
 #!/bin/sh
-# Gives Tokevo Lite's database the billing service's login role and schema:
-#
-#   billing  LITE_BILLING_DB_USER  owns tokevo_billing
-#
-# scripts/billing.sh runs it in the lite-db container, as the superuser. Safe
-# to repeat: it creates what is missing and sets the password it is given.
-# Values arrive through psql variables, as in lite-db-init.sh.
 set -eu
 
 : "${LITE_BILLING_DB_USER:?LITE_BILLING_DB_USER is required}"

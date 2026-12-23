@@ -27,60 +27,34 @@ import (
 	"tokevo/core/internal/handlers/inference/usagemeta"
 )
 
-// WebRTC: the browser's media goes to OpenAI directly; core creates the call
-// with the provider's key and holds its control channel
-// (wss://…/realtime?call_id=), where every turn's response.done arrives
-// whoever started the turn (verified live, 2026-11-02).
-//
-// One replica settles a call at a time. Two control channels on one call both
-// receive every response.done (verified live), so settling from both would
-// charge each turn twice; the owner holds a lease in the shared store and
-// renews it while its channel is open. The call survives a lost control
-// channel and a new one can attach (verified live), so when an owner dies
-// its lease lapses and another replica's sweeper re-attaches. A call nobody
-// can re-attach is hung up, so no call runs unmetered.
-
 const (
 	callKeyPrefix  = "realtime:call:"
 	leaseKeyPrefix = "realtime:lease:"
 	claimKeyPrefix = "realtime:claim:"
 	slotKeyPrefix  = "realtime:slot:"
-	// releasedClaim marks a claimed generation settled unreported.
-	releasedClaim = "released"
-	leaseTTL      = 15 * time.Second
-	leaseRenew    = 5 * time.Second
-	sweepEvery    = 10 * time.Second
-	reattachPause = time.Second
-	maxSDPBytes   = 256 << 10
+	releasedClaim  = "released"
+	leaseTTL       = 15 * time.Second
+	leaseRenew     = 5 * time.Second
+	sweepEvery     = 10 * time.Second
+	reattachPause  = time.Second
+	maxSDPBytes    = 256 << 10
 )
 
-// callRecord is what any replica needs to settle a call it did not create.
 type callRecord struct {
-	CallID    string                     `json:"call_id"`
-	UserID    uint                       `json:"user_id"`
-	OrgID     *uint                      `json:"org_id,omitempty"`
-	Model     string                     `json:"model"`
-	Started   time.Time                  `json:"started"`
-	Expires   time.Time                  `json:"expires"`
-	Auth      contract.AuthorizedRequest `json:"auth"`
-	Header    http.Header                `json:"header"`
-	SessionID string                     `json:"session_id"`
-	// Meta is the usage attribution collected from the creating request.
-	Meta usagemeta.Meta `json:"meta"`
-	// Transcription is the catalog key of the input transcription model the
-	// call was created with, if any.
-	Transcription string `json:"transcription,omitempty"`
-	// Slot is the cap slot the call holds (reserveCallSlot), freed when the
-	// call is forgotten.
-	Slot string `json:"slot,omitempty"`
-	// ProviderModelID and ProviderID are the offering and provider the call
-	// was created on. Hangup and re-attachment use them, never a fresh
-	// selection: the call lives on that provider whatever routing would pick
-	// now, and ending it never depends on a price lookup. Zero
-	// on a record written before they existed, which keeps the old
-	// resolution by model key.
-	ProviderModelID uint `json:"provider_model_id,omitempty"`
-	ProviderID      uint `json:"provider_id,omitempty"`
+	CallID          string                     `json:"call_id"`
+	UserID          uint                       `json:"user_id"`
+	OrgID           *uint                      `json:"org_id,omitempty"`
+	Model           string                     `json:"model"`
+	Started         time.Time                  `json:"started"`
+	Expires         time.Time                  `json:"expires"`
+	Auth            contract.AuthorizedRequest `json:"auth"`
+	Header          http.Header                `json:"header"`
+	SessionID       string                     `json:"session_id"`
+	Meta            usagemeta.Meta             `json:"meta"`
+	Transcription   string                     `json:"transcription,omitempty"`
+	Slot            string                     `json:"slot,omitempty"`
+	ProviderModelID uint                       `json:"provider_model_id,omitempty"`
+	ProviderID      uint                       `json:"provider_id,omitempty"`
 }
 
 // Calls handles POST /v1/realtime/calls.
@@ -177,7 +151,6 @@ func (h *Handler) Calls(c *gin.Context) {
 		rec.ProviderID = model.provider.ID
 	}
 	if err := h.saveCall(c.Request.Context(), rec); err != nil {
-		// A call core cannot record is a call core cannot meter.
 		_ = h.hangup(context.WithoutCancel(c.Request.Context()), model, callID)
 		h.freeSlot(context.WithoutCancel(c.Request.Context()), slot)
 		writeError(c, http.StatusServiceUnavailable, "the call could not be registered for metering; retry", "service_unavailable")
@@ -210,8 +183,6 @@ func (h *Handler) Hangup(c *gin.Context) {
 	callID := c.Param("callId")
 	rec, found, err := h.loadCall(c.Request.Context(), callID)
 	if err != nil {
-		// The call may still be live: "no such call" would end the caller's
-		// attempts to hang it up.
 		log.Error().Err(err).Str("call", callID).Msg("[realtime] could not read the call to hang it up")
 		writeError(c, http.StatusServiceUnavailable, "the call could not be looked up; retry shortly", "service_unavailable")
 		return
@@ -220,8 +191,6 @@ func (h *Handler) Hangup(c *gin.Context) {
 		writeError(c, http.StatusNotFound, "No session found for the provided call_id", "call_id_not_found")
 		return
 	}
-	// The call's own provider, even when its model is no longer served: the
-	// caller can always end their call.
 	provider, err := h.callProvider(c.Request.Context(), rec)
 	if err != nil || provider == nil {
 		writeError(c, http.StatusServiceUnavailable, "the call's provider can no longer be resolved", "service_unavailable")
@@ -234,8 +203,6 @@ func (h *Handler) Hangup(c *gin.Context) {
 	c.Status(http.StatusOK)
 }
 
-// readOffer reads the SDP offer, and the session config when the offer came
-// as OpenAI's multipart form.
 func readOffer(c *gin.Context) (string, json.RawMessage, error) {
 	body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxSDPBytes+1))
 	if err != nil || len(body) > maxSDPBytes {
@@ -277,10 +244,6 @@ func readOffer(c *gin.Context) (string, json.RawMessage, error) {
 	}
 }
 
-// createCall posts the offer upstream with the provider's key. The session
-// sent upstream carries core's controls (output cap, no automatic
-// responses). It answers the catalog key of the call's input transcription
-// model too, "" for none.
 func (h *Handler) createCall(ctx context.Context, model pricedModel, sdp string, session json.RawMessage) ([]byte, string, int, string, error) {
 	up, err := h.upstreams.ResolveRealtimeUpstream(ctx, model.provider)
 	if err != nil {
@@ -369,9 +332,6 @@ func (h *Handler) hangup(ctx context.Context, model pricedModel, callID string) 
 	return nil
 }
 
-// hangupUnservable hangs up a call whose model no longer resolves for
-// serving (disabled, unpriced, provider gone), through the provider it was
-// created on if that still exists.
 func (h *Handler) hangupUnservable(ctx context.Context, rec callRecord) bool {
 	p, err := h.callProvider(ctx, rec)
 	if err != nil || p == nil {
@@ -387,11 +347,6 @@ func (h *Handler) hangupUnservable(ctx context.Context, rec callRecord) bool {
 	return true
 }
 
-// callProvider is the provider a call was created on: the one its record
-// names, read by id with no selection and no price lookup, so ending a call
-// never depends on what routing or the price source would pick now. A record from before the ids were kept resolves its model key's
-// provider by the legacy selection, again with no price read, in every
-// PRICE_SOURCE mode (CallProviderForModelKey).
 func (h *Handler) callProvider(ctx context.Context, rec callRecord) (*domainmodel.Provider, error) {
 	if rec.ProviderModelID == 0 {
 		return h.resolver.CallProviderForModelKey(ctx, rec.Model)
@@ -401,20 +356,11 @@ func (h *Handler) callProvider(ctx context.Context, rec callRecord) (*domainmode
 		return nil, err
 	}
 	if rec.ProviderID != 0 && p.ID != rec.ProviderID {
-		// The offering moved to another provider (it cannot: provider_id is
-		// fixed); refuse rather than hang up on the wrong one.
 		return nil, fmt.Errorf("realtime: call %s's offering %d is on provider %d, not %d", rec.CallID, rec.ProviderModelID, p.ID, rec.ProviderID)
 	}
 	return p, nil
 }
 
-// resolveCallModel is the model a call re-attaches with: the offering it
-// was created on, read by id at its own provider_models.pricing (realtime
-// is legacy-priced in every PRICE_SOURCE mode, D-6a2; no price source is
-// read), or, for a record from before the ids were kept, the model key
-// resolved as it always was (resolveModel). status and problem are
-// resolveModel's: a status below 500 means the offering no longer serves
-// (the caller hangs the call up), 500 a failed read to retry.
 func (h *Handler) resolveCallModel(ctx context.Context, rec callRecord) (pricedModel, int, string) {
 	if rec.ProviderModelID == 0 {
 		return h.resolveModel(ctx, rec.Model, billingceiling.DialectRealtime)
@@ -441,8 +387,6 @@ func (h *Handler) saveCall(ctx context.Context, rec callRecord) error {
 	return h.store.Set(ctx, callKeyPrefix+rec.CallID, string(raw), time.Until(rec.Expires)+time.Minute)
 }
 
-// loadCall is the call's record; found is false when there is none, and err is
-// set when the store could not say.
 func (h *Handler) loadCall(ctx context.Context, callID string) (rec callRecord, found bool, err error) {
 	raw, found, err := h.store.Get(ctx, callKeyPrefix+callID)
 	if err != nil || !found {
@@ -454,11 +398,6 @@ func (h *Handler) loadCall(ctx context.Context, callID string) (rec callRecord, 
 	return rec, true, nil
 }
 
-// reserveCallSlot takes one of the cap's slots for a new call — one SetNX
-// per slot key, so offers racing on any number of replicas cannot all pass.
-// It answers the slot's key ("" with no cap), whether one was free, and an
-// error when the store cannot say: then no call is placed, since one core
-// cannot record is one it cannot meter.
 func (h *Handler) reserveCallSlot(ctx context.Context, key string, ttl time.Duration) (string, bool, error) {
 	if h.conf().maxPerOrg <= 0 {
 		return "", true, nil
@@ -482,9 +421,6 @@ func (h *Handler) freeSlot(ctx context.Context, slot string) {
 	}
 }
 
-// capKey is whose cap a caller counts against: its organization's, or, for
-// a caller with none, its own — callers without an organization do not share
-// one bucket.
 func capKey(orgID *uint, userID uint) string {
 	if orgID != nil {
 		return fmt.Sprintf("org:%d", *orgID)
@@ -492,8 +428,6 @@ func capKey(orgID *uint, userID uint) string {
 	return fmt.Sprintf("user:%d", userID)
 }
 
-// replayHeader keeps the request headers the usage row is attributed from,
-// for a replica that settles the call without the original request.
 func replayHeader(in http.Header) http.Header {
 	out := http.Header{}
 	for k, v := range in {
@@ -506,8 +440,6 @@ func replayHeader(in http.Header) http.Header {
 	return out
 }
 
-// requestFor rebuilds the request context a call's billing reads (the
-// verified principal and the attribution headers) from its record.
 func requestFor(rec callRecord) *gin.Context {
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/realtime/calls", nil)
 	req.Header = rec.Header.Clone()
@@ -519,15 +451,6 @@ func requestFor(rec callRecord) *gin.Context {
 	return c
 }
 
-// runCall holds a call's control channel while this replica owns its lease.
-// holder is this attach's lease token: unique per attach, so a channel that
-// has ended cannot release (or renew) the lease of the one that followed it,
-// on this replica or another.
-//
-// runCall holds the call's control channel while it holds the lease. A
-// channel that drops is attached again here, with the same session, so the
-// turns in flight keep their tickets and settle from the response.done the
-// new channel delivers; the call itself outlives its sideband.
 func (h *Handler) runCall(rec callRecord, model pricedModel, holder string) {
 	ctx := context.Background()
 	key := leaseKeyPrefix + rec.CallID
@@ -539,8 +462,6 @@ func (h *Handler) runCall(rec callRecord, model pricedModel, holder string) {
 		sessionID: rec.SessionID, turnKind: billingroute.ProducerRealtimeCallTurn, observe: h.observe, refuse: h.refuse, meta: &meta}
 	s := newSession(h, rec.SessionID, m, typeRealtime, model, model.outputCap(h.conf().maxOutput))
 	s.browserDriven = true
-	// Audio buffered before this replica attached is bounded by the call's
-	// age, not by the attach time.
 	s.start = rec.Started
 	claimTTL := time.Until(rec.Expires) + time.Minute
 	claimKey := func(kind, id string) string { return claimKeyPrefix + rec.CallID + ":" + kind + ":" + id }
@@ -549,9 +470,6 @@ func (h *Handler) runCall(rec callRecord, model pricedModel, holder string) {
 		_ = h.store.Set(ctx, claimKey(kind, id), releasedClaim, claimTTL)
 	}
 	s.reclaim = func(ctx context.Context, kind, id string) bool {
-		// One atomic swap from the release mark: a live claim is never
-		// touched, and two replicas seeing the same late report cannot both
-		// take it.
 		won, err := h.store.Swap(ctx, claimKey(kind, id), releasedClaim, h.owner, claimTTL)
 		return err == nil && won
 	}
@@ -571,11 +489,9 @@ func (h *Handler) runCall(rec callRecord, model pricedModel, holder string) {
 	expiry := time.NewTimer(time.Until(rec.Expires))
 	defer expiry.Stop()
 	query := url.Values{"call_id": {rec.CallID}}
-	// attempt counts the attaches since the last one that succeeded, so
-	// maxReattach bounds failures in a row, not the drops of a long call.
 	for attempt := 0; ; attempt++ {
 		if attempt > 0 {
-			time.Sleep(reattachPause) // a channel that keeps dropping must not spin
+			time.Sleep(reattachPause)
 			if ok, err := h.store.Renew(ctx, key, holder, leaseTTL); err == nil && !ok {
 				s.drain(ctx, false, false)
 				return
@@ -584,15 +500,10 @@ func (h *Handler) runCall(rec callRecord, model pricedModel, holder string) {
 		upstream, err := h.open(ctx, model.provider, query)
 		if err != nil {
 			if refusal := (*upstreamRefusal)(nil); errors.As(err, &refusal) && refusal.Code == "call_id_not_found" {
-				// The provider has no such call: it ended. Nothing more will
-				// report; forget it.
 				s.drain(ctx, false, false)
 				h.endCall(ctx, model, rec)
 				return
 			}
-			// A blip, a 5xx, a timeout: not an answer. Retry here a few
-			// times, then leave the call to a sweep; it is never hung up
-			// for a failure of ours.
 			log.Warn().Err(err).Str("call", rec.CallID).Int("attempt", attempt).Msg("[realtime] control channel could not attach; retrying")
 			if attempt < maxReattach {
 				continue
@@ -608,16 +519,13 @@ func (h *Handler) runCall(rec callRecord, model pricedModel, holder string) {
 		}
 		switch h.attached(ctx, s, upstream, renew, expiry, key, holder) {
 		case callDropped:
-			continue // attempt becomes 1: pause, then attach again
+			continue
 		case callHandedOver:
-			// Replica drain or lost lease: let another replica attach now,
-			// and let the answer the user is hearing finish — the responses
-			// in flight are this replica's to settle, not to cancel.
 			_ = h.store.Release(ctx, key, holder)
 			s.drain(ctx, true, false)
 			_ = upstream.Close(websocket.StatusNormalClosure, "")
 			return
-		default: // callEnded
+		default:
 			s.drain(ctx, false, false)
 			_ = upstream.Close(websocket.StatusNormalClosure, "")
 			h.endCall(ctx, model, rec)
@@ -626,8 +534,6 @@ func (h *Handler) runCall(rec callRecord, model pricedModel, holder string) {
 	}
 }
 
-// maxReattach is how many times a dropped control channel is attached
-// again in a row before the call is left to a sweep.
 const maxReattach = 5
 
 type callOutcome int
@@ -638,8 +544,6 @@ const (
 	callHandedOver
 )
 
-// attached relays one control channel until the call ends, the channel
-// drops, or the call is handed over.
 func (h *Handler) attached(ctx context.Context, s *session, upstream *websocket.Conn, renew *time.Ticker, expiry *time.Timer, key, holder string) callOutcome {
 	readDone := make(chan struct{})
 	go func() {
@@ -652,9 +556,6 @@ func (h *Handler) attached(ctx context.Context, s *session, upstream *websocket.
 			}
 			s.touch()
 			ev, _ := eventType(raw)
-			// The browser's session.update can turn automatic responses
-			// back on or lift the output cap; core puts its controls back
-			// whenever upstream shows they are gone.
 			if ev.Type == "session.updated" {
 				if restore := restoreControls(raw, s.cap); restore != nil {
 					_ = s.writeUpstream(ctx, restore)
@@ -672,8 +573,6 @@ loop:
 			refused := s.refused != nil
 			s.mu.Unlock()
 			if refused {
-				// Billing will not admit another turn: the call ends, or the
-				// browser would go on being served unmetered.
 				outcome = callEnded
 			} else {
 				outcome = callDropped
@@ -697,17 +596,10 @@ loop:
 		<-readDone
 		return outcome
 	}
-	// Handed over: the reader keeps settling while the session drains, and
-	// ends when runCall closes the channel.
 	s.closing.Store(true)
 	return outcome
 }
 
-// claimFor is a call session's claim: SetNX on the generation's key. When
-// the store cannot say who holds it, two channels see the same events only
-// while one of them is handing the call over; that one (closing) leaves it to
-// the other, so a turn is not billed twice, and a lone channel still meters
-// it rather than leave it unmetered.
 func (h *Handler) claimFor(s *session, key func(kind, id string) string, ttl time.Duration) func(context.Context, string, string) bool {
 	return func(ctx context.Context, kind, id string) bool {
 		won, err := h.store.SetNX(ctx, key(kind, id), h.owner, ttl)
@@ -718,10 +610,6 @@ func (h *Handler) claimFor(s *session, key func(kind, id string) string, ttl tim
 	}
 }
 
-// endCall hangs a call up and forgets it. The record goes only once the
-// hangup succeeded (the provider answering 404 for a call already gone
-// counts); otherwise it stays for a sweep to retry, and expires with the
-// call.
 func (h *Handler) endCall(ctx context.Context, model pricedModel, rec callRecord) {
 	if err := h.hangup(ctx, model, rec.CallID); err != nil {
 		log.Warn().Err(err).Str("call", rec.CallID).Msg("[realtime] could not hang up the call; a sweep retries")
@@ -731,10 +619,6 @@ func (h *Handler) endCall(ctx context.Context, model pricedModel, rec callRecord
 	h.freeSlot(ctx, rec.Slot)
 }
 
-// restoreControls answers the session.update that puts core's controls back
-// on a session a browser changed (automatic responses on, or an output cap
-// above core's), keeping the browser's own VAD settings; nil when the
-// session already carries them.
 func restoreControls(raw []byte, cap int) []byte {
 	o, err := decodeObject(raw)
 	if err != nil {
@@ -759,8 +643,6 @@ func restoreControls(raw []byte, cap int) []byte {
 	return mustJSON(map[string]any{"type": "session.update", "event_id": "tkrt_restore", "session": fix})
 }
 
-// Sweep re-attaches calls whose owner's lease lapsed. It runs on every
-// replica until ctx ends.
 func (h *Handler) Sweep(ctx context.Context) {
 	t := time.NewTicker(sweepEvery)
 	defer t.Stop()
@@ -787,7 +669,6 @@ func (h *Handler) sweepOnce(ctx context.Context) {
 	}
 }
 
-// adopt takes a call no replica holds and runs its control channel here.
 func (h *Handler) adopt(ctx context.Context, callID string) {
 	lease := leaseKeyPrefix + callID
 	holder := h.leaseHolder()
@@ -802,11 +683,7 @@ func (h *Handler) adopt(ctx context.Context, callID string) {
 	}
 	model, status, problem := h.resolveCallModel(ctx, rec)
 	if problem != "" {
-		// A failed lookup is not an answer: a later sweep retries.
 		if status < http.StatusInternalServerError {
-			// The model is no longer served, and the call is still live at
-			// the provider with no replica able to meter it: hang it up. Its
-			// record stays until that succeeds, and expires with the call.
 			if h.hangupUnservable(ctx, rec) {
 				_ = h.store.Del(ctx, callKeyPrefix+callID)
 				h.freeSlot(ctx, rec.Slot)

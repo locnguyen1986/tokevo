@@ -20,9 +20,6 @@ import (
 	"tokevo/core/internal/utils/httpclients/chat"
 )
 
-// In-memory fakes for inbox-mode sync. Each embeds its interface, so
-// a method the sync must not call panics.
-
 type inboxProviders struct {
 	ProviderRepository
 	rows map[uint]*Provider
@@ -50,15 +47,11 @@ func (r *inboxProviders) ActiveForShare(_ context.Context, ids []uint) (map[uint
 
 type inboxDiscovery struct {
 	DiscoveryRepository
-	rows   []*DiscoveredModel
-	nextID uint
-	// ignoreOnMap ignores that upstream row just before sync maps it, as an
-	// admin acting between sync's read and its write would.
+	rows        []*DiscoveredModel
+	nextID      uint
 	ignoreOnMap string
-	// listed counts ListByProvider calls; sightings records each
-	// ListSightings query.
-	listed    int
-	sightings []SightingQuery
+	listed      int
+	sightings   []SightingQuery
 }
 
 func (r *inboxDiscovery) Upsert(_ context.Context, rows []DiscoveredModel) error {
@@ -90,7 +83,6 @@ func (r *inboxDiscovery) ListSightings(_ context.Context, providerID uint, q Sig
 		if d.ProviderModelID != nil && slices.Contains(q.OfferingIDs, *d.ProviderModelID) ||
 			slices.Contains(q.UpstreamIDs, d.UpstreamModelID) ||
 			d.SuggestedModelPublicID != nil && slices.Contains(q.ModelKeys, *d.SuggestedModelPublicID) {
-			// Only the columns the repository selects.
 			out = append(out, DiscoveredModel{ProviderID: d.ProviderID, ProviderModelID: d.ProviderModelID,
 				UpstreamModelID: d.UpstreamModelID, SuggestedModelPublicID: d.SuggestedModelPublicID, LastSeenAt: d.LastSeenAt})
 		}
@@ -197,10 +189,8 @@ func (r *inboxPrices) synced(id uint) []CostVersion {
 
 type inboxOfferings struct {
 	ProviderModelRepository
-	rows   map[uint]*ProviderModel
-	locked []string
-	// onKeyLock, when set, runs once inside the first LockByModelKey call,
-	// as a write committed just before sync took the lock would.
+	rows      map[uint]*ProviderModel
+	locked    []string
 	onKeyLock func()
 }
 
@@ -267,12 +257,9 @@ func (r *inboxOfferings) HasDeletedOffering(context.Context, uint, string) (bool
 
 type inboxCatalogs struct {
 	ModelCatalogRepository
-	rows   map[string]*ModelCatalog
-	locked []uint
-	// onLock, when set, runs once inside the first LockForUpdate call, as a
-	// write committed just before sync took the lock would.
-	onLock func(r *inboxCatalogs)
-	// lockErr fails LockForUpdate of the given model, as a failing group.
+	rows    map[string]*ModelCatalog
+	locked  []uint
+	onLock  func(r *inboxCatalogs)
 	lockErr map[uint]error
 }
 
@@ -314,8 +301,6 @@ func (r *inboxCatalogs) FindByID(_ context.Context, id uint) (*ModelCatalog, err
 	return nil, nil
 }
 
-// inboxStamps claims like the database: by the gap since the last claim,
-// on a clock the test moves. last is every sync's stamp, counted the claims'.
 type inboxStamps struct {
 	clock   time.Time
 	last    map[uint]time.Time
@@ -341,8 +326,7 @@ func (r *inboxStamps) Stamp(_ context.Context, id uint) error {
 }
 
 type inboxTx struct {
-	runs int
-	// afterCommit, when set, runs after each successful fn: the commit.
+	runs        int
 	afterCommit func()
 }
 
@@ -371,8 +355,6 @@ type inboxFixture struct {
 	model     *ModelCatalog
 }
 
-// newInboxFixture has one live model, acme/alpha (id 1), and two active
-// providers: the one syncing (id 1, kind custom) and another (id 2).
 func newInboxFixture() *inboxFixture {
 	active := true
 	f := &inboxFixture{
@@ -396,13 +378,9 @@ func newInboxFixture() *inboxFixture {
 	return f
 }
 
-// legacyPrice is the legacy price fixture offerings carry, so each is
-// billable.
 var legacyPrice = Pricing{Lines: []PriceLine{
 	{Unit: Per1KPromptTokens, Amount: 1, Currency: "USD"}, {Unit: Per1KCompletionTokens, Amount: 1, Currency: "USD"}}}
 
-// offering adds an offering of the fixture's model on provider, with a
-// legacy price.
 func (f *inboxFixture) offering(provider *Provider, upstream string, active bool) *ProviderModel {
 	id := f.model.ID
 	pm := &ProviderModel{ProviderID: provider.ID, Kind: provider.Kind, ModelCatalogID: &id, ModelPublicID: f.model.PublicID,
@@ -425,7 +403,6 @@ func pricedListing(id string, prompt float64) chat.Model {
 	}}}
 }
 
-// sync runs a full sync an hour after the previous one.
 func (f *inboxFixture) sync(t *testing.T, models []chat.Model) []*ProviderModel {
 	t.Helper()
 	f.stamps.clock = f.stamps.clock.Add(time.Hour)
@@ -453,8 +430,6 @@ func TestInboxSyncPublishesNothing(t *testing.T) {
 	require.NotNil(t, fresh.ReportedPrice)
 	require.Equal(t, NormalizeModelKey(ProviderCustom, "brand-new"), *fresh.SuggestedModelPublicID)
 	require.NotNil(t, f.provider.LastSyncedAt)
-	// The only cost is the synced one for the mapped row; no sell price exists
-	// (the fake would panic on AppendSell).
 	require.Len(t, f.prices.costs, 1)
 	require.Equal(t, CostSourceSynced, f.prices.costs[0].Source)
 }
@@ -468,10 +443,6 @@ func TestInboxSyncLinksTheProvidersExistingOffering(t *testing.T) {
 	require.Len(t, f.offerings.rows, 1)
 }
 
-// A listed row links only to the offering whose upstream id is its own. A
-// row with another upstream id that normalizes to the same key is a
-// replacement: it stays in the inbox, unmapped, and no offering is created
-// for it, whatever order the rows come in.
 func TestInboxSyncLinksOnlyTheExactUpstreamID(t *testing.T) {
 	f := newInboxFixture()
 	exact := f.offering(f.provider, "acme/alpha", true)
@@ -485,8 +456,6 @@ func TestInboxSyncLinksOnlyTheExactUpstreamID(t *testing.T) {
 	require.Len(t, f.offerings.rows, 2)
 }
 
-// Two offerings' stored ids trim to the listed id, one stored exactly as it:
-// auto-link maps the row to the exact one, whatever order they were read in.
 func TestInboxSyncLinksTheExactStoredIDOverAPaddedOne(t *testing.T) {
 	f := newInboxFixture()
 	padded := f.offering(f.provider, " m0 ", true)
@@ -496,26 +465,19 @@ func TestInboxSyncLinksTheExactStoredIDOverAPaddedOne(t *testing.T) {
 	require.NotEqual(t, padded.ID, exact.ID)
 }
 
-// The provider replaced the upstream id of its only offering of a key: the
-// replacement is not linked to the old offering, which keeps missing.
 func TestInboxSyncLeavesAReplacementUpstreamIDForExplicitMapping(t *testing.T) {
 	f := newInboxFixture()
 	old := f.offering(f.provider, "alpha-v1", true)
 	old.ModelPublicID = "acme/alpha-v1"
 	f.offerings.rows[old.ID].ModelPublicID = "acme/alpha-v1"
 	f.offering(f.other, "acme/alpha", true)
-	// The replacement normalizes to the old offering's key.
 	replacement := "ACME/ALPHA-V1"
 	require.Equal(t, "acme/alpha-v1", NormalizeModelKey(ProviderCustom, replacement))
 
-	// On the first inbox sync the replacement is never linked to the old
-	// offering.
 	created := f.sync(t, listing(replacement, "other"))
 	require.Empty(t, created, "no offering is created for the replacement")
 	require.Nil(t, f.discovery.byUpstream(replacement).ProviderModelID, "the replacement waits for an explicit map")
 
-	// Once the old id has its own row, the replacement's sightings never
-	// count for it: it misses.
 	f.sync(t, listing("alpha-v1", "other"))
 	require.Equal(t, &old.ID, f.discovery.byUpstream("alpha-v1").ProviderModelID)
 	f.sync(t, listing(replacement, "other"))
@@ -523,8 +485,6 @@ func TestInboxSyncLeavesAReplacementUpstreamIDForExplicitMapping(t *testing.T) {
 	require.Equal(t, 1, f.offerings.rows[old.ID].MissedSyncs, "the old upstream id is not listed, so the offering misses")
 }
 
-// A draft renamed after sync read the catalog but before it took the lock is
-// not given an offering under its old public id.
 func TestInboxSyncSkipsAnExactMatchRenamedBeforeTheLock(t *testing.T) {
 	f := newInboxFixture()
 	f.catalogs.onLock = func(r *inboxCatalogs) {
@@ -539,8 +499,6 @@ func TestInboxSyncSkipsAnExactMatchRenamedBeforeTheLock(t *testing.T) {
 	require.Nil(t, f.discovery.byUpstream("acme/alpha").ProviderModelID, "the row stays in the inbox")
 }
 
-// A newer sync that listed the offering after this sync planned a miss voids
-// the miss: the count it reset is not incremented from zero.
 func TestInboxSyncDropsAMissANewerSyncSaw(t *testing.T) {
 	f := newInboxFixture()
 	pm := f.offering(f.provider, "acme/alpha", true)
@@ -549,8 +507,6 @@ func TestInboxSyncDropsAMissANewerSyncSaw(t *testing.T) {
 	f.sync(t, listing("other"))
 	require.Equal(t, 1, f.offerings.rows[pm.ID].MissedSyncs)
 
-	// Between this sync's plan and its write, a newer sync lists the model,
-	// stamping the row with its later listing time and resetting the count.
 	f.catalogs.onLock = func(*inboxCatalogs) {
 		f.discovery.byUpstream("acme/alpha").LastSeenAt = time.Now().UTC().Add(time.Minute)
 		f.offerings.rows[pm.ID].MissedSyncs = 0
@@ -561,21 +517,14 @@ func TestInboxSyncDropsAMissANewerSyncSaw(t *testing.T) {
 	require.Nil(t, row.PausedAt)
 }
 
-// A newer sighting of another upstream id normalizing to a remapped
-// offering's model key does not cancel the offering's planned miss: the
-// freshness check accepts the evidence presence does (offeringListed), the
-// stored upstream id exactly. A newer sighting of that exact id still does.
 func TestReviewInboxNewerSameKeyReplacementDoesNotCancelMiss(t *testing.T) {
 	f := newInboxFixture()
 	pm := f.offering(f.provider, "alpha-legacy-id", true)
 	f.offering(f.other, "acme/alpha", true)
-	// No row maps to pm; "acme/alpha" normalizes to its key but is another
-	// upstream id, so pm misses and the entry waits in the inbox.
 	f.sync(t, listing("other", "acme/alpha"))
 	require.Nil(t, f.discovery.byUpstream("acme/alpha").ProviderModelID)
 	require.Equal(t, 1, f.offerings.rows[pm.ID].MissedSyncs)
 
-	// A newer sync sights the same-key replacement before this sync writes.
 	f.catalogs.onLock = func(*inboxCatalogs) {
 		f.discovery.byUpstream("acme/alpha").LastSeenAt = time.Now().UTC().Add(time.Minute)
 	}
@@ -596,9 +545,6 @@ func TestReviewInboxNewerSameKeyReplacementDoesNotCancelMiss(t *testing.T) {
 	require.Zero(t, g.offerings.rows[exact.ID].MissedSyncs, "a newer sighting of the exact upstream id voids the miss")
 }
 
-// sightingQuery asks for exactly what offeringListed compares:
-// the trimmed stored upstream id; with no stored id, the raw model key as an
-// upstream id and as a suggested key. Every row the rule counts is read.
 func TestSightingQueryNamesThePresenceRulesInputs(t *testing.T) {
 	spaced := &ProviderModel{ID: 1, ProviderOriginalModelID: " m0 ", ModelPublicID: "acme/m"}
 	noID := &ProviderModel{ID: 2, ModelPublicID: "acme/M"}
@@ -622,9 +568,6 @@ func TestSightingQueryNamesThePresenceRulesInputs(t *testing.T) {
 	}
 }
 
-// sightedAfter counts a newer row only by offeringListed's rule: the stored
-// upstream id exactly, a row mapped to the offering included; the model key
-// only for an offering with no stored upstream id.
 func TestSightedAfterUsesThePresenceRule(t *testing.T) {
 	since := time.Now().UTC()
 	newer := since.Add(time.Minute)
@@ -649,9 +592,6 @@ func TestSightedAfterUsesThePresenceRule(t *testing.T) {
 	}
 }
 
-// A sync that listed the offering but stalled before its write, while a
-// newer full sync that omitted it recorded the second miss and paused it,
-// neither resumes it nor clears the count.
 func TestInboxSyncStaleSightingKeepsANewerMissAndPause(t *testing.T) {
 	f := newInboxFixture()
 	pm := f.offering(f.provider, "acme/alpha", true)
@@ -660,8 +600,6 @@ func TestInboxSyncStaleSightingKeepsANewerMissAndPause(t *testing.T) {
 	f.sync(t, listing("other"))
 	require.Equal(t, 1, f.offerings.rows[pm.ID].MissedSyncs)
 
-	// Between this sync's listing and its lock, the newer sync applies the
-	// second miss and pauses the offering at its later listing time.
 	f.catalogs.onLock = func(*inboxCatalogs) {
 		at := time.Now().UTC().Add(time.Minute)
 		row := f.offerings.rows[pm.ID]
@@ -673,7 +611,6 @@ func TestInboxSyncStaleSightingKeepsANewerMissAndPause(t *testing.T) {
 	require.Equal(t, 2, row.MissedSyncs, "the stale sighting does not reset the newer miss")
 	require.NotNil(t, row.PausedAt, "the stale sighting does not resume the offering")
 
-	// A sighting newer than the pause resumes it.
 	past := time.Now().UTC().Add(-time.Minute)
 	f.offerings.rows[pm.ID].PausedAt = &past
 	f.sync(t, listing("acme/alpha", "other"))
@@ -682,8 +619,6 @@ func TestInboxSyncStaleSightingKeepsANewerMissAndPause(t *testing.T) {
 	require.Nil(t, row.PausedAt)
 }
 
-// A sighting older than the offering's latest one leaves the miss count to
-// the newer sync that saw it.
 func TestInboxSyncStaleSightingLeavesTheCountToANewerSighting(t *testing.T) {
 	f := newInboxFixture()
 	pm := f.offering(f.provider, "acme/alpha", true)
@@ -699,16 +634,12 @@ func TestInboxSyncStaleSightingLeavesTheCountToANewerSighting(t *testing.T) {
 	require.Equal(t, 3, f.offerings.rows[pm.ID].MissedSyncs)
 }
 
-// A newer sync that listed the offering at another price after this sync
-// read its listing wins: this sync's older price is not appended after it.
 func TestInboxSyncDropsAPriceANewerSyncReported(t *testing.T) {
 	f := newInboxFixture()
 	pm := f.offering(f.provider, "acme/alpha", true)
 	f.sync(t, []chat.Model{pricedListing("acme/alpha", 1)})
 	require.Len(t, f.prices.synced(pm.ID), 1)
 
-	// Between this sync's listing and its lock, a newer sync lists the
-	// offering at 2 and appends that price.
 	f.catalogs.onLock = func(*inboxCatalogs) {
 		f.discovery.byUpstream("acme/alpha").LastSeenAt = time.Now().UTC().Add(time.Minute)
 		newer := Pricing{Lines: []PriceLine{{Unit: Per1KPromptTokens, Amount: 2_000_000, Currency: "USD"}}}
@@ -722,10 +653,6 @@ func TestInboxSyncDropsAPriceANewerSyncReported(t *testing.T) {
 	require.Nil(t, synced[1].SupersededAt, "the newer sync's price stays open")
 }
 
-// An admin remap of the offering to another upstream id between this sync's
-// plan and its lock voids the plan: the old id's reported price is not
-// stored as the new id's synced cost, and its sighting neither resets the
-// miss count nor resumes a sync pause.
 func TestInboxSyncSkipsAnOfferingRemappedBeforeTheLock(t *testing.T) {
 	f := newInboxFixture()
 	pm := f.offering(f.provider, "acme/alpha", true)
@@ -749,12 +676,6 @@ func TestInboxSyncSkipsAnOfferingRemappedBeforeTheLock(t *testing.T) {
 	require.NotNil(t, row.PausedAt, "the stale sighting does not resume the offering")
 }
 
-// An eligible sibling with no legacy price is admitted at the model-wide
-// rate of its key (AdmissionBillable, ModelKeyRate), which a paused row
-// still feeds: with the missed offering's complete price in that rate, the
-// sibling is billable and the pause goes through. With the missed offering
-// priced for prompts only, the rate is incomplete, the sibling no
-// replacement, and the offering is kept running with an alert.
 func TestInboxSyncNeedsABillableReplacementToPause(t *testing.T) {
 	for name, tc := range map[string]struct {
 		price Pricing
@@ -783,8 +704,6 @@ func TestInboxSyncNeedsABillableReplacementToPause(t *testing.T) {
 	}
 }
 
-// A sibling priced for prompts only is no replacement either: text admission
-// refuses a request whose catalog has no completion-token rate.
 func TestInboxSyncNeedsEveryRequiredUnitPricedToPause(t *testing.T) {
 	f := newInboxFixture()
 	pm := f.offering(f.provider, "acme/alpha", true)
@@ -819,27 +738,20 @@ func TestInboxSyncCountsMissesOnlyOnAFullNonEmptySync(t *testing.T) {
 	f.offering(f.other, "acme/alpha", true)
 	f.sync(t, listing("acme/alpha", "other"))
 
-	// An empty list counts nothing.
 	f.sync(t, nil)
 	require.Zero(t, f.offerings.rows[pm.ID].MissedSyncs, "an empty list is not evidence")
 
-	// A selected subset counts nothing.
 	selected := []string{"other"}
 	f.stamps.clock = f.stamps.clock.Add(time.Hour)
 	_, err := f.s.SyncProviderModelsWithSelection(context.Background(), f.provider, f.s.ListingStart(), listing("other"), false, &selected)
 	require.NoError(t, err)
 	require.Zero(t, f.offerings.rows[pm.ID].MissedSyncs, "a selected subset is not evidence")
 
-	// A failed list fetch never reaches sync, so it counts nothing either;
-	// a full, non-empty list that omits the model counts one miss.
 	f.sync(t, listing("other"))
 	require.Equal(t, 1, f.offerings.rows[pm.ID].MissedSyncs)
 	require.Nil(t, f.offerings.rows[pm.ID].PausedAt, "one miss does not pause")
 }
 
-// A group that appended a synced cost clears the pricing caches once it
-// commits, so a later group's error, which fails the sync, cannot leave the
-// committed cost behind stale caches.
 func TestInboxSyncInvalidatesAfterACommittedCostWhenALaterGroupFails(t *testing.T) {
 	f := newInboxFixture()
 	invalidations := 0
@@ -855,8 +767,6 @@ func TestInboxSyncInvalidatesAfterACommittedCostWhenALaterGroupFails(t *testing.
 	f.sync(t, listing("acme/alpha", "acme/beta"))
 	invalidations = 0
 
-	// alpha's listed group appends a cost and commits; beta's miss group,
-	// processed after every listed group, fails.
 	f.catalogs.lockErr = map[uint]error{beta.ID: errors.New("lock failed")}
 	f.stamps.clock = f.stamps.clock.Add(time.Hour)
 	_, err := f.s.SyncProviderModelsWithOptions(context.Background(), f.provider, f.s.ListingStart(), []chat.Model{pricedListing("acme/alpha", 1)}, true)
@@ -865,9 +775,6 @@ func TestInboxSyncInvalidatesAfterACommittedCostWhenALaterGroupFails(t *testing.
 	require.Equal(t, 1, invalidations, "the committed cost cleared the caches although the sync failed")
 }
 
-// A committed pause or resume advances the catalog version and clears the
-// pricing caches after commit, so a resolution cached between the
-// repository's in-transaction bump and the commit is not reused.
 func TestInboxSyncInvalidatesRoutingAfterAPauseOrResumeCommits(t *testing.T) {
 	f := newInboxFixture()
 	invalidations := 0
@@ -917,9 +824,6 @@ func TestInboxSyncPausesAfterTwoMissesAndResumes(t *testing.T) {
 	require.Equal(t, resumed+1, counterValue(catalogOfferingResumed))
 }
 
-// A discovered row matches its offering by the trimmed stored upstream id, as
-// offeringListed reads it: an offering stored as " m0 " whose row "m0" is
-// listed again gets its count reset and its missed-syncs pause resumed.
 func TestInboxSyncResumesAnOfferingStoredWithSurroundingSpaces(t *testing.T) {
 	f := newInboxFixture()
 	pm := f.offering(f.provider, " m0 ", true)
@@ -928,7 +832,7 @@ func TestInboxSyncResumesAnOfferingStoredWithSurroundingSpaces(t *testing.T) {
 	row := f.discovery.byUpstream("m0")
 	require.NotNil(t, row)
 	id := pm.ID
-	row.ProviderModelID = &id // an admin mapped the listing to the offering
+	row.ProviderModelID = &id
 	at := time.Now()
 	f.offerings.rows[pm.ID].MissedSyncs, f.offerings.rows[pm.ID].PausedAt, f.offerings.rows[pm.ID].PausedReason =
 		2, &at, PausedReasonMissedSyncs
@@ -958,7 +862,6 @@ func TestInboxSyncNeverResumesAnAdminPause(t *testing.T) {
 func TestInboxSyncNeverPausesTheLastEligibleOffering(t *testing.T) {
 	f := newInboxFixture()
 	pm := f.offering(f.provider, "acme/alpha", true)
-	// The other provider's offering is inactive: not eligible.
 	f.offering(f.other, "acme/alpha", false)
 	f.sync(t, listing("acme/alpha", "other"))
 
@@ -970,14 +873,12 @@ func TestInboxSyncNeverPausesTheLastEligibleOffering(t *testing.T) {
 	require.Equal(t, 2, row.MissedSyncs, "it still shows as gone")
 	require.Equal(t, alerts+1, counterValue(catalogLastOfferingGone), "an alert instead of a pause")
 
-	// An inactive provider makes the other offering ineligible too.
 	f.offerings.rows[2].Active = true
 	f.other.Active = false
 	f.sync(t, listing("other"))
 	require.Nil(t, f.offerings.rows[pm.ID].PausedAt)
 	require.Equal(t, alerts+2, counterValue(catalogLastOfferingGone))
 
-	// With another eligible offering it pauses.
 	f.other.Active = true
 	f.sync(t, listing("other"))
 	require.NotNil(t, f.offerings.rows[pm.ID].PausedAt)
@@ -1030,8 +931,6 @@ func TestInboxSyncNativeFeedBecomesReportedPriceAndSyncedCost(t *testing.T) {
 	require.Len(t, f.prices.synced(pm.ID), 2, "a feed change appends a synced cost")
 	require.Empty(t, f.offerings.rows[pm.ID].Pricing.Lines)
 
-	// A model dropped from the price feed is still upstream: native sync
-	// counts no missed syncs, however often it runs.
 	f.offerings.rows[pm.ID].Active = true
 	f.offering(f.other, price.ID, true)
 	other := nativePriceFixture()
@@ -1053,7 +952,6 @@ func TestParseCatalogSyncMode(t *testing.T) {
 	require.Equal(t, CatalogSyncLegacy, NewProviderService(nil, nil, nil, nil).CatalogSyncMode())
 }
 
-// Legacy sync creates the catalogs it serves as live models.
 func TestLegacySyncCreatesLiveModels(t *testing.T) {
 	cr := &singleCatalogRepo{nativeCatalogRepo{rows: map[string]*ModelCatalog{}}}
 	svc := NewModelCatalogService(cr)
@@ -1075,8 +973,6 @@ func (r *singleCatalogRepo) FindByPublicID(_ context.Context, id string) (*Model
 	return r.rows[id], nil
 }
 
-// counterValue reads a counter without prometheus/testutil, which is not a
-// module dependency.
 func counterValue(c prometheus.Counter) float64 {
 	var m dto.Metric
 	if err := c.Write(&m); err != nil {
@@ -1085,8 +981,6 @@ func counterValue(c prometheus.Counter) float64 {
 	return m.GetCounter().GetValue()
 }
 
-// Overlapping full syncs (replicas, a restart, an admin sync next to the
-// cron) count one missed sync per gap, not one per sync.
 func TestInboxSyncCountsOneMissPerGap(t *testing.T) {
 	f := newInboxFixture()
 	pm := f.offering(f.provider, "acme/alpha", true)
@@ -1095,7 +989,6 @@ func TestInboxSyncCountsOneMissPerGap(t *testing.T) {
 
 	f.sync(t, listing("other"))
 	require.Equal(t, 1, f.offerings.rows[pm.ID].MissedSyncs)
-	// Three more syncs within half the interval: no more misses, no pause.
 	for i := 0; i < 3; i++ {
 		f.stamps.clock = f.stamps.clock.Add(time.Minute)
 		_, err := f.s.SyncProviderModelsWithOptions(context.Background(), f.provider, f.s.ListingStart(), listing("other"), false)
@@ -1103,16 +996,12 @@ func TestInboxSyncCountsOneMissPerGap(t *testing.T) {
 	}
 	require.Equal(t, 1, f.offerings.rows[pm.ID].MissedSyncs)
 	require.Nil(t, f.offerings.rows[pm.ID].PausedAt)
-	// An unclaimed sync still resets a listed offering's count.
 	f.stamps.clock = f.stamps.clock.Add(time.Minute)
 	_, err := f.s.SyncProviderModelsWithOptions(context.Background(), f.provider, f.s.ListingStart(), listing("acme/alpha", "other"), false)
 	require.NoError(t, err)
 	require.Zero(t, f.offerings.rows[pm.ID].MissedSyncs)
 }
 
-// A selected-subset sync just before each full sync does not postpone the
-// full sync's miss count: only a qualifying sync claims it, so the missing
-// offering still reaches the pause threshold.
 func TestInboxSubsetSyncsDoNotSuppressMissCounting(t *testing.T) {
 	f := newInboxFixture()
 	pm := f.offering(f.provider, "acme/alpha", true)
@@ -1133,7 +1022,6 @@ func TestInboxSubsetSyncsDoNotSuppressMissCounting(t *testing.T) {
 	require.NotNil(t, row.PausedAt, "paused despite a subset sync before every full sync")
 }
 
-// A selected-subset sync resets the counts of the models it lists.
 func TestInboxSelectionSyncResetsListedCounts(t *testing.T) {
 	f := newInboxFixture()
 	pm := f.offering(f.provider, "acme/alpha", true)
@@ -1148,7 +1036,6 @@ func TestInboxSelectionSyncResetsListedCounts(t *testing.T) {
 	require.Zero(t, f.offerings.rows[pm.ID].MissedSyncs)
 }
 
-// Sync never maps a row an admin ignored after sync read it.
 func TestInboxSyncKeepsAnAdminIgnore(t *testing.T) {
 	f := newInboxFixture()
 	f.offering(f.provider, "acme/alpha", true)
@@ -1159,8 +1046,6 @@ func TestInboxSyncKeepsAnAdminIgnore(t *testing.T) {
 	require.Nil(t, row.ProviderModelID, "the admin's ignore stands")
 }
 
-// The at-risk gauge holds, per provider, the last eligible offerings the
-// latest miss-counting sync left running.
 func TestInboxSyncSetsTheAtRiskGauge(t *testing.T) {
 	f := newInboxFixture()
 	f.provider.PublicID = "prov_at_risk_test"
@@ -1180,10 +1065,6 @@ func TestInboxSyncSetsTheAtRiskGauge(t *testing.T) {
 	require.Zero(t, gauge(), "listed again: no longer at risk")
 }
 
-// An offering the provider stopped listing before inbox sync first ran has
-// no discovered row, yet a counted full sync still counts its misses and
-// pauses it once a same-key offering can serve; a native (uncounted) sync
-// never does.
 func TestInboxSyncCountsMissesForAnOfferingWithNoDiscoveredRow(t *testing.T) {
 	f := newInboxFixture()
 	gone := f.offering(f.provider, "acme/alpha", true)
@@ -1193,7 +1074,6 @@ func TestInboxSyncCountsMissesForAnOfferingWithNoDiscoveredRow(t *testing.T) {
 	require.Nil(t, f.discovery.byUpstream("acme/alpha"), "the delisted offering never got a row")
 	require.Equal(t, 1, f.offerings.rows[gone.ID].MissedSyncs)
 
-	// Within the debounce gap a second sync counts nothing.
 	_, err := f.s.SyncProviderModelsWithOptions(context.Background(), f.provider, f.s.ListingStart(), listing("other"), true)
 	require.NoError(t, err)
 	require.Equal(t, 1, f.offerings.rows[gone.ID].MissedSyncs, "the debounce still holds")
@@ -1204,11 +1084,6 @@ func TestInboxSyncCountsMissesForAnOfferingWithNoDiscoveredRow(t *testing.T) {
 	require.NotNil(t, row.PausedAt, "two misses pause it")
 	require.Equal(t, PausedReasonMissedSyncs, row.PausedReason)
 
-	// An unmapped offering with no stored upstream id falls back to its model
-	// key, which is listed, so it is not missed. One forwarding a stored
-	// upstream id that is gone is missed although an entry normalizing to its
-	// model key is listed: requests go to the stored id (offeringListed, the
-	// legacy rule).
 	kept := f.offering(f.provider, "", true)
 	remapped := f.offering(f.provider, "alpha-legacy-id", true)
 	f.sync(t, listing("other", "acme/alpha"))
@@ -1225,9 +1100,6 @@ func TestInboxNativeSyncCountsNoMissForAnOfferingWithNoDiscoveredRow(t *testing.
 	require.Zero(t, f.offerings.rows[gone.ID].MissedSyncs, "native discovery counts no misses")
 }
 
-// The only offering of one model key is never paused for missed syncs just
-// because the same model has an eligible offering under another key:
-// inference resolves by key.
 func TestInboxSyncKeepsTheLastOfferingOfEachModelKey(t *testing.T) {
 	f := newInboxFixture()
 	pm := f.offering(f.provider, "acme/alpha", true)
@@ -1241,17 +1113,11 @@ func TestInboxSyncKeepsTheLastOfferingOfEachModelKey(t *testing.T) {
 	require.Equal(t, 2, row.MissedSyncs)
 	require.Nil(t, row.PausedAt, "another key's offering is no replacement")
 
-	// A same-key offering lets it pause.
 	f.offering(f.other, "acme/alpha", true)
 	f.sync(t, listing("other"))
 	require.NotNil(t, f.offerings.rows[pm.ID].PausedAt)
 }
 
-// A missed offering is paused only when the offering routing would then
-// select for its key (RoutedOffering) is billable. With the cheapest complete
-// offering gone, routing selects the next cheapest, priced for prompts only,
-// and admission refuses its text requests without trying the dearer complete
-// third one: no pause, and the at-risk gauge counts it.
 func TestInboxSyncPausesOnlyWhenTheNextRoutedOfferingIsBillable(t *testing.T) {
 	f := newInboxFixture()
 	f.provider.PublicID = "prov_routed_pause_test"
@@ -1279,19 +1145,12 @@ func TestInboxSyncPausesOnlyWhenTheNextRoutedOfferingIsBillable(t *testing.T) {
 	require.Equal(t, float64(1), gauge())
 	require.Equal(t, alerts+1, counterValue(catalogLastOfferingGone))
 
-	// Priced above the complete backup, the prompt-only offering is not
-	// selected: the pause goes through.
 	f.offerings.rows[next.ID].Pricing = Pricing{Lines: []PriceLine{{Unit: Per1KPromptTokens, Amount: 9, Currency: "USD"}}}
 	f.sync(t, listing("other"))
 	require.NotNil(t, f.offerings.rows[gone.ID].PausedAt)
 	require.Zero(t, gauge())
 }
 
-// An offering that serves nothing (here inactive) is no routing candidate
-// (RoutedOffering selects among eligible offerings only), so pausing it
-// cannot change what routing selects: a lone inactive offering missed
-// GoneAfterMissedSyncs times is paused, without the routed-replacement
-// check and without an alert.
 func TestInboxSyncPausesAMissedOfferingThatServesNothing(t *testing.T) {
 	f := newInboxFixture()
 	f.provider.PublicID = "prov_inactive_pause_test"
@@ -1315,11 +1174,6 @@ func TestInboxSyncPausesAMissedOfferingThatServesNothing(t *testing.T) {
 	require.Equal(t, alerts, counterValue(catalogLastOfferingGone))
 }
 
-// A listed offering paused for missed syncs is resumed only when routing then
-// still selects a billable offering for its key. Cheaper and priced for
-// prompts only, it would take the selection from a complete sibling: it
-// stays paused, with an alert. On a key with no billable selected offering
-// before, it resumes.
 func TestInboxSyncResumesOnlyWhenTheRoutedOfferingStaysBillable(t *testing.T) {
 	f := newInboxFixture()
 	f.provider.PublicID = "prov_routed_resume_test"
@@ -1348,8 +1202,6 @@ func TestInboxSyncResumesOnlyWhenTheRoutedOfferingStaysBillable(t *testing.T) {
 	require.Equal(t, alerts+1, counterValue(catalogLastOfferingGone))
 	require.Equal(t, float64(1), gauge())
 
-	// The sibling loses its completion rate: the key had no billable
-	// selected offering, so the resume breaks nothing and goes through.
 	f.offerings.rows[sibling.ID].Pricing = Pricing{Lines: []PriceLine{{Unit: Per1KPromptTokens, Amount: 3, Currency: "USD"}}}
 	f.sync(t, listing("acme/alpha"))
 	require.Nil(t, f.offerings.rows[pm.ID].PausedAt, "already unbillable key: resumed")
@@ -1357,9 +1209,6 @@ func TestInboxSyncResumesOnlyWhenTheRoutedOfferingStaysBillable(t *testing.T) {
 	require.Zero(t, gauge())
 }
 
-// The locked reread compares the raw stored id with the one read before the
-// lock: a remap that changed it, even to a value that trims to the same id,
-// leaves the row for the next sync rather than linking on a stale read.
 func TestInboxSyncSkipsALinkWhenTheRawStoredIDChangedBeforeTheLock(t *testing.T) {
 	f := newInboxFixture()
 	pm := f.offering(f.provider, " m0 ", true)
@@ -1371,10 +1220,6 @@ func TestInboxSyncSkipsALinkWhenTheRawStoredIDChangedBeforeTheLock(t *testing.T)
 	require.Nil(t, f.discovery.byUpstream("m0").ProviderModelID, "the raw stored id changed under the lock")
 }
 
-// Sync links a listed row to the offering forwarding its upstream id under
-// the model's lock, rereading the offering there: an admin remap committed
-// between sync's read and the lock moved the offering to another upstream
-// id, so the row is left unmapped rather than credited to it.
 func TestInboxSyncSkipsALinkToAnOfferingRemappedBeforeTheLock(t *testing.T) {
 	f := newInboxFixture()
 	pm := f.offering(f.provider, "acme/alpha", true)
@@ -1385,15 +1230,11 @@ func TestInboxSyncSkipsALinkToAnOfferingRemappedBeforeTheLock(t *testing.T) {
 	require.Contains(t, f.catalogs.locked, f.model.ID, "the link takes the model's lock")
 	require.Nil(t, f.discovery.byUpstream("acme/alpha").ProviderModelID, "the remapped offering no longer forwards the row's id")
 
-	// Unchanged under the lock, the row links.
 	f.offerings.rows[pm.ID].ProviderOriginalModelID = "acme/alpha"
 	f.sync(t, listing("acme/alpha"))
 	require.Equal(t, &pm.ID, f.discovery.byUpstream("acme/alpha").ProviderModelID)
 }
 
-// The upstream id alone does not decide the link: an offering that, read
-// again under the model's lock, still forwards the row's upstream id but now
-// carries another model key, or belongs to another model, is not linked.
 func TestInboxSyncSkipsALinkToAnOfferingMovedBeforeTheLock(t *testing.T) {
 	t.Run("model key changed", func(t *testing.T) {
 		f := newInboxFixture()
@@ -1418,9 +1259,6 @@ func TestInboxSyncSkipsALinkToAnOfferingMovedBeforeTheLock(t *testing.T) {
 	})
 }
 
-// An offering with no model is linked under the model-key lock the admin
-// service takes for it (LockByModelKey), rereading it there: a remap
-// committed before that lock is seen, and the row is left unmapped.
 func TestInboxSyncLinksAModelLessOfferingUnderTheKeyLock(t *testing.T) {
 	f := newInboxFixture()
 	pm := f.offering(f.provider, "acme/alpha", true)
@@ -1432,17 +1270,11 @@ func TestInboxSyncLinksAModelLessOfferingUnderTheKeyLock(t *testing.T) {
 	require.Contains(t, f.offerings.locked, "key:acme/alpha", "the link takes the model-key lock")
 	require.Nil(t, f.discovery.byUpstream("acme/alpha").ProviderModelID, "remapped before the key lock: not linked")
 
-	// Unchanged under the lock, the row links.
 	f.offerings.rows[pm.ID].ProviderOriginalModelID = "acme/alpha"
 	f.sync(t, listing("acme/alpha"))
 	require.Equal(t, &pm.ID, f.discovery.byUpstream("acme/alpha").ProviderModelID)
 }
 
-// An older listing that names the offering finishes after a newer full sync
-// that omitted it applied the offering's first miss: the newer sync runs to
-// completion while the older one waits for the model lock. The miss recorded
-// its listing time (LastMissListedAt), so the older sighting does not reset
-// it, and the next miss pauses the offering.
 func TestInboxSyncOlderSightingKeepsANewerFirstMiss(t *testing.T) {
 	f := newInboxFixture()
 	clock := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
@@ -1452,8 +1284,6 @@ func TestInboxSyncOlderSightingKeepsANewerFirstMiss(t *testing.T) {
 	f.sync(t, listing("acme/alpha", "other"))
 	require.Zero(t, f.offerings.rows[pm.ID].MissedSyncs)
 
-	// The older sync lists acme/alpha at older; before it takes the model
-	// lock, the newer sync lists only "other" at newer and applies the miss.
 	older := clock.Add(time.Hour)
 	newer := older.Add(time.Minute)
 	clock = older
@@ -1469,7 +1299,6 @@ func TestInboxSyncOlderSightingKeepsANewerFirstMiss(t *testing.T) {
 	require.Nil(t, f.catalogs.onLock, "the newer sync ran inside the older one's lock")
 	require.Equal(t, 1, f.offerings.rows[pm.ID].MissedSyncs, "the older sighting does not reset the newer miss")
 
-	// The next full sync omits it again: the second consecutive miss pauses.
 	clock = newer.Add(time.Hour)
 	f.sync(t, listing("other"))
 	row := f.offerings.rows[pm.ID]
@@ -1477,7 +1306,6 @@ func TestInboxSyncOlderSightingKeepsANewerFirstMiss(t *testing.T) {
 	require.NotNil(t, row.PausedAt, "the second miss pauses")
 	require.Equal(t, PausedReasonMissedSyncs, row.PausedReason)
 
-	// A listing newer than the last miss resets and resumes it.
 	clock = clock.Add(time.Hour)
 	f.sync(t, listing("acme/alpha", "other"))
 	row = f.offerings.rows[pm.ID]
@@ -1485,12 +1313,6 @@ func TestInboxSyncOlderSightingKeepsANewerFirstMiss(t *testing.T) {
 	require.Nil(t, row.PausedAt)
 }
 
-// A provider produces a listing naming the offering but its response is
-// delayed; meanwhile another replica fetches two newer listings that omit
-// it, recording a miss and then the pause. The delayed response is
-// processed last, on a later clock, yet it is as old as its fetch's start
-// (ListingStart, read before the fetch): it neither resets the newer misses
-// nor resumes the pause.
 func TestInboxSyncDelayedOlderListingKeepsNewerMissesAndPause(t *testing.T) {
 	f := newInboxFixture()
 	clock := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
@@ -1500,7 +1322,7 @@ func TestInboxSyncDelayedOlderListingKeepsNewerMissesAndPause(t *testing.T) {
 	f.sync(t, listing("acme/alpha", "other"))
 
 	clock = clock.Add(time.Hour)
-	delayedListedAt := f.s.ListingStart() // the delayed fetch starts here
+	delayedListedAt := f.s.ListingStart()
 	for i := 0; i < 2; i++ {
 		clock = clock.Add(time.Minute)
 		f.sync(t, listing("other"))
@@ -1509,7 +1331,6 @@ func TestInboxSyncDelayedOlderListingKeepsNewerMissesAndPause(t *testing.T) {
 	require.Equal(t, 2, row.MissedSyncs)
 	require.NotNil(t, row.PausedAt, "the second newer miss pauses")
 
-	// The delayed response arrives now, after both.
 	clock = clock.Add(time.Minute)
 	f.stamps.clock = f.stamps.clock.Add(time.Hour)
 	_, err := f.s.SyncProviderModelsWithOptions(context.Background(), f.provider, delayedListedAt, listing("acme/alpha", "other"), true)
@@ -1520,7 +1341,6 @@ func TestInboxSyncDelayedOlderListingKeepsNewerMissesAndPause(t *testing.T) {
 	require.Equal(t, PausedReasonMissedSyncs, row.PausedReason)
 }
 
-// A sync without its listing's start time is refused before it writes.
 func TestInboxSyncRequiresTheListingStart(t *testing.T) {
 	f := newInboxFixture()
 	_, err := f.s.SyncProviderModelsWithOptions(context.Background(), f.provider, time.Time{}, listing("acme/alpha"), true)
@@ -1528,8 +1348,6 @@ func TestInboxSyncRequiresTheListingStart(t *testing.T) {
 	require.Empty(t, f.discovery.rows)
 }
 
-// Ids PostgreSQL cannot store, with a NUL byte or invalid UTF-8, are left
-// out one by one; the valid ids of the listing are still recorded.
 func TestInboxSyncSkipsIDsPostgresCannotStore(t *testing.T) {
 	require.True(t, PostgresStorableText("acme/alpha"))
 	require.False(t, PostgresStorableText("nul\x00id"))
@@ -1544,10 +1362,6 @@ func TestInboxSyncSkipsIDsPostgresCannotStore(t *testing.T) {
 	require.ElementsMatch(t, []string{"good-one", "good-two"}, got)
 }
 
-// A reported price is validated apart from the raw payload: a pricing line
-// whose unit holds U+0000 is dropped (jsonb cannot store it), while the
-// listed model, with a valid id, is still recorded with its raw payload, and
-// the other models of the listing keep their prices.
 func TestInboxSyncDropsAReportedPriceJSONBCannotStore(t *testing.T) {
 	f := newInboxFixture()
 	bad := chat.Model{ID: "nul-unit", Raw: map[string]any{"id": "nul-unit", "pricing": map[string]any{
@@ -1570,11 +1384,6 @@ func TestInboxSyncDropsAReportedPriceJSONBCannotStore(t *testing.T) {
 	}
 }
 
-// The stale-sighting recheck reads only the rows naming the group's
-// offerings (ListSightings), never every discovery row of the provider once
-// per model group: a sync reads the provider's rows once, before planning,
-// and each group's query names only that group's offering ids, upstream ids
-// and keys.
 func TestInboxSyncStaleSightingQueryIsScopedToTheGroup(t *testing.T) {
 	f := newInboxFixture()
 	alpha := f.offering(f.provider, "acme/alpha", true)
@@ -1598,11 +1407,6 @@ func TestInboxSyncStaleSightingQueryIsScopedToTheGroup(t *testing.T) {
 	}, f.discovery.sightings)
 }
 
-// fallbackKey sets up the bot's key for N1: an eligible unpriced
-// offering on the other provider, and an active row of another model on a
-// disabled provider serving the same key with rate, the model-wide rate
-// admission charges the unpriced offering (ModelKeyRate). It returns the
-// unpriced offering and the disabled-provider row.
 func (f *inboxFixture) fallbackKey(rate Pricing) (unpriced, source *ProviderModel) {
 	off := &Provider{ID: 3, DisplayName: "Disabled", Kind: ProviderCustom, Active: false}
 	f.providers.rows[3] = off
@@ -1615,13 +1419,6 @@ func (f *inboxFixture) fallbackKey(rate Pricing) (unpriced, source *ProviderMode
 	return f.offerings.rows[unpriced.ID], f.offerings.rows[source.ID]
 }
 
-// Resume is judged at the price admission charges (AdmissionBillable): the
-// key is served by an unpriced offering billed at the complete model-wide
-// rate a disabled-provider row of another model supplies. Resuming the
-// prompt-only offering would make it the routed winner (a priced offering
-// beats an unpriced one), unbillable on its own price: it stays paused with
-// an alert. With the rate incomplete the key had no billable routed
-// offering, so it resumes.
 func TestInboxSyncResumeJudgesTheModelKeyFallbackRate(t *testing.T) {
 	f := newInboxFixture()
 	f.provider.PublicID = "prov_fallback_resume_test"
@@ -1641,18 +1438,12 @@ func TestInboxSyncResumeJudgesTheModelKeyFallbackRate(t *testing.T) {
 	require.Equal(t, resumed, counterValue(catalogOfferingResumed))
 	require.Equal(t, alerts+1, counterValue(catalogLastOfferingGone))
 
-	// Without a completion rate anywhere on the key, nothing billable was
-	// routed before: the resume breaks nothing and goes through.
 	source.Pricing = Pricing{Lines: []PriceLine{{Unit: Per1KPromptTokens, Amount: 5, Currency: "USD"}}}
 	f.sync(t, listing("acme/alpha"))
 	require.Nil(t, f.offerings.rows[pm.ID].PausedAt, "no billable routed offering before: resumed")
 	require.Equal(t, resumed+1, counterValue(catalogOfferingResumed))
 }
 
-// The miss pause is judged the same way: with the missed offering gone,
-// routing selects the unpriced offering, billed at the model-wide rate
-// (AdmissionBillable). Complete, the pause goes through; prompt-only, the
-// offering is left running with an alert.
 func TestInboxSyncPauseJudgesTheModelKeyFallbackRate(t *testing.T) {
 	for name, tc := range map[string]struct {
 		rate  Pricing
@@ -1683,10 +1474,6 @@ func TestInboxSyncPauseJudgesTheModelKeyFallbackRate(t *testing.T) {
 	}
 }
 
-// An exact-match offering copies its display name and category from the
-// listing entry: cut to their columns on a rune boundary (storableText),
-// NUL bytes and invalid UTF-8 dropped, and provider flags holding a NUL
-// dropped, so a long or malformed entry no longer aborts the sync.
 func TestInboxSyncBoundsTheExactMatchListingText(t *testing.T) {
 	f := newInboxFixture()
 	name := strings.Repeat("é", 300)
@@ -1701,7 +1488,6 @@ func TestInboxSyncBoundsTheExactMatchListingText(t *testing.T) {
 	require.Nil(t, pm.ProviderFlags, "flags holding a NUL are dropped")
 	require.False(t, pm.Active)
 
-	// A name with nothing storable left falls back to the model's.
 	require.Empty(t, storableText("\x00 \xff", maxOfferingDisplayNameLen))
 	fallback := &ProviderModel{ModelDisplayName: "\x00\xff", ProviderOriginalModelID: "acme/alpha"}
 	boundListingText(fallback, f.model)
@@ -1711,9 +1497,6 @@ func TestInboxSyncBoundsTheExactMatchListingText(t *testing.T) {
 	require.Equal(t, "acme/alpha", fallback.ModelDisplayName)
 }
 
-// sharedKeyModel adds a second live model, acme/alpha-alt (id 2), and an
-// offering of it on a third provider serving the fixture model's key
-// "acme/alpha" at price, as legacy sync leaves two catalogs of one key.
 func (f *inboxFixture) sharedKeyModel(price Pricing) (*ModelCatalog, *ProviderModel) {
 	active := true
 	alt := &ModelCatalog{ID: 2, PublicID: "acme/alpha-alt", ModelDisplayName: "Alpha alt", Active: &active, Lifecycle: LifecycleLive}
@@ -1730,13 +1513,6 @@ func completeAt(amount MicroUSD) Pricing {
 	return Pricing{Lines: []PriceLine{{Unit: Per1KPromptTokens, Amount: amount, Currency: "USD"}, {Unit: Per1KCompletionTokens, Amount: amount, Currency: "USD"}}}
 }
 
-// The bot's scenario: the missed offering costs 1, its billable sibling of
-// the same model 9, and another listed catalog's prompt-only offering of the
-// same key 5. Inference would select the 5-rate offering, which admission
-// refuses for text, so the automatic pause is skipped with an alert; before,
-// sync read only its own catalog's offerings and paused. Sync locks both
-// models, in ascending id. With the other catalog retired, its offering is
-// no candidate and the pause goes through.
 func TestInboxSyncPauseChecksEveryCatalogServingTheKey(t *testing.T) {
 	f := newInboxFixture()
 	gone := f.offering(f.provider, "acme/alpha", true)
@@ -1763,8 +1539,6 @@ func TestInboxSyncPauseChecksEveryCatalogServingTheKey(t *testing.T) {
 	require.NotNil(t, f.offerings.rows[gone.ID].PausedAt, "a retired catalog's offering is no candidate: paused")
 }
 
-// The same candidate set judges a resume: resuming a cheap prompt-only
-// offering would take the key from another catalog's billable one.
 func TestInboxSyncResumeChecksEveryCatalogServingTheKey(t *testing.T) {
 	f := newInboxFixture()
 	pm := f.offering(f.provider, "acme/alpha", true)
@@ -1779,9 +1553,6 @@ func TestInboxSyncResumeChecksEveryCatalogServingTheKey(t *testing.T) {
 	require.NotNil(t, f.offerings.rows[pm.ID].PausedAt, "resuming would route the key away from the other catalog's billable offering")
 }
 
-// A model that starts serving the group's key while sync takes its locks is
-// a lock it did not take: the group is run again, locking it in order, and
-// its offering then counts in the decision.
 func TestInboxSyncRetriesAGroupWhenAModelJoinsTheKey(t *testing.T) {
 	f := newInboxFixture()
 	gone := f.offering(f.provider, "acme/alpha", true)
@@ -1798,10 +1569,6 @@ func TestInboxSyncRetriesAGroupWhenAModelJoinsTheKey(t *testing.T) {
 	require.Greater(t, f.tx.runs-runs, 1, "the group was run again")
 }
 
-// A retired model's offering is no routing candidate (inference hides its
-// catalog), so pausing it for missed syncs changes no routing: the lone
-// offering is paused at GoneAfterMissedSyncs without an alert, as an
-// inactive one is.
 func TestInboxSyncPausesAMissedOfferingOfARetiredModel(t *testing.T) {
 	f := newInboxFixture()
 	off := false
@@ -1816,9 +1583,6 @@ func TestInboxSyncPausesAMissedOfferingOfARetiredModel(t *testing.T) {
 	require.Equal(t, alerts, counterValue(catalogLastOfferingGone))
 }
 
-// offeringsRule makes the fixture's sync run under PRICE_SOURCE=offerings,
-// with problems naming the offerings that cannot be priced from their
-// versions.
 func (f *inboxFixture) offeringsRule(problems map[uint][]string) {
 	f.s.inbox.OfferingProblems = func(_ context.Context, rows []*ProviderModel) (map[uint][]string, bool, error) {
 		out := map[uint][]string{}
@@ -1831,10 +1595,6 @@ func (f *inboxFixture) offeringsRule(problems map[uint][]string) {
 	}
 }
 
-// TestInboxSyncUnderOfferingsDoesNotPauseOntoAnUnpricedSibling: the missed offering is the
-// key's only one priced from its versions; its eligible sibling has no
-// cost version, so inference would not route to it (D-6a1). Sync alerts
-// instead of pausing. Once the sibling is priced, the pause goes through.
 func TestInboxSyncUnderOfferingsDoesNotPauseOntoAnUnpricedSibling(t *testing.T) {
 	f := newInboxFixture()
 	pm := f.offering(f.provider, "acme/alpha", true)
@@ -1852,9 +1612,6 @@ func TestInboxSyncUnderOfferingsDoesNotPauseOntoAnUnpricedSibling(t *testing.T) 
 	require.NotNil(t, f.offerings.rows[pm.ID].PausedAt, "a priced sibling serves: paused")
 }
 
-// TestInboxSyncUnderOfferingsPausesAnUnpricedOfferingBesideAnUnpricedSibling:
-// pausing an offering that is not priced changes no priced route, so the
-// rule above does not hold it back while the key keeps an offering.
 func TestInboxSyncUnderOfferingsPausesAnUnpricedOfferingBesideAnUnpricedSibling(t *testing.T) {
 	f := newInboxFixture()
 	pm := f.offering(f.provider, "acme/alpha", true)
@@ -1866,9 +1623,6 @@ func TestInboxSyncUnderOfferingsPausesAnUnpricedOfferingBesideAnUnpricedSibling(
 	require.NotNil(t, f.offerings.rows[pm.ID].PausedAt)
 }
 
-// TestInboxSyncUnderOfferingsResumesOnlyAPricedOffering: once prices come from offerings, a resume that makes an
-// offering routable needs it priced from its own versions; its legacy
-// price, billable here, does not count.
 func TestInboxSyncUnderOfferingsResumesOnlyAPricedOffering(t *testing.T) {
 	for name, tc := range map[string]struct {
 		problems []string
@@ -1893,11 +1647,6 @@ func TestInboxSyncUnderOfferingsResumesOnlyAPricedOffering(t *testing.T) {
 	}
 }
 
-// TestInboxSyncUnderOfferingsPausesWithoutReadingTheLegacyColumn: the
-// sibling's legacy price prices prompts only, which the legacy rule takes
-// for no billable replacement; under offerings it is priced from its
-// versions, so the missed offering is paused. The last routable offering
-// still is not.
 func TestInboxSyncUnderOfferingsPausesWithoutReadingTheLegacyColumn(t *testing.T) {
 	f := newInboxFixture()
 	pm := f.offering(f.provider, "acme/alpha", true)

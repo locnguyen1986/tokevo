@@ -2,24 +2,8 @@ import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 
 declare const TOKEVO_API_BASE_URL: string;
 
-// Agents on service accounts.
-//
-// An agent is a service account the ACTIVE organization owns, optionally
-// inside one team. Every call acts in the server-asserted active organization.
-// Reads need org.members.view (every member). Writes follow the agent's owner:
-// an organization agent needs org owner/admin (org.agents.manage); a team's
-// agent needs that or the team's owner/admin (team.admin at that team). The
-// server says what the caller may do (can_manage, can_manage_org_agents,
-// manageable_team_ids); the UI follows it. Secrets come back exactly once,
-// from the two create calls.
-
 export type AgentStatus = "active" | "disabled";
 
-/**
- * An agent's own data-capture ceiling. It can only lower what
- * the organization's data capture records for this agent's keys: the server
- * enforces it on every request, so no client header or tag raises it.
- */
 export type AgentCaptureMode = "inherit" | "metadata_only" | "off";
 
 export interface ManagedAgent {
@@ -35,11 +19,8 @@ export interface ManagedAgent {
   updated_at: string;
   disabled_at?: string;
   created_by: { name?: string; left_organization: boolean };
-  /** token_usage.user_id for this agent's requests; usage and the clients seen on its keys filter on it. */
   principal_user_id: number;
-  /** The caller may change this agent, its keys and its lifecycle. */
   can_manage: boolean;
-  /** Data-capture ceiling; absent from an older server means inherit. */
   capture_mode?: AgentCaptureMode;
 }
 
@@ -68,11 +49,8 @@ export interface AgentEvent {
 
 export interface ListAgentsResponse {
   organization_id: number;
-  /** The caller may create an agent somewhere in the organization. */
   can_manage: boolean;
-  /** The caller may create organization-owned agents and manage every agent (org owner/admin). */
   can_manage_org_agents: boolean;
-  /** Below org standing: the teams whose agents the caller creates and manages (their team.admin teams). */
   manageable_team_ids: number[];
   agents: ManagedAgent[];
 }

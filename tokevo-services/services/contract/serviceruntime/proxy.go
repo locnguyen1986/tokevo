@@ -21,27 +21,9 @@ type ProxyOptions struct {
 	TargetName     string
 	StripPrefix    string
 	UpstreamPrefix string
-	// ModifyResponse, when non-nil, runs on every response before it is
-	// written back to the caller. Use it for header normalization that
-	// only the gateway should own — e.g. dropping upstream CORS headers
-	// so the gateway's own CORS middleware is the single source of
-	// truth (preventing duplicate Access-Control-Allow-Origin headers
-	// when the upstream proxies further into a service that emits its
-	// own CORS, such as a compat fall-through to Core).
 	ModifyResponse func(*http.Response) error
-	// ErrorHandler, when non-nil, replaces the default flat 502 for
-	// transport-stage failures. A caller that installs its own limits on the
-	// request (a body ceiling, a circuit breaker) is the only party that can
-	// translate the resulting error into the status the client should see;
-	// the default handler cannot tell "the upstream is down" from "this body
-	// outgrew its limit" and answers 502 to both.
-	ErrorHandler func(http.ResponseWriter, *http.Request, error)
-	// Transport, when non-nil, replaces the default pooled transport. A
-	// caller that owns retry, circuit-breaking or per-class timeout policy
-	// supplies it here so every proxy it builds is governed the same way,
-	// rather than one hand-built proxy having those controls and the rest
-	// silently running on the generic defaults.
-	Transport http.RoundTripper
+	ErrorHandler   func(http.ResponseWriter, *http.Request, error)
+	Transport      http.RoundTripper
 }
 
 func NewReverseProxy(opts ProxyOptions) (gin.HandlerFunc, error) {

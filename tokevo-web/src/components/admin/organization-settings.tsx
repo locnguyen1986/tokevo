@@ -7,12 +7,6 @@ import { VerifiedDomainsSection } from "@/components/admin/verified-domains-sect
 import { OrganizationSettingsTabs } from "@/components/workspace/organization-settings-tabs";
 import { resolveActiveOrganization, useOrganizationStore } from "@/stores/organization-store";
 
-// OrganizationSettings backs the Organization > General page, which is also
-// the application's home. It manages the active org's verified email domains
-// and their auto-join (/v1/admin/active-org/domains) and single sign-on, both
-// keyed on the active org so a switch remounts them with no stale state.
-// Data capture is its sibling page (/admin/organization/data-capture), reached
-// from the tabs under the header.
 export function OrganizationSettings() {
   const organizationKey = useOrganizationStore(
     (state) => String(resolveActiveOrganization(state.organizations, state.activeOrganizationId)?.id ?? ""),

@@ -14,8 +14,6 @@ import (
 	"tokevo/core/internal/testhelpers/refusalgolden"
 )
 
-// refusalAuthGate stands in for the gateway auth chain: it resolves the app
-// user the route reads and lets the request through.
 type refusalAuthGate struct{}
 
 func (refusalAuthGate) RequireAuth() gin.HandlerFunc {
@@ -29,8 +27,6 @@ func (g refusalAuthGate) WithAppUserAuthChain(handlers ...gin.HandlerFunc) []gin
 	return append([]gin.HandlerFunc{g.RequireAuth()}, handlers...)
 }
 
-// refusalRouteEngine mounts the REAL ResponseRoute on /v1 behind a principal
-// with an organization and no billing subject.
 func refusalRouteEngine(h *ResponseHandler, mw ...gin.HandlerFunc) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
@@ -46,8 +42,6 @@ func refusalRouteEngine(h *ResponseHandler, mw ...gin.HandlerFunc) *gin.Engine {
 	return engine
 }
 
-// serveRefusedResponse drives a paid POST /v1/responses into the real credit
-// gate, which refuses it with principal_provisioning.
 func serveRefusedResponse(t *testing.T, mw ...gin.HandlerFunc) *httptest.ResponseRecorder {
 	t.Helper()
 	fwd := &answeringForwarder{}
@@ -68,17 +62,11 @@ func serveRefusedResponse(t *testing.T, mw ...gin.HandlerFunc) *httptest.Respons
 	return rec
 }
 
-// TestCreateResponse_RefusalMatchesTheGoldenBody drives a real billing refusal
-// through the real handler, the real passthrough admission and the real
-// writer, and pins the body the Responses route answers with.
 func TestCreateResponse_RefusalMatchesTheGoldenBody(t *testing.T) {
 	rec := serveRefusedResponse(t)
 	refusalgolden.Compare(t, refusalgolden.RouteResponses, "billing_principal_provisioning", rec)
 }
 
-// TestCreateResponse_DialectRefusalMatchesTheGoldenBody is the same refusal with
-// the Responses route switched to its own dialect (B3): the OpenAI error object
-// Codex reads `error.code` from, with `billing` beside it.
 func TestCreateResponse_DialectRefusalMatchesTheGoldenBody(t *testing.T) {
 	rec := serveRefusedResponse(t, refusaldialect.Middleware(refusaldialect.Routes{Responses: true}))
 	refusalgolden.Compare(t, refusalgolden.RouteResponses, "billing_principal_provisioning.dialect", rec)

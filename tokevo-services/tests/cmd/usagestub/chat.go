@@ -9,7 +9,6 @@ func (s *stub) chat(w http.ResponseWriter, r *http.Request) {
 	var req generationRequest
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		// Preserve the original malformed-JSON Chat error body.
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]any{"message": "bad json"}})
 		return
 	}
@@ -39,7 +38,6 @@ func (s *stub) chat(w http.ResponseWriter, r *http.Request) {
 		!stream.terminal("", chunk(map[string]any{}, "stop")) {
 		return
 	}
-	// Legacy Chat final usage is unconditional, regardless of stream_options.
 	if stream.terminal("", map[string]any{
 		"id": id, "object": "chat.completion.chunk", "created": syntheticCreated, "model": req.Model,
 		"choices": []map[string]any{}, "usage": usage,

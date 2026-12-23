@@ -6,9 +6,6 @@ import (
 	pkgdelegation "tokevo/contract/authz/delegation"
 )
 
-// An agent key carries its agent's capture ceiling. Inherit is the claim's
-// absence; the ceiling never rides without the agent it belongs to, and an
-// unknown value is refused rather than signed.
 func TestMintCaptureCapClaim(t *testing.T) {
 	m := newTestMinter(t)
 	agentReq := func() MintRequest {

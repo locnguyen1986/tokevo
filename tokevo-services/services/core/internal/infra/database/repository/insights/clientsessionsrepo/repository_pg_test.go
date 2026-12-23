@@ -60,9 +60,6 @@ func sessionsTestDB(t testing.TB) *gorm.DB {
 
 func f(v float64) *float64 { return &v }
 
-// TestIngestFoldsSessionsAndReadsBackPostgres drives the real path: two
-// exports (one replayed) through the telemetry repository, then the Insights
-// reads over the projection they produced.
 func TestIngestFoldsSessionsAndReadsBackPostgres(t *testing.T) {
 	db := sessionsTestDB(t)
 	if err := db.Exec(`INSERT INTO organizations(public_id,name,slug) VALUES('org_insights','Insights test','insights-test')`).Error; err != nil {
@@ -78,7 +75,6 @@ func TestIngestFoldsSessionsAndReadsBackPostgres(t *testing.T) {
 
 	ingest := clienttelemetry.NewService(clienttelemetryrepo.NewRepository(db))
 	t0 := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Minute)
-	// token_usage.api_key_id is a uuid; the session carries the same id as text.
 	key := "0d1b8c1e-7f2a-4c3b-9e5d-6a7b8c9d0e1f"
 	scope := clienttelemetry.Scope{UserID: ann, OrganizationID: &org, APIKeyID: &key}
 	batch := []clienttelemetry.Event{
@@ -93,13 +89,11 @@ func TestIngestFoldsSessionsAndReadsBackPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// A later export of the same session adds to the counters and widens the window.
 	if err := ingest.Ingest(context.Background(), scope, []clienttelemetry.Event{
 		{ID: "e6", Signal: "logs", Client: "claude-code", Name: "claude_code.user_prompt", Operation: "unknown", OccurredAt: t0.Add(30 * time.Minute), Data: json.RawMessage(`{}`), SessionID: "sess-A"},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// Bee: a second member, one session, no key.
 	if err := ingest.Ingest(context.Background(), clienttelemetry.Scope{UserID: bee, OrganizationID: &org}, []clienttelemetry.Event{
 		{ID: "b1", Signal: "logs", Client: "codex-cli", Name: "codex.user_prompt", Operation: "unknown", OccurredAt: t0.Add(10 * time.Minute), Data: json.RawMessage(`{}`), SessionID: "sess-B"},
 	}); err != nil {
@@ -128,10 +122,6 @@ func TestIngestFoldsSessionsAndReadsBackPostgres(t *testing.T) {
 		t.Fatal("client sessions created financial usage")
 	}
 
-	// Routed usage: one request of Ann's key inside the session window (window
-	// tier), one three hours later that names the session in its body
-	// (session tier), and one of Bee's with no telemetry at all but a known
-	// client, from which the reconciler builds a request-derived session.
 	if err := db.Exec(`INSERT INTO token_usage (user_id, organization_id, api_key_id, client_name, client_session_id, model, provider, source, prompt_tokens, completion_tokens, total_tokens, estimated_cost_usd, created_at)
  VALUES (?, ?, ?, 'claude-code', NULL, 'opus-5', 'anthropic', 'proxy', 100, 50, 150, 0.30, ?),
         (?, ?, ?, 'claude-code', 'sess-A', 'opus-5', 'anthropic', 'proxy', 100, 50, 150, 0.10, ?),
@@ -160,15 +150,12 @@ func TestIngestFoldsSessionsAndReadsBackPostgres(t *testing.T) {
 	if annSession == nil || annSession.UserName != "Ann" || annSession.Client != "claude-code" || len(annSession.Models) != 1 {
 		t.Fatalf("ann session: %+v", annSession)
 	}
-	// Before the reconciler runs nothing is joined: the read side never
-	// consults token_usage itself.
 	if annSession.Attribution.Method != clientsessions.LinkNone || annSession.Source != clientsessions.SourceOTel || annSession.MeteredRequests != 0 {
 		t.Fatalf("attribution before linking: %+v", annSession)
 	}
 	if annSession.DurationSeconds != 30*60 || annSession.Live {
 		t.Fatalf("derived: %+v", annSession)
 	}
-	// The reconciler links only organizations with Insights on: nothing yet.
 	linker := insightlink.NewService(insightlinkrepo.NewRepository(db), insightlink.Config{}, zerolog.Nop())
 	if stats, err := linker.RunOnce(context.Background()); err != nil || stats.Linked != 0 {
 		t.Fatalf("linked an opted-out organization: %v %+v", err, stats)
@@ -184,14 +171,12 @@ func TestIngestFoldsSessionsAndReadsBackPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Best tier wins the label; both rows roll up.
 	if got.LinkQuality != clientsessions.LinkSession || got.Source != clientsessions.SourceMixed || got.MeteredRequests != 2 || got.MeteredInputTokens != 200 || got.MeteredTotalTokens != 300 || !got.MeteredCostUSD.Equal(decimalOf("0.40")) {
 		t.Fatalf("metered rollup: %+v", got)
 	}
 	if got.Attribution.Method != clientsessions.LinkSession || got.Attribution.Requests != 2 || !got.Attribution.UsageCost.Equal(decimalOf("0.40")) || got.Attribution.Overlapping {
 		t.Fatalf("attribution after linking: %+v", got.Attribution)
 	}
-	// Bee's request without telemetry became a request-derived session.
 	page, err = svc.List(context.Background(), q, clientsessions.ListOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -205,7 +190,6 @@ func TestIngestFoldsSessionsAndReadsBackPostgres(t *testing.T) {
 	if page.Total != 3 || derived == nil || derived.UserID != bee || derived.Client != "claude-code" || derived.LinkQuality != clientsessions.LinkWindow || derived.MeteredRequests != 1 || !derived.MeteredCostUSD.Equal(decimalOf("0.02")) || derived.Prompts != 0 {
 		t.Fatalf("request-derived session: total=%d %+v", page.Total, derived)
 	}
-	// A second run changes nothing: every link is already decided.
 	if stats, err := linker.RunOnce(context.Background()); err != nil || stats.Linked != 0 {
 		t.Fatalf("second run relinked: %v %+v", err, stats)
 	}
@@ -224,12 +208,9 @@ func TestIngestFoldsSessionsAndReadsBackPostgres(t *testing.T) {
 	if err != nil || len(people.Members) != 2 || people.Members[0].UserID != ann || !people.Members[0].AttributedCostUSD.Equal(decimalOf("0.40")) || !people.Members[1].AttributedCostUSD.Equal(decimalOf("0.02")) {
 		t.Fatalf("people: %v %+v", err, people)
 	}
-	// Nothing summarised yet: the Working on column is empty, never invented.
 	if people.Members[0].WorkingOn != "" || len(people.Members[0].Themes) != 0 {
 		t.Fatalf("working on before any summary: %+v", people.Members[0])
 	}
-	// A generated summary on Ann's session surfaces as her Working on text
-	// and themes; Bee, unsummarised, stays blank.
 	if err := db.Exec(`INSERT INTO client_session_summaries (session_row_id, organization_id, user_id, summary, themes, requests, prompts_covered, prompts_pending, model, generated_at, updated_at)
 	 VALUES (?, ?, ?, 'Wiring the entrypoint tests.', ARRAY['entrypoint','ci'], '[]'::jsonb, 1, 0, 'test', now(), now())`, annSession.ID, org, ann).Error; err != nil {
 		t.Fatal(err)
@@ -238,7 +219,6 @@ func TestIngestFoldsSessionsAndReadsBackPostgres(t *testing.T) {
 	if err != nil || people.Members[0].WorkingOn != "Wiring the entrypoint tests." || strings.Join(people.Members[0].Themes, ",") != "ci,entrypoint" || people.Members[1].WorkingOn != "" {
 		t.Fatalf("working on: %v %+v", err, people.Members)
 	}
-	// The client filter narrows every reader to one coding tool.
 	codex := q
 	codex.Scope.Client = "codex-cli"
 	people, err = svc.Members(context.Background(), codex, "cost", 0)
@@ -273,9 +253,6 @@ func TestIngestFoldsSessionsAndReadsBackPostgres(t *testing.T) {
 		t.Fatalf("timeline: %+v", tl.Buckets)
 	}
 
-	// The platform operator's cross-tenant aggregate honours each organization's
-	// opt-in: everything while the organization has Insights on, nothing once it
-	// switches it off.
 	platform := tokenusage.AnalyticsQuery{StartDate: q.StartDate, EndDate: q.EndDate}
 	agg, err := svc.Summary(context.Background(), platform, nil)
 	if err != nil {
@@ -299,7 +276,6 @@ func TestIngestFoldsSessionsAndReadsBackPostgres(t *testing.T) {
 		t.Fatalf("opted-out organization leaked into the platform aggregate: %+v", agg)
 	}
 
-	// Scope wall: Bee's own view never sees Ann's session; another org sees nothing.
 	if _, err := svc.Get(context.Background(), tokenusage.AnalyticsScope{UserID: fmt.Sprintf("%d", bee)}, annSession.ID); !errors.Is(err, clientsessions.ErrNotFound) {
 		t.Fatalf("cross-member read: %v", err)
 	}

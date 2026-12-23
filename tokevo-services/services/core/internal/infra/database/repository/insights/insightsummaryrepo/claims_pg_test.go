@@ -18,8 +18,6 @@ import (
 	"tokevo/core/internal/infra/database/repository/insights/insightsummaryrepo"
 )
 
-// This suite resets the standard migration-test schema. It must run serially,
-// on an explicitly disposable TOKEVO_TEST_DATABASE_URL, never a restored DB.
 func TestDurableSummaryClaimsPostgres(t *testing.T) {
 	h := migrationtest.New(t)
 	h.MigrateTo(t, 1)
@@ -83,7 +81,6 @@ func TestDurableSummaryClaimsPostgres(t *testing.T) {
 			}
 		}
 		require.NotNil(t, winner)
-		// A model could block now, but neither the session nor claim stays locked.
 		tx, err := h.DB.BeginTx(ctx, nil)
 		require.NoError(t, err)
 		defer func() { _ = tx.Rollback() }()
@@ -160,7 +157,6 @@ func TestDurableSummaryClaimsPostgres(t *testing.T) {
 	t.Run("renewal is bounded and retry eligibility is durable", func(t *testing.T) {
 		id := seed(t, "retry")
 		c := acquire(t, first, id, "retry-first")
-		// Shift a live acquisition close to its absolute deadline, without sleeps.
 		h.Exec(t, `UPDATE insights_summary_claims SET claimed_at=clock_timestamp()-interval '4 minutes 30 seconds',
  lease_until=clock_timestamp()+interval '10 seconds', claim_deadline=clock_timestamp()+interval '20 seconds' WHERE session_row_id=$1`, id)
 		changed, err := first.RenewSessionClaim(ctx, c, insightsummary.SessionClaimLease)
@@ -206,7 +202,6 @@ func TestDurableSummaryClaimsPostgres(t *testing.T) {
 	})
 
 	t.Run("unattempted work precedes retries and missing model is excluded", func(t *testing.T) {
-		// Isolate eligibility from the previous subtests without removing their data.
 		h.Exec(t, `UPDATE insights_summary_claims SET next_attempt_at=clock_timestamp()+interval '1 hour' WHERE owner_token IS NULL`)
 		old := seed(t, "old-failure")
 		c := acquire(t, first, old, "old-failure-worker")
@@ -250,7 +245,6 @@ func syntheticSessionSummary(c insightsummary.SessionClaim) *insightsummary.Sess
 }
 
 func TestDurableSummaryClaimValidation(t *testing.T) {
-	// Invalid input is rejected before needing a database connection.
 	repo := insightsummaryrepo.NewRepository(nil)
 	for _, req := range []insightsummary.ClaimRequest{{Token: "", Lease: time.Minute}, {Token: strings.Repeat("x", 101), Lease: time.Minute},
 		{Token: "token", Lease: 0}, {Token: "token", Lease: time.Nanosecond}, {Token: "token", Lease: time.Minute + time.Second}} {

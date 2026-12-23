@@ -33,23 +33,11 @@ func NewProviderModelService(
 	}
 }
 
-// ListActiveProviderByIDs is the /v1/models source: the active provider-model
-// rows under the given providers whose catalog is itself listable. Inference
-// resolution (FindActiveByModelKey) applies the same catalog check.
-//
-// The row's own active flag is not enough. Deactivating a catalog through
-// PATCH /v1/admin/models/catalogs/*modelPublicId does not cascade to its rows
-// (only bulk-toggle does), and a soft-deleted catalog leaves its rows behind,
-// so without this check the listing kept advertising both.
 func (s *ProviderModelService) ListActiveProviderByIDs(ctx context.Context, providerIDs []uint) ([]*ProviderModel, error) {
 	rows, _, err := s.ListActiveProviderByIDsWithCatalogs(ctx, providerIDs)
 	return rows, err
 }
 
-// ListActiveProviderByIDsWithCatalogs is ListActiveProviderByIDs plus the
-// listable catalog rows it already read to filter them, keyed by catalog ID.
-// /v1/models publishes their capabilities (vision, tools, modalities) without
-// a second read.
 func (s *ProviderModelService) ListActiveProviderByIDsWithCatalogs(ctx context.Context, providerIDs []uint) ([]*ProviderModel, map[uint]*ModelCatalog, error) {
 	if len(providerIDs) == 0 {
 		return nil, nil, nil
@@ -65,10 +53,6 @@ func (s *ProviderModelService) ListActiveProviderByIDsWithCatalogs(ctx context.C
 	return s.filterListedCatalogs(ctx, dropPaused(rows))
 }
 
-// dropPaused drops paused offerings. A paused offering keeps its active flag
-// so that resuming restores it, but takes no new traffic, so every active
-// lookup drops it before the catalog check and the resolution cache.
-// The IncludingInactive lookups keep it.
 func dropPaused(rows []*ProviderModel) []*ProviderModel {
 	out := make([]*ProviderModel, 0, len(rows))
 	for _, pm := range rows {
@@ -79,27 +63,15 @@ func dropPaused(rows []*ProviderModel) []*ProviderModel {
 	return out
 }
 
-// dropUnlistedCatalogs drops rows whose catalog is inactive or deleted. A row
-// with no catalog has nothing to be inactive and is kept.
 func (s *ProviderModelService) dropUnlistedCatalogs(ctx context.Context, rows []*ProviderModel) ([]*ProviderModel, error) {
 	out, _, err := s.filterListedCatalogs(ctx, rows)
 	return out, err
 }
 
-// inferenceEligible is the inference eligibility predicate over rows read
-// with Active set: it drops paused rows (dropPaused) and rows whose catalog
-// is not listed (ModelCatalog.Listed: inactive, which every draft and
-// retired model is, or deleted). Every active inference lookup applies it;
-// the caller still drops rows of an inactive provider.
 func (s *ProviderModelService) inferenceEligible(ctx context.Context, rows []*ProviderModel) ([]*ProviderModel, error) {
 	return s.dropUnlistedCatalogs(ctx, dropPaused(rows))
 }
 
-// FindInferenceEligible returns every row inference can route to, provider
-// state aside: the active rows that pass inferenceEligible, as every active
-// inference lookup filters them. The billing readiness check counts these
-// rows, so a draft's active offering, which inference hides, neither fails
-// boot nor is deactivated by it.
 func (s *ProviderModelService) FindInferenceEligible(ctx context.Context) ([]*ProviderModel, error) {
 	rows, err := s.providerModelRepo.FindByFilter(ctx, ProviderModelFilter{Active: ptr.ToBool(true)}, nil)
 	if err != nil {
@@ -108,8 +80,6 @@ func (s *ProviderModelService) FindInferenceEligible(ctx context.Context) ([]*Pr
 	return s.inferenceEligible(ctx, rows)
 }
 
-// filterListedCatalogs is dropUnlistedCatalogs returning the listable catalogs
-// too, keyed by ID.
 func (s *ProviderModelService) filterListedCatalogs(ctx context.Context, rows []*ProviderModel) ([]*ProviderModel, map[uint]*ModelCatalog, error) {
 	if s.modelCatalogRepo == nil {
 		return rows, nil, nil
@@ -125,7 +95,6 @@ func (s *ProviderModelService) filterListedCatalogs(ctx context.Context, rows []
 	if len(catalogIDs) == 0 {
 		return rows, nil, nil
 	}
-	// A soft-deleted catalog is simply absent from this read.
 	catalogs, err := s.modelCatalogRepo.FindByIDs(ctx, catalogIDs)
 	if err != nil {
 		return nil, nil, platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "failed to check model catalog status")
@@ -149,10 +118,6 @@ func (s *ProviderModelService) filterListedCatalogs(ctx context.Context, rows []
 	return out, listed, nil
 }
 
-// FindActiveByModelKey is the inference resolution read: the active rows for a
-// model key whose catalog is itself active and not deleted. It applies the
-// same catalog check as the /v1/models listing, so a model the listing hides
-// is not served by id either.
 func (s *ProviderModelService) FindActiveByModelKey(ctx context.Context, modelPublicID string) ([]*ProviderModel, error) {
 	if strings.TrimSpace(modelPublicID) == "" {
 		return nil, nil
@@ -169,17 +134,10 @@ func (s *ProviderModelService) FindActiveByModelKey(ctx context.Context, modelPu
 	return s.inferenceEligible(ctx, rows)
 }
 
-// modelKeyOrder orders a model-key lookup by id, ascending. Routing breaks a
-// tie between equally priced rows by their order, so the order must be the
-// same on every read: the exact-key and the bare-key lookups both use it,
-// the catalog checks sort their candidates the same way (RoutedOffering),
-// and the catalog backfill ranks rows in the same order.
 func modelKeyOrder() *query.Pagination {
 	return &query.Pagination{Order: "asc"}
 }
 
-// FindActiveByProviderOriginalModelID is FindActiveByModelKey keyed by the
-// upstream's own model id, with the same catalog check.
 func (s *ProviderModelService) FindActiveByProviderOriginalModelID(ctx context.Context, originalModelID string) ([]*ProviderModel, error) {
 	if strings.TrimSpace(originalModelID) == "" {
 		return nil, nil
@@ -201,37 +159,16 @@ func (s *ProviderModelService) FindByModelKey(ctx context.Context, modelPublicID
 		return nil, nil
 	}
 	key := strings.TrimSpace(modelPublicID)
-	// No order, as in the legacy lookup: the analytics estimator
-	// (pricing.DBSource.resolve) prices at the first priced row in the
-	// database's order, so ordering here would change the estimate. Only the
-	// routing lookups order by id (modelKeyOrder); the model-wide rate
-	// (ModelKeyRate) does not depend on the order.
 	return s.providerModelRepo.FindByFilter(ctx, ProviderModelFilter{
 		ModelPublicID: &key,
 	}, nil)
 }
 
-// FindByBareModelKey returns the rows of every catalog id that carries
-// `bare`, an id sent without a vendor namespace, under exactly one:
-// "gpt-6-astra" finds "openai/gpt-6-astra". Clients with a built-in model
-// list send such ids; the Codex app's picker is one. Matching is
-// case-insensitive. Nothing is returned for a namespaced or empty id.
-//
-// The rows may carry several ids. The caller decides, after its servable
-// provider filter, whether exactly one remains: an ambiguous id is never
-// guessed, and a row no provider can serve must not make it ambiguous.
-//
-// Like FindActiveByModelKey, only active rows whose catalog is listed count.
-// There is no inactive variant: the bare step serves inference only.
 func (s *ProviderModelService) FindByBareModelKey(ctx context.Context, bare string) ([]*ProviderModel, error) {
 	ids, err := s.bareIDs.lookup(ctx, bare, time.Now(), s.providerModelRepo.ListActiveModelPublicIDs)
 	if err != nil || len(ids) == 0 {
 		return nil, err
 	}
-	// In id order like the exact-key lookup (modelKeyOrder): routing breaks
-	// a tie between equally priced rows by their order, and the catalog
-	// checks judge the rows in id order (RoutedOffering), so a bare id must
-	// select the offering the checks judged.
 	rows, err := s.providerModelRepo.FindByFilter(ctx, ProviderModelFilter{
 		ModelPublicIDs: &ids,
 		Active:         ptr.ToBool(true),
@@ -286,7 +223,6 @@ func (s *ProviderModelService) UpsertProviderModelWithOptions(ctx context.Contex
 		return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation, "model identifier missing", nil, "aa85b5ad-cc4a-4b24-ae35-f260163768ff")
 	}
 
-	// Generate ModelPublicID using NormalizeModelKey which returns vendor/model format
 	kind := ProviderKind(provider.Kind)
 	modelPublicID := NormalizeModelKey(kind, originalModelID)
 
@@ -326,11 +262,6 @@ func (s *ProviderModelService) UpsertProviderModelWithOptions(ctx context.Contex
 			}
 			return pm, nil
 		}
-		// Legacy sync writes the listed price with native sync's conditional
-		// write: only while the row is 'synced' at write time, and never the
-		// pricing_source of this read. A listing without price lines
-		// writes no price: pm's is then the rate this read saw, which a
-		// newer synced rate may already have replaced.
 		updater, ok := s.providerModelRepo.(interface {
 			UpdateListed(context.Context, *ProviderModel, bool) error
 		})
@@ -353,13 +284,10 @@ func (s *ProviderModelService) UpsertProviderModelWithOptions(ctx context.Contex
 	pm.PublicID = publicID
 
 	pm.Active = autoEnableNewModels
-	// Native discovery may create a route for a previously known catalog.
-	// An operator's catalog disable must win over automatic activation.
 	if NativeModelsEnabled(provider) && catalog != nil && catalog.Active != nil && !*catalog.Active {
 		pm.Active = false
 	}
 
-	// Validate before creating
 	if err := pm.Validate(); err != nil {
 		return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation, err.Error(), nil, "ec331c09-4623-4f04-9a6a-2aa07d40804e")
 	}
@@ -378,7 +306,6 @@ func (s *ProviderModelService) FindByPublicID(ctx context.Context, publicID stri
 	return s.providerModelRepo.FindByPublicID(ctx, publicID)
 }
 
-// FindByID finds a provider model by its internal ID
 func (s *ProviderModelService) FindByID(ctx context.Context, id uint) (*ProviderModel, error) {
 	if id == 0 {
 		return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation, "provider model ID is required", nil, "8a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d")
@@ -387,7 +314,6 @@ func (s *ProviderModelService) FindByID(ctx context.Context, id uint) (*Provider
 	return s.providerModelRepo.FindByID(ctx, id)
 }
 
-// FindByIDs finds provider models by their internal IDs
 func (s *ProviderModelService) FindByIDs(ctx context.Context, ids []uint) ([]*ProviderModel, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -403,7 +329,6 @@ func (s *ProviderModelService) Update(ctx context.Context, providerModel *Provid
 		return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation, "provider model cannot be nil", nil, "45c19f50-e0d1-4745-b6c4-be6de6ce0ec0")
 	}
 
-	// Validate before updating
 	if err := providerModel.Validate(); err != nil {
 		return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation, err.Error(), nil, "9fa58275-b395-40cd-9f3c-670293f732fd")
 	}
@@ -426,8 +351,6 @@ func (s *ProviderModelService) Update(ctx context.Context, providerModel *Provid
 	return providerModel, nil
 }
 
-// UpdateEditableColumns validates the row and writes only the named columns,
-// each one of ProviderModelEditableColumns.
 func (s *ProviderModelService) UpdateEditableColumns(ctx context.Context, providerModel *ProviderModel, columns []string) error {
 	if providerModel == nil {
 		return platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation, "provider model cannot be nil", nil, "eb43f8cd-bab4-4cb6-adb0-71572ecae636")
@@ -474,7 +397,6 @@ func (s *ProviderModelService) BatchUpdateActive(ctx context.Context, filter Pro
 	return rowsAffected, nil
 }
 
-// FindCatalogByID returns a model catalog by ID (used for applying defaults).
 func (s *ProviderModelService) FindCatalogByID(ctx context.Context, id uint) (*ModelCatalog, error) {
 	if id == 0 {
 		return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation, "model catalog ID is required", nil, "c9bde6a4-6bd1-4f8e-97df-e7b03c3f6f73")
@@ -534,12 +456,10 @@ func buildProviderModelFromRaw(provider *Provider, catalogID *uint, model chat.M
 
 	modelDisplayName := getModelDisplayName(model)
 
-	// Extract category and ordering
 	category := extractCategoryFromModel(model)
 	categoryOrder := extractCategoryOrder(model)
 	modelOrder := extractModelOrder(model)
 
-	// Log missing critical fields
 	if model.DisplayName == "" && model.ID != "" {
 		log.Warn().
 			Str("model_id", model.ID).
@@ -552,7 +472,6 @@ func buildProviderModelFromRaw(provider *Provider, catalogID *uint, model chat.M
 			Msg("Model missing pricing data")
 	}
 
-	// Generate ModelPublicID using NormalizeModelKey which returns canonical vendor/model format
 	kind := ProviderKind(provider.Kind)
 	modelPublicID := NormalizeModelKey(kind, model.ID)
 
@@ -579,23 +498,18 @@ func buildProviderModelFromRaw(provider *Provider, catalogID *uint, model chat.M
 }
 
 func updateProviderModelFromRaw(pm *ProviderModel, provider *Provider, catalog *ModelCatalog, model chat.Model) {
-	pm.Kind = ProviderKind(provider.Kind) // Update Kind field to match provider
+	pm.Kind = ProviderKind(provider.Kind)
 
-	// Update catalog ID
 	if catalog != nil {
 		pm.ModelCatalogID = &catalog.ID
 	} else {
 		pm.ModelCatalogID = nil
 	}
 
-	// Only update ModelDisplayName if catalog hasn't been manually updated
-	// If catalog.Status == "updated", preserve existing ModelDisplayName to respect admin changes
 	if catalog == nil || catalog.Status != ModelCatalogStatusUpdated {
 		pm.ModelDisplayName = getModelDisplayName(model)
 	}
-	// else: preserve existing pm.ModelDisplayName
 
-	// Only update pricing if new data is available (preserve existing pricing)
 	newPricing := extractPricing(model.Raw["pricing"])
 	if len(newPricing.Lines) > 0 {
 		pm.Pricing = newPricing
@@ -616,7 +530,6 @@ func updateProviderModelFromRaw(pm *ProviderModel, provider *Provider, catalog *
 		pm.ProviderFlags = flags
 	}
 
-	// Don't update Active field - keep existing value for already-synced models
 	pm.UpdatedAt = time.Now().UTC()
 }
 
@@ -652,8 +565,6 @@ func extractPricing(value any) Pricing {
 	return pricing
 }
 
-// microUSDFromUSD rounds to the nearest micro-dollar. A positive price never
-// becomes 0, which would mean free.
 func microUSDFromUSD(usd float64) MicroUSD {
 	micros := decimal.NewFromFloat(usd).Shift(6).Round(0).IntPart()
 	if usd > 0 {
@@ -691,7 +602,6 @@ func extractTokenLimits(raw map[string]any) *TokenLimits {
 		hasMaxCompletion = true
 	}
 
-	// Return nil only if no token limit data exists at all
 	if !hasContextLength && !hasMaxCompletion {
 		return nil
 	}
@@ -734,7 +644,6 @@ func (s *ProviderModelService) FindActiveModelCountsByProviderIDs(ctx context.Co
 	return counts, nil
 }
 
-// getModelDisplayName returns the best available display name for a model
 func getModelDisplayName(model chat.Model) string {
 	if model.DisplayName != "" {
 		return model.DisplayName
@@ -745,40 +654,32 @@ func getModelDisplayName(model chat.Model) string {
 	if model.ID != "" {
 		return model.ID
 	}
-	// Fallback to canonical slug or generate unique name
 	if model.CanonicalSlug != "" {
 		return model.CanonicalSlug
 	}
 	return "Unnamed Model"
 }
 
-// extractCategoryFromModel extracts category from provider API with legacy fallback
 func extractCategoryFromModel(model chat.Model) string {
-	// Priority 1: Use category from provider API if available
 	if cat, ok := getString(model.Raw, "category"); ok && cat != "" {
 		return cat
 	}
 
-	// Priority 2: Check for "top_provider" field (OpenRouter-specific)
 	if topProvider, ok := model.Raw["top_provider"].(map[string]any); ok {
 		if cat, ok := getString(topProvider, "category"); ok && cat != "" {
 			return cat
 		}
 	}
 
-	// Priority 3: Legacy fallback - infer from model properties
 	return inferLegacyCategory(model)
 }
 
-// inferLegacyCategory infers category from model capabilities when provider doesn't supply it
 func inferLegacyCategory(model chat.Model) string {
 
-	// Check for reasoning models
 	if containsString(extractStringSlice(model.Raw["supported_parameters"]), "include_reasoning") {
 		return "Reasoning"
 	}
 
-	// Check for embedding models
 	if detectEmbeddingSupport(model.ID, model.Raw) {
 		return "Embedding"
 	}
@@ -786,33 +687,26 @@ func inferLegacyCategory(model chat.Model) string {
 	inputModalities := extractStringSliceFromMap(model.Raw, "architecture", "input_modalities")
 	outputModalities := extractStringSliceFromMap(model.Raw, "architecture", "output_modalities")
 
-	// Check for image generation models
 	if containsString(outputModalities, "image") {
 		return "Image Generation"
 	}
 
-	// Check for vision models (input images but no output)
 	if containsString(inputModalities, "image") && !containsString(outputModalities, "image") {
 		return "Vision"
 	}
 
-	// Check for audio models
 	if containsString(inputModalities, "audio") || containsString(outputModalities, "audio") {
 		return "Audio"
 	}
 
-	// Check for video models
 	if containsString(inputModalities, "video") || containsString(outputModalities, "video") {
 		return "Video"
 	}
 
-	// Default to legacy for text-based models
 	return "legacy"
 }
 
-// extractCategoryOrder extracts category ordering from provider API
 func extractCategoryOrder(model chat.Model) int {
-	// Try to get from provider API
 	if order, ok := floatFromAny(model.Raw["category_order"]); ok {
 		return int(order)
 	}
@@ -822,9 +716,7 @@ func extractCategoryOrder(model chat.Model) int {
 	return 0
 }
 
-// extractModelOrder extracts model ordering from provider API
 func extractModelOrder(model chat.Model) int {
-	// Try to get from provider API
 	if order, ok := floatFromAny(model.Raw["model_order"]); ok {
 		return int(order)
 	}
@@ -853,7 +745,6 @@ func extractReasoningMetadata(model chat.Model) ReasoningMetadata {
 		}
 	}
 
-	// Initialize reasoning config
 	config := &ReasoningConfig{}
 	hasReasoningConfig := false
 
@@ -869,7 +760,6 @@ func extractReasoningMetadata(model chat.Model) ReasoningMetadata {
 			meta.DefaultConversationMode = defaultMode
 		}
 
-		// Extract default effort
 		if defEffort, ok := getString(rawReasoning, "default_effort"); ok {
 			config.DefaultEffort = defEffort
 			hasReasoningConfig = true
@@ -879,7 +769,6 @@ func extractReasoningMetadata(model chat.Model) ReasoningMetadata {
 			hasReasoningConfig = true
 		}
 
-		// Extract effort levels
 		if effortLevels := extractStringSlice(rawReasoning["effort_levels"]); len(effortLevels) > 0 {
 			config.EffortLevels = effortLevels
 			hasReasoningConfig = true
@@ -891,7 +780,6 @@ func extractReasoningMetadata(model chat.Model) ReasoningMetadata {
 			}
 		}
 
-		// Extract max tokens
 		if maxTokens, ok := floatFromAny(rawReasoning["max_tokens"]); ok {
 			mt := int(maxTokens)
 			config.MaxTokens = &mt
@@ -903,7 +791,6 @@ func extractReasoningMetadata(model chat.Model) ReasoningMetadata {
 			hasReasoningConfig = true
 		}
 
-		// Extract latency hint
 		if latency, ok := floatFromAny(rawReasoning["latency_hint_ms"]); ok {
 			l := int(latency)
 			config.LatencyHintMs = &l
@@ -915,7 +802,6 @@ func extractReasoningMetadata(model chat.Model) ReasoningMetadata {
 			hasReasoningConfig = true
 		}
 
-		// Extract price multiplier
 		if multiplier, ok := floatFromAny(rawReasoning["price_multiplier"]); ok {
 			config.PriceMultiplier = &multiplier
 			hasReasoningConfig = true
@@ -924,7 +810,6 @@ func extractReasoningMetadata(model chat.Model) ReasoningMetadata {
 			hasReasoningConfig = true
 		}
 
-		// Extract mode display
 		if modeDisplay := extractReasoningModeDisplay(rawReasoning["modes"]); len(modeDisplay) > 0 {
 			config.ModeDisplay = modeDisplay
 			hasReasoningConfig = true
@@ -959,7 +844,6 @@ func extractReasoningMetadata(model chat.Model) ReasoningMetadata {
 		meta.SupportsAutoMode = ptr.ToBool(true)
 	}
 
-	// Only set reasoning config if we extracted any data
 	if hasReasoningConfig {
 		meta.ReasoningConfig = config
 	}
@@ -986,7 +870,6 @@ func applyReasoningMetadata(pm *ProviderModel, meta ReasoningMetadata, preserveE
 		pm.DefaultConversationMode = "standard"
 	}
 
-	// Apply reasoning config
 	if meta.ReasoningConfig != nil {
 		pm.ReasoningConfig = meta.ReasoningConfig
 	} else if !preserveExisting {

@@ -9,9 +9,6 @@ import (
 	"tokevo/core/internal/domain/platform/query"
 )
 
-// pausedLookupRepo serves a fixed set of offerings and applies the parts of
-// ProviderModelFilter the lookups use. The embedded nil interface makes any
-// other call panic.
 type pausedLookupRepo struct {
 	ProviderModelRepository
 	rows []*ProviderModel
@@ -63,7 +60,6 @@ func ids(rows []*ProviderModel) []uint {
 	return out
 }
 
-// A paused offering takes no new traffic, so every active lookup drops it.
 func TestActiveLookupsDropPausedOfferings(t *testing.T) {
 	ctx := context.Background()
 	s := pausedFixture()
@@ -93,8 +89,6 @@ func TestActiveLookupsDropPausedOfferings(t *testing.T) {
 	}
 }
 
-// The IncludingInactive lookups deliberately see rows that cannot take new
-// traffic, paused ones included.
 func TestInactiveLookupsKeepPausedOfferings(t *testing.T) {
 	ctx := context.Background()
 	s := pausedFixture()
@@ -108,8 +102,6 @@ func TestInactiveLookupsKeepPausedOfferings(t *testing.T) {
 	}
 }
 
-// storageOrderRepo returns rows in storage order, as PostgreSQL does for a
-// query with no ORDER BY, and in id order only when the lookup asks for it.
 type storageOrderRepo struct{ pausedLookupRepo }
 
 func (r *storageOrderRepo) FindByFilter(ctx context.Context, f ProviderModelFilter, p *query.Pagination) ([]*ProviderModel, error) {
@@ -120,9 +112,6 @@ func (r *storageOrderRepo) FindByFilter(ctx context.Context, f ProviderModelFilt
 	return out, err
 }
 
-// The analytics estimator prices at the first priced row FindByModelKey
-// returns, so that lookup keeps main's unordered query: the rows come back in
-// the database's order, never re-sorted by id.
 func TestFindByModelKeyKeepsStorageOrder(t *testing.T) {
 	rows := []*ProviderModel{
 		{ID: 2, ProviderID: 8, ModelPublicID: "acme/m", ProviderOriginalModelID: "m", Active: true},
@@ -135,11 +124,6 @@ func TestFindByModelKeyKeepsStorageOrder(t *testing.T) {
 	}
 }
 
-// Two offerings of "acme/m" tie on the lowest price; only the lower id, 1,
-// prices every unit text admission requires. The catalog checks judge the
-// tie in id order (RoutedOffering) and so does inference on the exact key.
-// A bare "m" must select the same offering however the rows are stored,
-// not the incomplete 2 stored first.
 func TestBareAndExactKeyLookupsBreakTiesInTheGuardsOrder(t *testing.T) {
 	ctx := context.Background()
 	usd := func(unit PriceUnit, amount MicroUSD) PriceLine {

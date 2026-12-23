@@ -16,7 +16,6 @@ import (
 	"tokevo/core/internal/utils/httpclients/chat"
 )
 
-// NewInferenceProviderWithPool is the production constructor.
 func NewInferenceProviderWithPool(cfg *config.Config, pool *claudepool.Service, capacity *trafficlimit.Service) *InferenceProvider {
 	ip := NewInferenceProvider(cfg)
 	ip.nativePool = pool
@@ -42,7 +41,6 @@ func (ip *InferenceProvider) listNativeModels(ctx context.Context, p *domainmode
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	// No subscription secret is ever attached to the operator's price feed.
 	doc, err := fetchNativePrices(ctx, cfg.PricingURL)
 	if err != nil {
 		return nil, err

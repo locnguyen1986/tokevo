@@ -52,9 +52,6 @@ func lerobotTrajectory(key string, steps int, resolved bool) Trajectory {
 	return tr
 }
 
-// Frames stream into data files that roll between episodes, never inside
-// one; every episode row names the file holding it and its frame range, and
-// info.json totals agree with what was written.
 func TestLeRobotWriterStreamsAndRollsDataFiles(t *testing.T) {
 	sink := &lerobotSink{}
 	w := newLeRobotWriter(sink.put)
@@ -125,7 +122,6 @@ func TestLeRobotWriterStreamsAndRollsDataFiles(t *testing.T) {
 	require.Equal(t, "task:s", tasks[0].Task)
 }
 
-// An export that selected nothing still writes one (empty) data file.
 func TestLeRobotWriterEmptyExport(t *testing.T) {
 	sink := &lerobotSink{}
 	w := newLeRobotWriter(sink.put)
@@ -140,8 +136,6 @@ func TestLeRobotWriterEmptyExport(t *testing.T) {
 	require.EqualValues(t, 1, info["total_chunks"])
 }
 
-// With default thresholds a normal export stays in the one file the v3 layout
-// names first, as the earlier single-buffer writer produced.
 func TestLeRobotWriterDefaultLayout(t *testing.T) {
 	sink := &lerobotSink{}
 	w := newLeRobotWriter(sink.put)

@@ -33,12 +33,6 @@ function when(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString() : "—";
 }
 
-// What an offering costs us, version by version, newest first. Costs come
-// from the provider's sync (synced), from before versioning (legacy) or from
-// an admin (manual); a manual cost wins over a synced one, which wins over a
-// legacy one. Manual costs can only be written when the platform prices from
-// offerings; otherwise the controls are disabled with the reason (the server
-// would refuse them with 409).
 export function CostHistoryDialog({
   offering,
   onOpenChange,
@@ -68,7 +62,6 @@ export function CostHistoryDialog({
   }
 
   useEffect(() => {
-    // Initial fetch; state changes happen after the await.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps

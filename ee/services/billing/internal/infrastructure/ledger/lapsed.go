@@ -10,18 +10,6 @@ import (
 	"tokevo/billing/internal/domain/money"
 )
 
-// lapsedCreditSQL is LG-4's `lapsed` term for one wallet: value still on the
-// books in lots whose term has elapsed, minus what live holds name on them.
-//
-// It is the exact complement of what [txn.loadSpendableLots] offers admission,
-// so `ledger_balance - reserved - lapsed` is what an Authorize can plan against.
-// The two exclusions keep a unit from being subtracted twice: a held unit is
-// already in `reserved_authorizations`, and a REFUND_PENDING lot is already in
-// `reserved_refunds`.
-//
-// Every surface that computes `available` uses this one fragment. `walletID` and
-// `now` are SQL expressions (a column reference and a bind parameter), never
-// values.
 func lapsedCreditSQL(walletID, now string) string {
 	return `(SELECT coalesce(sum(lapsed_lot.remaining - coalesce((
       SELECT sum(aa.amount) FROM authorization_allocations aa
@@ -35,15 +23,11 @@ func lapsedCreditSQL(walletID, now string) string {
       AND lapsed_lot.expires_at <= ` + now + `::timestamptz)`
 }
 
-// availableSQL is LG-4 over a wallet alias, for the queries that compare or
-// render `available` without loading a [billing.Wallet].
 func availableSQL(alias, now string) string {
 	return `greatest(0, ` + alias + `.ledger_balance - ` + alias + `.reserved_authorizations - ` +
 		alias + `.reserved_refunds - ` + lapsedCreditSQL(alias+".wallet_id", now) + `)`
 }
 
-// scanWalletWithLapsed scans the wallet projection, then a
-// `lapsedCreditSQL(...)::text` column, then `extra`.
 func scanWalletWithLapsed(row pgx.Row, extra ...any) (billing.Wallet, error) {
 	var lapsed string
 	w, err := scanWalletWithExtra(row, append([]any{&lapsed}, extra...)...)
@@ -57,12 +41,6 @@ func scanWalletWithLapsed(row pgx.Row, extra ...any) (billing.Wallet, error) {
 	return w, nil
 }
 
-// loadLapsed fills the locked wallet's LapsedCredit.
-//
-// It is a statement of its own rather than part of the `FOR UPDATE` read. A
-// locking read that waited re-reads only the wallet row it waited for; a
-// subquery beside it still sees the lots as they were BEFORE the wait, so the
-// two halves of `available` would describe different moments.
 func (t *txn) loadLapsed(ctx context.Context, now time.Time) error {
 	var lapsed string
 	if err := t.tx.QueryRow(ctx, `SELECT `+lapsedCreditSQL("$1::uuid", "$2")+`::text`,
@@ -78,12 +56,6 @@ func (t *txn) loadLapsed(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// ListLapsedGrants returns lots an expiry can be written for now, oldest term
-// first.
-//
-// The lots ExpireGrant would defer (live holds, a refund reservation, a frozen
-// wallet) are left out by the query, so a page of deferred lots can never keep
-// the lots behind them from being reached.
 func (s *Store) ListLapsedGrants(ctx context.Context, now time.Time, limit int) ([]billing.LapsedGrant, error) {
 	rows, err := s.pool.Query(ctx, `
 SELECT g.org_public_id, g.grant_id::text
@@ -115,8 +87,6 @@ LIMIT $2`, now, limit)
 	return out, rows.Err()
 }
 
-// LapsedCreditTotals is the whole deployment's lapsed credit that is still on
-// the ledger, with no page bound. It includes the lots an expiry has to wait for.
 func (s *Store) LapsedCreditTotals(ctx context.Context, now time.Time) (billing.LapsedCreditTotals, error) {
 	var out billing.LapsedCreditTotals
 	if err := s.pool.QueryRow(ctx, `

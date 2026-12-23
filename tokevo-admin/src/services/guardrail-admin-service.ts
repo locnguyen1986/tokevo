@@ -1,15 +1,5 @@
 import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 
-// Guardrails, platform side: the platform-wide enforcement lever and each
-// organization's content-free summary (counts, the default policy's name and
-// version, failure mode). The console never receives rule definitions,
-// patterns or matched content — those are the organization's owners' and
-// admins'. Switching the feature itself goes through the generic
-// PATCH /v1/admin/organizations/:id/features path.
-//
-// Mirrors GET /v1/admin/organizations/:id/guardrails,
-// GET /v1/admin/guardrails/organizations and GET|PUT /v1/admin/guardrails/platform.
-
 declare const TOKEVO_API_BASE_URL: string;
 
 const ADMIN = `${TOKEVO_API_BASE_URL}v1/admin`;
@@ -29,9 +19,7 @@ export interface GuardrailOrgSummary {
   default_version: number;
   bound_keys: number;
   fail_mode: string;
-  /** Matches per action over the last 7 days. */
   by_action: Record<string, number>;
-  /** Matches per stage (input/output), then per action. */
   by_stage: Record<string, Record<string, number>>;
   resolve_errors: number;
   last_change_at?: string;
@@ -91,7 +79,6 @@ function summaryOf(raw: Partial<GuardrailOrgSummary> | null | undefined, orgId =
   };
 }
 
-/** Normalizes the overview answer: missing lists and counters read as empty. */
 export function parsePlatformOverview(res: {
   data?: Partial<GuardrailOrgSummary>[] | null;
   platform?: Partial<GuardrailPlatform> | null;
@@ -114,17 +101,10 @@ export function parsePlatformOverview(res: {
   };
 }
 
-/** Sum of a 7-day action map. */
 export function totalMatches(byAction: Record<string, number>): number {
   return Object.values(byAction).reduce((n, v) => n + (Number.isFinite(v) ? v : 0), 0);
 }
 
-/**
- * The overview table's rows: every summary the server reported, named from the
- * organization list when the summary carries no name, plus each live
- * organization whose `guardrails` feature is on but which has nothing to
- * report yet. Feature-on first, then by 7-day matches, then by name.
- */
 export function overviewRows(
   summaries: GuardrailOrgSummary[],
   orgs: { id: number; name: string; archived: boolean; enabled_features?: Record<string, boolean> }[],

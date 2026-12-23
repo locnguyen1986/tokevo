@@ -22,10 +22,6 @@ type Story = StoryObj<typeof Checkbox>;
 
 export const Default: Story = {};
 
-/**
- * Interaction test: clicking toggles checked state and back, and a disabled
- * checkbox ignores clicks. `test-storybook` runs it.
- */
 export const ToggleInteraction: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

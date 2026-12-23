@@ -12,10 +12,6 @@ import (
 
 var statusNow = time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)
 
-// maxWholeSecondsForTest is the largest second count a time.Duration can hold. It
-// is restated here rather than exported from the transport, because the overflow
-// case below is about the DOMAIN's arithmetic and must fail even if the reader
-// that produces those seconds is changed.
 const maxWholeSecondsForTest = int64(math.MaxInt64) / int64(time.Second)
 
 func activeSnapshot() SubjectStatusSnapshot {
@@ -33,28 +29,17 @@ func activeSnapshot() SubjectStatusSnapshot {
 	}
 }
 
-// withTTLs is the default policy with the two published bounds replaced, so a
-// case names only the numbers it is about.
 func withTTLs(activation, lease time.Duration) StatusPolicy {
 	p := DefaultStatusPolicy()
 	p.ActivationTTL, p.LeaseTTL = activation, lease
 	return p
 }
 
-// TestStatusPolicyRefusesAnUnusablePair pins the boot check.
-//
-// Every case below is a total outage of one admission path with a healthy
-// billing service on both sides of it, produced by one environment variable. The
-// three peer-relative ones are the reason the policy mirrors core's knobs at all:
-// without them Validate can only check the single inequality billing owns, and
-// the three that actually bite are invisible until traffic hits.
 func TestStatusPolicyRefusesAnUnusablePair(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		policy StatusPolicy
-		// why names the failure the operator would otherwise have had to diagnose
-		// from production symptoms.
-		why string
+		why    string
 	}{
 		{"no activation ttl", withTTLs(0, 30*time.Second),
 			"an entry with no lifetime is not a cache entry"},
@@ -80,10 +65,6 @@ func TestStatusPolicyRefusesAnUnusablePair(t *testing.T) {
 			return p
 		}(), "it would credit the entry with time it never had"},
 		{"peer bounds whose SUM overflows", StatusPolicy{
-			// Each field passes its own range check; `skew + allowance` wraps
-			// NEGATIVE, and an activation TTL compared against a negative floor
-			// passes every time. The check subtracts instead of adding, so this is
-			// refused.
 			ActivationTTL:         time.Duration(maxWholeSecondsForTest) * time.Second,
 			LeaseTTL:              time.Second,
 			PeerClockSkew:         time.Duration(maxWholeSecondsForTest-1) * time.Second,
@@ -102,19 +83,7 @@ func TestStatusPolicyRefusesAnUnusablePair(t *testing.T) {
 	}
 }
 
-// TestDefaultPolicyFitsCoreDefaults pins the arithmetic the two defaults were
-// chosen for, because the relation is the whole reason those two numbers and not
-// two rounder ones.
-//
-// Core refuses an entry whose valid_until is inside its clock-skew allowance
-// (1m), which floors the activation TTL; core refuses a lease longer than its
-// activation cache bound (30s), which caps the lease; and core
-// serves the lease out of the SAME cache entry, so a lease that expires before
-// the entry leaves free traffic refused until the entry does.
 func TestDefaultPolicyFitsCoreDefaults(t *testing.T) {
-	// Core's own defaults, restated as literals rather than read from the policy's
-	// mirrored fields: the point of this test is that the mirror is CORRECT, and
-	// comparing the mirror to itself would prove nothing.
 	const coreClockSkew = time.Minute
 	const coreLeaseCeiling = 30 * time.Second
 	p := DefaultStatusPolicy()
@@ -138,7 +107,6 @@ func TestDefaultPolicyFitsCoreDefaults(t *testing.T) {
 	}
 }
 
-// TestProjectionIssuesTheThreeFacts pins the happy path field by field.
 func TestProjectionIssuesTheThreeFacts(t *testing.T) {
 	p := DefaultStatusPolicy()
 	got, err := ProjectSubjectStatus("org_0123456789abcdef", activeSnapshot(), p, statusNow)
@@ -172,9 +140,6 @@ func TestProjectionIssuesTheThreeFacts(t *testing.T) {
 	}
 }
 
-// TestProjectionRefusesWhatItCannotEstablish pins the fail-closed branches. Each
-// one is a case where answering would mean asserting a fact billing does not
-// have.
 func TestProjectionRefusesWhatItCannotEstablish(t *testing.T) {
 	p := DefaultStatusPolicy()
 	t.Run("absent lifecycle projection", func(t *testing.T) {
@@ -203,10 +168,6 @@ func TestProjectionRefusesWhatItCannotEstablish(t *testing.T) {
 	})
 }
 
-// TestLeaseIsWithheldWhereItCannotBeHonest pins the two cases where the answer is
-// activation-without-a-lease. Core reads that as "refuse free admission 503",
-// which is the correct direction: AT-5 forbids resting a free admission on a
-// status nobody established.
 func TestLeaseIsWithheldWhereItCannotBeHonest(t *testing.T) {
 	p := DefaultStatusPolicy()
 	for _, tc := range []struct {
@@ -238,9 +199,6 @@ func TestLeaseIsWithheldWhereItCannotBeHonest(t *testing.T) {
 	}
 }
 
-// TestFrozenAndInDebtStillGetALease pins the opposite: those two states are
-// exactly what makes core's refusal a specific 403/402 rather than an opaque 503,
-// and the design requires the debt row to answer 402 for free models too.
 func TestFrozenAndInDebtStillGetALease(t *testing.T) {
 	p := DefaultStatusPolicy()
 	frozenAt := statusNow.Add(-time.Minute)
@@ -276,20 +234,10 @@ func TestFrozenAndInDebtStillGetALease(t *testing.T) {
 	}
 }
 
-// TestScheduledCutoverClampsTheEntry pins the r4-1 read-side guard.
-//
-// The obligation is on the WRITE side — a cutover must be scheduled beyond the
-// maximum cache lifetime plus skew — but an entry that outlives a cutover is
-// exactly the failure two-phase activation exists to prevent, so the read side
-// does not simply trust that the obligation was met.
 func TestScheduledCutoverClampsTheEntry(t *testing.T) {
 	p := DefaultStatusPolicy()
 
 	t.Run("a cutover inside the peer's skew is refused, not shortened", func(t *testing.T) {
-		// An entry that would arrive inside core's clock-skew allowance is one core
-		// throws away, so serving it is a 503 whose stated reason is core's generic
-		// "past its valid_until" rather than the cutover that caused it. Refusing
-		// here names the cause and the r4-1 obligation the write side missed.
 		snap := activeSnapshot()
 		at := statusNow.Add(20 * time.Second)
 		snap.Wallet.ActivationEffectiveAt = &at
@@ -303,12 +251,6 @@ func TestScheduledCutoverClampsTheEntry(t *testing.T) {
 	})
 
 	t.Run("a cutover just past the skew is refused too, because of the flight time", func(t *testing.T) {
-		// THE BOUNDARY CASE, and the one a skew-only check got wrong. The anchor is
-		// sampled before the read and truncated down, so core evaluates this answer
-		// LATER than `statusNow` — by the dropped second plus the read and the hop.
-		// An entry at skew + 1s clears a skew-only comparison here and is discarded
-		// there, which turns a refusal that could have named the cutover into core's
-		// generic one.
 		for _, ahead := range []time.Duration{
 			p.PeerClockSkew + time.Second,
 			p.PeerClockSkew + p.PeerDeliveryAllowance,
@@ -316,8 +258,6 @@ func TestScheduledCutoverClampsTheEntry(t *testing.T) {
 			snap := activeSnapshot()
 			at := statusNow.Add(ahead)
 			snap.Wallet.ActivationEffectiveAt = &at
-			// Fractional, because the anchor really is: the projection truncates it
-			// down and the lost fraction is part of what the allowance covers.
 			anchor := statusNow.Add(900 * time.Millisecond)
 			if _, err := ProjectSubjectStatus("org_0123456789abcdef", snap, p, anchor); err == nil {
 				t.Fatalf("an entry %s ahead does not clear the %s skew plus the %s delivery "+
@@ -328,9 +268,6 @@ func TestScheduledCutoverClampsTheEntry(t *testing.T) {
 
 	t.Run("a cutover beyond the skew shortens the entry and the lease with it", func(t *testing.T) {
 		snap := activeSnapshot()
-		// Deliberately sub-second: the column is a timestamptz somebody wrote, the
-		// wire carries whole seconds, and the clamp must truncate DOWN so the entry
-		// expires no later than the cutover rather than being rounded past it.
 		at := statusNow.Add(75*time.Second + 400*time.Millisecond)
 		snap.Wallet.ActivationEffectiveAt = &at
 		want := statusNow.Add(75 * time.Second)
@@ -365,17 +302,6 @@ func TestScheduledCutoverClampsTheEntry(t *testing.T) {
 	})
 
 	t.Run("a sub-second cutover is not lost to truncation", func(t *testing.T) {
-		// THE REGRESSION. Truncating the cutover before asking whether it is still
-		// ahead collapsed it onto the anchor: sampled at .100, a cutover at .400
-		// became the same whole second, failed "is it after now", clamped nothing,
-		// and the PRE-cutover mode was published with a full 90-second expiry. On a
-		// SHADOW→ENFORCED cutover that is unbilled traffic for the life of the
-		// cached entry — the stale-activation window two-phase activation exists to
-		// close.
-		//
-		// The correct answer is a refusal: a cutover that close is inside any
-		// clock-skew allowance, so the entry has no usable life and the margin check
-		// says so with the cutover named.
 		for _, tc := range []struct {
 			name          string
 			sampledOffset time.Duration
@@ -403,11 +329,6 @@ func TestScheduledCutoverClampsTheEntry(t *testing.T) {
 	})
 
 	t.Run("a cutover due exactly now clamps nothing", func(t *testing.T) {
-		// `activation_effective_at` at or before `now` means the cutover has
-		// LANDED, so `activation_state` is already the post-cutover mode and there
-		// is nothing left for the entry to outlive. The write side's obligation is
-		// the other direction: schedule a FUTURE cutover beyond one cache lifetime
-		// plus skew (r4-1).
 		snap := activeSnapshot()
 		at := statusNow
 		snap.Wallet.ActivationEffectiveAt = &at
@@ -421,13 +342,6 @@ func TestScheduledCutoverClampsTheEntry(t *testing.T) {
 	})
 }
 
-// TestProjectionRefusesAnUnusableEntryEvenOffTheBootPath pins the guard that
-// stands behind StatusPolicy.Validate.
-//
-// The boot check is the primary defence, but the projection is an exported
-// function and the branch it protects is the one that would hand core an entry
-// that arrives already expired — a refusal core reports one hop later with a
-// vaguer reason. Refusing here names the cause.
 func TestProjectionRefusesAnUnusableEntryEvenOffTheBootPath(t *testing.T) {
 	unusable := StatusPolicy{ActivationTTL: 0, LeaseTTL: 30 * time.Second}
 	_, err := ProjectSubjectStatus("org_0123456789abcdef", activeSnapshot(), unusable, statusNow)
@@ -439,15 +353,6 @@ func TestProjectionRefusesAnUnusableEntryEvenOffTheBootPath(t *testing.T) {
 	}
 }
 
-// TestFractionalAnchorLeavesNoGapInTheFreePath is the sub-second regression this
-// projection had and the reason both expiries come from ONE normalized anchor.
-//
-// Core derives its cache-refresh point from `valid_until − clock_skew` and its
-// free-admission cutoff from `not_after`. When only the lease was truncated to
-// the second, an anchor at .900 produced an entry core kept until X+30.900 and a
-// lease that expired at X+30.000 — 900ms of free-model 503s, on every refresh
-// cycle, with a healthy billing service. The hole is invisible at whole-second
-// anchors, which is exactly why this test walks fractional ones.
 func TestFractionalAnchorLeavesNoGapInTheFreePath(t *testing.T) {
 	p := DefaultStatusPolicy()
 	for _, frac := range []time.Duration{
@@ -463,17 +368,12 @@ func TestFractionalAnchorLeavesNoGapInTheFreePath(t *testing.T) {
 		if got.Lease == nil {
 			t.Fatalf("frac %s: no lease", frac)
 		}
-		// The instant core stops serving the cached entry, which is the instant the
-		// lease has to survive to.
 		refreshAt := got.Activation.ValidUntil.Add(-p.PeerClockSkew)
 		if got.LeaseNotAfter.Before(refreshAt) {
 			t.Fatalf("frac %s: the lease expires at %s but the entry is served until %s; free "+
 				"requests are refused for the %s in between",
 				frac, got.LeaseNotAfter, refreshAt, refreshAt.Sub(got.LeaseNotAfter))
 		}
-		// Every published instant is on a whole second, because the wire carries
-		// whole seconds and a value that is not already there would be rounded by
-		// the encoder into a different deadline from the one that was decided.
 		for name, at := range map[string]time.Time{
 			"valid_until": got.Activation.ValidUntil,
 			"issued_at":   got.LeaseIssuedAt,
@@ -483,18 +383,12 @@ func TestFractionalAnchorLeavesNoGapInTheFreePath(t *testing.T) {
 				t.Fatalf("frac %s: %s = %s carries sub-second precision", frac, name, at)
 			}
 		}
-		// And the lease is never stamped later than the anchor the caller sampled
-		// before reading the snapshot.
 		if got.LeaseIssuedAt.After(anchor) {
 			t.Fatalf("frac %s: issued_at %s postdates the anchor %s", frac, got.LeaseIssuedAt, anchor)
 		}
 	}
 }
 
-// TestLeaseIDIsDerivedFromTheFactsItCertifies pins the derivation. Two replicas
-// answering the same subject from the same wallet version at the same second
-// produce the same id, so a log line correlating leases across replicas means
-// something; a change to any certified fact changes it.
 func TestLeaseIDIsDerivedFromTheFactsItCertifies(t *testing.T) {
 	p := DefaultStatusPolicy()
 	base := activeSnapshot()

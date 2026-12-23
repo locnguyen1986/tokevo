@@ -15,8 +15,6 @@ import (
 	middlewares "tokevo/core/internal/middleware"
 )
 
-// A request the model gate exempted as an unknown model pays no capacity
-// transaction, even when a limit would refuse it or the store is down.
 func TestExemptedUnknownModelSkipsTheCapacityTransaction(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, repoErr := range []error{nil, &trafficlimit.Refusal{Code: "rate_limit", RetryAfter: 5}, errors.New("database down")} {
@@ -38,7 +36,6 @@ func TestExemptedUnknownModelSkipsTheCapacityTransaction(t *testing.T) {
 	}
 }
 
-// The exemption does not lift authentication.
 func TestExemptionDoesNotSkipTheAuthorizationCheck(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := &repository{}
@@ -53,8 +50,6 @@ func TestExemptionDoesNotSkipTheAuthorizationCheck(t *testing.T) {
 	}
 }
 
-// With the body already captured (the gate runs first), the guard bounds the
-// reservation from that capture and the handler still reads the same bytes.
 func TestGuardReadsTheCapturedBody(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	var reserved int64

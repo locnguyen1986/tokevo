@@ -25,21 +25,6 @@ import (
 	"tokevo/core/internal/infra/inference"
 )
 
-// The passthrough hot path in process (before/after).
-//
-// A known model on /v1/chat/completions runs the real /v1 admission chain
-// (model gate, traffic-guard with a TPM limit so it reads the body), the real
-// chat handler and the real InferenceProvider, forwarding to a stub upstream
-// on loopback. The capacity store is in memory, so this measures core's own
-// CPU per request (body parses, resolution, forwarding), not Postgres; the
-// capacity transaction is measured separately in trafficlimitrepo.
-//
-//	go test -run '^$' -bench BenchmarkPassthroughHotPath ./internal/bootstrap/httpserver/routes/v1/
-//
-// p50-us and p95-us are per request, measured around ServeHTTP. To compare
-// two revisions, build this test binary at each (go test -c) and run them
-// interleaved on the same host, since a loaded host moves both.
-
 func hotPathChatBody(size int) string {
 	var b strings.Builder
 	b.WriteString(`{"model":"acme/known","max_tokens":4096,"stream":false,"prompt_cache_key":"0b0c7a4e-2c1e-4f6e-9f3d-1a2b3c4d5e6f",`)

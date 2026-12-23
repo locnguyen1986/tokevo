@@ -11,15 +11,10 @@ import (
 	"github.com/andybalholm/brotli"
 )
 
-// Bound CPU spent observing compressed bodies while allowing large JSON/SSE
-// responses. Delivery remains byte-for-byte even when observation is abandoned.
 const maxDecodedObservationBytes int64 = 64 << 20
 
 var errDecodedObservationLimit = errors.New("decoded usage observation exceeds size limit")
 
-// copyMeteredResponse delivers the original wire bytes while observing decoded
-// JSON/SSE. Decoding is streaming and does not buffer the response. An unsupported
-// or corrupt encoding disables usage observation, never delivery to the caller.
 func copyMeteredResponse(dst io.Writer, body io.Reader, observer io.Writer, encoding string) (int64, error, error) {
 	return copyMeteredResponseWithLimit(dst, body, observer, encoding, maxDecodedObservationBytes)
 }
@@ -32,13 +27,9 @@ func copyMeteredResponseWithLimit(dst io.Writer, body io.Reader, observer io.Wri
 	if observationErr == nil {
 		_, observationErr = io.Copy(observer, decoded)
 	}
-	// A failed decoder may have stopped early. Bytes it read ahead already went
-	// to dst; forward every remaining byte once, including after disconnects.
 	_, drainErr := io.Copy(io.Discard, wire)
 	if raw.err != nil {
 		drainErr = raw.err
-		// Retain the existing partial-stream evidence policy on transport
-		// failures; decoder corruption is a separate observation failure.
 		if errors.Is(observationErr, raw.err) {
 			observationErr = nil
 		}
@@ -96,7 +87,6 @@ func decodeResponseWithLimit(wire io.Reader, encoding string, limit int64) (io.R
 		default:
 			return nil, closeAll, fmt.Errorf("unsupported response content encoding %q", name)
 		}
-		// All layers charge the same budget, including intermediate output.
 		decoded = &decodedObservationReader{reader: decoded, remaining: &limit}
 	}
 	return decoded, closeAll, nil
@@ -123,8 +113,6 @@ func (r *decodedObservationReader) Read(p []byte) (int, error) {
 		p = p[:*r.remaining]
 	}
 	n, err := r.reader.Read(p)
-	// Reading this decoder can recursively charge inner layers. Re-check
-	// after the read so a chain cannot overdraw the shared counter.
 	if int64(n) > *r.remaining {
 		n = int(*r.remaining)
 		*r.remaining = 0

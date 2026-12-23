@@ -63,8 +63,6 @@ func identityRouter(authz *authorizer, store *postgres.Store) *gin.Engine {
 	return r
 }
 
-// 401 means the credential is bad: the gateway counts it against the caller's
-// address and the web apps sign the person out. A database outage is neither.
 func TestIdentityOutageIsNotARefusal(t *testing.T) {
 	store := openHTTPTestStore(t)
 	user, err := store.UpsertUser(context.Background(), identity.ExternalIdentity{Provider: "test", Issuer: "test", Subject: "outage", Email: "outage@example.com"})
@@ -122,8 +120,6 @@ func TestIdentityOutageIsNotARefusal(t *testing.T) {
 	}
 }
 
-// A platform role gives no access inside an organization: the public route
-// must not let its holder write org or team roles, their own included.
 func TestPublicRoleAssignmentsStayAtPlatformScope(t *testing.T) {
 	store := openHTTPTestStore(t)
 	c := context.Background()
@@ -205,7 +201,6 @@ func TestPublicRoleAssignmentsStayAtPlatformScope(t *testing.T) {
 		}
 	}
 
-	// A filter that does not parse would otherwise widen the list.
 	for _, path := range []string{"/api/auth/rbac/assignments?scope_id=x", "/api/auth/rbac/roles?organization_id=x"} {
 		if w := call(http.MethodGet, path, ""); w.Code != http.StatusBadRequest {
 			t.Errorf("%s = %d, want 400", path, w.Code)

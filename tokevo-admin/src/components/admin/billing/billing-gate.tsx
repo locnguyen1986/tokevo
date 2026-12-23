@@ -2,11 +2,6 @@ import type { ReactNode } from "react";
 import { Button, PageHeader } from "@tokevo/ui";
 import { useBillingAvailability, useBillingProbeFailed, useDeploymentStore } from "@tokevo/session/deployment-store";
 
-// The deployment decides before any Billing page mounts: on a deployment
-// without the billing service (Tokevo Lite, `billing_enabled: false`) no
-// page here may call the billing ops relay, so each one renders only once the
-// server has said billing exists.
-
 export function BillingNotAvailable() {
   return (
     <div className="space-y-4" data-testid="billing-not-available">
@@ -23,8 +18,6 @@ export function BillingGate({ children }: { children: ReactNode }) {
   const probeFailed = useBillingProbeFailed();
   const retry = useDeploymentStore((s) => s.loadCapabilities);
   if (billing === null && probeFailed) {
-    // The deployment could not be asked whether it has billing: keep the
-    // billing page unmounted (no billing request) and offer a retry.
     return (
       <div role="alert" className="space-y-2 text-sm" data-testid="billing-probe-failed">
         <p className="text-muted-foreground">
@@ -47,7 +40,6 @@ export function BillingGate({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-/** Wraps a Billing route's page in the deployment gate. */
 export function withBillingGate(Page: () => ReactNode): () => ReactNode {
   function GatedBillingPage() {
     return (

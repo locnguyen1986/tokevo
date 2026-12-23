@@ -35,8 +35,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// migratedGorm is a schema with every migration applied, and the pooled handle
-// the repositories use.
 func migratedGorm(t *testing.T) (*Harness, *gorm.DB) {
 	t.Helper()
 	h := New(t)
@@ -51,7 +49,6 @@ func migratedGorm(t *testing.T) (*Harness, *gorm.DB) {
 	return h, db
 }
 
-// Budget alerts go to people who still have access to the organization.
 func TestBudgetAlertRecipientsAreActiveMembers(t *testing.T) {
 	h, db := migratedGorm(t)
 	owner, former, member, left, stranger := seedUser(t, h, "owner"), seedUser(t, h, "former"), seedUser(t, h, "member"), seedUser(t, h, "left"), seedUser(t, h, "stranger")
@@ -87,8 +84,6 @@ func TestBudgetAlertRecipientsAreActiveMembers(t *testing.T) {
 	require.Equal(t, []string{"owner"}, recipients(fmt.Sprintf("user:%d", stranger), usagelimits.Policy{}))
 }
 
-// Two workers that hold the same owed trip count it once, and a trip that fails
-// leaves the row owed.
 func TestAnOwedBreakerTripIsCountedOnce(t *testing.T) {
 	h, db := migratedGorm(t)
 	tdb := transaction.NewDatabase(db)
@@ -129,7 +124,6 @@ func TestAnOwedBreakerTripIsCountedOnce(t *testing.T) {
 	require.Len(t, slices.DeleteFunc(done, func(ok bool) bool { return !ok }), 1)
 }
 
-// Every allowed email domain matches, and matches literally.
 func TestListUsersByEmailDomains(t *testing.T) {
 	h, db := migratedGorm(t)
 	for name, email := range map[string]string{"a": "a@one.example", "b": "B@Two.Example", "c": "c@other.example", "d": "d@axb.example"} {
@@ -156,8 +150,6 @@ func TestListUsersByEmailDomains(t *testing.T) {
 	}
 }
 
-// Clearing a provider's key, hint, metadata or headers is stored, and an edit
-// does not write the sync time.
 func TestProviderUpdateStoresClearedFields(t *testing.T) {
 	h, db := migratedGorm(t)
 	repo := modelrepo.NewProviderGormRepository(transaction.NewDatabase(db))
@@ -180,7 +172,6 @@ func TestProviderUpdateStoresClearedFields(t *testing.T) {
 	require.NotNil(t, got.LastSyncedAt)
 }
 
-// A re-seal computed from a secret that has since been replaced changes nothing.
 func TestClaudePoolRekeyKeepsANewerSecret(t *testing.T) {
 	h, db := migratedGorm(t)
 	user := seedUser(t, h, "pool")
@@ -196,7 +187,6 @@ func TestClaudePoolRekeyKeepsANewerSecret(t *testing.T) {
 	require.Equal(t, int64(1), h.QueryInt(t, `SELECT count(*) FROM claude_pool_credentials WHERE ciphertext = 'new-resealed' AND key_id = 'v2'`))
 }
 
-// Several invite rows for one email count the person's usage once.
 func TestInternalLeaderboardCountsAnInvitedUserOnce(t *testing.T) {
 	h, db := migratedGorm(t)
 	invited, pending := seedUser(t, h, "invited"), seedUser(t, h, "pending")
@@ -223,8 +213,6 @@ func TestInternalLeaderboardCountsAnInvitedUserOnce(t *testing.T) {
 	require.Equal(t, int64(1), entries[0].RequestCount)
 }
 
-// Refresh work of an installation the operator no longer approves takes no
-// slot, and a settled pull request is not refreshed every hour.
 func TestGitHubJobsAreApprovedAndUnsettled(t *testing.T) {
 	h, db := migratedGorm(t)
 	user := seedUser(t, h, "gh")
@@ -236,13 +224,13 @@ func TestGitHubJobsAreApprovedAndUnsettled(t *testing.T) {
 		h.Exec(t, `INSERT INTO github_evidence_queue(installation_id, repository, pr_number, available_at) VALUES (2, 'o/r', $1, now() - interval '1 day')`, n+1)
 	}
 	for n, row := range []string{
-		`'pending', NULL, now() - interval '2 hours'`,                        // 1 open
-		`'pending', now() - interval '3 days', now() - interval '2 hours'`,   // 2 merged, being observed
-		`'pending', now() - interval '15 days', now() - interval '2 days'`,   // 3 observation over, not yet read
-		`'pending', now() - interval '30 days', now() - interval '2 hours'`,  // 4 observed without green checks
-		`'accepted', now() - interval '30 days', now() - interval '2 hours'`, // 5
-		`'rejected', NULL, now() - interval '2 hours'`,                       // 6
-		`'pending', NULL, now()`,                                             // 7 just read
+		`'pending', NULL, now() - interval '2 hours'`,
+		`'pending', now() - interval '3 days', now() - interval '2 hours'`,
+		`'pending', now() - interval '15 days', now() - interval '2 days'`,
+		`'pending', now() - interval '30 days', now() - interval '2 hours'`,
+		`'accepted', now() - interval '30 days', now() - interval '2 hours'`,
+		`'rejected', NULL, now() - interval '2 hours'`,
+		`'pending', NULL, now()`,
 	} {
 		h.Exec(t, fmt.Sprintf(`INSERT INTO github_pr_evidence(installation_id, repository, pr_number, state, merged_at, refreshed_at) VALUES (1, 'o/r', %d, %s)`, n+1, row))
 	}
@@ -261,7 +249,6 @@ func TestGitHubJobsAreApprovedAndUnsettled(t *testing.T) {
 	require.Equal(t, []outcome.GitHubJob{}, none)
 }
 
-// A session's count of prompts waiting for a summary follows their deletion.
 func TestSweepingCapturesUpdatesThePendingCount(t *testing.T) {
 	h, db := migratedGorm(t)
 	user := seedUser(t, h, "sweep")

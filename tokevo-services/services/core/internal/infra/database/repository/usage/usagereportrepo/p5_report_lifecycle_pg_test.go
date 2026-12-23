@@ -17,11 +17,8 @@ import (
 
 const p5ReportLease = 10 * time.Minute
 
-// p5ReportMaxAttempts is the service's generation cap (maxGenerateAttempts).
 const p5ReportMaxAttempts = 5
 
-// Many workers claim at once: exactly one wins each due report, and with
-// several due reports every one is claimed by exactly one worker.
 func TestP5ReportClaimSingleWinner(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -61,8 +58,6 @@ func TestP5ReportClaimSingleWinner(t *testing.T) {
 	require.Equal(t, "running", row.State)
 	require.True(t, row.LeaseUntil.Equal(*winners[0].LeaseUntil), "the stored lease is the winner's token")
 
-	// Six more due reports, six concurrent workers, repeated until drained:
-	// every report is claimed once and only once.
 	due := map[string]bool{}
 	for i := 0; i < 6; i++ {
 		r := f.queue(t, p5ReportOrgTwo, usagereport.Month{Year: 2026, Month: time.Month(i + 1)}, false, usagereport.TriggerManual,
@@ -84,7 +79,6 @@ func TestP5ReportClaimSingleWinner(t *testing.T) {
 	}
 }
 
-// Claim order is oldest first, and a live lease is never claimed again.
 func TestP5ReportClaimOrderAndLiveLease(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -103,10 +97,6 @@ func TestP5ReportClaimOrderAndLiveLease(t *testing.T) {
 	require.Nil(t, none, "both leases are live")
 }
 
-// Lease expiry and takeover: the lease is reclaimable only strictly after it
-// ends; the takeover keeps the first start time and writes a new token; the
-// expired worker can neither finish nor fail the row, before or after the new
-// owner completes it; and completing twice is a no-op.
 func TestP5ReportLeaseExpiryTakeoverAndFence(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -166,8 +156,6 @@ func TestP5ReportLeaseExpiryTakeoverAndFence(t *testing.T) {
 	require.Nil(t, again, "a done report is never claimed again")
 }
 
-// The fence is the lease token, not wall-clock validity: a worker whose lease
-// expired but was not taken over still completes its own run.
 func TestP5ReportExpiredButUncontestedWorkerCompletes(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -181,12 +169,6 @@ func TestP5ReportExpiredButUncontestedWorkerCompletes(t *testing.T) {
 	require.True(t, ok)
 }
 
-// Generation is capped: every claim counts one attempt (the worker that
-// dies mid-build included), so a report whose worker keeps dying is reclaimed
-// p5ReportMaxAttempts times and the next claim fails it instead of leasing it.
-// The abandoning claim clears the lease, so the last holder's late Finish or
-// Fail is fenced out, the one-per-month slot frees like any failure, and the
-// report is never claimed again.
 func TestP5ReportReclaimIsCappedAtMaxAttempts(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -202,7 +184,7 @@ func TestP5ReportReclaimIsCappedAtMaxAttempts(t *testing.T) {
 		require.Equal(t, r.ID, got.ID)
 		require.Equal(t, usagereport.StateRunning, got.State)
 		require.Equal(t, i, got.GenerateAttempts, "the claim counts the attempt")
-		now = now.Add(p5ReportLease + time.Second) // the worker died; its lease runs out
+		now = now.Add(p5ReportLease + time.Second)
 	}
 	dup := r
 	dup.ID = uuid.NewString()
@@ -222,7 +204,6 @@ func TestP5ReportReclaimIsCappedAtMaxAttempts(t *testing.T) {
 	require.True(t, row.StartedAt.Equal(t0), "started_at stays the first attempt")
 	require.Nil(t, row.Snapshot)
 
-	// The last holder wakes up after all: its lease is gone, so it records nothing.
 	ok, err := f.repo.Finish(ctx, r.ID, lastLease, []byte(`{"schema_version":1}`), false, now.Add(time.Second))
 	p5ReportOK(t, err, "late finish of the last holder")
 	require.False(t, ok, "an abandoned report is not finished by a stale lease")
@@ -235,9 +216,6 @@ func TestP5ReportReclaimIsCappedAtMaxAttempts(t *testing.T) {
 	p5ReportOK(t, f.repo.Create(ctx, dup), "a new full-month report after the abandonment")
 }
 
-// The cap does not cost a live worker anything: a report claimed once and
-// finished never comes near it, and the counter of a queued report starts at
-// zero whatever the cap.
 func TestP5ReportAttemptCapIsPerReport(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -255,9 +233,6 @@ func TestP5ReportAttemptCapIsPerReport(t *testing.T) {
 	require.Equal(t, 1, row.GenerateAttempts)
 }
 
-// A scheduled report abandoned at the cap keeps its month's schedule slot:
-// the schedule does not queue the month again, exactly as for a
-// build failure.
 func TestP5ReportAbandonedScheduledReportKeepsItsSlot(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -280,9 +255,6 @@ func TestP5ReportAbandonedScheduledReportKeepsItsSlot(t *testing.T) {
 	require.ErrorIs(t, f.repo.Create(ctx, again), usagereport.ErrExists, "the slot still refuses a second scheduled report")
 }
 
-// A build failure is terminal: the row is failed with the message, its lease
-// cleared, it is never claimed again, it no longer blocks a new full-month
-// request, and the stored message is bounded.
 func TestP5ReportFailIsTerminalAndUnblocks(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -311,9 +283,6 @@ func TestP5ReportFailIsTerminalAndUnblocks(t *testing.T) {
 	p5ReportOK(t, f.repo.Create(ctx, dup), "a new full-month report after a failure")
 }
 
-// Fail truncates the message to 2000 BYTES; a multi-byte character straddling
-// the cut leaves invalid UTF-8, which PostgreSQL refuses, so the failure is
-// not recorded and the row stays leased until it is reclaimed and rebuilt.
 func TestP5ReportFailTruncatesOnRuneBoundary(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -322,7 +291,7 @@ func TestP5ReportFailTruncatesOnRuneBoundary(t *testing.T) {
 	lease := t0.Add(p5ReportLease)
 	_, err := f.repo.Claim(ctx, t0, lease, p5ReportMaxAttempts)
 	p5ReportOK(t, err, "claim")
-	msg := strings.Repeat("a", 1999) + "é" + strings.Repeat("b", 100) // byte 2000 splits "é"
+	msg := strings.Repeat("a", 1999) + "é" + strings.Repeat("b", 100)
 	if err := f.repo.Fail(ctx, r.ID, lease, msg, t0.Add(time.Minute)); err != nil {
 		t.Errorf("DEFECT: Repository.Fail cut a %d-byte message inside a UTF-8 rune and PostgreSQL refused it (error_type=%T); "+
 			"the report stays 'running' until its lease expires and is rebuilt", len(msg), err)
@@ -332,9 +301,6 @@ func TestP5ReportFailTruncatesOnRuneBoundary(t *testing.T) {
 	require.Equal(t, "failed", row.State)
 }
 
-// MarkNotified has the same byte-cut on notify_error; with many owners and
-// admins the joined per-recipient SMTP errors easily exceed 2000 bytes.
-// Invalid UTF-8 and NUL bytes from a transport are made storable too.
 func TestP5ReportMarkNotifiedTruncatesOnRuneBoundary(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -365,10 +331,6 @@ func TestP5ReportMarkNotifiedTruncatesOnRuneBoundary(t *testing.T) {
 	require.Equal(t, "bad \uFFFD byte and \uFFFD nul", *f.row(t, id).NotifyError)
 }
 
-// Re-running a finished month is idempotent per request: a plain request is
-// refused while a full report exists, regenerate adds a new row and keeps the
-// old one, the newest becomes LatestComplete, and partial (month-to-date)
-// reports are never deduplicated and never count as the month's report.
 func TestP5ReportIdempotentRerunAndRegenerate(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -394,7 +356,6 @@ func TestP5ReportIdempotentRerunAndRegenerate(t *testing.T) {
 	require.Equal(t, second.ID, latest.ID)
 	require.Equal(t, "done", f.row(t, first.ID).State, "regenerate supersedes without deleting")
 
-	// Month to date: October is not settled on 2026-10-01T07:00Z.
 	oct := usagereport.Month{Year: 2026, Month: time.October}
 	p1, err := svc.Request(ctx, p5ReportOrgOne, oct, false, nil, usagereport.TriggerManual)
 	p5ReportOK(t, err, "partial")
@@ -407,9 +368,6 @@ func TestP5ReportIdempotentRerunAndRegenerate(t *testing.T) {
 	require.Equal(t, int64(4), f.count(t, `SELECT count(*) FROM org_usage_reports WHERE organization_id = ?`, p5ReportOrgOne))
 }
 
-// The six-hour settle lag decides partial at request time and again at
-// generation time: requested one microsecond before it, the report is month to
-// date; generated after it, the stored row becomes a full report.
 func TestP5ReportSettleLagAgainstPostgres(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -430,8 +388,6 @@ func TestP5ReportSettleLagAgainstPostgres(t *testing.T) {
 	require.False(t, row.Partial, "generated after the lag, the month is complete")
 }
 
-// Usage cost stays an exact decimal from token_usage through the jsonb
-// snapshot, and each organization's report holds only its own rows.
 func TestP5ReportExactCostAndTenantIsolation(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -477,7 +433,6 @@ func TestP5ReportExactCostAndTenantIsolation(t *testing.T) {
 	require.NotContains(t, raw, "p5-report-owner-one")
 }
 
-// No report, snapshot, listing or setting crosses organizations.
 func TestP5ReportOrganizationScope(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -502,7 +457,6 @@ func TestP5ReportOrganizationScope(t *testing.T) {
 	latest, err := f.repo.LatestComplete(ctx, p5ReportOrgTwo, p5ReportSep)
 	p5ReportOK(t, err, "latest two")
 	require.Nil(t, latest)
-	// Org two's own full month is not blocked by org one's report.
 	_, err = svc.Request(ctx, p5ReportOrgTwo, p5ReportSep, false, nil, usagereport.TriggerManual)
 	p5ReportOK(t, err, "org two request")
 
@@ -520,9 +474,6 @@ func TestP5ReportOrganizationScope(t *testing.T) {
 	require.Equal(t, []string{"p5-report-owner-two@example.invalid"}, rcpt)
 }
 
-// Reports have no retention: nothing expires, deletes or archives a generated
-// snapshot, and an old report stays downloadable. HTML and CSV are rendered on
-// each download, so there is no stored artifact to expire.
 func TestP5ReportNoArtifactExpiry(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -545,7 +496,6 @@ func TestP5ReportNoArtifactExpiry(t *testing.T) {
 	t.Log("OBSERVED: no retention policy exists for org_usage_reports; snapshots are kept indefinitely")
 }
 
-// Create refuses a reused id instead of silently replacing a report.
 func TestP5ReportCreateRefusesReusedID(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()

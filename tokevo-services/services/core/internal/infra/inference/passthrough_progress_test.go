@@ -22,8 +22,6 @@ func progressOf(t *testing.T, step time.Duration, events ...string) []Passthroug
 	return got
 }
 
-// Anthropic states the input side first, so one report is made at the start, and
-// the event that ends the message makes none: its usage is about to be settled.
 func TestUsageProgressReportsTheAnthropicInputSideOnce(t *testing.T) {
 	got := progressOf(t, time.Minute,
 		`{"type":"message_start","message":{"id":"msg_1","usage":{"input_tokens":10,"cache_read_input_tokens":2000,"cache_creation_input_tokens":300,"output_tokens":1}}}`,
@@ -34,8 +32,6 @@ func TestUsageProgressReportsTheAnthropicInputSideOnce(t *testing.T) {
 		[]int{got[0].PromptTokens, got[0].CompletionTokens, got[0].CacheReadTokens, got[0].CacheWriteTokens})
 }
 
-// A provider that restates its total on every chunk is reported at most once per
-// interval, always with the running total.
 func TestUsageProgressIsThrottled(t *testing.T) {
 	chunk := func(n string) string {
 		return `{"id":"c1","object":"chat.completion.chunk","choices":[{"delta":{"content":"x"}}],"usage":{"prompt_tokens":7,"completion_tokens":` + n + `}}`
@@ -46,7 +42,6 @@ func TestUsageProgressIsThrottled(t *testing.T) {
 	require.Equal(t, 4, got[1].CompletionTokens)
 }
 
-// Nothing that could not be charged is reported as progress.
 func TestUsageProgressLeavesOutWhatCannotBeCharged(t *testing.T) {
 	require.Empty(t, progressOf(t, time.Minute,
 		`{"id":"c1","object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":2045,"completion_tokens":1,"estimated":true}}`),

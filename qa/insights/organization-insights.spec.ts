@@ -53,19 +53,14 @@ async function fixture(page: Page, persona: Persona = 'owner') {
       if (endpoint === 'series') return send({ granularity: url.searchParams.get('granularity') || 'day', points: control.rankings ? [{ ...totals, bucket_time: '2026-09-08T00:00:00Z' }] : [] });
       if (endpoint === 'value') return send({ period, previous_period: period, spend: totals, previous_spend: totals, outcomes, previous_outcomes: outcomes, by_kind: [], by_workload_class: [], recent: [{ id: 'outcome-1', kind: 'task_completed', title: 'Build completed', attribution: 'executions', attributed_cost_usd: '0.2', attributed_requests: 1, execution_ids: [execution], metrics: {}, occurred_at: '2026-09-08T00:00:00Z' }], metrics: {} });
       if (endpoint === 'requests') return send({ data: control.empty ? [] : [{ id: 1, execution_id: control.missingExecution ? undefined : execution, billing_status: 'final', model: 'sample-model', provider: 'sample-provider', api_key_id: 'key-7', created_at: '2026-09-08T00:00:00Z', usage_reported: true, prompt_tokens: 10, completion_tokens: 20, total_tokens: 30, estimated_cost_usd: '0.2', stream: false }] });
-      // Other analytics products are unavailable here, never malformed success.
       return send({ error: 'Not part of this fixture' }, 503);
     }
     if (url.pathname === '/v1/admin/active-org/members') return send({ data: [{ user_id: 7, name: 'Test Member', email: 'member@example.invalid', role: 'member', is_owner: false }] });
-    // Unrelated directory/keys/legacy sidebar reads are empty in this fixture.
     return send({ data: [], items: [], assignments: [], permissions: {} });
   });
   return control;
 }
 
-// Detail depth is a stored UI preference that defaults to Simple, which hides
-// the Leaderboard, Efficiency, Budgets & policies and Value tabs. Specs that
-// drive those tabs opt into Advanced the way a user's saved choice would.
 async function advanced(page: Page) {
   await page.addInitScript(() => localStorage.setItem('ui-preferences-storage', JSON.stringify({ state: { detailMode: 'advanced' }, version: 0 })));
 }
@@ -75,10 +70,6 @@ for (const persona of ['owner', 'billing', 'member', 'personal', 'platform'] as 
     const state = await fixture(page, persona);
     await page.goto('/');
     const organization = persona === 'owner' || persona === 'billing';
-    // Home v2 is second person for everyone: the greeting h1, the glance
-    // tiles and the caller's OWN metered usage (the me surface, pinned to the
-    // active organization). An owner additionally reads the organization's
-    // series for the wallet runway, never its summary.
     await expect(page.getByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeVisible();
     await expect(page.getByTestId('home-glance')).toBeVisible();
     await expect(page.getByTestId('home-needs-you')).toBeVisible();
@@ -380,10 +371,8 @@ test('foreign or missing organization assertions and missing executions fail clo
 });
 
 test('outages are unknown and retryable; empty data is a distinct state', async ({ page }) => {
-  // A member sees the spend tile (an owner sees the wallet there instead).
   const state = await fixture(page, 'member'); state.summaryError = true;
   await page.goto('/');
-  // Home v2: a failed usage read is "Unavailable" on the spend tile, never a zero or a dash.
   await expect(page.getByTestId('home-spent')).toContainText('Unavailable');
   await expect(page.getByTestId('home-spent')).not.toContainText('$0.00');
   state.summaryError = false;
@@ -479,9 +468,6 @@ test('light theme and keyboard navigation retain accessible investigation contro
   expect(state.errors).toEqual([]);
 });
 
-// The old Organization member directory (with its "View spending for" action)
-// moved to People: the member's name is the link to their detail page, and the
-// usage figures are shown only to a caller with organization usage access.
 for (const persona of ['owner', 'member'] as const) test(`${persona}: member directory usage respects analytics permission`, async ({ page }) => {
   await fixture(page, persona);
   await page.goto('/people/members');

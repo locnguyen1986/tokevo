@@ -9,8 +9,6 @@ import (
 	"tokevo/core/internal/domain/routing/credentialsource"
 )
 
-// ── fakes ───────────────────────────────────────────────────────────────────
-
 type fakeRepo struct {
 	settings    *OrgSettings
 	settingsErr error
@@ -84,7 +82,6 @@ func (f *fakeRepo) PooledUsageSince(context.Context, uint, time.Time) (UsageSumm
 	return UsageSummary{CostUSD: "0"}, nil, nil
 }
 
-// plainCipher stores "enc:" + plaintext so tests can read the secret back.
 type plainCipher struct{ failOn string }
 
 func (plainCipher) CurrentKeyID() string        { return "v1" }
@@ -115,20 +112,15 @@ var claudeCodeShape = RequestShape{Model: "claude-sonnet-4-5", FirstSystemBlock:
 
 var anthropicEndpoints = []string{"https://api.anthropic.com/v1"}
 
-// ── tests ───────────────────────────────────────────────────────────────────
-
 func TestBegin_OffByDefault(t *testing.T) {
 	repo := &fakeRepo{rows: []Credential{active(1, "tok")}}
-	// No settings row at all → off.
 	if s := newSvc(repo, plainCipher{}).Begin(context.Background(), BeginRequest{OrgID: org(7), UserID: 1, ProviderKind: "anthropic", ProviderEndpoints: anthropicEndpoints, Shape: claudeCodeShape}); s != nil {
 		t.Fatal("pool must be OFF when the org has no settings row")
 	}
-	// Explicitly disabled row → off.
 	repo.settings = &OrgSettings{OrganizationID: 7, Enabled: false}
 	if s := newSvc(repo, plainCipher{}).Begin(context.Background(), BeginRequest{OrgID: org(7), UserID: 1, ProviderKind: "anthropic", ProviderEndpoints: anthropicEndpoints, Shape: claudeCodeShape}); s != nil {
 		t.Fatal("pool must be OFF when the org row says disabled")
 	}
-	// Platform switch off beats an enabled org.
 	repo.settings = &OrgSettings{OrganizationID: 7, Enabled: true, CredentialOrder: OrderPoolFirst}
 	svc := NewService(repo, plainCipher{}, nil, Config{PlatformEnabled: false})
 	if s := svc.Begin(context.Background(), BeginRequest{OrgID: org(7), UserID: 1, ProviderKind: "anthropic", ProviderEndpoints: anthropicEndpoints, Shape: claudeCodeShape}); s != nil {
@@ -145,7 +137,7 @@ func TestBegin_NilSessionIsProviderKeyEverywhere(t *testing.T) {
 	if src != credentialsource.SourceProviderKey || id != nil {
 		t.Fatalf("nil session Served() = %v,%v", src, id)
 	}
-	s.Observe(context.Background(), Observation{Status: 200}) // must not panic
+	s.Observe(context.Background(), Observation{Status: 200})
 	if _, ok := s.Next(context.Background(), Observation{Status: 429}); ok {
 		t.Fatal("nil session has nothing to retry with")
 	}
@@ -167,7 +159,6 @@ func TestBegin_ClaudeCodeOnlyScopeDetectsShape(t *testing.T) {
 	svc := newSvc(repo, plainCipher{})
 	ctx := context.Background()
 
-	// Claude Code shape → pool, no injection.
 	s := svc.Begin(ctx, BeginRequest{OrgID: org(7), UserID: 1, ProviderKind: "anthropic", ProviderEndpoints: anthropicEndpoints, Shape: claudeCodeShape})
 	if s == nil || !s.Credential().IsPool() {
 		t.Fatalf("Claude Code request must be pooled without injection; got %+v", s)
@@ -175,11 +166,9 @@ func TestBegin_ClaudeCodeOnlyScopeDetectsShape(t *testing.T) {
 	if s.Credential().Secret != "tok" || s.Credential().Scheme != credentialsource.SchemeBearer {
 		t.Fatalf("setup-token must be decrypted and sent as bearer; got %+v", s.Credential())
 	}
-	// SDK-shaped Sonnet request → provider key, zero pooled calls burned.
 	if s := svc.Begin(ctx, BeginRequest{OrgID: org(7), UserID: 1, ProviderKind: "anthropic", ProviderEndpoints: anthropicEndpoints, Shape: RequestShape{Model: "claude-sonnet-4-5", FirstSystemBlock: "You are a helpful assistant."}}); s != nil {
 		t.Fatal("claude_code_only must hand a non-Claude-Code Sonnet request to the provider key")
 	}
-	// Haiku is served regardless of shape.
 	if s := svc.Begin(ctx, BeginRequest{OrgID: org(7), UserID: 1, ProviderKind: "anthropic", ProviderEndpoints: anthropicEndpoints, Shape: RequestShape{Model: "claude-haiku-4-5"}}); s == nil || !s.Credential().IsPool() {
 		t.Fatal("Haiku needs no identity block and must be pooled")
 	}
@@ -197,7 +186,6 @@ func TestSession_OrderAndRetry(t *testing.T) {
 		t.Fatalf("pool_first must start on the first pooled credential, got %q", s.Credential().Secret)
 	}
 
-	// A real 429 (retry-after present) marks the credential and moves on.
 	s.Observe(ctx, Observation{Status: 429, HasRetryAfter: true, RetryAfter: 30 * time.Second})
 	if until, ok := repo.rateLimited[1]; !ok || !until.Equal(svc.now().Add(30*time.Second)) {
 		t.Fatalf("real 429 must set rate_limited_until from retry-after; got %v", repo.rateLimited)
@@ -207,7 +195,6 @@ func TestSession_OrderAndRetry(t *testing.T) {
 		t.Fatalf("expected retry on credential b, got %+v ok=%v", next, ok)
 	}
 
-	// 401 marks invalid and falls through to the provider key (nil).
 	s.Observe(ctx, Observation{Status: 401})
 	if len(repo.invalid) != 1 || repo.invalid[0] != 2 {
 		t.Fatalf("401 must mark credential 2 invalid; got %v", repo.invalid)
@@ -216,11 +203,9 @@ func TestSession_OrderAndRetry(t *testing.T) {
 	if !ok || next != nil {
 		t.Fatalf("after the last pooled credential the order falls to the provider key (nil); got %+v ok=%v", next, ok)
 	}
-	// Order exhausted.
 	if _, ok := s.Next(ctx, Observation{Status: 429, HasRetryAfter: true}); ok {
 		t.Fatal("order exhausted must report no retry")
 	}
-	// Served() reports the provider key after the fall-through.
 	s.Observe(ctx, Observation{Status: 200})
 	src, id := s.Served()
 	if src != credentialsource.SourceProviderKey || id != nil {
@@ -274,8 +259,6 @@ func TestSession_SuccessRecordsUseAndAffinity(t *testing.T) {
 	svc := newSvc(repo, plainCipher{})
 	ctx := context.Background()
 	s := svc.Begin(ctx, BeginRequest{OrgID: org(7), UserID: 1, ProviderKind: "anthropic", ProviderEndpoints: anthropicEndpoints, Shape: claudeCodeShape})
-	// Simulate the repository's LRU putting b first next time; affinity must
-	// still pin user 1 to credential 1 within the TTL.
 	util := 0.42
 	s.Observe(ctx, Observation{Status: 200, Util5h: &util})
 	if len(repo.used) != 1 || repo.used[0] != 1 {
@@ -359,7 +342,6 @@ func TestService_AddCredentialShapeChecks(t *testing.T) {
 	if err != nil || k.TokenType != TokenTypeAPIKey {
 		t.Fatalf("API key must be accepted as api_key: %+v %v", k, err)
 	}
-	// Platform off refuses registration.
 	off := NewService(repo, plainCipher{}, nil, Config{})
 	if _, err := off.AddCredential(ctx, 7, AddCredentialInput{Token: "sk-ant-oat01-x"}, 1); err == nil {
 		t.Fatal("platform switch off must refuse registration")
@@ -410,11 +392,6 @@ func TestObservationFromResponse(t *testing.T) {
 	}
 }
 
-// TestBegin_OnlyClaudeModelsUseThePool: a provider row of kind anthropic can
-// also carry other vendors' models (the in-cluster CLI proxy does). A pooled
-// Anthropic subscription token sent for one of those is routed to the Claude
-// account upstream, where the model is unknown, so the model check must hand
-// it to the provider key before any credential is chosen.
 func TestBegin_OnlyClaudeModelsUseThePool(t *testing.T) {
 	repo := &fakeRepo{settings: &OrgSettings{OrganizationID: 7, Enabled: true, CredentialOrder: OrderPoolFirst}, rows: []Credential{active(1, "tok")}}
 	svc := newSvc(repo, plainCipher{})

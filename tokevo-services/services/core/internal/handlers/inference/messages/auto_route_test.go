@@ -66,7 +66,6 @@ func TestCreateMessage_AutoRefusalsKeepTheAnthropicEnvelope(t *testing.T) {
 		t.Fatalf("want the Anthropic error envelope, got %s", rec.Body.String())
 	}
 
-	// Disabled: the same not_found_error an unknown model gets.
 	h = &MessagesHandler{forwarder: &recordingForwarder{}, resolver: &fakeResolver{}, modelRouter: stubRouter{}}
 	c, rec = newCtx(`{"model":"tokevo/auto","max_tokens":64,"messages":[{"role":"user","content":"hi"}]}`)
 	_ = h.CreateMessage(context.Background(), c, 7)

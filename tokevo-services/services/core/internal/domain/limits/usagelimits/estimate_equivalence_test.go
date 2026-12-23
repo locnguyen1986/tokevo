@@ -7,8 +7,6 @@ import (
 	"unicode/utf8"
 )
 
-// legacyEstimateJSONTokens is the original string → json.Marshal → []rune
-// estimate, kept verbatim as the oracle for the single-pass counter.
 func legacyEstimateJSONTokens(v any) int64 {
 	raw, err := json.Marshal(v)
 	if err != nil {
@@ -33,9 +31,6 @@ func legacyEstimateTextTokens(text string) int64 {
 	return tokens
 }
 
-// checkEstimate compares every new entry point with the oracle on s. The
-// character count is compared as well as the rounded token figure, so a
-// divergence cannot hide inside the divide-by-four.
 func checkEstimate(t testing.TB, s string) {
 	t.Helper()
 	want := legacyEstimateJSONTokens(s)
@@ -56,9 +51,6 @@ func checkEstimate(t testing.TB, s string) {
 
 func TestEstimateJSONStringTokensMatchesMarshal(t *testing.T) {
 	n := 0
-	// Every byte alone, and every byte pair: covers each ASCII escape class,
-	// HTML escaping, DEL, lone continuation/lead bytes and every 2-byte
-	// sequence, valid or not.
 	for a := 0; a < 256; a++ {
 		checkEstimate(t, string([]byte{byte(a)}))
 		n++
@@ -80,8 +72,6 @@ func TestEstimateJSONStringTokensMatchesMarshal(t *testing.T) {
 		checkEstimate(t, s)
 		n++
 	}
-	// Every code point boundary class, including surrogates and the
-	// replacement character, as encoded runes.
 	for r := rune(0); r <= utf8.MaxRune; r += 97 {
 		checkEstimate(t, "x"+string(r)+"y")
 		n++

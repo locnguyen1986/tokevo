@@ -6,19 +6,15 @@ import (
 	"time"
 )
 
-// Tests for endpoint allowlist, upstream-model
-// Haiku exemption, exact identity match, account-wide quarantine in the retry
-// snapshot, the retry cap, injection semantics, the shared flag and rekey scope.
-
 func TestBegin_ReleasesSecretsOnlyToAllowlistedHTTPSHosts(t *testing.T) {
 	repo := &fakeRepo{settings: &OrgSettings{OrganizationID: 7, Enabled: true, CredentialOrder: OrderPoolFirst}, rows: []Credential{active(1, "tok")}}
 	svc := newSvc(repo, plainCipher{})
 	ctx := context.Background()
 	for _, bad := range [][]string{
-		{"https://evil.example.com/v1"},                         // wrong host: "anthropic" kind is just a label
-		{"http://api.anthropic.com/v1"},                         // not TLS
-		{"https://api.anthropic.com/v1", "https://other.io/v1"}, // one bad endpoint poisons the row
-		{}, // nowhere known
+		{"https://evil.example.com/v1"},
+		{"http://api.anthropic.com/v1"},
+		{"https://api.anthropic.com/v1", "https://other.io/v1"},
+		{},
 	} {
 		if s := svc.Begin(ctx, BeginRequest{OrgID: org(7), UserID: 1, ProviderKind: "anthropic", ProviderEndpoints: bad, Shape: claudeCodeShape}); s != nil {
 			t.Fatalf("endpoints %v must not receive a pooled secret", bad)
@@ -32,8 +28,6 @@ func TestBegin_ReleasesSecretsOnlyToAllowlistedHTTPSHosts(t *testing.T) {
 func TestBegin_HaikuExemptionUsesTheUpstreamModelID(t *testing.T) {
 	repo := &fakeRepo{settings: &OrgSettings{OrganizationID: 7, Enabled: true, CredentialOrder: OrderPoolFirst}, rows: []Credential{active(1, "tok")}}
 	svc := newSvc(repo, plainCipher{})
-	// A public alias that says "haiku" but maps to a Sonnet upstream would be
-	// shape-rejected on a pooled token: it must go to the provider key.
 	alias := RequestShape{Model: "my-haiku-alias", UpstreamModel: "claude-sonnet-4-5-20250929"}
 	if s := svc.Begin(context.Background(), BeginRequest{OrgID: org(7), UserID: 1, ProviderKind: "anthropic", ProviderEndpoints: anthropicEndpoints, Shape: alias}); s != nil {
 		t.Fatal("the Haiku exemption must be decided on the upstream model id, not the public alias")
@@ -57,7 +51,7 @@ func TestSession_RealRateLimitQuarantinesTheWholeAccountInTheSnapshot(t *testing
 	a := active(1, "a")
 	a.AccountFingerprint = "acct-1"
 	b := active(2, "b")
-	b.AccountFingerprint = "acct-1" // same Anthropic account as a
+	b.AccountFingerprint = "acct-1"
 	c := active(3, "c")
 	c.AccountFingerprint = "acct-2"
 	repo := &fakeRepo{settings: &OrgSettings{OrganizationID: 7, Enabled: true, CredentialOrder: OrderPoolFirst}, rows: []Credential{a, b, c}}
@@ -110,8 +104,6 @@ func TestService_AddCredentialSharedDefaultsAndOwnerRule(t *testing.T) {
 }
 
 func TestService_RekeyOnlyTouchesDecryptableKeyIDs(t *testing.T) {
-	// The repository is asked for decryptable ids only; a row under an unknown
-	// (newer) key id is never selected, so an old pod cannot invalidate it.
 	repo := &recordingRekeyRepo{}
 	svc := NewService(repo, plainCipher{}, nil, Config{PlatformEnabled: true})
 	if _, err := svc.Rekey(context.Background(), 50); err != nil {

@@ -52,8 +52,6 @@ func main() {
 	Print(os.Stdout, opts, report)
 }
 
-// parseWindow turns the two flags into a half-open window. An empty -to is
-// "now", so the ordinary call is "everything since <from>".
 func parseWindow(from, to string, now time.Time) (Options, error) {
 	var o Options
 	if from == "" {

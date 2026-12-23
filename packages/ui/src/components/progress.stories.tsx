@@ -10,9 +10,6 @@ const meta: Meta<typeof Progress> = {
   argTypes: {
     value: { control: { type: "range", min: 0, max: 100, step: 1 } },
   },
-  // aria-progressbar-name: progressbar role requires an accessible name. In
-  // real product code, consumers should pass aria-label or wrap with a visible
-  // label; the demo provides a generic label so axe doesn't fail the stories.
   args: { value: 60, "aria-label": "Loading progress" },
 };
 export default meta;

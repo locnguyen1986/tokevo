@@ -31,15 +31,9 @@ type fakeProviderModelRepo struct {
 	rows     []*model.ProviderModel
 	writes   []model.ProviderModelFilter
 	writeErr error
-	// affect, when set, overrides the rows-affected count, to play a replica
-	// that booted alongside and flipped the rows first.
-	affect *int64
+	affect   *int64
 }
 
-// FindByFilter honours the filters readiness sends: Active (the eligible
-// rows) and ModelPublicID (FindByModelKey, the rows a key's model-wide rate
-// is taken from). Ignoring the key gave every unpriced row another key's
-// rate, so no row was ever deactivated.
 func (f *fakeProviderModelRepo) FindByFilter(_ context.Context, filter model.ProviderModelFilter, _ *query.Pagination) ([]*model.ProviderModel, error) {
 	out := []*model.ProviderModel{}
 	for _, row := range f.rows {
@@ -99,7 +93,6 @@ func initializerOver(rows *fakeProviderModelRepo) *DataInitializer {
 
 var authority = &config.Config{BillingMode: config.BillingModeAuthority}
 
-// An unpriced ACTIVE model is deactivated and boot continues.
 func TestCheckPricingReadiness_DeactivatesAnUnpricedActiveModel(t *testing.T) {
 	repo := &fakeProviderModelRepo{rows: []*model.ProviderModel{
 		pricedRow(1, "claude-opus-5-5"),
@@ -119,8 +112,6 @@ func TestCheckPricingReadiness_DeactivatesAnUnpricedActiveModel(t *testing.T) {
 	}
 }
 
-// The case from the crash loop: the model is unpriced only on an INACTIVE row.
-// Boot continues and nothing is written.
 func TestCheckPricingReadiness_AnUnpricedInactiveModelDoesNotStopBoot(t *testing.T) {
 	repo := &fakeProviderModelRepo{rows: []*model.ProviderModel{
 		pricedRow(1, "claude-opus-5-5"),
@@ -134,7 +125,6 @@ func TestCheckPricingReadiness_AnUnpricedInactiveModelDoesNotStopBoot(t *testing
 	}
 }
 
-// No priced row at all is a missing catalog. Boot fails and nothing is written.
 func TestCheckPricingReadiness_AMissingCatalogStillStopsBoot(t *testing.T) {
 	repo := &fakeProviderModelRepo{rows: []*model.ProviderModel{
 		unpricedRow(1, "a", true),
@@ -148,8 +138,6 @@ func TestCheckPricingReadiness_AMissingCatalogStillStopsBoot(t *testing.T) {
 	}
 }
 
-// A failed deactivation is logged, not fatal. Admission still refuses the model
-// per request.
 func TestCheckPricingReadiness_AFailedDeactivationDoesNotStopBoot(t *testing.T) {
 	repo := &fakeProviderModelRepo{
 		rows:     []*model.ProviderModel{pricedRow(1, "a"), unpricedRow(2, "b", true)},
@@ -171,8 +159,6 @@ func TestCheckPricingReadiness_DisabledBillingChecksNothing(t *testing.T) {
 	}
 }
 
-// capturedAudit is an audit logger over a dry-run database: the INSERT is built
-// but not sent, and its bound values are captured.
 func capturedAudit(t *testing.T) (*audit.AdminAuditLogger, *[][]any) {
 	t.Helper()
 	db, err := gorm.Open(postgres.New(postgres.Config{DSN: "host=127.0.0.1 user=dry dbname=dry sslmode=disable"}),
@@ -191,8 +177,6 @@ func capturedAudit(t *testing.T) (*audit.AdminAuditLogger, *[][]any) {
 	return audit.NewAdminAuditLogger(db, zerolog.Nop()), &inserts
 }
 
-// SHADOW observes and charges nothing, so an unpriced model costs nobody
-// anything: boot reports it and leaves it in service.
 func TestCheckPricingReadiness_ShadowReportsAndLeavesModelsInService(t *testing.T) {
 	repo := &fakeProviderModelRepo{rows: []*model.ProviderModel{
 		pricedRow(1, "claude-opus-5-5"),
@@ -212,15 +196,12 @@ func TestCheckPricingReadiness_ShadowReportsAndLeavesModelsInService(t *testing.
 		t.Errorf("nothing changed, so nothing is audited: %v", *inserts)
 	}
 
-	// A missing catalog still stops a SHADOW boot, as it always did.
 	missing := &fakeProviderModelRepo{rows: []*model.ProviderModel{unpricedRow(1, "a", true)}}
 	if err := initializerOver(missing).checkPricingReadiness(context.Background(), shadow); err == nil {
 		t.Error("SHADOW with no price at all must still stop boot")
 	}
 }
 
-// A deactivation is recorded in audit_logs, not only in the boot log, so an
-// admin can find out why a model went away.
 func TestCheckPricingReadiness_AuditsTheDeactivation(t *testing.T) {
 	repo := &fakeProviderModelRepo{rows: []*model.ProviderModel{
 		pricedRow(1, "claude-opus-5-5"),
@@ -236,7 +217,6 @@ func TestCheckPricingReadiness_AuditsTheDeactivation(t *testing.T) {
 		t.Fatalf("audit inserts = %d, want 1", len(*inserts))
 	}
 	vars := (*inserts)[0]
-	// (admin_user_id, admin_email, action, resource_type, resource_id, payload, …)
 	if vars[0] != pricingReadinessActor || vars[2] != "provider_model.deactivate_unpriced" || vars[3] != "provider_model" {
 		t.Errorf("audit row = %v", vars[:4])
 	}
@@ -246,8 +226,6 @@ func TestCheckPricingReadiness_AuditsTheDeactivation(t *testing.T) {
 	}
 }
 
-// A replica booting alongside finds the rows already flipped. It changed
-// nothing, so it records nothing.
 func TestCheckPricingReadiness_AReplicaThatChangedNothingAuditsNothing(t *testing.T) {
 	none := int64(0)
 	repo := &fakeProviderModelRepo{
@@ -265,8 +243,6 @@ func TestCheckPricingReadiness_AReplicaThatChangedNothingAuditsNothing(t *testin
 	}
 }
 
-// fakeCatalogRepo serves FindByIDs, the catalog read of the inference
-// eligibility predicate.
 type fakeCatalogRepo struct {
 	model.ModelCatalogRepository
 	rows map[uint]*model.ModelCatalog
@@ -282,15 +258,12 @@ func (f *fakeCatalogRepo) FindByIDs(_ context.Context, ids []uint) ([]*model.Mod
 	return out, nil
 }
 
-// initializerWithCatalogs is initializerOver whose provider-model service
-// reads catalogs, as the wired one does.
 func initializerWithCatalogs(rows *fakeProviderModelRepo, catalogs map[uint]*model.ModelCatalog) *DataInitializer {
 	pms := model.NewProviderModelService(rows, &fakeCatalogRepo{rows: catalogs})
 	providers := model.NewProviderService(&fakeProviderRepo{active: []*model.Provider{{ID: 1, Active: true}}}, pms, nil, nil)
 	return &DataInitializer{Provider: providers, ProviderModelService: pms}
 }
 
-// draftCatalogs holds a draft (inactive) model 7 and a live model 8.
 func draftCatalogs() map[uint]*model.ModelCatalog {
 	off, on := false, true
 	return map[uint]*model.ModelCatalog{
@@ -304,10 +277,6 @@ func ofModel(pm *model.ProviderModel, catalogID uint) *model.ProviderModel {
 	return pm
 }
 
-// A billing-enabled installation with no published model and a draft whose
-// discovery was mapped as active before it has a price: inference hides the
-// draft, so the readiness check does not count its offering and boot is
-// not refused as a missing catalog.
 func TestCheckPricingReadiness_ADraftsActiveOfferingDoesNotStopBoot(t *testing.T) {
 	repo := &fakeProviderModelRepo{rows: []*model.ProviderModel{
 		ofModel(unpricedRow(1, "acme/draft", true), 7),
@@ -320,8 +289,6 @@ func TestCheckPricingReadiness_ADraftsActiveOfferingDoesNotStopBoot(t *testing.T
 	}
 }
 
-// With other priced rows present, AUTHORITY deactivates unpriced rows
-// inference serves, but never a draft's staged activation.
 func TestCheckPricingReadiness_AuthorityKeepsADraftsStagedActivation(t *testing.T) {
 	repo := &fakeProviderModelRepo{rows: []*model.ProviderModel{
 		ofModel(pricedRow(1, "acme/live"), 8),
@@ -342,8 +309,6 @@ func TestCheckPricingReadiness_AuthorityKeepsADraftsStagedActivation(t *testing.
 	}
 }
 
-// imageOnlyRow is a gpt-image offering priced per image only, the tariff the
-// go-live guard and Images admission accept (domainmodel.AdmissionBillable).
 func imageOnlyRow(id uint) *model.ProviderModel {
 	return &model.ProviderModel{
 		ID: id, PublicID: "pm-gpt-image-1", ProviderID: 1, ProviderOriginalModelID: "gpt-image-1",
@@ -352,10 +317,6 @@ func imageOnlyRow(id uint) *model.ProviderModel {
 	}
 }
 
-// An AUTHORITY boot judges an offering in the dialect admission charges it:
-// an image-only tariff is priced, so the offering stays live next to another
-// priced one, and a deployment whose only priced offering it is boots
-// instead of refusing to start as a missing catalog.
 func TestCheckPricingReadiness_AnImageOnlyTariffStaysLive(t *testing.T) {
 	t.Run("beside another priced offering", func(t *testing.T) {
 		repo := &fakeProviderModelRepo{rows: []*model.ProviderModel{pricedRow(1, "claude-opus-5-5"), imageOnlyRow(2)}}

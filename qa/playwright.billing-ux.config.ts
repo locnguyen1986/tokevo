@@ -1,6 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// All application/payment responses are synthetic and confined to loopback.
 export default defineConfig({
   testDir: "./billing",
   timeout: 30_000,

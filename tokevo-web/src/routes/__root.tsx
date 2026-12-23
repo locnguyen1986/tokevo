@@ -32,7 +32,6 @@ import {
   Shield,
 } from "lucide-react";
 
-// Access denied component for unauthorized users
 function AccessDenied({ onLogout, onRetry }: { onLogout: () => void; onRetry: () => void }) {
   return (
     <div className="min-h-screen flex items-center justify-center bg-background">
@@ -67,11 +66,6 @@ function RootLayout() {
   const accessIdentity = String(user?.id ?? "");
   const hasAccess = accessResult?.identity === accessIdentity && accessResult.token === accessToken ? accessResult.allowed : null;
   const [authMode, setAuthMode] = useState<"oauth" | "preview_local" | null>(null);
-  // Preview bootstrap is a three-state machine, not a boolean, because the
-  // login redirect below has to distinguish "still trying" from "gave up".
-  // A ref alone could not: it is written synchronously, so the redirect
-  // effect in the same pass saw "attempted" and bounced to /login before the
-  // session it was waiting for ever arrived.
   const [previewBootstrap, setPreviewBootstrap] = useState<
     "idle" | "pending" | "failed"
   >("idle");
@@ -79,10 +73,6 @@ function RootLayout() {
   const [repairPending, setRepairPending] = useState<string | null>(null);
   const [repairError, setRepairError] = useState<{ token: string; message: string } | null>(null);
   const repairRun = useRef(0);
-  // The deployment's sign-in configuration only matters to a signed-out
-  // visitor (preview self-login, the login redirect) and to the login modal.
-  // A signed-in cold load skips both requests; signing out flips the flag and
-  // loads it then. getAuthConfig caches, so re-running is free.
   const needsAuthConfig = !isAuthenticated
     || new URLSearchParams(location.searchStr).get(URL_PARAM.MODAL) === URL_PARAM_VALUE.LOGIN;
   useEffect(() => {
@@ -128,21 +118,16 @@ function RootLayout() {
       });
   }, [authMode, isAuthenticated, loginWithOAuth]);
 
-  // Check if path requires authentication
   const isProtectedPath = (path: string) => {
     if (path === "/login") {
       return false;
     }
 
-    // Public paths that don't require any authentication
     const publicPrefixes = ["/auth", "/docs"];
     if (publicPrefixes.some((prefix) => path.startsWith(prefix))) {
       return false;
     }
 
-    // The homepage renders its own LandingPage for unauthenticated visitors
-    // (and the app home for signed-in users), so "/" is public — it must not
-    // bounce visitors to /login.
     if (path === "/") {
       return false;
     }
@@ -156,8 +141,6 @@ function RootLayout() {
       "/cli",
       "/insights",
       "/invites",
-      // The MCP consent page (/mcp/authorize): a signed-out visitor signs in
-      // and returns with the OAuth query intact.
       "/mcp",
       "/people",
       "/settings",
@@ -168,15 +151,6 @@ function RootLayout() {
     return protectedPrefixes.some((prefix) => path.startsWith(prefix));
   };
 
-  // Which paths render an org-scoped surface that assumes an active
-  // organization exists. This deliberately diverges from isProtectedPath at
-  // "/": the homepage is PUBLIC for the login guard (unauthenticated visitors
-  // get the marketing landing page and must not be bounced to /login), but for
-  // an authenticated user it renders the org-scoped customer home. A brand-new
-  // account with zero organizations (e.g. straight after "Continue with
-  // Google", which defaults its post-auth redirect to "/") must therefore
-  // still be routed to onboarding rather than stranded on an infinite
-  // "Loading your workspace…".
   const requiresActiveOrganization = (path: string) => {
     if (path === "/") {
       return true;
@@ -191,9 +165,6 @@ function RootLayout() {
     router.navigate({ to: `/login?${params.toString()}` });
   };
 
-  // A successful server identity read admits the customer shell. Employer
-  // email domains and the retired invited_users role are not tenant authority;
-  // every org/team action remains authorized at its own backend boundary.
   useEffect(() => {
     if (!isAuthenticated || !accessToken || !accessIdentity) return;
     let cancelled = false;
@@ -205,7 +176,6 @@ function RootLayout() {
     return () => { cancelled = true; };
   }, [isAuthenticated, accessIdentity, accessToken, accessRetry]);
 
-  // Redirect unauthenticated users to login for protected pages
   useEffect(() => {
     if (!isProtectedPath(location.pathname)) {
       return;
@@ -216,10 +186,6 @@ function RootLayout() {
     }
 
     if (!isAuthenticated) {
-      // Preview deployments mint the session themselves. Falling through to
-      // /login while that is still in flight would race it — and win, since
-      // the bootstrap needs a round trip. Only give up once it has actually
-      // failed.
       if (authMode === "preview_local" && previewBootstrap !== "failed") {
         return;
       }
@@ -252,18 +218,11 @@ function RootLayout() {
       await fetchOrganizations(false, controller.signal);
       if (!current()) return;
       const organizationState = useOrganizationStore.getState();
-      // A bootstrap this identity finished within the memory window (another
-      // tab, the previous load, the token this one refreshed) stands in for
-      // running it again, as long as the memberships it left are still there
-      // or its answer was "not eligible". Zero organizations otherwise, a
-      // failed read or an explicit retry still run the full sequence, so a
-      // brand-new account is provisioned exactly as before.
       if (accessRetry === 0 && !hasCompletedBootstrap(accessToken) && organizationState.organizationsLoaded) {
         const recalled = recallBootstrap(accessIdentity);
         if (recalled && (organizationState.organizations.length > 0 || recalled.excluded)) adoptBootstrap(accessToken, recalled);
       }
       if (hasCompletedBootstrap(accessToken) && accessRetry === 0) {
-        // When the sign-in flow ran it for this token, keep that for later loads.
         rememberBootstrap(accessIdentity, accessToken);
         const warning = bootstrapWarning(accessToken);
         if (warning) setRepairError({ token: accessToken, message: warning });
@@ -273,8 +232,6 @@ function RootLayout() {
         signal: controller.signal,
         returnTo: window.location.pathname + window.location.search,
         previousOrganizationId: organizationState.organizationsLoaded ? organizationState.activeOrganizationId : undefined,
-        // The list fetched just above is the "before" state; re-reading it
-        // first would only repeat the same request.
         ...(organizationState.organizationsLoaded && organizationState.lastError === null
           ? { knownOrganizations: organizationState.organizations, workspaceOnly: organizationState.workspaceOnly }
           : {}),
@@ -299,7 +256,6 @@ function RootLayout() {
   const needsSetup = isAuthenticated && hasAccess === true && (organizationsLoaded || organizationsError !== null)
     && organizations.length === 0 && !setupBypass && requiresActiveOrganization(location.pathname);
 
-  // Check if modals should be shown via search params
   const searchParams = new URLSearchParams(location.searchStr);
   const isLoginRoute = location.pathname === "/login";
   const suppressLoginModal = authMode === "preview_local";
@@ -310,33 +266,27 @@ function RootLayout() {
   const isInviteRequestModal =
     searchParams.get(URL_PARAM.MODAL) === URL_PARAM_VALUE.INVITE_REQUEST;
   const handleCloseModal = (redirectUrl?: string) => {
-    // Return to the page the sign-in started from.
     if (isInternalPath(redirectUrl)) {
       router.navigate({ to: redirectUrl });
       return;
     }
 
-    // Modal login (/?modal=login) - close modal and go to homepage
-    // Or /login route without redirect - go to homepage
     if (location.pathname === "/login") {
       router.navigate({ to: "/" });
       return;
     }
 
-    // Modal was opened on another page - just close modal, stay on current page
     const url = new URL(window.location.href);
     url.searchParams.delete(URL_PARAM.MODAL);
     url.searchParams.delete(URL_PARAM.REDIRECT);
     router.navigate({ to: url.pathname + url.search });
   };
 
-  // Handle logout
   const handleLogout = async () => {
     await logout();
     router.navigate({ to: "/" });
   };
 
-  // Show access denied if user is authenticated but doesn't have access
   const showAccessDenied = isAuthenticated && hasAccess === false;
   const retryAccountSetup = () => {
     setRepairError(null);
@@ -345,17 +295,14 @@ function RootLayout() {
 
   return (
     <ThemeProvider forcedTheme={location.pathname === "/" && !isAuthenticated ? "light" : undefined}>
-        {/* Impersonation Banner */}
         {hasAccess === true && repairError?.token === accessToken && <div role="alert" className="sticky top-0 z-20 flex flex-wrap items-center gap-3 border-b bg-background p-4">
           <span>{repairError.message}</span>
           {!needsSetup && <Button variant="outline" onClick={retryAccountSetup} disabled={repairPending === accessToken}>Retry account setup</Button>}
         </div>}
 
-        {/* Show access denied screen if user doesn't have access */}
         {showAccessDenied ? (
           <AccessDenied onLogout={handleLogout} onRetry={() => setAccessRetry((n) => n + 1)} />
         ) : (
-          /* Main content - always rendered */
           <div data-testid="root-main-content">
             {needsSetup ? <OrganizationSetup key={accessIdentity} initialPending={repairPending === accessToken} excluded={accessToken !== null && isExcludedBootstrap(accessToken)} onRetry={retryAccountSetup} /> : <Outlet />}
           </div>
@@ -363,7 +310,6 @@ function RootLayout() {
 
         {isAuthenticated && hasAccess === true && !setupBypass && location.pathname !== "/setup" && !location.pathname.startsWith("/auth") && location.pathname !== "/login" && <OrganizationWelcome key={accessIdentity} />}
 
-        {/* Login Modal */}
         <Dialog
           open={isLoginModal}
           onOpenChange={(open: boolean) => !open && handleCloseModal()}
@@ -373,7 +319,6 @@ function RootLayout() {
           </DialogContent>
         </Dialog>
 
-        {/* Invite Request Modal */}
         <Dialog
           open={isInviteRequestModal}
           onOpenChange={(open: boolean) => !open && handleCloseModal()}
@@ -383,7 +328,6 @@ function RootLayout() {
           </DialogContent>
         </Dialog>
 
-        {/* Toast Notifications */}
         <Toaster richColors position="top-center" />
     </ThemeProvider>
   );

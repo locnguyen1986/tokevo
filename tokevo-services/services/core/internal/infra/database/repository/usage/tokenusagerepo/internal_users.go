@@ -8,10 +8,6 @@ import (
 	"tokevo/core/internal/domain/people/invite"
 )
 
-// internalEmailDomains returns the deployment's internal email domains, the
-// same INTERNAL_EMAIL list the core RequireInternalEmail middleware reads,
-// falling back to invite.InternalEmailDomains (empty by default). With nothing
-// configured no address is internal.
 func internalEmailDomains() []string {
 	raw := ""
 	if cfg := config.GetGlobal(); cfg != nil {
@@ -29,13 +25,6 @@ func internalEmailDomains() []string {
 	return domains
 }
 
-// internalUserPredicate builds the "internal or invited" condition used by the
-// internal_only leaderboard and stats readers. It expects the query to join
-// users as u, and returns an " AND (...)" fragment
-// with its bind arguments. A user is internal when the email or username ends
-// with @<domain> for a configured domain (case-insensitive), or invited when
-// a live invite request for their email is approved. The invite is tested, not
-// joined: an email can have several rows, and each would count usage again.
 func internalUserPredicate(domains []string) (string, []interface{}) {
 	var conds []string
 	var args []interface{}

@@ -1,17 +1,9 @@
-// Port of program.ts — the command tree, help texts, and dispatch. `launch`
-// is registered here only for help and completions; main.rs pre-dispatches it
-// to launch::run before clap ever parses (the passthrough semantics live in
-// launch/args.rs).
-
 use clap::builder::{IntoResettable, StyledStr};
 use clap::{Arg, ArgAction, Command};
 
 use crate::ui::banner::banner_text;
 use crate::version::{CLI_DESCRIPTION, CLI_VERSION};
 
-/// Root help trailer. Spelled with the running band's own command name and
-/// config dir, so `tokevo-stag --help` documents `tokevo-stag auth` and
-/// `~/.tokevo-stag/config.json` rather than the prod paths.
 fn root_after_help() -> String {
     let band = crate::band::current();
     let name = band.cli_name();
@@ -108,8 +100,6 @@ fn value_arg(
     Arg::new(name).long(name).value_name(value_name).help(help)
 }
 
-/// `Override API URL (default: <this band's API>)` — the default named here is
-/// the one `auth` actually falls back to (see urls.rs), which differs per band.
 fn api_url_arg() -> Arg {
     value_arg(
         "api-url",
@@ -199,7 +189,6 @@ pub fn build_command() -> Command {
         .after_help(root_after_help())
         .disable_version_flag(true)
         .arg(
-            // Commander printed the bare version for -V/--version.
             Arg::new("version-flag")
                 .short('V')
                 .long("version")
@@ -856,7 +845,6 @@ pub fn run(argv: Vec<String>) -> ! {
     let matches = match command.try_get_matches_from_mut(&argv) {
         Ok(matches) => matches,
         Err(err) => {
-            // clap renders its own help/version/error output.
             err.exit();
         }
     };
@@ -924,8 +912,6 @@ pub fn run(argv: Vec<String>) -> ! {
             crate::commands::status::run_status(timeout_ms);
         }
         Some(("launch", _)) => {
-            // Normally pre-dispatched in main.rs; `tokevo launch` reaching
-            // clap means it parsed cleanly (e.g. bare `launch`) — route it.
             crate::launch::run(&argv[2..]);
         }
         Some(("orchestrate", sub)) => match sub.subcommand() {
@@ -1010,7 +996,6 @@ pub fn run(argv: Vec<String>) -> ! {
                     .unwrap_or("all"),
             ),
             _ => {
-                // Bare `tokevo config` prints the group help, like commander.
                 let mut command = build_command();
                 let config = command
                     .find_subcommand_mut("config")
@@ -1046,7 +1031,6 @@ pub fn run(argv: Vec<String>) -> ! {
             crate::commands::uninstall::run_uninstall(sub.get_flag("force"), sub.get_flag("purge"))
         }
         _ => {
-            // No subcommand: print help like commander did (exit 1).
             let mut command = build_command();
             let _ = command.print_help();
             println!();
@@ -1096,7 +1080,6 @@ mod tests {
         assert!(limits
             .get_arguments()
             .any(|arg| arg.get_long() == Some("provider")));
-        // --team-id was removed with the team plumbing.
         assert!(!limits
             .get_arguments()
             .any(|arg| arg.get_long() == Some("team-id")));
@@ -1110,7 +1093,6 @@ mod tests {
         let help = render_launch_help();
         assert!(help.contains("tokevo launch claude --check"));
         assert!(help.contains("--no-pin-claude"));
-        // A model is chosen only with --model; the tool is always an agent.
         assert!(help.contains("tokevo launch claude --model minimax "));
         assert!(help.contains(&format!(
             "Agent to launch: {}.",

@@ -25,7 +25,6 @@ describe("isServedLink", () => {
     expect(servedLinkKind("v1/admin/active-org/captures/exports/cex_a/files/data/part-00000.jsonl.gz")).toBe("admin_export_file");
     expect(servedLinkKind("v1/me/captures/exports/cex_a/files/my%20file.json")).toBe("self_export_file");
     expect(servedLinkKind("v1/admin/active-org/captures/records/exec_1/raw")).toBe("record_raw");
-    // Another v1 endpoint is not a capture download, even same-origin.
     expect(isServedLink("v1/admin/users")).toBe(false);
     expect(isServedLink("v1/me/permissions")).toBe(false);
     expect(isServedLink("v1/admin/active-org/captures/records/exec_1")).toBe(false);

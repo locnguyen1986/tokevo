@@ -3,7 +3,6 @@ import { AlertTriangle, Inbox, RefreshCw } from "lucide-react";
 import { Button, Skeleton } from "@tokevo/ui";
 import { cn } from "../lib/cn";
 
-/** A dashboard panel: card surface, optional header row, padded body. */
 export function Panel({
   title,
   description,
@@ -108,7 +107,6 @@ export function LoadingBlock({ className }: { className?: string }) {
 
 const SKELETON_ROW_IDS = ["r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12"];
 
-/** Rows of skeleton lines standing in for a table (up to twelve). */
 export function TableSkeleton({ rows = 6, className }: { rows?: number; className?: string }) {
   return (
     <div className={cn("space-y-2", className)} aria-busy="true" aria-live="polite">

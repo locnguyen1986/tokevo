@@ -11,25 +11,19 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// Uploader is Stage 2: it claims staged rows, writes the object and any prompt
-// blocks the destination does not have yet, then writes the index row and
-// deletes the outbox row in one transaction. PutObject is keyed by execution
-// id, so a crash between the put and the commit re-puts the same bytes.
 type Uploader struct {
 	svc      *Service
 	log      zerolog.Logger
-	breakers sync.Map // destination key → *breaker
+	breakers sync.Map
 	stop     chan struct{}
 	done     chan struct{}
 }
 
-// NewUploader builds Stage 2 for a service.
 func NewUploader(svc *Service, log zerolog.Logger) *Uploader {
 	return &Uploader{svc: svc, log: log.With().Str("component", "capture-uploader").Logger(),
 		stop: make(chan struct{}), done: make(chan struct{})}
 }
 
-// Start runs the upload loop.
 func (u *Uploader) Start() {
 	if !u.svc.Available() {
 		close(u.done)
@@ -39,7 +33,6 @@ func (u *Uploader) Start() {
 	u.log.Info().Int("workers", u.svc.cfg.UploadWorkers).Msg("capture uploader started")
 }
 
-// Stop ends the loop after the in-flight pass.
 func (u *Uploader) Stop() {
 	select {
 	case <-u.done:
@@ -74,10 +67,8 @@ func (u *Uploader) run() {
 	}
 }
 
-// claimLease is how long a claimed row is invisible to other uploaders.
 const claimLease = 2 * time.Minute
 
-// Pass claims and uploads one batch; it returns how many rows it claimed.
 func (u *Uploader) Pass(ctx context.Context) int {
 	repo := u.svc.repo
 	rows, err := repo.ClaimOutbox(ctx, u.svc.cfg.UploadWorkers*8, claimLease)
@@ -185,13 +176,6 @@ func (u *Uploader) deliver(ctx context.Context, row OutboxRow) error {
 		}
 	}
 	c, cancel := putCtx()
-	// Stored gzipped, but never with Content-Encoding: gzip. A proxy in front
-	// of the bucket (Cloudflare in front of an S3-compatible origin) would
-	// decode such an object for a reader that does not accept gzip, and the
-	// AWS SDK declares exactly that on GetObject; the record would come back
-	// as plain JSON under a .json.gz key. application/gzip and the .gz suffix
-	// describe the object; Gunzip tolerates either form for objects written
-	// before this rule.
 	err = store.Put(c, row.ObjectKey, row.Payload, "application/gzip", "")
 	cancel()
 	if err != nil {
@@ -208,7 +192,7 @@ func (u *Uploader) fail(ctx context.Context, row OutboxRow, cause error, countAt
 		u.svc.metrics.UploadFailures.Add(1)
 	}
 	dead := attempts >= u.svc.cfg.MaxAttempts
-	backoff := time.Duration(1<<min(attempts, 11)) * time.Second // 2 s … ~34 min
+	backoff := time.Duration(1<<min(attempts, 11)) * time.Second
 	if !countAttempt {
 		backoff = breakerOpenFor
 	}
@@ -216,17 +200,12 @@ func (u *Uploader) fail(ctx context.Context, row OutboxRow, cause error, countAt
 		u.svc.metrics.DeadLettered.Add(1)
 		u.log.Warn().Err(cause).Str("execution_id", row.ExecutionID).Uint("org", row.OrganizationID).Msg("capture record dead-lettered")
 	}
-	// last_error is shown to the organization (last_dead_letter_error), so it
-	// carries a stable code, never the raw error text, which can quote hosts
-	// or response bodies. The cause itself stays in the logs.
 	u.log.Debug().Err(cause).Str("execution_id", row.ExecutionID).Uint("org", row.OrganizationID).Msg("capture upload failed")
 	msg := "upload failed (" + ProbeErrorCode(cause) + ")"
 	if err := u.svc.repo.FailOutbox(ctx, row.ID, attempts, time.Now().Add(backoff), msg, dead); err != nil {
 		u.log.Warn().Err(err).Msg("capture outbox failure not recorded")
 	}
 }
-
-// ── per-destination circuit breaker ─────────────────────────────────────────
 
 const (
 	breakerThreshold = 5

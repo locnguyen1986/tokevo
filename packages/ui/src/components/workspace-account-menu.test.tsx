@@ -5,7 +5,6 @@ import { ThemeProvider } from "./theme";
 import { WorkspaceAccountMenu, type WorkspaceAccountMenuProps } from "./workspace-account-menu";
 import { WorkspaceShell } from "./workspace-shell";
 
-// The sidebar primitive reads a media query for its mobile branch.
 window.matchMedia ??= ((query: string) =>
   ({
     matches: false,
@@ -20,7 +19,6 @@ window.matchMedia ??= ((query: string) =>
     },
   }) as MediaQueryList) as typeof window.matchMedia;
 
-// Radix positions menus with floating-ui, which observes element size.
 globalThis.ResizeObserver ??= class {
   observe() {}
   unobserve() {}

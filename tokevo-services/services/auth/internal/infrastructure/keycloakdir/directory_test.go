@@ -257,8 +257,6 @@ func TestClearPasswordDeletesOnlyPasswordCredentials(t *testing.T) {
 	if err := dir.ClearPassword(context.Background(), "u1"); err != nil {
 		t.Fatal(err)
 	}
-	// The fixture holds an "otp" credential (id "otp") and a "password" one
-	// (id "c1"); the authenticator must survive.
 	if len(fk.deleted) != 1 || fk.deleted[0] != "c1" {
 		t.Fatalf("only the password credential is removed: %v", fk.deleted)
 	}

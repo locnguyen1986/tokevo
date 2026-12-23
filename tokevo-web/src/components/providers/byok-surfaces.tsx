@@ -10,12 +10,6 @@ import { PROVIDERS_HREF } from "@/components/workspace/nav-model";
 import { claudeCodeEnvLines, formatInOut, kindMeta, modelFallsBack, modelTail } from "./byok-model";
 import { Callout, Cell, DataTable, ModelCell, Pill, Row, SOURCE_COLOR, ShareBar } from "./byok-ui";
 
-// BYOK's footprint on pages it does not own: billing, budgets, the setup
-// guide and Insights. Each renders nothing unless the active organization has
-// `byok` on and the caller may read what it shows, so the host page is
-// unchanged for everybody else.
-
-/** Billing & credits: where key-served traffic is billed, and what reached the credit. */
 export function ByokBillingSection() {
   const access = useByokAccess();
   const show = access.enabled && access.canViewUsage;
@@ -108,7 +102,6 @@ export function ByokBillingSection() {
   );
 }
 
-/** Budgets & limits: budgets see key-served traffic at the internal price. */
 export function ByokBudgetsCallout() {
   const access = useByokAccess();
   if (!access.enabled) return null;
@@ -124,11 +117,6 @@ function servedPill(model: MemberProviderModel, precedence: Precedence) {
   return modelFallsBack(model, precedence) ? <Pill tone="amber">Tokevo (fallback)</Pill> : <Pill tone="red">Unavailable</Pill>;
 }
 
-/**
- * Setup guide: the models the organization's keys serve, and the
- * template's Claude Code tier defaults. Model ids stay Tokevo ids, so a tool
- * needs no change; the lines are for configuring Claude Code by hand.
- */
 export function ByokSetupCards({ cli }: { cli: string }) {
   const access = useByokAccess();
   const models = useByokLoad(access.enabled && access.orgId ? `setup-models:${access.orgId}` : null, byokService.memberModels);
@@ -186,11 +174,6 @@ export function ByokSetupCards({ cli }: { cli: string }) {
   );
 }
 
-/**
- * Insights: the share of metered requests the organization's keys
- * served. One strip above the workspace; cost there already uses the
- * internal price for key-served requests.
- */
 export function ByokInsightsStrip({ days }: { days: number }) {
   const access = useByokAccess();
   const show = access.enabled && access.canViewUsage;

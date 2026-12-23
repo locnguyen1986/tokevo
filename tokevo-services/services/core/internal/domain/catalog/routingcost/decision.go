@@ -13,39 +13,28 @@ type Candidate struct {
 	Quote Quote `json:"quote"`
 }
 type Decision struct {
-	CandidateCount      int         `json:"candidate_count"`
-	CandidatesTruncated bool        `json:"candidates_truncated"`
-	Recommended         uint        `json:"recommended_provider_model_id"`
-	Policy              string      `json:"policy_version"`
-	Assumptions         string      `json:"assumptions"`
-	Units               Units       `json:"units"`
-	Chosen              uint        `json:"chosen_provider_model_id"`
-	Reason              string      `json:"reason"`
-	Candidates          []Candidate `json:"candidates"`
-	// ModelRoute is the `tokevo/auto` decision (domain/routing/modelrouter) when the
-	// request named the virtual model: which catalog model served it and why.
-	// Absent on every other request.
-	ModelRoute json.RawMessage `json:"model_route,omitempty"`
+	CandidateCount      int             `json:"candidate_count"`
+	CandidatesTruncated bool            `json:"candidates_truncated"`
+	Recommended         uint            `json:"recommended_provider_model_id"`
+	Policy              string          `json:"policy_version"`
+	Assumptions         string          `json:"assumptions"`
+	Units               Units           `json:"units"`
+	Chosen              uint            `json:"chosen_provider_model_id"`
+	Reason              string          `json:"reason"`
+	Candidates          []Candidate     `json:"candidates"`
+	ModelRoute          json.RawMessage `json:"model_route,omitempty"`
 }
 type decisionKey struct{}
 type approvalKey struct{}
 
-// Detached returns ctx without the request's routing record, for lookups that
-// resolve models the request will not be dispatched to — the auto router's
-// candidate checks. Resolution records its provider choice on the context's
-// decision; checking a candidate must not overwrite the record of the model
-// actually served.
 func Detached(ctx context.Context) context.Context {
 	return context.WithValue(ctx, decisionKey{}, (*Decision)(nil))
 }
 
-// WithApprovedModels is set only by a server-approved workload experiment.
 func WithApprovedModels(ctx context.Context, models []string) context.Context {
 	return context.WithValue(ctx, approvalKey{}, models)
 }
 
-// WithRequest captures an explicitly assumed profile, never a token usage claim.
-// Tokenizer-independent input length is a conservative proxy for comparison.
 func WithRequest(ctx context.Context, raw []byte) context.Context {
 	const output = int64(1000)
 	d := &Decision{Policy: "request-quote-v1", Assumptions: "input JSON bytes / 4; expected output 1000 tokens; no cache assumed", Units: Units{model.Per1KPromptTokens: int64((len(raw) + 3) / 4), model.Per1KCompletionTokens: output}}
@@ -84,15 +73,10 @@ func ForRequest(pricing model.Pricing, units Units) Quote {
 	return Calculate(pricing, copied)
 }
 
-// LegacySelect preserves the pre-experiment routing policy: lowest pricing line,
-// then the Jan provider on ties or absent pricing, then existing order. The
-// policy is model.LegacySelect, kept there so the catalog's routed-offering
-// checks (model.RoutedOffering) apply the very same selection.
 func LegacySelect(candidates []*model.ProviderModel) *model.ProviderModel {
 	return model.LegacySelect(candidates)
 }
 
-// Select records complete USD quotes; only approved workloads apply the ranking.
 func Select(ctx context.Context, candidates []*model.ProviderModel) *model.ProviderModel {
 	d := FromContext(ctx)
 	if d == nil {

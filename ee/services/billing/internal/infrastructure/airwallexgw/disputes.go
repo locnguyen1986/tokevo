@@ -12,10 +12,6 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// Disputes: the stage × status mapping into the existing
-// DisputeState machine, the complete per-payment listing, and the discovery
-// pass's time-windowed listing.
-
 type disputeObject struct {
 	ID               string `json:"id"`
 	PaymentIntentID  string `json:"payment_intent_id"`
@@ -37,12 +33,6 @@ type disputeList struct {
 	PageAfter string          `json:"page_after"`
 }
 
-// DisputeStateOf maps stage × status onto the DisputeState machine. The one financial assumption — that a CHARGEBACK-stage dispute has
-// debited the merchant balance — is not documented by the provider; the PRE-CHARGEBACK row that
-// depends on the OTHER half of that answer (ACCEPTED / EXPIRED / LOST) is
-// UNMAPPED, which the drain records as a refusal and pages, so no automatic
-// debit and no double accounting happens on an unconfirmed fact. An unrecognised
-// pair is unmapped too, as every adapter's is.
 func DisputeStateOf(stage, status string) billing.DisputeState {
 	st := strings.ToUpper(strings.TrimSpace(stage))
 	su := strings.ToUpper(strings.TrimSpace(status))
@@ -61,7 +51,6 @@ func DisputeStateOf(stage, status string) billing.DisputeState {
 		case "REVERSED", "WON":
 			return billing.DisputeWarningClosed
 		case "ACCEPTED", "EXPIRED", "LOST":
-			// Q2: parked, not guessed.
 			return ""
 		}
 	case "CHARGEBACK", "PRE-ARBITRATION", "PRE_ARBITRATION", "ARBITRATION":
@@ -79,8 +68,6 @@ func DisputeStateOf(stage, status string) billing.DisputeState {
 	return ""
 }
 
-// ReadDispute: `GET /api/v1/pa/payment_disputes/{id}`, with the intent's metadata
-// as the cross-check fields (a dispute carries no metadata of ours).
 func (g *Gateway) ReadDispute(ctx context.Context, disputeID string) (billing.ProviderDisputeFacts, error) {
 	if strings.TrimSpace(disputeID) == "" {
 		return billing.ProviderDisputeFacts{}, errors.New("airwallexgw: a dispute id is required")
@@ -133,8 +120,6 @@ func (g *Gateway) disputeToDomain(ctx context.Context, d disputeObject, withInte
 	return f, nil
 }
 
-// Dispute listing budgets: 200 per page, at most 5 pages per call,
-// one 20 s timeout around the whole call.
 const (
 	disputePageSize      = 200
 	disputeListMaxPages  = 5
@@ -143,10 +128,6 @@ const (
 	discoveryPassTimeout = 60 * time.Second
 )
 
-// ListChargeDisputes(attemptID): the attempt is read for its intent, the intent's
-// disputes are listed by cursor until `page_after` is empty, filtered to the
-// attempt. `Complete` is true only when paging finished; exceeding the page
-// budget is a refusal with a page, never a partial list.
 func (g *Gateway) ListChargeDisputes(ctx context.Context, attemptID string) (billing.ProviderDisputeListing, error) {
 	if strings.TrimSpace(attemptID) == "" {
 		return billing.ProviderDisputeListing{}, errors.New("airwallexgw: a payment attempt id is required")
@@ -200,7 +181,6 @@ func (g *Gateway) listDisputesForIntent(ctx context.Context, intentID, attemptID
 			return billing.ProviderDisputeListing{Disputes: out, Complete: true}, nil
 		}
 		if list.PageAfter == after {
-			// A repeated cursor cannot establish a complete listing.
 			return billing.ProviderDisputeListing{Disputes: out, Complete: false}, &billing.ProtocolError{
 				Code: billing.CodeVerificationFailed, Status: http.StatusConflict,
 				Message: "airwallexgw: the dispute list for intent " + intentID + " repeated its cursor",
@@ -211,17 +191,6 @@ func (g *Gateway) listDisputesForIntent(ctx context.Context, intentID, attemptID
 	}
 }
 
-// DiscoverDisputes lists every dispute updated inside [from, to]:
-// `from_updated_at`/`to_updated_at`, `size=200`, cursor paging until `page_after`
-// is empty or the pass's budget (10 pages) is spent, under one 60 s timeout. It
-// assumes NOTHING about the order items come in; every item is processed
-// idempotently by the caller. Cursor completeness is the provider's promise, not
-// this method's.
-//
-// An item that cannot be converted is returned in Failures beside the others.
-// Running out of time after the listing has answered is an unfinished window, not
-// an error: the caller halves the window and settles what was read. A listing
-// that never answered is an error, because a smaller window would not help.
 func (g *Gateway) DiscoverDisputes(parent context.Context, from, to time.Time) (billing.DisputeDiscovery, error) {
 	ctx, cancel := context.WithTimeout(parent, g.discoveryTimeout)
 	defer cancel()
@@ -229,7 +198,6 @@ func (g *Gateway) DiscoverDisputes(parent context.Context, from, to time.Time) (
 		res   billing.DisputeDiscovery
 		after string
 	)
-	// This method's own deadline, as opposed to a caller that is shutting down.
 	outOfTime := func() bool { return ctx.Err() != nil && parent.Err() == nil }
 	for page := 0; page < discoveryMaxPages; page++ {
 		path := "/api/v1/pa/payment_disputes?from_updated_at=" + queryEscape(rfc3339(from)) +
@@ -269,7 +237,6 @@ func (g *Gateway) DiscoverDisputes(parent context.Context, from, to time.Time) (
 			return res, nil
 		}
 		if list.PageAfter == after {
-			// A repeated cursor must not advance the discovery watermark.
 			return res, &billing.ProtocolError{
 				Code: billing.CodeVerificationFailed, Status: http.StatusConflict,
 				Message: "airwallexgw: the dispute discovery listing repeated its cursor",

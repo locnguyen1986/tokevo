@@ -17,13 +17,6 @@ import (
 	pkgdelegation "tokevo/contract/authz/delegation"
 )
 
-// rateLimitMode is the three-state rollout switch.
-//
-// "observe" exists because enforcement is the one change in this service
-// that can refuse a request which used to succeed. Running observe in
-// production emits the would-block metric for every dimension without
-// touching a single response, so limits are sized against real tenant
-// traffic before they bind.
 type rateLimitMode string
 
 const (
@@ -43,10 +36,7 @@ func parseRateLimitMode(raw string) rateLimitMode {
 	}
 }
 
-// rateRule is one limit: a sustained rate plus a burst allowance.
 type rateRule struct {
-	// Dimension names the bucket family for metrics and for the refusal
-	// body. It is a bounded vocabulary, never a caller-supplied string.
 	Dimension string
 	RPM       int
 	Burst     int
@@ -61,7 +51,6 @@ func (r rateRule) burst() float64 {
 
 func (r rateRule) enabled() bool { return r.RPM > 0 }
 
-// rateVerdict is the outcome of evaluating one rule.
 type rateVerdict struct {
 	Allowed    bool
 	Rule       rateRule
@@ -70,20 +59,12 @@ type rateVerdict struct {
 }
 
 type rateBucket struct {
-	tokens     float64
-	lastRefill time.Time
-	// capacity and refillPerSec are carried on the bucket so eviction can
-	// prove a bucket is reclaimable. Eviction is only safe when the bucket
-	// would have refilled to capacity anyway — then dropping it is
-	// observably identical to keeping it, because the next request recreates
-	// it in exactly the state it would have been in. Deleting a DEPLETED
-	// bucket instead hands its key a fresh full burst, which is a limiter
-	// that can be reset by going quiet.
+	tokens       float64
+	lastRefill   time.Time
 	capacity     float64
 	refillPerSec float64
 }
 
-// refilled reports whether the bucket would be back at capacity by now.
 func (b *rateBucket) refilled(now time.Time) bool {
 	if b.refillPerSec <= 0 {
 		return true
@@ -92,37 +73,11 @@ func (b *rateBucket) refilled(now time.Time) bool {
 	return math.Min(b.capacity, b.tokens+elapsed*b.refillPerSec) >= b.capacity
 }
 
-// rateLimiter is a bounded token-bucket store.
-//
-// It is in-process, and that is a REAL limitation rather than a conservative
-// one.
-//
-// Each replica owns an independent bucket map holding the FULL configured
-// RPM and burst, so a load balancer spreading one principal across N pods
-// admits roughly N x the configured rate. These settings are a PER-POD
-// ceiling, not a tenant-wide one: divide by the replica count to get the
-// effective tenant limit, or wire shared state before treating them as a
-// guarantee.
-//
-// An earlier version of this comment asserted the opposite — that a per-pod
-// limiter is "stricter than configured, never looser". That was wrong in the
-// direction that matters: it would have led an operator to trust a ceiling
-// that is too permissive by a factor of the replica count.
-//
-// The map is hard-bounded so key churn (one bucket per client IP) cannot
-// grow it without limit.
 type rateLimiter struct {
-	mu      sync.Mutex
-	buckets map[string]*rateBucket
-	maxKeys int
-	now     func() time.Time
-	// failOpen decides what a SATURATED bucket map does. It is the one place
-	// GATEWAY_RATELIMIT_FAIL_MODE applies today, and it has to apply
-	// somewhere: a setting that is documented, plumbed through Config and
-	// never read is indistinguishable from one that does not work.
-	//
-	// Atomic because the fail mode is admin-editable at runtime, and the only
-	// reader is on the path this type exists to keep cheap.
+	mu       sync.Mutex
+	buckets  map[string]*rateBucket
+	maxKeys  int
+	now      func() time.Time
 	failOpen atomic.Bool
 
 	stopOnce sync.Once
@@ -146,9 +101,6 @@ func newRateLimiter(maxKeys int, failOpen bool) *rateLimiter {
 	return l
 }
 
-// setFailOpen retunes the saturation behaviour. Buckets already in the map are
-// untouched — the fail mode only decides what happens to a key the map has no
-// room to admit, so there is nothing about existing state for it to invalidate.
 func (l *rateLimiter) setFailOpen(v bool) {
 	if l == nil {
 		return
@@ -173,9 +125,6 @@ func (l *rateLimiter) sweepLoop(interval time.Duration) {
 	}
 }
 
-// sweep evicts buckets that are idle AND fully refilled. Dropping such a
-// bucket is observably identical to keeping it: the next request for that
-// key lazily recreates it in the same full state.
 func (l *rateLimiter) sweep(idle time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -191,16 +140,10 @@ func (l *rateLimiter) sweep(idle time.Duration) {
 	}
 }
 
-// peek reports whether the key currently has a token, without consuming
-// one. Used by the auth-failure gate, which must charge a token per
-// FAILURE while still refusing every request once the bucket is empty.
 func (l *rateLimiter) peek(key string, rule rateRule) rateVerdict {
 	return l.evaluate(key, rule, false)
 }
 
-// peekExisting is peek for a key that may never have been charged: a key with
-// no bucket is allowed WITHOUT creating one, so a gate checked on every
-// request but charged only on failures does not put every caller in the map.
 func (l *rateLimiter) peekExisting(key string, rule rateRule) rateVerdict {
 	l.mu.Lock()
 	_, ok := l.buckets[key]
@@ -211,14 +154,10 @@ func (l *rateLimiter) peekExisting(key string, rule rateRule) rateVerdict {
 	return l.evaluate(key, rule, false)
 }
 
-// consume takes a token when one is available.
 func (l *rateLimiter) consume(key string, rule rateRule) rateVerdict {
 	return l.evaluate(key, rule, true)
 }
 
-// refund returns one token taken by a prior consume, never exceeding the
-// bucket's capacity. It creates nothing: a bucket that has already been
-// swept is fully refilled by definition, so there is nothing to give back.
 func (l *rateLimiter) refund(key string, rule rateRule) {
 	if !rule.enabled() {
 		return
@@ -245,12 +184,6 @@ func (l *rateLimiter) evaluate(key string, rule rateRule, take bool) rateVerdict
 	now := l.now()
 	b, ok := l.buckets[key]
 	if !ok {
-		// Bounded map: when full, reclaim before inserting. If nothing is
-		// reclaimable the outcome follows the configured fail mode. The
-		// default is OPEN — a limiter that started refusing traffic because
-		// its own map was full would turn a memory bound into an outage —
-		// but a deployment that would rather shed than admit unaccounted
-		// traffic can say so, and the metric fires either way.
 		if len(l.buckets) >= l.maxKeys && !l.evictOneLocked(now) {
 			metricRateLimitSaturated.Inc()
 			if l.failOpen.Load() {
@@ -261,9 +194,6 @@ func (l *rateLimiter) evaluate(key string, rule rateRule, take bool) rateVerdict
 		b = &rateBucket{tokens: capacity, lastRefill: now, capacity: capacity, refillPerSec: refillPerSec}
 		l.buckets[key] = b
 	}
-	// A key can be reached by more than one rule over its lifetime (a rule's
-	// RPM is reconfigured, or a burst is tuned); keep the bucket's own copy
-	// current so eviction reasons about the live shape.
 	b.capacity, b.refillPerSec = capacity, refillPerSec
 
 	elapsed := now.Sub(b.lastRefill).Seconds()
@@ -288,7 +218,6 @@ func (l *rateLimiter) evaluate(key string, rule rateRule, take bool) rateVerdict
 	}
 }
 
-// evictOneLocked drops a single fully-refilled bucket. Caller holds the lock.
 func (l *rateLimiter) evictOneLocked(now time.Time) bool {
 	scanned := 0
 	for key, b := range l.buckets {
@@ -303,37 +232,6 @@ func (l *rateLimiter) evictOneLocked(now time.Time) bool {
 	return false
 }
 
-// ── enforcement points ───────────────────────────────────────────────────
-//
-// Limiting happens in TWO places, and the split is the point.
-//
-// The edge pass runs before identity resolution, so an abusive anonymous
-// source is refused without costing an auth round-trip — the dependency
-// most in need of protection is the one a pre-auth limiter protects.
-//
-// The principal pass runs after the identity is known, because the
-// dimensions that matter for a paying tenant (per key, per organization)
-// cannot be derived from an IP address. It shares its insertion point with
-// enforceKeyClass so that both credential-shaped refusals happen before any
-// upstream hit and before the RBAC round-trip.
-
-// authFailBurstFloor is the brute-force gate's capacity when the configured
-// rate is lower.
-//
-// Reserving a token per unverified credential (below) bounds concurrent
-// guesses as well as their rate — but capacity and rate are the same number
-// in a token bucket, so a 20/min gate would also have capped ONE source at 20
-// simultaneous in-flight requests. A NAT is one source: a customer's office,
-// or a burst of inference keys sharing an egress IP, would have hit a
-// brute-force ceiling while every credential in flight was valid, and below
-// the 60-burst the inference key rule itself grants.
-//
-// A floor on capacity separates the two properties. Sustained rate stays
-// exactly what the operator configured; what the floor buys is headroom for
-// concurrency, and what it costs is that a guesser may burst this many
-// attempts before the sustained rate binds. Against the alternative — an
-// unbounded burst, limited only by the 2000-request global ceiling — that is
-// the trade this whole reservation exists to make.
 const authFailBurstFloor = 64
 
 func authFailBurst(rpm int) int {
@@ -343,15 +241,8 @@ func authFailBurst(rpm int) int {
 	return authFailBurstFloor
 }
 
-// edgeRateLimit is the pre-identity pass: IP-keyed limits for anonymous
-// traffic plus the credential brute-force gate.
 func edgeRateLimit(src trafficSource, limiter *rateLimiter) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// The rules are built per request, not once at closure time. Their RPMs
-		// are admin-editable now, and a rule captured when the router was built
-		// would have pinned this middleware to the values the process booted
-		// with — the one path where an operator's edit would silently not
-		// apply, on the two dimensions that face unauthenticated traffic.
 		t := src.traffic()
 		authFail := rateRule{Dimension: "authfail_ip", RPM: t.AuthFailIPRPM, Burst: authFailBurst(t.AuthFailIPRPM)}
 		anon := rateRule{Dimension: "anon_ip", RPM: t.AnonIPRPM}
@@ -365,44 +256,11 @@ func edgeRateLimit(src trafficSource, limiter *rateLimiter) gin.HandlerFunc {
 			return
 		}
 
-		// The brute-force gate RESERVES a token for every request that carries
-		// a credential, and refunds it the moment the credential proves good.
-		//
-		// Checking without charging — the obvious shape, and the one this
-		// started as — bounds the RATE of failed attempts but not their
-		// CONCURRENCY. Tokens were only taken after a 401 had been written,
-		// so every request in a parallel burst read the same full bucket
-		// before any of them had been answered: an attacker could put as many
-		// guesses in flight as the global in-flight ceiling allows (2000 by
-		// default) against a limit of 20 per minute, and each one cost Auth a
-		// full identity lookup. Reserving first makes the bucket bound
-		// in-flight guesses as well as their rate.
-		//
-		// The refund is what keeps the original property — a caller with
-		// valid credentials is never throttled here no matter how much
-		// traffic it sends — and it happens at markCredentialAccepted, which
-		// runs as soon as Auth answers rather than when the response
-		// finishes. That distinction is load-bearing: an inference stream
-		// holds its connection open for minutes, and holding the token for
-		// that long would let one tenant's own concurrency exhaust a gate
-		// meant for guessers.
 		hold := &credentialHold{limiter: limiter, key: "authfail:" + ip, rule: authFail}
 		c.Set(credentialHoldKey, hold)
-		// Settlement is DEFERRED, not written after c.Next(), because this
-		// middleware has several early returns and the handlers below it can
-		// panic. A reservation abandoned on one of those paths is never given
-		// back: a credential-bearing request that met an exhausted anonymous
-		// bucket was refused 429 *and* kept its brute-force token, so
-		// repeating a refusal that validated no credential at all drained the
-		// gate and eventually locked out the valid traffic behind that NAT.
 		defer settleCredentialHold(c, limiter, hold, authFail)
 		switch {
 		case hasCallerCredential(c.Request) && !isOTLPIngestPath(c.Request.Method, c.Request.URL.Path):
-			// OTLP ingest is excluded deliberately. Its X-API-Key is validated
-			// by CORE, which answers 200 even on a bad key so exporters do not
-			// retry-storm, so an ingest request can never be a credential
-			// rejection and can never charge this bucket. Reserving for one
-			// would only let a burst of telemetry throttle real logins.
 			v := limiter.consume(hold.key, authFail)
 			if !v.Allowed {
 				if refuse(c, t, v) {
@@ -412,8 +270,6 @@ func edgeRateLimit(src trafficSource, limiter *rateLimiter) gin.HandlerFunc {
 				hold.held = true
 			}
 		default:
-			// Nothing to guess with, but an IP that has already burned its
-			// brute-force budget stays refused.
 			if v := limiter.peek(hold.key, authFail); !v.Allowed {
 				if refuse(c, t, v) {
 					return
@@ -421,19 +277,6 @@ func edgeRateLimit(src trafficSource, limiter *rateLimiter) gin.HandlerFunc {
 			}
 		}
 
-		// Anonymous traffic only: an authenticated caller is governed by the
-		// principal dimensions, which are fairer (one tenant behind one NAT
-		// must not throttle another) and enforceable per key.
-		// The IP bucket covers anonymous traffic AND anything the principal
-		// pass will never charge.
-		//
-		// Keying the exemption on hasCallerCredential alone was a hole: the
-		// header is UNVERIFIED here, since identity resolution has not run
-		// yet, so `Authorization: junk` bought an exemption. On a public
-		// route that is the whole story — wrapServiceProxy returns before
-		// identity resolution, so the principal pass never runs and
-		// POST /v1/billing/webhooks/stripe with a junk header was charged to
-		// no limiter at all.
 		if !hasCallerCredential(c.Request) || !principalPassCharges(c.Request.Method, c.Request.URL.Path) {
 			if v := limiter.consume("anon:"+ip, anon); !v.Allowed {
 				if refuse(c, t, v) {
@@ -446,20 +289,8 @@ func edgeRateLimit(src trafficSource, limiter *rateLimiter) gin.HandlerFunc {
 	}
 }
 
-// settleCredentialHold decides who pays for the request that is ending.
-//
-// Only a credential the upstream actually REJECTED keeps its token. Charging
-// every 401 made an auth outage self-amplifying: identity failures that are
-// our problem rather than the caller's were mapped to 401, so a few minutes
-// of auth being down burned the shared bucket for an entire NAT and kept
-// answering 429 after auth recovered. The refusal has to name a bad
-// credential, not a bad day — and a refusal this middleware wrote itself, or
-// a panic below it, names nothing at all.
 func settleCredentialHold(c *gin.Context, limiter *rateLimiter, hold *credentialHold, rule rateRule) {
 	if credentialWasRejected(c) || authProxyRejectedCredential(c) {
-		// A rejection with no reservation behind it is an anonymous request
-		// to a private route: refused before Auth was ever called, and
-		// charged here as it always was.
 		if !hold.held {
 			limiter.consume(hold.key, rule)
 		}
@@ -469,9 +300,6 @@ func settleCredentialHold(c *gin.Context, limiter *rateLimiter, hold *credential
 	hold.release()
 }
 
-// credentialHold is the brute-force token reserved for one request at the
-// edge. Every handler for a request runs on one goroutine, so it needs no
-// lock of its own; the limiter it refunds to has one.
 type credentialHold struct {
 	limiter *rateLimiter
 	key     string
@@ -479,8 +307,6 @@ type credentialHold struct {
 	held    bool
 }
 
-// release gives the reserved token back. Safe to call more than once and on
-// a request that never reserved one.
 func (h *credentialHold) release() {
 	if h == nil || !h.held {
 		return
@@ -489,13 +315,8 @@ func (h *credentialHold) release() {
 	h.limiter.refund(h.key, h.rule)
 }
 
-// credentialHoldKey carries the reservation for the duration of a request.
 const credentialHoldKey = "tokevo.credential_hold" //nolint:gosec // G101: a context key name, not a credential
 
-// markCredentialAccepted reports that Auth verified the caller's credential,
-// returning the brute-force token immediately instead of at the end of the
-// response. See the reservation comment in edgeRateLimit for why the timing
-// matters.
 func markCredentialAccepted(c *gin.Context) {
 	v, ok := c.Get(credentialHoldKey)
 	if !ok {
@@ -506,9 +327,6 @@ func markCredentialAccepted(c *gin.Context) {
 	}
 }
 
-// credentialRejectedKey marks a 401 that names a BAD CREDENTIAL, as opposed
-// to one produced by a dependency failure. Only the former may charge the
-// brute-force bucket.
 const credentialRejectedKey = "tokevo.credential_rejected" //nolint:gosec // G101: a context key name, not a credential
 
 func markCredentialRejected(c *gin.Context) { c.Set(credentialRejectedKey, true) }
@@ -522,28 +340,11 @@ func credentialWasRejected(c *gin.Context) bool {
 	return ok && b
 }
 
-// authProxyRejectedCredential attributes a 401 that AUTH itself wrote.
-//
-// The /api/auth and /v1/me/* mounts are served by a plain proxy with no
-// identity resolution, so nothing on that path ever calls
-// markCredentialRejected — which left the most direct credential-checking
-// endpoints in the system as the ones the brute-force gate did not cover. A
-// guesser pointed at /api/auth/identity got the anonymous IP rule at best,
-// and nothing at all when that rule is disabled.
-//
-// Reading the status is a safe attribution HERE and nowhere else: on these
-// routes the 401 is auth's own answer about the credential, and auth reports
-// its own dependency failures as 5xx. On the forwarding paths a 401 can also
-// mean "the gateway could not reach auth", which is why those paths carry an
-// explicit marker instead — charging a caller for our outage is what made an
-// auth incident self-amplifying the first time.
 func authProxyRejectedCredential(c *gin.Context) bool {
 	return c.Writer.Status() == http.StatusUnauthorized &&
 		isDirectProxyPath(c.Request.URL.Path)
 }
 
-// isDirectProxyPath reports whether a path is served by one of the plain
-// proxy mounts, which run no identity resolution of their own.
 func isDirectProxyPath(path string) bool {
 	for _, prefix := range directProxyPrefixes {
 		if path == prefix || strings.HasPrefix(path, prefix+"/") {
@@ -553,32 +354,6 @@ func isDirectProxyPath(path string) bool {
 	return false
 }
 
-// principalPassCharges reports whether the principal pass will actually
-// charge this request, which is the only thing that justifies exempting it
-// from the IP bucket at the edge.
-//
-// The credential is unverified at this point, so "has a header" can never be
-// the whole test — `Authorization: junk` on /api/auth/preview-login, which
-// ignores that header entirely, was free unmetered traffic against the one
-// dependency every other request depends on.
-//
-// Which routes reach the principal pass is a fact about the MOUNT, not about
-// the route's visibility, and the two proxy families differ:
-//
-//   - The auth mounts are a plain serviceProxy with no forwarder, so
-//     principalRateLimit is never invoked for any of them.
-//   - wrapServiceProxy returns early on a Public route, before identity
-//     resolution — so a public billing route is edge-metered only.
-//   - coreProxy.handler does NOT return early: it resolves whatever
-//     credential a public request carries and runs the principal pass. Saying
-//     otherwise charged those requests TWICE, once to the shared anonymous IP
-//     bucket and again to the caller's key and organization — so a client
-//     that attaches its API key globally burned inference quota polling
-//     /v1/version, and was throttled by strangers behind the same NAT while
-//     doing it.
-//
-// An anonymous request to any of these is charged the IP bucket regardless:
-// the exemption needs a credential AND a pass that will charge it.
 func principalPassCharges(method, path string) bool {
 	if isDirectProxyPath(path) {
 		return false
@@ -589,11 +364,6 @@ func principalPassCharges(method, path string) bool {
 	return true
 }
 
-// serviceProxyPrefixes are the mounts served through wrapServiceProxy, which
-// returns early on a Public route and resolves no identity. Mirrors
-// NewRouter; a prefix that is not mounted falls through to the core proxy,
-// which is the conservative direction — that route keeps both passes rather
-// than neither.
 var serviceProxyPrefixes = []string{"/v1/billing"}
 
 func isServiceProxyPath(path string) bool {
@@ -605,8 +375,6 @@ func isServiceProxyPath(path string) bool {
 	return false
 }
 
-// directProxyPrefixes are the mounts served without a forwarder, mirroring
-// NewRouter's authProxy mounts.
 var directProxyPrefixes = []string{
 	"/api/auth",
 	"/auth",
@@ -615,8 +383,6 @@ var directProxyPrefixes = []string{
 	"/v1/me/active-organization",
 }
 
-// principalRateLimit is the post-identity pass. It returns true when the
-// request may proceed and false when a refusal has already been written.
 func principalRateLimit(c *gin.Context, src trafficSource, limiter *rateLimiter, identity identityResponse, resolved bool) bool {
 	t := src.traffic()
 	if !t.Mode.active() || limiter == nil || !resolved {
@@ -632,16 +398,12 @@ func principalRateLimit(c *gin.Context, src trafficSource, limiter *rateLimiter,
 			if refuse(c, t, v) {
 				return false
 			}
-			// Observe mode: keep evaluating so every breached dimension is
-			// counted, not just the first.
 			continue
 		}
 	}
 	return true
 }
 
-// strictestKeyRPM is the tighter of the two API-key class limits, used when
-// the class or the key id cannot be established.
 func strictestKeyRPM(t *trafficSettings) int {
 	if t.KeyManagementRPM > 0 && (t.KeyInferenceRPM <= 0 || t.KeyManagementRPM < t.KeyInferenceRPM) {
 		return t.KeyManagementRPM
@@ -654,24 +416,9 @@ type rateCandidate struct {
 	rule rateRule
 }
 
-// principalRules builds the ordered dimension list for a resolved caller.
-//
-// Ordering is narrowest-first so the refusal a caller sees names the limit
-// they actually hit: their own key before their organization's shared
-// ceiling.
 func principalRules(t *trafficSettings, identity identityResponse, class routeClass, method string) []rateCandidate {
 	out := make([]rateCandidate, 0, 4)
 
-	// An API-key principal is ALWAYS governed by a key rule, even when auth
-	// omitted the key id.
-	//
-	// Falling through to the session branch in that case was a privilege
-	// inversion: a management key, whose whole point is a tighter ceiling,
-	// would land on the looser session limit — and if the principal id were
-	// empty too it would get no credential bucket at all. Auth omits the id
-	// only during a rolling upgrade, which is exactly when the gateway should
-	// be conservative rather than permissive, so an unidentified key is keyed
-	// on the principal and charged the STRICTEST class rule.
 	if principalType(identity.AuthMethod) == pkgdelegation.PrincipalAPIKey {
 		keyID := identity.apiKeyID()
 		class := identity.keyClass()
@@ -681,8 +428,6 @@ func principalRules(t *trafficSettings, identity identityResponse, class routeCl
 		case class == contract.KeyClassManagement:
 			rule = rateRule{Dimension: "key_management", RPM: t.KeyManagementRPM}
 		case keyID == "" || class == contract.KeyClassUnset:
-			// Unknown id or unknown class: take the tighter of the two class
-			// limits rather than guessing in the caller's favour.
 			rule = rateRule{Dimension: "key_unidentified", RPM: strictestKeyRPM(t)}
 		}
 
@@ -698,9 +443,6 @@ func principalRules(t *trafficSettings, identity identityResponse, class routeCl
 		})
 	}
 
-	// Billing mutations get their own tight bucket on top of whatever
-	// credential rule already applied: the cost of an abusive deposit loop
-	// is not measured in CPU.
 	if class == classBilling && !isReadMethod(method) {
 		subject := identity.billingSubjectID()
 		if subject == "" {
@@ -721,29 +463,11 @@ func principalRules(t *trafficSettings, identity identityResponse, class routeCl
 	return out
 }
 
-// ingestRateLimit governs the OTLP bypass, which never reaches the
-// principal pass because it never resolves an identity (F12). It keys on
-// the runner's own API key header — the only stable identifier available
-// on that path — and falls back to the client IP when none is present.
 func ingestRateLimit(c *gin.Context, src trafficSource, limiter *rateLimiter) bool {
 	t := src.traffic()
 	if !t.Mode.active() || limiter == nil {
 		return true
 	}
-	// The IP dimension is charged FIRST and unconditionally.
-	//
-	// The runner key here is unverified — core validates it, and answers 200
-	// on failure so exporters do not retry-storm — so bucketing on the key
-	// alone let an unauthenticated caller mint a fresh full burst by sending
-	// a fresh random X-API-Key on every request, and churn the bucket map
-	// until its fail-open path admitted everything. A dimension the caller
-	// cannot rotate has to carry the floor.
-	// Both dimensions are evaluated unless enforcement actually stops the
-	// request. `return !refuse(...)` on the IP breach alone looked equivalent
-	// and was not: in OBSERVE mode refuse returns false, so the early return
-	// reported success and skipped the key check — omitting every ingest_key
-	// would_block exactly when both dimensions were breached, which is the
-	// case the rollout metrics exist to size.
 	if ip := callerIP(c); ip != "" {
 		ipRule := rateRule{Dimension: "ingest_ip", RPM: t.IngestKeyRPM}
 		if v := limiter.consume("ingest-ip:"+ip, ipRule); !v.Allowed {
@@ -765,9 +489,6 @@ func ingestRateLimit(c *gin.Context, src trafficSource, limiter *rateLimiter) bo
 	return true
 }
 
-// refuse writes the 429 and reports whether the request was actually
-// stopped. In observe mode it records the verdict and returns false, so the
-// caller continues as if the limit did not exist.
 func refuse(c *gin.Context, t *trafficSettings, v rateVerdict) bool {
 	if t.Mode != rateLimitEnforce {
 		metricRateLimitEvents.WithLabelValues(v.Rule.Dimension, "would_block").Inc()
@@ -778,8 +499,6 @@ func refuse(c *gin.Context, t *trafficSettings, v rateVerdict) bool {
 	if !t.DisableRateLimitHeaders {
 		writeRateLimitHeaders(c, v)
 	}
-	// Retry-After is integer seconds (RFC 9110 §10.2.3); round up so a
-	// sub-second reset never renders as "0" and invites an instant retry.
 	retry := int(math.Ceil(v.ResetAfter.Seconds()))
 	if retry < 1 {
 		retry = 1
@@ -798,12 +517,6 @@ func refuse(c *gin.Context, t *trafficSettings, v rateVerdict) bool {
 	return true
 }
 
-// writeRateLimitHeaders emits the RateLimit-* family.
-//
-// Deliberately NOT X-RateLimit-*: core already publishes that family for
-// usage BUDGETS (cost and token ceilings, in usagelimitguard), and a caller
-// that cannot tell "you are going too fast" from "you have spent your
-// month's credits" cannot act correctly on either.
 func writeRateLimitHeaders(c *gin.Context, v rateVerdict) {
 	c.Header("RateLimit-Limit", strconv.Itoa(v.Rule.RPM))
 	c.Header("RateLimit-Remaining", strconv.Itoa(v.Remaining))

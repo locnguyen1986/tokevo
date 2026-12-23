@@ -21,13 +21,6 @@ import { errorMessage } from "./capture-access";
 import { formatBytes, shortDateTime } from "./capture-model";
 import { Choice, Pill } from "./capture-ui";
 
-// Where records land: the platform bucket (the default, quota-bound) or the
-// organization's own S3-compatible bucket. Saving an own bucket verifies it
-// on the server (put, head, delete of a probe object) and answers verified_at
-// or last_error. The secret is write-only and the access key id is
-// answered masked: the form shows neither, and an empty field on a re-save
-// keeps the stored value.
-
 type Kind = "platform" | "org";
 
 function emptyForm(d: CaptureDestination | null): CaptureDestinationInput {
@@ -52,7 +45,6 @@ export function DestinationCard({ overview, orgId, disabled, onChanged }: { over
   const canOwn = overview.cipher_available;
   const set = <K extends keyof CaptureDestinationInput>(k: K, v: CaptureDestinationInput[K]) => setForm((f) => ({ ...f, [k]: v }));
   const needsSecret = !dest?.secret_set;
-  // An existing destination keeps its stored key id and secret when the fields are left empty.
   const complete = Boolean(form.bucket.trim() && (form.access_key_id.trim() || dest?.access_key_id)) && (!needsSecret || Boolean(form.secret_access_key));
 
   const save = async () => {
@@ -100,7 +92,6 @@ export function DestinationCard({ overview, orgId, disabled, onChanged }: { over
 
   const choose = (next: Kind) => {
     if (next === kind) return;
-    // Leaving a saved own bucket is a removal, confirmed first.
     if (next === "platform" && dest) setConfirmRemove(true);
     else setKind(next);
   };

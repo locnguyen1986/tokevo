@@ -40,7 +40,7 @@ func newCtx(body string) (*gin.Context, *httptest.ResponseRecorder) {
 type fakeResolver struct {
 	byModel map[string]*domainmodel.ProviderModel
 	asked   []string
-	err     error // returned for every lookup when set
+	err     error
 }
 
 func (f *fakeResolver) resolve(model string) (*domainmodel.ProviderModel, *domainmodel.Provider, error) {
@@ -103,7 +103,6 @@ func TestCreateMessage_BareClaudeIdIsResolvedUnderTheCatalogPrefix(t *testing.T)
 	if len(res.asked) != 2 || res.asked[1] != "anthropic/claude-x" {
 		t.Fatalf("expected the prefixed retry, asked %v", res.asked)
 	}
-	// The body already carried the provider's id, so it goes out untouched.
 	if string(fwd.got.Body) != `{"model":"claude-x","max_tokens":5,"messages":[]}` {
 		t.Fatalf("body changed: %s", fwd.got.Body)
 	}
@@ -171,8 +170,6 @@ func TestPoolShapeOf_ReadsTheFirstSystemBlock(t *testing.T) {
 	}
 }
 
-// TestAnthropicErrorType pins the dialect's names for the statuses core itself
-// produces, so clients switching on error.type see what Anthropic would send.
 func TestAnthropicErrorType(t *testing.T) {
 	for status, want := range map[int]string{
 		400: "invalid_request_error", 401: "authentication_error", 403: "permission_error",
@@ -184,11 +181,6 @@ func TestAnthropicErrorType(t *testing.T) {
 	}
 }
 
-// ---- Claude Pool wiring at the handler level ------------------------------
-
-// poolRepo is the smallest claudepool.Repository that lets Service.Begin hand
-// out two active credentials, and records every mark so a double observation
-// would show up as a duplicate.
 type poolRepo struct {
 	settings *claudepool.OrgSettings
 	rows     []claudepool.Credential
@@ -255,13 +247,8 @@ func (plainCipher) Encrypt(p, _ string) (string, string, error) {
 }
 func (plainCipher) Decrypt(_, ct, _ string) (string, error) { return ct[len("enc:"):], nil }
 
-// rejectingForwarder plays the upstream: every pooled credential is rejected
-// 401 (so the handler's RetryCredential hook is exercised), the provider key
-// is accepted. It records the credential of every attempt.
 type rejectingForwarder struct {
-	attempts []*credentialsource.Credential
-	// rejectAll also rejects the provider key, so the pool runs out of options
-	// and the rejection is relayed.
+	attempts  []*credentialsource.Credential
 	rejectAll bool
 }
 
@@ -269,7 +256,7 @@ func (r *rejectingForwarder) ForwardPassthrough(_ context.Context, w http.Respon
 	cred := req.Credential
 	for {
 		r.attempts = append(r.attempts, cred)
-		if cred == nil && !r.rejectAll { // provider key
+		if cred == nil && !r.rejectAll {
 			w.WriteHeader(http.StatusOK)
 			return http.StatusOK, &inference.PassthroughUsage{}, nil
 		}
@@ -286,11 +273,6 @@ func poolBody() string {
 	return `{"model":"claude-sonnet-4-5","max_tokens":8,"system":[{"type":"text","text":` + strconv.Quote(claudepool.ClaudeCodeIdentity) + `}],"messages":[{"role":"user","content":"hi"}]}`
 }
 
-// TestCreateMessage_RotatesThroughThePoolThenTheProviderKey wires a real
-// claudepool.Service (fake repository) into the handler and drives one full
-// rotation: pooled credential a → rejected → b → rejected → provider key →
-// served. Each rejection is observed exactly once, and the credential-source
-// header names what finally served the request.
 func TestCreateMessage_RotatesThroughThePoolThenTheProviderKey(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := &poolRepo{
@@ -328,15 +310,11 @@ func TestCreateMessage_RotatesThroughThePoolThenTheProviderKey(t *testing.T) {
 	if got := rec.Header().Get(credentialSourceHeader); got != string(credentialsource.SourceProviderKey) {
 		t.Fatalf("credential-source header must name what served the request: %q", got)
 	}
-	// Two rejections, two marks — never a duplicate for the same answer.
 	if len(repo.invalid) != 2 || repo.invalid[0] != 1 || repo.invalid[1] != 2 {
 		t.Fatalf("each rejected credential must be marked invalid exactly once, got %v", repo.invalid)
 	}
 }
 
-// TestCreateMessage_PoolDeclineIsObservedOnce: when the pool has nothing left
-// and the rejection is relayed, OnOutcome must not observe the answer that
-// RetryCredential already observed.
 func TestCreateMessage_PoolDeclineIsObservedOnce(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := &poolRepo{
@@ -354,8 +332,6 @@ func TestCreateMessage_PoolDeclineIsObservedOnce(t *testing.T) {
 	}
 	c, _ := newCtx(poolBody())
 	_ = h.CreateMessage(context.Background(), c, 7)
-	// a → rejected → provider key → rejected → nothing left → relayed.
-	// gin defers the status line until the first write; ask the writer.
 	if c.Writer.Status() != http.StatusUnauthorized || len(fwd.attempts) != 2 {
 		t.Fatalf("the rejection must be relayed once the pool is out of options: %d %d", c.Writer.Status(), len(fwd.attempts))
 	}
@@ -364,9 +340,6 @@ func TestCreateMessage_PoolDeclineIsObservedOnce(t *testing.T) {
 	}
 }
 
-// Only an unknown model is a 404. A resolver failure (the alias table
-// unreachable, say) is a 5xx with a log line, so an outage is not reported
-// as callers asking for models that do not exist.
 func TestCreateMessage_ResolverFailureIs5xxAndNotFoundStays404(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	fwd := &recordingForwarder{}
@@ -384,8 +357,6 @@ func TestCreateMessage_ResolverFailureIs5xxAndNotFoundStays404(t *testing.T) {
 	}
 }
 
-// A usage-limit breach is the route's to render as its 429. Writing the
-// dialect's 400 first left the client a 400 whose body was two envelopes.
 func TestForwardResult_UsageLimitBreachIsLeftToTheRoute(t *testing.T) {
 	c, rec := newCtx(`{}`)
 	breach := &usagelimits.LimitExceededError{Result: &usagelimits.CheckResult{RetryAfterSeconds: 60}}
@@ -402,9 +373,6 @@ func TestForwardResult_UsageLimitBreachIsLeftToTheRoute(t *testing.T) {
 	}
 }
 
-// The Messages dialect applies the same upstream-id rule as Chat: a
-// provider's own id when it has one, else the public id with Tokevo's
-// synthetic vendor namespace removed.
 func TestCreateMessage_GooglePublicIDFallsBackToTheBareUpstreamID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	fwd := &recordingForwarder{}
@@ -424,8 +392,6 @@ func TestCreateMessage_GooglePublicIDFallsBackToTheBareUpstreamID(t *testing.T) 
 	}
 }
 
-// A native provider whose row names another upstream model is refused once:
-// the body is one JSON document.
 func TestNativeRouteMismatchAnswersOnce(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	c, rec := newCtx(`{"model":"anthropic/claude-x"}`)

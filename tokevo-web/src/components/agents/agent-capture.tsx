@@ -35,14 +35,6 @@ import {
   ownerLabel,
 } from "./managed-agents-model";
 
-// An agent's data-capture ceiling. It is stored with the agent,
-// signed into every request of its keys by the gateway and applied by core
-// after the organization's capture decision, so it only ever lowers what is
-// recorded and no client header or tag raises it. Whoever manages the agent
-// sets it; what was already captured is shown to, and purged by, the
-// organization's admins, the same people who browse Captured data.
-
-/** "Capture off" / "Metadata only" for a lowered agent; "Follows org" otherwise, unless hidden. */
 export function AgentCapturePill({ agent, hideInherit = false }: { agent: Pick<ManagedAgent, "capture_mode">; hideInherit?: boolean }) {
   const mode = agentCaptureMode(agent);
   if (mode === "off") return <Pill tone="destructive" title="Nothing from this agent's keys is recorded by data capture">Capture off</Pill>;
@@ -50,11 +42,9 @@ export function AgentCapturePill({ agent, hideInherit = false }: { agent: Pick<M
   return hideInherit ? null : <Pill title="Recorded the way the organization's data capture is set">Follows org</Pill>;
 }
 
-/** The three ceilings as radio cards, shared by the New agent sheet and the agent's settings. */
 export function AgentCaptureChoices({ value, onChange, orgMode, disabled }: {
   value: AgentCaptureMode;
   onChange: (mode: AgentCaptureMode) => void;
-  /** The organization's mode when the caller may read it; null when unknown. */
   orgMode?: CaptureMode | null;
   disabled?: boolean;
 }) {
@@ -74,11 +64,9 @@ export function AgentCaptureChoices({ value, onChange, orgMode, disabled }: {
   );
 }
 
-/** Agent → Settings: the agent's capture ceiling, saved under the edit revision. */
 export function AgentCaptureCard({ agent, onSaved, onPurged }: {
   agent: ManagedAgent;
   onSaved: (a: ManagedAgent) => void;
-  /** The agent's captured records were purged (refresh any count of them). */
   onPurged?: () => void;
 }) {
   const current = agentCaptureMode(agent);
@@ -89,9 +77,6 @@ export function AgentCaptureCard({ agent, onSaved, onPurged }: {
   const org = useOrgCaptureMode();
   const effective = org.mode ? effectiveCapture(value, org.mode) : null;
 
-  // Saves without publishing the new agent: the caller hands it to onSaved
-  // when its own flow is done, because the new capture_mode re-keys this card
-  // (and would unmount the turn-off dialog in the middle of its purge).
   async function save(mode: AgentCaptureMode): Promise<ManagedAgent> {
     setBusy(true);
     setError(null);
@@ -107,8 +92,6 @@ export function AgentCaptureCard({ agent, onSaved, onPurged }: {
 
   function submit() {
     if (value === current) return;
-    // Turning capture off is confirmed: an org admin may also purge what this
-    // agent already left in Captured data.
     if (value === "off") {
       setConfirming(true);
       return;
@@ -162,16 +145,13 @@ export function AgentCaptureCard({ agent, onSaved, onPurged }: {
   );
 }
 
-/** Everything the agent's keys left in Captured data, from the first record on. */
 const SINCE_EVER = "2000-01-01T00:00:00.000Z";
 
 function TurnOffCaptureDialog({ agent, canPurge, onOpenChange, onConfirm, onDone }: {
   agent: ManagedAgent;
   canPurge: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Saves capture off and answers the agent as it now stands. */
   onConfirm: () => Promise<ManagedAgent>;
-  /** Runs once the whole flow (save, then the optional purge) has finished. */
   onDone: (next: ManagedAgent, purged: boolean) => void;
 }) {
   const userId = String(agent.principal_user_id);
@@ -201,7 +181,6 @@ function TurnOffCaptureDialog({ agent, canPurge, onOpenChange, onConfirm, onDone
         message += ` Purged ${deleted.toLocaleString("en-US")} captured records.`;
         purged = true;
       } catch (err) {
-        // One notification per action: the error already says capture is off.
         message = "";
         toast.error(`Capture is off, but the purge failed: ${err instanceof Error ? err.message : "try again from Purge agent data"}`);
       }
@@ -209,7 +188,6 @@ function TurnOffCaptureDialog({ agent, canPurge, onOpenChange, onConfirm, onDone
     if (message) toast.success(message);
     setBusy(false);
     onOpenChange(false);
-    // Publish the saved agent last: it re-keys the card that owns this dialog.
     onDone(next, purged);
   }
 
@@ -252,13 +230,7 @@ function TurnOffCaptureDialog({ agent, canPurge, onOpenChange, onConfirm, onDone
   );
 }
 
-/**
- * What data capture already holds for this agent (the last 30 days), for the
- * organization's admins when capture is on for the organization. Records
- * carry the agent's backing principal as their user, so Captured data
- * filters on it.
- */
-export function AgentCapturedData({ agent, version = 0 }: { agent: ManagedAgent; /** Bumped when the records changed elsewhere (a purge). */ version?: number }) {
+export function AgentCapturedData({ agent, version = 0 }: { agent: ManagedAgent;  version?: number }) {
   const access = useCaptureAccess();
   const visible = access.ready && access.isAdmin && access.enabled;
   const userId = String(agent.principal_user_id);
@@ -302,17 +274,10 @@ export function AgentCapturedData({ agent, version = 0 }: { agent: ManagedAgent;
   );
 }
 
-/**
- * Settings → Data capture: the agents whose own setting records less than
- * the organization does, so an admin sees at a glance which bots are kept out
- * of Captured data. Reads the agent list (every member may).
- */
 export function LoweredAgentsPanel({ orgId, orgMode }: { orgId: number | undefined; orgMode: CaptureMode }) {
   const agents = useLoaded(() => agentService.list(), [orgId], Boolean(orgId));
   const teams = useTeamsDirectory(orgId);
   const all = agents.data?.agents ?? [];
-  // Only agents that record less than the organization does right now: a
-  // metadata-only agent in a metadata-only organization lowers nothing.
   const lowered = all.filter((a) => capturesLessThanOrg(agentCaptureMode(a), orgMode));
   return (
     <Panel

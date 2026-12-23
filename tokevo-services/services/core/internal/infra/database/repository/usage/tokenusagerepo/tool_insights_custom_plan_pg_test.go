@@ -14,12 +14,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// Tools reads run in a read-only transaction that pins custom planning. The
-// session here prefers generic plans and the pool has one connection, so every
-// read reuses the same cached statements: each execution must still be planned
-// for its own bounds, results must equal the same SQL executed directly under
-// both plan modes, and the setting must not leak whether the read commits or
-// fails.
 func TestToolInsightsCustomPlanPostgres(test *testing.T) {
 	db := analyticsTestDB(test)
 	pool, err := db.DB()
@@ -39,7 +33,7 @@ func TestToolInsightsCustomPlanPostgres(test *testing.T) {
 		{Scope: tokenusage.AnalyticsScope{OrganizationID: &organization}, StartDate: end.Add(-92 * 24 * time.Hour), EndDate: end},
 		{Scope: tokenusage.AnalyticsScope{OrganizationID: &organization}, StartDate: end.Add(-36*time.Hour - 17*time.Second), EndDate: end.Add(-5 * time.Hour)},
 	}
-	const executions = 7 // past PostgreSQL's five custom plans before a generic one is considered
+	const executions = 7
 	type result struct {
 		totals   toolinsights.Row
 		rows     []toolinsights.Row
@@ -54,8 +48,6 @@ func TestToolInsightsCustomPlanPostgres(test *testing.T) {
 		require.NoError(test, err)
 		results = append(results, result{totals, rows, activity})
 	}
-	// Checked before the direct executions below, which reuse the same cached
-	// statements on the same connection under a generic plan.
 	for _, statement := range []struct{ name, pattern string }{
 		{"inference", "WITH owner_keys AS MATERIALIZED (%"},
 		{"activity", "SELECT r.client_name AS client,%FROM client_telemetry_events r%"},
@@ -86,8 +78,6 @@ func TestToolInsightsCustomPlanPostgres(test *testing.T) {
 			require.NotEmpty(test, got.activity)
 		}
 	}
-	// The direct executions reset the session; restore the generic preference
-	// the leak checks below compare against.
 	require.NoError(test, db.WithContext(ctx).Exec("SET plan_cache_mode = force_generic_plan").Error)
 	var mode string
 	require.NoError(test, db.WithContext(ctx).Raw("SHOW plan_cache_mode").Scan(&mode).Error)
@@ -101,9 +91,6 @@ func TestToolInsightsCustomPlanPostgres(test *testing.T) {
 	require.NoError(test, db.WithContext(ctx).Raw("SHOW plan_cache_mode").Scan(&mode).Error)
 	require.Equal(test, "force_generic_plan", mode, "failed read leaked its planner setting")
 
-	// The service overlaps both reads on separate pooled connections; with a
-	// second connection available it must return the same report as the
-	// repository reads above.
 	pool.SetMaxOpenConns(2)
 	report, err := toolinsights.NewService(repository).Report(ctx, windows[2])
 	require.NoError(test, err)
@@ -113,10 +100,6 @@ func TestToolInsightsCustomPlanPostgres(test *testing.T) {
 	require.Equal(test, wantActivity, report.Activity)
 }
 
-// directToolInsights executes the Tools statements outside the wrapper under a
-// session plan mode. It reuses the repository's own SQL text through a
-// repository bound to a plain session, so it checks the transaction wrapper,
-// not a second copy of the SQL.
 func directToolInsights(test *testing.T, db *gorm.DB, mode string, query tokenusage.AnalyticsQuery) (toolinsights.Row, []toolinsights.Row, []toolinsights.Activity) {
 	test.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -151,11 +134,6 @@ func directToolInsights(test *testing.T, db *gorm.DB, mode string, query tokenus
 	return totals, rows, activity
 }
 
-// seedToolInsightsFixture writes usage and telemetry for every client branch,
-// shared and distinct owners/keys, null and failing statuses, null durations, an excluded source and a second
-// organization, spread over 93 days so each window cuts through data. Rows
-// stay unsettled: a seal needs a real settlement resolution, and the statements
-// under test are unchanged text, so the settled filter needs no new coverage.
 func seedToolInsightsFixture(test *testing.T, db *gorm.DB) time.Time {
 	test.Helper()
 	require.NoError(test, db.Exec(`INSERT INTO organizations(id,public_id,name,slug) VALUES (910001,'org_tools','Tools','tools'),(910002,'org_tools_other','Other','tools-other')`).Error)

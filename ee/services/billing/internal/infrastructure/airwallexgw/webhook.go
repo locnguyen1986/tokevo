@@ -13,15 +13,8 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// The webhook and event classification (MP-6, MP-8, MP-16).
-
-// MaxTimestampSkew bounds how far an event's `x-timestamp` may be from our
-// clock. The signature covers the timestamp, so a replayed request outside the
-// window is refused without anything about the body being examined.
 const MaxTimestampSkew = 5 * time.Minute
 
-// event is Airwallex's envelope: `{id, name, account_id, data:{object},
-// created_at, version}` [doc].
 type event struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -33,17 +26,6 @@ type event struct {
 	Version   string `json:"version"`
 }
 
-// VerifyWebhook authenticates an envelope: HMAC-SHA256(secret, x-timestamp ‖ raw
-// body), hex, compared constant-time against `x-signature`, with a timestamp
-// tolerance window — FIRST, before anything branches on the body.
-//
-// Airwallex events carry NO livemode (MP-8). The event's band is the configured
-// environment's, asserted here; and because the adapter writes `tokevo_livemode`
-// into every intent's metadata at creation, a payment or refund event whose
-// `data.object.metadata` disagrees with the environment is refused with the same
-// 400 the signature failure gets, BEFORE it is stored. Dispute events
-// carry no metadata of ours and rely on the per-subscription secret, own-id
-// attribution and the live-credential re-read.
 func (g *Gateway) VerifyWebhook(env billing.WebhookEnvelope) (billing.ProviderEvent, error) {
 	secret := strings.TrimSpace(g.cfg.WebhookSecret)
 	if secret == "" {
@@ -61,8 +43,6 @@ func (g *Gateway) VerifyWebhook(env billing.WebhookEnvelope) (billing.ProviderEv
 	if !hmac.Equal([]byte(strings.ToLower(sig)), []byte(want)) {
 		return billing.ProviderEvent{}, errors.New("airwallexgw: signature mismatch")
 	}
-	// The timestamp is milliseconds since the epoch [doc]; seconds are accepted
-	// too, because the difference is unambiguous by magnitude.
 	tsInt, err := strconv.ParseInt(ts, 10, 64)
 	if err != nil {
 		return billing.ProviderEvent{}, errors.New("airwallexgw: x-timestamp is not an integer")
@@ -88,9 +68,6 @@ func (g *Gateway) VerifyWebhook(env billing.WebhookEnvelope) (billing.ProviderEv
 	if strings.TrimSpace(ev.ID) == "" || strings.TrimSpace(ev.Name) == "" {
 		return billing.ProviderEvent{}, errors.New("airwallexgw: event carries no id or name")
 	}
-	// The band guard on OUR metadata. A tag that is present but is
-	// neither "true" nor "false" is refused too: it is not a value this adapter
-	// ever writes.
 	if liv, present := metadataLivemode(ev.Data.Object); present && liv != g.Livemode() {
 		return billing.ProviderEvent{}, errors.New("airwallexgw: the object's tokevo_livemode disagrees with the configured environment")
 	}
@@ -108,7 +85,6 @@ func (g *Gateway) VerifyWebhook(env billing.WebhookEnvelope) (billing.ProviderEv
 	}, nil
 }
 
-// metadataLivemode reads `metadata.tokevo_livemode` off an object, when present.
 func metadataLivemode(object json.RawMessage) (bool, bool) {
 	if len(object) == 0 {
 		return false, false
@@ -129,13 +105,9 @@ func metadataLivemode(object json.RawMessage) (bool, bool) {
 	case "false":
 		return false, true
 	}
-	// Present but neither value: not ours, or corrupted. This function cannot say
-	// so; metadataLivemodeMalformed does, and the caller refuses it.
 	return false, false
 }
 
-// Metadata keys the adapter writes. The three `tokevo_*` keys are the same
-// ones the Stripe adapter writes, so every downstream reader sees one shape.
 const (
 	metaDepositID      = "tokevo_deposit_id"
 	metaSubjectID      = "tokevo_billing_subject_id"
@@ -147,12 +119,6 @@ const (
 	metaRefundOrderID  = billing.RefundOrderMetadataKey
 )
 
-// Classify maps an event `name` onto the domain's classification.
-//
-// The rule for Airwallex is MP-16: the intent survives a failed attempt, so no
-// attempt-level event and no `payment_failed` event may terminalise a deposit;
-// they request a re-read, and the re-read maps `REQUIRES_PAYMENT_METHOD` back to
-// CHECKOUT_CREATED (still payable) and `CANCELLED` to CANCELLED.
 func (g *Gateway) Classify(ev billing.ProviderEvent) (billing.EventClassification, error) {
 	var parsed event
 	if err := json.Unmarshal(ev.Payload, &parsed); err != nil {
@@ -202,9 +168,6 @@ func (g *Gateway) Classify(ev billing.ProviderEvent) (billing.EventClassificatio
 			c.FailureCode = firstNonEmpty(attemptFailureCode(obj), suffix)
 			return c, nil
 		}
-		// received, authorized, capture_requested, settled, paid,
-		// pending_authorization, authentication_redirected: stored, no effect —
-		// the intent event carries the fact.
 		return billing.EventClassification{Actionable: false}, nil
 	case strings.HasPrefix(name, "refund."):
 		return g.classifyRefund(obj)
@@ -220,9 +183,6 @@ func (g *Gateway) Classify(ev billing.ProviderEvent) (billing.EventClassificatio
 	return billing.EventClassification{Actionable: false}, nil
 }
 
-// eventIntent is the narrow projection of a payment intent payload: the ids the
-// drain resolves through and our metadata. Amounts are deliberately absent — a
-// stored payload is history and every credit rests on a re-read.
 type eventIntent struct {
 	ID         string            `json:"id"`
 	Status     string            `json:"status"`
@@ -298,10 +258,6 @@ type eventRefund struct {
 	Metadata         map[string]string `json:"metadata"`
 }
 
-// classifyRefund: `refund:<attempt>:external` with the refund id; the settlement
-// enumerates the ATTEMPT's refunds. A refund carries both ids [doc],
-// so the thin-event problem Stripe has does not arise; one that carries neither
-// is refused and recorded by the drain.
 func (g *Gateway) classifyRefund(obj json.RawMessage) (billing.EventClassification, error) {
 	var r eventRefund
 	if err := json.Unmarshal(obj, &r); err != nil {
@@ -351,9 +307,6 @@ type eventConsent struct {
 	Status     string `json:"status"`
 }
 
-// classifyConsent: the consent id IS the chargeable handle `payment_methods`
-// stores, so a `verified` attaches through it and a `disabled` detaches it
-// directly.
 func (g *Gateway) classifyConsent(obj json.RawMessage, action billing.PaymentMethodAction) (billing.EventClassification, error) {
 	var c eventConsent
 	if err := json.Unmarshal(obj, &c); err != nil {
@@ -381,9 +334,6 @@ type eventPaymentMethod struct {
 	CustomerID string `json:"customer_id"`
 }
 
-// classifyPaymentMethod: an `mtd_…` id we do NOT store. The action is `detach`
-// with the method id and the customer, and the handler resolves the affected
-// consents through the provider after resolving the customer to our wallet.
 func (g *Gateway) classifyPaymentMethod(obj json.RawMessage) (billing.EventClassification, error) {
 	var pm eventPaymentMethod
 	if err := json.Unmarshal(obj, &pm); err != nil {
@@ -410,8 +360,6 @@ func firstNonEmpty(xs ...string) string {
 	return ""
 }
 
-// SignWebhook builds the `x-signature` value for a body and timestamp, for the
-// dev fake and the tests. The production route never signs.
 func SignWebhook(secret, timestamp string, body []byte) string {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte(timestamp))
@@ -419,8 +367,6 @@ func SignWebhook(secret, timestamp string, body []byte) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// metadataLivemodeMalformed reports a `tokevo_livemode` tag that is present but
-// is not one of the two values this adapter writes.
 func metadataLivemodeMalformed(object json.RawMessage) bool {
 	if len(object) == 0 {
 		return false

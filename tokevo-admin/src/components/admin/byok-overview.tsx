@@ -31,14 +31,6 @@ import {
   type ByokOverview,
 } from "@/services/byok-admin-service";
 
-// The platform's view of Bring your own key: which organizations route through
-// their own provider keys, how much traffic those keys serve, what fell back to
-// platform capacity (and was charged at list price) and what the platform fee
-// earns. A row opens that organization's side panel on its BYOK tab, where the
-// fallback switch and allowed kinds are edited.
-//
-// Reads GET /v1/admin/byok/organizations (admin.workspace.manage).
-
 const nf = new Intl.NumberFormat();
 
 function isZero(dec: string): boolean {
@@ -61,11 +53,6 @@ function Health({ row }: { row: ByokOrganizationRow }) {
   );
 }
 
-/**
- * The fee-revenue tile. The contract's KPIs do not carry it; when the server
- * reports `fee_revenue_usd` it is shown as is. Otherwise the one figure that
- * can be stated exactly is zero — when no BYOK organization carries a fee.
- */
 function feeRevenue(data: ByokOverview): { value: string; hint: string } {
   const enabled = data.organizations.filter((o) => o.byok_enabled);
   const withFee = enabled.filter((o) => o.fee_bps > 0);
@@ -91,7 +78,6 @@ export function ByokOverviewPage() {
     if (!data) return null;
     const fallbackOrgs = data.organizations.filter((o) => !isZero(o.fallback_usd)).length;
     const invalidKeys = data.organizations.reduce((n, o) => n + o.invalid_keys, 0);
-    // Busiest first; organizations with BYOK off sink to the bottom.
     const rows = [...data.organizations].sort(
       (a, b) =>
         Number(b.byok_enabled) - Number(a.byok_enabled) || b.requests_7d - a.requests_7d || a.name.localeCompare(b.name),
@@ -188,7 +174,6 @@ export function ByokOverviewPage() {
                 </TableRow>
               ))}
             {derived?.rows.map((o) => {
-              // An org with the flag off and no keys has nothing to report.
               const idle = !o.byok_enabled && o.keys === 0;
               return (
                 <TableRow

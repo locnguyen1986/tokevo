@@ -8,9 +8,6 @@ import { McpAuthorizeView, type McpReview } from "./mcp-authorize-view";
 import { defaultMcpOrganization, initialMcpConsent, mcpApproveBlocker, mcpDecisionError, mcpRedirectTarget, toggleMcpConsent } from "./mcp-authorize-model";
 import { mcpAddCommand } from "./mcp-connect";
 
-// Static markup only: the web app's Vitest runs in node, no DOM. The route
-// (routes/mcp.authorize.tsx) feeds these states from its effects.
-
 const organizations: UserOrganization[] = [
   { id: 7, public_id: "org_team", name: "Acme", active: true },
   { id: 9, public_id: "org_personal", name: "Ana's workspace", active: false, is_personal: true },
@@ -172,8 +169,6 @@ describe("McpAuthorizeView", () => {
 });
 
 describe("design tokens", () => {
-  // The palette guard (tools/design-system) forbids raw palette classes;
-  // every state of this page uses semantic tokens instead.
   const palette = /(?:^|[\s"'`:])!?(?:text|bg|border|ring|fill|stroke)-(?:(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}|white|black)(?![\w/-])/;
   it("renders no raw palette classes in any state", () => {
     const disabled = mcpApproveBlocker({ organizationName: "Acme", configuration: { ...configuration, organization_id: 7, enabled: false }, configurationLoading: false, configurationError: null, consentValid: true, canAdminister: true });

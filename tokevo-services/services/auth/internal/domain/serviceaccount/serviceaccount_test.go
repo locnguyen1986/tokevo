@@ -63,8 +63,6 @@ func TestStatus(t *testing.T) {
 	}
 }
 
-// Authority follows the agent's owner: org agents need org standing, a team's
-// agents need standing at that exact team (or the org).
 func TestAuthority(t *testing.T) {
 	orgAdmin := Authority{Organization: true}
 	teamLead := Authority{Teams: map[int64]bool{7: true}}

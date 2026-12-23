@@ -16,7 +16,6 @@ const meta: Meta<typeof WorkspaceAccountMenu> = {
 export default meta;
 type Story = StoryObj<typeof WorkspaceAccountMenu>;
 
-// The menu reads the rail's state, so it only renders inside a shell.
 function InShell({ defaultOpen, active = false }: { defaultOpen: boolean; active?: boolean }) {
   return (
     <ThemeProvider storageKey="storybook-theme">
@@ -54,5 +53,4 @@ export const Expanded: Story = { render: () => <InShell defaultOpen /> };
 
 export const Collapsed: Story = { render: () => <InShell defaultOpen={false} /> };
 
-// On one of the person's own pages the row reads as the current place.
 export const OnAccountPage: Story = { render: () => <InShell defaultOpen active /> };

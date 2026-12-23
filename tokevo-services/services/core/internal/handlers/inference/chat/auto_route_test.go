@@ -13,8 +13,6 @@ import (
 	"tokevo/core/internal/handlers/inference/modelroute"
 )
 
-// byModelResolver resolves each catalog id to its own provider model and
-// records what was asked.
 type byModelResolver struct {
 	models map[string]*domainmodel.ProviderModel
 	asked  []string

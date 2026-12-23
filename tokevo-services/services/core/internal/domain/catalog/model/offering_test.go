@@ -42,6 +42,5 @@ func TestCapDiscoveredRaw(t *testing.T) {
 	big := json.RawMessage(`"` + strings.Repeat("a", MaxDiscoveredRawBytes) + `"`)
 	require.JSONEq(t, `{"truncated":true,"bytes":65538}`, string(CapDiscoveredRaw(1, "m", big, len(big))))
 
-	// Short text that PostgreSQL stores larger than the cap is capped too.
 	require.JSONEq(t, `{"truncated":true,"bytes":10}`, string(CapDiscoveredRaw(1, "m", small, MaxDiscoveredRawBytes+1)))
 }

@@ -27,7 +27,6 @@ func TestCLIApprovalSelectsAndFreezesOrganization(t *testing.T) {
 	if err = svc.Decide(ctx, user, session.UserCode, true, clisession.Approval{OrganizationID: 9}); err != nil {
 		t.Fatal(err)
 	}
-	// User resolver still says active org 3, but the approved key must bind to 9.
 	claim, err := svc.Claim(ctx, session.ID, testVerifier)
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +49,6 @@ func TestCLIApprovalCannotChangeRequestedOrganization(t *testing.T) {
 	if err = svc.Decide(ctx, identity.User{ID: 7}, session.UserCode, true); err != nil {
 		t.Fatal(err)
 	}
-	// Revoking membership between approval and claim must block issuance.
 	keys.orgs[7] = []identity.OrganizationMembership{{ID: 3, PublicID: "org_00000000000000c1"}}
 	if _, err = svc.Claim(ctx, session.ID, testVerifier); !errors.Is(err, apikey.ErrNotOrgMember) {
 		t.Fatalf("removed membership minted: %v", err)

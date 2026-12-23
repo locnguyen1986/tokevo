@@ -5,8 +5,6 @@ import { CaptureExportsPage } from "@/components/capture/capture-exports-page";
 import { useAuth } from "@/stores/auth-store";
 import { useOrganizationStore } from "@/stores/organization-store";
 
-// /insights/captures/exports — the organization's training-dataset export
-// jobs and their files (org.admin, `data_capture` on).
 export const Route = createFileRoute("/insights_/captures_/exports")({
   component: CaptureExportsRoute,
 });

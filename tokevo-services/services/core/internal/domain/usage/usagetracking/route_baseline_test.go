@@ -10,7 +10,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// baselinePrices answers catalog prices for two models and nothing else.
 type baselinePrices struct{}
 
 func (baselinePrices) Lookup(string) (tokenusage.ModelPrice, bool) {
@@ -59,7 +58,6 @@ func TestNormalize_PricesARoutedRequestAtItsBaseline(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, "1.3", cost, "100×0.01 + 10×0.03 at the baseline's catalog price")
 
-	// Idempotent: normalizing again prices it again, the same.
 	again := e.normalize()
 	cost, _ = baselineCostOf(t, again)
 	require.Equal(t, "1.3", cost)
@@ -108,10 +106,6 @@ func TestNormalize_NoBaselineCostWithoutRealPrices(t *testing.T) {
 	})
 }
 
-// A request an organization's own key served costs the organization's internal
-// price; a catalog-priced baseline beside it would report its discount as a
-// routing saving, so no baseline is recorded and the row stays out of both
-// sides of the savings.
 func TestNormalize_AnOrgKeyRowRecordsNoBaseline(t *testing.T) {
 	withBaselinePrices(t)
 	doc := routed(`{"model":"mock/small","tier":"fast","tier_rank":0,"baseline_model":"mock/large"}`)

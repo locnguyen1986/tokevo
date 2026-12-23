@@ -11,9 +11,6 @@ import (
 	"tokevo/auth/internal/domain/identity"
 )
 
-// TestCLILoginSessionLifecycle exercises the real SQL against a throwaway
-// schema: create → find → decide → one-time claim → expiry sweep. Skipped
-// unless TOKEVO_AUTH_TEST_DB_DSN is set (see testdb_test.go).
 func TestCLILoginSessionLifecycle(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -42,7 +39,6 @@ func TestCLILoginSessionLifecycle(t *testing.T) {
 		t.Fatalf("created = %+v", created)
 	}
 
-	// Duplicate user code maps to the domain error.
 	if _, err := store.CreateCLILoginSession(ctx, clisession.Session{
 		UserCode:      "ABCD2345",
 		CodeChallenge: strings.Repeat("c", 43),
@@ -64,7 +60,6 @@ func TestCLILoginSessionLifecycle(t *testing.T) {
 	if err != nil || !decided {
 		t.Fatalf("decide = (%v, %v)", decided, err)
 	}
-	// Second decision is a no-op.
 	if decided, _ := store.DecideCLILoginSession(ctx, created.ID, false, user.ID, now); decided {
 		t.Fatal("re-decide should report false")
 	}
@@ -76,12 +71,10 @@ func TestCLILoginSessionLifecycle(t *testing.T) {
 	if claimed.Status != clisession.StatusClaimed || claimed.UserID != user.ID || claimed.ClaimedAt == nil {
 		t.Fatalf("claimed = %+v", claimed)
 	}
-	// One-time: a raced second claim reports false.
 	if _, ok, _ := store.ClaimCLILoginSession(ctx, created.ID, now); ok {
 		t.Fatal("second claim should report false")
 	}
 
-	// Expired rows are swept.
 	if _, err := store.CreateCLILoginSession(ctx, clisession.Session{
 		UserCode:      "EXPD2345",
 		CodeChallenge: strings.Repeat("c", 43),

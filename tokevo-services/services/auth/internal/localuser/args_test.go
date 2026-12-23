@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// A stray positional argument fails every subcommand before the database is
-// touched: the DSN points at a closed port, so reaching it would fail with a
-// connection error instead of the argument error.
 func TestStrayArgumentsAreRejected(t *testing.T) {
 	t.Setenv("TOKEVO_AUTH_DB_DSN", "postgres://nobody:nothing@127.0.0.1:1/none?sslmode=disable&connect_timeout=1")
 	t.Setenv("TOKEVO_AUTH_ENCRYPTION_SECRET", "0123456789abcdef0123456789abcdef")

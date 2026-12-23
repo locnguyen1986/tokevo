@@ -51,7 +51,6 @@ type Props = {
   initialScope?: { kind: UsageLimitScopeKind; id?: string };
   initialPolicy?: UsageLimitPolicy;
   onCancel?: () => void;
-  /** The organization's default zone for a new budget. */
   defaultTimeZone?: string;
 };
 
@@ -70,7 +69,6 @@ const periodChoices: PeriodChoice[] = [
   { kind: "fixed", title: "Fixed duration", detail: "From the first request" },
 ];
 const alertChoices = [50, 80, 100];
-/** Fields only the advanced editor shows. */
 const ADVANCED_FIELDS = ["window_seconds", "limit_requests", "limit_total_tokens", "provider", "model", "source", "description"] as const;
 
 export function PolicyForm({
@@ -94,7 +92,6 @@ export function PolicyForm({
             window_seconds: String(initialPolicy.window_seconds),
             rolling_days: String(initialPolicy.rolling_days ?? 7),
             starts_on: zonedDay(initialPolicy.starts_at, initialPolicy.time_zone || "UTC"),
-            // ends_at is the exclusive midnight after the last day.
             ends_on: lastDayOf(initialPolicy.ends_at, initialPolicy.time_zone || "UTC"),
             time_zone: initialPolicy.time_zone || "UTC",
             model_ids: initialPolicy.model_ids ?? [],
@@ -116,7 +113,6 @@ export function PolicyForm({
           }
         : {
             ...defaultFormValues,
-            // A calendar month in the organization's zone.
             window_kind: "calendar_month" as const,
             time_zone: defaultTimeZone || "UTC",
             scope_kind: initialScope?.kind ?? service.allowedScopes[0],
@@ -140,7 +136,6 @@ export function PolicyForm({
   const [catalogError, setCatalogError] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [rejectedModels, setRejectedModels] = useState<string[]>([]);
-  // The field to focus once it is on screen; a new object focuses it again.
   const [errorFocus, setErrorFocus] = useState<{
     name: keyof PolicyFormValues;
   } | null>(null);
@@ -253,9 +248,6 @@ export function PolicyForm({
         payload.source = data.source === "any" ? null : data.source;
         payload.description = data.description.trim() || null;
       }
-      // The UI shows the legacy free-text model only in the advanced editor;
-      // a model set replaces it. Applied after the edit branch, which would
-      // otherwise send the stored legacy model back beside the new set.
       if (data.model_ids.length || data.model_patterns.length) payload.model = null;
       const result = initialPolicy
         ? await service.updatePolicy(initialPolicy.id, payload)
@@ -300,8 +292,6 @@ export function PolicyForm({
   }
   function changeScope(kind: UsageLimitScopeKind) {
     form.setValue("scope_kind", kind);
-    // per_user means nothing for an agent (one principal) and per_tag means
-    // nothing anywhere else.
     if (kind === "agent" ? values.allocation === "per_user" : values.allocation === "per_tag")
       form.setValue("allocation", "shared");
     form.setValue(
@@ -311,13 +301,10 @@ export function PolicyForm({
     setQuery("");
     setOptions([]);
   }
-  // The advanced fields are unmounted in the standard editor: open them when
-  // one is what stops the budget, so its message can be read.
   function showInvalidField(invalid: FieldErrors<PolicyFormValues>) {
     const field = ADVANCED_FIELDS.find((name) => invalid[name]);
     if (!field || advanced) return;
     setAdvanced(true);
-    // A visible field with an error keeps the focus the form gives it.
     if (Object.keys(invalid).every((name) => (ADVANCED_FIELDS as readonly string[]).includes(name)))
       setErrorFocus({ name: field });
   }

@@ -18,9 +18,6 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// activeOrgID returns the caller's active organization id as forwarded by the
-// gateway (contract.Principal.OrgID). Returns 0 when none is pinned, in which
-// case the organization service falls back to the default org.
 func activeOrgID(c *gin.Context) uint {
 	if ar, ok := contract.AuthorizedRequestFromContext(c); ok && ar.Principal.OrgID > 0 {
 		return uint(ar.Principal.OrgID)
@@ -28,16 +25,6 @@ func activeOrgID(c *gin.Context) uint {
 	return 0
 }
 
-// SuspendedAccounts is the consumer-side port for auth's suspension flag.
-// Auth is the single source of truth for it (tokevo_auth.users.disabled_at);
-// core's users table has no such column, so a suspended member is
-// indistinguishable from an active one without asking. The production
-// implementation is internal/infra/auth.RBACAdminClient, bound by Wire.
-//
-// It asks for the whole suspended set rather than the roster's intersection
-// with it: the set is small (a suspension is a deliberate operator action) and
-// the request stays one fixed-size call, where an id list in the query string
-// grows with the roster until a proxy's URL limit refuses it.
 type SuspendedAccounts interface {
 	AllDisabledUserIDs(ctx context.Context) (map[uint]bool, error)
 }
@@ -51,9 +38,6 @@ type AdminOrganizationHandler struct {
 	capture               *capture.Service
 }
 
-// NewAdminOrganizationHandler wires the handler. auditLogger and captureSvc may
-// be nil; with them a feature toggle is audit-logged and data capture drops its
-// cached decision for the organization at once.
 func NewAdminOrganizationHandler(organizationService *organization.Service, userService *user.Service, suspended SuspendedAccounts, auditLogger *audit.AdminAuditLogger, captureSvc *capture.Service) *AdminOrganizationHandler {
 	return &AdminOrganizationHandler{organizationService: organizationService, userService: userService, suspended: suspended,
 		audit: auditLogger, capture: captureSvc, workspaceOrganization: serviceruntime.Env("WORKSPACE_ORGANIZATION", "")}
@@ -126,26 +110,7 @@ func toOrganizationMemberDTO(m organization.Member) organizationMemberDTO {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Active-organization variants (Organization Admin surface).
-//
-// These operate on the caller's ACTIVE organization (contract.Principal.OrgID
-// via activeOrgID) rather than the singleton/default org, and are mounted on
-// the org-scoped admin group gated by org.admin at org scope. An org admin can
-// therefore maintain & control the members of THEIR org only — the gateway
-// binds org.admin to the active org and rejects cross-org admins.
-// ---------------------------------------------------------------------------
-
-// enrichMemberDTOs fills email/display-name from the user service so the org
-// Members page can show people by name without requiring platform user-read.
-//
-// Profiles are fetched in ONE batched read (user.ListParams.IDs), not one
-// lookup per row: a 300-member roster used to cost 300 round trips per page
-// load. A failed batch is not fatal either — the roster still renders, only
-// without names, exactly as it did when a single lookup failed.
 func (h *AdminOrganizationHandler) enrichMemberDTOs(ctx context.Context, members []organization.Member) []organizationMemberDTO {
-	// Resolve the org's owner once so each row can be marked. A failure here
-	// is not fatal: the roster still renders, just without the owner marker.
 	var ownerID uint
 	if len(members) > 0 {
 		if org, err := h.organizationService.GetOrganizationByID(ctx, members[0].OrganizationID); err == nil && org != nil && org.OwnerID != nil {
@@ -177,10 +142,6 @@ func (h *AdminOrganizationHandler) enrichMemberDTOs(ctx context.Context, members
 	return data
 }
 
-// memberProfiles loads the profile of every distinct user on the roster in one
-// query, keyed by user id. Soft-deleted users are absent from the result (the
-// user repository scopes them out), so a stale roster row still renders as a
-// placeholder rather than resurrecting a dead account's name.
 func (h *AdminOrganizationHandler) memberProfiles(ctx context.Context, members []organization.Member) map[uint]*user.User {
 	if h.userService == nil || len(members) == 0 {
 		return nil
@@ -196,8 +157,6 @@ func (h *AdminOrganizationHandler) memberProfiles(ctx context.Context, members [
 	}
 	res, err := h.userService.List(ctx, user.ListParams{IDs: ids})
 	if err != nil {
-		// Degrade, but say so: a roster of bare rows caused by a failing
-		// profile read must not look like "no user service configured".
 		log.Warn().Err(err).Int("members", len(ids)).Msg("member directory: profile batch failed; rendering the roster without names")
 		return nil
 	}
@@ -224,8 +183,6 @@ func (h *AdminOrganizationHandler) ListActiveOrgMembers(c *gin.Context) {
 		responses.HandleError(c, err, "failed to list organization members")
 		return
 	}
-	// Disabled members are shown to the owner and admins (who re-enable them)
-	// and hidden from everyone else, the same treatment suspended accounts get.
 	administers := h.callerAdministersRoster(ctx, c, members)
 	if !administers {
 		members = withoutDisabled(members)
@@ -252,16 +209,6 @@ func (h *AdminOrganizationHandler) ListActiveOrgMembers(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": data})
 }
 
-// ListActiveOrgSuspendedMembers lists the members the default roster leaves
-// out because auth has suspended their account, each flagged "suspended", so
-// an org admin can still remove one or change its role. It is a path of its
-// own rather than a flag on the roster: the roster is readable with
-// org.members.view, which ordinary members hold, while who is suspended is an
-// administrator's business, and the gateway authorizes by path — this one
-// falls under the /v1/admin/active-org org.admin rule.
-//
-// Unlike the roster it does not degrade: an auth that cannot answer would make
-// an empty list read as "nobody is suspended", so that is an error.
 func (h *AdminOrganizationHandler) ListActiveOrgSuspendedMembers(c *gin.Context) {
 	if activeOrgID(c) == 0 {
 		responses.HandleNewError(c, platformerrors.ErrorTypeValidation, "no active organization", "5a9d3e71-2c48-4b6f-8e15-7f0c2d9b4a63")
@@ -296,16 +243,6 @@ func (h *AdminOrganizationHandler) ListActiveOrgSuspendedMembers(c *gin.Context)
 	c.JSON(http.StatusOK, gin.H{"data": data})
 }
 
-// suspendedMembers returns which roster members auth has suspended. Every
-// reader of this roster — the People directory and its member count, the team
-// member picker, the usage-limit pickers — wants the accounts that can act; a
-// suspended one cannot sign in or use a key, so the roster leaves it out. The
-// rows themselves stay: re-activating the account brings the member back with
-// their role intact, and ListActiveOrgSuspendedMembers lists them for admins.
-//
-// Suspension is a refinement of the roster, not its source, so an auth that
-// cannot answer yields an empty set (logged) and the full roster is listed
-// rather than the page failing.
 func (h *AdminOrganizationHandler) suspendedMembers(ctx context.Context, members []organization.Member) map[uint]bool {
 	if h.suspended == nil || len(members) == 0 {
 		return nil
@@ -318,7 +255,6 @@ func (h *AdminOrganizationHandler) suspendedMembers(ctx context.Context, members
 	return disabled
 }
 
-// withoutSuspended drops the members in the suspended set.
 func withoutSuspended(members []organization.Member, suspended map[uint]bool) []organization.Member {
 	if len(suspended) == 0 {
 		return members

@@ -37,9 +37,6 @@ func (r *PostgresRepository) EnrollOrganizationMember(ctx context.Context, membe
 		if org.EtoD().IsArchived() || organization.IsPersonalOrg(org.EtoD()) {
 			return nil
 		}
-		// The domain must still be verified with auto-join on. FOR SHARE holds
-		// it against a concurrent unverify, auto-join switch-off or removal
-		// until this membership commits.
 		var allowed int64
 		if err := r.conn(ctx).WithContext(ctx).Raw(`SELECT count(*) FROM (SELECT 1 FROM organization_domains
 			WHERE organization_id = ? AND domain = ? AND status = 'verified' AND auto_join FOR SHARE) held`,
@@ -63,7 +60,6 @@ func (r *PostgresRepository) EnrollOrganizationMember(ctx context.Context, membe
 	return inserted, nil
 }
 
-// emailDomain returns the lower-cased domain of a single-'@' address, or "".
 func emailDomain(email string) string {
 	email = strings.ToLower(strings.TrimSpace(email))
 	local, domain, ok := strings.Cut(email, "@")

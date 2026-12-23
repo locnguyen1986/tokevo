@@ -15,36 +15,23 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-// PolicyTTL bounds how long a policy change takes to reach every replica.
 const PolicyTTL = 30 * time.Second
 
-// failureBackoff is how long a stale entry is served after a failed reload
-// before the next attempt, so a database outage costs one load per backoff
-// rather than one per request.
 const failureBackoff = 5 * time.Second
 
-// loadTimeout bounds one shared policy load. The load runs detached from the
-// request that started it, so one caller giving up never fails the others.
 const loadTimeout = 5 * time.Second
 
-// Service owns guardrail policies, their per-request resolution and events.
 type Service struct {
 	repo        Repository
 	features    FeatureSource
 	cloakSecret []byte
 	log         zerolog.Logger
 
-	mu       sync.RWMutex
-	orgs     map[uint]*orgEntry
-	platform *platformEntry
-	sf       singleflight.Group
-	// failClosed remembers each organization's last known fail mode apart
-	// from the policy cache, so invalidating a policy never turns a
-	// fail-closed organization open while its reload is failing.
-	failClosed map[uint]bool
-	// coldFailures holds a failed first load (no entry to fall back on) for
-	// failureBackoff, so an outage costs one load per backoff, not one per
-	// request.
+	mu           sync.RWMutex
+	orgs         map[uint]*orgEntry
+	platform     *platformEntry
+	sf           singleflight.Group
+	failClosed   map[uint]bool
 	coldFailures map[uint]coldFailure
 
 	events  chan Event
@@ -77,14 +64,11 @@ type platformEntry struct {
 	s  PlatformSettings
 }
 
-// NewService wires the service. cloakSecret empty disables cloak (rules that
-// ask for it mask instead).
 func NewService(repo Repository, features FeatureSource, cloakSecret []byte, log zerolog.Logger) *Service {
 	return &Service{repo: repo, features: features, cloakSecret: cloakSecret, log: log,
 		orgs: map[uint]*orgEntry{}, failClosed: map[uint]bool{}, coldFailures: map[uint]coldFailure{}, events: make(chan Event, 8192), now: time.Now}
 }
 
-// CloakAvailable reports whether stand-ins can be generated.
 func (s *Service) CloakAvailable() bool { return s != nil && len(s.cloakSecret) > 0 }
 
 func newPublicID(prefix string) string {
@@ -93,11 +77,6 @@ func newPublicID(prefix string) string {
 	return prefix + hex.EncodeToString(b)
 }
 
-// ── per-request resolution ─────────────────────────────────────────────────
-
-// Resolve returns the runtime for one request, or nil when no policy applies.
-// The key's explicit binding wins and never falls back: a key bound to a
-// disabled policy is screened by nothing.
 func (s *Service) Resolve(ctx context.Context, orgID uint, apiKeyID string) (*Runtime, error) {
 	if s == nil || orgID == 0 {
 		return nil, nil
@@ -137,18 +116,12 @@ func (s *Service) Resolve(ctx context.Context, orgID uint, apiKeyID string) (*Ru
 	return rt, nil
 }
 
-// FailClosed reports whether the organization refuses requests it could not
-// screen. It reads the last fail mode this replica loaded or saved, which
-// survives cache invalidation; an organization never loaded since the process
-// started (and whose settings cannot be read now) is treated as open.
 func (s *Service) FailClosed(orgID uint) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.failClosed[orgID]
 }
 
-// detached keeps the request's values but not its cancellation, bounded by
-// loadTimeout, for loads shared through singleflight.
 func detached(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), loadTimeout)
 }
@@ -167,13 +140,10 @@ func (s *Service) platformSettings(ctx context.Context) PlatformSettings {
 		at := s.now()
 		switch {
 		case err != nil && p != nil:
-			// Keep the last known value; retry after the backoff.
 			ps, at = &p.s, at.Add(failureBackoff-PolicyTTL)
 		case err != nil:
 			ps, at = &PlatformSettings{Enforcement: EnforcementEnforce}, at.Add(failureBackoff-PolicyTTL)
 		case ps == nil:
-			// No row until a platform admin saves one: the default is cached
-			// like a stored value, not re-read on every request.
 			ps = &PlatformSettings{Enforcement: EnforcementEnforce}
 		}
 		s.mu.Lock()
@@ -201,8 +171,6 @@ func (s *Service) orgEntry(ctx context.Context, orgID uint) (*orgEntry, error) {
 		fresh, err := s.loadOrg(lctx, orgID)
 		if err != nil {
 			if e != nil {
-				// Keep serving the last known policy, and retry after the
-				// backoff rather than on every request.
 				kept := *e
 				kept.at = s.now().Add(failureBackoff - PolicyTTL)
 				s.mu.Lock()
@@ -273,9 +241,6 @@ func (s *Service) loadOrg(ctx context.Context, orgID uint) (*orgEntry, error) {
 	return e, nil
 }
 
-// Invalidate marks an organization's cached policy stale (after a write). The
-// next request reloads it; the stale entry stays as the fallback if that
-// reload fails, exactly as an expired entry does.
 func (s *Service) Invalidate(orgID uint) {
 	s.mu.Lock()
 	if e := s.orgs[orgID]; e != nil {
@@ -301,8 +266,6 @@ func (s *Service) invalidatePlatform() {
 	s.mu.Unlock()
 }
 
-// ── events ─────────────────────────────────────────────────────────────────
-
 func (s *Service) enqueue(ev Event) {
 	if ev.PublicID == "" {
 		ev.PublicID = newPublicID("gre_")
@@ -314,13 +277,10 @@ func (s *Service) enqueue(ev Event) {
 	}
 }
 
-// Dropped is the number of events lost to a full buffer (counted, never blocking).
 func (s *Service) Dropped() int64 { return s.dropped.Load() }
 
-// ResolveErrors counts policy lookups that failed.
 func (s *Service) ResolveErrors() int64 { return s.resolveErrors.Load() }
 
-// Start runs the event writer and the retention sweep.
 func (s *Service) Start() {
 	if s == nil || !s.started.CompareAndSwap(false, true) {
 		return
@@ -330,7 +290,6 @@ func (s *Service) Start() {
 	go s.run()
 }
 
-// Stop drains the buffer and stops.
 func (s *Service) Stop() {
 	if s == nil || !s.started.Load() {
 		return
@@ -391,7 +350,6 @@ func (s *Service) run() {
 	}
 }
 
-// FlushForTest writes buffered events synchronously (tests and the sandbox).
 func (s *Service) FlushForTest(ctx context.Context) error {
 	var batch []Event
 	for {
@@ -407,19 +365,14 @@ func (s *Service) FlushForTest(ctx context.Context) error {
 	}
 }
 
-// ── policy management ──────────────────────────────────────────────────────
-
-// List returns the organization's policies.
 func (s *Service) List(ctx context.Context, orgID uint) ([]Policy, error) {
 	return s.repo.ListPolicies(ctx, orgID)
 }
 
-// Get returns one policy.
 func (s *Service) Get(ctx context.Context, orgID uint, id string) (*Policy, error) {
 	return s.repo.GetPolicy(ctx, orgID, id)
 }
 
-// Create validates and stores a new policy at version 1.
 func (s *Service) Create(ctx context.Context, orgID uint, p Policy, by string) (*Policy, error) {
 	if err := p.Normalize(); err != nil {
 		return nil, err
@@ -438,7 +391,6 @@ func (s *Service) Create(ctx context.Context, orgID uint, p Policy, by string) (
 	return &p, nil
 }
 
-// Update replaces a policy's content when expectVersion is current.
 func (s *Service) Update(ctx context.Context, orgID uint, id string, p Policy, expectVersion int, by, note string) (*Policy, error) {
 	cur, err := s.repo.GetPolicy(ctx, orgID, id)
 	if err != nil {
@@ -464,7 +416,6 @@ func (s *Service) Update(ctx context.Context, orgID uint, id string, p Policy, e
 	return s.repo.GetPolicy(ctx, orgID, id)
 }
 
-// Delete removes a policy (its bindings go with it).
 func (s *Service) Delete(ctx context.Context, orgID uint, id string) error {
 	if err := s.repo.DeletePolicy(ctx, orgID, id); err != nil {
 		return err
@@ -473,7 +424,6 @@ func (s *Service) Delete(ctx context.Context, orgID uint, id string) error {
 	return nil
 }
 
-// SetDefault makes a policy the organization default (demoting the previous).
 func (s *Service) SetDefault(ctx context.Context, orgID uint, id, by string) error {
 	if err := s.repo.SetDefault(ctx, orgID, id, by); err != nil {
 		return err
@@ -482,12 +432,10 @@ func (s *Service) SetDefault(ctx context.Context, orgID uint, id, by string) err
 	return nil
 }
 
-// History lists a policy's versions, newest first.
 func (s *Service) History(ctx context.Context, orgID uint, id string) ([]PolicyVersion, error) {
 	return s.repo.History(ctx, orgID, id)
 }
 
-// Revert writes an old version's content as a new version.
 func (s *Service) Revert(ctx context.Context, orgID uint, id string, version int, by string) (*Policy, error) {
 	hist, err := s.repo.History(ctx, orgID, id)
 	if err != nil {
@@ -507,14 +455,10 @@ func (s *Service) Revert(ctx context.Context, orgID uint, id string, version int
 	return nil, ErrNotFound
 }
 
-// ── bindings and settings ──────────────────────────────────────────────────
-
-// Bindings lists key → policy bindings.
 func (s *Service) Bindings(ctx context.Context, orgID uint) ([]Binding, error) {
 	return s.repo.ListBindings(ctx, orgID)
 }
 
-// Bind gives an API key its own policy.
 func (s *Service) Bind(ctx context.Context, orgID uint, apiKeyID, keyName, policyID, by string) error {
 	apiKeyID = strings.TrimSpace(apiKeyID)
 	if apiKeyID == "" || len(apiKeyID) > 64 {
@@ -533,7 +477,6 @@ func (s *Service) Bind(ctx context.Context, orgID uint, apiKeyID, keyName, polic
 	return nil
 }
 
-// Unbind returns a key to the organization default.
 func (s *Service) Unbind(ctx context.Context, orgID uint, apiKeyID string) error {
 	if err := s.repo.Unbind(ctx, orgID, apiKeyID); err != nil {
 		return err
@@ -542,7 +485,6 @@ func (s *Service) Unbind(ctx context.Context, orgID uint, apiKeyID string) error
 	return nil
 }
 
-// Settings returns the organization's settings (defaults when unset).
 func (s *Service) Settings(ctx context.Context, orgID uint) (Settings, error) {
 	st, err := s.repo.GetSettings(ctx, orgID)
 	if err != nil {
@@ -554,7 +496,6 @@ func (s *Service) Settings(ctx context.Context, orgID uint) (Settings, error) {
 	return *st, nil
 }
 
-// SaveSettings validates and stores settings; the cloak key version is kept.
 func (s *Service) SaveSettings(ctx context.Context, orgID uint, in Settings, by string) (Settings, error) {
 	cur, err := s.Settings(ctx, orgID)
 	if err != nil {
@@ -576,7 +517,6 @@ func (s *Service) SaveSettings(ctx context.Context, orgID uint, in Settings, by 
 	return in, nil
 }
 
-// RotateCloakKey moves the organization to a new stand-in key.
 func (s *Service) RotateCloakKey(ctx context.Context, orgID uint, by string) (Settings, error) {
 	cur, err := s.Settings(ctx, orgID)
 	if err != nil {
@@ -593,7 +533,6 @@ func (s *Service) RotateCloakKey(ctx context.Context, orgID uint, by string) (Se
 	return cur, nil
 }
 
-// Platform returns the platform-wide switch.
 func (s *Service) Platform(ctx context.Context) (PlatformSettings, error) {
 	ps, err := s.repo.GetPlatform(ctx)
 	if err != nil {
@@ -605,7 +544,6 @@ func (s *Service) Platform(ctx context.Context) (PlatformSettings, error) {
 	return *ps, nil
 }
 
-// SavePlatform sets the platform-wide switch.
 func (s *Service) SavePlatform(ctx context.Context, enforcement, by string) (PlatformSettings, error) {
 	switch enforcement {
 	case EnforcementEnforce, EnforcementFlagOnly, EnforcementOff:
@@ -620,9 +558,6 @@ func (s *Service) SavePlatform(ctx context.Context, enforcement, by string) (Pla
 	return ps, nil
 }
 
-// ── events, stats, summaries ───────────────────────────────────────────────
-
-// Events lists matches, newest first.
 func (s *Service) Events(ctx context.Context, orgID uint, f EventFilter) ([]Event, error) {
 	if f.Days <= 0 || f.Days > 365 {
 		f.Days = 7
@@ -633,7 +568,6 @@ func (s *Service) Events(ctx context.Context, orgID uint, f EventFilter) ([]Even
 	return s.repo.ListEvents(ctx, orgID, f)
 }
 
-// Stats summarizes the organization's events.
 func (s *Service) Stats(ctx context.Context, orgID uint, days int) (*Stats, error) {
 	if days <= 0 || days > 365 {
 		days = 7
@@ -641,12 +575,10 @@ func (s *Service) Stats(ctx context.Context, orgID uint, days int) (*Stats, erro
 	return s.repo.Stats(ctx, orgID, days)
 }
 
-// MarkFalsePositive marks or unmarks an event.
 func (s *Service) MarkFalsePositive(ctx context.Context, orgID uint, id, by string, mark bool) error {
 	return s.repo.MarkFalsePositive(ctx, orgID, id, by, mark)
 }
 
-// OrgSummaries is the platform overview (counts only).
 func (s *Service) OrgSummaries(ctx context.Context, days int) ([]OrgSummary, error) {
 	out, err := s.repo.OrgSummaries(ctx, days)
 	if err != nil {
@@ -660,7 +592,6 @@ func (s *Service) OrgSummaries(ctx context.Context, days int) ([]OrgSummary, err
 	return out, nil
 }
 
-// OrgSummary is one organization's platform summary.
 func (s *Service) OrgSummary(ctx context.Context, orgID uint, days int) (OrgSummary, error) {
 	all, err := s.repo.OrgSummaries(ctx, days)
 	if err != nil {
@@ -676,10 +607,6 @@ func (s *Service) OrgSummary(ctx context.Context, orgID uint, days int) (OrgSumm
 	return out, nil
 }
 
-// ── sandbox ────────────────────────────────────────────────────────────────
-
-// TestResult is what the sandbox shows. Values are returned because the admin
-// pasted them; nothing is recorded, forwarded or charged.
 type TestResult struct {
 	Action    Action      `json:"action"`
 	Matches   []TestMatch `json:"matches"`
@@ -689,14 +616,12 @@ type TestResult struct {
 	ElapsedUS int64       `json:"elapsed_us"`
 }
 
-// TestMatch is a match with its value (sandbox only).
 type TestMatch struct {
 	Match
 	Value       string `json:"value"`
 	Replacement string `json:"replacement,omitempty"`
 }
 
-// Test runs a policy over sample input without any side effect.
 func (s *Service) Test(ctx context.Context, orgID uint, p Policy, format string, input string) (*TestResult, error) {
 	if err := p.Normalize(); err != nil {
 		return nil, err
@@ -754,7 +679,6 @@ func (s *Service) Test(ctx context.Context, orgID uint, p Policy, format string,
 	return res, nil
 }
 
-// MarshalRules is a helper for repositories storing rules as JSON.
 func MarshalRules(rules []Rule) ([]byte, error) {
 	if rules == nil {
 		rules = []Rule{}

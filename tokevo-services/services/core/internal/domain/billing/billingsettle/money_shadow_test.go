@@ -8,28 +8,13 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// TestShadowNeverTripsTheBreakerOnTheConversionFallback closes the second route
-// to the same failure.
-//
-// `Money.Validate` falls back to `overageObligation` whenever `toContract`
-// refuses — which is whenever `RatedActual` is finer than 12 decimals or
-// overflows int64. `planShadow` leaves `AuthorizedAmount` at zero and feeds a
-// provider-derived rated figure that can legitimately be either, so a shadow
-// observation reached this path with `rated > 0` and set TripOverageBreaker,
-// closing the AZ-29 breaker for the whole route/provider/pricing-version.
-//
-// The contract-layer predicate had already been fixed. This one is its second
-// copy, and it still mirrored the old rule — which is the hazard of writing a
-// rule twice.
 func TestShadowNeverTripsTheBreakerOnTheConversionFallback(t *testing.T) {
-	// Finer than the 1e-12 storage scale, so toContract refuses and Validate
-	// takes the fallback.
 	unrepresentable := decimal.RequireFromString("0.0000000000005")
 
 	shadow := Money{
 		RatedActualKnown: true,
 		RatedActual:      unrepresentable,
-		AuthorizedAmount: decimal.Zero, // a shadow attempt authorises nothing
+		AuthorizedAmount: decimal.Zero,
 	}
 	_, obligations, ok := shadow.Validate(billingcontract.ResolutionShadowObservation)
 	if ok {
@@ -41,9 +26,6 @@ func TestShadowNeverTripsTheBreakerOnTheConversionFallback(t *testing.T) {
 			"against real ENFORCED admissions (AZ-29)")
 	}
 
-	// A non-shadow resolution on the same unrepresentable figure STILL trips it —
-	// the exclusion is about the resolution having no ceiling, not about
-	// tolerating an unrepresentable overage.
 	capture := Money{
 		RatedActualKnown: true,
 		RatedActual:      unrepresentable,

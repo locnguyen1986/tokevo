@@ -23,13 +23,10 @@ func (u *previewUsage) UsageForOfferings(_ context.Context, offeringIDs []uint, 
 	return u.rows, nil
 }
 
-// One provider serves the model through two offerings at different prices.
-// Previewing an override on either one leaves the provider's decision-less
-// rows out and counts them, because no one price applies to them.
 func TestPreviewPriceExcludesAmbiguousFallbackRows(t *testing.T) {
 	h := newHarness(t)
 	sibling := h.s.offerings[11]
-	sibling.ProviderID = 70 // offerings 10 and 11 now share provider 70
+	sibling.ProviderID = 70
 	h.s.offerings[11] = sibling
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", h.modelID, nil, prompt(2000), "default"); err != nil {
 		t.Fatal(err)
@@ -38,9 +35,7 @@ func TestPreviewPriceExcludesAmbiguousFallbackRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	usage := &previewUsage{rows: []offeringprice.UsageRow{
-		// Chosen by offering 11 through a routing decision.
 		{ChosenOfferingID: uptr(11), PromptTokens: 1000, Settled: true, RecordedUSD: decimal.RequireFromString("0.007")},
-		// No decision, provider 70: offering 10 or 11, at 2000 or 7000.
 		{ProviderID: uptr(70), ModelKey: "acme/m", PromptTokens: 1000, Settled: true, RecordedUSD: decimal.RequireFromString("0.5")},
 		{ProviderID: uptr(70), ModelKey: "acme/m", PromptTokens: 1000, Settled: true, RecordedUSD: decimal.RequireFromString("0.5")},
 		{ProviderID: uptr(70), ModelKey: "acme/m", PromptTokens: 1000, Settled: true, RecordedUSD: decimal.RequireFromString("0.5")},
@@ -57,7 +52,6 @@ func TestPreviewPriceExcludesAmbiguousFallbackRows(t *testing.T) {
 	if res.AmbiguousFallbackRows != 3 || res.Rows != 1 || res.FallbackRows != 0 {
 		t.Fatalf("ambiguous %d, rows %d, fallback %d; want 3, 1, 0", res.AmbiguousFallbackRows, res.Rows, res.FallbackRows)
 	}
-	// Only the decision row: 1000 tokens at $0.007/1K now, $0.009/1K proposed.
 	for name, pair := range map[string][2]decimal.Decimal{
 		"OldTotal":     {res.OldTotal, decimal.RequireFromString("0.007")},
 		"NewTotal":     {res.NewTotal, decimal.RequireFromString("0.009")},
@@ -68,8 +62,6 @@ func TestPreviewPriceExcludesAmbiguousFallbackRows(t *testing.T) {
 		}
 	}
 
-	// The default preview covers offering 10, the sibling with no override:
-	// the same rows are just as ambiguous.
 	usage.rows = usage.rows[1:]
 	res, _, err = h.svc.PreviewPrice(ctx(), h.modelID, nil, prompt(3000))
 	if err != nil {
@@ -80,8 +72,6 @@ func TestPreviewPriceExcludesAmbiguousFallbackRows(t *testing.T) {
 	}
 }
 
-// Two offerings of one provider at the same price leave its decision-less
-// rows unambiguous: they are re-rated as before.
 func TestPreviewPriceKeepsFallbackRowsAtOnePrice(t *testing.T) {
 	h := newHarness(t)
 	sibling := h.s.offerings[11]
@@ -102,9 +92,6 @@ func TestPreviewPriceKeepsFallbackRowsAtOnePrice(t *testing.T) {
 	}
 }
 
-// Each affected offering's own routing key reaches the usage reader with its
-// provider, so fallback rows recorded under a key other than the model's
-// public id are read.
 func TestPreviewPricePassesEachOfferingsKey(t *testing.T) {
 	h := newHarness(t)
 	alt := h.s.offerings[11]
@@ -131,9 +118,6 @@ func TestPreviewPricePassesEachOfferingsKey(t *testing.T) {
 	}
 }
 
-// The preview's affected offerings are the ones the write reprices: a
-// default skips an inheritor with no legacy price, as its mirror does, and
-// an override names its offering even when it has none.
 func TestPreviewPriceAffectsWhatTheWriteMirrors(t *testing.T) {
 	h := newHarness(t)
 	unpriced := h.s.offerings[11]
@@ -171,10 +155,6 @@ func TestPreviewPriceAffectsWhatTheWriteMirrors(t *testing.T) {
 	}
 }
 
-// Before cutover admission charges provider_models.pricing, so the preview's
-// current price is that legacy rate, not the resolved sell price: an override
-// equal to a legacy rate with no sell version shows no change. After cutover
-// the resolved sell price is the baseline.
 func TestPreviewPriceBaselineIsWhatAdmissionCharges(t *testing.T) {
 	h := newHarness(t)
 	legacy := h.s.offerings[10]
@@ -191,8 +171,6 @@ func TestPreviewPriceBaselineIsWhatAdmissionCharges(t *testing.T) {
 		t.Fatalf("pre-cutover: old %s, difference %s; want 0.004, 0", res.OldTotal, res.Difference)
 	}
 
-	// With a sell version different from the legacy rate, the legacy rate
-	// is still the baseline before cutover.
 	h.s.sells = append(h.s.sells, domainmodel.SellPriceVersion{ID: 900, ModelCatalogID: h.modelID, ProviderModelID: uptr(10), Price: prompt(6000)})
 	if res, _, err = h.svc.PreviewPrice(ctx(), h.modelID, uptr(10), prompt(5000)); err != nil {
 		t.Fatal(err)
@@ -210,11 +188,6 @@ func TestPreviewPriceBaselineIsWhatAdmissionCharges(t *testing.T) {
 	}
 }
 
-// Before cutover admission prices a serving row with no legacy price at the
-// model-wide rate of its key: the highest amount per unit across the active
-// rows. Its traffic is re-rated at that rate before and after the write, so
-// raising a cheaper offering below the dearest one shows no change for it,
-// and raising the dearest moves it.
 func TestPreviewPriceUnpricedRowUsesModelWideRate(t *testing.T) {
 	h := newHarness(t)
 	set := func(id uint, p domainmodel.Pricing, active bool) {
@@ -223,12 +196,11 @@ func TestPreviewPriceUnpricedRowUsesModelWideRate(t *testing.T) {
 		h.s.offerings[id] = pm
 	}
 	set(10, prompt(1000), true)
-	set(11, domainmodel.Pricing{}, true) // serves at the model-wide rate
+	set(11, domainmodel.Pricing{}, true)
 	set(12, prompt(3000), true)
 	usage := &previewUsage{rows: []offeringprice.UsageRow{{ChosenOfferingID: uptr(11), PromptTokens: 1000}}}
 	h.svc.previewer = offeringprice.NewPreviewer(usage)
 
-	// 10 goes from 1000 to 2000; the dearest active row still prices 3000.
 	res, ids, err := h.svc.PreviewPrice(ctx(), h.modelID, uptr(10), prompt(2000))
 	if err != nil {
 		t.Fatal(err)
@@ -240,7 +212,6 @@ func TestPreviewPriceUnpricedRowUsesModelWideRate(t *testing.T) {
 		t.Fatalf("rows %d, difference %s; want 0, 0", res.Rows, res.Difference)
 	}
 
-	// 12, the dearest, goes to 5000: the rate 11 is charged moves with it.
 	res, ids, err = h.svc.PreviewPrice(ctx(), h.modelID, uptr(12), prompt(5000))
 	if err != nil {
 		t.Fatal(err)
@@ -252,7 +223,6 @@ func TestPreviewPriceUnpricedRowUsesModelWideRate(t *testing.T) {
 		t.Fatalf("rows %d, old %s, new %s; want 1, 0.003, 0.005", res.Rows, res.OldTotal, res.NewTotal)
 	}
 
-	// 12 drops below 10: the model-wide rate falls to 10's 1000.
 	if res, _, err = h.svc.PreviewPrice(ctx(), h.modelID, uptr(12), prompt(500)); err != nil {
 		t.Fatal(err)
 	}
@@ -261,12 +231,6 @@ func TestPreviewPriceUnpricedRowUsesModelWideRate(t *testing.T) {
 	}
 }
 
-// The bot's scenario for N4: raising the rates of the dearest
-// offering, on a disabled provider, moves the model-wide rate of acme/m,
-// which admission charges every unpriced row serving the key, also one of
-// another model and one of no model. Their traffic is re-rated at the old
-// and the new rate; offering ids still lists only the priced offering. A
-// write that leaves the rate alone does not read their usage.
 func TestPreviewPriceReratesUnpricedRowsOutsideTheModel(t *testing.T) {
 	h := newHarness(t)
 	set := func(id uint, p domainmodel.Pricing, active bool) {
@@ -303,7 +267,6 @@ func TestPreviewPriceReratesUnpricedRowsOutsideTheModel(t *testing.T) {
 		t.Fatalf("rows %d, old %s, new %s; want 2, 0.006, 0.01", res.Rows, res.OldTotal, res.NewTotal)
 	}
 
-	// 10 goes from 1000 to 2000; 11 still prices 3000: the rate is unmoved.
 	if _, _, err := h.svc.PreviewPrice(ctx(), h.modelID, uptr(10), prompt(2000)); err != nil {
 		t.Fatal(err)
 	}

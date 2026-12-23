@@ -15,11 +15,6 @@ import { apiKeyService } from "@/services/admin-service";
 import { useOrganizationStore } from "@/stores/organization-store";
 import { AGENT_LABEL_MAX, AGENT_TYPE_OPTIONS, agentAssignmentLabel } from "./agent-labels";
 
-// The owner-only agent classification edit (PUT /auth/api-keys/{id}/agent).
-// It changes nothing but the assignment: payer, class, team, disabled and
-// revoked state stay as they are, and the server says so too. The revision
-// the key was read at travels as expected_revision, so an edit made in
-// another tab is reported as stale instead of being overwritten.
 export function AgentAssignmentDialog({
   apiKey,
   organizationId,

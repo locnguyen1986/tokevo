@@ -1,11 +1,3 @@
-//! Team attribution for a newly minted CLI key.
-//!
-//! A key's team is chosen once, when the key is created, and is immutable
-//! afterwards (the schema — "revoke and reissue instead"). So this
-//! is the only moment the question can be asked, and it is asked in the same
-//! shape as the payer above it: take the obvious answer when there is exactly
-//! one, ask when there are several, and refuse to guess when nobody is there
-//! to be asked.
 use crate::http::api_get_raw;
 use crate::ui::select::{opt, prompt_select, SelectConfig};
 use serde::Deserialize;
@@ -16,15 +8,9 @@ pub struct Team {
     pub name: String,
     #[serde(default)]
     pub slug: String,
-    // Mirrors the wire shape; the caller already scoped the request to one
-    // organization, so nothing reads it back.
     #[allow(dead_code)]
     #[serde(default)]
     pub organization_id: i64,
-    /// Where the team sits in the organization's structure:
-    /// the "/"-joined slug path from the root, e.g. `engineering/platform`.
-    /// Empty on a server that predates structure, in which case the slug
-    /// alone is the path.
     #[serde(default)]
     pub path_slug: String,
     #[serde(default)]
@@ -36,7 +22,6 @@ pub struct Team {
 }
 
 impl Team {
-    /// The path the picker shows and `--team` accepts.
     pub fn path(&self) -> &str {
         if self.path_slug.is_empty() {
             &self.slug
@@ -54,10 +39,6 @@ impl Team {
     }
 }
 
-/// The caller's teams in one organization — the payer, which is not
-/// necessarily the organization their browser last switched to, hence the
-/// explicit parameter. The server refuses an organization the caller does not
-/// belong to rather than answering an empty list.
 pub fn list(endpoint: &str, token: &str, organization_id: i64) -> Result<Vec<Team>, String> {
     let response = api_get_raw(
         &format!(
@@ -70,25 +51,12 @@ pub fn list(endpoint: &str, token: &str, organization_id: i64) -> Result<Vec<Tea
         .map_err(|e| format!("Invalid team list: {e}"))
 }
 
-/// Resolve the team to attribute the key to. `0` means no team attribution,
-/// which is a legitimate answer and the one every key minted before this
-/// existed already carries.
-///
-/// The asymmetry with `organizations::select` is deliberate. A key with no
-/// payer cannot send a request, so an unresolved organization is an error; a
-/// key with no team merely reports less, so an unresolved team is a `0`. That
-/// is why several teams without a terminal to ask is not refused here — it
-/// would turn a reporting choice into a failed login.
 pub fn select(teams: &[Team], target: Option<&str>, interactive: bool) -> Result<i64, String> {
     if let Some(target) = target {
         let wanted = target.trim();
         if wanted.is_empty() || wanted.eq_ignore_ascii_case("none") {
             return Ok(0);
         }
-        // A "/"-joined slug path is exact and unambiguous: two teams named
-        // Infra under different departments are `engineering/infra` and
-        // `business/infra`. It is tried first so a path that happens to
-        // equal a bare name elsewhere still means the path.
         let path = wanted.trim_matches('/');
         if path.contains('/') {
             if let Some(team) = teams.iter().find(|t| t.path() == path) {
@@ -124,8 +92,6 @@ pub fn select(teams: &[Team], target: Option<&str>, interactive: bool) -> Result
         _ if !interactive => Ok(0),
         _ => {
             let mut options = vec![opt("No team attribution".to_string(), "0".to_string())];
-            // Indent by depth so the structure reads at a glance; the path is
-            // what `--team` accepts next time.
             let mut sorted: Vec<_> = teams.iter().collect();
             sorted.sort_by(|a, b| a.path().cmp(b.path()));
             options.extend(sorted.iter().map(|t| {
@@ -193,13 +159,11 @@ mod tests {
             select(&teams, Some("engineering/platform"), false).unwrap(),
             3
         );
-        // The bare name matches two teams: the error names both paths.
         let err = select(&teams, Some("infra"), false).unwrap_err();
         assert!(
             err.contains("engineering/platform/infra") && err.contains("business/infra"),
             "{err}"
         );
-        // A flat server (no path_slug) still resolves by slug.
         assert_eq!(
             select(&[team(9, "Solo", "solo")], Some("solo"), false).unwrap(),
             9
@@ -225,8 +189,6 @@ mod tests {
 
     #[test]
     fn several_teams_unattended_attribute_nothing_rather_than_failing() {
-        // The opposite of organizations::select, and deliberately: a key with
-        // no team still works, so an unattended run must not die over one.
         assert_eq!(
             select(&[team(1, "A", "a"), team(2, "B", "b")], None, false).unwrap(),
             0

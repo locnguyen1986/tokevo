@@ -21,63 +21,32 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// AgentDirectory answers which organization an agent's backing principal
-// belongs to (auth's service-principal directory). Agents have no membership
-// row in core, so an agent budget's target is checked here instead.
 type AgentDirectory interface {
 	AgentOrganization(ctx context.Context, principalUserID uint) (orgID uint, found bool, err error)
 }
 
-// OrgDirectory is the organization read side the usage handlers need: the
-// per-organization feature switch that opens the member-facing active-org
-// usage routes (organization.FeatureMemberUsageTransparency), the default
-// organization, and lookups by id for the per-organization routes and exports.
 type OrgDirectory interface {
-	// FeatureEnabled reports whether the organization has the feature on
-	// (orgID == 0 resolves to the default organization).
 	FeatureEnabled(ctx context.Context, orgID uint, key string) (bool, error)
 	GetDefaultOrganization(ctx context.Context) (*organization.Organization, error)
-	// GetOrganizationByPublicID lets the per-organization routes accept the
-	// `org_…` id clients actually hold; (nil, nil) means no such organization.
 	GetOrganizationByPublicID(ctx context.Context, publicID string) (*organization.Organization, error)
-	// GetOrganizationByID names an organization for exports; (nil, nil) or an
-	// error both leave the row's account name empty rather than failing it.
 	GetOrganizationByID(ctx context.Context, id uint) (*organization.Organization, error)
 }
 
-// UsageHandler handles token usage API requests
 type UsageHandler struct {
-	// budgetAlerts reads budget events and their delivery logs; nil answers
-	// an empty list.
-	budgetAlerts *budgetalerts.Service
-	usageService *tokenusage.Service
-	limitService *usagelimits.Service
-	userService  *user.Service
-	orgDirectory OrgDirectory
-	// teamService answers the two containment questions the team analytics
-	// surface asks — is this team in the caller's org, is the caller on it —
-	// and lists the caller's teams for the picker. Nil disables that surface
-	// (404) rather than failing boot.
-	teamService *team.Service
-	// valueReader answers the analytics value view (spend against reported
-	// outcomes). Nil answers 503 on that one route rather than failing boot.
-	valueReader ValueReader
-	toolReader  ToolReader
-	// sessionReader answers the Insights session views (handler_sessions.go).
-	// Nil answers 503 on those routes rather than failing boot.
-	sessionReader SessionReader
-	// summaryReader answers the generated-text views (handler_insights.go).
-	// Nil, or one that reports itself disabled, answers 503 on those routes.
-	summaryReader SummaryReader
-	// routingReader answers the tokevo/auto routing report
-	// (handler_routing.go). Nil answers 503 on that route.
-	routingReader RoutingReader
-	// agentDirectory verifies agent budget targets; nil refuses agent budgets.
+	budgetAlerts   *budgetalerts.Service
+	usageService   *tokenusage.Service
+	limitService   *usagelimits.Service
+	userService    *user.Service
+	orgDirectory   OrgDirectory
+	teamService    *team.Service
+	valueReader    ValueReader
+	toolReader     ToolReader
+	sessionReader  SessionReader
+	summaryReader  SummaryReader
+	routingReader  RoutingReader
 	agentDirectory AgentDirectory
 }
 
-// ProvideUsageHandler is the Wire provider: NewUsageHandler plus the budget
-// alert service, which only the budget event reads need.
 func ProvideUsageHandler(usageService *tokenusage.Service, limitService *usagelimits.Service, userService *user.Service, orgDirectory OrgDirectory, teamService *team.Service, valueReader ValueReader, toolReader ToolReader, sessionReader SessionReader, summaryReader SummaryReader, routingReader RoutingReader, budgetAlerts *budgetalerts.Service, agentDirectory AgentDirectory) *UsageHandler {
 	h := NewUsageHandler(usageService, limitService, userService, orgDirectory, teamService, valueReader, toolReader, sessionReader, summaryReader, routingReader)
 	h.budgetAlerts = budgetAlerts
@@ -85,7 +54,6 @@ func ProvideUsageHandler(usageService *tokenusage.Service, limitService *usageli
 	return h
 }
 
-// NewUsageHandler creates a new UsageHandler
 func NewUsageHandler(usageService *tokenusage.Service, limitService *usagelimits.Service, userService *user.Service, orgDirectory OrgDirectory, teamService *team.Service, valueReader ValueReader, toolReader ToolReader, sessionReader SessionReader, summaryReader SummaryReader, routingReader RoutingReader) *UsageHandler {
 	return &UsageHandler{
 		usageService:  usageService,
@@ -374,7 +342,6 @@ func (h *UsageHandler) GetLeaderboard(c *gin.Context) {
 		}
 	}
 
-	// Default to ALL users; callers opt in to the internal-only view (BUG 3 fix).
 	internalOnly := parseBoolQuery(c, "internal_only", false)
 
 	agentType := c.Query("agent_type")
@@ -773,7 +740,6 @@ func toAdminPlatformUsageResponse(usage *tokenusage.PlatformUsageResponse) *Admi
 		ByProvider: toAdminUsageSummaries(usage.ByProvider),
 		TopUsers:   toAdminUserUsages(usage.TopUsers),
 	}
-	// Surface owner cost from the pre-computed estimated cost in usage summaries
 	if !usage.TotalUsage.EstimatedCostUSD.IsZero() {
 		resp.OwnerCostUSD = usage.TotalUsage.EstimatedCostUSD.StringFixed(4)
 	}
@@ -892,7 +858,7 @@ func toAdminLeaderboardResponse(leaderboard *tokenusage.LeaderboardResponse) *Ad
 			RequestCount:          e.RequestCount,
 			DailyAvgTokens:        e.DailyAvgTokens,
 			AvgTokensPerRequest:   e.AvgTokensPerRequest,
-			Performance:           e.AvgTokensPerRequest, // Deprecated alias; drop after v2.6 (2026-09-01).
+			Performance:           e.AvgTokensPerRequest,
 			EstimatedCostUSD:      e.EstimatedCostUSD.String(),
 			DailyUsage:            dailyUsage,
 		})
@@ -928,7 +894,6 @@ func toAdminUserUsageDetailEnhanced(detail *tokenusage.UserUsageDetailEnhanced) 
 		return nil
 	}
 
-	// Convert daily usage
 	dailyUsage := make([]AdminDailyUsageDetail, 0, len(detail.DailyUsage))
 	for _, d := range detail.DailyUsage {
 		dailyUsage = append(dailyUsage, AdminDailyUsageDetail{
@@ -938,7 +903,6 @@ func toAdminUserUsageDetailEnhanced(detail *tokenusage.UserUsageDetailEnhanced) 
 		})
 	}
 
-	// Convert peak usage day
 	var peakUsageDay *AdminDailyUsageDetail
 	if detail.PeakUsageDay != nil {
 		peakUsageDay = &AdminDailyUsageDetail{
@@ -948,7 +912,6 @@ func toAdminUserUsageDetailEnhanced(detail *tokenusage.UserUsageDetailEnhanced) 
 		}
 	}
 
-	// Convert joined date
 	joinedDate := ""
 	if detail.JoinedDate != nil {
 		joinedDate = detail.JoinedDate.Format("2006-01-02")
@@ -1041,7 +1004,6 @@ func (h *UsageHandler) enrichAllUsersWithEmail(ctx context.Context, response *Ad
 			response.Users[i].Email = email
 		}
 
-		// Also set username if available
 		if userProfile.Username != nil {
 			response.Users[i].Username = strings.TrimSpace(*userProfile.Username)
 		}
@@ -1079,7 +1041,6 @@ func (h *UsageHandler) enrichLeaderboardWithEmail(ctx context.Context, response 
 			response.Entries[i].Email = email
 		}
 
-		// Also set username if available
 		if userProfile.Username != nil {
 			response.Entries[i].Username = strings.TrimSpace(*userProfile.Username)
 		}
@@ -1145,44 +1106,30 @@ func (h *UsageHandler) enrichUserUsageDetailEnhanced(ctx context.Context, respon
 		response.Email = email
 	}
 
-	// Also set username if available
 	if userProfile.Username != nil {
 		response.Username = strings.TrimSpace(*userProfile.Username)
 	}
 
-	// Set joined date from user profile
 	if userProfile.CreatedAt.Year() > 1 {
 		response.JoinedDate = userProfile.CreatedAt.Format("2006-01-02")
 	}
 }
 
-// maxDateRange is the maximum allowed date range for usage queries (1 year)
 const maxDateRange = 365 * 24 * time.Hour
 
-// parseDateTime attempts to parse a date/time string in multiple formats
-// Supports: ISO 8601 (RFC3339), date-only (YYYY-MM-DD)
-// Returns the parsed time and whether it was a date-only format
 func parseDateTime(s string) (time.Time, bool, error) {
-	// Try ISO 8601 / RFC3339 format first (e.g., "2026-02-04T18:19:47.214Z")
 	if parsed, err := time.Parse(time.RFC3339, s); err == nil {
 		return parsed, false, nil
 	}
-	// Try RFC3339Nano for higher precision
 	if parsed, err := time.Parse(time.RFC3339Nano, s); err == nil {
 		return parsed, false, nil
 	}
-	// Try date-only format (e.g., "2026-02-04")
 	if parsed, err := time.Parse("2006-01-02", s); err == nil {
 		return parsed, true, nil
 	}
 	return time.Time{}, false, fmt.Errorf("unable to parse date/time: %s", s)
 }
 
-// parseBoolQuery parses a bool query param using strconv.ParseBool semantics
-// (accepts 1/t/T/TRUE/true/True and 0/f/F/FALSE/false/False). Missing or
-// unparseable values fall back to defaultValue. Tighter than the previous
-// `c.Query("k") == "false"` pattern, which silently accepted any other input
-// as `true`.
 func parseBoolQuery(c *gin.Context, key string, defaultValue bool) bool {
 	raw := c.Query(key)
 	if raw == "" {
@@ -1195,21 +1142,16 @@ func parseBoolQuery(c *gin.Context, key string, defaultValue bool) bool {
 	return v
 }
 
-// parseDateRange extracts start and end dates from query parameters
-// It validates that startDate is before endDate and limits the maximum range to 1 year
-// Supports both ISO datetime (for realtime queries) and date-only (for daily queries)
 func parseDateRange(c *gin.Context) (time.Time, time.Time) {
 	now := time.Now()
 	endDate := now
-	startDate := now.AddDate(0, 0, -30) // Default to last 30 days
+	startDate := now.AddDate(0, 0, -30)
 
 	if startStr := c.Query("start_date"); startStr != "" {
 		if parsed, isDateOnly, err := parseDateTime(startStr); err == nil {
 			if isDateOnly {
-				// For date-only, use start of day
 				startDate = parsed
 			} else {
-				// For datetime, use exact time
 				startDate = parsed
 			}
 		}
@@ -1218,21 +1160,17 @@ func parseDateRange(c *gin.Context) (time.Time, time.Time) {
 	if endStr := c.Query("end_date"); endStr != "" {
 		if parsed, isDateOnly, err := parseDateTime(endStr); err == nil {
 			if isDateOnly {
-				// For date-only, use end of day
 				endDate = parsed.Add(24 * time.Hour)
 			} else {
-				// For datetime, use exact time
 				endDate = parsed
 			}
 		}
 	}
 
-	// Ensure startDate is before endDate
 	if startDate.After(endDate) {
 		startDate, endDate = endDate, startDate
 	}
 
-	// Limit maximum range to prevent performance issues
 	if endDate.Sub(startDate) > maxDateRange {
 		startDate = endDate.Add(-maxDateRange)
 	}

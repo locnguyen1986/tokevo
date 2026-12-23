@@ -23,14 +23,6 @@ import {
   usePlatformRbacStore,
 } from "@/stores/platform-rbac-store";
 
-// AppShell is the customer console's one frame: the Tokevo workspace shell
-// (collapsible rail with the account menu at its foot, navbar with
-// breadcrumbs, ⌘K palette) fed by the navigation model in nav-model.tsx.
-//
-// Every signed-in route renders inside it — /admin, /settings, /account and /cli used to
-// each instantiate their own SidebarProvider, so collapsing the rail on one
-// area and crossing into another reset it. Now there is one shell and one
-// state (persisted by the design system in the sidebar cookie).
 export function AppShell({
   children,
   contentWidth,
@@ -56,8 +48,6 @@ export function AppShell({
   }, [user, activeOrg?.id, loadOrgFeatures]);
   const billingEnabled = useBillingEnabled();
   const sections = useMemo(() => visibleSections({ permissions, features: orgFeatures.features, billingEnabled }), [permissions, orgFeatures.features, billingEnabled]);
-  // Destinations served outside the app (the docs site) open in a new tab
-  // rather than through the router, from the rail and from ⌘K alike.
   const externalHrefs = useMemo(
     () => new Set(sections.flatMap((section) => section.items.filter((item) => item.external).map((item) => item.href))),
     [sections],
@@ -70,8 +60,6 @@ export function AppShell({
         label: section.label,
         items: section.items.map((item) => {
           const Icon = item.icon;
-          // The item's search rides ON the href string so the shell's plain
-          // renderLink can carry it; renderLink splits it back off below.
           const href = item.search
             ? `${item.href}?${new URLSearchParams(item.search).toString()}`
             : item.href;
@@ -104,8 +92,6 @@ export function AppShell({
         };
       }),
     );
-    // The Account area is not in the rail, so its sections are searchable
-    // here: "keys" or "preferences" lands directly on the page.
     const account: CommandPaletteItem[] = visibleAccountSections(orgFeatures.features).map((section) => {
       const Icon = section.icon;
       return {
@@ -193,11 +179,6 @@ export function AppShell({
   );
 }
 
-// The signed-in person at the foot of the rail: who they are, their own pages
-// (the Account area), the theme, and the exit. The organization switcher at
-// the top of the rail owns "which org am I acting in" — Create organization
-// lives there — and this owns "who am I". The row reads as the current place
-// while one of those pages is open, since no rail item does.
 function AccountMenu() {
   const router = useRouter();
   const { pathname } = useLocation();
@@ -215,8 +196,6 @@ function AccountMenu() {
         { id: "profile", label: "Profile", icon: <UserCircle />, onSelect: () => void router.navigate({ to: ACCOUNT_HREF }) },
         { id: "api-keys", label: "API keys", icon: <KeyRound />, onSelect: () => void router.navigate({ to: API_KEYS_HREF }) },
         { id: "preferences", label: "Preferences", icon: <SlidersHorizontal />, onSelect: () => void router.navigate({ to: "/account/preferences" }) },
-        // A member's own consent to applications (example-app): the one place
-        // a member without org.admin reaches it from the shell.
         { id: "applications", label: "Connected applications", icon: <Plug />, onSelect: () => void router.navigate({ to: ACCOUNT_APPLICATIONS_HREF }) },
       ]}
       onLogout={() => void logout().then(() => router.navigate({ to: "/" }))}

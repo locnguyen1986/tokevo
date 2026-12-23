@@ -13,8 +13,6 @@ import (
 	"tokevo/core/internal/domain/platform/query"
 )
 
-// oneOffering serves offering 10 to the service's pre-transaction read; any
-// other repository method panics through the nil embedded interface.
 type oneOffering struct{ model.ProviderModelRepository }
 
 func (oneOffering) FindByFilter(context.Context, model.ProviderModelFilter, *query.Pagination) ([]*model.ProviderModel, error) {
@@ -23,8 +21,6 @@ func (oneOffering) FindByFilter(context.Context, model.ProviderModelFilter, *que
 
 var errReachedWrite = errors.New("reached the cost write")
 
-// stopAtWrite records that the service got past its cutover refusal and
-// stops before any repository write.
 type stopAtWrite struct{}
 
 func (stopAtWrite) Do(context.Context, func(context.Context, catalogadmin.Repos) error) error {
@@ -37,10 +33,6 @@ func (noPrices) ResolveMany(context.Context, []*model.ProviderModel) (map[uint]o
 	return nil, nil
 }
 
-// The wired catalog admin service reads PRICE_SOURCE at call time from the
-// installed price source: a manual cost edit is refused (409) before the
-// cutover and reaches the write once PRICE_SOURCE=offerings, and refused
-// again after a rollback to legacy.
 func TestProvideCatalogAdminServiceOpensCostEditsOnlyUnderOfferings(t *testing.T) {
 	t.Cleanup(func() { pricesource.Install(nil) })
 	svc := ProvideCatalogAdminService(catalogadmin.Repos{Offerings: oneOffering{}}, stopAtWrite{}, nil, nil, nil, nil)

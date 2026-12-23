@@ -6,14 +6,10 @@ import { cn } from "../lib/cn";
 import { formatCompact, formatCurrency } from "../lib/format";
 import { queryKey, useAnalyticsQuery } from "../lib/query";
 
-/** How many of the window's tags the picker offers before free text. */
 const TAG_OPTIONS = 50;
 
-// The ingest shape (usagemeta.NormalizeTag): lower-cased and trimmed, then
-// at most 64 characters of [a-z0-9._:/@-] starting with a letter or digit.
 const TAG_SHAPE = /^[a-z0-9][a-z0-9._:/@-]{0,63}$/;
 
-/** A typed tag in the form usage records store it, or null when it is not a tag. */
 export function normalizeTag(raw: string): string | null {
   const v = raw.trim().toLowerCase();
   return TAG_SHAPE.test(v) ? v : null;
@@ -21,18 +17,12 @@ export function normalizeTag(raw: string): string | null {
 
 export interface TagFilterProps {
   source: AnalyticsSource;
-  /** The page's query; the picker lists tags for its window and other filters, never its own tag. */
   query: AnalyticsQuery;
   value?: string;
   onChange: (tag: string | undefined) => void;
   className?: string;
 }
 
-/**
- * Narrows the workspace to one X-Tokevo-Tag label. The options are the
- * window's tags (a `by=tag` breakdown under every other filter), so a person
- * picks a tag that has traffic; anything else can be typed in.
- */
 export function TagFilter({ source, query, value, onChange, className }: TagFilterProps) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");

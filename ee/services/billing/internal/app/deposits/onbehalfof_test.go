@@ -8,14 +8,6 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// The human an operator acts FOR.
-//
-// C3 made the audited actor the verified principal, and the body's
-// `on_behalf_of` was then logged, echoed and stored nowhere — so an
-// investigation that starts from the audit row found who pressed the button and
-// had to grep logs for who asked. These tests read the COLUMN back after each
-// verb: the name is on the row beside the actor, and it is never the actor.
-
 func (h *harness) onBehalfOfOfAudit(t *testing.T, action, targetID string) (actor, onBehalfOf string) {
 	t.Helper()
 	if err := h.pool(t).QueryRow(context.Background(), `

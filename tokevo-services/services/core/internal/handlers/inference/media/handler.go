@@ -79,15 +79,12 @@ func (handler *MediaHandler) ingestFailure(context *gin.Context, err error) {
 		case platformerrors.ErrorTypeValidation, platformerrors.ErrorTypeForbidden, platformerrors.ErrorTypeDatabaseError, platformerrors.ErrorTypeExternal:
 			kind = failure.Type
 		default:
-			// everything else is reported as an internal failure
 		}
 		switch failure.Context["operation"] {
 		case "validate", "lookup", "upload", "create", "remote_fetch":
 			operation = failure.Context["operation"].(string)
 		}
 	}
-	// Neither the shared response helper nor structured logging may receive raw
-	// dependency messages/causes: they can contain URLs, credentials or bodies.
 	safe := platformerrors.NewError(context.Request.Context(), platformerrors.LayerHandler, kind, "failed to ingest media", nil, id)
 	safe.RequestID = middlewares.RequestIDFromContext(context)
 	level := zerolog.WarnLevel
@@ -98,8 +95,6 @@ func (handler *MediaHandler) ingestFailure(context *gin.Context, err error) {
 	responses.HandleError(context, safe, "failed to ingest media")
 }
 
-// readFailure answers a failed read: 404 only for an object that is not there,
-// so a database or storage outage is not reported as deleted media.
 func (handler *MediaHandler) readFailure(context *gin.Context, err error) {
 	if platformerrors.IsErrorType(err, platformerrors.ErrorTypeNotFound) {
 		context.JSON(http.StatusNotFound, gin.H{"error": "media not found"})

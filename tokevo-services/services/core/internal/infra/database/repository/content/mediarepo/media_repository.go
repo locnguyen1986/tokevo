@@ -11,7 +11,6 @@ import (
 	"tokevo/core/internal/infra/database/dbschema"
 )
 
-// MediaRepository handles media object persistence.
 type MediaRepository struct {
 	db *gorm.DB
 }

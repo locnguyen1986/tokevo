@@ -33,11 +33,6 @@ import {
   type ClientDetailsDraft,
 } from "./client-details-model";
 
-/**
- * What a client reads about a model beyond its name and capabilities: kinds of
- * input and output, accepted parameters, tags. Nothing here changes whether the
- * model is served or what it costs.
- */
 export function ClientDetailsCard({ publicId }: { publicId: string }) {
   const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
   const [error, setError] = useState<string | null>(null);

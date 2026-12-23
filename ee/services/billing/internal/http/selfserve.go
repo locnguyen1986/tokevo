@@ -11,30 +11,13 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// BillingConfigAPI is GET /v1/billing/config: how this deployment takes cards.
-//
-// Mounted whenever the gateway surface is, with or without a payment
-// credential, because a web client needs ONE place to learn whether to render
-// an in-page form or a redirect button — and "no key" is an answer
-// (publishable_key "").
 type BillingConfigAPI struct {
-	Config   selfServeConfig
-	Currency string
-	// Providers is the configured registry, nil when no provider is configured.
-	Providers *billing.ProviderRegistry
-	// ClientConfig renders one provider's per-client configuration (MP-11); the
-	// server wires it because the config is the adapter's business.
+	Config       selfServeConfig
+	Currency     string
+	Providers    *billing.ProviderRegistry
 	ClientConfig func(billing.PaymentProvider) map[string]any
 }
 
-// GetConfig answers the client's configuration. Nothing here is
-// secret: a publishable key is the credential a provider designs to reach a
-// browser.
-//
-// The existing top-level fields keep their values and VOCABULARY — `receipt_mode`
-// answers `stripe`, never `provider`, until the contract release — so an old web
-// build's parser keeps passing. `default_provider` and the `providers` map are
-// the additions the new client reads (MP-11).
 func (a *BillingConfigAPI) GetConfig(c *gin.Context) {
 	currency := a.Currency
 	if currency == "" {
@@ -52,12 +35,6 @@ func (a *BillingConfigAPI) GetConfig(c *gin.Context) {
 			providers[string(p.Name())] = cfg
 		})
 	}
-	// The legacy top-level fields describe the DEFAULT provider, because a legacy
-	// client initialises Stripe.js from `publishable_key` and then confirms
-	// whatever the service creates. With another provider as the default that
-	// key would drive a form no created intent can be confirmed in, so it is
-	// published only when Stripe IS the default; `providers.stripe` still carries
-	// it for a client that picks its adapter by provider (MP-11).
 	publishable := strings.TrimSpace(a.Config.PublishableKey)
 	if defaultProvider != "" && defaultProvider != string(billing.ProviderStripe) {
 		publishable = ""
@@ -72,8 +49,6 @@ func (a *BillingConfigAPI) GetConfig(c *gin.Context) {
 	})
 }
 
-// SelfServeAPI is the saved-card and auto top-up surface (P2). Every route is
-// scoped to the delegation token's subject; there is no org parameter (PB-5).
 type SelfServeAPI struct {
 	Service         *deposits.Service
 	SubjectResolver *SubjectResolver
@@ -83,7 +58,6 @@ type setupIntentRequest struct {
 	ClientOperationKey string `json:"client_operation_key"`
 }
 
-// PostSetupIntent is POST /v1/billing/payment-methods/setup-intents.
 func (a *SelfServeAPI) PostSetupIntent(c *gin.Context) {
 	subjectID, err := a.SubjectResolver.Resolve(c)
 	if err != nil {
@@ -115,12 +89,8 @@ func (a *SelfServeAPI) PostSetupIntent(c *gin.Context) {
 	c.JSON(status, res)
 }
 
-// paymentMethodResponse is one saved card on the wire.
 type paymentMethodResponse struct {
-	PaymentMethodID string `json:"payment_method_id"`
-	// Provider names the adapter the card lives at (MP-11); a purchase naming
-	// this card is created there. ProviderPaymentMethodID is the chargeable
-	// handle.
+	PaymentMethodID         string    `json:"payment_method_id"`
 	Provider                string    `json:"provider"`
 	ProviderPaymentMethodID string    `json:"provider_payment_method_id"`
 	Brand                   string    `json:"brand"`
@@ -145,8 +115,6 @@ func paymentMethodToDTO(p billing.PaymentMethod) paymentMethodResponse {
 	}
 }
 
-// GetPaymentMethods is GET /v1/billing/payment-methods. It answers from the
-// provider, reconciling the projection on the way.
 func (a *SelfServeAPI) GetPaymentMethods(c *gin.Context) {
 	subjectID, err := a.SubjectResolver.Resolve(c)
 	if err != nil {
@@ -165,7 +133,6 @@ func (a *SelfServeAPI) GetPaymentMethods(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"payment_methods": out})
 }
 
-// PutDefaultPaymentMethod is PUT /v1/billing/payment-methods/:paymentMethodId/default.
 func (a *SelfServeAPI) PutDefaultPaymentMethod(c *gin.Context) {
 	subjectID, err := a.SubjectResolver.Resolve(c)
 	if err != nil {
@@ -180,8 +147,6 @@ func (a *SelfServeAPI) PutDefaultPaymentMethod(c *gin.Context) {
 	c.JSON(http.StatusOK, paymentMethodToDTO(pm))
 }
 
-// DeletePaymentMethod is DELETE /v1/billing/payment-methods/:paymentMethodId.
-// 204 on success; 409 `conflict` for the only card of a wallet with auto top-up on.
 func (a *SelfServeAPI) DeletePaymentMethod(c *gin.Context) {
 	subjectID, err := a.SubjectResolver.Resolve(c)
 	if err != nil {
@@ -195,7 +160,6 @@ func (a *SelfServeAPI) DeletePaymentMethod(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// autoTopupResponse is the policy on the wire. Amounts are decimal strings.
 type autoTopupResponse struct {
 	Enabled              bool         `json:"enabled"`
 	Threshold            string       `json:"threshold"`
@@ -223,7 +187,6 @@ func autoTopupToDTO(p billing.AutoTopupPolicy) autoTopupResponse {
 	return out
 }
 
-// GetAutoTopup is GET /v1/billing/auto-topup.
 func (a *SelfServeAPI) GetAutoTopup(c *gin.Context) {
 	subjectID, err := a.SubjectResolver.Resolve(c)
 	if err != nil {
@@ -244,8 +207,6 @@ type autoTopupRequest struct {
 	Amount    string `json:"amount"`
 }
 
-// PutAutoTopup is PUT /v1/billing/auto-topup. Amounts are DECIMAL STRINGS; a
-// JSON number is refused by the binder rather than rounded.
 func (a *SelfServeAPI) PutAutoTopup(c *gin.Context) {
 	subjectID, err := a.SubjectResolver.Resolve(c)
 	if err != nil {
@@ -267,9 +228,6 @@ func (a *SelfServeAPI) PutAutoTopup(c *gin.Context) {
 	c.JSON(http.StatusOK, autoTopupToDTO(policy))
 }
 
-// mountSelfServeRoutes registers P2's customer-facing routes under the gateway
-// group. The gateway's method-based policy gates GET on org.billing.view and
-// everything else on org.billing.manage.
 func mountSelfServeRoutes(group *gin.RouterGroup, dep *depositWiring) {
 	group.GET("/deposits/:depositId/receipt", dep.api.GetReceipt)
 	if dep.selfServ == nil {
@@ -283,7 +241,6 @@ func mountSelfServeRoutes(group *gin.RouterGroup, dep *depositWiring) {
 	group.PUT("/auto-topup", dep.selfServ.PutAutoTopup)
 }
 
-// subjectKindsOf discovers the fee tier's reader on the store, or nil.
 func subjectKindsOf(store billing.Store) billing.SubjectKindReader {
 	if r, ok := store.(billing.SubjectKindReader); ok {
 		return r

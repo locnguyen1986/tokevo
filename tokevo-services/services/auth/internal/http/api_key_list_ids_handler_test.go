@@ -16,8 +16,6 @@ import (
 	authpostgres "tokevo/auth/internal/repository/postgres"
 )
 
-// listKeysFakeRepo holds keys for several users so the ownership scoping of
-// GET /auth/api-keys can be observed end to end through the handler body.
 type listKeysFakeRepo struct {
 	httpFakeKeyRepo
 	keys []apikey.Key
@@ -47,7 +45,6 @@ func (r listKeysFakeRepo) ListAPIKeysByIDs(_ context.Context, userID int64, ids 
 	return out, nil
 }
 
-// Interface guard: the fake must keep up with the repository contract.
 var _ application.APIKeyRepository = listKeysFakeRepo{}
 var _ = identity.User{}
 var _ = authpostgres.ErrNoCredential
@@ -69,10 +66,6 @@ func listKeysIDs(t *testing.T, body []byte) []string {
 	return out
 }
 
-// TestListAPIKeysForScopesIDsToTheCaller drives the handler body: ?ids= returns
-// only the caller's keys among the named ones (system keys included, another
-// user's key and an unknown id silently absent), takes precedence over
-// include_system, and a malformed list is refused before the store is asked.
 func TestListAPIKeysForScopesIDsToTheCaller(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	expires := time.Now().Add(time.Hour)
@@ -94,7 +87,6 @@ func TestListAPIKeysForScopesIDsToTheCaller(t *testing.T) {
 		return rec, listKeysIDs(t, rec.Body.Bytes())
 	}
 
-	// Inventory: system keys only when asked.
 	if rec, ids := call(""); rec.Code != http.StatusOK || len(ids) != 1 || ids[0] != "k2" {
 		t.Fatalf("plain inventory = %d %v", rec.Code, ids)
 	}
@@ -102,8 +94,6 @@ func TestListAPIKeysForScopesIDsToTheCaller(t *testing.T) {
 		t.Fatalf("inventory with system keys = %d %v", rec.Code, ids)
 	}
 
-	// ids: the caller's named keys only, system included, precedence over
-	// include_system=false, another user's key and an unknown id absent.
 	rec, ids := call("?ids=k1,k3,k9,k2&include_system=false")
 	if rec.Code != http.StatusOK || len(ids) != 2 {
 		t.Fatalf("ids lookup = %d %v", rec.Code, ids)
@@ -113,7 +103,6 @@ func TestListAPIKeysForScopesIDsToTheCaller(t *testing.T) {
 		t.Fatalf("ids lookup must return exactly the caller's k1 and k2, got %v", ids)
 	}
 
-	// A malformed id never reaches the store.
 	if rec, _ := call("?ids=k1,not%20an%20id"); rec.Code != http.StatusBadRequest {
 		t.Fatalf("malformed ids = %d %s", rec.Code, rec.Body.String())
 	}

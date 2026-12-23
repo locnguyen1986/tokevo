@@ -23,7 +23,6 @@ func TestGuardedControlRejectsNonPublicAddresses(t *testing.T) {
 	}
 }
 
-// fakeS3 answers every request with status and body.
 func fakeS3(t *testing.T, status int, body string) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/xml")
@@ -38,8 +37,6 @@ func TestGuardedClientRefusesLoopbackAtDialTime(t *testing.T) {
 	var hits int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { hits++ }))
 	t.Cleanup(srv.Close)
-	// Constructed directly, past the save-time endpoint check: the dial guard
-	// alone must refuse (DNS rebinding reaches exactly this point).
 	s, err := New(Config{Endpoint: srv.URL, Bucket: "org-capture", AccessKeyID: "k", SecretKey: "s", UsePathStyle: true,
 		HTTPClient: GuardedHTTPClient()})
 	require.NoError(t, err)

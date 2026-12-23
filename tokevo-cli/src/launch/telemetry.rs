@@ -1,70 +1,23 @@
-//! Launch identity shared by every agent launcher.
-//!
-//! One `tokevo launch` process mints ONE launch id and puts it on both sides
-//! of the wire: as a header on every OTLP export (`X-Tokevo-Launch-Id`) and
-//! as a header on every inference request the agent makes through Tokevo
-//! (same name), plus the `tokevo.launch.id` resource attribute for agents
-//! whose SDK copies `OTEL_RESOURCE_ATTRIBUTES` onto every record (Claude Code,
-//! Codex CLI, Copilot, OMP, OpenCode). The server stamps it on `token_usage` and on
-//! telemetry events, so Insights can join a client session to the metered
-//! requests it produced without guessing from time windows. The id is random,
-//! never derived from the user, the key or the machine, and identifies nothing
-//! but this process.
-//!
-//! File-configured agents need the id in a configuration file. Where the
-//! agent resolves header values from its environment (OMP), the file holds a
-//! stable reference, [`LAUNCH_ENV`], and the launcher passes the id to the
-//! child, so relaunching leaves the file byte-identical and a native start
-//! between launches sends no launch id rather than the previous launch's.
-//! Agents with no such indirection (Codex App, Cowork, Droid, Pi) carry the
-//! literal id, which changes on every `tokevo launch`, so their files are
-//! still rewritten each time and a native start in between reuses the last
-//! id. DeepSeek Harness writes into a fresh temporary directory per launch.
-//!
-//! The same builders carry the caller's labels: `--tag` / `TOKEVO_TAG` /
-//! `default_tags` become `X-Tokevo-Tag: a,b` on every inference and OTLP
-//! header set and `tokevo.tags=a;b` on the resource attributes, and
-//! `--no-capture` / `--capture=metadata` / `TOKEVO_CAPTURE` become
-//! `X-Tokevo-Capture`. Both are resolved once per process, like the launch
-//! id, and both header names are Tokevo-owned: a stale value in a file the
-//! launcher wrote before is replaced, never duplicated.
 use std::sync::OnceLock;
 
 use indexmap::IndexMap;
 
 use crate::config::TokevoConfig;
 
-/// The header both the OTLP exporter and the inference client carry.
 pub const LAUNCH_HEADER: &str = "X-Tokevo-Launch-Id";
-/// The child environment variable a stable header reference names.
-///
-/// The leading underscore is deliberate. OMP sends a header value that names
-/// no set variable as a literal, so a native start (no launcher, no variable)
-/// sends this name itself. The server admits a launch id only when it starts
-/// with a letter or digit, so it drops this one instead of filing every native
-/// start under one shared bogus launch.
 pub const LAUNCH_ENV: &str = "_TOKEVO_LAUNCH_ID";
-/// The OTel resource attribute for SDKs that honour OTEL_RESOURCE_ATTRIBUTES.
 pub const LAUNCH_RESOURCE_ATTRIBUTE: &str = "tokevo.launch.id";
-/// The preflight line every launcher prints when the organization opted into
-/// prompt summaries and this launch will export prompt text.
 pub const PROMPT_CAPTURE_NOTICE: &str = "  Insights:  prompt summaries on for your organization — prompt text is sent to Tokevo, summarised, then discarded";
 
-/// The caller's labels, comma separated (docs/reference/tags.md server side).
 pub const TAG_HEADER: &str = "X-Tokevo-Tag";
-/// The member's capture opt-out for this launch: `off` or `metadata`.
 pub const CAPTURE_HEADER: &str = "X-Tokevo-Capture";
-/// The resource attribute the tags ride on for OTLP-only clients, `;` joined.
 pub const TAGS_RESOURCE_ATTRIBUTE: &str = "tokevo.tags";
-/// The server keeps at most this many tags per request; the CLI never sends more.
 pub const MAX_TAGS: usize = 16;
 const MAX_TAG_LEN: usize = 64;
 
 static LAUNCH_ID: OnceLock<String> = OnceLock::new();
 static ATTRIBUTION: OnceLock<Attribution> = OnceLock::new();
 
-/// The process-wide launch id: 32 lowercase hex characters (a version-4 UUID
-/// without dashes), minted once from the OS random source.
 pub fn launch_id() -> &'static str {
     LAUNCH_ID.get_or_init(|| {
         let mut bytes: [u8; 16] = rand::random();
@@ -74,15 +27,9 @@ pub fn launch_id() -> &'static str {
     })
 }
 
-// ─── Tags and capture opt-out ─────────────────────────────────────────────
-
-/// The member's capture choice for one launch. Absent means the
-/// organization's own setting applies unchanged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptureMode {
-    /// Record nothing for this launch (honoured when the org allows opt-out).
     Off,
-    /// Keep the metadata row, drop request and response content.
     Metadata,
 }
 
@@ -103,23 +50,18 @@ impl CaptureMode {
     }
 }
 
-/// What one launch labels its traffic with. Resolved once per process.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Attribution {
-    /// Normalised: lower-case, shape-checked, de-duplicated, sorted, ≤ 16.
     pub tags: Vec<String>,
     pub capture: Option<CaptureMode>,
 }
 
 impl Attribution {
-    /// `a, b` for humans (preflight, the capture notice).
     pub fn tags_label(&self) -> String {
         self.tags.join(", ")
     }
 }
 
-/// One tag the way the server's `NormalizeTag` sees it: trimmed, lower-cased,
-/// `^[a-z0-9][a-z0-9._:/@-]{0,63}$`.
 fn normalize_tag(raw: &str) -> Option<String> {
     let tag = raw.trim().to_lowercase();
     let mut chars = tag.chars();
@@ -134,11 +76,6 @@ fn normalize_tag(raw: &str) -> Option<String> {
     (first_ok && rest_ok && tag.len() <= MAX_TAG_LEN).then_some(tag)
 }
 
-/// The server's `NormalizeTags`, client side: every value is split on commas,
-/// each part normalised, duplicates removed, the result sorted and cut at
-/// [`MAX_TAGS`]. Returns the kept tags and the raw parts that were dropped, so
-/// the caller can say which labels will never land. Empty parts are nothing,
-/// not a drop.
 pub fn normalize_tags<S: AsRef<str>>(values: &[S]) -> (Vec<String>, Vec<String>) {
     let mut kept = std::collections::BTreeSet::new();
     let mut dropped = Vec::new();
@@ -162,10 +99,6 @@ pub fn normalize_tags<S: AsRef<str>>(values: &[S]) -> (Vec<String>, Vec<String>)
     (tags, dropped)
 }
 
-/// Precedence, first present wins: `--tag` flags → `TOKEVO_TAG` →
-/// `default_tags` from the config file; `--no-capture`/`--capture` →
-/// `TOKEVO_CAPTURE`. Pure so it can be tested without the process
-/// environment; returns the warnings the caller prints.
 pub fn resolve_attribution(
     flag_tags: &[String],
     flag_capture: Option<CaptureMode>,
@@ -202,12 +135,6 @@ pub fn resolve_attribution(
     (Attribution { tags, capture }, warnings)
 }
 
-/// Resolve this process's attribution from the launch flags, the environment
-/// and the config file, print any warning to stderr, and freeze it. Called
-/// once by `tokevo launch` before any header is built; later calls return
-/// the first answer. `config` is the launch's env-aware config
-/// (`load_tokevo_config`), read once by the caller; None when it is missing
-/// or unreadable, which contributes no tags.
 pub fn init_attribution(
     flag_tags: &[String],
     flag_capture: Option<CaptureMode>,
@@ -226,9 +153,6 @@ fn resolve_from_process(
     flag_capture: Option<CaptureMode>,
     config_tags: &[String],
 ) -> Attribution {
-    // The env-aware loader skips the file under the TOKEVO_API_KEY +
-    // TOKEVO_BASE_URL bypass; TOKEVO_TAG is read directly so it applies
-    // either way.
     let (attribution, warnings) = resolve_attribution(
         flag_tags,
         flag_capture,
@@ -248,17 +172,11 @@ thread_local! {
         std::cell::RefCell::new(Attribution::default());
 }
 
-/// Set this test thread's attribution; every builder on the thread reads it.
-/// Tests run one per thread, so a tagged test cannot leak into another.
 #[cfg(test)]
 pub fn set_test_attribution(attribution: Attribution) {
     TEST_ATTRIBUTION.with(|cell| *cell.borrow_mut() = attribution);
 }
 
-/// This process's attribution. Commands other than `launch` (shell exports,
-/// orchestration) never call [`init_attribution`], so the first read resolves
-/// from the environment and config file with no flags. Tests read a
-/// per-thread value instead, empty unless the test set one.
 pub fn attribution() -> Attribution {
     #[cfg(test)]
     {
@@ -277,8 +195,6 @@ pub fn attribution() -> Attribution {
     }
 }
 
-/// The Tokevo-owned label headers this launch sends, in order: the tag list
-/// (only with at least one tag) and the capture choice (only when made).
 pub fn attribution_headers() -> Vec<(&'static str, String)> {
     let current = attribution();
     let mut headers = Vec::new();
@@ -291,9 +207,6 @@ pub fn attribution_headers() -> Vec<(&'static str, String)> {
     headers
 }
 
-/// The one-line stderr notice a launch prints when the organization records
-/// requests and responses (`data_capture`), so capture is never silent. None
-/// when the organization does not capture.
 pub fn capture_notice(data_capture: bool, attribution: &Attribution) -> Option<String> {
     if !data_capture {
         return None;
@@ -313,20 +226,12 @@ pub fn capture_notice(data_capture: bool, attribution: &Attribution) -> Option<S
     })
 }
 
-/// Header names Tokevo owns on every header set it writes. The two label
-/// headers are owned even when this launch sends neither, so a value a
-/// previous launch wrote into a client file cannot outlive it.
 fn is_owned_header(name: &str) -> bool {
     ["X-Client-Name", LAUNCH_HEADER, TAG_HEADER, CAPTURE_HEADER]
         .iter()
         .any(|owned| name.trim().eq_ignore_ascii_case(owned))
 }
 
-/// `x-api-key=<key>,X-Client-Name=<client>,X-Tokevo-Launch-Id=<id>` — the
-/// comma-separated OTLP header list every exporter env block carries, plus
-/// `X-Tokevo-Tag` / `X-Tokevo-Capture` when set. The tag list's own commas
-/// are percent-encoded: OTEL_EXPORTER_OTLP_HEADERS values are URL-decoded by
-/// the SDKs, and a raw comma would split the list.
 pub fn otlp_headers(api_key: &str, client: &str) -> String {
     let mut out = format!(
         "{},{LAUNCH_HEADER}={}",
@@ -339,9 +244,6 @@ pub fn otlp_headers(api_key: &str, client: &str) -> String {
     out
 }
 
-/// `tokevo.launch.id=<id>` (and `tokevo.tags=a;b` when tagged), merged after
-/// any OTEL_RESOURCE_ATTRIBUTES the operator already exported so their own
-/// keys survive. Ours are appended last; a duplicate key is ours to win.
 pub fn resource_attributes(existing: Option<&str>) -> String {
     let mut ours = format!("{LAUNCH_RESOURCE_ATTRIBUTE}={}", launch_id());
     let tags = attribution().tags;
@@ -369,14 +271,10 @@ pub fn resource_attributes(existing: Option<&str>) -> String {
     }
 }
 
-/// The operator's OTEL_RESOURCE_ATTRIBUTES from this process, with ours added.
 pub fn resource_attributes_from_env() -> String {
     resource_attributes(std::env::var("OTEL_RESOURCE_ATTRIBUTES").ok().as_deref())
 }
 
-/// The `Name: Value` lines Claude Code reads from ANTHROPIC_CUSTOM_HEADERS,
-/// newline separated. Any lines the caller passes as `existing` are kept unless
-/// they name a header Tokevo owns (client, launch id, tag, capture).
 pub fn anthropic_custom_headers(client: &str, existing: Option<&str>) -> String {
     let mut lines: Vec<String> = existing
         .unwrap_or("")
@@ -393,11 +291,6 @@ pub fn anthropic_custom_headers(client: &str, existing: Option<&str>) -> String 
     lines.join("\n")
 }
 
-/// Adds this launch's tag / capture lines to a `Name: Value` header block the
-/// user authored (an orchestrator profile's ANTHROPIC_CUSTOM_HEADERS). A line
-/// naming the same header is replaced only when this process has a value for
-/// it, so a profile's own tag survives a run started without `--tag` /
-/// `TOKEVO_TAG` / `default_tags`.
 pub fn merge_attribution_lines(existing: &str) -> String {
     let ours = attribution_headers();
     let mut lines: Vec<String> = existing
@@ -418,9 +311,6 @@ pub fn merge_attribution_lines(existing: &str) -> String {
     lines.join("\n")
 }
 
-/// Sets the Tokevo-owned headers on a JSON header map (provider
-/// configuration files), replacing any case-variant of them and keeping the
-/// operator's other headers.
 pub fn set_json_headers(headers: &mut serde_json::Map<String, serde_json::Value>, client: &str) {
     headers.retain(|key, _| !is_owned_header(key));
     headers.insert("X-Client-Name".into(), serde_json::json!(client));
@@ -430,11 +320,6 @@ pub fn set_json_headers(headers: &mut serde_json::Map<String, serde_json::Value>
     }
 }
 
-/// Like [`set_json_headers`], for an agent that resolves a header value naming
-/// an environment variable: the launch header holds [`LAUNCH_ENV`], which
-/// never changes, and the caller puts the id itself in the child's
-/// environment (see [`launch_env`]). The file then stays the same across
-/// launches.
 pub fn set_json_header_refs(
     headers: &mut serde_json::Map<String, serde_json::Value>,
     client: &str,
@@ -443,14 +328,10 @@ pub fn set_json_header_refs(
     headers.insert(LAUNCH_HEADER.into(), serde_json::json!(LAUNCH_ENV));
 }
 
-/// The child environment entry a [`set_json_header_refs`] file resolves.
 pub fn launch_env() -> (String, String) {
     (LAUNCH_ENV.to_string(), launch_id().to_string())
 }
 
-/// Which OTLP signals an agent's SDK should export. Every launcher declares
-/// the set its client actually emits, so the SDK never opens an exporter for
-/// a signal Insights cannot fold.
 #[derive(Clone, Copy)]
 pub struct Signals {
     pub logs: bool,
@@ -458,13 +339,6 @@ pub struct Signals {
     pub traces: bool,
 }
 
-/// The generic OTEL_* exporter block for clients whose SDK reads the standard
-/// environment (OMP, OpenCode). Empty without a telemetry identity: an
-/// exporter with nowhere to deliver is worse than none.
-///
-/// OTEL_EXPORTER_OTLP_ENDPOINT is the *base* URL; the SDK appends
-/// `/v1/logs`, `/v1/metrics` or `/v1/traces` itself, so the base ends at the
-/// user segment exactly like the Claude Code block does.
 pub fn exporter_env(
     config: &TokevoConfig,
     client: &str,
@@ -504,8 +378,6 @@ pub fn exporter_env(
         ),
     ]);
     if signals.metrics {
-        // Standard SDKs default to cumulative sums, which re-state a running
-        // total on every flush; the server folds delta points only.
         env.insert(
             "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE".to_string(),
             "delta".to_string(),
@@ -514,10 +386,6 @@ pub fn exporter_env(
     env
 }
 
-/// The OTEL_* keys a launcher owns for generic-SDK clients: everything the
-/// Claude block manages plus the traces exporter switch. Cleared when a launch
-/// exports nothing, so a stale shell endpoint cannot receive the client's
-/// telemetry.
 pub fn exporter_env_keys() -> Vec<String> {
     let mut keys: Vec<String> = crate::claude::runtime::CLAUDE_OTEL_ENV_KEYS
         .iter()
@@ -619,9 +487,6 @@ mod tests {
             launch_env(),
             (LAUNCH_ENV.to_string(), launch_id().to_string())
         );
-        // The server admits a launch id only when it starts with a letter or
-        // digit (usagemeta.labelShape), so the bare name a native start sends
-        // is dropped rather than recorded.
         assert!(!LAUNCH_ENV.starts_with(|c: char| c.is_ascii_alphanumeric()));
     }
 

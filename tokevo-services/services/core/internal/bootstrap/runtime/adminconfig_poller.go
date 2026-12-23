@@ -9,23 +9,13 @@ import (
 	"tokevo/core/internal/infra/logger"
 )
 
-// adminConfigPollInterval bounds how stale another replica's view of a
-// platform-settings write can be. The writing replica applies instantly; the
-// rest converge within one tick.
 const adminConfigPollInterval = 30 * time.Second
 
-// snapshotRebuilder is the slice of *adminconfig.Service the poller needs;
-// narrowed for testability.
 type snapshotRebuilder interface {
 	Fingerprint(ctx context.Context) (string, error)
 	RebuildSnapshot(ctx context.Context) error
 }
 
-// startAdminConfigPoller watches the admin_config store fingerprint and
-// republishes the runtime configuration snapshot when it changes, so
-// hot-reloadable settings written on any replica reach every replica online.
-// It refreshes per-process state, so it runs in every core-binary process
-// regardless of job-owner mode — deliberately not a runJob singleton.
 func startAdminConfigPoller(ctx context.Context, svc snapshotRebuilder) {
 	if svc == nil {
 		return
@@ -49,15 +39,6 @@ func startAdminConfigPoller(ctx context.Context, svc snapshotRebuilder) {
 	}()
 }
 
-// adminConfigPollTick performs one poll cycle and returns the fingerprint to
-// carry into the next one. The fingerprint only advances past a change once a
-// snapshot was actually published for it: a rebuild that could not publish
-// (ErrSnapshotNotPublished, e.g. a transient store failure) keeps the old
-// fingerprint so the SAME change is retried on the next tick — otherwise a
-// single failed rebuild would leave every replica permanently stale until an
-// unrelated later write. A rejection report, by contrast, means the snapshot
-// WAS published (minus invalid overrides); retrying would rebuild the
-// identical snapshot, so the fingerprint advances.
 func adminConfigPollTick(ctx context.Context, svc snapshotRebuilder, last string) string {
 	log := logger.GetLogger()
 	fp, err := svc.Fingerprint(ctx)

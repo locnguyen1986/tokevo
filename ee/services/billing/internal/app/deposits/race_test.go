@@ -15,18 +15,6 @@ import (
 	"tokevo/billing/internal/domain/money"
 )
 
-// TestConcurrentSettlementCreditsOnce is the exactly-once property under real
-// contention, rather than in the sequenced order the gate test uses.
-//
-// Eight goroutines run the settlement command against ONE paid deposit
-// simultaneously. Every one of them passes verification — they all see the same
-// paid session — so nothing but the ledger's uniqueness stops eight credits.
-// That is the point: the assertion is that the guarantee lives in the
-// constraint, not in the ordering a test happened to produce.
-//
-// Exactly one call must report Applied; the rest must succeed as replays. A
-// failure here is either a double credit or a lost one, and the four witnesses
-// in assertCreditedOnce distinguish them.
 func TestConcurrentSettlementCreditsOnce(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xB401)
@@ -86,28 +74,17 @@ func TestConcurrentSettlementCreditsOnce(t *testing.T) {
 	}
 	h.assertCreditedOnce(t, subject, res.DepositID, "25.00")
 
-	// The balance-transaction id — which only exists once the charge settles —
-	// made it onto the row, so the late-arriving-id path in SettleDeposit is
-	// exercised rather than merely present.
 	if got := h.deposit(t, res.DepositID); got.ProviderSettlementID != sess.BalanceTxnID {
 		t.Errorf("balance transaction id = %q, want %q", got.ProviderSettlementID, sess.BalanceTxnID)
 	}
 }
 
-// TestConcurrentInboxDrainsCreditOnce is the same property one layer up: many
-// WORKERS, not many calls.
-//
-// Four drains race over a backlog of events that all mean "this deposit is
-// paid". `SKIP LOCKED` means they take disjoint batches, so the interesting case
-// is not two workers on one event — it is four workers on four DIFFERENT events
-// that converge on one settlement command.
 func TestConcurrentInboxDrainsCreditOnce(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xB402)
 	res := h.create(t, subject, "op-drainrace", "25.00")
 	sess := h.stripe.pay(res.SessionID)
 
-	// Four distinct event ids, four distinct notifications of one economic fact.
 	h.ingest(t, checkoutCompletedEvent("evt_r1", sess, false))
 	h.ingest(t, paymentIntentSucceededEvent("evt_r2", sess, false, subject, res.DepositID))
 	h.ingest(t, checkoutCompletedEvent("evt_r3", sess, false))
@@ -142,14 +119,6 @@ func TestConcurrentInboxDrainsCreditOnce(t *testing.T) {
 	}
 }
 
-// TestSQLAndGoAgreeOnTheMonotoneRule pins the two implementations of one
-// ordering against each other.
-//
-// The Go predicate names the rule when it refuses; the SQL trigger is the one no
-// code path can bypass. Keeping both is deliberate (ADR-0003 makes the same bet
-// about the ledger identity), and the cost of two implementations is exactly
-// this test: every ordered pair is attempted against a real row, and the
-// database's verdict must match `billing.CanTransition`.
 func TestSQLAndGoAgreeOnTheMonotoneRule(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xB403)
@@ -163,10 +132,6 @@ func TestSQLAndGoAgreeOnTheMonotoneRule(t *testing.T) {
 
 	for i, from := range statuses {
 		for j, to := range statuses {
-			// A fresh deposit per pair, so no pair inherits another's state. The
-			// row is planted directly rather than driven through the flow: the
-			// subject under test is the TRIGGER, and reaching every `from` state
-			// through the API would take a different provider scenario each time.
 			depositID := plantDeposit(t, pool, subject, from, i*len(statuses)+j)
 			_, err := pool.Exec(ctx, transitionSQL, depositID, string(to))
 			sqlAllowed := err == nil
@@ -182,13 +147,6 @@ func TestSQLAndGoAgreeOnTheMonotoneRule(t *testing.T) {
 	}
 }
 
-// TestSQLRankMatchesGoRankUnderRandomWalks is the property half of the same
-// agreement.
-//
-// The pairwise test above cannot see an ordering bug that only appears after a
-// SEQUENCE — a rank function that is correct pairwise but not transitive, for
-// instance. This walks random event orders against a real row and asserts the
-// database and the Go predicate stay in step at every step.
 func TestSQLRankMatchesGoRankUnderRandomWalks(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xB404)
@@ -215,8 +173,6 @@ func TestSQLRankMatchesGoRankUnderRandomWalks(t *testing.T) {
 			if accepted {
 				current = proposed
 			}
-			// The stored value must match what we believe it is, or the two
-			// implementations have diverged without either refusing.
 			var stored string
 			if err := pool.QueryRow(ctx,
 				`SELECT payment_status FROM deposits WHERE deposit_id = $1::uuid`, depositID).
@@ -230,20 +186,6 @@ func TestSQLRankMatchesGoRankUnderRandomWalks(t *testing.T) {
 	}
 }
 
-// transitionSQL is the statement both agreement tests attempt.
-//
-// It carries the CREDIT alongside a move to SUCCEEDED, and that is not the test
-// bending to the schema — it is the schema's statement of what SUCCEEDED means.
-// The schema makes "SUCCEEDED and uncredited" unrepresentable
-// (`deposits_succeeded_iff_credited`), because that combination is money Stripe
-// holds that no wallet has. So a bare status write to SUCCEEDED would now be
-// refused by a CHECK rather than by the monotone trigger, and the two tests
-// would be measuring the wrong refusal.
-//
-// The credit planted here is the LG-9 debt-only one — credited principal equals
-// the repaid amount, so no grant lot exists and `deposits_grant_iff_spendable`
-// is satisfied with a NULL grant_id. That is what makes the fixture a single
-// statement with no `credit_grants` row to create.
 const transitionSQL = `
 UPDATE deposits SET
   payment_status = $2,
@@ -252,17 +194,6 @@ UPDATE deposits SET
   credited_at = CASE WHEN $2 = 'SUCCEEDED' THEN coalesce(credited_at, now()) ELSE credited_at END
 WHERE deposit_id = $1::uuid`
 
-// plantDeposit inserts a deposit directly in a given payment status.
-//
-// It bypasses the flow deliberately: these tests are about the TRIGGER, and
-// driving each `from` state through the real API would need a different provider
-// scenario per state — which would test the flow, not the guard. The insert is a
-// direct write rather than a store method precisely because no store method can
-// create a deposit in an arbitrary status, which is itself the property under
-// test everywhere else.
-//
-// A planted SUCCEEDED row carries its credit, for the reason [transitionSQL]
-// gives.
 func plantDeposit(t *testing.T, pool *pgxpool.Pool, subject string, status billing.PaymentStatus, seq int) string {
 	t.Helper()
 	var depositID string
@@ -285,13 +216,6 @@ RETURNING deposit_id::text`, subject, string(status)).Scan(&depositID)
 	return depositID
 }
 
-// TestFeeSchedulesSeedMatchesTheGoldenSchedule links the seeded row to the unit
-// tests' transcription.
-//
-// The golden tests in the domain package transcribe the schema's schedule
-// rather than reading it, so that a change to both would not pass silently. This
-// is the other half of that bargain: it proves the transcription is faithful, so
-// the goldens are testing the schedule the service actually prices against.
 func TestFeeSchedulesSeedMatchesTheGoldenSchedule(t *testing.T) {
 	h := newHarness(t)
 	sc, err := h.store.ActiveFeeSchedule(context.Background(), "USD", h.now, false)
@@ -301,9 +225,6 @@ func TestFeeSchedulesSeedMatchesTheGoldenSchedule(t *testing.T) {
 	if sc.ID != "launch-usd-v1" || sc.Version != 1 || sc.Currency != "USD" {
 		t.Errorf("schedule identity = (%s, %d, %s)", sc.ID, sc.Version, sc.Currency)
 	}
-	// 0.055000 must arrive as an EXACT rational. A float64 scan would produce a
-	// value that is merely close, and every fee derived from it would be off by a
-	// fraction of a cent that rounding sometimes turns into a whole one.
 	if sc.RateNumerator != 55000 || sc.RateDenominator != 1000000 {
 		t.Errorf("rate = %d/%d, want 55000/1000000", sc.RateNumerator, sc.RateDenominator)
 	}
@@ -328,11 +249,6 @@ func TestFeeSchedulesSeedMatchesTheGoldenSchedule(t *testing.T) {
 	}
 }
 
-// TestNoFeeScheduleRefusesRatherThanDefaults pins the fail-closed pricing path.
-//
-// A currency with no covering schedule must REFUSE. Pricing against an invented
-// default is exactly the silent fallback the design forbids, and it would charge a
-// customer a fee nobody ratified.
 func TestNoFeeScheduleRefusesRatherThanDefaults(t *testing.T) {
 	h := newHarness(t)
 	_, err := h.store.ActiveFeeSchedule(context.Background(), "JPY", h.now, false)
@@ -343,7 +259,6 @@ func TestNoFeeScheduleRefusesRatherThanDefaults(t *testing.T) {
 	if pe.Code != billing.CodeNoFeeSchedule {
 		t.Errorf("code = %q, want %q", pe.Code, billing.CodeNoFeeSchedule)
 	}
-	// 503, not 402: this is a platform-side gap, not a credit problem (AZ-31).
 	if pe.Status != 503 {
 		t.Errorf("status = %d, want 503", pe.Status)
 	}

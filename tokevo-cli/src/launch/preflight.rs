@@ -1,6 +1,3 @@
-// Port of lib/launch/preflight.ts — the launch preflight matrix: "which
-// settings are active for this run?" in a few lines.
-
 use crate::claude::pin::PinSource;
 use crate::ui::logger::log_info;
 use crate::ui::style;
@@ -9,19 +6,15 @@ pub struct ClaudePinPreflight {
     pub pinned_version: String,
     pub installed_version: Option<String>,
     pub source: PinSource,
-    /// pin enforcement disabled for this launch
     pub skipped: bool,
 }
 
 pub struct PreflightInfo {
-    /// true = tokevo router, false = native Claude auth
     pub tokevo_mode: bool,
     pub api_endpoint: Option<String>,
     pub model_label: Option<String>,
     pub subagent_model: Option<String>,
     pub claude_pin: Option<ClaudePinPreflight>,
-    /// This launch's normalised `X-Tokevo-Tag` values; shown when non-empty
-    /// on a Tokevo-routed launch (native Claude sends nothing to Tokevo).
     pub tags: Vec<String>,
 }
 
@@ -146,7 +139,6 @@ mod tests {
             tags: Vec::new(),
         });
         assert!(skipped[2].contains("pin disabled — using 3.0.0"));
-        // Native Claude never reaches Tokevo, so its tags are not shown.
         assert!(!native.iter().any(|line| line.starts_with("Tags:")));
 
         let tagged = build_preflight_lines(&PreflightInfo {

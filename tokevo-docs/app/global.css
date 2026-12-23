@@ -10,31 +10,26 @@ article[class*="grid-area:main"] {
   padding-bottom: 4rem;
 }
 
-/* Hide built-in fumadocs LayoutTabs (replaced by custom TopTabs) */
 #nd-docs-layout > [class*="grid-area:tabs"] {
   display: none;
 }
 
-/* Offset sidebar and TOC for sticky TopTabs (must override inline style) */
 #nd-docs-layout {
   --fd-docs-row-1: var(--top-tabs-height) !important;
 }
 
-/* On mobile TopTabs is hidden, so reset the row offset */
 @media (max-width: 767px) {
   #nd-docs-layout {
     --fd-docs-row-1: 0px !important;
   }
 }
 
-/* On mobile, let the TOC popover expand naturally instead of overlapping content */
 @media (max-width: 767px) {
   [data-toc-popover][data-state="open"] {
     height: auto;
   }
 }
 
-/* Hide sidebar header on desktop (logo/collapse moved to TopTabs) — keep visible on mobile for drawer */
 @media (min-width: 768px) {
   #nd-sidebar > div:first-child > div:first-child {
     display: none;
@@ -50,7 +45,6 @@ article[class*="grid-area:main"] {
   --tw-prose-headings: var(--color-fd-foreground);
 }
 
-/* Customer-guide figures use the docs theme and reflow instead of shrinking text. */
 .guide-figure, .guide-screenshot, .guide-path { margin: 1.75rem 0; }
 .guide-figure { padding: 1.25rem; border: 1px solid var(--color-fd-border); border-radius: 1rem; background: var(--color-fd-card); }
 .guide-figure-title { font-size: .95rem; font-weight: 650; margin-bottom: 1rem; color: var(--color-fd-foreground); }
@@ -103,7 +97,6 @@ article[class*="grid-area:main"] {
   .guide-checks .guide-plus { justify-self: center; }
 }
 
-/* The dark theme shares its colors with the tokevo.dev front page. */
 .dark {
   --color-fd-background: #080d1c;
   --color-fd-foreground: #eef2fc;

@@ -25,24 +25,6 @@ import (
 	"tokevo/core/internal/testhelpers/refusalgolden"
 )
 
-// TestFrozenRefusalBodies_Golden pins every admission-refusal body the three
-// frozen dialect routes can answer with — the response-shape half the path pin
-// above leaves out ("response-shape pinning belongs in a separate
-// captured-baseline test").
-//
-// Each case goes through the REAL writers and the REAL middleware on the real
-// frozen path: creditgate.WriteAdmissionRefusal, which every dialect route calls
-// for billing and usage-limit refusals, and trafficguard.Middleware, which runs
-// on the /v1 group ahead of every route. Refusals are built from the ADR-0001
-// §9 table (billingcontract.AdmissionRefusals), not typed here, so the status
-// and retryability are the contract's.
-//
-// The golden files live in internal/testhelpers/refusalgolden/testdata; a
-// change to any refusal body is a diff there. Every case runs twice (B3):
-// with the route on the flat AZ-30 envelope (`<case>.golden`, the shape that
-// shipped before the dialects and still ships by default) and with the route
-// switched to its own dialect (`<case>.dialect.golden`). Diffing the two
-// files of a case is the review of the AZ-30 revision.
 func TestFrozenRefusalBodies_Golden(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, route := range refusalgolden.Routes() {
@@ -60,13 +42,9 @@ func TestFrozenRefusalBodies_Golden(t *testing.T) {
 	}
 }
 
-// TestDialectRefusals_ASwitchedRouteLeavesTheOthersFlat pins that the switch is
-// per route: turning on messages changes nothing on chat or responses. The
-// Images API is not behind the switch at all: it always answers in OpenAI's
-// shape, because its clients are the OpenAI SDKs.
 func TestDialectRefusals_ASwitchedRouteLeavesTheOthersFlat(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	tc := refusalCases()[0] // billing_insufficient_credit
+	tc := refusalCases()[0]
 	on := refusaldialect.RoutesFrom([]string{"messages"})
 	for _, route := range []string{refusalgolden.RouteChat, refusalgolden.RouteResponses} {
 		rec := serveRefusal(t, refusalgolden.Paths[route], tc, on)
@@ -86,11 +64,10 @@ func TestDialectRefusals_ASwitchedRouteLeavesTheOthersFlat(t *testing.T) {
 }
 
 type refusalCase struct {
-	name string
-	// Exactly one of the three is set.
-	admission error                      // rendered by creditgate.WriteAdmissionRefusal
-	traffic   error                      // returned by the traffic-limit repository
-	policy    func() trafficlimit.Policy // a policy that refuses before Acquire
+	name      string
+	admission error
+	traffic   error
+	policy    func() trafficlimit.Policy
 	body      string
 	ctype     string
 }
@@ -135,7 +112,6 @@ func refusalCases() []refusalCase {
 	}
 }
 
-// billingRefusal builds the refusal the domain would, from the §9 table.
 func billingRefusal(code, detail string) error {
 	for _, r := range billingcontract.AdmissionRefusals() {
 		if r.Code == code {
@@ -147,8 +123,6 @@ func billingRefusal(code, detail string) error {
 	panic("no §9 row for " + code)
 }
 
-// goldenTrafficRepo is an in-memory trafficlimit.Repository whose Acquire
-// answers with a scripted error.
 type goldenTrafficRepo struct{ err error }
 
 func (r goldenTrafficRepo) Acquire(context.Context, string, []trafficlimit.Bucket, int64, time.Duration) error {
@@ -158,8 +132,6 @@ func (goldenTrafficRepo) Renew(context.Context, string, time.Duration) error    
 func (goldenTrafficRepo) Release(context.Context, string) error                   { return nil }
 func (goldenTrafficRepo) Cooldown(context.Context, []string, time.Duration) error { return nil }
 
-// refusalEngine is the /v1 middleware stack the golden cases run behind, in
-// the order v1_route.go mounts it.
 func refusalEngine(service *trafficlimit.Service, dialects refusaldialect.Routes) (*gin.Engine, *gin.RouterGroup) {
 	engine := gin.New()
 	engine.Use(func(c *gin.Context) {

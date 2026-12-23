@@ -41,8 +41,6 @@ function costRangeText(ranges: CatalogUnitRange[]): string {
 
 const ALL = "all";
 
-// The Models area's front page: every model, its lifecycle, its
-// default sell price, what its offerings cost, and how many can serve.
 export function ModelsList() {
   return (
     <CatalogAccessGate>
@@ -63,7 +61,6 @@ function ModelsListBody() {
     void loadModels();
   }, [loadModels]);
 
-  // Search as the operator types, a beat after they stop.
   useEffect(() => {
     if ((filters.q ?? "") === query) return;
     const t = setTimeout(() => void loadModels({ ...filters, q: query }), 300);

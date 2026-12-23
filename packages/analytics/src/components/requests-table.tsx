@@ -23,11 +23,6 @@ export interface RequestsFeed {
   reload: () => void;
 }
 
-/**
- * Cursor-paginated feed of raw generations. The first page reloads whenever
- * the query changes; "load more" appends the next cursor. Kept outside the
- * shared cache on purpose — a feed of the newest rows should be fresh.
- */
 export function useRequestsFeed(
   source: AnalyticsSource,
   query: AnalyticsQuery,
@@ -41,8 +36,6 @@ export function useRequestsFeed(
   const [isLoadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [generation, setGeneration] = useState(0);
-  // The route narrowing is compared by value: the view re-parses it from the
-  // URL, so its identity changes where its content does not.
   const routeKey = JSON.stringify(route ?? null);
   const key = JSON.stringify([source.key, query, outcome, routeKey]);
   const latest = useRef(key);
@@ -124,7 +117,6 @@ function OutcomeBadge({ row }: { row: Generation }) {
   );
 }
 
-/** modelRouteLabel reads an auto-routing decision as one line: what was asked, the tier, and why. */
 function modelRouteLabel(route: ModelRouteSummary): string {
   const parts = [`${route.requested} → ${route.tier} tier`, routeReasonLabel(route.reason)];
   if (route.task) parts.push(route.task);
@@ -150,15 +142,12 @@ function Field({ label, value, className }: { label: string; value: string; clas
 
 export interface RequestsTableProps {
   feed: RequestsFeed;
-  /** Names an API key id; falls back to a shortened id. */
   keyLabel?: (id: string) => string | undefined;
-  /** Shows the organization column (platform view). */
   showOrganization?: boolean;
   renderEvidence?: (row: Generation) => ReactNode;
   className?: string;
 }
 
-/** Newest-first generations with an expandable per-row detail. */
 export function RequestsTable({ feed, keyLabel, showOrganization, renderEvidence, className }: RequestsTableProps) {
   const [expanded, setExpanded] = useState<number | null>(null);
   const [search, setSearch] = useState("");
@@ -301,8 +290,6 @@ export function RequestsTable({ feed, keyLabel, showOrganization, renderEvidence
   );
 }
 
-// The request's own tags, up to two inline; the rest are counted and listed
-// in the title and the expanded details.
 function TagPills({ tags }: { tags?: string[] }) {
   if (!tags?.length) return <span className="text-muted-foreground">—</span>;
   const shown = tags.slice(0, 2);

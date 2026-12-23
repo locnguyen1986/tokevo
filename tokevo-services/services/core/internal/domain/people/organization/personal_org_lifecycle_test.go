@@ -7,10 +7,6 @@ import (
 	"testing"
 )
 
-// TestEnsurePersonalOrganizationEmitsPersonalLifecycleFact pins the call
-// organization_admin.go promised and never made: the personal-org entry point
-// emits org.created with is_personal=true, through the same outbox path as the
-// admin entry point, in the same transaction as the row.
 func TestEnsurePersonalOrganizationEmitsPersonalLifecycleFact(t *testing.T) {
 	svc, store, _ := newTestService()
 	emitter := &factEmitter{}
@@ -47,9 +43,6 @@ func TestEnsurePersonalOrganizationEmitsPersonalLifecycleFact(t *testing.T) {
 		t.Errorf("transaction entered %d times, want 1: the row and the fact commit together", uow.entered)
 	}
 
-	// The RESUME path re-asserts the snapshot and the grant, but the fact is
-	// emitted once — a second org.created for the same subject would be a
-	// duplicate lifecycle event billing has to dedupe.
 	if _, err := svc.EnsurePersonalOrganization(context.Background(), testIntentID, 42, 0); err != nil {
 		t.Fatalf("second EnsurePersonalOrganization: %v", err)
 	}
@@ -58,10 +51,6 @@ func TestEnsurePersonalOrganizationEmitsPersonalLifecycleFact(t *testing.T) {
 	}
 }
 
-// TestEnsurePersonalOrganizationRollsBackRowWhenFactFails: a lifecycle fact that
-// cannot be appended must take the org row with it (A0 BS-16), otherwise a
-// personal org exists that billing will never provision a wallet for, and
-// the intent can never reach ACTIVE.
 func TestEnsurePersonalOrganizationRollsBackRowWhenFactFails(t *testing.T) {
 	svc, store, _ := newTestService()
 	emitter := &factEmitter{err: errors.New("outbox unavailable")}
@@ -80,8 +69,6 @@ func TestEnsurePersonalOrganizationRollsBackRowWhenFactFails(t *testing.T) {
 	}
 }
 
-// TestIsPersonalOrgReadsColumnFirst: the column decides; the slug shape is
-// belt-and-braces and a user-named "Personal" org must not pass.
 func TestIsPersonalOrgReadsColumnFirst(t *testing.T) {
 	slug, _ := PersonalOrgSlug(testIntentID)
 	cases := []struct {
@@ -105,8 +92,6 @@ func TestIsPersonalOrgReadsColumnFirst(t *testing.T) {
 	}
 }
 
-// The heal has to reverse the archive for billing as well: billing refuses paid
-// use for a subject whose last fact is org.archived.
 func TestHealedPersonalOrgEmitsUnarchived(t *testing.T) {
 	svc, store, _ := newTestService()
 	facts := &factEmitter{}

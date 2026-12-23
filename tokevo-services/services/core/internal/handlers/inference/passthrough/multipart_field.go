@@ -8,20 +8,6 @@ import (
 	"strings"
 )
 
-// The multipart counterpart of RewriteBody, shared by the two dialects whose
-// bodies are OpenAI multipart/form-data forms: Images API edits and
-// /v1/audio/transcriptions. The form is never decoded and re-encoded (which
-// would change the boundary and the part headers); one part's value bytes are
-// spliced, and every other byte goes out as the caller sent it.
-
-// RewriteMultipartField splices a new value into exactly one named text part.
-//
-// A body with no such part is an error rather than a pass-through: the
-// handler resolved the model (or screened the prompt) from that very field,
-// so its absence here means the two readings disagree and nothing should be
-// sent. So is a body with TWO such parts: rewriting one would leave an
-// upstream that reads the other on a value that was never resolved or
-// screened, so the whole form is scanned before anything is spliced.
 func RewriteMultipartField(raw []byte, boundary, name, value string) ([]byte, error) {
 	if strings.TrimSpace(boundary) == "" {
 		return nil, errors.New("multipart body has no Content-Type boundary")
@@ -36,7 +22,7 @@ func RewriteMultipartField(raw []byte, boundary, name, value string) ([]byte, er
 		}
 		start := pos + i + len(delimiter)
 		if bytes.HasPrefix(raw[start:], []byte("--")) {
-			break // the closing delimiter
+			break
 		}
 		eol := bytes.IndexByte(raw[start:], '\n')
 		if eol < 0 {
@@ -75,8 +61,6 @@ func RewriteMultipartField(raw []byte, boundary, name, value string) ([]byte, er
 	return out, nil
 }
 
-// indexHeaderEnd finds the blank line that ends a part's headers, returning
-// its index and the terminator's length (CRLFCRLF or LFLF).
 func indexHeaderEnd(b []byte) (int, int) {
 	if i := bytes.Index(b, []byte("\r\n\r\n")); i >= 0 {
 		return i, 4
@@ -87,9 +71,6 @@ func indexHeaderEnd(b []byte) (int, int) {
 	return -1, 0
 }
 
-// indexNextDelimiter finds where a part's value ends: the line break that
-// precedes the next delimiter. The break belongs to the delimiter, not the
-// value, which is why the index points at it.
 func indexNextDelimiter(b, delimiter []byte) int {
 	crlf := bytes.Index(b, append([]byte("\r\n"), delimiter...))
 	lf := bytes.Index(b, append([]byte("\n"), delimiter...))
@@ -103,7 +84,6 @@ func indexNextDelimiter(b, delimiter []byte) int {
 	}
 }
 
-// isFieldPart reports whether a part's headers name the given form field.
 func isFieldPart(headers []byte, name string) bool {
 	for _, line := range strings.Split(string(headers), "\n") {
 		key, value, ok := strings.Cut(strings.TrimSpace(line), ":")

@@ -9,8 +9,6 @@ import (
 	"strings"
 )
 
-// Dialects a record is stored in. The lossless store keeps each dialect's own
-// shape; exports project them onto OpenAI/ATIF.
 const (
 	DialectAnthropicMessages = "anthropic_messages"
 	DialectOpenAIChat        = "openai_chat"
@@ -19,7 +17,6 @@ const (
 	DialectImageGeneration   = "image_generation"
 )
 
-// DialectForRoute maps the forwarded path to its dialect.
 func DialectForRoute(route string) string {
 	switch {
 	case strings.HasSuffix(route, "/messages"):
@@ -36,26 +33,14 @@ func DialectForRoute(route string) string {
 	return "unknown"
 }
 
-// Assembly is a response folded into its dialect's non-streaming shape.
 type Assembly struct {
-	// Final is the reassembled response object (Anthropic `message`, OpenAI
-	// `chat.completion`, Responses `response`), or the JSON body as sent.
-	Final json.RawMessage
-	// Terminal names the terminal event seen: message_stop, [DONE],
-	// response.completed, json, or "" when the stream never reached one.
+	Final    json.RawMessage
 	Terminal string
-	// Partial is true when a stream did not reach its terminal event
-	// (client cancelled, upstream cut, truncated capture).
-	Partial bool
-	// Error is set when an event shape was not understood; the caller then
-	// keeps the raw SSE text for this record so nothing is lost.
-	Error string
-	// Preview is the last assistant text, for the search index.
-	Preview string
+	Partial  bool
+	Error    string
+	Preview  string
 }
 
-// Assemble folds a captured response body. truncated says the capture cap was
-// hit, which makes any stream partial. It never panics on bad input.
 func Assemble(dialect string, body []byte, sse bool, truncated bool) (a Assembly) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -98,8 +83,6 @@ type sseEvent struct {
 	data []byte
 }
 
-// parseSSE splits an event stream into (event, data) pairs. Comment lines and
-// keep-alives are skipped; multi-line data is joined with newlines.
 func parseSSE(body []byte) []sseEvent {
 	var out []sseEvent
 	var cur sseEvent
@@ -128,8 +111,6 @@ func parseSSE(body []byte) []sseEvent {
 	flush()
 	return out
 }
-
-// ── Anthropic Messages ──────────────────────────────────────────────────────
 
 type anthropicBlock struct {
 	raw       map[string]any
@@ -260,8 +241,6 @@ func foldAnthropic(events []sseEvent) Assembly {
 	return a
 }
 
-// ── OpenAI Chat Completions ─────────────────────────────────────────────────
-
 type chatChoice struct {
 	role      string
 	content   strings.Builder
@@ -338,7 +317,7 @@ func foldOpenAIChat(events []sseEvent) Assembly {
 					if n, _ := fn["name"].(string); n != "" {
 						f["name"] = n
 					}
-					_, _ = c.args[ti].WriteString(str(fn["arguments"])) // strings.Builder never errors
+					_, _ = c.args[ti].WriteString(str(fn["arguments"]))
 				}
 			}
 		}
@@ -384,8 +363,6 @@ func foldOpenAIChat(events []sseEvent) Assembly {
 	return a
 }
 
-// ── OpenAI Responses ────────────────────────────────────────────────────────
-
 func foldResponses(events []sseEvent) Assembly {
 	var a Assembly
 	var last map[string]any
@@ -427,9 +404,6 @@ func foldResponses(events []sseEvent) Assembly {
 	return a
 }
 
-// ── helpers ─────────────────────────────────────────────────────────────────
-
-// previewOf pulls the last assistant text out of a final object.
 func previewOf(dialect string, final json.RawMessage) string {
 	var obj map[string]any
 	if json.Unmarshal(final, &obj) != nil {

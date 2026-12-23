@@ -14,9 +14,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// Model catalogs are platform-wide, not org-scoped — same as providers/
-// provider_models (see provider_repository.go). This repository
-// intentionally never filters by organization_id.
 type ModelCatalogGormRepository struct {
 	db *transaction.Database
 }
@@ -78,15 +75,11 @@ func (repo *ModelCatalogGormRepository) applyFilter(query *gormgen.Query, sql go
 }
 
 func (repo *ModelCatalogGormRepository) Create(ctx context.Context, catalog *domainmodel.ModelCatalog) error {
-	// A catalog's active flag and deletion decide whether its models resolve
-	// (domainmodel.ResolutionCache), so every write bumps the catalog version.
 	defer domainmodel.NoteCatalogWrite()
 	model, err := dbschema.NewSchemaModelCatalog(catalog)
 	if err != nil {
 		return platformerrors.NewError(ctx, platformerrors.LayerRepository, platformerrors.ErrorTypeValidation, "failed to convert model catalog to schema", err, "4850d796-eba9-4027-822a-8c1db9633fe0")
 	}
-	// Only Create writes an explicit lifecycle; Update never does, so a stale
-	// read cannot undo a SetLifecycle.
 	if catalog.Lifecycle.Valid() {
 		model.Lifecycle = string(catalog.Lifecycle)
 	}
@@ -104,16 +97,7 @@ func (repo *ModelCatalogGormRepository) Create(ctx context.Context, catalog *dom
 	return nil
 }
 
-// Update writes the catalog's non-zero fields except active, lifecycle and
-// public_id. Legacy sync refreshes a catalog from a struct it read earlier;
-// were active written, a retirement committed in between would be undone with
-// active=true beside lifecycle=retired, and were public_id written, a draft's
-// rename committed in between would be undone while its offerings stay on the
-// new id. SetLifecycle (and BatchUpdateActive) and SetPublicID are the writers
-// of those columns.
 func (repo *ModelCatalogGormRepository) Update(ctx context.Context, catalog *domainmodel.ModelCatalog) error {
-	// A catalog's active flag and deletion decide whether its models resolve
-	// (domainmodel.ResolutionCache), so every write bumps the catalog version.
 	defer domainmodel.NoteCatalogWrite()
 	model, err := dbschema.NewSchemaModelCatalog(catalog)
 	if err != nil {
@@ -127,7 +111,6 @@ func (repo *ModelCatalogGormRepository) Update(ctx context.Context, catalog *dom
 	return nil
 }
 
-// SetPublicID writes the model's public id alone.
 func (repo *ModelCatalogGormRepository) SetPublicID(ctx context.Context, id uint, publicID string) error {
 	defer domainmodel.NoteCatalogWrite()
 	res := repo.db.GetTx(ctx).WithContext(ctx).Model(&dbschema.ModelCatalog{}).Where("id = ?", id).
@@ -141,8 +124,6 @@ func (repo *ModelCatalogGormRepository) SetPublicID(ctx context.Context, id uint
 	return nil
 }
 
-// UpdateEditableColumns writes only the named columns, so the active flag a
-// stale read carries never undoes a SetLifecycle.
 func (repo *ModelCatalogGormRepository) UpdateEditableColumns(ctx context.Context, catalog *domainmodel.ModelCatalog, columns []string) error {
 	if catalog == nil {
 		return platformerrors.NewError(ctx, platformerrors.LayerRepository, platformerrors.ErrorTypeValidation, "model catalog cannot be nil", nil, "c7ed7f7e-f464-4d6e-b223-2e90e02d09d7")
@@ -161,8 +142,6 @@ func (repo *ModelCatalogGormRepository) UpdateEditableColumns(ctx context.Contex
 }
 
 func (repo *ModelCatalogGormRepository) DeleteByID(ctx context.Context, id uint) error {
-	// A catalog's active flag and deletion decide whether its models resolve
-	// (domainmodel.ResolutionCache), so every write bumps the catalog version.
 	defer domainmodel.NoteCatalogWrite()
 	query := repo.db.GetQuery(ctx)
 	sql := query.ModelCatalog.WithContext(ctx).Where(query.ModelCatalog.ID.Eq(id))
@@ -258,8 +237,6 @@ func (repo *ModelCatalogGormRepository) Count(ctx context.Context, filter domain
 }
 
 func (repo *ModelCatalogGormRepository) BatchUpdateActive(ctx context.Context, filter domainmodel.ModelCatalogFilter, active bool) (int64, error) {
-	// A catalog's active flag and deletion decide whether its models resolve
-	// (domainmodel.ResolutionCache), so every write bumps the catalog version.
 	defer domainmodel.NoteCatalogWrite()
 	query := repo.db.GetQuery(ctx)
 	sql := query.ModelCatalog.WithContext(ctx)
@@ -306,9 +283,6 @@ func (repo *ModelCatalogGormRepository) FindByPublicIDs(ctx context.Context, pub
 	return catalogs, nil
 }
 
-// SetLifecycle writes lifecycle and active = (l == live) in one statement, so
-// request paths that read active never see the two disagree. It is the
-// only writer of lifecycle.
 func (repo *ModelCatalogGormRepository) SetLifecycle(ctx context.Context, id uint, l domainmodel.Lifecycle) error {
 	if !l.Valid() {
 		return platformerrors.NewError(ctx, platformerrors.LayerRepository, platformerrors.ErrorTypeValidation, "invalid model lifecycle", nil, "11df8b85-6c62-412d-9ae0-8785b75f614b")
@@ -325,9 +299,6 @@ func (repo *ModelCatalogGormRepository) SetLifecycle(ctx context.Context, id uin
 	return nil
 }
 
-// LockForUpdate locks one model row until the caller's transaction ends. It
-// is the single lock every catalog admin write takes, whatever key its
-// offerings carry.
 func (repo *ModelCatalogGormRepository) LockForUpdate(ctx context.Context, id uint) error {
 	tx, ok := ctx.Value(transaction.TransactionContextKey{}).(*gorm.DB)
 	if !ok || tx == nil {

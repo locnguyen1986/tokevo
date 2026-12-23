@@ -9,17 +9,12 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// undocumentedRetention is a provider that never says how long it remembers an
-// idempotency key, so no create may ever be re-driven.
 type undocumentedRetention struct{ billing.PaymentProvider }
 
 func (undocumentedRetention) IdempotencyPolicy() billing.IdempotencyPolicy {
 	return billing.IdempotencyPolicy{MaxKeyLen: 64}
 }
 
-// The deposit row is durable before the provider is called. A duplicate request
-// or a sweep that finds it while that call is still running must not hand it to
-// an operator; once the call cannot still be running, it must.
 func TestACreateStillRunningIsNotParked(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()

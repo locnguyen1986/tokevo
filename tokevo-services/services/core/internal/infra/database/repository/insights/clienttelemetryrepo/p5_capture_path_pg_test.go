@@ -32,8 +32,6 @@ const (
 
 var p5CaptureTime = time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
 
-// These fixtures are deliberately opt-in, serial and database-local. Verify the
-// actual database before AutoMigrate or any fixture mutation; never create roles.
 func p5CaptureTestDB(t testing.TB) *gorm.DB {
 	t.Helper()
 	if os.Getenv("TOKEVO_TEST_ALLOW_CAPTURE_FIXTURES") != "1" {
@@ -85,7 +83,6 @@ func randFill(raw []byte) error {
 func p5CaptureOK(t testing.TB, err error, operation string) {
 	t.Helper()
 	if err != nil {
-		// Do not render DSNs, SQL parameters, prompt text or PostgreSQL row details.
 		t.Fatalf("%s failed: error_type=%T", operation, err)
 	}
 }
@@ -125,11 +122,6 @@ type p5CaptureWriteProbe struct {
 	stats  p5CaptureWriteStats
 }
 
-// GORM executes repository Raw(...).Scan writes through the Row callback and
-// repository Exec writes through the Raw callback. Registering both after the
-// database operation counts statements that actually reached PostgreSQL and
-// lets the fixture inject an error after a stage write, without changing
-// Repository or production SQL. The callback is active only around one ingest.
 func newP5CaptureWriteProbe(t testing.TB, db *gorm.DB) *p5CaptureWriteProbe {
 	t.Helper()
 	probe := &p5CaptureWriteProbe{db: db}
@@ -293,8 +285,6 @@ func p5CaptureAssertSession(t testing.TB, db *gorm.DB, scope clienttelemetry.Sco
 	}
 }
 
-// Snapshot complete rows, not just totals: a rollback must also restore time,
-// metadata and summaries. Never print the serialized rows in diagnostics.
 func p5CaptureSnapshot(t testing.TB, db *gorm.DB) map[string]string {
 	t.Helper()
 	state := map[string]string{}
@@ -329,9 +319,7 @@ func TestP5CaptureAcceptedReplayPostgres(t *testing.T) {
 		p5CaptureEvent(1, "capture-a", true), p5CaptureEvent(2, "capture-a", false),
 		p5CaptureEvent(3, "capture-b", true), p5CaptureEvent(4, "", true),
 	}
-	batch[0].Scope = p5CaptureScope(p5CaptureOrgTwo, p5CaptureUserTwo, "", 0) // untrusted input is overwritten
-	// Identical duplicates only. Different-payload, same-ID trace enrichment is
-	// a separate pre-existing byID-selection risk, not part of this baseline.
+	batch[0].Scope = p5CaptureScope(p5CaptureOrgTwo, p5CaptureUserTwo, "", 0)
 	batch = append(batch, batch[0])
 	p5CaptureIngest(t, service, scope, batch)
 	p5CaptureAssertTotals(t, db, 4, 2, 2)
@@ -418,11 +406,10 @@ func TestP5CaptureOptInAndConsumedReplayPostgres(t *testing.T) {
 	policy[p5CaptureOrgOne] = true
 	before := p5CaptureSnapshot(t, db)
 	p5CaptureIngest(t, service, scope, []clienttelemetry.Event{off})
-	p5CaptureAssertSnapshot(t, db, before) // opt-in is never retroactive
+	p5CaptureAssertSnapshot(t, db, before)
 	p5CaptureIngest(t, service, scope, []clienttelemetry.Event{on})
 	p5CaptureAssertTotals(t, db, 2, 1, 1)
 	p5CaptureAssertSession(t, db, scope, on.SessionID, 2, 2, 0, 1)
-	// Simulate consumed capture state without invoking a model or summary code.
 	p5CaptureOK(t, db.Exec("DELETE FROM client_prompt_captures WHERE event_id=?", p5CaptureOwnedID(t, scope, on)).Error, "consume synthetic capture")
 	p5CaptureOK(t, db.Exec("UPDATE client_session_summaries SET prompts_pending=0,prompts_covered=3 WHERE session_row_id=?", rowID).Error, "seed post-consumption summary state")
 	before = p5CaptureSnapshot(t, db)
@@ -470,7 +457,7 @@ func TestP5CaptureAtomicFailurePostgres(t *testing.T) {
 				t.Fatal("failure occurred before capture writes completed")
 			}
 			p5CaptureAssertSnapshot(t, db, before)
-			p5CaptureIngest(t, service, scope, batch) // rollback leaves the export retryable
+			p5CaptureIngest(t, service, scope, batch)
 		})
 	}
 	p5CaptureAssertTotals(t, db, 7, 2, 7)
@@ -489,9 +476,6 @@ func p5CaptureBenchBatch(iteration int) []clienttelemetry.Event {
 	return batch
 }
 
-// BenchmarkP5CapturePathPostgres is intentionally opt-in and paired-capable:
-// run the same selector before and after an authorized runtime change. The
-// callback reports statement classes rather than claiming a latency result.
 func BenchmarkP5CapturePathPostgres(b *testing.B) {
 	db := p5CaptureTestDB(b)
 	scope := p5CaptureDefaultScope()
@@ -527,7 +511,6 @@ func BenchmarkP5CapturePathPostgres(b *testing.B) {
 }
 
 func TestP5CaptureFixtureGuard(t *testing.T) {
-	// Pure fixture geometry guard; no database or subprocess calls.
 	if p5CaptureMaxEvents > clienttelemetry.MaxRecords || p5CaptureMaxEvents > 200 {
 		t.Fatal("capture fixture exceeds its approved event bound")
 	}

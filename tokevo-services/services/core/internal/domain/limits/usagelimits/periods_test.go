@@ -31,7 +31,6 @@ func TestPeriodBoundsInZone(t *testing.T) {
 		{"week on the Monday itself", Policy{WindowKind: WindowCalendarWeek, TimeZone: "Asia/Ho_Chi_Minh"}, "2026-09-27T17:00:00Z", "2026-09-28T00:00:00+07:00", "2026-10-05T00:00:00+07:00"},
 		{"quarter", Policy{WindowKind: WindowCalendarQuarter, TimeZone: "UTC"}, "2026-08-15T00:00:00Z", "2026-07-01T00:00:00Z", "2026-10-01T00:00:00Z"},
 		{"year", Policy{WindowKind: WindowCalendarYear, TimeZone: "UTC"}, "2026-12-31T23:59:59Z", "2026-01-01T00:00:00Z", "2027-01-01T00:00:00Z"},
-		// 2026-11-01 is the US fall-back day: the week containing it is 169 h long.
 		{"week across DST in New York", Policy{WindowKind: WindowCalendarWeek, TimeZone: "America/New_York"}, "2026-11-02T12:00:00Z", "2026-11-02T00:00:00-05:00", "2026-11-09T00:00:00-05:00"},
 		{"quarter across DST in New York", Policy{WindowKind: WindowCalendarQuarter, TimeZone: "America/New_York"}, "2026-11-02T12:00:00Z", "2026-10-01T00:00:00-04:00", "2027-01-01T00:00:00-05:00"},
 		{"rolling bucket is the local day", Policy{WindowKind: WindowRolling, RollingDays: days(7), TimeZone: "Asia/Ho_Chi_Minh"}, "2026-09-27T18:30:00Z", "2026-09-28T00:00:00+07:00", "2026-09-29T00:00:00+07:00"},
@@ -77,10 +76,10 @@ func TestRollingSummaryReleasesTheOldestLocalDay(t *testing.T) {
 			UsedCostUSD: decimal.RequireFromString(used), ReservedCostUSD: decimal.RequireFromString(reserved), UsedRequests: 1, Status: status}
 	}
 	buckets := []Window{
-		bucket(14, "500", "0", "active"), // outside the range on the 21st
-		bucket(15, "140", "0", "active"), // the oldest counted day
+		bucket(14, "500", "0", "active"),
+		bucket(15, "140", "0", "active"),
 		bucket(16, "200", "0", "active"),
-		bucket(18, "100", "0", "reset"), // reset by an administrator
+		bucket(18, "100", "0", "reset"),
 		bucket(21, "80", "14.2", "active"),
 	}
 	now := time.Date(2026, 9, 21, 15, 0, 0, 0, loc)
@@ -97,7 +96,6 @@ func TestRollingSummaryReleasesTheOldestLocalDay(t *testing.T) {
 	if got.NextReleaseUSD == nil || !got.NextReleaseUSD.Equal(decimal.NewFromInt(140)) {
 		t.Fatalf("next release %v", got.NextReleaseUSD)
 	}
-	// One local minute past midnight the 15th leaves the range.
 	next := SummarizeRolling(policy, buckets, time.Date(2026, 9, 22, 0, 1, 0, 0, loc))
 	if !next.Used.CostUSD.Equal(decimal.NewFromInt(280)) {
 		t.Fatalf("after release used %s", next.Used.CostUSD)
@@ -162,8 +160,6 @@ func TestComparableAncestorNeedsTheSamePeriod(t *testing.T) {
 	}
 }
 
-// Every instant falls inside the window it opens, including the days whose
-// midnight a clock change skips (Santiago, Havana) or repeats.
 func TestPeriodBoundsHoldNowAcrossMidnightClockChanges(t *testing.T) {
 	for _, zone := range []string{"America/Santiago", "America/Havana", "Asia/Beirut", "Europe/Berlin"} {
 		for _, kind := range []WindowKind{WindowRolling, WindowCalendarWeek, WindowCalendarMonth} {

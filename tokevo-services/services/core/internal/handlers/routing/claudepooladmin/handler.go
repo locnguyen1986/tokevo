@@ -1,14 +1,3 @@
-// Package claudepooladmin is the platform-admin surface of the Claude Pool:
-// per-organization enable/disable with its policy, and credential
-// registration. It is mounted under the /v1/admin/organizations/:id family, so
-// the gateway's admin.workspace.manage / platform-scope policy already gates it.
-//
-// Only admins add credentials (decision D3). End users have no pool surface at
-// all: the pool is invisible to them by design.
-//
-// This package must not import infra/inference: it reaches no provider, so it
-// needs no entry in the billingroute registry, and the conformance test that
-// discovers provider-reaching handler packages stays untouched.
 package claudepooladmin
 
 import (
@@ -26,26 +15,20 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// Handler serves the admin routes.
 type Handler struct {
 	service *claudepool.Service
 	audit   *audit.AdminAuditLogger
 }
 
-// NewHandler wires the handler. audit may be nil.
 func NewHandler(service *claudepool.Service, auditLogger *audit.AdminAuditLogger) *Handler {
 	return &Handler{service: service, audit: auditLogger}
 }
-
-// ── DTOs ────────────────────────────────────────────────────────────────────
 
 type settingsDTO struct {
 	OrganizationID  uint   `json:"organization_id"`
 	Enabled         bool   `json:"enabled"`
 	CredentialOrder string `json:"credential_order"`
-	// PlatformEnabled tells the console whether the switch can be turned on at
-	// all; when false the UI explains that the operator has to set the env var.
-	PlatformEnabled bool `json:"platform_enabled"`
+	PlatformEnabled bool   `json:"platform_enabled"`
 }
 
 type updateSettingsRequest struct {
@@ -69,8 +52,7 @@ type credentialDTO struct {
 	UtilResetAt        *time.Time `json:"util_reset_at,omitempty"`
 	LastUsedAt         *time.Time `json:"last_used_at,omitempty"`
 	CreatedAt          time.Time  `json:"created_at"`
-	// Today is pooled usage attributed to this credential since 00:00 UTC.
-	Today *usageDTO `json:"today,omitempty"`
+	Today              *usageDTO  `json:"today,omitempty"`
 }
 
 type usageDTO struct {
@@ -80,13 +62,10 @@ type usageDTO struct {
 }
 
 type addCredentialRequest struct {
-	Token string `json:"token"`
-	Alias string `json:"alias"`
-	// UserID optionally names the member whose own requests prefer this token.
-	UserID *uint `json:"user_id"`
-	// Shared (default true) makes the token usable by every member; false limits
-	// it to UserID.
-	Shared *bool `json:"shared"`
+	Token  string `json:"token"`
+	Alias  string `json:"alias"`
+	UserID *uint  `json:"user_id"`
+	Shared *bool  `json:"shared"`
 }
 
 type summaryDTO struct {
@@ -129,8 +108,6 @@ func toCredentialDTO(c claudepool.Credential, today map[int64]claudepool.UsageSu
 	return d
 }
 
-// ── helpers ─────────────────────────────────────────────────────────────────
-
 func parseOrgID(c *gin.Context) (uint, bool) {
 	id64, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil || id64 == 0 {
@@ -151,8 +128,6 @@ func parseCredentialID(c *gin.Context) (int64, bool) {
 	return id, true
 }
 
-// platformGate answers 404 when the pool is off platform-wide, so the surface
-// does not exist on a deployment that never enabled it.
 func (h *Handler) platformGate(c *gin.Context) bool {
 	if h.service.PlatformEnabled() {
 		return true
@@ -191,9 +166,6 @@ func (h *Handler) auditLog(c *gin.Context, action, resourceID string, payload an
 	})
 }
 
-// ── routes ──────────────────────────────────────────────────────────────────
-
-// GetSettings — GET /v1/admin/organizations/:id/claude-pool
 func (h *Handler) GetSettings(c *gin.Context) {
 	orgID, ok := parseOrgID(c)
 	if !ok {
@@ -207,11 +179,6 @@ func (h *Handler) GetSettings(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": h.toSettingsDTO(st)})
 }
 
-// UpdateSettings — PUT /v1/admin/organizations/:id/claude-pool
-//
-// This is the admin's ONE decision surface: on/off plus the policy (which
-// clients the pool serves, and whether the pool or the provider key goes
-// first). Users never see any of it.
 func (h *Handler) UpdateSettings(c *gin.Context) {
 	orgID, ok := parseOrgID(c)
 	if !ok {
@@ -240,7 +207,6 @@ func (h *Handler) UpdateSettings(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": h.toSettingsDTO(st)})
 }
 
-// ListCredentials — GET /v1/admin/organizations/:id/claude-pool/credentials
 func (h *Handler) ListCredentials(c *gin.Context) {
 	orgID, ok := parseOrgID(c)
 	if !ok {
@@ -267,10 +233,6 @@ func (h *Handler) ListCredentials(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": out})
 }
 
-// AddCredential — POST /v1/admin/organizations/:id/claude-pool/credentials
-//
-// The token is validated upstream, encrypted and stored. The response never
-// carries it — alias, last four characters and status only.
 func (h *Handler) AddCredential(c *gin.Context) {
 	orgID, ok := parseOrgID(c)
 	if !ok {
@@ -292,7 +254,6 @@ func (h *Handler) AddCredential(c *gin.Context) {
 		UserID: req.UserID,
 		Shared: req.Shared,
 	}, actor)
-	// The audit payload deliberately omits the token.
 	h.auditLog(c, "claude_pool.credential.add", strconv.FormatUint(uint64(orgID), 10),
 		gin.H{"alias": req.Alias, "user_id": req.UserID, "shared": req.Shared}, statusOf(err), err)
 	if err != nil {
@@ -302,7 +263,6 @@ func (h *Handler) AddCredential(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"data": toCredentialDTO(*cred, nil)})
 }
 
-// SetCredentialStatus — POST /v1/admin/organizations/:id/claude-pool/credentials/:credentialId/{pause,resume,revoke}
 func (h *Handler) SetCredentialStatus(action string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		orgID, ok := parseOrgID(c)
@@ -326,7 +286,6 @@ func (h *Handler) SetCredentialStatus(action string) gin.HandlerFunc {
 	}
 }
 
-// Summary — GET /v1/admin/organizations/:id/claude-pool/summary
 func (h *Handler) Summary(c *gin.Context) {
 	orgID, ok := parseOrgID(c)
 	if !ok {
@@ -352,10 +311,6 @@ func statusOf(err error) int {
 	return http.StatusOK
 }
 
-// LegacyLaunchAuthStub answers an older CLI's GET /v1/agent-pool/launch-auth
-// with 404 and an upgrade hint. It NEVER returns a token: the pool is
-// server-side now, and the older CLI treats a 404 as "no pooled credential" and
-// offers the router path. Remove once older CLIs have upgraded.
 func LegacyLaunchAuthStub(c *gin.Context) {
 	c.JSON(http.StatusNotFound, gin.H{
 		"error":   "pool_moved_server_side",

@@ -32,7 +32,6 @@ func TestRuntimeAllowsUnscreenedVoice(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, rt.AllowsUnscreenedVoice(), "the change applies to the next resolve")
 
-	// A revert restores the version's own setting.
 	reverted, err := svc.Revert(ctx, 9, p.PublicID, 1, "admin")
 	require.NoError(t, err)
 	require.False(t, reverted.AllowUnscreenedVoice)

@@ -3,8 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import { CommandPalette, CommandPaletteTrigger } from "./command-palette";
 
-// cmdk relies on scrollIntoView and ResizeObserver, and the dialog on
-// matchMedia (mobile detection); jsdom lacks all three.
 Element.prototype.scrollIntoView = Element.prototype.scrollIntoView ?? (() => {});
 window.matchMedia ??= ((query: string) =>
   ({

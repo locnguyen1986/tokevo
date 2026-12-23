@@ -16,26 +16,16 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// breakerRepo builds the AZ-29 breaker repository against a live Postgres at the
-// newest billing migration, so the repository is exercised against the schema it
-// will actually run on — including the schema's write-once trigger and CHECKs.
 func breakerRepo(t *testing.T) *billingbreakerrepo.PostgresRepository {
 	t.Helper()
 	h := New(t)
 	h.MigrateTo(t, baselineVersion)
 
-	// The search_path goes in the DSN, not in a SET statement: gorm pools
-	// connections, so a SET on one does not bind the others and an unqualified
-	// table name would resolve differently depending on which connection served
-	// the query.
 	gdb, err := gorm.Open(postgres.Open(BoundDSN(t)), &gorm.Config{})
 	require.NoError(t, err)
 	return billingbreakerrepo.NewPostgresRepository(transaction.NewDatabase(gdb))
 }
 
-// nowUTC is the instant the repository is handed. UTC because the column is
-// timestamptz and comparing a local-zone value against a stored one is a source
-// of test flakiness that has nothing to do with the code under test.
 func nowUTC() time.Time { return time.Now().UTC() }
 
 func breakerKey() billingbreaker.Key {
@@ -46,13 +36,6 @@ func breakerKey() billingbreaker.Key {
 	}
 }
 
-// TestBreakerRepo_TripIsIdempotentOnTheKeyAndAccumulates.
-//
-// The UPSERT is ONE statement, and that is not a micro-optimisation: two
-// settlements can exceed their ceilings on the same triple concurrently, and a
-// read-then-write would have both read overages=3, both write 4, and lose one —
-// understating how bad a mispricing is, in the counter an operator uses to judge
-// urgency.
 func TestBreakerRepo_TripIsIdempotentOnTheKeyAndAccumulates(t *testing.T) {
 	repo := breakerRepo(t)
 	ctx := context.Background()
@@ -75,7 +58,6 @@ func TestBreakerRepo_TripIsIdempotentOnTheKeyAndAccumulates(t *testing.T) {
 		"the FIRST description is kept: a later overage describes the same defect")
 }
 
-// TestBreakerRepo_GetAndListReflectTheLiveState.
 func TestBreakerRepo_GetAndListReflectTheLiveState(t *testing.T) {
 	repo := breakerRepo(t)
 	ctx := context.Background()
@@ -112,16 +94,11 @@ func TestBreakerRepo_GetAndListReflectTheLiveState(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, tripped, "a cleared breaker is history, not a live refusal")
 
-	// Clearing again reports false rather than pretending: an operator who cleared
-	// the wrong triple needs to be told.
 	cleared, err = repo.Clear(ctx, k, nowUTC(), "ops@example.com")
 	require.NoError(t, err)
 	require.False(t, cleared)
 }
 
-// TestBreakerRepo_ANewOverageRetripsAClearedRow. A new overage after a review
-// means the review's conclusion was wrong, or the mispricing came back — and it
-// is the only lawful way to re-arm.
 func TestBreakerRepo_ANewOverageRetripsAClearedRow(t *testing.T) {
 	repo := breakerRepo(t)
 	ctx := context.Background()
@@ -141,9 +118,6 @@ func TestBreakerRepo_ANewOverageRetripsAClearedRow(t *testing.T) {
 		"even a re-trip does not move tripped_at: the mispricing started when it started")
 }
 
-// TestBreakerRepo_RefusesAPartialKeyAndANonPositiveExcess. Both refusals are
-// AZ-28j/ErrIncompleteKey enforced at the repository boundary as well as in the
-// domain, because a repair command reaches the repository.
 func TestBreakerRepo_RefusesAPartialKeyAndANonPositiveExcess(t *testing.T) {
 	repo := breakerRepo(t)
 	ctx := context.Background()

@@ -15,8 +15,6 @@ import (
 	"tokevo/core/internal/domain/routing/inferencemetrics"
 )
 
-// Every traffic-guard refusal is counted at stage=guard under the code the
-// caller received in the body, and an admitted request is not counted.
 func TestGuardRefusalsAreCountedAtTheGuardStage(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, tc := range []struct {
@@ -77,8 +75,6 @@ func TestAMissingPrincipalIsCountedAtTheGuard(t *testing.T) {
 	}
 }
 
-// WriteError on its own renders and does not count: the provider capacity
-// step shares it and records its own stage.
 func TestWriteErrorDoesNotCount(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())

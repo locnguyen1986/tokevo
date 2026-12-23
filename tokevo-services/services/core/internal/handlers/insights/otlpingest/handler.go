@@ -51,8 +51,6 @@ func (h *Handler) handle(c *gin.Context, signal, param string) {
 	scope.UserID = principalID
 	scope.APIKeyID = middlewares.OTLPAPIKeyIDFromContext(c)
 	if scope.OrganizationID == nil {
-		// Logged with the client so the rejection rate can be split by
-		// exporter (Claude Code and Cowork share one OTel SDK User-Agent).
 		h.logger.Warn().Str("signal", signal).Str("client", middlewares.OTLPClientLabel(c)).Msg("telemetry export from a credential with no organization")
 		c.JSON(http.StatusForbidden, gin.H{"message": "An organization-bound credential is required"})
 		return
@@ -98,8 +96,6 @@ func (h *Handler) handle(c *gin.Context, signal, param string) {
 		return
 	}
 	binary := mediaType == "application/x-protobuf"
-	// The launch id header is the join key the launcher put on BOTH this
-	// export and the agent's inference requests (usagemeta.LaunchHeader).
 	result, err := clienttelemetry.ParseExport(signal, body, binary, clienttelemetry.ExportContext{
 		Client:   c.GetHeader("X-Client-Name"),
 		LaunchID: c.GetHeader(usagemeta.LaunchHeader),

@@ -9,33 +9,21 @@ import { matchesPerson } from "./filter-bar";
 import { Sparkline } from "./sparkline";
 import type { InsightsMember, InsightsMemberStats, InsightsMembersSort } from "./types";
 
-/** A roster member with no session in the window (from the directory, when the caller can read it). */
 export interface SilentMember extends InsightsMember {
   team_name?: string;
 }
 
 export interface PeopleTableProps {
   members: InsightsMemberStats[] | undefined;
-  /** Roster members who sent nothing; listed under their own tab, never as zero rows. */
   silent?: SilentMember[];
-  /**
-   * Show the Working on column: each member's latest session summary with
-   * their theme chips, from the members response. On when the organization
-   * has prompt summaries on; the cell is a dash until something is summarised.
-   */
   workingOn?: boolean;
-  /** A theme chip was clicked; the workspace turns it into a search. */
   onThemeClick?: (theme: string) => void;
-  /** Client-side name/email search; rows that do not match are hidden, never removed from the counts. */
   search?: string;
-  /** Client-side theme filter: only members whose themes carry this label. */
   theme?: string;
   depth: "simple" | "advanced";
   sort: InsightsMembersSort;
   onSortChange?: (sort: InsightsMembersSort) => void;
-  /** Opens the person's page; silent members open it too, with nothing in range. */
   onSelect?: (member: InsightsMember) => void;
-  /** The row's Details button: the person in the side panel, without leaving the page. */
   onDetails?: (member: InsightsMemberStats) => void;
   loading?: boolean;
   className?: string;
@@ -62,7 +50,6 @@ export function changeCell(current: number, previous: number): { text: string; t
   return { text: `${ratio > 0 ? "▲" : "▼"} ${Math.round(Math.abs(ratio) * 100)}%`, tone: ratio > 0 ? "up" : "down" };
 }
 
-/** Sort control for the table header; the workspace owns the state. */
 export function PeopleSortControl({ sort, onSortChange, depth }: { sort: InsightsMembersSort; onSortChange: (s: InsightsMembersSort) => void; depth: "simple" | "advanced" }) {
   const options = depth === "advanced" ? SORTS : SORTS.filter((s) => s.value === "active" || s.value === "last_seen");
   return (
@@ -75,7 +62,6 @@ export function PeopleSortControl({ sort, onSortChange, depth }: { sort: Insight
   );
 }
 
-/** The two-tab switch for the People panel: who sent telemetry, who did not. */
 export function PeopleTabs({ tab, onTabChange, counts, className }: { tab: PeopleTab; onTabChange: (t: PeopleTab) => void; counts: { telemetry: number | undefined; silent: number }; className?: string }) {
   const tabs: { value: PeopleTab; label: string; count: number | undefined }[] = [
     { value: "telemetry", label: "With telemetry", count: counts.telemetry },
@@ -101,11 +87,6 @@ export function PeopleTabs({ tab, onTabChange, counts, className }: { tab: Peopl
   );
 }
 
-/**
- * The roster members with no session in the range, as a compact grid of
- * person cards. Each opens the person's page, like a table row does; the
- * page then says plainly that nothing arrived in range.
- */
 export function SilentMembersGrid({ silent, total, onSelect, className }: { silent: SilentMember[]; total?: number; onSelect?: (member: InsightsMember) => void; className?: string }) {
   const n = total ?? silent.length;
   return (
@@ -148,20 +129,10 @@ export function SilentMembersGrid({ silent, total, onSelect, className }: { sile
   );
 }
 
-/**
- * The People table: everyone with telemetry in the window, most active first.
- * Simple shows who, a sparkline, active time and what they are working on;
- * Advanced adds the counters, cost, change against the previous period,
- * models and last seen. Rows are buttons that open the person's page; the
- * Details button opens the person in the side panel instead (every figure,
- * what they are working on, their latest sessions). The roster members who
- * sent nothing sit under their own tab, as a card grid.
- */
 export function PeopleTable({ members, silent = [], workingOn, onThemeClick, search, theme, depth, onSelect, onDetails, loading, className, tab: tabProp, onTabChange }: PeopleTableProps & { tab?: PeopleTab; onTabChange?: (t: PeopleTab) => void }) {
   const [tabState, setTabState] = useState<PeopleTab>("telemetry");
   const tab = tabProp ?? tabState;
   const setTab = onTabChange ?? setTabState;
-  // A tab with nothing behind it is not offered; fall back to the table.
   useEffect(() => {
     if (tab === "silent" && silent.length === 0 && !loading) setTab("telemetry");
   }, [tab, silent.length, loading, setTab]);
@@ -171,10 +142,6 @@ export function PeopleTable({ members, silent = [], workingOn, onThemeClick, sea
   const advanced = depth === "advanced";
   const showWorkingOn = workingOn === true;
   const searching = Boolean(search?.trim()) || Boolean(theme);
-  // Advanced shows the counters a manager scans (sessions, prompts, cost)
-  // and gives the freed width to Working on; wall time, API calls, errors,
-  // lines, commits, the change against the previous period and the models
-  // are in the side panel behind each row's Details button.
   const colSpan = (advanced ? 7 : 4) + (showWorkingOn ? 1 : 0) + (onDetails ? 1 : 0) + 1;
   const showTabs = tabProp === undefined && silent.length > 0;
   if (tab === "silent") {

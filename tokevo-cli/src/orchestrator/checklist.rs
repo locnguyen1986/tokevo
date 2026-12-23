@@ -1,6 +1,3 @@
-// CHECKLIST.json — phases, batches, the task state machine, auto-repair.
-// Port of src/orchestrator/checklist.ts.
-
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -19,13 +16,6 @@ pub struct Progress {
     pub percentage: u32,
 }
 
-/// Make an id safe to appear in filesystem paths and git branch names:
-/// anything outside [A-Za-z0-9._-] becomes '-'. CHECKLIST.json is written by
-/// an LLM planner reacting to a user-supplied plan (and is sometimes hand
-/// edited), so ids are attacker-influenceable — a phase id like
-/// "../../../home/user/.ssh/x" must never traverse out of the history dir.
-/// Replacing '/' and '\\' (and ':' for Windows drives) makes any remaining
-/// dots inert: without a separator, ".." is just filename text.
 pub fn sanitize_id(id: &str) -> String {
     let cleaned: String = id
         .chars()
@@ -63,8 +53,6 @@ impl Checklist {
         crate::orchestrator::run_file::write_atomic(path, &json).map_err(|err| err.to_string())
     }
 
-    // ── Phase management ──────────────────────────────────────────────
-
     pub fn phase(&self, phase_id: &str) -> Option<&Phase> {
         self.data.phases.iter().find(|p| p.id == phase_id)
     }
@@ -91,8 +79,6 @@ impl Checklist {
             .unwrap_or(false)
     }
 
-    // ── Task queries ──────────────────────────────────────────────────
-
     pub fn task(&self, task_id: &str) -> Option<&TaskItem> {
         self.data
             .phases
@@ -109,7 +95,6 @@ impl Checklist {
             .find(|t| t.id == task_id)
     }
 
-    /// Group a phase's tasks by batch number, batches sorted ascending.
     pub fn batches(&self, phase_id: &str) -> Vec<Vec<TaskItem>> {
         let Some(phase) = self.phase(phase_id) else {
             return Vec::new();
@@ -129,8 +114,6 @@ impl Checklist {
             })
             .collect()
     }
-
-    // ── State transitions ─────────────────────────────────────────────
 
     pub fn mark_in_progress(&mut self, task_id: &str) {
         if let Some(task) = self.task_mut(task_id) {
@@ -153,8 +136,6 @@ impl Checklist {
         }
     }
 
-    /// Verify every fix task created for `target`, and their own fixes: its
-    /// checks pass now, so whichever attempt got there, the rest are settled.
     pub fn mark_fixes_verified(&mut self, target: &str) {
         let mut settled = vec![target.to_string()];
         while let Some(target) = settled.pop() {
@@ -182,9 +163,6 @@ impl Checklist {
         }
     }
 
-    /// Prepare a saved checklist for another run: a task that was running
-    /// when the last one ended runs again, and fix tasks that never settled
-    /// go, because the check they were for creates new ones if it still fails.
     pub fn prepare_resume(&mut self) {
         for phase in &mut self.data.phases {
             phase
@@ -203,8 +181,6 @@ impl Checklist {
             phase.tasks.push(task);
         }
     }
-
-    // ── Completion ────────────────────────────────────────────────────
 
     pub fn is_complete(&self) -> bool {
         self.data
@@ -235,8 +211,6 @@ impl Checklist {
             percentage,
         }
     }
-
-    // ── Prompt-facing renderings ──────────────────────────────────────
 
     pub fn phase_summary(&self) -> String {
         let mut lines = Vec::new();
@@ -366,10 +340,6 @@ impl Checklist {
         lines.join("\n")
     }
 
-    // ── Auto-repair / validation (on the raw JSON) ────────────────────
-
-    /// Fix the structural mistakes planners actually make: missing ids and
-    /// statuses, absent cycle_config, duplicate task ids, legacy depends_on.
     pub fn repair(raw: &mut Value) -> Vec<String> {
         let mut fixes = Vec::new();
 
@@ -483,7 +453,6 @@ impl Checklist {
                     task.insert("status".to_string(), Value::String("pending".to_string()));
                 }
 
-                // Duplicate ids across all phases get a -N suffix.
                 let tid = task
                     .get("id")
                     .and_then(Value::as_str)
@@ -502,7 +471,6 @@ impl Checklist {
                     global_task_ids.insert(tid);
                 }
 
-                // Legacy depends_on → batch 1.
                 let has_deps = task.contains_key("depends_on") || task.contains_key("dependsOn");
                 if has_deps && !task.contains_key("batch") {
                     let tid = task
@@ -538,7 +506,6 @@ impl Checklist {
         fixes
     }
 
-    /// Hard errors and soft warnings on raw checklist JSON. Run repair first.
     pub fn validate(raw: &Value) -> (Vec<String>, Vec<String>) {
         let mut errors = Vec::new();
         let mut warnings = Vec::new();
@@ -766,10 +733,6 @@ mod tests {
         assert!(errors.is_empty(), "post-repair errors: {errors:?}");
     }
 
-    /// CHECKLIST.json ids come from an LLM reacting to a user-supplied plan
-    /// (or a hand-edited file); phase ids become filesystem paths and task
-    /// ids become worktree/branch names, so a hostile id must never survive
-    /// repair with separators in it.
     #[test]
     fn hostile_ids_cannot_traverse_paths() {
         assert_eq!(sanitize_id("phase-1"), "phase-1");
@@ -799,8 +762,6 @@ mod tests {
         assert_eq!(raw["phases"][0]["tasks"][0]["id"], "task");
     }
 
-    /// The JSON written back must keep the TS-era snake_case shape — old
-    /// sessions and the planner templates both speak it.
     #[test]
     fn round_trips_the_frozen_json_shape() {
         let checklist = Checklist::from_value(&sample()).unwrap();

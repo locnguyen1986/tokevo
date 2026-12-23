@@ -6,8 +6,6 @@ import (
 	"testing/fstest"
 )
 
-// coreLikeSet mirrors the shape that produced the incident: a contiguous run
-// followed by the retired gaps 000070, 000072 and 000073.
 func coreLikeSet(t *testing.T) []uint {
 	t.Helper()
 	base := fstest.MapFS{
@@ -40,11 +38,6 @@ func TestMigrationVersions_DedupesAndSorts(t *testing.T) {
 	}
 }
 
-// TestPreviousMigrationVersion_SkipsGaps is the regression test for the dev
-// outage. A migration failed at 000074, leaving the database dirty at 74. The
-// old recovery computed 74-1 = 73 — a retired number with no file — and every
-// boot after that died on "no migration found for version 73". The recovery
-// must land on 000071, the newest version that actually exists below 74.
 func TestPreviousMigrationVersion_SkipsGaps(t *testing.T) {
 	versions := coreLikeSet(t)
 
@@ -93,7 +86,6 @@ func TestHasMigrationVersion(t *testing.T) {
 	if !hasMigrationVersion(versions, 71) {
 		t.Error("hasMigrationVersion(71) = false, want true")
 	}
-	// 73 is the number dev's pointer was stuck on: recorded, but with no file.
 	if hasMigrationVersion(versions, 73) {
 		t.Error("hasMigrationVersion(73) = true, want false — 73 is a retired gap")
 	}

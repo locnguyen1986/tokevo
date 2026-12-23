@@ -35,8 +35,6 @@ func (v fixedValidator) Validate(context.Context, string) (oidc.Claims, error) {
 	return v.claims, v.err
 }
 
-// A sign-in rule that refuses the person is an answer; only a failure to find
-// out is an outage.
 func TestEligibilitySeparatesRefusalsFromOutages(t *testing.T) {
 	registry, err := appaccess.ParseRegistry("example-app=example-client=Example")
 	if err != nil {

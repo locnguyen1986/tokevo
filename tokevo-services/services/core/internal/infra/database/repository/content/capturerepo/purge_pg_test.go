@@ -16,12 +16,11 @@ import (
 	"tokevo/core/internal/domain/content/capture"
 )
 
-// memStore is a bucket in memory.
 type memStore struct {
 	mu       sync.Mutex
 	objects  map[string][]byte
-	failGet  string // a Get whose key contains it fails
-	failDrop string // a Delete whose key contains it fails
+	failGet  string
+	failDrop string
 }
 
 func (s *memStore) Put(_ context.Context, key string, body []byte, _, _ string) error {
@@ -58,7 +57,6 @@ func (s *memStore) Presign(context.Context, string, time.Duration) (string, erro
 func (s *memStore) Bucket() string                                                 { return "bucket" }
 func (s *memStore) Prefix() string                                                 { return "captures" }
 
-// text is every stored object decoded and joined.
 func (s *memStore) text(t *testing.T) string {
 	t.Helper()
 	s.mu.Lock()
@@ -72,7 +70,6 @@ func (s *memStore) text(t *testing.T) string {
 	return sb.String()
 }
 
-// memFactory holds the platform bucket and, when set, the organization's.
 type memFactory struct{ store, org *memStore }
 
 func (f memFactory) Platform() capture.ObjectStore { return f.store }
@@ -105,8 +102,6 @@ func newCaptureStack(t *testing.T) *captureStack {
 
 const sharedSystem = "You are the shared assistant."
 
-// stage builds one record of a conversation and puts it in the outbox. Each
-// prompt is one user message, the last one new.
 func (c *captureStack) stage(id, user, session string, at time.Time, image []byte, prompts ...string) {
 	c.t.Helper()
 	msgs := make([]any, 0, len(prompts)+1)
@@ -145,8 +140,6 @@ func (c *captureStack) sessions() map[string]capture.SessionRow {
 	return out
 }
 
-// A purge of one person removes every trace of what they sent, and nothing
-// another record still needs.
 func TestPurgeRemovesAPersonsContentOnlyPostgres(t *testing.T) {
 	c := newCaptureStack(t)
 	ctx, now := context.Background(), time.Now().UTC()
@@ -188,8 +181,6 @@ func TestPurgeRemovesAPersonsContentOnlyPostgres(t *testing.T) {
 	require.EqualValues(t, 5, blocks, "the shared system block, two prompts, the image message and its image")
 }
 
-// A purge that cannot tell whether a block is still used keeps the record that
-// leads to it, so repeating the purge finishes the work.
 func TestPurgeKeepsRecordsWhoseBlocksAreUnresolvedPostgres(t *testing.T) {
 	c := newCaptureStack(t)
 	ctx, now := context.Background(), time.Now().UTC()
@@ -219,15 +210,12 @@ func TestPurgeKeepsRecordsWhoseBlocksAreUnresolvedPostgres(t *testing.T) {
 	require.NotContains(t, d.Envelope, "$tokevo_missing_block")
 }
 
-// The normal retention pass removes sessions that outlived their records,
-// manifest first, and keeps a row whose manifest could not be deleted.
 func TestRetentionRemovesEmptySessionsPostgres(t *testing.T) {
 	c := newCaptureStack(t)
 	ctx, now := context.Background(), time.Now().UTC()
 	c.stage("a1", "7", "gone", now.Add(-2*time.Hour), nil, "an old secret title")
 	c.stage("b1", "8", "live", now.Add(-time.Hour), nil, "still here")
 	c.upload()
-	// The state retention used to leave: the record gone, the session not.
 	require.NoError(t, c.repo.db.Exec(`DELETE FROM capture_records WHERE execution_id = 'a1'`).Error)
 
 	ret := capture.NewRetention(c.svc, time.Hour, zerolog.Nop())
@@ -243,8 +231,6 @@ func TestRetentionRemovesEmptySessionsPostgres(t *testing.T) {
 	require.Contains(t, c.store.objects, capture.ManifestKey("captures", 1, "live"))
 }
 
-// A shorter retention applies to the records already stored, so no record
-// outlives the blocks it needs; a longer one extends nothing.
 func TestLoweringRetentionAppliesToStoredRecordsPostgres(t *testing.T) {
 	c := newCaptureStack(t)
 	ctx, now := context.Background(), time.Now().UTC()
@@ -277,8 +263,6 @@ func TestLoweringRetentionAppliesToStoredRecordsPostgres(t *testing.T) {
 	require.NotContains(t, string(raw), "$tokevo_missing_block")
 }
 
-// An upload that skipped a block because the bucket had it does not complete
-// when that block was deleted meanwhile; the retry stores it again.
 func TestAnUploadNoticesADeletedBlockPostgres(t *testing.T) {
 	c := newCaptureStack(t)
 	ctx, now := context.Background(), time.Now().UTC()
@@ -311,8 +295,6 @@ func TestAnUploadNoticesADeletedBlockPostgres(t *testing.T) {
 	require.NoError(t, c.repo.CompleteOutbox(ctx, rows[0], []string{sha}, map[string]int{sha: 1}, nil))
 }
 
-// An export reads each record from the bucket it was written to, writes to the
-// current one, and counts a record whose prompt blocks are missing.
 func TestExportReadsEachRecordsBucketPostgres(t *testing.T) {
 	c := newCaptureStack(t)
 	ctx, now := context.Background(), time.Now().UTC()

@@ -1,6 +1,3 @@
-// Package orgcredentialrepo persists domain/routing/orgcredential on PostgreSQL. The
-// tables and the two token_usage columns it reads are created by migration
-// the schema; nothing here is auto-migrated.
 package orgcredentialrepo
 
 import (
@@ -18,12 +15,10 @@ import (
 	"tokevo/core/internal/domain/routing/orgcredential"
 )
 
-// PostgresRepository implements orgcredential.Repository.
 type PostgresRepository struct {
 	db *gorm.DB
 }
 
-// NewPostgresRepository wires the repository.
 func NewPostgresRepository(db *gorm.DB) *PostgresRepository {
 	return &PostgresRepository{db: db}
 }
@@ -70,7 +65,6 @@ func (r credentialRow) toDomain() orgcredential.Credential {
 	}
 }
 
-// headersToJSON is the upstream_headers column for a header set: NULL for none.
 func headersToJSON(h map[string]string) datatypes.JSON {
 	if len(h) == 0 {
 		return nil
@@ -82,8 +76,6 @@ func headersToJSON(h map[string]string) datatypes.JSON {
 	return datatypes.JSON(data)
 }
 
-// headersFromJSON reads the column back. A value that does not parse is no
-// headers: the key still serves, and an administrator sees an empty set.
 func headersFromJSON(raw datatypes.JSON) map[string]string {
 	if len(raw) == 0 {
 		return nil
@@ -122,8 +114,6 @@ func modelRowOf(credentialID int64, orgID uint, m orgcredential.Model, now time.
 		UpstreamModelID: m.UpstreamModelID, Enabled: m.Enabled, Access: m.Access, AccessDetail: m.AccessDetail,
 		VerifiedAt: m.VerifiedAt, CreatedAt: now, UpdatedAt: now}
 }
-
-// ── Credentials ─────────────────────────────────────────────────────────────
 
 func (p *PostgresRepository) ListCredentials(ctx context.Context, orgID uint) ([]orgcredential.Credential, error) {
 	var rows []credentialRow
@@ -185,7 +175,6 @@ func (p *PostgresRepository) UpdateSettings(ctx context.Context, id int64, in or
 	if in.Status != nil {
 		set["status"] = *in.Status
 		if *in.Status == orgcredential.StatusActive {
-			// Only a rotation re-enables a key the provider rejected.
 			set["status"] = gorm.Expr("CASE WHEN status = ? THEN status ELSE ? END", orgcredential.StatusInvalid, orgcredential.StatusActive)
 		}
 	}
@@ -214,7 +203,6 @@ func (p *PostgresRepository) RotateSecret(ctx context.Context, c *orgcredential.
 
 func (p *PostgresRepository) SoftDeleteCredential(ctx context.Context, orgID uint, id int64) error {
 	return p.db.WithContext(ctx).Model(&credentialRow{}).Where("id = ? AND organization_id = ?", id, orgID).
-		// The row stays for usage history; the secret does not.
 		Updates(map[string]any{"deleted_at": time.Now(), "status": orgcredential.StatusDisabled, "ciphertext": "", "updated_at": time.Now()}).Error
 }
 
@@ -264,10 +252,6 @@ type budgetSplitRow struct {
 	OrgKey      string    `gorm:"column:org_key"`
 }
 
-// BudgetSplit reads each shared organization or team budget's current window
-// and sums the key-served usage inside it, under the budget's own scope and
-// provider/model filters. The window's used cost is the budget's own figure;
-// the org-key share is at the internal price, as the budget counted it.
 func (p *PostgresRepository) BudgetSplit(ctx context.Context, orgID uint) ([]orgcredential.BudgetSplitLine, error) {
 	var rows []budgetSplitRow
 	if err := p.db.WithContext(ctx).Raw(`SELECT w.policy_id, w.window_start, w.window_end, w.used_cost_usd::text AS used,
@@ -328,8 +312,6 @@ func (p *PostgresRepository) CountCredentials(ctx context.Context, orgID uint) (
 	return n, err
 }
 
-// ── Mappings ────────────────────────────────────────────────────────────────
-
 func (p *PostgresRepository) ListModels(ctx context.Context, credentialIDs []int64) ([]orgcredential.Model, error) {
 	if len(credentialIDs) == 0 {
 		return nil, nil
@@ -370,8 +352,6 @@ func (p *PostgresRepository) SetModelAccess(ctx context.Context, credentialID in
 		updates["access_detail"] = nil
 	}
 	if access == orgcredential.AccessDenied || access == orgcredential.AccessUnlisted {
-		// A denied or vanished mapping stops serving; the owner re-enables it
-		// once the provider account has the model.
 		updates["enabled"] = false
 	}
 	return p.db.WithContext(ctx).Model(&modelRow{}).
@@ -431,8 +411,6 @@ func (p *PostgresRepository) OrgModels(ctx context.Context, orgID uint) ([]orgcr
 	return out, nil
 }
 
-// ── Health ──────────────────────────────────────────────────────────────────
-
 func (p *PostgresRepository) MarkInvalid(ctx context.Context, credentialID int64, ciphertext, code, reason string) (bool, error) {
 	now := time.Now()
 	res := p.db.WithContext(ctx).Model(&credentialRow{}).
@@ -447,14 +425,10 @@ func (p *PostgresRepository) RecordError(ctx context.Context, credentialID int64
 		UpdateColumns(map[string]any{"last_error_code": dbutil.TruncateText(code, 80), "last_error_at": time.Now()}).Error
 }
 
-// TouchUsed deliberately leaves updated_at alone: the secret cache is keyed on
-// it, and a use is not a change to the row.
 func (p *PostgresRepository) TouchUsed(ctx context.Context, credentialID int64, at time.Time) error {
 	return p.db.WithContext(ctx).Model(&credentialRow{}).Where("id = ?", credentialID).
 		UpdateColumn("last_used_at", at).Error
 }
-
-// ── Events ──────────────────────────────────────────────────────────────────
 
 type eventRow struct {
 	ID             int64     `gorm:"column:id;primaryKey"`
@@ -490,8 +464,6 @@ func (p *PostgresRepository) ListEvents(ctx context.Context, credentialID int64,
 	}
 	return out, nil
 }
-
-// ── Settings ────────────────────────────────────────────────────────────────
 
 type settingsRow struct {
 	OrganizationID uint      `gorm:"column:organization_id"`
@@ -533,8 +505,6 @@ func (p *PostgresRepository) UpsertSettings(ctx context.Context, s orgcredential
 	        updated_by = EXCLUDED.updated_by, updated_at = now()`,
 		s.OrganizationID, s.Precedence, s.FeeBPS, s.AllowFallback, strings.Join(s.AllowedKinds, ","), s.UpdatedBy).Error
 }
-
-// ── Prices ──────────────────────────────────────────────────────────────────
 
 type priceRow struct {
 	OrganizationID uint      `gorm:"column:organization_id"`
@@ -610,10 +580,6 @@ type listPriceRow struct {
 	TokenLimits   *string `gorm:"column:token_limits"`
 }
 
-// ListPrices is Tokevo's list price per catalog id: the platform provider
-// model's lines, preferring an active row. Platform rows only — BYOK never
-// writes provider_models. An unpriced row stores {"lines": null} (a JSON null,
-// not an SQL NULL), so the length is only taken of a real array.
 func (p *PostgresRepository) ListPrices(ctx context.Context, ids []string) (map[string]orgcredential.ListPrice, error) {
 	out := map[string]orgcredential.ListPrice{}
 	if len(ids) == 0 {
@@ -660,8 +626,6 @@ func (p *PostgresRepository) CatalogIDs(ctx context.Context, ids []string) (map[
 	return out, nil
 }
 
-// ── Usage reads ─────────────────────────────────────────────────────────────
-
 type countRow struct {
 	Key   int64  `gorm:"column:k"`
 	Model string `gorm:"column:model"`
@@ -684,8 +648,6 @@ func (p *PostgresRepository) CredentialRequests(ctx context.Context, orgID uint,
 
 func (p *PostgresRepository) ModelRequests(ctx context.Context, orgID uint, credentialID int64, since time.Time) (map[string]int64, error) {
 	var rows []countRow
-	// By organization and time first: token_usage has those indexes and no
-	// index on org_credential_id.
 	if err := p.db.WithContext(ctx).Raw(`SELECT model, count(*) AS n FROM token_usage
 	  WHERE organization_id = ? AND created_at >= ? AND org_credential_id = ? GROUP BY 1`, orgID, since, credentialID).Scan(&rows).Error; err != nil {
 		return nil, err
@@ -708,8 +670,6 @@ type usageRow struct {
 	ChargedUSD   string    `gorm:"column:charged"`
 }
 
-// UsageRows reads the fact table: the split is by credential source, which the
-// rollups do not carry.
 func (p *PostgresRepository) UsageRows(ctx context.Context, orgID uint, since, until time.Time) ([]orgcredential.UsageRow, error) {
 	var rows []usageRow
 	if err := p.db.WithContext(ctx).Raw(`SELECT
@@ -744,8 +704,6 @@ type memberUsageRow struct {
 
 func (p *PostgresRepository) MemberUsage(ctx context.Context, orgID uint, since, until time.Time, limit int) ([]orgcredential.MemberUsageRow, error) {
 	var rows []memberUsageRow
-	// An agent's backing principal has no email: the row says it
-	// is an agent and carries the agent's name instead.
 	if err := p.db.WithContext(ctx).Raw(`SELECT m.*, COALESCE(u.auth_provider = 'service_account', false) AS is_agent,
 	       COALESCE(u.name, '') AS name
 	  FROM (SELECT user_id::text AS user_id, count(*) AS requests,
@@ -767,8 +725,6 @@ func (p *PostgresRepository) MemberUsage(ctx context.Context, orgID uint, since,
 	return out, nil
 }
 
-// agentName is a member row's agent name, kept only for an agent: a person's
-// row is labelled by email as before.
 func agentName(agent bool, name string) string {
 	if !agent {
 		return ""

@@ -1,6 +1,3 @@
-// Package rbacadmin — scope_grants.go exposes the admin endpoints for
-// the Scope Role Grants feature (attach a role to platform / org / team
-// so every member inherits it dynamically).
 package rbacadmin
 
 import (
@@ -16,17 +13,11 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// listScopeRoleGrantsQuery is the query string for
-// GET /v1/admin/rbac/scope-role-grants.
 type listScopeRoleGrantsQuery struct {
 	ScopeKind string `form:"scope_kind" binding:"required,oneof=platform org"`
 	ScopeID   *uint  `form:"scope_id"`
 }
 
-// ListScopeRoleGrants returns active entity-attached role grants at a
-// scope. Used by the admin UI's "Attached roles" panel.
-//
-// GET /v1/admin/rbac/scope-role-grants?scope_kind=org&scope_id=21
 func (h *Handler) ListScopeRoleGrants(c *gin.Context) {
 	if !h.requireSvc(c) {
 		return
@@ -45,8 +36,6 @@ func (h *Handler) ListScopeRoleGrants(c *gin.Context) {
 			"8f4d2b1c-3a76-4d59-9f8c-2b5e7c9a1d4f")
 		return
 	}
-	// scope_id is caller-supplied; without this an admin of one org reads the
-	// roles attached to another org.
 	if !callerScopeVisibility(c).canSeeScope(scope.Kind, scope.ID) {
 		denyScope(c, "rbac: access denied for the requested scope",
 			"5b8c3d70-4e16-4f29-a037-1d4e6c9f5b83")
@@ -57,13 +46,10 @@ func (h *Handler) ListScopeRoleGrants(c *gin.Context) {
 		responses.HandleError(c, err, "failed to list scope role grants")
 		return
 	}
-	// Admin reads change every time someone attaches / detaches a grant
-	// elsewhere — never serve stale from browser cache.
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{"data": grants})
 }
 
-// attachScopeRolePayload is the body for POST /v1/admin/rbac/scope-role-grants.
 type attachScopeRolePayload struct {
 	ScopeKind string     `json:"scope_kind" binding:"required,oneof=platform org"`
 	ScopeID   *uint      `json:"scope_id"`
@@ -72,11 +58,6 @@ type attachScopeRolePayload struct {
 	Reason    string     `json:"reason"`
 }
 
-// AttachScopeRole binds a role to an entity. All current and future
-// members of the entity automatically inherit the role's permissions
-// on their next snapshot reload.
-//
-// POST /v1/admin/rbac/scope-role-grants
 func (h *Handler) AttachScopeRole(c *gin.Context) {
 	if !h.requireSvc(c) {
 		return
@@ -95,10 +76,6 @@ func (h *Handler) AttachScopeRole(c *gin.Context) {
 			"6f9d2e8a-1c47-4b35-92c8-7e5f4d1a3b9c")
 		return
 	}
-	// Attaching a role to an entity hands that role to every current and
-	// future member of the entity — attaching at platform scope grants it to
-	// every authenticated principal. The route gate only proved org.admin
-	// SOMEWHERE; the target scope needs its own authority check.
 	if !h.authorizeTargetScope(c, scope) {
 		return
 	}
@@ -114,9 +91,6 @@ func (h *Handler) AttachScopeRole(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": grant})
 }
 
-// DetachScopeRole removes one grant by id.
-//
-// DELETE /v1/admin/rbac/scope-role-grants/:grantId
 func (h *Handler) DetachScopeRole(c *gin.Context) {
 	if !h.requireSvc(c) {
 		return
@@ -128,11 +102,6 @@ func (h *Handler) DetachScopeRole(c *gin.Context) {
 			"3c8d1e9a-5f74-4b62-8d27-1c4f8a2e9d35")
 		return
 	}
-	// The port resolves grants by scope, not by id, so undoing a grant requires
-	// the caller to name the scope it was attached at — and to hold the same
-	// authority attaching there required. Required of EVERYONE, platform admins
-	// included: letting the scope be omitted would detach any grant by id
-	// alone, which is the org-scope write the wall exists to prevent.
 	scope, hasScope := scopeFromQuery(c)
 	if !hasScope {
 		responses.HandleNewError(c, platformerrors.ErrorTypeValidation,

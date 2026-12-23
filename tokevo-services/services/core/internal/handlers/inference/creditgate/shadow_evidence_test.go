@@ -16,11 +16,6 @@ import (
 	"tokevo/core/internal/infra/billing"
 )
 
-// ── PRICE_SOURCE=shadow evidence is explicit ────────
-
-// TestShadowTwoUnpricedHoldsAreUnavailableNeverAMatch: neither the legacy
-// catalog (unpricedModel) nor the offering (no sell lines) prices the
-// request, so there is nothing to compare: counted unavailable, not match.
 func TestShadowTwoUnpricedHoldsAreUnavailableNeverAMatch(t *testing.T) {
 	r := buildRig(t, newPeer(), billing.CeilingDisabled)
 	prices := &creditgate.OfferingPrices{Catalog: pricing.Catalog{MaxCompletionTokens: 8192, ContextLength: 200000}}
@@ -35,9 +30,6 @@ func TestShadowTwoUnpricedHoldsAreUnavailableNeverAMatch(t *testing.T) {
 	require.Equal(t, unavailable+1, inferencemetrics.PriceShadowCount(stage, inferencemetrics.PriceResultUnavailable))
 }
 
-// TestShadowAdmittedSettlementWithNoUsageIsUnavailable: an admitted,
-// charged request whose usage was not reported has nothing to compare at
-// settlement; it is counted unavailable rather than skipped.
 func TestShadowAdmittedSettlementWithNoUsageIsUnavailable(t *testing.T) {
 	r := buildRig(t, newPeer(), billing.CeilingAuthority)
 	stubs := newSettleStubs()
@@ -59,11 +51,6 @@ func TestShadowAdmittedSettlementWithNoUsageIsUnavailable(t *testing.T) {
 	require.Equal(t, unavailable+1, inferencemetrics.PriceShadowCount(stage, inferencemetrics.PriceResultUnavailable))
 }
 
-// TestShadowComparesTheSettlementOfABypassedRequest: with billing off the
-// ticket is bypassed and has no rating snapshot, yet its settlement is
-// compared at the snapshots admission kept (legacy 3000/15000 against the
-// offering's 6000/30000), and nothing is charged. With no reported usage
-// it is counted unavailable.
 func TestShadowComparesTheSettlementOfABypassedRequest(t *testing.T) {
 	r := buildRig(t, newPeer(), billing.CeilingDisabled)
 	stubs := newSettleStubs()
@@ -87,7 +74,6 @@ func TestShadowComparesTheSettlementOfABypassedRequest(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, report.Settled, "a bypass is never charged")
 	require.Empty(t, stubs.resolutions, "no settlement is written")
-	// Legacy: 100*3000/1e9 + 50*15000/1e9 = 0.00105; offering: 0.0021.
 	require.Equal(t, differs+1, inferencemetrics.PriceShadowCount(stage, inferencemetrics.PriceResultDiffers))
 	require.InDelta(t, diff+0.00105, inferencemetrics.PriceShadowDiffUSD(stage), 1e-12)
 

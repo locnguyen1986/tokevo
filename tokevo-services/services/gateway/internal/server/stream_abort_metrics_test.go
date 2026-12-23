@@ -12,10 +12,6 @@ import (
 	"tokevo/contract/serviceruntime"
 )
 
-// tokevo_gateway_stream_abort_total names the cause that the 499/502 tests in
-// metrics_test.go infer from the status code: the same ErrAbortHandler is
-// client_gone when the request context was cancelled and upstream_reset when
-// the caller was still there.
 func TestObserveRequests_StreamAbortNamesTheCause(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -45,7 +41,6 @@ func TestObserveRequests_StreamAbortNamesTheCause(t *testing.T) {
 		t.Fatalf("a truncation with a live caller should count one upstream_reset abort, got delta %v", got-reset)
 	}
 
-	// An ordinary panic is not a stream abort at all.
 	gone, reset = streamAbortCount(t, streamAbortClientGone), streamAbortCount(t, streamAbortUpstreamReset)
 	serve(httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil))
 	if streamAbortCount(t, streamAbortClientGone) != gone || streamAbortCount(t, streamAbortUpstreamReset) != reset {
@@ -53,7 +48,6 @@ func TestObserveRequests_StreamAbortNamesTheCause(t *testing.T) {
 	}
 }
 
-// Both causes are on the scraped registry from boot, before any abort.
 func TestStreamAbortSeriesExistBeforeTheFirstAbort(t *testing.T) {
 	registerMetrics()
 	families, err := serviceruntime.MetricsRegistry().Gather()

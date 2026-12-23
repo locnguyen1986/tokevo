@@ -12,29 +12,8 @@ import (
 	"tokevo/core/internal/domain/routing/sessionrouting"
 )
 
-// Session-aware endpoint choice.
-//
-// Self-hosted upstreams (vLLM, SGLang) cache prompt prefixes per replica, and
-// round-robin sent every turn of a session to a different one. A request that
-// carries a session key is now placed by rendezvous (highest-random-weight)
-// hashing of that key over the provider's healthy endpoints, so every turn of
-// the session prefers the same replica, and adding or removing an endpoint
-// moves only the sessions that endpoint owned.
-//
-// BOUNDED LOAD is a correctness guard, not a tuning knob: one very busy
-// session must not overload its replica. Each endpoint may hold at most
-// ceil(LoadFactor × (in-flight + 1) / healthy) of this process's in-flight
-// forwards to the provider; a session whose preferred endpoint is at that
-// bound spills to its next-ranked endpoint (Mirrokni, Thorup and Zadimoghaddam,
-// "Consistent Hashing with Bounded Loads"). In-flight is counted per core
-// process, so there is no shared state and no Redis on this path; round-robin
-// forwards count toward it too, so the bound sees all of this process's load.
-
-// LoadFactor is the bounded-load constant c: an endpoint may carry up to c
-// times the mean in-flight load. 1.25 is the paper's usual choice.
 const LoadFactor = 1.25
 
-// inflight counts this process's forwards per (provider, endpoint URL).
 type inflight struct {
 	mu     sync.Mutex
 	counts map[string]*int64
@@ -55,13 +34,9 @@ func (f *inflight) counter(providerID, url string) *int64 {
 	return c
 }
 
-// score is the rendezvous weight of endpoint url for key. FNV-1a over
-// key ‖ url, finalized with the splitmix64 mixer: deterministic across
-// processes (every replica ranks a session's endpoints identically), unlike
-// hash/maphash, whose seed is per process.
 func score(key sessionrouting.Key, url string) uint64 {
 	h := fnv.New64a()
-	_, _ = h.Write(key[:]) // hash.Hash writes never fail
+	_, _ = h.Write(key[:])
 	_, _ = h.Write([]byte(url))
 	x := h.Sum64()
 	x ^= x >> 30
@@ -72,17 +47,10 @@ func score(key sessionrouting.Key, url string) uint64 {
 	return x
 }
 
-// loadBound is the most in-flight forwards one of n endpoints may hold when
-// total are in flight across them, counting the one being placed.
 func loadBound(total int64, n int) int64 {
 	return int64(math.Ceil(LoadFactor * float64(total+1) / float64(n)))
 }
 
-// Pick chooses the endpoint for one forward and counts it in flight until
-// release is called (exactly once; it is idempotent). A zero key keeps
-// round-robin. The fallbacks match NextEndpoint: no endpoints is
-// ErrNoEndpoints, one endpoint is that endpoint, and no healthy endpoint
-// returns the first with ErrNoHealthyEndpoints.
 func (r *RoundRobinRouter) Pick(providerID string, endpoints model.EndpointList, key sessionrouting.Key) (string, func(), error) {
 	noop := func() {}
 	if key.IsZero() || len(endpoints) <= 1 {
@@ -110,9 +78,6 @@ func (r *RoundRobinRouter) Pick(providerID string, endpoints model.EndpointList,
 	return url, r.track(providerID, url), nil
 }
 
-// rendezvous returns the highest-ranked endpoint for key that is under the
-// load bound, and its rank (0 = the session's preferred endpoint). One always
-// exists: n endpoints each at the bound would hold more than the total.
 func (r *RoundRobinRouter) rendezvous(providerID string, healthy model.EndpointList, key sessionrouting.Key) (string, int) {
 	type ranked struct {
 		url   string
@@ -126,8 +91,6 @@ func (r *RoundRobinRouter) rendezvous(providerID string, healthy model.EndpointL
 		cands[i] = ranked{url: ep.URL, score: score(key, ep.URL), load: load}
 		total += load
 	}
-	// Insertion sort by score, descending, URL as the tie-break so equal
-	// scores still rank identically everywhere. n is a handful of replicas.
 	for i := 1; i < len(cands); i++ {
 		for j := i; j > 0 && (cands[j].score > cands[j-1].score ||
 			(cands[j].score == cands[j-1].score && cands[j].url < cands[j-1].url)); j-- {
@@ -150,8 +113,6 @@ func (r *RoundRobinRouter) track(providerID, url string) func() {
 	return func() { once.Do(func() { atomic.AddInt64(c, -1) }) }
 }
 
-// InFlight reports this process's in-flight forwards to one endpoint (tests,
-// debugging).
 func (r *RoundRobinRouter) InFlight(providerID, url string) int64 {
 	return atomic.LoadInt64(r.load.counter(providerID, url))
 }

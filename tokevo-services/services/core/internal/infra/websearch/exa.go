@@ -9,22 +9,10 @@ import (
 	domain "tokevo/core/internal/domain/content/websearch"
 )
 
-// Exa is the adapter for Exa (https://docs.exa.ai/reference/search,
-// /reference/get-contents):
-//
-//	POST {base}/search    {"query","type","numResults","includeDomains",...,"contents"}
-//	POST {base}/contents  {"urls":[url],"text":{"maxCharacters"}}
-//
-// Field names are camelCase; the deleted pre-2026-09 client sent snake_case
-// and must not be copied. Highlights are always requested so every result has
-// a snippet; Exa bundles the contents of the first ten results into the
-// search price, which is why an Exa provider's max_results is capped at ten.
 type Exa struct {
 	http *http.Client
 }
 
-// exaSnippetChars bounds the highlight used as a snippet; exaContentChars
-// bounds a search result's page text when include_content is set.
 const (
 	exaSnippetChars = 300
 	exaContentChars = 5000
@@ -67,7 +55,6 @@ type exaStatus struct {
 
 func exaHeaders(key string) map[string]string { return map[string]string{"x-api-key": key} }
 
-// Search implements domain.Client.
 func (e *Exa) Search(ctx context.Context, ep domain.Endpoint, req domain.SearchQuery) (*domain.SearchResults, error) {
 	if err := options(req.ProviderOptions, "category"); err != nil {
 		return nil, err
@@ -139,12 +126,9 @@ func (e *Exa) Search(ctx context.Context, ep domain.Endpoint, req domain.SearchQ
 	return out, nil
 }
 
-// Fetch implements domain.Client.
 func (e *Exa) Fetch(ctx context.Context, ep domain.Endpoint, req domain.FetchQuery) (*domain.FetchedPage, error) {
 	body := map[string]any{
 		"urls": []string{req.URL},
-		// One character past the limit, so a page that was cut is reported
-		// as truncated.
 		"text": map[string]int{"maxCharacters": req.MaxCharacters + 1},
 	}
 	status, raw, err := postJSON(ctx, e.http, fetchTimeout, endpoint(ep.BaseURL, "/contents"), exaHeaders(ep.APIKey), body)
@@ -161,7 +145,6 @@ func (e *Exa) Fetch(ctx context.Context, ep domain.Endpoint, req domain.FetchQue
 	if err := decode(raw, &answer, "Exa"); err != nil {
 		return nil, err
 	}
-	// A 200 can still carry a failed page in statuses[].
 	for _, s := range answer.Statuses {
 		if s.Status == "error" {
 			reason := "the page could not be crawled"

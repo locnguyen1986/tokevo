@@ -13,59 +13,31 @@ import (
 	"tokevo/core/internal/domain/routing/sessionrouting"
 )
 
-// BeginRequest is what the request path knows before it contacts a provider.
 type BeginRequest struct {
-	// OrgID is the request's AUTHORITATIVE organization (from the gin context,
-	// never a header). Nil means the pool cannot apply.
-	OrgID        *uint
-	UserID       uint
-	ProviderKind string
-	// ProviderEndpoints are EVERY URL the provider row could send the request to:
-	// the endpoints list AND base_url (the client falls back to base_url when the
-	// endpoint list is unhealthy). A pooled secret is released only when all of
-	// them are HTTPS hosts on the configured allowlist — "kind == anthropic" is a
-	// label an admin can put on any URL.
+	OrgID             *uint
+	UserID            uint
+	ProviderKind      string
 	ProviderEndpoints []string
 	Shape             RequestShape
-	// AffinityKey is the request's credential-affinity key,
-	// sessionrouting.Keyer.Affinity: HMAC over the org, user, model and the
-	// request's routing session key. Zero (a caller with no request session,
-	// such as the Insights summarizer) keeps the per-(user, model) key.
-	AffinityKey sessionrouting.Key
+	AffinityKey       sessionrouting.Key
 }
 
-// Session is one request's walk through the credential order. A nil *Session
-// is valid everywhere and means "provider key, no pool involvement", so the
-// handler never branches on whether the pool is on.
-//
-// The sequence is a list of steps; a nil step is the provider key. pool_first
-// is [pool…, provider]; provider_first is [provider, pool…]. Next advances on
-// a credential rejection only — an outcome that produced no generation — so a
-// retry can never bill one generation twice, and at most MaxRetries times per
-// request so one request cannot walk an entire large pool.
 type Session struct {
-	svc    *Service
-	orgID  uint
-	userID uint
-	model  string
-	// affinityKey is where a success records the credential (AffinityStore).
-	affinityKey string
-	steps       []*Credential // nil entry = provider key
-	idx         int
-	current     *credentialsource.Credential
-	poolStep    *Credential
-	retries     int
-	// blockedFingerprints are accounts a real 429 has just quarantined; sibling
-	// credentials of that account in the (stale) candidate snapshot are skipped.
+	svc                 *Service
+	orgID               uint
+	userID              uint
+	model               string
+	affinityKey         string
+	steps               []*Credential
+	idx                 int
+	current             *credentialsource.Credential
+	poolStep            *Credential
+	retries             int
 	blockedFingerprints map[string]struct{}
-	// prev is the state before the last Next, so a retry whose client could not
-	// even be built can be undone and attribution stays with the credential
-	// that was actually contacted.
-	prev *sessionCursor
-	// servedSource is what the response the client received was produced with.
-	servedSource credentialsource.Source
-	servedID     *int64
-	observed     bool
+	prev                *sessionCursor
+	servedSource        credentialsource.Source
+	servedID            *int64
+	observed            bool
 }
 
 type sessionCursor struct {
@@ -76,9 +48,6 @@ type sessionCursor struct {
 	observed bool
 }
 
-// Begin decides whether the pool applies to this request and, if so, builds the
-// credential order. It never errors: any failure resolves to the provider key
-// and is logged, because a pool outage must not become an inference outage.
 func (s *Service) Begin(ctx context.Context, req BeginRequest) *Session {
 	if s == nil || !s.PlatformEnabled() || req.OrgID == nil || *req.OrgID == 0 {
 		return nil
@@ -86,11 +55,6 @@ func (s *Service) Begin(ctx context.Context, req BeginRequest) *Session {
 	if !strings.EqualFold(req.ProviderKind, "anthropic") {
 		return nil
 	}
-	// The pool's credentials are Anthropic subscription tokens. A provider
-	// row can carry other vendors' models too (the in-cluster CLI proxy
-	// exposes Gemini, GPT and DeepSeek under one anthropic-kind row), and a
-	// pooled token sent for one of those is routed to the Claude account
-	// upstream, where the model is unknown. Only Claude traffic may use it.
 	if !IsClaudeModel(req.Shape.modelID()) {
 		return nil
 	}
@@ -109,9 +73,6 @@ func (s *Service) Begin(ctx context.Context, req BeginRequest) *Session {
 	}
 
 	if !req.Shape.HasIdentityBlock() && !IsHaikuModel(req.Shape.haikuModel()) {
-		// This request would be shape-rejected on a pooled subscription token, and
-		// Tokevo does not rewrite bodies to fit one. Hand it to the provider key
-		// without burning a pooled call.
 		return nil
 	}
 
@@ -131,10 +92,6 @@ func (s *Service) Begin(ctx context.Context, req BeginRequest) *Session {
 	if len(candidates) == 0 {
 		return nil
 	}
-	// Affinity: keep a session on the credential it last used so the
-	// account's prompt cache keeps hitting. Owner-hinted rows already lead
-	// the repository's order and win ties. Only the Selectable candidates
-	// above can be reordered: affinity never admits a credential (affinity.go).
 	key := legacyAffinityKey(req.UserID, req.Shape.Model)
 	if !req.AffinityKey.IsZero() {
 		key = req.AffinityKey.Hex()
@@ -165,9 +122,6 @@ func (s *Service) Begin(ctx context.Context, req BeginRequest) *Session {
 	return sess
 }
 
-// endpointsAllowed is the release gate for a pooled secret: every endpoint the
-// provider row could route to must be HTTPS and on the allowlist. An empty
-// endpoint list is refused — the token would go somewhere unknown.
 func (s *Service) endpointsAllowed(endpoints []string) bool {
 	if len(endpoints) == 0 {
 		return false
@@ -180,8 +134,6 @@ func (s *Service) endpointsAllowed(endpoints []string) bool {
 	return true
 }
 
-// HostAllowed reports whether rawURL is an HTTPS URL whose host is on the
-// allowlist. Shared with the token validator, whose target is a URL too.
 func HostAllowed(rawURL string, allowed []string) bool {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || u.Scheme != "https" || u.Host == "" {
@@ -196,12 +148,6 @@ func HostAllowed(rawURL string, allowed []string) bool {
 	return false
 }
 
-// advance moves to the next usable step, decrypting pool credentials lazily.
-// It skips: siblings of an account a real 429 just quarantined, and rows that
-// fail to decrypt — those are marked invalid, because a row
-// under a key this process CAN open that still does not open is corrupt, and
-// leaving it active would reselect it on every request. Returns false when
-// the order is exhausted.
 func (s *Session) advance(ctx context.Context) bool {
 	for {
 		s.idx++
@@ -212,7 +158,7 @@ func (s *Session) advance(ctx context.Context) bool {
 		}
 		step := s.steps[s.idx]
 		if step == nil {
-			s.current = nil // provider key
+			s.current = nil
 			s.poolStep = nil
 			return true
 		}
@@ -223,17 +169,12 @@ func (s *Session) advance(ctx context.Context) bool {
 		}
 		scheme := schemeFor(step.TokenType)
 		if !s.svc.canOpen(step.KeyID) {
-			// A key id this process has no key for is a ROTATION artefact, not a
-			// broken row: during a rolling deploy an older pod meets rows the newer
-			// pods' rekey job already rewrote. Skip it; never invalidate it.
 			log.Warn().Int64("credential_id", step.ID).Str("key_id", step.KeyID).
 				Msg("[claudepool] skipping credential under a key id this process cannot open")
 			continue
 		}
 		plain, err := s.svc.cipher.Decrypt(step.KeyID, step.Ciphertext, AAD(s.orgID))
 		if err != nil {
-			// Under a key we DO hold, a failure is corruption (or a row moved between
-			// organizations): retire it so it is not reselected on every request.
 			log.Warn().Err(err).Int64("credential_id", step.ID).Str("key_id", step.KeyID).
 				Msg("[claudepool] cannot decrypt credential; marking invalid and skipping")
 			if merr := s.svc.repo.MarkInvalid(ctx, step.ID); merr != nil {
@@ -261,8 +202,6 @@ func schemeFor(tokenType string) credentialsource.Scheme {
 	return credentialsource.SchemeBearer
 }
 
-// Credential is the secret to put on the NEXT upstream call. nil means the
-// provider's own key. Safe on a nil session.
 func (s *Session) Credential() *credentialsource.Credential {
 	if s == nil {
 		return nil
@@ -270,8 +209,6 @@ func (s *Session) Credential() *credentialsource.Credential {
 	return s.current
 }
 
-// Observe records what the upstream said about the credential in use and
-// updates the affinity. It is called on every outcome, success or failure.
 func (s *Session) Observe(ctx context.Context, obs Observation) {
 	if s == nil {
 		return
@@ -301,8 +238,6 @@ func (s *Session) Observe(ctx context.Context, obs Observation) {
 			log.Debug().Err(err).Int64("credential_id", id).Msg("[claudepool] mark invalid failed")
 		}
 	case obs.Status == 429 && obs.IsShapeRejection():
-		// The account is fine; the request lacked the identity block. Detection
-		// should have caught this — count it loudly, touch nothing.
 		log.Warn().Int64("credential_id", id).Uint("org_id", s.orgID).Str("model", s.model).
 			Msg("[claudepool] shape rejection on a pooled call (identity block missing) — policy detection missed a case")
 	case obs.Status == 429:
@@ -313,20 +248,12 @@ func (s *Session) Observe(ctx context.Context, obs Observation) {
 		if err := s.svc.repo.MarkRateLimited(ctx, id, now.Add(backoff)); err != nil {
 			log.Debug().Err(err).Int64("credential_id", id).Msg("[claudepool] mark rate-limited failed")
 		}
-		// The repository quarantines every sibling of the account; mirror that in
-		// this session's snapshot so Next does not immediately retry one.
 		if s.poolStep.AccountFingerprint != "" {
 			s.blockedFingerprints[s.poolStep.AccountFingerprint] = struct{}{}
 		}
 	}
 }
 
-// Next is called after a credential rejection. It reports whether another
-// credential (possibly the provider key, returned as nil) is available for a
-// retry. It returns false when the rejection was not a credential fault, the
-// per-request retry cap is reached, or the order is exhausted; the handler then
-// surfaces the error as it always did. A Next that the caller could not act on
-// (the replacement client failed to build) is reverted with Undo.
 func (s *Session) Next(ctx context.Context, obs Observation) (*credentialsource.Credential, bool) {
 	if s == nil || !obs.IsCredentialRejection() {
 		return nil, false
@@ -347,9 +274,6 @@ func (s *Session) Next(ctx context.Context, obs Observation) (*credentialsource.
 	return s.current, true
 }
 
-// Undo reverts the last Next: the caller could not contact the next credential
-// (its client failed to build), so the error the client sees, the header and
-// the usage attribution must all name the credential that WAS contacted.
 func (s *Session) Undo() {
 	if s == nil || s.prev == nil {
 		return
@@ -359,8 +283,6 @@ func (s *Session) Undo() {
 	s.prev = nil
 }
 
-// Served reports the source and pool credential id of the response the client
-// received. Safe on a nil session: provider key, no id.
 func (s *Session) Served() (credentialsource.Source, *int64) {
 	if s == nil {
 		return credentialsource.SourceProviderKey, nil
@@ -378,8 +300,6 @@ func poolID(c *credentialsource.Credential) *int64 {
 	return c.PoolCredentialID
 }
 
-// ObservationFromResponse builds an Observation from an upstream status, its
-// headers (may be nil) and its body text.
 func ObservationFromResponse(status int, header map[string][]string, body string) Observation {
 	obs := Observation{Status: status, Body: body}
 	get := func(k string) string {

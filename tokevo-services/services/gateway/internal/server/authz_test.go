@@ -80,8 +80,6 @@ func TestGatewayAuthenticatesPMRouteAndMintsDelegation(t *testing.T) {
 	if got := claims.TokevoDelegationPermissions; len(got) != 1 || got[0] != permissionAuthenticated {
 		t.Fatalf("permissions = %#v, want [%s]", got, permissionAuthenticated)
 	}
-	// Nobody verified the team the path names, so it is not signed; core reads
-	// it from the path and applies its own membership check.
 	if claims.TokevoScopeKind != string(contract.ScopeNone) || claims.TokevoScopeID != 0 {
 		t.Fatalf("scope = %s:%d, want none", claims.TokevoScopeKind, claims.TokevoScopeID)
 	}
@@ -296,13 +294,10 @@ func testGatewayRouter(t *testing.T, authURL, coreURL string) (*gin.Engine, *del
 
 func testGatewayRouterWithADS(t *testing.T, authURL, coreURL, adsURL string) (*gin.Engine, *delegation.JWKS) {
 	t.Helper()
-	_ = adsURL // retained for call-site compatibility; no separate service is started.
+	_ = adsURL
 	return testGatewayRouterWith(t, authURL, coreURL, "")
 }
 
-// testGatewayRouterWithBilling builds a router whose /v1/billing/* mount
-// points at billingURL. Passing "" leaves the billing surface unmounted,
-// which is the production default until TOKEVO_BILLING_URL is set.
 func testGatewayRouterWithBilling(t *testing.T, authURL, coreURL, billingURL string) (*gin.Engine, *delegation.JWKS) {
 	t.Helper()
 	return testGatewayRouterWith(t, authURL, coreURL, billingURL)

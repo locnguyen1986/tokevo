@@ -41,8 +41,6 @@ type invited string
 
 func (i invited) HasApprovedInvite(_ context.Context, email string) bool { return email == string(i) }
 
-// An internal domain or an invitation admits the person who proved the address,
-// in a session or with their own API key. The address alone admits nobody.
 func TestAnAddressAdmitsOnlyWhenVerified(t *testing.T) {
 	t.Setenv("ENABLE_PREVIEW_BYPASS", "true")
 	gate := RequireInternalOrInvited(invited("casey@example.com"))

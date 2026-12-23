@@ -12,10 +12,6 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// Legacy discovery stored a price that carries both text rates and a unit
-// this build cannot price. The billing ceiling refuses that whole price, so
-// pausing the cheaper valid offering, which would route the key to it, is
-// refused and nothing is written.
 func TestRoutedGuardRefusesAReplacementPricedWithAnUnknownUnitPostgres(t *testing.T) {
 	svc, repos, db := newCatalogAdmin(t)
 	ctx := context.Background()
@@ -43,7 +39,6 @@ func TestRoutedGuardRefusesAReplacementPricedWithAnUnknownUnitPostgres(t *testin
 		require.NoError(t, repos.Offerings.Create(ctx, pm))
 		ids[i] = pm.ID
 	}
-	// The stored price kept the unknown unit.
 	var stored int64
 	require.NoError(t, db.Raw(`SELECT count(*) FROM provider_models WHERE id = ? AND pricing::text LIKE '%per_1k_future_tokens%'`, ids[1]).Scan(&stored).Error)
 	require.EqualValues(t, 1, stored)

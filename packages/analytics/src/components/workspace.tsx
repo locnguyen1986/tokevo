@@ -57,30 +57,17 @@ export interface AnalyticsWorkspaceProps {
   source: AnalyticsSource;
   state: AnalyticsViewState;
   onStateChange: (patch: Partial<AnalyticsViewState>) => void;
-  /** Rendered above the toolbar: the app's scope switcher / entity picker. */
   header?: ReactNode;
-  /** App-provided investigation tools; reads keep the app's identity boundary. */
   requestTools?: ReactNode;
   renderRequestEvidence?: (row: Generation) => ReactNode;
   onInspectExecution?: (id: string) => void;
-  /** Opens a member; kind is "agent" when the principal is one of the organization's agents. */
   onOpenMember?: (id: string, kind?: PrincipalKind) => void;
   leaderboardMembers?: { id: number; name: string }[];
   memberDetail?: boolean;
   policyContent?: ReactNode;
   enableEfficiency?: boolean;
-  /** Platform view: show which organization a raw request belongs to. */
   showOrganizationColumn?: boolean;
-  /**
-   * Information depth. "simple" is the summary: four tiles, the activity
-   * chart and the Overview / Costs / Reliability / Requests tabs. "advanced"
-   * (the default, for compatibility) adds previous-period comparison, the
-   * active-entity and p95 tiles, provider pricing, the split-by control and
-   * the Breakdown and Value tabs. Depth never changes what the surface
-   * authorises — an unavailable figure stays unavailable in either.
-   */
   depth?: "simple" | "advanced";
-  /** Injectable clock for deterministic windows in tests. */
   now?: () => Date;
   className?: string;
 }
@@ -97,9 +84,6 @@ const OUTCOMES: { value: OutcomeFilter; label: string }[] = [
   { value: "error", label: "Failed" },
 ];
 
-// A stable default clock. A `now = () => new Date()` default PARAMETER is a
-// new function on every render, which would make the window memo recompute,
-// re-key every query and refetch the whole page in a loop.
 const DEFAULT_NOW = () => new Date();
 
 const BREAKDOWN_PAGE = 25;
@@ -127,11 +111,6 @@ function unattributedLabel(dimension: BreakdownDimension): string {
 }
 
 
-/**
- * Remembers every key→label pair the server has told us about (breakdown rows
- * carry emails and names), so chips, legends and drilled headers can name a
- * member or team without another request.
- */
 function useLabelRegistry(source: AnalyticsSource) {
   const registry = useRef(new Map<string, string>());
   const remember = useCallback((dimension: BreakdownDimension, rows: BreakdownRow[]) => {
@@ -164,9 +143,6 @@ function useLabelRegistry(source: AnalyticsSource) {
   return { remember, labelFor, known };
 }
 
-// Filters with a breakdown dimension behind them, which is where a chip
-// learns its display name. A key absent here (the Insights-only `client`) has
-// no breakdown: its chip shows the raw value and nothing is queried for it.
 const FILTER_DIMENSION: Partial<Record<FilterKey, BreakdownDimension>> = {
   model: "model",
   provider: "provider",
@@ -178,15 +154,8 @@ const FILTER_DIMENSION: Partial<Record<FilterKey, BreakdownDimension>> = {
   tag: "tag",
 };
 
-/** Dimensions the server labels (a member's email, a team's or organization's name). */
 const SERVER_LABELLED: FilterKey[] = ["userId", "teamId", "organizationId"];
 
-/**
- * Learns the name behind an active filter the registry has not seen — a
- * deep link straight into `?member=7` arrives before any breakdown row could
- * have named member 7. One row of the filtered breakdown is exactly that
- * entity, so a single tiny request fills the chip. Renders nothing.
- */
 function FilterLabelLearner({
   source,
   query,
@@ -212,23 +181,9 @@ function FilterLabelLearner({
   return null;
 }
 
-/**
- * The whole analytics view for one source: toolbar, filters, KPI tiles, the
- * main series chart, and the overview / breakdown / reliability / requests
- * tabs. State is owned by the app (usually the URL); the workspace only asks
- * for changes.
- */
-// The tabs Simple shows; every other tab is investigation detail (Advanced).
 const SIMPLE_TABS = new Set<WorkspaceTab>(["overview", "costs", "reliability", "requests"]);
 
 export function AnalyticsWorkspace(props: AnalyticsWorkspaceProps) {
-  // Keyed by the source: switching source — another level, another team,
-  // and (because the apps fold the principal and active org into the key)
-  // another identity — REMOUNTS everything below. No hook state, no
-  // keep-previous-data, no request feed, no learned label survives, so a
-  // sign-in or an impersonation can never briefly show the last principal's
-  // figures while the new ones load. The cache is keyed the same way; the
-  // apps clear it on identity change as well.
   return <WorkspaceBody key={props.source.key} {...props} />;
 }
 
@@ -256,8 +211,6 @@ function WorkspaceBody({
   const view = useMemo(() => {
     const next = conformViewState(state, source);
     if ((next.tab === "leaderboard" && (!hasMemberNavigation || memberDetail)) || (next.tab === "efficiency" && !enableEfficiency) || (next.tab === "policies" && !hasPolicyContent)) next.tab = "overview";
-    // Simple keeps Overview, Costs, Reliability and Requests; a URL that names
-    // an investigation tab lands on Overview until Advanced is switched on.
     if (simple && !SIMPLE_TABS.has(next.tab)) next.tab = "overview";
     return next;
   }, [state, source, hasMemberNavigation, memberDetail, enableEfficiency, hasPolicyContent, simple]);
@@ -268,21 +221,15 @@ function WorkspaceBody({
   const granularity = effectiveGranularity(window, view.granularity);
   const query: AnalyticsQuery = useMemo(() => ({ window, filters: view.filters }), [window, view.filters]);
   const { remember, labelFor, known } = useLabelRegistry(source);
-  // Filters whose display name the page cannot derive locally and has not
-  // learned from a breakdown yet.
   const unlabelled = SERVER_LABELLED.filter((key) => {
     const value = view.filters[key];
     const dimension = FILTER_DIMENSION[key];
     return value && value !== "none" && dimension != null && source.dimensions.includes(dimension) && !known(dimension, value);
   });
 
-  // A tag filter is answered from the fact table (no rollup carries tags), so
-  // past the reliability bound every figure would be a 400: skip the reads
-  // and say why instead.
   const tagBlocked = Boolean(view.filters.tag) && !reliabilityAvailable(window);
   const tagPicker = source.filterKeys.includes("tag") && source.dimensions.includes("tag");
 
-  // ── Data ────────────────────────────────────────────────────────────
   const showOverview = view.tab === "overview" || view.tab === "breakdown" || view.tab === "costs";
   const summary = useAnalyticsQuery(queryKey(source.key, "summary", query), (signal) => source.summary(query, signal), { enabled: showOverview && !tagBlocked });
   const series = useAnalyticsQuery(
@@ -290,9 +237,6 @@ function WorkspaceBody({
     (signal) => source.series(query, granularity, view.groupBy, view.groupBy ? GROUP_TOP : undefined, signal),
     { enabled: showOverview && !tagBlocked },
   );
-  // Reliability reads the raw fact table, so it is bounded to a shorter window
-  // than the rollup-backed aggregates; past that the request is skipped and the
-  // tiles/panel explain the limit rather than erroring.
   const relAvailable = reliabilityAvailable(window);
   const reliability = useAnalyticsQuery(
     queryKey(source.key, "reliability", query),
@@ -304,8 +248,6 @@ function WorkspaceBody({
     (signal) => source.reliabilitySeries(query, granularity, signal),
     { enabled: relAvailable && view.tab === "reliability" },
   );
-  // Cost to serve reads the fact table like reliability and shares its window
-  // rule; it exists only on surfaces with administrative standing.
   const costToServeFn = source.costToServe;
   const costToServe = useAnalyticsQuery(
     queryKey(source.key, "cost-to-serve", query),
@@ -314,8 +256,6 @@ function WorkspaceBody({
   );
   const activeBy: BreakdownDimension = view.by ?? source.dimensions[0];
   const sort: BreakdownSort = view.sort;
-  // The page belongs to one ranked list: any other window, filter, dimension
-  // or order, wherever it was changed, starts at its first page.
   const breakdownList = queryKey(source.key, "breakdown", query, activeBy, sort);
   const [breakdownPage, setBreakdownPage] = useState({ list: breakdownList, offset: 0 });
   const breakdownOffset = breakdownPage.list === breakdownList ? breakdownPage.offset : 0;
@@ -347,7 +287,6 @@ function WorkspaceBody({
     { enabled: view.tab === "tools" && relAvailable, keepPrevious: false },
   );
 
-  // The routing report reads the fact table too, under the same window rule.
   const routingFn = source.routing;
   const routing = useAnalyticsQuery(
     routingFn ? queryKey(source.key, "routing", query) : null,
@@ -371,7 +310,6 @@ function WorkspaceBody({
     if (view.tab === "routing") routing.refetch();
   };
 
-  // ── Derived ─────────────────────────────────────────────────────────
   const whole: BreakdownWhole | undefined = summary.data
     ? {
         requests: summary.data.current.request_count,
@@ -414,9 +352,6 @@ function WorkspaceBody({
 
   const cur = summary.data?.current;
   const prev = summary.data?.previous;
-  // The sixth tile counts the entities the surface can drill into: keys on
-  // the personal view, members everywhere else (a distinct count is an
-  // aggregate, so the platform level shows it without naming anyone).
   const entityDim: BreakdownDimension | null = source.dimensions.includes("user")
     ? "user"
     : source.dimensions.includes("api_key")

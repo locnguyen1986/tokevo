@@ -18,7 +18,7 @@ import (
 )
 
 type fakeBreakers struct {
-	tripped map[billingbreaker.Key]string // cleared by, "" while tripped
+	tripped map[billingbreaker.Key]string
 }
 
 func (f *fakeBreakers) ListTripped(context.Context, int) ([]billingbreaker.State, error) {

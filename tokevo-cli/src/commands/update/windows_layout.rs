@@ -1,33 +1,3 @@
-//! Windows self-update without overwriting a running executable.
-//!
-//! Windows refuses to delete or overwrite a running `.exe`, so replacing
-//! `bin\tokevo.exe` in place can only happen after every process using it has
-//! exited. The old updater staged that replace in a detached PowerShell script
-//! and reported success before it ran; when the script was killed or blocked,
-//! nothing changed and nobody was told.
-//!
-//! Instead, every release gets its own directory and `bin` becomes a directory
-//! junction pointing at the current one (the layout the Codex installer uses):
-//!
-//! ```text
-//! %USERPROFILE%\.tokevo\
-//!   versions\tokevo-v0.1.81\tokevo.exe
-//!   bin  -> junction to versions\tokevo-v0.1.81   (the PATH entry, unchanged)
-//!   update.lock
-//! ```
-//!
-//! An update writes a new version directory, checks that its binary reports
-//! the expected version, and retargets the junction in place. Running
-//! processes keep their own directory; the next run resolves `bin` to the new
-//! one. Retargeting needs no administrator rights and never leaves `bin`
-//! missing. The first update of an install that predates this layout renames
-//! the old `bin` directory aside and creates the junction; if Windows refuses
-//! that rename (a shell whose working directory is `bin`, an antivirus
-//! handle), it falls back to renaming the running exe aside and moving the
-//! new one in, which Windows does allow, and migrates on a later update.
-
-// Only a Windows binary installs this layout; elsewhere it is compiled for
-// its tests, which run the same flow with symlinks.
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::path::{Path, PathBuf};
@@ -35,23 +5,15 @@ use std::time::{Duration, Instant};
 
 use crate::commands::update::compare_versions;
 
-/// Waiting for another update to finish: long enough for a slow download's
-/// final steps, short enough that a wedged process is reported.
 const LOCK_WAIT: Duration = Duration::from_secs(60);
 const LOCK_POLL: Duration = Duration::from_millis(250);
-/// `<new binary> --version` should answer in well under a second; the bound
-/// only stops a binary that hangs from wedging the update.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
-/// Wrappers from the npm era were named `tokevo.<ext>` and shadow the exe.
 const STALE_WRAPPER_EXTENSIONS: [&str; 2] = [".ps1", ".cmd"];
 const STAGING_PREFIX: &str = ".staging-";
 const LEGACY_PREFIX: &str = "legacy-";
 const OLD_SUFFIX: &str = ".old-";
-/// A download nobody installed (the process died mid-way) is reaped after this.
 const STALE_DOWNLOAD_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// One band's install: `root` is `%USERPROFILE%\.tokevo` (or the band's
-/// directory), `exe_name` is `tokevo.exe` (or the band's file name).
 #[derive(Debug, Clone)]
 pub struct Layout {
     pub root: PathBuf,
@@ -79,17 +41,12 @@ impl Layout {
         self.root.join("downloads")
     }
 
-    /// Where a new download goes before [`install_release`] takes the lock:
-    /// a directory of its own outside `bin`, so another updater retargeting
-    /// the junction (or cleaning `versions`) meanwhile cannot move it.
     pub fn new_download_path(&self) -> PathBuf {
         self.downloads()
             .join(format!("{}-{}", std::process::id(), now_ms()))
             .join(&self.exe_name)
     }
 
-    /// Whether `exe` is this install's binary, reached either through the
-    /// `bin` junction or directly inside a version directory.
     pub fn owns(&self, exe: &Path) -> bool {
         let in_versions = exe
             .parent()
@@ -99,18 +56,12 @@ impl Layout {
     }
 }
 
-/// How `bin` and its replacement are linked. Windows uses directory
-/// junctions; the unit tests substitute symlinks so the whole flow, including
-/// the migration, runs on every platform.
 pub trait DirLink {
     fn is_link(&self, path: &Path) -> bool;
     fn create(&self, link: &Path, target: &Path) -> std::io::Result<()>;
-    /// Point an existing link somewhere else without removing it first.
     fn retarget(&self, link: &Path, target: &Path) -> std::io::Result<()>;
 }
 
-/// Paths compare case-insensitively on Windows, and a canonical form also
-/// resolves the junction, so both spellings of the same file match.
 fn same_path(a: &Path, b: &Path) -> bool {
     let lower = |p: &Path| p.to_string_lossy().replace('/', "\\").to_lowercase();
     if lower(a) == lower(b) {
@@ -126,8 +77,6 @@ fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
-/// The directory name for a release: the manifest version when it is a plain
-/// token, else a timestamped placeholder. Never a path separator or `..`.
 pub fn release_dir_name(version: Option<&str>, stamp: i64) -> String {
     match version.map(str::trim) {
         Some(v)
@@ -142,8 +91,6 @@ pub fn release_dir_name(version: Option<&str>, stamp: i64) -> String {
     }
 }
 
-/// Whether `--version` output names the release the manifest promised. Any
-/// output is accepted when the manifest names no version.
 pub fn version_output_matches(output: &str, expected: Option<&str>) -> bool {
     let Some(reported) = output.split_whitespace().last() else {
         return false;
@@ -154,8 +101,6 @@ pub fn version_output_matches(output: &str, expected: Option<&str>) -> bool {
     }
 }
 
-/// Run `<exe> --version` and require it to report `expected`. The child must
-/// not try to update itself.
 pub fn probe_version(exe: &Path, expected: Option<&str>) -> Result<(), String> {
     use std::io::Read;
     use std::process::{Command, Stdio};
@@ -206,8 +151,6 @@ pub fn probe_version(exe: &Path, expected: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-/// Hold the per-install update lock, so two updates (a launch's auto-update
-/// in one terminal, `tokevo update` in another) never race on `bin`.
 fn lock(layout: &Layout) -> Result<std::fs::File, String> {
     use fs2::FileExt;
     std::fs::create_dir_all(&layout.root).map_err(|err| err.to_string())?;
@@ -229,11 +172,6 @@ fn lock(layout: &Layout) -> Result<std::fs::File, String> {
     Ok(file)
 }
 
-/// Install the verified download at `downloaded` as a new release of
-/// `layout` and point `bin` at it. Returns the path new runs should use.
-///
-/// `probe` checks the installed binary before anything is switched; `keep`
-/// lists directories that must survive cleanup (the running binary's).
 pub fn install_release(
     layout: &Layout,
     downloaded: &Path,
@@ -246,7 +184,6 @@ pub fn install_release(
     let versions = layout.versions();
     std::fs::create_dir_all(&versions).map_err(|err| err.to_string())?;
 
-    // Stage under versions\ so the final move is a rename on one volume.
     let stamp = now_ms();
     let staging = versions.join(format!("{STAGING_PREFIX}{}-{stamp}", std::process::id()));
     std::fs::create_dir_all(&staging).map_err(|err| err.to_string())?;
@@ -265,8 +202,6 @@ pub fn install_release(
         return Err(format!("could not stage the download: {err}"));
     }
 
-    // A directory for this release may exist (a reinstall with --force, or
-    // the running version); never touch it, use a fresh name instead.
     let mut release = versions.join(release_dir_name(version, stamp));
     if release.exists() {
         release = versions.join(format!("{}.{stamp}", release_dir_name(version, stamp)));
@@ -289,8 +224,6 @@ pub fn install_release(
     Ok(layout.bin_exe())
 }
 
-/// Point `bin` at `release`: retarget the junction, create it, or migrate a
-/// pre-junction `bin` directory.
 fn switch_bin(layout: &Layout, release: &Path, link: &dyn DirLink) -> Result<(), String> {
     let bin = layout.bin();
     if link.is_link(&bin) {
@@ -307,19 +240,12 @@ fn switch_bin(layout: &Layout, release: &Path, link: &dyn DirLink) -> Result<(),
             .map_err(|err| format!("could not create {}: {err}", bin.display()));
     }
 
-    // A real directory from an older install, usually holding the running
-    // exe. Windows will not rename or remove a directory while a file in it
-    // is running, but it does let the running exe itself be renamed, so the
-    // files move out one by one and the emptied directory is replaced.
     if migrate_legacy_bin(layout, release, link) {
         return Ok(());
     }
     swap_into_legacy_bin(layout, release)
 }
 
-/// Whether a file in a pre-junction `bin` is one Tokevo put there: the exe,
-/// its download and aside copies, and npm-era wrappers. Anything else means
-/// the directory is not ours to move.
 fn is_install_file(name: &str, exe_name: &str) -> bool {
     let stem = exe_name
         .strip_suffix(".exe")
@@ -333,10 +259,6 @@ fn is_install_file(name: &str, exe_name: &str) -> bool {
             .any(|ext| name == format!("{stem}{ext}"))
 }
 
-/// Move a pre-junction `bin` into `versions\legacy-*` and put the junction in
-/// its place. Returns false, with `bin` as it was, when that is not possible
-/// now (a file Tokevo did not create, a shell whose working directory is
-/// `bin`); the caller then swaps the exe and a later update tries again.
 fn migrate_legacy_bin(layout: &Layout, release: &Path, link: &dyn DirLink) -> bool {
     let bin = layout.bin();
     let Ok(entries) = std::fs::read_dir(&bin) else {
@@ -387,8 +309,6 @@ fn migrate_legacy_bin(layout: &Layout, release: &Path, link: &dyn DirLink) -> bo
     true
 }
 
-/// The fallback when `bin` cannot become a junction yet: replace the exe
-/// inside it, migrating on a later update.
 fn swap_into_legacy_bin(layout: &Layout, release: &Path) -> Result<(), String> {
     let target = layout.bin_exe();
     swap_in_place(&target, &release.join(&layout.exe_name), true)?;
@@ -396,10 +316,6 @@ fn swap_into_legacy_bin(layout: &Layout, release: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Replace `target` with `replacement` while `target` may be running:
-/// Windows lets a running exe be renamed, just not overwritten or deleted.
-/// The old file is renamed aside first and put back if the replacement
-/// cannot be moved (or copied) in, so `target` is never left missing.
 pub fn swap_in_place(target: &Path, replacement: &Path, copy: bool) -> Result<(), String> {
     let had_target = target.exists();
     let aside = if had_target {
@@ -419,14 +335,12 @@ pub fn swap_in_place(target: &Path, replacement: &Path, copy: bool) -> Result<()
         }
         return Err(format!("could not replace {}: {err}", target.display()));
     }
-    // Usually fails: the old exe is the one running. Reaped by a later run.
     if had_target {
         let _ = std::fs::remove_file(&aside);
     }
     Ok(())
 }
 
-/// Roll a swap back: put the file moved aside by [`swap_in_place`] back.
 pub fn undo_swap(target: &Path) -> bool {
     let Some(aside) = newest_aside(target) else {
         return false;
@@ -435,8 +349,6 @@ pub fn undo_swap(target: &Path) -> bool {
     std::fs::rename(aside, target).is_ok()
 }
 
-/// Move a file that is running out of the way: the closest Windows allows to
-/// deleting it. A later install or update removes it.
 pub fn move_aside(target: &Path) -> Result<PathBuf, String> {
     let aside = aside_path(target, now_ms());
     std::fs::rename(target, &aside)
@@ -475,7 +387,6 @@ fn newest_aside(target: &Path) -> Option<PathBuf> {
     aside_files(target).into_iter().max()
 }
 
-/// Delete the files earlier swaps moved aside. Ones still running stay.
 pub fn reap_aside_files(target: &Path) {
     for file in aside_files(target) {
         let _ = std::fs::remove_file(file);
@@ -489,9 +400,6 @@ fn remove_stale_wrappers(bin: &Path, exe_name: &str) {
     }
 }
 
-/// Remove releases, staging and legacy directories nothing points at any
-/// more. A directory whose exe is still running cannot be deleted on
-/// Windows; it is skipped and retried by the next update.
 fn cleanup(layout: &Layout, link: &dyn DirLink, keep: &[PathBuf]) {
     if !link.is_link(&layout.bin()) {
         reap_aside_files(&layout.bin_exe());
@@ -509,8 +417,6 @@ fn cleanup(layout: &Layout, link: &dyn DirLink, keep: &[PathBuf]) {
     }
 }
 
-/// Downloads are written before the lock is held, so one that is still in
-/// progress must survive; only an old one was abandoned.
 fn reap_stale_downloads(layout: &Layout) {
     let Ok(entries) = std::fs::read_dir(layout.downloads()) else {
         return;
@@ -528,8 +434,6 @@ fn reap_stale_downloads(layout: &Layout) {
     }
 }
 
-/// The directory of the running binary, which cleanup must not delete. Only
-/// meaningful when that binary lives inside `layout`.
 pub fn running_release_dir(exe: &Path) -> Option<PathBuf> {
     std::fs::canonicalize(exe)
         .ok()
@@ -541,10 +445,6 @@ pub use junction::Junction;
 
 #[cfg(windows)]
 mod junction {
-    //! Directory junctions through `FSCTL_SET_REPARSE_POINT`. Setting the
-    //! reparse data on an existing junction replaces its target in place, so
-    //! `bin` never disappears between the old and the new version.
-
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
     use std::os::windows::io::AsRawHandle;
@@ -559,7 +459,6 @@ mod junction {
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
     const FSCTL_SET_REPARSE_POINT: u32 = 0x0009_00A4;
     const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
-    /// MAXIMUM_REPARSE_DATA_BUFFER_SIZE.
     const MAX_REPARSE_BUFFER: usize = 16 * 1024;
 
     #[link(name = "kernel32")]
@@ -582,7 +481,6 @@ mod junction {
         std::ffi::OsStr::new(value).encode_wide().collect()
     }
 
-    /// The REPARSE_DATA_BUFFER for a mount point to `target`.
     pub(super) fn mount_point_buffer(target: &Path) -> std::io::Result<Vec<u8>> {
         let absolute = std::path::absolute(target)?;
         let mut target = absolute.to_string_lossy().into_owned();
@@ -594,7 +492,6 @@ mod junction {
         let print = utf16(&target);
         let substitute_bytes = substitute.len() * 2;
         let print_bytes = print.len() * 2;
-        // Both names are NUL-terminated inside the path buffer.
         let path_buffer = substitute_bytes + 2 + print_bytes + 2;
         let data_length = 8 + path_buffer;
         if 8 + data_length > MAX_REPARSE_BUFFER {
@@ -604,9 +501,9 @@ mod junction {
         buffer.extend_from_slice(&IO_REPARSE_TAG_MOUNT_POINT.to_le_bytes());
         buffer.extend_from_slice(&(data_length as u16).to_le_bytes());
         buffer.extend_from_slice(&0u16.to_le_bytes());
-        buffer.extend_from_slice(&0u16.to_le_bytes()); // SubstituteNameOffset
+        buffer.extend_from_slice(&0u16.to_le_bytes());
         buffer.extend_from_slice(&(substitute_bytes as u16).to_le_bytes());
-        buffer.extend_from_slice(&((substitute_bytes + 2) as u16).to_le_bytes()); // PrintNameOffset
+        buffer.extend_from_slice(&((substitute_bytes + 2) as u16).to_le_bytes());
         buffer.extend_from_slice(&(print_bytes as u16).to_le_bytes());
         for unit in substitute.iter().chain(&[0]).chain(&print).chain(&[0]) {
             buffer.extend_from_slice(&unit.to_le_bytes());
@@ -668,7 +565,6 @@ mod junction {
 mod tests {
     use super::*;
 
-    /// Symlinks stand in for junctions; retarget swaps atomically by rename.
     #[cfg(unix)]
     struct Symlinks;
 
@@ -851,7 +747,6 @@ mod tests {
         .unwrap();
 
         assert_eq!(std::fs::read_to_string(layout.bin_exe()).unwrap(), "v81");
-        // The release the old process runs from survives; unreferenced ones go.
         assert_eq!(
             entries(&layout.versions()),
             vec!["tokevo-v0.1.79", "tokevo-v0.1.81"]
@@ -872,8 +767,6 @@ mod tests {
         )
         .unwrap();
 
-        // This update has downloaded but not yet taken the lock, while
-        // another one (install.ps1, a second terminal) installs and cleans.
         let mine = download_into(&layout, "v82");
         install_release(
             &layout,
@@ -888,7 +781,6 @@ mod tests {
 
         install_release(&layout, &mine, Some("tokevo-v0.1.82"), &Symlinks, &ok, &[]).unwrap();
         assert_eq!(std::fs::read_to_string(layout.bin_exe()).unwrap(), "v82");
-        // Its download directory went with it.
         assert!(entries(&layout.downloads()).is_empty());
     }
 
@@ -975,9 +867,7 @@ mod tests {
 
         assert!(Symlinks.is_link(&layout.bin()));
         assert_eq!(std::fs::read_to_string(layout.bin_exe()).unwrap(), "v81");
-        // The wrapper left PATH with the old directory.
         assert!(!layout.bin().join("tokevo.cmd").exists());
-        // Nothing runs from the old directory here, so cleanup removed it.
         assert_eq!(entries(&layout.versions()), vec!["tokevo-v0.1.81"]);
     }
 
@@ -1000,7 +890,6 @@ mod tests {
         )
         .unwrap();
 
-        // Not migrated: the exe was swapped inside the existing directory.
         assert!(!Symlinks.is_link(&layout.bin()));
         assert_eq!(std::fs::read_to_string(layout.bin_exe()).unwrap(), "v81");
         assert_eq!(entries(&layout.bin()), vec!["notes.txt", "tokevo.exe"]);
@@ -1047,11 +936,8 @@ mod tests {
 
         swap_in_place(&target, &new, false).unwrap();
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "new");
-        // On Unix (and for a non-running file on Windows) the old copy is
-        // already gone, so there is nothing to undo.
         assert!(!undo_swap(&target));
 
-        // A copy left aside (the running exe on Windows) is restorable.
         std::fs::write(aside_path(&target, 1), "older").unwrap();
         assert!(undo_swap(&target));
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "older");
@@ -1089,7 +975,6 @@ mod tests {
         Junction.retarget(&link, &b).unwrap();
         assert_eq!(std::fs::read_to_string(link.join("which")).unwrap(), "b");
 
-        // Removing the junction leaves its target alone.
         std::fs::remove_dir(&link).unwrap();
         assert!(a.join("which").exists() && b.join("which").exists());
     }

@@ -48,7 +48,6 @@ func TestReportDenominatorsAndNonbillingActivity(t *testing.T) {
 	if err != nil || report.TelemetryAvailable || f.activityCalls != 1 {
 		t.Fatal("provider attribution invented")
 	}
-	// Client telemetry carries no request tags either.
 	q.Scope.Provider, q.Scope.Tag = "", "exp-42"
 	report, err = NewService(f).Report(context.Background(), q)
 	if err != nil || report.TelemetryAvailable || f.activityCalls != 1 {
@@ -58,7 +57,6 @@ func TestReportDenominatorsAndNonbillingActivity(t *testing.T) {
 	if !strings.Contains(warnings, "with a tag filter") || strings.Contains(warnings, "with a provider filter") {
 		t.Fatalf("the warning must name the filter in use: %s", warnings)
 	}
-	// Nor the agent of a request.
 	q.Scope.Tag, q.Scope.AgentID = "", "agent-7"
 	report, err = NewService(f).Report(context.Background(), q)
 	if err != nil || report.TelemetryAvailable || f.activityCalls != 1 {

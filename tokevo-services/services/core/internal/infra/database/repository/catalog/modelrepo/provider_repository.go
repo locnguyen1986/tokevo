@@ -16,9 +16,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// Providers are platform-wide, not org-scoped — the schema's own
-// comment confirms org-scoping this table never shipped as a real feature.
-// This repository intentionally never filters by organization_id.
 type ProviderGormRepository struct {
 	db *transaction.Database
 }
@@ -59,19 +56,13 @@ func (repo *ProviderGormRepository) applyFilter(query *gormgen.Query, sql gormge
 		cond1 := query.Provider.PublicID.Like(pat)
 		cond2 := query.Provider.DisplayName.Like(pat)
 		cond3 := query.Provider.Kind.Like(pat)
-		// One parenthesised group; see ProviderModelGormRepository.applyFilter.
 		sql = sql.Where(field.Or(cond1, cond2, cond3))
 	}
 	return sql
 }
 
 func (repo *ProviderGormRepository) Create(ctx context.Context, provider *domainmodel.Provider) error {
-	// Any write can change what a model id resolves to (domainmodel.ResolutionCache).
 	defer domainmodel.NoteCatalogWrite()
-	// Providers are platform-wide (see admin_provider_route.go —
-	// /v1/admin/providers is platform-scoped). NewSchemaProvider's
-	// orgIDToPtr already maps the domain's OrganizationID == 0 sentinel to
-	// a NULL organization_id column, so no org needs to be resolved here.
 	model := dbschema.NewSchemaProvider(provider)
 	query := repo.db.GetQuery(ctx)
 	if err := query.Provider.WithContext(ctx).Create(model); err != nil {
@@ -84,14 +75,10 @@ func (repo *ProviderGormRepository) Create(ctx context.Context, provider *domain
 }
 
 func (repo *ProviderGormRepository) Update(ctx context.Context, provider *domainmodel.Provider) error {
-	// Any write can change what a model id resolves to (domainmodel.ResolutionCache).
 	defer domainmodel.NoteCatalogWrite()
 	model := dbschema.NewSchemaProvider(provider)
 	query := repo.db.GetQuery(ctx)
 	p := query.Provider
-	// Updates skips zero values unless the column is selected, and an empty key,
-	// hint, metadata or header set is how each of them is cleared.
-	// last_synced_at is left out: model sync owns it (provider_sync_stamps.go).
 	_, err := p.WithContext(ctx).Where(p.ID.Eq(model.ID)).
 		Select(p.OrganizationID, p.PublicID, p.DisplayName, p.Kind, p.Category, p.BaseURL, p.Endpoints,
 			p.EncryptedAPIKey, p.APIKeyHint, p.IsModerated, p.Active, p.Metadata, p.UpstreamHeaders).
@@ -100,7 +87,6 @@ func (repo *ProviderGormRepository) Update(ctx context.Context, provider *domain
 }
 
 func (repo *ProviderGormRepository) DeleteByID(ctx context.Context, id uint) error {
-	// Any write can change what a model id resolves to (domainmodel.ResolutionCache).
 	defer domainmodel.NoteCatalogWrite()
 	query := repo.db.GetQuery(ctx)
 	sql := query.Provider.WithContext(ctx).Where(query.Provider.ID.Eq(id))
@@ -183,12 +169,6 @@ func (repo *ProviderGormRepository) FindByIDs(ctx context.Context, ids []uint) (
 	return repo.FindByFilter(ctx, filter, nil)
 }
 
-// ActiveForShare reads whether each provider is active, locking the rows
-// FOR SHARE in id order until the caller's transaction ends, so a provider
-// update (UPDATE providers, as disabling one does) waits for the caller's
-// decision or, committed first, is what the read sees. A deleted provider is
-// absent. Catalog callers take it after the model lock. Outside a
-// transaction the lock would be released at once, so that is refused.
 func (repo *ProviderGormRepository) ActiveForShare(ctx context.Context, ids []uint) (map[uint]bool, error) {
 	tx, ok := ctx.Value(transaction.TransactionContextKey{}).(*gorm.DB)
 	if !ok || tx == nil {

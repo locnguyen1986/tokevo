@@ -1,26 +1,9 @@
-// people-status.ts — how a person's row reads at a glance.
-//
-// The whole point of the directory is that an operator can scan it and see
-// who is working, who has gone quiet and who is broken. That means the
-// derivations below are the feature, not formatting helpers: each one turns
-// several facts into the one word the row shows.
-//
-// Every threshold here is stated once and tested, because "idle" meaning one
-// thing in the chip and another in the tile is exactly how a directory stops
-// being trustworthy.
 import type { Person, PersonActivity } from "@/services/people-service";
 
-/** Within this of now, someone counts as here right now. */
 export const ONLINE_WINDOW_MS = 10 * 60 * 1000;
 
-/** No sign of life for this long and the row says so. */
 export const IDLE_DAYS = 14;
 
-/**
- * A quarter of someone's traffic failing is worth surfacing. Below that a
- * handful of 429s is ordinary backpressure, not a fault. Matches the
- * threshold the backend's errors filter and header tile use.
- */
 export const ERROR_RATE_THRESHOLD = 0.25;
 
 export type PersonStatus =
@@ -42,10 +25,6 @@ function parse(at?: string): number | null {
   return Number.isNaN(ms) ? null : ms;
 }
 
-/**
- * The most recent moment we have any evidence of this person, whichever
- * source it came from.
- */
 export function lastSeenAt(person: Person): number | null {
   const candidates = [
     parse(person.last_activity?.at),
@@ -56,14 +35,6 @@ export function lastSeenAt(person: Person): number | null {
   return candidates.length ? Math.max(...candidates) : null;
 }
 
-/**
- * Derives the badge.
- *
- * Order matters and encodes precedence: a suspended account is suspended
- * whatever its traffic says, and "never signed in" beats "idle" because it is
- * a different problem — an invitation that was never taken up rather than
- * someone who drifted away.
- */
 export function personStatus(person: Person, now: number = Date.now()): StatusBadge {
   if (!person.enabled) {
     return { status: "disabled", label: "Disabled", tone: "bad" };
@@ -89,20 +60,12 @@ export function personStatus(person: Person, now: number = Date.now()): StatusBa
   return { status: "enabled", label: "Enabled", tone: "ok" };
 }
 
-/** True when the person's recent failures are worth flagging. */
 export function hasErrorFault(person: Person): boolean {
   return (
     person.errors?.failed > 0 && person.errors.rate >= ERROR_RATE_THRESHOLD
   );
 }
 
-/**
- * The organization pill.
- *
- * "Individual" is the ABSENCE of a company, not a kind of organization: a
- * person whose only membership is their auto-provisioned personal org, and a
- * person with no membership at all, are the same thing to an operator.
- */
 export function orgLabel(person: Person): { label: string; individual: boolean } {
   const company = person.memberships?.find((m) => !m.is_personal);
   if (company) {
@@ -114,7 +77,6 @@ export function orgLabel(person: Person): { label: string; individual: boolean }
   return { label: "Individual", individual: true };
 }
 
-/** "3 min ago", "Yesterday", "16 d ago" — short enough for a table cell. */
 export function relativeTime(at?: string | null, now: number = Date.now()): string {
   const ms = typeof at === "string" ? parse(at) : null;
   if (ms === null) return "—";
@@ -134,7 +96,6 @@ export function relativeTime(at?: string | null, now: number = Date.now()): stri
   return `${Math.floor(months / 12)} y ago`;
 }
 
-/** What the person was last doing, as a sub-line under the timestamp. */
 export function activityLabel(activity?: PersonActivity): string {
   if (!activity?.kind) return "";
   const kind =
@@ -148,7 +109,6 @@ export function activityLabel(activity?: PersonActivity): string {
   return activity.client ? `${kind} · ${activity.client}` : kind;
 }
 
-/** Compact counts for table cells: 1.2K, 3.4M. */
 export function compactNumber(value: number): string {
   if (!Number.isFinite(value)) return "0";
   const abs = Math.abs(value);
@@ -158,14 +118,12 @@ export function compactNumber(value: number): string {
   return value.toLocaleString();
 }
 
-/** Money, with enough precision that a fraction of a cent is not shown as $0. */
 export function formatCost(value: number): string {
   if (!Number.isFinite(value) || value === 0) return "$0";
   if (Math.abs(value) < 0.01) return "<$0.01";
   return `$${value.toFixed(2)}`;
 }
 
-/** A failure rate, or a dash when nothing was tried in the window. */
 export function formatErrorRate(errors?: {
   total: number;
   rate: number;

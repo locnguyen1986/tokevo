@@ -9,14 +9,10 @@ import (
 	"tokevo/core/internal/domain/catalog/model"
 )
 
-// RoundRobinRouter implements simple round-robin endpoint selection.
-// Thread-safe with per-provider atomic counters.
 type RoundRobinRouter struct {
 	mu       sync.RWMutex
 	counters map[string]*uint64
-	// load is this process's in-flight forwards per endpoint, for the
-	// bounded-load session placement (Pick).
-	load inflight
+	load     inflight
 }
 
 func NewRoundRobinRouter() *RoundRobinRouter {
@@ -25,7 +21,6 @@ func NewRoundRobinRouter() *RoundRobinRouter {
 	}
 }
 
-// NextEndpoint returns the next endpoint using round-robin selection.
 func (r *RoundRobinRouter) NextEndpoint(providerID string, endpoints model.EndpointList) (string, error) {
 	if len(endpoints) == 0 {
 		return "", model.ErrNoEndpoints

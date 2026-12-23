@@ -22,7 +22,6 @@ import { agentService, type AgentKey } from "@/services/agent-service";
 import { resolveActiveOrganization, useOrganizationStore } from "@/stores/organization-store";
 import { KEY_EXPIRY_OPTIONS, agentErrorMessage } from "./managed-agents-model";
 
-/** The one-time secret of a freshly minted agent key. Never stored client-side. */
 export function OneTimeSecret({ secret, keyInfo }: { secret: string; keyInfo?: AgentKey }) {
   const [revealed, setRevealed] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
@@ -68,7 +67,6 @@ export function OneTimeSecret({ secret, keyInfo }: { secret: string; keyInfo?: A
   );
 }
 
-/** Mint one more key for an agent, then show its secret once. */
 export function CreateAgentKeyDialog({ agentId, agentName, open, onOpenChange, onCreated }: {
   agentId: string;
   agentName: string;
@@ -100,7 +98,6 @@ function CreateKeyBody({ agentId, agentName, onClose, onCreated }: { agentId: st
       setError("Give the key a name, for example ci-rotation.");
       return;
     }
-    // A write must act in the organization the dialog was opened in.
     const state = useOrganizationStore.getState();
     if (state.isSwitching || resolveActiveOrganization(state.organizations, state.activeOrganizationId)?.id !== orgAtOpen) {
       setError("The active organization changed. Close this dialog and try again.");
@@ -159,7 +156,6 @@ function CreateKeyBody({ agentId, agentName, onClose, onCreated }: { agentId: st
   );
 }
 
-/** A confirmation step for disable, revoke and delete. */
 export function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel, destructive, confirmText, onConfirm }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -167,7 +163,6 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmL
   description: string;
   confirmLabel: string;
   destructive?: boolean;
-  /** When set, the person must type this to confirm. */
   confirmText?: string;
   onConfirm: () => Promise<void>;
 }) {

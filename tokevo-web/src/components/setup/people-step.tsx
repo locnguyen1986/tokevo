@@ -11,7 +11,6 @@ import { FIELD, Note, Problem, Step } from "./setup-ui";
 const LIMITS = ["20", "50", "200", ""];
 
 export function PeopleStep({ organizationId, canLimit }: { organizationId: number; canLimit: boolean }) {
-  // Tokevo Lite has no self-service sign-up, so an invited person needs an account first.
   const lite = useBillingAvailability() === false;
   const [text, setText] = useState("");
   const [people, setPeople] = useState<string[]>([]);
@@ -31,7 +30,6 @@ export function PeopleStep({ organizationId, canLimit }: { organizationId: numbe
     [organizationId],
   );
   useEffect(() => {
-    // Without an answer the page offers a limit; sending checks again first.
     if (canLimit) loadLimit().catch(() => undefined);
   }, [canLimit, loadLimit]);
 
@@ -51,7 +49,6 @@ export function PeopleStep({ organizationId, canLimit }: { organizationId: numbe
     setProblem(null);
     const failed: string[] = [];
     try {
-      // The limit goes first, so nobody starts without it.
       if (canLimit && limit && !(await loadLimit())) {
         await organizationBudgetService(organizationId).createPolicy({
           scope_kind: "organization",

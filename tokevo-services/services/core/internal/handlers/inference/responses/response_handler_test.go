@@ -63,7 +63,6 @@ func (fakeProviders) GetByID(_ context.Context, id uint) (*domainmodel.Provider,
 	return nil, nil
 }
 
-// memRoutes mirrors the Postgres repository's (response_id, user_id) key.
 type memRoutes struct {
 	rows map[string]responseroute.Route
 }
@@ -91,8 +90,6 @@ func (m *memRoutes) Find(_ context.Context, id string, userID uint) (*responsero
 	return &r, nil
 }
 
-// answeringForwarder records the forward and reports the response id the
-// upstream would have minted.
 type answeringForwarder struct {
 	got        inference.PassthroughRequest
 	responseID string
@@ -179,8 +176,6 @@ func TestCreateResponse_ModelRequired(t *testing.T) {
 	}
 }
 
-// TestIDRoutes_SameIDFromAnotherUserDoesNotShadow: ids are minted by providers,
-// so another caller holding the same id must not block this caller's route.
 func TestIDRoutes_SameIDFromAnotherUserDoesNotShadow(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	routes := &memRoutes{}
@@ -196,8 +191,6 @@ func TestIDRoutes_SameIDFromAnotherUserDoesNotShadow(t *testing.T) {
 	}
 }
 
-// TestErrors_UseTheObjectEnvelope: failures this route owns are rendered in the
-// OpenAI object shape, {"error":{"message","type","code"}}.
 func TestErrors_UseTheObjectEnvelope(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h := &ResponseHandler{forwarder: &answeringForwarder{}, resolver: &fakeResolver{}}
@@ -220,8 +213,6 @@ func TestErrors_UseTheObjectEnvelope(t *testing.T) {
 
 var _ = middlewares.RawBody
 
-// aliasResolver knows one model under its id and its alias (exact id, then
-// the alias on a miss) and nothing else, so a wrong spelling cannot pass.
 type aliasResolver struct {
 	pm    *domainmodel.ProviderModel
 	alias string
@@ -238,9 +229,6 @@ func (f *aliasResolver) SelectProviderModelForModelPublicIDIncludingInactive(ctx
 	return f.SelectProviderModelForModelPublicID(ctx, model)
 }
 
-// A request naming the alias reaches the provider as the provider's own id
-// and is admitted (credit gate, limits) under the catalog id, the key the
-// usage row and the archive are written under as well.
 func TestCreateResponse_AliasIsAdmittedUnderTheCatalogID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	pm := &domainmodel.ProviderModel{ID: 1, ModelPublicID: "openai/gpt", ProviderOriginalModelID: "gpt-4.1"}
@@ -277,7 +265,6 @@ func TestCreateResponse_AliasIsAdmittedUnderTheCatalogID(t *testing.T) {
 	}
 }
 
-// failingResolver answers every lookup with err.
 type failingResolver struct{ err error }
 
 func (f failingResolver) SelectProviderModelForModelPublicID(context.Context, string) (*domainmodel.ProviderModel, *domainmodel.Provider, error) {
@@ -288,8 +275,6 @@ func (f failingResolver) SelectProviderModelForModelPublicIDIncludingInactive(co
 	return nil, nil, f.err
 }
 
-// Only an unknown model is a 404. A resolver failure (the alias table
-// unreachable, say) is a logged 5xx, not a silent "model not found".
 func TestCreateResponse_ResolverFailureIs5xxAndNotFoundStays404(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h := &ResponseHandler{forwarder: &answeringForwarder{}, resolver: failingResolver{err: errors.New("alias table unavailable")}, providers: fakeProviders{}}
@@ -308,8 +293,6 @@ func TestCreateResponse_ResolverFailureIs5xxAndNotFoundStays404(t *testing.T) {
 	}
 }
 
-// The Responses dialect reaches the same bare upstream id for a Google model
-// whose offering has no provider_original_model_id.
 func TestCreateResponse_GooglePublicIDFallsBackToTheBareUpstreamID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	fwd := &answeringForwarder{}

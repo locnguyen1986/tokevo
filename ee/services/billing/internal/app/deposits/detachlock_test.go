@@ -10,17 +10,6 @@ import (
 	"tokevo/billing/internal/domain/money"
 )
 
-// TestASlowProviderDetachDoesNotBlockTheWallet reproduces the second risk of the overlapping auto-top-up pass.
-//
-// A card detach used to call the provider INSIDE the wallet transaction, after
-// `SELECT … FOR UPDATE` on the wallet row. That row lock is the money lock:
-// every authorization, settlement, purchase claim and auto top-up for the wallet
-// takes it. So a slow provider detach (bounded only by a 10 s timeout) stalled
-// the organisation's inference admission for as long as the provider took.
-//
-// The fake parks the detach at the provider; while it is parked, a credit
-// authorization on the same wallet must complete promptly. Then the parked
-// detach is released and must still land with its usual effects.
 func TestASlowProviderDetachDoesNotBlockTheWallet(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -48,7 +37,6 @@ func TestASlowProviderDetachDoesNotBlockTheWallet(t *testing.T) {
 		t.Fatal("the detach never reached the provider")
 	}
 
-	// A money operation on the same wallet while the provider is still answering.
 	actx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	started := time.Now()
 	_, aerr := h.store.Authorize(actx, billing.AuthorizeCommand{
@@ -80,11 +68,6 @@ func TestASlowProviderDetachDoesNotBlockTheWallet(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// TestConcurrentDetachesStillRespectTheLastCardRule pins what the old wallet
-// lock was protecting, now that the provider call no longer runs under it: two
-// detaches of a two-card wallet with auto top-up on must not both reach the
-// provider. The second waits for the card lock while the first is parked at the
-// provider, re-reads, and is refused before the provider hears of it.
 func TestConcurrentDetachesStillRespectTheLastCardRule(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -145,12 +128,6 @@ func TestConcurrentDetachesStillRespectTheLastCardRule(t *testing.T) {
 	}
 }
 
-// TestAReconcileThatOvertakesADetachStillPromotesTheDefault pins the race the
-// unlocked provider call opens: while a detach of the default card is at the
-// provider, a card-list read reconciles, sees the card gone and records the
-// detach first. The detach then finds the row already detached and must still
-// leave the wallet with a default, or a live auto top-up policy is silently
-// skipped (its candidate query requires an attached default card).
 func TestAReconcileThatOvertakesADetachStillPromotesTheDefault(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -179,7 +156,6 @@ func TestAReconcileThatOvertakesADetachStillPromotesTheDefault(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		t.Fatal("the detach never reached the provider")
 	}
-	// The list read: the provider no longer lists the first card.
 	if _, err := h.store.ReconcilePaymentMethods(ctx, subject, billing.ProviderStripe,
 		[]billing.ProviderPaymentMethod{{Provider: billing.ProviderStripe, ID: second.ProviderPaymentMethodID, Usable: true, Brand: "mastercard", Last4: "5555"}},
 		[]string{first.ProviderPaymentMethodID, second.ProviderPaymentMethodID}, h.now); err != nil {
@@ -202,9 +178,6 @@ func TestAReconcileThatOvertakesADetachStillPromotesTheDefault(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// TestAReconcileThatDropsTheDefaultPromotesAnother covers the same gap without
-// a detach in flight: the default card was removed at the provider (its
-// dashboard), and the next list read must hand the default on.
 func TestAReconcileThatDropsTheDefaultPromotesAnother(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()

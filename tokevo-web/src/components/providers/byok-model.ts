@@ -14,11 +14,6 @@ export type ProvidersTab = "keys" | "prices" | "activity" | "routing";
 export const PROVIDERS_TABS: readonly ProvidersTab[] = ["keys", "prices", "activity", "routing"];
 export const BYOK_DOCS_HREF = "/docs/getting-started/bring-your-own-key";
 
-// Pure rules behind the Providers (BYOK) screens: provider copy, exact
-// per-line price arithmetic, the add-key wizard's model selection and the
-// labels every screen shares. No React here, so each rule is tested as
-// shipped.
-
 interface KindMeta {
   label: string;
   letter: string;
@@ -35,34 +30,23 @@ const KIND_META: Record<string, KindMeta> = {
   google: { label: "Google AI Studio", letter: "G", color: "#4285f4", endpoint: "https://generativelanguage.googleapis.com", host: "generativelanguage.googleapis.com", api: "OpenAI-compatible" },
 };
 
-/** Kinds a customer can add today; Google is shown as "Coming soon". */
 export const ADDABLE_KINDS = ["anthropic", "openai"] as const;
 
 export function kindMeta(kind: ProviderKind): KindMeta {
   return KIND_META[kind] ?? { label: kind, letter: kind.slice(0, 1).toUpperCase() || "?", color: "#6b7280", endpoint: "", host: "", api: "" };
 }
 
-/** A kind is offered when allowed_kinds lists it, as the server decides; before settings load, every kind is. */
 export function kindAllowed(kind: string, allowedKinds: readonly string[] | undefined): boolean {
   return !allowedKinds || allowedKinds.includes(kind);
 }
 
-// ---------------------------------------------------------------------------
-// Exact decimal arithmetic for per-1M prices
-// ---------------------------------------------------------------------------
-
-// Prices are decimal strings; float math would turn a 20% discount on $0.20
-// into 0.16000000000000003. Values are scaled to 1e-9 as BigInt instead.
 const SCALE_DIGITS = 9;
 const SCALE = 10n ** BigInt(SCALE_DIGITS);
 const DECIMAL = /^\d+(\.\d+)?$/;
 
-// The server stores a price as whole micro-USD per 1K tokens: $0.001 per 1M.
-// The editor shows and accepts only what will be stored.
 const STORED_PRICE_DIGITS = 3;
 const STORED_STEP = 10n ** BigInt(SCALE_DIGITS - STORED_PRICE_DIGITS);
 
-/** A non-negative decimal with at most three fractional digits, the stored precision. */
 export function isPriceText(text: string): boolean {
   const t = text.trim();
   return DECIMAL.test(t) && (t.split(".")[1]?.length ?? 0) <= STORED_PRICE_DIGITS;
@@ -81,7 +65,6 @@ function fromScaled(value: bigint): string {
   return frac ? `${whole}.${frac.length < 2 ? frac.padEnd(2, "0") : frac}` : `${whole}`;
 }
 
-/** `value` less `bps` basis points, rounded half-up to the stored $0.001, as the server does. */
 export function applyDiscount(value: string, bps: number): string {
   const scaled = toScaled(value);
   if (scaled === null) return value;
@@ -106,7 +89,6 @@ export function discountPrice(list: ByokPrice, bps: number): ByokPrice {
   };
 }
 
-/** "20" → 2000, "12.5" → 1250. Null unless 0 < pct < 100 with ≤ 2 decimals. */
 export function pctToBps(text: string): number | null {
   const t = text.trim();
   if (!/^\d{1,2}(\.\d{1,2})?$/.test(t)) return null;
@@ -114,13 +96,11 @@ export function pctToBps(text: string): number | null {
   return bps > 0 && bps < 10_000 ? bps : null;
 }
 
-/** 2000 → "20", 1250 → "12.5". */
 export function bpsToPct(bps: number): string {
   const pct = bps / 100;
   return Number.isInteger(pct) ? String(pct) : String(Number(pct.toFixed(2)));
 }
 
-/** Per-1M price as the mocks read it: "$4", "$3.20", "$0.075"; "—" when absent. */
 export function formatPerM(value: string | null | undefined): string {
   if (value == null || value === "") return "—";
   const n = Number(value);
@@ -146,7 +126,6 @@ export interface PriceDraft {
   custom: ByokPrice;
 }
 
-/** The price a draft would store, or null while the draft is not valid. */
 export function draftPrice(draft: PriceDraft, list: ByokPrice | null): ByokPrice | null {
   if (draft.source === "list") return list;
   if (draft.source === "discount") {
@@ -156,7 +135,6 @@ export function draftPrice(draft: PriceDraft, list: ByokPrice | null): ByokPrice
   return PRICE_LINES.every(({ key }) => isPriceText(draft.custom[key])) ? draft.custom : null;
 }
 
-/** Where the editor opens: the row's current source, discount and rates. */
 export function initialDraft(row: Pick<ModelPriceRow, "source" | "discount_bps" | "price" | "list">): PriceDraft {
   const base = row.price ?? row.list;
   return {
@@ -172,7 +150,6 @@ export function sourceLabel(row: Pick<ModelPriceRow, "source" | "discount_bps">)
   return "List price";
 }
 
-/** Relative gap between internal cost and list value: −0.2 for 20% under list. */
 export function internalVsList(internal: string, list: string): number | null {
   const i = Number(internal);
   const l = Number(list);
@@ -186,18 +163,12 @@ export function formatSignedPct(ratio: number | null): string {
   return ratio < 0 ? `−${pct.slice(1)}%` : ratio > 0 ? `+${pct}%` : "0.0%";
 }
 
-// ---------------------------------------------------------------------------
-// Add-key wizard: which template models are selected
-// ---------------------------------------------------------------------------
-
-/** A model the provider refused (403) cannot be enabled for this key. */
 export function selectable(model: Pick<ProposedModel, "access">): boolean {
   return model.access !== "denied";
 }
 
 export type SelectionPreset = "recommended" | "all" | "none";
 
-/** Recommended: the template's recommended models the key verifiably reaches. */
 export function presetSelection(models: ProposedModel[], preset: SelectionPreset): Set<string> {
   if (preset === "none") return new Set();
   return new Set(
@@ -207,7 +178,6 @@ export function presetSelection(models: ProposedModel[], preset: SelectionPreset
   );
 }
 
-/** Which preset the current selection equals, if any (drives the segmented control). */
 export function matchingPreset(models: ProposedModel[], selected: ReadonlySet<string>): SelectionPreset | "" {
   for (const preset of ["recommended", "all", "none"] as const) {
     const want = presetSelection(models, preset);
@@ -216,11 +186,6 @@ export function matchingPreset(models: ProposedModel[], selected: ReadonlySet<st
   return "";
 }
 
-/**
- * The create body's mappings: every template model, enabled where selected,
- * so the key's model list keeps the unselected ones as switches to turn on
- * later ("7 / 9 models"). A denied model is never sent enabled.
- */
 export function mappingsFor(models: ProposedModel[], selected: ReadonlySet<string>): ModelMapping[] {
   return models.map((m) => ({
     model_public_id: m.model_public_id,
@@ -229,14 +194,9 @@ export function mappingsFor(models: ProposedModel[], selected: ReadonlySet<strin
   }));
 }
 
-/** Next priority for a new key: after the last existing one. */
 export function nextSortOrder(existing: { sort_order: number }[]): number {
   return existing.reduce((max, c) => Math.max(max, c.sort_order), 0) + 1;
 }
-
-// ---------------------------------------------------------------------------
-// Shared labels
-// ---------------------------------------------------------------------------
 
 export type Tone = "green" | "red" | "amber" | "blue" | "primary" | "gray" | "purple";
 
@@ -279,7 +239,6 @@ export const PRECEDENCE_OPTIONS: { value: Precedence; title: string; description
   { value: "platform_first", title: "Tokevo first", description: "Tokevo serves every model it offers; your key serves only the ones it does not." },
 ];
 
-/** "Sep 27, 09:12" in the viewer's zone. */
 export function formatEventTime(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
@@ -289,7 +248,6 @@ export function formatEventTime(iso: string | null | undefined): string {
   return `${date}, ${time}`;
 }
 
-/** "Sep 22" in the viewer's zone. */
 export function formatShortDate(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
@@ -297,7 +255,6 @@ export function formatShortDate(iso: string | null | undefined): string {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-/** The byok/usage window for an analytics range preset (the endpoint takes whole days). */
 export function byokDaysForRange(range: string | undefined): number {
   switch (range) {
     case "today":
@@ -312,7 +269,6 @@ export function byokDaysForRange(range: string | undefined): number {
   }
 }
 
-/** Whether a budget counts requests for this model, as core decides it: a model set replaces the single `model`. */
 export function budgetCountsModel(policy: Pick<UsageLimitPolicy, "model" | "model_ids" | "model_patterns">, modelId: string): boolean {
   const id = modelId.toLowerCase();
   const ids = policy.model_ids ?? [];
@@ -324,12 +280,10 @@ export function budgetCountsModel(policy: Pick<UsageLimitPolicy, "model" | "mode
   return !model || model === id || model === modelTail(id);
 }
 
-/** Short catalog name: "anthropic/claude-opus-5-5" → "claude-opus-5-5". */
 export function modelTail(id: string): string {
   return id.includes("/") ? id.slice(id.lastIndexOf("/") + 1) : id;
 }
 
-/** Claude Code's model env lines from a template's tier defaults, in opus / sonnet / haiku order. */
 export function claudeCodeEnvLines(models: { model_public_id: string; claude_tier?: string }[]): string[] {
   const lines: string[] = [];
   for (const tier of ["opus", "sonnet", "haiku"] as const) {
@@ -339,28 +293,21 @@ export function claudeCodeEnvLines(models: { model_public_id: string; claude_tie
   return lines;
 }
 
-/** How a by-source row reads: who served it, and on what price basis. */
 export function sourceRowLabel(row: ByokUsage["by_source"][number]): { name: string; sub: string } {
   if (row.source === "tokevo") return { name: "Billed by Tokevo", sub: "Tokevo capacity · list price" };
   if (row.source === "org_key_fallback") return { name: "Fallback", sub: `${row.alias ? `${row.alias} failed` : "your key failed"} → Tokevo` };
   return { name: row.alias || "Your key", sub: "your key · internal price" };
 }
 
-/** Whether Tokevo serves a member's request for the model while its key is down; the server decides (falls_back). */
 export function modelFallsBack(model: { falls_back?: boolean }, precedence: string): boolean {
   return model.falls_back ?? precedence !== "org_only";
 }
-
-// ---------------------------------------------------------------------------
-// Custom mappings (a Tokevo model sent upstream under another id)
-// ---------------------------------------------------------------------------
 
 export interface CustomMappingRow {
   model_public_id: string;
   upstream_model_id: string;
 }
 
-/** Why a row cannot be saved, or null when it can. */
 export function customMappingError(kind: ProviderKind, row: CustomMappingRow): string | null {
   const id = row.model_public_id.trim();
   const up = row.upstream_model_id.trim();
@@ -371,7 +318,6 @@ export function customMappingError(kind: ProviderKind, row: CustomMappingRow): s
   return null;
 }
 
-/** Custom rows over the template's: a custom row for a template model replaces it; empty rows are dropped. */
 export function withCustomMappings(base: ModelMapping[], rows: CustomMappingRow[]): ModelMapping[] {
   const custom = rows
     .map((r) => ({ model_public_id: r.model_public_id.trim(), upstream_model_id: r.upstream_model_id.trim(), enabled: true }))
@@ -379,4 +325,3 @@ export function withCustomMappings(base: ModelMapping[], rows: CustomMappingRow[
   const ids = new Set(custom.map((r) => r.model_public_id));
   return [...base.filter((m) => !ids.has(m.model_public_id)), ...custom];
 }
-

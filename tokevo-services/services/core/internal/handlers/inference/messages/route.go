@@ -13,14 +13,12 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// MessagesRoute handles Anthropic Messages API endpoints
 type MessagesRoute struct {
 	messagesHandler *MessagesHandler
 	authHandler     contract.AuthGate
 	logger          zerolog.Logger
 }
 
-// NewMessagesRoute creates a new messages route
 func NewMessagesRoute(
 	messagesHandler *MessagesHandler,
 	authHandler contract.AuthGate,
@@ -33,15 +31,6 @@ func NewMessagesRoute(
 	}
 }
 
-// RegisterRouter mounts /v1/messages/* — a FROZEN public API (R9).
-// Wire contract is immutable: path, method, accepted Authorization
-// shapes, request/response schema, and SSE event names
-// (message_start, content_block_start, content_block_delta, ...).
-//
-// Manifest entries carry Frozen=true + AuthzAPIKeyOrJWT. Auth chain
-// (WithAppUserAuthChain) and the existing DebugRequestResponse logging
-// middleware are preserved verbatim so wire-level behavior is
-// byte-identical to before this commit.
 func (r *MessagesRoute) RegisterRouter(router gin.IRouter) {
 	group := router.Group("/messages")
 	group.Use(middlewares.DebugRequestResponse(r.logger))
@@ -65,12 +54,8 @@ func (r *MessagesRoute) CreateMessage(reqCtx *gin.Context) {
 		responses.HandleNewError(reqCtx, platformerrors.ErrorTypeUnauthorized, "authentication required", "2f278e0b-6f19-4c38-a89f-b728964c83f1")
 		return
 	}
-	// The raw bytes ARE the request: nothing is bound into a struct, so nothing
-	// the caller sent can be lost on the way to the provider.
 	middlewares.CaptureRawBody(reqCtx)
 	if err := r.messagesHandler.CreateMessage(reqCtx.Request.Context(), reqCtx, user.ID); err != nil {
-		// Admission refusals render their own envelope; every other error was
-		// already written by the handler in the Anthropic error shape.
 		creditgate.WriteAdmissionRefusal(reqCtx, err)
 	}
 }

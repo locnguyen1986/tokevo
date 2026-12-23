@@ -1,11 +1,3 @@
-// Package launcher runs Tokevo Lite: the gateway, core and auth binaries, and
-// billing when it is switched on, as child processes of one container, the customer and admin web apps served
-// as static files, and a first boot that needs nothing but a PostgreSQL URL.
-//
-// It changes no service behaviour. Each child gets only its own service's
-// configuration (the configuration contract forbids some variables per
-// service, and a shared environment would trip it), and the services keep
-// talking to each other over HTTP with the gateway's delegation tokens.
 package launcher
 
 import (
@@ -22,8 +14,6 @@ import (
 	"time"
 )
 
-// Internal ports. They sit away from the public web port (8080 by default)
-// that the gateway would otherwise also want.
 const (
 	GatewayPort        = 18080
 	CorePort           = 18090
@@ -35,44 +25,30 @@ const (
 	BillingMetricsPort = 19094
 )
 
-// Config is the launcher's own configuration, read from TOKEVO_LITE_*.
 type Config struct {
-	// AuthDatabaseURL and CoreDatabaseURL are the two services' database
-	// logins. Compose gives each its own role owning only its own schema,
-	// so core's process cannot read or change auth's tables; a single URL
-	// for both is still accepted outside Compose.
-	AuthDatabaseURL string
-	CoreDatabaseURL string
-	// Billing runs the billing service too, with a database login of its own.
+	AuthDatabaseURL    string
+	CoreDatabaseURL    string
 	Billing            bool
 	BillingDatabaseURL string
-	PublicURL          string // customer app and API, e.g. https://tokevo.example.com
-	AdminPublicURL     string // platform console, e.g. https://admin.tokevo.example.com
-	// ListenHost is the address both front doors bind. Empty is every
-	// interface, which a container needs; local mode uses loopback.
-	ListenHost    string
-	WebPort       int
-	AdminPort     int
-	DataDir       string
-	BinDir        string
-	WebRoot       string
-	AdminRoot     string
-	DocsRoot      string
-	Environment   string // dev or prod, handed to every service
-	AdminEmail    string
-	AdminPassword string
-	AdminName     string
-	StartTimeout  time.Duration
-	// TrustedProxies are the peers (a TLS terminator in front of Lite) whose
-	// X-Forwarded-* headers the front door passes on and the gateway looks
-	// behind for the caller's address. Empty by default:
-	// forwarding metadata from anyone else is replaced by what the
-	// connection itself shows.
-	TrustedProxies []netip.Prefix
-	SMTP           *SMTP
+	PublicURL          string
+	AdminPublicURL     string
+	ListenHost         string
+	WebPort            int
+	AdminPort          int
+	DataDir            string
+	BinDir             string
+	WebRoot            string
+	AdminRoot          string
+	DocsRoot           string
+	Environment        string
+	AdminEmail         string
+	AdminPassword      string
+	AdminName          string
+	StartTimeout       time.Duration
+	TrustedProxies     []netip.Prefix
+	SMTP               *SMTP
 }
 
-// LoadConfig reads the environment. getenv is os.Getenv outside tests.
 func LoadConfig(getenv func(string) string) (Config, error) {
 	get := func(key, def string) string {
 		if v := strings.TrimSpace(getenv(key)); v != "" {
@@ -93,10 +69,6 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 			return Config{}, errors.New("TOKEVO_LITE_LISTEN_HOST must be an IP address, like 127.0.0.1 or 0.0.0.0")
 		}
 	}
-	// Paths are made absolute before anything is derived from them: the
-	// children run with BinDir as their working directory, so a relative
-	// data directory would name a different place for core than for the
-	// launcher.
 	var err error
 	if cfg.DataDir, err = absPath("TOKEVO_LITE_DATA_DIR", cfg.DataDir); err != nil {
 		return Config{}, err
@@ -138,7 +110,6 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	if cfg.AdminPort, err = port(get("TOKEVO_LITE_ADMIN_PORT", "8081")); err != nil {
 		return Config{}, fmt.Errorf("TOKEVO_LITE_ADMIN_PORT: %w", err)
 	}
-	// Without an explicit public URL, the origin is the listener itself.
 	if cfg.PublicURL, err = canonicalOrigin(get("TOKEVO_LITE_PUBLIC_URL", fmt.Sprintf("http://localhost:%d", cfg.WebPort))); err != nil {
 		return Config{}, fmt.Errorf("TOKEVO_LITE_PUBLIC_URL: %w", err)
 	}
@@ -155,10 +126,6 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		return Config{}, errors.New("TOKEVO_LITE_START_TIMEOUT must be a positive duration")
 	}
 
-	// The configuration contract's production profile requires a secure
-	// refresh cookie and https browser origins. An http address can only be
-	// a local evaluation, so it runs under the dev profile unless the
-	// operator says otherwise (and then the contract refuses it, loudly).
 	cfg.Environment = strings.ToLower(get("TOKEVO_ENVIRONMENT", ""))
 	if cfg.Environment == "" {
 		cfg.Environment = "prod"
@@ -172,7 +139,6 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	return cfg, cfg.validate()
 }
 
-// billingEnabled reads TOKEVO_LITE_BILLING: off unless it is a true boolean.
 func billingEnabled(getenv func(string) string) (bool, error) {
 	raw := strings.TrimSpace(getenv("TOKEVO_LITE_BILLING"))
 	if raw == "" {
@@ -185,12 +151,6 @@ func billingEnabled(getenv func(string) string) (bool, error) {
 	return on, nil
 }
 
-// databaseURL builds the PostgreSQL URL from TOKEVO_LITE_DB_* components,
-// escaping each one, so a password may contain any character.
-//
-// svc is AUTH, CORE or BILLING. The login is TOKEVO_LITE_DB_<svc>_USER and
-// TOKEVO_LITE_DB_<svc>_PASSWORD, or, when the service-specific user is
-// unset, the shared TOKEVO_LITE_DB_USER and TOKEVO_LITE_DB_PASSWORD.
 func databaseURL(svc string, get func(key, def string) string, getenv func(string) string) (string, error) {
 	host := get("TOKEVO_LITE_DB_HOST", "")
 	name := get("TOKEVO_LITE_DB_NAME", "")
@@ -218,7 +178,6 @@ func databaseURL(svc string, get func(key, def string) string, getenv func(strin
 		Path:     "/" + name,
 		RawQuery: url.Values{"sslmode": {mode}}.Encode(),
 	}
-	// The password is read untrimmed: leading or trailing spaces are legal.
 	if pw := getenv(passKey); pw != "" {
 		u.User = url.UserPassword(user, pw)
 	} else {
@@ -227,9 +186,6 @@ func databaseURL(svc string, get func(key, def string) string, getenv func(strin
 	return u.String(), nil
 }
 
-// serviceDatabaseURL resolves one service's database URL:
-// TOKEVO_LITE_<svc>_DATABASE_URL, else TOKEVO_LITE_DATABASE_URL (shared),
-// else the TOKEVO_LITE_DB_* components.
 func serviceDatabaseURL(svc string, get func(key, def string) string, getenv func(string) string) (string, error) {
 	if v := get("TOKEVO_LITE_"+svc+"_DATABASE_URL", ""); v != "" {
 		return v, nil
@@ -243,10 +199,6 @@ func serviceDatabaseURL(svc string, get func(key, def string) string, getenv fun
 	return databaseURL(svc, get, getenv)
 }
 
-// canonicalOrigin reduces a public URL to the browser origin it names:
-// lowercase scheme and host, no default port, no trailing slash. Anything a
-// browser Origin header can never carry (userinfo, a path, a query or a
-// fragment) is refused rather than silently dropped.
 func canonicalOrigin(raw string) (string, error) {
 	bad := errors.New("must be an http(s) origin with no path, query or credentials, like https://tokevo.example.com")
 	if strings.ContainsAny(raw, "?#") {
@@ -278,12 +230,6 @@ func canonicalOrigin(raw string) (string, error) {
 	return scheme + "://" + host, nil
 }
 
-// canonicalHost spells a host the way a browser serializes it in an Origin
-// header, or refuses it when that cannot be done reliably here: IP literals
-// in their canonical form (IPv6 compressed, in brackets), DNS names in
-// lowercase ASCII. Unicode names must be given in their punycode (xn--)
-// form, and numeric shorthands a browser would rewrite (127.1, 0x7f.1) are
-// refused.
 func canonicalHost(raw string) (string, error) {
 	if raw == "" {
 		return "", errors.New("must name a host")
@@ -321,7 +267,6 @@ func canonicalHost(raw string) (string, error) {
 	return host, nil
 }
 
-// parsePrefixes reads a comma-separated list of CIDRs or single addresses.
 func parsePrefixes(raw string) ([]netip.Prefix, error) {
 	var out []netip.Prefix
 	for _, part := range strings.Split(raw, ",") {
@@ -347,8 +292,6 @@ func parsePrefixes(raw string) ([]netip.Prefix, error) {
 	return out, nil
 }
 
-// absPath resolves a configured path against the launcher's working
-// directory.
 func absPath(name, p string) (string, error) {
 	abs, err := filepath.Abs(p)
 	if err != nil {
@@ -369,25 +312,13 @@ func port(raw string) (int, error) {
 	return p, nil
 }
 
-// dbTarget is what a PostgreSQL URL connects to, without its credentials:
-// lowercase host, explicit port (5432 by default), the database name (from
-// the path, or a dbname option) and every other connection option.
 type dbTarget struct {
 	host, port, name string
 	options          url.Values
 }
 
-// targetOptions are connection options that would choose another server or
-// database than the URL's host, port and path. They are refused in the
-// query (a URL that sets one would connect somewhere the checks never saw),
-// except dbname given alone, without a path.
 var targetOptions = []string{"host", "hostaddr", "port", "dbname", "service", "servicefile"}
 
-// parseDBTarget reads a PostgreSQL URL into its target and its login,
-// refusing any ambiguity about where it connects: a database given both in
-// the path and as dbname, a repeated dbname, a multi-host authority, a
-// target-changing option, or a login given both in the authority and as a
-// user/password option.
 func parseDBTarget(dsn string) (dbTarget, *url.Userinfo, error) {
 	u, err := url.Parse(dsn)
 	if err != nil {
@@ -437,9 +368,6 @@ func parseDBTarget(dsn string) (dbTarget, *url.Userinfo, error) {
 	return t, login, nil
 }
 
-// dsn rebuilds a connection URL from a validated target and a login: the
-// only form a child ever receives, so what it connects to is exactly what
-// was checked.
 func (t dbTarget) dsn(login *url.Userinfo) string {
 	u := url.URL{
 		Scheme:   "postgres",
@@ -451,12 +379,6 @@ func (t dbTarget) dsn(login *url.Userinfo) string {
 	return u.String()
 }
 
-// normalizeDatabases validates the services' database URLs and replaces
-// them with normalized ones rebuilt from the validated target. They may
-// differ only in their logins: freshness, the keyring claim and the user
-// command all go through auth's connection, so core must be on that very
-// database, or it would migrate and write another install's data with these
-// keys. Errors name fields, never values (options can hold credentials).
 func (c *Config) normalizeDatabases() error {
 	targets := map[string]dbTarget{}
 	logins := map[string]*url.Userinfo{}
@@ -472,8 +394,6 @@ func (c *Config) normalizeDatabases() error {
 		if err != nil {
 			return fmt.Errorf("the %s database URL %w", svc, err)
 		}
-		// PostgreSQL would otherwise default the database to the login
-		// name, which differs between the two logins.
 		if t.name == "" {
 			return fmt.Errorf("the %s database URL names no database: set TOKEVO_LITE_DB_NAME, or a database in the URL path", svc)
 		}
@@ -493,8 +413,6 @@ func (c *Config) normalizeDatabases() error {
 	return nil
 }
 
-// differences names the fields and option keys in which two targets differ:
-// never their values, which can hold credentials (sslpassword, for one).
 func (t dbTarget) differences(o dbTarget) []string {
 	var diff []string
 	if t.host != o.host {
@@ -527,7 +445,6 @@ func (t dbTarget) differences(o dbTarget) []string {
 }
 
 func (c Config) validate() error {
-	// Both origins are canonical here, so equal strings are the same origin.
 	if c.PublicURL == c.AdminPublicURL {
 		return errors.New("TOKEVO_LITE_ADMIN_PUBLIC_URL must differ from TOKEVO_LITE_PUBLIC_URL: the console is a separate origin")
 	}
@@ -545,17 +462,11 @@ func (c Config) validate() error {
 	if c.Environment == "prod" && (!c.HTTPS() || !strings.HasPrefix(c.AdminPublicURL, "https://")) {
 		return errors.New("TOKEVO_ENVIRONMENT=prod needs https public URLs; put a TLS proxy in front and set TOKEVO_LITE_PUBLIC_URL / TOKEVO_LITE_ADMIN_PUBLIC_URL to its https addresses")
 	}
-	// The bootstrap administrator variables are judged by Bootstrap, which
-	// knows whether the install is already initialized; leftovers must not
-	// stop a restart or the user command.
 	return nil
 }
 
-// HTTPS reports whether the customer origin is served over TLS.
 func (c Config) HTTPS() bool { return strings.HasPrefix(c.PublicURL, "https://") }
 
-// SecretsPath is where generated secrets persist across restarts.
 func (c Config) SecretsPath() string { return filepath.Join(c.DataDir, "secrets", "lite.env") }
 
-// Getenv is the process environment, for LoadConfig.
 func Getenv(key string) string { return os.Getenv(key) }

@@ -12,12 +12,6 @@ import (
 	"tokevo/core/internal/utils/httpclients/chat"
 )
 
-// Legacy sync (a provider without native discovery) writes a listed price
-// with the same conditional write native sync uses: only while the row's
-// pricing_source is 'synced' at write time, and never the source as read.
-
-// editBetweenReadAndWrite runs edit once, right after legacy sync has read the
-// existing row and before it writes it, as an admin acting in between would.
 type editBetweenReadAndWrite struct {
 	*ProviderModelGormRepository
 	edit func()
@@ -44,8 +38,6 @@ func createLegacyRow(t *testing.T, repo *ProviderModelGormRepository, providerID
 	return row
 }
 
-// pricedListingOf is a legacy listing entry carrying a price other than the
-// row's priceOf(100).
 func pricedListingOf(id string) chat.Model {
 	return chat.Model{ID: id, DisplayName: "New name", Raw: map[string]any{"id": id, "pricing": map[string]any{
 		"lines": []any{map[string]any{"unit": string(domainmodel.PerRequest), "amount": 0.5}},
@@ -88,8 +80,6 @@ func TestLegacySyncRewritesSyncedPricePostgres(t *testing.T) {
 	require.Equal(t, domainmodel.PricingSourceSynced, stored.PricingSource)
 }
 
-// A manual edit committed after legacy sync read the row (still synced) and
-// before it wrote: the price and the source stay the admin's.
 func TestLegacySyncKeepsPriceOfEditBetweenReadAndWritePostgres(t *testing.T) {
 	repo, db, providerID := newSyncRepo(t)
 	row := createLegacyRow(t, repo, providerID, domainmodel.PricingSourceSynced)
@@ -108,10 +98,6 @@ func TestLegacySyncKeepsPriceOfEditBetweenReadAndWritePostgres(t *testing.T) {
 	require.Equal(t, "New name", stored.ModelDisplayName)
 }
 
-// A legacy listing without price lines refreshes only metadata: it read the
-// row at 100, a priced legacy sync committed the listed rate after that read,
-// and the metadata-only write keeps that newer synced rate instead of
-// restoring the 100 it read.
 func TestLegacySyncMetadataOnlyListingKeepsANewerSyncedPricePostgres(t *testing.T) {
 	repo, _, providerID := newSyncRepo(t)
 	row := createLegacyRow(t, repo, providerID, domainmodel.PricingSourceSynced)

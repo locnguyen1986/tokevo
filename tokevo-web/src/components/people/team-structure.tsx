@@ -33,15 +33,6 @@ import {
 } from "@/lib/team-tree";
 import { errorText } from "./team-membership";
 
-// The structure controls of People: the kind badge, the path
-// line, the parent picker, and the two dialogs that change where a team sits.
-//
-// Both dialogs say what a change does and does not do before the button: a
-// move changes which totals a team counts toward from the next request on and
-// nothing about its keys, members or history; a kind is a label. That is the
-// whole reason the dialogs exist rather than an inline select.
-
-/** Colour a kind by its system key; custom kinds get the outline. */
 export function TeamKindBadge({ kind, className }: { kind: OrgTeamKind | null | undefined; className?: string }) {
   if (!kind) return null;
   const tone =
@@ -59,7 +50,6 @@ export function TeamKindBadge({ kind, className }: { kind: OrgTeamKind | null | 
   );
 }
 
-/** "Acme / Engineering / Platform" with the last segment emphasised. */
 export function TeamPath({ names, orgName, className, current = true }: { names: string[]; orgName?: string; className?: string; current?: boolean }) {
   const parts = orgName ? [orgName, ...names] : names;
   return (
@@ -74,7 +64,6 @@ export function TeamPath({ names, orgName, className, current = true }: { names:
   );
 }
 
-/** One line under a team name: direct, total and sub-team counts. */
 export function teamCountsLine(team: OrgTeam): string {
   const direct = team.member_count;
   const total = team.descendant_member_count ?? direct;
@@ -90,13 +79,11 @@ interface ParentPickerProps {
   kinds: OrgTeamKind[];
   value: number | null;
   onChange: (parentId: number | null) => void;
-  /** Ids that may be chosen; anything else is shown disabled. The top level is always allowed. */
   allowed: Set<number>;
   rootLabel: string;
   disabledReason?: (teamId: number) => string | undefined;
 }
 
-/** A searchable, indented list of the organization's teams with the root on top. */
 function ParentPicker({ tree, kinds, value, onChange, allowed, rootLabel, disabledReason }: ParentPickerProps) {
   const [q, setQ] = useState("");
   const rows = useMemo(() => flattenTree(tree, () => true), [tree]);
@@ -148,7 +135,6 @@ function ParentPicker({ tree, kinds, value, onChange, allowed, rootLabel, disabl
   );
 }
 
-/** Radio cards for the kinds. */
 export function KindCards({ kinds, value, onChange, name }: { kinds: OrgTeamKind[]; value: number | null; onChange: (id: number) => void; name: string }) {
   return (
     <div role="radiogroup" aria-label="Type" className="grid gap-2 sm:grid-cols-3">
@@ -178,26 +164,21 @@ interface NewTeamDialogProps {
   tree: TeamTree;
   kinds: OrgTeamKind[];
   orgName: string;
-  /** Pre-selected parent (Add sub-team), or null for the top level. */
   initialParentId?: number | null;
   members: OrganizationMember[];
   currentUserId?: number;
   onCreated: (team: OrgTeam) => void;
 }
 
-/** Create a team anywhere in the structure. */
 export function NewTeamDialog({ open, onOpenChange, tree, kinds, orgName, initialParentId = null, members, currentUserId, onCreated }: NewTeamDialogProps) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [parentId, setParentId] = useState<number | null>(initialParentId);
   const [kindId, setKindId] = useState<number | null>(null);
   const [chosenOwner, setOwnerId] = useState<string | null>(null);
-  // The caller until someone else is chosen; the roster may arrive after opening.
   const ownerId = chosenOwner ?? (currentUserId ? String(currentUserId) : "");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Callers mount this dialog when it opens and unmount it when it closes, so
-  // every opening starts from the props above; there is no reset to do.
 
   const parent = parentId !== null ? tree.byId.get(parentId) : undefined;
   const parentKind = parent ? kinds.find((k) => k.id === parent.kind_id) : undefined;
@@ -337,7 +318,6 @@ interface MoveTeamDialogProps {
   onMoved: (team: OrgTeam) => void;
 }
 
-/** Re-parent a team and its whole subtree. */
 export function MoveTeamDialog({ open, onOpenChange, tree, kinds, team, orgName, onMoved }: MoveTeamDialogProps) {
   const [target, setTarget] = useState<number | null>(team.parent_id ?? null);
   const [pending, setPending] = useState(false);

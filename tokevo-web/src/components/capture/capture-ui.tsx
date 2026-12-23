@@ -5,10 +5,6 @@ import { cn } from "@/lib/utils";
 
 import { normalizeTag, statusTone, type Tone } from "./capture-model";
 
-// Small presentational pieces the capture pages share: tag chips, the status
-// pill, link tabs, a tag editor and a key/value list. Kept apart from the
-// pages so each page file stays about its data.
-
 function TagChip({ tag, tone = "muted", onRemove }: { tag: string; tone?: "muted" | "info"; onRemove?: () => void }) {
   return (
     <span
@@ -58,10 +54,6 @@ export function StatusPill({ status, suffix }: { status: number; suffix?: string
   return <Pill tone={statusTone(status)}>{status || "—"}{suffix ? ` · ${suffix}` : ""}</Pill>;
 }
 
-/**
- * Route tabs: a row of links styled like @tokevo/ui TabsList, for sibling
- * pages that read as one surface (Settings: General | Data capture).
- */
 export function LinkTabs({ tabs, active, label }: { tabs: { id: string; label: string; to: string }[]; active: string; label: string }) {
   return (
     <nav aria-label={label} className="inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-muted/60 p-0.5">
@@ -82,7 +74,6 @@ export function LinkTabs({ tabs, active, label }: { tabs: { id: string; label: s
   );
 }
 
-/** Insights' sibling surfaces; "Captured data" only renders for admins with capture on. */
 export function InsightsTabs({ active, captureOn }: { active: "overview" | "activities" | "captures" | "sessions" | "exports"; captureOn: boolean }) {
   const tabs = [
     { id: "overview", label: "Overview", to: "/insights" },
@@ -98,10 +89,6 @@ export function InsightsTabs({ active, captureOn }: { active: "overview" | "acti
   return <LinkTabs tabs={tabs} active={active} label="Insights sections" />;
 }
 
-/**
- * Chips plus a free-text input: Enter or comma adds, Backspace on an empty
- * input removes the last. The value is the list; the draft stays local.
- */
 export function TagInput({ value, onChange, placeholder = "Add tag…", disabled, ariaLabel, className }: {
   value: string[];
   onChange: (next: string[]) => void;
@@ -140,7 +127,6 @@ export function TagInput({ value, onChange, placeholder = "Add tag…", disabled
   );
 }
 
-/** A labelled key/value grid (the drawer's Metadata tab, the session meta). */
 export function KeyValueList({ rows, className }: { rows: { label: string; value: ReactNode }[]; className?: string }) {
   return (
     <dl className={cn("grid grid-cols-[minmax(7rem,12rem)_1fr] gap-x-4 gap-y-2.5 text-sm", className)}>
@@ -154,7 +140,6 @@ export function KeyValueList({ rows, className }: { rows: { label: string; value
   );
 }
 
-/** A radio card: title and one line of explanation (capture mode, destination, export format). */
 export function Choice({ active, disabled, onClick, title, body }: { active: boolean; disabled?: boolean; onClick: () => void; title: string; body: string }) {
   return (
     <button

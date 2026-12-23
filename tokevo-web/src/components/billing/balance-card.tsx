@@ -7,7 +7,6 @@ import {
 
 interface BalanceCardProps {
   credits: BillingCredits;
-  /** A failed refresh must never present a cached balance as current. */
   stale?: boolean;
   active?: boolean;
   action?: ReactNode;

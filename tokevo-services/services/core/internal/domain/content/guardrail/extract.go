@@ -5,7 +5,6 @@ import (
 	"strings"
 )
 
-// Dialect is the wire format of a request or response.
 type Dialect string
 
 const (
@@ -15,7 +14,6 @@ const (
 	DialectText      Dialect = "text"
 )
 
-// DialectForPath maps a forward's upstream path to its dialect.
 func DialectForPath(path string) Dialect {
 	p := strings.TrimRight(path, "/")
 	switch {
@@ -28,7 +26,6 @@ func DialectForPath(path string) Dialect {
 	}
 }
 
-// Trust levels of a span: who wrote the text.
 const (
 	TrustUser      = "user"
 	TrustSystem    = "system"
@@ -36,21 +33,15 @@ const (
 	TrustAssistant = "assistant"
 )
 
-// Span is one piece of scanned text and where it lives.
 type Span struct {
-	Path   string
-	Text   string
-	Trust  string
-	Latest bool
-	node   *node
-	// cutStart: Text begins in the middle of the answer
+	Path     string
+	Text     string
+	Trust    string
+	Latest   bool
+	node     *node
 	cutStart bool
 }
 
-// Keys whose string values are identifiers, enums or opaque payloads — never
-// prose a person wrote. Everything else under the content roots is scanned:
-// a missed field is how every surveyed gateway was bypassed, so the walker
-// scans by default and skips by name.
 var skipKeys = map[string]bool{
 	"model": true, "role": true, "type": true, "id": true, "tool_use_id": true, "call_id": true,
 	"tool_call_id": true, "name": true, "signature": true, "data": true, "media_type": true, "mime_type": true,
@@ -60,15 +51,11 @@ var skipKeys = map[string]bool{
 	"annotations": true, "audio": true, "item_id": true, "response_id": true,
 }
 
-// Content blocks never scanned or rewritten: signed reasoning (rewriting it
-// would invalidate the provider's signature) and binary media.
 var skipTypes = map[string]bool{
 	"thinking": true, "redacted_thinking": true, "reasoning": true, "image": true, "image_url": true,
 	"input_image": true, "input_file": true, "input_audio": true, "file": true,
 }
 
-// isDataURL reports whether s is nothing but a large base64 data URL. Text that
-// merely begins with "data:" (a YAML document) is screened like any other.
 func isDataURL(s string) bool {
 	return len(s) > 256 && strings.HasPrefix(s, "data:") && strings.Contains(s[:256], ";base64,") &&
 		!strings.ContainsAny(s, " \t\r\n")
@@ -129,7 +116,6 @@ func roleTrust(role string) string {
 	return TrustUser
 }
 
-// extractRequest returns every scannable string in a request body.
 func extractRequest(root *node) []Span {
 	w := &walker{}
 	if root == nil || root.kind != 'o' {
@@ -166,7 +152,6 @@ func extractRequest(root *node) []Span {
 	return w.spans
 }
 
-// extractResponse returns every scannable string in a non-streaming answer.
 func extractResponse(root *node) []Span {
 	w := &walker{}
 	if root == nil || root.kind != 'o' {

@@ -58,8 +58,6 @@ func TestMergeTagsIsAUnion(t *testing.T) {
 	}
 }
 
-// Earlier sets have priority at the bound: a default that sorts before every
-// request tag still cannot displace one.
 func TestMergeTagsKeepsEarlierSetsAtTheBound(t *testing.T) {
 	var request []string
 	for i := 0; i < MaxTags-1; i++ {

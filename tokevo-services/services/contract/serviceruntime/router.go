@@ -19,26 +19,12 @@ func NewRouter(serviceName string) *gin.Engine {
 	router := gin.New()
 	router.Use(gin.Recovery())
 	router.Use(traceContextMiddleware())
-	// Inbound server span per request. Runs AFTER traceContextMiddleware so
-	// the span is a child of the extracted remote trace, and BEFORE the
-	// handlers so any otelhttp client span on an outbound hop nests under
-	// it. No-op (non-recording) when OTEL_ENABLED is off / no exporter is
-	// installed; covers every current and future route with zero per-route
-	// wiring.
 	router.Use(otelgin.Middleware(serviceName))
 	router.Use(requestIDMiddleware())
 	router.Use(loggingMiddleware(serviceName, log.Logger))
 	return router
 }
 
-// MountOpenAPI serves the swag-generated swagger.json at /openapi.json
-// and /swagger.json without auth so docs tools, the gateway aggregator,
-// and CI generators can fetch it directly. specPath is the on-disk path
-// to the file produced by `swag init` (typically `./swagger/swagger.json`
-// relative to the service's working directory).
-//
-// Mount before any auth middleware so the spec stays reachable for
-// unauthenticated consumers.
 func MountOpenAPI(router *gin.Engine, specPath string) {
 	handler := func(c *gin.Context) {
 		c.Header("Content-Type", "application/json")

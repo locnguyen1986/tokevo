@@ -55,7 +55,6 @@ describe("view state ↔ search params", () => {
       model: "gpt-4o",
       member: "7",
     });
-    // Custom bounds are dropped when the range is a preset.
     expect(serializeViewState({ ...DEFAULT_VIEW_STATE, range: "7d", start: "2026-08-01", end: "2026-08-31" })).toEqual({});
   });
 
@@ -147,7 +146,6 @@ describe("auto-routing URL", () => {
     expect(conformViewState(routed, base).tab).toBe("overview");
     const withReport = conformViewState(routed, { ...base, routing: async () => ({}) as never });
     expect(withReport.tab).toBe("routing");
-    // No request listing on this surface, so nothing to narrow.
     expect(withReport.route).toBeUndefined();
     expect(conformViewState(routed, { ...base, supportsRequests: true }).route).toEqual({ tier: "fast" });
   });
@@ -158,7 +156,6 @@ describe("default lens", () => {
     const state = parseViewState({});
     expect(state.metric).toBe("cost");
     expect(state.sort).toBe("cost");
-    // The default stays out of the URL; an explicit requests view is kept.
     expect(serializeViewState(state).metric).toBeUndefined();
     expect(serializeViewState({ ...state, metric: "requests" }).metric).toBe("requests");
   });

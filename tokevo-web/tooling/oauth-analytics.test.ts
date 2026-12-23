@@ -4,19 +4,15 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-// Execute the actual pre-React HTML, not a reimplementation of its guard.
 const html = readFileSync(resolve(process.cwd(), "index.html"), "utf8");
 const template = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
 if (!template) throw new Error("Missing analytics bootstrap");
-// What the build does with VITE_GA_ID.
 const builtWith = (id: string) => template.replaceAll("%VITE_GA_ID%", id);
 const inline = builtWith("G-TEST123");
 const loadedScripts = () => Array.from(document.querySelectorAll("script[src]"));
 const analyticsWindow = window as Window & { dataLayer?: unknown[][]; gtag?: unknown };
 
 afterEach(() => {
-  // A successful initialization removes the listener, so each test can start
-  // from an independent callback document without retaining a pending handler.
   history.replaceState(null, "", "/clean");
   window.dispatchEvent(new Event("tokevo:oauth-navigation-clean"));
   document.head.innerHTML = "";

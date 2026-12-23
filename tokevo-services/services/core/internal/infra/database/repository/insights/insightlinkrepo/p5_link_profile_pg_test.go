@@ -15,11 +15,6 @@ import (
 	"tokevo/core/internal/domain/insights/insightlink"
 )
 
-// Baseline: what one RunOnce tick costs the database at fixed
-// synthetic sizes, by statement class and table. Measurement only — cadence,
-// lookback, batch size and SQL are deliberately untouched.
-
-// p5LinkTables are the relations the reconciler reads or writes.
 var p5LinkTables = []string{"token_usage", "session_usage_links", "client_sessions", "client_telemetry_events", "organizations", "insights_link_cursor"}
 
 var (
@@ -34,9 +29,6 @@ var (
 	}()
 )
 
-// p5LinkClassify reports the tables a statement writes (INSERT/UPDATE/DELETE
-// targets, including inside a CTE) and the known tables it mentions. A
-// statement with no write target is a read.
 func p5LinkClassify(sql string) (writes, mentions []string) {
 	s := p5LinkSpaceRE.ReplaceAllString(strings.ToLower(sql), " ")
 	known := map[string]bool{}
@@ -60,9 +52,9 @@ func p5LinkClassify(sql string) (writes, mentions []string) {
 
 type p5LinkProbeStats struct {
 	reads, writes int
-	readStmts     map[string]int // read statements mentioning the table
-	writeStmts    map[string]int // write statements targeting the table
-	rowsWritten   int64          // RowsAffected of Exec writes (CTE writes via Scan report 0)
+	readStmts     map[string]int
+	writeStmts    map[string]int
+	rowsWritten   int64
 	rowsByTable   map[string]int64
 }
 
@@ -83,10 +75,6 @@ type p5LinkProbe struct {
 	stats  p5LinkProbeStats
 }
 
-// Same mechanism as clienttelemetryrepo's p5CaptureWriteProbe: Raw(...).Scan
-// runs through the Row callback and Exec through the Raw callback; hooking
-// both after execution counts statements that reached PostgreSQL. BEGIN and
-// COMMIT of Apply/Sweep transactions do not pass through these callbacks.
 func newP5LinkProbe(t testing.TB, db *gorm.DB) *p5LinkProbe {
 	t.Helper()
 	probe := &p5LinkProbe{}
@@ -122,8 +110,6 @@ func (p *p5LinkProbe) observe(tx *gorm.DB) {
 		return
 	}
 	p.stats.writes++
-	// Raw(...).Scan writes (data-modifying CTEs) report RowsAffected -1:
-	// unknown, not a negative count. Only Exec writes are counted.
 	affected := max(tx.RowsAffected, 0)
 	p.stats.rowsWritten += affected
 	for _, table := range writes {
@@ -132,12 +118,10 @@ func (p *p5LinkProbe) observe(tx *gorm.DB) {
 	}
 }
 
-// p5LinkCountingRepo counts repository calls and the rows each returns, so
-// "rows returned" is exact without parsing result sets in the probe.
 type p5LinkCountingRepo struct {
 	inner insightlink.Repository
 	calls map[string]int
-	rows  map[string]int // rows returned (lookups) or rows submitted (Apply)
+	rows  map[string]int
 }
 
 func newP5LinkCountingRepo(inner insightlink.Repository) *p5LinkCountingRepo {
@@ -211,11 +195,7 @@ func (c *p5LinkCountingRepo) Sweep(ctx context.Context, before time.Time) (int64
 	return n, err
 }
 
-// p5LinkTupleStats is a best-effort pg_stat_user_tables snapshot (rows read
-// by sequential and index scans, per table group). It needs PostgreSQL 15+
-// (pg_stat_force_next_flush) and a single pooled connection so the backend
-// that ran the tick is the one whose pending counters are flushed.
-type p5LinkTupleStats map[string][2]int64 // table → {seq_tup_read+idx_tup_fetch, seq_scan}
+type p5LinkTupleStats map[string][2]int64
 
 func p5LinkTuples(db *gorm.DB) (p5LinkTupleStats, bool) {
 	if err := db.Exec(`SELECT pg_stat_force_next_flush()`).Error; err != nil {
@@ -244,12 +224,6 @@ type p5LinkProfileShape struct {
 	requests, owners int
 }
 
-// p5LinkSeedProfile seeds `requests` metered rows over `owners` owners in two
-// Insights-enabled organizations, spread over six hours with one 45-minute
-// silence, and per owner one telemetry session over the first 90 minutes.
-// Per ten requests: 1 request-ref (with its telemetry event), 2 session ids,
-// 1 launch id with telemetry, 1 launch id without, 3 plain keyed, 1 unknown
-// client, 1 without key.
 func p5LinkSeedProfile(t testing.TB, db *gorm.DB, shape p5LinkProfileShape) {
 	t.Helper()
 	base := time.Now().UTC().Add(-7 * time.Hour).Truncate(time.Second)
@@ -284,7 +258,6 @@ func p5LinkSeedProfile(t testing.TB, db *gorm.DB, shape p5LinkProfileShape) {
 	}
 }
 
-// p5LinkResetProfile returns the fixture to "nothing linked yet".
 func p5LinkResetProfile(t testing.TB, db *gorm.DB) {
 	t.Helper()
 	p5LinkOK(t, db.Exec(`DELETE FROM session_usage_links`).Error, "reset links")
@@ -294,19 +267,6 @@ func p5LinkResetProfile(t testing.TB, db *gorm.DB) {
 	 metered_output_tokens = 0, metered_cache_read_tokens = 0, metered_cache_creation_tokens = 0, metered_total_tokens = 0, metered_cost_usd = 0`).Error, "reset rollups")
 }
 
-// BenchmarkP5LinkRunOnceProfile records one tick per phase:
-//
-//	cold       — nothing linked: the backfill passes, re-evaluation and sweep;
-//	steady     — immediately after a cold tick: nothing new, nothing stale,
-//	             and the scan floor not yet promoted (still 0);
-//	quiet      — nothing new with the scan floor at the ceiling (the commit
-//	             slack elapsed and a later tick promoted it): the steady state
-//	             of a deployment between full rescans;
-//	rescan     — quiet, but the periodic full rescan is due;
-//	reevaluate — every decision aged past the interval: the weak-link pass.
-//
-// Run with -benchtime=1x; with larger counts each op re-prepares its phase
-// outside the timer.
 func BenchmarkP5LinkRunOnceProfile(b *testing.B) {
 	for _, shape := range []p5LinkProfileShape{{1000, 2}, {1000, 200}, {10000, 2}, {10000, 200}} {
 		b.Run(fmt.Sprintf("requests=%d/owners=%d", shape.requests, shape.owners), func(b *testing.B) {
@@ -314,7 +274,7 @@ func BenchmarkP5LinkRunOnceProfile(b *testing.B) {
 			p5LinkSeedProfile(b, db, shape)
 			sqlDB, err := db.DB()
 			p5LinkOK(b, err, "get profile connection")
-			sqlDB.SetMaxOpenConns(1) // one backend, so pg_stat counters can be flushed and attributed
+			sqlDB.SetMaxOpenConns(1)
 			sqlDB.SetMaxIdleConns(1)
 			counting := newP5LinkCountingRepo(NewRepository(db))
 			svc := insightlink.NewService(counting, insightlink.Config{}, zerolog.Nop())
@@ -340,7 +300,6 @@ func BenchmarkP5LinkRunOnceProfile(b *testing.B) {
 							}
 						}
 						if phase == "quiet" || phase == "rescan" {
-							// The slack elapses; the next tick promotes the floor.
 							p5LinkOK(b, db.Exec(`UPDATE insights_link_cursor SET pending_at = pending_at - interval '1 hour'`).Error, "age pending floor")
 							if st := p5LinkRun(b, svc); st.Linked != 0 || st.FullScan {
 								b.Fatalf("promotion tick: %+v", st)

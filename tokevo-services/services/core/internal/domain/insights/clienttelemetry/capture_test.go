@@ -42,7 +42,7 @@ func promptRecord(now time.Time, prompt string) *logs.ExportLogsServiceRequest {
 
 func TestParseCarriesPromptTextOutsideAttrsAndBoundsIt(t *testing.T) {
 	now := time.Now().UTC()
-	long := strings.Repeat("é", MaxPromptLength) // 2 bytes per rune: must cut on a rune edge
+	long := strings.Repeat("é", MaxPromptLength)
 	wire, _ := proto.Marshal(promptRecord(now, "  fix the CORS preflight on the gateway  "))
 	events, _, err := Parse("logs", wire, true, "claude-code", now)
 	if err != nil || len(events) != 1 {
@@ -62,7 +62,6 @@ func TestParseCarriesPromptTextOutsideAttrsAndBoundsIt(t *testing.T) {
 	if got := events[0].PromptText; len(got) > MaxPromptLength || !strings.HasPrefix(long, got) || strings.ContainsRune(got, '�') {
 		t.Fatalf("long prompt not truncated on a rune boundary: len=%d", len(got))
 	}
-	// A non-prompt record never carries text even if a client attaches one.
 	other := promptRecord(now, "should not survive")
 	other.ResourceLogs[0].ScopeLogs[0].LogRecords[0].Body = &common.AnyValue{Value: &common.AnyValue_StringValue{StringValue: "claude_code.api_request"}}
 	other.ResourceLogs[0].ScopeLogs[0].LogRecords[0].Attributes[0] = attr("event.name", "api_request")
@@ -99,8 +98,6 @@ func TestIngestBlanksPromptTextUnlessTheOrganizationOptedIn(t *testing.T) {
 	if on.stored[0].PromptText != "the ask" {
 		t.Fatalf("prompt text lost for an opted-in organization: %q", on.stored[0].PromptText)
 	}
-	// The caller's slice is never mutated: a retry after a failed store must
-	// still see the text it was handed.
 	if events[0].PromptText != "the ask" {
 		t.Fatal("ingest mutated the caller's events")
 	}

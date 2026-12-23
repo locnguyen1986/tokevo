@@ -64,7 +64,6 @@ func TestSubjectUserIDParsesOnlyUserSubjects(t *testing.T) {
 			t.Fatalf("SubjectUserID(%q) = %d, true; want false", key, got)
 		}
 	}
-	// Round-trips what admission writes for a per-member budget.
 	key := SubjectKey(Policy{ScopeKind: ScopeOrganization, Allocation: AllocationPerUser}, Subject{UserID: 194361})
 	if got, ok := SubjectUserID(key); !ok || got != 194361 {
 		t.Fatalf("round trip %q = %d, %v", key, got, ok)

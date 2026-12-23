@@ -58,12 +58,6 @@ import {
   type HomeSeverity,
 } from "./home-v2-model";
 
-// Home answers one question: where do I stand right now? What I can still
-// spend, what I worked on today, what needs me. Analytics keeps the totals,
-// Insights keeps who worked on what, People keeps who is here. Nothing on
-// this page is a report: every number is present tense and second person,
-// and every item in "Needs you" has a button.
-
 export function CustomerHome() {
   const user = useAuth((s) => s.user);
   const orgId = useOrganizationStore((s) => s.activeOrganizationId);
@@ -99,15 +93,11 @@ export function CustomerHome() {
 const EMPTY_FILTERS = {} as const;
 
 function ScopedHome({ orgId, orgName, personal, userId, userName, canManageLimits }: { orgId: number; orgName: string; personal: boolean; userId: string; userName?: string | null; canManageLimits: boolean }) {
-  // The wallet needs both the permission and a deployment that ships billing
-  // (not Tokevo Lite); nothing reads it until the deployment has answered.
   const billingAvailable = useBillingAvailability() === true;
   const canBill = useOrgPermission(PlatformPermissions.OrgBillingView, orgId) && billingAvailable;
   const canDirectory = useOrgPermission(PlatformPermissions.OrgMembersView, orgId);
   const location = useLocation();
   const orgFeatures = useOrgFeatures(orgId);
-  // Unknown is not off: while the switches load (or if the read failed) the
-  // Insights blocks show a loading state, never "switched off".
   const featuresKnown = orgFeatures.features !== undefined;
   const insightsOn = featuresKnown && orgFeatureOn(orgFeatures.features, ORG_FEATURE_INSIGHTS);
   const insightsOff = featuresKnown && !insightsOn;
@@ -121,7 +111,6 @@ function ScopedHome({ orgId, orgName, personal, userId, userName, canManageLimit
       today: windowForPreset("today", now),
       week: windowForPreset("week", now),
       d7,
-      // The 14 days ending today: the team card's spend trend, halved for "vs prior 7".
       d14: { start: windowForPreset("7d", new Date(now.getTime() - 7 * 86_400_000)).start, end: d7.end },
       d30: windowForPreset("30d", now),
       d90: windowForPreset("90d", now),
@@ -129,31 +118,26 @@ function ScopedHome({ orgId, orgName, personal, userId, userName, canManageLimit
   }, [now]);
   const tz = useMemo(() => localTZOffset(now), [now]);
 
-  // ── the caller's usage (metered, from the me analytics surface) ──
   const me = useMemo(() => meAnalyticsSource(identity), [identity]);
   const usage30 = useAnalyticsQuery(queryKey(me.key, "home-usage", windows.d30), (signal) => me.summary({ window: windows.d30, filters: EMPTY_FILTERS }, signal));
   const usage7 = useAnalyticsQuery(queryKey(me.key, "home-usage", windows.d7), (signal) => me.summary({ window: windows.d7, filters: EMPTY_FILTERS }, signal));
   const agents = useAnalyticsQuery(queryKey(me.key, "home-agents", windows.d30), (signal) => me.breakdown({ window: windows.d30, filters: EMPTY_FILTERS }, "agent", { sort: "cost", limit: 10 }, signal));
 
-  // ── the budgets that apply to my requests ──
   const limits = useLoaded(() => usageLimitService.getCurrentStatus(), [orgId, userId]);
   const myTeams = useMyTeams(orgId);
   const teamNames = useMemo(() => Object.fromEntries((myTeams.data ?? []).map((t) => [t.id, t.name])) as Record<number, string>, [myTeams.data]);
   const meters = useMemo(() => budgetMeters(limits.data, { you: "Your", organization: orgName, teams: teamNames }), [limits.data, orgName, teamNames]);
   const leadTeams = useMemo(() => (myTeams.data ?? []).filter((t) => t.role === "owner" || t.role === "admin"), [myTeams.data]);
 
-  // ── the organization's wallet (owners who may see billing) ──
   const wallet = useWallet(orgId, identity, owner && canBill, windows.d7);
   const orgPolicies = useLoaded(() => organizationBudgetService(orgId).getWorkspace().then((w) => [...w.policies, ...w.inherited].filter((p) => p.enabled).length), [orgId], owner);
   const orgMembers = useOrgMembers(owner && canDirectory ? orgId : null, owner && canDirectory);
 
-  // ── my sessions (Insights, the member-facing mount) ──
   const my = useMemo(() => myInsightsSource(identity), [identity]);
   const weekQuery = useMemo<InsightsQuery>(() => ({ window: windows.week, filters: EMPTY_FILTERS }), [windows.week]);
   const weekActivity = useAnalyticsQuery(insightsOn ? queryKey(my.key, "home-week", weekQuery, tz) : null, (signal) => my.summary(weekQuery, tz, signal));
   const rhythm = useAnalyticsQuery(insightsOn ? queryKey(my.key, "home-rhythm", windows.d90, tz) : null, (signal) => my.heatmap({ window: windows.d90, filters: EMPTY_FILTERS }, "day", tz, signal), { ttlMs: 10 * 60_000 });
 
-  // ── what needs me ──
   const actions = useMemo(
     () =>
       needsYou({
@@ -170,7 +154,6 @@ function ScopedHome({ orgId, orgName, personal, userId, userName, canManageLimit
   const notice = homeNotice(actions);
   const showNotice = notice && (notice.severity === "crit" || !noticeSnoozed(snoozed, notice.key, now));
 
-  // ── setup ──
   const setupDismissed = useHomePreferences((s) => Boolean(s.setupDismissed[String(orgId)]));
   const dismissSetup = useHomePreferences((s) => s.dismissSetup);
   const factsKnown = featuresKnown && usage30.data !== undefined && !limits.loading && (!insightsOn || rhythm.data !== undefined);
@@ -309,8 +292,6 @@ function ScopedHome({ orgId, orgName, personal, userId, userName, canManageLimit
   );
 }
 
-// ── pieces ──────────────────────────────────────────────────────────────────
-
 function SeverityIcon({ severity }: { severity: HomeSeverity }) {
   if (severity === "crit") return <OctagonAlert className="size-3.5 text-destructive" aria-hidden />;
   if (severity === "warn") return <AlertTriangle className="size-3.5 text-warning" aria-hidden />;
@@ -396,7 +377,6 @@ function GlanceTile({ label, aside, value, foot, bar, testId }: { label: string;
 
 function BudgetTile({ meter, loading, failed, spent30 }: { meter: HomeMeter | undefined; loading: boolean; failed: boolean; spent30: string | number | null }) {
   if (!meter) {
-    // An unreadable figure is "Unavailable", never zero and never a dash that could pass for "nothing spent".
     return <GlanceTile testId="home-spent" label="Spent" aside="last 30 days" value={spent30 != null ? formatCurrency(spent30) : failed ? "Unavailable" : loading ? "Loading…" : "—"} foot={failed ? "Your usage could not be read just now" : loading ? "Checking your budgets…" : "No budget applies to your requests"} />;
   }
   const tone = meter.pct >= 95 ? "crit" : meter.pct >= 85 ? "warn" : "good";
@@ -417,7 +397,6 @@ function BudgetTile({ meter, loading, failed, spent30 }: { meter: HomeMeter | un
   );
 }
 
-/** The organization's wallet and its 7-day burn, for the runway figure. Hooks are unconditional; `enabled` gates the reads. */
 function useWallet(orgId: number, identity: AnalyticsIdentity, enabled: boolean, d7: { start: string; end: string }) {
   const { orgId: loadedOrg, credits, creditsLoaded, fetchCredits } = useBillingStore();
   const switching = useOrganizationStore((s) => s.isSwitching);
@@ -434,7 +413,6 @@ function useWallet(orgId: number, identity: AnalyticsIdentity, enabled: boolean,
   return { available, burnPerDay, runwayDays, loading: enabled && !creditsLoaded };
 }
 
-/** Today's digest and sessions from the member-facing Insights mount; Details opens the session sheet. */
 function YourDay({ source, query, tz, summaries }: { source: InsightsSource; query: InsightsQuery; tz: number; summaries: boolean }) {
   const [session, setSession] = useState<string | undefined>();
   const state = useMemo<InsightsViewState>(() => ({ range: "today", filters: EMPTY_FILTERS, grain: "day", session }), [session]);
@@ -502,15 +480,12 @@ function UsageOnlyCard({ orgId, scope }: { orgId: number; scope: "me" | "org" })
   );
 }
 
-/** Usage only, for a team owner or admin: budget, 14-day spend trend, requests and errors. Who worked on what stays in Insights. */
 function TeamCard({ identity, team, meter, more, windows }: { identity: AnalyticsIdentity; team: MyTeam; meter: HomeMeter | undefined; more: number; windows: { d14: { start: string; end: string }; d30: { start: string; end: string } } }) {
   const source = useMemo(() => teamAnalyticsSource(identity, { id: team.id, name: team.name }, { admin: false }), [identity, team.id, team.name]);
   const trendWindow = windows.d14;
   const summary = useAnalyticsQuery(queryKey(source.key, "home-team-summary", windows.d30), (signal) => source.summary({ window: windows.d30, filters: EMPTY_FILTERS }, signal));
   const series = useAnalyticsQuery(queryKey(source.key, "home-team-series", trendWindow), (signal) => source.series({ window: trendWindow, filters: EMPTY_FILTERS }, "day", undefined, undefined, signal));
   const reliability = useAnalyticsQuery(queryKey(source.key, "home-team-reliability", windows.d30), (signal) => source.reliability({ window: windows.d30, filters: EMPTY_FILTERS }, signal));
-  // Zero-filled against the 14-day window, so a quiet day is a zero bar and
-  // the halves really are the last 7 days and the 7 before.
   const points = useMemo(() => (series.data ? fillSeries(series.data.points, trendWindow, "day") : []), [series.data, trendWindow]);
   const half = Math.floor(points.length / 2);
   const recent = points.slice(half).reduce((a, p) => a + p.cost, 0);

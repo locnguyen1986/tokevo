@@ -1,62 +1,4 @@
 #!/usr/bin/env bash
-#
-# Seed the two fresh-database prerequisites for core's provider bootstrap:
-#   1. the system organization (id 1), and
-#   2. the dev service token core uses to talk to tokevo-auth.
-#
-# Why this is needed: core's provider bootstrap
-# (DataInitializer.bootstrapProvider)
-# stores the provider's API key in the auth service, not locally:
-#
-#   PUT {TOKEVO_AUTH_URL}/api/auth/internal/providers/{id}/api-key
-#       Authorization: Bearer {TOKEVO_AUTH_SERVICE_TOKEN}
-#
-# auth requires a *service token* with audience "tokevo-auth" and scope
-# "provider:write" (GET needs "provider:read"). Without it, bootstrapping any
-# provider that has an API key — e.g. the relay-backed "Remote LLM Provider"
-# — fails and core exits with:
-#
-#   FTL install data ... 403 {"error":"service token scope denied",
-#                             "required_scope":"provider:write"}
-#
-# Production mints real tokens through the admin endpoint, which
-# needs a platform-admin access token. That
-# is a chicken-and-egg problem on a brand-new local database: you cannot log in
-# as an admin until the stack is up, and the stack will not come up until the
-# token exists. So for LOCAL DEV ONLY this seeds the row directly, hashing the
-# same default token core falls back to (config.go:
-# TOKEVO_AUTH_SERVICE_TOKEN envDefault).
-#
-# Second gap, same bootstrap: the key is stored against organization
-# model.SystemOrgID (= 1, a fixed constant in provider_service.go), and
-# tokevo_auth.provider_api_keys.organization_id has an FK to organizations(id).
-# A brand-new database has zero organizations, so the PUT fails with a 500
-# ("failed to store provider API key") even once the token scopes are right.
-# The first real signup would create org 1, but the stack cannot come up for
-# anyone to sign up. So this also seeds that organization, then re-aligns the
-# id sequence so a later real signup does not collide with it. It is the same
-# row core already expects to exist.
-#
-# Idempotent: re-running updates the scopes/expiry and leaves an existing
-# organization 1 untouched.
-#
-# Usage (stack already up, api-db healthy):
-#   bash tokevo-services/scripts/seed-dev-service-token.sh
-#
-# Env vars:
-#   TOKEN        (default svc_tokevo_auth_service_token_dev) the plaintext
-#                token. MUST match TOKEVO_AUTH_SERVICE_TOKEN in the core env
-#                (empty env falls back to this same default).
-#   SCOPES       (default provider:read,provider:write,api_keys:system:issue)
-#   DB_CONTAINER (default ${COMPOSE_PROJECT_NAME:-tokevo}-api-db-1)
-#   POSTGRES_USER / POSTGRES_DB (default tokevo / tokevo)
-#   TTL_DAYS     (default 365)
-#   SYSTEM_ORG_NAME / SYSTEM_ORG_SLUG / SYSTEM_ORG_PUBLIC_ID  (org 1 identity)
-#   DEV_USER_EMAIL (default dev@tokevo.local) if this user already exists, give it
-#                  an owner membership in org 1 so its API keys resolve an org.
-#                  The user is created by the first POST /api/auth/preview-login,
-#                  so re-run this script once after logging in. The same run
-#                  mirrors that account into core's llm_api.users.
 set -euo pipefail
 
 TOKEN="${TOKEN:-svc_tokevo_auth_service_token_dev}"
@@ -80,14 +22,12 @@ docker inspect "$DB_CONTAINER" >/dev/null 2>&1 || {
   exit 1
 }
 
-# sha256 of the plaintext token; auth stores only the hash (servicetoken.go).
 if command -v sha256sum >/dev/null; then
   HASH=$(printf '%s' "$TOKEN" | sha256sum | cut -d' ' -f1)
 else
   HASH=$(printf '%s' "$TOKEN" | shasum -a 256 | cut -d' ' -f1)
 fi
 
-# Build a JSON array from the comma-separated scope list.
 SCOPES_JSON=$(printf '%s' "$SCOPES" | awk -F, '{
   printf "[";
   for (i = 1; i <= NF; i++) { gsub(/^[ \t]+|[ \t]+$/, "", $i); printf "%s\"%s\"", (i > 1 ? "," : ""), $i }
@@ -98,12 +38,6 @@ err "→ seeding service token '$SERVICE_NAME' (audience $AUDIENCE)"
 err "  scopes: $SCOPES_JSON"
 err "  sha256: $HASH"
 
-# Values are passed as psql variables and dereferenced with :'name', which quotes
-# them as SQL literals server-side. Interpolating them into the heredoc directly
-# (the previous shape) meant a value containing a single quote would break out of
-# the literal and inject SQL. Dev-only script, but the pattern should not be
-# copied anywhere the input is less trusted. The heredoc is quoted ('SQL') so the
-# shell no longer expands anything inside it.
 docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U "$PGUSER_" -d "$PGDB_" \
   -v service_name="$SERVICE_NAME" \
   -v token_hash="$HASH" \

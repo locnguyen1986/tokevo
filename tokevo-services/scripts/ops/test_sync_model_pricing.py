@@ -1,12 +1,3 @@
-"""Tests for sync-model-pricing.py's write loop.
-
-    python3 tokevo-services/scripts/ops/test_sync_model_pricing.py
-
-Only the stale-version 409 (expected_open_version_id no longer the open sell
-version, matched on its error code) is skipped as a concurrent edit; any
-other 409, such as the routed-billability refusal, is reported with the API's
-message and makes the run exit 1.
-"""
 from __future__ import annotations
 
 import contextlib
@@ -93,8 +84,6 @@ def offering(oid: int, public_id: str, source: str = "default", lines=None) -> d
 
 
 def entry(public_id: str, key: str, catalog: str | None, lines=None) -> dict:
-    """A plan entry from a listing row that forwards to the upstream id its key
-    names, as every row the current listing returns says."""
     return {"public_id": public_id, "model_public_id": key, "catalog_public_id": catalog,
             "upstream_model_id": key, "upstream_model_key": key,
             "lines": lines if lines is not None else [{"unit": "per_1k_prompt_tokens", "amount_micro_usd": 5}],
@@ -102,8 +91,6 @@ def entry(public_id: str, key: str, catalog: str | None, lines=None) -> dict:
 
 
 class LocateOfferingsTest(unittest.TestCase):
-    """The owning model comes from the provider model's link, never a text
-    search on the routing key, and anything unresolved stops the run."""
 
     def run_locate(self, models: list[dict], details: dict, entries: list[dict], paths: list | None = None):
         def fake_fetch(url, token=None, method="GET", payload=None, insecure=False):
@@ -135,7 +122,6 @@ class LocateOfferingsTest(unittest.TestCase):
         models = [{"id": 7, "public_id": "acme/house-model"}]
         details = {7: {"model": {"id": 7, "public_id": "acme/house-model"},
                        "offerings": [offering(70, "pmdl_a"), offering(71, "pmdl_b")]}}
-        # Two routing keys, neither contained in the model's public id or name.
         located, code, _ = self.run_locate(models, details, [
             entry("pmdl_a", "vendor/key-one", "acme/house-model"),
             entry("pmdl_b", "vendor/key-two", "acme/house-model")])
@@ -189,8 +175,6 @@ TWO = [{"unit": "per_1k_prompt_tokens", "amount_micro_usd": 2000}]
 
 
 class HistorySnapshotTest(unittest.TestCase):
-    """Override existence, price, provenance and the expected version id all
-    come from the one price-history read."""
 
     def classify(self, hist: dict, offerings: list[dict], model: dict) -> None:
         def fake_fetch(url, token=None, method="GET", payload=None, insecure=False):
@@ -203,8 +187,6 @@ class HistorySnapshotTest(unittest.TestCase):
             smp.fetch_json = original
 
     def test_an_override_opened_after_the_detail_read_is_kept(self):
-        # The detail read showed an inherited price; an administrator opened
-        # an override before the history read.
         model = {"id": 7, "public_id": "acme/m"}
         o = offering(70, "pmdl_a", source="default", lines=ONE)
         hist = {"default": [{"id": 1, "open": True, "price": {"lines": ONE}, "created_by": None, "reason": "backfill"}],
@@ -230,9 +212,6 @@ class HistorySnapshotTest(unittest.TestCase):
 
 
 class LegacyBillingLinesTest(unittest.TestCase):
-    """A computed rate that the offering's resolved sell price matches but its
-    legacy billing lines (provider_models.pricing, what is charged) do not is
-    written, an administrator override aside."""
 
     def plan(self, o: dict) -> tuple[list[dict], list[str]]:
         model = {"id": 7, "public_id": "acme/m"}
@@ -264,10 +243,6 @@ class LegacyBillingLinesTest(unittest.TestCase):
 
 
 class OverridesOnlyTest(unittest.TestCase):
-    """Automated runs write one override per offering they price, never a
-    model default: a default write is conditional on the default's version
-    only, so an offering mapped onto the model (or whose override is closed)
-    after the run read it would inherit the new price unreported."""
 
     def test_every_offering_priced_alike_still_gets_its_own_override(self):
         model = {"id": 7, "public_id": "acme/m"}
@@ -283,11 +258,6 @@ class OverridesOnlyTest(unittest.TestCase):
             self.assertTrue(w["conditional"])
 
     def test_an_open_override_is_never_replaced_whatever_its_reason(self):
-        # D-B2: no provenance is inferred
-        # from a version's free-text reason. An open override is skipped and
-        # reported whoever wrote it, this script's own reason included; an
-        # offering of the same run with no open override (inheriting the
-        # default) is still written, conditional on no override being open.
         model = {"id": 7, "public_id": "acme/m"}
         reasons = [("sync-model-pricing: OpenRouter rates, margin=1.0", None), ("sync-model-pricing", None),
                    ("backfill", None), ("reconcile", None), ("customer deal", 3)]
@@ -332,9 +302,6 @@ class OverridesOnlyTest(unittest.TestCase):
 
 
 class UnlinkedOfferingTest(unittest.TestCase):
-    """An offering with no model is priced through the guarded
-    PUT /offerings/{offering_id}/price, conditional on the legacy price the
-    listing showed, instead of stopping the run."""
 
     def unlinked(self, current, lines=ONE) -> dict:
         e = entry("pmdl_u", "vendor/very-long-routing-name", None, lines=lines)
@@ -387,9 +354,6 @@ class UnlinkedOfferingTest(unittest.TestCase):
 
 
 class UpstreamIdentityTest(unittest.TestCase):
-    """An offering is priced as the upstream model it forwards to, and every
-    write is conditional on that upstream id, so a remap never receives a
-    price or limits computed for another model."""
 
     def plan(self, rows: list[dict], with_limits: bool = True) -> list[dict]:
         import json, os, tempfile

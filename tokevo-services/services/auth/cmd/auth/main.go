@@ -25,8 +25,6 @@ import (
 )
 
 func main() {
-	// `auth local-user …` manages the accounts of an install without an
-	// identity provider; Tokevo Lite runs it at every start.
 	if len(os.Args) > 1 && os.Args[1] == "local-user" {
 		os.Exit(localuser.Main(os.Args[2:]))
 	}

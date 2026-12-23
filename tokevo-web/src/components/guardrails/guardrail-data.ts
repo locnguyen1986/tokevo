@@ -7,16 +7,10 @@ import { apiKeyService } from "@/services/admin-service";
 import { useGuardrailStore } from "@/stores/guardrail-store";
 import { collectOrgKeys } from "./guardrail-model";
 
-// Hooks over the guardrail store's org-keyed slices. Each loads once the store
-// is scoped to the organization the caller renders for (the gate scopes it in
-// an effect that runs after its children's), and reloads on demand.
-
 export type GuardrailAccess = ReturnType<typeof useOrgAdminFeatureAccess> & { orgId: number };
 
-/** The active organization's guardrail access: org.admin there, and the `guardrails` feature on. */
 export function useGuardrailAccess() {
   const access = useOrgAdminFeatureAccess(ORG_FEATURE_GUARDRAILS);
-  // Every org-keyed slice follows the active organization; a switch empties it.
   const scope = useGuardrailStore((s) => s.scope);
   useEffect(() => {
     scope(access.orgId);
@@ -55,7 +49,6 @@ export function useGuardrailSettings(orgId: number) {
   return { ...useGuardrailStore((s) => s.settings), reload };
 }
 
-/** The organization's inference keys (names and owners, never secrets), for binding and the matches feed. */
 export function useOrgKeys(orgId: number) {
   return useLoaded(() => apiKeyService.listAgentAssignments("org").then(collectOrgKeys), [orgId]);
 }

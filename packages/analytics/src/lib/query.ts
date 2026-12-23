@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-// One module-level cache, in-flight de-duplication and a short TTL make tab
-// hops instant. Only same-scope filter changes may keep the previous answer.
 interface Entry<T> {
   value?: T;
   expiresAt: number;
@@ -9,15 +7,12 @@ interface Entry<T> {
   controller?: AbortController;
   subscribers: number;
   invalidated: boolean;
-  /** Why the entry left the cache; "invalidate" marks its answer as not fresh. */
   discardReason?: DiscardReason;
   abortScheduled?: boolean;
 }
 
 type DiscardReason = "invalidate" | "refetch" | "abandon";
 
-// Every mounted, enabled hook registers here, so invalidation reaches the
-// subscriber even when its entry already settled, failed or expired.
 interface Subscription {
   key: string;
   notify: (reason: DiscardReason) => void;
@@ -43,14 +38,6 @@ function notify(matches: (key: string) => boolean, reason: DiscardReason): void 
   }
 }
 
-/**
- * Drops cached answers and cancels obsolete work, optionally under a source's
- * prefix. Every still-mounted subscriber under the prefix refetches; its
- * earlier answer is reported stale, never as fresh, until the new one lands.
- * A parent that invalidates on identity change should do so in a layout
- * effect: it then runs before its children subscribe, so their first request
- * is not started only to be aborted and repeated.
- */
 export function invalidateAnalytics(prefix?: string): void {
   const matches = (key: string) => !prefix || key.startsWith(prefix);
   for (const [key, entry] of cache) {
@@ -59,14 +46,10 @@ export function invalidateAnalytics(prefix?: string): void {
   notify(matches, "invalidate");
 }
 
-/** Stable key for a query; the original prefix remains usable for invalidation. */
 export function queryKey(namespace: string, ...parts: unknown[]): string {
   return `${namespace}|${JSON.stringify(parts, (_k, v) => (v === undefined ? null : v))}`;
 }
 
-// Only recognize the canonical queryKey shape when the first delimiter is the
-// namespace boundary. Raw composite keys are annotated by callers with scope;
-// guessing from a later delimiter could leak data across opaque namespaces.
 function namespaceFromKey(key: string | null): string | null {
   if (key === null) return null;
   const separator = key.indexOf("|");
@@ -84,9 +67,6 @@ function touch(key: string, entry: Entry<unknown>): void {
   cache.set(key, entry);
 }
 
-// Prune lazily on access/settlement, with no timers or unbounded metadata map.
-// Active requests are not eviction candidates; abandonment removes them as
-// soon as the final subscriber leaves, even if the fetcher ignores abort.
 function pruneSettled(): void {
   const now = Date.now();
   let settled = 0;
@@ -131,8 +111,6 @@ function load<T>(key: string, fetcher: (signal: AbortSignal) => Promise<T>, ttlM
         touch(key, entry);
         pruneSettled();
       } else if (cache.get(key) === entry && entry.subscribers === 0) {
-        // A fetcher may resolve before the scheduled final-subscriber abort.
-        // Do not let abandoned work become a reusable settled cache answer.
         cache.delete(key);
         entry.invalidated = true;
       }
@@ -151,8 +129,6 @@ function load<T>(key: string, fetcher: (signal: AbortSignal) => Promise<T>, ttlM
 function unsubscribe(key: string, entry: Entry<unknown>): void {
   entry.subscribers--;
   if (entry.subscribers !== 0 || !entry.promise || entry.abortScheduled) return;
-  // React StrictMode temporarily tears down and recreates effects in one task.
-  // Give a same-key remount a chance to rejoin before aborting truly abandoned work.
   entry.abortScheduled = true;
   queueMicrotask(() => {
     entry.abortScheduled = false;
@@ -163,11 +139,8 @@ function unsubscribe(key: string, entry: Entry<unknown>): void {
 export interface QueryResult<T> {
   data: T | undefined;
   error: Error | null;
-  /** True only while there is no data to show at all. */
   isLoading: boolean;
-  /** True while any fetch is running, including background refreshes. */
   isFetching: boolean;
-  /** True when the data shown belongs to a previous key (a filter just changed). */
   isStale: boolean;
   refetch: () => void;
 }
@@ -176,7 +149,6 @@ export interface QueryOptions {
   ttlMs?: number;
   keepPrevious?: boolean;
   enabled?: boolean;
-  /** Identity/organization/pinned-source namespace for keys not made by queryKey. */
   scope?: string;
 }
 
@@ -185,17 +157,10 @@ interface QueryState<T> {
   scope: string | null;
   data: T | undefined;
   error: Error | null;
-  /** The entry `data` came from; its later invalidation makes `data` stale. */
   source?: Entry<unknown>;
-  /** Set when an invalidation reached this subscriber after `data` arrived. */
   invalidated?: boolean;
 }
 
-/**
- * Subscribes to one cached query. `key` null disables it. The fetcher should
- * forward its AbortSignal; only invalidation or the final departing subscriber
- * cancels pending work. An unannotated opaque key cannot keep another key's data.
- */
 export function useAnalyticsQuery<T>(
   key: string | null,
   fetcher: (signal: AbortSignal) => Promise<T>,
@@ -226,13 +191,10 @@ export function useAnalyticsQuery<T>(
   useEffect(() => {
     if (!active || cacheKey === null) return;
     let cancelled = false;
-    // Registered before load so no invalidation can fall between the two.
     const subscription: Subscription = {
       key: cacheKey,
       notify: (reason) => {
         if (cancelled) return;
-        // Whatever this subscriber holds predates the invalidation: report it
-        // stale and drop its error, then resubscribe to a new request.
         if (reason === "invalidate") setState((prev) => (prev.invalidated && prev.error === null ? prev : { ...prev, error: null, invalidated: true }));
         setGeneration((g) => g + 1);
       },
@@ -249,8 +211,6 @@ export function useAnalyticsQuery<T>(
         (error: Error) => {
           if (cancelled || entry.invalidated) return;
           setState((prev) => {
-            // Only this key's own earlier answer survives its failure: another
-            // key's data would be shown as the answer to this one.
             const keep = keepPrevious && prev.key === cacheKey;
             return keep
               ? { key: cacheKey, scope, data: prev.data, error, source: prev.source, invalidated: prev.invalidated }
@@ -275,14 +235,11 @@ export function useAnalyticsQuery<T>(
     if (!active || cacheKey === null) return;
     const entry = cache.get(cacheKey);
     if (entry) discard(cacheKey, entry, "refetch");
-    // Co-subscribers of the replaced entry follow it to the new request.
     notify((key) => key === cacheKey, "refetch");
     setGeneration((g) => g + 1);
   }, [cacheKey, active]);
 
   const isStale = state.key !== cacheKey;
-  // An answer whose entry was invalidated (even before this hook subscribed,
-  // e.g. read during render) is never presented as fresh.
   const invalidated = state.invalidated === true || state.source?.discardReason === "invalidate";
   const sameScope = scope !== null && state.scope === scope;
   const data = active && ((!isStale && !invalidated) || (keepPrevious && sameScope)) ? state.data : undefined;

@@ -44,7 +44,6 @@ describe("byok service requests", () => {
     expect(JSON.parse(call().init.body!)).toEqual({ kind: "anthropic", api_key: "sk-ant-secret-value" });
     expect(res.models).toEqual([]);
     expect(res.client_defaults).toEqual({});
-    // A probe writes nothing, so the admin cache is not invalidated.
     expect(notify).not.toHaveBeenCalled();
   });
 
@@ -189,7 +188,6 @@ describe("byok service errors", () => {
     await expect(byokService.bulkDiscount(0)).rejects.toMatchObject({ status: 422, code: "invalid_discount", message: "invalid_discount" });
     fetchWithAuth.mockResolvedValue(respond(502, undefined, "<html>bad gateway</html>"));
     await expect(byokService.getSettings()).rejects.toMatchObject({ status: 502, code: "", message: "Request failed (502)" });
-    // The inference envelope's object form is read, not stringified.
     fetchWithAuth.mockResolvedValue(respond(503, { error: { type: "byok_key_unavailable", message: "no key" } }));
     await expect(byokService.getSettings()).rejects.toMatchObject({ code: "byok_key_unavailable", message: "no key" });
   });

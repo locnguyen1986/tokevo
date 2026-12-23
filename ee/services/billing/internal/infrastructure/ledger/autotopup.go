@@ -1,12 +1,5 @@
 package ledger
 
-// Auto top-up (plan P2): the policy reads and writes, the job's candidate scan
-// and the per-attempt outcome. None of it moves money — the money moves through
-// the ordinary deposit path — so none of it goes through the aggregate flush;
-// but every write takes the wallet lock, because the job reads the policy under
-// it and a policy changed between the read and the charge is a charge the
-// customer did not ask for.
-
 import (
 	"context"
 	"errors"
@@ -47,7 +40,6 @@ WHERE wallet_id = $1::uuid AND is_default AND detached_at IS NULL`, walletID))
 	return &pm, nil
 }
 
-// ReadAutoTopup is the GET.
 func (s *Store) ReadAutoTopup(ctx context.Context, subjectID string) (billing.AutoTopupPolicy, error) {
 	w, err := s.ReadWallet(ctx, subjectID)
 	if err != nil {
@@ -60,12 +52,6 @@ func (s *Store) ReadAutoTopup(ctx context.Context, subjectID string) (billing.Au
 	return policyOf(w, card), nil
 }
 
-// SetAutoTopup is the PUT. Enabling requires a default card (422) and resets
-// the failure count and the disabled reason: the customer has acted, and the
-// machine's earlier verdict is superseded by that action.
-//
-// The policy write does NOT bump `version`: that token describes the wallet's
-// money, and nothing about the money changed.
 func (s *Store) SetAutoTopup(ctx context.Context, cmd billing.SetAutoTopupCommand) (billing.AutoTopupPolicy, error) {
 	if err := billing.ValidateSubjectID(cmd.SubjectID); err != nil {
 		return billing.AutoTopupPolicy{}, err
@@ -95,10 +81,6 @@ func (s *Store) SetAutoTopup(ctx context.Context, cmd billing.SetAutoTopupComman
 		if cmd.Enabled || !cmd.Amount.IsZero() {
 			amount = cmd.Amount.String()
 		}
-		// A disable that carries no figures (nil above) KEEPS the stored ones,
-		// the way failures and the disabled reason are kept: a customer who
-		// switches the feature off and on again gets their rule back, not two
-		// empty fields and a GET that says 0.
 		w, err := scanWallet(t.tx.QueryRow(ctx, `
 UPDATE wallets SET
   auto_topup_enabled = $2,
@@ -120,10 +102,6 @@ RETURNING `+walletRowColumns, cmd.SubjectID, cmd.Enabled, threshold, amount))
 	}
 	var err error
 	if cmd.Enabled {
-		// ENABLING reads "is there a default card" and must not interleave with
-		// a card detach whose provider call is in flight, or it could arm a
-		// policy on the card being removed. The detach holds the card lock (not
-		// the wallet lock) across that call, so the enable takes it too.
 		err = s.withCardLockedWallet(ctx, cmd.SubjectID, set)
 	} else {
 		_, err = s.withWallet(ctx, cmd.SubjectID, set)
@@ -134,23 +112,6 @@ RETURNING `+walletRowColumns, cmd.SubjectID, cmd.Enabled, threshold, amount))
 	return out, nil
 }
 
-// ListAutoTopupCandidates selects the wallets the job should top up NOW.
-//
-// Every conjunct is a money-safety rule, and they are in the SQL so the job
-// cannot skip one:
-//
-//   - enabled, with a default card to charge;
-//   - available (LG-4) below the threshold. Lapsed credit does not count: a
-//     wallet holding only expired lots is refused at admission, which is exactly
-//     when the customer asked for a top-up;
-//   - NOT FROZEN (freeze.go's "phase 2" note: the card most likely to be
-//     disputed is the one that just was);
-//   - no outstanding debt — a deposit under debt repays the debt (LG-11), and a
-//     customer whose card is charged to settle a chargeback they did not ask
-//     us to settle files a complaint, not a thank-you;
-//   - no nonterminal auto top-up deposit already in flight, so a slow provider
-//     is not a second charge;
-//   - an ACTIVE subject (deposits admissible).
 func (s *Store) ListAutoTopupCandidates(ctx context.Context, now time.Time, limit int) ([]billing.AutoTopupCandidate, error) {
 	if limit <= 0 || limit > 1000 {
 		limit = 100
@@ -213,18 +174,10 @@ func qualifyPaymentMethodColumns(alias string) string {
 	return strings.Join(cols, ", ")
 }
 
-// RecordAutoTopupOutcome records one attempt. A DECLINE increments the failure
-// count and switches the policy off at MaxFailures with the decline code as the
-// reason; a PERMANENT failure (the purchase path refused the stored amount
-// before the provider was asked) switches it off on the spot; a success resets
-// the count. A transport failure is not recorded here at all — it says nothing
-// about the card.
 func (s *Store) RecordAutoTopupOutcome(ctx context.Context, cmd billing.AutoTopupOutcomeCommand) (billing.AutoTopupPolicy, error) {
 	if err := billing.ValidateSubjectID(cmd.SubjectID); err != nil {
 		return billing.AutoTopupPolicy{}, err
 	}
-	// Belt-and-braces for a command built without the figure; the configured
-	// value arrives validated (at least 1), so this never overrides an operator.
 	if cmd.MaxFailures <= 0 {
 		cmd.MaxFailures = 2
 	}
@@ -266,7 +219,6 @@ RETURNING `+walletRowColumns,
 	return out, nil
 }
 
-// CountAutoTopupDisabled is the gauge's source: wallets the MACHINE switched off.
 func (s *Store) CountAutoTopupDisabled(ctx context.Context) (int, error) {
 	var n int
 	if err := s.pool.QueryRow(ctx,

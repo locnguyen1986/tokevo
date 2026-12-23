@@ -7,8 +7,6 @@ import (
 	"strings"
 )
 
-// DecryptWithPrevious keeps legacy records readable during a bounded key
-// rotation. Errors never include plaintext, ciphertext or key material.
 func DecryptWithPrevious(current, previous, ciphertext string) (string, error) {
 	if strings.HasPrefix(ciphertext, "tmk1:") {
 		parts := strings.SplitN(ciphertext, ":", 3)
@@ -37,8 +35,6 @@ func DecryptWithPrevious(current, previous, ciphertext string) (string, error) {
 	return "", errors.New("legacy ciphertext cannot be opened with configured keys")
 }
 
-// Reencrypt verifies both the old record and the new record before returning
-// a versioned ciphertext. Persistence must use a compare-and-swap transaction.
 func Reencrypt(current, previous, ciphertext string) (string, error) {
 	if current == "" {
 		return "", errors.New("current encryption key is required")
@@ -60,7 +56,6 @@ func Reencrypt(current, previous, ciphertext string) (string, error) {
 }
 
 func keyVersion(key string) string {
-	// Match the legacy AES key normalization; equivalent keys have one version.
 	normalized := make([]byte, 32)
 	copy(normalized, []byte(key))
 	sum := sha256.Sum256(normalized)

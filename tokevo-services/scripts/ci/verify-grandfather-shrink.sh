@@ -1,18 +1,10 @@
 #!/usr/bin/env bash
-# Verifies that every grandfather file is monotone-shrinking vs the base
-# branch. CI-enforced.
-#
-# Runs from tokevo-services/. Git reads <ref>:<path> from the repository root,
-# so the paths below are passed as <ref>:./<path>, relative to this directory.
 set -euo pipefail
 
 name="verify-grandfather-shrink"
 
 base_ref="${GITHUB_BASE_REF:-${BASE_REF:-main}}"
 
-# Resolve base ref to something git can show. Prefer origin/<ref> when
-# available (PR runs), fall back to bare ref (local), bail out clean if
-# neither exists (fresh clone with no main).
 resolved=""
 if git rev-parse --verify --quiet "origin/${base_ref}" >/dev/null 2>&1; then
   resolved="origin/${base_ref}"
@@ -31,7 +23,6 @@ files=(
 )
 
 count_entries() {
-  # stdin: file contents. Counts non-blank, non-comment lines.
   grep -vE '^\s*(#|$)' || true
 }
 
@@ -42,10 +33,6 @@ for f in "${files[@]}"; do
     violations=$((violations + 1))
     continue
   fi
-  # git show <ref>:<path> exits non-zero when the path doesn't exist on
-  # the ref. Treat that as a zero-line base (the file is brand new on
-  # this branch, so "shrinkage" is undefined — we still gate growth from
-  # the brand-new baseline of zero).
   if base_contents=$(git show "${resolved}:./${f}" 2>/dev/null); then
     base_count=$(printf '%s' "$base_contents" | count_entries | wc -l | tr -d ' ')
   else
@@ -53,8 +40,6 @@ for f in "${files[@]}"; do
   fi
   head_count=$(count_entries < "$f" | wc -l | tr -d ' ')
   if [ "$head_count" -gt "$base_count" ]; then
-    # A new file added with non-zero entries is OK on the first commit
-    # that introduces it; flag it only when the file existed on base.
     if [ "$base_count" -eq 0 ] && ! git cat-file -e "${resolved}:./${f}" 2>/dev/null; then
       echo "  ${f}: new grandfather file (${head_count} initial entries) — allowed"
       continue

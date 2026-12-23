@@ -41,7 +41,6 @@ func TestApplyProviderKindDefaults_JevFillsPricingAndLimitsOnly(t *testing.T) {
 	if len(out) != 2 {
 		t.Fatalf("len %d", len(out))
 	}
-	// Nothing upstream stated is overwritten.
 	if out[0].Raw["description"] != "upstream text" {
 		t.Fatalf("description overwritten: %v", out[0].Raw["description"])
 	}
@@ -51,7 +50,6 @@ func TestApplyProviderKindDefaults_JevFillsPricingAndLimitsOnly(t *testing.T) {
 	if _, isDefault := out[1].Raw["pricing"].(Pricing); isDefault {
 		t.Fatal("upstream pricing overwritten by the default")
 	}
-	// The gaps are filled with the published figures.
 	pricing, ok := out[0].Raw["pricing"].(Pricing)
 	if !ok || len(pricing.Lines) != 2 {
 		t.Fatalf("default pricing missing: %#v", out[0].Raw["pricing"])
@@ -65,11 +63,9 @@ func TestApplyProviderKindDefaults_JevFillsPricingAndLimitsOnly(t *testing.T) {
 	if out[0].Raw["context_length"] != 65536 {
 		t.Fatalf("context_length = %v", out[0].Raw["context_length"])
 	}
-	// The input slice is not mutated.
 	if _, touched := in[0].Raw["pricing"]; touched {
 		t.Fatal("input raw map mutated")
 	}
-	// The whole row round-trips through the provider-model builder as priced.
 	pm := buildProviderModelFromRaw(&Provider{ID: 1, Kind: ProviderJev}, nil, out[0])
 	if pm.ModelPublicID != "jev/jev-latest" || len(pm.Pricing.Lines) != 2 || pm.TokenLimits == nil || pm.TokenLimits.ContextLength != 65536 {
 		t.Fatalf("provider model from defaults: %+v pricing=%+v limits=%+v", pm.ModelPublicID, pm.Pricing, pm.TokenLimits)

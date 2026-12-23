@@ -15,12 +15,6 @@ import type { McpTokenLabels } from "@/components/mcp/organization-tokens-model"
 import { peopleActor } from "@/components/admin/people-model";
 import { useOrgMembers } from "@/components/people/people-data";
 
-// McpPage is the Organization settings → MCP tab: how to connect a client,
-// a member's own connections, and for an administrator the organization's
-// MCP tokens and its MCP activity. The consent screen is the standalone
-// /mcp/authorize (routes/mcp.authorize.tsx). The page header and the tabs
-// are the route's (routes/admin/organization/mcp.tsx).
-
 export function McpPage() {
   const user = useAuth((state) => state.user);
   const organizationId = useOrganizationStore((state) => resolveActiveOrganization(state.organizations, state.activeOrganizationId)?.id);
@@ -102,9 +96,6 @@ function McpConnectionPage() {
   </div>;
 }
 
-// McpConnectPanel leads with the one line a standard MCP client needs: it
-// discovers OAuth, registers itself and opens the consent page. The local
-// CLI bridge stays as the alternative for clients without OAuth.
 function McpConnectPanel({ endpoint, login, clientConfiguration }: { endpoint: string; login: string; clientConfiguration: string }) {
   return <Panel title="Connect your client" description="Your client signs in through your browser. You approve each connection and can revoke it below.">
     <ol className="list-inside list-decimal space-y-4 text-sm">

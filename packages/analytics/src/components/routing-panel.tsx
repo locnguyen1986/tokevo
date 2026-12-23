@@ -18,20 +18,10 @@ export interface RoutingPanelProps {
   loading?: boolean;
   error?: Error | null;
   onRetry?: () => void;
-  /** The window the report covers, for the series' bucket labels. */
   window: DateWindow;
-  /**
-   * Opens the request listing narrowed to a tier or a reason. Absent where the
-   * surface has no listing (member and platform views): rows then do not link.
-   */
   onOpenRequests?: (route: RouteFilter) => void;
 }
 
-/**
- * The `tokevo/auto` routing quality report: how much traffic the router
- * decides, what it saved against always using the strongest tier, how healthy
- * the classifier is, and how each tier and model fared.
- */
 export function RoutingPanel({ report, loading, error, onRetry, window, onOpenRequests }: RoutingPanelProps) {
   if (error) return <ErrorBanner message="Could not load the routing report." onRetry={onRetry} />;
   if (loading || !report) return <TableSkeleton rows={5} />;
@@ -269,8 +259,6 @@ function MetricsTable({
 
 function TierMixChart({ report, window }: { report: RoutingReport; window: DateWindow }) {
   const tiers = report.by_tier;
-  // Every bucket of the window, empty ones included, so a quiet hour reads as
-  // a gap rather than two busy hours drawn side by side.
   const rows = useMemo(() => {
     const g = report.granularity;
     const byTime = new Map<number, Record<string, number | string>>();

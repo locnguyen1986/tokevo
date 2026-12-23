@@ -11,7 +11,6 @@ func init() {
 	database.RegisterSchemaForAutoMigrate(User{})
 }
 
-// User represents the persisted user schema tied to an external identity provider.
 type User struct {
 	BaseModel
 	AuthProvider string     `gorm:"type:varchar(50);not null;default:'github'"`
@@ -24,7 +23,6 @@ type User struct {
 	LastLoginAt  *time.Time `gorm:"column:last_login_at"`
 }
 
-// NewSchemaUser converts a domain user into a schema instance.
 func NewSchemaUser(u *user.User) *User {
 	if u == nil {
 		return nil
@@ -47,7 +45,6 @@ func NewSchemaUser(u *user.User) *User {
 	}
 }
 
-// EtoD converts a schema user back to the domain representation.
 func (u *User) EtoD() *user.User {
 	if u == nil {
 		return nil

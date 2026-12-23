@@ -1,7 +1,3 @@
-// Port of commands/auth.ts: browser-approval login (primary), paste-token
-// fallback (`tokevo auth-token`, `--paste-token`, or old servers), and the
-// `auth status` / `auth logout` subcommands.
-
 use std::io::{IsTerminal, Read};
 use std::time::Duration;
 
@@ -26,8 +22,6 @@ use crate::ui::style;
 use crate::urls::{resolve_urls, ResolvedUrls};
 use crate::version::CLI_VERSION;
 
-/// Interactive input source: /dev/tty on POSIX so prompts work under
-/// `curl | bash` (where stdin is the pipe), plain stdin on Windows.
 fn tty_input() -> PromptInput {
     if is_windows() {
         PromptInput::Stdin
@@ -36,10 +30,6 @@ fn tty_input() -> PromptInput {
     }
 }
 
-/// The default model a login saves. A login does not ask for one: Claude Code
-/// launches pick from the catalog themselves, and a launcher that needs a
-/// catalog model (codex, pi, opencode, …) asks on first use and saves the pick.
-/// A re-login keeps the default that was already saved.
 fn default_model_for_login(previous: Option<&TokevoConfig>) -> String {
     previous
         .map(|config| config.default_model.trim().to_string())
@@ -61,27 +51,11 @@ pub struct AcquiredCredentials {
 pub struct AcquireOptions {
     pub organization_id: Option<i64>,
     pub organization: Option<String>,
-    /// `--team <name-or-id>`, or "none". A key's team is fixed at creation, so
-    /// this is the only chance to set it. Names resolve only on the token
-    /// path, which holds a credential able to list teams; the browser path can
-    /// forward a numeric id for the approval page to preselect, and otherwise
-    /// leaves the choice to that page.
     pub team: Option<String>,
-    /// Skip the browser-approval flow and go straight to token paste.
     pub paste_token: bool,
-    /// A pre-supplied access token (`--token`, stdin, or TOKEVO_ACCESS_TOKEN).
-    /// Implies the paste flow and skips both the browser open and the /dev/tty
-    /// read, which is what makes `tokevo auth-token` usable unattended.
     pub token: Option<String>,
 }
 
-/// Interactive credential acquisition. Preferred path: browser-approval login
-/// (the server mints the API key after the user clicks Approve — nothing is
-/// pasted and no token ever rides a URL). Falls back to the legacy
-/// paste-the-access-token flow when the server predates the approval
-/// endpoints. Shared by `tokevo auth` and the inline re-auth offered when a
-/// launch hits a 401. Errors instead of exiting so callers decide whether the
-/// failure is fatal.
 pub fn acquire_api_credentials(
     base_url: Option<&str>,
     options: AcquireOptions,
@@ -89,7 +63,6 @@ pub fn acquire_api_credentials(
     let mut urls = resolve_urls(base_url);
     log_info(&format!("API URL: {}", urls.api_url));
     if let Err(warning) = crate::urls::locate_local_web_app(&mut urls) {
-        // A supplied token never opens a page.
         if options.token.is_none() {
             log_warning(&warning);
         }
@@ -102,10 +75,6 @@ pub fn acquire_api_credentials(
             Some(team) if team.eq_ignore_ascii_case("none") => None,
             Some(team) => match team.parse::<i64>() {
                 Ok(id) if id > 0 => Some(id),
-                // The team list needs a credential, and on this path there is
-                // none until the approval completes. Rather than mint a key
-                // with the wrong attribution — which cannot be corrected
-                // afterwards — say where the choice can be made.
                 _ => {
                     return Err(format!(
                         "--team {team} cannot be resolved by name during browser approval; choose the team on the approval page, pass its numeric id, or use `tokevo auth-token --team {team}`."
@@ -131,9 +100,6 @@ pub fn acquire_api_credentials(
     )
 }
 
-/// Browser-approval login: open a session, send the user to the approve page,
-/// poll until the server hands back a freshly minted API key. Returns Ok(None)
-/// when the server does not expose the flow (older deployments).
 fn acquire_via_browser_approval(
     urls: &ResolvedUrls,
     organization_id: Option<i64>,
@@ -142,10 +108,6 @@ fn acquire_via_browser_approval(
     let pair = generate_pkce_pair();
     let hostname = hostname();
     let client_name = format!("{hostname} (tokevo {CLI_VERSION})");
-    // Any failure to OPEN a session — old server (None), WAF/proxy rejecting
-    // the unrecognized route, rate limiting, network hiccup — degrades to the
-    // paste flow, which works against every server. Only outcomes of a session
-    // that actually started (denied, expired, timed out) abort the login.
     let session = match create_cli_login_session_for_installation(
         &urls.api_url,
         &pair.challenge,
@@ -235,8 +197,6 @@ fn hostname() -> String {
         .unwrap_or_else(|| "unknown-host".to_string())
 }
 
-/// Legacy flow: browser login → paste access token → validate → mint a CLI API
-/// key. Kept for servers that predate browser-approval login.
 fn acquire_via_pasted_token(
     urls: &ResolvedUrls,
     preset_token: Option<&str>,
@@ -244,9 +204,6 @@ fn acquire_via_pasted_token(
     organization_id: Option<i64>,
     team: Option<&str>,
 ) -> Result<AcquiredCredentials, String> {
-    // Non-interactive path: the token already came from --token / stdin /
-    // TOKEVO_ACCESS_TOKEN, so skip the browser and the /dev/tty prompt
-    // entirely. Everything downstream (validate, mint, return) is shared.
     if let Some(token) = preset_token
         .map(str::trim)
         .filter(|token| !token.is_empty())
@@ -290,9 +247,6 @@ fn acquire_via_pasted_token(
     )
 }
 
-/// Turn a validated access token (Keycloak JWT or preview-local JWT) into a
-/// durable API key. Identity is resolved via /v1/me/identity rather than the
-/// older /auth/me (which now answers 308 → /v1/me/identity).
 fn exchange_access_token(
     urls: &ResolvedUrls,
     token: &str,
@@ -337,20 +291,9 @@ fn exchange_access_token(
     let requested = organization_id.map(|id| id.to_string());
     let org =
         crate::organizations::select(&orgs, requested.as_deref().or(organization), interactive)?;
-    // Same cascade as the web form: the organization first, then that
-    // organization's teams. Asked here and nowhere later — the key's team is
-    // immutable once minted.
-    //
-    // A cached-credential return below short-circuits before this, which is
-    // correct: that path reuses an existing key rather than minting one, and
-    // an existing key's team cannot be changed.
     let default_team_id = if org > 0 {
         match crate::teams::list(&urls.api_url, token, org) {
             Ok(teams) => crate::teams::select(&teams, team, interactive)?,
-            // A key with no team attribution still works. Refusing the login
-            // because the team list was unavailable would trade a reporting
-            // gap for an outage — unless the caller NAMED a team, in which
-            // case silently ignoring it would mis-attribute the key forever.
             Err(err) if team.is_some() => {
                 return Err(format!("Could not list teams to resolve --team: {err}"))
             }
@@ -368,7 +311,6 @@ fn exchange_access_token(
     if let Ok(mut saved) = load_saved_tokevo_config() {
         if saved.api_endpoint == urls.api_url
             && saved.user_id == user_id
-            // A key's team is fixed when it is made, so naming one needs a new key.
             && team.is_none()
             && crate::organizations::activate_cached(&mut saved, org)?
         {
@@ -384,8 +326,6 @@ fn exchange_access_token(
             });
         }
     }
-    // Only replace the same device's key with a compare-and-swap ID. Concurrent
-    // requests cannot revoke a key minted by another request in the meantime.
     let existing = api_get_raw(&format!("{}/auth/api-keys", urls.api_url), token)?;
     let replace = existing
         .get("items")
@@ -441,8 +381,6 @@ fn exchange_access_token(
     })
 }
 
-/// Show enough of a key to recognise it and not enough to use it: first 8,
-/// last 4. Shared so the two places that display a key cannot drift apart.
 pub fn mask_key(key: &str) -> String {
     if key.chars().count() >= 12 {
         let start: String = key.chars().take(8).collect();
@@ -477,8 +415,6 @@ fn resolve_configured_base_url(api_url_flag: Option<&str>) -> Option<String> {
     None
 }
 
-/// Read an access token from stdin when it is piped in. None for a TTY so the
-/// interactive prompt still runs.
 fn read_token_from_stdin() -> Option<String> {
     if std::io::stdin().is_terminal() {
         return None;
@@ -493,28 +429,12 @@ fn read_token_from_stdin() -> Option<String> {
     }
 }
 
-/// The saved config a login starts from, read under the credentials lock.
 struct PreviousLogin {
     config: Option<TokevoConfig>,
     migration: Option<MigrationResult>,
-    /// The migration rewrote the endpoint (a leaked web URL). The migrated copy then pairs the old host's key
-    /// with the new endpoint.
     endpoint_moved: bool,
 }
 
-/// Read the saved config for a login: validate, migrate, then read again.
-///
-/// The organization profiles are validated on the file as it is, on a
-/// throwaway copy, before `migrate_config` saves a rewritten one: an invalid
-/// `organization_profiles` value survives that save untouched in `extra`, so
-/// failing first is what leaves the file byte-identical and mints no key.
-///
-/// The login then works from the *migrated* copy, so the cached-organization
-/// save writes the migrated file and the fresh path carries migrated fields.
-/// When the migration moved the endpoint, that copy's key belongs to the old
-/// host: filing it with `remember` would record it under the new endpoint and
-/// the cached path would try it, so both are skipped and the login mints a
-/// fresh key, as it did before the migration moved ahead of `remember`.
 fn load_previous_for_login() -> Result<PreviousLogin, String> {
     if let Ok(mut snapshot) = load_saved_tokevo_config() {
         crate::organizations::remember(&mut snapshot)?;
@@ -539,12 +459,6 @@ fn load_previous_for_login() -> Result<PreviousLogin, String> {
     })
 }
 
-/// A fresh credential keeps the preferences the user saved: the timeout, the
-/// nonessential-traffic and experimental-beta switches, the compact
-/// percentage, the cache opt-ins, the model of each Claude tier and the
-/// `disable-log` choice. The seed from `build_full_config` fills only a
-/// field the saved file lacks, which after the migration happens only when
-/// there is no saved file or the migration could not save.
 fn carry_claude_preferences(target: &mut TokevoConfig, previous: &TokevoConfig) {
     target.claude_timeout_ms = previous.claude_timeout_ms.or(target.claude_timeout_ms);
     target.claude_disable_nonessential_traffic = previous
@@ -577,16 +491,13 @@ type AcquireFn<'a> =
 type OrganizationsFn<'a> =
     dyn Fn(&str, &str) -> Result<Vec<crate::organizations::Organization>, String> + 'a;
 
-/// The network calls a login makes, injectable so the flow can be tested.
 struct LoginDeps<'a> {
     acquire: &'a AcquireFn<'a>,
     organizations: &'a OrganizationsFn<'a>,
 }
 
 enum LoginOutcome {
-    /// A saved organization credential was reactivated; nothing was minted.
     Cached(TokevoConfig),
-    /// A fresh credential was acquired and saved.
     Fresh {
         config: TokevoConfig,
         web_url: String,
@@ -594,9 +505,6 @@ enum LoginOutcome {
     },
 }
 
-/// Everything a login does while the caller holds the credentials lock:
-/// read and migrate the saved config, reuse a cached organization credential
-/// or acquire a new one, and save the result.
 fn login_locked(
     api_url: Option<&str>,
     paste_token: bool,
@@ -619,7 +527,6 @@ fn login_locked(
         println!();
     }
 
-    // Resolve URLs: --api-url flag > TOKEVO_BASE_URL env > existing config > defaults.
     let base_url = resolve_configured_base_url(api_url);
 
     let organization_id = match organization {
@@ -666,14 +573,6 @@ fn login_locked(
     let selected_model = default_model_for_login(previous.as_ref());
     let web_url = creds.web_url.clone();
 
-    // Save config. Hydrate the config object we just wrote rather than
-    // re-loading via load_tokevo_config(): the installer runs auth with
-    // TOKEVO_BASE_URL set to the *web* URL (e.g. https://app.example.com) so it
-    // can download the CLI binary, and load_tokevo_config() would re-apply
-    // that env value over the resolved API endpoint — persisting the wrong
-    // (web) host as api_endpoint.
-    // A login that cannot be persisted is a failed login — never report
-    // success for credentials that never reached disk.
     let mut saved_config = build_full_config(SaveFullConfigParams {
         api_endpoint: creds.api_url.clone(),
         api_key: creds.api_key,
@@ -687,7 +586,6 @@ fn login_locked(
     if let Some(previous) = previous {
         carry_claude_preferences(&mut saved_config, &previous);
         saved_config.extra = previous.extra;
-        // Launch labels are the user's, not the credential's: a re-login keeps them.
         saved_config.default_tags = previous.default_tags;
     }
     saved_config.extra.remove("organization_name");
@@ -710,9 +608,6 @@ fn login_locked(
     })
 }
 
-/// The whole post-credential pipeline: migrate config, acquire credentials,
-/// pick a model, persist, print next steps. `tokevo auth` and
-/// `tokevo auth-token` differ only in how credentials are acquired.
 fn complete_login(
     api_url: Option<&str>,
     paste_token: bool,
@@ -720,8 +615,6 @@ fn complete_login(
     organization: Option<&str>,
     team: Option<&str>,
 ) {
-    // Held while credentials are read, minted and saved; released before the
-    // readiness check and the optional Claude Code launch (see below).
     let credentials_lock = crate::organizations::lock().unwrap_or_else(|e| {
         log_error(&e);
         std::process::exit(1)
@@ -757,7 +650,6 @@ fn complete_login(
             Duration::from_millis(2_500),
         )
     {
-        // Metadata is a cache — a failure here does not invalidate the login.
         if let Err(err) = save_tokevo_config(&saved_config) {
             log_warning(&format!("Could not cache model metadata: {err}"));
         }
@@ -767,15 +659,11 @@ fn complete_login(
         "Configuration saved to {}",
         config_file().display()
     ));
-    // The credentials are on disk; the readiness reads below need no lock.
     drop(credentials_lock);
 
     let readiness = crate::readiness::check(&saved_config.api_endpoint, &saved_config.api_key);
     crate::readiness::print(&readiness, &web_url);
 
-    // Login ends here and never launches an agent itself: a child launched
-    // from `auth` under an installer (`curl | bash`) had no usable terminal to
-    // pick a model and left orphaned sessions behind. Say what to run instead.
     let cli = crate::band::current().cli_name();
     println!();
     println!("Start a coding agent through Tokevo:");
@@ -786,7 +674,6 @@ fn complete_login(
     log_success("Authentication complete!");
 }
 
-/// The coding-agent guides, printed at the end of a login.
 const AGENT_GUIDES_URL: &str = "https://github.com/locnguyen1986/tokevo/tree/main/tokevo-docs/content/docs/getting-started/coding-agents";
 
 pub fn run_auth(
@@ -927,8 +814,6 @@ pub fn run_auth_status() {
     }
 }
 
-/// What a refused identity request says about the saved key: only 401 and 403
-/// are about the key itself.
 fn key_check_failure(err: &str) -> String {
     if err.starts_with("HTTP 401") || err.starts_with("HTTP 403") {
         format!("API key was rejected ({err}) — run `tokevo auth` to sign in again.")
@@ -954,9 +839,6 @@ pub fn run_auth_logout() {
         log_info("Not logged in — nothing to do.");
         return;
     }
-    // Operate strictly on the saved file: load_tokevo_config()'s env shortcut
-    // would hand us a synthetic config and writing that back would destroy the
-    // real saved credentials without revoking anything.
     let config = match load_saved_tokevo_config() {
         Ok(config) => config,
         Err(_) => {
@@ -998,7 +880,6 @@ pub fn run_auth_logout() {
     log_success("Signed out. Run `tokevo auth` to sign in again.");
 }
 
-/// Exposed for the launch flow's inline re-auth.
 pub fn reacquire_for_launch(config: &TokevoConfig) -> Result<AcquiredCredentials, String> {
     acquire_api_credentials(
         Some(&config.api_endpoint),
@@ -1033,14 +914,11 @@ mod tests {
 
     #[test]
     fn masks_keys_like_the_ts() {
-        // Fixture, not a credential (matches the shape the server mints).
         assert_eq!(mask_key("sk_live_abcdefghijklmnop"), "sk_live_...mnop"); // gitleaks:allow
         assert_eq!(mask_key("short"), "***");
     }
 }
 
-/// Re-login over an existing saved config: what carries over, what migrates,
-/// and what a deprecated host or a broken file does to the flow.
 #[cfg(test)]
 mod relogin_tests {
     use super::*;
@@ -1136,7 +1014,6 @@ mod relogin_tests {
         assert_eq!(saved.sonnet_model.as_deref(), Some("fixture/sonnet"));
         assert_eq!(saved.haiku_model.as_deref(), Some("fixture/haiku"));
         assert!(!saved.logging_enabled);
-        // And the value survives a plain reload.
         assert_eq!(
             load_tokevo_config()
                 .unwrap()
@@ -1206,8 +1083,6 @@ mod relogin_tests {
         assert_eq!(saved.auto_compact_pct, Some(80));
     }
 
-    /// A migration whose save failed leaves `previous` without the fills;
-    /// the seed then supplies them, and set fields still win.
     #[test]
     fn carry_over_falls_back_to_the_seed_only_for_missing_fields() {
         let seed = || {
@@ -1247,7 +1122,6 @@ mod relogin_tests {
             }
             _ => crate::testutil::json(404, json!({})),
         });
-        // An older-version file, and a current one that opted in.
         for (version, opt_in) in [(json!(3), None), (json!(5), Some(true))] {
             let _home = isolated_home();
             let mut file = json!({
@@ -1277,7 +1151,6 @@ mod relogin_tests {
             assert_eq!(saved.claude_timeout_ms, Some(3_000_000));
             assert_eq!(saved.claude_disable_experimental_betas, Some(false));
             assert_eq!(saved.auto_compact_pct, Some(80));
-            // `remember` ran on the migrated copy and filed this credential.
             let profiles = profiles_of(&saved);
             assert_eq!(profiles.len(), 1, "{profiles:?}");
             assert_eq!(profiles[0]["endpoint"], json!(server.url));

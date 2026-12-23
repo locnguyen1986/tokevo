@@ -6,25 +6,16 @@ import (
 	"strings"
 )
 
-// Exports project every dialect onto one shape — OpenAI chat messages plus
-// tool definitions — because that is what every surveyed trainer and
-// converter reads (docs §7). The lossless per-dialect record stays in the
-// store; this is a view of it.
-
-// Message is an OpenAI-convention chat message.
 type Message struct {
 	Role             string     `json:"role"`
 	Content          any        `json:"content"`
 	ReasoningContent string     `json:"reasoning_content,omitempty"`
 	ToolCalls        []ToolCall `json:"tool_calls,omitempty"`
 	ToolCallID       string     `json:"tool_call_id,omitempty"`
-	// IsError marks a tool result the agent reported as failed.
-	IsError bool `json:"is_error,omitempty"`
-	// Loss says whether a trainer should learn this turn (assistant turns).
-	Loss *bool `json:"loss,omitempty"`
+	IsError          bool       `json:"is_error,omitempty"`
+	Loss             *bool      `json:"loss,omitempty"`
 }
 
-// ToolCall is an OpenAI tool call; Arguments is a JSON string.
 type ToolCall struct {
 	ID       string `json:"id"`
 	Type     string `json:"type"`
@@ -34,20 +25,14 @@ type ToolCall struct {
 	} `json:"function"`
 }
 
-// Step is one inference of a trajectory, normalised.
 type Step struct {
-	ExecutionID string
-	Timestamp   string
-	Model       string
-	// NewInput is what this request added to the conversation since the
-	// previous record: user turns and tool results.
-	NewInput []Message
-	// Response is the assistant message the model produced.
-	Response *Message
-	// System is the system prompt (set on the first step and at compaction).
-	System string
-	Tools  []any
-	// Compacted is set when the history did not extend the previous one.
+	ExecutionID      string
+	Timestamp        string
+	Model            string
+	NewInput         []Message
+	Response         *Message
+	System           string
+	Tools            []any
 	Compacted        bool
 	StopReason       string
 	PromptTokens     int
@@ -59,7 +44,6 @@ type Step struct {
 	Envelope         map[string]any
 }
 
-// StepsFrom turns a session's rehydrated envelopes (oldest first) into steps.
 func StepsFrom(envs []map[string]any) []Step {
 	var steps []Step
 	var prevMsgs []string
@@ -80,10 +64,6 @@ func StepsFrom(envs []map[string]any) []Step {
 		if body != nil {
 			system, msgs, tools := requestMessages(dialect, body)
 			st.Tools = tools
-			// Continuity is judged on what the CLIENT contributed (user turns and
-			// tool results): the assistant turns a client resends may differ from
-			// what the model produced (thinking dropped, text trimmed, a client
-			// that edits history), and that must not read as a compaction.
 			var inputs []Message
 			for _, m := range msgs {
 				if m.Role != "assistant" {
@@ -115,7 +95,6 @@ func StepsFrom(envs []map[string]any) []Step {
 	return steps
 }
 
-// messageKey identifies a client-contributed message across requests.
 func messageKey(m Message) string {
 	var b strings.Builder
 	b.WriteString(m.Role)
@@ -140,7 +119,6 @@ func hasPrefix(all, prefix []string) bool {
 	return true
 }
 
-// requestMessages projects a request onto (system, messages, tools).
 func requestMessages(dialect string, body map[string]any) (string, []Message, []any) {
 	switch dialect {
 	case DialectAnthropicMessages:
@@ -166,7 +144,6 @@ func requestMessages(dialect string, body map[string]any) (string, []Message, []
 	}
 }
 
-// responseMessage projects a final response onto one assistant message.
 func responseMessage(dialect string, final map[string]any) (*Message, string) {
 	switch dialect {
 	case DialectAnthropicMessages:
@@ -230,7 +207,6 @@ func anthropicTools(v any) []any {
 			continue
 		}
 		if m["input_schema"] == nil {
-			// A server tool (web_search, code_execution…): kept as declared.
 			out = append(out, m)
 			continue
 		}

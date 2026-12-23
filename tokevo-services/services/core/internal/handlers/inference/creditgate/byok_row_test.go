@@ -12,12 +12,6 @@ import (
 	"tokevo/core/internal/infra/billing"
 )
 
-// TestRow_OrgKeyIsServedWithAnEmptyWalletAndNothingReachesBilling is bring
-// your own key's money rule at the gate: an ENFORCED organization that is out of
-// credit is refused 402 on Tokevo capacity, but the SAME request served by the
-// organization's own provider key (ChargeExempt) is admitted without billing
-// being asked anything — no authorization, no hold, no attempt row — because
-// the upstream bills the organization directly.
 func TestRow_OrgKeyIsServedWithAnEmptyWalletAndNothingReachesBilling(t *testing.T) {
 	peer := newPeer()
 	peer.refuseStatus = http.StatusPaymentRequired
@@ -45,9 +39,6 @@ func TestRow_OrgKeyIsServedWithAnEmptyWalletAndNothingReachesBilling(t *testing.
 	require.Equal(t, rowsBefore, len(r.attempts.all()), "no billing attempt is written for an org-key request")
 }
 
-// TestRow_OrgKeyReservationIsMarkedForBudgets: the org key's request is still
-// reserved against budgets, and marked as key-served, so a budget that caps
-// only Tokevo-charged spend (usage_limit_policies.exclude_org_key) skips it.
 func TestRow_OrgKeyReservationIsMarkedForBudgets(t *testing.T) {
 	limits := &countingLimits{}
 	r := buildRigWith(t, newPeer(), billing.CeilingAuthority, rigOpts{Limits: limits})

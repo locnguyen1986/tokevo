@@ -5,9 +5,6 @@ import (
 	"time"
 )
 
-// Pins the core-proxy first-byte timeout: the 30s hardcode 502'd every
-// non-streaming LLM generation longer than 30s ("timeout awaiting response
-// headers"), cascading a canceled provider call into core mid-generation.
 func TestResponseHeaderTimeout(t *testing.T) {
 	cases := []struct {
 		name  string

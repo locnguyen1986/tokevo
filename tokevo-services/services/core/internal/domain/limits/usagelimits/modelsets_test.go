@@ -86,8 +86,6 @@ func TestModelFilterCoverage(t *testing.T) {
 		})
 	}
 
-	// Clamping follows coverage: an Opus team budget above an Anthropic org
-	// budget of the same period is refused; above a GPT-only one it is not.
 	org, team := uint(1), uint(2)
 	hundred, twoHundred := decimal.NewFromInt(100), decimal.NewFromInt(200)
 	parent := Policy{ID: 1, ScopeKind: ScopeOrganization, ScopeID: &org, Enabled: true, Allocation: AllocationShared, WindowKind: WindowCalendarMonth, LimitUSD: &hundred, ModelPatterns: []string{"anthropic/*"}}

@@ -40,7 +40,6 @@ import { AGENT_CAPTURE_LABEL, agentCaptureMode, agentErrorMessage, agentNameErro
 
 type Section = "overview" | "keys" | "activity" | "settings";
 
-/** /agents/sa_… — one managed agent. */
 export function ManagedAgentDetailPage() {
   const userId = useAuth((s) => s.user?.id);
   const orgId = useOrganizationStore((s) => s.activeOrganizationId);
@@ -68,12 +67,8 @@ function ScopedAgentDetail({ agentId }: { agentId: string }) {
   const [written, setAgent] = useState<ManagedAgent | null>(null);
   const fetched = loaded.data?.agent ?? null;
   const agent = currentAgent(written, fetched);
-  // The server decides per agent: an organization agent is managed by org
-  // owners/admins, a team's agent also by that team's owners/admins.
   const canManage = agent?.can_manage === true;
   const orgUsage = authority.rbacReady && authority.canViewOrgUsage;
-  // Below org usage standing, whoever may manage a team's agent is that
-  // team's owner/admin, and reads its usage on the team's surface.
   const reach = agent ? usageReach(agent, orgUsage, canManage && agent.team_id ? [agent.team_id] : []) : null;
 
   const sections: { id: Section; label: string }[] = [
@@ -247,11 +242,6 @@ function Overview({ agent, orgName, teamsLabel, teamName, identity, reach, rbacR
   );
 }
 
-/**
- * Which clients called with this agent's keys, in the workspace's period (the
- * same range/start/end URL params). An agent declares no runtime: this is
- * observed per request from the X-Client-Name header or User-Agent.
- */
 function ClientsSeen({ source, search }: { source: AnalyticsSource; search: Record<string, string> }) {
   const window = periodWindow(readPeriod(search));
   const query: AnalyticsQuery = useMemo(() => ({ window, filters: {} }), [window]);

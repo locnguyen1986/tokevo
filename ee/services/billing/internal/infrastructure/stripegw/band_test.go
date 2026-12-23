@@ -7,15 +7,8 @@ import (
 	"time"
 )
 
-// durationSeconds keeps the TTL table below readable as plain seconds.
 func durationSeconds(s int) time.Duration { return time.Duration(s) * time.Second }
 
-// TestBandMismatchRefusesBoot is the boot-check gate.
-//
-// Both directions are fatal, and the test asserts the MESSAGE names the
-// consequence rather than merely saying "mismatch": an operator woken by this
-// needs to know which way round the danger runs, because the two remedies are
-// opposite (roll back the deployment vs rotate the key immediately).
 func TestBandMismatchRefusesBoot(t *testing.T) {
 	cases := []struct {
 		name        string
@@ -59,14 +52,6 @@ func TestBandMismatchRefusesBoot(t *testing.T) {
 	}
 }
 
-// TestUnreadableKeyRefusesBoot pins the ONE place this diverges from the donor.
-//
-// The donor returned nil for an unreadable key prefix, because its key came from
-// an encrypted database column through a FAIL-OPEN decryptor, so "unreadable"
-// usually meant ciphertext and it had a separate warning for that. Ours comes
-// from the environment: an env var that does not look like a Stripe key has no
-// other explanation, and passing it through would mean discovering it when a
-// customer tries to pay.
 func TestUnreadableKeyRefusesBoot(t *testing.T) {
 	for _, key := range []string{"", "not-a-key", "pk_live_abc", "AQIDBAUGBwgJ=="} {
 		if err := VerifyBandAgainstKey(BandLive, key); err == nil {
@@ -78,9 +63,6 @@ func TestUnreadableKeyRefusesBoot(t *testing.T) {
 	}
 }
 
-// TestUndeclaredBandRefusesBoot pins that there is NO default in either
-// direction. Guessing "test" lets a live key into a test deployment; guessing
-// "live" does the reverse.
 func TestUndeclaredBandRefusesBoot(t *testing.T) {
 	if _, err := ParseBand(""); err == nil {
 		t.Fatal("an undeclared band must be an error, never a default")
@@ -96,15 +78,11 @@ func TestUndeclaredBandRefusesBoot(t *testing.T) {
 			t.Errorf("ParseBand(%q) = (%q, %v), want %q", raw, got, err, want)
 		}
 	}
-	// An empty band reaching the verifier is refused too, so a caller that
-	// skipped ParseBand cannot slip past.
 	if err := VerifyBandAgainstKey("", "sk_live_abc"); err == nil {
 		t.Fatal("VerifyBandAgainstKey must refuse an undeclared band")
 	}
 }
 
-// TestNewRefusesAMismatchedGateway pins that the check is inside the
-// constructor, so there is no way to build a gateway that skipped it.
 func TestNewRefusesAMismatchedGateway(t *testing.T) {
 	if _, err := New(Config{SecretKey: "sk_test_abc", Band: BandLive}); err == nil {
 		t.Fatal("New must refuse a band/key mismatch")
@@ -128,8 +106,6 @@ func TestNewRefusesAMismatchedGateway(t *testing.T) {
 	}
 }
 
-// TestSessionTTLIsBoundedByStripesWindow pins that a misconfigured TTL is a boot
-// failure rather than a per-purchase 400 from the provider.
 func TestSessionTTLIsBoundedByStripesWindow(t *testing.T) {
 	for _, ttl := range []int{1, 60, 29 * 60, 25 * 3600} {
 		_, err := New(Config{

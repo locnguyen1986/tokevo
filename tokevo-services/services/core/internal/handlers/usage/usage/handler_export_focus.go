@@ -45,8 +45,6 @@ func (h *UsageHandler) AnalyticsExportFocus(s analyticsSurface) gin.HandlerFunc 
 		if !ok {
 			return
 		}
-		// A surface that offers no key breakdown is an aggregate per
-		// organization, so its export names no team or key either.
 		q.ExportByOrganization = !s.dimensions[tokenusage.BreakdownAPIKey]
 		rows, err := h.usageService.GetDailyExportRows(c.Request.Context(), q)
 		if err != nil {
@@ -67,7 +65,6 @@ func (h *UsageHandler) AnalyticsExportFocus(s analyticsSurface) gin.HandlerFunc 
 			c.Header("Content-Disposition", `attachment; filename="`+focus.Filename(q.StartDate, q.EndDate, "csv")+`"`)
 			c.Header("X-Focus-Version", "1.2")
 			if truncated {
-				// A CSV has no envelope to say that its last days are missing.
 				c.Header("X-Focus-Truncated", "true")
 			}
 			c.Status(http.StatusOK)
@@ -86,8 +83,6 @@ func (h *UsageHandler) AnalyticsExportFocus(s analyticsSurface) gin.HandlerFunc 
 	}
 }
 
-// focusInputs resolves the names the rollups do not carry — the organization's
-// public id and name, the team's name — once per distinct id, then maps rows.
 func (h *UsageHandler) focusInputs(c *gin.Context, rows []tokenusage.DailyExportRow) []focus.Input {
 	ctx := c.Request.Context()
 	orgs := map[int64][2]string{}

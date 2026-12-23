@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# `tokevo up`, checked against a release directory:
-#
-#   up-smoke.sh <tokevo binary> <directory with tokevo-lite-*.tar.gz>
-#
-# Serves the directory as a release, so the download, the checksum, the first
-# start, onboarding, a restart and the stop all run as they do for a user.
-# Uses a home of its own and stops what it started.
 set -euo pipefail
 cli=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 releases=$(cd "$2" && pwd)
@@ -60,7 +53,6 @@ jq -e --arg key "$key" '.ok and .started and .api_key == $key' "$work/restart.js
 echo "warm restart: $(jq -r .total_ms "$work/restart.json") ms"
 
 "$cli" doctor --json | jq -e '.ok and (.fixed | length == 0) and all(.checks[]; .status == "ok")' >/dev/null
-# Several things wrong at once: stopped, a refused key and an open password file.
 providers=$("$cli" admin provider list | jq length)
 "$cli" down --json >/dev/null
 sed -i.bak 's/^TOKEVO_API_KEY=.*/TOKEVO_API_KEY=sk_refused/' "$TOKEVO_LITE_HOME/credentials.env"
@@ -82,7 +74,6 @@ YAML
 "$cli" admin apply "$work/tokevo.yaml" | jq -e '.ok and (.changed | not)' >/dev/null
 echo "setup file:   applied twice, changed once"
 
-# settings.env: an edit is applied by the next `tokevo up`, and only once.
 settings=$(jq -r .settings_file "$work/first.json")
 grep -q '^#TOKEVO_LITE_PUBLIC_URL=' "$settings"
 sleep 1
@@ -95,8 +86,6 @@ if grep -q '"level":"info".*"tokevo runtime starting"' "$TOKEVO_LITE_HOME/lite.l
 fi
 echo "settings:     an edit restarts once"
 
-# Billing is a switch on this same install. The organization that existed
-# before it keeps working, now with a wallet, and is not charged.
 ask() {
   curl -fsS -H "Authorization: Bearer $key" -H 'Content-Type: application/json' "$base/v1/chat/completions" \
     -d "{\"model\": \"$model\", \"messages\": [{\"role\": \"user\", \"content\": \"hello\"}]}" | jq -e '.choices | length > 0' >/dev/null

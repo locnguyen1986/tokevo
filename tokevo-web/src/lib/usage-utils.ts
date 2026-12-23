@@ -1,5 +1,3 @@
-/** Date ranges for the personal usage pages. @tokevo/analytics has its own. */
-
 type DateRangePreset = "15m" | "1h" | "4h" | "12h" | "24h" | "7d" | "14d" | "30d" | "90d" | "all";
 
 const ALL_TIME_START_DATE = "2020-01-01";

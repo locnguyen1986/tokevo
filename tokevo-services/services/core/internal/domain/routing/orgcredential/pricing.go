@@ -11,16 +11,6 @@ import (
 	"tokevo/core/internal/domain/catalog/price"
 )
 
-// Internal prices use the catalog's own representation — integer micro-USD per
-// THOUSAND tokens on the four token lines — so a BYOK row is priced by exactly
-// the arithmetic every other row is, and the API speaks the per-million
-// figures people actually read on a provider's price page.
-//
-// One micro-USD per thousand tokens is $0.001 per million: a per-million
-// figure with more than three decimals cannot be represented and is rounded
-// half-up to it, which the editor shows before saving.
-
-// Price is the four token lines per million tokens, as decimal strings.
 type Price struct {
 	InputPerM      string `json:"input_per_m"`
 	OutputPerM     string `json:"output_per_m"`
@@ -41,10 +31,6 @@ func perM(micro domainmodel.MicroUSD) string {
 	return decimal.NewFromInt(int64(micro)).Div(thousand).String()
 }
 
-// PriceOf projects catalog lines onto the per-million API shape, each at the
-// rate it is charged at. A missing input or output line reads "0" when the
-// pricing has other token lines; nil means the model carries no token price at
-// all.
 func PriceOf(p *domainmodel.Pricing) *Price {
 	if p == nil {
 		return nil
@@ -77,7 +63,6 @@ func parsePerM(field, v string) (domainmodel.MicroUSD, error) {
 	return domainmodel.MicroUSD(micro.IntPart()), nil
 }
 
-// LinesFromPrice builds catalog lines from per-million figures (custom prices).
 func LinesFromPrice(p Price) (domainmodel.Pricing, error) {
 	vals := []string{p.InputPerM, p.OutputPerM, p.CacheWritePerM, p.CacheReadPerM}
 	names := []string{"input_per_m", "output_per_m", "cache_write_per_m", "cache_read_per_m"}
@@ -99,10 +84,6 @@ func validDiscount(bps int) error {
 	return nil
 }
 
-// DiscountLines applies a basis-point discount to every line of the list
-// price, rounding each line half-up to a whole micro-USD per thousand tokens.
-// The result is stored as explicit lines, so a later change to the list price
-// does not move an existing internal price.
 func DiscountLines(list domainmodel.Pricing, bps int) (domainmodel.Pricing, error) {
 	if err := validDiscount(bps); err != nil {
 		return domainmodel.Pricing{}, err
@@ -116,9 +97,6 @@ func DiscountLines(list domainmodel.Pricing, bps int) (domainmodel.Pricing, erro
 	return out, nil
 }
 
-// PricingVersion names a set of lines: org-v1-… for an owner's price,
-// list-v1-… for the list price a BYOK row fell back to. It lands on the usage
-// row so history is never re-priced.
 func PricingVersion(prefix string, p domainmodel.Pricing) string {
 	raw, _ := json.Marshal(p.Lines)
 	return fmt.Sprintf("%s-v1-%x", prefix, sha256.Sum256(raw))[:len(prefix)+4+12]

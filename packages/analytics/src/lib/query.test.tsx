@@ -41,7 +41,6 @@ describe("queryKey", () => {
 });
 
 function InvalidateOnMount({ children, layout = false }: { children?: ReactNode; layout?: boolean }) {
-  // Mirrors the routes that drop the cache when their identity memo is created.
   useEffect(() => {
     if (!layout) invalidateAnalytics();
   }, [layout]);
@@ -69,7 +68,6 @@ describe("useAnalyticsQuery", () => {
     expect(screen.getByTestId("data").textContent).toBe("answer-2");
     expect(screen.getByTestId("loading").textContent).toBe("false");
     expect(screen.getByTestId("stale").textContent).toBe("false");
-    // The child's first request started before the parent's effect and was aborted.
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(signals[0].aborted).toBe(true);
     expect(signals[1].aborted).toBe(false);
@@ -420,7 +418,6 @@ describe("useAnalyticsQuery", () => {
     const pending = deferred<string>();
     const key = queryKey("abandoned-settlement", "summary");
     const first = renderHook(() => useAnalyticsQuery(key, () => pending.promise));
-    // Resolving queues settlement ahead of the microtask scheduled by cleanup.
     pending.resolve("abandoned answer");
     first.unmount();
     await act(async () => {});

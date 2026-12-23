@@ -13,19 +13,10 @@ import (
 	"tokevo/auth/internal/domain/mcpgrant"
 )
 
-// Connected applications: enablement, directory tokens,
-// delegations, the member snapshot and the change feed.
-
-// rolesSubquery is a person's live role codes in one organization, at org
-// or team scope.
 const rolesSubquery = `COALESCE((SELECT jsonb_agg(DISTINCT a.role_code ORDER BY a.role_code) FROM rbac_assignments a
  WHERE a.principal_kind = 'user' AND a.principal_id = u.id::text AND a.organization_id = o.id
  AND a.role_code IS NOT NULL AND (a.expires_at IS NULL OR a.expires_at > now())), '[]'::jsonb)`
 
-// EligibilityFacts answers, for one person, every organization they are an
-// active member of, or only orgPublicID when it is set. An organization the
-// person is not a member of comes back without a membership, so the caller
-// cannot tell it from one that does not exist.
 func (s *Store) EligibilityFacts(ctx context.Context, userID int64, applicationID, orgPublicID string) ([]appaccess.OrganizationFacts, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT o.id, o.public_id, o.name, o.is_personal, (o.archived_at IS NOT NULL OR o.deleted_at IS NOT NULL),
@@ -58,8 +49,6 @@ ORDER BY o.name, o.id`, userID, applicationID, orgPublicID)
 	return out, rows.Err()
 }
 
-// UserAccountState is a person's account state: active, suspended or
-// deleted. found is false for an unknown (issuer, subject).
 func (s *Store) UserAccountState(ctx context.Context, issuer, subject string) (userID int64, publicID, state string, found bool, err error) {
 	var disabled, deleted bool
 	err = s.db.QueryRowContext(ctx, `SELECT id, public_id, disabled_at IS NOT NULL, deleted_at IS NOT NULL
@@ -81,7 +70,6 @@ func (s *Store) UserAccountState(ctx context.Context, issuer, subject string) (u
 	return userID, publicID, state, true, nil
 }
 
-// OrganizationApplications lists the applications enabled in an organization.
 func (s *Store) OrganizationApplications(ctx context.Context, organizationID int64) (map[string]time.Time, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT application_id, enabled_at FROM organization_applications WHERE organization_id = $1`, organizationID)
 	if err != nil {
@@ -100,7 +88,6 @@ func (s *Store) OrganizationApplications(ctx context.Context, organizationID int
 	return out, rows.Err()
 }
 
-// ApplicationEnabled reports whether a live organization has the application on.
 func (s *Store) ApplicationEnabled(ctx context.Context, organizationID int64, applicationID string) (bool, error) {
 	var on bool
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM organization_applications oa JOIN organizations o ON o.id = oa.organization_id
@@ -111,10 +98,6 @@ func (s *Store) ApplicationEnabled(ctx context.Context, organizationID int64, ap
 	return on, nil
 }
 
-// SetApplicationEnabled turns an application on or off for an organization.
-// Turning it off revokes the organization's directory and application-bound
-// MCP tokens and its members' delegations in the same transaction, so nothing issued
-// under the old enablement outlives it.
 func (s *Store) SetApplicationEnabled(ctx context.Context, organizationID int64, applicationID string, enabled bool, actorID int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -191,13 +174,6 @@ func scanDirectoryToken(row interface{ Scan(...any) error }) (appaccess.Director
 	return t, err
 }
 
-// lockApplicationOrganization takes the organization row lock that
-// enablement changes hold, then reads the enablement in a statement of its
-// own. Under READ COMMITTED a statement keeps the snapshot it started with
-// while it waits for a lock, and a disable only locks the organization row
-// (it does not update it), so a check made in the locking statement would
-// still see the application enabled after the disable and its revocation
-// sweep committed. ErrNotFound for an archived or missing organization.
 func lockApplicationOrganization(ctx context.Context, tx *sql.Tx, organizationID int64, applicationID string) (bool, error) {
 	var locked int
 	err := tx.QueryRowContext(ctx, `SELECT 1 FROM organizations WHERE id = $1 AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE`,
@@ -216,8 +192,6 @@ func lockApplicationOrganization(ctx context.Context, tx *sql.Tx, organizationID
 	return enabled, nil
 }
 
-// CreateDirectoryToken issues a token while the application is enabled,
-// serialized on the organization row with the enablement and the cap.
 func (s *Store) CreateDirectoryToken(ctx context.Context, token appaccess.DirectoryToken) (appaccess.DirectoryToken, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -291,8 +265,6 @@ func (s *Store) RevokeDirectoryToken(ctx context.Context, organizationID int64, 
 	return nil
 }
 
-// ResolveDirectoryToken answers a live token whose application is still
-// enabled in a live organization, or ErrForbidden.
 func (s *Store) ResolveDirectoryToken(ctx context.Context, hash string, now time.Time) (appaccess.DirectoryToken, string, error) {
 	var orgPublic string
 	var t appaccess.DirectoryToken
@@ -331,12 +303,6 @@ func scanDelegation(row interface{ Scan(...any) error }) (appaccess.Delegation, 
 	return d, nil
 }
 
-// CreateDelegation records a member's consent, replacing their live one for
-// the same organization and application. The application must be enabled,
-// checked under the organization lock (lockApplicationOrganization), and the
-// person an active member, checked while holding their membership row: a
-// removal then waits for this consent to commit and its trigger revokes it,
-// or commits first and this check sees the person gone.
 func (s *Store) CreateDelegation(ctx context.Context, d appaccess.Delegation) (appaccess.Delegation, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -390,7 +356,6 @@ func (s *Store) CreateDelegation(ctx context.Context, d appaccess.Delegation) (a
 	return created, nil
 }
 
-// ListDelegations lists a person's delegations, live first.
 func (s *Store) ListDelegations(ctx context.Context, userID int64) ([]appaccess.Delegation, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+delegationColumns+` FROM application_delegations d
  JOIN organizations o ON o.id = d.organization_id WHERE d.user_id = $1
@@ -410,7 +375,6 @@ func (s *Store) ListDelegations(ctx context.Context, userID int64) ([]appaccess.
 	return out, rows.Err()
 }
 
-// RevokeDelegation revokes one of the caller's own delegations.
 func (s *Store) RevokeDelegation(ctx context.Context, userID int64, delegationID string) error {
 	var orgID int64
 	var app string
@@ -426,10 +390,6 @@ func (s *Store) RevokeDelegation(ctx context.Context, userID int64, delegationID
 	return nil
 }
 
-// ResolveDelegatedMember answers the member a token may act for: a live,
-// verified, active member of the organization, holding a live delegation to
-// the application, which the organization still has enabled. Anything else
-// is mcpgrant.ErrDelegation.
 func (s *Store) ResolveDelegatedMember(ctx context.Context, organizationID int64, applicationID, userPublicID string, now time.Time) (mcpgrant.DelegatedMember, error) {
 	var m mcpgrant.DelegatedMember
 	var scopes []byte
@@ -454,8 +414,6 @@ func (s *Store) ResolveDelegatedMember(ctx context.Context, organizationID int64
 	return m, nil
 }
 
-// ListMembers is one page of an organization's active members, by
-// membership id.
 func (s *Store) ListMembers(ctx context.Context, organizationID, afterMembershipID int64, limit int) ([]appaccess.Member, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT m.id, u.public_id, COALESCE(u.email, ''), u.email_verified, COALESCE(u.name, ''), m.role_name, `+rolesSubquery+`,
  CASE WHEN u.deleted_at IS NOT NULL THEN 'deleted' WHEN u.disabled_at IS NOT NULL THEN 'suspended' ELSE 'active' END, m.created_at
@@ -481,10 +439,6 @@ func (s *Store) ListMembers(ctx context.Context, organizationID, afterMembership
 	return out, rows.Err()
 }
 
-// FeedPosition is the current end of the served change feed: every event of
-// a transaction older than the oldest running one. A snapshot read after it
-// may already show later changes. Events from this position are invalidation
-// notifications, not chronological deltas; consumers must refresh authority.
 func (s *Store) FeedPosition(ctx context.Context) (appaccess.Cursor, error) {
 	var xmin string
 	if err := s.db.QueryRowContext(ctx, `SELECT pg_snapshot_xmin(pg_current_snapshot())::text`).Scan(&xmin); err != nil {
@@ -497,15 +451,6 @@ func (s *Store) FeedPosition(ctx context.Context) (appaccess.Cursor, error) {
 	return appaccess.Cursor{TxID: tx}, nil
 }
 
-// ListEvents is the page of an organization's events after the cursor, from
-// finished transactions only. ErrCursorExpired when pruning may have removed
-// events the cursor has not seen.
-//
-// The floor and the page are read by one statement, so from one snapshot:
-// either pruning had not committed and the page still holds every event it
-// would delete, or it had and the raised floor expires the cursor. Read
-// separately, a prune committing between the two could delete unseen events
-// and the page would carry the cursor past them.
 func (s *Store) ListEvents(ctx context.Context, organizationID int64, orgPublicID string, after appaccess.Cursor, limit int) ([]appaccess.Event, appaccess.Cursor, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT f.pruned_txid::text, e.id, e.txid::text, e.kind, COALESCE(e.user_public_id, ''), e.data, e.created_at
  FROM identity_event_floor f
@@ -535,7 +480,7 @@ func (s *Store) ListEvents(ctx context.Context, organizationID int64, orgPublicI
 			return nil, after, appaccess.ErrCursorExpired
 		}
 		if !id.Valid {
-			break // the floor's row alone: no events after the cursor
+			break
 		}
 		e := appaccess.Event{ID: id.Int64, Kind: kind.String, UserID: user.String, OccurredAt: occurred.Time}
 		if err := json.Unmarshal(data, &e.Data); err != nil {
@@ -550,8 +495,6 @@ func (s *Store) ListEvents(ctx context.Context, organizationID int64, orgPublicI
 	return out, next, rows.Err()
 }
 
-// PruneEvents removes events older than the cutoff and raises the floor to
-// the newest transaction pruned.
 func (s *Store) PruneEvents(ctx context.Context, cutoff time.Time) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -572,7 +515,6 @@ func (s *Store) PruneEvents(ctx context.Context, cutoff time.Time) (int64, error
 	return deleted, tx.Commit()
 }
 
-// OrganizationByPublicID resolves an organization's numeric id.
 func (s *Store) OrganizationByPublicID(ctx context.Context, publicID string) (int64, bool, error) {
 	var id int64
 	err := s.db.QueryRowContext(ctx, `SELECT id FROM organizations WHERE public_id = $1`, publicID).Scan(&id)

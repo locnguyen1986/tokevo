@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# ──────────────────────────────────────────────────────────────────────
-# version-test.sh — Verify tokevo version command (macOS/Linux)
-# ──────────────────────────────────────────────────────────────────────
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../helpers/test-framework.sh"
@@ -16,7 +13,6 @@ suite "Version — Subcommand"
 VERSION_OUT=$(run_tokevo version)
 assert_contains "$VERSION_OUT" "." "version subcommand outputs semver-like string"
 
-# Match expected version from source
 EXPECTED_VER=$(grep '^version = ' "$CLI_DIR/Cargo.toml" | head -1 | sed 's/.*"\(.*\)".*/\1/')
 assert_contains "$VERSION_OUT" "$EXPECTED_VER" "version matches source ($EXPECTED_VER)"
 
@@ -44,4 +40,3 @@ HELP_FLAG=$(run_tokevo --help)
 assert_contains "$HELP_FLAG" "tokevo" "--help flag works"
 
 summary
-

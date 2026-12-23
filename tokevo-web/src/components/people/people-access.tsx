@@ -52,12 +52,6 @@ import {
 import { useLoaded, useTeamsDirectory } from "./people-data";
 import { RoleSelect } from "./role-select";
 
-// The access view of People › Members, for an organization's owner and admins:
-// change a member's role, disable or re-enable them here, or remove them. Who may
-// act on whom is the shared rule in people-model.ts (memberLock), which core
-// enforces again in authorizeMemberMutation.
-
-/** How often the roster is re-read while a row's change is pending in auth. */
 const PENDING_POLL_MS = 2_000;
 
 const QUICK_FILTERS: { id: PeopleQuickFilter; label: string }[] = [
@@ -113,9 +107,7 @@ export function PeopleAccess({ orgId, orgName, onChanged }: { orgId: number; org
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
 
-  // The caller is the roster row core marks is_self (never the auth-store id).
   const actor: PeopleActor = peopleActor(roster.data);
-  // A change auth has not applied yet: re-read the roster until it has.
   const anyPending = (roster.data ?? []).some((m) => m.sync_state === "pending");
   const reloadRoster = roster.reload;
   useEffect(() => {
@@ -135,7 +127,6 @@ export function PeopleAccess({ orgId, orgName, onChanged }: { orgId: number; org
   const selectedTeam = filters.teamId != null ? teams.data?.find((t) => t.internal_id === filters.teamId) : undefined;
   const subTeams = selectedTeam ? (teams.data ?? []).filter((t) => t.internal_id !== selectedTeam.internal_id && t.path_ids.includes(selectedTeam.internal_id)) : [];
 
-  // A mutation must land in the organization this page was loaded for.
   function stillActive(): boolean {
     const state = useOrganizationStore.getState();
     if (state.isSwitching || resolveActiveOrganization(state.organizations, state.activeOrganizationId)?.id !== orgId) {

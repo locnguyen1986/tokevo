@@ -4,9 +4,6 @@ import { Button } from "@tokevo/ui";
 
 import { useModelsAccess } from "./use-models-access";
 
-// The Models area needs admin.models.manage, decided as
-// useModelsAccess says. The backend checks the same permission on every
-// call; this gate only spares the operator a page of refusals.
 export function CatalogAccessGate({ children }: { children: ReactNode }) {
   const { access, error, retry } = useModelsAccess();
 

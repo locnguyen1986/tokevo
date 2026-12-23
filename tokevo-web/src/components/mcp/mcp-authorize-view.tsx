@@ -5,14 +5,8 @@ import { validMcpScopes } from "@/services/mcp-service";
 import type { UserOrganization } from "@/services/organization-service";
 import { MCP_SCOPE_LABELS, mcpRedirectTarget, type McpApproveBlocker } from "./mcp-authorize-model";
 
-// The standalone MCP consent page (/mcp/authorize), the MCP counterpart of
-// `tokevo login`'s /cli/authorize: minimal chrome, one decision. The route
-// (routes/mcp.authorize.tsx) owns loading and effects; this view renders one
-// state, so every state is testable as static markup.
-
 export interface McpReview {
   request: McpAuthorization;
-  /** null while loading or when the lookup failed (the client id is shown). */
   client: McpClientInfo | null;
   email: string;
   organizations: UserOrganization[];
@@ -27,7 +21,6 @@ export interface McpReview {
 type McpAuthorizeState =
   | { kind: "signed-out" }
   | { kind: "loading" }
-  /** deny: the request itself is usable, so the member may still refuse it. */
   | { kind: "invalid"; message: string; deny?: { pending: boolean; error: string | null } }
   | { kind: "review"; review: McpReview }
   | { kind: "done"; approved: boolean; host: string };

@@ -39,14 +39,11 @@ func TestForPath(t *testing.T) {
 		{all, "/v1/chat/completions", OpenAI},
 		{all, "/v1/responses", OpenAI},
 		{all, "/v1/responses/:response_id/cancel", OpenAI},
-		// Not a frozen dialect route: System One is always flat, the Images
-		// API always OpenAI (its clients are the OpenAI SDKs), switch or not.
 		{all, "/v1/images/generations", OpenAI},
 		{Routes{}, "/v1/images/edits", OpenAI},
 		{all, "/v1/systemone", Flat},
 		{all, "/v1/messagesx", Flat},
 		{all, "", Flat},
-		// Switched off: flat.
 		{Routes{Chat: true}, "/v1/messages", Flat},
 		{Routes{Messages: true}, "/v1/responses", Flat},
 		{Routes{}, "/v1/chat/completions", Flat},
@@ -58,8 +55,6 @@ func TestForPath(t *testing.T) {
 	}
 }
 
-// The middleware decides from the REGISTERED route, so the same URL reaches the
-// same dialect however the caller spells it, and an unmatched path is flat.
 func TestMiddlewareUsesTheMatchedRoute(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
@@ -119,15 +114,11 @@ func TestEnvelopeShapes(t *testing.T) {
 		t.Fatalf("openai envelope carries param: null, got %v", errObj)
 	}
 
-	// The siblings map the caller passed is not mutated.
 	if len(siblings) != 1 {
 		t.Fatalf("siblings mutated: %v", siblings)
 	}
 }
 
-// None of the OpenAI types is one Codex gives meaning to on a 429
-// (usage_limit_reached, usage_not_included, insufficient_quota), so a dialect
-// body cannot change how Codex classifies a refusal.
 func TestOpenAITypesAreNotCodexQuotaTypes(t *testing.T) {
 	for _, status := range []int{400, 401, 402, 403, 404, 413, 422, 429, 500, 503, 529} {
 		switch OpenAIErrorType(status) {

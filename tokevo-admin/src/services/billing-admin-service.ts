@@ -2,13 +2,6 @@ import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 import { notifyAdminWriteOccurred } from "@/stores/admin-store";
 import { billingKnownDisabled } from "@tokevo/session/deployment-store";
 
-// The admin console's client for billing's operator surface, relayed by core
-// under /v1/admin/billing/ops. Core holds the ops token; the console never
-// sees it. Every mutation carries a `reason` — billing records why each
-// operator action was taken, and core refuses a mutation without one — and
-// core stamps `on_behalf_of` with the signed-in administrator, so nothing here
-// sends an actor name.
-
 declare const TOKEVO_API_BASE_URL: string;
 
 const OPS = `${TOKEVO_API_BASE_URL}v1/admin/billing/ops`;
@@ -22,8 +15,6 @@ function qs(params: object): string {
   const s = q.toString();
   return s ? `?${s}` : "";
 }
-
-// ---------------------------------------------------------------- report
 
 export type ActivationState = "DISABLED" | "SHADOW" | "ENFORCING" | "ENFORCED" | "PAUSED_CLOSED";
 
@@ -79,8 +70,6 @@ export interface BillingReport {
   active_fee_schedules: number;
 }
 
-// ---------------------------------------------------------------- wallets
-
 export interface OpsWallet {
   billing_subject_id: string;
   display_name: string;
@@ -101,7 +90,6 @@ export interface OpsWallet {
   auto_topup_enabled: boolean;
   auto_topup_threshold: string;
   auto_topup_amount: string;
-  // One customer id per provider the wallet is bound at.
   provider_customers?: Record<string, string>;
   created_at: string;
   updated_at: string;
@@ -133,8 +121,6 @@ export interface WalletListParams {
   q?: string;
   limit?: number;
 }
-
-// ---------------------------------------------------------------- deposits
 
 export interface DepositQuote {
   currency?: string;
@@ -170,7 +156,6 @@ export interface OpsDeposit {
   receipt_url?: string;
   created_at: string;
   updated_at: string;
-  // operator view
   age_seconds: number;
   reconcile_attempts: number;
   next_reconcile_at: string;
@@ -181,11 +166,7 @@ export interface OpsDeposit {
   billing_subject_id: string;
 }
 
-// ---------------------------------------------------------------- queues
-
 export interface InboxEvent {
-  // The QUALIFIED key the replay verb takes: the bare id for Stripe,
-  // `<provider>:<id>` otherwise. `provider` names the adapter it came from.
   provider_event_id: string;
   provider?: string;
   event_type: string;
@@ -223,7 +204,6 @@ export interface RefundOrder {
 }
 
 export interface Dispute {
-  // The QUALIFIED key; `provider` and `provider_dispute_id` are its halves.
   dispute_id: string;
   provider?: string;
   provider_dispute_id?: string;
@@ -247,11 +227,8 @@ export interface Dispute {
   wallet_frozen_reason?: string;
   active_freeze_holds: number;
   outstanding_debt: string;
-  // Written-off credit in a debit nobody has decided yet; "0" when there is none.
   write_off_review_amount?: string;
 }
-
-// ---------------------------------------------------------------- schedules
 
 export interface FeeSchedule {
   fee_schedule_id: string;
@@ -272,8 +249,6 @@ export interface FeeSchedule {
   created_at: string;
 }
 
-// ---------------------------------------------------------------- mutations
-
 export interface ReasonedAction {
   reason: string;
 }
@@ -293,9 +268,6 @@ export interface RefundRequest extends ReasonedAction {
 }
 
 export interface ReconcileRequest extends ReasonedAction {
-  // The provider object an operator FOUND for a parked deposit: a hosted
-  // session for a provider that has them, or a payment intent for one that does
-  // not. At most one.
   checkout_session_id?: string;
   provider_payment_id?: string;
 }
@@ -307,10 +279,6 @@ function requireReason<T extends ReasonedAction>(body: T): T {
   return { ...body, reason: body.reason.trim() };
 }
 
-/**
- * BillingUnavailableError: this deployment ships no billing service (Tokevo
- * Lite advertises `billing_enabled: false`), so no request was sent.
- */
 export class BillingUnavailableError extends Error {
   constructor() {
     super("Billing is not available on this deployment.");
@@ -318,7 +286,6 @@ export class BillingUnavailableError extends Error {
   }
 }
 
-/** Every billing ops request passes here: nothing is sent where billing is absent. */
 function opsFetch<T>(url: string, init?: Parameters<typeof fetchJsonWithAuth>[1]): Promise<T> {
   if (billingKnownDisabled()) return Promise.reject(new BillingUnavailableError());
   return init ? fetchJsonWithAuth<T>(url, init) : fetchJsonWithAuth<T>(url);
@@ -334,11 +301,6 @@ async function post<T>(path: string, body: ReasonedAction): Promise<T> {
 }
 
 export const billingAdminService = {
-  // reads
-  //
-  // `count` on every list response is the size of the page returned — at most
-  // `limit` rows — not the number of matches. The pages show a CapNotice when a
-  // page is full so a capped list is never read as the whole population.
   report: (days?: number) => opsFetch<BillingReport>(`${OPS}/report${qs({ days })}`),
   wallets: (p: WalletListParams = {}) =>
     opsFetch<{ wallets: OpsWallet[]; count: number; as_of: string }>(`${OPS}/wallets${qs(p)}`),
@@ -357,7 +319,6 @@ export const billingAdminService = {
   disputes: (p: { state?: string; limit?: number } = {}) =>
     opsFetch<{ disputes: Dispute[]; count: number; as_of?: string }>(`${OPS}/disputes${qs(p)}`),
 
-  // mutations — every one needs a reason; core names the administrator
   setActivation: (subject: string, body: ActivationChange) =>
     post<unknown>(`/wallets/${encodeURIComponent(subject)}/activation`, body),
   overrideFreeze: (subject: string, body: ReasonedAction) =>

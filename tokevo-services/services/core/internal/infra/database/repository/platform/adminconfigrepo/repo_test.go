@@ -42,11 +42,6 @@ func TestRetirementIsNarrowIdempotentAndFiltersUnknownRows(t *testing.T) {
 	unknown, err := repo.GetByKey(context.Background(), "FUTURE_UNREVIEWED_KEY")
 	require.NoError(t, err)
 	require.NotNil(t, unknown)
-	// The listing now merges stored editable rows with the in-memory
-	// read-only registry (catalog metadata). The stored-row contract is
-	// unchanged: exactly one editable row survives, the retired key is gone,
-	// and the unknown row is hidden-but-retained — never returned, not even
-	// among the read-only entries.
 	visible, err := adminconfig.NewService(repo).List(context.Background())
 	require.NoError(t, err)
 	var editable []adminconfig.AdminConfigEntry
@@ -60,9 +55,6 @@ func TestRetirementIsNarrowIdempotentAndFiltersUnknownRows(t *testing.T) {
 	require.Len(t, editable, 1)
 	require.Equal(t, "OAUTH_FRONTEND_URL", editable[0].ConfigKey)
 
-	// Fingerprint runs Postgres-specific SQL (md5 over string_agg); exercise
-	// it against the real database and check it moves when content changes
-	// even within one clock tick's worth of writes.
 	fpBefore, err := repo.Fingerprint(context.Background())
 	require.NoError(t, err)
 	require.NotEmpty(t, fpBefore)

@@ -9,20 +9,9 @@ import (
 	"strings"
 )
 
-// Templates are the standard mapping a new key gets: which Tokevo catalog ids
-// it serves and the id its upstream expects for each. They reuse our catalog
-// ids — so prices, router tiers, access policies, aliases and `tokevo launch`
-// keep working — and they list dated and undated ids where the catalog carries
-// both, because a client may send either spelling.
-//
-// A template is versioned config, not data: a new upstream model ships as a
-// new template version, and existing keys are offered it rather than having it
-// applied behind the owner's back.
-
 //go:embed templates/*.json
 var templateFS embed.FS
 
-// Template is one provider kind's standard mapping.
 type Template struct {
 	Kind        string          `json:"kind"`
 	Version     string          `json:"version"`
@@ -32,7 +21,6 @@ type Template struct {
 	Models      []TemplateModel `json:"models"`
 }
 
-// TemplateModel is one entry: a Tokevo catalog id and its upstream id.
 type TemplateModel struct {
 	CatalogID    string `json:"catalog_id"`
 	Upstream     string `json:"upstream"`
@@ -41,7 +29,6 @@ type TemplateModel struct {
 	CodexDefault bool   `json:"codex_default,omitempty"`
 }
 
-// Speaks reports whether the kind's API serves the dialect.
 func (t Template) Speaks(d Dialect) bool {
 	for _, x := range t.Dialects {
 		if x == d {
@@ -51,7 +38,6 @@ func (t Template) Speaks(d Dialect) bool {
 	return false
 }
 
-// Entry returns the template's entry for a catalog id.
 func (t Template) Entry(catalogID string) (TemplateModel, bool) {
 	for _, m := range t.Models {
 		if m.CatalogID == catalogID {
@@ -104,13 +90,11 @@ func validateTemplate(t Template) error {
 	return nil
 }
 
-// TemplateFor returns the template for a kind.
 func TemplateFor(kind string) (Template, bool) {
 	t, ok := templates[kind]
 	return t, ok
 }
 
-// Templates lists every template, ordered by kind.
 func Templates() []Template {
 	out := make([]Template, 0, len(templates))
 	for _, t := range templates {
@@ -120,22 +104,16 @@ func Templates() []Template {
 	return out
 }
 
-// Endpoint is where a kind's requests go and how they authenticate.
 type Endpoint struct {
 	Kind    string
 	BaseURL string
 }
 
-// EndpointConfig is the deployment's endpoint policy. Overrides exist for
-// local and CI runs against a stub upstream; they are honoured only when
-// AllowOverride is set, so a production deployment always sends a customer's
-// key to the template's HTTPS endpoint and never to an internal address.
 type EndpointConfig struct {
 	AllowOverride bool
 	Overrides     map[string]string
 }
 
-// ParseEndpointOverrides reads "anthropic=http://stub:9877/v1,openai=…".
 func ParseEndpointOverrides(raw string) map[string]string {
 	out := map[string]string{}
 	for _, part := range strings.Split(raw, ",") {
@@ -147,7 +125,6 @@ func ParseEndpointOverrides(raw string) map[string]string {
 	return out
 }
 
-// EndpointFor resolves a kind's endpoint under the policy.
 func (c EndpointConfig) EndpointFor(kind string) (Endpoint, bool) {
 	t, ok := TemplateFor(kind)
 	if !ok {
@@ -162,7 +139,6 @@ func (c EndpointConfig) EndpointFor(kind string) (Endpoint, bool) {
 	return Endpoint{Kind: kind, BaseURL: base}, true
 }
 
-// ClientDefaults are the model ids the template suggests for coding tools.
 type ClientDefaults struct {
 	Opus      string `json:"opus,omitempty"`
 	Sonnet    string `json:"sonnet,omitempty"`
@@ -171,8 +147,6 @@ type ClientDefaults struct {
 	Codex     string `json:"codex,omitempty"`
 }
 
-// ClientDefaultsFor picks the template's tool defaults among the ids the key
-// actually serves.
 func ClientDefaultsFor(t Template, served map[string]bool) ClientDefaults {
 	var d ClientDefaults
 	for _, m := range t.Models {

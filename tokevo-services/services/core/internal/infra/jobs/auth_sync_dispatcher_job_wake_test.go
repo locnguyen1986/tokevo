@@ -10,7 +10,6 @@ import (
 	"tokevo/core/internal/domain/people/authsync"
 )
 
-// drainCounter is an empty outbox that reports every drain on a channel.
 type drainCounter struct{ drains chan struct{} }
 
 func (d *drainCounter) Enqueue(context.Context, authsync.EventKind, any) error { return nil }
@@ -30,8 +29,6 @@ type noSend struct{}
 
 func (noSend) Send(context.Context, authsync.Event) error { return nil }
 
-// A RequestDispatch drains the outbox between ticks: with an hour-long
-// tick, the only way a second drain happens inside the bound is the wake.
 func TestAuthSyncDispatcherJobDrainsOnRequest(t *testing.T) {
 	outbox := &drainCounter{drains: make(chan struct{}, 4)}
 	recorder := authsync.NewRecorder(outbox)
@@ -53,7 +50,6 @@ func TestAuthSyncDispatcherJobDrainsOnRequest(t *testing.T) {
 	wait("after RequestDispatch")
 }
 
-// RequestDispatch never blocks, even with nobody listening and a hint pending.
 func TestRecorderRequestDispatchNeverBlocks(t *testing.T) {
 	recorder := authsync.NewRecorder(&drainCounter{drains: make(chan struct{}, 1)})
 	done := make(chan struct{})

@@ -15,16 +15,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// upperFilter is a stand-in for the guardrail output plan: it rewrites the
-// answer the client sees and records what it was handed.
 type upperFilter struct {
 	bodyStatus int
 	bodyOut    []byte
 	closed     bool
 	seen       bytes.Buffer
-	// refuse is the organization failing closed: an answer the filter cannot
-	// screen is replaced by a 503.
-	refuse bool
+	refuse     bool
 }
 
 func (f *upperFilter) Unfilterable() (int, []byte, bool) {
@@ -57,9 +53,6 @@ func (s *upperStream) Close() error { s.f.closed = true; return nil }
 
 func (f *upperFilter) Stream(dst io.Writer) io.WriteCloser { return &upperStream{f: f, dst: dst} }
 
-// A non-streaming answer is held whole, filtered, sent with a matching
-// Content-Length, and still metered from the provider's own bytes — even when
-// the filter turns it into a refusal.
 func TestOutputFilterNonStreaming(t *testing.T) {
 	upstream := `{"id":"x","content":[{"type":"text","text":"the secret"}],"usage":{"input_tokens":7,"output_tokens":3}}`
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -94,8 +87,6 @@ func TestOutputFilterNonStreaming(t *testing.T) {
 	}
 }
 
-// An event stream goes through the filter; usage is observed on the
-// provider's bytes and the filter is closed at the end.
 func TestOutputFilterStreaming(t *testing.T) {
 	ts := stallingUpstream(t, "text/event-stream", nil, write(eventStart),
 		write("event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"a secret\"}}\n\n"),
@@ -116,7 +107,6 @@ func TestOutputFilterStreaming(t *testing.T) {
 	require.Empty(t, rec.Header().Get("Content-Length"))
 }
 
-// An error answer is relayed untouched: guardrails screen answers, not errors.
 func TestOutputFilterSkipsErrors(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -135,8 +125,6 @@ func TestOutputFilterSkipsErrors(t *testing.T) {
 	require.Zero(t, f.seen.Len())
 }
 
-// A provider that ignores Accept-Encoding: identity is decoded, so the filter
-// still sees (and the client still gets) the plain answer.
 func TestOutputFilterDecodesAnEncodedAnswer(t *testing.T) {
 	upstream := `{"id":"x","content":[{"type":"text","text":"the secret"}],"usage":{"input_tokens":7,"output_tokens":3}}`
 	var gz bytes.Buffer
@@ -162,9 +150,6 @@ func TestOutputFilterDecodesAnEncodedAnswer(t *testing.T) {
 	require.Equal(t, 7, usage.PromptTokens)
 }
 
-// An answer the filter cannot screen (an encoding core cannot decode) is
-// relayed as is for an organization that fails open, and refused with the
-// filter's 503 for one that fails closed.
 func TestOutputFilterUnfilterableFollowsFailMode(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -191,9 +176,6 @@ func TestOutputFilterUnfilterableFollowsFailMode(t *testing.T) {
 	}
 }
 
-// A stream core already started, answered with a whole JSON body, is screened
-// before it is re-sent as the dialect's stream; a refusal ends it as an error
-// event, and neither path leaks the unscreened text.
 func TestOutputFilterCommittedStreamWholeBody(t *testing.T) {
 	body := `{"id":"msg_1","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"the secret"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":3,"output_tokens":4}}`
 	for name, f := range map[string]*upperFilter{
@@ -223,9 +205,6 @@ func TestOutputFilterCommittedStreamWholeBody(t *testing.T) {
 	}
 }
 
-// A stream core already started that the provider answers in an encoding core
-// cannot decode is ended, never relayed unscreened, even with output
-// guardrails on and the organization failing open.
 func TestOutputFilterCommittedUndecodableIsNotRelayed(t *testing.T) {
 	ts := slowUpstream(t, testSlowAnswer, http.StatusOK,
 		http.Header{"Content-Type": {"text/event-stream"}, "Content-Encoding": {"zstd"}}, "\x28\xb5\x2f\xfdsecret")

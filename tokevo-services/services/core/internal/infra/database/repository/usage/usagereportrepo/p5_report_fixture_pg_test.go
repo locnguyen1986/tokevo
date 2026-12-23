@@ -21,32 +21,25 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// P5 usage-report pipeline fixtures. Opt-in, serial and database-local: the
-// DSN must name the disposable tokevo_perf531_tests database, the actual
-// database is verified before AutoMigrate or any mutation, every test runs in
-// a random schema dropped on cleanup, every id is synthetic, and no role is
-// created. Run them only with TOKEVO_TEST_ALLOW_PIPELINE_FIXTURES=1.
-
 const (
 	p5ReportDatabase = "tokevo_perf531_tests"
 
-	p5ReportOrgOne      uint = 910131 // feature on, emails admins
-	p5ReportOrgTwo      uint = 910132 // feature on, separate tenant
-	p5ReportOrgOff      uint = 910133 // feature off
-	p5ReportOrgArchived uint = 910134 // feature on, archived
-	p5ReportOrgManual   uint = 910135 // feature on, monthly_auto off
-	p5ReportOrgNew      uint = 910136 // feature on, created after September
+	p5ReportOrgOne      uint = 910131
+	p5ReportOrgTwo      uint = 910132
+	p5ReportOrgOff      uint = 910133
+	p5ReportOrgArchived uint = 910134
+	p5ReportOrgManual   uint = 910135
+	p5ReportOrgNew      uint = 910136
 
 	p5ReportOwnerOne  uint = 920131
 	p5ReportAdminOne  uint = 920132
 	p5ReportMemberOne uint = 920133
 	p5ReportOwnerTwo  uint = 920134
-	p5ReportGoneAdmin uint = 920135 // soft-deleted admin of org one
+	p5ReportGoneAdmin uint = 920135
 )
 
 var p5ReportSep = usagereport.Month{Year: 2026, Month: time.September}
 
-// p5ReportSettled is the first instant September 2026 counts as final.
 var p5ReportSettled = p5ReportSep.End().Add(usagereport.SettleLag)
 
 type p5ReportFixture struct {
@@ -106,8 +99,6 @@ func p5ReportTestDB(t testing.TB) p5ReportFixture {
 	 (920135, 'synthetic', 'p5-report-gone-admin', 'p5-report-gone-admin@example.invalid', 'Synthetic Gone Admin')`).Error,
 		"seed synthetic principals")
 	p5ReportOK(t, db.Exec(`UPDATE users SET deleted_at = '2026-08-01T00:00:00Z' WHERE id = 920135`).Error, "soft-delete synthetic admin")
-	// The owner of org two is also a plain member of org one: membership in
-	// another tenant must never make them a recipient of org one's report.
 	p5ReportOK(t, db.Exec(`INSERT INTO organization_members(public_id, organization_id, user_id, role) VALUES
 	 ('mem_p5_report_1', 910131, 920131, 'owner'),
 	 ('mem_p5_report_2', 910131, 920132, 'admin'),
@@ -120,8 +111,6 @@ func p5ReportTestDB(t testing.TB) p5ReportFixture {
 	return p5ReportFixture{db: db, repo: NewRepository(transaction.NewDatabase(db))}
 }
 
-// p5ReportDisposable admits only the databases kept for these fixtures: the shared
-// tokevo_perf531_tests database, or a dedicated disposable perf_* one.
 func p5ReportDisposable(name string) bool {
 	return name == p5ReportDatabase || (strings.HasPrefix(name, "perf_") && !strings.Contains(name, "/"))
 }
@@ -129,12 +118,10 @@ func p5ReportDisposable(name string) bool {
 func p5ReportOK(t testing.TB, err error, operation string) {
 	t.Helper()
 	if err != nil {
-		// Do not render DSNs or SQL parameters.
 		t.Fatalf("%s failed: error_type=%T", operation, err)
 	}
 }
 
-// queue inserts a queued report with an explicit created_at (claim order).
 func (f p5ReportFixture) queue(t testing.TB, org uint, m usagereport.Month, partial bool, trigger usagereport.Trigger, createdAt time.Time) usagereport.Report {
 	t.Helper()
 	r := usagereport.Report{ID: uuid.NewString(), OrganizationID: org, Month: m, State: usagereport.StateQueued, Partial: partial,
@@ -143,7 +130,6 @@ func (f p5ReportFixture) queue(t testing.TB, org uint, m usagereport.Month, part
 	return r
 }
 
-// row reads the stored row directly (no organization scope), for assertions.
 func (f p5ReportFixture) row(t testing.TB, id string) reportRow {
 	t.Helper()
 	var rows []reportRow
@@ -161,7 +147,6 @@ func (f p5ReportFixture) count(t testing.TB, sql string, args ...any) int64 {
 	return n
 }
 
-// usage inserts one synthetic metered request. cost is an exact decimal string.
 func (f p5ReportFixture) usage(t testing.TB, org, user uint, at time.Time, model, cost string) {
 	t.Helper()
 	p5ReportOK(t, f.db.Exec(`INSERT INTO token_usage (user_id, model, provider, prompt_tokens, completion_tokens, total_tokens,
@@ -175,8 +160,6 @@ func (f p5ReportFeatures) FeatureEnabled(_ context.Context, _ uint, key string) 
 	return f[key], nil
 }
 
-// service is the real Service over the real repository; reliability and
-// routing readers are absent, so the build reads only this repository.
 func (f p5ReportFixture) service(store usagereport.Store, notifier usagereport.Notifier, now func() time.Time) *usagereport.Service {
 	if store == nil {
 		store = f.repo
@@ -187,7 +170,6 @@ func (f p5ReportFixture) service(store usagereport.Store, notifier usagereport.N
 
 func p5ReportAt(t time.Time) func() time.Time { return func() time.Time { return t } }
 
-// p5ReportMail captures announcements; nothing is delivered anywhere.
 type p5ReportMail struct{ sent map[string]int }
 
 func (m *p5ReportMail) Notify(_ context.Context, to, _, _ string) error {

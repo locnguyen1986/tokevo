@@ -25,8 +25,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// pgInstall is Install's catalog on a fresh PostgreSQL schema, with the
-// repositories and services wire_gen builds for the data initializer.
 type pgInstall struct {
 	db        *gorm.DB
 	repos     catalogadmin.Repos
@@ -66,7 +64,6 @@ func newPGInstall(t *testing.T) *pgInstall {
 	return h
 }
 
-// initializer is the data initializer as wire_gen builds it.
 func (h *pgInstall) initializer(resolver *offeringprice.Resolver) *DataInitializer {
 	return &DataInitializer{
 		Provider:             h.providers,
@@ -120,30 +117,15 @@ func authorityConfig(t *testing.T) {
 	})
 }
 
-// The reviewer's readiness case on PostgreSQL: under one key, a prompt-only
-// row, a completion-only row and an unpriced row that would borrow the two
-// rows' lines. AUTHORITY boot judges the key rate left after its own
-// deactivations: the two partial rows are unpriced, and so is their
-// borrower once they are gone.
-//
-//   - With another priced model, the first Install deactivates all three and
-//     a second Install finds nothing to change; the borrower is never left
-//     active on a rate nobody serves.
-//   - With no other priced model, the catalog is missing: the first Install
-//     refuses before changing anything, and so does the second, rather than
-//     the first leaving a catalog with no usable rate behind.
 func TestInstallJudgesReadinessOnTheRowsLeftActivePostgres(t *testing.T) {
 	for _, withPriced := range []bool{true, false} {
 		t.Run(fmt.Sprintf("another priced model %v", withPriced), func(t *testing.T) {
 			resetPricingHooks(t)
 			authorityConfig(t)
 			h := newPGInstall(t)
-			// One provider per row: a provider serves a key once.
 			p := h.provider(t, "prov_ready", model.ProviderOpenAI, "Ready", `{}`)
 			p2 := h.provider(t, "prov_ready_2", model.ProviderOpenAI, "Ready 2", `{}`)
 			p3 := h.provider(t, "prov_ready_3", model.ProviderOpenAI, "Ready 3", `{}`)
-			// The borrower first (lowest id), so a single pass would judge it
-			// while the partial rows still count in the key rate.
 			borrower := h.offering(t, p3, "pmdl_borrower", "acme/split")
 			prompt := h.offering(t, p, "pmdl_prompt", "acme/split", usd(model.Per1KPromptTokens, 3))
 			completion := h.offering(t, p2, "pmdl_completion", "acme/split", usd(model.Per1KCompletionTokens, 9))
@@ -178,12 +160,6 @@ func TestInstallJudgesReadinessOnTheRowsLeftActivePostgres(t *testing.T) {
 	}
 }
 
-// The offering price resolver Install registers is cleared by the catalog
-// admin service as wire builds it (infrastructure.ProvideCatalogAdminService,
-// whose Invalidate calls pricing.OnPricingUpdated): after Install, a warm
-// resolve, then a different default sell price written through that
-// service, the next resolve returns the new price. Removing the production
-// writer's hook call leaves the cached price.
 func TestInstallResolverSeesASellPriceWrittenThroughTheWiredServicePostgres(t *testing.T) {
 	resetPricingHooks(t)
 	pricing.SetCacheInvalidator(nil)
@@ -219,12 +195,6 @@ func TestInstallResolverSeesASellPriceWrittenThroughTheWiredServicePostgres(t *t
 	require.Equal(t, second.Lines, got.Sell.Lines, "the resolver kept the price cached before the write")
 }
 
-// TestInstallUnderOfferingsOverlaysTheAdmissionCatalogPostgres runs on PostgreSQL through Install as boot runs it: with
-// PRICE_SOURCE=offerings and inbox sync, the preflight reads the catalog
-// in one snapshot after the boot-time writers, and the admission catalog
-// (the DBSource overlay) then reads the model's sell version for a real
-// prompt line, not provider_models.pricing. With the offering's cost
-// version closed, Install refuses and installs nothing.
 func TestInstallUnderOfferingsOverlaysTheAdmissionCatalogPostgres(t *testing.T) {
 	resetPricingHooks(t)
 	t.Cleanup(func() { pricesource.Install(nil) })
@@ -275,16 +245,12 @@ func TestInstallUnderOfferingsOverlaysTheAdmissionCatalogPostgres(t *testing.T) 
 	require.Equal(t, pricesource.Legacy, pricesource.Current().Mode(), "a refused boot installs nothing")
 }
 
-// withOfferings wires the offering price reads the cutover needs, as
-// wire_gen does.
 func (d *DataInitializer) withOfferings(h *pgInstall) *DataInitializer {
 	d.OfferingPrices = h.repos.Prices
 	d.DB = h.tdb
 	return d
 }
 
-// isolationRecorder records the transaction each version read runs in
-// ("<isolation>/<read only>", or "none" outside one).
 type isolationRecorder struct {
 	model.OfferingPriceRepository
 	levels []string

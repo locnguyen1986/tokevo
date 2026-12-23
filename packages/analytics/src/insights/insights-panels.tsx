@@ -5,9 +5,6 @@ import { BarList } from "./bars";
 import { formatActive } from "./format";
 import type { InsightsMemberStats, InsightsTeamStat } from "./types";
 
-// Advanced-depth panels. Every list is one series in one hue; the figures on
-// the right carry the values, the bar carries the first.
-
 export function ByTeamPanel({ teams, loading, error, onRetry, onTeamClick, depth }: { teams: InsightsTeamStat[] | undefined; loading?: boolean; error?: boolean; onRetry?: () => void; onTeamClick?: (team: InsightsTeamStat) => void; depth: "simple" | "advanced" }) {
   const rows = (teams ?? []).map((t) => ({
     key: t.team_id == null ? "none" : String(t.team_id),
@@ -24,14 +21,8 @@ export function ByTeamPanel({ teams, loading, error, onRetry, onTeamClick, depth
   );
 }
 
-/** How many people By member lists before "Show all". */
 const BY_MEMBER_ROWS = 10;
 
-/**
- * Active time per person, most active first — By team's bars one level down.
- * It reads the People table's rows (no extra request); a row opens the person
- * in the side panel.
- */
 export function ByMemberPanel({ members, loading, onMemberClick, depth }: { members: InsightsMemberStats[] | undefined; loading?: boolean; onMemberClick?: (member: InsightsMemberStats) => void; depth: "simple" | "advanced" }) {
   const [all, setAll] = useState(false);
   const ranked = [...(members ?? [])].sort((a, b) => b.active_seconds - a.active_seconds || a.user_id - b.user_id);

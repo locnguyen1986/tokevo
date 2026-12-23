@@ -39,8 +39,6 @@ func TestCopyMeteredResponse_DecodedLimitPreservesDelivery(t *testing.T) {
 }
 
 func TestCopyMeteredResponse_BoundsIntermediateDecoding(t *testing.T) {
-	// Many empty gzip members have a tiny final body but a large intermediate
-	// encoding. The outer decoder must stop before consuming every member.
 	inner := bytes.Repeat(encodedFixture(t, "gzip", ""), 10000)
 	wire := encodedFixture(t, "gzip", string(inner))
 	var dst bytes.Buffer
@@ -54,8 +52,6 @@ func TestCopyMeteredResponse_ChainedEncodingsShareOneBudget(t *testing.T) {
 	body := strings.Repeat("x", 1000)
 	inner := encodedFixture(t, "gzip", body)
 	wire := encodedFixture(t, "br", string(inner))
-	// Both individual layers fit; only their combined decoded size exceeds
-	// the first budget. The exact combined size must still be accepted.
 	for _, limit := range []int64{1001, int64(len(inner) + len(body))} {
 		var dst, observed bytes.Buffer
 		_, deliveryErr, observationErr := copyMeteredResponseWithLimit(&dst, bytes.NewReader(wire), &observed, "gzip, br", limit)
@@ -132,7 +128,7 @@ func TestForwardPassthrough_CompressedUsagePreservesWire(t *testing.T) {
 func TestCopyMeteredResponse_CorruptOrUnknownEncodingStillDeliversAllBytes(t *testing.T) {
 	valid := encodedFixture(t, "gzip", `{"usage":{"input_tokens":5,"output_tokens":7}}`)
 	corrupt := append([]byte(nil), valid...)
-	corrupt[len(corrupt)-8] ^= 0xff // JSON is valid, but checksum must invalidate observation.
+	corrupt[len(corrupt)-8] ^= 0xff
 	for _, tc := range []struct {
 		name, encoding string
 		wire           []byte

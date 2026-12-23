@@ -168,7 +168,6 @@ func TestSplitJoinRoundTripAndDedup(t *testing.T) {
 	back := Join(s, blocks)
 	require.Equal(t, string(Canonical(req)), string(Canonical(back)))
 
-	// The next turn resends the same prefix: only the new message is new.
 	req2 := map[string]any{"model": "claude-opus-5-5", "system": req["system"], "tools": req["tools"],
 		"messages": append(req["messages"].([]any), map[string]any{"role": "user", "content": "three"})}
 	before := len(blocks)
@@ -198,8 +197,6 @@ func TestRedaction(t *testing.T) {
 	require.Equal(t, "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345", v["signature"])
 }
 
-// An agent's ceiling only lowers the organization's decision, and nothing in
-// the request can raise it back: it runs after the member header and tags.
 func TestApplyAgentCap(t *testing.T) {
 	full := DefaultSettings(7)
 	full.Mode = ModeFull
@@ -220,11 +217,9 @@ func TestApplyAgentCap(t *testing.T) {
 	meta := Decide(true, DefaultSettings(7), false, "", false)
 	require.Equal(t, meta, ApplyAgentCap(meta, capturecap.MetadataOnly), "metadata stays metadata")
 
-	// A ceiling never turns capture on.
 	require.False(t, ApplyAgentCap(Decide(false, full, false, "", true), capturecap.Inherit).Capture)
 	require.False(t, ApplyAgentCap(Decide(true, full, false, "", false), capturecap.MetadataOnly).Capture, "require_tag still refuses untagged")
 
-	// A member's "full" never exists; a member's opt-out still applies under a cap.
 	optOut := Decide(true, full, false, "off", true)
 	require.False(t, ApplyAgentCap(optOut, capturecap.MetadataOnly).Capture)
 }

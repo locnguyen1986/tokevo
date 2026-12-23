@@ -5,11 +5,6 @@ import { UsageBar } from "@/components/admin/usage-limits/budget-table";
 import { periodRatio, periodsFor } from "@/components/admin/usage-limits/budget-math";
 import { formatPeriod, limitLabel, modelSetLabel } from "@/components/admin/usage-limits/shared";
 
-// A team's budgets, read-only here: budget managers edit them under
-// Organization › Budgets, and delegated team management waits for Team Authority.
-// Managers read the organization workspace (every budget of the team and,
-// with sub-teams, beneath it); anyone else sees the team budgets that apply to
-// them.
 type Row = { policy: UsageLimitPolicy; team: string; period?: Pick<BudgetPeriod, "used" | "reserved"> };
 
 export function TeamBudgetsPanel({

@@ -20,8 +20,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// syncTxDB opens a pool on a throwaway schema holding one table, rows, with
-// row 1. extra is appended to the DSN as connection parameters.
 func syncTxDB(t *testing.T, extra string) *gorm.DB {
 	t.Helper()
 	dsn := os.Getenv("TOKEVO_CORE_TEST_DB_DSN")
@@ -55,8 +53,6 @@ func syncTxDB(t *testing.T, extra string) *gorm.DB {
 	return db
 }
 
-// a transaction Do starts is READ COMMITTED even when
-// the server's default is REPEATABLE READ, and carries the lock budget.
 func TestSyncTxOwnedTransactionIsReadCommittedPostgres(t *testing.T) {
 	db := syncTxDB(t, "default_transaction_isolation=repeatable%20read")
 	var def string
@@ -80,8 +76,6 @@ func TestSyncTxOwnedTransactionIsReadCommittedPostgres(t *testing.T) {
 	require.Equal(t, "30s", statementTimeout)
 }
 
-// Do refuses to join an outer transaction that is not READ COMMITTED,
-// before fn writes anything, and joins a READ COMMITTED one.
 func TestSyncTxRefusesInheritedNonReadCommittedPostgres(t *testing.T) {
 	db := syncTxDB(t, "")
 	syncTx := NewSyncTx(transaction.NewDatabase(db))
@@ -107,9 +101,6 @@ func TestSyncTxRefusesInheritedNonReadCommittedPostgres(t *testing.T) {
 	require.True(t, joined)
 }
 
-// a write blocked behind another transaction's row
-// lock fails after the lock_timeout with ErrCatalogBusy, and the rollback
-// undoes what the transaction wrote before it blocked.
 func TestSyncTxBlockedWriterFailsBusyAndRollsBackPostgres(t *testing.T) {
 	db := syncTxDB(t, "")
 	ctx := context.Background()

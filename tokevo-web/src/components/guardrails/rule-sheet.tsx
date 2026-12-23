@@ -33,20 +33,12 @@ import type {
 import { ACTION_LABEL, CUSTOM_NAME, MIN_THRESHOLD, RULE_ID, RULE_TYPE_LABEL, STAGE_LABEL, actionsFor, linesOf, stagesFor, validateRule } from "./guardrail-model";
 import { Callout, Field } from "./guardrail-ui";
 
-// The drawer that edits one rule of a policy draft. Common fields first
-// (id, applies to, action, on), then the rule type's own: PII entities with a
-// per-entity action and custom RE2 entities, keyword and regex lists, the size
-// cap and the prompt-injection scope. "Apply" hands the edited rule back to the
-// editor; nothing is saved until the policy is.
-
 const DEFAULT = "__default__";
 
 export function RuleSheet({ rule, meta, cloakAvailable, takenIds, onApply, onClose }: {
-  /** The rule being edited; null closes the sheet. */
   rule: GuardrailRule | null;
   meta: GuardrailMeta | null;
   cloakAvailable: boolean;
-  /** Ids the policy's other rules use. */
   takenIds: string[];
   onApply: (rule: GuardrailRule) => void;
   onClose: () => void;

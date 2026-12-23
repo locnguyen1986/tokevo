@@ -1,47 +1,5 @@
 #!/usr/bin/env bash
-#
-# The payment-flow walk: every money path this stack has, driven end to end
-# against a LIVE local stack and ee/devtools/fakestripe.
-#
-# WHY IT EXISTS. The unit and DB-backed suites prove the money core against a
-# real PostgreSQL and an in-process fake. They cannot prove the surfaces a
-# customer touches: the gateway's route policy, the delegation JWT, the
-# checkout callback's binding token, the webhook's signature verification, the
-# balance the web app reads, and the 402 envelope. This walk does, and it found
-# things the suites could not — see the integration PR's body.
-#
-# WHAT IT IS NOT: it is not CI. It needs a stack, a provider stand-in and a
-# handful of seeded rows, and it is written to be read as much as run.
-#
-# SETUP (see the integration PR body for the full recipe):
-#   1. bring up a stack; note the gateway's host port
-#   2. go build -o /tmp/fakestripe ee/devtools/fakestripe && /tmp/fakestripe \
-#        -addr 127.0.0.1:12111 \
-#        -webhook-url http://localhost:<gw>/v1/billing/webhooks/stripe \
-#        -webhook-secret <the stack's TOKEVO_BILLING_STRIPE_WEBHOOK_SECRET>
-#   3. point billing at it with TOKEVO_BILLING_STRIPE_BASE_URL (test band only —
-#      stripegw refuses the override on the live band)
-#   4. echo the billing subject id into /tmp/subj.txt and a user access token
-#      into /tmp/tok.jwt
-#
-# Every money assertion POLLS rather than sleeps: the webhook path is
-# store-then-drain by design (B3), so a fixed sleep tests the drain interval
-# rather than the credit.
-#
-# IT NEEDS A FRESH BILLING SCHEMA, and it checks. The flows assert ABSOLUTE
-# figures (credit 25.00, then 40.00, then 10.00) because that is what makes
-# "credited the principal exactly" a statement about the fee arithmetic rather
-# than about a delta. Run it twice without resetting and the second run reports
-# failures that are really the first run's balance — so the precondition gate
-# below refuses to start instead of producing that confusion. Reset with:
-#
-#   psql -c 'DROP SCHEMA tokevo_billing CASCADE' && docker restart <billing>
 set -uo pipefail
-# Every endpoint and credential comes from the environment, with the defaults
-# compose.dev.yml publishes. The internal token has NO default: the
-# fixed 35-character value this script once carried was removed from compose
-# because a committed token that authenticates is a credential. Read it from
-# the checkout's .env (where `make setup` put it) when the caller did not.
 ENV_FILE=${ENV_FILE:-"$(cd "$(dirname "$0")/../../tokevo-services" && pwd)/.env"}
 envval(){ grep -E "^$1=" "$ENV_FILE" 2>/dev/null | tail -n1 | cut -d= -f2-; }
 GW=${GW:-http://localhost:8080}
@@ -73,12 +31,8 @@ for k in '$1'.split('.'):
     if cur is None: break
 print('' if cur is None else cur)"; }
 avail(){ curl -s -m 10 $GW/v1/billing/credits -H "Authorization: Bearer $TOK" | field available; }
-# await_avail <predicate-python-expr on Decimal v> <label>
 await_avail(){ local expr="$1" label="$2" i v
   for i in $(seq 1 40); do v=$(avail)
-    # The figure crosses into python through the ENVIRONMENT, not the source
-    # text: a value spliced into `-c` is code, and this file is the template
-    # the next script copies. `expr` is this script's own literal.
     if [ -n "$v" ] && V="$v" python3 -c "
 import os
 from decimal import Decimal
@@ -138,8 +92,6 @@ P="$P" F="$F" G="$G" python3 -c "
 import os
 from decimal import Decimal
 p,f,g=Decimal(os.environ['P']),Decimal(os.environ['F']),Decimal(os.environ['G'])
-# 5.5% of 25.00 = 1.375, rounded half-up at the minor unit = 1.38, and the
-# customer pays principal+fee. The floor (0.80) does not bind at this size.
 raise SystemExit(0 if f==Decimal('1.38') and g==p+f else 1)" \
   && ok "the fee is 5.5% (half-up at the minor unit) and is charged ON TOP of the principal" \
   || no "the quote does not match the launch schedule"
@@ -157,7 +109,7 @@ CREDITED=$(avail)
 
 say "FLOW 4b — redelivering the SAME event must not credit twice"
 curl -s -m 30 -X POST "$FAKE/_control/pay?session=$SESS" >/dev/null
-sleep 12   # longer than the 10s drain interval, so a second credit WOULD have landed
+sleep 12
 NOW=$(avail); echo "    available after redelivery: $NOW"
 [ "$NOW" = "$CREDITED" ] && ok "no double credit across the drain interval" || no "DOUBLE CREDIT: $CREDITED -> $NOW"
 

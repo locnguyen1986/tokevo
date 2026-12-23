@@ -1,11 +1,6 @@
 import type { ReactNode } from "react";
 import { BrandLogo, Card, CardContent, CardHeader } from "@tokevo/ui";
 
-/**
- * Page frame for the pages an emailed account link opens (confirm email,
- * reset password). They render outside the app shell: the visitor is not
- * signed in yet.
- */
 export function AccountLinkShell({
   icon,
   title,

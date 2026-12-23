@@ -12,9 +12,6 @@ import (
 	"tokevo/auth/internal/domain/mcpgrant"
 )
 
-// A service token belongs to its organization and acts as the
-// organization's MCP principal. It is live only while that principal and the
-// organization are live and the organization has MCP enabled.
 const mcpServiceLiveJoins = `
  JOIN organizations o ON o.id = t.organization_id
  JOIN mcp_organization_settings ms ON ms.organization_id = t.organization_id
@@ -43,11 +40,6 @@ func scanMCPServiceToken(row interface{ Scan(...any) error }) (mcpgrant.ServiceT
 	return token, nil
 }
 
-// CreateMCPServiceToken issues one token to a live organization with MCP
-// enabled. It serializes on the organization row with the MCP switch and the
-// active-token cap, so disabling MCP cannot race a token created from an
-// earlier enabled snapshot. The organization's MCP principal is created with
-// its first token.
 func (s *Store) CreateMCPServiceToken(ctx context.Context, token mcpgrant.ServiceToken) (mcpgrant.ServiceToken, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -56,14 +48,6 @@ func (s *Store) CreateMCPServiceToken(ctx context.Context, token mcpgrant.Servic
 		return token, fmt.Errorf("begin MCP token creation: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	// Lock the organization in its own statement, then read the switch in a
-	// fresh one: a statement that waits for the lock keeps its snapshot, so a
-	// first settings row that a disable inserted while holding the lock would
-	// stay invisible to it. FOR NO KEY UPDATE still serializes with the
-	// switch (FOR UPDATE) and grant creation, while staying compatible with
-	// the key-share lock a first identity-domain or legacy-email settings row
-	// takes on the organization through its foreign key, so the two
-	// first-row writers cannot deadlock.
 	var publicID string
 	err = tx.QueryRowContext(ctx, `SELECT o.public_id FROM organizations o
  WHERE o.id = $1 AND o.deleted_at IS NULL AND o.archived_at IS NULL
@@ -85,12 +69,6 @@ func (s *Store) CreateMCPServiceToken(ctx context.Context, token mcpgrant.Servic
 		return token, mcpgrant.ErrDisabled
 	}
 	if !settingsRow {
-		// A personal organization is on by default with no settings row; the
-		// token's principal is linked through that row, so write the default
-		// down. The organization lock above serializes this with the switch.
-		// A first row another setting wrote meanwhile takes the same
-		// default (mcpDefaultEnabled); only the switch, which this lock
-		// excludes, writes enabled = false.
 		if _, err := tx.ExecContext(ctx, `INSERT INTO mcp_organization_settings (organization_id, enabled, updated_by)
  VALUES ($1, true, NULLIF($2, 0)) ON CONFLICT (organization_id) DO NOTHING`, token.OrganizationID, token.CreatedBy); err != nil {
 			return token, fmt.Errorf("record default organization MCP settings: %w", err)
@@ -103,8 +81,6 @@ func (s *Store) CreateMCPServiceToken(ctx context.Context, token mcpgrant.Servic
 		}
 	}
 	if token.ApplicationID != "" {
-		// The organization lock serializes issuance with application disable;
-		// check after acquiring it so no new token survives that revocation.
 		var applicationEnabled bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM organization_applications
  WHERE organization_id = $1 AND application_id = $2)`, token.OrganizationID, token.ApplicationID).Scan(&applicationEnabled); err != nil {
@@ -115,8 +91,6 @@ func (s *Store) CreateMCPServiceToken(ctx context.Context, token mcpgrant.Servic
 		}
 	}
 	if !principalID.Valid {
-		// One principal per organization, keyed by its public id: the unique
-		// (issuer, subject) makes a retry find the same row.
 		if err := tx.QueryRowContext(ctx, `INSERT INTO users (auth_provider, issuer, subject, name, principal_kind, active_organization_id)
  VALUES ('service_account', $1, $2, 'Organization MCP', 'service', $3)
  ON CONFLICT (issuer, subject) DO UPDATE SET updated_at = users.updated_at
@@ -161,8 +135,6 @@ func (s *Store) CreateMCPServiceToken(ctx context.Context, token mcpgrant.Servic
 	return created, nil
 }
 
-// ListMCPServiceTokens lists an organization's tokens, live ones first, then
-// newest first.
 func (s *Store) ListMCPServiceTokens(ctx context.Context, organizationID int64) ([]mcpgrant.ServiceToken, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+mcpServiceTokenColumns+`
  FROM mcp_service_tokens t LEFT JOIN mcp_organization_settings ms ON ms.organization_id = t.organization_id
@@ -199,7 +171,6 @@ func (s *Store) RevokeMCPServiceToken(ctx context.Context, organizationID int64,
 	return nil
 }
 
-// auditMCPServiceToken records a token change on its organization.
 func (s *Store) auditMCPServiceToken(ctx context.Context, actorID int64, action string, organizationID int64, after map[string]any) {
 	entry := auditEntry{Action: action, TargetKind: "org", TargetID: organizationID, After: jsonObject(after)}
 	if actorID > 0 {
@@ -208,7 +179,6 @@ func (s *Store) auditMCPServiceToken(ctx context.Context, actorID int64, action 
 	s.recordAudit(ctx, entry)
 }
 
-// ResolveMCPServiceToken answers a live token by hash, or ErrInvalidGrant.
 func (s *Store) ResolveMCPServiceToken(ctx context.Context, hash string, now time.Time) (mcpgrant.ServiceIdentity, error) {
 	token, err := scanMCPServiceToken(s.db.QueryRowContext(ctx, `SELECT `+mcpServiceTokenColumns+`
  FROM mcp_service_tokens t `+mcpServiceLiveJoins+` LEFT JOIN users cu ON cu.id = t.created_by
@@ -229,13 +199,6 @@ func (s *Store) ResolveMCPServiceToken(ctx context.Context, hash string, now tim
 	return mcpgrant.ServiceIdentity{Token: token}, nil
 }
 
-// ResolveMCPServiceMember answers the one live member of an organization an
-// email names — a human with a verified email and an active membership, as a
-// person's own grant requires — or ErrServiceMember. The exact address wins.
-// Without one, and when the address's domain is one of the organization's
-// identity domains, the same local part on its other identity domains may
-// name the member, but only if exactly one live member answers: two would
-// make the choice a guess.
 func (s *Store) ResolveMCPServiceMember(ctx context.Context, organizationID int64, email string) (mcpgrant.ServiceMember, error) {
 	var encoded []byte
 	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT identity_domains FROM mcp_organization_settings WHERE organization_id = $1), '[]'::jsonb)`, organizationID).Scan(&encoded); err != nil {
@@ -277,8 +240,6 @@ func (s *Store) ResolveMCPServiceMember(ctx context.Context, organizationID int6
 	return mcpgrant.ServiceMember{}, mcpgrant.ErrServiceMember
 }
 
-// MCPLegacyEmailActor reports whether the organization still lets a service
-// token act for a member named by email.
 func (s *Store) MCPLegacyEmailActor(ctx context.Context, organizationID int64) (bool, error) {
 	var on bool
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT legacy_email_actor FROM mcp_organization_settings WHERE organization_id = $1), false)`, organizationID).Scan(&on)

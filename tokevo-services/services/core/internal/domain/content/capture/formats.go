@@ -10,8 +10,6 @@ import (
 
 func encodeB64(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
 
-// trajectoryMeta is the `_tokevo` block every exported trajectory carries:
-// the union of what the published agent datasets carry (docs §7).
 func trajectoryMeta(tr Trajectory) map[string]any {
 	se := tr.Session
 	var prompt, completion, cached int
@@ -50,8 +48,6 @@ func sortedKeys(m map[string]bool) []string {
 	return out
 }
 
-// ── ATIF v1.8 (lossless default) ────────────────────────────────────────────
-
 func toATIF(tr Trajectory, stripSystem bool) map[string]any {
 	var steps []any
 	var tools []any
@@ -84,8 +80,6 @@ func toATIF(tr Trajectory, stripSystem bool) map[string]any {
 			steps = append(steps, map[string]any{"step_id": next(), "timestamp": s.Timestamp, "source": "user", "message": in.Content})
 		}
 		if len(results) > 0 {
-			// Observations belong to the agent step that made the calls; ATIF
-			// attaches them there. Find the last agent step.
 			for i := len(steps) - 1; i >= 0; i-- {
 				if st, ok := steps[i].(map[string]any); ok && st["source"] == "agent" {
 					obs, _ := st["observation"].(map[string]any)
@@ -145,10 +139,6 @@ func nonNilSlice(v []any) []any {
 	return v
 }
 
-// ── TRL / OpenAI ────────────────────────────────────────────────────────────
-
-// segments splits a trajectory at compaction boundaries: each segment is one
-// self-consistent conversation.
 func segments(tr Trajectory) [][]Step {
 	var out [][]Step
 	var cur []Step
@@ -189,9 +179,6 @@ func conversation(seg []Step, stripSystem bool) ([]Message, []any) {
 	return msgs, tools
 }
 
-// toTRL emits one line per segment: {messages, tools, _tokevo}, with tools
-// and tool-call arguments as JSON strings so Arrow never sees a struct union
-// across rows.
 func toTRL(tr Trajectory, stripSystem bool) []any {
 	var lines []any
 	for i, seg := range segments(tr) {
@@ -203,8 +190,6 @@ func toTRL(tr Trajectory, stripSystem bool) []any {
 	}
 	return lines
 }
-
-// ── ShareGPT (legacy, lossy) ────────────────────────────────────────────────
 
 func toShareGPT(tr Trajectory, stripSystem bool) []any {
 	var lines []any
@@ -245,8 +230,6 @@ func orJSON(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
 }
-
-// ── dataset card ────────────────────────────────────────────────────────────
 
 func datasetCard(e *Export) string {
 	tags := append([]string{"Tokevo", "agent-trajectories"}, e.Request.Tags...)

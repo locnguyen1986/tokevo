@@ -10,23 +10,6 @@ import (
 	"tokevo/auth/internal/domain/rbac"
 )
 
-// EnsurePlatformOwnerByEmail grants the platform/owner system role to every
-// non-deleted user whose verified address is email (case-insensitive). An
-// unverified address proves nothing about who holds the account. Used by the
-// SYSTEM_ADMIN_EMAIL startup seed so allowlisted operators hold a real RBAC
-// assignment in the authoritative store, not just the env-list bypass.
-//
-// Owner (not Admin) keeps the owner-floor invariant satisfiable from a cold
-// start: platform Owner and Admin grant the same permissions, but the floor
-// counts owner-capable grants, so seeding Owner can never deadlock a fresh
-// deployment (same reasoning as the historical core-side seed).
-//
-// Matching by email may return several user rows — duplicate accounts from
-// the pre-consolidation identity-sync era share an email. All of them get
-// the grant so admin standing survives whichever row a session resolves to.
-//
-// Returns the number of users that received a new grant. Users that already
-// hold a platform owner/admin assignment are skipped (idempotent re-runs).
 func (s *Store) EnsurePlatformOwnerByEmail(ctx context.Context, email string) (int, error) {
 	if s == nil {
 		return 0, ErrNoCredential
@@ -87,16 +70,6 @@ ORDER BY id`, email)
 	return granted, nil
 }
 
-// EnsurePlatformOwnerByUserID grants the platform/owner system role to
-// exactly one user, through the same audited RBAC write path the
-// SYSTEM_ADMIN_EMAIL seed uses. Unlike that seed it requires a DURABLE Owner
-// assignment: a platform Admin is not an Owner and still receives the grant,
-// and an Owner assignment with an expiry is made permanent (Assign upserts
-// the platform row with expires_at cleared), because the caller records a
-// permanent outcome on the strength of it. It reports whether an assignment
-// was written. The operator CLI (bootstrap-admin and
-// set-password --platform-owner) uses it, always with an ID resolved by the
-// provisioning store, never an email.
 func (s *Store) EnsurePlatformOwnerByUserID(ctx context.Context, userID int64) (bool, error) {
 	if s == nil {
 		return false, ErrNoCredential
@@ -116,10 +89,6 @@ func (s *Store) EnsurePlatformOwnerByUserID(ctx context.Context, userID int64) (
 	return granted, nil
 }
 
-// EnsurePlatformOwnerTx is EnsurePlatformOwnerByUserID inside the caller's
-// transaction: the exact durable-Owner check and, when needed, AssignTx (the
-// audited write with its version bump), committed with the caller's other
-// writes.
 func (s *Store) EnsurePlatformOwnerTx(ctx context.Context, tx *sql.Tx, userID int64) (bool, error) {
 	if s == nil {
 		return false, ErrNoCredential
@@ -150,14 +119,10 @@ func (s *Store) EnsurePlatformOwnerTx(ctx context.Context, tx *sql.Tx, userID in
 	return true, nil
 }
 
-// systemRoleID resolves a system role by (scope_kind, name). Catalog rows are
-// seeded by the schema; a missing role means the store predates the
-// seed, which is a deployment error worth surfacing loudly.
 func (s *Store) systemRoleID(ctx context.Context, scopeKind, name string) (int64, error) {
 	return systemRoleIDOn(ctx, s.db, scopeKind, name)
 }
 
-// systemRoleIDOn is systemRoleID through a pool or a transaction.
 func systemRoleIDOn(ctx context.Context, q rowQuerier, scopeKind, name string) (int64, error) {
 	var roleID int64
 	err := q.QueryRowContext(ctx, `
@@ -171,8 +136,6 @@ LIMIT 1`, scopeKind, name).Scan(&roleID)
 	return roleID, nil
 }
 
-// hasDurablePlatformRole reports whether the principal holds a platform-scope
-// assignment of exactly roleID with no expiry.
 func hasDurablePlatformRole(ctx context.Context, q rowQuerier, principalID string, roleID int64) (bool, error) {
 	var exists bool
 	err := q.QueryRowContext(ctx, `
@@ -190,9 +153,6 @@ SELECT EXISTS (
 	return exists, nil
 }
 
-// hasPlatformOwnerOrAdmin reports whether the principal already holds a live
-// platform-scope owner or admin assignment. Both roles grant the identical
-// permission set at platform scope, so either satisfies the seed.
 func (s *Store) hasPlatformOwnerOrAdmin(ctx context.Context, principalID string) (bool, error) {
 	var exists bool
 	err := s.db.QueryRowContext(ctx, `

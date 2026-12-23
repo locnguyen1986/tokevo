@@ -36,7 +36,6 @@ import {
 } from "./billing-account-presenters";
 import { explainRefusal } from "./billing-presenters";
 
-/** The anchor the auto top-up card deep-links to when there is no card. */
 const CARDS_SECTION_ID = "saved-cards";
 
 interface CardsCardProps {
@@ -44,14 +43,8 @@ interface CardsCardProps {
   onExpandedChange: (expanded: boolean) => void;
   orgId: number;
   canManage: boolean;
-  /** The card-entry adapters; a setup drives the one its RESPONSE names. */
   adapters: PaymentAdapterRegistry;
-  /** True once the default provider's adapter loaded — the flow cannot start before. */
   adapterReady: boolean;
-  /**
-   * True when the browser came back on a `?setup=<id>` return leg (a card that
-   * needed a redirect to be saved). The list is re-read so the row appears.
-   */
   returnedFromSetup?: boolean;
 }
 
@@ -70,17 +63,6 @@ type AddPhase =
       adapter?: PaymentAdapter;
     };
 
-/**
- * CardsCard lists the saved cards and owns the "Add a card" and "Remove"
- * flows.
- *
- * ADDING A CARD IS THREE STEPS AND THE LAST ONE IS A WAIT. The setup intent is
- * created by the billing service (with a caller-minted operation key, so a
- * retried click replays it), confirmed in the browser through the adapter, and
- * then — because the service learns about the attached card from the provider's
- * webhook, not from this browser — the list is POLLED until the row appears.
- * "Saved" is only said when the service's own list says it.
- */
 export function CardsCard({
   orgId,
   canManage,
@@ -109,11 +91,6 @@ export function CardsCard({
   );
 
   const config = useBillingAccountStore((s) => s.config);
-  // The add-card dialog's phase is TAGGED with the organization it was opened
-  // for and read back only under that organization: after a switch, the form
-  // for the previous organization's setup intent, its verdict and its "not
-  // yet" render as closed under the next one. Nothing is abandoned — a card
-  // the provider already confirmed lands on the wallet it was started for.
   const [addFor, setAddFor] = useState<{ orgId: number; phase: AddPhase }>({
     orgId,
     phase: { kind: "closed" },
@@ -130,7 +107,6 @@ export function CardsCard({
   useEffect(() => {
     void loadCards(orgId, returnedFromSetup);
   }, [orgId, returnedFromSetup, loadCards]);
-  /** stillActingAs: the organization this dialog was opened for is still the active one. */
   function stillActingAs(): boolean {
     const org = useOrganizationStore.getState();
     return org.activeOrganizationId === orgId && !org.isSwitching;
@@ -139,9 +115,6 @@ export function CardsCard({
   const onFormReady = useCallback((handle: CardFormHandle | null) => {
     setFormHandle(handle);
   }, []);
-  // A provider whose own UI carries the confirm button (the Airwallex drop-in
-  // in recurring mode): the wait for its verdict starts the moment the form is
-  // ready, and the dialog's own Save button is not shown.
   useEffect(() => {
     if (add.kind === "entering" && formHandle?.providerConfirms)
       void confirmAdd();
@@ -152,8 +125,6 @@ export function CardsCard({
     setAdd({ kind: "starting" });
     try {
       const created = await beginSetup(orgId);
-      // The adapter is the SETUP RESPONSE's provider's (MP-11): the deployment's
-      // default at the time the claim was written, read back rather than assumed.
       if (!isPaymentProvider(created.provider)) {
         throw new Error(
           "The billing service started the card setup but did not name its payment provider.",
@@ -191,12 +162,6 @@ export function CardsCard({
     }
   }
 
-  // Re-entrancy guard for confirmAdd, keyed by the SETUP INTENT it confirms:
-  // the auto-confirm effect reads `add` from its render's closure, so two
-  // form-handle updates landing before the "confirming" state commits could
-  // invoke it twice for one entry. Keyed rather than boolean so a confirm still
-  // pending for one organization's intent never blocks — or, when it finishes,
-  // clears the guard of — another organization's newer setup.
   const confirmInFlight = useRef<string | null>(null);
 
   async function confirmAdd() {
@@ -223,14 +188,11 @@ export function CardsCard({
       ref.intentId,
     );
     const result = await adapter.confirmSetup(ref, handle, returnUrl);
-    // Every asynchronous completion is checked against the organization the
-    // setup was opened for: after a switch, nothing about it is rendered here.
     if (!stillActingAs()) {
       setAdd({ kind: "closed" });
       return;
     }
     if ("error" in result) {
-      // The intent is still open at the provider; the SAME one is retried.
       setAdd({ kind: "error", message: result.error, ref, adapter });
       return;
     }
@@ -248,9 +210,6 @@ export function CardsCard({
   }
 
   function closeAdd() {
-    // Abandoning after the card was CONFIRMED must not forget it — the
-    // provider has it and the list will show it. Only an unconfirmed setup is
-    // dropped, so the next click starts fresh.
     if (
       add.kind === "entering" ||
       add.kind === "starting" ||
@@ -266,8 +225,6 @@ export function CardsCard({
     add.kind === "starting" ||
     add.kind === "confirming" ||
     add.kind === "waiting";
-  // Explained for the action that FAILED: a refused "make default" is not a
-  // refused removal, and used to be described as one.
   const removal = explainCardAction(
     cardActionError,
     cardActionKind,
@@ -344,10 +301,6 @@ export function CardsCard({
         </BillingBanner>
       )}
 
-      {/*
-        A LIST THAT COULD NOT BE READ IS NOT "NO CARDS". Saying so beats inviting
-        the customer to add a card they already have.
-      */}
       {cardsError != null && (
         <BillingBanner
           tone="warning"
@@ -459,7 +412,6 @@ export function CardsCard({
         )}
       </div>
 
-      {/* Remove: a confirmation, because a saved card is what auto top-up charges. */}
       <AlertDialog
         open={removing !== null}
         onOpenChange={(open) => !open && setRemoving(null)}
@@ -490,7 +442,6 @@ export function CardsCard({
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Add a card: setup intent → adapter confirm → wait for the row. */}
       <Dialog
         open={dialogOpen}
         onOpenChange={(open) => !open && !busy && closeAdd()}

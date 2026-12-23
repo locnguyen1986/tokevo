@@ -17,8 +17,6 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
-// `text-eyebrow` typography utility across multiple surfaces.
-// Use for above-headline small-caps section labels.
 export const TextEyebrow: Story = {
   render: () => (
     <div className="space-y-6">

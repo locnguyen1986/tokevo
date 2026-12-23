@@ -24,7 +24,6 @@ func TestLastUsedDebouncerClaimsOncePerInterval(t *testing.T) {
 	if !d.claim("k1", t0.Add(5*time.Minute), 5*time.Minute) {
 		t.Fatal("a validation once the interval has passed must stamp again")
 	}
-	// A clock that stepped backwards must not suppress writes forever.
 	if !d.claim("k1", t0.Add(-time.Hour), 5*time.Minute) {
 		t.Fatal("a backwards clock step must stamp")
 	}
@@ -43,7 +42,6 @@ func TestLastUsedDebouncerIsBounded(t *testing.T) {
 			t.Fatalf("map grew to %d entries past its bound of 4", n)
 		}
 	}
-	// Expired entries are reclaimed before live ones are dropped.
 	d = newLastUsedDebouncer(2)
 	d.claim("old", t0, time.Minute)
 	d.claim("live", t0.Add(50*time.Second), time.Minute)
@@ -53,10 +51,6 @@ func TestLastUsedDebouncerIsBounded(t *testing.T) {
 	}
 }
 
-// TestValidateAPIKeyDebouncesLastUsedAt is the DB-backed contract: the first
-// accepted validation stamps, repeats inside the interval do not write, a
-// stamp another replica made recently is not rewritten, an old stamp is
-// refreshed, and a refused credential is never stamped.
 func TestValidateAPIKeyDebouncesLastUsedAt(t *testing.T) {
 	store := openTestStore(t)
 	store.lastUsedInterval = 5 * time.Minute
@@ -87,8 +81,6 @@ func TestValidateAPIKeyDebouncesLastUsedAt(t *testing.T) {
 		t.Fatalf("repeats inside the interval rewrote the row (xmin %s -> %s)", xmin, got)
 	}
 
-	// Another replica (an empty process map) stamped it moments ago: the
-	// conditional UPDATE matches nothing and writes no tuple.
 	store.lastUsed = newLastUsedDebouncer(lastUsedMaxKeys)
 	if _, ok, err := store.ValidateAPIKey(ctx, rawKey); err != nil || !ok {
 		t.Fatalf("ValidateAPIKey on a fresh replica = (%v, %v)", ok, err)
@@ -97,7 +89,6 @@ func TestValidateAPIKeyDebouncesLastUsedAt(t *testing.T) {
 		t.Fatalf("a fresh replica rewrote a recent stamp (xmin %s -> %s)", xmin, got)
 	}
 
-	// A stamp older than the interval is refreshed.
 	if _, err := store.db.ExecContext(ctx, `UPDATE api_keys SET last_used_at = now() - interval '10 minutes' WHERE id::text = $1`, id); err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +101,6 @@ func TestValidateAPIKeyDebouncesLastUsedAt(t *testing.T) {
 		t.Fatalf("an expired stamp was not refreshed: %v -> %v", old, refreshed)
 	}
 
-	// A refused (disabled) key is never stamped, even with an empty map.
 	if _, err := store.db.ExecContext(ctx, `UPDATE api_keys SET last_used_at = NULL WHERE id::text = $1`, id); err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +115,6 @@ func TestValidateAPIKeyDebouncesLastUsedAt(t *testing.T) {
 		t.Fatalf("a refused attempt stamped last_used_at = %v", used)
 	}
 
-	// Interval 0 restores the write on every validation.
 	if _, ok, err := store.SetAPIKeyDisabled(ctx, id, false); err != nil || !ok {
 		t.Fatalf("enable: (%v, %v)", ok, err)
 	}
@@ -142,7 +131,6 @@ func TestValidateAPIKeyDebouncesLastUsedAt(t *testing.T) {
 	}
 }
 
-// rowVersion is the row's xmin: it changes exactly when a new tuple is written.
 func rowVersion(t *testing.T, store *Store, id string) string {
 	t.Helper()
 	var out string

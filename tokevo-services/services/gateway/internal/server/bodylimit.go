@@ -13,12 +13,6 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// scopePeekLimit bounds how much of a request body the scope resolver may
-// read. It is process-wide because resolveRequestScope takes an
-// *http.Request and is reached from several call sites that hold no
-// Config; the value is written once during router construction and only
-// read afterwards, so an atomic keeps that honest without threading a
-// parameter through every caller.
 var scopePeekLimit atomic.Int64
 
 func init() { scopePeekLimit.Store(1 << 20) }
@@ -29,18 +23,6 @@ func setScopePeekLimit(n int64) {
 	}
 }
 
-// limitRequestBody caps the inbound body at the route class's ceiling.
-//
-// Two mechanisms, because one is not enough. A declared Content-Length over
-// the limit is refused immediately, before a byte is read — the cheap case,
-// and the one a well-behaved client hits. A chunked or lying Content-Length
-// is bounded by http.MaxBytesReader, which fails the read once the limit is
-// passed; that is what stops a body that claims 1 KiB and sends 10 GiB.
-//
-// Before this the gateway read every JSON body into memory in full to look
-// for a scope, checked the 1 MiB cap AFTER the allocation, and separately
-// buffered every non-JSON body whole so the proxy could rewind it. Neither
-// path had a ceiling.
 func limitRequestBody(cfg Config) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if c.Request.Body == nil || c.Request.Body == http.NoBody {
@@ -68,26 +50,6 @@ func limitRequestBody(cfg Config) gin.HandlerFunc {
 	}
 }
 
-// setBodyReadDeadline bounds how long a caller may take to SEND its request.
-//
-// The size ceiling alone is not enough, and reasoning that it was is what left
-// this open: MaxBytesReader bounds total BYTES, not DURATION. A client can
-// drip a chunked body forever while staying under the byte cap, and because
-// concurrency admission runs before body limiting, enough such connections
-// occupy every in-flight slot and shed unrelated traffic with 503 — a
-// slow-loris that moved from the header phase to the body phase.
-//
-// A read deadline is the right instrument precisely because it is asymmetric:
-// http.Server's read side governs the REQUEST only, so bounding it cannot
-// truncate an SSE stream or a long generation, which are response-side. That
-// is the distinction the write deadline gets wrong and this one gets right.
-//
-// Per class, because a 256 MiB upload over a slow link legitimately takes
-// minutes while a control-plane POST does not.
-// bodyDeadlineKey marks that this request carried a body read deadline, so a
-// cancellation can be told apart from a client hanging up. It lives on the
-// REQUEST context rather than the gin context because the only consumers are
-// the ReverseProxy error handlers, which see *http.Request and nothing else.
 type bodyDeadlineKeyType struct{}
 
 var bodyDeadlineKey bodyDeadlineKeyType
@@ -183,9 +145,6 @@ func setBodyReadDeadline(c *gin.Context, d time.Duration) func() {
 	}
 }
 
-// bodyDeadlineFired reports whether this request's body deadline has passed.
-// Used to distinguish our own timeout from a client disconnect, which reach
-// the error handler as the same context.Canceled.
 func bodyDeadlineFired(r *http.Request) bool {
 	if r == nil {
 		return false

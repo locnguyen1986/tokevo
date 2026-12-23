@@ -9,11 +9,8 @@ import { Callout, Pill } from "./byok-ui";
 import { CredentialSourcePanel } from "./credential-source-panel";
 
 const DAYS = [7, 30, 90] as const;
-// Recent events come from each key's detail; a handful of keys is the norm,
-// and the feed stops at this many so a large fleet does not fan out.
 const EVENT_KEYS = 8;
 
-/** The usage split by credential source, and the latest events across keys. */
 export function ActivityTab({ orgId, canViewUsage, credentials, onOpenKey }: { orgId: number; canViewUsage: boolean; credentials: ProviderCredential[]; onOpenKey: (id: string) => void }) {
   const [days, setDays] = useState<number>(7);
   const ids = credentials.slice(0, EVENT_KEYS).map((c) => c.id);

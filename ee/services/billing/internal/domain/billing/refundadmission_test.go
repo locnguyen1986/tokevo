@@ -10,14 +10,6 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// B4b's admission decision and the persisted request that has to agree with it.
-//
-// Both are pure functions over facts read under the wallet lock, which is why they
-// are testable here rather than only against a database — and both were the subject
-// of a pre-merge finding, so each test below names the shape it exists to refuse.
-
-// refundableFixture is a purchase in the state a refund is admissible from: $25
-// credited, untouched, with a charge bound.
 func refundableFixture() RefundAdmission {
 	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
 	refundable := now.Add(time.Hour)
@@ -61,32 +53,19 @@ func hasCondition(conditions []string, want string) bool {
 	return false
 }
 
-// TestTheRefundableFixtureIsAdmissible is the control. Without it, every assertion
-// below could be passing because the fixture is broken rather than because the
-// condition under test fired.
 func TestTheRefundableFixtureIsAdmissible(t *testing.T) {
 	if got := CheckRefundAdmission(refundableFixture()); len(got) > 0 {
 		t.Fatalf("the fixture must be refundable, refused with %v", got)
 	}
 }
 
-// TestRefundAdmissionAccumulatesEveryCondition is the regression test for the
-// no-charge SHORT-CIRCUIT.
-//
-// `B4b_deposit_has_charge` used to be checked in the application layer, before the
-// reservation, and returned on its own. That made it the one refund condition which
-// could never be reported beside another — so an admin whose deposit was
-// unreconciled AND whose wallet was frozen AND which had outstanding debt was told
-// about the charge, fixed nothing (only an operator can), and asked again. LG-22's
-// "name every failed condition" exists precisely so a support exchange is one round
-// trip; a condition evaluated somewhere else is a condition outside that guarantee.
 func TestRefundAdmissionAccumulatesEveryCondition(t *testing.T) {
 	a := refundableFixture()
-	a.Deposit.ProviderChargeID = ""             // the one that used to short-circuit
-	a.WalletFrozen = true                       // R6
-	a.OutstandingDebt = money.MustParse("5.00") // R7
+	a.Deposit.ProviderChargeID = ""
+	a.WalletFrozen = true
+	a.OutstandingDebt = money.MustParse("5.00")
 	a.ActiveAuthorizationHolds = money.MustParse("1.00")
-	a.Deposit.DebtRepaidAmount = money.MustParse("2.00") // R8
+	a.Deposit.DebtRepaidAmount = money.MustParse("2.00")
 
 	got := CheckRefundAdmission(a)
 	for _, want := range []string{
@@ -105,9 +84,6 @@ func TestRefundAdmissionAccumulatesEveryCondition(t *testing.T) {
 	}
 }
 
-// TestRefundAdmissionDepositConditions walks the deposit-level narrowings one at a
-// time, because each of them is the whole reason a differently-shaped purchase is
-// refused.
 func TestRefundAdmissionDepositConditions(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -161,13 +137,6 @@ func TestRefundAdmissionDepositConditions(t *testing.T) {
 	}
 }
 
-// TestCheckRefundDepositConditionsStandsAlone pins the no-lot path's answer.
-//
-// A deposit that never credited created no purchased lot, so the reservation cannot
-// evaluate R0–R8 at all — but it can still evaluate everything about the DEPOSIT,
-// and the earlier version answered that path with two hand-written codes instead.
-// The charge condition is the actionable one there (that deposit needs reconciling,
-// not refunding), and it was the one dropped.
 func TestCheckRefundDepositConditionsStandsAlone(t *testing.T) {
 	a := refundableFixture()
 	a.Deposit.CreditedPrincipal = 0
@@ -181,8 +150,6 @@ func TestCheckRefundDepositConditionsStandsAlone(t *testing.T) {
 		}
 	}
 }
-
-// ── the persisted provider request ──────────────────────────────────────────
 
 func refundRequestFixture(dep Deposit) RefundPaymentInput {
 	return RefundPaymentInput{
@@ -199,20 +166,15 @@ func refundRequestFixture(dep Deposit) RefundPaymentInput {
 
 func bindingFor(dep Deposit, in RefundPaymentInput) RefundRequestBinding {
 	return RefundRequestBinding{
-		RefundOrderID: in.RefundOrderID,
-		DepositID:     dep.DepositID,
-		AmountMinor:   dep.Quote.PrincipalMinor,
-		Currency:      dep.Quote.Currency,
-		// The reason is a CONSTANT rather than a field taken from the request: there is
-		// exactly one this service ever sends, and the point of binding it is that a
-		// caller cannot choose another.
+		RefundOrderID:  in.RefundOrderID,
+		DepositID:      dep.DepositID,
+		AmountMinor:    dep.Quote.PrincipalMinor,
+		Currency:       dep.Quote.Currency,
 		Reason:         RefundReasonRequestedByCustomer,
 		IdempotencyKey: RefundIdempotencyKey(in.RefundOrderID),
 	}
 }
 
-// TestDecodeRefundRequestAcceptsTheHonestBody is the control for the refusals
-// below.
 func TestDecodeRefundRequestAcceptsTheHonestBody(t *testing.T) {
 	dep := refundableFixture().Deposit
 	in := refundRequestFixture(dep)
@@ -229,18 +191,6 @@ func TestDecodeRefundRequestAcceptsTheHonestBody(t *testing.T) {
 	}
 }
 
-// TestDecodeRefundRequestRefusesEveryDrift is the pre-merge finding in test form.
-//
-// The stored `provider_request` used to be checked for exactly two things: that it
-// was valid JSON, and (on re-drive only) that its idempotency key matched the row's.
-// Neither notices the failure that costs money — a body that would ask the provider
-// to move a different amount, or to move it against a different charge, than the row
-// the ledger reconciles against. Both movements are then individually well-formed
-// and mutually inconsistent, and the discrepancy surfaces after the money has left.
-//
-// `gross instead of principal` is the case worth naming twice: it is one field of
-// the same quote, it is the number Stripe charged, and refunding it hands back the
-// platform fee (plan D4 / LG-27) on top of the credit.
 func TestDecodeRefundRequestRefusesEveryDrift(t *testing.T) {
 	dep := refundableFixture().Deposit
 	cases := []struct {
@@ -279,10 +229,6 @@ func TestDecodeRefundRequestRefusesEveryDrift(t *testing.T) {
 			want:   "idempotency key",
 		},
 		{
-			// The one field whose damage is not financial. `fraudulent` makes the
-			// provider add the card to its block lists — a decision about a PERSON — so
-			// a body carrying it would refund the right amount to the right charge and
-			// quietly stop the customer paying with that card again.
 			name:   "the provider reason that blocks a card",
 			mutate: func(in *RefundPaymentInput) { in.Reason = "fraudulent" },
 			want:   "provider reason",
@@ -313,9 +259,6 @@ func TestDecodeRefundRequestRefusesEveryDrift(t *testing.T) {
 	}
 }
 
-// TestDecodeRefundRequestRefusesAnAbsentBody: an order with no persisted request
-// cannot be re-driven at all, and rebuilding one would present the provider a key
-// it remembers with a body it never saw.
 func TestDecodeRefundRequestRefusesAnAbsentBody(t *testing.T) {
 	want := RefundRequestBinding{RefundOrderID: "66666666-6666-6666-6666-666666666666"}
 	if _, err := DecodeRefundRequest(nil, want); err == nil {
@@ -326,10 +269,6 @@ func TestDecodeRefundRequestRefusesAnAbsentBody(t *testing.T) {
 	}
 }
 
-// TestAgreesWithDepositRefusesTheWrongProviderObjects is the cross-deposit shape:
-// deposit A's order carrying deposit B's charge. Every other check passes — the
-// amount is A's quote, the key is A's order — the provider moves money on B's
-// payment, and the `refund_debit` lands on A's lot.
 func TestAgreesWithDepositRefusesTheWrongProviderObjects(t *testing.T) {
 	dep := refundableFixture().Deposit
 	other := dep
@@ -357,8 +296,6 @@ func TestAgreesWithDepositRefusesTheWrongProviderObjects(t *testing.T) {
 		t.Fatal("a body naming no charge at all must be refused")
 	}
 
-	// And a deposit with no charge cannot carry a request even when the body agrees
-	// with it, because crash recovery would have nothing to re-read.
 	chargeless := dep
 	chargeless.ProviderChargeID = ""
 	blank := refundRequestFixture(chargeless)
@@ -367,15 +304,6 @@ func TestAgreesWithDepositRefusesTheWrongProviderObjects(t *testing.T) {
 	}
 }
 
-// ── the provider refund's own vocabulary ────────────────────────────────────
-
-// TestProviderRefundStatusPredicates pins the DEFAULT that BLOCKER-1's fix rests
-// on: an unmapped state is treated as still in flight, because "I do not know
-// what this means" must never license creating a second refund.
-//
-// The predicates read the MAPPED state (MP-7); the raw provider word beside it
-// is never compared, so a refund whose adapter mapped nothing is in flight
-// whatever word it carries — including one that SPELLS "succeeded".
 func TestProviderRefundStatusPredicates(t *testing.T) {
 	cases := []struct {
 		state               RefundState
@@ -397,14 +325,11 @@ func TestProviderRefundStatusPredicates(t *testing.T) {
 			t.Errorf("TerminalStatus(state %q) = %v, want %v", tc.state, got, tc.terminal)
 		}
 	}
-	// The raw word alone decides nothing: an unmapped "succeeded" is in flight.
 	if r := (ProviderRefund{Status: "succeeded"}); r.SucceededStatus() || r.TerminalStatus() {
 		t.Fatal("a refund whose adapter mapped no state must read as in flight, whatever its raw word")
 	}
 }
 
-// TestNamesRefundOrder pins the tag lookup, including the two ways it must answer
-// no: an untagged refund and a tag for a different order.
 func TestNamesRefundOrder(t *testing.T) {
 	const order = "88888888-8888-8888-8888-888888888888"
 	tagged := ProviderRefund{Metadata: map[string]string{RefundOrderMetadataKey: order}}

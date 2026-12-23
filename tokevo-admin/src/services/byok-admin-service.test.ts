@@ -47,7 +47,6 @@ describe("parsing", () => {
       const out = parseOverview(raw);
       expect(out.kpis).toEqual({ orgs_enabled: 1, orgs_total: 41, requests_7d: 82113, fallback_usd: "38.2" });
       expect(out.organizations[0].internal_value_usd).toBe("8930.100000");
-      // Missing counters and money read as zero, never undefined or NaN.
       expect(out.organizations[1]).toMatchObject({ keys: 0, internal_value_usd: "0", fallback_usd: "0", fee_bps: 0 });
     }
   });
@@ -84,7 +83,6 @@ describe("parsing", () => {
       byok_enabled: true,
       precedence: "org_only",
       fee_bps: 150,
-      // Absent means the platform default: fallback allowed.
       allow_fallback: true,
       allowed_kinds: ["anthropic"],
     });

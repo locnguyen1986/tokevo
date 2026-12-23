@@ -23,10 +23,6 @@ const meta: Meta<typeof DropdownMenu> = {
 export default meta;
 type Story = StoryObj<typeof DropdownMenu>;
 
-/**
- * Interaction test: the trigger opens the menu (portalled), items are reachable,
- * and Escape closes it.
- */
 export const OpenMenuInteraction: Story = {
   render: () => (
     <DropdownMenu>

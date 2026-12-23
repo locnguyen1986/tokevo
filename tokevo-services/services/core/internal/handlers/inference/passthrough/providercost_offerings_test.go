@@ -19,10 +19,6 @@ func tokenPrice(prompt, completion domainmodel.MicroUSD) domainmodel.Pricing {
 	}}
 }
 
-// TestProviderCostIsTheServingOfferingsCostVersion: with
-// PRICE_SOURCE=offerings provider_cost_usd is rated at the serving
-// offering's cost version, never at its sell price (which its Pricing holds
-// by then) nor at provider_models.pricing.
 func TestProviderCostIsTheServingOfferingsCostVersion(t *testing.T) {
 	sell, cost, legacy := tokenPrice(3000, 15000), tokenPrice(2000, 12000), tokenPrice(1000, 1000)
 	pm := &domainmodel.ProviderModel{Pricing: sell, Offering: &domainmodel.OfferingPricing{
@@ -39,9 +35,6 @@ func TestProviderCostIsTheServingOfferingsCostVersion(t *testing.T) {
 	require.Nil(t, providerPricingOf(nil))
 }
 
-// TestShadowCostIsComparedNeverWritten: under PRICE_SOURCE=shadow the legacy
-// price is what provider_cost_usd is rated at; the cost version is rated
-// beside it and only counted.
 func TestShadowCostIsComparedNeverWritten(t *testing.T) {
 	cost, legacy := tokenPrice(2000, 12000), tokenPrice(1000, 1000)
 	pm := &domainmodel.ProviderModel{Pricing: legacy, Offering: &domainmodel.OfferingPricing{
@@ -59,7 +52,6 @@ func TestShadowCostIsComparedNeverWritten(t *testing.T) {
 	diff := inferencemetrics.PriceShadowDiffUSD(stage)
 	observeShadowCost("", shadowCostOf(pm), legacyCost, ok, usage)
 	require.Equal(t, differs+1, inferencemetrics.PriceShadowCount(stage, inferencemetrics.PriceResultDiffers))
-	// 1000*2000/1e9 + 1000*12000/1e9 = 0.014; |0.002 - 0.014| = 0.012
 	require.InDelta(t, diff+0.012, inferencemetrics.PriceShadowDiffUSD(stage), 1e-12)
 
 	pm.Offering.CostPriced = false

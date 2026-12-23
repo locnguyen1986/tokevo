@@ -17,9 +17,6 @@ import (
 	"tokevo/core/internal/utils/httpclients/chat"
 )
 
-// hookedOfferings runs afterProviderRead once, right after inbox sync reads
-// the provider's offerings and before it links discovered rows to them: the
-// window an admin remap can commit in.
 type hookedOfferings struct {
 	domainmodel.ProviderModelRepository
 	mu                sync.Mutex
@@ -41,10 +38,6 @@ func (r *hookedOfferings) FindByFilter(ctx context.Context, f domainmodel.Provid
 	return rows, err
 }
 
-// hookedDiscovery runs afterList once, right after inbox sync reads the
-// provider's discovered rows and before it reads the provider's offerings:
-// the window in which an admin remap leaves the two reads naming different
-// upstream ids for one offering.
 type hookedDiscovery struct {
 	domainmodel.DiscoveryRepository
 	mu        sync.Mutex
@@ -66,9 +59,6 @@ func (r *hookedDiscovery) ListByProvider(ctx context.Context, providerID uint) (
 	return rows, err
 }
 
-// pidCatalogs records the backend PID of the transaction that takes a model
-// lock, just before it takes it: the link's backend, for a test that checks
-// that this backend, not just any, waits for a lock.
 type pidCatalogs struct {
 	domainmodel.ModelCatalogRepository
 	tdb *transaction.Database
@@ -84,9 +74,6 @@ func (c *pidCatalogs) LockForUpdate(ctx context.Context, id uint) error {
 	return c.ModelCatalogRepository.LockForUpdate(ctx, id)
 }
 
-// linkRace is one offering, forwarding m-v1, of a model on an active custom
-// provider, with two open discovered rows: m-v1, which sync will link to the
-// offering, and m-v2, the id an admin remaps the offering to.
 type linkRace struct {
 	db        *gorm.DB
 	sync      *domainmodel.ProviderService
@@ -120,7 +107,6 @@ func newLinkRace(t *testing.T) (*linkRace, func(ctx context.Context) error) {
 	}
 	pm, err := svc.MapDiscovered(ctx, "", model.ID, rows["m-v1"], false, "add")
 	require.NoError(t, err)
-	// The offering predates discovery: its row is open, for sync to link.
 	require.NoError(t, db.Exec(`UPDATE provider_discovered_models SET provider_model_id = NULL WHERE id = ?`, rows["m-v1"]).Error)
 
 	offerings := &hookedOfferings{ProviderModelRepository: modelrepo.NewProviderModelGormRepository(tdb)}
@@ -144,7 +130,6 @@ func newLinkRace(t *testing.T) (*linkRace, func(ctx context.Context) error) {
 	return r, remap
 }
 
-// listing lists m-v1 with a reported price, m-v2 without one.
 func (r *linkRace) listing() []chat.Model {
 	return []chat.Model{
 		{ID: "m-v1", Raw: map[string]any{"id": "m-v1", "pricing": map[string]any{
@@ -154,8 +139,6 @@ func (r *linkRace) listing() []chat.Model {
 	}
 }
 
-// requireOnlyTheRemap checks the offering forwards m-v2, only the m-v2 row
-// maps to it, and no synced cost was appended to it.
 func (r *linkRace) requireOnlyTheRemap(t *testing.T) {
 	t.Helper()
 	var upstream string
@@ -169,11 +152,6 @@ func (r *linkRace) requireOnlyTheRemap(t *testing.T) {
 	require.Zero(t, costs, "m-v1's reported price is not recorded for the remapped offering")
 }
 
-// An admin remap commits after inbox sync read the provider's offerings and
-// before it links the m-v1 row to the offering that then forwarded m-v1. The
-// link rereads the offering under the model's lock and skips it, so the
-// remapped offering keeps exactly one row, m-v2's, and a later sync that
-// lists m-v1 with a price appends no cost to it.
 func TestInboxLinkSkipsAnOfferingRemappedAfterTheReadPostgres(t *testing.T) {
 	r, remap := newLinkRace(t)
 	ctx := context.Background()
@@ -188,17 +166,10 @@ func TestInboxLinkSkipsAnOfferingRemappedAfterTheReadPostgres(t *testing.T) {
 	r.requireOnlyTheRemap(t)
 }
 
-// An admin remap holds the model's lock, uncommitted, when inbox sync links
-// the m-v1 row: the link waits for the lock (the link transaction's backend
-// blocked by the remap's, per pg_blocking_pids) instead of
-// reading the offering's old upstream id from the remap's uncommitted state,
-// and once the remap commits it sees m-v2 and skips the row.
 func TestInboxLinkWaitsForAnInFlightRemapPostgres(t *testing.T) {
 	r, _ := newLinkRace(t)
 	ctx := context.Background()
 
-	// The remap's writes, as RemapDiscovered makes them, in a transaction the
-	// test commits once the link is seen waiting.
 	admin := r.db.Begin()
 	require.NoError(t, admin.Error)
 	committed := false
@@ -209,11 +180,6 @@ func TestInboxLinkWaitsForAnInFlightRemapPostgres(t *testing.T) {
 	})
 	var adminPID int64
 	require.NoError(t, admin.Raw(`SELECT pg_backend_pid()`).Scan(&adminPID).Error)
-	// An unrelated backend waits for an advisory lock the remap's backend
-	// also holds, so a check for any backend the remap blocks would pass
-	// without the link waiting. It waits on another lock than
-	// the model row: a second waiter on that row would queue ahead of the
-	// link and become the link's blocker instead of the remap.
 	waiterDone := make(chan struct{})
 	startWaiter := func() {
 		defer close(waiterDone)
@@ -221,7 +187,6 @@ func TestInboxLinkWaitsForAnInFlightRemapPostgres(t *testing.T) {
 			t.Errorf("the unrelated waiter: %v", err)
 		}
 	}
-	// It runs on the sync's goroutine, so it reports with t.Errorf.
 	r.offerings.afterProviderRead = func() {
 		var locked []uint
 		if err := admin.Raw(`SELECT id FROM model_catalogs WHERE id = ? FOR UPDATE`, r.modelID).Scan(&locked).Error; err != nil {
@@ -253,8 +218,6 @@ func TestInboxLinkWaitsForAnInFlightRemapPostgres(t *testing.T) {
 		case <-deadline:
 			t.Fatal("the link never waited for the remap's model lock")
 		case <-time.After(20 * time.Millisecond):
-			// Only the link's own backend, blocked by the remap's backend,
-			// counts; the unrelated waiter does not.
 			linkPID := r.locks.pid.Load()
 			if linkPID == 0 {
 				continue
@@ -279,13 +242,6 @@ func TestInboxLinkWaitsForAnInFlightRemapPostgres(t *testing.T) {
 	r.requireOnlyTheRemap(t)
 }
 
-// The offering forwards m-v1 and the m-v1 row maps to it. An admin remap to
-// m-v2 commits after inbox sync read the discovered rows and before it read
-// the offerings, so sync's older read still maps the m-v1 row to an offering
-// its newer read shows forwarding m-v2. The plan drops that row's evidence:
-// m-v1's reported price is not appended as the offering's synced cost (the
-// locked recheck alone would pass, the offering still forwarding m-v2), and
-// a full sync that lists m-v2 but not m-v1 counts no miss for it.
 func TestInboxSyncDropsARowRemappedBetweenTheReadsPostgres(t *testing.T) {
 	for name, tc := range map[string]struct {
 		listing func(r *linkRace) []chat.Model
@@ -298,7 +254,6 @@ func TestInboxSyncDropsARowRemappedBetweenTheReadsPostgres(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r, remap := newLinkRace(t)
 			ctx := context.Background()
-			// The offering's m-v1 row is mapped, as MapDiscovered left it.
 			require.NoError(t, r.db.Exec(`UPDATE provider_discovered_models SET provider_model_id = ? WHERE id = ?`, r.pmID, r.rows["m-v1"]).Error)
 			remapped := false
 			r.discovery.afterList = func() {

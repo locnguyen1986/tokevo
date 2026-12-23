@@ -11,9 +11,6 @@ import (
 	"tokevo/contract"
 )
 
-// upgradeAuthGate stands in for the gateway auth chain and records whether it
-// ran, so the test can show the GET is behind the route's auth like every
-// other frozen route.
 type upgradeAuthGate struct{ ran *bool }
 
 func (g upgradeAuthGate) RequireAuth() gin.HandlerFunc {
@@ -28,9 +25,6 @@ func (g upgradeAuthGate) WithAppUserAuthChain(handlers ...gin.HandlerFunc) []gin
 	return append([]gin.HandlerFunc{g.RequireAuth()}, handlers...)
 }
 
-// realResponsesEngine mounts the REAL ResponseRoute registration on /v1, not a
-// stub tree: the frozen pin test lists GET /v1/responses but mounts stubs, so
-// it could not see that the real router never registered it.
 func realResponsesEngine(t *testing.T) (*gin.Engine, *bool) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -46,8 +40,6 @@ func realResponsesEngine(t *testing.T) (*gin.Engine, *bool) {
 	return engine, &ran
 }
 
-// codexUpgrade is the upgrade request Codex 0.156.1 opens when a provider
-// allows WebSocket transport.
 func codexUpgrade() *http.Request {
 	req := httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
 	req.Header.Set("Connection", "Upgrade")
@@ -58,10 +50,6 @@ func codexUpgrade() *http.Request {
 	return req
 }
 
-// TestResponsesWebSocketUpgrade_RealRegistrationAnswers426 is the B8 gate: the
-// real registration answers a WebSocket upgrade on GET /v1/responses with 426,
-// which Codex treats as "fall back to HTTPS now" rather than as a retryable
-// failure.
 func TestResponsesWebSocketUpgrade_RealRegistrationAnswers426(t *testing.T) {
 	engine, ran := realResponsesEngine(t)
 	rec := httptest.NewRecorder()
@@ -84,7 +72,6 @@ func TestResponsesWebSocketUpgrade_RealRegistrationAnswers426(t *testing.T) {
 		t.Fatal("core must not offer an upgrade it does not serve")
 	}
 
-	// Case and list forms of the Upgrade header are the same request.
 	for _, v := range []string{"WebSocket", "h2c, websocket"} {
 		req := codexUpgrade()
 		req.Header.Set("Upgrade", v)
@@ -96,9 +83,6 @@ func TestResponsesWebSocketUpgrade_RealRegistrationAnswers426(t *testing.T) {
 	}
 }
 
-// TestResponsesGET_NonUpgradeIsUnchanged pins "nothing else on the route
-// changes": a plain GET /v1/responses, or an upgrade to something other than
-// WebSocket, gets byte-for-byte the 404 an unregistered route answers.
 func TestResponsesGET_NonUpgradeIsUnchanged(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	baseline := httptest.NewRecorder()
@@ -121,9 +105,6 @@ func TestResponsesGET_NonUpgradeIsUnchanged(t *testing.T) {
 	}
 }
 
-// TestResponsesGET_RegisteredAsFrozen pins that the new GET goes through
-// contract.Registrar with the frozen policy, so it is in the route manifest
-// with the same auth shapes as the rest of /v1/responses*.
 func TestResponsesGET_RegisteredAsFrozen(t *testing.T) {
 	realResponsesEngine(t)
 	var found bool

@@ -13,9 +13,9 @@ import (
 )
 
 const (
-	MetadataAutoEnableNewModels = "auto_enable_new_models" // "true" or "false"
-	DefaultModelSyncInterval    = 1                        // in minutes
-	CronJobTimeout              = 10 * time.Minute         // Timeout for each cron job execution
+	MetadataAutoEnableNewModels = "auto_enable_new_models"
+	DefaultModelSyncInterval    = 1
+	CronJobTimeout              = 10 * time.Minute
 )
 
 type Crontab struct {
@@ -36,18 +36,12 @@ func NewCrontab(
 func (c *Crontab) Run(ctx context.Context) error {
 	log := logger.GetLogger()
 
-	// Model sync discovers provider_models from each provider's own model
-	// list. It is load-bearing: provider_models IS the catalog /v1/models and
-	// every inference endpoint resolves against. Ordinary provider sync honors
-	// MODEL_SYNC_ENABLED for startup and recurring work. Native Claude sync
-	// requires its separate explicit provider-metadata opt-in.
 	cfg := config.GetGlobal()
 	if cfg == nil {
 		<-ctx.Done()
 		return nil
 	}
 
-	// execute once on server start
 	c.syncAllProviderModels(ctx)
 
 	syncInterval := cfg.ModelSyncIntervalMinutes
@@ -57,11 +51,6 @@ func (c *Crontab) Run(ctx context.Context) error {
 
 	log.Info().Msgf("Model sync scheduled: every %d minute(s)", syncInterval)
 
-	// No env-reload job: a process's environment cannot change after exec,
-	// so the old once-a-minute config.Load() could never observe new values —
-	// it only re-pointed the GetGlobal singleton at a fresh env-only instance,
-	// silently discarding admin config overrides applied to the shared config.
-
 	runEvery(ctx, time.Duration(syncInterval)*time.Minute, func() {
 		jobCtx, cancel := context.WithTimeout(ctx, CronJobTimeout)
 		defer cancel()
@@ -70,8 +59,6 @@ func (c *Crontab) Run(ctx context.Context) error {
 	return nil
 }
 
-// runEvery calls job once per interval until ctx ends. Runs never overlap: a
-// job that outlasts the interval delays the next one.
 func runEvery(ctx context.Context, interval time.Duration, job func()) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -91,7 +78,7 @@ func (c *Crontab) syncAllProviderModels(ctx context.Context) {
 
 	if err != nil {
 		if errors.Is(ctx.Err(), context.Canceled) {
-			return // shutting down: not a sync failure; a job timeout still logs
+			return
 		}
 		log.Error().Err(err).Msg("Failed to list providers for sync")
 		return
@@ -124,10 +111,6 @@ func (c *Crontab) syncProviderModels(ctx context.Context, provider *model.Provid
 	if provider == nil || provider.Category != model.ProviderCategoryLLM {
 		return
 	}
-	// Native discovery has its own explicit per-provider opt-in, independent
-	// of the general catalog-sync switch.
-	// MODEL_SYNC_ENABLED is hot-reloadable: read the runtime snapshot each
-	// iteration so an admin toggle takes effect without a restart.
 	cfg := config.Runtime()
 	if !model.NativeModelsEnabled(provider) && (cfg == nil || !cfg.ModelSyncEnabled) {
 		return
@@ -145,7 +128,6 @@ func (c *Crontab) syncProviderModels(ctx context.Context, provider *model.Provid
 	}
 
 	autoEnable := provider.Metadata != nil && provider.Metadata[MetadataAutoEnableNewModels] == "true"
-	// Inbox-mode sync ignores auto-enable; only legacy native sync forces it.
 	if model.NativeModelsEnabled(provider) && c.providerService.CatalogSyncMode() != model.CatalogSyncInbox {
 		autoEnable = true
 	}

@@ -55,7 +55,6 @@ func handleRBACRoutes(c *gin.Context, authz *authorizer) bool {
 		return false
 	}
 
-	// Path-parameter routes.
 	if roleID, ok := rbacRoleIDFromPath(path); ok {
 		switch method {
 		case http.MethodPut, http.MethodPatch:
@@ -104,8 +103,6 @@ func handleRBACSnapshot(c *gin.Context, authz *authorizer) {
 	}
 	c.JSON(http.StatusOK, gin.H{"data": snapshot})
 }
-
-// ─── role admin ──────────────────────────────────────────────────────────────
 
 type createRoleRequest struct {
 	Name           string `json:"name"`
@@ -159,10 +156,6 @@ func handleCreateRole(c *gin.Context, authz *authorizer) {
 	}
 	role, err := authz.store.CreateRole(c.Request.Context(), in)
 	if err != nil {
-		// Through rbacErrorResponse, as handleUpdateRole and handleDeleteRole
-		// already do. A blanket 500 reported a deliberate policy refusal as a
-		// server fault, and made the ErrRoleModelFrozen case below unreachable
-		// on this surface.
 		status, payload := rbacErrorResponse(err, "failed to create role")
 		c.JSON(status, payload)
 		return
@@ -203,8 +196,6 @@ func handleDeleteRole(c *gin.Context, authz *authorizer, roleID int64) {
 	}
 	c.Status(http.StatusNoContent)
 }
-
-// ─── assignment admin ────────────────────────────────────────────────────────
 
 type assignRequest struct {
 	PrincipalKind  string     `json:"principal_kind"`
@@ -296,11 +287,6 @@ func handleRevoke(c *gin.Context, authz *authorizer, publicID string) {
 	c.Status(http.StatusNoContent)
 }
 
-// ─── helpers ─────────────────────────────────────────────────────────────────
-
-// requirePlatformAdmin gates a handler on the caller having a platform-admin
-// assignment in tokevo_auth.rbac_assignments. Returns the caller, or false when
-// the request was rejected; the handler must return immediately.
 func requirePlatformAdmin(c *gin.Context, authz *authorizer) (identity.User, bool) {
 	caller, ok := currentUser(c, authz)
 	if !ok {
@@ -318,10 +304,6 @@ func requirePlatformAdmin(c *gin.Context, authz *authorizer) (identity.User, boo
 	return caller, true
 }
 
-// requirePlatformScope refuses an assignment outside platform scope. Platform
-// standing carries no authority inside an organization or a team: those grants
-// are made by that organization's own admins, through core. Without this a
-// platform admin could give themselves org.admin in any organization.
 func requirePlatformScope(c *gin.Context, scopeKind string) bool {
 	if strings.EqualFold(strings.TrimSpace(scopeKind), "platform") {
 		return true
@@ -348,13 +330,6 @@ func rbacErrorResponse(err error, fallbackMessage string) (int, gin.H) {
 		return http.StatusConflict, gin.H{"error": err.Error(), "code": "role_model_frozen"}
 	case errors.Is(err, rbac.ErrSystemRoleImmutable):
 		return http.StatusForbidden, gin.H{"error": err.Error()}
-	// Both floors, and both carry the code the internal mapper already sends.
-	//
-	// ErrScopeOwnerFloor was missing here, so a revoke refused by the org/team
-	// owner floor came back 500 on the PUBLIC route while the identical
-	// refusal came back 409 internally. A 500 reads as "auth broke, retry",
-	// which is the opposite of the truth: the request was understood, and
-	// correctly refused, and retrying will refuse again.
 	case errors.Is(err, rbac.ErrLastPlatformAdminFloor), errors.Is(err, rbac.ErrScopeOwnerFloor):
 		return http.StatusConflict, gin.H{"error": err.Error(), "code": "owner_floor"}
 	case errors.Is(err, rbac.ErrRecoveryRoleCannotExpire):
@@ -364,9 +339,6 @@ func rbacErrorResponse(err error, fallbackMessage string) (int, gin.H) {
 	}
 }
 
-// rbacRoleIDFromPath returns (roleID, true) when path matches
-// /api{,/auth,/auth}/rbac/roles/{id} with no further segments. Both the
-// /api/auth and /auth aliases are accepted.
 func rbacRoleIDFromPath(path string) (int64, bool) {
 	for _, prefix := range []string{"/api/auth/rbac/roles/", "/auth/rbac/roles/"} {
 		if !strings.HasPrefix(path, prefix) {
@@ -385,8 +357,6 @@ func rbacRoleIDFromPath(path string) (int64, bool) {
 	return 0, false
 }
 
-// rbacAssignmentPublicIDFromPath returns (publicID, true) when path matches
-// /api{,/auth,/auth}/rbac/assignments/{publicID}.
 func rbacAssignmentPublicIDFromPath(path string) (string, bool) {
 	for _, prefix := range []string{"/api/auth/rbac/assignments/", "/auth/rbac/assignments/"} {
 		if !strings.HasPrefix(path, prefix) {

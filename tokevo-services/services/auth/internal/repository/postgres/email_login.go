@@ -9,10 +9,6 @@ import (
 	"tokevo/auth/internal/domain/emaillogin"
 )
 
-// CreateEmailLoginChallenge stores a new challenge. In the same transaction
-// it supersedes every live challenge for the address — only the newest code
-// works — and prunes a bounded batch of long-expired rows, so the table needs
-// no separate sweeper.
 func (s *Store) CreateEmailLoginChallenge(ctx context.Context, c emaillogin.Challenge) error {
 	if s == nil {
 		return ErrNoCredential
@@ -48,13 +44,6 @@ VALUES ($1, $2, $3, $4, $5, $6)`,
 	return nil
 }
 
-// RedeemEmailLoginChallenge locks the challenge and lets the caller judge
-// it. A challenge that is no longer usable is refused untouched; a wrong
-// guess is counted (so a challenge spends itself after the attempt limit);
-// a right guess consumes it. Every refusal is emaillogin.ErrInvalidCode.
-//
-// The row lock makes the check-and-consume atomic across replicas: two
-// concurrent redemptions of one code cannot both succeed.
 func (s *Store) RedeemEmailLoginChallenge(
 	ctx context.Context,
 	id string,

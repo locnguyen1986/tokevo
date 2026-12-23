@@ -56,7 +56,6 @@ func (r *memVirtualRepo) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-// catalogModels answers Count for a fixed set of catalog ids.
 type catalogModels map[string]bool
 
 func (m catalogModels) Count(_ context.Context, f ProviderModelFilter) (int64, error) {
@@ -130,7 +129,6 @@ func TestVirtualModelIDMustNotCollide(t *testing.T) {
 	if _, err := s.Create(ctx, VirtualModelInput{PublicID: "acme/high", Candidates: []string{"google/gemini-x"}}); !isType(err, platformerrors.ErrorTypeConflict) {
 		t.Fatalf("a second virtual model with the same id must conflict: %v", err)
 	}
-	// A virtual model cannot be a candidate of another one.
 	_, err := s.Create(ctx, VirtualModelInput{PublicID: "acme/low", Candidates: []string{"acme/high"}})
 	if !isType(err, platformerrors.ErrorTypeValidation) || !strings.Contains(err.Error(), "virtual") {
 		t.Fatalf("a virtual candidate must be refused: %v", err)
@@ -174,7 +172,6 @@ func TestLookupServesEnabledModelsFromACachedSnapshot(t *testing.T) {
 	if repo.lists != lists {
 		t.Fatal("a fresh snapshot must be served without a database read")
 	}
-	// A failed refresh keeps the last snapshot.
 	repo.fail = true
 	s.now = func() time.Time { return time.Now().Add(time.Hour) }
 	if _, ok := s.Lookup(ctx, "acme/high"); !ok {

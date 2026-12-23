@@ -13,13 +13,9 @@ func catalogModel() *domainmodel.ProviderModel {
 	return &domainmodel.ProviderModel{
 		ProviderID: 7, ModelPublicID: "tokevo-1-preview", Category: "Chat", CreatedAt: time.Unix(1787623109, 0),
 		Pricing: domainmodel.Pricing{Lines: []domainmodel.PriceLine{
-			// $2 per million prompt tokens is 2000 micro-USD per thousand.
 			{Unit: domainmodel.Per1KPromptTokens, Amount: 2000, Currency: "USD"},
-			// $12 per million completion tokens.
 			{Unit: domainmodel.Per1KCompletionTokens, Amount: 12000, Currency: "USD"},
-			// $0.20 per million cache reads: 200 micro per thousand.
 			{Unit: domainmodel.Per1KCacheReadTokens, Amount: 200, Currency: "USD"},
-			// 1.5 cents per request.
 			{Unit: domainmodel.PerRequest, Amount: 15000, Currency: "USD"},
 		}},
 		TokenLimits:          &domainmodel.TokenLimits{ContextLength: 400000, MaxCompletionTokens: 128000},
@@ -28,9 +24,6 @@ func catalogModel() *domainmodel.ProviderModel {
 	}
 }
 
-// TestBuildModelResponseList_CarriesPricingAndLimits pins the additive block:
-// prices as exact decimal strings in both units, the token limits, and the
-// capabilities — and that the OpenAI fields are untouched.
 func TestBuildModelResponseList_CarriesPricingAndLimits(t *testing.T) {
 	pm := catalogModel()
 	providers := map[uint]*domainmodel.Provider{7: {DisplayName: "Tokevo-1-Preview"}}
@@ -45,7 +38,6 @@ func TestBuildModelResponseList_CarriesPricingAndLimits(t *testing.T) {
 	if m.Pricing == nil {
 		t.Fatal("pricing missing")
 	}
-	// Per token: 2000 micro per 1K = $0.000002 per token.
 	if m.Pricing.Prompt != "0.000002" || m.Pricing.Completion != "0.000012" || m.Pricing.InputCacheRead != "0.0000002" {
 		t.Errorf("per-token prices: %+v", *m.Pricing)
 	}
@@ -65,16 +57,12 @@ func TestBuildModelResponseList_CarriesPricingAndLimits(t *testing.T) {
 		t.Errorf("capabilities: %+v", m.Capabilities)
 	}
 
-	// The provider-annotated shape carries the same block.
 	withProvider := BuildModelResponseListWithProvider([]*domainmodel.ProviderModel{pm}, providers, nil)
 	if withProvider[0].Pricing == nil || withProvider[0].ContextLength != 400000 {
 		t.Errorf("provider-annotated list lost the metadata: %+v", withProvider[0])
 	}
 }
 
-// TestBuildModelResponseList_OmitsWhatItDoesNotKnow pins that a model with no
-// price lines, no limits and no flags serializes exactly as before: no
-// pricing, context_length, max_completion_tokens or capabilities keys at all.
 func TestBuildModelResponseList_OmitsWhatItDoesNotKnow(t *testing.T) {
 	pm := &domainmodel.ProviderModel{ProviderID: 1, ModelPublicID: "bare", CreatedAt: time.Unix(1, 0)}
 	items := BuildModelResponseList([]*domainmodel.ProviderModel{pm}, map[uint]*domainmodel.Provider{1: {DisplayName: "p"}}, nil)
@@ -119,10 +107,6 @@ func TestDecimalString_IsExactAndTrimmed(t *testing.T) {
 	}
 }
 
-// The catalog is free-form: two lines may name one unit, and lines may carry
-// different currencies. The rule is pinned so an operator editing pricing can
-// predict the response — the LAST line for a unit wins, and the response's
-// currency is the FIRST non-empty one, upper-cased.
 func TestBuildPricing_DuplicateUnitLastWinsAndFirstCurrencyKept(t *testing.T) {
 	p := buildPricing(domainmodel.Pricing{Lines: []domainmodel.PriceLine{
 		{Unit: domainmodel.Per1KPromptTokens, Amount: 1000, Currency: "usd"},
@@ -143,11 +127,6 @@ func TestBuildPricing_DuplicateUnitLastWinsAndFirstCurrencyKept(t *testing.T) {
 	}
 }
 
-// TestBuildModelResponseList_PublishesDisplayNameUnderBothKeys pins the alias
-// OpenAI-compatible discovery clients need. The Claude Code model picker reads
-// `display_name` off /v1/models and otherwise formats the raw id, so a catalog
-// that only published `model_display_name` rendered as ids. Both keys carry the
-// same value, including the fallback to the public id.
 func TestBuildModelResponseList_PublishesDisplayNameUnderBothKeys(t *testing.T) {
 	pm := catalogModel()
 	pm.ModelDisplayName = "Tokevo 1 Preview"
@@ -174,8 +153,6 @@ func TestBuildModelResponseList_PublishesDisplayNameUnderBothKeys(t *testing.T) 
 		t.Errorf("provider-annotated list lost display_name: %+v", withProvider[0])
 	}
 
-	// No display name stored: both keys fall back to the public id rather than
-	// leaving the picker to invent a label.
 	bare := catalogModel()
 	bare.ModelDisplayName = ""
 	fallback := BuildModelResponseList([]*domainmodel.ProviderModel{bare}, providers, nil)
@@ -194,7 +171,6 @@ func TestOneMillionContextIsPublishedAsMaxInputTokens(t *testing.T) {
 	}
 	var keys map[string]any
 	_ = json.Unmarshal(raw, &keys)
-	// Claude Desktop's gateway discovery treats max_input_tokens >= 1e6 as 1M.
 	if keys["max_input_tokens"] != float64(1000000) || keys["context_length"] != float64(1000000) {
 		t.Fatalf("1M window: %s", raw)
 	}
@@ -203,10 +179,6 @@ func TestOneMillionContextIsPublishedAsMaxInputTokens(t *testing.T) {
 	}
 }
 
-// TestBuildModelResponseList_PublishesCatalogCapabilities pins that the
-// catalog's Capabilities checkboxes reach the list: vision, tools and
-// reasoning as flags, and the input modalities with the flag-implied ones
-// merged in, so a client configuring per-model modalities can allow images.
 func TestBuildModelResponseList_PublishesCatalogCapabilities(t *testing.T) {
 	catalogID := uint(9)
 	pm := &domainmodel.ProviderModel{ProviderID: 1, ModelPublicID: "openai/gpt-6-astra", ModelCatalogID: &catalogID, CreatedAt: time.Unix(1, 0)}
@@ -236,8 +208,6 @@ func TestBuildArchitecture(t *testing.T) {
 		catalog domainmodel.ModelCatalog
 		want    *ModelArchitectureResponse
 	}{
-		// Prod catalogs were never filled in; that must stay "unknown", not
-		// become a text-only declaration clients enforce.
 		{"unfilled", domainmodel.ModelCatalog{}, nil},
 		{"declared text only", domainmodel.ModelCatalog{Architecture: domainmodel.Architecture{InputModalities: []string{"text"}}},
 			&ModelArchitectureResponse{InputModalities: []string{"text"}}},
@@ -245,8 +215,6 @@ func TestBuildArchitecture(t *testing.T) {
 			&ModelArchitectureResponse{InputModalities: []string{"text", "image"}}},
 		{"flags only", domainmodel.ModelCatalog{SupportsImages: true, SupportsAudio: true, SupportsVideo: true},
 			&ModelArchitectureResponse{InputModalities: []string{"text", "image", "audio", "video"}}},
-		// Declared lists are published as written: no `text` added to a
-		// speech or image-only model, and the stored order kept.
 		{"declared audio only", domainmodel.ModelCatalog{Architecture: domainmodel.Architecture{InputModalities: []string{"audio"}}},
 			&ModelArchitectureResponse{InputModalities: []string{"audio"}}},
 		{"declared order kept", domainmodel.ModelCatalog{Architecture: domainmodel.Architecture{InputModalities: []string{"image", "text"}}},

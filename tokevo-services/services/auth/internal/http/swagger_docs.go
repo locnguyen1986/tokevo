@@ -1,16 +1,5 @@
 package httpapi
 
-// Annotation-only stubs for swag init.
-//
-// IMPORTANT: every function in this file is intentionally uncallable —
-// they exist solely so `swag init` can parse the godoc-style
-// `@Summary / @Tags / @Router` lines above them. The real handlers
-// live in token_handlers.go, authorize.go, api_key_handlers.go, etc.
-// If you're tempted to delete the "dead code", don't: the function
-// bodies must stay (empty), and they must reference the
-// `Swagger*` request/response types below so swag emits them into
-// the OpenAPI components.
-
 // SwaggerError is the canonical error envelope this service returns
 // on 4xx/5xx.
 type SwaggerError struct {

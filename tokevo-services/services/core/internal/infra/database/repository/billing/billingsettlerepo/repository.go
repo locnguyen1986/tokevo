@@ -1,12 +1,3 @@
-// Package billingsettlerepo implements the ADR-0002 settlement ports for
-// PostgreSQL: the AT-18 resolution, the AT-4 shadow observation, the audited
-// operator repairs and the reconciliation cursor.
-//
-// Every write joins the caller's ambient transaction. AT-17 makes the settlement
-// ONE transaction, and a writer on its own connection would leave a settled
-// attempt with no resolution after a rollback — or a resolution for a settlement
-// that rolled back, which is a financial statement for a charge that never
-// happened.
 package billingsettlerepo
 
 import (
@@ -27,13 +18,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// PostgresRepository implements every settlement-side port.
-//
-// One type for four ports rather than four types, because they share one handle
-// and one transaction and are always wired together — and because the ports stay
-// SEPARATE in the domain, which is where the separation earns its keep: the
-// settler holds Observations without holding Outbox, so "a shadow attempt is
-// never debited" is a property of what it can reach.
 type PostgresRepository struct {
 	db *transaction.Database
 }
@@ -45,7 +29,6 @@ var (
 	_ billingsettle.ReconcileRepository = (*PostgresRepository)(nil)
 )
 
-// NewPostgresRepository binds the repository to the transaction-aware handle.
 func NewPostgresRepository(db *transaction.Database) *PostgresRepository {
 	return &PostgresRepository{db: db}
 }
@@ -54,15 +37,6 @@ func (r *PostgresRepository) conn(ctx context.Context) *gorm.DB {
 	return r.db.GetTx(ctx).WithContext(ctx)
 }
 
-// ── Resolutions (AT-18, AT-35, AT-38) ──────────────────────────────────────
-
-// Insert writes the resolution in the caller's transaction.
-//
-// A DUPLICATE ON execution_id IS ErrAlreadySettled. AT-35 makes uniqueness
-// structural — "two resolutions for one attempt MUST be impossible, not merely
-// unlikely" — and the primary key IS that enforcement, so a second insert is a
-// writer that lost a race rather than a broken database. The settle transaction
-// answers it by aborting and reading back the winner's resolution (AT-38).
 func (r *PostgresRepository) Insert(ctx context.Context, res billingsettle.Resolution) error {
 	rec := dbschema.DtoEBillingSettlementResolution(res)
 	out := r.conn(ctx).
@@ -82,14 +56,10 @@ func (r *PostgresRepository) Insert(ctx context.Context, res billingsettle.Resol
 	return nil
 }
 
-// Get returns the stored resolution, or (nil, nil) when there is none.
 func (r *PostgresRepository) Get(ctx context.Context, executionID uuid.UUID) (*billingsettle.Resolution, error) {
 	var rec dbschema.BillingSettlementResolution
 	err := r.conn(ctx).Where("execution_id = ?", executionID).Take(&rec).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		// An unsettled attempt has no resolution. That is a legitimate answer, so it
-		// is not an error — the caller distinguishes it (the reconciler reports an
-		// absent one on a SETTLED attempt as AT-I3).
 		return nil, nil
 	}
 	if err != nil {
@@ -104,15 +74,6 @@ func (r *PostgresRepository) Get(ctx context.Context, executionID uuid.UUID) (*b
 	return &out, nil
 }
 
-// ── Observations (AT-4, AT-I10) ────────────────────────────────────────────
-
-// Record writes the shadow counterfactual.
-//
-// ON CONFLICT DO NOTHING and no error on a duplicate, which is the opposite of the
-// resolution's behaviour and for a reason: the observation is EVIDENCE rather than
-// a financial statement, its uniqueness is a convenience rather than an invariant
-// anybody reasons from, and a redelivered shadow settlement should be a no-op
-// rather than a failure that leaves a SETTLED shadow attempt looking unresolved.
 func (r *PostgresRepository) Record(ctx context.Context, o billingsettle.Observation) error {
 	rec := dbschema.DtoEBillingShadowObservation(o)
 	err := r.conn(ctx).
@@ -129,19 +90,9 @@ func (r *PostgresRepository) Record(ctx context.Context, o billingsettle.Observa
 	return nil
 }
 
-// ── The repair audit ───────────────────────────────────────────────────────
-
-// Audit appends the operator's record in the caller's transaction.
-//
-// It is append-only in the database (the schema's trigger), so there is no
-// Update and no Delete here: a repair log an operator can edit is not a log.
 func (r *PostgresRepository) Audit(ctx context.Context, a billingsettle.RepairAudit) error {
 	before := a.BeforeState
 	if len(before) == 0 {
-		// The column is NOT NULL and jsonb, so an empty snapshot has to be a
-		// well-formed empty object rather than nothing. An absent snapshot is also
-		// worth being able to tell from an empty one, which is why the caller always
-		// marshals something.
 		before = []byte(`{}`)
 	}
 	rec := dbschema.BillingSettlementRepair{
@@ -163,16 +114,10 @@ func (r *PostgresRepository) Audit(ctx context.Context, a billingsettle.RepairAu
 	return nil
 }
 
-// ── The reconciliation cursor and its reads ────────────────────────────────
-
-// Watermark reads the forward cursor.
 func (r *PostgresRepository) Watermark(ctx context.Context) (time.Time, *uuid.UUID, error) {
 	var rec dbschema.BillingReconcileWatermark
 	err := r.conn(ctx).Where("id = true").Take(&rec).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		// The migration seeds the singleton, so an absent row means somebody deleted
-		// it. Starting from the beginning of time is the safe answer: the pass is
-		// larger than it needed to be, and nothing is skipped.
 		return time.Time{}, nil, nil
 	}
 	if err != nil {
@@ -186,13 +131,6 @@ func (r *PostgresRepository) Watermark(ctx context.Context) (time.Time, *uuid.UU
 	return rec.WatermarkSettledAt, rec.WatermarkExecutionID, nil
 }
 
-// AdvanceWatermark moves the cursor and records what the pass saw.
-//
-// THE UPDATE IS CONDITIONAL ON NOT MOVING BACKWARDS. Two replicas can run a pass
-// concurrently, and the slower one would otherwise rewind the cursor to where its
-// own batch ended — which does not merely re-check rows (harmless) but can then
-// skip FORWARD past a row the faster pass had already flagged, because the flag
-// lives in the cursor's position rather than on the row.
 func (r *PostgresRepository) AdvanceWatermark(ctx context.Context, at time.Time, id *uuid.UUID,
 	checked, inconsistent int64, ranAt time.Time) error {
 	updates := map[string]any{
@@ -201,8 +139,6 @@ func (r *PostgresRepository) AdvanceWatermark(ctx context.Context, at time.Time,
 		"last_inconsistent": inconsistent,
 		"updated_at":        ranAt,
 	}
-	// The counters are recorded unconditionally — they describe THIS pass — while
-	// the cursor only moves forward.
 	res := r.conn(ctx).
 		Model(&dbschema.BillingReconcileWatermark{}).
 		Where("id = true").
@@ -236,9 +172,6 @@ func (r *PostgresRepository) AdvanceWatermark(ctx context.Context, at time.Time,
 	return nil
 }
 
-// HistoricalPage claims the singleton cursor with SKIP LOCKED. The row lock,
-// page read, callback and cursor write share a transaction, so another replica
-// cannot scan this page and a failed pass cannot advance the cursor.
 func (r *PostgresRepository) HistoricalPage(ctx context.Context, limit int, consume func([]billingsettle.SettledRow) error) error {
 	err := r.db.WithinTransaction(ctx, func(ctx context.Context) error {
 		var cursor struct {
@@ -258,7 +191,7 @@ func (r *PostgresRepository) HistoricalPage(ctx context.Context, limit int, cons
 			if !exists {
 				return errors.New("historical reconciliation cursor missing")
 			}
-			return nil // Another replica or the forward pass owns the cursor.
+			return nil
 		}
 		var at time.Time
 		if cursor.HistorySettledAt != nil {
@@ -287,23 +220,6 @@ func (r *PostgresRepository) HistoricalPage(ctx context.Context, limit int, cons
 	return nil
 }
 
-// SettledSince returns settled attempts forward from the watermark, joined to
-// everything core can check them against.
-//
-// ONE QUERY WITH FOUR LEFT JOINS, and the joins are LEFT because the ABSENCES are
-// what the checks are about: a settled attempt with no resolution (AT-I3), a
-// billable resolution with no envelope (AT-I11), a shadow settlement with no
-// observation (AT-4), a settlement with no usage row (EX-3). An inner join would
-// make every one of those disappear from the result set — the reconciler would go
-// green precisely on the rows it exists to find.
-//
-// The token_usage count is a correlated subquery rather than a fifth join,
-// because the check is on the COUNT (both zero and two are violations, and they
-// are different ones) and a join would multiply the outer row instead.
-//
-// The cursor is the PAIR (state_changed_at, execution_id): two attempts can settle
-// in the same microsecond, and a timestamp-only cursor would either re-check one
-// forever or skip one silently.
 func (r *PostgresRepository) SettledSince(ctx context.Context, at time.Time, id *uuid.UUID, limit int) ([]billingsettle.SettledRow, error) {
 	if limit <= 0 {
 		limit = 500
@@ -329,13 +245,10 @@ func (r *PostgresRepository) SettledSince(ctx context.Context, at time.Time, id 
 		ResolutionRatedKnown     *bool
 		ResolutionEpoch          *time.Time
 
-		EnvelopeFence        *int64
-		EnvelopeDispatchedAt *time.Time
-		EnvelopeDeadAt       *time.Time
-		EnvelopePresent      bool
-		// Read out of the stored PAYLOAD, not off the row's scalar index columns —
-		// see billingsettle.SettledRow for why comparing the index against itself
-		// would report green while the wire message moved money somewhere else.
+		EnvelopeFence            *int64
+		EnvelopeDispatchedAt     *time.Time
+		EnvelopeDeadAt           *time.Time
+		EnvelopePresent          bool
 		EnvelopeChargeEventID    *string
 		EnvelopeResolutionKind   *string
 		EnvelopeRowSubject       *string
@@ -604,9 +517,6 @@ SELECT a.execution_id                                   AS execution_id,
 	return out, nil
 }
 
-// UndeliveredEnvelopeCount and DeadLetteredCount are the outstanding-money
-// figures for the report. They are separate because the remedies differ: the
-// first drains on its own, the second needs a human.
 func (r *PostgresRepository) UndeliveredEnvelopeCount(ctx context.Context) (int64, error) {
 	var n int64
 	err := r.conn(ctx).Table("billing_charge_outbox").
@@ -623,7 +533,6 @@ func (r *PostgresRepository) UndeliveredEnvelopeCount(ctx context.Context) (int6
 	return n, nil
 }
 
-// DeadLetteredCount is the standing DLQ depth.
 func (r *PostgresRepository) DeadLetteredCount(ctx context.Context) (int64, error) {
 	var n int64
 	err := r.conn(ctx).Table("billing_charge_outbox").
@@ -640,9 +549,6 @@ func (r *PostgresRepository) DeadLetteredCount(ctx context.Context) (int64, erro
 	return n, nil
 }
 
-// stringOrEmpty reads a nullable text column. Absent is the empty string, which the
-// checks treat as "no opinion" rather than as a mismatch: a shadow settlement has no
-// envelope at all, and comparing its absent fields would flag the correct state.
 func stringOrEmpty(v *string) string {
 	if v == nil {
 		return ""
@@ -650,14 +556,6 @@ func stringOrEmpty(v *string) string {
 	return *v
 }
 
-// canonicalOrEmpty renders an amount the way the protocol compares it.
-//
-// The two sides come from different places — `numeric(24,12)::text` from the
-// resolution and a decimal STRING out of the stored envelope json — and Postgres
-// renders numeric(24,12) with all twelve digits, which is exactly what
-// billingsettle.Canonical produces. So they are directly comparable, and a
-// difference is a real one rather than a rendering artefact. An absent value stays
-// empty and is not compared.
 func canonicalOrEmpty(v *string) string {
 	if v == nil {
 		return ""
@@ -665,9 +563,6 @@ func canonicalOrEmpty(v *string) string {
 	return strings.TrimSpace(*v)
 }
 
-// intOrZero reads a nullable integer column. Absent is zero, which for the envelope
-// version is itself a violation the checker reports — a stored payload with no `v`
-// is one no build can safely deliver.
 func intOrZero(v *int) int {
 	if v == nil {
 		return 0
@@ -675,8 +570,6 @@ func intOrZero(v *int) int {
 	return *v
 }
 
-// idOrEmpty renders a nullable uuid column. Absent is the empty string, which the
-// checks report as a missing required field rather than silently skipping.
 func idOrEmpty(v *uuid.UUID) string {
 	if v == nil {
 		return ""
@@ -684,13 +577,6 @@ func idOrEmpty(v *uuid.UUID) string {
 	return v.String()
 }
 
-// parseEnvelopeEpoch reads the payload's instant, answering nil for anything it
-// cannot read.
-//
-// It is Go rather than a SQL cast because a malformed value has to become a FINDING
-// about one row instead of an error that aborts the batch — one corrupted envelope
-// must not blind reconciliation for every row behind it. The raw text travels
-// alongside so the finding can quote what the payload actually said.
 func parseEnvelopeEpoch(raw *string) *time.Time {
 	if raw == nil || strings.TrimSpace(*raw) == "" {
 		return nil

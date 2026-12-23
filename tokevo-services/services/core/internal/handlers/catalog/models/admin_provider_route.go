@@ -26,10 +26,6 @@ func NewAdminProviderRoute(
 	}
 }
 
-// RegisterRouter mounts /v1/admin/providers/*.
-// AuthzAuthOnly + ScopePlatform; the parent admin group's RequireAdmin
-// middleware does the actual gate. :providerPublicId grandfathered
-// (rename to :providerPublicId tracked in legacy_param_grandfather.txt).
 func (AdminProviderRoute *AdminProviderRoute) RegisterRouter(router *gin.RouterGroup) {
 	reg := contract.NewRegistrar(router.Group("providers"), nil, contract.ServiceCore, nil)
 	policy := contract.RoutePolicy{

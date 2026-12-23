@@ -15,8 +15,6 @@ import (
 	domain "tokevo/core/internal/domain/content/websearch"
 )
 
-// recorder is a fake provider: it records the last request and answers with
-// a fixed status and body.
 type recorder struct {
 	path, auth string
 	body       map[string]any
@@ -53,8 +51,6 @@ func kindOf(t *testing.T, err error) domain.ErrorKind {
 	}
 	return e.Kind
 }
-
-// ── DeepSeek ────────────────────────────────────────────────────────────────
 
 const deepSeekSearchFixture = `{"results":[{"rerank_score":2.4,"title":"DeepSeek V4 model released","url":"https://example.com/deepseek-v4",
 "snippet":"DeepSeek V4 is now available.","summary":"A longer summary.","content":"Full text.","site_name":"Example News",
@@ -138,9 +134,6 @@ func TestDeepSeekFetch_Errors(t *testing.T) {
 	}
 }
 
-// ── Exa ─────────────────────────────────────────────────────────────────────
-
-// exaSearchAnswer is trimmed from a live answer (2026-11-16).
 const exaSearchAnswer = `{"requestId":"c0b5","resolvedSearchType":"","results":[{"id":"https://github.com/weave-os/router/",
 "title":"weave-os/router","url":"https://github.com/weave-os/router/","publishedDate":"2026-03-01T00:00:00.000Z",
 "highlights":["Weave Router is a proxy that selects a model for each API request."],"text":"Full page text"}],
@@ -202,8 +195,6 @@ func TestExaFetch(t *testing.T) {
 	}
 }
 
-// ── Serper ──────────────────────────────────────────────────────────────────
-
 const serperSearchAnswer = `{"searchParameters":{"q":"llm router","type":"search"},"organic":[
 {"title":"An LLM router","link":"https://www.example.com/router","snippet":"Routes requests.","date":"Mar 10, 2026","position":1},
 {"title":"Another","link":"https://another.example/","snippet":"Second.","date":"3 days ago","position":2}],"credits":1}`
@@ -239,7 +230,6 @@ func TestSerperSearch_RefusesContent(t *testing.T) {
 }
 
 func TestSerper_OutOfCreditsIsOurs(t *testing.T) {
-	// Serper's answer to an exhausted balance, observed live 2026-11-16.
 	rec := &recorder{status: 400, answer: `{"message":"Not enough credits","statusCode":400}`}
 	srv := rec.server(t, "X-API-KEY")
 	_, err := (&Serper{http: srv.Client()}).Search(context.Background(), domain.Endpoint{BaseURL: srv.URL, APIKey: "k"},
@@ -264,8 +254,6 @@ func TestSerperFetch(t *testing.T) {
 		t.Fatalf("the public host scrapes at scrape.serper.dev, got %s", got)
 	}
 }
-
-// ── shared ──────────────────────────────────────────────────────────────────
 
 func TestTransportFailureIsUpstream(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
@@ -301,7 +289,6 @@ func TestHostGuard(t *testing.T) {
 
 func domainKind(k string) domainmodel.ProviderKind { return domainmodel.ProviderKind(k) }
 
-// A redirect is an answer, not an address to send the key to.
 func TestClientsDoNotFollowARedirectWithTheKey(t *testing.T) {
 	reached := false
 	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))

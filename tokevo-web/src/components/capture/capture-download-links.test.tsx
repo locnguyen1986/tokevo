@@ -5,11 +5,6 @@ import { downloadLinkKind } from "@/services/capture-service";
 import { ExportFileDownload } from "./capture-exports-page";
 import { RawRecordLink } from "./capture-record-drawer";
 
-// A capture download link is offered three ways: a served route is a button
-// that fetches with the token, an absolute presigned URL is a plain anchor,
-// and anything else (a relative link that failed the served-route check)
-// gets no link at all, since it would resolve against the web app.
-
 const served = "v1/admin/active-org/captures/exports/cex_a/files/data/part-00000.jsonl.gz";
 const servedRaw = "v1/admin/active-org/captures/records/exec_1/raw";
 const presigned = "https://bucket.s3.amazonaws.com/x?X-Amz-Signature=abc";

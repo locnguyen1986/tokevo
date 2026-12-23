@@ -14,18 +14,6 @@ import {
 } from "@tokevo/ui";
 import { ApiError } from "@tokevo/session/api-client";
 
-// Shared pieces for the Billing section: money and age formatting, the
-// "not configured" panel, a loader hook, and the reason dialog every
-// operator action goes through.
-
-/**
- * reconcileCandidateFor names the provider object an operator's reconcile is
- * anchored on. The RECORDED anchor decides: a deposit with a checkout session
- * is session-anchored even when a payment intent id was stamped beside it
- * (Stripe checkout records both); a deposit with only an intent is
- * intent-anchored; a deposit with neither falls back to its kind so the dialog
- * opens on the field the operator will have to fill in.
- */
 export function reconcileCandidateFor(d: {
   deposit_kind: string;
   provider?: string;
@@ -34,26 +22,19 @@ export function reconcileCandidateFor(d: {
 }): { kind: "session" | "intent"; id: string } {
   if (d.checkout_session_id) return { kind: "session", id: d.checkout_session_id };
   if (d.payment_intent_id) return { kind: "intent", id: d.payment_intent_id };
-  // Nothing recorded: a "checkout" deposit is session-anchored only at a
-  // provider that has sessions. Stripe does; Airwallex (and any provider that
-  // mints no server-side session) anchors a checkout on its payment intent, so
-  // the dialog opens on the field the operator can actually fill in.
   const provider = (d.provider ?? "stripe").toLowerCase();
   const sessionProvider = provider === "stripe";
   return { kind: d.deposit_kind === "checkout" && sessionProvider ? "session" : "intent", id: "" };
 }
 
-/** The ISO 4217 code Intl accepts, or USD when the row carries none — Intl throws on "". */
 function currencyCode(currency: string | undefined | null): string {
   return currency && /^[A-Za-z]{3}$/.test(currency) ? currency.toUpperCase() : "USD";
 }
 
-/** A calendar day the server cut in UTC, shown as that day wherever the operator is. */
 export function utcDay(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { timeZone: "UTC" });
 }
 
-/** Format a ledger decimal string ("20.000000000000") as currency. */
 export function money(raw: string | number | undefined | null, currency: string | undefined | null = "USD"): string {
   if (raw === undefined || raw === null || raw === "") return "—";
   const n = typeof raw === "number" ? raw : Number(raw);
@@ -65,10 +46,6 @@ export function money(raw: string | number | undefined | null, currency: string 
   }).format(n);
 }
 
-/**
- * The list endpoints answer at most `cap` rows and say nothing about the rest,
- * so a full page is named as such rather than read as the whole population.
- */
 export function CapNotice({ count, cap }: { count: number; cap: number }) {
   if (count < cap) return null;
   return (
@@ -78,13 +55,11 @@ export function CapNotice({ count, cap }: { count: number; cap: number }) {
   );
 }
 
-/** Format minor units (cents) as currency. */
 export function minor(units: number | undefined | null, currency: string | undefined | null = "USD", scale = 2): string {
   if (units === undefined || units === null) return "—";
   return money(units / Math.pow(10, scale), currency);
 }
 
-/** "3m", "4h", "2d" from seconds. */
 export function age(seconds: number | undefined | null): string {
   if (seconds === undefined || seconds === null) return "—";
   if (seconds < 60) return `${Math.round(seconds)}s`;
@@ -99,7 +74,6 @@ export function when(iso: string | undefined | null): string {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
 }
 
-/** The status-style badge: colour by what the state means, not by its name. */
 export function StateBadge({ state }: { state: string }) {
   const s = (state || "").toUpperCase();
   let cls = "border-border text-muted-foreground";
@@ -117,7 +91,6 @@ export function StateBadge({ state }: { state: string }) {
   );
 }
 
-/** Rendered when core answers 503: the relay exists but the ops token is unset. */
 export function NotConfigured({ detail }: { detail?: string }) {
   return (
     <div className="rounded-lg border border-warning/40 bg-warning/10 p-6">
@@ -145,12 +118,6 @@ export type LoadState<T> =
   | { kind: "error"; message: string }
   | { kind: "ready"; data: T };
 
-/**
- * Load one resource with the three outcomes this section distinguishes.
- * The state is keyed by the request it answers, so a changed filter or a
- * reload reads as "loading" until its own answer lands — no setState inside
- * the effect, and a stale answer can never be shown for a newer request.
- */
 export function useBillingResource<T>(load: () => Promise<T>, deps: unknown[] = []): [LoadState<T>, () => void] {
   const [tick, setTick] = useState(0);
   const key = JSON.stringify([tick, ...deps]);
@@ -173,7 +140,6 @@ export function useBillingResource<T>(load: () => Promise<T>, deps: unknown[] = 
     return () => {
       cancelled = true;
     };
-    // The key already encodes every dependency; `load` is a fresh closure over the same deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   const state: LoadState<T> = answer && answer.key === key ? answer.state : { kind: "loading" };
@@ -204,7 +170,6 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
   );
 }
 
-/** Renders the three non-ready states; returns null when ready so the caller draws the data. */
 export function Gate<T>({ state, what, onRetry }: { state: LoadState<T>; what: string; onRetry: () => void }) {
   if (state.kind === "loading") return <Loading what={what} />;
   if (state.kind === "not-configured") return <NotConfigured detail={state.detail} />;
@@ -212,12 +177,6 @@ export function Gate<T>({ state, what, onRetry }: { state: LoadState<T>; what: s
   return null;
 }
 
-/**
- * ReasonDialog is the one door every operator action goes through. Billing
- * records why each action was taken and core refuses a mutation without a
- * reason, so the field is required here too; the administrator's identity is
- * added by core and is never typed.
- */
 export function ReasonDialog(props: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -236,8 +195,6 @@ export function ReasonDialog(props: {
           <DialogTitle>{title}</DialogTitle>
           {description ? <DialogDescription>{description}</DialogDescription> : null}
         </DialogHeader>
-        {/* Mounted only while open, so every opening starts with an empty reason
-            and no stale error — without an effect to reset them. */}
         {open ? <ReasonForm {...props} /> : null}
       </DialogContent>
     </Dialog>

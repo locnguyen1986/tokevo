@@ -14,14 +14,6 @@ import (
 	"tokevo/core/internal/domain/billing/billingroute"
 )
 
-// TestSettleWritesEveryHalfOfTheOneTransaction is AT-17's list, asserted item by
-// item.
-//
-// Each piece is a different failure if it lands alone: a SETTLED attempt with no
-// resolution is a charge nobody can reconstruct; a resolution with no envelope is
-// a hold that never resolves; an envelope with no usage row is a charge the
-// customer cannot see; a usage row with no finalize leaves a quota reserved until
-// the window rolls.
 func TestSettleWritesEveryHalfOfTheOneTransaction(t *testing.T) {
 	s := newStores()
 	a := billableAttempt(s, "2.000000000000")
@@ -48,9 +40,6 @@ func TestSettleWritesEveryHalfOfTheOneTransaction(t *testing.T) {
 	if got := s.attempts[a.ExecutionID].State; got != billingcontract.AttemptSettled {
 		t.Errorf("attempt state = %s, want SETTLED", got)
 	}
-	// AT-19: the envelope carries a POSITIVE fence token, and it is the RAISED one.
-	// A finalizer that later claims held+1 must present a DIFFERENT token, or AZ-22
-	// could not tell the two writers apart.
 	if got := s.attempts[a.ExecutionID].SettlementFenceToken; got != 1 {
 		t.Errorf("attempt fence = %d, want the raised value 1", got)
 	}
@@ -71,10 +60,6 @@ func TestSettleWritesEveryHalfOfTheOneTransaction(t *testing.T) {
 	if stored.ReleaseReason != "" {
 		t.Errorf("a CAPTURE carries an EMPTY release reason (AZ-6b), got %q", stored.ReleaseReason)
 	}
-	// AZ-17's epoch is when core CREATED the operation, which is NOW and not the
-	// attempt's birth: billing evaluates its replay horizon against this field, so a
-	// legitimately-late finalizer settlement stamped with the attempt's creation
-	// would arrive as 410 outside_replay_horizon and strand forever.
 	if !stored.OperationEpoch.Equal(testNow) {
 		t.Errorf("operation epoch = %s, want the settlement instant %s",
 			stored.OperationEpoch, testNow)
@@ -92,13 +77,10 @@ func TestSettleWritesEveryHalfOfTheOneTransaction(t *testing.T) {
 	if !ok {
 		t.Fatal("no usage row was written (AT-17)")
 	}
-	// AT-30: usage.cost IS the customer charge, set by the settler and never taken
-	// from the caller — whose figure is the analytics estimate.
 	if !usage.Cost.Equal(stored.Money.CustomerCharge) {
 		t.Errorf("usage cost = %s, want the customer charge %s", usage.Cost,
 			stored.Money.CustomerCharge)
 	}
-	// A0 EX-3: the row is keyed on THIS attempt's execution id.
 	if usage.ExecutionID != a.ExecutionID {
 		t.Errorf("usage execution id = %s, want %s", usage.ExecutionID, a.ExecutionID)
 	}
@@ -117,18 +99,6 @@ func TestSettleWritesEveryHalfOfTheOneTransaction(t *testing.T) {
 	}
 }
 
-// TestTheKillMatrix is the AT-17 guarantee: no partial settlement is observable.
-//
-// It injects a failure at every write inside the transaction and asserts that
-// NOTHING survives — not the state change, not the resolution, not the envelope,
-// not the usage row, not the finalize. Then it retries with no injected failure and
-// asserts the settlement completes exactly once, which is the redelivery property:
-// the attempt was left resolvable rather than half-settled.
-//
-// The crash points are named after the ports because that is the granularity that
-// matters. `attempts.Apply` is the fenced write; the four after it are the writes
-// AT-17 says commit with it; `breaker.Trip` is last and INSIDE, which is AZ-29a's
-// strict reading — a trip issued after the commit is a trip a crash can drop.
 func TestTheKillMatrix(t *testing.T) {
 	points := []string{
 		"attempts.Apply",
@@ -155,7 +125,6 @@ func TestTheKillMatrix(t *testing.T) {
 				t.Fatalf("expected the injected crash to surface, got %v", err)
 			}
 
-			// NOTHING is observable.
 			if got := s.attempts[a.ExecutionID].State; got != billingcontract.AttemptProviderAccepted {
 				t.Errorf("the attempt moved to %s despite the crash; a half-settled attempt is "+
 					"one no worker can finish", got)
@@ -171,9 +140,6 @@ func TestTheKillMatrix(t *testing.T) {
 					len(s.usage), len(s.finalized))
 			}
 
-			// THE RETRY COMPLETES, EXACTLY ONCE. This is what "the attempt stays
-			// resolvable" means in practice: whatever crashed, a later worker settles it
-			// with no compensation and no duplicate.
 			res, err := settler.Settle(context.Background(), SettleRequest{
 				Attempt:         &[]billingattempt.Attempt{s.attempts[a.ExecutionID]}[0],
 				Outcome:         OutcomeProviderSuccess,
@@ -192,12 +158,6 @@ func TestTheKillMatrix(t *testing.T) {
 	}
 }
 
-// TestASecondSettlementIsTheStoredAnswer is AT-38.
-//
-// The handler and the finalizer can both reach a settled attempt — the handler
-// finished while the finalizer was mid-claim, or a retry re-entered — and the
-// stored resolution is the answer. A caller that treated this as a failure would
-// strand a settled attempt.
 func TestASecondSettlementIsTheStoredAnswer(t *testing.T) {
 	s := newStores()
 	a := billableAttempt(s, "2.000000000000")
@@ -214,8 +174,6 @@ func TestASecondSettlementIsTheStoredAnswer(t *testing.T) {
 		t.Fatalf("first settle: %v", err)
 	}
 
-	// A second call with a DIFFERENT observation, to prove the stored record wins
-	// rather than being revised.
 	req.Observed = observedCost("1.900000000000")
 	second, err := settler.Settle(context.Background(), req)
 	if err != nil {
@@ -234,18 +192,11 @@ func TestASecondSettlementIsTheStoredAnswer(t *testing.T) {
 	}
 }
 
-// TestAFencedOutWriterProducesNoEnvelope is the structural half of AT-19a.
-//
-// The fenced transition is the FIRST write, so a worker whose lease was stolen
-// aborts before it has written anything. That is what makes ADR-0001 §11 row 32 —
-// a lower-fenced capture arriving first and winning — unreachable rather than
-// merely detected: there is nothing in flight for the loser to win with.
 func TestAFencedOutWriterProducesNoEnvelope(t *testing.T) {
 	s := newStores()
 	a := billableAttempt(s, "2.000000000000")
 	settler := testSettler(s)
 
-	// A finalizer claims the fence while the handler still holds its stale copy.
 	claimed, err := memAttempts{s: s}.ClaimFence(context.Background(), billingattempt.FenceClaim{
 		ExecutionID: a.ExecutionID,
 		NewToken:    5,
@@ -258,9 +209,8 @@ func TestAFencedOutWriterProducesNoEnvelope(t *testing.T) {
 			claimed, err)
 	}
 
-	// The handler settles with the token it read at admission.
 	_, err = settler.Settle(context.Background(), SettleRequest{
-		Attempt:         a, // still carries SettlementFenceToken 0
+		Attempt:         a,
 		Outcome:         OutcomeProviderSuccess,
 		Observed:        observedCost("1.000000000000"),
 		ServingProvider: "openai",
@@ -275,15 +225,6 @@ func TestAFencedOutWriterProducesNoEnvelope(t *testing.T) {
 	}
 }
 
-// TestAnUnevidencedSuccessIsDowngradedToAConservativeRelease is AT-39's default
-// rule doing its work: a customer charge requires durable evidence attributable to
-// the serving provider.
-//
-// The policy row for a provider success says CAPTURE. With no rated figure there
-// is nothing to capture, and the honest record is EXPOSURE_ONLY at the ceiling —
-// the customer is not charged, the platform records the exposure rather than a loss
-// it cannot evidence (AT-29 forbids aggregating an evidence-free ceiling as
-// realized loss), and the route is flagged by the release reason.
 func TestAnUnevidencedSuccessIsDowngradedToAConservativeRelease(t *testing.T) {
 	s := newStores()
 	a := billableAttempt(s, "2.000000000000")
@@ -325,23 +266,15 @@ func TestAnUnevidencedSuccessIsDowngradedToAConservativeRelease(t *testing.T) {
 	}
 }
 
-// TestACappedCaptureTripsTheBreakerInsideTheTransaction is the caller C1 stubbed.
-//
-// AZ-29a makes the trip an OBLIGATION rather than a predicate somebody may
-// consult, and it commits with the settlement that owed it: a trip issued after
-// the commit is a trip a crash can drop, and a mispriced route then keeps serving
-// with the evidence of the mispricing already banked.
 func TestACappedCaptureTripsTheBreakerInsideTheTransaction(t *testing.T) {
 	s := newStores()
 	a := billableAttempt(s, "2.000000000000")
 	settler := testSettler(s)
 
 	res, err := settler.Settle(context.Background(), SettleRequest{
-		Attempt:  a,
-		Outcome:  OutcomeProviderSuccess,
-		Observed: observedCost("3.250000000000"),
-		// The FALLBACK's identity, not the primary's: a mispriced fallback must trip
-		// its own triple rather than a healthy route's (AT-13).
+		Attempt:               a,
+		Outcome:               OutcomeProviderSuccess,
+		Observed:              observedCost("3.250000000000"),
 		ServingProvider:       "minimax",
 		ServingPricingVersion: "pv-fallback",
 		Now:                   testNow,
@@ -349,8 +282,6 @@ func TestACappedCaptureTripsTheBreakerInsideTheTransaction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Settle: %v", err)
 	}
-	// AT-28d: the charge is capped at the ceiling EXACTLY, and the excess is
-	// REALIZED loss — it is evidenced, the provider charged us for it.
 	if !res.Resolution.Money.CustomerCharge.Equal(*a.AuthorizedAmount) {
 		t.Errorf("charge = %s, want the ceiling %s", res.Resolution.Money.CustomerCharge,
 			a.AuthorizedAmount)
@@ -372,20 +303,12 @@ func TestACappedCaptureTripsTheBreakerInsideTheTransaction(t *testing.T) {
 	if !got.excess.Equal(decimal.RequireFromString("1.25")) {
 		t.Errorf("the excess recorded is %s, want rated minus authorized = 1.25", got.excess)
 	}
-	// And the resolution carries the serving version too, so the audit trail and the
-	// breaker key cannot disagree about which prices were applied.
 	if res.Resolution.PricingVersion != "pv-fallback" {
 		t.Errorf("resolution pricing version = %q, want the serving one",
 			res.Resolution.PricingVersion)
 	}
 }
 
-// TestAFailedBreakerTripFailsTheSettlement is the strict reading of AZ-29a, and it
-// is the right one.
-//
-// The alternative is a committed capped capture whose breaker never tripped: a
-// mispriced route serving on forever with the evidence already banked. The attempt
-// stays resolvable and the next pass tries again.
 func TestAFailedBreakerTripFailsTheSettlement(t *testing.T) {
 	s := newStores()
 	a := billableAttempt(s, "2.000000000000")
@@ -409,19 +332,11 @@ func TestAFailedBreakerTripFailsTheSettlement(t *testing.T) {
 	}
 }
 
-// TestAMalformedCappedCaptureStillTripsTheBreaker is AT-28f.
-//
-// The mispricing is real whether or not the record was well-formed, and there is no
-// settlement transaction to put the trip in — so it is discharged on its own,
-// before the refusal is returned. The obligation is about the ROUTE rather than
-// about this attempt's money, which is what makes that coherent.
 func TestAMalformedCappedCaptureStillTripsTheBreaker(t *testing.T) {
 	s := newStores()
 	a := billableAttempt(s, "2.000000000000")
 	settler := testSettler(s)
 
-	// An amount finer than storage holds: the conversion refuses it, so the record
-	// never validates — but it is still 3.25 against a ceiling of 2.
 	_, err := settler.Settle(context.Background(), SettleRequest{
 		Attempt: a,
 		Outcome: OutcomeProviderSuccess,
@@ -446,22 +361,13 @@ func TestAMalformedCappedCaptureStillTripsTheBreaker(t *testing.T) {
 	}
 }
 
-// TestAShadowSettlementWritesAnObservationAndNeverAnEnvelope is AT-4 / AT-I10 /
-// AT-22, together.
-//
-// A shadow attempt never held an authorization, so it has nothing to resolve and no
-// path to the authorization surface at all. The counterfactual — what a paid
-// attempt with this evidence would have been debited — goes to the observation
-// table, which nothing can dispatch.
 func TestAShadowSettlementWritesAnObservationAndNeverAnEnvelope(t *testing.T) {
 	s := newStores()
 	a := shadowAttempt(s)
 	settler := testSettler(s)
 
 	res, err := settler.Settle(context.Background(), SettleRequest{
-		Attempt: a,
-		// The outcome says CAPTURE in the matrix. AT-18 overrides it, because whether
-		// the attempt was billable at all is a property of its ADMISSION.
+		Attempt:         a,
 		Outcome:         OutcomeProviderSuccess,
 		Observed:        observedCost("1.000000000000"),
 		ServingProvider: "openai",
@@ -481,9 +387,6 @@ func TestAShadowSettlementWritesAnObservationAndNeverAnEnvelope(t *testing.T) {
 	if !ok {
 		t.Fatal("no observation was written, so the soak has no counterfactual")
 	}
-	// The counterfactual is UNCAPPED: there is no ceiling on a shadow attempt,
-	// and capping it against one that was never computed would understate what
-	// enforcement is going to cost — the exact question the soak exists to answer.
 	if !obs.WouldHaveCharged.Equal(decimal.RequireFromString("1")) {
 		t.Errorf("would_have_charged = %s, want the full rated cost 1", obs.WouldHaveCharged)
 	}
@@ -496,10 +399,6 @@ func TestAShadowSettlementWritesAnObservationAndNeverAnEnvelope(t *testing.T) {
 	}
 }
 
-// TestARejectionBeforeWorkReleasesWithoutLoss is AT-39 row 2.
-//
-// Nothing was consumed, so there is nothing to charge for and nothing was lost.
-// The known-zero rated figure is what makes loss NONE available on a release.
 func TestARejectionBeforeWorkReleasesWithoutLoss(t *testing.T) {
 	s := newStores()
 	a := billableAttempt(s, "2.000000000000")
@@ -527,8 +426,6 @@ func TestARejectionBeforeWorkReleasesWithoutLoss(t *testing.T) {
 		t.Errorf("loss kind = %s, want NONE: the provider said it cost nothing",
 			res.Resolution.Money.LossKind)
 	}
-	// AZ-6b/AT-19c: release_reason is REQUIRED on a release, and the caller's hint
-	// wins because the caller sometimes knows something the outcome does not.
 	if res.Resolution.ReleaseReason != "provider_400_bad_request" {
 		t.Errorf("release reason = %q, want the caller's hint", res.Resolution.ReleaseReason)
 	}
@@ -537,11 +434,6 @@ func TestARejectionBeforeWorkReleasesWithoutLoss(t *testing.T) {
 	}
 }
 
-// TestAnUnknownPolicyVersionOnTheAttemptRefusesTheSettlement is AT-40 at the
-// settlement boundary.
-//
-// The attempt names the version it was admitted under. A build that does not carry
-// it must refuse rather than re-rate the money against today's matrix.
 func TestAnUnknownPolicyVersionOnTheAttemptRefusesTheSettlement(t *testing.T) {
 	s := newStores()
 	a := billableAttempt(s, "2.000000000000")
@@ -563,8 +455,6 @@ func TestAnUnknownPolicyVersionOnTheAttemptRefusesTheSettlement(t *testing.T) {
 	}
 }
 
-// TestAnUnclassifiedOutcomeIsRefused is AT-41's argument at the settlement seam: a
-// settlement whose outcome nobody classified is unmetered spend.
 func TestAnUnclassifiedOutcomeIsRefused(t *testing.T) {
 	s := newStores()
 	a := billableAttempt(s, "2.000000000000")
@@ -591,12 +481,6 @@ func TestAnUnclassifiedOutcomeIsRefused(t *testing.T) {
 	}
 }
 
-// TestADispatchingAttemptHasNoSettlementEdge is AT-8, enforced by the From set.
-//
-// A failure at DISPATCHING cannot distinguish "no byte left" from "served then
-// reset", so it strands and the finalizer decides. A settler that accepted it
-// would let a handler that never heard back book a release for a generation the
-// provider served.
 func TestADispatchingAttemptHasNoSettlementEdge(t *testing.T) {
 	s := newStores()
 	a := billableAttempt(s, "2.000000000000")
@@ -623,20 +507,6 @@ func TestADispatchingAttemptHasNoSettlementEdge(t *testing.T) {
 	}
 }
 
-// TestAShadowSettlementNeverTripsTheBreakerOnAFailedSibling is the THIRD place
-// this rule has had to be written, and the reason it needed a test at the Settle
-// level rather than on a predicate.
-//
-// Two earlier fixes excluded shadow observations from the overage trip — in
-// `billingcontract.SettlementMoney` and in `Money`'s conversion fallback. Neither
-// covered `commit.go`'s `pendingFailedTrips`, which reaches the same breaker
-// table by a different route: a FAILED SIBLING interaction rather than the
-// settled one. `planShadow` leaves `Money.AuthorizedAmount` at zero, so any
-// failed interaction carrying a positive rated cost read as exceeding a zero
-// ceiling and enqueued breaker work — which `refuseTrippedBreaker` then uses to
-// refuse real ENFORCED admissions on that route.
-//
-// Observational traffic must not be able to close the breaker by ANY path.
 func TestAShadowSettlementNeverTripsTheBreakerOnAFailedSibling(t *testing.T) {
 	s := newStores()
 	a := shadowAttempt(s)
@@ -647,7 +517,6 @@ func TestAShadowSettlementNeverTripsTheBreakerOnAFailedSibling(t *testing.T) {
 		Outcome:         OutcomeProviderSuccess,
 		Observed:        observedCost("1.000000000000"),
 		ServingProvider: "openai",
-		// A failed sibling with a real rated cost — the shape that used to trip.
 		FailedInteractions: []FailedInteraction{{
 			ChildSeq: 1, ProviderKey: "anthropic", PricingVersion: "pv-primary",
 			RatedActual: decimal.RequireFromString("4.000000000000"),
@@ -670,17 +539,6 @@ func TestAShadowSettlementNeverTripsTheBreakerOnAFailedSibling(t *testing.T) {
 	}
 }
 
-// TestARefusedReportKeepsTheProvidersFiguresOnTheUsageRow. The chat, responses
-// and passthrough producers refuse to RATE an inconsistent report (more cached
-// than prompt, a negative count) and settle with no rated figure, while
-// deliberately keeping the raw figures on the analytics event as the evidence of
-// the anomaly. The settler then overwrote the usage row's token columns from
-// Observed — zeros, meaning "nothing rated" — so the row landed as if the
-// provider had said nothing, and the usage-limit reservation was finalized at
-// ZERO for a generation that consumed real tokens. The row keeps the provider's
-// figures; the limit is finalized at the headline pair (cache-read is what the
-// contradiction is about, so it is neither doubled nor trusted); the money is
-// still a release.
 func TestARefusedReportKeepsTheProvidersFiguresOnTheUsageRow(t *testing.T) {
 	s := newStores()
 	a := billableAttempt(s, "2.000000000000")
@@ -691,8 +549,6 @@ func TestARefusedReportKeepsTheProvidersFiguresOnTheUsageRow(t *testing.T) {
 		Outcome:         OutcomeProviderSuccess,
 		Observed:        Observed{RatedActualKnown: false, EvidenceKind: billingcontract.EvidenceAbsent},
 		ServingProvider: "openai",
-		// What the provider SAID: an OpenAI-shaped, cache-inclusive prompt of 700
-		// with 900 "cached" — the contradiction the producer refused.
 		Usage: UsageRow{Model: "gpt-5", Provider: "openai",
 			PromptTokens: 700, CompletionTokens: 30, CacheReadTokens: 900},
 		Now: testNow,
@@ -723,15 +579,6 @@ func TestARefusedReportKeepsTheProvidersFiguresOnTheUsageRow(t *testing.T) {
 	}
 }
 
-// TestARefusedAnthropicReportCountsTheCacheReadAgainstTheLimit is the other
-// dialect. Under Anthropic's schema cache-read is DISJOINT from input_tokens, so
-// the headline-pair rule that keeps an OpenAI-shaped refusal from doubling the
-// cached tokens undercounted an Anthropic-shaped one by the whole cache: a
-// cached Claude Code request reporting 4 input, 120000 cache-read and 8000
-// cache-creation was finalized at 4 + output, and the cache walked past every
-// limit. The messages producer's refusal is a negative or backwards-running
-// count, never a cache/prompt overlap, so its four raw figures are the four
-// classes consumed and all four count. The money is still a release.
 func TestARefusedAnthropicReportCountsTheCacheReadAgainstTheLimit(t *testing.T) {
 	s := newStores()
 	a := billableAttempt(s, "2.000000000000")
@@ -745,9 +592,6 @@ func TestARefusedAnthropicReportCountsTheCacheReadAgainstTheLimit(t *testing.T) 
 		Outcome:         OutcomeProviderSuccess,
 		Observed:        Observed{RatedActualKnown: false, EvidenceKind: billingcontract.EvidenceAbsent},
 		ServingProvider: "anthropic",
-		// What the provider SAID, in Anthropic's disjoint classes. The producer
-		// refused to rate it (a negative or backwards count elsewhere in the stream)
-		// and kept the raw figures on the event.
 		Usage: UsageRow{Model: "claude-sonnet-4-5", Provider: "anthropic",
 			PromptTokens: 4, CompletionTokens: 30, CacheReadTokens: 120000, CacheWriteTokens: 8000},
 		Now: testNow,
@@ -780,10 +624,6 @@ func TestARefusedAnthropicReportCountsTheCacheReadAgainstTheLimit(t *testing.T) 
 	}
 }
 
-// TestLimitTotalForBranchesOnTheReportsShape pins the unrated rule per producer:
-// only the producers that speak Anthropic's schema and nothing else get the
-// cache-read class; the OpenAI-shaped ones and passthrough (which does not say
-// which upstream it spoke to) stay on the headline pair plus cache-write.
 func TestLimitTotalForBranchesOnTheReportsShape(t *testing.T) {
 	usage := UsageRow{PromptTokens: 100, CompletionTokens: 10, CacheReadTokens: 1000, CacheWriteTokens: 5}
 	for producer, want := range map[billingroute.Producer]int{
@@ -797,16 +637,12 @@ func TestLimitTotalForBranchesOnTheReportsShape(t *testing.T) {
 		if got := limitTotalFor(false, producer, usage); got != want {
 			t.Errorf("limitTotalFor(unrated, %q) = %d, want %d", producer, got, want)
 		}
-		// A RATED report is disjoint by construction whatever the producer.
 		if got := limitTotalFor(true, producer, usage); got != 1115 {
 			t.Errorf("limitTotalFor(rated, %q) = %d, want 1115", producer, got)
 		}
 	}
 }
 
-// TestARatedReportPutsTheRatedFiguresOnTheUsageRow pins the other half: with a
-// rated figure the row carries the figures the money was computed from, and the
-// reservation is finalized at their (disjoint) sum.
 func TestARatedReportPutsTheRatedFiguresOnTheUsageRow(t *testing.T) {
 	s := newStores()
 	a := billableAttempt(s, "2.000000000000")
@@ -815,7 +651,7 @@ func TestARatedReportPutsTheRatedFiguresOnTheUsageRow(t *testing.T) {
 	if _, err := settler.Settle(context.Background(), SettleRequest{
 		Attempt:         a,
 		Outcome:         OutcomeProviderSuccess,
-		Observed:        observedCost("1.500000000000"), // 100 / 50, rated
+		Observed:        observedCost("1.500000000000"),
 		ServingProvider: "openai",
 		Usage:           UsageRow{Model: "gpt-5", Provider: "openai", PromptTokens: 140, CompletionTokens: 50, CacheReadTokens: 40},
 		Now:             testNow,

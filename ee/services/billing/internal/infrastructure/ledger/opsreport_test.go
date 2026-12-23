@@ -8,15 +8,10 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// TestOpsReport_AgainstTheRealSchema runs every operator read against a
-// freshly migrated schema, so the SQL is checked against the columns as they
-// are rather than as remembered. Skips without TOKEVO_BILLING_TEST_DB_DSN,
-// like every DB-backed ledger test.
 func TestOpsReport_AgainstTheRealSchema(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 
-	// An empty book still answers, with the seeded launch schedule active.
 	rep, err := h.store.OpsReport(ctx, fixedNow.Add(-30*24*time.Hour))
 	if err != nil {
 		t.Fatalf("OpsReport on an empty book: %v", err)
@@ -28,11 +23,6 @@ func TestOpsReport_AgainstTheRealSchema(t *testing.T) {
 		t.Errorf("the seeded launch-usd-v1 schedule should be active, got %d", rep.ActiveFeeSchedules)
 	}
 
-	// One credited deposit gives one wallet in one state, one status row and
-	// one day in the series. CreditDeposit is the LEDGER half (a grant); the
-	// deposits table is the PURCHASE record the Stripe flow writes, so the
-	// purchase row is seeded here the way purchases.go writes it, against the
-	// wallet and the grant the credit produced.
 	subject := h.subject(t, 1)
 	credited := h.deposit(t, subject, "dep_ops_report_1", "10.00", nil)
 	if _, err := h.rawPool(t).Exec(ctx, `
@@ -66,8 +56,6 @@ VALUES (gen_random_uuid(), $1, $2, 'SUCCEEDED', $3, 10, $3, $4, 'launch-usd-v1',
 	if len(rows) != 1 || rows[0].SubjectID != subject || rows[0].LedgerBalance == "" {
 		t.Errorf("wallet listing: %+v", rows)
 	}
-	// A literal search: "%" matches nothing rather than everything, and an
-	// oversized limit is clamped to the ceiling rather than the default.
 	if wild, err := h.store.ListWalletsForOps(ctx, billing.WalletListQuery{Search: "%"}); err != nil || len(wild) != 0 {
 		t.Errorf("wildcard must be literal: %v %d rows", err, len(wild))
 	}

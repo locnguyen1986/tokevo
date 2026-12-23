@@ -1,19 +1,8 @@
-// Pure logic behind the Models area: exact price display and entry,
-// the go-live checklist preview, lifecycle transitions and offering order.
-//
-// Money is never a float here. A price line's amount is an integer of
-// micro-USD: per 1K for the per_1k_* units, per occurrence for the flat ones.
-// The pages show per-1K units as USD per 1M (amount / 1000) and flat units as
-// USD per occurrence (amount / 1,000,000), so both conversions are a decimal
-// shift done on digit strings.
-
 type Unit = PriceLine["unit"];
 
 interface UnitInfo {
   label: string;
-  // Decimal places between micro-USD and the displayed USD figure.
   scale: 3 | 6;
-  // Text after the amount, e.g. " / 1M".
   basis: string;
 }
 
@@ -35,14 +24,12 @@ const UNITS: Record<Unit, UnitInfo> = {
   per_internal_reasoning: { label: "Internal reasoning", scale: 6, basis: "" },
 };
 
-/** Every unit the editor offers, in display order. */
 export const PRICE_UNITS: readonly Unit[] = Object.keys(UNITS) as Unit[];
 
 export function unitLabel(unit: Unit): string {
   return UNITS[unit]?.label ?? unit;
 }
 
-/** The text after an amount input, e.g. "USD / 1M tokens". */
 export function unitBasis(unit: Unit): string {
   const info = UNITS[unit];
   if (!info) return "USD";
@@ -54,7 +41,6 @@ function scaleOf(unit: Unit): 3 | 6 {
   return UNITS[unit]?.scale ?? 3;
 }
 
-/** micro-USD → the displayed USD figure, exact, with at least two decimals. */
 export function microToDisplay(unit: Unit, amount: number): string {
   const scale = scaleOf(unit);
   const digits = String(Math.trunc(Math.abs(amount))).padStart(scale + 1, "0");
@@ -63,10 +49,6 @@ export function microToDisplay(unit: Unit, amount: number): string {
   return `${amount < 0 ? "-" : ""}${whole}.${fraction}`;
 }
 
-/**
- * The displayed USD figure → micro-USD, or null when the text is not a
- * non-negative decimal the unit can hold exactly.
- */
 export function displayToMicro(unit: Unit, text: string): number | null {
   const scale = scaleOf(unit);
   const match = /^(\d*)(?:\.(\d*))?$/.exec(text.trim());
@@ -91,14 +73,12 @@ export function priceLines(p: CatalogPricing | null | undefined): PriceLine[] {
   return p?.lines ?? [];
 }
 
-/** One line of text for a price, or "Not priced". */
 export function summarisePrice(p: CatalogPricing | null | undefined): string {
   const lines = priceLines(p);
   if (lines.length === 0) return "Not priced";
   return lines.map(formatUnitPrice).join(" · ");
 }
 
-/** Each unit's amount, taking the maximum of a repeated unit as the rater does. */
 function unitAmounts(p: CatalogPricing | null | undefined): Map<Unit, number> {
   const out = new Map<Unit, number>();
   for (const l of priceLines(p)) {
@@ -118,13 +98,8 @@ export function pricesEqual(a: CatalogPricing | null | undefined, b: CatalogPric
   return true;
 }
 
-// ---------------------------------------------------------------------------
-// Price editor drafts
-// ---------------------------------------------------------------------------
-
 export interface PriceDraftRow {
   unit: Unit;
-  // The displayed USD figure as typed.
   amount: string;
 }
 
@@ -132,7 +107,6 @@ export function priceDraftFromPricing(p: CatalogPricing | null | undefined): Pri
   return priceLines(p).map((l) => ({ unit: l.unit, amount: microToDisplay(l.unit, l.amount_micro_usd) }));
 }
 
-/** The token units a new price starts with. */
 export function emptyPriceDraft(): PriceDraftRow[] {
   return [
     { unit: "per_1k_prompt_tokens", amount: "" },
@@ -163,10 +137,6 @@ export function pricingFromDraft(rows: PriceDraftRow[]): { pricing: CatalogPrici
   return { pricing: { lines }, errors };
 }
 
-// ---------------------------------------------------------------------------
-// Go-live checklist
-// ---------------------------------------------------------------------------
-
 export interface GoLiveInput {
   hasDefaultSell: boolean;
   offerings: CatalogOffering[];
@@ -178,11 +148,6 @@ export interface GoLiveState {
   warnings: string[];
 }
 
-/**
- * A preview of the server's go-live check, from what the page already shows.
- * The server runs the same rules (plus the alias check) on the change itself
- * and its answer is the one that counts.
- */
 export function goLiveState(input: GoLiveInput): GoLiveState {
   const blocks: string[] = [];
   const warnings: string[] = [];
@@ -213,10 +178,6 @@ export function goLiveState(input: GoLiveInput): GoLiveState {
   }
   return { ready: blocks.length === 0, blocks, warnings };
 }
-
-// ---------------------------------------------------------------------------
-// Lifecycle
-// ---------------------------------------------------------------------------
 
 export function canTransition(from: CatalogLifecycle, to: CatalogLifecycle): boolean {
   return (
@@ -261,11 +222,6 @@ export function lifecycleActions(from: CatalogLifecycle): LifecycleAction[] {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Offering order
-// ---------------------------------------------------------------------------
-
-/** Swaps the offering at index with its neighbour; out of bounds is a no-op. */
 export function moveOffering(ids: number[], index: number, direction: -1 | 1): number[] {
   const target = index + direction;
   if (index < 0 || index >= ids.length || target < 0 || target >= ids.length) return ids;
@@ -285,7 +241,6 @@ export function isPermutation(ids: number[], offerings: CatalogOffering[]): bool
   return true;
 }
 
-/** The offering that serves first in an order: the first eligible one. */
 export function firstServing(ids: number[], offerings: CatalogOffering[]): CatalogOffering | null {
   const byId = new Map(offerings.map((o) => [o.id, o]));
   for (const id of ids) {
@@ -300,11 +255,9 @@ export interface OrderDifference {
   after: CatalogOffering | null;
   orderChanged: boolean;
   firstChanged: boolean;
-  // The first offering's sell price differs, so callers pay a different price.
   priceChanged: boolean;
 }
 
-/** What a reorder changes, with offerings in their current route order. */
 export function orderDifference(offerings: CatalogOffering[], nextIds: number[]): OrderDifference {
   const current = offerings.map((o) => o.id);
   const before = firstServing(current, offerings);
@@ -318,10 +271,6 @@ export function orderDifference(offerings: CatalogOffering[], nextIds: number[])
   };
 }
 
-// ---------------------------------------------------------------------------
-// Money strings
-// ---------------------------------------------------------------------------
-
 export function previewHeadline(
   differenceUsd: string,
   unrated: readonly Unit[] | null | undefined,
@@ -330,18 +279,11 @@ export function previewHeadline(
   return `Last 30 days at the proposed price${partial}: ${signedUsd(differenceUsd)}`;
 }
 
-// Warning for a price preview that could not rate some priced units, or null
-// when every unit was rated.
 export function unratedUnitsNote(units: readonly Unit[] | null | undefined): string | null {
   if (!units || units.length === 0) return null;
   return `Not included: ${units.map(unitLabel).join(", ")} — the stored usage cannot price these.`;
 }
 
-// The requests a price preview left out of its totals besides the ambiguous
-// ones, one note per kind, in a fixed order: voice turns (their tokens are not
-// split by class), rows the rater refused, rows without reported usage (which
-// settlement charges nothing) and rows whose billing dialect is unknown.
-// Empty when none was left out.
 export function previewExclusionNotes(preview: {
   voice_rows?: number | null;
   unrateable_rows?: number | null;
@@ -376,13 +318,10 @@ export function previewExclusionNotes(preview: {
   return notes;
 }
 
-// Whether a price preview re-rated any request. With none, its totals are
-// zero because nothing was rated, not because nothing would be charged.
 export function previewRatedAny(preview: { requests: number }): boolean {
   return preview.requests > 0;
 }
 
-/** A USD decimal string with its sign, every digit kept: "+$1.80", "−$0.25", "$0". */
 export function signedUsd(value: string): string {
   const v = value.trim();
   const negative = v.startsWith("-");
@@ -390,10 +329,6 @@ export function signedUsd(value: string): string {
   if (/^[0.]*$/.test(digits)) return `$${digits || "0"}`;
   return `${negative ? "−" : "+"}$${digits}`;
 }
-
-// ---------------------------------------------------------------------------
-// Model attributes form
-// ---------------------------------------------------------------------------
 
 export const CAPABILITIES = [
   ["supports_images", "Vision"],
@@ -458,13 +393,6 @@ function wholeNumber(text: string): number | null | undefined {
   return /^\d+$/.test(t) && Number.isSafeInteger(Number(t)) ? Number(t) : null;
 }
 
-/**
- * Validates a draft. Without `original` it is a create: every field is sent.
- * With it, a field is sent only when the operator's raw input differs from
- * the raw value the editor opened with: one check for every field, made
- * before any trimming, so whitespace or an old value nobody touched is never
- * sent, and only the fields being sent are validated.
- */
 export function attributesFromDraft(
   draft: AttributesDraft,
   original?: CatalogModel,
@@ -481,8 +409,6 @@ export function attributesFromDraft(
     else if (publicId.length > 64) errors.push("The public id is at most 64 characters.");
     value.public_id = publicId;
   }
-  // A create omits a blank field. An edit sends a changed field as typed
-  // (whitespace in a description can matter) and a cleared one as "".
   for (const key of ["display_name", "family", "description"] as const) {
     if (!sent(key)) continue;
     const blank = draft[key].trim() === "";
@@ -504,28 +430,16 @@ export function attributesFromDraft(
   return { value, errors };
 }
 
-/**
- * The fields of a PATCH (from attributesFromDraft against `opened`, the model
- * as the editor opened it) that `live` has changed since: another
- * administrator saved them meanwhile, so sending them would overwrite that
- * save.
- */
 export function attributesConflicts(value: AttributesValue, opened: CatalogModel, live: CatalogModel): string[] {
   const was = attributesDraftFromModel(opened);
   const now = attributesDraftFromModel(live);
   return (Object.keys(value) as (keyof AttributesDraft)[]).filter((key) => was[key] !== now[key]);
 }
 
-/** An error's message for the operator, or the fallback. */
 export function errorText(err: unknown, fallback = "The request failed"): string {
   return err instanceof Error && err.message ? err.message : fallback;
 }
 
-/**
- * The cost versions an inbox row shows, sent with a cost decision so the
- * server can refuse it when either has changed since. A version the row
- * does not show is null.
- */
 export function seenCostVersions(row: CatalogDiscoveredModel): SeenCostVersions {
   return {
     seen_synced_cost_id: row.newest_synced_cost?.id ?? null,
@@ -533,43 +447,20 @@ export function seenCostVersions(row: CatalogDiscoveredModel): SeenCostVersions 
   };
 }
 
-/** Whether a failed request was the server's 409 conflict. */
 export function isConflictError(err: unknown): err is Error {
   return err instanceof Error && (err as Error & { status?: number }).status === 409;
 }
 
-/**
- * The error code of the 409 a sell-price write gets when the target's open
- * version is no longer the expected_open_version_id it sent: another
- * administrator saved a price after this editor was opened. Other
- * 409s of the same write (a price that would leave routing unbillable) are
- * not stale-version refusals and keep their own message.
- */
 export const STALE_SELL_VERSION_CODE = "5d0f8a3e-7c41-4b9e-a2d6-91e3f0b4c8a7";
 
-/**
- * The error codes of the price repository's 409 (ErrPriceVersionConflict):
- * a concurrent writer of the same key inserted or closed a sell version
- * first, so the version this write would close is no longer the open one.
- * Writes to a key's versions are serialized and close the open version by
- * id, so this is the same "the price changed meanwhile, reload" case as
- * STALE_SELL_VERSION_CODE, reached past the optimistic check.
- */
 export const PRICE_VERSION_CONFLICT_CODES: readonly string[] = [
-  "b5233f11-55d8-4384-b14c-95fde5165a0a", // inserting the sell version
-  "05a32215-c7d6-4779-bd9e-7cc835296a71", // closing the open version
-  "2349ba10-6013-43b0-9813-25970005928f", // the open version was closed concurrently
+  "b5233f11-55d8-4384-b14c-95fde5165a0a",
+  "05a32215-c7d6-4779-bd9e-7cc835296a71",
+  "2349ba10-6013-43b0-9813-25970005928f",
 ];
 
-/**
- * The catalog admin's 409 when an offering-specific write pinned the upstream
- * id the offering forwarded to (expected_upstream_model_id) and the offering
- * was remapped to another one meanwhile (ErrStaleUpstreamCode): the draft was
- * made for a different upstream model, so it is the same "reload" case.
- */
 export const STALE_UPSTREAM_CODE = "e1c7a4f2-9b38-4d65-8a0e-3f52d6b9c871";
 
-/** Whether a failed sell-price write was refused as written over a newer version. */
 export function isStaleSellVersionError(err: unknown): boolean {
   if (!isConflictError(err)) return false;
   const code = (err as Error & { code?: string }).code ?? "";
@@ -578,37 +469,21 @@ export function isStaleSellVersionError(err: unknown): boolean {
   );
 }
 
-/**
- * The open sell version an override editor opens on: the offering's own
- * override, or 0 when it has none (it sells at the default, or not at all).
- * A default version is never the override target's open version.
- */
 export function overrideOpenVersionId(offering: Pick<CatalogOffering, "sell">): number {
   return offering.sell.source === "override" ? (offering.sell.version_id ?? 0) : 0;
 }
 
-/**
- * What a sell-price editor opens on: the price its draft starts from and the
- * id of that same version (0: none open). It is taken once, when the editor
- * opens, so a history refresh that lands while it is open moves neither: the
- * save stays conditional on the version the draft was built from.
- */
 export interface SellPriceTarget {
   current: CatalogPricing | null;
   openVersionId: number;
-  // An override's offering: the upstream id it forwarded to when the editor
-  // opened. The save sends it as expected_upstream_model_id, so a draft made
-  // for one upstream model is refused once the offering is remapped.
   upstreamModelId?: string;
 }
 
-/** The target of the model-default editor, from the loaded sell-price history. */
 export function defaultPriceTarget(history: Pick<CatalogSellPriceHistory, "default">): SellPriceTarget {
   const open = history.default.find((v) => v.open) ?? null;
   return { current: open?.price ?? null, openVersionId: open?.id ?? 0 };
 }
 
-/** The target of an offering's override editor. */
 export function overridePriceTarget(offering: Pick<CatalogOffering, "sell" | "upstream_model_id">): SellPriceTarget {
   return {
     current: offering.sell.price,
@@ -617,18 +492,10 @@ export function overridePriceTarget(offering: Pick<CatalogOffering, "sell" | "up
   };
 }
 
-/**
- * What a stale sell-price editor's reload found for its own scope, read
- * directly rather than through the page's store: the model default's open
- * version from the sell-price history, or the offering's own override and
- * upstream id from the model. "gone": the model was not found (404) or no
- * longer has the edited offering.
- */
 export type SellPriceReload =
   | { kind: "found"; target: SellPriceTarget; offering?: CatalogOffering }
   | { kind: "gone" };
 
-/** Reads a sell-price editor's current target; rejects on any other failure. */
 export async function readSellPriceTarget(
   service: {
     getModel: (modelId: number) => Promise<CatalogModelDetail>;
@@ -649,16 +516,9 @@ export async function readSellPriceTarget(
   }
 }
 
-/** What the remove-override dialog says when its close was refused as stale. */
 export const STALE_OVERRIDE_NOTE =
   "Another administrator changed this override after you opened this dialog, so nothing was removed. The page now shows the current override: cancel, check it, then remove it again if you still mean to.";
 
-/**
- * Removes an offering's override only if it is still the one the dialog was
- * opened on: expected_open_version_id is that override's id, so a newer
- * override published meanwhile is not closed. A stale refusal is
- * rethrown as STALE_OVERRIDE_NOTE, marked stale.
- */
 export async function closeOverrideIfOpen(
   service: {
     closeSellOverride: (
@@ -680,22 +540,13 @@ export async function closeOverrideIfOpen(
   }
 }
 
-/** Whether a failed write was refused because the offering was remapped meanwhile. */
 export function isStaleUpstreamError(err: unknown): boolean {
   return isConflictError(err) && (err as Error & { code?: string }).code === STALE_UPSTREAM_CODE;
 }
 
-/** What an offering confirmation says when the offering was remapped after it opened. */
 export const STALE_OFFERING_NOTE =
   "This offering was remapped to another upstream model after you opened this dialog, so nothing changed. Cancel, check the offering as it is now, then confirm again if you still mean to.";
 
-/**
- * Pauses, resumes, activates or deactivates an offering only while it still
- * forwards to the upstream id it had when the confirmation opened
- * (expected_upstream_model_id): a confirmation made for one upstream model is
- * refused once the offering was remapped. That refusal is rethrown as
- * STALE_OFFERING_NOTE, marked stale.
- */
 export async function updateOfferingIfUpstream(
   service: {
     updateOffering: (offeringId: number, data: UpdateCatalogOfferingRequest) => Promise<CatalogOffering>;
@@ -716,16 +567,10 @@ export async function updateOfferingIfUpstream(
   }
 }
 
-/** Whether closeOverrideIfOpen or updateOfferingIfUpstream failed as stale. */
 export function isStaleOverrideClose(err: unknown): boolean {
   return err instanceof Error && (err as Error & { stale?: boolean }).stale === true;
 }
 
-/**
- * What saving a sell-price draft came to. A stale outcome with upstream set
- * was refused because the offering was remapped (STALE_UPSTREAM_CODE), not
- * because a newer price was saved.
- */
 export type SellPriceSaveOutcome =
   | { kind: "saved" }
   | { kind: "stale"; upstream?: true }
@@ -735,16 +580,9 @@ function staleOutcome(err: unknown): SellPriceSaveOutcome {
   return isStaleUpstreamError(err) ? { kind: "stale", upstream: true } : { kind: "stale" };
 }
 
-/** What a price editor says when its offering was remapped after it opened. */
 export const STALE_UPSTREAM_PRICE_NOTE =
   "This offering was remapped to another upstream model after you opened this editor, so nothing was saved. Reload, check the offering as it is now, then enter and preview the price again.";
 
-/**
- * Writes a sell-price draft only over the version the editor opened on:
- * expected_open_version_id is that version's id (0: none was open), so a
- * draft based on an older tariff is refused instead of silently superseding
- * one another administrator published meanwhile.
- */
 export async function saveSellPrice(
   service: {
     appendSellPrice: (
@@ -764,7 +602,6 @@ export async function saveSellPrice(
     price: CatalogPricing;
     reason: string;
     openVersionId: number;
-    // With offering_id only: the upstream id pinned when the editor opened.
     upstreamModelId?: string;
   },
 ): Promise<SellPriceSaveOutcome> {
@@ -783,13 +620,6 @@ export async function saveSellPrice(
   }
 }
 
-/**
- * Writes the price of an offering with no model only over the price the
- * editor opened on: expected_price is that price, so one another
- * administrator saved meanwhile is refused as stale instead of overwritten.
- * Such an offering has no sell versions; inference still routes it and
- * charges this price.
- */
 export async function saveUnlinkedOfferingPrice(
   service: {
     setUnlinkedOfferingPrice: (
@@ -803,8 +633,6 @@ export async function saveUnlinkedOfferingPrice(
     ) => Promise<unknown>;
   },
   offeringId: number,
-  // upstreamModelId: the upstream id the offering forwarded to when the
-  // editor opened; a remap meanwhile is refused as stale too.
   draft: { opened: CatalogPricing; upstreamModelId: string; price: CatalogPricing; reason: string },
 ): Promise<SellPriceSaveOutcome> {
   try {
@@ -821,26 +649,15 @@ export async function saveUnlinkedOfferingPrice(
   }
 }
 
-/**
- * Whether the row is an offering no model is linked to, priced on the Model Pricing page: it has
- * no sell versions (a routing name too long for a model id stays unlinked),
- * yet inference routes it and charges its price.
- */
 export function isUnlinkedOffering(m: Pick<ProviderModel, "model_catalog_id" | "offering_id">): m is ProviderModel & {
   offering_id: number;
 } {
   return !m.model_catalog_id && typeof m.offering_id === "number" && m.offering_id > 0;
 }
 
-/** What the editor says when its save was refused as stale. */
 export const STALE_SELL_PRICE_NOTE =
   "Another administrator saved a new sell price after you opened this editor, so nothing was saved. Reload the current price, then preview your change again before saving it.";
 
-/**
- * Lets only the newest request of a kind write its result. begin() starts a
- * request and supersedes the one before; invalidate() supersedes the pending
- * one without starting another (the input it was made for has changed).
- */
 export interface LatestRequest {
   begin(): number;
   invalidate(): void;
@@ -858,16 +675,9 @@ export function createLatestRequest(): LatestRequest {
   };
 }
 
-/** The provider's name when the page knows it, else its numeric id. */
 export function providerLabel(providerId: number, names: Readonly<Record<number, string>>): string {
   return names[providerId] ?? `Provider ${providerId}`;
 }
 
-/**
- * Separate cost edits (a manual cost, going back to the synced one, accepting a
- * synced cost change) need prices that come from offerings
- * (PRICE_SOURCE=offerings, see usePriceSource). In any other mode the server
- * refuses them with 409, so the pages show them disabled for this reason.
- */
 export const COST_EDITS_DISABLED_REASON =
   "Costs can be edited on their own only when prices come from offerings (PRICE_SOURCE=offerings). In this deployment an offering's cost follows its sell price.";

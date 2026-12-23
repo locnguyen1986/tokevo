@@ -13,8 +13,6 @@ import (
 	"tokevo/core/internal/domain/insights/clientsessions"
 )
 
-// Service runs the reconciler: new rows first (backfill-bounded), then a
-// re-evaluation of weak links inside the lookback, then the sweep.
 type Service struct {
 	repo Repository
 	cfg  Config
@@ -26,21 +24,14 @@ func NewService(repo Repository, cfg Config, log zerolog.Logger) *Service {
 	return &Service{repo: repo, cfg: cfg.withDefaults(), log: log.With().Str("component", "insights-link").Logger(), now: time.Now}
 }
 
-// Config reports the effective configuration.
 func (s *Service) Config() Config { return s.cfg }
 
-// RunOnce is one tick. Every core replica runs the job, so the tick is
-// single-owner: when another process is mid-tick this one skips (Stats.Skipped)
-// rather than scanning and rewriting the same rows concurrently.
 func (s *Service) RunOnce(ctx context.Context) (Stats, error) {
 	stats := Stats{ByTier: map[Tier]int{}}
 	if s == nil || s.repo == nil {
 		return stats, fmt.Errorf("insightlink: no repository")
 	}
 	ran, err := s.repo.Exclusive(ctx, func(repo Repository) (err error) {
-		// A panic inside the tick becomes its error: the hold is released on
-		// the normal path and the job loop (and the process) keeps running.
-		// Nothing after the panic ran, so the scan cursor did not advance.
 		defer func() {
 			if p := recover(); p != nil {
 				s.log.Error().Interface("panic", p).Msg("insights link tick panicked")
@@ -56,14 +47,6 @@ func (s *Service) RunOnce(ctx context.Context) (Stats, error) {
 	return stats, nil
 }
 
-// tick is RunOnce's body under the exclusive hold: new rows first
-// (backfill-bounded), then the re-evaluation of weak links, then the sweep.
-//
-// The new-row phase reads only ids above the scan floor (ScanCursor) unless a
-// full scan is due, so a quiet tick no longer anti-joins the whole retention
-// window. The cursor is saved only when the phase drained (its last pass came
-// back short): a tick that stops on the pass budget leaves it as it was, and
-// the next tick resumes in the same mode from the same floor.
 func (s *Service) tick(ctx context.Context, repo Repository, stats *Stats) error {
 	now := s.now().UTC()
 	retention := now.Add(-DefaultRetention)
@@ -104,7 +87,6 @@ func (s *Service) tick(ctx context.Context, repo Repository, stats *Stats) error
 		}
 	}
 	if drained {
-		// A quiet tick whose cursor did not move writes nothing.
 		if next := s.advance(cur, front, full); !sameCursor(next, cur) {
 			if err := repo.SaveScanCursor(ctx, next); err != nil {
 				return err
@@ -139,34 +121,15 @@ func (s *Service) tick(ctx context.Context, repo Repository, stats *Stats) error
 	return nil
 }
 
-// cursorReset reports a cursor the table no longer matches: ids below its
-// floor are all that is left (token_usage was truncated or restored), so it
-// vouches for nothing.
 func cursorReset(c ScanCursor, f ScanFrontier) bool {
 	return c.Stored && (f.Top < c.Floor || f.Top < c.PendingFloor)
 }
 
-// fullScanDue: no cursor yet, a reset cursor, a changed opt-in set (an
-// organization that switched Insights on needs its whole window backfilled,
-// whatever the floor says), or the periodic rescan. A full-scan time in the
-// future (the database clock moved back) counts as due.
 func (s *Service) fullScanDue(c ScanCursor, f ScanFrontier) bool {
 	return !c.Stored || cursorReset(c, f) || c.OptIn != f.OptIn || c.FullScanAt.IsZero() ||
 		f.Now.Before(c.FullScanAt) || f.Now.Sub(c.FullScanAt) >= s.cfg.FullRescan
 }
 
-// advance is the cursor after a drained new-row phase that started at
-// frontier f and read every id above c.Floor (or every id, when full).
-//
-// The floor never takes f.Top directly: an id at or below f.Top may belong to
-// a transaction that commits after this scan. f.Top waits as the pending
-// floor instead, and is promoted by the first drained scan that starts at
-// least CommitSlack after it was read: that scan read every id above the old
-// floor, so a row at or below the pending floor that it did not see was
-// inserted by a transaction already open (its id was drawn before a higher
-// one became visible) for longer than the slack. Such rows, and rows whose
-// link was deleted after they were examined, are read by the periodic full
-// rescan.
 func (s *Service) advance(c ScanCursor, f ScanFrontier, full bool) ScanCursor {
 	next := c
 	if !c.Stored || cursorReset(c, f) {
@@ -177,7 +140,7 @@ func (s *Service) advance(c ScanCursor, f ScanFrontier, full bool) ScanCursor {
 		next.OptIn, next.FullScanAt = f.OptIn, f.Now
 	}
 	if f.Now.Before(next.PendingAt) {
-		next.PendingAt = time.Time{} // the clock moved back: wait the slack again
+		next.PendingAt = time.Time{}
 	}
 	ripe := !next.PendingAt.IsZero() && f.Now.Sub(next.PendingAt) >= s.cfg.CommitSlack
 	if ripe && next.PendingFloor > next.Floor {
@@ -194,8 +157,6 @@ func sameCursor(a, b ScanCursor) bool {
 		a.OptIn == b.OptIn && a.FullScanAt.Equal(b.FullScanAt)
 }
 
-// Resolve decides a link for every request, strongest tier first. It is
-// pure apart from the lookups it asks the repository for, and never writes.
 func (s *Service) Resolve(ctx context.Context, reqs []Request) (Resolution, error) {
 	return s.resolve(ctx, s.repo, reqs)
 }
@@ -203,8 +164,6 @@ func (s *Service) Resolve(ctx context.Context, reqs []Request) (Resolution, erro
 func (s *Service) resolve(ctx context.Context, repo Repository, reqs []Request) (Resolution, error) {
 	links := make(map[int64]Link, len(reqs))
 	sessions := map[string]*APISession{}
-	// loaded holds the stored state of the existing gap sessions read below,
-	// so one this pass leaves as it was is not rewritten.
 	loaded := map[string]APISession{}
 	touched := map[string]bool{}
 	for _, r := range reqs {
@@ -227,9 +186,6 @@ func (s *Service) resolve(ctx context.Context, repo Repository, reqs []Request) 
 		}
 		return out
 	}
-	// ensure records a request-derived session to upsert (or extend) with
-	// this request; the row id is the same RowID the telemetry fold uses, so
-	// an export under the same session id lands on the same row.
 	ensure := func(r Request, sessionID string) string {
 		rowID := clientsessions.RowID(r.OrganizationID, r.UserID, sessionID)
 		a := sessions[rowID]
@@ -242,7 +198,6 @@ func (s *Service) resolve(ctx context.Context, repo Repository, reqs []Request) 
 		return rowID
 	}
 
-	// Tier 1: the request id the client saw and recorded.
 	var withRef []Request
 	for _, r := range reqs {
 		if r.UpstreamRequestID != "" || r.RequestID != "" {
@@ -261,10 +216,6 @@ func (s *Service) resolve(ctx context.Context, repo Repository, reqs []Request) 
 		}
 	}
 
-	// Tier 2: the session id the agent sent with the request. A derived
-	// conversation id is not one the agent sent: a launched client whose
-	// telemetry has no request header to carry a launch id would otherwise
-	// lose its window join, so those requests wait for tier 4.
 	if err := s.byIdentity(ctx, repo, unlinked(), func(r Request) string {
 		if r.conversation() {
 			return ""
@@ -274,8 +225,6 @@ func (s *Service) resolve(ctx context.Context, repo Repository, reqs []Request) 
 		return Resolution{}, err
 	}
 
-	// Tier 3: the launch id, against telemetry sessions first, then the
-	// launch session both sides build under the same name.
 	var withLaunch []Request
 	for _, r := range unlinked() {
 		if r.LaunchID != "" {
@@ -300,10 +249,6 @@ func (s *Service) resolve(ctx context.Context, repo Repository, reqs []Request) 
 		}
 	}
 
-	// Tier 4: owner, key and time window against telemetry sessions; then a
-	// derived conversation id builds that conversation's session; then
-	// silence-gap sessions from the requests alone, for callers that named
-	// their client (an unlabelled SDK or script is usage, not a session).
 	var withKey, conversations []Request
 	for _, r := range unlinked() {
 		if r.APIKeyID != "" {
@@ -377,7 +322,6 @@ func (s *Service) resolve(ctx context.Context, repo Repository, reqs []Request) 
 		return Resolution{}, err
 	}
 
-	// Tier 5: examined, nothing to join.
 	for _, r := range unlinked() {
 		link(r, "", TierNone)
 	}
@@ -403,9 +347,6 @@ func (s *Service) resolve(ctx context.Context, repo Repository, reqs []Request) 
 	return res, nil
 }
 
-// byIdentity links requests whose identity function names a session: an
-// existing row (telemetry or request-derived) is used as is; a missing one is
-// built from the requests when build is true.
 func (s *Service) byIdentity(ctx context.Context, repo Repository, reqs []Request, identity func(Request) string, tier Tier,
 	link func(Request, string, Tier), ensure func(Request, string) string, build bool) error {
 	var need []string
@@ -435,8 +376,6 @@ func (s *Service) byIdentity(ctx context.Context, repo Repository, reqs []Reques
 			case exists && source != clientsessions.SourceAPI:
 				link(r, rowID, tier)
 			case exists || build:
-				// A request-derived row (existing or new) is extended by
-				// every request that names it.
 				link(r, ensure(r, identity(r)), tier)
 			}
 		}
@@ -465,15 +404,10 @@ func (a *APISession) extend(r Request) {
 	}
 }
 
-// conversation reports a session id core derived from the conversation
-// rather than one the client sent (clientsessions.ConversationSessionPrefix).
 func (r Request) conversation() bool {
 	return strings.HasPrefix(r.ClientSessionID, clientsessions.ConversationSessionPrefix)
 }
 
-// client is the row's client label: the declared one, else the one its
-// User-Agent names (the same fallback usagemeta applies at write time, here
-// for rows written before it existed), else "unknown".
 func (r Request) client() string {
 	if r.ClientName != "" && r.ClientName != "unknown" {
 		return r.ClientName
@@ -481,8 +415,6 @@ func (r Request) client() string {
 	return clientidentity.FromUserAgent(r.UserAgent)
 }
 
-// sameAPISession reports whether extending a stored gap session left every
-// column the upsert writes as it was, so there is nothing to write.
 func sameAPISession(a, b APISession) bool {
 	if !a.StartedAt.Equal(b.StartedAt) || !a.LastSeenAt.Equal(b.LastSeenAt) || a.ClientName != b.ClientName ||
 		a.LaunchID != b.LaunchID || a.APIKeyID != b.APIKeyID || (a.TeamID == nil) != (b.TeamID == nil) ||

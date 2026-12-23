@@ -20,8 +20,6 @@ func wallet(balance, grants, debt, resAuth, resRefund string) Wallet {
 	}
 }
 
-// TestAvailableIsComputedNotStored is LG-4: available = max(0, ledger_balance -
-// reserved), clamped at zero, and never a column.
 func TestAvailableIsComputed(t *testing.T) {
 	cases := []struct {
 		name                                    string
@@ -31,8 +29,6 @@ func TestAvailableIsComputed(t *testing.T) {
 		{"held", "100", "100", "0", "60", "0", "40"},
 		{"held plus refund reservation", "100", "100", "0", "40", "20", "40"},
 		{"fully held", "100", "100", "0", "100", "0", "0"},
-		// A negative balance clamps to zero rather than reporting a negative
-		// available, which admission would have to special-case anyway.
 		{"in debt", "-30", "0", "30", "0", "0", "0"},
 	}
 	for _, tc := range cases {
@@ -47,14 +43,10 @@ func TestAvailableIsComputed(t *testing.T) {
 	}
 }
 
-// TestCheckInvariantsCatchesEachViolation walks LG-1, LG-I2 and LG-I3
-// individually, because a checker that only ever fires on one of them is a
-// checker that would pass a wallet broken in the other two ways.
 func TestCheckInvariantsCatchesEachViolation(t *testing.T) {
 	if f := wallet("100", "100", "0", "0", "0").CheckInvariants(); len(f) != 0 {
 		t.Fatalf("a consistent wallet reported %v", f)
 	}
-	// A wallet in debt is consistent: -30 = 0 - 30.
 	if f := wallet("-30", "0", "30", "0", "0").CheckInvariants(); len(f) != 0 {
 		t.Fatalf("a wallet in debt reported %v", f)
 	}
@@ -86,9 +78,6 @@ func TestCheckInvariantsCatchesEachViolation(t *testing.T) {
 	}
 }
 
-// TestAdmissionStatusOrdersFrozenAboveDebt pins AZ-32's projection. A frozen
-// wallet refuses free traffic too, whereas the debt answer is what tells a caller
-// that funding will fix it — so a wallet that is both must report FROZEN.
 func TestAdmissionStatusOrdersFrozenAboveDebt(t *testing.T) {
 	now := time.Now()
 	w := wallet("-30", "0", "30", "0", "0")
@@ -105,14 +94,11 @@ func TestAdmissionStatusOrdersFrozenAboveDebt(t *testing.T) {
 	}
 }
 
-// TestSplitDepositRepaysDebtFirst is LG-11 and LG-11a together.
 func TestSplitDepositRepaysDebtFirst(t *testing.T) {
 	sources := []DebtSource{
 		{DebtSourceID: "dsp-b", Outstanding: money.MustParse("20"), IncurredAt: at(10)},
 		{DebtSourceID: "dsp-a", Outstanding: money.MustParse("15"), IncurredAt: at(5)},
 	}
-	// ADR-0003 example 2's shape: principal 50 against 30 of debt gives r=30,
-	// g=20 — here the debt is 35, so r=35 and g=15.
 	split, err := SplitDeposit(money.MustParse("50"), sources)
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +106,6 @@ func TestSplitDepositRepaysDebtFirst(t *testing.T) {
 	if split.DebtRepaid != money.MustParse("35") || split.Spendable != money.MustParse("15") {
 		t.Fatalf("split = %s / %s, want 35 / 15", split.DebtRepaid, split.Spendable)
 	}
-	// LG-11a: OLDEST obligation first, and the order is total.
 	if len(split.PerSource) != 2 {
 		t.Fatalf("per-source = %+v", split.PerSource)
 	}
@@ -132,8 +117,6 @@ func TestSplitDepositRepaysDebtFirst(t *testing.T) {
 	}
 }
 
-// TestSplitDepositPartialRepaymentStopsAtThePrincipal pins that a deposit
-// smaller than the debt repays what it can and creates NO grant.
 func TestSplitDepositPartialRepaymentStopsAtThePrincipal(t *testing.T) {
 	sources := []DebtSource{
 		{DebtSourceID: "d1", Outstanding: money.MustParse("40"), IncurredAt: at(1)},
@@ -154,12 +137,10 @@ func TestSplitDepositPartialRepaymentStopsAtThePrincipal(t *testing.T) {
 	}
 }
 
-// TestSplitDepositIsInputOrderIndependent is LG-I13's second half: the
-// repayment plan is a deterministic function of (sources, amount).
 func TestSplitDepositIsInputOrderIndependent(t *testing.T) {
 	forward := []DebtSource{
 		{DebtSourceID: "a", Outstanding: money.MustParse("10"), IncurredAt: at(1)},
-		{DebtSourceID: "b", Outstanding: money.MustParse("10"), IncurredAt: at(1)}, // tie on incurred_at
+		{DebtSourceID: "b", Outstanding: money.MustParse("10"), IncurredAt: at(1)},
 		{DebtSourceID: "c", Outstanding: money.MustParse("10"), IncurredAt: at(2)},
 	}
 	reverse := []DebtSource{forward[2], forward[1], forward[0]}
@@ -181,11 +162,6 @@ func TestSplitDepositIsInputOrderIndependent(t *testing.T) {
 	}
 }
 
-// TestDebtHistoryNetSigns is LG-I7, and specifically the sign the earlier ADR
-// draft got wrong. `D = I - P - C`: a compensation REDUCES debt, so it sits on
-// the same side as a repayment. Writing `P - C = I - D` makes a compensated
-// dispute look short by twice the compensation, and the natural "fix" for that
-// failure is to stop reversing the debt — which is the actual money bug.
 func TestDebtHistoryNetSigns(t *testing.T) {
 	h := DebtHistory{
 		DebtSourceID:  "d1",
@@ -200,8 +176,6 @@ func TestDebtHistoryNetSigns(t *testing.T) {
 	if !got.IsZero() {
 		t.Fatalf("net = %s, want 0 (30 - 10 - 20)", got)
 	}
-	// A merge moves an obligation across the subject boundary in both
-	// directions, and the two must net opposite ways.
 	h = DebtHistory{Increases: money.MustParse("10"), MergeOut: money.MustParse("10")}
 	if got, _ = h.Net(); !got.IsZero() {
 		t.Fatalf("merge_out net = %s, want 0", got)
@@ -212,11 +186,6 @@ func TestDebtHistoryNetSigns(t *testing.T) {
 	}
 }
 
-// TestDebtReconciliationIsPerSource is LG-I7a, and the fixture is the ADR's own
-// counter-example: two obligations declared as 40 and 10 whose histories say 30
-// and 20. The AGGREGATE passes (both total 50) — and LG-13 would then compute the
-// wrong compensation for BOTH disputes with the ledger identity intact
-// throughout.
 func TestDebtReconciliationIsPerSource(t *testing.T) {
 	histories := []DebtHistory{
 		{DebtSourceID: "d1", Declared: money.MustParse("40"), Increases: money.MustParse("30")},
@@ -232,7 +201,6 @@ func TestDebtReconciliationIsPerSource(t *testing.T) {
 		}
 	}
 
-	// And the consistent case must be silent.
 	histories = []DebtHistory{
 		{DebtSourceID: "d1", Declared: money.MustParse("30"), Increases: money.MustParse("30")},
 		{DebtSourceID: "d2", Declared: money.MustParse("20"), Increases: money.MustParse("20")},
@@ -242,8 +210,6 @@ func TestDebtReconciliationIsPerSource(t *testing.T) {
 	}
 }
 
-// TestDebtReconciliationCatchesRepaymentPastZero is the other thing a total
-// cannot see.
 func TestDebtReconciliationCatchesRepaymentPastZero(t *testing.T) {
 	histories := []DebtHistory{{
 		DebtSourceID: "d1",
@@ -257,10 +223,6 @@ func TestDebtReconciliationCatchesRepaymentPastZero(t *testing.T) {
 	}
 }
 
-// TestDebtMovementValidationIsLG6a pins that a malformed movement is REFUSED.
-// The per-source reconciliation is keyed on debt_source_id, so a row missing it
-// cannot be attributed to any obligation and disappears from the only check that
-// would have caught it — the malformed row makes itself invisible.
 func TestDebtMovementValidationIsLG6a(t *testing.T) {
 	ok := DebtMovement{
 		DebtSourceID: "d1", Kind: DebtIncrease,
@@ -289,13 +251,7 @@ func TestDebtMovementValidationIsLG6a(t *testing.T) {
 	}
 }
 
-// TestPlanRevocationIsScopedAndReversed is LG-12: the revocation touches ONLY
-// the reversed deposit's lots, in REVERSE creation order within that deposit, and
-// the residue becomes debt.
 func TestPlanRevocationIsScopedAndReversed(t *testing.T) {
-	// ADR-0003 example 1: a 100 deposit with 30 spent, charged back for 100.
-	// The deposit's own lot holds 70; that is revoked and the remaining 30
-	// becomes debt.
 	lots := []Grant{lot("g1", 100, nil, at(1), "70")}
 	plan, err := PlanRevocation(lots, money.MustParse("100"))
 	if err != nil {
@@ -308,7 +264,6 @@ func TestPlanRevocationIsScopedAndReversed(t *testing.T) {
 		t.Fatalf("debt residue = %s, want 30", plan.DebtResidue)
 	}
 
-	// Reverse creation order WITHIN the deposit: the newest lot goes first.
 	multi := []Grant{
 		lot("old", 100, nil, at(1), "10"),
 		lot("new", 100, nil, at(5), "10"),
@@ -328,15 +283,6 @@ func TestPlanRevocationIsScopedAndReversed(t *testing.T) {
 	}
 }
 
-// TestRefundAfterDebtIsRefused is LG-22 R8 / LG-23, the plan's r4-4 rule and an
-// r5 implementer note.
-//
-// A deposit that repaid ANY debt is PERMANENTLY ineligible for the 24h unused
-// refund, even when the resulting grant is entirely unspent and inside its
-// window: part of that money was consumed the instant it landed — it discharged
-// an obligation, it was never parked as unused credit. Refunding the full
-// principal would return money the customer no longer had a claim on AND
-// resurrect a debt that had been settled, in the same motion.
 func TestRefundAfterDebtIsRefused(t *testing.T) {
 	now := at(15)
 	untouched := Grant{
@@ -346,7 +292,6 @@ func TestRefundAfterDebtIsRefused(t *testing.T) {
 		RefundableUntil: ptr(at(16)),
 		CreatedAt:       at(14),
 	}
-	// Every other condition passes on its own merits.
 	base := RefundRequest{
 		Now: now, Lot: untouched,
 		RequestedAmount: money.MustParse("25"),
@@ -355,7 +300,6 @@ func TestRefundAfterDebtIsRefused(t *testing.T) {
 		t.Fatalf("an untouched in-window lot should be eligible, got %v", failed)
 	}
 
-	// R8: the originating deposit repaid debt.
 	withDebtRepayment := base
 	withDebtRepayment.DepositDebtRepaidAmount = money.MustParse("30")
 	failed := CheckRefundEligibility(withDebtRepayment)
@@ -364,10 +308,6 @@ func TestRefundAfterDebtIsRefused(t *testing.T) {
 	}
 }
 
-// TestRefundEligibilityIsAWalletQuestionToo is ADR-0003 example 4a: `g4` passes
-// R1-R5 and R8 on its own merits — untouched, unreserved, unspent, and its
-// deposit repaid no debt — and is still refused on the WALLET-level conditions.
-// Refund eligibility is not a per-grant question alone.
 func TestRefundEligibilityIsAWalletQuestionToo(t *testing.T) {
 	now := at(15)
 	req := RefundRequest{
@@ -390,10 +330,6 @@ func TestRefundEligibilityIsAWalletQuestionToo(t *testing.T) {
 	}
 }
 
-// TestRefundEligibilityDistinguishesSettledFromReserved is LG-24: R2 is about
-// SETTLED allocations and R3 about live holds, and they are separate conditions
-// because a reservation may still be released whereas a settled allocation never
-// un-settles.
 func TestRefundEligibilityDistinguishesSettledFromReserved(t *testing.T) {
 	now := at(15)
 	base := RefundRequest{
@@ -419,10 +355,6 @@ func TestRefundEligibilityDistinguishesSettledFromReserved(t *testing.T) {
 	}
 }
 
-// TestRefundEligibilityFailsClosedOnACorruptLot is LG-24b: if the lot's own
-// totals cannot be computed, the refund is REFUSED rather than falling through to
-// "eligible". Fail-closed is the only safe default for an operation that moves
-// money out.
 func TestRefundEligibilityFailsClosedOnACorruptLot(t *testing.T) {
 	req := RefundRequest{
 		Now: at(15),
@@ -440,14 +372,7 @@ func TestRefundEligibilityFailsClosedOnACorruptLot(t *testing.T) {
 	}
 }
 
-// TestPlanDownwardCorrectionIsCumulative is LG-19: prior corrections against the
-// same charge are subtracted per lot AND in total before a new one allocates.
-// Without it, two successive downward corrections of one charge can together
-// restore more than was ever charged — a reachable bug, since evidence genuinely
-// does arrive twice.
 func TestPlanDownwardCorrectionIsCumulative(t *testing.T) {
-	// ADR-0003 example 5's T3: the charge consumed 40 from g5 then 15 from g6;
-	// a correction of 20 refills g6 first (its 15) then g5 (the remaining 5).
 	stored := []ChargeAllocation{
 		{GrantID: "g5", Amount: money.MustParse("40")},
 		{GrantID: "g6", Amount: money.MustParse("15")},
@@ -466,7 +391,6 @@ func TestPlanDownwardCorrectionIsCumulative(t *testing.T) {
 		t.Fatalf("second restoration = %+v, want 5 to g5", plan[1])
 	}
 
-	// A second correction may only reach what is left uncorrected.
 	stored[1].AlreadyCorrected = money.MustParse("15")
 	stored[0].AlreadyCorrected = money.MustParse("5")
 	if _, err := PlanDownwardCorrection(stored, nil, money.MustParse("36")); err == nil {
@@ -477,7 +401,6 @@ func TestPlanDownwardCorrectionIsCumulative(t *testing.T) {
 	}
 }
 
-// TestPlanDownwardCorrectionRedirectsUnavailableLots is LG-14/LG-14a.
 func TestPlanDownwardCorrectionRedirectsUnavailableLots(t *testing.T) {
 	stored := []ChargeAllocation{{GrantID: "g5", Amount: money.MustParse("10")}}
 	plan, err := PlanDownwardCorrection(stored, map[string]bool{"g5": true}, money.MustParse("10"))
@@ -489,9 +412,6 @@ func TestPlanDownwardCorrectionRedirectsUnavailableLots(t *testing.T) {
 	}
 }
 
-// TestProtocolErrorCarriesItsVocabulary pins that a refusal is never a bare
-// error. ADR-0001 makes the codes a typed vocabulary the core-side client
-// switches on, so the code, the status and the alert level travel together.
 func TestProtocolErrorCarriesItsVocabulary(t *testing.T) {
 	cases := []struct {
 		err        *ProtocolError
@@ -514,15 +434,11 @@ func TestProtocolErrorCarriesItsVocabulary(t *testing.T) {
 			t.Errorf("a refusal must carry a code")
 		}
 	}
-	// AZ-31: a 503 is NEVER a 402. Telling a funded customer to buy credits
-	// because billing was unreachable is a support incident.
 	if ErrUnavailable("x").Code == ErrInsufficient("y").Code {
 		t.Fatal("billing_unavailable and insufficient_credit must be distinct codes")
 	}
 }
 
-// TestErrInvariantWrapsTheSentinel pins that a failed LG assertion is findable by
-// errors.Is, which is the one check a reconciliation job runs.
 func TestErrInvariantWrapsTheSentinel(t *testing.T) {
 	err := ErrInvariant("LG-1", "broken")
 	pe := AsProtocolError(err)

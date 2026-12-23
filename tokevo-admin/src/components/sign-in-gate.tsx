@@ -19,27 +19,13 @@ const PROVIDER_LABEL: Record<IdentityProvider, string> = {
   microsoft: "Continue with Microsoft",
 };
 
-/** What the signed-out gate offers, resolved from /v1/auth-config. */
 type SignInOptions =
   | { kind: "loading" }
   | { kind: "preview" }
   | { kind: "methods"; methods: LoginMethod[] };
 
-// "unverified": signed in, but the server could not say whether they may enter.
 type Gate = "checking" | "anonymous" | "refused" | "unverified" | "admitted";
 
-// SignInGate is the console's entire authorization story on the client.
-//
-// It differs from the customer app's guard in one way that matters: there is no
-// partially-admitted state. The customer app signs everyone in and then decides
-// which sections to show; here, a caller who is not a platform administrator is
-// signed OUT and shown a refusal — they never hold a session against this
-// origin at all. That keeps the console's local storage, its cached tokens and
-// its bundle out of the hands of ordinary users, which is the point of serving
-// it from a separate origin in the first place.
-//
-// The backend remains the boundary: every /v1/admin/* call is authorized
-// server-side regardless of what this component decides.
 export function SignInGate({ children }: { children: ReactNode }) {
   const [gate, setGate] = useState<Gate>("checking");
   const [error, setError] = useState<string | null>(null);
@@ -57,11 +43,6 @@ export function SignInGate({ children }: { children: ReactNode }) {
   const [code, setCode] = useState("");
   const [challengeId, setChallengeId] = useState<string | null>(null);
 
-  // Sign-in mirrors the customer app: the deployment's configured options
-  // (identity-provider redirects and/or Tokevo's own email and password
-  // form), and the local preview-login when core reports preview_local
-  // (sandbox stacks have no identity provider). The admin check below is the
-  // same either way.
   async function sendCode() {
     setError(null);
     setBusy(true);
@@ -88,8 +69,6 @@ export function SignInGate({ children }: { children: ReactNode }) {
       setCode("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sign-in failed");
-      // An account with an authenticator, or a pending setup step, has to
-      // sign in through the identity provider's own page.
       setSetupRequired(
         err instanceof PasswordAuthError &&
           (err.code === "account_setup_required" || err.code === "second_factor_required"),
@@ -99,9 +78,6 @@ export function SignInGate({ children }: { children: ReactNode }) {
     }
   }
 
-  // The sign-in options are only drawn while nobody is admitted. A signed-in
-  // cold load skips the two configuration requests; a refusal or a sign-out
-  // flips this and loads them then (getAuthConfig caches, so it is read once).
   const needsOptions = !isAuthenticated || gate === "anonymous" || gate === "refused";
   useEffect(() => {
     if (!needsOptions) return;
@@ -121,9 +97,6 @@ export function SignInGate({ children }: { children: ReactNode }) {
     };
   }, [needsOptions]);
 
-  // Whether password email works, read apart from the cached auth config
-  // whenever the sign-in options are needed. The reset pointer shows only for
-  // a confirmed yes; a failed read offers a Retry that asks again.
   const { probe: emailProbe, retry: retryEmailProbe } = usePasswordEmail(needsOptions);
 
   async function previewSignIn() {
@@ -170,46 +143,24 @@ export function SignInGate({ children }: { children: ReactNode }) {
 
     async function decide() {
       if (!isAuthenticated) {
-        // Keep a refusal on screen: signing the refused caller out is itself
-        // what flips isAuthenticated and re-runs this effect.
         if (!cancelled) setGate((prev) => (prev === "refused" ? "refused" : "anonymous"));
         return;
       }
-      // While impersonating, the session token belongs to the organization's
-      // owner, who is deliberately NOT a platform administrator — that is the
-      // whole point of the door. Re-deriving admin standing from it asks the
-      // wrong identity's question, and because the answer is correctly "no",
-      // the branch below would sign the OPERATOR out of their own console and
-      // tell them they are not an administrator while they demonstrably are.
-      //
-      // The operator was admitted before they impersonated, and the banner is
-      // how they come back. The backend is unaffected either way: every
-      // /v1/admin/* call is still authorized server-side against whichever
-      // identity the token actually carries.
       if (isImpersonating) {
         if (!cancelled) setGate("admitted");
         return;
       }
       try {
-        // force=true: never admit on a cached answer. A revoked administrator
-        // must not keep the console for the life of a TTL.
         const isAdmin = await useAdminStore.getState().checkAdminStatus(true);
         if (cancelled) return;
         if (isAdmin) {
           setGate("admitted");
           return;
         }
-        // Not an administrator: end the session rather than leaving a valid
-        // token sitting on this origin. The refusal is recorded FIRST, because
-        // logout() flips isAuthenticated, which cancels this run before a
-        // later setGate could land, and the re-run would show a plain sign-in
-        // page with no explanation.
         setGate("refused");
         await logout();
       } catch (e) {
         if (cancelled) return;
-        // The server did not answer the question. Whoever is signed in stays
-        // signed in; a page that is already open stays open.
         setError(e instanceof Error ? e.message : "Could not verify your access");
         setGate((prev) => (prev === "admitted" ? prev : "unverified"));
       }
@@ -479,8 +430,6 @@ function SignInChoices({
               Email me a sign-in code
             </Button>
           )}
-          {/* Without password email (no SMTP, e.g. Tokevo Lite) there is no
-              self-service reset to point at; an administrator resets it. */}
           {emailProbe.status === "ready" && emailProbe.email && (
             <p className="text-center text-xs text-muted-foreground">
               Forgot your password? Reset it from the main application&apos;s sign-in page.

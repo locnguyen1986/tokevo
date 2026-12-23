@@ -1,24 +1,3 @@
-//! Jan Agent (`tokevo launch jan-agent`; the binary is `jan`, janhq/jan) on
-//! the Tokevo router. The launch name is not bare `jan` because the Jan
-//! desktop app is also Jan, and ships a `jan` CLI of its own (`serve`,
-//! `launch`, `models`) that prints the same `jan <ver>` version line: the
-//! binary is told apart by `jan cli agent`, which only Jan Agent has.
-//!
-//! Managed mode only. Jan takes a gateway at run time the way Claude Code
-//! does, so the launch is argv and environment and nothing else:
-//! `--provider tokevo --model tokevo/<id>`, `TOKEVO_API_KEY` (Jan reads it
-//! as `<PROVIDER>_API_KEY` for the named provider), `JAN_BASE_URL` and
-//! `JAN_CUSTOM_HEADERS` (the attribution headers, Claude's
-//! `ANTHROPIC_CUSTOM_HEADERS` format). Jan keeps a provider configured this
-//! way session-scoped: it never writes it to `~/.jan`, and refuses to change
-//! the Tokevo sign-in while the key comes from here, so the user's own Jan
-//! configuration is untouched and there is nothing to restore.
-//!
-//! What a build supports is read from `jan cli agent status`, never guessed
-//! from its version: the launch runs only when that report shows the
-//! run-time overrides and resolves the `tokevo` provider to this band with
-//! the key and both headers, and metrics are exported only when it reports
-//! `otlp-delta` (delta points that each carry `session.id`).
 use std::ffi::OsStr;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -32,31 +11,22 @@ use crate::launch::agents::normalize_api_endpoint;
 use crate::launch::telemetry::{self, Signals};
 use crate::ui::logger::{log_error, log_info, log_step, log_steps_done, log_warning, StepStatus};
 
-/// The client label Insights stores Jan Agent under; also Jan's own
-/// `service.name` and the product token of its `Jan-Agent/<ver>` User-Agent.
 pub const CLIENT: &str = "jan-agent";
-/// Jan's built-in provider id for Tokevo.
 pub const PROVIDER: &str = "tokevo";
-/// Capabilities a build must report for a managed launch.
 pub const REQUIRED_CAPABILITIES: [&str; 4] = [
     "provider-overrides",
     "session-overrides",
     "custom-headers",
     "session-scoped-providers",
 ];
-/// Metric points that are delta and each carry `session.id`: what Insights
-/// can fold. Without it a launch exports logs only.
 pub const METRICS_CAPABILITY: &str = "otlp-delta";
 
-/// The official installers: the latest agent-nightly build, into
-/// `$JAN_INSTALL_DIR` or the per-user directory `install_locations` checks.
 const INSTALL_SH: &str = "https://delta.jan.ai/jan-cli/install-jan-agent.sh";
 const INSTALL_PS1: &str = "https://delta.jan.ai/jan-cli/install-jan-agent.ps1";
 
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// The telemetry keys this launcher owns beyond the shared exporter block.
 const JAN_OTEL_KEYS: [&str; 9] = [
     "JAN_AGENT_ENABLE_TELEMETRY",
     "OTEL_SDK_DISABLED",
@@ -69,27 +39,14 @@ const JAN_OTEL_KEYS: [&str; 9] = [
     "TRACEPARENT",
 ];
 
-/// The inference keys this launcher owns. `JAN_API_KEY` beats
-/// `TOKEVO_API_KEY`; `TOKEVO_BASE_URL` is the Tokevo CLI's own form
-/// (no `/v1`); `TOKEVO_WEB_URL` would steer Jan's sign-in pages.
 const INFERENCE_UNSET: [&str; 3] = ["JAN_API_KEY", "TOKEVO_BASE_URL", "TOKEVO_WEB_URL"];
 
-// ─── Argument classification ───────────────────────────────────────────────
-
-/// Where the launch flags go.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mode {
-    /// Bare `jan`: the interactive TUI. Flags go first.
     Tui,
-    /// `jan cli agent run|step …`: flags go right after `run`/`step`, the
-    /// position clap accepts them in (the TUI's top-level flags are not
-    /// global).
     Headless { insert_at: usize },
 }
 
-/// A classified passthrough: the arguments to hand Jan (a lone task word
-/// already turned into `--task`), where the launch flags go, and the project
-/// the agent will run in (for the pre-launch probe).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Invocation {
     pub mode: Mode,
@@ -97,13 +54,8 @@ pub struct Invocation {
     pub project: Option<String>,
 }
 
-/// Top-level TUI flags that take a value (`--resume` takes one optionally).
 const TOP_VALUE_FLAGS: [&str; 3] = ["--project", "--task", "--image"];
-/// Flags the launch sets itself; a second copy would be a clap error or
-/// would route the session away from Tokevo.
 const OWNED_FLAGS: [&str; 4] = ["--model", "--provider", "--api-key", "--base-url"];
-/// Native subcommands `tokevo launch jan-agent` does not start: they are not
-/// agent sessions, or (RPC) take their provider from their host.
 const NATIVE_SUBCOMMANDS: [&str; 9] = [
     "login", "auth", "usage", "config", "plugin", "mcp", "update", "help", "cli",
 ];
@@ -124,11 +76,8 @@ fn flag_value(args: &[String], i: usize, flag: &str) -> Option<(String, usize)> 
         .flatten()
 }
 
-/// Classify what follows `tokevo launch jan-agent`. Pure: no process, no I/O.
 pub fn classify(args: &[String]) -> Result<Invocation, String> {
     let invocation = classify_mode(args)?;
-    // Only agent sessions get here: a native subcommand was already refused
-    // with its own message, whatever flags it carried.
     if let Some(flag) = args.iter().find_map(|a| owned_flag(a)) {
         return Err(format!(
             "{flag} is set by tokevo launch; choose the model with `tokevo launch jan-agent --model <catalog-id>`."
@@ -162,8 +111,6 @@ fn classify_mode(args: &[String]) -> Result<Invocation, String> {
             continue;
         }
         if arg == "--resume" {
-            // `--resume [ID]`: clap takes the next word as the id when it is
-            // not a flag, so the classifier does too.
             i += match args.get(i + 1) {
                 Some(next) if !next.starts_with('-') => 2,
                 _ => 1,
@@ -212,7 +159,6 @@ fn classify_mode(args: &[String]) -> Result<Invocation, String> {
     match positionals.as_slice() {
         [] => {}
         [only] => {
-            // Jan's TUI takes no positional prompt; a lone word is the task.
             let task = args.remove(*only);
             args.splice(*only..*only, ["--task".to_string(), task]);
         }
@@ -234,9 +180,6 @@ fn headless_project(args: &[String]) -> Option<String> {
     (0..args.len()).find_map(|i| flag_value(args, i, "--project").map(|(v, _)| v))
 }
 
-/// The child's argv: the launch flags in the position the mode takes them.
-/// The catalog id always gets the `tokevo/` prefix, even when it already
-/// starts with one (`tokevo/auto`): Jan strips exactly one provider prefix.
 pub fn child_args(invocation: &Invocation, model: &str) -> Vec<String> {
     let flags = [
         "--provider".to_string(),
@@ -253,16 +196,10 @@ pub fn child_args(invocation: &Invocation, model: &str) -> Vec<String> {
     args
 }
 
-// ─── Environment ───────────────────────────────────────────────────────────
-
-/// The band's OpenAI-compatible root, as Jan's providers spell it.
 pub fn band_base_url(config: &TokevoConfig) -> String {
     format!("{}/v1", normalize_api_endpoint(&config.api_endpoint))
 }
 
-/// What inference needs: the key, the band and the attribution headers. The
-/// user's own `JAN_CUSTOM_HEADERS` lines are kept, the two Tokevo owns are
-/// replaced (any case).
 pub fn inference_env(
     config: &TokevoConfig,
     existing_headers: Option<&str>,
@@ -284,10 +221,6 @@ fn owned_telemetry_keys() -> Vec<String> {
     keys
 }
 
-/// The telemetry block. Logs always when there is an identity to send them
-/// under; metrics only when the build folds (`otlp-delta`); traces never:
-/// Insights counts spans and log events alike, so both would count every
-/// request and tool call twice.
 pub fn telemetry_env(
     config: &TokevoConfig,
     metrics: bool,
@@ -306,16 +239,12 @@ pub fn telemetry_env(
         },
     );
     if exporter.is_empty() {
-        // No identity: say so explicitly, so a `[telemetry] enabled = true`
-        // in the user's Jan config cannot export to a stale endpoint.
         env.push(("JAN_AGENT_ENABLE_TELEMETRY".into(), "0".into()));
         return (env, unset);
     }
     env.push(("JAN_AGENT_ENABLE_TELEMETRY".into(), "1".into()));
     env.extend(exporter);
     env.push(("OTEL_SERVICE_NAME".into(), CLIENT.into()));
-    // The launcher's heartbeat: Insights calls a session live while it
-    // reports within five minutes.
     env.push(("OTEL_LOGS_EXPORT_INTERVAL".into(), "15000".into()));
     if metrics {
         env.push(("OTEL_METRIC_EXPORT_INTERVAL".into(), "30000".into()));
@@ -326,9 +255,6 @@ pub fn telemetry_env(
     (env, unset)
 }
 
-/// The probe's environment: exactly the inference environment, with Jan's
-/// update check and telemetry off. Telemetry is decided after the probe,
-/// from what it reports; `status` never starts OTLP anyway.
 pub fn probe_env(
     config: &TokevoConfig,
     existing_headers: Option<&str>,
@@ -341,8 +267,6 @@ pub fn probe_env(
     (env, unset)
 }
 
-/// Inference and telemetry merged for the child: later sets win, and nothing
-/// that is set is also unset.
 pub fn child_env(
     inference: (Vec<(String, String)>, Vec<String>),
     telemetry: (Vec<(String, String)>, Vec<String>),
@@ -359,23 +283,11 @@ pub fn child_env(
     (env, unset)
 }
 
-// ─── The capability probe ──────────────────────────────────────────────────
-
-/// Why a probe refused the launch, each with its own remedy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProbeFailure {
-    /// The build predates the run-time overrides.
-    Outdated {
-        missing: Vec<String>,
-    },
-    /// No `tokevo` provider resolved.
+    Outdated { missing: Vec<String> },
     NoProvider,
-    /// The provider resolved somewhere else, or from somewhere that is not
-    /// this launch (a project `[provider]` override, say).
-    Redirected {
-        base_url: String,
-        source: String,
-    },
+    Redirected { base_url: String, source: String },
     NoKey,
     HeadersMissing,
     Unparseable,
@@ -408,10 +320,8 @@ impl ProbeFailure {
     }
 }
 
-/// What a passing probe tells the launch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Capabilities {
-    /// The build exports delta metrics with `session.id` on every point.
     pub metrics: bool,
 }
 
@@ -420,7 +330,6 @@ fn same_base_url(a: &str, b: &str) -> bool {
     norm(a) == norm(b)
 }
 
-/// Read `jan cli agent status --provider tokevo` output. Pure.
 pub fn check_status(json: &str, band_base: &str) -> Result<Capabilities, ProbeFailure> {
     let status: Value = serde_json::from_str(json).map_err(|_| ProbeFailure::Unparseable)?;
     let capabilities: Vec<&str> = status
@@ -478,11 +387,6 @@ pub fn check_status(json: &str, band_base: &str) -> Result<Capabilities, ProbeFa
     })
 }
 
-// ─── Finding the binary ────────────────────────────────────────────────────
-
-/// Where the official installers put `jan` when it is not on PATH: they only
-/// add themselves to PATH on request (`install-jan-agent.ps1 -AddToPath`),
-/// or warn (`install-jan-agent.sh`).
 pub fn install_locations(
     env: &dyn Fn(&str) -> Option<String>,
     home: &Path,
@@ -503,8 +407,6 @@ pub fn install_locations(
     out
 }
 
-/// `jan --version` prints `jan <ver>`: nightlies `X.Y.Z-N`, other builds
-/// `X.Y.Z`. Anything else is some other program named `jan`.
 pub fn parse_version(output: &str) -> Option<String> {
     let line = output.lines().next()?.trim();
     let version = line.strip_prefix("jan ")?;
@@ -518,17 +420,10 @@ pub fn parse_version(output: &str) -> Option<String> {
         .then(|| version.to_string())
 }
 
-/// Only Jan Agent has this subcommand; the Jan desktop app's `jan` answers
-/// `--version` just the same. Help exits before Jan reads any configuration.
 const AGENT_HELP: [&str; 3] = ["cli", "agent", "--help"];
 
-/// The Jan desktop app's executable. The app installs to
-/// `%LOCALAPPDATA%\Programs\Jan`, the Jan Agent installer's default for
-/// `jan.exe` too: the names differ only in case, so on a case-insensitive file
-/// system the agent's path finds the app, and `Jan.exe --version` opens it.
 const DESKTOP_EXE: &str = "Jan.exe";
 
-/// Whether `dir` holds an entry spelled exactly `name`, case included.
 fn has_entry_named(dir: &Path, name: &str) -> bool {
     std::fs::read_dir(dir).is_ok_and(|entries| {
         entries
@@ -537,7 +432,6 @@ fn has_entry_named(dir: &Path, name: &str) -> bool {
     })
 }
 
-/// A file that is spelled on disk exactly as `path` spells it.
 fn is_file_named_exactly(path: &Path) -> bool {
     path.is_file()
         && match (path.parent(), path.file_name().and_then(|n| n.to_str())) {
@@ -546,10 +440,6 @@ fn is_file_named_exactly(path: &Path) -> bool {
         }
 }
 
-/// `exe` in each absolute PATH directory. Pure. An empty entry would give a
-/// bare `jan`, which `is_file` looks for in the current directory while
-/// `Command::new` searches PATH, so the checked file would not be the one run;
-/// a relative entry depends on the current directory.
 fn path_entries(path_var: Option<&OsStr>, exe: &str) -> Vec<PathBuf> {
     path_var
         .map(|path| {
@@ -561,11 +451,6 @@ fn path_entries(path_var: Option<&OsStr>, exe: &str) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-/// Every `jan` to try, in order: each PATH directory, then the installers'
-/// directories, each once. Every PATH match counts, not the first: the Jan
-/// desktop app puts its own `jan` on PATH, ahead of wherever Jan Agent is.
-/// Only the native binary counts: Jan Agent ships as `jan`/`jan.exe` alone,
-/// with no `.cmd` or npm shim.
 fn candidates(path_var: Option<&OsStr>, installs: Vec<PathBuf>, windows: bool) -> Vec<PathBuf> {
     let exe = if windows { "jan.exe" } else { "jan" };
     let mut seen = std::collections::HashSet::new();
@@ -584,18 +469,12 @@ fn candidates(path_var: Option<&OsStr>, installs: Vec<PathBuf>, windows: bool) -
         .collect()
 }
 
-/// The Jan desktop app's folder, when the app sits where the Jan Agent
-/// installer would put `jan.exe` (Windows).
 fn desktop_app_dir(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
     let local = env("LOCALAPPDATA").filter(|d| !d.trim().is_empty())?;
     let dir = PathBuf::from(local).join("Programs").join("Jan");
     has_entry_named(&dir, DESKTOP_EXE).then_some(dir)
 }
 
-/// The stderr line worth showing from a failed `jan cli agent status`, and
-/// whether clap wrote it. Clap's `error: …` line comes first and its last line
-/// is only "For more information, try '--help'."; it means this build does not
-/// know the probe's arguments. Jan's own failures print `Error: …`.
 fn failure_detail(stderr: &str) -> (&str, bool) {
     let lines = || {
         stderr
@@ -609,7 +488,6 @@ fn failure_detail(stderr: &str) -> (&str, bool) {
     }
 }
 
-/// A finished child's output, or why there is none.
 #[derive(Debug)]
 enum Run {
     Done {
@@ -621,7 +499,6 @@ enum Run {
     Failed(String),
 }
 
-/// Run `command args` with piped output, killing it after `timeout`.
 fn run_captured(
     command: &str,
     args: &[&str],
@@ -644,8 +521,6 @@ fn run_captured(
         Ok(child) => child,
         Err(err) => return Run::Failed(err.to_string()),
     };
-    // Drain both pipes on their own threads so a chatty child cannot block
-    // on a full pipe while we wait for it.
     let drain = |pipe: Option<Box<dyn Read + Send>>| {
         std::thread::spawn(move || {
             let mut text = String::new();
@@ -705,11 +580,6 @@ fn install_hint(desktop_in_the_way: bool) -> String {
     }
 }
 
-/// The `jan` to launch: every PATH match first, then the installers'
-/// directories, each checked to be Jan Agent. When none is, Jan Agent is
-/// installed with the official installer, the way the npm agents are
-/// (`process::ensure_agent_installed`), and looked for again; exits with the
-/// install hint when that is not possible or does not produce one.
 fn locate() -> String {
     let env = |key: &str| std::env::var(key).ok();
     let windows = crate::platform::is_windows();
@@ -717,8 +587,6 @@ fn locate() -> String {
         Ok(command) => return command,
         Err(problems) => problems,
     };
-    // The installer's default folder there is the Jan app's own: installing
-    // would replace the app's Jan.exe, so that case stays a manual step.
     let desktop_in_the_way = windows && desktop_app_dir(&env).is_some();
     if !desktop_in_the_way && install(windows) {
         match find(&env, windows) {
@@ -737,8 +605,6 @@ fn locate() -> String {
     super::exit_with(&install_hint(desktop_in_the_way))
 }
 
-/// Run the official installer for this platform with the terminal attached,
-/// so its progress shows. True when it reports success.
 fn install(windows: bool) -> bool {
     log_warning("Jan Agent not found. Installing the latest build from delta.jan.ai...");
     let mut command = if windows {
@@ -752,8 +618,6 @@ fn install(windows: bool) -> bool {
         ]);
         command
     } else {
-        // From a file, not `curl | bash`: piped, the script has no
-        // BASH_SOURCE and prints an unbound-variable error under set -u.
         let mut command = Command::new("bash");
         command.arg("-c").arg(format!(
             "set -e; f=$(mktemp); trap 'rm -f \"$f\"' EXIT; \
@@ -774,7 +638,6 @@ fn install(windows: bool) -> bool {
     }
 }
 
-/// The first candidate that is Jan Agent, or why each one was not.
 fn find(env: &dyn Fn(&str) -> Option<String>, windows: bool) -> Result<String, Vec<String>> {
     let installs = install_locations(env, &crate::platform::home_dir(), windows);
     let path_var = std::env::var_os("PATH");
@@ -801,9 +664,6 @@ fn find(env: &dyn Fn(&str) -> Option<String>, windows: bool) -> Result<String, V
     Err(problems)
 }
 
-/// Why the probe refused, and how the launch ends on it: exit 2 for a build
-/// or a configuration the user has to change, 1 for a probe that could not
-/// run. `updatable` marks the refusals a newer Jan build answers.
 #[derive(Debug)]
 struct Refusal {
     message: String,
@@ -819,8 +679,6 @@ impl Refusal {
 }
 
 impl ProbeFailure {
-    /// A build that predates the run-time overrides, or resolves them only
-    /// in part; not a project override or output it cannot read.
     fn updatable(&self) -> bool {
         matches!(
             self,
@@ -832,7 +690,6 @@ impl ProbeFailure {
     }
 }
 
-/// Run the probe and decide.
 fn probe(command: &str, config: &TokevoConfig, project: &str) -> Result<Capabilities, Refusal> {
     let (env, unset) = probe_env(config, std::env::var("JAN_CUSTOM_HEADERS").ok().as_deref());
     let args = [
@@ -856,10 +713,6 @@ fn probe(command: &str, config: &TokevoConfig, project: &str) -> Result<Capabili
             updatable: failure.updatable(),
         }),
         Run::Done { stderr, .. } => {
-            // Jan's own message (a bad agent.toml, a missing --project
-            // directory), or clap's for a build that does not know the
-            // probe; the status JSON itself is never echoed, since it can
-            // carry hook commands.
             let (detail, usage) = failure_detail(&stderr);
             Err(if usage {
                 Refusal {
@@ -892,14 +745,10 @@ fn probe(command: &str, config: &TokevoConfig, project: &str) -> Result<Capabili
     }
 }
 
-/// Probe, and when only a newer Jan build would pass, run `jan update` once
-/// and probe again. Exits on a refusal that remains.
 fn probe_or_update(command: &str, config: &TokevoConfig, project: &str) -> Capabilities {
     match probe(command, config, project) {
         Ok(capabilities) => capabilities,
         Err(refusal) if refusal.updatable => {
-            // The refusal's own text asks for `jan update`; it is shown only
-            // if the update does not get the build past the probe.
             log_info(
                 "This Jan Agent build is too old for tokevo launch; updating it (jan update)...",
             );
@@ -909,7 +758,6 @@ fn probe_or_update(command: &str, config: &TokevoConfig, project: &str) -> Capab
                 .status()
             {
                 Ok(status) if status.success() => {}
-                // A failed update leaves the old build: its refusal stands.
                 _ => refusal.exit(),
             }
             probe(command, config, project).unwrap_or_else(|refusal| refusal.exit())
@@ -918,7 +766,6 @@ fn probe_or_update(command: &str, config: &TokevoConfig, project: &str) -> Capab
     }
 }
 
-/// Launch Jan Agent on the Tokevo router. Never returns.
 pub fn launch(config: &TokevoConfig, model: &str, args: &[String], prompt_capture: bool) -> ! {
     let invocation = classify(args).unwrap_or_else(|e| super::exit_with(&e));
     let command = locate();
@@ -962,8 +809,6 @@ mod tests {
         assert!(ProbeFailure::NoProvider.updatable());
         assert!(ProbeFailure::NoKey.updatable());
         assert!(ProbeFailure::HeadersMissing.updatable());
-        // A project override is the user's to remove, and output that does
-        // not parse says nothing about the build's age.
         let redirected = ProbeFailure::Redirected {
             base_url: "https://elsewhere.test".into(),
             source: "project".into(),
@@ -1015,7 +860,6 @@ mod tests {
 
     #[test]
     fn value_flags_are_skipped_when_finding_the_subcommand() {
-        // `--task cli` is a task, not the `cli` subcommand.
         let inv = classify(&s(&["--task", "cli", "--image", "a.png"])).unwrap();
         assert_eq!(inv.mode, Mode::Tui);
         let inv = classify(&s(&["--resume", "abc123"])).unwrap();
@@ -1332,7 +1176,6 @@ mod tests {
 
     #[test]
     fn the_desktop_apps_jan_exe_is_never_a_candidate() {
-        // On Windows `is_file` finds `Jan.exe` under the agent's `jan.exe`.
         let desktop = tempfile::tempdir().unwrap();
         touch(&desktop.path().join(DESKTOP_EXE));
         assert!(has_entry_named(desktop.path(), DESKTOP_EXE));
@@ -1399,7 +1242,6 @@ mod tests {
 
     #[test]
     fn a_rejected_probe_shows_the_clap_error_line_not_the_help_footer() {
-        // The Jan desktop app's `jan`, asked for `jan cli agent status`.
         let clap = "error: unrecognized subcommand 'cli'\n\nUsage: jan.exe <COMMAND>\n\n\
                     For more information, try '--help'.\n";
         assert_eq!(

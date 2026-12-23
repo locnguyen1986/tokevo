@@ -9,37 +9,20 @@ import (
 	"tokevo/core/internal/domain/routing/orgcredential"
 )
 
-// ModelKeyRows reads the active rows serving a model key
-// (model.ProviderModelService.FindActiveByModelKey).
 type ModelKeyRows interface {
 	FindActiveByModelKey(ctx context.Context, modelPublicID string) ([]*model.ProviderModel, error)
 }
 
-// ProvidersByID reads providers by id (model.ProviderService.GetByIDs).
 type ProvidersByID interface {
 	GetByIDs(ctx context.Context, ids []uint) (map[uint]*model.Provider, error)
 }
 
-// offeringListPrices is bring your own key's repository with its list
-// price read from the price source. The list price is the
-// default internal price an organization's own key is metered at.
-// Until PRICE_SOURCE=offerings it is provider_models.pricing, as the
-// repository reads it; from then on it is the sell price of the offering
-// the router would serve the model from: the key's eligible rows through
-// the process's selector (pricesource.Source.Select, the admins' route
-// order), priced at their resolved sell version. The rows are inference's
-// candidates: eligible, on an active provider (model.ServableRows), so the
-// list price is never that of an offering inference cannot route to. A model none of whose offerings has a sell price has no
-// list price, as an unpriced model had none before.
 type offeringListPrices struct {
 	orgcredential.Repository
 	models    ModelKeyRows
 	providers ProvidersByID
 }
 
-// listPricesRepository is the repository ProvideOrgCredentialService hands
-// bring your own key: repo with its list price read from the price source,
-// over the inference candidates of models and providers.
 func listPricesRepository(repo orgcredential.Repository, models ModelKeyRows, providers ProvidersByID) orgcredential.Repository {
 	return offeringListPrices{Repository: repo, models: models, providers: providers}
 }
@@ -77,7 +60,6 @@ func (r offeringListPrices) ListPrices(ctx context.Context, ids []string) (map[s
 		if len(eligible) == 0 {
 			continue
 		}
-		// Detached: this lookup prices a list, it routes no request.
 		pm, err := src.Select(routingcost.Detached(ctx), eligible)
 		if err != nil {
 			return nil, err

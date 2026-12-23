@@ -1,6 +1,3 @@
-// Port of commands/status.ts — `tokevo status`: local config plus live API,
-// version, and upgrade probes.
-
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -26,7 +23,6 @@ pub enum AuthStatus {
 pub enum Availability {
     Available,
     Degraded,
-    /// The server answered and refused this request (a 3xx or 4xx).
     Refused,
     Unreachable,
 }
@@ -308,7 +304,6 @@ pub fn run_status(timeout_ms: u64) {
 
     const W: usize = 13;
 
-    // ── CLI ──────────────────────────────────────────────────────────
     println!("{}", panel::section("CLI"));
     let built = build_timestamp
         .map(|ts| style::dim(&format!("(built {ts})")))
@@ -321,9 +316,6 @@ pub fn run_status(timeout_ms: u64) {
             W
         )
     );
-    // One line owns the whole update story: latest version, whether an
-    // upgrade applies, and what to type — the old screen said it three times
-    // ("Latest CLI", "Upgrade: yes", "Upgrade Note").
     let latest = match (&cli_version.latest_version, cli_version.update_available) {
         (Some(latest), Some(true)) => format!(
             "{} — {}",
@@ -352,11 +344,8 @@ pub fn run_status(timeout_ms: u64) {
         style::dim("not detected")
     };
 
-    // ── Account ──────────────────────────────────────────────────────
     println!();
     println!("{}", panel::section("Account"));
-    // With the environment pair the saved file is not read at all; say so
-    // instead of printing a path that may not exist.
     let config_source = if from_env {
         "environment (TOKEVO_BASE_URL + TOKEVO_API_KEY)".to_string()
     } else {
@@ -395,7 +384,6 @@ pub fn run_status(timeout_ms: u64) {
     if !config.email.is_empty() {
         println!("{}", panel::row("Email", &config.email, W));
     }
-    // No default until a launcher asks for one; say so instead of a blank.
     let model_cell = if active_model.trim().is_empty() {
         style::dim("none yet (chosen at first launch)")
     } else {
@@ -404,7 +392,6 @@ pub fn run_status(timeout_ms: u64) {
     println!("{}", panel::row("Model", &model_cell, W));
     println!("{}", panel::row("Claude local", &claude_local_label, W));
 
-    // Probe the API and its version in parallel (the TS Promise.all).
     let (probe, api_version) = std::thread::scope(|scope| {
         let probe_handle = scope.spawn(|| probe_tokevo_api(&config, timeout));
         let version_handle = scope.spawn(|| fetch_tokevo_api_version(&config, timeout));
@@ -414,7 +401,6 @@ pub fn run_status(timeout_ms: u64) {
         )
     });
 
-    // ── API ──────────────────────────────────────────────────────────
     println!();
     println!(
         "{}  {}",
@@ -422,8 +408,6 @@ pub fn run_status(timeout_ms: u64) {
         style::cyan(&config.api_endpoint)
     );
 
-    // Reachability, HTTP status and latency are one fact about one request —
-    // print them as one line instead of three rows.
     let reachable = if probe.reachable {
         let mut extras = Vec::new();
         if let Some(code) = probe.status_code {
@@ -432,7 +416,6 @@ pub fn run_status(timeout_ms: u64) {
         if let Some(ms) = probe.latency_ms {
             extras.push(format!("{ms} ms"));
         }
-        // connected = the probe got a 2xx; reachable-but-erroring is amber.
         let state = if probe.connected {
             panel::state_good("reachable")
         } else {
@@ -477,7 +460,6 @@ pub fn run_status(timeout_ms: u64) {
         );
     }
 
-    // Server version + environment (+ reload time) are one identity.
     let server = match (&api_version.version, &api_version.environment) {
         (Some(version), Some(environment)) => format!(
             "{} {}",
@@ -597,8 +579,6 @@ mod tests {
             json(200, r#"{"version":"99.0.0","tokevo-linux-x64":6}"#)
         });
         let result = fetch_latest_cli_version(&server.url, Duration::from_secs(2));
-        // Compares against the real baked-in CLI version, so a published
-        // 99.0.0 is always an available upgrade.
         assert_eq!(result.current_version, CLI_VERSION);
         assert_eq!(result.latest_version.as_deref(), Some("99.0.0"));
         assert_eq!(result.update_available, Some(true));

@@ -1,19 +1,7 @@
 # syntax=docker/dockerfile:1.7-labs
-#
-# Tokevo Lite: one image with the gateway, core, auth and billing services,
-# the customer app, the platform console and the docs, run by the tokevo-lite
-# launcher. It needs only a PostgreSQL database. Billing runs only when
-# TOKEVO_LITE_BILLING is true.
-#
-#   docker build -f infra/docker/lite.Dockerfile -t tokevo-lite .
-#
-# Build context is the monorepo root. See docs/deployment.md#tokevo-lite.
 
 ARG VERSION_TAG=dev
 
-# ─── Go: the services, the local-user command and the launcher ──────────
-# Builder pinned like the per-service images; keep it equal to the toolchain
-# line of the module go.mod files.
 FROM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS go
 ARG VERSION_TAG
 ENV GOWORK=off CGO_ENABLED=0 GOOS=linux
@@ -35,7 +23,6 @@ RUN --mount=type=cache,target=/root/go/pkg/mod --mount=type=cache,target=/root/.
     (cd /src/ee/services/billing && go build -o /out/billing ./cmd/billing) && \
     (cd lite && go build -o /out/tokevo-lite ./cmd/tokevo-lite)
 
-# ─── Node: dependencies for the customer app, the console and the docs ───────
 FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS deps
 RUN corepack enable
 WORKDIR /repo
@@ -46,14 +33,9 @@ COPY packages/analytics/src packages/analytics/src/
 COPY packages/session/src packages/session/src/
 RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --filter @tokevo/web... --filter @tokevo/admin...
-# The docs postinstall needs the docs sources; like the web image, install its
-# dependencies without scripts and let the build generate what it needs.
 RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --filter @tokevo/web... --filter @tokevo/admin... --filter @tokevo/docs... --ignore-scripts
 
-# Both apps call the API on their own origin ("/"): the launcher forwards
-# /v1, /auth and /api to the gateway on each port, so no CORS is involved and
-# one image serves any domain.
 FROM deps AS web
 COPY tokevo-web tokevo-web
 ENV TOKEVO_API_BASE_URL=/
@@ -66,14 +48,10 @@ RUN cd tokevo-admin && rm -rf dist && pnpm run build
 
 FROM deps AS docs
 COPY tokevo-docs tokevo-docs
-# The docs site's canonical origin (page metadata and links back to the app).
-# It must be absolute; pass --build-arg NEXT_PUBLIC_MAIN_SITE_URL=https://your.domain
-# for a deployment that is not on localhost.
 ARG NEXT_PUBLIC_MAIN_SITE_URL=http://localhost:8080
 ENV NEXT_PUBLIC_MAIN_SITE_URL=$NEXT_PUBLIC_MAIN_SITE_URL
 RUN BUILD_MODE=export pnpm --filter @tokevo/docs run build && mv tokevo-docs/out /out
 
-# ─── Runtime ─────────────────────────────────────────────────────────────────
 FROM debian:bookworm-slim
 ARG VERSION_TAG
 ENV TOKEVO_IMAGE_VERSION=${VERSION_TAG}
@@ -84,7 +62,6 @@ RUN useradd --system --home /app --no-create-home --uid 10001 appuser && \
     mkdir -p /app/.cache /data && chown appuser:appuser /app/.cache /data
 WORKDIR /app
 COPY --from=go /out/ /app/
-# Core reads its migrations and API description relative to /app.
 COPY --from=go /src/tokevo-services/services/core/migrations /app/migrations
 COPY --from=go /src/tokevo-services/services/core/swagger /app/docs/swagger
 COPY --from=web /repo/tokevo-web/dist /app/web

@@ -23,33 +23,14 @@ import (
 	"tokevo/contract/dbutil"
 )
 
-// The B3 gate suite.
-//
-// These are DB-backed on purpose. Plan §5 row B3's gate is "credited exactly
-// once across redelivery × scanner × crash", and exactly-once is provided by a
-// UNIQUE constraint on `ledger_effects` — a fake store would have to reimplement
-// that constraint, at which point the test proves the fake works.
-//
-// The provider side, by contrast, IS faked (see fakestripe_test.go), because the
-// properties under test are about our idempotency keys and our verification, and
-// those need a provider whose paid/unpaid state and failure timing the test
-// controls.
-//
-// Every test skips without a DSN, so `go test ./...` needs no infrastructure —
-// and none of them is optional before a money change ships.
-
 const testDBEnv = "TOKEVO_BILLING_TEST_DB_DSN"
 
-// webhookSecret is the signing secret the fake events are signed with.
 const webhookSecret = "whsec_test_b3_gate_suite"
 
 type harness struct {
-	t     *testing.T
-	store *ledger.Store
-	svc   *deposits.Service
-	// gw is kept so a test can build a SECOND service over the same store and
-	// provider with one configuration value changed — which is how a knob's
-	// off-position gets tested without standing up a second database.
+	t        *testing.T
+	store    *ledger.Store
+	svc      *deposits.Service
 	gw       *stripegw.Gateway
 	registry *billing.ProviderRegistry
 	stripe   *fakeStripe
@@ -72,18 +53,6 @@ func newHarness(t *testing.T) *harness {
 		t.Fatalf("migrate into %s: %v", schema, err)
 	}
 
-	// The clock is pinned and ADVANCED explicitly by tests. A backoff-driven
-	// sweep cannot be tested against a real clock without sleeping, and a sweep
-	// test that sleeps is a sweep test that is flaky on a loaded CI box.
-	//
-	// It is ANCHORED to the wall clock rather than to a fixed date, and that is
-	// load-bearing rather than tidy. A few columns are stamped by the DATABASE
-	// (`payment_status_at`, by the guard trigger, so that no writer can move it
-	// backwards under contention), and the sweep compares them against this
-	// clock — so a fixed anchor puts an arbitrary offset between the two, and
-	// every age-based assertion then measures the offset instead of the
-	// behaviour. Anchoring makes the two agree exactly as they do in production,
-	// while `advance` keeps the determinism the pinning is for.
 	h := &harness{
 		t:        t,
 		schema:   schema,
@@ -131,8 +100,6 @@ func newHarness(t *testing.T) *harness {
 	}
 
 	h.gw = gw
-	// The one-member registry (MP-1) with Stripe as the default (MP-5): the shape
-	// every deployment has until a second adapter is configured.
 	h.registry, err = billing.NewProviderRegistry(billing.ProviderStripe, gw)
 	if err != nil {
 		t.Fatalf("build provider registry: %v", err)
@@ -146,13 +113,8 @@ func newHarness(t *testing.T) *harness {
 	return h
 }
 
-// testBindingSecret keys the product binding in the suite. It is a fixed string
-// rather than a random one so a payload minted in one place and verified in
-// another can be reasoned about, and it is over the 32-character floor because
-// the binder refuses a shorter one at construction.
 const testBindingSecret = "b3-test-deposit-binding-secret-0001"
 
-// depositConfig is the harness's production-shaped service configuration.
 func (h *harness) depositConfig() deposits.Config {
 	return deposits.Config{
 		ReturnBaseURL:      "https://api.tokevo.test",
@@ -162,18 +124,11 @@ func (h *harness) depositConfig() deposits.Config {
 		CheckoutSessionTTL: time.Hour,
 		Currency:           "USD",
 		BindingSecrets:     []string{testBindingSecret},
-		// The B3 suite's `create` is a hosted checkout; the P2 tests name
-		// `elements` explicitly. Elements is ENABLED so they can.
-		CardEntry: billing.CardEntryCheckout,
-		// Every provider is browser-ready in the harness; the service fails CLOSED
-		// without this (MP-12).
-		ClientConfigured: func(billing.ProviderName) bool { return true },
+		CardEntry:          billing.CardEntryCheckout,
+		ClientConfigured:   func(billing.ProviderName) bool { return true },
 	}
 }
 
-// binder is the same binder the service holds, so a test can mint the tag a
-// legitimate provider object would carry — and, by tampering with the tuple,
-// the tag a foreign one would.
 func (h *harness) binder(t *testing.T) billing.DepositBinder {
 	t.Helper()
 	b, err := billing.NewDepositBinder([]string{testBindingSecret})
@@ -183,13 +138,6 @@ func (h *harness) binder(t *testing.T) billing.DepositBinder {
 	return b
 }
 
-// serviceWith builds a second service over the SAME store and provider with one
-// configuration value changed, which is how a knob's off-position gets tested
-// without a second database.
-//
-// Its metrics are a fresh, unregistered set: two services sharing one
-// registration would panic on the duplicate collector, and a test that asserts
-// on a counter wants its own anyway.
 func (h *harness) serviceWith(t *testing.T, mutate func(*deposits.Config)) *deposits.Service {
 	t.Helper()
 	cfg := h.depositConfig()
@@ -201,9 +149,6 @@ func (h *harness) serviceWith(t *testing.T, mutate func(*deposits.Config)) *depo
 	return svc
 }
 
-// serviceWithProviderWindow builds a service whose Stripe adapter declares a
-// different idempotency retention (MP-10): the window is the PROVIDER's, so the
-// knob lives on the adapter rather than on the service configuration.
 func (h *harness) serviceWithProviderWindow(t *testing.T, window time.Duration) *deposits.Service {
 	t.Helper()
 	gw, err := stripegw.New(stripegw.Config{
@@ -245,11 +190,8 @@ func envOrSkip(t *testing.T) string {
 
 func (h *harness) clock() time.Time { return h.now }
 
-// advance moves the pinned clock. Every backoff assertion goes through it, so no
-// test sleeps.
 func (h *harness) advance(d time.Duration) { h.now = h.now.Add(d) }
 
-// subject provisions a wallet and returns its billing subject id.
 func (h *harness) subject(t *testing.T, n int) string {
 	t.Helper()
 	id := fmt.Sprintf("org_%016x", n)
@@ -260,7 +202,6 @@ func (h *harness) subject(t *testing.T, n int) string {
 	return id
 }
 
-// create runs a purchase and returns the response.
 func (h *harness) create(t *testing.T, subject, key, amount string) deposits.CreateResponse {
 	t.Helper()
 	res, err := h.svc.Create(context.Background(), deposits.CreateRequest{
@@ -272,30 +213,15 @@ func (h *harness) create(t *testing.T, subject, key, amount string) deposits.Cre
 	return res
 }
 
-// deliver signs an event payload and pushes it through the FULL webhook path:
-// verify, band-check, ingest, then drain. That is deliberately the whole path
-// rather than a direct call to the settlement command — the properties under
-// test are about redelivery and crash recovery, and both live in the seam
-// between ingest and drain.
 func (h *harness) deliver(t *testing.T, payload []byte) {
 	t.Helper()
 	h.ingest(t, payload)
 	h.drain(t)
 }
 
-// ingest verifies and stores without draining, so a test can interleave a second
-// delivery, a scanner pass, or a simulated crash between the two.
 func (h *harness) ingest(t *testing.T, payload []byte) {
 	t.Helper()
-	// Signed with WALL-CLOCK time, not the harness's pinned business clock.
-	//
-	// The two clocks measure different things and conflating them breaks the
-	// test rather than the code: Stripe's signature tolerance is a defence
-	// against replayed HTTP requests and is measured against real time, while
-	// `h.now` is the business clock that backoffs and refund windows are measured
-	// against — and tests advance it by days.
 	signed := signStripePayload(payload, webhookSecret, time.Now())
-	// Through the ADAPTER's verifier (MP-6), exactly as the webhook route does.
 	ev, err := h.gw.VerifyWebhook(billing.WebhookEnvelope{
 		Headers:    map[string][]string{"Stripe-Signature": {signed}},
 		Body:       payload,
@@ -309,8 +235,6 @@ func (h *harness) ingest(t *testing.T, payload []byte) {
 	}
 }
 
-// drain runs one inbox pass with a lease long enough that nothing expires
-// mid-test.
 func (h *harness) drain(t *testing.T) int {
 	t.Helper()
 	n, err := h.svc.Drain(context.Background(), deposits.DrainOptions{
@@ -333,16 +257,6 @@ func (h *harness) sweep(t *testing.T, kind deposits.ScanKind) deposits.ScanResul
 	return res
 }
 
-// manufactureDebt puts a wallet into debt the way a chargeback does: credit a
-// deposit, spend the credit, then reverse the payment.
-//
-// There is no "create debt" operation to call — debt is a CONSEQUENCE in this
-// ledger (LG-6a), and the only way to reach it is the sequence that produces it
-// in production. That is the point: a test that fabricated a debt row directly
-// would prove nothing about the path a deposit then has to repay through.
-//
-// `prefix` namespaces every id the sequence writes, so two tests can use it
-// against the same schema without colliding on a charge event or a dispute id.
 func (h *harness) manufactureDebt(t *testing.T, subject, prefix, amount string) money.Amount {
 	t.Helper()
 	ctx := context.Background()
@@ -367,10 +281,8 @@ func (h *harness) manufactureDebt(t *testing.T, subject, prefix, amount string) 
 			CustomerCharge:   money.MustParse(amount),
 			AuthorizedAmount: money.MustParse(amount),
 			LossKind:         "NONE",
-			// AT-19 requires a positive fence token on any resolution; the
-			// constraint refuses a zero one outright.
-			FenceToken: 1,
-			OccurredAt: h.now,
+			FenceToken:       1,
+			OccurredAt:       h.now,
 		},
 		OperationEpoch: h.now, Now: h.now,
 	}); err != nil {
@@ -389,9 +301,6 @@ func (h *harness) manufactureDebt(t *testing.T, subject, prefix, amount string) 
 	return rev.DebtCreated
 }
 
-// sessionlessDeposit finds the deposit a crashed create left behind: durable,
-// nonterminal, with no provider session recorded. It is the state every recovery
-// path in B3 is measured against.
 func (h *harness) sessionlessDeposit(t *testing.T, subject string) billing.Deposit {
 	t.Helper()
 	deps, err := h.store.ListNonterminalDeposits(context.Background(),
@@ -440,9 +349,6 @@ func (h *harness) pool(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
-// countEffects is the exactly-once assertion's primitive: how many ledger
-// effects exist for this deposit. It reads the ledger directly rather than
-// trusting the deposit row, because the row is what a bug would also update.
 func (h *harness) countEffects(t *testing.T, effectType, depositID string) int {
 	t.Helper()
 	var n int
@@ -464,9 +370,6 @@ func (h *harness) countGrants(t *testing.T, depositID string) int {
 	return n
 }
 
-// settlementCommand is what the inbox recorded as this event's economic effect.
-// Empty means "handled, nothing moved", which is a claim the row makes and a
-// reader relies on.
 func (h *harness) settlementCommand(t *testing.T, eventID string) string {
 	t.Helper()
 	var cmd string
@@ -478,7 +381,6 @@ func (h *harness) settlementCommand(t *testing.T, eventID string) string {
 	return cmd
 }
 
-// countAudit counts operator audit rows for one action on one target.
 func (h *harness) countAudit(t *testing.T, action, targetID string) int {
 	t.Helper()
 	var n int
@@ -490,10 +392,6 @@ func (h *harness) countAudit(t *testing.T, action, targetID string) int {
 	return n
 }
 
-// auditDetail returns the newest audit row's detail JSON for one action on one
-// target, so a test can assert on what the row RECORDED rather than only that it
-// exists. On the refund verb the figure an admin typed lives nowhere else: the
-// request is refused a moment later.
 func (h *harness) auditDetail(t *testing.T, action, targetID string) string {
 	t.Helper()
 	var detail string
@@ -516,9 +414,6 @@ func (h *harness) inboxState(t *testing.T, eventID string) string {
 	return state
 }
 
-// assertInvariants re-derives every LG invariant from the rows. It runs after
-// every interesting transition, because LG-1 holding at the END of a sequence is
-// much weaker than it holding after each step.
 func (h *harness) assertInvariants(t *testing.T) {
 	t.Helper()
 	for subject := range h.subjects {
@@ -532,13 +427,6 @@ func (h *harness) assertInvariants(t *testing.T) {
 	}
 }
 
-// assertCreditedOnce is the gate assertion, and it checks FOUR independent
-// witnesses rather than one.
-//
-// A bug that double-credited would have to fool all four: the ledger effect
-// count, the grant lot count, the wallet aggregate and the deposit row. Checking
-// only the wallet balance would miss a compensating pair of effects; checking
-// only the effect count would miss a lot minted twice.
 func (h *harness) assertCreditedOnce(t *testing.T, subject, depositID, principal string) {
 	t.Helper()
 	if got := h.countEffects(t, "deposit_credit", depositID); got != 1 {
@@ -565,10 +453,6 @@ func (h *harness) assertCreditedOnce(t *testing.T, subject, depositID, principal
 	h.assertInvariants(t)
 }
 
-// signStripePayload builds a `Stripe-Signature` header the way Stripe does —
-// `t=<unix>,v1=<hex HMAC-SHA256(secret, "<unix>.<payload>")>` — without
-// importing the SDK: the SDK is fenced to the adapter package (B3), tests
-// included, and the signature scheme is three lines.
 func signStripePayload(payload []byte, secret string, at time.Time) string {
 	ts := strconv.FormatInt(at.Unix(), 10)
 	mac := hmac.New(sha256.New, []byte(secret))

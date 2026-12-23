@@ -1,7 +1,3 @@
-// Package claudepoolrepo persists domain/routing/claudepool on PostgreSQL. The tables
-// (claude_pool_org_settings, claude_pool_credentials) and the two token_usage
-// columns it reads are created by the schema; nothing here is
-// auto-migrated.
 package claudepoolrepo
 
 import (
@@ -16,12 +12,10 @@ import (
 	"tokevo/core/internal/domain/routing/claudepool"
 )
 
-// PostgresRepository implements claudepool.Repository.
 type PostgresRepository struct {
 	db *gorm.DB
 }
 
-// NewPostgresRepository wires the repository.
 func NewPostgresRepository(db *gorm.DB) *PostgresRepository {
 	return &PostgresRepository{db: db}
 }
@@ -104,7 +98,6 @@ func nullable(s string) *string {
 	return &s
 }
 
-// GetOrgSettings implements claudepool.Repository.
 func (r *PostgresRepository) GetOrgSettings(ctx context.Context, orgID uint) (*claudepool.OrgSettings, error) {
 	var row settingsRow
 	err := r.db.WithContext(ctx).Where("organization_id = ?", orgID).Take(&row).Error
@@ -123,7 +116,6 @@ func (r *PostgresRepository) GetOrgSettings(ctx context.Context, orgID uint) (*c
 	}, nil
 }
 
-// UpsertOrgSettings implements claudepool.Repository.
 func (r *PostgresRepository) UpsertOrgSettings(ctx context.Context, s *claudepool.OrgSettings) error {
 	err := r.db.WithContext(ctx).Exec(`
 INSERT INTO claude_pool_org_settings (organization_id, enabled, credential_order, updated_by, updated_at)
@@ -140,7 +132,6 @@ ON CONFLICT (organization_id) DO UPDATE SET
 	return nil
 }
 
-// ListCredentials implements claudepool.Repository.
 func (r *PostgresRepository) ListCredentials(ctx context.Context, orgID uint) ([]claudepool.Credential, error) {
 	var rows []credentialRow
 	if err := r.db.WithContext(ctx).
@@ -156,8 +147,6 @@ func (r *PostgresRepository) ListCredentials(ctx context.Context, orgID uint) ([
 	return out, nil
 }
 
-// ListSelectable implements claudepool.Repository: active rows, the caller's
-// own first, then least recently used.
 func (r *PostgresRepository) ListSelectable(ctx context.Context, orgID uint, userID uint) ([]claudepool.Credential, error) {
 	var rows []credentialRow
 	if err := r.db.WithContext(ctx).
@@ -173,7 +162,6 @@ func (r *PostgresRepository) ListSelectable(ctx context.Context, orgID uint, use
 	return out, nil
 }
 
-// GetCredential implements claudepool.Repository.
 func (r *PostgresRepository) GetCredential(ctx context.Context, orgID uint, id int64) (*claudepool.Credential, error) {
 	var row credentialRow
 	err := r.db.WithContext(ctx).Where("organization_id = ? AND id = ?", orgID, id).Take(&row).Error
@@ -187,7 +175,6 @@ func (r *PostgresRepository) GetCredential(ctx context.Context, orgID uint, id i
 	return &c, nil
 }
 
-// CreateCredential implements claudepool.Repository.
 func (r *PostgresRepository) CreateCredential(ctx context.Context, c *claudepool.Credential) error {
 	row := credentialRow{
 		OrganizationID:     c.OrganizationID,
@@ -215,14 +202,11 @@ func (r *PostgresRepository) CreateCredential(ctx context.Context, c *claudepool
 	return nil
 }
 
-// SetStatus implements claudepool.Repository.
 func (r *PostgresRepository) SetStatus(ctx context.Context, orgID uint, id int64, status string) error {
 	updates := map[string]any{"status": status, "updated_at": gorm.Expr("NOW()")}
 	if status == claudepool.StatusRevoked {
 		updates["revoked_at"] = gorm.Expr("NOW()")
 	}
-	// The terminal guard is in the statement: a resume that raced a revoke
-	// matches zero rows instead of resurrecting the credential.
 	res := r.db.WithContext(ctx).Model(&credentialRow{}).
 		Where("organization_id = ? AND id = ? AND status <> ?", orgID, id, claudepool.StatusRevoked).
 		Updates(updates)
@@ -235,8 +219,6 @@ func (r *PostgresRepository) SetStatus(ctx context.Context, orgID uint, id int64
 	return nil
 }
 
-// MarkRateLimited implements claudepool.Repository: the row and every active
-// sibling on the same account fingerprint.
 func (r *PostgresRepository) MarkRateLimited(ctx context.Context, id int64, until time.Time) error {
 	err := r.db.WithContext(ctx).Exec(`
 UPDATE claude_pool_credentials c
@@ -252,7 +234,6 @@ UPDATE claude_pool_credentials c
 	return nil
 }
 
-// MarkInvalid implements claudepool.Repository.
 func (r *PostgresRepository) MarkInvalid(ctx context.Context, id int64) error {
 	err := r.db.WithContext(ctx).Model(&credentialRow{}).
 		Where("id = ? AND status IN ?", id, []string{claudepool.StatusActive, claudepool.StatusPaused}).
@@ -263,7 +244,6 @@ func (r *PostgresRepository) MarkInvalid(ctx context.Context, id int64) error {
 	return nil
 }
 
-// RecordUse implements claudepool.Repository.
 func (r *PostgresRepository) RecordUse(ctx context.Context, id int64, obs claudepool.Observation, at time.Time) error {
 	updates := map[string]any{"last_used_at": at, "updated_at": gorm.Expr("NOW()")}
 	if obs.Util5h != nil {
@@ -282,7 +262,6 @@ func (r *PostgresRepository) RecordUse(ctx context.Context, id int64, obs claude
 	return nil
 }
 
-// ListForRekey implements claudepool.Repository.
 func (r *PostgresRepository) ListForRekey(ctx context.Context, currentKeyID string, decryptable []string, limit int) ([]claudepool.Credential, error) {
 	if limit <= 0 {
 		limit = 100
@@ -304,7 +283,6 @@ func (r *PostgresRepository) ListForRekey(ctx context.Context, currentKeyID stri
 	return out, nil
 }
 
-// UpdateCiphertext implements claudepool.Repository.
 func (r *PostgresRepository) UpdateCiphertext(ctx context.Context, previous claudepool.Credential, ciphertext, keyID string) (bool, error) {
 	res := r.db.WithContext(ctx).Model(&credentialRow{}).
 		Where("id = ? AND ciphertext = ? AND key_id = ?", previous.ID, previous.Ciphertext, previous.KeyID).
@@ -315,7 +293,6 @@ func (r *PostgresRepository) UpdateCiphertext(ctx context.Context, previous clau
 	return res.RowsAffected > 0, nil
 }
 
-// PooledUsageSince implements claudepool.Repository against token_usage.
 func (r *PostgresRepository) PooledUsageSince(ctx context.Context, orgID uint, since time.Time) (claudepool.UsageSummary, map[int64]claudepool.UsageSummary, error) {
 	type agg struct {
 		PoolCredentialID *int64          `gorm:"column:pool_credential_id"`

@@ -8,8 +8,6 @@ func TestJanAgentIsItsOwnLabelAndBareJanIsNot(t *testing.T) {
 			t.Errorf("Normalize(%q) = %q, want jan-agent", raw, got)
 		}
 	}
-	// Bare "jan" would also claim a future Jan Desktop label; the underscore
-	// spelling has no known sender.
 	for _, raw := range []string{"jan", "Jan", "jan-desktop", "jan_agent", "jan agent"} {
 		if got := Normalize(raw); got != "unknown" {
 			t.Errorf("Normalize(%q) = %q, want unknown", raw, got)

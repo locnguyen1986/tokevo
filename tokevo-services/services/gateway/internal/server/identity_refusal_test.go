@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// A refusal Auth expressed with a code reaches the caller unchanged on every
-// surface, core and billing alike.
 func TestIdentityRefusalsReachTheCallerUnchanged(t *testing.T) {
 	for _, refusal := range []struct {
 		code       string

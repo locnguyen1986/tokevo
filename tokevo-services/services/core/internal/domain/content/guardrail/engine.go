@@ -8,9 +8,6 @@ import (
 	"unicode/utf8"
 )
 
-// Match is one rule finding. The matched value itself is kept only in memory
-// (value) — it is never serialized, logged or stored unless the organization
-// turned on matched-content logging, and then only as a redacted sample.
 type Match struct {
 	RuleID   string   `json:"rule_id"`
 	RuleType RuleType `json:"rule_type"`
@@ -27,7 +24,6 @@ type Match struct {
 	span        int
 }
 
-// Value is the matched text (sandbox and sample use only).
 func (m Match) Value() string { return m.value }
 
 type compiledCustom struct {
@@ -35,8 +31,6 @@ type compiledCustom struct {
 	re compiledPattern
 }
 
-// compiledPattern is a customer pattern. cut is used for a text whose beginning
-// is missing, when the pattern is anchored to the start of the text.
 type compiledPattern struct {
 	*regexp.Regexp
 	cut *regexp.Regexp
@@ -56,7 +50,6 @@ func compilePattern(pattern string) (compiledPattern, error) {
 	return p, nil
 }
 
-// in is the expression to run over sp.
 func (p compiledPattern) in(sp Span) *regexp.Regexp {
 	if sp.cutStart {
 		return p.cut
@@ -73,19 +66,15 @@ type compiledRule struct {
 	exclude   map[string]bool
 }
 
-// Compiled is a policy ready to evaluate. It is immutable and safe to share.
 type Compiled struct {
-	Policy  *Policy
-	rules   []*compiledRule
-	secrets *secretEngine
-	// for streamed answers: patterns that can match more than the holdback,
-	// and the secret rules that mask or block
+	Policy       *Policy
+	rules        []*compiledRule
+	secrets      *secretEngine
 	trackers     []outputTracker
 	secretOutput []*compiledRule
 	emailOutput  bool
 }
 
-// Compile prepares a normalized policy.
 func Compile(p *Policy) (*Compiled, error) {
 	c := &Compiled{Policy: p}
 	needSecrets := false
@@ -117,7 +106,6 @@ func Compile(p *Policy) (*Compiled, error) {
 			for i, w := range r.Words {
 				quoted[i] = regexp.QuoteMeta(w)
 			}
-			// longest first so leftmost-first alternation prefers the longer word
 			sort.Slice(quoted, func(a, b int) bool { return len(quoted[a]) > len(quoted[b]) })
 			re, err := regexp.Compile(`(?i)(?:` + strings.Join(quoted, "|") + `)`)
 			if err != nil {
@@ -146,30 +134,23 @@ func Compile(p *Policy) (*Compiled, error) {
 	return c, nil
 }
 
-// EvalOptions tune one evaluation.
 type EvalOptions struct {
 	Stage        Stage
 	Cloaker      *Cloaker
 	MaxScanBytes int
-	// FlagOnly downgrades every enforcing action to flag (platform incident
-	// switch); matches are still recorded.
-	FlagOnly bool
+	FlagOnly     bool
 }
 
-// Decision is the outcome of evaluating one request or response.
 type Decision struct {
 	Action    Action
 	Matches   []Match
 	Block     *Match
 	Truncated bool
-	// per span: rewritten text when any edit applies
 	rewritten map[int]string
-	// stand-in -> original, for restoring cloaked values in the answer
-	Restore map[string]string
-	spans   []Span
+	Restore   map[string]string
+	spans     []Span
 }
 
-// Changed reports whether any span was rewritten.
 func (d *Decision) Changed() bool { return d != nil && len(d.rewritten) > 0 }
 
 func editPriority(a Action) int {
@@ -179,18 +160,15 @@ func editPriority(a Action) int {
 	case ActionCloak:
 		return 1
 	default:
-		// values not listed above need no handling here
 	}
 	return 0
 }
 
-// Evaluate runs the compiled policy over spans.
 func (c *Compiled) Evaluate(spans []Span, opt EvalOptions) *Decision {
 	d := &Decision{spans: spans, rewritten: map[int]string{}}
 	if c == nil {
 		return d
 	}
-	// scan budget: newest spans first
 	included := make([]bool, len(spans))
 	budget := opt.MaxScanBytes
 	used := 0
@@ -294,7 +272,6 @@ func (c *Compiled) detect(r *compiledRule, sp Span, lower string, stage Stage) [
 		}
 		return detectInjection(text)
 	default:
-		// values not listed above need no handling here
 	}
 	return nil
 }
@@ -330,7 +307,6 @@ func maskTag(r *compiledRule, h hit) string {
 		}
 		return entityTag(h.entity)
 	default:
-		// values not listed above need no handling here
 	}
 	if r.MaskWith != "" {
 		return r.MaskWith
@@ -350,9 +326,6 @@ func (c *Compiled) effectiveAction(r *compiledRule, entity string, sp Span, opt 
 		info, builtin := entityCatalog[entity]
 		switch {
 		case opt.Stage == StageOutput:
-			// Cloak screens what leaves for the provider; on the way back it
-			// restores, and the organization's own data in the answer is not a
-			// finding (it would only count the values just restored).
 			return ""
 		case !builtin || !info.Cloakable || opt.Cloaker == nil:
 			a = ActionMask
@@ -364,9 +337,7 @@ func (c *Compiled) effectiveAction(r *compiledRule, entity string, sp Span, opt 
 	return a
 }
 
-// finish resolves overlaps, assigns stand-ins and builds rewritten spans.
 func (c *Compiled) finish(d *Decision, opt EvalOptions) {
-	// overall action and the first block
 	for i := range d.Matches {
 		m := &d.Matches[i]
 		d.Action = Stricter(d.Action, m.Action)
@@ -378,7 +349,6 @@ func (c *Compiled) finish(d *Decision, opt EvalOptions) {
 	if d.Action == ActionBlock {
 		return
 	}
-	// stand-ins, with collision fallback to mask
 	owner := map[string]string{}
 	collided := map[string]bool{}
 	for i := range d.Matches {
@@ -412,7 +382,6 @@ func (c *Compiled) finish(d *Decision, opt EvalOptions) {
 	if len(restore) > 0 {
 		d.Restore = restore
 	}
-	// edits per span, non-overlapping
 	bySpan := map[int][]*Match{}
 	for i := range d.Matches {
 		m := &d.Matches[i]
@@ -429,9 +398,6 @@ func (c *Compiled) finish(d *Decision, opt EvalOptions) {
 	}
 }
 
-// resolveOverlaps merges matches that overlap: the whole stretch they cover is
-// replaced once, by the match that wins (mask over cloak, then the longer one),
-// so no part of a protected value is left beside another rule's replacement.
 func resolveOverlaps(ms []*Match) []*Match {
 	sort.Slice(ms, func(a, b int) bool {
 		if ms[a].Start != ms[b].Start {
@@ -440,7 +406,7 @@ func resolveOverlaps(ms []*Match) []*Match {
 		return ms[a].End > ms[b].End
 	})
 	var kept []*Match
-	best := 0 // length of the match whose replacement is used last
+	best := 0
 	for _, m := range ms {
 		n := len(kept)
 		if n == 0 || m.Start >= kept[n-1].End {
@@ -471,7 +437,6 @@ func applyReplacements(text string, kept []*Match) string {
 	return b.String()
 }
 
-// RewrittenText returns the rewritten text of span i (or the original).
 func (d *Decision) RewrittenText(i int) string {
 	if s, ok := d.rewritten[i]; ok {
 		return s
@@ -479,7 +444,6 @@ func (d *Decision) RewrittenText(i int) string {
 	return d.spans[i].Text
 }
 
-// applyToJSON splices every rewritten span back into raw.
 func (d *Decision) applyToJSON(raw []byte) []byte {
 	if !d.Changed() {
 		return raw
@@ -495,14 +459,12 @@ func (d *Decision) applyToJSON(raw []byte) []byte {
 	return applyTokenEdits(raw, edits)
 }
 
-// Restorer replaces stand-ins with the real values in answer text.
 type Restorer struct {
 	values map[string]string
-	lens   []int // the stand-ins' distinct lengths, longest first
+	lens   []int
 	first  [256]bool
 }
 
-// NewRestorer builds a restorer for a request's stand-ins (nil when none).
 func NewRestorer(restore map[string]string) *Restorer {
 	r := &Restorer{values: restore}
 	seen := map[int]bool{}
@@ -523,16 +485,11 @@ func NewRestorer(restore map[string]string) *Restorer {
 	return r
 }
 
-// Apply restores every stand-in in s.
 func (r *Restorer) Apply(s string) string {
 	out, _ := r.next(s, true)
 	return out
 }
 
-// next restores the stand-ins in s and returns what of s is left because more
-// text could still complete a stand-in there; with final, nothing is left. One
-// stand-in can be the beginning of another (192.0.2.1 and 192.0.2.15), so the
-// longest that fits is the one meant.
 func (r *Restorer) next(s string, final bool) (out, rest string) {
 	if r == nil {
 		return s, ""

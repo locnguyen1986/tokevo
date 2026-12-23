@@ -1,6 +1,3 @@
-// Reads the signed-in person's permissions. Roles and grants are managed in
-// the platform console.
-
 import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 
 declare const TOKEVO_API_BASE_URL: string;
@@ -36,7 +33,6 @@ interface APIResource<T> {
 }
 
 export const rbacService = {
-  /** The caller's own permissions, in every scope. */
   myPermissions: (): Promise<RBACSnapshot> =>
     fetchJsonWithAuth<APIResource<RBACSnapshot>>(
       `${TOKEVO_API_BASE_URL}v1/me/permissions`,

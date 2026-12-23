@@ -9,14 +9,6 @@ import (
 
 var _ tokenusage.BillingStatusResolver = (*PostgresRepository)(nil)
 
-// BillingStatuses implements tokenusage.BillingStatusResolver: for each
-// execution id that has a billing attempt, the same derived status
-// GET /v1/generation publishes, from the same two tables and the same rule
-// (billinggeneration.DeriveStatus). Ids with no attempt are absent — the
-// caller reads absence as not_billed.
-//
-// One query per page, never one per row: the usage listing pages at up to
-// 1000 rows and this is called on the hot path of the spend history.
 func (r *PostgresRepository) BillingStatuses(ctx context.Context, executionIDs []string) (map[string]string, error) {
 	out := make(map[string]string, len(executionIDs))
 	if r == nil || len(executionIDs) == 0 {

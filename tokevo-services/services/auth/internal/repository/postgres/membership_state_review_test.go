@@ -13,15 +13,6 @@ import (
 	"tokevo/auth/internal/domain/rbac"
 )
 
-// The auth half of items 2, 4, 5, 6 and the missing
-// tests M2, M3. Real Postgres (TOKEVO_AUTH_TEST_DB_DSN).
-
-// waitBlockedBy polls until n backends of this database wait on a lock, the
-// first of them behind blockerPID. A second waiter on the same rows is
-// reported blocked by the FIRST waiter (the tuple-lock queue), not by the
-// blocker, so the count is of all lock waiters here. The bound is 30 s; the
-// membership transactions' own lock_timeout (5 s) ends a wait earlier, so
-// callers release the blocker as soon as this returns.
 func waitBlockedBy(t *testing.T, store *Store, blockerPID, n int) {
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
@@ -65,17 +56,12 @@ func rbacVersion(t *testing.T, store *Store) int64 {
 	return v
 }
 
-// Item 2 / D2: a state fact never writes a role. The owner changed the role
-// after the disabling admin read it; the disable's fact (even one that still
-// names the older role) must leave the newer role in place.
 func TestMembershipStateFactNeverReplacesTheRole(t *testing.T) {
 	f := newDisableFixture(t)
 	s := f.store
-	// Newer role fact: admin -> member.
 	if err := s.SyncMembershipMirror(ctx(), f.orgID, f.member, "member"); err != nil {
 		t.Fatalf("role change: %v", err)
 	}
-	// Older-read disable fact arriving after it, naming the old role.
 	if err := s.SyncMembershipMirrorState(ctx(), f.orgID, f.member, "admin", boolPtr(true)); err != nil {
 		t.Fatalf("disable: %v", err)
 	}
@@ -90,7 +76,6 @@ func TestMembershipStateFactNeverReplacesTheRole(t *testing.T) {
 	if roleName != "member" {
 		t.Fatalf("membership role_name = %q, want member", roleName)
 	}
-	// And a state fact without any role is accepted (the wire shape core sends).
 	if err := s.SyncMembershipMirrorState(ctx(), f.orgID, f.member, "", boolPtr(false)); err != nil {
 		t.Fatalf("role-less enable: %v", err)
 	}
@@ -99,8 +84,6 @@ func TestMembershipStateFactNeverReplacesTheRole(t *testing.T) {
 	}
 }
 
-// Item 4: disabling the only healthy owner of a team under the org is refused,
-// and nothing changes.
 func TestMembershipDisableRefusesTheLastHealthyTeamOwner(t *testing.T) {
 	f := newDisableFixture(t)
 	s := f.store
@@ -118,7 +101,6 @@ func TestMembershipDisableRefusesTheLastHealthyTeamOwner(t *testing.T) {
 	if !keyWorks(t, s, f.keyOrg) {
 		t.Fatal("a refused disable still disabled the org key")
 	}
-	// A second healthy owner makes the disable acceptable.
 	if err := s.SyncTeamMember(ctx(), team, f.owner, f.orgID, "owner"); err != nil {
 		t.Fatalf("second owner: %v", err)
 	}
@@ -130,9 +112,6 @@ func TestMembershipDisableRefusesTheLastHealthyTeamOwner(t *testing.T) {
 	}
 }
 
-// Item 4 (liveness shared with the other floor paths): an owner whose
-// membership is disabled does not count as the remaining owner, so the last
-// HEALTHY owner cannot be revoked out from under the team either.
 func TestOwnerFloorDoesNotCountADisabledMembership(t *testing.T) {
 	f := newDisableFixture(t)
 	s := f.store
@@ -141,12 +120,9 @@ func TestOwnerFloorDoesNotCountADisabledMembership(t *testing.T) {
 		t.Fatalf("team owner: %v", err)
 	}
 	grantTeamOwner(t, s, f.member, team, f.orgID)
-	// Disable the member (the owner remains a healthy owner of team 79).
 	if err := s.SyncMembershipState(ctx(), f.orgID, f.member, true); err != nil {
 		t.Fatalf("disable member: %v", err)
 	}
-	// Now the owner is the only healthy owner: removing their team grant
-	// must trip the floor although the disabled member still holds a row.
 	err := s.SyncTeamMemberRemoval(ctx(), team, f.owner)
 	if !errors.Is(err, rbac.ErrScopeOwnerFloor) {
 		t.Fatalf("removing the last healthy team owner: err = %v, want ErrScopeOwnerFloor", err)
@@ -167,12 +143,6 @@ ON CONFLICT DO NOTHING`, newRBACPublicID("rba"), strconv.FormatInt(userID, 10), 
 	}
 }
 
-// Item 4, concurrency: two owners of the same team disabled at once — at most
-// one succeeds. Deterministic: a blocker holds the team's owner rows, both
-// disables queue behind it (pg_blocking_pids), then the blocker lets go.
-// Without the two-statement count in lockScopeOwners, the second disable
-// re-reads the locked rows against its old snapshot, still counts the first
-// owner as healthy, and both succeed.
 func TestTwoOwnersDisabledConcurrentlyAtMostOneSucceeds(t *testing.T) {
 	f := newDisableFixture(t)
 	s := f.store
@@ -228,12 +198,6 @@ WHERE a.scope_kind = 'team' AND a.scope_id = $1 AND r.name = 'owner' FOR UPDATE 
 	}
 }
 
-// Item 5: an org switch racing a disable cannot leave the disabled org
-// selected. The "disable" (blocker) has changed the membership and cleared
-// the active org but not committed; the switch must wait on the membership
-// row and then refuse. Without the FOR SHARE lock the switch read the old
-// 'active' status, waited only on the users row, and wrote the disabled org
-// back after the disable committed.
 func TestSwitchRacingADisableCannotSelectTheDisabledOrg(t *testing.T) {
 	f := newDisableFixture(t)
 	s := f.store
@@ -263,14 +227,11 @@ UPDATE users SET active_organization_id = NULL WHERE id = $1 AND active_organiza
 	if u.ActiveOrganizationID == f.orgID {
 		t.Fatal("the disabled org is selected after the race")
 	}
-	// The personal org stays selectable.
 	if err := s.SetActiveOrganization(ctx(), f.member, f.personalID); err != nil {
 		t.Fatalf("switch to the personal org: %v", err)
 	}
 }
 
-// Item 6: removal gives EVERY unrevoked key bound to the org the permanent
-// reason, keeping the original disabled_at of a key that was already off.
 func TestRemovalKeepsTheOriginalDisabledAtOfAnEarlierKey(t *testing.T) {
 	f := newDisableFixture(t)
 	s := f.store
@@ -294,8 +255,6 @@ func TestRemovalKeepsTheOriginalDisabledAtOfAnEarlierKey(t *testing.T) {
 	}
 }
 
-// M3: rbac_version moves on disable AND on enable although the role row is
-// unchanged, so a warmed permission snapshot is refreshed both ways.
 func TestDisableAndEnableBumpRBACVersionWithTheRoleUnchanged(t *testing.T) {
 	f := newDisableFixture(t)
 	s := f.store
@@ -328,8 +287,6 @@ func TestDisableAndEnableBumpRBACVersionWithTheRoleUnchanged(t *testing.T) {
 	}
 }
 
-// Isolation guard: the owner floor refuses to run outside READ COMMITTED,
-// where its counting statement would miss a concurrent disable.
 func TestOwnerFloorRefusesRepeatableRead(t *testing.T) {
 	f := newDisableFixture(t)
 	tx, err := f.store.db.BeginTx(ctx(), &sql.TxOptions{Isolation: sql.LevelRepeatableRead})

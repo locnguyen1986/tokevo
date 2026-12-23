@@ -1,6 +1,3 @@
-// Package modelrouterrepo persists domain/routing/modelrouter policies on PostgreSQL.
-// The table (model_router_policies) is created by the schema; nothing
-// here is auto-migrated.
 package modelrouterrepo
 
 import (
@@ -16,12 +13,10 @@ import (
 	"tokevo/core/internal/domain/routing/modelrouter"
 )
 
-// PostgresRepository implements modelrouter.Repository.
 type PostgresRepository struct {
 	db *gorm.DB
 }
 
-// NewPostgresRepository wires the repository.
 func NewPostgresRepository(db *gorm.DB) *PostgresRepository {
 	return &PostgresRepository{db: db}
 }
@@ -90,7 +85,6 @@ const selectColumns = `id, organization_id, enabled, classifier_model, min_confi
 	fallback_tier, tiers, tasks, task_min_confidence, prefer_native_api, escalate_on_correction, sticky_min_context_tokens,
 	version, updated_by, created_at, updated_at`
 
-// Get implements modelrouter.Repository.
 func (r *PostgresRepository) Get(ctx context.Context, organizationID *uint) (*modelrouter.Policy, error) {
 	q := r.db.WithContext(ctx).Model(&policyRow{})
 	if organizationID == nil {
@@ -98,8 +92,6 @@ func (r *PostgresRepository) Get(ctx context.Context, organizationID *uint) (*mo
 	} else {
 		q = q.Where("organization_id = ?", *organizationID)
 	}
-	// Find, not Take: "no override" is the common answer on the routing path,
-	// and Take reports it as an error gorm logs on every lookup.
 	var rows []policyRow
 	if err := q.Limit(1).Find(&rows).Error; err != nil {
 		return nil, platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err, "failed to read model router policy", "3e8c1a47-6b2d-4f09-a5e1-2c7b9d0f4a01")
@@ -114,8 +106,6 @@ func (r *PostgresRepository) Get(ctx context.Context, organizationID *uint) (*mo
 	return p, nil
 }
 
-// List implements modelrouter.Repository: the platform default first, then
-// organizations by id.
 func (r *PostgresRepository) List(ctx context.Context) ([]*modelrouter.Policy, error) {
 	var rows []policyRow
 	if err := r.db.WithContext(ctx).Order("organization_id NULLS FIRST").Find(&rows).Error; err != nil {
@@ -132,9 +122,6 @@ func (r *PostgresRepository) List(ctx context.Context) ([]*modelrouter.Policy, e
 	return out, nil
 }
 
-// upsertSQL writes one row, keyed on the partial unique index that matches
-// it; %s is the conflict target. A replace advances version and keeps
-// created_at.
 const upsertSQL = `INSERT INTO model_router_policies
 	(organization_id, enabled, classifier_model, min_confidence, classifier_timeout_ms, fallback_tier, tiers,
 	 tasks, task_min_confidence, prefer_native_api, escalate_on_correction, sticky_min_context_tokens, updated_by)
@@ -161,7 +148,6 @@ const (
 	conflictPlatform     = `((true)) WHERE organization_id IS NULL`
 )
 
-// Upsert implements modelrouter.Repository.
 func (r *PostgresRepository) Upsert(ctx context.Context, p *modelrouter.Policy) (*modelrouter.Policy, error) {
 	tiers, err := json.Marshal(p.Tiers)
 	if err != nil {
@@ -198,7 +184,6 @@ func (r *PostgresRepository) Upsert(ctx context.Context, p *modelrouter.Policy) 
 	return saved, nil
 }
 
-// Delete implements modelrouter.Repository.
 func (r *PostgresRepository) Delete(ctx context.Context, organizationID uint) (bool, error) {
 	res := r.db.WithContext(ctx).Where("organization_id = ?", organizationID).Delete(&policyRow{})
 	if res.Error != nil {

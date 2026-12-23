@@ -1,10 +1,3 @@
-// Port of lib/terminal-select.ts: a raw-mode arrow-key select menu with a
-// numbered-list fallback (plus alias words) on non-interactive input.
-//
-// Interactive input can come from stdin or directly from /dev/tty — the
-// latter matters under `curl | bash`, where stdin is the pipe (the same
-// reason the TS opened /dev/tty explicitly).
-
 use std::io::{BufRead, IsTerminal, Write};
 
 use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
@@ -15,17 +8,12 @@ use crate::ui::style;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PromptInput {
     Stdin,
-    /// Read interactive input from the controlling terminal even when stdin
-    /// is a pipe (POSIX only; falls back to stdin on Windows).
     DevTty,
 }
 
 pub struct SelectOption<T> {
     pub label: String,
     pub value: T,
-    /// A heading drawn above the first option of each run of equal groups.
-    /// Headings are not options: arrow keys and the numbered fallback skip
-    /// them, so grouping never changes which value an index selects.
     pub group: Option<String>,
 }
 
@@ -61,7 +49,6 @@ pub fn opt<T>(label: impl Into<String>, value: T) -> SelectOption<T> {
     }
 }
 
-/// An option under a group heading (see `SelectOption::group`).
 pub fn opt_in<T>(group: impl Into<String>, label: impl Into<String>, value: T) -> SelectOption<T> {
     SelectOption {
         label: label.into(),
@@ -70,13 +57,11 @@ pub fn opt_in<T>(group: impl Into<String>, label: impl Into<String>, value: T) -
     }
 }
 
-/// The heading line for `group`, e.g. `── Claude ─────`.
 fn group_heading(group: &str) -> String {
     let rule = "─".repeat(40usize.saturating_sub(group.chars().count() + 4).max(3));
     style::dim(&format!("  ── {group} {rule}"))
 }
 
-/// The heading to print before `options[index]`, when a new group starts there.
 fn heading_before<T>(options: &[SelectOption<T>], index: usize) -> Option<&str> {
     let group = options[index].group.as_deref()?;
     let previous = index
@@ -101,8 +86,6 @@ pub fn input_is_interactive(input: PromptInput) -> bool {
     }
 }
 
-/// Read one line of free-text input from the given source (used by the
-/// numbered fallback and by `ask`). Returns an empty string on EOF.
 pub fn read_line_from(input: PromptInput) -> std::io::Result<String> {
     let mut line = String::new();
     match input {
@@ -130,7 +113,6 @@ pub fn read_line_from(input: PromptInput) -> std::io::Result<String> {
     Ok(line.trim_end_matches(['\r', '\n']).to_string())
 }
 
-/// Print `question` (no newline) and read the answer from `input`.
 pub fn ask(question: &str, input: PromptInput) -> std::io::Result<String> {
     let mut stdout = std::io::stdout();
     write!(stdout, "{question}")?;
@@ -190,7 +172,6 @@ fn prompt_arrow_menu<T: Clone>(config: &SelectConfig<T>, help_text: &str) -> std
     let mut rendered_line_count = 0usize;
     let mut stdout = std::io::stdout();
 
-    // Raw mode disables output post-processing, so lines need explicit \r\n.
     let guard = RawModeGuard::enable()?;
 
     let mut render =
@@ -322,7 +303,6 @@ mod tests {
         );
         assert!(text.iter().any(|line| line.contains("── Claude")));
         assert!(text.iter().any(|line| line.contains("── OpenAI")));
-        // title + blank + 4 options + 2 headings + help
         assert_eq!(lines.len(), 9);
         assert_eq!(heading_before(&options, 0), None);
         assert_eq!(

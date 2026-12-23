@@ -8,38 +8,19 @@ import (
 	"tokevo/core/internal/domain/people/team"
 )
 
-// Team mirrors {{SCHEMA}}.teams.
-//
-// Not the dropped pm_teams: this is an organization's grouping of its own
-// members. See the team domain package for why the distinction matters.
-//
-// uq_teams_org_slug is deliberately NOT declared as a GORM uniqueIndex tag.
-// The schema creates it PARTIAL (`WHERE archived_at IS NULL`) so an
-// archived team releases its name; a GORM tag would describe a full unique
-// index and auto-migrate could add a second, stricter one alongside it.
-// Migrations own the DDL here (R6).
 type Team struct {
-	ID             uint   `gorm:"primarykey"`
-	PublicID       string `gorm:"size:32;not null;uniqueIndex"`
-	OrganizationID uint   `gorm:"not null;index"`
-	Name           string `gorm:"size:255;not null"`
-	Slug           string `gorm:"size:100;not null"`
-	Description    string `gorm:"type:text;not null;default:''"`
-	// OwnerID / CreatedBy are nullable: both FKs are ON DELETE SET NULL, so
-	// deleting the user orphans the team rather than cascading it away.
-	//
-	// No index tag on owner_id: the schema creates none, and nothing
-	// queries teams BY owner (the org-leave cascade lists an org's teams and
-	// compares in Go). Migrations are the schema source of truth here, so a
-	// tag describing an index that does not exist is just misleading.
-	OwnerID    *uint      `gorm:"column:owner_id"`
-	CreatedBy  *uint      `gorm:"column:created_by"`
-	ArchivedAt *time.Time `gorm:"column:archived_at;type:timestamptz;index"`
-	CreatedAt  time.Time  `gorm:"not null;autoCreateTime"`
-	UpdatedAt  time.Time  `gorm:"not null;autoUpdateTime"`
+	ID             uint       `gorm:"primarykey"`
+	PublicID       string     `gorm:"size:32;not null;uniqueIndex"`
+	OrganizationID uint       `gorm:"not null;index"`
+	Name           string     `gorm:"size:255;not null"`
+	Slug           string     `gorm:"size:100;not null"`
+	Description    string     `gorm:"type:text;not null;default:''"`
+	OwnerID        *uint      `gorm:"column:owner_id"`
+	CreatedBy      *uint      `gorm:"column:created_by"`
+	ArchivedAt     *time.Time `gorm:"column:archived_at;type:timestamptz;index"`
+	CreatedAt      time.Time  `gorm:"not null;autoCreateTime"`
+	UpdatedAt      time.Time  `gorm:"not null;autoUpdateTime"`
 
-	// Hierarchy. No uniqueIndex tag for uq_teams_parent_slug either:
-	// it is partial and uses COALESCE, which GORM cannot describe.
 	ParentTeamID *uint         `gorm:"column:parent_team_id"`
 	KindID       uint          `gorm:"column:kind_id;not null"`
 	AncestorIDs  pq.Int64Array `gorm:"column:ancestor_ids;type:bigint[];not null;default:'{}'"`
@@ -82,8 +63,6 @@ func (t *Team) EtoD() *team.Team {
 	}
 }
 
-// DtoE converts a domain team to its row. CreatedAt/UpdatedAt are left to
-// GORM's autoCreateTime/autoUpdateTime.
 func TeamDtoE(t *team.Team) *Team {
 	if t == nil {
 		return nil
@@ -104,8 +83,6 @@ func TeamDtoE(t *team.Team) *Team {
 	}
 }
 
-// TeamKind mirrors {{SCHEMA}}.team_kinds: the
-// table-driven label a team carries. organization_id NULL is a system kind.
 type TeamKind struct {
 	ID             uint       `gorm:"primarykey"`
 	OrganizationID *uint      `gorm:"column:organization_id;index"`
@@ -138,7 +115,6 @@ func TeamKindDtoE(k *team.Kind) *TeamKind {
 	}
 }
 
-// TeamMember mirrors {{SCHEMA}}.team_members.
 type TeamMember struct {
 	ID        uint      `gorm:"primarykey"`
 	PublicID  string    `gorm:"size:32;not null;uniqueIndex"`

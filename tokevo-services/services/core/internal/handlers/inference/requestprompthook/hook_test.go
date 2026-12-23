@@ -56,9 +56,6 @@ func staged(t *testing.T, store *captureStore) []requestprompt.Capture {
 	}
 }
 
-// A member's own key continuing a conversation stages the opening user
-// message and the new person's turn, under the session row the reconciler
-// builds for the derived id.
 func TestObserveStagesFirstAndLatestTurns(t *testing.T) {
 	store := &captureStore{got: make(chan []requestprompt.Capture, 1)}
 	svc := requestprompt.NewService(store, orgsOn{on: true}, zerolog.Nop())
@@ -74,7 +71,6 @@ func TestObserveStagesFirstAndLatestTurns(t *testing.T) {
 	}
 }
 
-// The protected bytes are what is kept when a guardrail rewrote the body.
 func TestObserveKeepsTheProtectedText(t *testing.T) {
 	store := &captureStore{got: make(chan []requestprompt.Capture, 1)}
 	svc := requestprompt.NewService(store, orgsOn{on: true}, zerolog.Nop())

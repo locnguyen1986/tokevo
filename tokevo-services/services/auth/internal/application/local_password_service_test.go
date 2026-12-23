@@ -14,21 +14,18 @@ import (
 )
 
 type memLocalCredentials struct {
-	mu       sync.Mutex
-	creds    map[string]*localpassword.Credential
-	users    map[int64]identity.User
-	failures int
-	lookErr  error
-	revoked  []string
-	// failureHashes records the hash each failure was charged against.
-	failureHashes []string
-	recheckHangs  bool
-	revokeCtxErr  error
-	// Hooks that simulate a concurrent writer between the steps of a login.
+	mu             sync.Mutex
+	creds          map[string]*localpassword.Credential
+	users          map[int64]identity.User
+	failures       int
+	lookErr        error
+	revoked        []string
+	failureHashes  []string
+	recheckHangs   bool
+	revokeCtxErr   error
 	afterLookup    func()
 	beforeFinalize func()
 	beforeRecheck  func()
-	// Context state seen by the accounting writes.
 	failureCtxErr  error
 	finalizeCtxErr error
 	lookups        int
@@ -96,7 +93,6 @@ func (m *memLocalCredentials) FinalizeLocalLogin(ctx context.Context, userID int
 
 func (m *memLocalCredentials) LocalCredentialStillCurrent(ctx context.Context, userID int64, verifiedHash string) (bool, error) {
 	if m.recheckHangs {
-		// A recheck stuck behind a lock until its own deadline passes.
 		<-ctx.Done()
 		return false, ctx.Err()
 	}
@@ -246,8 +242,6 @@ func newLocalVerifier(t *testing.T) (*LocalPasswordVerifier, *memLocalCredential
 	return svc.local, store, sessions
 }
 
-// A wrong password from a concurrent request may lock the account after this
-// request read it: finalization sees the live lock and refuses.
 func TestLocalPasswordSuccessNeverOverridesALockInstalledMeanwhile(t *testing.T) {
 	v, store, sessions := newLocalVerifier(t)
 	store.beforeFinalize = func() {
@@ -265,7 +259,6 @@ func TestLocalPasswordSuccessNeverOverridesALockInstalledMeanwhile(t *testing.T)
 	}
 }
 
-// A password replaced before finalization makes the verified hash stale.
 func TestLocalPasswordStaleHashIsRefusedAtFinalization(t *testing.T) {
 	v, store, sessions := newLocalVerifier(t)
 	newHash, _ := localpassword.Hash("a brand new password")
@@ -278,8 +271,6 @@ func TestLocalPasswordStaleHashIsRefusedAtFinalization(t *testing.T) {
 	}
 }
 
-// A password replaced after finalization but before the session is
-// confirmed: the session just issued is revoked and the sign-in refused.
 func TestLocalPasswordSessionIssuedAcrossAResetIsRevoked(t *testing.T) {
 	v, store, sessions := newLocalVerifier(t)
 	newHash, _ := localpassword.Hash("a brand new password")
@@ -295,8 +286,6 @@ func TestLocalPasswordSessionIssuedAcrossAResetIsRevoked(t *testing.T) {
 	}
 }
 
-// A recheck that exhausts its own deadline still gets the just-issued session
-// revoked: the revocation runs on a fresh bounded context of its own.
 func TestLocalPasswordRevocationSurvivesARecheckTimeout(t *testing.T) {
 	v, store, sessions := newLocalVerifier(t)
 	v.accountingTimeout = 50 * time.Millisecond
@@ -312,8 +301,6 @@ func TestLocalPasswordRevocationSurvivesARecheckTimeout(t *testing.T) {
 	}
 }
 
-// A client that disconnects once verification started still has its wrong
-// password counted, and a right one still finalizes.
 func TestLocalPasswordAccountingSurvivesCancellation(t *testing.T) {
 	v, store, _ := newLocalVerifier(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -331,8 +318,6 @@ func TestLocalPasswordAccountingSurvivesCancellation(t *testing.T) {
 	}
 }
 
-// The sign-in response reports the account's own verification state, never
-// a hard-coded true.
 func TestLocalPasswordReportsTheAccountsEmailVerification(t *testing.T) {
 	svc, store, _ := newLocalFixture(t)
 	ctx := context.Background()
@@ -349,8 +334,6 @@ func TestLocalPasswordReportsTheAccountsEmailVerification(t *testing.T) {
 	}
 }
 
-// An address several people share signs no one in: it is refused like a
-// wrong password, never as an outage, and issues no session.
 func TestLocalPasswordSharedAddressIsRefused(t *testing.T) {
 	v, store, sessions := newLocalVerifier(t)
 	store.lookErr = localpassword.ErrAmbiguousEmail
@@ -362,8 +345,6 @@ func TestLocalPasswordSharedAddressIsRefused(t *testing.T) {
 	}
 }
 
-// A wrong password checked against a hash that was replaced meanwhile is
-// not charged to the new credential.
 func TestLocalPasswordStaleFailureIsNotCharged(t *testing.T) {
 	v, store, _ := newLocalVerifier(t)
 	oldHash := store.creds["ann@example.com"].Hash
@@ -384,8 +365,6 @@ func TestLocalPasswordStaleFailureIsNotCharged(t *testing.T) {
 	}
 }
 
-// Argon2 work is bounded process-wide: with every slot taken, a sign-in is
-// refused as unavailable (503) without reading the store or hashing.
 func TestLocalPasswordVerificationIsBoundedProcessWide(t *testing.T) {
 	v, store, sessions := newLocalVerifier(t)
 	if cap(v.slots) != localPasswordMaxConcurrent || v.slots == nil {
@@ -393,7 +372,7 @@ func TestLocalPasswordVerificationIsBoundedProcessWide(t *testing.T) {
 	}
 	v.slots = make(chan struct{}, 1)
 	v.slotWait = 20 * time.Millisecond
-	v.slots <- struct{}{} // another verification is in flight
+	v.slots <- struct{}{}
 
 	for name, email := range map[string]string{"known": "ann@example.com", "unknown": "nobody@example.com"} {
 		start := time.Now()
@@ -414,7 +393,7 @@ func TestLocalPasswordVerificationIsBoundedProcessWide(t *testing.T) {
 		t.Fatalf("no work may happen without a slot: lookups=%d", store.lookups)
 	}
 
-	<-v.slots // the other verification finishes
+	<-v.slots
 	if _, err := v.Login(context.Background(), "ann@example.com", "correct horse battery"); err != nil {
 		t.Fatalf("a free slot admits the sign-in: %v", err)
 	}
@@ -426,7 +405,6 @@ func TestLocalPasswordVerificationIsBoundedProcessWide(t *testing.T) {
 	}
 }
 
-// Concurrent sign-ins never run more verifications than the budget allows.
 func TestLocalPasswordConcurrencyNeverExceedsBudget(t *testing.T) {
 	v, store, _ := newLocalVerifier(t)
 	v.slots = make(chan struct{}, 2)

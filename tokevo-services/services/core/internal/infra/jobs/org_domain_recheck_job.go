@@ -11,14 +11,6 @@ import (
 	"tokevo/core/internal/domain/people/orgdomain"
 )
 
-// OrgDomainRecheckJob re-verifies DNS-proven organization domains. A record
-// that stays missing past the 72-hour grace returns its domain to
-// pending, which stops email auto-join for it (domain/people/orgdomain).
-//
-// The tick is a fraction of the interval so a domain falls due close to its
-// interval; each pass looks up at most batch domains, oldest check first.
-// Every replica may run it: a domain two replicas check at once is only looked
-// up twice.
 type OrgDomainRecheckJob struct {
 	svc      *orgdomain.Service
 	interval time.Duration
@@ -28,7 +20,6 @@ type OrgDomainRecheckJob struct {
 	stopOnce sync.Once
 }
 
-// NewOrgDomainRecheckJob constructs the job; interval <= 0 disables it.
 func NewOrgDomainRecheckJob(svc *orgdomain.Service, interval time.Duration, batch int, log zerolog.Logger) *OrgDomainRecheckJob {
 	if batch <= 0 {
 		batch = 50
@@ -48,7 +39,6 @@ func (j *OrgDomainRecheckJob) tick() time.Duration {
 	return t
 }
 
-// Start begins the loop unless the job is disabled.
 func (j *OrgDomainRecheckJob) Start() {
 	if j == nil {
 		return
@@ -61,7 +51,6 @@ func (j *OrgDomainRecheckJob) Start() {
 	j.log.Info().Dur("interval", j.interval).Dur("tick", j.tick()).Msg("organization domain re-check job started")
 }
 
-// Stop ends the loop; safe to call twice or after a no-op Start.
 func (j *OrgDomainRecheckJob) Stop() {
 	if j == nil {
 		return
@@ -101,8 +90,6 @@ func (j *OrgDomainRecheckJob) pass() {
 	}
 	event := j.log.Info()
 	if stats.Unverified > 0 {
-		// Auto-join just stopped for these domains; their org admins need to
-		// restore the record.
 		event = j.log.Warn()
 	}
 	event.Int("checked", stats.Checked).Int("passed", stats.Passed).Int("failing", stats.Failing).

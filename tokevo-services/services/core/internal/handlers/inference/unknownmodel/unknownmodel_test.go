@@ -47,7 +47,7 @@ func TestSamplerTruncatesTheModelAndIsBounded(t *testing.T) {
 	var lines []logLine
 	s := newSampler(time.Minute, 4)
 	s.emit = func(l logLine) { lines = append(lines, l) }
-	long := strings.Repeat("é", 200) // 400 bytes
+	long := strings.Repeat("é", 200)
 	s.record(ctxFor(contract.Principal{ID: 1, APIKeyID: "k"}), "/v1/chat/completions", long, "handler", time.Now())
 	if got := lines[0].Model; len(got) > MaxLoggedModelBytes || !strings.HasPrefix(long, got) || len(got) < MaxLoggedModelBytes-1 {
 		t.Fatalf("logged model is %d bytes, want <= %d on a rune boundary", len(got), MaxLoggedModelBytes)

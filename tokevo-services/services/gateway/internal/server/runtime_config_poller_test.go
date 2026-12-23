@@ -49,17 +49,11 @@ func TestPollerAppliesSnapshotAndSkipsUnchangedFingerprint(t *testing.T) {
 	if p.traffic().OrgRPM != 7000 {
 		t.Fatalf("delivered override not applied: %d", p.traffic().OrgRPM)
 	}
-	// The endpoint is cluster-private and authed by a gateway-minted JWT; a
-	// poller that forgot the header would 401 forever and look like "core has
-	// no overrides", which is indistinguishable from working.
 	if !strings.HasPrefix(authHeader, "Bearer ") {
 		t.Fatalf("request carried no bearer token: %q", authHeader)
 	}
 
-	// An unchanged fingerprint must not re-publish: apply() rebuilds the
-	// snapshot and pokes both limiters, so polling would otherwise churn them
-	// every interval forever.
-	p.apply(map[string]string{}) // local edit the poller must not undo
+	p.apply(map[string]string{})
 	poller.pollOnce(context.Background())
 	if calls != 2 {
 		t.Fatalf("expected the poller to still fetch, got %d calls", calls)
@@ -68,7 +62,6 @@ func TestPollerAppliesSnapshotAndSkipsUnchangedFingerprint(t *testing.T) {
 		t.Fatal("an unchanged fingerprint must not re-apply the snapshot")
 	}
 
-	// A moved fingerprint does apply again.
 	body = `{"service":"gateway","fingerprint":"bbb","settings":{"TOKEVO_GATEWAY_RL_ORG_RPM":"8000"}}`
 	poller.pollOnce(context.Background())
 	if p.traffic().OrgRPM != 8000 {
@@ -76,9 +69,6 @@ func TestPollerAppliesSnapshotAndSkipsUnchangedFingerprint(t *testing.T) {
 	}
 }
 
-// Every failure has to read as "no news", never as "the operator cleared every
-// override". Applying an empty set on error would strip the gateway's limits
-// during exactly the incident where they matter.
 func TestPollerKeepsCurrentSettingsOnFailure(t *testing.T) {
 	var respond func(w http.ResponseWriter)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -115,7 +105,6 @@ func TestPollerKeepsCurrentSettingsOnFailure(t *testing.T) {
 		}
 	}
 
-	// And a good response after the outage still lands.
 	respond = func(w http.ResponseWriter) {
 		_, _ = w.Write([]byte(`{"service":"gateway","fingerprint":"ccc","settings":{}}`))
 	}
@@ -125,8 +114,6 @@ func TestPollerKeepsCurrentSettingsOnFailure(t *testing.T) {
 	}
 }
 
-// An unreachable core is the common case during a rolling deploy, and the
-// gateway must simply keep serving what it has.
 func TestPollerSurvivesUnreachableCore(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	url := srv.URL
@@ -142,8 +129,6 @@ func TestPollerSurvivesUnreachableCore(t *testing.T) {
 	}
 }
 
-// The gateway must not read an unbounded body from a service it does not
-// control the memory of.
 func TestPollerRejectsOversizedBody(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -161,8 +146,6 @@ func TestPollerRejectsOversizedBody(t *testing.T) {
 	}
 }
 
-// startRuntimeConfigPoller must be inert without the pieces it needs, rather
-// than logging an error every interval for the lifetime of the process.
 func TestStartRuntimeConfigPollerDeclinesWithoutItsInputs(t *testing.T) {
 	p := testPlane(t)
 	base := Config{RuntimeConfigEnabled: true, CoreURL: "", RuntimeConfigPollInterval: time.Minute}

@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-// fakeRepo records what the service asked for and returns canned data.
 type fakeRepo struct {
 	recorded       []LoginEvent
 	recordWindow   time.Duration
@@ -118,7 +117,6 @@ func TestHashIPIsStableAndNotReversible(t *testing.T) {
 	if HashIP("203.0.113.10") == a {
 		t.Fatal("two different addresses collided")
 	}
-	// "Not recorded" must stay distinguishable from "recorded as empty".
 	if got := HashIP("   "); got != "" {
 		t.Fatalf("blank address should hash to empty, got %q", got)
 	}
@@ -156,8 +154,6 @@ func TestRecordLoginNeverFoldsAnImpersonation(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("record: %v", err)
 	}
-	// An operator entering somebody's account twice is two events; folding
-	// the second into the first would hide it.
 	if repo.recordWindow != 0 {
 		t.Fatalf("impersonation must not de-duplicate, got window %v", repo.recordWindow)
 	}
@@ -246,7 +242,6 @@ func TestTimelineIgnoresAnUnknownKindRatherThanReturningNothing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("timeline: %v", err)
 	}
-	// A typo in the query string should not silently empty the page.
 	if len(events) != 1 {
 		t.Fatalf("expected the unfiltered timeline, got %d events", len(events))
 	}
@@ -302,7 +297,6 @@ func TestListClampsTheWindowAndPageSize(t *testing.T) {
 	if got.Sort != SortLastActive {
 		t.Fatalf("an unknown sort should fall back to last-active, got %q", got.Sort)
 	}
-	// Two years of daily rollup is not the cheap read this page assumes.
 	if span := got.Window.End.Sub(got.Window.Start); span > 92*24*time.Hour {
 		t.Fatalf("the window was not clamped to 92 days, got %v", span)
 	}

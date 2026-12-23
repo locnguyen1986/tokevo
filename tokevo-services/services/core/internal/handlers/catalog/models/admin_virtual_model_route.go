@@ -14,9 +14,6 @@ import (
 	modelresponses "tokevo/core/internal/responses/model"
 )
 
-// registerVirtualModelRoutes mounts /v1/admin/models/virtual (ADR-0005) under
-// the admin model surface's platform-scope policy. The id is a wildcard
-// because virtual model ids contain '/'.
 func (route *AdminModelRoute) registerVirtualModelRoutes(reg *contract.Registrar, policy contract.RoutePolicy) {
 	vReg := reg.Group("virtual")
 	vReg.Register(http.MethodGet, "", policy, route.ListVirtualModels)

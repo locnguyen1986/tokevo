@@ -1,6 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// Browser regressions with synthetic responses only. No deployed data or seed.
 export default defineConfig({
   testDir: './insights',
   timeout: 30_000,

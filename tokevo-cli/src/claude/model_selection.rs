@@ -1,7 +1,3 @@
-// Port of lib/claude-model-selection.ts: the interactive per-tier catalog
-// model picker used by `config claude --model-selection` and
-// `launch claude --model-selection`.
-
 use std::time::Duration;
 
 use serde_json::Value;
@@ -93,9 +89,6 @@ pub fn run_claude_model_selection(config: &TokevoConfig) -> TokevoConfig {
         Duration::from_millis(2_500),
     );
 
-    // Persist onto the SAVED config: `config` may be env-synthesized (the
-    // TOKEVO_API_KEY/TOKEVO_BASE_URL bypass) and must never overwrite the
-    // real credentials on disk.
     if config_exists() {
         let result = update_saved(|saved| {
             saved.default_model = sonnet_model.clone();

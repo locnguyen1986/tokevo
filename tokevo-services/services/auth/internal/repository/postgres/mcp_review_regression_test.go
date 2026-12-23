@@ -15,12 +15,6 @@ import (
 	"tokevo/contract/insightsaccess"
 )
 
-// Regressions for standard MCP clients. Each test
-// orders two writers through the server's own lock state (advisory gates and
-// pg_stat_activity), never through sleeps.
-
-// mcpGate holds an advisory lock on its own connection; a trigger the test
-// installs waits on it, pausing a writer at a chosen point in its transaction.
 type mcpGate struct {
 	conn *sql.Conn
 	key  int64
@@ -46,8 +40,6 @@ func (g *mcpGate) release() {
 	}
 }
 
-// waitForMCPLockWait polls until a backend waits on a lock matching where, or
-// fails when a watched call finished first.
 func waitForMCPLockWait(t *testing.T, ctx context.Context, db *sql.DB, where string, done <-chan error) {
 	t.Helper()
 	ticker := time.NewTicker(5 * time.Millisecond)
@@ -85,9 +77,6 @@ func mcpTokenInput(orgID, actorID int64) application.MCPServiceTokenInput {
 	return application.MCPServiceTokenInput{OrganizationID: orgID, ActorID: actorID, Name: "laptop", Scopes: []string{insightsaccess.UsageRead}, Permissions: insightsaccess.ServicePermissions([]string{insightsaccess.UsageRead})}
 }
 
-// repeatableMCPStore opens a second store on the same schema whose
-// connections default to REPEATABLE READ, so only an MCP transaction's own
-// explicit READ COMMITTED keeps it on statement snapshots.
 func repeatableMCPStore(t *testing.T, ctx context.Context, store *mcpSQLStore) (*postgres.Store, *application.MCPService) {
 	t.Helper()
 	parsed, err := url.Parse(store.dsn)
@@ -96,7 +85,6 @@ func repeatableMCPStore(t *testing.T, ctx context.Context, store *mcpSQLStore) (
 	}
 	query := parsed.Query()
 	query.Set("default_transaction_isolation", "repeatable read")
-	// The driver reads a "+" in a DSN literally, so spaces must be %20.
 	parsed.RawQuery = strings.ReplaceAll(query.Encode(), "+", "%20")
 	repeatable, err := postgres.OpenStore(ctx, postgres.StoreConfig{DSN: parsed.String(), Schema: store.schema, JWTSecret: "test-signing-secret", JWTIssuer: "tokevo-auth", EncryptionSecret: "0123456789abcdef0123456789abcdef"})
 	if err != nil {
@@ -110,12 +98,6 @@ func repeatableMCPStore(t *testing.T, ctx context.Context, store *mcpSQLStore) (
 	return repeatable, service
 }
 
-// a disable that writes a personal organization's first settings
-// row wins over a first token issuance waiting for the organization lock. The
-// gate pauses the disable after its insert, still holding the lock; issuance
-// queues behind it and, once the disable commits, must read the row it wrote.
-// The same order also runs with a REPEATABLE READ database default,
-// which only issuance's explicit READ COMMITTED survives.
 func TestMCPDisableWinsBeforeFirstToken(t *testing.T) {
 	store, service, _, _, _ := mcpTestService(t)
 	if _, err := store.db.Exec(`CREATE FUNCTION mcp_test_disable_gate() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -170,12 +152,6 @@ BEGIN IF NOT NEW.enabled THEN PERFORM pg_advisory_xact_lock(9311); END IF; RETUR
 	}
 }
 
-// The inverse order: a first issuance holds the organization lock
-// and has written the default settings row; a disable on a REPEATABLE READ
-// default connection queues on the organization. Once issuance commits, the
-// disable must succeed and revoke the new token. Without the switch's
-// explicit READ COMMITTED its snapshot predates the settings row and the
-// token, and it fails with a serialization error (40001).
 func TestMCPDisableAfterFirstIssueAtRepeatableReadDefault(t *testing.T) {
 	store, service, _, _, _ := mcpTestService(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -210,10 +186,6 @@ BEGIN PERFORM pg_advisory_xact_lock(9341); RETURN NEW; END $$`); err != nil {
 	}
 }
 
-// the first token and another setting's first settings row (identity
-// domains or the legacy email actor) do not deadlock. The gate pauses
-// issuance just before its settings insert, holding the organization lock;
-// the settings save runs then, and both must succeed.
 func TestMCPFirstTokenAndFirstSettingsRowDoNotDeadlock(t *testing.T) {
 	store, service, _, _, _ := mcpTestService(t)
 	if _, err := store.db.Exec(`CREATE FUNCTION mcp_test_issue_gate() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -241,8 +213,6 @@ BEGIN IF NEW.identity_domains = '[]'::jsonb AND NOT NEW.legacy_email_actor THEN 
 		waitForMCPLockWait(t, ctx, store.db, `a.wait_event = 'advisory'`, issued)
 		saved := make(chan error, 1)
 		go func() { saved <- save(ctx, owner.ID) }()
-		// The save either completes or queues behind issuance; then let
-		// issuance insert.
 		var saveErr error
 		savedEarly := false
 		ticker := time.NewTicker(5 * time.Millisecond)
@@ -286,9 +256,6 @@ BEGIN IF NEW.identity_domains = '[]'::jsonb AND NOT NEW.legacy_email_actor THEN 
 	}
 }
 
-// the 25-connection cap holds when the database default isolation
-// is REPEATABLE READ. Two approvals queue on the owner lock at 24 grants;
-// exactly one succeeds.
 func TestMCPConnectionCapAtRepeatableReadDefault(t *testing.T) {
 	store, service, user, request, _ := mcpTestService(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -304,7 +271,6 @@ func TestMCPConnectionCapAtRepeatableReadDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = owner.Rollback() }()
-	// Approval locks the organization first (then the user).
 	if _, err := owner.ExecContext(ctx, `SELECT id FROM organizations WHERE id = $1 FOR UPDATE`, request.OrganizationID); err != nil {
 		t.Fatal(err)
 	}
@@ -348,9 +314,6 @@ func TestMCPConnectionCapAtRepeatableReadDefault(t *testing.T) {
 	}
 }
 
-// one cleanup tick removes more expired registrations than one
-// tick's admission (600 a minute per process), of both kinds, and keeps live
-// ones; its work is bounded, so a larger backlog drains over later ticks.
 func TestMCPCleanupKeepsUpWithAdmittedRegistrations(t *testing.T) {
 	store, service, _, _, _ := mcpTestService(t)
 	ctx := context.Background()
@@ -370,18 +333,16 @@ func TestMCPCleanupKeepsUpWithAdmittedRegistrations(t *testing.T) {
 		}
 		return n
 	}
-	insert(1, 700, "interval '2 days'", "NULL")                             // never used
-	insert(701, 1400, "interval '200 days'", "now() - interval '100 days'") // unused for 90 days
-	insert(1401, 1450, "interval '2 hours'", "NULL")                        // young
-	insert(1451, 1500, "interval '200 days'", "now() - interval '1 day'")   // in use
+	insert(1, 700, "interval '2 days'", "NULL")
+	insert(701, 1400, "interval '200 days'", "now() - interval '100 days'")
+	insert(1401, 1450, "interval '2 hours'", "NULL")
+	insert(1451, 1500, "interval '200 days'", "now() - interval '1 day'")
 	if err := service.Cleanup(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if left, kept := count(`true`), count(`(last_used_at IS NULL AND created_at > now() - interval '1 day') OR last_used_at > now() - interval '90 days'`); left != 100 || kept != 100 {
 		t.Fatalf("after one tick: %d clients, %d live", left, kept)
 	}
-	// Bounded: a backlog beyond one tick's budget (10,000 per kind) drains
-	// over the next tick.
 	insert(2001, 12250, "interval '2 days'", "NULL")
 	if err := service.Cleanup(ctx); err != nil {
 		t.Fatal(err)
@@ -397,9 +358,6 @@ func TestMCPCleanupKeepsUpWithAdmittedRegistrations(t *testing.T) {
 	}
 }
 
-// uses touch a client out of order. A newer use holds the row
-// (paused by a gate) while an older one queues behind it; the older use must
-// not move last_used_at back.
 func TestMCPClientTouchKeepsTheLatestUse(t *testing.T) {
 	store, service, _, _, _ := mcpTestService(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -437,9 +395,6 @@ BEGIN IF NEW.last_used_at = '2030-01-02T00:00:00Z'::timestamptz THEN PERFORM pg_
 	}
 }
 
-// cleanupBeforeTouch is a store whose CreateMCPGrant first lets normal
-// cleanup remove the client: approval paused between its client lookup and
-// the grant transaction that records the use.
 type cleanupBeforeTouch struct {
 	*mcpSQLStore
 	t *testing.T
@@ -455,7 +410,6 @@ func (s cleanupBeforeTouch) CreateMCPGrant(ctx context.Context, grant mcpgrant.G
 	return s.mcpSQLStore.CreateMCPGrant(ctx, grant)
 }
 
-// a client cleaned up after approval looked it up gets no grant.
 func TestMCPApprovalRefusedWhenCleanupRemovesTheClient(t *testing.T) {
 	store, _, user, request, _ := mcpTestService(t)
 	ctx := context.Background()
@@ -480,8 +434,6 @@ func TestMCPApprovalRefusedWhenCleanupRemovesTheClient(t *testing.T) {
 	}
 }
 
-// A refused approval records no use, so the registration
-// keeps the one-day unused retention; a granted one records it with the grant.
 func TestMCPRefusedApprovalDoesNotRecordClientUse(t *testing.T) {
 	store, service, user, request, _ := mcpTestService(t)
 	ctx := context.Background()
@@ -510,11 +462,6 @@ func TestMCPRefusedApprovalDoesNotRecordClientUse(t *testing.T) {
 	}
 }
 
-// Token issuance and the MCP switch lock the organization
-// and then take a key-share lock on a user (the updated_by / created_by
-// foreign key). Approval locks the organization first and the user only FOR
-// NO KEY UPDATE, so a writer holding the organization lock can still take
-// that key-share lock while approval waits: no deadlock.
 func TestMCPApprovalLockOrderMatchesTokenIssuance(t *testing.T) {
 	store, service, user, request, _ := mcpTestService(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -533,7 +480,6 @@ func TestMCPApprovalLockOrderMatchesTokenIssuance(t *testing.T) {
 	approved := make(chan error, 1)
 	go func() { _, err := service.Authorize(ctx, user.ID, request); approved <- err }()
 	waitForMCPLockWait(t, ctx, store.db, `a.query LIKE '%FROM organizations o%'`, approved)
-	// What an insert naming the user through a foreign key takes.
 	if _, err := writer.ExecContext(ctx, `SELECT id FROM users WHERE id = $1 FOR KEY SHARE`, user.ID); err != nil {
 		t.Fatalf("writer blocked by approval's user lock: %v", err)
 	}

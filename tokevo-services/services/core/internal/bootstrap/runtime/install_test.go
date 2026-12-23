@@ -15,7 +15,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// storedProviders is a provider table: FindByFilter honours Active and Kind.
 type storedProviders struct {
 	model.ProviderRepository
 	rows []*model.Provider
@@ -37,14 +36,12 @@ func (s *storedProviders) FindByFilter(_ context.Context, f model.ProviderFilter
 	return out, nil
 }
 
-// noAdminConfig fails every admin config write; Install only logs that.
 type noAdminConfig struct{ adminconfig.Repository }
 
 func (noAdminConfig) RetireKeys(context.Context, []string) error {
 	return errors.New("no admin config store in this test")
 }
 
-// loadConfig loads the process configuration from env, as boot does.
 func loadConfig(t *testing.T, env map[string]string) {
 	t.Helper()
 	t.Setenv("DB_POSTGRESQL_WRITE_DSN", "postgres://test:test@localhost:5432/test")
@@ -64,10 +61,6 @@ func resetPricingHooks(t *testing.T) {
 	})
 }
 
-// After Install, the normal startup path, the offering price resolver reads
-// the store on every resolve: it has no cache for a price write to clear,
-// so a write on another replica, which runs no hook here, reaches the next
-// request (it replaces the invalidation registration).
 func TestInstallLeavesThePriceResolverUncached(t *testing.T) {
 	resetPricingHooks(t)
 	pricing.SetCacheInvalidator(nil)

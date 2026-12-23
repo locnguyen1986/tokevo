@@ -10,18 +10,10 @@ import (
 	"strings"
 )
 
-// Cloaker turns a real value into a format-valid stand-in from a range
-// reserved for testing or documentation, deterministically per organization:
-// the same value always gets the same stand-in, across turns and replicas, so
-// no mapping is ever stored. Each request rebuilds its reverse map from the
-// real values in that request — the client re-sends its history, and the
-// history holds the values Tokevo restored on the previous turn.
 type Cloaker struct {
 	key []byte
 }
 
-// NewCloaker derives the organization's key from the platform secret, the
-// organization id and the key version (rotation bumps the version).
 func NewCloaker(platformSecret []byte, orgID uint, version int) *Cloaker {
 	if len(platformSecret) == 0 {
 		return nil
@@ -51,8 +43,6 @@ func normalizeForCloak(entity, value string) string {
 	return value
 }
 
-// StandIn returns the stand-in for value, or false when the entity has no
-// generator (the caller then masks it).
 func (c *Cloaker) StandIn(entity, value string) (string, bool) {
 	if c == nil {
 		return "", false
@@ -62,7 +52,6 @@ func (c *Cloaker) StandIn(entity, value string) (string, bool) {
 	case "email":
 		return "u" + hex.EncodeToString(d[:4])[:7] + "@example.com", true
 	case "phone", "us_phone", "sg_phone":
-		// NANP 555-0100..0199 is reserved for fiction.
 		return fmt.Sprintf("+1 555-01%02d", int(d[0])%100), true
 	case "credit_card":
 		return cloakCard(value, d), true
@@ -78,8 +67,6 @@ func (c *Cloaker) StandIn(entity, value string) (string, bool) {
 	return "", false
 }
 
-// cloakCard keeps the network's first digit, the length and the grouping, and
-// fills the rest from the digest with a valid Luhn check digit.
 func cloakCard(value string, d []byte) string {
 	digits := onlyDigits(value)
 	n := len(digits)
@@ -98,7 +85,6 @@ func cloakCard(value string, d []byte) string {
 	return regroup(value, string(out))
 }
 
-// cloakIBAN keeps the country and length with recomputed check digits.
 func cloakIBAN(value string, d []byte) string {
 	c := strings.ToUpper(strings.ReplaceAll(value, " ", ""))
 	country := c[:2]
@@ -112,7 +98,6 @@ func cloakIBAN(value string, d []byte) string {
 	return regroup(value, out)
 }
 
-// regroup lays digits/characters of compact over the separators of original.
 func regroup(original, compact string) string {
 	var b strings.Builder
 	j := 0

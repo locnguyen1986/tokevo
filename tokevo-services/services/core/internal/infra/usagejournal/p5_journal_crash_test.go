@@ -1,9 +1,5 @@
 package usagejournal
 
-// Failure-path tests for the file journal against the real
-// usagetracking replay loop: a crash between persistence and Ack, corrupt and
-// half-written files, Ack idempotency, intake failure and Pending's page order.
-
 import (
 	"context"
 	"errors"
@@ -22,8 +18,6 @@ import (
 	"tokevo/core/internal/domain/usage/usagetracking"
 )
 
-// p5Finalizer settles each reservation group at most once, as the
-// status='reserved' filter in usagelimitsrepo.FinalizeReservationGroup does.
 type p5Finalizer struct {
 	mu      sync.Mutex
 	calls   map[string]int
@@ -40,8 +34,6 @@ func (f *p5Finalizer) FinalizeReservationGroup(_ context.Context, group string, 
 	return nil
 }
 
-// p5CrashingJournal persists nothing on Ack: the process "dies" after the usage
-// row was written and the reservation settled, before the file is removed.
 type p5CrashingJournal struct {
 	*Journal
 	mu    sync.Mutex
@@ -78,7 +70,7 @@ func TestP5JournalCrashBetweenPersistAndAckRecoversOnce(t *testing.T) {
 	for _, g := range []string{"a", "b", "c"} {
 		require.True(t, first.Submit(p5Event(g)))
 	}
-	first.Start() // durableLoop replays once immediately
+	first.Start()
 	require.Eventually(t, func() bool { crashing.mu.Lock(); defer crashing.mu.Unlock(); return len(crashing.acked) == 3 },
 		5*time.Second, 5*time.Millisecond)
 	first.Stop()
@@ -101,8 +93,6 @@ func TestP5JournalCrashBetweenPersistAndAckRecoversOnce(t *testing.T) {
 	repo.mu.Unlock()
 	finalizer.mu.Lock()
 	defer finalizer.mu.Unlock()
-	// Observed: the finalizer is invoked again on re-delivery; the effect stays
-	// single only because finalization is idempotent.
 	require.Equal(t, map[string]int{"a": 2, "b": 2, "c": 2}, finalizer.calls)
 	require.Len(t, finalizer.settled, 3)
 	for _, amount := range finalizer.settled {
@@ -118,7 +108,6 @@ func TestP5JournalCorruptEntryDoesNotStarveReplay(t *testing.T) {
 		require.NoError(t, journal.Put(p5Event("g")))
 	}
 	names := p5Names(t, dir)
-	// Corrupt the second entry in name order.
 	require.NoError(t, os.WriteFile(filepath.Join(dir, names[1]), []byte("{not json"), 0600))
 
 	entries, err := journal.Pending(10)
@@ -145,8 +134,6 @@ func TestP5JournalHalfWrittenPutIsInvisibleAndKept(t *testing.T) {
 	dir := t.TempDir()
 	journal, err := New(dir)
 	require.NoError(t, err)
-	// A crash inside Put leaves only the temp file; Put never returned success,
-	// so the caller never transferred ownership of the event.
 	tmp := filepath.Join(dir, ".pending-123456")
 	require.NoError(t, os.WriteFile(tmp, []byte(`{"Model":"half"`), 0600))
 	require.NoError(t, journal.Put(p5Event("g")))
@@ -158,7 +145,6 @@ func TestP5JournalHalfWrittenPutIsInvisibleAndKept(t *testing.T) {
 	require.Len(t, entries, 1)
 	require.NoError(t, journal.Ack(entries[0].ID))
 	_, err = os.Stat(tmp)
-	// Observed: orphaned temp files are neither replayed nor cleaned up.
 	require.NoError(t, err)
 }
 
@@ -185,7 +171,7 @@ func TestP5JournalIntakeFailureKeepsOwnershipWithCaller(t *testing.T) {
 	dir := t.TempDir()
 	journal, err := New(dir)
 	require.NoError(t, err)
-	require.NoError(t, os.RemoveAll(dir)) // the volume vanished after boot
+	require.NoError(t, os.RemoveAll(dir))
 	finalizer := &p5Finalizer{calls: map[string]int{}, settled: map[string]usagelimits.Amount{}}
 	svc := usagetracking.NewService(nil, finalizer, nil, zerolog.Nop())
 	svc.ConfigureJournal(journal)
@@ -193,9 +179,6 @@ func TestP5JournalIntakeFailureKeepsOwnershipWithCaller(t *testing.T) {
 	require.Empty(t, finalizer.calls)
 }
 
-// Pending's page order is the precondition for the replay-stall defect pinned
-// in usagetracking TestP5JournalSlowPoisonsCanStallReplay: when the backlog fits
-// in one page, every tick sees the same order, so the same poison leads it.
 func TestP5JournalPendingPageOrder(t *testing.T) {
 	dir := t.TempDir()
 	journal, err := New(dir)

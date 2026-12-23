@@ -2,8 +2,6 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { OrganizationAdmin } from "@/components/admin/organization-admin";
 import type { OrganizationSheetTab } from "@/components/admin/organization-admin";
 
-// ?org=<id>&tab=<tab> opens that organization's side panel on that tab — the
-// BYOK overview links rows here. Anything else is dropped.
 interface OrganizationsSearch {
   org?: number;
   tab?: OrganizationSheetTab;

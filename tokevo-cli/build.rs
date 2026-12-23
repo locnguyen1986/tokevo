@@ -1,19 +1,7 @@
-// Build-time metadata stamping — the successor to inject-build-info.ts.
-//
-// Release workflows set TOKEVO_CLI_VERSION (the git tag); dev builds fall
-// back to Cargo.toml's version and an empty build date, mirroring the TS
-// behavior where CLI_BUILD_DATE was only populated in compiled binaries.
-// Unlike inject-build-info.ts this never rewrites checked-in sources.
-
 fn main() {
     println!("cargo:rerun-if-env-changed=TOKEVO_CLI_VERSION");
     println!("cargo:rerun-if-env-changed=TOKEVO_CLI_BAND");
 
-    // Compiled-in deployment band (`prod` | `dev` | `stag`), see src/band.rs.
-    // Unset (every local `cargo build`) means prod — the historical behaviour.
-    // The band workflows set it so a `tokevo-stag-*` release binary targets
-    // staging even before it is renamed; a runtime TOKEVO_BAND or an explicit
-    // `tokevo-<band>` binary name still wins over this default.
     let band = std::env::var("TOKEVO_CLI_BAND")
         .ok()
         .map(|b| b.trim().to_ascii_lowercase())
@@ -34,8 +22,6 @@ fn main() {
         .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
     println!("cargo:rustc-env=TOKEVO_CLI_VERSION_RESOLVED={version}");
 
-    // ISO-8601 UTC with milliseconds, e.g. 2026-08-22T04:38:40.548Z — the same
-    // shape Date.prototype.toISOString() produced.
     let build_date = if version_override.is_some() {
         chrono::Utc::now()
             .format("%Y-%m-%dT%H:%M:%S%.3fZ")

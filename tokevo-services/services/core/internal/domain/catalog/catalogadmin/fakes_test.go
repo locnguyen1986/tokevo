@@ -13,40 +13,24 @@ import (
 	"tokevo/core/internal/domain/platform/query"
 )
 
-// store is an in-memory catalog. The fake unit of work snapshots it before
-// fn and restores the snapshot when fn fails, so a test sees exactly what a
-// rolled-back transaction leaves.
 type store struct {
-	models     map[uint]domainmodel.ModelCatalog
-	offerings  map[uint]domainmodel.ProviderModel
-	costs      []domainmodel.CostVersion
-	sells      []domainmodel.SellPriceVersion
-	discovered map[uint]domainmodel.DiscoveredModel
-	nextID     uint
-	inTx       bool
-	// failMirror makes SetPricingMirror fail, to test a rollback.
-	failMirror bool
-	// deleted holds "providerID/key" of soft-deleted offerings.
-	deleted map[string]bool
-	// locks counts LockForUpdate calls per model.
-	locks map[uint]int
-	// keyLocks records the model keys LockByModelKey was called with.
-	keyLocks []string
-	// viewReads records, per ListView call, whether it ran in a transaction
-	// and how many model locks were held then.
-	viewReads []viewRead
-	// afterViewRead, when set, runs once after the first ListView call made
-	// outside a transaction: a concurrent write between a read and a decision.
-	afterViewRead func(s *store)
-	// afterOfferingRead, when set, runs after every offering read by id; it
-	// gets the read's number, from 1, to act as a write another writer
-	// commits between the service's last read and its update.
+	models            map[uint]domainmodel.ModelCatalog
+	offerings         map[uint]domainmodel.ProviderModel
+	costs             []domainmodel.CostVersion
+	sells             []domainmodel.SellPriceVersion
+	discovered        map[uint]domainmodel.DiscoveredModel
+	nextID            uint
+	inTx              bool
+	failMirror        bool
+	deleted           map[string]bool
+	locks             map[uint]int
+	keyLocks          []string
+	viewReads         []viewRead
+	afterViewRead     func(s *store)
 	afterOfferingRead func(s *store, n int)
 	offeringReads     int
-	// afterLock, when set, runs once after the first LockForUpdate: a write
-	// another writer commits while the service takes its locks.
-	afterLock func(s *store)
-	events    *[]string
+	afterLock         func(s *store)
+	events            *[]string
 }
 
 type viewRead struct {
@@ -108,8 +92,6 @@ func notFoundErr() error {
 	return platformerrors.NewError(context.Background(), platformerrors.LayerRepository, platformerrors.ErrorTypeNotFound, "not found", nil, "test")
 }
 
-// ── catalogs ──
-
 type catalogRepo struct{ s *store }
 
 var _ domainmodel.ModelCatalogRepository = catalogRepo{}
@@ -123,8 +105,6 @@ func (r catalogRepo) Create(_ context.Context, m *domainmodel.ModelCatalog) erro
 	return nil
 }
 
-// Update writes non-zero fields only, as the repository's struct update
-// does: a cleared string, nil pointer or false flag is dropped.
 func (r catalogRepo) Update(_ context.Context, m *domainmodel.ModelCatalog) error {
 	cur := r.s.models[m.ID]
 	cp := *m
@@ -139,7 +119,6 @@ func (r catalogRepo) Update(_ context.Context, m *domainmodel.ModelCatalog) erro
 	return nil
 }
 
-// SetPublicID writes the public id alone, as the repository does.
 func (r catalogRepo) SetPublicID(_ context.Context, id uint, publicID string) error {
 	cur, ok := r.s.models[id]
 	if !ok {
@@ -150,8 +129,6 @@ func (r catalogRepo) SetPublicID(_ context.Context, id uint, publicID string) er
 	return nil
 }
 
-// UpdateEditableColumns copies only the named columns, zero values
-// included, as the repository's column-scoped write does.
 func (r catalogRepo) UpdateEditableColumns(_ context.Context, m *domainmodel.ModelCatalog, cols []string) error {
 	cur, ok := r.s.models[m.ID]
 	if !ok {
@@ -265,8 +242,6 @@ func (r catalogRepo) LockForUpdate(_ context.Context, id uint) error {
 	return nil
 }
 
-// ── offerings ──
-
 type offeringRepo struct{ s *store }
 
 var _ domainmodel.ProviderModelRepository = offeringRepo{}
@@ -332,7 +307,6 @@ func (r offeringRepo) FindByFilter(_ context.Context, f domainmodel.ProviderMode
 		if f.ModelPublicID != nil && pm.ModelPublicID != *f.ModelPublicID {
 			continue
 		}
-		// As the repository: an empty list does not filter.
 		if f.ModelPublicIDs != nil && len(*f.ModelPublicIDs) > 0 && !slices.Contains(*f.ModelPublicIDs, pm.ModelPublicID) {
 			continue
 		}
@@ -439,8 +413,6 @@ func (r offeringRepo) HasDeletedOffering(_ context.Context, providerID uint, key
 	return r.s.deleted[fmt.Sprintf("%d/%s", providerID, key)], nil
 }
 
-// ── prices ──
-
 type priceRepo struct{ s *store }
 
 var _ domainmodel.OfferingPriceRepository = priceRepo{}
@@ -529,8 +501,6 @@ func (r priceRepo) SellHistory(_ context.Context, id uint) ([]domainmodel.SellPr
 	return out, nil
 }
 
-// ── discovery ──
-
 type discoveryRepo struct{ s *store }
 
 var _ domainmodel.DiscoveryRepository = discoveryRepo{}
@@ -550,8 +520,6 @@ func (r discoveryRepo) FindByID(_ context.Context, id uint) (*domainmodel.Discov
 	return &d, nil
 }
 
-// ListView implements the "price changed" view the way the SQL does; the
-// other views are empty.
 func (r discoveryRepo) ListView(_ context.Context, view domainmodel.InboxView, providerID *uint) ([]domainmodel.InboxRow, error) {
 	held := 0
 	for _, n := range r.s.locks {
@@ -687,8 +655,6 @@ func containsUint(xs []uint, x uint) bool {
 	}
 	return false
 }
-
-// ── the other ports ──
 
 type fakeProviders map[uint]*domainmodel.Provider
 

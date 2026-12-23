@@ -10,14 +10,6 @@ import (
 	domain "tokevo/core/internal/domain/content/websearch"
 )
 
-// DeepSeek is the adapter for DeepSeek's Search and Fetch APIs
-// (https://api-docs.deepseek.com/api/search, /api/fetch):
-//
-//	POST {base}/v1/tools/search  {"query","count","need_content","ori_question"}
-//	POST {base}/v1/tools/fetch   {"url"} → {"title","content"} (Markdown)
-//
-// Filters are search operators inside the query (site:, -site:, after:,
-// before:), and the whole query is limited to 128 characters.
 type DeepSeek struct {
 	http *http.Client
 }
@@ -43,13 +35,10 @@ type deepSeekSearchAnswer struct {
 	} `json:"results"`
 }
 
-// deepSeekBase drops a trailing /v1 an operator may have pasted, so the
-// paths below are never doubled.
 func deepSeekBase(base string) string {
 	return strings.TrimSuffix(strings.TrimRight(base, "/"), "/v1")
 }
 
-// Search implements domain.Client.
 func (d *DeepSeek) Search(ctx context.Context, ep domain.Endpoint, req domain.SearchQuery) (*domain.SearchResults, error) {
 	if err := options(req.ProviderOptions, "ori_question"); err != nil {
 		return nil, err
@@ -112,7 +101,6 @@ func (d *DeepSeek) Search(ctx context.Context, ep domain.Endpoint, req domain.Se
 	return out, nil
 }
 
-// Fetch implements domain.Client.
 func (d *DeepSeek) Fetch(ctx context.Context, ep domain.Endpoint, req domain.FetchQuery) (*domain.FetchedPage, error) {
 	status, raw, err := postJSON(ctx, d.http, fetchTimeout, endpoint(deepSeekBase(ep.BaseURL), "/v1/tools/fetch"),
 		map[string]string{"Authorization": "Bearer " + ep.APIKey}, map[string]string{"url": req.URL})

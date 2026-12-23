@@ -26,8 +26,6 @@ func taggedRequest(principal *contract.Principal, tags ...string) *gin.Context {
 	return c
 }
 
-// Tags reach a budget only on an agent's key, and "agent" comes only from the
-// gateway-signed service-account claim.
 func TestApplyAgentTagsOnlyOnSignedAgentKeys(t *testing.T) {
 	var agent bool
 	var tags, malformed []string
@@ -54,8 +52,6 @@ func TestApplyAgentTagsOnlyOnSignedAgentKeys(t *testing.T) {
 	}
 }
 
-// A per-tag refusal is the client's to fix: 400 with the budget named, never
-// the 429 a client reads as "allowance used", and no Retry-After.
 func TestWriteLimitExceededTagRefusal(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()

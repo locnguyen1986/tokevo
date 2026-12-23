@@ -1,8 +1,3 @@
-// Package notifymail sends notification email (budget alerts today) through a
-// configured SMTP server. It owns transport only; what to send and to whom is
-// the domain's decision. The transport rules mirror auth's invitation mailer:
-// STARTTLS whenever the server offers it, required unless explicitly relaxed,
-// and credentials only over TLS.
 package notifymail
 
 import (
@@ -35,8 +30,6 @@ type Sender struct {
 
 var _ budgetalerts.Mailer = (*Sender)(nil)
 
-// New returns nil, nil when no host is configured: email is off and the
-// dispatcher records deliveries as skipped.
 func New(config Config) (*Sender, error) {
 	if strings.TrimSpace(config.Host) == "" {
 		if config.From != "" || config.Username != "" || config.Password != "" {
@@ -132,7 +125,6 @@ func (s *Sender) Send(ctx context.Context, msg budgetalerts.Message) error {
 	if err := writer.Close(); err != nil {
 		return err
 	}
-	// DATA acknowledgement confirms acceptance; quitting cannot undo it.
 	_ = client.Quit()
 	return nil
 }

@@ -37,9 +37,6 @@ fn main() {
         }
     }
 
-    // `launch` bypasses clap entirely: known launch flags are extracted
-    // wherever they appear and everything else passes through to the agent
-    // verbatim — semantics clap cannot express (see launch/args.rs).
     if argv.get(1).map(String::as_str) == Some("launch") {
         launch::run(&argv[2..]);
     }

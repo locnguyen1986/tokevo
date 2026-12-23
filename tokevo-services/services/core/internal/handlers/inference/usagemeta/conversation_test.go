@@ -22,10 +22,6 @@ func conversationContext(body string, headers map[string]string) *gin.Context {
 
 const harnessUA = "dsh/1.4.0"
 
-// Agents resend the whole history: every turn of one conversation carries
-// the same opening turn, so they share one digest, while two conversations
-// an agent runs side by side under one key do not. A cache breakpoint that
-// moves between turns is not text and changes nothing.
 func TestConversationDigestFollowsTheOpeningTurn(t *testing.T) {
 	turn1 := `{"system":[{"type":"text","text":"You are a harness.","cache_control":{"type":"ephemeral"}}],
 	  "messages":[{"role":"user","content":"Fix ticket A"}]}`
@@ -57,8 +53,6 @@ func TestConversationDigestFollowsTheOpeningTurn(t *testing.T) {
 	}
 }
 
-// Chat sends tool output as role "tool" and Responses as typed items; neither
-// is a person's turn. A bare Responses string is one opening turn.
 func TestConversationAcrossDialects(t *testing.T) {
 	chat := ConversationFromBody([]byte(`{"messages":[{"role":"system","content":"sys"},{"role":"user","content":[{"type":"text","text":"build it"}]},
 	  {"role":"assistant","content":null,"tool_calls":[]},{"role":"tool","content":"done"}]}`))
@@ -92,8 +86,6 @@ func TestClipPromptKeepsRunes(t *testing.T) {
 
 const continuedTurn = `{"messages":[{"role":"user","content":"Fix ticket A"},{"role":"assistant","content":"ok"},{"role":"user","content":"and B"}]}`
 
-// A labelled client that sent no session id and no launch id gets the
-// conversation id on its usage row; a one-shot opening turn does not.
 func TestCollectDerivesTheConversationSession(t *testing.T) {
 	m := Collect(conversationContext(continuedTurn, map[string]string{"User-Agent": harnessUA}))
 	if m.ClientSessionID == nil || !strings.HasPrefix(*m.ClientSessionID, ConversationSessionPrefix) {
@@ -112,9 +104,6 @@ func TestCollectDerivesTheConversationSession(t *testing.T) {
 	}
 }
 
-// The client's own session id, a launch id, or an unrecognised client each
-// keep the derived id off the row: the launch id must keep joining launched
-// telemetry, and an unlabelled script is usage, not a session.
 func TestCollectNeverDerivesOverStrongerIdentity(t *testing.T) {
 	cases := map[string]map[string]string{
 		"own session id": {"User-Agent": harnessUA, "X-Session-Id": "agent-session-1"},
@@ -131,8 +120,6 @@ func TestCollectNeverDerivesOverStrongerIdentity(t *testing.T) {
 	}
 }
 
-// Chat carries the system prompt as a leading message: two conversations with
-// the same first ask under different system prompts are different sessions.
 func TestConversationDigestIncludesChatSystemMessages(t *testing.T) {
 	body := func(system string) []byte {
 		return []byte(`{"messages":[{"role":"` + system + `","content":"You are agent ` + system + `"},{"role":"user","content":"Fix ticket A"},{"role":"assistant","content":"ok"}]}`)
@@ -146,8 +133,6 @@ func TestConversationDigestIncludesChatSystemMessages(t *testing.T) {
 	}
 }
 
-// A JSON "\u0000" decodes to a NUL, which PostgreSQL refuses in text: a kept
-// prompt never carries one.
 func TestClipPromptDropsNUL(t *testing.T) {
 	conv := ConversationFromBody([]byte(`{"messages":[{"role":"user","content":"Fix\u0000 it"},{"role":"assistant","content":"ok"},{"role":"user","content":"\u0000"}]}`))
 	if conv.First == nil || conv.First.Text != "Fix it" {

@@ -9,15 +9,6 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// TestAnAutoTopupWhoseWalletClimbedBackAboveThresholdIsRefusedAtTheClaim pins the
-// fourth predicate of the claim-time re-check.
-//
-// The job scans its candidates with no lock and then works through them
-// serially, a provider round-trip each, so a wallet late in a batch was selected
-// minutes before its turn — long enough for its owner to top up by hand. The
-// claim re-asserts enabled / not frozen / no debt under the wallet lock; it must
-// re-assert BELOW THRESHOLD too, or the customer who just bought credit is
-// charged a second time for a balance that is no longer low.
 func TestAnAutoTopupWhoseWalletClimbedBackAboveThresholdIsRefusedAtTheClaim(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -28,7 +19,6 @@ func TestAnAutoTopupWhoseWalletClimbedBackAboveThresholdIsRefusedAtTheClaim(t *t
 	}); err != nil {
 		t.Fatalf("enable: %v", err)
 	}
-	// Selected at zero balance — then the customer's own purchase lands.
 	h.creditedDeposit(t, subject, "own-topup", "20")
 	if w := h.wallet(t, subject); !w.LedgerBalance.IsPositive() {
 		t.Fatalf("the manual purchase must have credited the wallet, balance = %s", w.LedgerBalance)
@@ -52,12 +42,10 @@ func TestAnAutoTopupWhoseWalletClimbedBackAboveThresholdIsRefusedAtTheClaim(t *t
 	if intentsAfter, _, _, _, _ := h.stripe.selfServeCounts(); intentsAfter != intentsBefore {
 		t.Fatal("the provider was asked to charge a card for a balance that was no longer low")
 	}
-	// The policy itself is untouched: nothing was declined, nothing is disabled.
 	policy, _ := h.svc.ReadAutoTopup(ctx, subject)
 	if !policy.Enabled || policy.Failures != 0 || policy.DisabledReason != "" {
 		t.Fatalf("a refused claim is not a card verdict; policy = %+v", policy)
 	}
-	// And the job agrees: the wallet is simply not a candidate any more.
 	res, err := h.svc.RunAutoTopup(ctx, 30*time.Second)
 	if err != nil || res.Candidates != 0 {
 		t.Fatalf("a wallet above its threshold is not a candidate: %+v %v", res, err)
@@ -65,17 +53,6 @@ func TestAnAutoTopupWhoseWalletClimbedBackAboveThresholdIsRefusedAtTheClaim(t *t
 	h.assertInvariants(t)
 }
 
-// TestAnAutoTopupWhoseAmountTheScheduleNowRefusesIsSwitchedOff pins the
-// permanent-refusal path in the job.
-//
-// SetAutoTopup validates the amount against the fee schedule once, at set-time.
-// When finance tightens the schedule afterwards the stored amount is refused by
-// the purchase path's quote on every pass, before any provider call. That used
-// to be logged as a plain "error" — which by design never counts towards
-// MaxFailures, because it is not a card verdict — so the policy stayed armed and
-// the job refused it every interval forever with nothing telling the customer.
-// A deterministic refusal switches the policy off on the spot with its own
-// reason, so the GET says what to change (the amount, not the card).
 func TestAnAutoTopupWhoseAmountTheScheduleNowRefusesIsSwitchedOff(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -87,8 +64,6 @@ func TestAnAutoTopupWhoseAmountTheScheduleNowRefusesIsSwitchedOff(t *testing.T) 
 		t.Fatalf("enable at the launch schedule's terms: %v", err)
 	}
 
-	// Finance tightens the schedule: the launch row is retired at this instant
-	// and a successor with a $50 minimum takes over. $20 is now unsellable.
 	pool := h.pool(t)
 	cut := h.now.Add(time.Second)
 	if _, err := pool.Exec(ctx,
@@ -130,15 +105,12 @@ VALUES ('tight-usd-v2', 2, 'USD', $1, 0.06, 80, 5000, 2500000, 2, 'half_up')`, c
 		t.Fatalf("a refusal before the provider is asked leaves no deposit behind, found %d", len(deps))
 	}
 
-	// The next pass has nothing to do: a disabled policy is not a candidate, so
-	// the refusal does not repeat every interval.
 	h.advance(time.Minute)
 	res, err = h.svc.RunAutoTopup(ctx, 30*time.Second)
 	if err != nil || res.Candidates != 0 {
 		t.Fatalf("a switched-off policy is not a candidate: %+v %v", res, err)
 	}
 
-	// The remedy is a new amount, and re-enabling with one clears the reason.
 	if _, err := h.svc.SetAutoTopup(ctx, deposits.SetAutoTopupRequest{
 		SubjectID: subject, Enabled: true, Threshold: "10", Amount: "20",
 	}); billing.AsProtocolError(err) == nil {

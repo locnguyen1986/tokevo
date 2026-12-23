@@ -12,12 +12,6 @@ export const Route = createFileRoute("/auth/email-login")({
   component: EmailLoginPage,
 });
 
-/**
- * Opened from the "Your Tokevo sign-in code" email. Signing in waits for a
- * click: mail security scanners fetch (and sometimes render) every link in a
- * message, and a page that redeemed the link on load would let them spend it
- * before the person ever saw it.
- */
 function EmailLoginPage() {
   const link = useEmailLoginLink();
   const navigate = useNavigate();

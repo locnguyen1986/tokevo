@@ -1,12 +1,3 @@
-/**
- * Loopback-redirect validation for the CLI approval page, which wakes a waiting
- * `tokevo auth` on this computer. No token is ever sent to such an address.
- *
- * Only plain-HTTP loopback origins with an explicit port qualify — the shape
- * a local CLI listener uses. Parsing with URL (instead of a regex) closes the
- * userinfo bypass where `http://localhost:1234@evil.com` reads as host
- * `evil.com` with userinfo `localhost:1234`.
- */
 export function isAllowedExternalRedirect(value: string): boolean {
   let url: URL;
   try {

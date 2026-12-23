@@ -12,11 +12,6 @@ import (
 	"tokevo/auth/internal/domain/identity"
 )
 
-// TestUpsertUserRebindOnIssuerSwitch pins the verified-email rebind: when an
-// identity arrives from a NEW issuer (Keycloak realm switch, invited-account
-// re-provisioning) and exactly one live user carries that verified email
-// under a different issuer, the existing row is re-keyed instead of
-// duplicated — memberships, RBAC and API keys hang off users.id and survive.
 func TestUpsertUserRebindOnIssuerSwitch(t *testing.T) {
 	store := openTestStore(t)
 	store.SetRebindIssuers([]string{"https://idp.example.com/realms/old"})
@@ -53,7 +48,6 @@ func TestUpsertUserRebindOnIssuerSwitch(t *testing.T) {
 		t.Fatalf("carol rows = %d, want 1", n)
 	}
 
-	// Subsequent logins from the new realm take the fast path.
 	again, err := store.UpsertUser(ctx, identity.ExternalIdentity{
 		Provider: "keycloak", Issuer: "https://idp.example.com/realms/new", Subject: "uuid-new-1",
 		Email: "carol@example.com", EmailVerified: true, Name: "Carol Renamed",
@@ -66,9 +60,6 @@ func TestUpsertUserRebindOnIssuerSwitch(t *testing.T) {
 	}
 }
 
-// TestUpsertUserNoRebindUnverifiedEmail: an unverified email must never
-// claim an existing account — that would let anyone who can self-register
-// an arbitrary email at the IdP take over the matching user.
 func TestUpsertUserNoRebindUnverifiedEmail(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -93,8 +84,6 @@ func TestUpsertUserNoRebindUnverifiedEmail(t *testing.T) {
 	}
 }
 
-// TestUpsertUserNoRebindAmbiguousEmail: with 2+ live rows sharing the email
-// there is no safe winner; the login must get a fresh row rather than guess.
 func TestUpsertUserNoRebindAmbiguousEmail(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -128,9 +117,6 @@ func TestUpsertUserNoRebindAmbiguousEmail(t *testing.T) {
 	}
 }
 
-// TestUpsertUserNoRebindWithinSameIssuer: inside one realm the subject IS
-// the identity. A second subject reusing an email there must not steal the
-// first subject's row.
 func TestUpsertUserNoRebindWithinSameIssuer(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -155,8 +141,6 @@ func TestUpsertUserNoRebindWithinSameIssuer(t *testing.T) {
 	}
 }
 
-// TestUpsertUserNoRebindSoftDeleted: a soft-deleted account stays deleted; a
-// new login with its email starts fresh instead of resurrecting the row.
 func TestUpsertUserNoRebindSoftDeleted(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -185,11 +169,6 @@ func TestUpsertUserNoRebindSoftDeleted(t *testing.T) {
 	}
 }
 
-// TestIdentityFromBearerRejectsUnknownSubject pins the fix for the invite-
-// flow principal runaway: a structurally valid HS256 token whose subject has
-// no users row must be rejected, not answered with a fabricated claims-only
-// identity (which let the gateway mint delegations for nonexistent users and
-// core self-heal placeholder principals on every request).
 func TestIdentityFromBearerRejectsUnknownSubject(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -206,9 +185,6 @@ func TestIdentityFromBearerRejectsUnknownSubject(t *testing.T) {
 	}
 }
 
-// TestIdentityFromBearerResolvesExistingUser guards the happy path the
-// fallback removal must not break: an HS256 token whose numeric sub is a
-// live users.id still resolves.
 func TestIdentityFromBearerResolvesExistingUser(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -245,10 +221,6 @@ func signTestHS256(t *testing.T, claims jwt.MapClaims) string {
 	return raw
 }
 
-// TestUpsertUserRebindOnlyFromListedIssuers: a verified email re-keys an
-// account only away from an issuer on the allowlist (exact or prefix*). An
-// account under any other issuer keeps its identity, and the new sign-in is
-// a new account.
 func TestUpsertUserRebindOnlyFromListedIssuers(t *testing.T) {
 	store := openTestStore(t)
 	store.SetRebindIssuers([]string{"jan_legacy", "pending://*"})
@@ -278,7 +250,6 @@ func TestUpsertUserRebindOnlyFromListedIssuers(t *testing.T) {
 		}
 	}
 
-	// No allowlist: never.
 	store.SetRebindIssuers(nil)
 	email := "none@example.com"
 	original, _ := store.UpsertUser(ctx, identity.ExternalIdentity{Provider: "keycloak", Issuer: "jan_legacy", Subject: "old-none", Email: email, EmailVerified: true})

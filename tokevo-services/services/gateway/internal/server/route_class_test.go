@@ -37,9 +37,6 @@ func TestClassForRequest(t *testing.T) {
 	}
 }
 
-// The ingest check must precede the table lookup: those paths never reach
-// the policy table, so a lookup would classify them by whatever prefix
-// happened to match and hand them a control-plane body cap.
 func TestClassForRequest_IngestWinsOverTableMatch(t *testing.T) {
 	if got := classForRequest(http.MethodPost, "/v1/metrics/abc/v1/logs"); got != classIngest {
 		t.Fatalf("got %q want ingest", got)
@@ -89,8 +86,6 @@ func TestMaxBodyBytes_PerClass(t *testing.T) {
 	}
 }
 
-// The generous first-byte ceiling exists for generations; every other class
-// must get a timeout proportional to its work.
 func TestUpstreamTimeout_PerClass(t *testing.T) {
 	release := make(chan struct{})
 	upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
@@ -147,9 +142,6 @@ func TestParseUnmatchedMode(t *testing.T) {
 	}
 }
 
-// Adding Class must not perturb the matcher: the /v1/billing rows tie on
-// prefix length and are resolved by source order, so a comparator change
-// would silently make every billing GET require org.billing.manage.
 func TestRoutePolicyOrdering_BillingRowsUnchanged(t *testing.T) {
 	get, ok := matchRoutePolicy(http.MethodGet, "/v1/billing/credits")
 	if !ok || get.Permission != "org.billing.view" {
@@ -179,11 +171,6 @@ func TestRoutePolicyClass_InferenceRowsTagged(t *testing.T) {
 	}
 }
 
-// The 256 MiB upload ceiling is only reachable if something actually
-// resolves to classUpload. Before these rows existed, media and files fell
-// through to the NoRoute proxy, classified as control plane, and uploads
-// between 10 MiB and 256 MiB were refused while the documented setting sat
-// inert.
 func TestClassForRequest_MediaAndFilesAreUploads(t *testing.T) {
 	for _, c := range []struct{ method, path string }{
 		{http.MethodPost, "/v1/media"},
@@ -204,8 +191,6 @@ func TestMediaPolicy_MirrorsCoreManifest(t *testing.T) {
 	if !ok {
 		t.Fatal("no policy matched /v1/media/upload")
 	}
-	// Core registers these AuthzAuthOnly + ScopeNone; the gateway row must
-	// say the same thing and add no authorization of its own (R11).
 	if p.Permission != "" {
 		t.Fatalf("media must stay auth-only, got permission %q", p.Permission)
 	}
@@ -220,8 +205,6 @@ func TestMediaPolicy_MirrorsCoreManifest(t *testing.T) {
 	}
 }
 
-// Adding the media rows must not make an upload body cap apply to the
-// inference dialects or vice versa.
 func TestMediaRows_DoNotShadowInference(t *testing.T) {
 	if got := classForRequest(http.MethodPost, "/v1/chat/completions"); got != classInference {
 		t.Fatalf("inference class regressed to %q", got)

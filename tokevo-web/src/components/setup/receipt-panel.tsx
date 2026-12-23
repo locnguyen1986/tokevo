@@ -4,7 +4,6 @@ import { requestCost } from "./setup-model";
 
 const FROM: Record<string, string> = { "claude-code": "Claude Code", claude_code: "Claude Code", codex: "Codex", opencode: "OpenCode" };
 
-/** Waits for the first request, then shows it as a receipt with its cost. */
 export function ReceiptPanel({ ready, name, latest }: { ready: boolean; name: string; latest: LatestRequest }) {
   const { request, failure } = latest;
   return (

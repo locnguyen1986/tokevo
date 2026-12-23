@@ -1,6 +1,5 @@
 package domain
 
-// AuthMethod describes how a caller authenticated with the API.
 type AuthMethod string
 
 const (
@@ -8,7 +7,6 @@ const (
 	AuthMethodAPIKey AuthMethod = "apikey"
 )
 
-// Principal captures normalized caller identity independent of auth mechanism.
 type Principal struct {
 	ID              string
 	AuthMethod      AuthMethod

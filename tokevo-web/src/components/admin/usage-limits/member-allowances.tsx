@@ -24,11 +24,6 @@ import { UsageBar } from "./budget-table";
 import { canExtend, periodLimitUSD, periodRatio, periodRemainingUSD } from "./budget-math";
 import { agentSubjectKeys, formatInZone, subjectLabel, type ScopeLabelMap } from "./shared";
 
-// Per-member view of one budget for its administrators: every member of the
-// organization with what they have used, what is left, when their window
-// opened and when it resets, and the two ways to help someone who ran out —
-// extend this window by an amount, or reset it. Both are logged below.
-
 export type WindowAction =
   | { kind: "extend"; windowId: number; subject: string; period: BudgetPeriod }
   | { kind: "reset"; windowId: number; subject: string; period: BudgetPeriod };
@@ -38,7 +33,6 @@ type Status = "over" | "near" | "open" | "idle";
 type Row = {
   key: string;
   name: string;
-  /** An organization agent metered under this per-member budget. */
   agent: boolean;
   period?: BudgetPeriod;
   ratio: number;
@@ -87,8 +81,6 @@ export function MemberAllowances({
   const rows = useMemo<Row[]>(() => {
     const byKey = new Map(periods.map((p) => [p.subject_key, p]));
     const agents = agentSubjectKeys(targets);
-    // Every current member, plus anyone who has since left but still holds a
-    // window this period.
     const keys = new Set<string>(targets.filter((t) => t.scope_kind === "user").map((t) => `user:${t.id}`));
     for (const p of periods) keys.add(p.subject_key);
     const out: Row[] = [...keys].map((key) => {
@@ -251,7 +243,6 @@ export function MemberAllowances({
 
 const PRESETS = ["25", "50", "100"];
 
-/** Confirms an extend or reset of one window, with an optional note. */
 export function WindowActionDialog({
   action,
   policy,
@@ -382,7 +373,6 @@ export function WindowActionDialog({
   );
 }
 
-/** Newest-first log of extends and resets on one budget. */
 export function AdjustmentLog({
   adjustments,
   labels,

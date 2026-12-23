@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Mock the service the store depends on so importing the store does not pull
-// the real rbac-service (and its transitive graph) into the test.
 const myPermissions = vi.fn();
 vi.mock("@/services/rbac-service", () => ({
   rbacService: {
@@ -15,8 +13,6 @@ import {
   usePlatformRbacStore,
 } from "./platform-rbac-store";
 
-// snapshot builds the /v1/me/permissions payload shape the store reads: one
-// assignment per (scope, role) and a permission bucket keyed "scopeKind:id".
 function snapshot(
   role: string | null,
   permissions: string[],
@@ -95,10 +91,6 @@ describe("usePlatformRbacStore.loadPlatformAccess", () => {
     expect(usePlatformRbacStore.getState().role).toBe("admin");
   });
 
-  // manager was retired at every scope by the schema. A snapshot
-  // cannot contain it any more, but a stale client or a replayed fixture can,
-  // and the store must not resolve a role it no longer models. Unranked names
-  // contribute nothing rather than being mapped to their nearest neighbour.
   it("ignores the retired manager role rather than ranking it", async () => {
     myPermissions.mockResolvedValue({
       ...snapshot("member", []),
@@ -136,7 +128,7 @@ describe("usePlatformRbacStore.loadPlatformAccess", () => {
     myPermissions.mockResolvedValue(snapshot("member", []));
 
     await usePlatformRbacStore.getState().loadPlatformAccess(true);
-    await usePlatformRbacStore.getState().loadPlatformAccess(); // within TTL, not forced
+    await usePlatformRbacStore.getState().loadPlatformAccess();
 
     expect(myPermissions).toHaveBeenCalledTimes(1);
   });
@@ -167,17 +159,7 @@ describe("usePlatformRbacStore.loadPlatformAccess", () => {
   });
 });
 
-// ── Org-scoped checks ───────────────────────────────────────────────────────
-//
-// The flattened `permissions` set is right for nav visibility — the backend
-// re-authorizes every call, so the worst case is a tab that answers 403 — and
-// WRONG for a control claiming a capability in a specific organization.
-
 describe("scopedPermissions", () => {
-  // THE SHIPPED SELECTOR, not a copy of it. The hook cannot be called outside
-  // React, so `useOrgPermission`'s rule is exported as a plain function and
-  // called here — a test that reimplements the rule passes just as happily
-  // against a regression to the flattened set, because it is testing itself.
   function orgHas(name: string, orgId: number | null): boolean {
     return orgPermissionOf(usePlatformRbacStore.getState(), name, orgId);
   }
@@ -197,11 +179,7 @@ describe("scopedPermissions", () => {
     await usePlatformRbacStore.getState().loadPlatformAccess();
 
     expect(orgHas("org.billing.manage", 1)).toBe(true);
-    // The same grant must NOT enable the purchase control in another org,
-    // where the gateway would refuse the write.
     expect(orgHas("org.billing.manage", 2)).toBe(false);
-    // …while the flattened view still sees it, which is why the flattened view
-    // is not what a write control asks.
     expect(usePlatformRbacStore.getState().permissions.has("org.billing.manage")).toBe(true);
   });
 
@@ -220,8 +198,6 @@ describe("scopedPermissions", () => {
   });
 
   it("fails closed before the snapshot has loaded", () => {
-    // A button that appears a moment late is a far smaller problem than one
-    // promising something the backend will refuse.
     expect(orgHas("org.billing.manage", 1)).toBe(false);
     expect(orgHas("org.billing.manage", null)).toBe(false);
   });

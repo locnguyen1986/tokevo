@@ -36,8 +36,6 @@ func TestModelResolutionOutcome(t *testing.T) {
 	}
 }
 
-// forwardTimed runs Forward behind the admission clock, the way the /v1
-// engine does, and returns the stage sample deltas it produced.
 func forwardTimed(t *testing.T, fwd Forwarder) map[string]uint64 {
 	t.Helper()
 	type key struct {
@@ -74,9 +72,6 @@ func forwardTimed(t *testing.T, fwd Forwarder) map[string]uint64 {
 	return out
 }
 
-// A forward that reaches the upstream closes guardrail_input and total once;
-// with no gate wired there is no billing_dispatch step to time. A capacity
-// refusal is timed as rejected and never reaches total.
 func TestForwardObservesAdmissionStages(t *testing.T) {
 	got := forwardTimed(t, &fakeForwarder{status: http.StatusOK})
 	if got["guardrail_input/ok"] != 1 || got["total/ok"] != 1 || got["billing_dispatch/ok"] != 0 {

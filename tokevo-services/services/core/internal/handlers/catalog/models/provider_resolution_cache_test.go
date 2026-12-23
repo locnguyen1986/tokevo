@@ -12,7 +12,6 @@ import (
 	"tokevo/core/internal/domain/platform/query"
 )
 
-// countingModels counts the catalog reads resolution makes, and can fail them.
 type countingModels struct {
 	modelsByKey
 	finds int
@@ -60,8 +59,6 @@ func requestCtx() context.Context {
 	return routingcost.WithRequest(context.Background(), []byte(`{"model":"acme/m","messages":[{"role":"user","content":"hi"}]}`))
 }
 
-// B2's verify item: a cached candidate list and a fresh one produce the same
-// Select result, and the same recorded routing decision.
 func TestCachedAndFreshCandidatesSelectTheSame(t *testing.T) {
 	rows := []*domainmodel.ProviderModel{
 		{ID: 21, ProviderID: 2, ModelPublicID: "acme/m", ProviderOriginalModelID: "m-dear", Active: true, Pricing: price(900)},
@@ -75,14 +72,14 @@ func TestCachedAndFreshCandidatesSelectTheSame(t *testing.T) {
 			sel = cached.SelectProviderModelForModelPublicIDIncludingInactive
 		}
 		freshHandler, _, _ := newCountingHandler(rows...)
-		freshHandler.resolutions = nil // no cache: every call reads the catalog
+		freshHandler.resolutions = nil
 		freshSel := freshHandler.SelectProviderModelForModelPublicID
 		if fn == "including-inactive" {
 			freshSel = freshHandler.SelectProviderModelForModelPublicIDIncludingInactive
 		}
 
 		ctxWarm := requestCtx()
-		if _, _, err := sel(ctxWarm, "acme/m"); err != nil { // fills the cache
+		if _, _, err := sel(ctxWarm, "acme/m"); err != nil {
 			t.Fatal(err)
 		}
 		before := models.finds
@@ -105,8 +102,6 @@ func TestCachedAndFreshCandidatesSelectTheSame(t *testing.T) {
 	}
 }
 
-// "No such model" is cached too: after the first miss, a request for an
-// unknown model costs no catalog read, and gets the same 404 as the first.
 func TestUnknownModelIsCachedWithItsOwnError(t *testing.T) {
 	h, models, providers := newCountingHandler(&domainmodel.ProviderModel{ID: 11, ProviderID: 1, ModelPublicID: "acme/m", Active: true})
 	_, _, first := h.SelectProviderModelForModelPublicID(context.Background(), "ghost/model")
@@ -125,7 +120,6 @@ func TestUnknownModelIsCachedWithItsOwnError(t *testing.T) {
 		t.Fatalf("first miss changed: %+v", first)
 	}
 
-	// The IncludingInactive miss keeps ITS uuid; the key includes the flag.
 	_, _, inactive := h.SelectProviderModelForModelPublicIDIncludingInactive(context.Background(), "ghost/model")
 	if !errors.As(inactive, &pe) || pe.GetUUID() != "1c8f485c-78b0-4a79-9605-213e96c4ef7a" {
 		t.Fatalf("including-inactive miss: %+v", inactive)
@@ -146,8 +140,6 @@ func TestNoActiveProviderMissIsCachedApart(t *testing.T) {
 	}
 }
 
-// Any catalog write drops what this process cached, so a model an admin adds
-// is visible on the next request here (other replicas: within the TTL).
 func TestCatalogWriteMakesANewModelVisible(t *testing.T) {
 	h, models, _ := newCountingHandler()
 	if _, _, err := h.SelectProviderModelForModelPublicID(context.Background(), "acme/new"); !platformerrors.IsErrorType(err, platformerrors.ErrorTypeNotFound) {
@@ -176,7 +168,6 @@ func TestFailedLookupIsNeverCached(t *testing.T) {
 	}
 }
 
-// The cached rows are shared; what a caller is handed is its own copy.
 func TestSelectReturnsCopiesOfCachedValues(t *testing.T) {
 	h, _, _ := newCountingHandler(&domainmodel.ProviderModel{ID: 11, ProviderID: 1, ModelPublicID: "acme/m", ProviderOriginalModelID: "m", Active: true})
 	pm, provider, err := h.SelectProviderModelForModelPublicID(context.Background(), "acme/m")
@@ -191,8 +182,6 @@ func TestSelectReturnsCopiesOfCachedValues(t *testing.T) {
 	}
 }
 
-// Within one request the gate's answer is final: the memo holds it even when
-// the catalog changes between the gate and the handler.
 func TestMemoKeepsOneRequestConsistent(t *testing.T) {
 	h, models, _ := newCountingHandler()
 	ctx := domainmodel.WithResolutionMemo(context.Background())

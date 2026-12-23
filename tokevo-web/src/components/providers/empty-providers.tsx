@@ -11,7 +11,6 @@ const STEPS = [
   { title: "Set your internal price", body: "Keep Tokevo's list price or enter your contract rate. It drives analytics, Insights and budgets — Tokevo charges $0 for these requests." },
 ];
 
-/** Providers before the first key: the promise, how it works, and where to start. */
 export function EmptyProviders({ settings, templates, onAdd }: { settings?: ByokSettings; templates: ByokTemplate[]; onAdd: (kind: ProviderKind) => void }) {
   const templateCount = (kind: string) => templates.find((t) => t.kind === kind)?.models?.length;
   const cards = [

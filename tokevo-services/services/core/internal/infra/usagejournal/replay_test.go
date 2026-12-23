@@ -44,7 +44,6 @@ func TestServiceRestartReplaysDurableIntakeBeyondBufferCapacity(t *testing.T) {
 	first := usagetracking.NewService(tokenusage.NewService(repo), nil, nil, zerolog.Nop())
 	first.ConfigureJournal(journal)
 	first.ConfigureWriter(usagetracking.WriterConfig{BufferSize: 1})
-	// Simulate a process exiting after acceptance, before any worker starts.
 	for i := 0; i < 20; i++ {
 		require.True(t, first.Submit(usagetracking.UsageEvent{UserID: 42, Model: "test", ExecutionID: usagetracking.NewExecutionID(), RecordTokenUsage: true}))
 	}

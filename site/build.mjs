@@ -1,5 +1,3 @@
-// Builds the documentation as static files and puts it next to the front page:
-// dist/ is the front page, dist/docs/ the documentation.
 import { execSync } from "node:child_process";
 import { cpSync, existsSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -29,8 +27,6 @@ rmSync(dist, { recursive: true, force: true });
 cpSync(join(site, "public"), dist, { recursive: true });
 cpSync(join(docs, "out"), join(dist, "docs"), { recursive: true });
 
-// On Windows, Next.js writes some navigation data as "__next.x/__PAGE__.txt",
-// but the browser asks for "__next.x.__PAGE__.txt". Use the flat name everywhere.
 function flatten(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;

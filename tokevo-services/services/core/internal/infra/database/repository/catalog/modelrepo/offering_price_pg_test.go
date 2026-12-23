@@ -15,8 +15,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// offeringFixture is a throwaway schema with one provider, one model and two
-// offerings of it.
 type offeringFixture struct {
 	db         *gorm.DB
 	tx         *transaction.Database
@@ -125,8 +123,6 @@ func TestModelSellPriceAppendClosesOnlySameKeyPostgres(t *testing.T) {
 	require.Equal(t, []uint{default2.ID, override.ID, default1.ID}, sellIDs(history))
 }
 
-// An append runs in the caller's transaction: a rollback undoes both the close
-// and the insert.
 func TestOfferingPriceAppendJoinsCallerTransactionPostgres(t *testing.T) {
 	f := newOfferingFixture(t)
 	repo := NewOfferingPriceRepository(f.tx)
@@ -148,7 +144,6 @@ func TestOfferingPriceAppendJoinsCallerTransactionPostgres(t *testing.T) {
 	require.Equal(t, []uint{first.ID}, costIDs(open[f.pm1.ID]))
 }
 
-// A version cannot start before the open version it replaces.
 func TestOfferingPriceAppendRefusesEarlierStartPostgres(t *testing.T) {
 	f := newOfferingFixture(t)
 	repo := NewOfferingPriceRepository(f.tx)
@@ -159,7 +154,6 @@ func TestOfferingPriceAppendRefusesEarlierStartPostgres(t *testing.T) {
 	require.NoError(t, err)
 	_, err = repo.AppendCost(ctx, domainmodel.CostVersion{ProviderModelID: f.pm1.ID, Price: priceOf(11), Source: domainmodel.CostSourceManual, EffectiveFrom: now.Add(-time.Hour)})
 	require.Error(t, err)
-	// Another source is another key, so an earlier start is fine there.
 	_, err = repo.AppendCost(ctx, domainmodel.CostVersion{ProviderModelID: f.pm1.ID, Price: priceOf(12), Source: domainmodel.CostSourceLegacy, EffectiveFrom: now.Add(-time.Hour)})
 	require.NoError(t, err)
 	open, err := repo.OpenCosts(ctx, []uint{f.pm1.ID})

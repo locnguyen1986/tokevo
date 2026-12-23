@@ -20,21 +20,15 @@ import (
 
 const (
 	testCommitAfter = 100 * time.Millisecond
-	// testSlowAnswer is well past testCommitAfter, so the stream is started
-	// before the upstream answers.
-	testSlowAnswer = 300 * time.Millisecond
+	testSlowAnswer  = 300 * time.Millisecond
 )
 
-// commitProvider fixes the early-commit window, keep-alive interval and idle
-// timeout for the test instead of reading them from the runtime snapshot.
 func commitProvider(after, keepAlive, idle time.Duration) *InferenceProvider {
 	ip := keepAliveProvider(keepAlive, idle)
 	ip.earlyCommit = func() time.Duration { return after }
 	return ip
 }
 
-// slowUpstream reads the request, waits delay, then answers with status,
-// headers and the body chunks, flushing each.
 func slowUpstream(t *testing.T, delay time.Duration, status int, header http.Header, chunks ...string) *httptest.Server {
 	t.Helper()
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -81,9 +75,6 @@ func forwardStream(ip *InferenceProvider, ts *httptest.Server, w http.ResponseWr
 	return forwardResult{status, usage, err}
 }
 
-// An upstream that sends nothing until its first token gets its stream
-// started by core: a 200 with Tokevo's headers and a keep-alive at once, more
-// keep-alives while waiting, then the upstream's events unchanged.
 func TestEarlyCommit_StartsTheStreamForASlowUpstream(t *testing.T) {
 	ts := slowUpstream(t, testSlowAnswer, http.StatusOK, sse, eventStart, eventDelta)
 	rec := httptest.NewRecorder()
@@ -91,7 +82,7 @@ func TestEarlyCommit_StartsTheStreamForASlowUpstream(t *testing.T) {
 
 	require.NoError(t, res.err)
 	require.Equal(t, http.StatusOK, res.status)
-	sent := rec.Result().Header // as written with the status line
+	sent := rec.Result().Header
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "text/event-stream", sent.Get("Content-Type"))
 	require.Equal(t, "no", sent.Get("X-Accel-Buffering"))
@@ -112,8 +103,6 @@ func TestEarlyCommit_StartsTheStreamForASlowUpstream(t *testing.T) {
 		"the first-byte time is the upstream's first byte, not a keep-alive")
 }
 
-// An upstream that answers inside the window is relayed exactly as before:
-// its real status, headers and body. That is every fast 429, 401 and 400.
 func TestEarlyCommit_AFastAnswerIsUnchanged(t *testing.T) {
 	const body = `{"error":{"message":"slow down","type":"rate_limit_error"}}`
 	ts := slowUpstream(t, 0, http.StatusTooManyRequests, http.Header{"Content-Type": {"application/json"}, "Retry-After": {"3"}}, body)
@@ -127,7 +116,6 @@ func TestEarlyCommit_AFastAnswerIsUnchanged(t *testing.T) {
 	require.Equal(t, body, rec.Body.String())
 }
 
-// Only streaming requests on the three dialects are started early.
 func TestEarlyCommit_OnlyForStreamsOnTheThreeDialects(t *testing.T) {
 	const body = `{"id":"x","usage":{"prompt_tokens":3,"completion_tokens":4}}`
 	for _, tc := range []struct {
@@ -160,9 +148,6 @@ func TestEarlyCommit_OffAtZero(t *testing.T) {
 	require.Equal(t, eventStart, rec.Body.String())
 }
 
-// A slow upstream that fails ends the started stream with one error event in
-// the request's own dialect, carrying the provider's own error; the usage row
-// still gets the upstream's real status.
 func TestEarlyCommit_ASlowFailureBecomesAnErrorEvent(t *testing.T) {
 	for _, tc := range []struct {
 		path   string
@@ -198,8 +183,6 @@ func TestEarlyCommit_ASlowFailureBecomesAnErrorEvent(t *testing.T) {
 			require.NoError(t, res.err)
 			require.Equal(t, http.StatusOK, rec.Code, "the client already had a 200")
 			require.Equal(t, "text/event-stream", rec.Result().Header.Get("Content-Type"))
-			// Everything after the keep-alives is exactly the one error event
-			// (a synthesized Response's id and creation time normalized).
 			out := strings.ReplaceAll(rec.Body.String(), sseKeepAliveComment, "")
 			out = regexp.MustCompile(`"id":"resp_tokevo_[0-9a-f]{24}"`).ReplaceAllString(out, `"id":"resp_tokevo_X"`)
 			out = regexp.MustCompile(`"created_at":[0-9]+`).ReplaceAllString(out, `"created_at":0`)
@@ -210,8 +193,6 @@ func TestEarlyCommit_ASlowFailureBecomesAnErrorEvent(t *testing.T) {
 	}
 }
 
-// An error body in no known shape still yields a well-formed event, with a
-// message that names the status and nothing else.
 func TestEarlyCommit_AnUnshapedErrorBody(t *testing.T) {
 	ts := slowUpstream(t, testSlowAnswer, http.StatusBadGateway, http.Header{"Content-Type": {"text/html"}}, "<html>bad gateway</html>")
 	rec := httptest.NewRecorder()
@@ -223,10 +204,6 @@ func TestEarlyCommit_AnUnshapedErrorBody(t *testing.T) {
 		"%q", rec.Body.String())
 }
 
-// An upstream that never answers is cut by the idle timeout; the started
-// stream ends with an error event that names no internal address, and the
-// caller gets a CommittedStreamError so it records a failed forward and
-// writes nothing more.
 func TestEarlyCommit_AnUpstreamThatNeverAnswers(t *testing.T) {
 	ts := slowUpstream(t, time.Hour, http.StatusOK, sse, eventStart)
 	rec := httptest.NewRecorder()
@@ -242,8 +219,6 @@ func TestEarlyCommit_AnUpstreamThatNeverAnswers(t *testing.T) {
 	require.NotContains(t, out, "127.0.0.1")
 }
 
-// The client was promised a plain stream, so an encoded answer is decoded on
-// the way through.
 func TestEarlyCommit_DecodesACompressedAnswer(t *testing.T) {
 	var gz bytes.Buffer
 	zw := gzip.NewWriter(&gz)
@@ -261,9 +236,6 @@ func TestEarlyCommit_DecodesACompressedAnswer(t *testing.T) {
 	require.Equal(t, 42, res.usage.CompletionTokens)
 }
 
-// A provider that ignores `stream: true` on a stream core already started is
-// re-streamed: the client receives the whole answer as the dialect's own
-// events, and it is charged as the success it is.
 func TestEarlyCommit_ANonStreamingAnswerIsReStreamed(t *testing.T) {
 	for _, tc := range []struct {
 		path string
@@ -327,9 +299,6 @@ func TestEarlyCommit_ANonStreamingAnswerIsReStreamed(t *testing.T) {
 	}
 }
 
-// A success core cannot re-stream (not the dialect's answer shape) ends with
-// an error event, and keeps no usage evidence: the client never received it,
-// so it is not charged.
 func TestEarlyCommit_AnUndeliverableAnswerIsNotCharged(t *testing.T) {
 	ts := slowUpstream(t, testSlowAnswer, http.StatusOK, http.Header{"Content-Type": {"application/json"}},
 		`{"id":"x","usage":{"prompt_tokens":3,"completion_tokens":4}}`)
@@ -365,9 +334,6 @@ func TestCommittedStreamErrorUnwraps(t *testing.T) {
 	require.Contains(t, err.Error(), "after the stream started")
 }
 
-// An encoding core cannot decode ends a started stream at once: the upstream
-// is stopped rather than drained into an answer nobody receives, and nothing
-// is charged.
 func TestEarlyCommit_AnUndecodableEncodingEndsTheStreamAtOnce(t *testing.T) {
 	release := make(chan struct{})
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -399,8 +365,6 @@ func TestEarlyCommit_AnUndecodableEncodingEndsTheStreamAtOnce(t *testing.T) {
 	require.False(t, res.usage.Found)
 }
 
-// The early return for an undecodable encoding keeps the pool credential that
-// served it, like every other exit, so the row names the right account.
 func TestEarlyCommit_AnUndecodableEncodingKeepsThePoolCredential(t *testing.T) {
 	ts := slowUpstream(t, testSlowAnswer, http.StatusOK,
 		http.Header{"Content-Type": {"text/event-stream"}, "Content-Encoding": {"zstd"}}, "\x28\xb5\x2f\xfd")
@@ -419,8 +383,6 @@ func TestEarlyCommit_AnUndecodableEncodingKeepsThePoolCredential(t *testing.T) {
 	require.Same(t, pool, usage.Credential)
 }
 
-// An error status keeps its meaning even when its body cannot be decoded: a
-// 429 in an unknown encoding is still a rate limit to the client.
 func TestEarlyCommit_AnUndecodableErrorKeepsItsStatus(t *testing.T) {
 	ts := slowUpstream(t, testSlowAnswer, http.StatusTooManyRequests,
 		http.Header{"Content-Type": {"application/json"}, "Content-Encoding": {"zstd"}}, "\x28\xb5\x2f\xfd")
@@ -434,10 +396,6 @@ func TestEarlyCommit_AnUndecodableErrorKeepsItsStatus(t *testing.T) {
 	require.Contains(t, rec.Body.String(), "the provider answered HTTP 429")
 }
 
-// An organization's key (bring your own key) asks for its rejections back so
-// the request can fall back to Tokevo — but only while nothing is written.
-// Once core started a slow stream, the client holds a 200: the rejection is
-// relayed as the error event, never handed back to be served a second time.
 func TestEarlyCommit_AnOrgKeyRejectionAfterTheCommitIsNotAbandoned(t *testing.T) {
 	ts := slowUpstream(t, testSlowAnswer, http.StatusUnauthorized, http.Header{"Content-Type": {"application/json"}},
 		`{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`)

@@ -1,14 +1,3 @@
-// Package clientsessions reads coding-tool sessions (Insights) out of the
-// nonbilling client telemetry stream: one session per (organization, user,
-// client-declared session.id), its liveness, its counters and when it ran.
-//
-// It is a router-vocabulary domain — a member's tool activity inside the
-// organization that already sees their usage — and is not a work-tracking
-// feature (AGENTS.md R12): there is no issue, board,
-// project or prompt text here, and nothing in this package writes to
-// token_usage, pricing, quota or billing. The attributed cost a reader sees
-// beside a session is computed from token_usage at read time by owner, key and
-// time window, and is labelled as exactly that.
 package clientsessions
 
 import (
@@ -21,24 +10,14 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// LiveWindow is how recently a session must have reported to count as live.
-// The exporter cadence is the heartbeat: Claude Code flushes logs every 15 s
-// and metrics every 30 s under the launcher's settings, so five minutes is
-// several missed exports, not one.
 const LiveWindow = 5 * time.Minute
 
-// AttributionSlack extends a session's window when attributing token_usage to
-// it: the last export lands after the last request it describes.
 const AttributionSlack = 2 * time.Minute
 
-// MaxWindow bounds every read: the projection and the events it is folded from
-// live 93 days (usage_partition_job), so a wider window has nothing to read.
 const MaxWindow = 92 * 24 * time.Hour
 
-// MaxListLimit caps a sessions page the same way the raw generation listing is.
 const MaxListLimit = 200
 
-// DefaultListLimit is the page size when the caller does not say.
 const DefaultListLimit = 50
 
 var (
@@ -48,17 +27,12 @@ var (
 	ErrFilter   = errors.New("filter is not available for sessions")
 )
 
-// Grain names one heat-map shape.
 type Grain string
 
 const (
-	// GrainHourWeekday: 7 × 24 cells — when the scope works.
 	GrainHourWeekday Grain = "hour_weekday"
-	// GrainMemberHour: one row per member × 24 hours — who works when. Not
-	// offered on the platform surface (no member dimension across tenants).
-	GrainMemberHour Grain = "member_hour"
-	// GrainDay: one cell per calendar day — the contribution calendar.
-	GrainDay Grain = "day"
+	GrainMemberHour  Grain = "member_hour"
+	GrainDay         Grain = "day"
 )
 
 // Session is one client session as the API returns it.
@@ -125,24 +99,18 @@ type Session struct {
 	Attribution Attribution `json:"attribution"`
 }
 
-// Session sources and link tiers (the schema CHECKs).
 const (
 	SourceOTel  = "otel"
 	SourceAPI   = "api"
 	SourceMixed = "mixed"
 
-	LinkRequest = "request" // joined on the request id the client saw on the response
-	LinkSession = "session" // joined on the client session id the agent sent with its requests
-	LinkLaunch  = "launch"  // joined on the launch id from `tokevo launch`
-	LinkWindow  = "window"  // matched by owner, key and time window (upper bound when sessions overlap)
-	LinkNone    = "none"    // no metered requests joined
+	LinkRequest = "request"
+	LinkSession = "session"
+	LinkLaunch  = "launch"
+	LinkWindow  = "window"
+	LinkNone    = "none"
 )
 
-// ConversationSessionPrefix names the session id core derives for a request
-// that sent no session id and no launch id, from the conversation it
-// continues (handlers/inference/usagemeta). It is weaker evidence than an id the client
-// sent: the reconciler tries such requests against telemetry sessions by
-// owner, key and time first, and only then builds the conversation's session.
 const ConversationSessionPrefix = "conv:"
 
 // Attribution is the link from a session to routed usage, as the reconciler
@@ -158,13 +126,11 @@ type Attribution struct {
 	Overlapping bool            `json:"overlapping"`
 }
 
-// ListOptions shapes a sessions page.
 type ListOptions struct {
 	Live   bool
 	Limit  int
 	Offset int
-	// Sort is "last_seen" (default), "started", "prompts", "duration" or "cost".
-	Sort string
+	Sort   string
 }
 
 // Page is a bounded sessions listing.
@@ -279,20 +245,13 @@ type Timeline struct {
 	Warnings []string         `json:"warnings"`
 }
 
-// Roster is what the handler could learn about who is IN the scope (a team's
-// members, an organization's members). Nil means unknown, and coverage is
-// then reported as unavailable rather than as 100 %.
 type Roster []Member
 
-// Warnings every response carries: the reading rules, stated where the
-// numbers are.
 var Warnings = []string{
 	"Sessions are reconstructed from client telemetry. A member whose tool is not launched through Tokevo, or who opted out, sends nothing: missing telemetry is missing coverage, never zero activity.",
 	"Reported tokens and cost are the client's own figures. Metered figures are the gateway's own rows for the requests linked to the session — by request id, by the session id the agent sent (or, when it sent none and no launch id, by the conversation the request continued), by launch id, or (upper bound where sessions overlap) by owner, key and time window. A request-derived session (source api) is built from metered requests alone because no telemetry was received.",
 	"No prompt text, tool arguments or file contents are stored; counts and timing only.",
 }
-
-// ── People, trend and insight shapes (Insights redesign) ───────────────────────
 
 // MemberStats is one member's row in the People table: their sessions over the
 // window, what those sessions produced, what they cost, and a per-day active
@@ -341,8 +300,6 @@ type MemberStats struct {
 	PreviousActiveSeconds float64   `json:"previous_active_seconds"`
 }
 
-// ValidClientFilter accepts a client name as the telemetry records it:
-// lowercase letters, digits, dot, dash and underscore, at most 64 runes.
 func ValidClientFilter(raw string) bool {
 	if raw == "" || len(raw) > 64 {
 		return false
@@ -458,9 +415,6 @@ type Insights struct {
 	Warnings            []string          `json:"warnings"`
 }
 
-// LengthBuckets and PromptBuckets are the fixed edges of the two distributions,
-// chosen so a launch-and-exit session, a quick question, a working session and
-// an all-day one each land in their own bar. Upper bounds are exclusive.
 var LengthBuckets = []struct {
 	Label      string
 	MaxSeconds float64
@@ -475,5 +429,4 @@ var PromptBuckets = []struct {
 	{"0", 1}, {"1–2", 3}, {"3–5", 6}, {"6–10", 11}, {"11–30", 31}, {">30", 0},
 }
 
-// MembersSort names the People table orders.
 var MembersSort = map[string]bool{"active": true, "cost": true, "prompts": true, "last_seen": true, "errors": true, "sessions": true}

@@ -11,10 +11,6 @@ import (
 	"testing"
 )
 
-// Concurrent seeds of one token converge: whichever registers it, every
-// caller asking for the same grant succeeds (the losers re-validate after the
-// unique conflict) and exactly one row exists. A different grant, a revoked
-// token and an expired token are still refused.
 func TestSeedServiceTokenConcurrent(t *testing.T) {
 	dsn := os.Getenv("TOKEVO_AUTH_TEST_DB_DSN")
 	if dsn == "" {
@@ -72,11 +68,9 @@ func TestSeedServiceTokenConcurrent(t *testing.T) {
 		t.Fatalf("one token, registered once: rows=%d registered=%d %v", rows, registered, err)
 	}
 
-	// The same token with a different grant is still refused.
 	if _, err := runOut("seed-service-token", "--name", "tokevo-core", "--scopes", "provider:read"); err == nil || !strings.Contains(err.Error(), "supply a new token") {
 		t.Fatalf("a mismatched grant is refused: %v", err)
 	}
-	// Expired and revoked are refused too, never revived.
 	for _, stmt := range []string{
 		`UPDATE %q.service_tokens SET expires_at = now() - interval '1 minute'`,
 		`UPDATE %q.service_tokens SET expires_at = now() + interval '1 day', revoked_at = now()`,

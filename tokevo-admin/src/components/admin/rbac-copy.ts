@@ -1,7 +1,3 @@
-// Single source of truth for RBAC admin UX strings. Every new component or
-// modified part of rbac-management.tsx that references user-facing copy
-// MUST import from here — no inline literals.
-
 export const RBAC_COPY = {
   page: {
     subtitle:

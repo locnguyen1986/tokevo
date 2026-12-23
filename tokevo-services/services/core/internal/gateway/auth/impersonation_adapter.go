@@ -8,20 +8,10 @@ import (
 	infraauth "tokevo/core/internal/infra/auth"
 )
 
-// ImpersonationAdapter wraps the TokenIssuer to satisfy contract.ImpersonationTokenIssuer. The admin-impersonation
-// handler (core/internal/handlers/people/adminusers/) depends on the contract
-// interface so the cross-fence import of internal/infra/auth lives in
-// gateway-owned code, not in the handler.
-//
-// The adapter converts contract.AppUser -> *user.User at the boundary;
-// the field set is identical by design (see services/contract/app_user.go).
 type ImpersonationAdapter struct {
 	issuer *infraauth.TokenIssuer
 }
 
-// NewImpersonationAdapter wires a contract.ImpersonationTokenIssuer
-// over the gateway-side infra/auth primitives. Wire calls this at
-// composition time.
 func NewImpersonationAdapter(issuer *infraauth.TokenIssuer) *ImpersonationAdapter {
 	return &ImpersonationAdapter{issuer: issuer}
 }
@@ -34,8 +24,6 @@ func (a *ImpersonationAdapter) AccessTTL() time.Duration {
 	return a.issuer.AccessTTL()
 }
 
-// toDomainUser converts the contract-level AppUser into the domain
-// type the TokenIssuer expects. Fields are field-for-field aligned.
 func toDomainUser(u *contract.AppUser) *user.User {
 	if u == nil {
 		return nil

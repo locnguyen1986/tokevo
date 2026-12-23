@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# `make start`: write .env, start Tokevo Lite with Docker, then run onboarding.
-# Progress goes to stderr. A step that fails says what to do next, and with
-# --json it also prints the same {"ok": false, "error", "hint"} as onboarding.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 

@@ -1,8 +1,3 @@
-// Package capturehook is the request-path glue of data capture: it reads the
-// capture service off the gin context, decides per request, and hands the
-// buffers a forward already holds to the service's non-blocking queue. It
-// never blocks, never fails a request, and does nothing when the
-// organization has capture off.
 package capturehook
 
 import (
@@ -24,8 +19,6 @@ import (
 
 const serviceKey = "tokevo.capture.service"
 
-// Middleware puts the capture service on every request's context so the
-// inference paths can find it without each handler carrying the dependency.
 func Middleware(svc *capture.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if svc.Available() {
@@ -47,7 +40,6 @@ func serviceFrom(c *gin.Context) *capture.Service {
 	return svc
 }
 
-// Pending is one capturing request between its decision and its record.
 type Pending struct {
 	svc          *capture.Service
 	decision     capture.Decision
@@ -58,8 +50,6 @@ type Pending struct {
 	handed       atomic.Bool
 }
 
-// OrgOf is the organization a request is captured under: the admission's
-// payer when known, the caller's active organization otherwise.
 func OrgOf(c *gin.Context, admitted *uint) uint {
 	if admitted != nil && *admitted > 0 {
 		return *admitted
@@ -70,15 +60,11 @@ func OrgOf(c *gin.Context, admitted *uint) uint {
 	return 0
 }
 
-// Begin decides whether this request is captured. nil means no: the caller
-// keeps no buffers for it. A non-nil Pending must end in Finish or Release.
 func Begin(c *gin.Context, orgID uint) *Pending {
 	svc := serviceFrom(c)
 	if svc == nil || orgID == 0 {
 		return nil
 	}
-	// An agent's own ceiling is applied last so no header or tag can raise
-	// it; an agent that records nothing skips the policy lookup entirely.
 	agentCap := agentCaptureCap(c)
 	if agentCap == capturecap.Off {
 		return nil
@@ -101,8 +87,6 @@ func Begin(c *gin.Context, orgID uint) *Pending {
 	return p
 }
 
-// agentCaptureCap is the calling agent's capture ceiling from its verified
-// delegation claim; inherit for people and for requests without one.
 func agentCaptureCap(c *gin.Context) capturecap.Cap {
 	ar, ok := contract.AuthorizedRequestFromContext(c)
 	if !ok || ar.Principal.ServiceAccountID == "" {
@@ -111,7 +95,6 @@ func agentCaptureCap(c *gin.Context) capturecap.Cap {
 	return capturecap.FromClaim(ar.Principal.CaptureCap)
 }
 
-// CaptureBytes is how much of the response the forward should keep.
 func (p *Pending) CaptureBytes() int {
 	if p == nil {
 		return 0
@@ -119,7 +102,6 @@ func (p *Pending) CaptureBytes() int {
 	return p.captureBytes
 }
 
-// Release returns the memory budget when the forward ended before Finish.
 func (p *Pending) Release() {
 	if p == nil || !p.handed.CompareAndSwap(false, true) {
 		return
@@ -127,7 +109,6 @@ func (p *Pending) Release() {
 	p.svc.ReleaseResponse(p.reserved)
 }
 
-// Forward is what a finished forward knows.
 type Forward struct {
 	Route              string
 	Raw                []byte
@@ -142,9 +123,6 @@ type Forward struct {
 	CredentialSource   string
 }
 
-// Usage is what the forward observed about the response. The passthrough
-// package fills it from its own usage struct, so this package never imports
-// the inference client (it reaches no provider).
 type Usage struct {
 	Found              bool
 	UpstreamStatus     int
@@ -163,14 +141,10 @@ type Usage struct {
 	BodyHead           []byte
 }
 
-// requestHeaders is the bounded allow-list kept on a record. Never
-// Authorization, X-Api-Key or cookies.
 var requestHeaders = []string{"User-Agent", "X-Client-Name", "Anthropic-Version", "Anthropic-Beta", "Openai-Beta", "Content-Type", "Accept"}
 
 var responseHeaders = []string{"Content-Type", "Request-Id", "X-Request-Id", "Openai-Processing-Ms", "X-Tokevo-Execution-Id", "X-Tokevo-Credential-Source"}
 
-// Finish builds the event from buffers the forward already holds and hands
-// it to Stage 0. It never panics into the request path.
 func (p *Pending) Finish(c *gin.Context, f Forward) {
 	if p == nil || !p.handed.CompareAndSwap(false, true) {
 		return
@@ -246,8 +220,6 @@ func (p *Pending) event(c *gin.Context, f Forward) capture.Event {
 	return ev
 }
 
-// Image records an image generation or edit, whose handler binds JSON and
-// bypasses the passthrough forward.
 func Image(c *gin.Context, orgID uint, route string, request, response []byte, status int, model, provider string, executionID *uuid.UUID) {
 	p := Begin(c, orgID)
 	if p == nil {

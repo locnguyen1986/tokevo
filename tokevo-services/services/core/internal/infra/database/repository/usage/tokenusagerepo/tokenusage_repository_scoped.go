@@ -10,10 +10,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// Scoped query family for the delegated org usage dashboards. All queries hit
-// raw token_usage: the 5min/daily rollups carry organization_id (since that schema change)
-// but not the cache token columns these summaries report.
-
 func applyScopeFilter(query *gorm.DB, scope tokenusage.ScopeFilter) *gorm.DB {
 	if scope.OrganizationID != nil {
 		query = query.Where("organization_id = ?", *scope.OrganizationID)
@@ -41,8 +37,6 @@ func (r *TokenUsageGormRepository) GetScopedTotalUsage(ctx context.Context, scop
 }
 
 func (r *TokenUsageGormRepository) scopedUsageGroupedBy(ctx context.Context, scope tokenusage.ScopeFilter, startDate, endDate time.Time, column string) ([]tokenusage.UsageSummary, error) {
-	// column is concatenated into the SELECT/GROUP BY as an identifier, so
-	// it must never carry caller input — whitelist the two internal values.
 	if column != "model" && column != "provider" {
 		return nil, fmt.Errorf("unsupported usage grouping column %q", column)
 	}
@@ -76,8 +70,6 @@ func (r *TokenUsageGormRepository) GetScopedUsageByProvider(ctx context.Context,
 }
 
 func (r *TokenUsageGormRepository) GetScopedTrends(ctx context.Context, scope tokenusage.ScopeFilter, startDate, endDate time.Time, granularity tokenusage.Granularity) ([]tokenusage.PlatformDailyTrend, error) {
-	// unit is interpolated into date_trunc as an identifier; it is only
-	// ever one of the three literals below regardless of caller input.
 	unit := "day"
 	switch granularity {
 	case tokenusage.GranularityMinutes:
@@ -85,7 +77,6 @@ func (r *TokenUsageGormRepository) GetScopedTrends(ctx context.Context, scope to
 	case tokenusage.GranularityHours:
 		unit = "hour"
 	default:
-		// daily granularity keeps the default unit
 	}
 
 	extraClause := ""
@@ -115,12 +106,6 @@ func (r *TokenUsageGormRepository) GetScopedTrends(ctx context.Context, scope to
 	return trends, err
 }
 
-// GetUsageByOrganization groups platform usage by owning org for the
-// platform-admin breakdown. Unattributed rows (organization_id IS NULL)
-// surface as organization_id 0 with an empty name so totals still match
-// the platform-wide numbers; the service layer labels and flags that bucket
-// (tokenusage.OrgUsageSummary.Unattributed) so nothing downstream has to know
-// that zero is the sentinel.
 func (r *TokenUsageGormRepository) GetUsageByOrganization(ctx context.Context, startDate, endDate time.Time) ([]tokenusage.OrgUsageSummary, error) {
 	var summaries []tokenusage.OrgUsageSummary
 	err := r.db.WithContext(ctx).Raw(`

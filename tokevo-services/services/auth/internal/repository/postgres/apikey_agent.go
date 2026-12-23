@@ -13,30 +13,11 @@ import (
 	"tokevo/auth/internal/domain/apikey"
 )
 
-// Agent classification persistence.
-//
-// SetAPIKeyAgent is the ONE write. It is a compare-and-set on agent_revision
-// so two owners' tabs cannot silently overwrite each other: the caller names
-// the revision it read, and a row that has moved on matches nothing. The
-// audit row is written by trigger from the updated key, so this statement and
-// the mint statement leave the same trail without a second INSERT here.
-//
-// The WHERE deliberately touches only the columns the edit is about. Payer,
-// class, team binding, disabled_at and expires_at are neither read nor
-// written, so a classification edit can never revive a revoked key (excluded
-// by the predicate), enable a disabled one, or move a binding.
-
-// SetAPIKeyAgent updates only the agent classification of a LIVE key whose
-// current agent_revision equals expectedRevision. Empty agentType clears the
-// assignment (Unassigned). ok=false means no row matched: the key is missing,
-// revoked, or its revision moved; the caller re-reads to tell which.
 func (s *Store) SetAPIKeyAgent(ctx context.Context, keyID string, expectedRevision int64, agentType, agentLabel, agentKey string, actorUserID int64) (apikey.Key, bool, error) {
 	if s == nil {
 		return apikey.Key{}, false, ErrNoCredential
 	}
 	if _, err := uuid.Parse(keyID); err != nil {
-		// Same reason as BindAPIKey: a non-UUID cannot use the primary key and
-		// would raise 22P02 instead of "no such key".
 		return apikey.Key{}, false, nil
 	}
 	key, err := scanAPIKey(s.db.QueryRowContext(ctx, `
@@ -61,10 +42,6 @@ RETURNING `+apiKeyColumns, keyID, expectedRevision, strings.TrimSpace(agentType)
 	return key, true, nil
 }
 
-// AgentKeyView is one key of an organization as the Agents projection sees
-// it: enough to count linked keys and owners per agent and, for a caller who
-// is separately authorized, to name the key and its owner. No hash, no
-// secret, no prefix/suffix.
 type AgentKeyView struct {
 	ID            string
 	Name          string
@@ -84,11 +61,6 @@ type AgentKeyView struct {
 	CreatedAt     time.Time
 }
 
-// ListOrganizationAgentKeys returns every key BOUND to the organization
-// (organization_id = orgID), classified or not, with its owner's identity.
-// Revoked keys are included so a caller can distinguish "assigned on a dead
-// key" from "no key": the projection decides what to show. Service-account
-// keys have no user owner and read OwnerUserID 0.
 func (s *Store) ListOrganizationAgentKeys(ctx context.Context, orgID int64) ([]AgentKeyView, error) {
 	if s == nil {
 		return nil, ErrNoCredential
@@ -109,9 +81,6 @@ ORDER BY k.created_at ASC, k.id ASC`, orgID)
 	return scanAgentKeyViews(rows)
 }
 
-// ListUserAgentKeys returns the caller's own keys bound to the organization,
-// the "me" projection. Ownership is the predicate, so nothing here can reach
-// a colleague's key.
 func (s *Store) ListUserAgentKeys(ctx context.Context, userID, orgID int64) ([]AgentKeyView, error) {
 	if s == nil {
 		return nil, ErrNoCredential
@@ -147,9 +116,6 @@ func scanAgentKeyViews(rows *sql.Rows) ([]AgentKeyView, error) {
 	return out, rows.Err()
 }
 
-// AgentIdentityView is one agent identity that has EVER been assigned in an
-// organization, with the most recent label it carried. It is how a retired
-// custom agent (usage recorded, no current key) keeps its name.
 type AgentIdentityView struct {
 	AgentKey       string
 	AgentType      string
@@ -157,14 +123,6 @@ type AgentIdentityView struct {
 	LastAssignedAt time.Time
 }
 
-// The audit rows are read by organization because this projection IS an
-// organization view. An unbound key (legacy, or pending provisioning) has
-// no organization, so its audit rows carry NULL and stay outside every
-// organization's history; such keys cannot be classified through SetAgent
-// (RequireBoundForMutation), and a pending key classified at mint surfaces
-// through its own row once the intent activates and binds the organization.
-// ListOrganizationAgentIdentities reads the assignment audit for every
-// identity the organization has used, newest label first per identity.
 func (s *Store) ListOrganizationAgentIdentities(ctx context.Context, orgID int64) ([]AgentIdentityView, error) {
 	if s == nil {
 		return nil, ErrNoCredential

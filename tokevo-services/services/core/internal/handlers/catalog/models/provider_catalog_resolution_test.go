@@ -9,8 +9,6 @@ import (
 	"tokevo/core/internal/domain/platform/query"
 )
 
-// catalogsByID answers FindByIDs. A catalog missing from the map is what a
-// soft-deleted one looks like: the read skips it.
 type catalogsByID struct {
 	domainmodel.ModelCatalogRepository
 	rows map[uint]*domainmodel.ModelCatalog
@@ -26,8 +24,6 @@ func (c *catalogsByID) FindByIDs(_ context.Context, ids []uint) ([]*domainmodel.
 	return out, nil
 }
 
-// modelsByEitherKey answers FindByFilter on ModelPublicID or
-// ProviderOriginalModelID (+Active).
 type modelsByEitherKey struct {
 	domainmodel.ProviderModelRepository
 	rows []*domainmodel.ProviderModel
@@ -67,9 +63,6 @@ func newCatalogAwareHandler(catalogs map[uint]*domainmodel.ModelCatalog, rows ..
 	return NewProviderHandler(domainmodel.NewProviderService(providers, pmService, nil, nil), pmService, nil, nil)
 }
 
-// Inference must not serve what /v1/models hides. A catalog switched off by
-// PATCH (which does not cascade to its rows) or soft-deleted leaves active
-// provider-model rows behind; resolution drops them as the listing does.
 func TestSelectProviderModel_SkipsRowsOfInactiveOrDeletedCatalogs(t *testing.T) {
 	on, off := true, false
 	live, paused, deleted := uint(1), uint(2), uint(3)
@@ -99,9 +92,6 @@ func TestSelectProviderModel_SkipsRowsOfInactiveOrDeletedCatalogs(t *testing.T) 
 	}
 }
 
-// A catalog write must drop cached resolutions, or a PATCHed-off catalog keeps
-// serving from this replica's cache for the whole TTL. The catalog repository
-// calls NoteCatalogWrite on every write (modelrepo tests pin that).
 func TestSelectProviderModel_ACatalogWriteDropsTheCachedResolution(t *testing.T) {
 	on, off := true, false
 	catalogID := uint(1)

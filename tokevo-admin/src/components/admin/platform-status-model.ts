@@ -19,7 +19,6 @@ export function filterFeatures(features: StatusFeature[], filter: StatusFilter, 
   });
 }
 
-// groupFeatures keeps the server's order: groups by first appearance.
 export function groupFeatures(features: StatusFeature[]): [string, StatusFeature[]][] {
   const groups = new Map<string, StatusFeature[]>();
   for (const feature of features) groups.set(feature.group, [...(groups.get(feature.group) ?? []), feature]);

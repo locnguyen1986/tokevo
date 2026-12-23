@@ -7,25 +7,6 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// WithRouteBaseline prices an auto-routed request's tokens at the routing
-// decision's baseline model — what the request would have run on had every
-// `tokevo/auto` request gone to the strongest tier (modelrouter
-// Decision.BaselineModel) — and returns the routing document with the figure
-// recorded as model_route.baseline_cost_usd. The routing report sums it beside
-// the request's own cost to show what routing saved.
-//
-// cost is what the request itself cost, and the caller vouches that it is a
-// real price for these tokens: a request served by its baseline model is its
-// own baseline, so the two figures agree exactly. Every other baseline is
-// priced from the catalog, and nothing is recorded when the catalog has no
-// price for it, because a saving against an invented rate is not a saving. The
-// same tokens are priced at the baseline — a stronger model might have
-// answered in more or fewer, so the figure is an estimate of the alternative
-// at list price, not a measurement of it.
-//
-// The document comes back unchanged (the same pointer) when there is nothing
-// to price. Both writers of token_usage call it: the analytics recorder
-// (usagetracking) and the billing settlement (billingsettle).
 func WithRouteBaseline(routingDecision *string, model string, cost decimal.Decimal,
 	promptTokens, completionTokens, cacheCreationTokens, cacheCreation1hTokens, cacheReadTokens int) *string {
 	if routingDecision == nil || !strings.Contains(*routingDecision, `"baseline_model"`) {
@@ -49,16 +30,11 @@ func WithRouteBaseline(routingDecision *string, model string, cost decimal.Decim
 		if basis != "catalog_estimate" {
 			return routingDecision
 		}
-		// The 1h part of the cache writes at the baseline's 1h rate, as the
-		// request's own charge prices it; a baseline without a 1h
-		// line prices them at its cache-write rate.
 		baselineCost = rate.Cost(Tokens{
 			Prompt: promptTokens, Completion: completionTokens, CacheRead: cacheReadTokens,
 			CacheCreation: cacheCreationTokens, CacheCreation1h: cacheCreation1hTokens,
 		})
 	}
-	// A string, as the other money fields travel, so no float rounding
-	// reaches the report's sums.
 	priced, err := json.Marshal(baselineCost.String())
 	if err != nil {
 		return routingDecision

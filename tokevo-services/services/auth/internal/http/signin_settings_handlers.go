@@ -11,20 +11,8 @@ import (
 	authpostgres "tokevo/auth/internal/repository/postgres"
 )
 
-// signInSettingsAudience is the service-token audience the internal routes
-// require, the same one core's other internal calls into auth use.
 const signInSettingsAudience = "tokevo-auth"
 
-// Two surfaces over the live sign-in policy:
-//
-//   - GET /auth/signin-methods is PUBLIC. The sign-in pages read it to decide
-//     which Tokevo-served forms to draw. It names only what is on, never why
-//     something is off, and carries no secret.
-//   - /api/auth/internal/signin-settings is for core's platform-admin
-//     endpoint, behind a service token. It reads and writes the overrides.
-//
-// Enforcement does not depend on either: the sign-in services consult the
-// same policy on every request, so a hidden form is not a bypass.
 func handleSignInSettingsRoutes(c *gin.Context, policy *application.SignInPolicy, store *authpostgres.Store, serviceTokenSvc *application.ServiceTokenService, googleDirect bool) bool {
 	path := c.Request.URL.Path
 	if (path == "/auth/signin-methods" || path == "/api/auth/signin-methods") && c.Request.Method == http.MethodGet {
@@ -62,8 +50,6 @@ func handleSignInSettingsRoutes(c *gin.Context, policy *application.SignInPolicy
 }
 
 type signInSettingsPutRequest struct {
-	// Settings maps a switch name to its new value. Only the named switches
-	// change; the others keep whatever they have.
 	Settings  map[string]bool `json:"settings"`
 	UpdatedBy string          `json:"updated_by"`
 }
@@ -85,9 +71,6 @@ func putSignInSettings(c *gin.Context, policy *application.SignInPolicy, store *
 			c.JSON(http.StatusBadRequest, gin.H{"error": "unknown sign-in setting", "code": "unknown_setting", "setting": key})
 			return
 		}
-		// Switching a method OFF is always allowed. Switching one ON needs
-		// the deployment to be able to serve it; the console must not be a
-		// way to enable a method whose Keycloak, SMTP or secrets are absent.
 		if enabled && !capable.Get(key) {
 			c.JSON(http.StatusConflict, gin.H{
 				"error":   "this sign-in method is not configured on this deployment",

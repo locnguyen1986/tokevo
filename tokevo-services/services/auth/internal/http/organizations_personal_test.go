@@ -8,9 +8,6 @@ import (
 	"tokevo/auth/internal/domain/identity"
 )
 
-// TestListOrganizations_CarriesIsPersonal: the switcher payload flags the D2
-// personal org from the mirrored column (mirrored from core), and the
-// field is ALWAYS present so the web app reads a boolean, never an absence.
 func TestListOrganizations_CarriesIsPersonal(t *testing.T) {
 	core := fakeCoreAuthServer(t, `{"id":"23","organization_id":7}`, `{}`)
 	defer core.Close()
@@ -44,12 +41,6 @@ func TestListOrganizations_CarriesIsPersonal(t *testing.T) {
 	}
 }
 
-// TestSyncOrganizationIsPersonalFallsBackToSlugShape: a core older than
-// the schema sends no is_personal at all, and only then is the slug
-// shape consulted. An explicit value from a newer core is believed as-is —
-// even when it disagrees with the slug — and the shape is the exact
-// `personal-<32 hex>` PersonalOrgSlug mints, not the bare prefix a customer's
-// org named "Personal" would also carry.
 func TestSyncOrganizationIsPersonalFallsBackToSlugShape(t *testing.T) {
 	yes, no := true, false
 	cases := []struct {

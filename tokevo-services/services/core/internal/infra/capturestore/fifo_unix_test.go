@@ -19,7 +19,7 @@ func TestLocalStoreRefusesFIFOPromptly(t *testing.T) {
 	key := "captures/org=1/rec.json.gz"
 	full := filepath.Join(s.Root(), filepath.FromSlash(key))
 	require.NoError(t, s.Put(context.Background(), "captures/org=1/other.json.gz", []byte("x"), "", ""))
-	require.NoError(t, syscall.Mkfifo(full, 0o600)) // no writer
+	require.NoError(t, syscall.Mkfifo(full, 0o600))
 
 	done := make(chan error, 1)
 	go func() {

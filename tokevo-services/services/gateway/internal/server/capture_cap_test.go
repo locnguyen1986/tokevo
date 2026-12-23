@@ -2,9 +2,6 @@ package server
 
 import "testing"
 
-// captureCap() decides which capture ceiling is minted. It rides only with
-// the agent it belongs to, inherit is never minted, and a value the gateway
-// cannot read fails closed to "off".
 func TestIdentityResponseCaptureCap(t *testing.T) {
 	const sa = "sa_0123456789abcdef0123"
 	cases := map[string]struct {

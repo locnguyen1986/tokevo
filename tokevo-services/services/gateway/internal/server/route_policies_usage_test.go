@@ -7,40 +7,6 @@ import (
 	"tokevo/contract"
 )
 
-// The caller-facing usage rows (AGENTS.md R11).
-//
-// # What was wrong
-//
-// The caller-facing usage surface had NO entry in gatewayRoutePolicies. An
-// unmatched route leaves `policy.ScopeKind` empty, and
-// gatewayAuthorizationRequest then keeps the scope exactly as
-// resolveRequestScope guessed it — from the query string and the body. So
-// `?organization_id=<victim>` decided the scope the authorization check was made
-// against and, for a caller whose identity resolved no organization of its own,
-// became the OrganizationID minted into the delegation token, which is what
-// core's orgscope filters trust unconditionally.
-//
-// The missing entry is what left a query parameter as the only gate on
-// `GET /v1/usage/limits/current`.
-//
-// # What the rows must and must not say
-//
-// They must pin the scope STATIC, because that is the mechanism that strips the
-// nomination. They must NOT carry a permission: these are a caller's own
-// figures, an inference API key's delegation carries no usage permission, and
-// the org-admin and platform levels live behind their own gates on
-// /v1/admin/active-org/usage* and /v1/admin/analytics. And they must not outrank
-// those longer, permissioned prefixes.
-
-// callerUsagePaths is one path per route usage/route.go registers.
-//
-// It is enumerated rather than sampled deliberately: the rows are per-subtree
-// prefixes, not one blanket `/v1/usage`, because a PLATFORM surface
-// (admin_route.go, AuthzInternalEmail + ScopePlatform) is interleaved at the
-// same paths and the two cannot share a policy. That design has one cost — a
-// NEW caller subtree needs its own row — and this list is where the cost gets
-// paid: add the route here and the missing row fails loudly instead of
-// silently falling back to a caller-nominated scope.
 var callerUsagePaths = []string{
 	"/v1/usage/me",
 	"/v1/usage/me/daily",
@@ -73,8 +39,6 @@ var callerUsagePaths = []string{
 	"/v1/usage/active-org/analytics/export/focus",
 }
 
-// TestCallerUsageRoutesAreOrgScopedAndUnpermissioned pins the rows' shape over
-// every caller-facing route.
 func TestCallerUsageRoutesAreOrgScopedAndUnpermissioned(t *testing.T) {
 	for _, path := range callerUsagePaths {
 		policy, ok := matchRoutePolicy(http.MethodGet, path)
@@ -106,14 +70,6 @@ func TestCallerUsageRoutesAreOrgScopedAndUnpermissioned(t *testing.T) {
 	}
 }
 
-// TestCallerUsageRoutesStripANominatedOrganization is the behavioural half, and
-// it is the assertion that would have caught C2 at the gateway.
-//
-// A scope carrying a foreign organization — which is what resolveRequestScope
-// produces from `?organization_id=99` — must not survive into the authorization
-// request, in ANY of its three fields. Scope.ID alone is not enough: auth's
-// org-admin gate binds to req.OrganizationID whenever it is non-zero and only
-// falls back to the caller's active org when it is zero.
 func TestCallerUsageRoutesStripANominatedOrganization(t *testing.T) {
 	nominated := requestScope{
 		Kind:           contract.ScopeTeam,
@@ -147,13 +103,6 @@ func TestCallerUsageRoutesStripANominatedOrganization(t *testing.T) {
 	}
 }
 
-// TestUsageRowsDoNotOutrankTheAdminUsagePrefixes — the table is sorted
-// longest-prefix-first, so /v1/admin/active-org/usage and /v1/admin/analytics
-// keep their permission gates. A regression here would silently downgrade an
-// org-admin surface to auth-only.
-// Insights reads (sessions, timelines, summaries, the digest, the heat map,
-// the members table) need org.admin; every other org analytics read keeps the
-// usage permission, so a billing administrator still sees spend.
 func TestInsightsRoutesNeedOrgAdmin(t *testing.T) {
 	for _, tc := range []struct{ method, path, wantPerm string }{
 		{http.MethodGet, "/v1/admin/active-org/usage/analytics/sessions", "org.admin"},
@@ -195,15 +144,6 @@ func TestUsageRowsDoNotOutrankTheAdminUsagePrefixes(t *testing.T) {
 	}
 }
 
-// platformUsagePaths is one path per route admin_route.go's `usageGroup`
-// registers — the platform aggregates that live at `/v1/usage` beside the caller
-// surface, declared AuthzInternalEmail + ScopePlatform + ScopeStatic in core.
-//
-// Enumerated for the same reason callerUsagePaths is: a new platform aggregate
-// needs its own row (or to land under an existing prefix), and this list is
-// where a missing one fails loudly instead of leaving the route unmatched — an
-// unmatched route keeps whatever scope resolveRequestScope guessed from the
-// query string, which is the C2 hole.
 var platformUsagePaths = []string{
 	"/v1/usage",
 	"/v1/usage/by-organization",
@@ -219,15 +159,6 @@ var platformUsagePaths = []string{
 	"/v1/usage/users/3/enhanced",
 }
 
-// TestPlatformUsageRowsMirrorCoresManifest.
-//
-// The platform aggregates (admin_route.go) live at these same `/v1/usage` paths
-// under RequireInternalEmail and declare ScopePlatform. The rows for them must
-// say what core says — platform scope, pinned static, and NO permission: an
-// internal-email gate is not an RBAC permission, so a row carrying one would
-// make the gateway refuse the callers core admits (R11 in the other direction).
-// Before these rows existed the paths were UNMATCHED, and an unmatched route
-// takes its authorization scope from the query string.
 func TestPlatformUsageRowsMirrorCoresManifest(t *testing.T) {
 	for _, path := range platformUsagePaths {
 		policy, ok := matchRoutePolicy(http.MethodGet, path)
@@ -254,9 +185,6 @@ func TestPlatformUsageRowsMirrorCoresManifest(t *testing.T) {
 	}
 }
 
-// TestCallerUsageRowsDoNotReachThePlatformUsageSurface — the caller rows stay
-// clear of the platform paths: every platform path resolves to a PLATFORM row,
-// never to one of the org-scoped caller prefixes.
 func TestCallerUsageRowsDoNotReachThePlatformUsageSurface(t *testing.T) {
 	for _, path := range platformUsagePaths {
 		policy, ok := matchRoutePolicy(http.MethodGet, path)
@@ -268,8 +196,6 @@ func TestCallerUsageRowsDoNotReachThePlatformUsageSurface(t *testing.T) {
 	}
 }
 
-// TestCallerUsageRowsDoNotSwallowNeighbouringPaths — the rows are prefixes so a
-// sibling inherits the pin, but they must not reach past the subtrees they name.
 func TestCallerUsageRowsDoNotSwallowNeighbouringPaths(t *testing.T) {
 	for _, path := range []string{"/v1/usages", "/v1/usage-limits", "/v1/user"} {
 		if policy, ok := matchRoutePolicy(http.MethodGet, path); ok {

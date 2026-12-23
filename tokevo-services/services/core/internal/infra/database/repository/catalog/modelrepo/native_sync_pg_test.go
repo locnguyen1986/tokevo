@@ -60,7 +60,6 @@ func TestNativeDiscoveryPreservesConcurrentAdminOrderingPostgres(t *testing.T) {
 	require.Equal(t, "synthetic", stored.ProviderOriginalModelID)
 }
 
-// newSyncRepo builds a repository on a throwaway schema with one provider.
 func newSyncRepo(t *testing.T) (*ProviderModelGormRepository, *gorm.DB, uint) {
 	t.Helper()
 	dsn := os.Getenv("TOKEVO_CORE_TEST_DB_DSN")
@@ -148,13 +147,11 @@ func TestNativeSyncRewritesSyncedPricePostgres(t *testing.T) {
 	require.Equal(t, domainmodel.PricingSourceSynced, stored.PricingSource)
 }
 
-// A PATCH that lands between sync's read and its write must keep the price: the
-// source is tested in the write statement, not taken from sync's snapshot.
 func TestNativeSyncKeepsPriceOfPatchBetweenReadAndWritePostgres(t *testing.T) {
 	repo, db, providerID := newSyncRepo(t)
 	ctx := context.Background()
 	row := createPricedRow(t, repo, providerID, domainmodel.PricingSourceSynced)
-	snapshot := discoveredFrom(row) // sync read the row while it was still synced
+	snapshot := discoveredFrom(row)
 
 	require.NoError(t, db.Exec(`UPDATE provider_models SET pricing_source = 'manual', pricing = ? WHERE id = ?`,
 		`{"lines":[{"unit":"per_request","amount_micro_usd":777,"currency":"USD"}]}`, row.ID).Error)
@@ -167,16 +164,12 @@ func TestNativeSyncKeepsPriceOfPatchBetweenReadAndWritePostgres(t *testing.T) {
 	require.Equal(t, "New name", stored.ModelDisplayName)
 }
 
-// inboxTx runs a sync's per-model writes in one transaction, as the wired
-// catalog.SyncTx does.
 type inboxTx struct{ db *transaction.Database }
 
 func (t inboxTx) Do(ctx context.Context, fn func(context.Context) error) error {
 	return t.db.WithinTransaction(ctx, fn)
 }
 
-// newInboxService wires a ProviderService in inbox mode on the fixture's
-// schema, as ProvideInboxSync does.
 func newInboxService(tx *transaction.Database) *domainmodel.ProviderService {
 	offerings := NewProviderModelGormRepository(tx)
 	catalogs := NewModelCatalogGormRepository(tx)
@@ -189,8 +182,6 @@ func newInboxService(tx *transaction.Database) *domainmodel.ProviderService {
 		})
 }
 
-// backdate makes the provider's last sync an hour old, so the next full sync
-// counts misses again.
 func backdate(t *testing.T, db *gorm.DB, providerID uint) {
 	t.Helper()
 	require.NoError(t, db.Exec(`UPDATE providers SET last_synced_at = now() - interval '1 hour',
@@ -212,8 +203,6 @@ func nativeListing(t *testing.T, prices ...domainmodel.NativePrice) []chat.Model
 	return models
 }
 
-// Native sync in inbox mode: the feed becomes reported prices and synced
-// costs, nothing is published, and absence counts no missed syncs.
 func TestNativeInboxSyncPostgres(t *testing.T) {
 	_, db, providerID := newSyncRepo(t)
 	tx := transaction.NewDatabase(db)
@@ -260,14 +249,11 @@ func TestNativeInboxSyncPostgres(t *testing.T) {
 	require.EqualValues(t, 1, count(`SELECT count(*) FROM provider_discovered_models WHERE provider_model_id = ?`, pm.ID))
 	require.EqualValues(t, 1, count(`SELECT count(*) FROM offering_costs WHERE provider_model_id = ? AND source = 'synced'`, pm.ID))
 
-	// A feed change appends a synced cost; the same feed appends nothing.
 	sync(nativePrice("claude-pgtest", "30"), nativePrice("claude-pgnew", "25"))
 	sync(nativePrice("claude-pgtest", "30"), nativePrice("claude-pgnew", "25"))
 	require.EqualValues(t, 2, count(`SELECT count(*) FROM offering_costs WHERE provider_model_id = ? AND source = 'synced'`, pm.ID))
 	require.EqualValues(t, 1, count(`SELECT count(*) FROM offering_costs WHERE provider_model_id = ? AND superseded_at IS NULL`, pm.ID))
 
-	// A model dropped from the price feed is still upstream: native sync
-	// counts no missed syncs.
 	require.NoError(t, db.Exec(`UPDATE provider_models SET active = true WHERE id IN (?, ?)`, pm.ID, other.ID).Error)
 	for i := 0; i < 3; i++ {
 		backdate(t, db, providerID)
@@ -279,9 +265,6 @@ func TestNativeInboxSyncPostgres(t *testing.T) {
 	require.Nil(t, pm.PausedAt)
 }
 
-// A listed id that fits upstream_model_id but whose suggestion exceeds
-// suggested_model_public_id is stored without a suggestion, and an id too
-// long for its own column is skipped; neither fails the batch.
 func TestInboxSyncOmitsValuesTooLongForTheDiscoveryColumnsPostgres(t *testing.T) {
 	_, db, providerID := newSyncRepo(t)
 	tx := transaction.NewDatabase(db)
@@ -291,8 +274,8 @@ func TestInboxSyncOmitsValuesTooLongForTheDiscoveryColumnsPostgres(t *testing.T)
 	provider, err := NewProviderGormRepository(tx).FindByID(ctx, providerID)
 	require.NoError(t, err)
 
-	long := strings.Repeat("m", 200)    // fits 255, its key exceeds 128
-	tooLong := strings.Repeat("x", 256) // exceeds 255
+	long := strings.Repeat("m", 200)
+	tooLong := strings.Repeat("x", 256)
 	require.Greater(t, len(domainmodel.NormalizeModelKey(domainmodel.ProviderCustom, long)), 128)
 	models := []chat.Model{}
 	for _, id := range []string{long, tooLong, "short-model"} {
@@ -315,9 +298,6 @@ func TestInboxSyncOmitsValuesTooLongForTheDiscoveryColumnsPostgres(t *testing.T)
 	require.NotNil(t, rows[1].SuggestedModelPublicID)
 }
 
-// A generic provider in inbox mode: misses count only once per gap, pause at
-// two, never the last eligible offering; listing resumes a missed-sync pause
-// but never an admin one.
 func TestInboxSyncMissedSyncsPostgres(t *testing.T) {
 	_, db, providerID := newSyncRepo(t)
 	tx := transaction.NewDatabase(db)
@@ -358,36 +338,28 @@ func TestInboxSyncMissedSyncsPostgres(t *testing.T) {
 		require.NoError(t, err)
 		return row
 	}
-	sync("gone-model", "kept") // links the offering
+	sync("gone-model", "kept")
 
-	// Two back-to-back full syncs count one miss.
 	backdate(t, db, providerID)
 	sync("kept")
 	sync("kept")
 	require.Equal(t, 1, read().MissedSyncs)
 
-	// The second miss: the last eligible offering is not paused.
 	backdate(t, db, providerID)
 	sync("kept")
 	require.Equal(t, 2, read().MissedSyncs)
 	require.Nil(t, read().PausedAt, "the last eligible offering is not paused")
 
-	// An eligible offering with no legacy price is no replacement: admission
-	// would have no rate for it.
 	require.NoError(t, db.Exec(`UPDATE provider_models SET active = true WHERE id = ?`, other.ID).Error)
 	backdate(t, db, providerID)
 	sync("kept")
 	require.Nil(t, read().PausedAt, "an unpriced sibling does not replace it")
 
-	// A sibling priced per request only is no replacement for a text
-	// model either: text admission needs a completion-token rate.
 	require.NoError(t, offerings.SetPricingMirror(ctx, other.ID, priceOf(5)))
 	backdate(t, db, providerID)
 	sync("kept")
 	require.Nil(t, read().PausedAt, "a per_request-only sibling does not replace it")
 
-	// With another eligible offering priced for every required unit, the
-	// next miss pauses it.
 	require.NoError(t, offerings.SetPricingMirror(ctx, other.ID, domainmodel.Pricing{Lines: []domainmodel.PriceLine{
 		{Unit: domainmodel.Per1KPromptTokens, Amount: 5, Currency: "USD"},
 		{Unit: domainmodel.Per1KCompletionTokens, Amount: 5, Currency: "USD"}}}))
@@ -398,20 +370,17 @@ func TestInboxSyncMissedSyncsPostgres(t *testing.T) {
 	require.Equal(t, domainmodel.PausedReasonMissedSyncs, row.PausedReason)
 	require.True(t, row.Active)
 
-	// Listed again, even right after a sync: resumed and reset.
 	sync("gone-model", "kept")
 	row = read()
 	require.Nil(t, row.PausedAt)
 	require.Zero(t, row.MissedSyncs)
 
-	// An admin pause is never resumed by sync.
 	require.NoError(t, offerings.Pause(ctx, pm.ID, domainmodel.PausedReasonAdmin, time.Now()))
 	backdate(t, db, providerID)
 	sync("gone-model", "kept")
 	require.Equal(t, domainmodel.PausedReasonAdmin, read().PausedReason)
 }
 
-// MapIfOpen maps only a row that is neither mapped nor ignored.
 func TestDiscoveryMapIfOpenPostgres(t *testing.T) {
 	f := newOfferingFixture(t)
 	repo := NewDiscoveryRepository(f.tx)
@@ -442,8 +411,6 @@ func TestDiscoveryMapIfOpenPostgres(t *testing.T) {
 	require.Equal(t, &f.pm1.ID, got.ProviderModelID)
 }
 
-// ClaimMissCount claims once per gap; Stamp records a sync without claiming
-// or postponing a claim.
 func TestProviderSyncStampsPostgres(t *testing.T) {
 	_, db, providerID := newSyncRepo(t)
 	stamps := NewProviderSyncStamps(transaction.NewDatabase(db))
@@ -471,9 +438,6 @@ func TestProviderSyncStampsPostgres(t *testing.T) {
 	require.False(t, ok, "a claim moments ago blocks the next")
 }
 
-// Inbox sync takes the model's row lock, the one the catalog admin service
-// takes, before it counts a miss, so a sync waits for an admin write to the
-// same model.
 func TestInboxSyncWaitsForTheModelLockPostgres(t *testing.T) {
 	_, db, providerID := newSyncRepo(t)
 	tx := transaction.NewDatabase(db)
@@ -496,7 +460,6 @@ func TestInboxSyncWaitsForTheModelLockPostgres(t *testing.T) {
 		}
 		return out
 	}
-	// The first sync links the existing offering to its discovered row.
 	_, err = svc.SyncProviderModelsWithOptions(ctx, provider, svc.ListingStart(), listed("lockme", "other"), false)
 	require.NoError(t, err)
 
@@ -541,7 +504,6 @@ func TestInboxSyncWaitsForTheModelLockPostgres(t *testing.T) {
 	require.Equal(t, 1, missed)
 }
 
-// Legacy sync creates the models it serves live, and the database keeps it.
 func TestLegacySyncCreatesLiveCatalogsPostgres(t *testing.T) {
 	_, db, providerID := newSyncRepo(t)
 	tx := transaction.NewDatabase(db)
@@ -568,10 +530,6 @@ func TestLegacySyncCreatesLiveCatalogsPostgres(t *testing.T) {
 	require.Zero(t, discovered, "legacy sync does not fill the inbox")
 }
 
-// One listed id PostgreSQL cannot store (a NUL byte, invalid UTF-8) among
-// good ones is skipped on its own: the batch still records the good ids,
-// and a NUL in a good id's description is replaced by the repository
-// (replaceNULEscapes), not a reason to drop the row.
 func TestInboxSyncSkipsUnstorableIDsPostgres(t *testing.T) {
 	_, db, providerID := newSyncRepo(t)
 	tx := transaction.NewDatabase(db)
@@ -595,10 +553,6 @@ func TestInboxSyncSkipsUnstorableIDsPostgres(t *testing.T) {
 	require.Equal(t, []string{"good-one", "good-two", "nul-desc"}, ids)
 }
 
-// ListSightings returns only the provider's rows mapped to one of the
-// offering ids, with one of the upstream ids or suggesting one of the keys,
-// and reads only the columns the stale-sighting check needs: the raw
-// payload and reported price are not loaded.
 func TestDiscoveryListSightingsIsScopedPostgres(t *testing.T) {
 	repo, db, providerID := newSyncRepo(t)
 	tx := transaction.NewDatabase(db)
@@ -636,7 +590,6 @@ func TestDiscoveryListSightingsIsScopedPostgres(t *testing.T) {
 	require.Equal(t, &pm.ID, got[2].ProviderModelID)
 	require.Equal(t, &key, got[0].SuggestedModelPublicID)
 
-	// One criterion alone, the others empty, still matches.
 	got, err = discovery.ListSightings(ctx, providerID, domainmodel.SightingQuery{ModelKeys: []string{key}})
 	require.NoError(t, err)
 	require.Len(t, got, 1)
@@ -645,12 +598,6 @@ func TestDiscoveryListSightingsIsScopedPostgres(t *testing.T) {
 	require.Empty(t, got)
 }
 
-// Sync judges a resume at the price admission charges: the key is served by
-// an unpriced offering billed at the model-wide rate an active row of
-// another model on a disabled provider supplies, read by sync under the
-// model's lock. The prompt-only offering paused for missed syncs and listed
-// again would become the routed winner, unbillable on its own price: left
-// paused. With that row prompt-only, nothing billable was routed: resumed.
 func TestInboxSyncResumeJudgesTheModelKeyFallbackRatePostgres(t *testing.T) {
 	_, db, providerID := newSyncRepo(t)
 	tx := transaction.NewDatabase(db)
@@ -697,7 +644,7 @@ func TestInboxSyncResumeJudgesTheModelKeyFallbackRatePostgres(t *testing.T) {
 		require.NoError(t, err)
 		return row.PausedAt
 	}
-	sync() // links the offering
+	sync()
 	require.NoError(t, db.Exec(`UPDATE provider_models SET paused_at = now() - interval '1 minute', paused_reason = ?, missed_syncs = 2 WHERE id = ?`,
 		domainmodel.PausedReasonMissedSyncs, pm.ID).Error)
 
@@ -709,11 +656,6 @@ func TestInboxSyncResumeJudgesTheModelKeyFallbackRatePostgres(t *testing.T) {
 	require.Nil(t, pausedAt(), "no billable routed offering before: resumed")
 }
 
-// An exact-match offering whose listed display name is longer than
-// provider_models.model_display_name (varchar 255) no longer aborts the
-// sync: the name is cut to 255 characters, the offering is created, and
-// the later steps still run, a reported price appended as a synced cost
-// and a miss counted for an offering not listed.
 func TestInboxSyncBoundsALongExactMatchDisplayNamePostgres(t *testing.T) {
 	_, db, providerID := newSyncRepo(t)
 	tx := transaction.NewDatabase(db)

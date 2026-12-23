@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// renewRepo answers RenewExport only; the lease heartbeat calls nothing else.
 type renewRepo struct {
 	BrowseRepository
 	mu    sync.Mutex
@@ -36,8 +35,6 @@ func leaseExporter(lease time.Duration) *Exporter {
 	return &Exporter{lease: lease, log: zerolog.Nop()}
 }
 
-// Each renewal is fenced on the value the previous one returned, and release
-// hands back the latest lease for FinishExport to fence on.
 func TestExportLeaseRenewsWithTheHeldValue(t *testing.T) {
 	start := time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
 	repo := &renewRepo{renew: func(held time.Time) (*time.Time, error) {
@@ -59,7 +56,6 @@ func TestExportLeaseRenewsWithTheHeldValue(t *testing.T) {
 	require.Equal(t, calls[len(calls)-1].Add(time.Minute), held)
 }
 
-// A renewal that finds the lease reclaimed cancels the run.
 func TestExportLeaseLostCancelsTheRun(t *testing.T) {
 	repo := &renewRepo{renew: func(time.Time) (*time.Time, error) { return nil, nil }}
 	ctx, cancel := context.WithCancelCause(context.Background())
@@ -75,8 +71,6 @@ func TestExportLeaseLostCancelsTheRun(t *testing.T) {
 	require.True(t, lost)
 }
 
-// A renewal error is retried while the held lease is still in the future,
-// and aborts the run once it has run out.
 func TestExportLeaseRenewalErrors(t *testing.T) {
 	boom := errors.New("db down")
 	repo := &renewRepo{renew: func(time.Time) (*time.Time, error) { return nil, boom }}

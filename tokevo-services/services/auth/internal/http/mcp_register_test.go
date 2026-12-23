@@ -115,10 +115,6 @@ func decodeMCP(testContext *testing.T, recorder *httptest.ResponseRecorder, expe
 	return result
 }
 
-// AC1: a standard MCP client registers itself, starts an authorization with
-// no organization_id, the member approves it for their personal organization
-// (no MCP settings row: on by default), the client exchanges the code, and
-// the resource resolves the grant without any email header.
 func TestMCPStandardClientConnectsToPersonalOrganization(testContext *testing.T) {
 	fixture := newMCPHTTPFixture(testContext)
 	ctx := context.Background()
@@ -141,7 +137,6 @@ func TestMCPStandardClientConnectsToPersonalOrganization(testContext *testing.T)
 	verifier := strings.Repeat("w", 64)
 	challenge := sha256.Sum256([]byte(verifier))
 	resource := "https://api.example.test/v1/mcp"
-	// The client's listener came up on another port than it registered.
 	redirectURI := "http://localhost:61234/callback"
 	authorize := url.Values{"client_id": {clientID}, "redirect_uri": {redirectURI}, "response_type": {"code"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(challenge[:])}, "code_challenge_method": {"S256"}, "resource": {resource}, "scope": {insightsaccess.UsageRead}, "state": {strings.Repeat("t", 32)}}
 	redirect := fixture.call("GET", "/auth/mcp/authorize?"+authorize.Encode(), "", "", "", "", "")
@@ -168,7 +163,6 @@ func TestMCPStandardClientConnectsToPersonalOrganization(testContext *testing.T)
 
 	approval := map[string]any{"client_id": clientID, "redirect_uri": redirectURI, "response_type": "code", "code_challenge": authorize.Get("code_challenge"), "code_challenge_method": "S256", "resource": resource, "scope": insightsaccess.UsageRead, "state": authorize.Get("state"), "approve": true}
 	body, _ := json.Marshal(approval)
-	// Approval needs the organization the member chose.
 	decodeMCP(testContext, fixture.call("POST", "/auth/mcp/authorize", login, "", "application/json", string(body), ""), 400)
 	approval["organization_id"] = 951
 	body, _ = json.Marshal(approval)
@@ -189,8 +183,6 @@ func TestMCPStandardClientConnectsToPersonalOrganization(testContext *testing.T)
 	if mismatch["code"] != "email_mismatch" {
 		testContext.Fatalf("mismatch: %+v", mismatch)
 	}
-	// A supplied blank email is an assertion, and a wrong one: only an
-	// absent header means "the grant's account".
 	for _, blank := range []string{"", "   "} {
 		request := httptest.NewRequest(http.MethodGet, "/api/auth/mcp/identity", nil)
 		request.Header.Set("Authorization", "Bearer "+access)
@@ -214,7 +206,6 @@ func TestMCPStandardClientConnectsToPersonalOrganization(testContext *testing.T)
 	_ = user
 }
 
-// AC2 over HTTP: refused metadata, bodies and rates.
 func TestMCPRegisterHTTPRefusals(testContext *testing.T) {
 	previous, previousGlobal := mcpRegisterLimiter, mcpRegisterGlobalLimiter
 	mcpRegisterLimiter, mcpRegisterGlobalLimiter = newRateLimiter(1000, time.Minute), newRateLimiter(1000, time.Minute)
@@ -263,11 +254,11 @@ func TestMCPRegisterRateLimit(testContext *testing.T) {
 		address string
 		status  int
 	}{
-		{"192.0.2.1:1", http.StatusServiceUnavailable}, // admitted; the unconfigured service answers
+		{"192.0.2.1:1", http.StatusServiceUnavailable},
 		{"192.0.2.1:2", http.StatusServiceUnavailable},
-		{"192.0.2.1:3", http.StatusTooManyRequests}, // per address
+		{"192.0.2.1:3", http.StatusTooManyRequests},
 		{"192.0.2.2:1", http.StatusServiceUnavailable},
-		{"192.0.2.3:1", http.StatusTooManyRequests}, // global
+		{"192.0.2.3:1", http.StatusTooManyRequests},
 	} {
 		request := httptest.NewRequest(http.MethodPost, "/auth/mcp/register", strings.NewReader(`{"redirect_uris":["http://127.0.0.1/cb"]}`))
 		request.Header.Set("Content-Type", "application/json")
@@ -283,10 +274,6 @@ func TestMCPRegisterRateLimit(testContext *testing.T) {
 	}
 }
 
-// A standard client may omit scope: the consent page receives the default
-// (usage and insights, never summaries), and a present invalid scope is
-// still refused. A registered https callback with a query keeps it through
-// approval and denial.
 func TestMCPAuthorizeScopeDefaultAndRegisteredQuery(testContext *testing.T) {
 	fixture := newMCPHTTPFixture(testContext)
 	ctx := context.Background()
@@ -313,8 +300,6 @@ func TestMCPAuthorizeScopeDefaultAndRegisteredQuery(testContext *testing.T) {
 	}
 	invalid.Set("scope", "tokevo.admin")
 	decodeMCP(testContext, fixture.call("GET", "/auth/mcp/authorize?"+invalid.Encode(), "", "", "", "", ""), 400)
-	// A supplied scope that does not decode is not an absent one: url.Values
-	// would drop the pair and hand out the default scope.
 	for _, malformed := range []string{"&scope=%zz", "&scope=&scope=%zz", "&scope=%E0%A4%A"} {
 		refused := fixture.call("GET", "/auth/mcp/authorize?"+authorize.Encode()+malformed, "", "", "", "", "")
 		if refused.Code != http.StatusBadRequest || refused.Header().Get("Location") != "" {

@@ -1,17 +1,3 @@
-// Package outcome records what AI spend PRODUCED — the Tokevo half of the
-// Tokenomics Foundation's "link spend to business outcomes".
-//
-// Metering answers what a request cost. An outcome is a business event a
-// customer's own tooling reports — a merged pull request, a closed ticket, a
-// completed agent task — with the executions or the usage window that produced
-// it. Attribution (how much of the metered spend that outcome consumed) is
-// computed once, when the outcome is reported, and stored on the row; the
-// analytics value view then divides spend by outcomes without touching the
-// partitioned fact table.
-//
-// Outcomes are NOT a dimension of token_usage. The rollups' conflict keys are
-// frozen, and a usage row cannot know at write time which future outcome it
-// will belong to. This is a separate fact with its own table.
 package outcome
 
 import (
@@ -26,20 +12,13 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// Attribution says how the attributed_* figures on an outcome were computed.
 type Attribution string
 
 const (
-	// AttributionNone: the report carried no linkage; the outcome counts, its
-	// spend is unknown.
-	AttributionNone Attribution = "none"
-	// AttributionRuns: asynchronously projected from the linked workload runs.
-	AttributionRuns Attribution = "runs"
-	// AttributionExecutions: the sum over the execution ids the report named.
+	AttributionNone       Attribution = "none"
+	AttributionRuns       Attribution = "runs"
 	AttributionExecutions Attribution = "executions"
-	// AttributionWindow: the sum over the reporter's own usage inside the
-	// window the report named.
-	AttributionWindow Attribution = "window"
+	AttributionWindow     Attribution = "window"
 )
 
 // Metrics is a flat object of numbers: loc_added, loc_deleted, files_changed,
@@ -47,7 +26,6 @@ const (
 // sum; flat so a report cannot smuggle a document in. Stored as jsonb.
 type Metrics map[string]float64
 
-// Value implements driver.Valuer: an empty map is `{}`, never NULL.
 func (m Metrics) Value() (driver.Value, error) {
 	if len(m) == 0 {
 		return "{}", nil
@@ -59,8 +37,6 @@ func (m Metrics) Value() (driver.Value, error) {
 	return string(b), nil
 }
 
-// Scan implements sql.Scanner for the jsonb column; pgx hands jsonb back as
-// either bytes or text depending on the code path, so both are accepted.
 func (m *Metrics) Scan(src any) error {
 	if src == nil {
 		*m = Metrics{}
@@ -85,13 +61,10 @@ func (m *Metrics) Scan(src any) error {
 	return nil
 }
 
-// LinesChanged is the metric the "cost per thousand lines" figure divides by:
-// loc_added + loc_deleted, when the reporter provided either.
 func (m Metrics) LinesChanged() float64 {
 	return m["loc_added"] + m["loc_deleted"]
 }
 
-// Keys returns the metric names in a stable order, for tests and listings.
 func (m Metrics) Keys() []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
@@ -154,20 +127,14 @@ type Outcome struct {
 	UpdatedAt  time.Time `gorm:"column:updated_at;autoUpdateTime" json:"updated_at"`
 }
 
-// TableName is the schema table.
 func (Outcome) TableName() string { return "usage_outcomes" }
 
-// Attributed is what the fact table says a set of executions, or a window of
-// one reporter's usage, cost.
 type Attributed struct {
 	CostUSD  decimal.Decimal
 	Tokens   int64
 	Requests int64
 }
 
-// ratio is n/d as a 6-place decimal, or nil when d is zero — the value view
-// never prints a division by nothing as a zero, because "spend per outcome"
-// with no outcomes is not zero dollars, it is undefined.
 func ratio(n decimal.Decimal, d decimal.Decimal) *decimal.Decimal {
 	if d.IsZero() {
 		return nil

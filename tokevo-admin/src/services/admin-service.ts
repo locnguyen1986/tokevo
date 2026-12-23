@@ -19,14 +19,8 @@ function buildQueryString(params: Record<string, unknown>): string {
   return queryString ? `?${queryString}` : "";
 }
 
-// ============================================================================
-// User Management
-// ============================================================================
-
 export const userManagementService = {
   getMe: async (): Promise<UserProfile> => {
-    // Shared: the shell's access check and the sidebar's admin/internal
-    // checks all ask at boot; one request answers them.
     return fetchJsonWithAuthShared<UserProfile>(`${TOKEVO_API_BASE_URL}auth/me`);
   },
 
@@ -69,22 +63,7 @@ export const userManagementService = {
     );
   },
 
-  // Grant the user a platform-scope admin role through the centralized
-  // RBAC engine. Replaces the legacy /v1/admin/users/:id/roles/admin
-  // endpoint, which still works but writes through the same engine on
-  // the server side. Doing the swap on the client too means the People
-  // page is portable to multi-org installs where role ids differ per
-  // organization.
-  //
-  // Side-effect: on success, notifyAdminWriteOccurred() invalidates the
-  // admin-status Zustand store on this tab AND broadcasts to every
-  // other open tab via the localStorage `storage` event so a freshly
-  // demoted admin's UI catches up before the 15s cache TTL.
   assignAdminRole: async (userId: string): Promise<void> => {
-    // GET /v1/admin/rbac/roles serializes core's rbac.Role struct, which has
-    // no JSON tags, so the wire shape is PascalCase (Name/ScopeKind/ID) — the
-    // same contract rbac-service.ts and the RBAC admin UI consume. Match it
-    // here; reading r.name/r.scope_kind silently finds nothing.
     type RBACRole = { ID: number; Name: string; ScopeKind: string };
     const rolesResp = await fetchJsonWithAuth<{ data: RBACRole[] }>(
       `${TOKEVO_API_BASE_URL}v1/admin/rbac/roles?scope_kind=platform`,
@@ -118,18 +97,11 @@ export const userManagementService = {
     notifyAdminWriteOccurred();
   },
 
-  // Revoke the user's platform-scope admin assignment by looking up the
-  // existing assignment id, then DELETE-ing it. The principal-kind /
-  // principal-id query params are required so the server can invalidate
-  // the right cached snapshot.
   revokeAdminRole: async (userId: string): Promise<void> => {
     const principalId = Number.parseInt(userId, 10);
     if (!Number.isFinite(principalId) || principalId <= 0) {
       throw new Error(`invalid user id: ${userId}`);
     }
-    // Same PascalCase wire contract as assignAdminRole: the assignments
-    // endpoint serializes core's rbac.Assignment (no JSON tags), so match
-    // ScopeKind/RoleName/ID rather than snake_case.
     type RBACAssignment = {
       ID: number;
       ScopeKind: string;
@@ -176,10 +148,6 @@ export const userManagementService = {
   },
 };
 
-// ============================================================================
-// Provider Management
-// ============================================================================
-
 export const providerManagementService = {
   listProviders: async (params?: {
     limit?: number;
@@ -191,7 +159,6 @@ export const providerManagementService = {
     const response = await fetchJsonWithAuth<Provider[] | ListResponse<Provider>>(
       `${TOKEVO_API_BASE_URL}v1/admin/providers${query}`,
     );
-    // Backend may return plain array, transform to ListResponse format
     if (Array.isArray(response)) {
       return { data: response, total: response.length };
     }
@@ -294,13 +261,6 @@ export const providerManagementService = {
   },
 };
 
-// ============================================================================
-// Provider Model Management
-// ============================================================================
-
-// modelAliasService publishes the one client-visible alias a model may carry
-// (for example anthropic/claude-opus-5-5[1m]). The id in the path may contain
-// slashes; the backend route is a wildcard, so it goes through unencoded.
 export const modelAliasService = {
   listModelAliases: async (): Promise<ModelAlias[]> => {
     const response = await fetchJsonWithAuth<{ data: ModelAlias[] }>(
@@ -330,10 +290,6 @@ export const modelAliasService = {
   },
 };
 
-// providerModelService reads provider_models rows and edits their display
-// attributes. Prices and activation moved to catalogAdminService: the
-// old PATCH refuses a change to pricing, pricing_source or active with 409, so
-// this client never sends them.
 export const providerModelService = {
   listProviderModels: async (params?: {
     limit?: number;
@@ -364,10 +320,6 @@ export const providerModelService = {
   },
 };
 
-// ============================================================================
-// Model Catalog Management
-// ============================================================================
-
 export const modelCatalogService = {
   listModelCatalogs: async (params?: {
     limit?: number;
@@ -395,8 +347,6 @@ export const modelCatalogService = {
     return fetchJsonWithAuth<ModelCatalog>(`${TOKEVO_API_BASE_URL}v1/admin/models/catalogs/${publicId}`);
   },
 
-  // Activation moved to the model lifecycle in catalogAdminService;
-  // the old PATCH refuses a change to active with 409.
   updateModelCatalog: async (
     publicId: string,
     data: Omit<Partial<ModelCatalog>, "active">,
@@ -411,11 +361,6 @@ export const modelCatalogService = {
   },
 };
 
-// ============================================================================
-// Catalog admin: models, offerings and versioned prices
-// ============================================================================
-
-// The go-live check refused the change: a 409 whose body lists what blocks it.
 export class GoLiveRefusedError extends ApiError {
   blocks: string[];
   warnings: string[];
@@ -437,8 +382,6 @@ function send<T>(url: string, method: string, body?: unknown): Promise<T> {
   });
 }
 
-// Every write takes a reason: it is recorded on the version written and in
-// the audit log. Reads and writes need admin.models.manage on the platform.
 export const catalogAdminService = {
   listModels: async (params?: {
     lifecycle?: CatalogLifecycle;
@@ -456,7 +399,6 @@ export const catalogAdminService = {
   updateModel: async (modelId: number, data: UpdateCatalogModelRequest): Promise<CatalogModel> =>
     send<CatalogModel>(`${MANAGE()}/models/${modelId}`, "PATCH", data),
 
-  // A refused go-live throws GoLiveRefusedError with the server's blocks.
   changeLifecycle: async (
     modelId: number,
     to: "live" | "retired",
@@ -485,16 +427,12 @@ export const catalogAdminService = {
 
   mapOffering: async (
     modelId: number,
-    // offering_id: remap that existing offering of the model (same provider)
-    // onto the discovered upstream id instead of creating one; the server
-    // keeps everything else about it, active included.
     data: { discovered_model_id: number; active: boolean; reason: string; offering_id?: number },
   ): Promise<CatalogOffering> => send<CatalogOffering>(`${MANAGE()}/models/${modelId}/offerings`, "POST", data),
 
   updateOffering: async (offeringId: number, data: UpdateCatalogOfferingRequest): Promise<CatalogOffering> =>
     send<CatalogOffering>(`${MANAGE()}/offerings/${offeringId}`, "PATCH", data),
 
-  // offeringIds: every offering of the model, first to serve first.
   reorderOfferings: async (
     modelId: number,
     offeringIds: number[],
@@ -508,14 +446,8 @@ export const catalogAdminService = {
   listSellPrices: async (modelId: number): Promise<CatalogSellPriceHistory> =>
     fetchJsonWithAuth<CatalogSellPriceHistory>(`${MANAGE()}/models/${modelId}/prices`),
 
-  // Without offeringId: the model default. With it: that offering's override.
   appendSellPrice: async (
     modelId: number,
-    // expected_open_version_id: the open version of the target the editor
-    // read (0: none open); the server refuses a mismatch with 409.
-    // expected_upstream_model_id (with offering_id only): the upstream id the
-    // offering forwarded to when the editor opened; a remap meanwhile is
-    // refused with 409.
     data: {
       offering_id?: number;
       price: CatalogPricing;
@@ -532,18 +464,12 @@ export const catalogAdminService = {
   ): Promise<CatalogPricePreview> =>
     send<CatalogPricePreview>(`${MANAGE()}/models/${modelId}/prices/preview`, "POST", data),
 
-  // expected_open_version_id: the override the dialog was opened on; the
-  // server refuses a newer one with the stale-version 409.
   closeSellOverride: async (
     offeringId: number,
     data: { expected_open_version_id: number; reason: string },
   ): Promise<CatalogOffering> =>
     send<CatalogOffering>(`${MANAGE()}/offerings/${offeringId}/sell-override`, "DELETE", data),
 
-  // The price of an offering with no model (it has no sell versions).
-  // expected_price: the price the editor opened on; the server refuses a
-  // changed one with the stale-version 409, and a remapped offering
-  // (expected_upstream_model_id) with the stale-upstream 409.
   setUnlinkedOfferingPrice: async (
     offeringId: number,
     data: {
@@ -576,9 +502,6 @@ export const catalogAdminService = {
   ignoreDiscovered: async (discoveredId: number, reason: string): Promise<CatalogDiscoveredModel> =>
     send<CatalogDiscoveredModel>(`${MANAGE()}/discovery/${discoveredId}/ignore`, "POST", { reason }),
 
-  // accept=true lets the synced cost apply (closes the manual one); false
-  // keeps the manual cost. Both mark the change as seen. `seen` names the cost
-  // versions the admin was shown; the server answers 409 when they changed.
   decideCost: async (
     discoveredId: number,
     accept: boolean,
@@ -592,26 +515,7 @@ export const catalogAdminService = {
     } satisfies CatalogCostDecisionRequest),
 };
 
-// ============================================================================
-// API Key Management
-// ============================================================================
-
-// ============================================================================
-// Admin Check
-// ============================================================================
-
 export const adminService = {
-  // Single source of truth: profile.is_admin is computed server-side
-  // by the GetMe handler from JWT realm-role + JWT custom claim +
-  // SYSTEM_ADMIN_EMAIL list + the centralized RBAC engine. The legacy
-  // `profile.role === "admin"` and `profile.roles.includes("admin")`
-  // fallbacks were removed when users.is_admin was dropped — those
-  // fields are no longer populated by /auth/me on the post-cutover
-  // backend, so checking them lets a stale frontend grant admin to
-  // someone the backend would 403.
-  //
-  // Only a refusal is a "no". Any other failure (offline, a restarting
-  // service) rejects, because it says nothing about the person.
   checkIsAdmin: async (): Promise<boolean> => {
     try {
       const profile = await userManagementService.getMe();
@@ -622,18 +526,6 @@ export const adminService = {
     }
   },
 };
-
-// ============================================================================
-// Usage Service
-// ============================================================================
-
-// ============================================================================
-// Admin Usage Service
-// ============================================================================
-
-// ============================================================================
-// Usage Limit Service
-// ============================================================================
 
 export const usageLimitService = {
   listPolicies: async (): Promise<UsageLimitPolicy[]> => {
@@ -700,10 +592,6 @@ export const usageLimitService = {
     );
   },
 };
-
-// ============================================================================
-// Invite Management
-// ============================================================================
 
 export interface InviteRequest {
   id: string;
@@ -773,14 +661,6 @@ export const inviteManagementService = {
   },
 };
 
-// ============================================================================
-// Admin Config Service
-// ============================================================================
-
-// ============================================================================
-// Domain Mapping Service
-// ============================================================================
-
 export interface DomainMapping {
   id: number;
   source_domain: string;
@@ -819,20 +699,6 @@ export const domainMappingService = {
   },
 };
 
-// Platform settings (formerly adminConfigService) moved to the dedicated
-// service in src/services/platform-settings-service.ts.
-
-// ============================================================================
-// Organization Admin — active-org member & settings management.
-//
-// Targets /v1/admin/active-org/* (org.admin at org scope), which operates on
-// the caller's ACTIVE organization. This is the ONLY member/settings surface:
-// the platform-scoped singleton /v1/admin/organization/* that used to sit
-// beside it was retired with the Platform -> Organization wall, because it let
-// a platform grant read and write one org's internals. A platform operator
-// reaches an org's members by impersonating its owner.
-// ============================================================================
-
 const ADMIN_ACTIVE_ORG = `${TOKEVO_API_BASE_URL}v1/admin/active-org`;
 
 export const organizationActiveService = {
@@ -855,7 +721,6 @@ export const organizationActiveService = {
       allowed_email_domains: string[];
     }>(`${ADMIN_ACTIVE_ORG}/settings`),
 
-  // Partial update — omitted fields are left unchanged on the server.
   updateSettings: async (settings: {
     allowed_email_domains?: string[];
   }): Promise<{
@@ -869,10 +734,6 @@ export const organizationActiveService = {
     }),
 };
 
-// ============================================================================
-// Platform Organization Management (multi-org, platform admins only)
-// ============================================================================
-
 const ADMIN_ORGS = `${TOKEVO_API_BASE_URL}v1/admin/organizations`;
 
 export interface PlatformOrganization {
@@ -883,21 +744,13 @@ export interface PlatformOrganization {
   is_default: boolean;
   archived: boolean;
   archived_at?: string;
-  // Resolved per-org feature map (feature key -> enabled). Keys mirror the
-  // backend catalog (e.g. analytics).
   enabled_features: Record<string, boolean>;
-  // Per-org model for server-side "internal" (housekeeping) calls, e.g. the CLI
-  // session summary. A ModelCatalog public_id; empty = platform env default.
   internal_model: string;
-  // The org's owner. Absent means the org is ORPHANED — nobody can administer
-  // it and "Impersonate owner" has no target until one is assigned.
   owner_id?: number;
   created_at: string;
   updated_at: string;
 }
 
-// The session an impersonation call hands back. Same shape for both doors
-// (email-targeted and organization-owner).
 export interface ImpersonationSession {
   access_token: string;
   expires_in: number;
@@ -909,15 +762,9 @@ export interface ImpersonationSession {
     username?: string;
     picture?: string;
   };
-  // The organization this session was opened to act on. Present on the
-  // organization-owner path only: impersonation mints a session for the target
-  // USER, whose own active organization may be a different one entirely, so
-  // the entered org has to be reported separately or the caller cannot tell
-  // which one the audit row recorded.
   organization_id?: number;
 }
 
-// Built-in feature presets selectable at org creation.
 export type OrganizationTemplate = "full_workspace" | "api_only";
 
 export const platformOrganizationsService = {
@@ -942,8 +789,6 @@ export const platformOrganizationsService = {
       }),
     }),
 
-  // Assign, transfer or recover an org's owner. The previous owner keeps their
-  // membership as an admin.
   setOwner: async (
     id: number,
     email: string,
@@ -953,9 +798,6 @@ export const platformOrganizationsService = {
       { method: "POST", body: JSON.stringify({ email }) },
     ),
 
-  // Act as this org's owner. The one sanctioned way into an org's internals
-  // from the platform side — audited server-side, and refused with `no_owner`
-  // when the org has no owner to become.
   impersonateOwner: async (id: number): Promise<ImpersonationSession> =>
     fetchJsonWithAuth<ImpersonationSession>(
       `${ADMIN_ORGS}/${id}/impersonate-owner`,
@@ -1012,19 +854,12 @@ export const platformOrganizationsService = {
 };
 
 
-// ── Claude Pool (platform admin) ─────────────────────────────────────────────
-// Mirrors services/core/internal/handlers/routing/claudepooladmin. The pool is a
-// server-side credential source: admins register Claude setup-tokens for an
-// organization and core serves that org's Anthropic traffic on them through
-// the ordinary metered /v1/messages funnel. Members never see any of this.
-
 export type ClaudePoolCredentialOrder = "pool_first" | "provider_first";
 
 export interface ClaudePoolSettings {
   organization_id: number;
   enabled: boolean;
   credential_order: ClaudePoolCredentialOrder;
-  /** False when TOKEVO_CLAUDE_POOL_ENABLED is off on core; nothing can be enabled. */
   platform_enabled: boolean;
 }
 
@@ -1069,7 +904,6 @@ export const claudePoolService = {
   listCredentials: async (orgId: number): Promise<{ data: ClaudePoolCredential[] }> =>
     fetchJsonWithAuth<{ data: ClaudePoolCredential[] }>(`${ADMIN_ORGS}/${orgId}/claude-pool/credentials`),
 
-  /** The token travels once, in this request body, and is never returned. */
   addCredential: async (
     orgId: number,
     body: { token: string; alias?: string; user_id?: number },

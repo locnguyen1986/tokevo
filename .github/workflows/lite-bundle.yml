@@ -1,7 +1,3 @@
-# Builds the Tokevo Lite bundles `tokevo up` downloads and runs it from them on
-# every platform they are for. release.yml calls this for a tag and publishes
-# the artifact; pull requests run it when something a bundle holds has changed.
-
 name: Lite bundle
 
 on:
@@ -46,7 +42,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # No caches: what a release ships is built from the tag alone.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: tokevo-services/services/core/go.mod

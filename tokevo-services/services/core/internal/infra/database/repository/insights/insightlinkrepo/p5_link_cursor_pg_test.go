@@ -9,13 +9,6 @@ import (
 	"tokevo/core/internal/domain/insights/insightlink"
 )
 
-// The scan cursor against PostgreSQL. A quiet tick reads
-// only ids above the floor; these prove it never loses a row: ids that commit
-// out of order (a real open transaction), backdated rows, Insights switched
-// on and off, a backlog larger than one tick, and links deleted after the
-// row was examined. Time is moved by ageing the stored cursor, never by
-// sleeping.
-
 func p5CursorRow(t testing.TB, db *gorm.DB, org uint, at time.Time) int64 {
 	t.Helper()
 	return p5LinkUsage(t, db, p5LinkUsageRow{Org: p5LinkOrg(org), Key: p5LinkKeyOne, Client: "claude-code", At: at})
@@ -37,8 +30,6 @@ func p5CursorRead(t testing.TB, db *gorm.DB) (p5CursorStored, bool) {
 	return rows[0], true
 }
 
-// p5CursorElapse moves the stored cursor's clock back: the commit slack
-// (pending) and/or the full-rescan interval (full) have passed.
 func p5CursorElapse(t testing.TB, db *gorm.DB, pending, full bool) {
 	t.Helper()
 	if pending {
@@ -49,8 +40,6 @@ func p5CursorElapse(t testing.TB, db *gorm.DB, pending, full bool) {
 	}
 }
 
-// p5CursorSettle lets the slack pass and ticks until the floor reaches the
-// highest committed id (at most two promotions), without a full rescan.
 func p5CursorSettle(t testing.TB, db *gorm.DB, svc *insightlink.Service) {
 	t.Helper()
 	top := p5LinkCount(t, db, `SELECT COALESCE(max(id), 0) FROM token_usage`)
@@ -90,25 +79,18 @@ func TestP5LinkCursorQuietTickReadsAboveTheFloorPostgres(t *testing.T) {
 	if st.FullScan || st.Linked != 0 {
 		t.Fatalf("quiet tick: %+v", st)
 	}
-	// Lock, unlock, scan state, Unlinked above the floor, Stale, Sweep; the
-	// unmoved cursor is not rewritten.
 	if got.total() != 6 || got.writeStmts["insights_link_cursor"] != 0 {
 		t.Fatalf("quiet tick statements: %s", got)
 	}
 	if after, _ := p5CursorRead(t, db); !after.UpdatedAt.Equal(c.UpdatedAt) {
 		t.Fatal("a quiet tick rewrote the cursor")
 	}
-	// Deleting the cursor only costs a full scan.
 	p5LinkOK(t, db.Exec(`DELETE FROM insights_link_cursor`).Error, "drop cursor")
 	if st := p5LinkRun(t, svc); !st.FullScan || st.Linked != 0 {
 		t.Fatalf("after dropping the cursor: %+v", st)
 	}
 }
 
-// Ids are drawn before their transaction commits. A row whose id is below a
-// visible one but whose transaction is still open is not lost: committed
-// within the slack it is read by the next incremental scan; committed after
-// the floor passed it, by the next full rescan.
 func TestP5LinkCursorOutOfOrderCommitsPostgres(t *testing.T) {
 	db := p5LinkTestDB(t)
 	at := time.Now().UTC().Add(-time.Minute)
@@ -117,7 +99,6 @@ func TestP5LinkCursorOutOfOrderCommitsPostgres(t *testing.T) {
 	p5LinkRun(t, svc)
 	p5CursorSettle(t, db, svc)
 
-	// Within the slack: A draws an id, B draws a higher one and commits first.
 	txA := db.Begin()
 	p5LinkOK(t, txA.Error, "begin A")
 	a := p5CursorRow(t, txA, p5LinkOrgOne, at)
@@ -133,8 +114,6 @@ func TestP5LinkCursorOutOfOrderCommitsPostgres(t *testing.T) {
 		t.Fatalf("A committed within the slack must be read incrementally: %+v", st)
 	}
 
-	// Past the slack: C stays open while D commits and the floor moves past
-	// both.
 	txC := db.Begin()
 	p5LinkOK(t, txC.Error, "begin C")
 	cID := p5CursorRow(t, txC, p5LinkOrgOne, at)
@@ -157,9 +136,6 @@ func TestP5LinkCursorOutOfOrderCommitsPostgres(t *testing.T) {
 	}
 }
 
-// A new id with an old created_at (a late batch, a replay) is above the
-// floor, so the next incremental tick reads it; a row older than the
-// retention is never read, as before.
 func TestP5LinkCursorBackdatedRowsPostgres(t *testing.T) {
 	db := p5LinkTestDB(t)
 	now := time.Now().UTC()
@@ -174,9 +150,6 @@ func TestP5LinkCursorBackdatedRowsPostgres(t *testing.T) {
 	}
 }
 
-// Switching Insights on changes the opt-in fingerprint: the next tick is a
-// full scan and backfills the organization's rows below the floor. Off is a
-// change too, so off-then-on backfills what arrived while it was off.
 func TestP5LinkCursorOptInTogglesPostgres(t *testing.T) {
 	db := p5LinkTestDB(t)
 	at := time.Now().UTC().Add(-2 * time.Hour)
@@ -207,15 +180,13 @@ func TestP5LinkCursorOptInTogglesPostgres(t *testing.T) {
 	if st := p5LinkRun(t, svc); st.FullScan || p5CursorLinked(t, db, whileOff) {
 		t.Fatalf("while off: %+v", st)
 	}
-	p5CursorSettle(t, db, svc) // the floor moves past the skipped row
+	p5CursorSettle(t, db, svc)
 	setInsights(true)
 	if st := p5LinkRun(t, svc); !st.FullScan || !p5CursorLinked(t, db, whileOff) {
 		t.Fatalf("re-opt-in backfill: %+v", st)
 	}
 }
 
-// A backlog larger than one tick's budget leaves the cursor as it was until
-// it drains, in full and in incremental mode.
 func TestP5LinkCursorBacklogPostgres(t *testing.T) {
 	db := p5LinkTestDB(t)
 	at := time.Now().UTC().Add(-time.Hour)
@@ -255,9 +226,6 @@ func TestP5LinkCursorBacklogPostgres(t *testing.T) {
 	}
 }
 
-// A link deleted after its row was examined (client_sessions ON DELETE
-// CASCADE) is below the floor: the incremental tick does not see it, the
-// periodic full rescan re-links it.
 func TestP5LinkCursorCascadedLinkIsRelinkedByRescanPostgres(t *testing.T) {
 	db := p5LinkTestDB(t)
 	base := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)

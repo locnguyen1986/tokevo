@@ -23,11 +23,6 @@ import { ConversationView, ToolsView } from "./capture-conversation";
 import { dialectLabel, formatMs, personLabel, rowMarkers, shortDateTime, stopLabel } from "./capture-model";
 import { KeyValueList, Pill, StatusPill, TagChips } from "./capture-ui";
 
-// One captured record in a side sheet: the conversation as the client sent it
-// and the response it got, the tools it declared, the index metadata and the
-// raw envelope. Opening it is audit-logged by the server (GET
-// /captures/:executionId); "Open raw JSON" is a 15-minute presigned URL.
-
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
 const text = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
@@ -115,11 +110,6 @@ function RecordTabs({ detail }: { detail: CaptureDetail }) {
 
 const mono = (s: string) => <span className="font-mono text-xs">{s}</span>;
 
-/**
- * servedRaw: the API serves this record's raw object itself because its store
- * cannot presign, which is the local-disk store. That is the explicit signal;
- * the bucket name is not (an S3 bucket may be called "local").
- */
 function metadataRows(r: CaptureRow, envelope: Obj, servedRaw: boolean): { label: string; value: ReactNode }[] {
   const identity = obj(envelope.identity);
   const client = obj(envelope.client);
@@ -149,10 +139,6 @@ function metadataRows(r: CaptureRow, envelope: Obj, servedRaw: boolean): { label
   ];
 }
 
-/**
- * The raw record's link: a served route is fetched with the token, an absolute
- * presigned URL opens as a plain link, any other non-empty value gets no link.
- */
 export function RawRecordLink({ url, name }: { url: string | undefined | null; name: string }) {
   if (!url) return null;
   const kind = downloadLinkKind(url);
@@ -167,11 +153,6 @@ export function RawRecordLink({ url, name }: { url: string | undefined | null; n
   return <span className="text-xs text-muted-foreground" data-testid="download-unavailable">Download unavailable</span>;
 }
 
-/**
- * The raw record when the API serves it itself (local capture storage): a
- * plain link would not carry the session token, so the click fetches it and
- * saves the JSON.
- */
 function RawDownload({ url, name }: { url: string; name: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

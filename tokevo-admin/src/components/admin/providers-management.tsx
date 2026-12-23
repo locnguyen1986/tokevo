@@ -78,7 +78,6 @@ const PROVIDER_TYPES = [
   { value: "custom", label: "Custom" },
 ];
 
-// The list filter also offers the web search types so admins can find them.
 const FILTER_PROVIDER_TYPES = [
   ...PROVIDER_TYPES,
   ...WEB_SEARCH_VENDORS.map(({ value, label }) => ({ value, label })),
@@ -91,15 +90,9 @@ const CATEGORIES = [
   { value: WEB_SEARCH_CATEGORY, label: "Web Search" },
 ];
 
-// Category-specific metadata keys — must match backend provider metadata keys
-// in tokevo-services/services/core/internal/domain/catalog/model/provider.go.
 const METADATA_KEY_EMBEDDING_MODEL = "model";
 const METADATA_KEY_EMBEDDING_DIMENSION = "dimension";
-// Regular expression over listed upstream ids that every sync skips
-// (MetadataKeySyncExcludePattern in the backend's provider.go).
 const METADATA_KEY_SYNC_EXCLUDE = "sync_exclude_pattern";
-// Regular expression over offerings' upstream ids that sync never deactivates
-// for being unlisted (MetadataKeySyncKeepUnlistedPattern).
 const METADATA_KEY_SYNC_KEEP = "sync_keep_unlisted_pattern";
 
 interface ProviderFormData {
@@ -180,8 +173,6 @@ export function ProvidersManagement() {
   const [syncingProvider, setSyncingProvider] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Expandable per-provider model list. Models are fetched lazily on first
-  // expand and cached by provider id so re-collapsing/expanding is instant.
   const [expandedProviderIds, setExpandedProviderIds] = useState<Set<string>>(
     new Set(),
   );
@@ -195,7 +186,6 @@ export function ProvidersManagement() {
     {},
   );
 
-  // Dialog states
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -205,7 +195,6 @@ export function ProvidersManagement() {
   const [providerToSync, setProviderToSync] = useState<Provider | null>(null);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
 
-  // Form state
   const [formData, setFormData] = useState<ProviderFormData>(defaultFormData);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [previewModels, setPreviewModels] = useState<ProviderModelPreview[]>([]);
@@ -479,8 +468,6 @@ export function ProvidersManagement() {
     }
   }
 
-  // Returns false (and toasts the first problem) when the web search fields
-  // are invalid; always true for other categories.
   function checkWebSearchForm(): boolean {
     if (formData.category !== WEB_SEARCH_CATEGORY) return true;
     const firstError = Object.values(webSearchErrors)[0];
@@ -553,7 +540,6 @@ export function ProvidersManagement() {
     try {
       setIsSubmitting(true);
 
-      // The type and category are fixed at creation; the backend changes neither.
       const updateData: Parameters<typeof providerManagementService.updateProvider>[1] = {
         name: formData.name,
         active: formData.active,
@@ -563,11 +549,7 @@ export function ProvidersManagement() {
       if (formData.api_key) {
         updateData.api_key = formData.api_key;
       }
-      // The whole set is sent: the backend replaces it, and {} clears it.
       updateData.upstream_headers = headersFromRows(formData.upstream_headers);
-      // The backend replaces metadata wholesale, so merge onto what is stored to
-      // keep keys this form does not manage. Blank values (a cleared pattern, an
-      // unchecked default flag) are dropped by the backend, which removes them.
       const managed: Record<string, string> = { description: formData.description };
       if (formData.category === WEB_SEARCH_CATEGORY) {
         Object.assign(managed, webSearchMetadataFromForm(formData.web_search, formData.vendor));
@@ -637,7 +619,6 @@ export function ProvidersManagement() {
     setTimeout(() => setCopiedId(null), 2000);
   }
 
-  // Filter providers
   const filteredProviders = providers.filter((p) => {
     const matchesSearch =
       p.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -685,8 +666,6 @@ export function ProvidersManagement() {
         };
       }
       if (prev.category === WEB_SEARCH_CATEGORY) {
-        // Leaving web search: drop the web search type and its default URL so
-        // the normal vendor field starts clean.
         return {
           ...prev,
           category,
@@ -703,8 +682,6 @@ export function ProvidersManagement() {
       ...prev,
       vendor,
       base_url: baseUrlForVendorChange(prev.base_url, vendor),
-      // A new provider picks up the type's capability default (Serper starts
-      // with fetch off).
       web_search: {
         ...prev.web_search,
         supportsFetch: defaultWebSearchForm(vendor).supportsFetch,
@@ -923,7 +900,6 @@ export function ProvidersManagement() {
         }
       />
 
-      {/* Filters */}
       <div className="flex flex-wrap items-center gap-4">
         <div className="relative flex-1 min-w-[200px] max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -996,7 +972,6 @@ export function ProvidersManagement() {
         Showing {filteredProviders.length} of {providers.length} providers
       </div>
 
-      {/* Provider Grid */}
       <div className="grid gap-4">
         {filteredProviders.length === 0 ? (
           <div className="text-center py-12 text-muted-foreground border rounded-lg">
@@ -1190,7 +1165,6 @@ export function ProvidersManagement() {
         )}
       </div>
 
-      {/* Create/Edit Provider Dialog */}
       <Dialog
         open={createDialogOpen || editDialogOpen}
         onOpenChange={(open: boolean) => {
@@ -1648,7 +1622,6 @@ export function ProvidersManagement() {
               <div className="pt-2">{renderModelPreviewPicker("create")}</div>
             )}
 
-            {/* Provider ID (read-only, only shown when editing) */}
             {editDialogOpen && providerToEdit && (
               <div className="pt-4 border-t">
                 <p className="text-sm text-muted-foreground">
@@ -1675,7 +1648,6 @@ export function ProvidersManagement() {
         </DialogContent>
       </Dialog>
 
-      {/* Sync Dialog */}
       <Dialog
         open={syncDialogOpen}
         onOpenChange={(open: boolean) => {
@@ -1718,7 +1690,6 @@ export function ProvidersManagement() {
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirmation Dialog */}
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
         <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
@@ -1761,4 +1732,3 @@ export function ProvidersManagement() {
     </div>
   );
 }
-

@@ -15,8 +15,6 @@ function CliPage() {
   const organization = organizations.find((o) => o.id === activeOrganizationId);
   const origin = window.location.origin;
   const endpoint = apiOrigin().replace(/\/$/, "");
-  // `tokevo-stag` on staging, `tokevo-dev` on dev, `tokevo` elsewhere: each band
-  // binary keeps its own config dir, so the command must match this deployment.
   const cli = cliCommandName();
   return (
     <AppShell contentWidth="wide">

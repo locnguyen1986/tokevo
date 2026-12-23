@@ -1,8 +1,3 @@
-// Upstream headers: extra request headers sent with a provider's own key on
-// every upstream call (for example Anthropic's anthropic-workspace-id). The
-// backend validates them (credentialsource.NormalizeUpstreamHeaders); this
-// mirrors its rules so the form can say what is wrong before saving.
-
 export interface UpstreamHeaderRow {
   name: string;
   value: string;
@@ -10,8 +5,6 @@ export interface UpstreamHeaderRow {
 
 export const MAX_UPSTREAM_HEADERS = 16;
 
-// Names Tokevo sets itself; mirrors reservedUpstreamHeaders in
-// tokevo-services/services/core/internal/domain/routing/credentialsource/headers.go.
 const RESERVED = new Set(
   [
     "authorization",
@@ -52,7 +45,6 @@ export function rowsFromHeaders(headers?: Record<string, string> | null): Upstre
     .map(([name, value]) => ({ name, value }));
 }
 
-// headersFromRows drops rows left entirely blank (an added row never filled).
 export function headersFromRows(rows: UpstreamHeaderRow[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const row of rows) {
@@ -64,7 +56,6 @@ export function headersFromRows(rows: UpstreamHeaderRow[]): Record<string, strin
   return out;
 }
 
-// upstreamHeadersError is the first problem with the rows, or null.
 export function upstreamHeadersError(rows: UpstreamHeaderRow[]): string | null {
   const seen = new Set<string>();
   let count = 0;

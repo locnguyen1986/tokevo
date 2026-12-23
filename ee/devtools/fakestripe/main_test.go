@@ -15,10 +15,6 @@ import (
 	"time"
 )
 
-// The fake is exercised the way the billing service and the web app's stub
-// adapter drive it: form-encoded requests over HTTP, JSON back, and a webhook
-// receiver that verifies the Stripe-Signature the way stripegw does.
-
 const testSecret = "whsec_test_0000"
 
 type webhook struct {
@@ -49,8 +45,6 @@ func newEnv(t *testing.T) *env {
 	s := newServer(receiver.URL, testSecret, "", false)
 	fake := httptest.NewServer(s.routes())
 	t.Cleanup(fake.Close)
-	// receipt_url and the pay/setup pages are minted under publicURL, which is
-	// only known once the listener exists; nothing has hit the fake yet.
 	s.publicURL = fake.URL
 	return &env{t: t, s: s, base: fake.URL, hooks: hooks}
 }
@@ -92,7 +86,6 @@ func (e *env) get(path string) (int, map[string]any) {
 	return status, out
 }
 
-// next is the next webhook the receiver saw, in delivery order.
 func (e *env) next() webhook {
 	e.t.Helper()
 	select {
@@ -105,7 +98,6 @@ func (e *env) next() webhook {
 	}
 }
 
-// event waits for a webhook of the given type, letting unrelated ones pass.
 func (e *env) event(kind string) map[string]any {
 	e.t.Helper()
 	deadline := time.After(5 * time.Second)
@@ -122,8 +114,6 @@ func (e *env) event(kind string) map[string]any {
 	}
 }
 
-// noEvent asserts nothing further arrives for a short while — the check that a
-// replayed create did NOT re-run its side effects.
 func (e *env) noEvent() {
 	e.t.Helper()
 	select {
@@ -133,7 +123,6 @@ func (e *env) noEvent() {
 	}
 }
 
-// verifySig recomputes Stripe's v1 scheme: HMAC-SHA256 over "t.payload".
 func verifySig(t *testing.T, sig string, body []byte) {
 	t.Helper()
 	var ts, v1 string
@@ -271,35 +260,29 @@ func testCardPayment(t *testing.T, e *env) {
 		t.Fatalf("balance_transaction %v", ch["balance_transaction"])
 	}
 
-	// The webhook: signed, unexpanded, and carrying the metadata the receiver
-	// anchors on.
 	ev := e.event("payment_intent.succeeded")
 	want(t, "event.object.id", ev["id"], pi["id"])
 	want(t, "event.object.status", ev["status"], "succeeded")
 	want(t, "event.object.latest_charge is a bare id", ev["latest_charge"], ch["id"])
 	want(t, "event.object.metadata", sub(ev, "metadata")["tokevo_deposit_id"], "dep_1")
 
-	// Retrieve with the expansions ReadPayment asks for.
 	status, got := e.get("/v1/payment_intents/" + str(pi["id"]) +
 		"?expand[]=latest_charge.balance_transaction&expand[]=payment_method")
 	want(t, "retrieve status", status, 200)
 	want(t, "retrieved latest_charge expanded", sub(got, "latest_charge")["id"], ch["id"])
 	want(t, "retrieved payment_method expanded", sub(got, "payment_method")["id"], pm["id"])
 
-	// The receipt page exists and shows the card.
 	status, _, _, raw := e.do(http.MethodGet, "/receipts/"+str(ch["id"]), nil, nil)
 	want(t, "receipt status", status, 200)
 	if !strings.Contains(string(raw), "4242") || !strings.Contains(string(raw), "25.00 USD") {
 		t.Fatalf("receipt page missing card or amount: %s", raw)
 	}
 
-	// setup_future_usage attached the card to the customer.
 	_, pms := e.get("/v1/payment_methods?customer=" + cus + "&type=card")
 	want(t, "list.object", pms["object"], "list")
 	want(t, "list.has_more", pms["has_more"], false)
 	want(t, "saved cards", len(list(pms)), 1)
 
-	// Confirming a succeeded intent again is refused, as Stripe does.
 	status, errOut := e.post("/v1/payment_intents/"+str(pi["id"])+"/confirm", form())
 	want(t, "re-confirm status", status, 400)
 	want(t, "re-confirm code", sub(errOut, "error")["code"], "payment_intent_unexpected_state")
@@ -324,7 +307,6 @@ func testDecline(t *testing.T, e *env) {
 	want(t, "event id", ev["id"], pi["id"])
 	want(t, "event last_payment_error", sub(ev, "last_payment_error")["code"], "card_declined")
 
-	// The attempt left a FAILED charge behind as latest_charge.
 	status, ch := e.get("/v1/charges/" + str(pi["latest_charge"]))
 	want(t, "charge status code", status, 200)
 	want(t, "charge.status", ch["status"], "failed")
@@ -332,7 +314,6 @@ func testDecline(t *testing.T, e *env) {
 	want(t, "charge.failure_code", ch["failure_code"], "card_declined")
 	want(t, "charge.receipt_url", ch["receipt_url"], nil)
 
-	// The insufficient-funds card declines through the /confirm path too.
 	pm2 := e.card("4000000000009995")
 	want(t, "pm2 brand", sub(pm2, "card")["brand"], "visa")
 	_, pi2 := e.post("/v1/payment_intents", form("amount", "500", "currency", "usd", "customer", cus))
@@ -342,7 +323,6 @@ func testDecline(t *testing.T, e *env) {
 	want(t, "confirm decline code", sub(out, "error")["code"], "card_declined")
 	e.event("payment_intent.payment_failed")
 
-	// A payment_method without confirm sits in requires_confirmation.
 	_, pi3 := e.post("/v1/payment_intents", form("amount", "500", "currency", "usd", "payment_method", str(pm2["id"])))
 	want(t, "requires_confirmation", pi3["status"], "requires_confirmation")
 }
@@ -385,19 +365,16 @@ func testSetupIntent(t *testing.T, e *env) {
 	_, pms := e.get("/v1/payment_methods?customer=" + cus + "&type=card")
 	want(t, "listed cards", len(list(pms)), 1)
 
-	// Default card, refused until attached — here it is attached.
 	status, c := e.post("/v1/customers/"+cus, form("invoice_settings[default_payment_method]", str(pm["id"])))
 	want(t, "set default status", status, 200)
 	want(t, "default pm", sub(c, "invoice_settings")["default_payment_method"], pm["id"])
 	_, c = e.get("/v1/customers/" + cus)
 	want(t, "default pm read back", sub(c, "invoice_settings")["default_payment_method"], pm["id"])
 
-	// A foreign card cannot become the default.
 	other := e.card("4242424242424242")
 	status, _ = e.post("/v1/customers/"+cus, form("invoice_settings[default_payment_method]", str(other["id"])))
 	want(t, "foreign default refused", status, 400)
 
-	// Detach: gone from the list, default cleared, event delivered, still readable.
 	status, det := e.post("/v1/payment_methods/"+str(pm["id"])+"/detach", form())
 	want(t, "detach status", status, 200)
 	want(t, "detached customer", det["customer"], nil)
@@ -412,7 +389,6 @@ func testSetupIntent(t *testing.T, e *env) {
 	status, _ = e.post("/v1/payment_methods/"+str(pm["id"])+"/attach", form("customer", cus))
 	want(t, "re-attach refused", status, 400)
 
-	// Explicit attach of the other card, then it lists.
 	status, att := e.post("/v1/payment_methods/"+str(other["id"])+"/attach", form("customer", cus))
 	want(t, "attach status", status, 200)
 	want(t, "attached customer", att["customer"], cus)
@@ -436,12 +412,9 @@ func testIdempotency(t *testing.T, e *env) {
 	want(t, "mismatch status", status, 400)
 	want(t, "mismatch type", sub(out, "error")["type"], "idempotency_error")
 
-	// Keys are scoped per endpoint: the same key elsewhere is a fresh request.
 	status, _, _, _ = e.do(http.MethodPost, "/v1/setup_intents", form("usage", "off_session"), hdr)
 	want(t, "same key other endpoint", status, 200)
 
-	// A declined confirm is remembered too, 402 and all, and its webhook is
-	// not sent twice.
 	bad := e.card("4000000000000002")
 	piBody := form("amount", "700", "currency", "usd", "payment_method", str(bad["id"]), "confirm", "true")
 	piHdr := map[string]string{"Idempotency-Key": "k-2"}
@@ -453,7 +426,6 @@ func testIdempotency(t *testing.T, e *env) {
 	want(t, "decline replay bytes", string(rawB), string(rawA))
 	e.noEvent()
 
-	// A successful confirm replays without minting a second charge.
 	good := e.card("4242424242424242")
 	okBody := form("amount", "800", "currency", "usd", "payment_method", str(good["id"]), "confirm", "true")
 	okHdr := map[string]string{"Idempotency-Key": "k-3"}
@@ -478,11 +450,9 @@ func testRequiresAction(t *testing.T, e *env) {
 	want(t, "no charge yet", pi["latest_charge"], nil)
 	e.event("payment_intent.requires_action")
 
-	// A retrieve keeps it parked; the card stays scripted for every intent.
 	_, again := e.get("/v1/payment_intents/" + str(pi["id"]))
 	want(t, "still parked", again["status"], "requires_action")
 
-	// The customer completes 3DS.
 	status, res := e.post("/_control/confirm?intent="+str(pi["id"]), nil)
 	want(t, "control status", status, 200)
 	want(t, "control event", res["event_type"], "payment_intent.succeeded")
@@ -495,8 +465,6 @@ func testRequiresAction(t *testing.T, e *env) {
 	want(t, "done status", done["status"], "succeeded")
 	want(t, "next_action cleared", done["next_action"], nil)
 
-	// Off-session with the same card: Stripe refuses with
-	// authentication_required and leaves the intent in requires_action.
 	status, out := e.post("/v1/payment_intents", form(
 		"amount", "3000", "currency", "usd", "customer", cus, "payment_method", str(pm["id"]),
 		"confirm", "true", "off_session", "true"))
@@ -505,7 +473,6 @@ func testRequiresAction(t *testing.T, e *env) {
 	want(t, "off_session pi status", sub(sub(out, "error"), "payment_intent")["status"], "requires_action")
 	e.event("payment_intent.requires_action")
 
-	// _control/require-action parks any live intent; _control/decline fails it.
 	_, fresh := e.post("/v1/payment_intents", form("amount", "100", "currency", "usd", "payment_method", str(e.card("4242424242424242")["id"])))
 	status, res = e.post("/_control/require-action?intent="+str(fresh["id"]), nil)
 	want(t, "require-action status", status, 200)
@@ -529,7 +496,6 @@ func testScriptedCard(t *testing.T, e *env) {
 	want(t, "script status", status, 200)
 	want(t, "script", res["script"], "decline")
 
-	// The auto top-up job's confirm, made long after the card was scripted.
 	status, out := e.post("/v1/payment_intents", form(
 		"amount", "2000", "currency", "usd", "customer", cus, "payment_method", str(pm["id"]),
 		"confirm", "true", "off_session", "true"))
@@ -537,7 +503,6 @@ func testScriptedCard(t *testing.T, e *env) {
 	want(t, "scripted code", sub(out, "error")["code"], "card_declined")
 	e.event("payment_intent.payment_failed")
 
-	// Clearing the script: the next confirm goes through.
 	status, _ = e.post("/_control/confirm?pm="+str(pm["id"]), nil)
 	want(t, "clear status", status, 200)
 	pi := sub(sub(out, "error"), "payment_intent")
@@ -585,12 +550,10 @@ func testCheckoutEmitsBoth(t *testing.T, e *env) {
 		t.Fatalf("checkout pi event without latest_charge: %v", pi)
 	}
 
-	// The checkout charge wears the default card and has a receipt.
 	_, ch := e.get("/v1/charges/" + chID)
 	want(t, "receipt_url", ch["receipt_url"], e.base+"/receipts/"+chID)
 	want(t, "default card", sub(sub(ch, "payment_method_details"), "card")["last4"], "4242")
 
-	// Paying again re-announces the same charge (the receiver's dedupe case).
 	e.post("/_control/pay?session="+str(sess["id"]), nil)
 	again := e.event("payment_intent.succeeded")
 	want(t, "same charge", again["latest_charge"], chID)
@@ -637,13 +600,8 @@ func testCORS(t *testing.T, e *env) {
 			t.Fatalf("allow-headers on %s: %q", p, h.Get("Access-Control-Allow-Headers"))
 		}
 	}
-	// An actual (non-preflight) browser request carries the header too.
 	_, h, _, _ := e.do(http.MethodGet, "/v1/payment_methods/pm_missing", nil, nil)
 	want(t, "actual request allow-origin", h.Get("Access-Control-Allow-Origin"), "*")
-	// Creating a payment intent, and reading charges, stay server-only. So does
-	// every control endpoint except confirm: nothing in a browser needs them, and
-	// with the compose override listening on every container interface a page a
-	// developer happens to visit should not be able to read the fake's state.
 	for _, p := range []string{"/v1/payment_intents", "/v1/payment_intents/pi_x", "/v1/charges/ch_x", "/v1/customers",
 		"/_control/pay", "/_control/state", "/_control/decline", "/_control/dispute", "/_control/external-refund", "/_control/require-action"} {
 		_, h, _, _ := e.do(http.MethodOptions, p, nil, nil)
@@ -651,14 +609,6 @@ func testCORS(t *testing.T, e *env) {
 	}
 }
 
-// TestExpandAcceptsEveryClientParameterShape pins the fidelity property that
-// matters most about this fake: Stripe's own clients disagree about how to
-// serialise `expand`. curl and the JS SDK send `expand[]=x`; the GO SDK — the
-// one the billing service uses — sends indexed keys, `expand[0]=x`. Reading
-// only the bracket form made every retrieve from the service come back with
-// `latest_charge` as a bare id, so the receipt url and the card brand were
-// simply absent and the deposit settled without them. Nothing failed anywhere:
-// the fake invented an integration bug production does not have.
 func TestExpandAcceptsEveryClientParameterShape(t *testing.T) {
 	e := newEnv(t)
 	pm := e.card("4242424242424242")
@@ -670,7 +620,7 @@ func TestExpandAcceptsEveryClientParameterShape(t *testing.T) {
 	if str(pi["status"]) != "succeeded" {
 		t.Fatalf("intent did not succeed: %v", pi)
 	}
-	e.next() // drain payment_intent.succeeded
+	e.next()
 
 	for _, q := range []string{
 		"expand[]=latest_charge",
@@ -690,7 +640,6 @@ func TestExpandAcceptsEveryClientParameterShape(t *testing.T) {
 		}
 	}
 
-	// With NO expansion asked for it stays a bare id, as Stripe does.
 	code, got := e.get("/v1/payment_intents/" + id)
 	want(t, "retrieve without expand", code, 200)
 	if _, expanded := got["latest_charge"].(map[string]any); expanded {
@@ -698,10 +647,6 @@ func TestExpandAcceptsEveryClientParameterShape(t *testing.T) {
 	}
 }
 
-// TestNewNonceSurvivesAFastRestart pins the nonce's shape and the property the
-// crash-loop fix bought: two processes started within the same second must not
-// mint the same ids. The first cut used whole seconds, so a restart inside one
-// second replayed the ids of the run it replaced.
 func TestNewNonceSurvivesAFastRestart(t *testing.T) {
 	seen := make(map[string]struct{}, 1000)
 	for i := 0; i < 1000; i++ {
@@ -721,9 +666,6 @@ func TestNewNonceSurvivesAFastRestart(t *testing.T) {
 	}
 }
 
-// TestReturnURLMustBeAnAbsoluteHTTPURL — the setup page's return_url and the pay
-// page's success_url/cancel_url are browser redirects, so only an absolute
-// http(s) URL with a host is followed.
 func TestReturnURLMustBeAnAbsoluteHTTPURL(t *testing.T) {
 	for _, ok := range []string{"http://localhost:3001/settings", "https://app.example/billing?x=1"} {
 		if _, good := safeReturnURL(ok); !good {
@@ -739,7 +681,6 @@ func TestReturnURLMustBeAnAbsoluteHTTPURL(t *testing.T) {
 
 func testPayPage(t *testing.T, e *env) {
 	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	// post answers the status and the Location header.
 	post := func(path string) (int, string) {
 		t.Helper()
 		resp, err := noFollow.Post(e.base+path, "application/x-www-form-urlencoded", nil)
@@ -758,8 +699,6 @@ func testPayPage(t *testing.T, e *env) {
 		return str(sess["id"])
 	}
 
-	// The happy path: the page renders, Pay delivers both webhooks and lands on
-	// success_url with the session id substituted for {CHECKOUT_SESSION_ID}.
 	id := session("http://app.test/done?session_id={CHECKOUT_SESSION_ID}", "http://app.test/cancelled")
 	status, _, _, raw := e.do(http.MethodGet, "/pay/"+id, nil, nil)
 	want(t, "page status", status, 200)
@@ -775,7 +714,6 @@ func testPayPage(t *testing.T, e *env) {
 	want(t, "first type", first.Type, "payment_intent.succeeded")
 	want(t, "second type", second.Type, "checkout.session.completed")
 
-	// Cancel expires an open session and follows cancel_url.
 	id = session("http://app.test/done", "http://app.test/cancelled?from=fake")
 	code, location = post("/pay/" + id + "/cancel")
 	want(t, "cancel redirect status", code, 303)
@@ -785,9 +723,6 @@ func testPayPage(t *testing.T, e *env) {
 	_, sess := e.get("/v1/checkout/sessions/" + id)
 	want(t, "cancelled session status", sess["status"], "expired")
 
-	// The return URLs are whatever the session's creator sent. A scheme a
-	// browser would execute, or a bare path, is refused at the redirect — the
-	// same rule the setup page applies to return_url — instead of being issued.
 	for _, bad := range []struct{ success, cancel, action, label string }{
 		{"javascript:alert(1)", "http://app.test/c", "confirm", "javascript success_url"},
 		{"/done", "http://app.test/c", "confirm", "relative success_url"},
@@ -799,15 +734,11 @@ func testPayPage(t *testing.T, e *env) {
 		want(t, bad.label+" status", code, 400)
 		want(t, bad.label+" issues no Location", location, "")
 		if bad.action == "confirm" {
-			// The payment itself still happened — the webhooks went out before the
-			// redirect was refused — so drain them to keep the receiver in step.
 			e.next()
 			e.next()
 		}
 	}
 
-	// A session that is not there is a 404 on every leg, including the one
-	// markPaid answers for after the outer lookup released the lock.
 	code, _ = post("/pay/cs_missing/confirm")
 	want(t, "missing session confirm", code, 404)
 	if events, ok := e.s.markPaid("cs_missing"); ok || events != nil {
@@ -815,10 +746,6 @@ func testPayPage(t *testing.T, e *env) {
 	}
 }
 
-// testClientSecretOnConfirm pins the check Stripe applies to /confirm and this
-// stub used to skip: a browser (publishable key) must present the intent's
-// client_secret, any caller that presents one must present the right one, and
-// the secret-key path — stripe-go, which never sends it — is not asked.
 func testClientSecretOnConfirm(t *testing.T, e *env) {
 	cus := e.customer()
 	pm := e.card("4242424242424242")
@@ -831,25 +758,20 @@ func testClientSecretOnConfirm(t *testing.T, e *env) {
 	}
 	path := "/v1/payment_intents/" + str(pi["id"]) + "/confirm"
 
-	// A wrong secret is refused whoever presents it.
 	status, out := e.post(path, form("payment_method", str(pm["id"]), "client_secret", secret+"x"))
 	want(t, "wrong secret status", status, 401)
 	want(t, "wrong secret code", sub(out, "error")["code"], "PaymentIntent_authentication_failure")
 
-	// A publishable-key caller with no secret at all is refused.
 	status, _, out, _ = e.do(http.MethodPost, path, form("payment_method", str(pm["id"])),
 		map[string]string{"Authorization": "Bearer pk_test_fake"})
 	want(t, "publishable without secret status", status, 401)
 	want(t, "publishable without secret code", sub(out, "error")["code"], "PaymentIntent_authentication_failure")
 
-	// The right secret confirms.
 	status, out = e.post(path, form("payment_method", str(pm["id"]), "client_secret", secret))
 	want(t, "right secret status", status, 200)
 	want(t, "right secret confirmed", out["status"], "succeeded")
 }
 
-// A refund's expanded charge states when the charge was made, and a dashboard
-// refund's id carries the per-run nonce so a restart cannot repeat it.
 func TestExternalRefundShape(t *testing.T) {
 	e := newEnv(t)
 	created := time.Now().Add(-time.Hour).Unix()

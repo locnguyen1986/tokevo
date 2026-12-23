@@ -109,7 +109,6 @@ func TestSecretsAreGeneratedOnceAndKept(t *testing.T) {
 	}
 }
 
-// catalog reads the configuration contract the services validate against.
 func catalog(t *testing.T) (map[string]map[string]bool, map[string][]string) {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "contract", "configenv", "catalog.json"))
@@ -206,8 +205,6 @@ func TestEnvironmentsDoNotLeakAcrossServices(t *testing.T) {
 	}
 }
 
-// closeSite releases the site's opened directories before t's temporary
-// directories are removed (Windows cannot remove a directory held open).
 func closeSite(t *testing.T, h http.Handler) {
 	t.Helper()
 	if c, ok := h.(io.Closer); ok {
@@ -247,7 +244,7 @@ func TestSiteRouting(t *testing.T) {
 	for path, want := range map[string]string{
 		"/":                         "APP",
 		"/analytics":                "APP",
-		"/settings":                 "APP", // a directory never shadows the route
+		"/settings":                 "APP",
 		"/auth/callback":            "APP",
 		"/auth/reset-password":      "APP",
 		"/assets/main-AbCdEf123.js": "JS",
@@ -340,8 +337,6 @@ func TestOpenAPIDocumentComesFromTheGateway(t *testing.T) {
 	}
 }
 
-// Billing gets its own login and secrets, core and the gateway find it, and an
-// install that adds it later keeps the keys and the keyring it had.
 func TestBillingIsAddedToAnExistingInstall(t *testing.T) {
 	before := testConfig(t, nil)
 	first := testSecrets(t, before)

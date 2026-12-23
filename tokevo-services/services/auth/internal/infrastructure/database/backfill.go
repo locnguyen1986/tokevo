@@ -16,16 +16,6 @@ type BackfillConfig struct {
 	TargetSchema string
 }
 
-// prunedPermissionsSQLArray lists the catalog entries that are
-// not enforced and so are excluded from the catalog.
-//
-// Core still seeds all ten, and this backfill copies
-// core's catalog with ON CONFLICT (name) DO UPDATE — so running the tool would
-// put every one of them back, along with their role grants. Excluding them
-// here means the cutover tool and the schema agree on what the catalog is.
-//
-// The grants copy is filtered by EXISTENCE in the target catalog rather than by
-// name, so it stays correct automatically if this list ever changes.
 const prunedPermissionsSQLArray = `ARRAY[
   'org.members.manage_roles','org.members.remove','org.settings.update','org.settings.view',
   'team.delete','team.members.invite','team.members.remove','team.settings.update',

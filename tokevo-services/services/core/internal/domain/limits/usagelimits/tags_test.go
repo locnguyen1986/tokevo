@@ -37,8 +37,6 @@ func TestParseRequestTags(t *testing.T) {
 		t.Fatalf("malformed keys = %v", malformed)
 	}
 
-	// The label path stops at 16 tags; the budget path must not, or a key that
-	// sorts late would vanish and the request would escape its allowance.
 	many := make([]string, 0, 20)
 	for i := 0; i < 20; i++ {
 		many = append(many, "a"+strings.Repeat("x", i))
@@ -142,9 +140,6 @@ func TestNormalizeTagFields(t *testing.T) {
 	}
 }
 
-// The agent's broader budgets clamp its narrower ones; organization budgets
-// clamp all of them, whatever their allocation, because an agent is one
-// principal.
 func TestAgentBudgetHierarchy(t *testing.T) {
 	agentCap := agentPolicy(10, limit("150"))
 	guestPool := agentPolicy(11, requiring("tier:guest"), limit("5"))
@@ -185,13 +180,11 @@ func TestAgentBudgetHierarchy(t *testing.T) {
 			}
 		})
 	}
-	// A team or member budget never sees an agent's budgets as ancestors.
 	if IsComparableAncestor(policy(0, ScopeUser, limit("999")), agentCap) {
 		t.Fatal("agent budgets must not clamp member budgets")
 	}
 }
 
-// Equal spend: the request count breaks the tie, heaviest first.
 func TestHeaviestTagPeriods(t *testing.T) {
 	p := agentPolicy(1, perTag("user"))
 	periods := make([]PeriodStatus, MaxTagPeriods+5)
@@ -209,8 +202,6 @@ func TestHeaviestTagPeriods(t *testing.T) {
 	}
 }
 
-// The scope preview keeps tag-limited agent budgets in their own groups: a
-// tier:guest pool never reads as a limit on all of the agent's traffic.
 func TestResolveEffectiveSeparatesTaggedAgentBudgets(t *testing.T) {
 	groups := ResolveEffective([]Policy{
 		agentPolicy(1, limit("150")),
@@ -222,7 +213,7 @@ func TestResolveEffectiveSeparatesTaggedAgentBudgets(t *testing.T) {
 	for _, g := range groups {
 		want := "150"
 		if len(g.TagMatch) == 1 {
-			want = "5" // the guest group is bound by its own pool, under the cap
+			want = "5"
 		}
 		if got := g.Dimensions[0].Limit.String(); got != want {
 			t.Fatalf("group %v limit %s, want %s", g.TagMatch, got, want)

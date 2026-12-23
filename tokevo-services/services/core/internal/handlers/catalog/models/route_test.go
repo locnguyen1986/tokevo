@@ -14,7 +14,6 @@ import (
 	modelresponses "tokevo/core/internal/responses/model"
 )
 
-// A catalog the listing shows and requests may use is readable by its id too.
 func TestGetModelCatalogServesAnExperimentalModel(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	row := &domainmodel.ModelCatalog{ID: 1, PublicID: "acme/new", Experimental: true}
@@ -29,10 +28,6 @@ func TestGetModelCatalogServesAnExperimentalModel(t *testing.T) {
 	}
 }
 
-// stubSource is a fake accessibleModelSource standing in for *ModelHandler,
-// so the /v1/models tests exercise the real handler body without a DB.
-// MergeModels is the identity here: de-duplication across providers is
-// ModelHandler's concern and is not what these tests are about.
 type stubSource struct {
 	models *domainmodel.AccessibleModels
 	err    error
@@ -91,8 +86,6 @@ func (s *stubSource) MergeModels(providerModels []*domainmodel.ProviderModel, _ 
 	return providerModels
 }
 
-// accessible builds one active provider plus one provider_model per id, which
-// is all the response builders need.
 func accessible(modelPublicIDs ...string) *domainmodel.AccessibleModels {
 	provider := &domainmodel.Provider{ID: 1, PublicID: "prov_test", DisplayName: "Test Provider", Kind: "custom", Active: true}
 	models := make([]*domainmodel.ProviderModel, 0, len(modelPublicIDs))
@@ -134,9 +127,6 @@ func newModelsRequest(t *testing.T, route *ModelRoute, orgID int64, header strin
 	return rec
 }
 
-// TestGetModels_SourcesFromProviderModels proves /v1/models builds its listing
-// from the provider_models aggregation across active providers, not from an
-// exposed-models curation layer or an external proxy catalogue.
 func TestGetModels_SourcesFromProviderModels(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -155,9 +145,6 @@ func TestGetModels_SourcesFromProviderModels(t *testing.T) {
 	}
 }
 
-// TestGetModels_EmptyCatalogIsOKNotNotFound guards the behavior 36166fe
-// introduced: a deployment with no providers configured yet returns 200 with
-// an empty list. OpenAI-compatible clients treat a 404 here as a hard failure.
 func TestGetModels_EmptyCatalogIsOKNotNotFound(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -169,9 +156,6 @@ func TestGetModels_EmptyCatalogIsOKNotNotFound(t *testing.T) {
 	}
 }
 
-// TestGetModels_ReturnsFullActiveCatalog pins the router's contract: /v1/models
-// lists every active provider_model, with no per-caller filtering layer in
-// between.
 func TestGetModels_ReturnsFullActiveCatalog(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -192,9 +176,6 @@ func TestGetModels_ReturnsFullActiveCatalog(t *testing.T) {
 	}
 }
 
-// TestGetModels_ProviderDataShape covers the X-PROVIDER-DATA branch, which is
-// built by a different response builder (one row per provider_model) than the
-// default merged shape.
 func TestGetModels_ProviderDataShape(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -216,9 +197,6 @@ func TestGetModels_ProviderDataShape(t *testing.T) {
 	}
 }
 
-// TestGetModels_PublishesCatalogCapabilities covers the wiring: the catalog
-// rows BuildAccessibleProviderModels returns reach both listing shapes, and an
-// alias rename keeps its catalog.
 func TestGetModels_PublishesCatalogCapabilities(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	models := accessible("openai/gpt-6-astra")

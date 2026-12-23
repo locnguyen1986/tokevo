@@ -56,10 +56,6 @@ func TestSettlementWriterPreservesRequestDimensions(t *testing.T) {
 	require.Nil(t, repo.row.APIKeyID)
 }
 
-// TestSettlementWriterCarriesTheInsightsJoinLabels pins the second hop of the
-// gated write: the client-attached labels on the settler's row must
-// reach the token_usage insert. A test on the creditgate hop alone passes when
-// this adapter forgets them, and then every settled row links by window at best.
 func TestSettlementWriterCarriesTheInsightsJoinLabels(t *testing.T) {
 	repo := &dimensionUsageRepo{}
 	writer := NewSettlementUsageWriter(tokenusage.NewService(repo))
@@ -78,11 +74,6 @@ func TestSettlementWriterCarriesTheInsightsJoinLabels(t *testing.T) {
 	require.Nil(t, repo.row.UpstreamRequestID)
 }
 
-// settledColumnsNeverWritten are the token_usage columns the settlement adapter
-// leaves to someone else. Every other column must be filled from a fully
-// populated UsageRow; the creditgate parity test
-// (TestSettledAndBypassedRowsCarryTheSameColumns) then checks the values against
-// the bypassed row.
 var settledColumnsNeverWritten = map[string]string{
 	"OrgCredentialID": "bypass-only: an org-key request is ChargeExempt and never settles",
 	"ListCostUSD":     "bypass-only: an org-key request is ChargeExempt and never settles",
@@ -93,10 +84,6 @@ var settledColumnsNeverWritten = map[string]string{
 	"CreatedAt":       "storage: the settled insert takes the database clock",
 }
 
-// TestSettlementWriterFillsEveryColumn writes a UsageRow with every field set
-// and requires every token_usage column outside settledColumnsNeverWritten to be
-// set on the insert, so a new UsageRow field that the adapter forgets to map, or
-// a new column the settled path never fills, fails here.
 func TestSettlementWriterFillsEveryColumn(t *testing.T) {
 	str := func(v string) *string { return &v }
 	num := func(v int) *int { return &v }

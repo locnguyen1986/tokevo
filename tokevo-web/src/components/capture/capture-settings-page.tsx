@@ -22,14 +22,6 @@ import { formatBytes } from "./capture-model";
 import { PurgeDialog } from "./capture-purge-dialog";
 import { Choice, Pill, TagInput } from "./capture-ui";
 
-// Organization settings → Data capture (/admin/organization/data-capture),
-// for the organization's owners and administrators (org.admin). The platform
-// operator switches the `data_capture` feature itself on in the console;
-// here the organization chooses what is recorded, where it goes and for how
-// long, and sees the pipeline's health. Every change is audit-logged by the
-// server. Contract: GET/PUT /v1/admin/active-org/capture-settings and
-// …/capture-destination[/verify].
-
 const MODES: { value: CaptureMode; body: string }[] = [
   { value: "off", body: "Nothing recorded. Existing data follows retention." },
   { value: "metadata_only", body: "Identity, model, tags, tokens, cost, timing, status. No prompts or responses." },
@@ -41,12 +33,8 @@ const MAX_RETENTION = 730;
 export function CaptureSettingsPage() {
   const access = useCaptureAccess();
   const overview = useLoaded(() => captureService.getOverview(), [access.orgId], Boolean(access.orgId) && access.isAdmin);
-  // Writes answer the new settings/destination; they patch the loaded
-  // overview in place so a toggle does not refetch the counters.
-  // Keyed by the load it patched, so a reload's answer supersedes it.
   const [patch, setPatch] = useState<{ base: CaptureOverview; value: CaptureOverview } | null>(null);
   const ov = patch && patch.base === overview.data ? patch.value : overview.data;
-  // Each write changes its own part of the newest value: two saves may overlap.
   const change = (part: Partial<CaptureOverview>) => {
     const base = overview.data;
     if (base) setPatch((p) => ({ base, value: { ...(p?.base === base ? p.value : base), ...part } }));
@@ -169,7 +157,6 @@ const code = (s: string) => <code className="font-mono">{s}</code>;
 
 function RecordingCard({ settings, disabled, onSaved }: { settings: CaptureSettings; disabled: boolean; onSaved: (s: CaptureSettings) => void }) {
   const [busy, setBusy] = useState(false);
-  // Drafts; the parent remounts this card when the saved values change.
   const [tags, setTags] = useState(settings.default_tags ?? []);
   const [retention, setRetention] = useState(String(settings.retention_days));
   const retentionN = Number(retention);

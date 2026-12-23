@@ -10,9 +10,6 @@ import (
 	dto "github.com/prometheus/client_model/go"
 )
 
-// gin's Recovery sits OUTSIDE this middleware, so a panic unwinds past it
-// before Recovery catches it. Anything after c.Next() never runs, and the
-// in-flight gauge — which only ever goes up — leaks permanently.
 func TestObserveRequests_PanicDoesNotLeakInflight(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -44,9 +41,6 @@ func inflightValue(t *testing.T, class string) float64 {
 	return m.GetGauge().GetValue()
 }
 
-// ReverseProxy panics with http.ErrAbortHandler when a client hangs up
-// mid-stream. Recording that as 500 would put every abandoned generation
-// into the error rate an alert watches.
 func TestObserveRequests_ClientAbortIsNotA500(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -57,9 +51,6 @@ func TestObserveRequests_ClientAbortIsNotA500(t *testing.T) {
 	before := requestCount(t, "GET", "control", "/v1/models", "499")
 	before500 := requestCount(t, "GET", "control", "/v1/models", "500")
 
-	// The caller is gone: net/http cancels the request context when the peer
-	// disconnects, and that is the only evidence the panic value itself
-	// cannot carry.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	req := httptest.NewRequest(http.MethodGet, "/v1/models", nil).WithContext(ctx)
@@ -78,10 +69,6 @@ func TestObserveRequests_ClientAbortIsNotA500(t *testing.T) {
 	}
 }
 
-// The same panic value also means "the UPSTREAM reset and truncated a
-// response the client was still reading". Filing that as 499 hides a genuine
-// server-side failure behind a code that means the opposite — the 499 mapping
-// pointed the wrong way.
 func TestObserveRequests_UpstreamTruncationIsNot499(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -92,7 +79,6 @@ func TestObserveRequests_UpstreamTruncationIsNot499(t *testing.T) {
 	before499 := requestCount(t, "GET", "control", "/v1/models", "499")
 	before502 := requestCount(t, "GET", "control", "/v1/models", "502")
 
-	// No cancellation: the client is still on the other end of the socket.
 	w := httptest.NewRecorder()
 	func() {
 		defer func() { _ = recover() }()

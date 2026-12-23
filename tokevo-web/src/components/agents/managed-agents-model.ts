@@ -5,17 +5,12 @@ import type { AgentCaptureMode, AgentEvent, ListAgentsResponse, ManagedAgent } f
 import type { CaptureMode } from "@/services/capture-service";
 import type { OrgTeam } from "@/services/admin-service";
 
-// Pure helpers for the managed Agents page. No React, no fetch,
-// so each rule is unit-tested on its own.
-
-/** Managed agents have sa_… ids; anything else on /agents/$id is a personal-key label. */
 export function isManagedAgentId(id: string): boolean {
   return /^sa_[0-9a-f]{8,}$/.test(id);
 }
 
 const AGENT_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
 
-/** Client-side mirror of auth's serviceaccount.NormalizeName. Returns an error message or null. */
 export function agentNameError(raw: string): string | null {
   const name = raw.trim().toLowerCase();
   if (name.length < 3 || name.length > 40) return "Use 3 to 40 characters.";
@@ -31,7 +26,6 @@ export const KEY_EXPIRY_OPTIONS = [
   { days: 365, label: "In 1 year" },
 ] as const;
 
-/** Readable message for an agent API refusal. */
 export function agentErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     switch (error.code) {
@@ -66,17 +60,9 @@ export function agentErrorMessage(error: unknown): string {
   return error instanceof Error && error.message ? error.message : "The request failed. Try again.";
 }
 
-/**
- * What the caller may do with agents, as the server reports it on the list.
- * Authority follows the agent's owner: org owners/admins reach the
- * organization and every team; a team's owners/admins reach that team only.
- */
 export interface AgentAccess {
-  /** Create an agent somewhere. */
   canCreate: boolean;
-  /** Create organization-owned agents and manage every agent. */
   canManageOrg: boolean;
-  /** Below org standing: the teams whose agents the caller creates and manages. */
   teamIds: number[];
 }
 
@@ -87,7 +73,6 @@ export function agentAccess(list: Pick<ListAgentsResponse, "can_manage" | "can_m
   return { canCreate: list.can_manage, canManageOrg: list.can_manage_org_agents, teamIds: list.manageable_team_ids ?? [] };
 }
 
-/** The owners the New agent form may offer: the organization only to org owners/admins, teams only where the caller reaches. */
 export function ownerChoices(teams: OrgTeam[] | null | undefined, access: AgentAccess): { org: boolean; teams: OrgTeam[] } {
   const all = teams ?? [];
   return {
@@ -96,18 +81,12 @@ export function ownerChoices(teams: OrgTeam[] | null | undefined, access: AgentA
   };
 }
 
-/**
- * Which usage surface the caller may read for one agent: the organization's
- * (org usage administrators, every agent) or, for a team's owner/admin, that
- * team's (its own agents only). null = no figures.
- */
 export function usageReach(agent: Pick<ManagedAgent, "team_id">, orgUsage: boolean, teamIds: number[]): "org" | "team" | null {
   if (orgUsage) return "org";
   if (agent.team_id && teamIds.includes(agent.team_id)) return "team";
   return null;
 }
 
-/** Who may change this agent, in words. */
 export function managedByLabel(agent: Pick<ManagedAgent, "team_id">, ownerName: string): string {
   return agent.team_id
     ? `${ownerName}'s owners and admins, and organization owners and admins`
@@ -116,9 +95,8 @@ export function managedByLabel(agent: Pick<ManagedAgent, "team_id">, ownerName: 
 
 interface AgentFilters {
   q: string;
-  owner: string; // "all" | "org" | team internal id
-  status: string; // "all" | "active" | "disabled"
-  /** "all" | "lowered" | an AgentCaptureMode. Absent = all. */
+  owner: string;
+  status: string;
   capture?: string;
 }
 
@@ -136,9 +114,6 @@ export function filterAgents(agents: ManagedAgent[], f: AgentFilters): ManagedAg
   });
 }
 
-// ---- data capture --------------------------------------------------------
-
-/** An agent's capture ceiling; a server without the field means inherit. */
 export function agentCaptureMode(agent: Pick<ManagedAgent, "capture_mode">): AgentCaptureMode {
   return agent.capture_mode === "off" || agent.capture_mode === "metadata_only" ? agent.capture_mode : "inherit";
 }
@@ -155,11 +130,6 @@ export const AGENT_CAPTURE_OPTIONS: { value: AgentCaptureMode; hint: string }[] 
   { value: "off", hint: "Nothing about this agent's requests is recorded. Usage and billing still count." },
 ];
 
-/**
- * What is actually recorded for an agent's requests: the lower of the
- * organization's mode (off when the feature is off or unknown) and the
- * agent's ceiling. Mirrors core's capture.ApplyAgentCap.
- */
 export function effectiveCapture(agentMode: AgentCaptureMode, orgMode: CaptureMode | null): CaptureMode {
   if (!orgMode || orgMode === "off" || agentMode === "off") return "off";
   if (agentMode === "metadata_only") return "metadata_only";
@@ -168,12 +138,10 @@ export function effectiveCapture(agentMode: AgentCaptureMode, orgMode: CaptureMo
 
 const CAPTURE_RANK: Record<CaptureMode, number> = { off: 0, metadata_only: 1, full: 2 };
 
-/** Whether the agent's ceiling makes it record less than the organization does. */
 export function capturesLessThanOrg(agentMode: AgentCaptureMode, orgMode: CaptureMode): boolean {
   return CAPTURE_RANK[effectiveCapture(agentMode, orgMode)] < CAPTURE_RANK[orgMode];
 }
 
-/** Whether a new ceiling records less than the current one (the change that warrants a confirmation). */
 export function lowersCapture(from: AgentCaptureMode, to: AgentCaptureMode): boolean {
   const rank: Record<AgentCaptureMode, number> = { inherit: 2, metadata_only: 1, off: 0 };
   return rank[to] < rank[from];
@@ -186,7 +154,6 @@ interface AgentFigures {
   lastActiveAt?: string;
 }
 
-/** Usage per agent from an organization user breakdown, keyed by agent id. */
 export function usageByAgent(agents: ManagedAgent[], rows: BreakdownRow[] | undefined): Map<string, AgentFigures> {
   const out = new Map<string, AgentFigures>();
   if (!rows) return out;
@@ -200,12 +167,6 @@ export function usageByAgent(agents: ManagedAgent[], rows: BreakdownRow[] | unde
   return out;
 }
 
-/**
- * The organization's agents by backing principal: the key token_usage and
- * every member breakdown carry for an agent's requests. Only a listing for
- * the given organization counts, so a late answer for the previous
- * organization never labels this one's rows.
- */
 export function agentsByPrincipal(list: Pick<ListAgentsResponse, "organization_id" | "agents"> | null | undefined, orgId: number | null | undefined): Map<string, ManagedAgent> {
   const out = new Map<string, ManagedAgent>();
   if (!list || !orgId || list.organization_id !== orgId) return out;
@@ -223,7 +184,6 @@ export function sumFigures(figures: Iterable<AgentFigures>): AgentFigures {
   return total;
 }
 
-/** "Organization" or the owning team's path, e.g. "Platform / Release". */
 export function ownerLabel(agent: Pick<ManagedAgent, "team_id">, teams: OrgTeam[] | null | undefined): string {
   if (!agent.team_id) return "Organization";
   const team = teams?.find((t) => t.internal_id === agent.team_id);
@@ -235,16 +195,9 @@ interface ClientSeen {
   client: string;
   label: string;
   requests: number;
-  /** Share of the agent's requests in the period, 0–1. */
   share: number;
 }
 
-/**
- * The clients observed on an agent's keys, most requests first, from the
- * tools report pinned to its backing principal. An agent declares no
- * runtime: whichever client calls with its key is what shows here. "unknown"
- * is a request whose client sent no recognised name.
- */
 export function clientsSeen(report: Pick<ToolReport, "tools" | "totals"> | null | undefined): ClientSeen[] {
   if (!report) return [];
   const total = report.totals.requests || report.tools.reduce((n, t) => n + t.requests, 0);
@@ -254,13 +207,11 @@ export function clientsSeen(report: Pick<ToolReport, "tools" | "totals"> | null 
     .sort((a, b) => b.requests - a.requests || a.label.localeCompare(b.label));
 }
 
-/** Keys expiring within the window, among active keys. */
 export function expiringSoon(expiresAt: string, now = Date.now(), days = 14): boolean {
   const t = new Date(expiresAt).getTime();
   return Number.isFinite(t) && t > now && t - now <= days * 86_400_000;
 }
 
-/** One sentence for an audit row. */
 export function describeAgentEvent(e: AgentEvent): string {
   const who = e.actor_name || "Someone";
   const d = (e.detail ?? {}) as Record<string, unknown>;
@@ -293,11 +244,6 @@ export function describeAgentEvent(e: AgentEvent): string {
   }
 }
 
-/**
- * The agent to show after a write. The write answers with the agent as it then
- * stands, so it is shown until a fetch is as new. On equal times the fetch
- * wins: a key change alters the key count but not updated_at.
- */
 export function currentAgent(written: ManagedAgent | null, fetched: ManagedAgent | null): ManagedAgent | null {
   return written && (!fetched || written.updated_at > fetched.updated_at) ? written : fetched;
 }

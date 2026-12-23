@@ -12,14 +12,6 @@ import { ExportDialog } from "./capture-export-dialog";
 import { ExportsTable } from "./capture-exports-page";
 import { Pill } from "./capture-ui";
 
-// Account → Captured data (/account/captured-data): what the active
-// organization recorded from the signed-in member's own requests, and the
-// member's own exports when its administrators allow them
-// (member_self_export). Every member sees it while `data_capture` is on; no
-// permission is needed because /v1/me/captures only ever answers about the
-// caller. The route keys this page on user:organization, so a switch drops
-// every answer for the previous organization.
-
 const POLL_MS = 4000;
 
 export function MyCapturedDataPage() {

@@ -17,9 +17,6 @@ const preview: Preview = {
         date: /Date$/i,
       },
     },
-    // `test: "error"` makes `test-storybook` fail on any axe violation, colour
-    // contrast included; "todo" reports without failing and "off" disables it.
-    // No workflow runs that command, so run it before changing this package.
     a11y: {
       test: "error",
     },

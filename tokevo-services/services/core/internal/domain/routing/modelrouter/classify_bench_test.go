@@ -10,9 +10,6 @@ import (
 	"time"
 )
 
-// slowClassifier is a concurrency-safe classifier with an injected latency.
-// It honours its context unless ignoreCtx is set (a classifier that does not
-// is what the router's own budget is for).
 type slowClassifier struct {
 	latency   time.Duration
 	answer    *Classification
@@ -42,13 +39,10 @@ func (s *slowClassifier) Classify(ctx context.Context, _ ClassifyRequest) (*Clas
 	return &a, nil
 }
 
-// burst routes n requests for the same organization and human turn at once
-// and returns each request's latency.
 func burst(r *Router, n int, org uint, ask string) ([]time.Duration, []*Decision) {
 	return staggered(r, n, 0, org, ask)
 }
 
-// staggered is burst with request i arriving i*gap after the first.
 func staggered(r *Router, n int, gap time.Duration, org uint, ask string) ([]time.Duration, []*Decision) {
 	var wg sync.WaitGroup
 	start := make(chan struct{})
@@ -77,12 +71,6 @@ func percentile(lat []time.Duration, p float64) time.Duration {
 	return s[int(p*float64(len(s)-1))]
 }
 
-// BenchmarkRoute_ConcurrentIdenticalMisses is the before/after harness:
-// a burst of identical tokevo/auto requests (one human turn, e.g. an agent's
-// parallel tool-loop requests landing on one replica) against a cold cache and
-// a classifier with the production median latency. It reports classifier
-// calls per burst and the per-request p50/p95. It uses only Route, so it runs
-// unchanged against the code before singleflight.
 func BenchmarkRoute_ConcurrentIdenticalMisses(b *testing.B) {
 	for _, n := range []int{1, 8, 32} {
 		b.Run(fmt.Sprintf("burst=%d", n), func(b *testing.B) {
@@ -103,10 +91,6 @@ func BenchmarkRoute_ConcurrentIdenticalMisses(b *testing.B) {
 	}
 }
 
-// BenchmarkRoute_StaggeredIdenticalMisses: the same turn's requests arriving
-// spread across one classifier call (every 10 ms over the 120 ms call), as an
-// agent's requests do. A request that arrives while the call is in flight
-// waits only for the rest of it instead of making its own full call.
 func BenchmarkRoute_StaggeredIdenticalMisses(b *testing.B) {
 	const n = 12
 	var calls int64
@@ -124,9 +108,6 @@ func BenchmarkRoute_StaggeredIdenticalMisses(b *testing.B) {
 	b.ReportMetric(float64(percentile(all, 0.95).Microseconds())/1000, "p95_ms")
 }
 
-// BenchmarkRoute_SlowClassifierBudget measures how long an auto request waits
-// for a classifier that never answers in time (it sleeps 3 s and ignores its
-// context) under the minimum policy timeout, before taking the fallback tier.
 func BenchmarkRoute_SlowClassifierBudget(b *testing.B) {
 	var all []time.Duration
 	for i := 0; b.Loop(); i++ {

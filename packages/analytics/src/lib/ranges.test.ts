@@ -25,7 +25,6 @@ describe("windowForPreset", () => {
       start: "2026-09-01T10:30:00.000Z",
       end: "2026-09-02T10:30:00.000Z",
     });
-    // Seconds and milliseconds never reach the window (they would re-key every query).
     expect(windowForPreset("24h", new Date("2026-09-02T10:30:41.873Z"))).toEqual(windowForPreset("24h", now));
   });
 });
@@ -34,8 +33,6 @@ describe("customWindow", () => {
   it("preserves valid precise UTC buckets and rejects inverted or mixed bounds", () => {
     const start = "2026-09-08T01:00:00.000Z";
     const end = "2026-09-08T01:59:59.999Z";
-    // A bucket is preserved when it lies in the past relative to now; a window
-    // that reaches past now is refused like any other future end.
     expect(resolveWindow("custom", start, end, new Date("2026-09-08T02:00:00.000Z"))).toEqual({ start, end });
     expect(customWindow(end, start)).toBeNull();
     expect(customWindow(start, start)).toBeNull();
@@ -87,8 +84,6 @@ describe("buckets and zero-fill", () => {
     expect(bucketSequence(week, "day")).toHaveLength(7);
     expect(bucketSequence(week, "hour")).toHaveLength(7 * 24);
     const day = { start: "2026-09-01T10:30:00.000Z", end: "2026-09-02T10:30:00.000Z" };
-    // 24h of 5-minute buckets: the bucket starting exactly at the end is
-    // excluded, mirroring the server's half-open window.
     expect(bucketSequence(day, "5min")).toHaveLength(288);
   });
   it("fills gaps with zeros and sums rows that share a bucket", () => {

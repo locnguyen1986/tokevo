@@ -1,17 +1,3 @@
-// Package persondirectoryrepo is the Postgres half of the People directory.
-//
-// Two rules shape every query here.
-//
-//  1. token_usage.user_id is varchar, and the fact table is partitioned by
-//     created_at. Every cast is guarded by `user_id ~ '^[0-9]+$'` — an
-//     unguarded CAST aborts the whole statement on the first non-numeric
-//     principal id (service accounts write those) — and every scan over the
-//     fact table carries a created_at bound so partition pruning applies.
-//     Window totals come from token_usage_daily, which is small; only the
-//     things a rollup cannot answer (status codes, client names, the last few
-//     minutes) touch token_usage itself, and then only over a short window.
-//
-//  2. Auth owns keys, leases and suspension. Nothing in this file reads them.
 package persondirectoryrepo
 
 import (
@@ -36,20 +22,8 @@ func New(db *gorm.DB) persondirectory.Repository {
 	return &Repository{db: db}
 }
 
-// recentWindow is how far back the queries that need minute precision are
-// allowed to scan the fact table. Anything older is answered from the daily
-// rollup at day precision, which is all the UI renders for it anyway
-// ("16 d ago").
 const recentWindow = 7 * 24 * time.Hour
 
-// ─── login history ───────────────────────────────────────────────────
-
-// RecordLogin appends a session start unless an equivalent one landed inside
-// window.
-//
-// The de-duplication is a conditional INSERT, one round trip. It is best effort:
-// two statements that run at the same instant do not see each other's row, and
-// both insert.
 func (r *Repository) RecordLogin(ctx context.Context, ev persondirectory.LoginEvent, window time.Duration) (bool, error) {
 	if r == nil || r.db == nil || ev.UserID == 0 {
 		return false, nil
@@ -57,10 +31,6 @@ func (r *Repository) RecordLogin(ctx context.Context, ev persondirectory.LoginEv
 	if ev.OccurredAt.IsZero() {
 		ev.OccurredAt = time.Now().UTC()
 	}
-	// The dedupe guard is decided HERE rather than in SQL. Passing the window
-	// as a parameter (`WHERE ? <= 0 OR NOT EXISTS ...`) made Postgres infer
-	// int4 for it, and a Duration in nanoseconds overflows that — the insert
-	// failed for every caller that asked for de-duplication at all.
 	insert := `
 INSERT INTO login_events (user_id, occurred_at, method, provider, client_name, ip_hash, user_agent, actor_user_id)
 SELECT ?, ?, ?, ?, ?, ?, ?, ?`
@@ -156,9 +126,6 @@ GROUP BY user_id`, userIDs, from, to).Scan(&rows).Error; err != nil {
 	return out, nil
 }
 
-// ─── the directory list ──────────────────────────────────────────────
-
-// personRow is the flat projection the list and detail queries share.
 type personRow struct {
 	ID            uint
 	Email         string
@@ -172,17 +139,9 @@ type personRow struct {
 	LastRequestAt *time.Time
 	LastSessionAt *time.Time
 	LastClient    string
-	// OrgDisabledAt is set only by the list query with an org filter.
 	OrgDisabledAt *time.Time
 }
 
-// listCTE is the shared prelude: the three "when were they last seen" sources
-// and the 24-hour failure counter the errors filter needs.
-//
-// The three sources are kept separate rather than pre-merged because the row
-// has to say WHAT the person was last doing, not just when — "3 min ago ·
-// request · Claude Code" is the useful cell, and a single GREATEST would lose
-// which branch won.
 const listCTE = `
 WITH recent_requests AS (
     SELECT CAST(user_id AS BIGINT) AS uid,
@@ -252,8 +211,6 @@ WHERE ` + where
 	args["limit"] = q.Limit
 	args["offset"] = q.Offset
 
-	// With an org filter the row also carries the person's membership state
-	// there.
 	orgState := "CAST(NULL AS timestamptz)"
 	if q.OrgID > 0 {
 		orgState = `(SELECT om.disabled_at FROM organization_members om
@@ -306,9 +263,6 @@ func (r *Repository) Find(ctx context.Context, userID uint) (*persondirectory.Pe
 	args := map[string]any{
 		"recent_from": time.Now().UTC().Add(-recentWindow),
 		"errors_from": time.Now().UTC().Add(-24 * time.Hour),
-		// Detail reads the whole history for "last seen", not one window:
-		// the page must be able to say "last request 4 months ago" rather
-		// than showing a blank because the selected window is 30 days.
 		"window_from": time.Now().UTC().AddDate(-5, 0, 0),
 		"window_to":   time.Now().UTC(),
 		"user_id":     userID,
@@ -344,11 +298,8 @@ LIMIT 1`
 	return &p, nil
 }
 
-// listPredicate builds the WHERE clause and its named arguments.
 func listPredicate(q persondirectory.ListQuery) (string, map[string]any) {
 	args := map[string]any{}
-	// An organization's agent is mirrored here as its backing
-	// principal; it is not a person, so the directory never lists it.
 	clauses := []string{"u.deleted_at IS NULL", "u.auth_provider IS DISTINCT FROM 'service_account'"}
 
 	if s := strings.TrimSpace(q.Search); s != "" {
@@ -362,9 +313,6 @@ func listPredicate(q persondirectory.ListQuery) (string, map[string]any) {
 
 	if q.OrgID > 0 {
 		args["org_id"] = q.OrgID
-		// A member disabled in that organization is left out unless
-		// the caller asks for them; every other filter (org_role, team) is
-		// ANDed with this, so it narrows those too.
 		active := "\n      AND om.disabled_at IS NULL"
 		if q.IncludeDisabled {
 			active = ""
@@ -376,10 +324,6 @@ func listPredicate(q persondirectory.ListQuery) (string, map[string]any) {
 	}
 
 	if q.PersonalOnly {
-		// "Individual" means: belongs to no real company. Someone with no
-		// membership at all counts — they are as individual as it gets — so
-		// this is a NOT EXISTS on non-personal orgs rather than an EXISTS on
-		// personal ones.
 		clauses = append(clauses, `NOT EXISTS (
     SELECT 1 FROM organization_members om
     JOIN organizations o ON o.id = om.organization_id
@@ -391,24 +335,16 @@ func listPredicate(q persondirectory.ListQuery) (string, map[string]any) {
 )`)
 	}
 
-	// Suspension is auth's fact, handed in as a complete id set so the filter
-	// lands in SQL rather than on an already-paginated page.
 	if q.Suspended != nil {
 		switch {
 		case *q.Suspended && len(q.SuspendedIDs) == 0:
-			// Nobody is suspended, so "suspended only" is the empty set. An
-			// absent predicate here would return everybody.
 			clauses = append(clauses, "false")
 		case *q.Suspended:
 			args["suspended_ids"] = q.SuspendedIDs
-			// No parentheses around the placeholder: GORM expands a slice
-			// named argument to `(1,2,3)` itself, and wrapping it again makes
-			// a row constructor — Postgres then reports `integer = record`.
 			clauses = append(clauses, "u.id IN @suspended_ids")
 		case len(q.SuspendedIDs) > 0:
 			args["suspended_ids"] = q.SuspendedIDs
 			clauses = append(clauses, "u.id NOT IN @suspended_ids")
-			// "enabled only" with nothing suspended needs no predicate at all.
 		}
 	}
 
@@ -427,9 +363,6 @@ func listPredicate(q persondirectory.ListQuery) (string, map[string]any) {
 	case persondirectory.FilterNeverRequested:
 		clauses = append(clauses, `wu.uid IS NULL AND rr.uid IS NULL`)
 	case persondirectory.FilterErrors24h:
-		// A quarter of a person's traffic failing is the threshold the strip
-		// counts and the chip filters on; below that a handful of 429s is
-		// ordinary backpressure, not a fault worth surfacing.
 		clauses = append(clauses, `f.failed > 0 AND f.failed::float8 / NULLIF(f.total, 0) >= 0.25`)
 	}
 
@@ -445,8 +378,6 @@ func listOrder(sort string) string {
 	case persondirectory.SortName:
 		return "LOWER(COALESCE(NULLIF(u.name, ''), u.email, u.username, '')) ASC, u.id ASC"
 	default:
-		// NULLS LAST matters: people who have never been seen would otherwise
-		// sort to the top of a "most recently active" list.
 		return "GREATEST(u.last_login_at, rr.last_at, rs.last_at, CAST(wu.last_day AS timestamptz)) DESC NULLS LAST, u.id DESC"
 	}
 }
@@ -468,9 +399,6 @@ func toPerson(x personRow) persondirectory.Person {
 	return p
 }
 
-// latestActivity picks the most recent of the three sources and names it.
-// A request beats a login at the same instant: "made a request" is the
-// stronger statement about someone being at work.
 func latestActivity(x personRow) persondirectory.Activity {
 	var out persondirectory.Activity
 	consider := func(at *time.Time, kind, client string) {
@@ -487,8 +415,6 @@ func latestActivity(x personRow) persondirectory.Activity {
 	consider(x.LastRequestAt, persondirectory.KindRequest, x.LastClient)
 	return out
 }
-
-// ─── enrichment ──────────────────────────────────────────────────────
 
 func (r *Repository) Memberships(ctx context.Context, userIDs []uint) (map[uint][]persondirectory.Membership, error) {
 	out := map[uint][]persondirectory.Membership{}
@@ -507,9 +433,6 @@ func (r *Repository) Memberships(ctx context.Context, userIDs []uint) (map[uint]
 		JoinedAt       *time.Time
 	}
 	var rows []row
-	// organizations.owner_id is the ownership fact, not the roster role
-	// — a member row saying 'owner' and the org's owner_id
-	// can disagree, and the column wins.
 	if err := r.db.WithContext(ctx).Raw(`
 SELECT om.user_id,
        o.id            AS organization_id,
@@ -653,8 +576,6 @@ WHERE user_id ~ '^[0-9]+$'
 GROUP BY 1, 2`, toInt64s(userIDs), from).Scan(&rows).Error; err != nil {
 		return out, fmt.Errorf("sparklines: %w", err)
 	}
-	// Dense series: the console draws a bar per day and a gap must read as
-	// "nothing that day", not as a shorter chart.
 	index := map[uint]map[string]int64{}
 	for _, x := range rows {
 		uid := uint(x.UID) //nolint:gosec // G115: database IDs are non-negative identity values
@@ -714,10 +635,6 @@ func (r *Repository) Breakdown(ctx context.Context, userID uint, w persondirecto
 	}
 	uid := fmt.Sprintf("%d", userID)
 
-	// Models come from the rollup (cheap, exact over the window). Clients and
-	// keys are not in the rollup, so they read the fact table — bounded to the
-	// recent window so the scan stays partition-pruned, and labelled as such
-	// by the caller.
 	type named struct {
 		Name     string
 		Requests int64
@@ -789,14 +706,6 @@ LIMIT 1`, uid, recentFrom, w.End).Scan(&peak).Error; err == nil {
 	return out, nil
 }
 
-// ─── timeline sources ────────────────────────────────────────────────
-
-// RequestEvents returns the person's failures individually and their
-// successes folded into hourly rows.
-//
-// A busy day is thousands of successful requests; listing them would bury
-// every other kind of event. Failures are what an operator is looking for, so
-// they stay one line each, newest first.
 func (r *Repository) RequestEvents(ctx context.Context, userID uint, w persondirectory.Window, limit int) ([]persondirectory.ActivityEvent, error) {
 	if r == nil || r.db == nil || userID == 0 {
 		return nil, nil
@@ -874,7 +783,6 @@ WHERE user_id = ? AND created_at >= ? AND created_at <= ? AND status < 400
 GROUP BY 1
 ORDER BY 1 DESC
 LIMIT ?`, uid, from, w.End, limit).Scan(&hours).Error; err != nil {
-		// The failures already read are still worth showing.
 		log := logger.GetLogger()
 		log.Warn().Err(err).Uint("user_id", userID).Msg("person timeline: hourly request activity could not be read; showing failed requests only")
 		return out, nil
@@ -899,9 +807,6 @@ LIMIT ?`, uid, from, w.End, limit).Scan(&hours).Error; err != nil {
 	return out, nil
 }
 
-// SessionEvents reads Insights client sessions. The summary line is included
-// only where the organization opted into prompt summaries — the join simply
-// finds no row otherwise, so no switch is needed here.
 func (r *Repository) SessionEvents(ctx context.Context, userID uint, w persondirectory.Window, limit int) ([]persondirectory.ActivityEvent, error) {
 	if r == nil || r.db == nil || userID == 0 {
 		return nil, nil
@@ -925,8 +830,6 @@ LEFT JOIN client_session_summaries sum ON sum.session_row_id = cs.id
 WHERE cs.user_id = ? AND cs.started_at >= ? AND cs.started_at <= ?
 ORDER BY cs.started_at DESC
 LIMIT ?`, userID, w.Start, w.End, limit).Scan(&rows).Error; err != nil {
-		// Insights tables are present in every deployment that ran the schema, but a
-		// timeline is worth rendering without them.
 		return nil, nil
 	}
 	out := make([]persondirectory.ActivityEvent, 0, len(rows))
@@ -954,11 +857,6 @@ LIMIT ?`, userID, w.Start, w.End, limit).Scan(&rows).Error; err != nil {
 	return out, nil
 }
 
-// AuditEvents returns admin actions taken ON this person and BY this person.
-//
-// Both directions matter: "who suspended them" and "what did this operator
-// do" are the two halves of an investigation, and audit_logs records the
-// actor as admin_user_id and the subject as resource_id.
 func (r *Repository) AuditEvents(ctx context.Context, userID uint, w persondirectory.Window, limit int) ([]persondirectory.ActivityEvent, error) {
 	if r == nil || r.db == nil || userID == 0 {
 		return nil, nil
@@ -1014,9 +912,6 @@ LIMIT ?`, w.Start, w.End, uid, uid, limit).Scan(&rows).Error; err != nil {
 	return out, nil
 }
 
-// MembershipEvents reports when the person joined each organization. Core's
-// organization_members carries joined_at; there is no leave record, so this is
-// a joins-only stream and says so by its titles.
 func (r *Repository) MembershipEvents(ctx context.Context, userID uint, w persondirectory.Window, limit int) ([]persondirectory.ActivityEvent, error) {
 	if r == nil || r.db == nil || userID == 0 {
 		return nil, nil
@@ -1052,10 +947,6 @@ LIMIT ?`, userID, w.Start, w.End, limit).Scan(&rows).Error; err != nil {
 	return out, nil
 }
 
-// ─── header strip and audit reader ───────────────────────────────────
-
-// Stats counts the same people the directory lists: an organization's agents
-// (service principals) are excluded here as in listPredicate.
 func (r *Repository) Stats(ctx context.Context, now time.Time) (persondirectory.Stats, error) {
 	var out persondirectory.Stats
 	if r == nil || r.db == nil {
@@ -1069,10 +960,6 @@ func (r *Repository) Stats(ctx context.Context, now time.Time) (persondirectory.
 		NeverLoggedIn  int64
 		WithErrors24h  int64
 	}
-	// Positional parameters, not named ones: GORM leaves a named parameter
-	// that sits directly in front of a `::` cast unsubstituted, and Postgres
-	// then reports the placeholder as a missing column. Ordinals have no such
-	// ambiguity, and the argument order is fixed by the query text below.
 	var rows []row
 	recentFrom := now.Add(-recentWindow)
 	errorsFrom := now.Add(-24 * time.Hour)
@@ -1161,9 +1048,6 @@ func (r *Repository) ListAudit(ctx context.Context, q persondirectory.AuditQuery
 	}
 	where := strings.Join(clauses, " AND ")
 
-	// GORM rejects an argument list for a statement with no placeholders, and
-	// an unfiltered audit read has none — so the args are passed only when the
-	// predicate actually used some.
 	var total int64
 	countQuery := r.db.WithContext(ctx)
 	countSQL := `SELECT COUNT(*) FROM audit_logs WHERE ` + where
@@ -1223,8 +1107,6 @@ LIMIT @limit OFFSET @offset`, args).Scan(&rows).Error; err != nil {
 	return out, total, nil
 }
 
-// ─── helpers ─────────────────────────────────────────────────────────
-
 func toInt64s(ids []uint) []int64 {
 	out := make([]int64, 0, len(ids))
 	for _, id := range ids {
@@ -1260,9 +1142,6 @@ func keyRef(id string) string {
 	return "key …" + id[len(id)-8:]
 }
 
-// humanAction turns an audit action slug into the sentence the timeline
-// shows. Unknown actions fall through as themselves with separators relaxed,
-// so a newly added action is readable before anyone updates this map.
 func humanAction(action string) string {
 	switch action {
 	case "activate_user":

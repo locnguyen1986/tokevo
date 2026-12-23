@@ -7,15 +7,9 @@ interface Props {
   rows: UpstreamHeaderRow[];
   onChange: (rows: UpstreamHeaderRow[]) => void;
   disabled?: boolean;
-  /** Shown under the rows when they are valid. */
   hint?: string;
 }
 
-/**
- * Extra headers sent with this key on every request to the provider, such as
- * Anthropic's anthropic-workspace-id. Configuration, not secrets: values are
- * shown. The key and auth headers are set by Tokevo and cannot be listed.
- */
 export function UpstreamHeadersEditor({ rows, onChange, disabled, hint }: Props) {
   const error = upstreamHeadersError(rows);
   const update = (index: number, patch: Partial<UpstreamHeaderRow>) => onChange(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));

@@ -13,55 +13,25 @@ import (
 	"tokevo/billing/internal/domain/money"
 )
 
-// TestCreditedExactlyOnceAcrossRedeliveryScannerAndCrash is the headline gate: "credited exactly once across redelivery × scanner ×
-// crash-between-claim-and-effect".
-//
-// It applies all three at once, in the order that is hardest to survive, and
-// asserts after EVERY step rather than only at the end — a bug that credits
-// twice and then compensates would pass an end-state check.
-//
-// The kill point that matters is step 3. The inbox claim is taken and the
-// process "dies" before the effect, which is simulated by claiming the event
-// through a drain whose lease then expires. A design where the claim WAS the
-// exactly-once guarantee cannot survive this: releasing the claim before the
-// effect double-credits, releasing it after loses the credit. Here the claim
-// only owes at-least-once delivery, and LG-7's `(effect_type, source_id)`
-// uniqueness owes the rest.
 func TestCreditedExactlyOnceAcrossRedeliveryScannerAndCrash(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xB301)
 	res := h.create(t, subject, "op-1", "25.00")
 	sess := h.stripe.pay(res.SessionID)
 
-	// ── 1. the first delivery credits ──────────────────────────────────────
 	h.deliver(t, checkoutCompletedEvent("evt_1", sess, false))
 	h.assertCreditedOnce(t, subject, res.DepositID, "25.00")
 
-	// ── 2. Stripe redelivers the SAME event ────────────────────────────────
-	// A redelivery is the normal case, not an anomaly: Stripe retries on any
-	// non-2xx and on its own schedule. The inbox absorbs it at the primary key,
-	// so no second claim even happens.
 	h.deliver(t, checkoutCompletedEvent("evt_1", sess, false))
 	h.assertCreditedOnce(t, subject, res.DepositID, "25.00")
 
-	// ── 3. a DIFFERENT event asserting the same economic fact ──────────────
-	// `payment_intent.succeeded` is a distinct event id, so the inbox cannot
-	// dedupe it. It converges on the same settlement command, and the LEDGER
-	// refuses the second effect. This is the case that would double-credit under
-	// a per-event-type command design.
 	h.deliver(t, paymentIntentSucceededEvent("evt_2", sess, false, subject, res.DepositID))
 	h.assertCreditedOnce(t, subject, res.DepositID, "25.00")
 
-	// ── 4. the scanner races the webhook ───────────────────────────────────
-	// The sweep reads the provider authoritatively and finds a paid session. It
-	// must reach the same conclusion and write nothing new.
 	h.advance(time.Hour)
 	h.sweep(t, deposits.ScanFull)
 	h.assertCreditedOnce(t, subject, res.DepositID, "25.00")
 
-	// ── 5. crash between the claim and the effect ─────────────────────────
-	// A third event is claimed, the "process" dies (the lease is left to
-	// expire), and a later drain re-claims and applies it.
 	h.ingest(t, checkoutCompletedEvent("evt_3", sess, false))
 	claimed, err := h.svc.Drain(context.Background(), deposits.DrainOptions{
 		Owner: "doomed-worker", Lease: time.Second, Limit: 0,
@@ -72,21 +42,11 @@ func TestCreditedExactlyOnceAcrossRedeliveryScannerAndCrash(t *testing.T) {
 	if claimed == 0 {
 		t.Fatal("expected the drain to claim and handle the third event")
 	}
-	// The lease expires and a healthy worker re-claims. Nothing is left behind
-	// and nothing is applied twice.
 	h.advance(time.Minute)
 	h.drain(t)
 	h.assertCreditedOnce(t, subject, res.DepositID, "25.00")
 
-	// ── 6. an operator replays a stuck event by hand ───────────────────────
-	// The replay is idempotent BY CONSTRUCTION, which is the property that makes
-	// the button safe to expose. Forcing a failure first, so there is a
-	// non-processed event to replay at all.
 	h.ingest(t, checkoutCompletedEvent("evt_4", sess, false))
-	// The failed state is PLANTED rather than produced through the store method,
-	// because that method is now fenced on a live claim — and the fixture wants a
-	// failed event that nobody holds, which is precisely the state a crashed
-	// worker leaves and the state an operator replays from.
 	if _, err := h.pool(t).Exec(context.Background(), `
 UPDATE payment_events SET state = 'failed', last_error = $2, next_attempt_at = $3
 WHERE provider_event_id = $1`, "evt_4", "forced for the replay test", h.now.Add(time.Hour)); err != nil {
@@ -99,25 +59,11 @@ WHERE provider_event_id = $1`, "evt_4", "forced for the replay test", h.now.Add(
 	h.drain(t)
 	h.assertCreditedOnce(t, subject, res.DepositID, "25.00")
 
-	// Exactly one debt-repayment leg too — zero, since there was no debt. The
-	// assertion exists because LG-9 writes TWO effects when debt is repaid, and a
-	// double-credit bug could hide in the leg the happy path does not use.
 	if got := h.countEffects(t, "debt_repayment", res.DepositID); got != 0 {
 		t.Errorf("debt_repayment effects = %d, want 0 (this wallet owed nothing)", got)
 	}
 }
 
-// TestUnpaidSessionDoesNotCredit is the "unpaid session no credit"
-// gate.
-//
-// `checkout.session.completed` with `payment_status = unpaid` is a REAL state:
-// the session completed, the payment did not. Reading `status` instead of
-// `payment_status` would map it to SUCCEEDED and credit money that never
-// arrived, which is why the bridge consults `payment_status` first.
-//
-// It is also not an ERROR. The event is fully handled and produces no command,
-// so it must end `processed` — a `failed` event here would retry forever and page
-// somebody about a customer who simply has not paid yet.
 func TestUnpaidSessionDoesNotCredit(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xB302)
@@ -143,22 +89,12 @@ func TestUnpaidSessionDoesNotCredit(t *testing.T) {
 	if state := h.inboxState(t, "evt_unpaid"); state != "processed" {
 		t.Errorf("inbox state = %q, want processed: an unpaid session is handled, not failed", state)
 	}
-	// And the deposit stays in the sweep, because the payment may still settle.
 	if !d.Nonterminal() {
 		t.Error("an unpaid deposit must remain nonterminal")
 	}
 	h.assertInvariants(t)
 }
 
-// TestLateFailureCannotRegressSucceeded is the "no status regression"
-// gate.
-//
-// Provider events arrive out of order. A `payment_intent.payment_failed` for an
-// earlier attempt can land AFTER the retry succeeded, and applying it would tell
-// a customer their successful purchase failed while their credit sat in the
-// ledger. The monotone rank refuses it, and — this is the part worth asserting —
-// the refusal marks the event PROCESSED rather than failed, because refusing is
-// the correct handling and retrying it would refuse forever.
 func TestLateFailureCannotRegressSucceeded(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xB303)
@@ -168,8 +104,6 @@ func TestLateFailureCannotRegressSucceeded(t *testing.T) {
 	h.deliver(t, checkoutCompletedEvent("evt_paid", sess, false))
 	h.assertCreditedOnce(t, subject, res.DepositID, "10.00")
 
-	// The late failure, and then a late expiry for good measure — both from the
-	// negative-terminal rank, both arriving after SUCCEEDED.
 	h.deliver(t, paymentIntentFailedEvent("evt_late_fail", sess, false, res.DepositID))
 	h.deliver(t, checkoutExpiredEvent("evt_late_expire", h.stripe.session(res.SessionID), false))
 
@@ -188,8 +122,6 @@ func TestLateFailureCannotRegressSucceeded(t *testing.T) {
 	}
 	h.assertCreditedOnce(t, subject, res.DepositID, "10.00")
 
-	// The database refuses it too, independently of the Go predicate. Two
-	// implementations of one rule, and this is the half no code path can bypass.
 	_, err := h.pool(t).Exec(context.Background(),
 		`UPDATE deposits SET payment_status = 'FAILED' WHERE deposit_id = $1::uuid`, res.DepositID)
 	if err == nil {
@@ -200,8 +132,6 @@ func TestLateFailureCannotRegressSucceeded(t *testing.T) {
 	}
 }
 
-// TestPurchaseIdempotency is the "purchase idempotency (replay +
-// amount-mismatch 409)" gate.
 func TestPurchaseIdempotency(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xB304)
@@ -212,10 +142,6 @@ func TestPurchaseIdempotency(t *testing.T) {
 		t.Fatalf("the first create made %d sessions, want 1", sessionCreatesAfterFirst)
 	}
 
-	// ── the replay ─────────────────────────────────────────────────────────
-	// The SAME key and the SAME amount must return the SAME session, and must
-	// not contact the provider again. Two live sessions for one deposit is two
-	// chances to pay.
 	replay := h.create(t, subject, "op-idem", "25.00")
 	if !replay.Replayed {
 		t.Error("a retry with the same key and amount must report itself as a replay")
@@ -229,8 +155,6 @@ func TestPurchaseIdempotency(t *testing.T) {
 	if replay.CheckoutURL != first.CheckoutURL {
 		t.Error("a replay must return the original checkout URL")
 	}
-	// The capability token is NOT re-issued: only its hash was stored, which is
-	// the whole point of storing a hash.
 	if replay.CallbackToken != "" {
 		t.Error("a replay must not hand out the capability token again")
 	}
@@ -238,11 +162,6 @@ func TestPurchaseIdempotency(t *testing.T) {
 		t.Errorf("a replay created %d sessions in total, want 1", sessions)
 	}
 
-	// ── the amount mismatch ────────────────────────────────────────────────
-	// Same key, different money. Both other readings are wrong: honouring the
-	// new amount charges something the first request never asked for, and
-	// replaying the old one returns a session for an amount the caller no longer
-	// wants. So: 409.
 	_, err := h.svc.Create(context.Background(), deposits.CreateRequest{
 		SubjectID: subject, ClientOpKey: "op-idem", Amount: "50.00", Currency: "USD",
 	})
@@ -254,8 +173,6 @@ func TestPurchaseIdempotency(t *testing.T) {
 		t.Errorf("got %d %s, want 409 %s", pe.Status, pe.Code, billing.CodePurchaseKeyConflict)
 	}
 
-	// A DIFFERENT key with the same amount is a genuinely second purchase and
-	// must be allowed — otherwise a customer could never buy twice.
 	second := h.create(t, subject, "op-idem-2", "25.00")
 	if second.DepositID == first.DepositID {
 		t.Error("a new client key must produce a new deposit")
@@ -264,8 +181,6 @@ func TestPurchaseIdempotency(t *testing.T) {
 		t.Errorf("two distinct purchases created %d sessions, want 2", sessions)
 	}
 
-	// Two orgs may use the SAME client key: the uniqueness is (org, key), so one
-	// tenant's key choice cannot collide with another's.
 	other := h.subject(t, 0xB305)
 	third := h.create(t, other, "op-idem", "25.00")
 	if third.Replayed {
@@ -273,15 +188,6 @@ func TestPurchaseIdempotency(t *testing.T) {
 	}
 }
 
-// TestPurchaseIdempotencyRecoversACrashedProviderCall pins the recovery the
-// donor could not do.
-//
-// The provider call fails after the deposit is durable, leaving a CREATED
-// deposit with no session — the row whose donor equivalent stayed PENDING
-// forever, because its scanner skipped blank external ids and its webhook
-// resolved by external id. Here the retry re-drives the checkout under the
-// PERSISTED idempotency key, which is why that key is written before the
-// provider is ever contacted.
 func TestPurchaseIdempotencyRecoversACrashedProviderCall(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xB306)
@@ -293,15 +199,11 @@ func TestPurchaseIdempotencyRecoversACrashedProviderCall(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected the provider failure to surface")
 	}
-	// A 5xx from the provider must be RETRYABLE, not terminal. The donor marked
-	// any error — including a timeout — as permanently FAILED.
 	pe := billing.AsProtocolError(err)
 	if !pe.Retryable {
 		t.Errorf("a provider 5xx must be retryable, got %+v", pe)
 	}
 
-	// The deposit is durable and reconcilable. That is PENDING-before-provider
-	// doing its job.
 	deps, lerr := h.store.ListNonterminalDeposits(context.Background(), billing.DepositSweepQuery{Limit: 10})
 	if lerr != nil {
 		t.Fatal(lerr)
@@ -317,7 +219,6 @@ func TestPurchaseIdempotencyRecoversACrashedProviderCall(t *testing.T) {
 		t.Errorf("orphan status = %s, want CREATED", orphan.PaymentStatus)
 	}
 
-	// The retry recovers it, on the same deposit and with no second charge path.
 	retry := h.create(t, subject, "op-crash", "25.00")
 	if retry.DepositID != orphan.DepositID {
 		t.Errorf("the retry created deposit %s instead of recovering %s",
@@ -327,8 +228,6 @@ func TestPurchaseIdempotencyRecoversACrashedProviderCall(t *testing.T) {
 		t.Fatal("the retry must produce a checkout session")
 	}
 
-	// And the SWEEP would have recovered it too, without a client retry. That is
-	// the property the donor's window scan lacked entirely.
 	h2 := newHarness(t)
 	subject2 := h2.subject(t, 0xB307)
 	h2.stripe.setFailNextSessionCreate()
@@ -348,19 +247,6 @@ func TestPurchaseIdempotencyRecoversACrashedProviderCall(t *testing.T) {
 	}
 }
 
-// TestConcurrentFirstDepositsCreateOneStripeCustomer is the
-// "deterministic customer creation under concurrent first deposits (exactly one
-// Stripe customer call succeeds logically)" gate.
-//
-// This is the donor's dup-customer race, which its own comment records as
-// unfixable with an eventually consistent metadata search. Two things are
-// asserted, and the second is the one that matters:
-//
-//  1. the wallet ends up bound to exactly one customer;
-//  2. the FAKE observed exactly one customer CREATION. The fake refuses a
-//     keyless create and replays a keyed one without incrementing its counter,
-//     so a count of one proves the deterministic key did the work — not that we
-//     got lucky with the lock.
 func TestConcurrentFirstDepositsCreateOneStripeCustomer(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xB308)
@@ -414,8 +300,6 @@ func TestConcurrentFirstDepositsCreateOneStripeCustomer(t *testing.T) {
 		t.Fatal("the wallet was never bound to a customer")
 	}
 
-	// The binding is permanent. A rebind is refused by the database, so no later
-	// code path can point this wallet at a different customer.
 	_, err := h.pool(t).Exec(context.Background(),
 		`UPDATE wallets SET stripe_customer_id = 'cus_attacker' WHERE org_public_id = $1`, subject)
 	if err == nil {
@@ -426,21 +310,12 @@ func TestConcurrentFirstDepositsCreateOneStripeCustomer(t *testing.T) {
 	}
 }
 
-// TestDepositRepaysDebtFirst pins that B3 credits through B2's path rather than
-// beside it (LG-9, LG-11, LG-23).
-//
-// The deposit lands on a wallet that owes money. If B3 had built a second
-// crediting path, this is where the two would diverge: the split, the two
-// effects, the reduced lot and the `debt_repaid_amount` snapshot all come from
-// the operation B2 owns.
 func TestDepositRepaysDebtFirst(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xB30A)
 
-	// Debt, manufactured the way a chargeback does it: credit, spend, reverse.
 	h.manufactureDebt(t, subject, "b30a", "20.00")
 
-	// Now the deposit under test: $25 into a wallet owing $20.
 	res := h.create(t, subject, "op-debt", "25.00")
 	sess := h.stripe.pay(res.SessionID)
 	h.deliver(t, checkoutCompletedEvent("evt_debt", sess, false))
@@ -452,7 +327,6 @@ func TestDepositRepaysDebtFirst(t *testing.T) {
 	if d.CreditedPrincipal != money.MustParse("25.00") {
 		t.Errorf("credited_principal = %s, want the whole 25.00 principal", d.CreditedPrincipal)
 	}
-	// LG-9's two effects, both keyed on the deposit.
 	if got := h.countEffects(t, "debt_repayment", res.DepositID); got != 1 {
 		t.Errorf("debt_repayment effects = %d, want 1", got)
 	}
@@ -463,14 +337,11 @@ func TestDepositRepaysDebtFirst(t *testing.T) {
 	if !w.OutstandingDebt.IsZero() {
 		t.Errorf("outstanding_debt = %s, want 0", w.OutstandingDebt)
 	}
-	// Only the spendable remainder became credit.
 	if w.GrantRemainingTotal != money.MustParse("5.00") {
 		t.Errorf("grant_remaining_total = %s, want 5.00", w.GrantRemainingTotal)
 	}
 	h.assertInvariants(t)
 
-	// LG-23: the snapshot survives a redelivery, and the second delivery still
-	// credits nothing.
 	h.deliver(t, checkoutCompletedEvent("evt_debt_again", sess, false))
 	again := h.deposit(t, res.DepositID)
 	if again.DebtRepaidAmount != money.MustParse("20.00") {
@@ -482,13 +353,6 @@ func TestDepositRepaysDebtFirst(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// TestSweepBacksOffAndAlerts pins the reconcile bookkeeping.
-//
-// The two properties that matter operationally: a failing deposit is backed off
-// EXPONENTIALLY rather than hammered, and a failure NEVER moves the deposit to a
-// terminal payment status. The second is the donor defect — its scanner wrote
-// FAILED on any error, including a Stripe timeout, and put the raw Go error into
-// a customer-visible field.
 func TestSweepBacksOffAndAlerts(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xB30B)
@@ -509,7 +373,6 @@ func TestSweepBacksOffAndAlerts(t *testing.T) {
 		if d.LastError == "" {
 			t.Error("a failed reconcile must record why")
 		}
-		// The donor defect, asserted as an invariant of the sweep.
 		if d.PaymentStatus.IsTerminal() {
 			t.Fatalf("a provider read failure moved the deposit to %s; only the provider's word "+
 				"or an operator's may do that", d.PaymentStatus)
@@ -524,7 +387,6 @@ func TestSweepBacksOffAndAlerts(t *testing.T) {
 		prevNext = d.NextReconcileAt
 	}
 
-	// Recovery clears the error rather than leaving a stale one on display.
 	h.stripe.setFailSessionReads(false)
 	h.stripe.pay(res.SessionID)
 	h.advance(time.Hour)
@@ -535,23 +397,14 @@ func TestSweepBacksOffAndAlerts(t *testing.T) {
 	}
 }
 
-// TestSweepReachesDepositsOlderThanTheShortWindow is the difference between the
-// donor's window scan and reconcile-until-terminal.
-//
-// The donor's scan bounded `createdAt > now-24h`, so a deposit unresolved for
-// longer than a day fell out of it permanently and nothing else ever looked at
-// it. There was no upper bound on how long a payment could sit unreconciled.
 func TestSweepReachesDepositsOlderThanTheShortWindow(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xB30C)
 	res := h.create(t, subject, "op-ancient", "25.00")
 
-	// Age it well past any plausible short window.
 	h.advance(30 * 24 * time.Hour)
 	h.stripe.pay(res.SessionID)
 
-	// The SHORT scan is windowed and must skip it — that is the optimisation
-	// working, not a bug.
 	short, err := h.svc.Scan(context.Background(), deposits.ScanOptions{
 		Kind: deposits.ScanShort, RecentWindow: 2 * time.Hour, Limit: 100,
 	})
@@ -565,7 +418,6 @@ func TestSweepReachesDepositsOlderThanTheShortWindow(t *testing.T) {
 		t.Fatal("the short scan should not have credited an out-of-window deposit")
 	}
 
-	// The FULL sweep must reach it. This is the correctness half.
 	full := h.sweep(t, deposits.ScanFull)
 	if full.Visited != 1 {
 		t.Fatalf("the full sweep visited %d deposits, want 1: a 30-day-old deposit must still be swept",
@@ -574,22 +426,12 @@ func TestSweepReachesDepositsOlderThanTheShortWindow(t *testing.T) {
 	h.assertCreditedOnce(t, subject, res.DepositID, "25.00")
 }
 
-// TestShortScanReachesARecentDueDeposit is the POSITIVE half of the test above,
-// on its own wallet so the balance assertions stay unambiguous.
-//
-// Without it, "the short scan skipped the aged deposit" is satisfied just as well
-// by a short scan that skips EVERYTHING — and that is not hypothetical. It was
-// the actual behaviour while `next_reconcile_at` came from the database clock
-// instead of the store's injected one, which put it permanently in the future
-// relative to the pinned test clock and made the short scan's eligibility
-// predicate unreachable in tests.
 func TestShortScanReachesARecentDueDeposit(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xB30C+1)
 	fresh := h.create(t, subject, "op-recent", "5.00")
 	h.stripe.pay(fresh.SessionID)
 
-	// Past the deposit's initial backoff, still well inside the window.
 	h.advance(time.Minute)
 	out, err := h.svc.Scan(context.Background(), deposits.ScanOptions{
 		Kind: deposits.ScanShort, RecentWindow: 2 * time.Hour, Limit: 100,
@@ -603,7 +445,6 @@ func TestShortScanReachesARecentDueDeposit(t *testing.T) {
 	h.assertCreditedOnce(t, subject, fresh.DepositID, "5.00")
 }
 
-// TestManualCloseStopsTheSweepWithoutRewritingTheProvider pins the ops verb.
 func TestManualCloseStopsTheSweepWithoutRewritingTheProvider(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xB30D)
@@ -616,7 +457,6 @@ func TestManualCloseStopsTheSweepWithoutRewritingTheProvider(t *testing.T) {
 	if err != nil {
 		t.Fatalf("manual close: %v", err)
 	}
-	// The provider's last word survives the close. Both facts, side by side.
 	if closed.PaymentStatus != billing.PaymentCheckoutCreated {
 		t.Errorf("a manual close rewrote the provider status to %s", closed.PaymentStatus)
 	}
@@ -630,7 +470,6 @@ func TestManualCloseStopsTheSweepWithoutRewritingTheProvider(t *testing.T) {
 		t.Errorf("the sweep still visits a closed deposit (%d)", out.Visited)
 	}
 
-	// It is audited.
 	var action, actor, reason string
 	if err := h.pool(t).QueryRow(context.Background(),
 		`SELECT action, actor, reason FROM billing_ops_audit WHERE target_id = $1`,
@@ -641,8 +480,6 @@ func TestManualCloseStopsTheSweepWithoutRewritingTheProvider(t *testing.T) {
 		t.Errorf("audit row = (%s, %s, %q)", action, actor, reason)
 	}
 
-	// Closing twice is refused, and closing a CREDITED deposit is refused —
-	// there is nothing for a human to decide about a settled payment.
 	if _, err := h.store.CloseDepositManually(context.Background(), billing.CloseDepositCommand{
 		DepositID: res.DepositID, Actor: "a", Reason: "b", Now: h.now,
 	}); err == nil {
@@ -659,19 +496,12 @@ func TestManualCloseStopsTheSweepWithoutRewritingTheProvider(t *testing.T) {
 	}
 }
 
-// TestFeeQuoteSnapshotIsImmutable pins LG-27 at the database.
-//
-// A schedule change must never alter what an already-quoted customer owes, and
-// the snapshot is what makes that true. The trigger is asserted directly because
-// the Go path has no way to attempt it — which is exactly why the guard belongs
-// in the database.
 func TestFeeQuoteSnapshotIsImmutable(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xB30E)
 	res := h.create(t, subject, "op-quote", "15.00")
 
 	d := h.deposit(t, res.DepositID)
-	// The golden fee for $15.00 under the launch schedule: 82.5c → half_up → 83c.
 	if d.Quote.FeeMinor != 83 {
 		t.Errorf("fee = %d, want 83 (5.5%% of $15.00 is 82.5c, rounded half-up)", d.Quote.FeeMinor)
 	}
@@ -681,16 +511,10 @@ func TestFeeQuoteSnapshotIsImmutable(t *testing.T) {
 	if d.Quote.ScheduleID != "launch-usd-v1" {
 		t.Errorf("schedule id = %q, want launch-usd-v1", d.Quote.ScheduleID)
 	}
-	// The seeded schedule and the Go goldens agree. This is the link between the
-	// transcribed schedule in the unit tests and the row the schema seeds.
 	if d.Quote.PrincipalAmount != money.MustParse("15.00") {
 		t.Errorf("principal amount = %s, want 15.00", d.Quote.PrincipalAmount)
 	}
 
-	// A second schedule to re-point at, so the fee_schedule_id case exercises the
-	// IMMUTABILITY trigger rather than the foreign key. Pointing at a nonexistent
-	// id would also be refused, but by the FK — which would leave the trigger's
-	// coverage of that column untested.
 	if _, err := h.pool(t).Exec(context.Background(), `
 INSERT INTO fee_schedules
   (fee_schedule_id, version, currency, effective_from, percentage_rate,
@@ -716,9 +540,6 @@ VALUES ('other-eur-v1', 1, 'EUR', 'epoch', 0.05, 100, 500, 1000000, 2, 'ceil')`)
 	}
 }
 
-// TestCentAlignmentAndBoundsAreRefusedAtTheBoundary pins D4's request-level
-// validation, including that the refusal names the RULE rather than surfacing
-// from deep inside the minor-unit bridge.
 func TestCentAlignmentAndBoundsAreRefusedAtTheBoundary(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xB30F)
@@ -749,8 +570,6 @@ func TestCentAlignmentAndBoundsAreRefusedAtTheBoundary(t *testing.T) {
 			}
 		})
 	}
-	// The exact boundaries are accepted, so the refusals above are a boundary and
-	// not a blanket.
 	for i, amount := range []string{"5.00", "25000.00"} {
 		if _, err := h.svc.Create(context.Background(), deposits.CreateRequest{
 			SubjectID: subject, ClientOpKey: "edge-" + string(rune('a'+i)),
@@ -759,7 +578,6 @@ func TestCentAlignmentAndBoundsAreRefusedAtTheBoundary(t *testing.T) {
 			t.Errorf("%s is inside D4's bounds and must be accepted: %v", amount, err)
 		}
 	}
-	// A client key is mandatory.
 	_, err := h.svc.Create(context.Background(), deposits.CreateRequest{
 		SubjectID: subject, Amount: "25.00", Currency: "USD",
 	})
@@ -771,11 +589,6 @@ func TestCentAlignmentAndBoundsAreRefusedAtTheBoundary(t *testing.T) {
 	}
 }
 
-// TestUnattributedEventIsRecordedNotFailed pins the "not ours" path.
-//
-// One Stripe account can serve more than this service, so an event that names
-// nothing we know is a normal outcome. Failing it would retry forever and page
-// somebody about another product's traffic.
 func TestUnattributedEventIsRecordedNotFailed(t *testing.T) {
 	h := newHarness(t)
 	stranger := &fakeSession{

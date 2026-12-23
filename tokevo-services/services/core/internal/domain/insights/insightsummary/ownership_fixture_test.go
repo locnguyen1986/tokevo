@@ -9,8 +9,6 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// Two services share this persistence seam, not a service-local ownership lock.
-// Database time is represented by an explicitly advanced clock, never sleeps.
 type ownershipState struct {
 	claim                     SessionClaim
 	deadline, attempted, next time.Time

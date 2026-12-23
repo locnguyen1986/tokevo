@@ -19,7 +19,6 @@ import (
 	middleware "tokevo/core/internal/middleware"
 )
 
-// ImpersonateHandler handles admin user impersonation.
 type ImpersonateHandler struct {
 	cfg         *config.Config
 	tokenIssuer contract.ImpersonationTokenIssuer
@@ -29,11 +28,6 @@ type ImpersonateHandler struct {
 	logger      zerolog.Logger
 }
 
-// NewImpersonateHandler creates a new impersonation handler.
-//
-// The contract.ImpersonationTokenIssuer dependency keeps the handler off
-// the gateway/auth + infra/auth imports (depguard fence); wire binds the
-// adapter at the composition root.
 func NewImpersonateHandler(
 	cfg *config.Config,
 	tokenIssuer contract.ImpersonationTokenIssuer,
@@ -57,22 +51,11 @@ type impersonateRequest struct {
 }
 
 type impersonateResponse struct {
-	AccessToken string           `json:"access_token"`
-	ExpiresIn   int              `json:"expires_in"`
-	TokenType   string           `json:"token_type"`
-	User        impersonatedUser `json:"user"`
-	// OrganizationID is the organization this session was opened to act on.
-	//
-	// Impersonation mints a session for the target USER, and that user's
-	// active organization is whichever one they last used — not necessarily
-	// the org the operator entered. Without this field the caller had no way
-	// to tell the difference: entering org A through impersonate-owner handed
-	// back a session sitting in org B, so an operator who came to fix org A
-	// edited org B's roster and settings while the audit row said org A.
-	//
-	// Set only on the organization-owner path; email impersonation names a
-	// user, not an org, and omits it.
-	OrganizationID *uint `json:"organization_id,omitempty"`
+	AccessToken    string           `json:"access_token"`
+	ExpiresIn      int              `json:"expires_in"`
+	TokenType      string           `json:"token_type"`
+	User           impersonatedUser `json:"user"`
+	OrganizationID *uint            `json:"organization_id,omitempty"`
 }
 
 type impersonatedUser struct {
@@ -83,8 +66,6 @@ type impersonatedUser struct {
 	Picture  *string `json:"picture,omitempty"`
 }
 
-// Impersonate opens a session as the target user, allowing the admin
-// to act as that user. Gated by ADMIN_IMPERSONATION_ENABLED config.
 func (h *ImpersonateHandler) Impersonate(c *gin.Context) {
 	if !h.impersonationEnabled(c) {
 		return
@@ -116,7 +97,6 @@ func (h *ImpersonateHandler) Impersonate(c *gin.Context) {
 		Str("target_email", targetEmail).
 		Msg("Admin impersonation requested")
 
-	// Look up target user by email
 	targetUser, err := h.userService.FindByEmail(c.Request.Context(), targetEmail)
 	if err != nil && !platformerrors.IsErrorType(err, platformerrors.ErrorTypeNotFound) {
 		h.lookupFailed(c, err, "Failed to look up target user by email")
@@ -134,7 +114,6 @@ func (h *ImpersonateHandler) Impersonate(c *gin.Context) {
 		return
 	}
 
-	// Prevent self-impersonation
 	targetID := fmt.Sprintf("%d", targetUser.ID)
 	if targetID == principal.ID {
 		h.logger.Warn().
@@ -148,25 +127,12 @@ func (h *ImpersonateHandler) Impersonate(c *gin.Context) {
 		return
 	}
 
-	// Email impersonation names a user, not an organization — no org entered.
 	h.issueImpersonation(c, principal, targetUser, gin.H{
 		"target_email": targetEmail,
 		"target_id":    targetID,
 	}, nil)
 }
 
-// ImpersonateOrganizationOwner mints an impersonation session for the OWNER of
-// the given organization — the one sanctioned way for a platform operator to
-// reach an org's internals once the Platform -> Organization wall is in force.
-//
-// Everything about it is deliberate: the target is resolved from the org's
-// recorded owner rather than named by the caller (so the audit trail says
-// which org was entered, not merely which user), it is gated by the same
-// ADMIN_IMPERSONATION_ENABLED flag as email impersonation, and an org with no
-// owner answers 400 no_owner instead of silently picking someone — an org
-// nobody owns is a state to fix, not to work around.
-//
-// POST /v1/admin/organizations/:id/impersonate-owner
 func (h *ImpersonateHandler) ImpersonateOrganizationOwner(c *gin.Context) {
 	if !h.impersonationEnabled(c) {
 		return
@@ -226,9 +192,6 @@ func (h *ImpersonateHandler) ImpersonateOrganizationOwner(c *gin.Context) {
 		return
 	}
 
-	// Self-impersonation guard, compared as ids rather than formatted strings:
-	// a principal id that isn't a plain integer would otherwise never match and
-	// silently defeat the check.
 	if principalID, ok := parsePrincipalUserID(principal.ID); ok && principalID == targetUser.ID {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error":   "bad_request",
@@ -237,9 +200,6 @@ func (h *ImpersonateHandler) ImpersonateOrganizationOwner(c *gin.Context) {
 		return
 	}
 
-	// Hand the entered org back with the session. The audit row already
-	// records it; the caller needs it too, or it cannot tell that the owner's
-	// own active organization is a different one.
 	enteredOrg := orgID
 	h.issueImpersonation(c, principal, targetUser, gin.H{
 		"target_id":  fmt.Sprintf("%d", targetUser.ID),
@@ -248,8 +208,6 @@ func (h *ImpersonateHandler) ImpersonateOrganizationOwner(c *gin.Context) {
 	}, &enteredOrg)
 }
 
-// lookupFailed answers a lookup that failed for a reason other than "no such
-// row": saying "not found" would send the operator to fix data that is fine.
 func (h *ImpersonateHandler) lookupFailed(c *gin.Context, err error, what string) {
 	h.logger.Error().Err(err).Msg(what)
 	c.JSON(http.StatusInternalServerError, gin.H{
@@ -258,8 +216,6 @@ func (h *ImpersonateHandler) lookupFailed(c *gin.Context, err error, what string
 	})
 }
 
-// impersonationEnabled writes the 403 and returns false when impersonation is
-// switched off for this deployment.
 func (h *ImpersonateHandler) impersonationEnabled(c *gin.Context) bool {
 	if h.cfg.AdminImpersonationEnabled {
 		return true
@@ -275,8 +231,6 @@ func (h *ImpersonateHandler) impersonationEnabled(c *gin.Context) bool {
 	return false
 }
 
-// requirePrincipal writes the 401 and returns false when no caller identity
-// reached the handler.
 func (h *ImpersonateHandler) requirePrincipal(c *gin.Context) (domain.Principal, bool) {
 	principal, ok := middleware.PrincipalFromContext(c)
 	if !ok {
@@ -290,9 +244,6 @@ func (h *ImpersonateHandler) requirePrincipal(c *gin.Context) (domain.Principal,
 	return principal, true
 }
 
-// parsePrincipalUserID parses a principal id into the core user id space.
-// Reports false for a non-numeric id (service principals), which cannot match
-// a user row.
 func parsePrincipalUserID(id string) (uint, bool) {
 	parsed, err := strconv.ParseUint(strings.TrimSpace(id), 10, 64)
 	if err != nil || parsed == 0 {
@@ -301,16 +252,9 @@ func parsePrincipalUserID(id string) (uint, bool) {
 	return uint(parsed), true
 }
 
-// issueImpersonation mints the access token for targetUser, audits the act, and
-// writes the session response. There is no refresh token: the session ends when
-// the access token does. Shared by both doors (email-targeted and organization-owner) so they cannot drift in what
-// they issue or what they record.
-// enteredOrgID is the organization the session was opened to act on, or nil
-// for email impersonation which targets a user rather than an org.
 func (h *ImpersonateHandler) issueImpersonation(c *gin.Context, principal domain.Principal, targetUser *user.User, auditPayload gin.H, enteredOrgID *uint) {
 	targetID := fmt.Sprintf("%d", targetUser.ID)
 
-	// Determine roles for the target user from RBAC (platform-scope admin).
 	var roles []string
 	if middleware.HasCentralPlatformAdminUserID(c.Request.Context(), targetUser.ID) {
 		roles = append(roles, "admin")
@@ -375,10 +319,6 @@ func (h *ImpersonateHandler) logAudit(c *gin.Context, action, resourceType, reso
 	})
 }
 
-// toContractAppUser is a field-for-field copy from the domain user to
-// the contract boundary type. Used at the impersonation handler's
-// edges so the contract.ImpersonationTokenIssuer interface stays free
-// of domain imports.
 func toContractAppUser(u *user.User) *contract.AppUser {
 	if u == nil {
 		return nil

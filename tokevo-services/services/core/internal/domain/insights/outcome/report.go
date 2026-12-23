@@ -12,21 +12,14 @@ import (
 	"tokevo/contract/utils/platformerrors"
 )
 
-// Limits a report must respect. They bound the attribution query (a set of
-// executions or a window, never both unbounded) and keep the row a fact, not
-// a document.
 const (
-	MaxExecutionIDs  = 500
-	MaxWindowDays    = 31
-	MaxMetrics       = 32
-	MaxExternalIDLen = 256
-	MaxTitleLen      = 512
-	MaxURLLen        = 1024
-	MaxRepoLen       = 256
-	// ExecutionLookback bounds how far before occurred_at an execution may lie
-	// and still be attributed. The fact table is partitioned by time; this is
-	// what lets the attribution query prune partitions instead of scanning the
-	// year for 500 ids.
+	MaxExecutionIDs   = 500
+	MaxWindowDays     = 31
+	MaxMetrics        = 32
+	MaxExternalIDLen  = 256
+	MaxTitleLen       = 512
+	MaxURLLen         = 1024
+	MaxRepoLen        = 256
 	ExecutionLookback = 31 * 24 * time.Hour
 )
 
@@ -37,8 +30,6 @@ var (
 	workloadClassShape = regexp.MustCompile(`^[a-z0-9][a-z0-9._:/-]{0,63}$`)
 )
 
-// Well-known kinds. A reporter may use any name matching the shape; these are
-// the ones the console labels and the docs describe.
 const (
 	KindPRMerged        = "pr_merged"
 	KindCommit          = "commit"
@@ -49,7 +40,6 @@ const (
 	KindCustom          = "custom"
 )
 
-// Actor is the reporter, as the signed principal describes it.
 type Actor struct {
 	OrganizationID int64
 	TeamID         int64
@@ -92,10 +82,6 @@ func validation(ctx context.Context, msg, id string) error {
 	return platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation, msg, nil, id)
 }
 
-// normalize trims, lower-cases what is case-insensitive, defaults source and
-// occurred_at, and validates every field against the same shapes the schema's
-// CHECK constraints enforce, so a bad report is a 400 with a reason rather than
-// a database error.
 func (r *Report) normalize(ctx context.Context, now time.Time) error {
 	r.Kind = strings.ToLower(strings.TrimSpace(r.Kind))
 	if !kindShape.MatchString(r.Kind) {
@@ -188,7 +174,6 @@ func (r *Report) normalize(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// linkage says which attribution the normalized report asks for.
 func (r *Report) linkage() Attribution {
 	if len(r.RunIDs) > 0 {
 		return AttributionRuns

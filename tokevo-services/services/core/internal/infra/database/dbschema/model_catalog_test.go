@@ -13,8 +13,6 @@ import (
 func boolptr(b bool) *bool { return &b }
 func intptr(i int) *int    { return &i }
 
-// fullCatalog builds a domain ModelCatalog with every field populated so the
-// round-trip test exercises all mapping branches.
 func fullCatalog() *domainmodel.ModelCatalog {
 	temp := decimal.NewFromFloat(0.7)
 	return &domainmodel.ModelCatalog{
@@ -55,9 +53,6 @@ func fullCatalog() *domainmodel.ModelCatalog {
 	}
 }
 
-// TestModelCatalog_RoundTrip_PreservesOrgAndFields confirms a domain catalog
-// survives NewSchemaModelCatalog -> EtoD unchanged for the fields that matter
-// to per-org isolation and admin display.
 func TestModelCatalog_RoundTrip_PreservesOrgAndFields(t *testing.T) {
 	in := fullCatalog()
 
@@ -90,8 +85,6 @@ func TestModelCatalog_RoundTrip_PreservesOrgAndFields(t *testing.T) {
 	require.Equal(t, in.Family, out.Family)
 }
 
-// TestNewSchemaModelCatalog_DefaultsStatusWhenEmpty: an empty status maps to
-// the "init" default rather than an empty string.
 func TestNewSchemaModelCatalog_DefaultsStatusWhenEmpty(t *testing.T) {
 	in := fullCatalog()
 	in.Status = ""
@@ -101,10 +94,6 @@ func TestNewSchemaModelCatalog_DefaultsStatusWhenEmpty(t *testing.T) {
 	require.Equal(t, string(domainmodel.ModelCatalogStatusInit), schema.Status)
 }
 
-// TestModelCatalog_EtoD_NilCapabilityPointersDefault verifies the EtoD
-// defaults: nil capability pointers become their documented defaults
-// (SupportsTools defaults true, the rest false) and an empty status becomes
-// "init".
 func TestModelCatalog_EtoD_NilCapabilityPointersDefault(t *testing.T) {
 	schema := &ModelCatalog{
 		BaseModel:           BaseModel{ID: 5},
@@ -112,8 +101,7 @@ func TestModelCatalog_EtoD_NilCapabilityPointersDefault(t *testing.T) {
 		PublicID:            "x/y",
 		SupportedParameters: []byte(`{}`),
 		Architecture:        []byte(`{}`),
-		Status:              "", // -> init
-		// All *bool capability + Experimental left nil.
+		Status:              "",
 	}
 
 	out, err := schema.EtoD()
@@ -129,8 +117,6 @@ func TestModelCatalog_EtoD_NilCapabilityPointersDefault(t *testing.T) {
 	require.False(t, out.SupportsBrowser)
 }
 
-// TestModelCatalog_EtoD_InvalidJSONErrors ensures malformed JSON in the
-// jsonb columns surfaces as an error (not a silent zero value).
 func TestModelCatalog_EtoD_InvalidJSONErrors(t *testing.T) {
 	schema := &ModelCatalog{
 		BaseModel:           BaseModel{ID: 1},
@@ -143,9 +129,6 @@ func TestModelCatalog_EtoD_InvalidJSONErrors(t *testing.T) {
 	require.Error(t, err)
 }
 
-// TestModelCatalog_RoundTrip_MinimalNoTagsNoExtras covers the branches where
-// Tags and Extras are empty (so no JSON is emitted) and nilable scalars are
-// nil — the common shape for a freshly-synced catalog.
 func TestModelCatalog_RoundTrip_MinimalNoTagsNoExtras(t *testing.T) {
 	in := &domainmodel.ModelCatalog{
 		ID:               1,
@@ -157,7 +140,6 @@ func TestModelCatalog_RoundTrip_MinimalNoTagsNoExtras(t *testing.T) {
 		},
 		Architecture: domainmodel.Architecture{Modality: "text->text"},
 		Status:       domainmodel.ModelCatalogStatusInit,
-		// Tags, Extras, Description, Notes, ContextLength, IsModerated, Active nil/empty.
 	}
 
 	schema, err := NewSchemaModelCatalog(in)
@@ -175,9 +157,6 @@ func TestModelCatalog_RoundTrip_MinimalNoTagsNoExtras(t *testing.T) {
 	require.Nil(t, out.IsModerated)
 }
 
-// TestModelCatalog_TableName is implicit via GORM, but pin the org-unique tag
-// intent by asserting the round trip keeps org + public id together (the
-// per-org uniqueness key). This is a schema-shape regression guard.
 func TestModelCatalog_OrgPublicIDPairPreserved(t *testing.T) {
 	in := fullCatalog()
 	in.OrganizationID = 9

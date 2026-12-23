@@ -17,8 +17,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// poolWith is extraPool with extra connection parameters appended to the
-// DSN, such as a default transaction isolation.
 func poolWith(t *testing.T, db *gorm.DB, size int, extra string) *gorm.DB {
 	t.Helper()
 	var schema string
@@ -35,12 +33,6 @@ func poolWith(t *testing.T, db *gorm.DB, size int, extra string) *gorm.DB {
 	return pool
 }
 
-// F1: a caller's REPEATABLE READ transaction whose snapshot
-// predates a version another writer appended and closed must not commit an
-// overlapping version. The one-open unique index cannot catch it (the other
-// version is closed) and the interval CHECK looks at one row only, so the
-// repository refuses a caller's transaction that is not READ COMMITTED
-// before it writes.
 func TestOfferingPriceRefusesAStaleSnapshotCallerPostgres(t *testing.T) {
 	for _, w := range priceWriters {
 		t.Run(w.name, func(t *testing.T) {
@@ -56,8 +48,6 @@ func TestOfferingPriceRefusesAStaleSnapshotCallerPostgres(t *testing.T) {
 				if err := stale.Raw(`SELECT count(*) FROM ` + w.table).Scan(&n).Error; err != nil {
 					return err
 				}
-				// Another connection appends a version and closes it after
-				// this snapshot was taken.
 				if err := w.append(ctx, repo, f, now.Add(-2*time.Hour)); err != nil {
 					return err
 				}
@@ -73,11 +63,6 @@ func TestOfferingPriceRefusesAStaleSnapshotCallerPostgres(t *testing.T) {
 	}
 }
 
-// F1: a transaction the repository starts itself is READ COMMITTED even
-// when the server's default is REPEATABLE READ. The writer's snapshot is
-// taken before it waits for the key's lock; once the holder (which appended
-// and closed a version) commits, the writer must see that version and
-// refuse a start inside it, not commit an overlap.
 func TestOfferingPriceOwnTransactionIsReadCommittedPostgres(t *testing.T) {
 	for _, w := range priceWriters {
 		t.Run(w.name, func(t *testing.T) {
@@ -112,20 +97,13 @@ func TestOfferingPriceOwnTransactionIsReadCommittedPostgres(t *testing.T) {
 	}
 }
 
-// lockOrderCase is one F2 interleaving: a holder transaction takes a parent
-// row lock the way inbox sync or the catalog admin does, a standalone write
-// of the same key starts and blocks, then the holder writes that key too.
 type lockOrderCase struct {
-	name string
-	// seed runs first, outside both transactions.
-	seed func(ctx context.Context, repo *OfferingPriceRepository, f *offeringFixture, now time.Time) error
-	// hold takes the holder's parent row lock in its transaction.
-	hold func(ctx context.Context, tx *transaction.Database, f *offeringFixture) error
-	// standalone is the write in a transaction the repository starts.
+	name       string
+	seed       func(ctx context.Context, repo *OfferingPriceRepository, f *offeringFixture, now time.Time) error
+	hold       func(ctx context.Context, tx *transaction.Database, f *offeringFixture) error
 	standalone func(ctx context.Context, repo *OfferingPriceRepository, f *offeringFixture, now time.Time) error
-	// write is the holder's own write of the key, after standalone blocked.
-	write func(ctx context.Context, repo *OfferingPriceRepository, f *offeringFixture, now time.Time) error
-	table string
+	write      func(ctx context.Context, repo *OfferingPriceRepository, f *offeringFixture, now time.Time) error
+	table      string
 }
 
 func lockOfferings(ctx context.Context, tx *transaction.Database, f *offeringFixture) error {
@@ -210,15 +188,6 @@ var lockOrderCases = []lockOrderCase{
 	},
 }
 
-// F2: a holder that locked the offering rows (LockByModelKey,
-// as inbox sync and the catalog admin's lockOffering do) or the model row
-// (LockForUpdate, as lockModel does) and then writes a price of that key
-// must not deadlock with a standalone write of the same key. Every writer
-// takes the parent rows' locks before the key's advisory lock, so the
-// standalone write waits at the parent, holding nothing the holder needs.
-// Without that order the standalone write takes the advisory lock, blocks
-// on the foreign key's KEY SHARE lock of the parent, and the holder then
-// waits for the advisory lock: PostgreSQL aborts one with 40P01.
 func TestOfferingPriceParentLockBeforeKeyLockPostgres(t *testing.T) {
 	for _, c := range lockOrderCases {
 		t.Run(c.name, func(t *testing.T) {

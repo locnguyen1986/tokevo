@@ -11,30 +11,19 @@ import (
 	"tokevo/contract/utils/platformerrors"
 )
 
-// fakeStore is an in-memory organization.Store for the platform-admin ops.
 type fakeStore struct {
 	unverifiedDomains map[string]bool
 	orgs              map[uint]*Organization
 	userByEmail       map[string]uint
 	members           map[string]*Member
-	usersByDomain     []UserEmail // returned by ListUsersByEmailDomains (backfill)
+	usersByDomain     []UserEmail
 	nextID            uint
-	// slugLookupErr forces GetOrganizationBySlug to fail, so a test can prove
-	// the personal-org path does not mint a second org when it cannot tell
-	// whether one already exists.
-	slugLookupErr error
-	// memberUpsertErr forces the owner grant to fail.
-	memberUpsertErr error
-	// locks counts LockMemberMutation calls; afterLock runs right after one.
-	locks     int
-	afterLock func()
-	// afterSetArchived runs once, immediately after SetOrganizationArchived,
-	// so a test can simulate a concurrent request winning the race between the
-	// write and the service's re-read.
-	afterSetArchived func()
-	// getByIDErr makes the next GetOrganizationByID fail once, so a test can
-	// interrupt the service exactly at the re-read after a committed write.
-	getByIDErr error
+	slugLookupErr     error
+	memberUpsertErr   error
+	locks             int
+	afterLock         func()
+	afterSetArchived  func()
+	getByIDErr        error
 }
 
 func newFakeStore() *fakeStore {
@@ -54,9 +43,6 @@ func (f *fakeStore) GetDefaultOrganization(context.Context) (*Organization, erro
 			return o, nil
 		}
 	}
-	// Mirror the real repository: a missing default org is a platformerrors
-	// NOT_FOUND, which AutoEnrollIfAllowed treats as "nothing to enrol into"
-	// rather than a failure. A plain fmt.Errorf here would not exercise that.
 	return nil, platformerrors.NewError(context.Background(),
 		platformerrors.LayerRepository, platformerrors.ErrorTypeNotFound,
 		"default organization not found", nil, "a8be8a41-62c1-49e8-a9b4-e2ab65684815")
@@ -107,10 +93,6 @@ func (f *fakeStore) GetOrganizationBySlug(_ context.Context, slug string) (*Orga
 	return nil, nil
 }
 
-// CreateOrganization enforces the UNIQUE slug constraint the real
-// organizations table has. The personal-org handshake uses
-// that constraint as its idempotency key, so a fake without it would let a
-// test pass while production minted two orgs for one intent.
 func (f *fakeStore) CreateOrganization(_ context.Context, o *Organization) error {
 	for _, existing := range f.orgs {
 		if existing != nil && existing.Slug == o.Slug {
@@ -143,9 +125,6 @@ func (f *fakeStore) SetOrganizationArchived(_ context.Context, id uint, archived
 	} else {
 		o.ArchivedAt = nil
 	}
-	// afterSetArchived lets a test interleave a concurrent mutation between the
-	// write and the service's re-read — the window setArchived leaves open by
-	// holding no transaction and taking no row lock.
 	if f.afterSetArchived != nil {
 		hook := f.afterSetArchived
 		f.afterSetArchived = nil
@@ -158,8 +137,6 @@ func (f *fakeStore) GetUserIDByEmail(_ context.Context, email string) (uint, boo
 	return id, ok, nil
 }
 
-// The fake models AllowedEmailDomains as the org's verified auto-join
-// domains; unverifiedDomains lists names it treats as never verified.
 func (f *fakeStore) ListAutoJoinDomains(_ context.Context, orgID uint) ([]string, error) {
 	if o := f.orgs[orgID]; o != nil {
 		return o.AllowedEmailDomains, nil
@@ -234,8 +211,6 @@ func (f *fakeStore) UpsertOrganizationMember(_ context.Context, m *Member) error
 	}
 	cp := *m
 	cp.ID = 1
-	// Like the real ON CONFLICT, an upsert changes the role only: a
-	// disabled member stays disabled.
 	if prev := f.members[mkey(m.OrganizationID, m.UserID)]; prev != nil {
 		cp.DisabledAt, cp.DisabledBy = prev.DisabledAt, prev.DisabledBy
 	}
@@ -268,19 +243,14 @@ type fakeSync struct {
 	orgs     int
 	members  int
 	removals int
-	roles    []string // RBAC role names reported via MirrorOrgRole, in order
-	// disabled records MirrorOrgMemberDisabled states, in order; failNext
-	// makes the next mirror call fail.
+	roles    []string
 	disabled []bool
 	failNext error
-	// roleErr fails every MirrorOrgRole while set.
-	roleErr error
+	roleErr  error
 }
 
 func (f *fakeSync) SyncOrganization(context.Context, *Organization) error { f.orgs++; return nil }
 
-// fakeSync also implements RBACMirror: with auth as the single RBAC writer,
-// membership facts travel through the mirror port (outbox adapter in prod).
 func (f *fakeSync) MirrorOrgRole(_ context.Context, _ uint, _ uint, role string) error {
 	if f.roleErr != nil {
 		return f.roleErr
@@ -295,8 +265,6 @@ func (f *fakeSync) MirrorOrgRoleRemoval(context.Context, uint, uint) error {
 	return nil
 }
 
-// emailDomainAllowed is the fake store's copy of the exact-domain match the
-// repository does in SQL.
 func emailDomainAllowed(email string, domains []string) bool {
 	if email == "" || len(domains) == 0 {
 		return false
@@ -387,7 +355,6 @@ func TestAddOrganizationAdmin(t *testing.T) {
 	svc, store, sync := newTestService()
 	store.orgs[7] = &Organization{ID: 7, Name: "Harbor"}
 
-	// Unknown email -> not found.
 	if _, err := svc.AddOrganizationAdmin(context.Background(), 7, "ghost@example.com", 0); err == nil {
 		t.Fatal("expected not-found error for unknown email")
 	}
@@ -403,12 +370,10 @@ func TestAddOrganizationAdmin(t *testing.T) {
 	if sync.members != 1 {
 		t.Fatalf("membership sync called %d times, want 1", sync.members)
 	}
-	// First admin of an empty org becomes the RBAC owner (owner-floor bootstrap).
 	if sync.roles[0] != "owner" {
 		t.Fatalf("first admin RBAC role = %q, want owner", sync.roles[0])
 	}
 
-	// Second admin (org now has a member) gets the plain admin role.
 	store.userByEmail["bach@example.com"] = 43
 	if _, err := svc.AddOrganizationAdmin(context.Background(), 7, "bach@example.com", 0); err != nil {
 		t.Fatalf("AddOrganizationAdmin (second): %v", err)
@@ -437,8 +402,6 @@ func TestCreateOrganizationForUser(t *testing.T) {
 	}
 }
 
-// wakingSync is an OrgSync that also accepts the deliver-now hint, as the live
-// outbox adapter does.
 type wakingSync struct {
 	OrgSync
 	onWake func()
@@ -495,10 +458,6 @@ func TestListOrganizationsForUser(t *testing.T) {
 	if len(orgs) != 1 || orgs[0].Organization.ID != acme.ID {
 		t.Fatalf("orgs = %+v, want only the non-archived Acme org", orgs)
 	}
-	// organization_members.role is constrained to admin/manager/member — the
-	// RBAC "owner" distinction for the org creator lives only in auth's
-	// mirror (sync.roles), not in this column. See upsertMemberForOrg's doc
-	// comment.
 	if orgs[0].Role != RoleAdmin {
 		t.Fatalf("role = %q, want admin (owner is RBAC-only, not a membership-row value)", orgs[0].Role)
 	}
@@ -518,9 +477,6 @@ func TestArchiveMissingOrg(t *testing.T) {
 	}
 }
 
-// TestMemberManagementForOrg pins the org-scoped member methods that back the
-// Organization Admin surface: an explicit orgID targets that org, and orgID==0
-// falls back to the default org.
 func TestMemberManagementForOrg(t *testing.T) {
 	svc, store, _ := newTestService()
 	store.orgs[1] = &Organization{ID: 1, Name: "Default", IsDefault: true}
@@ -555,14 +511,11 @@ func TestMemberManagementForOrg(t *testing.T) {
 	if after, _ := svc.ListMembersForOrg(context.Background(), 7); len(after) != 0 {
 		t.Fatalf("org 7 after remove = %+v, want empty", after)
 	}
-	// Default org membership is untouched by the org-7 removal.
 	if after, _ := svc.ListMembersForOrg(context.Background(), 0); len(after) != 1 {
 		t.Fatalf("default-org members after org-7 remove = %+v, want user 99 intact", after)
 	}
 }
 
-// TestAllowedEmailDomainsForOrg pins the org-scoped allow-list read/write that
-// backs the Organization Admin settings page, plus domain normalization.
 func TestAllowedEmailDomainsForOrg(t *testing.T) {
 	svc, store, _ := newTestService()
 	store.orgs[1] = &Organization{ID: 1, Name: "Default", IsDefault: true, AllowedEmailDomains: []string{"default.com"}}
@@ -575,7 +528,6 @@ func TestAllowedEmailDomainsForOrg(t *testing.T) {
 		t.Fatalf("default domains = %v (err %v), want [default.com]", d, err)
 	}
 
-	// Normalize: lowercase, trim, drop blanks, de-duplicate.
 	got, err := svc.UpdateAllowedEmailDomainsForOrg(context.Background(), 7, []string{" Foo.COM ", "foo.com", "bar.io", ""})
 	if err != nil {
 		t.Fatalf("update domains: %v", err)
@@ -588,7 +540,6 @@ func TestAllowedEmailDomainsForOrg(t *testing.T) {
 		t.Fatalf("auto-join domains after update = %v", d)
 	}
 
-	// A domain the org has not verified cannot be switched on here.
 	store.unverifiedDomains = map[string]bool{"squatted.com": true}
 	if _, err := svc.UpdateAllowedEmailDomainsForOrg(context.Background(), 7, []string{"foo.com", "squatted.com"}); err == nil || !strings.Contains(err.Error(), "squatted.com") {
 		t.Fatalf("unverified domain accepted: %v", err)
@@ -597,7 +548,6 @@ func TestAllowedEmailDomainsForOrg(t *testing.T) {
 		t.Fatalf("refused update changed domains: %v", d)
 	}
 
-	// Reject malformed domains (containing '@' or whitespace).
 	if _, err := svc.UpdateAllowedEmailDomainsForOrg(context.Background(), 7, []string{"a@b.com"}); err == nil {
 		t.Fatal("expected error for domain containing '@'")
 	}
@@ -606,14 +556,11 @@ func TestAllowedEmailDomainsForOrg(t *testing.T) {
 	}
 }
 
-// TestBackfillMembersForOrg pins the org-scoped domain backfill: users whose
-// email matches the org's allow-list are enrolled into THAT org, idempotently.
 func TestBackfillMembersForOrg(t *testing.T) {
 	svc, store, _ := newTestService()
 	store.orgs[1] = &Organization{ID: 1, Name: "Default", IsDefault: true}
 	store.orgs[7] = &Organization{ID: 7, Name: "Org7", AllowedEmailDomains: []string{"org7.com"}}
 
-	// Default org has no allow-list -> nothing to backfill.
 	if n, err := svc.BackfillMembersForOrg(context.Background(), 0); err != nil || n != 0 {
 		t.Fatalf("backfill default = %d, %v; want 0, nil", n, err)
 	}
@@ -629,14 +576,11 @@ func TestBackfillMembersForOrg(t *testing.T) {
 	if members, _ := svc.ListMembersForOrg(context.Background(), 7); len(members) != 2 {
 		t.Fatalf("org7 has %d members after backfill, want 2", len(members))
 	}
-	// Idempotent: existing members are skipped on a re-run.
 	if n2, _ := svc.BackfillMembersForOrg(context.Background(), 7); n2 != 0 {
 		t.Fatalf("second backfill created %d, want 0 (idempotent)", n2)
 	}
 }
 
-// A membership auth was never told about would stay unknown to it: the next run
-// skips rows that exist. So a failed enqueue ends the backfill and leaves none.
 func TestBackfillLeavesNoRowAuthWasNotToldAbout(t *testing.T) {
 	svc, store, sync := newTestService()
 	store.orgs[7] = &Organization{ID: 7, Name: "Org7", AllowedEmailDomains: []string{"org7.com"}}
@@ -670,10 +614,6 @@ func TestUpsertMemberRestoresTheExistingMembershipWhenTheMirrorFails(t *testing.
 	}
 }
 
-// ── Org ownership ─────────────────────────────────
-
-// fakeTransferrer records ownership transfers routed to auth's atomic
-// transfer-ownership endpoint.
 type fakeTransferrer struct {
 	calls []struct{ orgID, from, to, grantedBy uint }
 	err   error
@@ -701,15 +641,11 @@ func TestCreateOrganizationWithOwnerEmailRecordsOwner(t *testing.T) {
 	if stored := store.orgs[org.ID]; stored == nil || stored.OwnerID == nil || *stored.OwnerID != 77 {
 		t.Fatalf("owner not persisted: %#v", stored)
 	}
-	// The RBAC grant must be `owner`, not `admin` — the membership row carries
-	// admin (the roster CHECK), RBAC carries the owner distinction.
 	if len(sync.roles) != 1 || sync.roles[0] != "owner" {
 		t.Fatalf("mirrored roles = %#v, want [owner]", sync.roles)
 	}
 }
 
-// An owner email that matches no account must not leave a live, ownerless org
-// behind — under the hard-wall nobody could administer it.
 func TestCreateOrganizationWithUnknownOwnerArchivesTheOrg(t *testing.T) {
 	svc, store, _ := newTestService()
 
@@ -738,8 +674,6 @@ func TestCreateOrganizationForUserRecordsOwner(t *testing.T) {
 	}
 }
 
-// The first admin added to an empty org becomes its owner (the owner floor),
-// and owner_id must follow that grant.
 func TestAddOrganizationAdminRecordsFirstOwner(t *testing.T) {
 	svc, store, _ := newTestService()
 	org, err := svc.CreateOrganization(context.Background(), "Empty Org", "", "")
@@ -755,7 +689,6 @@ func TestAddOrganizationAdminRecordsFirstOwner(t *testing.T) {
 	if got := store.orgs[org.ID].OwnerID; got == nil || *got != 11 {
 		t.Fatalf("owner id after first admin = %#v, want 11", got)
 	}
-	// A second admin is just an admin — ownership does not move.
 	if _, err := svc.AddOrganizationAdmin(context.Background(), org.ID, "second@example.com", 0); err != nil {
 		t.Fatalf("AddOrganizationAdmin (second): %v", err)
 	}
@@ -764,9 +697,6 @@ func TestAddOrganizationAdminRecordsFirstOwner(t *testing.T) {
 	}
 }
 
-// Transfer must go through auth's atomic endpoint, never a demote/promote pair
-// on the membership outbox — the owner floor rejects the first ordering and the
-// second can strand the org with two owners.
 func TestSetOrganizationOwnerTransfersThroughAuth(t *testing.T) {
 	svc, store, _ := newTestService()
 	transfers := &fakeTransferrer{}
@@ -797,9 +727,6 @@ func TestSetOrganizationOwnerTransfersThroughAuth(t *testing.T) {
 	}
 }
 
-// A member disabled in the organization cannot
-// receive its ownership. Refused before anything is written or sent to auth;
-// once re-enabled the same transfer goes through.
 func TestSetOrganizationOwnerRefusesADisabledMember(t *testing.T) {
 	svc, store, _ := newTestService()
 	transfers := &fakeTransferrer{}
@@ -837,11 +764,6 @@ func TestSetOrganizationOwnerRefusesADisabledMember(t *testing.T) {
 	}
 }
 
-// The incoming owner must NOT be mirrored as "owner" before the transfer runs.
-// The membership mirror is replace-at-scope per principal, so an early owner
-// grant installs a SECOND owner; auth's transfer then refuses the hand-over
-// ("from_user is not the current owner") and core is left pointing at the
-// incumbent while auth has already moved. Found against a live stack.
 func TestSetOrganizationOwnerDoesNotPreGrantOwnerBeforeTransfer(t *testing.T) {
 	svc, store, sync := newTestService()
 	transfers := &fakeTransferrer{}
@@ -859,9 +781,6 @@ func TestSetOrganizationOwnerDoesNotPreGrantOwnerBeforeTransfer(t *testing.T) {
 		t.Fatalf("SetOrganizationOwner: %v", err)
 	}
 
-	// Nothing at all may be mirrored: the mirror is an async replace-at-scope
-	// that lands after the synchronous transfer and would overwrite the owner
-	// grant the transfer just made.
 	if got := sync.roles[rolesBefore:]; len(got) != 0 {
 		t.Fatalf("the hand-over must mirror no role (auth's transfer owns the RBAC half), got %#v", got)
 	}
@@ -870,8 +789,6 @@ func TestSetOrganizationOwnerDoesNotPreGrantOwnerBeforeTransfer(t *testing.T) {
 	}
 }
 
-// A failed hand-over must leave BOTH stores on the incumbent: the target holds
-// only admin, so nothing has to be undone.
 func TestSetOrganizationOwnerLeavesNoSplitStateOnTransferFailure(t *testing.T) {
 	svc, store, sync := newTestService()
 	svc.SetOwnershipTransferrer(&fakeTransferrer{err: errors.New("auth refused: from_user is not the current owner")})
@@ -893,15 +810,11 @@ func TestSetOrganizationOwnerLeavesNoSplitStateOnTransferFailure(t *testing.T) {
 	if got := sync.roles[rolesBefore:]; len(got) != 0 {
 		t.Fatalf("a failed hand-over must have mirrored nothing, got %#v", got)
 	}
-	// The roster row created for the failed hand-over is rolled back, so core
-	// never shows a member auth has no grant for.
 	if _, ok := store.members[mkey(org.ID, 2)]; ok {
 		t.Fatal("the roster row must be rolled back when the transfer fails")
 	}
 }
 
-// Recovering an ORPHANED org (owner account deleted → owner_id NULL) is a plain
-// promotion: there is no incumbent to demote, so no transfer is issued.
 func TestSetOrganizationOwnerOnOrphanedOrgIssuesNoTransfer(t *testing.T) {
 	svc, store, _ := newTestService()
 	transfers := &fakeTransferrer{}
@@ -923,10 +836,6 @@ func TestSetOrganizationOwnerOnOrphanedOrgIssuesNoTransfer(t *testing.T) {
 	}
 }
 
-// An existing member whose re-enable is still
-// pending in auth (core's row enabled, auth's membership still disabled) is
-// named owner; auth refuses (member_disabled). Their roster role is left as
-// it was: the promotion is written only after auth accepts.
 func TestSetOrganizationOwnerKeepsAnExistingRoleWhenAuthRefuses(t *testing.T) {
 	svc, store, _ := newTestService()
 	svc.SetOwnershipTransferrer(&fakeTransferrer{err: errors.New("auth returned 409: {\"code\":\"member_disabled\"}")})
@@ -949,7 +858,6 @@ func TestSetOrganizationOwnerKeepsAnExistingRoleWhenAuthRefuses(t *testing.T) {
 		t.Fatalf("owner id = %#v, want the incumbent (1)", got)
 	}
 
-	// Auth accepts: the existing member is promoted (roster admin) and owns.
 	svc.SetOwnershipTransferrer(&fakeTransferrer{})
 	if _, err := svc.SetOrganizationOwner(context.Background(), org.ID, "new@example.com", 7); err != nil {
 		t.Fatalf("SetOrganizationOwner: %v", err)
@@ -962,8 +870,6 @@ func TestSetOrganizationOwnerKeepsAnExistingRoleWhenAuthRefuses(t *testing.T) {
 	}
 }
 
-// A member disabled in the organization is not
-// an organization member for the team ownership check.
 func TestIsOrgMemberTreatsADisabledMembershipAsAbsent(t *testing.T) {
 	svc, store, _ := newTestService()
 	store.userByEmail["old@example.com"] = 1
@@ -985,7 +891,6 @@ func TestIsOrgMemberTreatsADisabledMembershipAsAbsent(t *testing.T) {
 	}
 }
 
-// A failed transfer must not leave core claiming an owner auth never granted.
 func TestSetOrganizationOwnerKeepsOwnerIDOnTransferFailure(t *testing.T) {
 	svc, store, _ := newTestService()
 	svc.SetOwnershipTransferrer(&fakeTransferrer{err: errors.New("auth refused: owner_floor")})
@@ -1015,10 +920,6 @@ func TestSetOrganizationOwnerRejectsUnknownEmail(t *testing.T) {
 	}
 }
 
-// The RBAC grant must be attributed to the operator performing the transfer,
-// not to the incoming owner — otherwise the audit trail reads as the new owner
-// promoting themselves, and the whole point of routing platform actions
-// through an audited path is knowing who acted.
 func TestSetOrganizationOwnerAttributesTheActingOperator(t *testing.T) {
 	svc, store, _ := newTestService()
 	transfers := &fakeTransferrer{}
@@ -1042,11 +943,6 @@ func TestSetOrganizationOwnerAttributesTheActingOperator(t *testing.T) {
 	}
 }
 
-// The owner's roster row is not editable through the org-scoped member
-// endpoints. Demoting or removing it would leave core's owner_id and the RBAC
-// owner grant pointing at someone the roster calls a member, and auth's owner
-// floor would refuse the RBAC half — so the two stores would drift. The
-// frontend hides the control; this is what makes that non-negotiable.
 func TestUpsertMemberForOrgIDRefusesToChangeTheOwnersRole(t *testing.T) {
 	svc, store, _ := newTestService()
 	store.userByEmail["owner@example.com"] = 5
@@ -1058,7 +954,6 @@ func TestUpsertMemberForOrgIDRefusesToChangeTheOwnersRole(t *testing.T) {
 	if _, err := svc.UpsertMemberForOrgID(context.Background(), org.ID, 5, RoleMember); err == nil {
 		t.Fatal("expected the owner's role change to be refused")
 	}
-	// A non-owner member is still editable.
 	if _, err := svc.UpsertMemberForOrgID(context.Background(), org.ID, 6, RoleMember); err != nil {
 		t.Fatalf("a non-owner member must stay editable: %v", err)
 	}
@@ -1077,8 +972,6 @@ func TestRemoveMemberForOrgRefusesToRemoveTheOwner(t *testing.T) {
 	}
 }
 
-// failingOwnerWriteStore fails the owner_id write once, after the auth-side
-// transfer has already succeeded — the window where the two stores can split.
 type failingOwnerWriteStore struct {
 	*fakeStore
 	failOwnerWrites int
@@ -1092,11 +985,6 @@ func (f *failingOwnerWriteStore) SetOrganizationOwner(ctx context.Context, orgID
 	return f.fakeStore.SetOrganizationOwner(ctx, orgID, ownerUserID)
 }
 
-// Auth's transfer is atomic but core's owner_id write is a separate statement.
-// If it fails afterwards, auth has the new owner while core still names the
-// old one — and impersonate-owner and the platform UI both read owner_id, so
-// they would enter as someone auth no longer considers the owner. The transfer
-// has to be put back.
 func TestSetOrganizationOwnerRollsBackTheTransferWhenTheLocalWriteFails(t *testing.T) {
 	base := newFakeStore()
 	store := &failingOwnerWriteStore{fakeStore: base}
@@ -1135,11 +1023,6 @@ func TestSetOrganizationOwnerRollsBackTheTransferWhenTheLocalWriteFails(t *testi
 	}
 }
 
-// The platform-scoped appointment endpoints exist so an organization with no
-// admin can be given one — appointing somebody ELSE hands the org to a person
-// who can then be impersonated on the record. Appointing YOURSELF converts
-// platform standing straight into org standing with no impersonation and no
-// owner in the audit row, which is the wall's most obvious bypass.
 func TestAddOrganizationAdminRefusesSelfAppointment(t *testing.T) {
 	svc, store, _ := newTestService()
 	org, err := svc.CreateOrganization(context.Background(), "Target", "", "")
@@ -1151,7 +1034,6 @@ func TestAddOrganizationAdminRefusesSelfAppointment(t *testing.T) {
 	if _, err := svc.AddOrganizationAdmin(context.Background(), org.ID, "operator@example.com", 900); err == nil {
 		t.Fatal("a platform operator must not appoint themselves an org admin")
 	}
-	// Appointing somebody else is exactly what the endpoint is for.
 	store.userByEmail["colleague@example.com"] = 901
 	if _, err := svc.AddOrganizationAdmin(context.Background(), org.ID, "colleague@example.com", 900); err != nil {
 		t.Fatalf("appointing another user must still work: %v", err)
@@ -1171,12 +1053,6 @@ func TestSetOrganizationOwnerRefusesSelfAppointment(t *testing.T) {
 	}
 }
 
-// Without a transfer port the promotion and the demotion are two writes. The
-// order matters: demoting first meant a failed owner_id write left the
-// organization with NO live owner in either store — the incumbent had already
-// stepped down and the successor was never recorded. Recording first leaves
-// two owners on failure, which re-running the endpoint fixes; no owner is what
-// the owner floor exists to prevent.
 func TestSetOrganizationOwnerWithoutTransferPortNeverLeavesTheOrgOwnerless(t *testing.T) {
 	base := newFakeStore()
 	store := &failingOwnerWriteStore{fakeStore: base}
@@ -1184,7 +1060,6 @@ func TestSetOrganizationOwnerWithoutTransferPortNeverLeavesTheOrgOwnerless(t *te
 	svc := NewService(store)
 	svc.SetOrgSync(sync)
 	svc.SetRBACMirror(sync)
-	// Deliberately NO ownership transferrer.
 	base.userByEmail["old@example.com"] = 1
 	base.userByEmail["new@example.com"] = 2
 
@@ -1199,7 +1074,6 @@ func TestSetOrganizationOwnerWithoutTransferPortNeverLeavesTheOrgOwnerless(t *te
 		t.Fatal("expected the owner_id write failure to surface")
 	}
 
-	// The incumbent must NOT have been demoted, so the org still has an owner.
 	for _, role := range sync.roles[rolesBefore:] {
 		if role == string(RoleAdmin) {
 			t.Fatalf("the incumbent was demoted before the owner_id write landed: %#v", sync.roles[rolesBefore:])
@@ -1210,17 +1084,8 @@ func TestSetOrganizationOwnerWithoutTransferPortNeverLeavesTheOrgOwnerless(t *te
 	}
 }
 
-// Nothing in the codebase ever sets is_default — it is read in two places and
-// written in none, and no migration seeds a row — so a fresh install has no
-// default organization, and a multi-org install has no reason to want one.
-//
-// Auto-enrollment used to propagate that as an error, which travelled out of
-// userbootstrap.Materialize to POST /v1/me/bootstrap. The OIDC callback awaits
-// that call and treats 404 as fatal (not in its retryable set), so every login
-// on a fresh deployment died with "Post-login setup failed (404)" and retrying
-// never helped. Verified against a live stack before the fix.
 func TestAutoEnrollIfAllowed_NoDefaultOrgIsNotAnError(t *testing.T) {
-	store := newFakeStore() // no organizations at all -> no default
+	store := newFakeStore()
 	svc := NewService(store)
 
 	enrolled, err := svc.AutoEnrollIfAllowed(context.Background(), 42, "someone@corp.test")
@@ -1233,8 +1098,6 @@ func TestAutoEnrollIfAllowed_NoDefaultOrgIsNotAnError(t *testing.T) {
 	}
 }
 
-// The single-org path must keep working: with a default org whose domain
-// matches, the user is still enrolled.
 func TestAutoEnrollIfAllowed_StillEnrollsWhenADefaultOrgExists(t *testing.T) {
 	store := newFakeStore()
 	store.orgs[1] = &Organization{
@@ -1257,7 +1120,6 @@ func TestAutoEnrollIfAllowed_StillEnrollsWhenADefaultOrgExists(t *testing.T) {
 	}
 }
 
-// A domain that does not match must not enrol.
 func TestAutoEnrollIfAllowed_NonMatchingDomainDoesNotEnroll(t *testing.T) {
 	store := newFakeStore()
 	store.orgs[1] = &Organization{
@@ -1275,11 +1137,6 @@ func TestAutoEnrollIfAllowed_NonMatchingDomainDoesNotEnroll(t *testing.T) {
 	}
 }
 
-// TestAddOrganizationAdminDoesNotPromoteWhenAnOwnerIsRecorded: the roster read
-// lists live users only, so an organization whose recorded owner is a
-// soft-deleted account presents an EMPTY roster here. That must not turn the
-// next appointed admin into a second owner — organizations.owner_id says the
-// scope has one, and replacing it is SetOrganizationOwner's job.
 func TestAddOrganizationAdminDoesNotPromoteWhenAnOwnerIsRecorded(t *testing.T) {
 	svc, store, sync := newTestService()
 	deletedOwner := uint(99)

@@ -23,7 +23,6 @@ import re
 import sys
 from pathlib import Path
 
-# The binaries a full release publishes, before applying a deployment band.
 ASSET_NAMES = (
     "tokevo-linux-x64",
     "tokevo-linux-arm64",
@@ -32,8 +31,6 @@ ASSET_NAMES = (
     "tokevo-windows-x64.exe",
 )
 
-# What `tokevo up` downloads (scripts/release/lite-bundle.py). The deployment
-# bands publish a CLI only.
 LITE_ASSET_NAMES = (
     "tokevo-lite-linux-x64.tar.gz",
     "tokevo-lite-linux-arm64.tar.gz",
@@ -45,7 +42,6 @@ VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:[.+-][0-9A-Za-z.+-]+)?$")
 
 
 def normalize_version(value: str) -> str:
-    """`v2.6.0` and `2.6.0` both name 2.6.0; anything else is rejected."""
     version = value.strip()
     if version[:1] in ("v", "V"):
         version = version[1:]
@@ -63,7 +59,6 @@ def sha256_of(path: Path) -> str:
 
 
 def build(directory: Path, version: str, claude_code_version=None, allow_partial=False, band="prod"):
-    """Return (manifest dict, SHA256SUMS text) for the binaries in `directory`."""
     version = normalize_version(version)
     assets = ASSET_NAMES + LITE_ASSET_NAMES if band == "prod" else tuple(
         name.replace("tokevo-", f"tokevo-{band}-", 1) for name in ASSET_NAMES

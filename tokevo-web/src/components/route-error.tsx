@@ -1,6 +1,5 @@
 import { Button } from "@tokevo/ui";
 
-/** What a route shows when its access check, its code or its page failed to load. */
 export function RouteError() {
   return (
     <main role="alert" className="mx-auto flex min-h-[60vh] max-w-lg flex-col items-start justify-center gap-4 p-6">

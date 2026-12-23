@@ -3,10 +3,8 @@ use crate::config::TokevoConfig;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-/// The profile `tokevo launch` boots (`dsh web`).
 const PROFILE: &str = "web";
 
-/// Harness's home: `DSH_HOME`, else `~/.dsh`.
 pub fn dsh_home() -> PathBuf {
     std::env::var_os("DSH_HOME")
         .filter(|s| !s.is_empty())
@@ -26,8 +24,6 @@ pub fn validate_args(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// The port `dsh web` listens on: the client's own `--port`, else upstream's
-/// default.
 pub fn web_port(args: &[String]) -> u16 {
     let mut iter = args.iter();
     let mut port = None;
@@ -44,17 +40,12 @@ pub fn web_port(args: &[String]) -> u16 {
     port.unwrap_or(3080)
 }
 
-/// Whether this terminal is an SSH session, where the Web UI's 127.0.0.1
-/// address is on the remote machine and no browser opens.
 pub fn is_ssh_session(env: &dyn Fn(&str) -> Option<String>) -> bool {
     ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"]
         .iter()
         .any(|name| env(name).is_some_and(|value| !value.is_empty()))
 }
 
-/// What to print before `dsh web` starts. Harness has no terminal UI: it
-/// serves a Web UI and keeps running, so without this the launch looks like
-/// it hangs after the `dsh web: <url>` line, especially over SSH.
 pub fn web_notice(args: &[String], ssh: bool) -> Vec<String> {
     let port = web_port(args);
     let mut lines = vec![format!(
@@ -68,16 +59,6 @@ pub fn web_notice(args: &[String], ssh: bool) -> Vec<String> {
     lines
 }
 
-/// One Harness entry's config as the member's own layers leave it, below the
-/// launch overlay: the home patch over the `web` profile patch.
-///
-/// Harness 0.1.7 replaced `settings.yaml` with these id-keyed patch lists and
-/// stopped reading the document a `settings` entry points at, and a later
-/// patch replaces an entry's config wholesale. So the overlay restates what it
-/// keeps; a patch that only set the Tokevo fields would drop the member's
-/// other providers for the run. The bundle layer below the member's sets no
-/// `llm-pi-ai` config and only `provider` / `model` for `agent-default-model`,
-/// both of which the overlay sets itself, so nothing built in is lost.
 fn user_config(home: &Path, id: &str) -> Result<Value, String> {
     let mut config = None;
     for path in [
@@ -105,7 +86,6 @@ fn user_config(home: &Path, id: &str) -> Result<Value, String> {
             let Some(value) = patch.get("config") else {
                 continue;
             };
-            // A `!!js` expression has no JSON form to merge into.
             if has_tag(value) || names_expression(&raw, id) {
                 return Err(format!(
                     "Harness {id} config in {} uses a !!js expression; Tokevo cannot merge it",
@@ -130,13 +110,6 @@ fn has_tag(value: &serde_yaml::Value) -> bool {
     }
 }
 
-/// serde_yaml drops `!!` tags and keeps the expression's source as a plain
-/// string, so look for one in the raw text of the top-level item whose own
-/// `id:` is the entry. Items start at the indentation of the document's first
-/// `-`; an item's own keys sit at its key column, the column of the text after
-/// its `- ` (or of its first key line when the dash stands alone), so an `id:`
-/// nested deeper, another entry that merely mentions this one, or a comment
-/// does not count. A flow-style document has no block items and is read as one.
 fn names_expression(raw: &str, id: &str) -> bool {
     let is_expression = |text: &str| text.contains("!!js") || text.contains("tag:yaml.org,2002:js");
     let indent_of = |line: &str| line.len() - line.trim_start().len();
@@ -201,10 +174,6 @@ pub fn prepare(
     if model.trim().is_empty() {
         return Err("Select a model with --model <catalog-id>".into());
     }
-    // Harness imports a leftover `settings.yaml` into the profile on its next
-    // start, renaming the file first, and refuses writes to the entries this
-    // overlay pins, so a launch would leave those two sections only in
-    // `settings.yaml.imported`. Let Harness import it on a plain run first.
     let legacy = home.join("settings.yaml");
     if legacy.exists() {
         return Err(format!(
@@ -257,8 +226,6 @@ pub fn prepare(
     } else {
         models.push(entry);
     }
-    // Keep configured reasoning, compatibility, retry and model capabilities;
-    // only routing/authentication and the selected catalog metadata are managed.
     provider["displayName"] = json!("Tokevo");
     provider["apiKeyEnv"] = json!("TOKEVO_API_KEY");
     provider["api"] = json!("openai-completions");
@@ -279,9 +246,6 @@ pub fn prepare(
         std::fs::set_permissions(temp.path(), std::fs::Permissions::from_mode(0o700))
             .map_err(|e| e.to_string())?;
     }
-    // Launch-time overlay entries, applied after every home and profile
-    // layer; Harness refuses Settings edits to an entry an overlay pins, so
-    // the per-launch header never reaches the member's own profile.
     let patch_file = temp.path().join("patch.yaml");
     let patch = json!([
         {"id": "agent-default-model", "config": default_model},
@@ -339,7 +303,6 @@ pub(crate) mod tests {
         assert!(!is_ssh_session(&env(&[])));
     }
 
-    /// The config the launch overlay gives one Harness entry.
     pub(crate) fn overlay_config(plan: &PreparedLaunch, id: &str) -> Value {
         let patch: Value =
             serde_yaml::from_str(&std::fs::read_to_string(&plan.args[2]).unwrap()).unwrap();
@@ -358,8 +321,6 @@ pub(crate) mod tests {
         let profile = home.path().join("profiles/web");
         std::fs::create_dir_all(&profile).unwrap();
         let profile_patch = profile.join("cordis.patch.yml");
-        // The profile's own entries, an older llm-pi-ai config the home patch
-        // replaces, and a `!!js` expression on an entry the launch leaves alone.
         let original = "- id: llm-pi-ai\n  config: {providers: {stale: {api: openai-completions}}}\n- id: agent-default-model\n  config: {provider: custom, model: x, reasoning: high}\n- id: session-persistence-jsonl\n  config: {root: !!js dshHomePath('sessions')}\n";
         std::fs::write(&profile_patch, original).unwrap();
         let home_patch =
@@ -400,8 +361,6 @@ pub(crate) mod tests {
         drop(plan);
         assert!(!temp_path.exists());
 
-        // A managed entry holding an expression cannot be merged; serde_yaml
-        // would hand back its source as a plain string.
         for expression in [
             "- id: llm-pi-ai\n  config: !!js loadProviders()\n",
             "- id: llm-pi-ai\n  config:\n    providers:\n      custom: {baseURL: !!js env.URL}\n",
@@ -414,9 +373,6 @@ pub(crate) mod tests {
 
     #[test]
     fn expression_check_reads_only_the_managed_entry() {
-        // An expression elsewhere is not the managed entry's: another entry that
-        // mentions it, an id that merely starts with it, a nested `id:`, or an
-        // indented sequence must not refuse the launch.
         for raw in [
             "- id: llm-pi-ai\n  config: {providers: {}}\n- id: notes\n  config: {about: llm-pi-ai, root: !!js x()}\n",
             "- id: llm-pi-ai-extra\n  config: {root: !!js x()}\n- id: llm-pi-ai\n  config: {}\n",
@@ -480,8 +436,6 @@ pub(crate) mod tests {
 
     #[test]
     fn refuses_a_settings_yaml_harness_has_not_imported() {
-        // Harness would import it during the launch, rename it, and refuse the
-        // writes for the two pinned entries, stranding them in the renamed file.
         let home = tempfile::tempdir().unwrap();
         let legacy = home.path().join("settings.yaml");
         std::fs::write(&legacy, "llm-pi-ai: {providers: {}}\n").unwrap();
@@ -514,7 +468,6 @@ pub(crate) mod tests {
                 "selected"
             );
         }
-        // The template Harness writes for a new profile, and an entry without config.
         for raw in [
             "# Your patch layer for this dsh profile\n[]\n",
             "- id: llm-pi-ai\n  disabled: false\n",

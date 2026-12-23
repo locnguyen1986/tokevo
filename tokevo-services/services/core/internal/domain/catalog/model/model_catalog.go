@@ -31,9 +31,6 @@ const (
 	ModelCatalogStatusUpdated ModelCatalogStatus = "updated" // manually updated by admin (cannot be auto-updated anymore
 )
 
-// Lifecycle is a model's publication state. Only a live model is
-// served and listed. Request paths read ModelCatalog.Active, which
-// SetLifecycle keeps equal to Lifecycle == LifecycleLive.
 type Lifecycle string
 
 const (
@@ -42,7 +39,6 @@ const (
 	LifecycleRetired Lifecycle = "retired"
 )
 
-// Valid reports whether l is one of the three lifecycle states.
 func (l Lifecycle) Valid() bool {
 	switch l {
 	case LifecycleDraft, LifecycleLive, LifecycleRetired:
@@ -51,9 +47,6 @@ func (l Lifecycle) Valid() bool {
 	return false
 }
 
-// CanTransition reports whether a model may move from one lifecycle state to
-// another: draft to live, live to retired, and retired back to live. Nothing
-// returns to draft, because a model's public id is fixed once it leaves draft.
 func CanTransition(from, to Lifecycle) bool {
 	switch {
 	case from == LifecycleDraft && to == LifecycleLive,
@@ -66,7 +59,7 @@ func CanTransition(from, to Lifecycle) bool {
 
 type ModelCatalog struct {
 	ID                  uint                `json:"id"`
-	OrganizationID      uint                `json:"organization_id"` // owning org; enforced for tenant isolation
+	OrganizationID      uint                `json:"organization_id"`
 	PublicID            string              `json:"public_id"`
 	ModelDisplayName    string              `json:"model_display_name,omitempty"`
 	Description         *string             `json:"description,omitempty"`
@@ -80,30 +73,21 @@ type ModelCatalog struct {
 	Extras              map[string]any      `json:"extras,omitempty"`
 	Status              ModelCatalogStatus  `json:"status"`
 	Experimental        bool                `json:"experimental"`
-	// Capabilities (moved from provider_model)
-	SupportsImages     bool   `json:"supports_images"`
-	SupportsEmbeddings bool   `json:"supports_embeddings"`
-	SupportsReasoning  bool   `json:"supports_reasoning"`
-	SupportsInstruct   bool   `json:"supports_instruct"` // Model can use an instruct backup (shows backup dropdown in admin)
-	SupportsAudio      bool   `json:"supports_audio"`
-	SupportsVideo      bool   `json:"supports_video"`
-	SupportsTools      bool   `json:"supports_tools"`
-	SupportsBrowser    bool   `json:"supports_browser"` // Model supports browser/web browsing functionality
-	Family             string `json:"family,omitempty"` // e.g., "gpt-4o", "llama-3.1"
-	// Lifecycle is never written by Update; SetLifecycle changes it. Create
-	// writes it when set (legacy sync creates live models), and otherwise
-	// takes the column default, draft.
-	Lifecycle    Lifecycle `json:"lifecycle"`
-	LastSyncedAt *time.Time
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	SupportsImages      bool                `json:"supports_images"`
+	SupportsEmbeddings  bool                `json:"supports_embeddings"`
+	SupportsReasoning   bool                `json:"supports_reasoning"`
+	SupportsInstruct    bool                `json:"supports_instruct"`
+	SupportsAudio       bool                `json:"supports_audio"`
+	SupportsVideo       bool                `json:"supports_video"`
+	SupportsTools       bool                `json:"supports_tools"`
+	SupportsBrowser     bool                `json:"supports_browser"`
+	Family              string              `json:"family,omitempty"`
+	Lifecycle           Lifecycle           `json:"lifecycle"`
+	LastSyncedAt        *time.Time
+	CreatedAt           time.Time `json:"created_at"`
+	UpdatedAt           time.Time `json:"updated_at"`
 }
 
-// Listed reports whether inference and the /v1/models listing serve the
-// model's offerings: the catalog row exists and is active (a NULL active
-// flag counts as active). SetLifecycle writes active together with the
-// lifecycle, active exactly when live, so a draft or retired model is never
-// listed.
 func (m *ModelCatalog) Listed() bool {
 	return m != nil && (m.Active == nil || *m.Active)
 }
@@ -128,8 +112,6 @@ type ModelCatalogFilter struct {
 	Family             *string
 }
 
-// The columns the old model-catalog PATCH may still write. Active and
-// lifecycle belong to the Models area.
 const (
 	ModelCatalogColumnDisplayName         = "model_display_name"
 	ModelCatalogColumnDescription         = "description"
@@ -153,7 +135,6 @@ const (
 	ModelCatalogColumnFamily              = "family"
 )
 
-// ModelCatalogEditableColumns lists every column UpdateEditableColumns accepts.
 var ModelCatalogEditableColumns = []string{
 	ModelCatalogColumnDisplayName, ModelCatalogColumnDescription, ModelCatalogColumnSupportedParameters,
 	ModelCatalogColumnArchitecture, ModelCatalogColumnTags, ModelCatalogColumnNotes, ModelCatalogColumnContextLength,
@@ -166,13 +147,7 @@ var ModelCatalogEditableColumns = []string{
 
 type ModelCatalogRepository interface {
 	Create(ctx context.Context, catalog *ModelCatalog) error
-	// Update writes the catalog's fields but never active, lifecycle or
-	// public_id, so a stale struct (legacy sync's refresh) cannot undo a
-	// SetLifecycle or a SetPublicID.
 	Update(ctx context.Context, catalog *ModelCatalog) error
-	// SetPublicID writes the model's public id alone: a draft's rename,
-	// under the model's row lock. It is the only writer of the column after
-	// Create.
 	SetPublicID(ctx context.Context, id uint, publicID string) error
 	DeleteByID(ctx context.Context, id uint) error
 	FindByID(ctx context.Context, id uint) (*ModelCatalog, error)
@@ -180,20 +155,9 @@ type ModelCatalogRepository interface {
 	FindByFilter(ctx context.Context, filter ModelCatalogFilter, p *query.Pagination) ([]*ModelCatalog, error)
 	Count(ctx context.Context, filter ModelCatalogFilter) (int64, error)
 	BatchUpdateActive(ctx context.Context, filter ModelCatalogFilter, active bool) (int64, error)
-	// UpdateEditableColumns writes only the named columns of the model, taking
-	// their values from catalog; every name must be one of
-	// ModelCatalogEditableColumns. Active and lifecycle are never written
-	// here, so a stale struct cannot undo a SetLifecycle.
 	UpdateEditableColumns(ctx context.Context, catalog *ModelCatalog, columns []string) error
-	// Batch methods for optimization
 	FindByIDs(ctx context.Context, ids []uint) ([]*ModelCatalog, error)
 	FindByPublicIDs(ctx context.Context, publicIDs []string) ([]*ModelCatalog, error)
-	// SetLifecycle writes lifecycle and active = (l == LifecycleLive) in one
-	// statement. It does not check CanTransition; the caller does.
 	SetLifecycle(ctx context.Context, id uint, l Lifecycle) error
-	// LockForUpdate locks the model row (SELECT ... FOR UPDATE) for the rest
-	// of the caller's transaction, so admin writes to one model and its
-	// offerings run one at a time. It fails outside a transaction and
-	// reports a missing model as not found.
 	LockForUpdate(ctx context.Context, id uint) error
 }

@@ -1,13 +1,3 @@
-// Package unknownmodel records an inference request answered 404 because
-// nothing can serve the model it named.
-//
-// Every such answer is counted, on the existing reject series and on
-// tokevo_inference_unknown_model_total by endpoint family and by what
-// answered it, and is logged at most once per credential per SampleInterval.
-// The log line names the requested model, truncated to MaxLoggedModelBytes,
-// with the organization, principal and API-key row id, so a client stuck in a
-// loop on a model Tokevo does not carry can be identified from logs alone. It
-// never carries the request body or any credential material.
 package unknownmodel
 
 import (
@@ -23,32 +13,22 @@ import (
 	"tokevo/core/internal/domain/routing/inferencemetrics"
 )
 
-// SampleInterval is the shortest gap between two log lines for one credential.
 const SampleInterval = time.Minute
 
-// MaxLoggedModelBytes bounds the logged model string. The field is
-// caller-supplied and may be any length up to the body limit.
 const MaxLoggedModelBytes = 128
 
-// samplerMaxKeys bounds the sampler's memory. Keys are authenticated
-// credentials (an API-key row id, or a user id), never caller-chosen strings.
 const samplerMaxKeys = 4096
 
-// Note records one unknown-model 404 written by a dialect handler.
 func Note(c *gin.Context, model string) {
 	note(c, model, inferencemetrics.UnknownModelHandler)
 }
 
-// NoteReplayed records one unknown-model 404 the model gate replayed.
 func NoteReplayed(c *gin.Context, model string) {
 	note(c, model, inferencemetrics.UnknownModelReplayed)
 }
 
-// notedKey marks a request answered as an unknown model, so the model gate
-// records only that 404 and never another one a handler might write.
 const notedKey = "tokevo.unknown_model_noted"
 
-// Noted reports whether Note or NoteReplayed ran for this request.
 func Noted(c *gin.Context) bool { return c != nil && c.GetBool(notedKey) }
 
 func note(c *gin.Context, model, answeredBy string) {
@@ -74,11 +54,9 @@ type sampler struct {
 	max      int
 	mu       sync.Mutex
 	entries  map[string]*samplerEntry
-	// emit is the log sink; tests replace it.
-	emit func(line logLine)
+	emit     func(line logLine)
 }
 
-// logLine is what one sampled log line carries.
 type logLine struct {
 	Path          string
 	Model         string
@@ -126,8 +104,6 @@ func (s *sampler) record(c *gin.Context, path, model, answeredBy string, now tim
 	})
 }
 
-// allow reports whether key may log at now, and how many lines it suppressed
-// since its last one.
 func (s *sampler) allow(key string, now time.Time) (int, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -148,8 +124,6 @@ func (s *sampler) allow(key string, now time.Time) (int, bool) {
 	return suppressed, true
 }
 
-// evictLocked drops idle entries, or everything when none is idle. Losing an
-// entry only lets that credential log one line early.
 func (s *sampler) evictLocked(now time.Time) {
 	for k, e := range s.entries {
 		if now.Sub(e.last) >= s.interval {
@@ -175,7 +149,6 @@ func writeLog(l logLine) {
 		Msg("[inference] unknown model requested (sampled: at most one line per credential per minute)")
 }
 
-// Truncate cuts s to at most max bytes without splitting a UTF-8 sequence.
 func Truncate(s string, max int) string {
 	if len(s) <= max {
 		return s

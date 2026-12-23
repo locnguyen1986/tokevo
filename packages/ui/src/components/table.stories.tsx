@@ -76,11 +76,6 @@ export const Default: Story = {
   ),
 };
 
-// Canonical full-bleed table card — the list-page pattern (e.g. the console's
-// API-keys table). Card's default `py-6` is meant for prose-like content; a
-// table should fill the card edge-to-edge instead. `py-0 gap-0` remove the
-// padding bands, `overflow-hidden` clips rows to the rounded corners, and
-// `CardContent p-0` lets the table own its spacing.
 export const FullBleedInCard: Story = {
   render: () => (
     <Card className="w-[640px] gap-0 overflow-hidden py-0">

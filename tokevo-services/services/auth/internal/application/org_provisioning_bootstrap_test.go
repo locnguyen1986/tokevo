@@ -15,7 +15,6 @@ func TestEnsureIntentForUserCreatesExactlyOneIntent(t *testing.T) {
 	repo := newFakeAPIKeyRepo()
 	svc := NewOrgProvisioningService(repo, time.Hour)
 
-	// Flag off: refused before anything is written, exactly like the key path.
 	if _, err := svc.EnsureIntentForUser(ctx, 7); !errors.Is(err, ErrOrgProvisioningNotWired) {
 		t.Fatalf("flag off: err = %v, want ErrOrgProvisioningNotWired", err)
 	}
@@ -50,8 +49,6 @@ func TestEnsureIntentForUserCreatesExactlyOneIntent(t *testing.T) {
 		t.Fatalf("shared member must gain an intent; repo holds %d", len(repo.intents))
 	}
 
-	// Once the intent is ACTIVE, the bootstrap sees the finished handshake
-	// rather than starting a new one.
 	for _, step := range []struct {
 		state billingcontract.ProvisioningState
 		org   int64
@@ -65,8 +62,6 @@ func TestEnsureIntentForUserCreatesExactlyOneIntent(t *testing.T) {
 			t.Fatalf("transition to %s: %v", step.state, err)
 		}
 	}
-	// Once ACTIVE, a bootstrap sees the finished handshake — same intent, state
-	// ACTIVE with the org and subject core reported — rather than a new one.
 	done, err := svc.EnsureIntentForUser(ctx, 7)
 	if err != nil {
 		t.Fatalf("after activation: %v", err)

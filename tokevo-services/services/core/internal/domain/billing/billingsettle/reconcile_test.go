@@ -12,21 +12,6 @@ import (
 	"tokevo/core/internal/domain/billing/billingcharge"
 )
 
-// ── The reconciler ──────────────────────────────────────────────────────────
-//
-// checkRow is a PURE FUNCTION of the row, and that is what makes these tests
-// possible: the interesting cases are hand-broken rows, and a checker that needed
-// a database to be wrong in order to be tested is a checker nobody tests against
-// the interesting cases.
-//
-// Each case below is one invariant, broken one way, and the assertion is on the
-// RULE the finding names rather than on the wording — an alert should name the
-// contract clause, so a test that only checked "something was found" would let the
-// rule label rot.
-
-// consistentRow is a settled billable attempt with everything in agreement —
-// including the three copies of its IDENTITY, which is what the cross-row checks
-// compare. A helper that left them zero would make every cross-check vacuous.
 func consistentRow() SettledRow {
 	charge := uuid.New()
 	fence := int64(3)
@@ -74,8 +59,6 @@ func consistentRow() SettledRow {
 	}
 }
 
-// consistentShadowRow is the AT-I10 shape: no charge event, no envelope, one
-// observation.
 func consistentShadowRow() SettledRow {
 	fence := int64(1)
 	return SettledRow{
@@ -90,10 +73,7 @@ func consistentShadowRow() SettledRow {
 		ResolutionEpoch:          &testNow,
 		ObservationPresent:       true,
 		UsageRows:                1,
-		// A shadow settlement charges nothing, and its usage row is analytics rather
-		// than a bill — the AT-30 comparison and the seal are skipped for it precisely
-		// because the two are not the same claim.
-		UsageCost: "0.000000000000",
+		UsageCost:                "0.000000000000",
 	}
 }
 
@@ -114,8 +94,6 @@ func hasRule(found []Finding, rule string) bool {
 	return false
 }
 
-// TestAConsistentRowProducesNoFindings, both shapes. A checker that flagged the
-// healthy case would be turned off within a week.
 func TestAConsistentRowProducesNoFindings(t *testing.T) {
 	if found := checkRow(consistentRow()); len(found) != 0 {
 		t.Fatalf("a consistent billable row produced findings: %v", rules(found))
@@ -125,7 +103,6 @@ func TestAConsistentRowProducesNoFindings(t *testing.T) {
 	}
 }
 
-// TestEachBrokenInvariantIsCaughtAndNamed is the red half.
 func TestEachBrokenInvariantIsCaughtAndNamed(t *testing.T) {
 	otherFence := int64(99)
 	for _, tc := range []struct {
@@ -495,25 +472,12 @@ func TestEachBrokenInvariantIsCaughtAndNamed(t *testing.T) {
 	}
 }
 
-// TestADeliveredEnvelopeAtAnOlderVersionIsNotAFinding.
-//
-// A delivered envelope is HISTORY: it was valid when it was sent, and it is retained
-// for the replay window precisely so it can be re-sent as it was. Flagging it would
-// turn every version bump into a wave of findings about settlements that already
-// completed correctly — and a checker that cries wolf on its own upgrades is one
-// nobody reads. The check is for what still has to be SENT.
 func TestADeliveredEnvelopeAtAnOlderVersionIsNotAFinding(t *testing.T) {
-	// There is one version today, so "an older one" is simulated by widening the
-	// supported set the way the first bump will: the test asserts the RULE (a
-	// delivered envelope at a version the system has spoken is not a finding) rather
-	// than a number that does not exist yet.
 	row := consistentRow()
 	if found := checkRow(row); len(found) != 0 {
 		t.Fatalf("a delivered envelope at the current version produced findings: %v",
 			rules(found))
 	}
-	// And an UNDELIVERED one at a version this build cannot send IS a finding,
-	// because nothing running can deliver it.
 	row.EnvelopeDelivered = false
 	row.EnvelopeVersion = billingcharge.EnvelopeVersion + 1
 	if !hasRule(checkRow(row), "AT-19") {
@@ -521,10 +485,6 @@ func TestADeliveredEnvelopeAtAnOlderVersionIsNotAFinding(t *testing.T) {
 	}
 }
 
-// TestAMissingResolutionStopsFurtherChecks.
-//
-// Everything after AT-I3 is ABOUT the resolution, so reporting ten findings for one
-// missing row would bury the one that says what happened.
 func TestAMissingResolutionStopsFurtherChecks(t *testing.T) {
 	row := consistentRow()
 	row.ResolutionKind = ""
@@ -535,8 +495,6 @@ func TestAMissingResolutionStopsFurtherChecks(t *testing.T) {
 		t.Fatalf("want exactly one AT-I3 finding, got %v", rules(found))
 	}
 }
-
-// ── The pass, and the watermark ─────────────────────────────────────────────
 
 type memReconcileRepo struct {
 	historyAt  time.Time
@@ -559,8 +517,6 @@ func (r *memReconcileRepo) Watermark(context.Context) (time.Time, *uuid.UUID, er
 
 func (r *memReconcileRepo) AdvanceWatermark(_ context.Context, at time.Time, id *uuid.UUID,
 	_, _ int64, ranAt time.Time) error {
-	// FORWARD ONLY, mirroring the repository: a cursor that went back would re-alarm
-	// on rows already repaired and could then skip forward past the repair.
 	if at.Before(r.at) {
 		return nil
 	}
@@ -594,11 +550,6 @@ func (r *memReconcileRepo) DeadLetteredCount(context.Context) (int64, error) {
 	return r.deadLetters, nil
 }
 
-// TestTheWatermarkStopsAtTheFirstInconsistency.
-//
-// This is the difference between a reconciler and a report. A report tells you
-// once; leaving the watermark where it was makes the next pass re-examine the same
-// row, so the alarm keeps firing until the repair lands.
 func TestTheWatermarkStopsAtTheFirstInconsistency(t *testing.T) {
 	good1 := consistentRow()
 	good1.StateChangedAt = testNow
@@ -624,8 +575,6 @@ func TestTheWatermarkStopsAtTheFirstInconsistency(t *testing.T) {
 	if report.Clean() {
 		t.Fatal("the pass must not be clean")
 	}
-	// The watermark advanced only past the row PROVED consistent, and stopped there
-	// — not past good2, which came after the break.
 	if !report.AdvancedTo.Equal(good1.StateChangedAt) {
 		t.Errorf("advanced to %s, want the last row proved consistent %s",
 			report.AdvancedTo, good1.StateChangedAt)
@@ -636,7 +585,6 @@ func TestTheWatermarkStopsAtTheFirstInconsistency(t *testing.T) {
 			"skips one silently")
 	}
 
-	// A SECOND pass re-examines the broken row, which is the point.
 	report2, err := rec.Check(context.Background())
 	if err != nil {
 		t.Fatalf("second Check: %v", err)
@@ -646,7 +594,6 @@ func TestTheWatermarkStopsAtTheFirstInconsistency(t *testing.T) {
 	}
 }
 
-// TestACleanPassAdvancesPastEverythingItSaw.
 func TestACleanPassAdvancesPastEverythingItSaw(t *testing.T) {
 	rows := make([]SettledRow, 3)
 	for i := range rows {
@@ -667,8 +614,6 @@ func TestACleanPassAdvancesPastEverythingItSaw(t *testing.T) {
 	if !report.AdvancedTo.Equal(rows[2].StateChangedAt) {
 		t.Errorf("advanced to %s, want %s", report.AdvancedTo, rows[2].StateChangedAt)
 	}
-	// The two outstanding-money figures are reported SEPARATELY because the remedies
-	// differ: the first drains on its own, the second needs a human.
 	if report.UndeliveredEnvelopes != 4 || report.DeadLettered != 2 {
 		t.Errorf("outstanding-money figures = %d undelivered / %d dead-lettered, want 4 / 2",
 			report.UndeliveredEnvelopes, report.DeadLettered)
@@ -679,10 +624,6 @@ func TestACleanPassAdvancesPastEverythingItSaw(t *testing.T) {
 	}
 }
 
-// TestAnEnvelopeTheDispatcherHasNotReachedYetIsPending: the reconciler runs more
-// often than it can assume a dispatch has happened, so a settlement seconds old
-// holds the watermark without paging. Any other fault on such a row still pages,
-// and so does the same envelope once the grace period is over.
 func TestAnEnvelopeTheDispatcherHasNotReachedYetIsPending(t *testing.T) {
 	settledAt := testNow
 	check := func(row SettledRow, age time.Duration) Report {
@@ -720,12 +661,6 @@ func TestAnEnvelopeTheDispatcherHasNotReachedYetIsPending(t *testing.T) {
 	}
 }
 
-// TestTheFindingsListIsCappedAndTheCountIsNot.
-//
-// A systemic break would otherwise produce one alert per settled row and bury the
-// first — which is the one that says what happened. The metric must not be
-// truncated along with the list, or the alert threshold reads a smaller number
-// than the truth.
 func TestTheFindingsListIsCappedAndTheCountIsNot(t *testing.T) {
 	var rows []SettledRow
 	for i := 0; i < maxFindingsPerPass+20; i++ {
@@ -750,10 +685,6 @@ func TestTheFindingsListIsCappedAndTheCountIsNot(t *testing.T) {
 	}
 }
 
-// TestANilRepositoryMakesTheReconcilerInert, which is what a deployment with the
-// flag off gets. The job registers unconditionally on purpose: a job whose
-// registration is conditional is one whose wiring is only exercised where it is
-// already trusted.
 func TestANilRepositoryMakesTheReconcilerInert(t *testing.T) {
 	rec := NewReconciler(nil, &fixedClock{at: testNow}, 0, zerolog.Nop())
 	report, err := rec.Check(context.Background())

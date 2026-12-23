@@ -1,27 +1,3 @@
-// Package main is an offline backfill tool that recomputes
-// estimated_cost_usd for proxy-source token_usage rows using the current
-// (cache-aware) estimate. OTLP-sourced rows are left alone because
-// their cost is the upstream provider's billed amount, which the
-// in-process calculator can't reconstruct. Settled rows are left alone too:
-// they record what a customer was charged, and the database refuses to change
-// them.
-//
-// Usage:
-//
-//	go run ./cmd/backfill_token_usage_cost \
-//	    -dsn "postgres://..."             \
-//	    -schema "tokevo_core"            \
-//	    -batch 5000 [-dry-run] [-since 2025-01-01]
-//
-// The tool prices exactly like the running service: from the DB-backed
-// catalog (provider_models.pricing JSONB, admin-edited), the source
-// data_initializer.go registers at boot. There is no other price table; a
-// model the catalog does not price is recomputed at the $3/$6 per 1M
-// fallback, so check the catalog before running against a stale dump.
-//
-// It is legacy-only: with PRICE_SOURCE=offerings it refuses to run
-// (refuseUnlessLegacy), since provider_models.pricing is then only a
-// projection of the sell prices, not the versions rows were charged at.
 package main
 
 import (
@@ -85,8 +61,6 @@ func main() {
 		}
 	}
 
-	// Price from the same catalog data_initializer.go registers at boot. The
-	// 5-minute DBSource cache is irrelevant for a one-shot tool but harmless.
 	src := pricing.NewDBSource(sqlProviderModelLookup{db: db, schema: *schema}, 0)
 	log.Printf("pricing: provider_models.pricing (schema %s)", *schema)
 	stats := runBackfill(ctx, db, *schema, *batchSize, sinceTime, *dryRun, src)
@@ -99,12 +73,6 @@ func main() {
 		mode, stats.scanned, stats.updated, stats.unchanged, stats.deltaCost.StringFixed(2))
 }
 
-// sqlProviderModelLookup implements pricing.ProviderModelLookup over the raw
-// *sql.DB handle this offline tool already holds, so the DB-backed price
-// source runs without the GORM service stack. Semantics mirror
-// ProviderModelService.FindByModelKey: exact match on the trimmed public id;
-// soft-deleted rows are left out here, and DBSource itself filters inactive
-// rows and empty pricing.
 type sqlProviderModelLookup struct {
 	db     *sql.DB
 	schema string
@@ -159,7 +127,6 @@ func runBackfill(
 
 	var lastID int64
 
-	// Snapshot the highest id once so we don't chase rows inserted while we run.
 	var maxID int64
 	if err := db.QueryRowContext(ctx, fmt.Sprintf(
 		`SELECT COALESCE(MAX(id), 0) FROM %s.token_usage WHERE source != 'otlp'`,
@@ -255,13 +222,10 @@ func runBackfill(
 			stats.deltaCost = stats.deltaCost.Add(p.newCost.Sub(p.oldCost))
 		}
 
-		// Advance cursor using lastID (which tracks the highest scanned row, including unchanged ones)
-		// rather than max over batch, to avoid re-scanning unchanged tail rows.
 		if lastID > afterID {
 			afterID = lastID
 		}
 
-		// Advance afterID even when the batch was all-unchanged so we don't loop.
 		if len(batch) == 0 {
 			afterID += int64(batchSize)
 			if afterID > maxID {

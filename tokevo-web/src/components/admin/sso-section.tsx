@@ -6,11 +6,6 @@ import { ErrorBanner, Panel } from "@tokevo/analytics";
 import { organizationActiveService, type SSOState } from "@/services/admin-service";
 import { draftAfterReload, draftFrom, toInput, validateDraft, verifiedDomainNames, type SSODraft } from "./sso-model";
 
-// SSOSection connects the organization's own identity provider (OIDC or SAML)
-// for its verified domains. People on those domains choose "Continue with
-// single sign-on" at sign-in; with "Require single sign-on" on, every other
-// way in is refused for them. The provider may only vouch for addresses on
-// the chosen domains — any other address it asserts is refused.
 export function SSOSection({ domainsVersion }: { domainsVersion: number }) {
   const [state, setState] = useState<SSOState | null>(null);
   const [verified, setVerified] = useState<string[]>([]);
@@ -20,13 +15,8 @@ export function SSOSection({ domainsVersion }: { domainsVersion: number }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
 
-  // The parent keys this panel on the active organization, so switching
-  // organizations remounts it. It reloads when the verified domains change in
-  // the panel above or after a removal; a response that lands after unmount or
-  // a newer reload is ignored.
   const [reloads, setReloads] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
-  // The server's values the draft started from, to tell an edited draft.
   const loadedDraft = useRef<SSODraft | null>(null);
   useEffect(() => {
     let live = true;

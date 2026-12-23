@@ -6,27 +6,18 @@ import (
 	"testing"
 )
 
-// TestPersonalOrgSlugRequiresExactlyTheUUIDsHexDigits pins the slug the mint
-// can emit to the shape IsPersonalOrgSlug and the schema backfill recognise.
-//
-// intentIDShape is a character-set check over 32–40 characters, so on its own
-// it admits an id that strips to 40 hex digits (dash-free, 40 long) or to 28
-// (32 long with the UUID's four dashes). Either would have produced a
-// `personal-…` slug that personalSlugShape rejects — an org the mint calls
-// personal and the marker does not.
 func TestPersonalOrgSlugRequiresExactlyTheUUIDsHexDigits(t *testing.T) {
 	for _, bad := range []string{
-		strings.Repeat("a", 40),                 // 40 hex, no dashes: passes the set check, too long
-		"0f1e2d3c-4b5a-4968-8778-6655443322f",   // 32 chars incl. dashes: only 28 hex
-		strings.Repeat("a", 33),                 // 33 hex
-		"0f1e2d3c-4b5a-4968-8778-6655443322f1a", // 33 hex with dashes
+		strings.Repeat("a", 40),
+		"0f1e2d3c-4b5a-4968-8778-6655443322f",
+		strings.Repeat("a", 33),
+		"0f1e2d3c-4b5a-4968-8778-6655443322f1a",
 	} {
 		if slug, err := PersonalOrgSlug(bad); err == nil {
 			t.Errorf("PersonalOrgSlug(%q) = %q; want a refusal — IsPersonalOrgSlug recognises it: %v",
 				bad, slug, IsPersonalOrgSlug(slug))
 		}
 	}
-	// The UUID with and without its dashes are the same id and the same slug.
 	dashless := strings.ReplaceAll(testIntentID, "-", "")
 	a, err := PersonalOrgSlug(testIntentID)
 	if err != nil {
@@ -41,15 +32,6 @@ func TestPersonalOrgSlugRequiresExactlyTheUUIDsHexDigits(t *testing.T) {
 	}
 }
 
-// TestAPlainMemberOfAnotherUsersPersonalOrgIsNotMadeItsOwner: the PP-4 owner
-// lookup (layer 3) used to fall back to ANY personal org the user was a member
-// of when they owned none, and step 3 reconciled onto it — granting the user
-// RBAC OWNER and rewriting owner_id to them. A user invited as a plain member
-// into somebody else's personal org therefore had their own first-key intent
-// silently transfer ownership of their host's org to them.
-//
-// The oracle: user 42 gets a personal org of their OWN, and user 7's org keeps
-// its owner and 42's plain membership.
 func TestAPlainMemberOfAnotherUsersPersonalOrgIsNotMadeItsOwner(t *testing.T) {
 	svc, store, _ := newTestService()
 	const hostIntent = "33334444-5555-6666-7777-888899990000"
@@ -62,7 +44,6 @@ func TestAPlainMemberOfAnotherUsersPersonalOrgIsNotMadeItsOwner(t *testing.T) {
 	if host.OwnerID == nil || *host.OwnerID != 7 {
 		t.Fatalf("host org owner_id = %v, want 7; the fixture does not test what it claims", host.OwnerID)
 	}
-	// User 42 was invited into user 7's personal org as an ordinary member.
 	store.members[mkey(host.ID, 42)] = &Member{OrganizationID: host.ID, UserID: 42, Role: RoleMember}
 
 	got, err := svc.EnsurePersonalOrganization(ctx, testIntentID, 42, 0)
@@ -86,10 +67,6 @@ func TestAPlainMemberOfAnotherUsersPersonalOrgIsNotMadeItsOwner(t *testing.T) {
 	}
 }
 
-// TestKnownOrgIDMustNotAdoptAPersonalOrgTheUserIsMerelyAMemberOf is the
-// knownOrgID face of the same hole. assertNamedOrgBelongsToThisHandshake asks
-// "is this the user's own personal org" through the same lookup, so the member
-// fallback let a corrupted intent naming the host's org pass the binding check.
 func TestKnownOrgIDMustNotAdoptAPersonalOrgTheUserIsMerelyAMemberOf(t *testing.T) {
 	svc, store, sync := newTestService()
 	const hostIntent = "33334444-5555-6666-7777-888899990000"

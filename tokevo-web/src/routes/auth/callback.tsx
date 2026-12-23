@@ -39,9 +39,6 @@ function OAuthCallbackPage() {
 
     const handleCallback = async () => {
       try {
-        // Snapshot only what the exchange needs, then scrub the entire query
-        // and fragment before validation, asynchronous work or error rendering.
-        // Keep TanStack's history metadata; the one-shot ref protects StrictMode.
         const { code, state, hasProviderError } = snapshotAndCleanOAuthCallback(
           window.location,
           window.history,
@@ -51,12 +48,10 @@ function OAuthCallbackPage() {
           throw new Error("Authentication failed");
         }
 
-        // Validate required parameters
         if (!code || !state) {
           throw new Error("Missing authorization code or state parameter");
         }
 
-        // Retrieve and validate stored OAuth state (PKCE code verifier + redirect URL)
         const oauthData = retrieveOAuthState(state);
         if (!oauthData) {
           throw new Error(
@@ -75,9 +70,6 @@ function OAuthCallbackPage() {
           await finish(await exchangeCodeForTokens(code, oauthData.codeVerifier), oauthData.redirectUrl);
         }
       } catch (err) {
-        // Provider, fetch and bootstrap errors can contain credentials. Never
-        // render or log their raw messages, even after the URL has been
-        // cleaned. A single sign-on refusal carries fixed text of its own.
         setError(err instanceof SSOLoginRefused ? err.message : "Authentication failed. Please try signing in again.");
 
         setTimeout(async () => {

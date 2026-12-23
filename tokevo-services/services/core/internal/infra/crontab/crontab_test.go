@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// Intervals that do not divide an hour, and those over an hour, run at the
-// distance they name.
 func TestRunEveryKeepsTheInterval(t *testing.T) {
 	for _, interval := range []time.Duration{time.Minute, 45 * time.Minute, 24 * time.Hour} {
 		synctest.Test(t, func(t *testing.T) {

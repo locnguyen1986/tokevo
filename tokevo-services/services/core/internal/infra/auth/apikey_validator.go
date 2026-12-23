@@ -19,25 +19,11 @@ import (
 const (
 	apiKeyValidatorBodyLimit = 16 * 1024
 
-	// validateCacheTTL bounds how long a positive verdict is served from
-	// memory. Key revocations made elsewhere take up to this long to bite.
 	validateCacheTTL = 60 * time.Second
 
-	// validateNegativeTTL is deliberately shorter: a CLI key is typically
-	// used seconds after it is minted, and a stale rejection must not
-	// block it for a full minute.
 	validateNegativeTTL = 15 * time.Second
 )
 
-// APIKeyValidator answers core's API-key validation against the auth
-// service, which owns API keys.
-//
-// Verdicts are cached briefly keyed by the key's sha256 — OTLP exporters
-// flush every few seconds, and without the cache every batch would be an
-// auth round-trip. The validation endpoint authenticates by the key itself,
-// so no service token is required.
-//
-// It satisfies apikey.Validator.
 type APIKeyValidator struct {
 	authBaseURL string
 	httpClient  *http.Client
@@ -52,8 +38,6 @@ type apiKeyVerdict struct {
 	expiresAt time.Time
 }
 
-// NewAPIKeyValidator builds a validator pointed at the auth service.
-// authBaseURL comes from cfg.AuthServiceURL.
 func NewAPIKeyValidator(authBaseURL string) *APIKeyValidator {
 	return &APIKeyValidator{
 		authBaseURL: strings.TrimRight(strings.TrimSpace(authBaseURL), "/"),
@@ -62,9 +46,6 @@ func NewAPIKeyValidator(authBaseURL string) *APIKeyValidator {
 	}
 }
 
-// ValidateAPIKey resolves rawKey via POST /api/auth/validate-api-key.
-// Returns (identity, true, nil) on a vouched key, (nil, false, nil) when
-// auth rejects it, and an error only when auth cannot be consulted.
 func (v *APIKeyValidator) ValidateAPIKey(ctx context.Context, rawKey string) (*apikey.Identity, bool, error) {
 	if v == nil || v.authBaseURL == "" {
 		return nil, false, fmt.Errorf("api key validator not configured")
@@ -144,8 +125,6 @@ func (v *APIKeyValidator) cachedVerdict(key string) (apiKeyVerdict, bool) {
 func (v *APIKeyValidator) storeVerdict(key string, verdict apiKeyVerdict) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	// Bound the cache; a flood of distinct invalid keys must not grow it
-	// without limit.
 	if len(v.cache) >= 4096 {
 		v.cache = make(map[string]apiKeyVerdict)
 	}

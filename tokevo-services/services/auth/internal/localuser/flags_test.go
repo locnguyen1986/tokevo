@@ -8,9 +8,6 @@ import (
 	"testing"
 )
 
-// A value-taking flag followed by another of the command's flags is refused
-// before anything runs: `--name --if-missing` must not become a name of
-// "--if-missing" with the flag silently dropped.
 func TestFlagValueThatIsAFlagIsRefused(t *testing.T) {
 	t.Setenv("TOKEVO_AUTH_DB_DSN", "postgres://nobody:nothing@127.0.0.1:1/none?sslmode=disable&connect_timeout=1")
 	t.Setenv("TOKEVO_AUTH_ENCRYPTION_SECRET", "0123456789abcdef0123456789abcdef")
@@ -36,8 +33,6 @@ func TestFlagValueThatIsAFlagIsRefused(t *testing.T) {
 	}
 }
 
-// The explicit form keeps a literal flag-like value possible, and ordinary
-// values (including ones starting with a dash that name no flag) still parse.
 func TestParseFlagsAcceptsExplicitValues(t *testing.T) {
 	newFS := func() (*flag.FlagSet, *string, *bool) {
 		fs := flag.NewFlagSet("set-password", flag.ContinueOnError)

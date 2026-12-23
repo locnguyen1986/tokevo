@@ -7,12 +7,6 @@ import (
 	"tokevo/contract"
 )
 
-// TestUsageReportRoutesNeedOrgAdmin — monthly usage reports name every
-// member's spend and, with Insights on, their sessions, so they take org.admin
-// and a management-class key. Prefix matching is raw HasPrefix: without the
-// /usage-report row, /v1/admin/active-org/usage-reports would match the
-// /v1/admin/active-org/usage row and admit a billing administrator, whose role
-// carries org.usage_limits.manage but not org.admin.
 func TestUsageReportRoutesNeedOrgAdmin(t *testing.T) {
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodGet, "/v1/admin/active-org/usage-reports"},
@@ -35,7 +29,6 @@ func TestUsageReportRoutesNeedOrgAdmin(t *testing.T) {
 			t.Errorf("%s %s: key class = %q, want management", tc.method, tc.path, policy.KeyClass)
 		}
 	}
-	// The usage analytics family keeps its own permission.
 	policy, ok := matchRoutePolicy(http.MethodGet, "/v1/admin/active-org/usage/analytics/summary")
 	if !ok || policy.Permission != "org.usage_limits.manage" {
 		t.Fatalf("usage analytics permission = %q, want org.usage_limits.manage", policy.Permission)

@@ -29,35 +29,17 @@ type DataInitializer struct {
 	InferenceProvider    *inference.InferenceProvider
 	AdminConfigService   *adminconfig.Service
 
-	// Audit records what boot changes on its own, such as a provider model it
-	// deactivated for having no price. Nil records nothing.
 	Audit *audit.AdminAuditLogger
 
-	// PricingSource is the process-wide DB-backed price catalog. It is shared with
-	// the admission ceilings (billing PR C1) — see Install for why it must be one
-	// instance rather than two.
 	PricingSource *pricing.DBSource
 
-	// PriceResolver is the offering price resolver. It has no
-	// cache: every request reads the open versions.
 	PriceResolver *offeringprice.Resolver
 
-	// OfferingPrices reads the offering price versions uncached, for the
-	// PRICE_SOURCE preflight and the admission catalog's overlay.
 	OfferingPrices model.OfferingPriceRepository
 
-	// DB runs the PRICE_SOURCE preflight in one snapshot (preflight). Nil
-	// reads statement by statement.
 	DB *transaction.Database
 }
 
-// installPriceSource reads PRICE_SOURCE and installs the process's price
-// source. PRICE_SOURCE=offerings is refused, failing boot, unless
-// every routable offering has a model, a sell and a cost version and a
-// sell price that bills its dialect (pricesource.Preflight): the cutover
-// never charges a routable offering from a price it does not have. Shadow
-// runs the same preflight and only logs what it found. An unknown value
-// runs as legacy and is logged.
 func (d *DataInitializer) installPriceSource(ctx context.Context, cfg *config.Config) error {
 	log := logger.GetLogger()
 	mode, ok, err := d.validatePriceSource(ctx, cfg)
@@ -93,16 +75,12 @@ func (d *DataInitializer) installPriceSource(ctx context.Context, cfg *config.Co
 	}
 	pricesource.Install(pricesource.New(mode, d.PriceResolver))
 	if mode != pricesource.Legacy {
-		// Decision D-6a2: realtime's cutover is a follow-up.
 		log.Warn().Str("mode", string(mode)).
 			Msg("price source: realtime (sessions, calls, their transcription, speech) stays on legacy pricing in this release: " +
 				"it is routed by the legacy selection and charged provider_models.pricing, which the catalog admin mirror keeps " +
 				"at each offering's current sell price; its provider_cost_usd is that same price, not the cost version")
 	}
 	if mode == pricesource.Offerings && d.PricingSource != nil {
-		// The admission catalog (a request whose offering is not known yet)
-		// and the analytics estimate read the sell prices too. Uncached here:
-		// the DBSource has its own cache, cleared by the same hook.
 		prices := d.OfferingPrices
 		d.PricingSource.SetRowOverlay(func(ctx context.Context, rows []*model.ProviderModel) ([]*model.ProviderModel, error) {
 			resolved, err := offeringprice.Load(ctx, prices, rows)
@@ -116,12 +94,6 @@ func (d *DataInitializer) installPriceSource(ctx context.Context, cfg *config.Co
 	return nil
 }
 
-// validatePriceSource checks the PRICE_SOURCE configuration, with no read
-// and no write: the mode (ok false for an unknown value, which runs as
-// legacy), the offering price wiring it needs, and PRICE_SOURCE=offerings
-// with CATALOG_SYNC_MODE=inbox. Install runs it BEFORE any boot-time writer,
-// so a refused combination changes nothing; the
-// catalog preflight still runs after the writers (installPriceSource).
 func (d *DataInitializer) validatePriceSource(ctx context.Context, cfg *config.Config) (pricesource.Mode, bool, error) {
 	mode, ok, err := validatePriceSourceConfig(ctx, cfg)
 	if err != nil {
@@ -135,10 +107,6 @@ func (d *DataInitializer) validatePriceSource(ctx context.Context, cfg *config.C
 	return mode, ok, nil
 }
 
-// validatePriceSourceConfig is the configuration half of validatePriceSource:
-// the mode and PRICE_SOURCE × CATALOG_SYNC_MODE, from the configuration
-// alone. Run calls it before the data initializer is built, so a refused
-// combination neither opens the database nor runs AUTO_MIGRATE (newDataInitializer).
 func validatePriceSourceConfig(ctx context.Context, cfg *config.Config) (pricesource.Mode, bool, error) {
 	raw, syncMode := "", ""
 	if cfg != nil {
@@ -146,9 +114,6 @@ func validatePriceSourceConfig(ctx context.Context, cfg *config.Config) (priceso
 	}
 	mode, ok := pricesource.ParseMode(raw)
 	if mode == pricesource.Offerings && model.ParseCatalogSyncMode(syncMode) != model.CatalogSyncInbox {
-		// Legacy sync creates and prices offerings in provider_models
-		// directly, so it could publish a routable offering with no price
-		// versions after the preflight passed.
 		return mode, ok, platformerrors.NewError(ctx, platformerrors.LayerInfrastructure, platformerrors.ErrorTypeValidation,
 			fmt.Sprintf("TOKEVO_CORE_PRICE_SOURCE=offerings refused: it needs TOKEVO_CORE_CATALOG_SYNC_MODE=inbox "+
 				"(it is %q), so provider sync cannot publish a routable offering without price versions", syncMode),
@@ -157,11 +122,6 @@ func validatePriceSourceConfig(ctx context.Context, cfg *config.Config) (priceso
 	return mode, ok, nil
 }
 
-// preflight runs pricesource.Preflight in ONE consistent read: a READ ONLY, REPEATABLE READ transaction over DB, so the providers,
-// the routable offerings and their price versions it judges are one
-// snapshot, and a write committed while it reads cannot make it judge a
-// mix. It takes no lock and writes nothing. Without DB (tests) it reads
-// statement by statement.
 func (d *DataInitializer) preflight(ctx context.Context) (pricesource.Report, error) {
 	if d.DB == nil {
 		return pricesource.Preflight(ctx, d.Provider, d.ProviderModelService, d.OfferingPrices)
@@ -179,9 +139,6 @@ func (d *DataInitializer) Install(ctx context.Context) error {
 	log := logger.GetLogger()
 	cfg := config.GetGlobal()
 
-	// THE PRICE SOURCE CONFIGURATION IS VALIDATED FIRST, before any write
-	// below: a refused PRICE_SOURCE × CATALOG_SYNC_MODE combination leaves the
-	// catalog as it found it.
 	if _, _, err := d.validatePriceSource(ctx, cfg); err != nil {
 		return err
 	}
@@ -190,19 +147,6 @@ func (d *DataInitializer) Install(ctx context.Context) error {
 		log.Warn().Err(err).Msg("failed to sync admin config from env, continuing")
 	}
 
-	// Wire the DB-backed price lookup so cost calculations read admin-edited
-	// provider_model.pricing rows. It is the only price source: before this
-	// line every model is unpriced and costs the $3/$6 fallback. Safe to
-	// install before any RecordUsage call reaches the hot path.
-	// The DBSource is INJECTED rather than constructed here (billing PR C1).
-	//
-	// It used to be built inline, which was fine while the analytics cost figure
-	// was its only consumer. Admission ceilings are now a second consumer of the
-	// same rows, and the two must not disagree: an admin price edit that took
-	// effect for the dashboard but not for the ceiling would leave core authorizing
-	// at a rate it no longer charges, and the difference would be platform loss on
-	// every request until the cache TTL expired. One injected instance means one
-	// cache, and SetCacheInvalidator below clears both views at once.
 	if d.PricingSource != nil {
 		tokenusage.SetDefaultPriceLookup(d.PricingSource)
 		source := d.PricingSource
@@ -210,8 +154,6 @@ func (d *DataInitializer) Install(ctx context.Context) error {
 		log.Info().Msg("pricing.DBSource registered as default price lookup and admission catalog")
 	}
 
-	// Calculator readiness (billing plan C0). The $3/$6 silent fallback is
-	// forbidden once any org can be billed.
 	if err := d.checkPricingReadiness(ctx, cfg); err != nil {
 		return err
 	}
@@ -220,13 +162,9 @@ func (d *DataInitializer) Install(ctx context.Context) error {
 		return err
 	}
 
-	// THE PRICE SOURCE IS INSTALLED LAST: its preflight judges
-	// the catalog every boot-time writer above (readiness deactivations,
-	// provider bootstrap and its sync) has left, not one they change after it.
 	return d.installPriceSource(ctx, cfg)
 }
 
-// bootstrapProviders registers the configured providers when none is active.
 func (d *DataInitializer) bootstrapProviders(ctx context.Context, cfg *config.Config) error {
 	log := logger.GetLogger()
 	entries := cfg.ProviderBootstrapEntries()
@@ -246,35 +184,6 @@ func (d *DataInitializer) bootstrapProviders(ctx context.Context, cfg *config.Co
 	return d.setupConfiguredProviders(ctx, entries)
 }
 
-// checkPricingReadiness makes sure a billing-enabled deployment never charges at
-// the hardcoded $3/$6 per 1M fallback.
-//
-// tokenusage.EstimateCost logs `fallback_pricing_used` and carries on. That is
-// right for an analytics figure and wrong for a charge, because the fallback is a
-// price nobody agreed to.
-//
-// ONE UNPRICED MODEL DOES NOT STOP THE PROCESS. This used to be a boot failure,
-// so a single model synced without a price (a new provider model, an alias
-// target) crash-looped core and took every other model down with it. Now:
-//
-//   - AUTHORITY deactivates the unpriced rows and records that in audit_logs.
-//     An inactive model is neither listed in /v1/models nor resolved by any
-//     inference route, for any principal, so this takes it out of service.
-//   - SHADOW only reports them. It observes and charges nothing, so an
-//     unpriced model costs nobody anything, and taking models out of service
-//     would change what a soak is meant to observe.
-//
-// Admission stays the backstop for a model that loses its price under a
-// running process: a credit-authorized request for a model with no rate is
-// refused 422 not_safely_billable before any hold.
-//
-// Boot still fails when NO servable row is priced. That is a catalog that was
-// never seeded, and deactivating every model would hide the whole router and
-// lose the record of which models were enabled. It also fails when the check
-// cannot read the catalog.
-//
-// The check is scoped to billing-enabled deployments. With billing DISABLED the
-// cost is only ever a dashboard number.
 func (d *DataInitializer) checkPricingReadiness(ctx context.Context, cfg *config.Config) error {
 	log := logger.GetLogger()
 
@@ -282,10 +191,6 @@ func (d *DataInitializer) checkPricingReadiness(ctx context.Context, cfg *config
 		return nil
 	}
 	if mode, _ := pricesource.ParseMode(cfg.PriceSource); mode == pricesource.Offerings {
-		// PRICE_SOURCE=offerings: prices come from the offering versions, and
-		// installPriceSource's preflight already refused boot unless every
-		// routable offering is priced from them. This check judges
-		// provider_models.pricing, which no longer prices anything.
 		return nil
 	}
 	if d.ProviderModelService == nil || d.Provider == nil {
@@ -312,9 +217,6 @@ func (d *DataInitializer) checkPricingReadiness(ctx context.Context, cfg *config
 		return nil
 	}
 
-	// Rows and model ids are counted separately on purpose: one model id can be
-	// unpriced under two providers, and reporting "1 of N" for two broken rows
-	// would understate the repair.
 	if report.CatalogMissing() {
 		return platformerrors.NewError(ctx,
 			platformerrors.LayerInfrastructure,
@@ -328,8 +230,6 @@ func (d *DataInitializer) checkPricingReadiness(ctx context.Context, cfg *config
 			"7c30b95e-4a18-42df-86b7-2e5019cad463")
 	}
 
-	// The provider-model public ids are what the admin console and
-	// PATCH /v1/admin/models/provider-models/:providerModelPublicId take.
 	rows := make([]string, 0, len(report.ToDeactivate))
 	for _, row := range report.ToDeactivate {
 		rows = append(rows, row.PublicID+" ("+row.Model+")")
@@ -348,9 +248,6 @@ func (d *DataInitializer) checkPricingReadiness(ctx context.Context, cfg *config
 
 	deactivated, err := pricing.DeactivateUnpriced(ctx, d.ProviderModelService, report)
 	if err != nil {
-		// Not fatal: admission still refuses the model for enforced orgs. Until
-		// someone prices or disables it, it stays listed and servable to orgs that
-		// are not charged.
 		log.Error().Err(err).
 			Str("billing_mode", cfg.BillingMode).
 			Strs("unpriced_models", report.Unpriced).
@@ -358,9 +255,6 @@ func (d *DataInitializer) checkPricingReadiness(ctx context.Context, cfg *config
 				"enforced orgs until provider_models.pricing is set")
 	} else {
 		if deactivated > 0 {
-			// Only the replica whose UPDATE flipped rows records it: the write is
-			// limited to rows still active, so a replica booting alongside finds
-			// nothing left to change.
 			d.Audit.Log(ctx, audit.AdminAuditEntry{
 				AdminUserID: pricingReadinessActor,
 				AdminEmail:  pricingReadinessActor,
@@ -389,8 +283,6 @@ func (d *DataInitializer) checkPricingReadiness(ctx context.Context, cfg *config
 	return nil
 }
 
-// pricingReadinessActor names boot as the actor in audit_logs, which has no
-// user for a change nothing requested.
 const pricingReadinessActor = "system:pricing-readiness"
 
 func (d *DataInitializer) ApplyOverrides(ctx context.Context, cfg *config.Config) error {
@@ -430,8 +322,6 @@ func (d *DataInitializer) bootstrapProvider(ctx context.Context, entry config.Pr
 	return err
 }
 
-// ensureProvider creates the provider when it does not exist. It never changes
-// one that does, so console edits survive a restart.
 func (d *DataInitializer) ensureProvider(ctx context.Context, entry config.ProviderBootstrapEntry) (*model.Provider, error) {
 	kind := model.ProviderKindFromVendor(entry.Vendor)
 	metadata := cloneMetadata(entry.Metadata)

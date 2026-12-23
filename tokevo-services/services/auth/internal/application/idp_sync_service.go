@@ -12,66 +12,28 @@ import (
 	"tokevo/auth/internal/domain/idpsync"
 )
 
-// IdPDirectory reads one account's lifecycle state from the identity
-// provider. subject is the OIDC subject Tokevo stored for the user, which
-// for Keycloak is the account id.
-//
-// An error wrapping idpsync.ErrDirectoryUnavailable means the directory, not
-// the account, failed; the run stops and changes nothing. Any other error is
-// about this one account and skips it.
 type IdPDirectory interface {
 	AccountState(ctx context.Context, subject string) (idpsync.AccountState, error)
 }
 
-// IdPSyncStore is the persistence the sync needs.
 type IdPSyncStore interface {
-	// AcquireIdPSyncLock takes the cluster-wide sweep lock without waiting.
-	// acquired=false means another replica is sweeping.
 	AcquireIdPSyncLock(ctx context.Context) (release func(), acquired bool, err error)
 	StartIdPSyncRun(ctx context.Context, trigger string, startedAt time.Time) (int64, error)
 	FinishIdPSyncRun(ctx context.Context, report idpsync.Report) error
-	// ListIdPSyncCandidates pages, by ascending user id after afterUserID,
-	// through live humans issued by issuer that are either active or
-	// suspended by an earlier sync.
 	ListIdPSyncCandidates(ctx context.Context, issuer string, afterUserID int64, limit int) ([]idpsync.Candidate, error)
-	// ApplyIdPSyncChange applies one change conditionally (a suspension only
-	// lands on a still-active user, a restoration only lifts a still-sync
-	// suspension) and audits it in the same transaction. applied=false means
-	// the row moved under the run and nothing was written.
 	ApplyIdPSyncChange(ctx context.Context, issuer string, runID int64, change idpsync.Change) (applied bool, err error)
 }
 
-// IdPSyncConfig tunes one deployment's sync.
 type IdPSyncConfig struct {
-	// Issuer selects the users this directory issued; everyone else is
-	// outside the sync's reach.
-	Issuer string
-	// BatchSize is the candidate page size (default 100).
-	BatchSize int
-	// RequestsPerSecond caps directory reads; 0 means unthrottled.
-	RequestsPerSecond int
-	// MaxSuspensionsPerRun refuses a run planning more suspensions than this
-	// (0 turns the absolute cap off).
+	Issuer               string
+	BatchSize            int
+	RequestsPerSecond    int
 	MaxSuspensionsPerRun int
-	// MaxSuspensionPercent refuses a run planning more than this percentage
-	// of the checked users, once it plans more than one (0 turns it off).
 	MaxSuspensionPercent int
 }
 
 const defaultIdPSyncBatchSize = 100
 
-// IdPSyncService reconciles Tokevo suspensions with the directory.
-//
-// The safety rules, in order of importance:
-//
-//  1. An outage is not evidence. Any directory-wide failure stops the run
-//     before a single write.
-//  2. The sync only lifts what it set. A suspension is restored only when its
-//     recorded source is the sync; an operator's suspension is never a
-//     candidate.
-//  3. A mass suspension needs a human. Past the configured guard the run
-//     applies no suspension at all and says so loudly; an operator can
-//     re-run it with the override once they have looked.
 type IdPSyncService struct {
 	store    IdPSyncStore
 	dir      IdPDirectory
@@ -81,8 +43,6 @@ type IdPSyncService struct {
 	observer func(idpsync.Report)
 }
 
-// NewIdPSyncService wires the service. It returns nil when any collaborator
-// is missing, so the caller can wire unconditionally.
 func NewIdPSyncService(store IdPSyncStore, dir IdPDirectory, cfg IdPSyncConfig) (*IdPSyncService, error) {
 	if store == nil || dir == nil {
 		return nil, errors.New("idp sync: store and directory are required")
@@ -102,14 +62,10 @@ func NewIdPSyncService(store IdPSyncStore, dir IdPDirectory, cfg IdPSyncConfig) 
 	return s, nil
 }
 
-// Config returns the effective settings (for the status surface).
 func (s *IdPSyncService) Config() IdPSyncConfig { return s.cfg }
 
-// SetObserver registers a callback for every finished run (metrics).
 func (s *IdPSyncService) SetObserver(fn func(idpsync.Report)) { s.observer = fn }
 
-// pacer spaces directory reads evenly. A ticker would burst after a slow
-// call; a fixed gap per call is simpler to reason about.
 func pacer(rps int) func(ctx context.Context) error {
 	if rps <= 0 {
 		return func(ctx context.Context) error { return ctx.Err() }
@@ -127,10 +83,6 @@ func pacer(rps int) func(ctx context.Context) error {
 	}
 }
 
-// Run performs one reconciliation pass. allowMassSuspension bypasses the
-// guard for this run only. The returned error is non-nil only when the run
-// could not take place or record itself; outcomes such as an outage or a
-// tripped guard are reported, not returned.
 func (s *IdPSyncService) Run(ctx context.Context, trigger string, allowMassSuspension bool) (idpsync.Report, error) {
 	report := idpsync.Report{Trigger: trigger, StartedAt: s.now().UTC(), Outcome: idpsync.OutcomeSkipped}
 	release, acquired, err := s.store.AcquireIdPSyncLock(ctx)
@@ -157,8 +109,6 @@ func (s *IdPSyncService) Run(ctx context.Context, trigger string, allowMassSuspe
 	report.Detail = detail
 	report.FinishedAt = s.now().UTC()
 
-	// Record with a fresh context: a run cut short by shutdown must still
-	// say so rather than stay "running" forever.
 	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	if err := s.store.FinishIdPSyncRun(recordCtx, report); err != nil {
@@ -171,8 +121,6 @@ func (s *IdPSyncService) Run(ctx context.Context, trigger string, allowMassSuspe
 	return report, nil
 }
 
-// plan reads the directory for every candidate and decides. A non-empty
-// outcome means the run is over and nothing is to be applied.
 func (s *IdPSyncService) plan(ctx context.Context, report *idpsync.Report) ([]idpsync.Change, idpsync.Outcome, string) {
 	var changes []idpsync.Change
 	var after int64
@@ -211,7 +159,6 @@ func (s *IdPSyncService) plan(ctx context.Context, report *idpsync.Report) ([]id
 	}
 }
 
-// decide maps one candidate and the directory's answer to a change.
 func decide(c idpsync.Candidate, state idpsync.AccountState) (idpsync.Change, bool) {
 	switch {
 	case !c.IdPSuspended && (state == idpsync.AccountDisabled || state == idpsync.AccountMissing):
@@ -222,7 +169,6 @@ func decide(c idpsync.Candidate, state idpsync.AccountState) (idpsync.Change, bo
 	return idpsync.Change{}, false
 }
 
-// guardTripped reports whether planned suspensions exceed either cap.
 func (s *IdPSyncService) guardTripped(planned, checked int) (bool, string) {
 	if limit := s.cfg.MaxSuspensionsPerRun; limit > 0 && planned > limit {
 		return true, fmt.Sprintf("%d suspensions planned, more than the per-run limit of %d", planned, limit)
@@ -274,8 +220,6 @@ func (s *IdPSyncService) logReport(r idpsync.Report) {
 	ev := log.Info()
 	switch r.Outcome {
 	case idpsync.OutcomeGuardTripped:
-		// Error, not warn: suspensions the directory asked for are being
-		// withheld until a human decides, and someone has to be paged.
 		ev = log.Error()
 	case idpsync.OutcomeDirectoryUnavailable, idpsync.OutcomeFailed:
 		ev = log.Warn()

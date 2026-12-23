@@ -19,31 +19,6 @@ import (
 	"tokevo/contract/insightsaccess"
 )
 
-// Agents on service accounts over HTTP.
-//
-//	GET    /auth/service-accounts                       list (view)
-//	POST   /auth/service-accounts                       create + first key (manage the requested owner)
-//	GET    /auth/service-accounts/{id}                  one agent (view)
-//	PATCH  /auth/service-accounts/{id}                  edit, CAS on expected_revision (manage)
-//	DELETE /auth/service-accounts/{id}                  revoke keys, soft delete (manage)
-//	POST   /auth/service-accounts/{id}/disable|enable   (manage)
-//	GET    /auth/service-accounts/{id}/keys             (manage)
-//	POST   /auth/service-accounts/{id}/keys             one-time secret (manage)
-//	DELETE /auth/service-accounts/{id}/keys/{keyId}     revoke (manage)
-//	GET    /auth/service-accounts/{id}/activity         audit trail (manage)
-//
-// View is org.members.view (every member) or any agent authority. Manage
-// follows the agent's owner (serviceaccount.Authority): an organization agent
-// needs org.agents.manage (org owner/admin); a team's agent needs that or
-// team.admin at that exact team (the team's owner/admin). The service
-// enforces it per agent; responses carry can_manage so the UI follows it.
-//
-// Everything acts in the caller's ACTIVE organization, the org the gateway
-// and web client agree on, and is checked here against auth's own RBAC store.
-// Platform standing never satisfies an org check (the wall). An agent id from
-// another organization reads as 404. Nothing returns a secret except the
-// create responses, once, and nothing returns a key hash.
-
 const permOrgMembersView = serviceaccount.PermView
 
 type serviceAccountCreator struct {
@@ -52,28 +27,21 @@ type serviceAccountCreator struct {
 }
 
 type serviceAccountResponse struct {
-	ID          string                `json:"id"`
-	Name        string                `json:"name"`
-	Description string                `json:"description"`
-	TeamID      int64                 `json:"team_id,omitempty"`
-	Status      string                `json:"status"`
-	Revision    int64                 `json:"revision"`
-	ActiveKeys  int                   `json:"active_keys"`
-	LastUsedAt  *time.Time            `json:"last_used_at,omitempty"`
-	CreatedAt   time.Time             `json:"created_at"`
-	UpdatedAt   time.Time             `json:"updated_at"`
-	DisabledAt  *time.Time            `json:"disabled_at,omitempty"`
-	CreatedBy   serviceAccountCreator `json:"created_by"`
-	// CanManage reports whether the caller may change this agent, its keys
-	// and its lifecycle (the agent's owner decides who may; see Authority).
-	CanManage bool `json:"can_manage"`
-	// PrincipalUserID is the backing principal's numeric id, the value
-	// token_usage.user_id carries for this agent's requests. The Agents page
-	// filters usage with it, including the clients seen on its keys.
-	PrincipalUserID int64 `json:"principal_user_id"`
-	// CaptureMode is the agent's data-capture ceiling: inherit,
-	// metadata_only or off.
-	CaptureMode string `json:"capture_mode"`
+	ID              string                `json:"id"`
+	Name            string                `json:"name"`
+	Description     string                `json:"description"`
+	TeamID          int64                 `json:"team_id,omitempty"`
+	Status          string                `json:"status"`
+	Revision        int64                 `json:"revision"`
+	ActiveKeys      int                   `json:"active_keys"`
+	LastUsedAt      *time.Time            `json:"last_used_at,omitempty"`
+	CreatedAt       time.Time             `json:"created_at"`
+	UpdatedAt       time.Time             `json:"updated_at"`
+	DisabledAt      *time.Time            `json:"disabled_at,omitempty"`
+	CreatedBy       serviceAccountCreator `json:"created_by"`
+	CanManage       bool                  `json:"can_manage"`
+	PrincipalUserID int64                 `json:"principal_user_id"`
+	CaptureMode     string                `json:"capture_mode"`
 }
 
 type serviceAccountKeyResponse struct {
@@ -140,7 +108,6 @@ func toServiceAccountKeyResponse(k apikey.Key, now time.Time) serviceAccountKeyR
 	}
 }
 
-// serviceAccountPath splits /auth/service-accounts[/{id}[/{action}[/{keyId}]]].
 func serviceAccountPath(path string) (id, action, keyID string, ok bool) {
 	var rest string
 	switch {
@@ -170,7 +137,6 @@ func serviceAccountPath(path string) (id, action, keyID string, ok bool) {
 	return id, action, keyID, true
 }
 
-// handleServiceAccountRoutes dispatches the agent surface.
 func handleServiceAccountRoutes(c *gin.Context, authz *authorizer, svc *application.ServiceAccountService) bool {
 	if svc == nil {
 		return false
@@ -208,18 +174,12 @@ func handleServiceAccountRoutes(c *gin.Context, authz *authorizer, svc *applicat
 }
 
 type agentCaller struct {
-	UserID    int64
-	OrgID     int64
-	Authority serviceaccount.Authority
-	// Permissions are the caller's MCP-conveyable organization permissions
-	// (usage and insights); an MCP token never carries more.
+	UserID      int64
+	OrgID       int64
+	Authority   serviceaccount.Authority
 	Permissions []string
 }
 
-// withAgentCaller resolves the caller, their active organization and their
-// agent authority there, then runs next — or answers 401/403/400 and does
-// not. It admits anyone who may VIEW agents; whether the caller may change a
-// given agent is decided per agent by the service from cl.Authority.
 func withAgentCaller(c *gin.Context, authz *authorizer, svc *application.ServiceAccountService, next func(agentCaller)) {
 	user, ok := currentUser(c, authz)
 	if !ok {
@@ -274,9 +234,6 @@ func withAgentCaller(c *gin.Context, authz *authorizer, svc *application.Service
 	next(agentCaller{UserID: user.ID, OrgID: orgID, Authority: authority, Permissions: permissions})
 }
 
-// teamAdminIDs lists the teams where the snapshot holds team.admin, in any
-// organization; the service narrows them to the active one. Exact buckets
-// only: a parent team's admin is not an admin of its sub-teams.
 func teamAdminIDs(snapshot authrbac.Snapshot) []int64 {
 	var out []int64
 	for key, perms := range snapshot.Permissions {
@@ -291,9 +248,6 @@ func teamAdminIDs(snapshot authrbac.Snapshot) []int64 {
 	return out
 }
 
-// manageableTeamIDs is the sorted team list a caller below organization
-// standing may create agents in; empty for an org owner/admin, who reach
-// every team.
 func manageableTeamIDs(a serviceaccount.Authority) []int64 {
 	out := []int64{}
 	if a.Organization {
@@ -317,10 +271,7 @@ func listServiceAccounts(c *gin.Context, svc *application.ServiceAccountService,
 		out = append(out, toServiceAccountResponse(a, cl.Authority))
 	}
 	c.JSON(http.StatusOK, gin.H{
-		"organization_id": cl.OrgID,
-		// can_manage: the caller may create an agent somewhere. Which owners
-		// they may pick: the organization when can_manage_org_agents, else
-		// only manageable_team_ids.
+		"organization_id":       cl.OrgID,
 		"can_manage":            cl.Authority.Any(),
 		"can_manage_org_agents": cl.Authority.Organization,
 		"manageable_team_ids":   manageableTeamIDs(cl.Authority),
@@ -464,8 +415,6 @@ func serviceAccountActivity(c *gin.Context, svc *application.ServiceAccountServi
 	c.JSON(http.StatusOK, gin.H{"events": events})
 }
 
-// validExpiryDays admits 0 (the default lifetime) or 1–365 days. The service
-// still clamps to the platform's key TTL ceiling.
 func validExpiryDays(days int) bool { return days >= 0 && days <= 365 }
 
 func writeServiceAccountError(c *gin.Context, err error) {
@@ -502,10 +451,6 @@ func writeServiceAccountError(c *gin.Context, err error) {
 	c.JSON(http.StatusInternalServerError, gin.H{"error": "agent request failed", "code": "internal_error"})
 }
 
-// refuseServicePrincipal keeps agent keys off every account route. An agent
-// key calls models through the gateway; it must not mint keys, read
-// identities, switch organizations or administer anything. Only the
-// credential-check endpoints the gateway itself calls stay open to it.
 func refuseServicePrincipal(c *gin.Context, store *authpostgres.Store) bool {
 	if store == nil {
 		return false

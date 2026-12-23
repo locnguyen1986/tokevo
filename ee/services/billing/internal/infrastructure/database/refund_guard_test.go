@@ -9,24 +9,12 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// B4b's schema guards, tested where no code path can bypass them.
-//
-// Same argument dispute_guard_test.go makes: an invariant the Go code happens to
-// respect and the schema does not enforce is one a repair script at 3am will
-// break. Every rule below has a Go implementation too; these tests prove the SQL
-// half is real — and two of them are regression tests for rules the schema got
-// backwards.
-
-// seedRefundableDeposit builds the minimum a refund order can point at: a
-// subject, a wallet, a credited deposit with a charge, and the purchased lot.
 func seedRefundableDeposit(t *testing.T, db *sql.DB, quoted, subject, walletID, depositID, lotID string) {
 	t.Helper()
 	seedSubjects(t, db, quoted, subject)
 	mustExec(t, db, fmt.Sprintf(
 		`INSERT INTO %s.wallets (wallet_id, org_public_id) VALUES ('%s','%s')`,
 		quoted, walletID, subject))
-	// The LOT first: `deposits.grant_id` has an FK onto it, so the other order
-	// fails on the deposit insert rather than on anything under test.
 	mustExec(t, db, fmt.Sprintf(`
 INSERT INTO %s.credit_grants
   (grant_id, wallet_id, org_public_id, kind, source_key, original, remaining, spend_priority)
@@ -42,8 +30,6 @@ VALUES ('%s','%s','%s','SUCCEEDED','launch-usd-v1','USD',10000,550,0,10550,100,f
 		quoted, depositID, walletID, subject, lotID))
 }
 
-// insertRefundOrder writes a PENDING order — the state every refund starts from
-// and, until the schema, the state one of them could not leave.
 func insertRefundOrder(t *testing.T, db *sql.DB, quoted, orderID, depositID, walletID, subject, lotID string) {
 	t.Helper()
 	mustExec(t, db, fmt.Sprintf(`
@@ -57,15 +43,6 @@ VALUES ('%s','%s','%s','%s','%s','PENDING',
 		quoted, orderID, depositID, walletID, subject, lotID, orderID))
 }
 
-// TestPendingRefundOrderMayFail is the regression test for the CHECK that made
-// cancelling a reservation impossible.
-//
-// the schema wrote the requested stamp as a biconditional —
-// `(state = 'PENDING') = (requested_at IS NULL)` — whose second half claims every
-// non-PENDING order carries a `requested_at`. An order cancelled before the
-// provider was ever contacted has none, so `CancelRefundReservation` violated the
-// CHECK, its whole transaction rolled back, and the reservation it exists to
-// release stayed on the customer's credit.
 func TestPendingRefundOrderMayFail(t *testing.T) {
 	db, _, quoted := openMigrationTestDB(t)
 	const (
@@ -85,7 +62,6 @@ WHERE refund_order_id = '%s'`, quoted, order)); err != nil {
 		t.Fatalf("PENDING -> FAILED with no requested_at must commit: %v", err)
 	}
 
-	// And the shape that is still forbidden: a PENDING order that claims it asked.
 	insertRefundOrder(t, db, quoted, "b4b00001-0000-0000-0000-0000000000f2", deposit, walletID, subject, lot)
 	if _, err := db.Exec(fmt.Sprintf(`
 UPDATE %s.refund_orders SET requested_at = now()
@@ -94,15 +70,6 @@ WHERE refund_order_id = 'b4b00001-0000-0000-0000-0000000000f2'`, quoted)); err =
 	}
 }
 
-// TestRefundOrderCannotSkipTheProviderRequest pins the edge a RANK comparison let
-// through.
-//
-// the schema called a transition legal when the new state's rank was strictly
-// greater. PENDING (0) → SUCCEEDED (2) satisfies that, so the guard permitted a
-// row to claim a settled refund for a request the provider never received — and
-// with it a `refund_debit` for money that never left. The application cannot
-// produce that write, which is exactly the argument for putting the rule where a
-// hand-written UPDATE during an incident also meets it.
 func TestRefundOrderCannotSkipTheProviderRequest(t *testing.T) {
 	db, _, quoted := openMigrationTestDB(t)
 	const (
@@ -121,8 +88,6 @@ INSERT INTO %s.ledger_effects
 VALUES ('%s','%s','%s','refund_debit','%s',-100,'USD')`,
 		quoted, effect, walletID, subject, order))
 
-	// Everything the OTHER constraints want is supplied, so the only rule left to
-	// refuse this is the transition guard.
 	_, err := db.Exec(fmt.Sprintf(`
 UPDATE %s.refund_orders SET
   state = 'SUCCEEDED', requested_at = now(), settled_at = now(),
@@ -137,13 +102,6 @@ WHERE refund_order_id = '%s'`, quoted, effect, order))
 	}
 }
 
-// TestSucceededRefundOrderNamesASucceededProviderStatus pins the CHECK that ties
-// our terminal to the provider's word.
-//
-// A refund can be created `pending` — an ACH return, a bank that takes days — and
-// only a `succeeded` one has moved money. A SUCCEEDED order over a `pending`
-// refund writes a `refund_debit` for money still in flight, and if that refund
-// then fails the customer keeps the credit AND the money.
 func TestSucceededRefundOrderNamesASucceededProviderStatus(t *testing.T) {
 	db, _, quoted := openMigrationTestDB(t)
 	const (
@@ -176,19 +134,11 @@ WHERE refund_order_id = '%s'`, quoted, effect, status, order))
 	if err := settle("pending"); err == nil {
 		t.Fatal("SUCCEEDED over a `pending` provider refund must be refused")
 	}
-	// The same row settles once the provider's own word agrees, so the test is not
-	// passing because of an unrelated constraint.
 	if err := settle("succeeded"); err != nil {
 		t.Fatalf("SUCCEEDED over a `succeeded` provider refund must commit: %v", err)
 	}
 }
 
-// TestRefundOrderTransitionsAgreeWithSQL is the two-implementations conformance
-// test the guard's Go mirror exists for.
-//
-// It walks all SIXTEEN ordered pairs rather than the four legal ones, because the
-// interesting disagreement is an edge one side permits and the other does not —
-// and that is invisible to a test that only checks the edges both sides expect.
 func TestRefundOrderTransitionsAgreeWithSQL(t *testing.T) {
 	db, _, quoted := openMigrationTestDB(t)
 	for _, from := range billing.AllRefundOrderStates() {
@@ -200,9 +150,6 @@ func TestRefundOrderTransitionsAgreeWithSQL(t *testing.T) {
 				t.Fatalf("%s -> %s: %v", from, to, err)
 			}
 			goLegal := billing.CanTransitionRefundOrder(from, to)
-			// The SQL function answers about a real MOVE; the Go mirror also accepts
-			// the no-op, because every idempotent replay takes it and the trigger only
-			// consults the function when the state actually changes.
 			if from == to {
 				if !goLegal {
 					t.Errorf("%s -> %s must be legal in Go: an idempotent replay takes it", from, to)
@@ -214,7 +161,6 @@ func TestRefundOrderTransitionsAgreeWithSQL(t *testing.T) {
 			}
 		}
 	}
-	// An unknown state is legal from nowhere and to nowhere, in both copies.
 	if billing.CanTransitionRefundOrder("NOT_A_STATE", billing.RefundOrderFailed) {
 		t.Error("an unknown state must not be a legal origin")
 	}

@@ -6,15 +6,9 @@ import (
 	"tokevo/core/internal/domain/catalog/offeringprice"
 )
 
-// Two core replicas share one database but each keeps its own offering price
-// resolver, and a price write invalidates only the writer's. The admin model
-// detail is what a stale price editor reloads, so it must show the version
-// the writer just published, not the one the reader cached.
 func TestModelDetailShowsAPriceVersionAnotherReplicaPublished(t *testing.T) {
 	h := newHarness(t)
 	writer := h.svc
-	// The reader replica's inference-path resolver: warmed below and never
-	// invalidated, as another replica's cache is after a write here.
 	readerCache := offeringprice.NewResolver(reposOf(h.s).Prices)
 	reader := NewService(Deps{
 		Repos: reposOf(h.s), UnitOfWork: fakeUoW{h.s}, Audit: fakeAudit{h.events},
@@ -44,7 +38,6 @@ func TestModelDetailShowsAPriceVersionAnotherReplicaPublished(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The reader replica's inference resolver keeps no cache either: it resolves the version just published.
 	if r, _ := readerCache.Resolve(ctx(), &pm); r.SellVersionID == nil || *r.SellVersionID != next.ID {
 		t.Fatalf("the reader's resolver serves %+v; want version %d, the one just published", r, next.ID)
 	}

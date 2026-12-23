@@ -1,8 +1,3 @@
-// Port of commands/completion.ts. The TS walked the commander tree with a
-// hand-written generator; completions are regenerated on every shell startup
-// via `eval "$(tokevo completion zsh)"`, so the script shape is not a frozen
-// contract — clap_complete produces richer completions from the same tree.
-
 use clap_complete::Shell;
 
 pub fn run_completion(shell: &str, name: Option<&str>) {
@@ -15,8 +10,6 @@ pub fn run_completion(shell: &str, name: Option<&str>) {
         }
     };
     let mut command = crate::cli::build_command();
-    // Default to the band's own command name so `eval "$(tokevo-stag completion zsh)"`
-    // completes `tokevo-stag`, not `tokevo`.
     let bin_name = name
         .unwrap_or_else(|| crate::band::current().cli_name())
         .to_string();

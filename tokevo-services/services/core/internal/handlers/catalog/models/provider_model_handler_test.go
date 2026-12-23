@@ -12,15 +12,10 @@ import (
 	requestmodels "tokevo/core/internal/requests/models"
 )
 
-// fakeProviderModelRepo serves one row; the embedded nil interface makes any
-// other call panic, which keeps the test honest about what the handler touches.
 type fakeProviderModelRepo struct {
 	domainmodel.ProviderModelRepository
-	row *domainmodel.ProviderModel
-	// afterRead runs once, after the first read, standing in for a write
-	// that lands between the handler's read and its update.
-	afterRead func(row *domainmodel.ProviderModel)
-	// columns records each UpdateEditableColumns call.
+	row           *domainmodel.ProviderModel
+	afterRead     func(row *domainmodel.ProviderModel)
 	columns       [][]string
 	wholeRowSaves int
 }
@@ -46,7 +41,6 @@ func (f *fakeProviderModelRepo) Update(_ context.Context, m *domainmodel.Provide
 	return nil
 }
 
-// UpdateEditableColumns copies only the named columns, as the database does.
 func (f *fakeProviderModelRepo) UpdateEditableColumns(_ context.Context, m *domainmodel.ProviderModel, columns []string) error {
 	f.columns = append(f.columns, append([]string(nil), columns...))
 	for _, col := range columns {
@@ -88,8 +82,6 @@ func syncedRow() *domainmodel.ProviderModel {
 	}
 }
 
-// The old endpoint no longer changes a price or activation: those go through
-// the Models area, which versions and audits them.
 func TestUpdateProviderModelRefusesAPriceOrActivationChange(t *testing.T) {
 	price := domainmodel.Pricing{Lines: []domainmodel.PriceLine{{Unit: domainmodel.Per1KPromptTokens, Amount: 5, Currency: "USD"}}}
 	inactive := false
@@ -115,8 +107,6 @@ func TestUpdateProviderModelRefusesAPriceOrActivationChange(t *testing.T) {
 	}
 }
 
-// The console's edit dialog sends pricing and active on every save. Values
-// equal to the row's are accepted and ignored, so the rest of the edit saves.
 func TestUpdateProviderModelAcceptsUnchangedPriceAndActivation(t *testing.T) {
 	row := syncedRow()
 	row.Pricing = domainmodel.Pricing{Lines: []domainmodel.PriceLine{{Unit: domainmodel.Per1KPromptTokens, Amount: 5}}}
@@ -149,8 +139,6 @@ func TestUpdateProviderModelWithoutPricingKeepsSource(t *testing.T) {
 	require.Equal(t, "manual", resp.PricingSource)
 }
 
-// The old endpoint writes only the columns it edits, never the whole row, so
-// a Models-area write that lands after its read survives.
 func TestUpdateProviderModelWritesOnlyItsOwnColumns(t *testing.T) {
 	row := syncedRow()
 	h, repo := newTestProviderModelHandler(row)
@@ -181,7 +169,6 @@ func TestUpdateProviderModelWritesOnlyItsOwnColumns(t *testing.T) {
 	require.False(t, resp.Active)
 }
 
-// A request that edits nothing writes nothing.
 func TestUpdateProviderModelWithNothingToEditWritesNothing(t *testing.T) {
 	h, repo := newTestProviderModelHandler(syncedRow())
 
@@ -198,7 +185,6 @@ func (noProviders) FindByPublicID(context.Context, string) (*domainmodel.Provide
 	return nil, nil
 }
 
-// An unknown provider must not turn a filtered list into the whole list.
 func TestListProviderModelsRefusesAnUnknownProvider(t *testing.T) {
 	h := &ProviderModelHandler{
 		providerService:      domainmodel.NewProviderService(noProviders{}, nil, nil, nil),

@@ -4,8 +4,6 @@ import type { ReactElement, ReactNode } from "react";
 import { ApiError } from "@tokevo/session/api-client";
 import { CreateMcpTokenDialog } from "./organization-tokens";
 
-// DOM-free dialog harness: run its real loader and captured form handlers,
-// retaining only the dialog's useState values between static renders.
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(), create: vi.fn(), onCreated: vi.fn(), current: true,
   states: [] as unknown[], cursor: 0,

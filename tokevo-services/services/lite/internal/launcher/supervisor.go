@@ -18,23 +18,18 @@ import (
 	"time"
 )
 
-// child is one supervised service process.
 type child struct {
 	name string
 	cmd  *exec.Cmd
 	done chan error
 }
 
-// Supervisor starts the services in order and stops them together: if any
-// one exits, the others are stopped and Run returns, so the container's
-// restart policy restarts Lite as a whole rather than limping on.
 type Supervisor struct {
 	cfg    Config
 	sec    Secrets
 	logger *log.Logger
 	out    io.Writer
 
-	// OnStart, when set before Start, is told of each service process.
 	OnStart func(path string, pid int)
 
 	mu       sync.Mutex
@@ -46,11 +41,6 @@ func NewSupervisor(cfg Config, sec Secrets, logger *log.Logger, out io.Writer) *
 	return &Supervisor{cfg: cfg, sec: sec, logger: logger, out: out}
 }
 
-// Bootstrap prepares the database before any service starts: the auth
-// schema (which every later step writes into), core's service token, and
-// the first administrator. Each step is idempotent, so it runs on every boot.
-// The whole of it, every subprocess included, must finish within
-// TOKEVO_LITE_START_TIMEOUT.
 func (s *Supervisor) Bootstrap(parent context.Context) error {
 	for _, dir := range []string{"capture", "media", "usage-journal"} {
 		if err := mkdirDurable(filepath.Join(s.cfg.DataDir, dir)); err != nil {
@@ -69,13 +59,6 @@ func (s *Supervisor) Bootstrap(parent context.Context) error {
 		}
 		return nil
 	}
-	// Migration and the keyring claim are one auth local-user process under
-	// one database advisory lock: a database already claimed by another
-	// keyring answers `mismatch` before anything is migrated, and an
-	// unclaimed one is migrated and claimed for this keyring (a SHA-256
-	// fingerprint, never the secrets) with no window between the two. Only
-	// a failed run (non-zero exit: the database not up yet, a lost
-	// connection) is retried; an answer is final.
 	var status string
 	for attempt := 1; ; attempt++ {
 		out, err := s.localUserOutput(ctx, nil, "migrate-and-claim", "--fingerprint", s.sec.Fingerprint())
@@ -111,9 +94,6 @@ func (s *Supervisor) Bootstrap(parent context.Context) error {
 		return fmt.Errorf("register core's service token: %w", err)
 	}
 	if s.cfg.AdminEmail == "" && s.cfg.AdminPassword != "" {
-		// A leftover password is harmless only once auth's durable record
-		// says the first administrator exists; until then it is a broken
-		// first-start configuration, on every retry.
 		out, err := s.localUserOutput(ctx, nil, "bootstrap-status")
 		if err != nil {
 			if terr := timedOut("checking the administrator bootstrap", err); terr != nil {
@@ -132,16 +112,6 @@ func (s *Supervisor) Bootstrap(parent context.Context) error {
 		}
 	}
 	if s.cfg.AdminEmail != "" {
-		// The first administrator is created once. auth local-user records
-		// completion in the auth database with the account, and every later
-		// boot is a no-op, even if all local accounts were deleted since, so
-		// credentials left in the environment never recreate a retired
-		// owner. Later owners are an explicit `tokevo-lite user` operation.
-		//
-		// The password may be absent after the first start: bootstrap-admin
-		// then succeeds when its completion record exists and fails asking
-		// for a password when it does not, so a fresh install with an empty
-		// password is refused rather than started without an owner.
 		extra := map[string]string{}
 		if s.cfg.AdminPassword != "" {
 			extra["TOKEVO_LOCAL_USER_PASSWORD"] = s.cfg.AdminPassword
@@ -160,7 +130,6 @@ func (s *Supervisor) Bootstrap(parent context.Context) error {
 	return nil
 }
 
-// commandError is a failed auth local-user run, keeping its output apart.
 type commandError struct {
 	err            error
 	stdout, stderr string
@@ -172,14 +141,11 @@ func (e *commandError) Error() string {
 
 func (e *commandError) Unwrap() error { return e.err }
 
-// localUser runs the auth local-user command with the auth database settings.
-// ctx bounds it: on expiry the process is killed.
 func (s *Supervisor) localUser(ctx context.Context, extra map[string]string, stdin io.Reader, args ...string) error {
 	_, err := s.runLocalUser(ctx, extra, stdin, true, args...)
 	return err
 }
 
-// localUserOutput runs auth local-user and returns its standard output.
 func (s *Supervisor) localUserOutput(ctx context.Context, extra map[string]string, args ...string) (string, error) {
 	return s.runLocalUser(ctx, extra, nil, false, args...)
 }
@@ -192,16 +158,11 @@ func (s *Supervisor) runLocalUser(ctx context.Context, extra map[string]string, 
 	return runAuthLocalUser(ctx, s.cfg.BinDir, LocalUserEnviron(s.cfg, s.sec, os.Environ(), extra), stdin, logger, args...)
 }
 
-// runAuthLocalUser runs auth local-user with env and returns its standard
-// output. A non-nil logger receives its output lines on success.
 func runAuthLocalUser(ctx context.Context, binDir string, env []string, stdin io.Reader, logger *log.Logger, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, filepath.Join(binDir, string(Auth)), append([]string{"local-user"}, args...)...) //nolint:gosec // G204: the launcher's own bundled binary with launcher-built arguments
 	cmd.Env = env
 	cmd.Stdin = stdin
-	// Return even if a stray descendant keeps the output pipe open.
 	cmd.WaitDelay = 5 * time.Second
-	// Standard output is the command's answer; errors go to stderr. Both
-	// are reported on failure.
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -221,10 +182,6 @@ func runAuthLocalUser(ctx context.Context, binDir string, env []string, stdin io
 	return stdout.String(), nil
 }
 
-// VerifyKeyring checks, without claiming anything, that the database
-// belongs to sec: `auth local-user check-keyring --fingerprint F` prints
-// `match`, `mismatch`, `none` (no claim yet) or `absent` (no claim table
-// yet). Only `match` passes.
 func VerifyKeyring(ctx context.Context, cfg Config, sec Secrets) error {
 	out, err := runAuthLocalUser(ctx, cfg.BinDir, LocalUserEnviron(cfg, sec, os.Environ(), nil), nil, nil,
 		"check-keyring", "--fingerprint", sec.Fingerprint())
@@ -237,16 +194,12 @@ func VerifyKeyring(ctx context.Context, cfg Config, sec Secrets) error {
 	case "mismatch":
 		return fmt.Errorf("the database belongs to a different set of secrets than %s (and any TOKEVO_LITE_* secrets) provide; refusing to change accounts in it", cfg.SecretsPath())
 	case "none", "absent":
-		// none: migrated but unclaimed; absent: no claim table yet.
 		return errors.New("the database has not been claimed by a Tokevo Lite install yet; start Tokevo Lite once, then retry")
 	default:
 		return fmt.Errorf("check that the database belongs to this install: unexpected answer %q from auth local-user check-keyring", status)
 	}
 }
 
-// RunUserCommand forwards a `tokevo-lite user` command to auth local-user,
-// only after VerifyKeyring confirms the database belongs to these secrets.
-// password, when set, is passed as TOKEVO_LOCAL_USER_PASSWORD.
 func RunUserCommand(ctx context.Context, cfg Config, sec Secrets, args []string, password string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if err := VerifyKeyring(ctx, cfg, sec); err != nil {
 		return err
@@ -261,19 +214,8 @@ func RunUserCommand(ctx context.Context, cfg Config, sec Secrets, args []string,
 	return cmd.Run()
 }
 
-// dbRetryInterval is the pause between attempts while the database is not
-// reachable yet.
 var dbRetryInterval = 2 * time.Second
 
-// RequireFreshInstall is the check LoadSecrets runs, under its lock, before
-// it would generate secrets (no lite.env and at least one secret not
-// supplied externally). It asks auth,
-// with the database settings only, whether this database already belongs to
-// an install: `auth local-user install-status` prints `fresh` or
-// `initialized`. Generating new keys for an initialized database would make
-// everything encrypted with the lost keys unreadable, so that is refused.
-// The database may still be starting: attempts repeat until
-// TOKEVO_LITE_START_TIMEOUT.
 func RequireFreshInstall(parent context.Context, cfg Config, logger *log.Logger) error {
 	ctx, cancel := context.WithTimeout(parent, cfg.StartTimeout)
 	defer cancel()
@@ -311,15 +253,11 @@ func RequireFreshInstall(parent context.Context, cfg Config, logger *log.Logger)
 	}
 }
 
-// Start launches auth, billing when it is on, and core, waits for them, then
-// the gateway. Core and billing verify delegation tokens against the gateway's
-// JWKS, which they fetch lazily, so the gateway may come up after them.
 func (s *Supervisor) Start(ctx context.Context) error {
 	if err := s.spawn(Auth); err != nil {
 		return err
 	}
 	if s.cfg.Billing {
-		// Before core, whose first act is to report every organization to it.
 		if err := s.spawn(Billing); err != nil {
 			return err
 		}
@@ -350,9 +288,6 @@ func (s *Supervisor) spawn(svc Service) error {
 	cmd := exec.Command(filepath.Join(s.cfg.BinDir, string(svc))) //nolint:gosec,noctx // G204: one of the bundled service binaries; lifetime is managed by Stop
 	cmd.Env = env
 	cmd.Dir = s.cfg.BinDir
-	// exec copies the child's output into the writer until EOF, and Wait
-	// returns only after that copy finishes, so the pipe is always drained
-	// and the last lines are not lost.
 	w := s.lineWriter(svc)
 	cmd.Stdout = w
 	cmd.Stderr = w
@@ -375,26 +310,17 @@ func (s *Supervisor) spawn(svc Service) error {
 	return nil
 }
 
-// maxLine is the longest log record forwarded. A longer one is discarded
-// through its newline and replaced by one structured notice, so a record
-// never reaches the output in pieces.
 const maxLine = 1 << 20
 
-// LineWriter forwards one child's output a whole line at a time, so records
-// from different services never interleave. Services log JSON; it is passed
-// on unchanged for log collectors. Write never fails or blocks on the
-// child's account, so the child never stalls on a full pipe.
 type LineWriter struct {
 	service string
 	mu      sync.Mutex
 	buf     []byte
-	dropped int // >0 while discarding an oversized record
+	dropped int
 	out     io.Writer
 	outMu   *sync.Mutex
 }
 
-// NewLineWriter forwards service's output to out, serializing whole lines
-// with outMu, which every writer sharing out must share.
 func NewLineWriter(service string, out io.Writer, outMu *sync.Mutex) *LineWriter {
 	return &LineWriter{service: service, out: out, outMu: outMu}
 }
@@ -445,8 +371,6 @@ func (w *LineWriter) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// Flush forwards an unterminated last line, or the notice for a record that
-// was being discarded.
 func (w *LineWriter) Flush() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -459,7 +383,6 @@ func (w *LineWriter) Flush() {
 	}
 }
 
-// notice reports a discarded record as one JSON line and ends discarding.
 func (w *LineWriter) notice() {
 	line, _ := json.Marshal(struct {
 		Level   string `json:"level"`
@@ -477,8 +400,6 @@ func (w *LineWriter) emit(b []byte) {
 	w.outMu.Unlock()
 }
 
-// healthInterval is how often a starting service is asked. Loopback probes
-// are cheap, and the wait is most of a restart's time.
 const healthInterval = 25 * time.Millisecond
 
 func (s *Supervisor) waitHealthy(ctx context.Context, name, url string) error {
@@ -507,14 +428,13 @@ func (s *Supervisor) waitHealthy(ctx context.Context, name, url string) error {
 	}
 }
 
-// exited reports a child that has already stopped.
 func (s *Supervisor) exited() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, c := range s.children {
 		select {
 		case err := <-c.done:
-			c.done <- err // keep it observable for Wait
+			c.done <- err
 			return fmt.Errorf("%s exited during start-up: %w", c.name, errOrExited(err))
 		default:
 		}
@@ -522,7 +442,6 @@ func (s *Supervisor) exited() error {
 	return nil
 }
 
-// Wait blocks until a child exits or ctx ends, and reports which.
 func (s *Supervisor) Wait(ctx context.Context) error {
 	s.mu.Lock()
 	children := append([]*child(nil), s.children...)
@@ -543,8 +462,6 @@ func (s *Supervisor) Wait(ctx context.Context) error {
 	}
 }
 
-// Stop signals every child with SIGTERM, newest first, and kills whatever is
-// still running at deadline.
 func (s *Supervisor) Stop(deadline time.Time) {
 	s.mu.Lock()
 	children := append([]*child(nil), s.children...)
@@ -572,5 +489,4 @@ func (s *Supervisor) Stop(deadline time.Time) {
 	}
 }
 
-// ErrStopped is returned by Run when the launcher was asked to stop.
 var ErrStopped = errors.New("stopped")

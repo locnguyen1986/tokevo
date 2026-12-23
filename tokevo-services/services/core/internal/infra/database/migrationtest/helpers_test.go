@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// seedOrg inserts one organization and returns its id.
 func seedOrg(t *testing.T, h *Harness, publicID, slug string, ownerID *int64) int64 {
 	t.Helper()
 	var id int64

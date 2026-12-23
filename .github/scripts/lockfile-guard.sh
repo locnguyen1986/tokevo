@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Enforce the repo's "one lockfile" convention.
-# pnpm-lock.yaml at the repo root is canonical; any package-lock.json or
-# bun.lock is rejected.
 
 set -euo pipefail
 

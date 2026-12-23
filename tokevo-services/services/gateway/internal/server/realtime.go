@@ -11,39 +11,17 @@ import (
 	pkgdelegation "tokevo/contract/authz/delegation"
 )
 
-// The OpenAI Realtime surface (core's handlers/inference/realtime) brings two things no
-// other route has: a WebSocket that lives for minutes, and a browser
-// credential.
-//
-// A browser cannot set an Authorization header on a WebSocket, so OpenAI's
-// browser clients authenticate with the subprotocols `realtime` and
-// `openai-insecure-api-key.<token>`; a WebRTC browser posts its SDP with
-// `Authorization: Bearer <token>`. Tokevo accepts ONLY its own ephemeral
-// token in those places: `tkrt_` followed by the delegation JWT this gateway
-// minted for the caller's POST /v1/realtime/client_secrets, which core
-// returned as the client secret. The gateway verifies its own signature and
-// expiry, forwards the JWT as core's inbound credential, and marks the request
-// so core requires the token's single-use, model-bound record. A long-lived
-// API key in a browser-visible subprotocol is refused, though OpenAI itself
-// would accept one there.
-
 const (
-	realtimeTokenPrefix = "tkrt_"
-	// realtimeEphemeralHeader is core's handlers/inference/realtime.EphemeralHeader:
-	// set only here, stripped from every inbound request.
+	realtimeTokenPrefix     = "tkrt_"
 	realtimeEphemeralHeader = "X-Tokevo-Realtime-Ephemeral"
 	subprotocolKeyPrefix    = "openai-insecure-api-key."
 )
 
-// isRealtimeTokenPath reports the routes a tkrt_ token may open.
 func isRealtimeTokenPath(method, path string) bool {
 	return (method == http.MethodGet && path == "/v1/realtime") ||
 		(method == http.MethodPost && path == "/v1/realtime/calls")
 }
 
-// liftRealtimeToken finds a tkrt_ token in the subprotocols or the bearer, and
-// removes it from where it was. present=false means the request carries none;
-// refused names a browser credential the gateway will not accept.
 func liftRealtimeToken(r *http.Request) (token string, present bool, refused string) {
 	if auth := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(auth, "Bearer "+realtimeTokenPrefix) {
 		r.Header.Del("Authorization")
@@ -80,9 +58,6 @@ func liftRealtimeToken(r *http.Request) (token string, present bool, refused str
 	return token, present, ""
 }
 
-// serveRealtimeToken forwards a request authenticated by a tkrt_ token. It
-// answers false when the request carries no such token, leaving it to the
-// ordinary credential path.
 func (p *coreProxy) serveRealtimeToken(c *gin.Context, class routeClass) bool {
 	r := c.Request
 	if !strings.HasPrefix(strings.TrimSpace(r.Header.Get("Authorization")), "Bearer "+realtimeTokenPrefix) && !hasSubprotocolKey(r) {
@@ -110,10 +85,7 @@ func (p *coreProxy) serveRealtimeToken(c *gin.Context, class routeClass) bool {
 		AcceptedAudience: contract.AudienceCore,
 		AllowedPurposes:  []string{contract.PurposeCoreAccess},
 		PublicKeys:       p.keys,
-		// Revocation is core's to check: it verifies this same token again as
-		// its inbound credential, against the revocation list, before anything
-		// runs.
-		Revocation: revocationCheckedByCore{},
+		Revocation:       revocationCheckedByCore{},
 	})
 	if err != nil {
 		markCredentialRejected(c)
@@ -121,11 +93,6 @@ func (p *coreProxy) serveRealtimeToken(c *gin.Context, class routeClass) bool {
 		return true
 	}
 	markCredentialAccepted(c)
-	// The token's principal goes through the same principal rate limit, 404
-	// budget and key-class gate as any other credential. Route authorization
-	// needs no second check: the realtime routes are auth-only, and the token
-	// was minted for a caller the gateway authorized minutes ago (its
-	// signature, audience and expiry are verified above).
 	identity := identityFromClaims(claims)
 	if !principalRateLimit(c, p.settings, p.limiter, identity, true) {
 		return true
@@ -149,8 +116,6 @@ func (p *coreProxy) serveRealtimeToken(c *gin.Context, class routeClass) bool {
 	return true
 }
 
-// identityFromClaims is the principal a verified delegation token names, in
-// the shape the rate limiter, 404 budget and key-class gate read.
 func identityFromClaims(cl *pkgdelegation.Claims) identityResponse {
 	id := identityResponse{
 		ID:               cl.Subject,
@@ -168,7 +133,6 @@ func identityFromClaims(cl *pkgdelegation.Claims) identityResponse {
 	case pkgdelegation.PrincipalService:
 		id.AuthMethod = "service"
 	case pkgdelegation.PrincipalUser:
-		// keeps the "session" default
 	}
 	return id
 }
@@ -182,16 +146,11 @@ func hasSubprotocolKey(r *http.Request) bool {
 	return false
 }
 
-// isWebSocketUpgrade reports a WebSocket opening handshake.
 func isWebSocketUpgrade(r *http.Request) bool {
 	return strings.EqualFold(r.Header.Get("Upgrade"), "websocket") &&
 		strings.Contains(strings.ToLower(r.Header.Get("Connection")), "upgrade")
 }
 
-// keepUpgradeOpen lifts the server's read and write deadlines for a WebSocket
-// upgrade. net/http's ReadTimeout (10 minutes here, config.go) survives the
-// hijack ReverseProxy makes for a 101, and would cut every realtime session at
-// ten minutes; core bounds the session itself.
 func keepUpgradeOpen(c *gin.Context) {
 	if !isWebSocketUpgrade(c.Request) {
 		return
@@ -201,8 +160,6 @@ func keepUpgradeOpen(c *gin.Context) {
 	_ = rc.SetWriteDeadline(time.Time{})
 }
 
-// revocationCheckedByCore defers the jti revocation check to core, which owns
-// the revocation list and verifies the token again on arrival.
 type revocationCheckedByCore struct{}
 
 func (revocationCheckedByCore) IsRevoked(string) (bool, error) { return false, nil }

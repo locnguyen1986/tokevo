@@ -19,8 +19,6 @@ import (
 
 const testKeepAlive = 40 * time.Millisecond
 
-// keepAliveProvider is a provider whose keep-alive interval and idle timeout
-// are fixed for the test instead of read from the runtime snapshot.
 func keepAliveProvider(keepAlive, idle time.Duration) *InferenceProvider {
 	ip := NewInferenceProvider(nil)
 	ip.keepAlive = func() time.Duration { return keepAlive }
@@ -28,8 +26,6 @@ func keepAliveProvider(keepAlive, idle time.Duration) *InferenceProvider {
 	return ip
 }
 
-// stallingUpstream answers with the given content type and writes each chunk,
-// flushed, after its pause.
 func stallingUpstream(t *testing.T, contentType string, header http.Header, steps ...func(w io.Writer)) *httptest.Server {
 	t.Helper()
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -77,8 +73,6 @@ const (
 	eventDelta = "event: message_delta\ndata: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":42}}\n\n"
 )
 
-// A silence between two events is filled with keep-alive comments, written
-// between the events, and the events and their usage arrive unchanged.
 func TestKeepAlive_FillsSilenceBetweenEvents(t *testing.T) {
 	ts := stallingUpstream(t, "text/event-stream", nil, write(eventStart), pause(6*testKeepAlive), write(eventDelta))
 	rec := httptest.NewRecorder()
@@ -98,8 +92,6 @@ func TestKeepAlive_FillsSilenceBetweenEvents(t *testing.T) {
 	require.Empty(t, usage.ErrorClass)
 }
 
-// An upstream that stalls halfway through an event gets no comment: one
-// written there would become a line of that event.
 func TestKeepAlive_NeverInsideAnEvent(t *testing.T) {
 	ts := stallingUpstream(t, "text/event-stream", nil,
 		write("event: message_delta\ndata: {\"type\":\"message_delta\","), pause(6*testKeepAlive), write("\"usage\":{\"output_tokens\":42}}\n\n"))
@@ -109,8 +101,6 @@ func TestKeepAlive_NeverInsideAnEvent(t *testing.T) {
 	require.Equal(t, eventDelta, rec.Body.String())
 }
 
-// The first-byte time is the first byte the upstream sent, not a keep-alive
-// written while waiting for it.
 func TestKeepAlive_DoesNotSetFirstByteTime(t *testing.T) {
 	ts := stallingUpstream(t, "text/event-stream", nil, pause(6*testKeepAlive), write(eventStart))
 	rec := httptest.NewRecorder()
@@ -131,8 +121,6 @@ func TestKeepAlive_NotForJSON(t *testing.T) {
 	require.Empty(t, rec.Header().Get("X-Accel-Buffering"))
 }
 
-// A compressed stream is relayed encoded; a plain-text comment in it would
-// corrupt the client's decoder.
 func TestKeepAlive_NotForCompressedStreams(t *testing.T) {
 	var gz bytes.Buffer
 	zw := gzip.NewWriter(&gz)
@@ -147,8 +135,6 @@ func TestKeepAlive_NotForCompressedStreams(t *testing.T) {
 	forwardTo(t, keepAliveProvider(testKeepAlive, time.Minute), ts, rec, http.Header{"Accept-Encoding": {"gzip"}})
 
 	require.Equal(t, wire, rec.Body.Bytes())
-	// Still a stream to the edge: only the comment is skipped, not the
-	// buffering opt-out.
 	require.Equal(t, "no", rec.Header().Get("X-Accel-Buffering"))
 }
 
@@ -160,8 +146,6 @@ func TestKeepAlive_OffAtZero(t *testing.T) {
 	require.Equal(t, eventStart+eventDelta, rec.Body.String())
 }
 
-// recordingWriter counts writes and can start failing, like a client that
-// hung up.
 type recordingWriter struct {
 	mu     sync.Mutex
 	header http.Header
@@ -188,8 +172,6 @@ func (w *recordingWriter) count() int {
 	return w.writes
 }
 
-// Once the forward returns, the keep-alive goroutine is gone: nothing writes
-// to a ResponseWriter whose handler has finished.
 func TestKeepAlive_NothingWritesAfterReturn(t *testing.T) {
 	ts := stallingUpstream(t, "text/event-stream", nil, write(eventStart), pause(4*testKeepAlive), write(eventDelta))
 	w := &recordingWriter{header: make(http.Header)}
@@ -200,22 +182,16 @@ func TestKeepAlive_NothingWritesAfterReturn(t *testing.T) {
 	require.Equal(t, after, w.count())
 }
 
-// A client that hangs up during a silence stops the keep-alives, and the
-// terminal usage is still captured.
 func TestKeepAlive_StopsWhenTheClientIsGone(t *testing.T) {
 	ts := stallingUpstream(t, "text/event-stream", nil, write(eventStart), pause(6*testKeepAlive), write(eventDelta))
 	w := &recordingWriter{header: make(http.Header), fail: true}
 	usage := forwardTo(t, keepAliveProvider(testKeepAlive, time.Minute), ts, w, nil)
 
-	// The first event's write fails; after that neither the stream nor the
-	// keep-alive loop keeps writing to the dead connection.
 	require.LessOrEqual(t, w.count(), 2)
 	require.Equal(t, "client_cancelled", usage.ErrorClass)
 	require.Equal(t, 42, usage.CompletionTokens)
 }
 
-// An upstream that stops sending is cut after the idle timeout, well before
-// the exchange ceiling, and the row says the upstream failed.
 func TestIdleTimeout_CutsAStalledUpstream(t *testing.T) {
 	release := make(chan struct{})
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -242,8 +218,6 @@ func TestIdleTimeout_CutsAStalledUpstream(t *testing.T) {
 	require.Equal(t, 100, usage.PromptTokens)
 }
 
-// An upstream that takes the request and never answers is cut after the idle
-// timeout too, instead of holding the forward and its lease until the ceiling.
 func TestIdleTimeout_CutsAnUpstreamThatNeverAnswers(t *testing.T) {
 	release := make(chan struct{})
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -268,8 +242,6 @@ func TestIdleTimeout_CutsAnUpstreamThatNeverAnswers(t *testing.T) {
 	require.Less(t, time.Since(start), 5*time.Second)
 }
 
-// Tokevo's own edge decides buffering: an upstream's X-Accel-Buffering was
-// meant for the upstream's proxy.
 func TestKeepAlive_OverridesUpstreamBuffering(t *testing.T) {
 	ts := stallingUpstream(t, "text/event-stream", http.Header{"X-Accel-Buffering": {"yes"}}, write(eventDelta))
 	rec := httptest.NewRecorder()
@@ -278,7 +250,6 @@ func TestKeepAlive_OverridesUpstreamBuffering(t *testing.T) {
 	require.Equal(t, []string{"no"}, rec.Header().Values("X-Accel-Buffering"))
 }
 
-// slowWriter takes its time over each write, like a client on a slow link.
 type slowWriter struct {
 	header http.Header
 	delay  time.Duration
@@ -292,8 +263,6 @@ func (w *slowWriter) Write(p []byte) (int, error) {
 	return w.body.Write(p)
 }
 
-// Time spent blocked writing to a slow client is not upstream silence: an
-// upstream that answered at once is not cut while core waits on the client.
 func TestIdleTimeout_IgnoresASlowClient(t *testing.T) {
 	ts := stallingUpstream(t, "text/event-stream", nil, write(eventStart), write(eventDelta))
 	w := &slowWriter{header: make(http.Header), delay: 300 * time.Millisecond}
@@ -304,7 +273,6 @@ func TestIdleTimeout_IgnoresASlowClient(t *testing.T) {
 	require.Equal(t, 42, usage.CompletionTokens)
 }
 
-// A stream that keeps sending outlives the idle timeout many times over.
 func TestIdleTimeout_SparesAWorkingStream(t *testing.T) {
 	steps := []func(io.Writer){write(eventStart)}
 	for i := 0; i < 6; i++ {
@@ -319,9 +287,6 @@ func TestIdleTimeout_SparesAWorkingStream(t *testing.T) {
 	require.True(t, strings.HasSuffix(rec.Body.String(), eventDelta))
 }
 
-// Over a real connection, the keep-alives arrive while the upstream is still
-// silent, not batched with the next event: that is what keeps a proxy's idle
-// timer from firing.
 func TestKeepAlive_ReachesTheClientDuringTheSilence(t *testing.T) {
 	const silence = 8 * testKeepAlive
 	upstream := stallingUpstream(t, "text/event-stream", nil, write(eventStart), pause(silence), write(eventDelta))

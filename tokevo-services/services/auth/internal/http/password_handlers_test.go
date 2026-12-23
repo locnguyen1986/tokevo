@@ -16,9 +16,6 @@ import (
 	"tokevo/auth/internal/domain/passwordauth"
 )
 
-// stubDirectory answers the password grant by password value and treats
-// every account lookup as "not found", which is all the handler mapping
-// needs.
 type stubDirectory struct{}
 
 func (stubDirectory) PasswordGrant(_ context.Context, _, password, _ string) (passwordauth.TokenSet, error) {
@@ -167,7 +164,6 @@ func TestPasswordLoginPerAccountLimit(t *testing.T) {
 	if last.Code != http.StatusTooManyRequests || codeOf(t, last) != "rate_limited" || last.Header().Get("Retry-After") == "" {
 		t.Fatalf("11th attempt on one account: %d %s", last.Code, last.Body.String())
 	}
-	// Another account from the same address is still served.
 	if w := postJSON(r, "/auth/password/login", `{"email":"other@example.com","password":"wrong password"}`); w.Code != http.StatusUnauthorized {
 		t.Fatalf("other account: %d", w.Code)
 	}
@@ -215,8 +211,6 @@ func TestPasswordRoutesDeclineOtherPaths(t *testing.T) {
 	}
 }
 
-// A reset reports whether the other sessions were really ended, so the page
-// never has to claim it.
 type resetDirectory struct{ stubDirectory }
 
 func (resetDirectory) GetUser(_ context.Context, id string) (passwordauth.DirectoryUser, bool, error) {

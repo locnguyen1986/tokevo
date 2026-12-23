@@ -2,10 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getPasswordEmail, resetPasswordEmailCache } from "./auth-config";
 
-// The password-email capability is read apart from the cached auth config:
-// a confirmed answer (or a backend without the endpoint) is kept, a failed
-// read stays unknown (null) and is asked again on the next sign-in render.
-
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 describe("getPasswordEmail", () => {

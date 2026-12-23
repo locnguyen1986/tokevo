@@ -33,7 +33,6 @@ func (s stubPriceResolver) ResolveMany(_ context.Context, rows []*domainmodel.Pr
 
 func pos(v int) *int { return &v }
 
-// textPrice bills text: a prompt and a completion line at micro.
 func textPrice(micro domainmodel.MicroUSD) domainmodel.Pricing {
 	return domainmodel.Pricing{Lines: []domainmodel.PriceLine{
 		{Unit: domainmodel.Per1KPromptTokens, Amount: micro, Currency: "USD"},
@@ -41,10 +40,6 @@ func textPrice(micro domainmodel.MicroUSD) domainmodel.Pricing {
 	}}
 }
 
-// TestSelectionGoesThroughThePriceSource: every inference selection reads
-// the installed price source, so PRICE_SOURCE=offerings routes by the
-// admins' order and hands admission the offering prices, while the cached
-// candidates stay untouched.
 func TestSelectionGoesThroughThePriceSource(t *testing.T) {
 	t.Cleanup(func() { pricesource.Install(nil) })
 	sv := uint(77)
@@ -74,8 +69,6 @@ func TestSelectionGoesThroughThePriceSource(t *testing.T) {
 	require.Error(t, err, "a request that cannot be priced is not routed")
 }
 
-// TestProviderOriginalIDSelectorsGoThroughThePriceSource: the selectors by provider-original id route and price like the
-// model-key ones, through the installed price source.
 func TestProviderOriginalIDSelectorsGoThroughThePriceSource(t *testing.T) {
 	t.Cleanup(func() { pricesource.Install(nil) })
 	on := true
@@ -111,11 +104,6 @@ func TestProviderOriginalIDSelectorsGoThroughThePriceSource(t *testing.T) {
 	}
 }
 
-// TestCallProviderForModelKeyReadsNoPrice: the
-// provider of a realtime call recorded without offering ids is found by the
-// legacy selection over the key's rows, with no offering price read, so it
-// answers in every PRICE_SOURCE mode, where a selection fails on an
-// unreadable price.
 func TestCallProviderForModelKeyReadsNoPrice(t *testing.T) {
 	t.Cleanup(func() { pricesource.Install(nil) })
 	on := true
@@ -135,11 +123,6 @@ func TestCallProviderForModelKeyReadsNoPrice(t *testing.T) {
 	require.Equal(t, uint(10), pm.ID)
 }
 
-// TestRealtimeSelectionIsLegacyInEveryMode is decision D-6a2: the selection realtime uses (SelectProviderModelAtLegacyPrices) picks
-// as PRICE_SOURCE=legacy does, the cheapest provider_models.pricing, and
-// returns that column with no offering prices, in every mode; it reads no
-// offering price, so an unreadable price store changes nothing. Inference's
-// own selection still routes and prices from the offerings.
 func TestRealtimeSelectionIsLegacyInEveryMode(t *testing.T) {
 	t.Cleanup(func() { pricesource.Install(nil) })
 	on := true
@@ -173,13 +156,6 @@ func TestRealtimeSelectionIsLegacyInEveryMode(t *testing.T) {
 	require.Equal(t, textPrice(1), pm.Pricing, "realtime is not")
 }
 
-// TestKnownModelCheckIgnoresServingEligibility:
-// SelectProviderModelForModelPublicIDIncludingInactive (policy validation,
-// the JEV classifier's catalog check) answers whether a model key is
-// known. A model whose only offering is inactive or paused, on an active
-// provider, is known in every PRICE_SOURCE mode, as in legacy, whatever the
-// offering price read says of its serving eligibility, and even when that
-// read fails.
 func TestKnownModelCheckIgnoresServingEligibility(t *testing.T) {
 	t.Cleanup(func() { pricesource.Install(nil) })
 	on := true
@@ -205,9 +181,6 @@ func TestKnownModelCheckIgnoresServingEligibility(t *testing.T) {
 	require.Error(t, err, "an unknown model is still unknown")
 }
 
-// twoOfferings is one model served by two offerings with distinct legacy
-// prices (1 and 2) and sell versions (7000 and 5000) under offerings, 2
-// ordered first.
 func twoOfferings() (*domainmodel.AccessibleModels, stubPriceResolver) {
 	models := accessible("vendor/x", "vendor/x")
 	models.ProviderModels[0].Pricing, models.ProviderModels[0].RoutePosition = textPrice(1), pos(2)
@@ -218,15 +191,10 @@ func twoOfferings() (*domainmodel.AccessibleModels, stubPriceResolver) {
 	}}
 }
 
-// TestModelsProviderDataRowsCarryTheirOwnSellVersions goes through GET /v1/models with X-PROVIDER-DATA: true. Under
-// PRICE_SOURCE=offerings each row is listed at its OWN sell version, not
-// provider_models.pricing, and the response keeps the same shape.
 func TestModelsProviderDataRowsCarryTheirOwnSellVersions(t *testing.T) {
 	t.Cleanup(func() { pricesource.Install(nil) })
 	models, resolver := twoOfferings()
 	route := &ModelRoute{modelHandler: &stubSource{models: models}}
-	// decode returns the raw items and each row's prompt price in USD per
-	// 1M tokens, by row (offering 1, then 2).
 	decode := func(rec *httptest.ResponseRecorder) ([]map[string]json.RawMessage, map[uint]string) {
 		t.Helper()
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -261,9 +229,6 @@ func TestModelsProviderDataRowsCarryTheirOwnSellVersions(t *testing.T) {
 	require.Equal(t, http.StatusInternalServerError, newModelsRequest(t, route, 0, "true").Code)
 }
 
-// TestModelsListOverHTTPShowsTheRoutedSellPrice: without X-PROVIDER-DATA the model
-// is listed once, at the sell version of the offering the route order
-// serves.
 func TestModelsListOverHTTPShowsTheRoutedSellPrice(t *testing.T) {
 	t.Cleanup(func() { pricesource.Install(nil) })
 	models, resolver := twoOfferings()
@@ -289,10 +254,6 @@ func keysOf(m map[string]json.RawMessage) []string {
 	return out
 }
 
-// TestModelsListShowsTheServingOfferingsSellPrice
-// for /v1/models: under PRICE_SOURCE=offerings each model is listed from
-// the offering the route order serves, at its sell version, not from the
-// cheapest provider_models.pricing row.
 func TestModelsListShowsTheServingOfferingsSellPrice(t *testing.T) {
 	t.Cleanup(func() { pricesource.Install(nil) })
 	cheap := &domainmodel.ProviderModel{ID: 1, ModelPublicID: "vendor/x", Active: true, RoutePosition: pos(2),
@@ -324,8 +285,6 @@ func TestModelsListShowsTheServingOfferingsSellPrice(t *testing.T) {
 	require.Error(t, err)
 }
 
-// countingPriceResolver counts its reads (ResolveMany calls) and the rows
-// each read asked for.
 type countingPriceResolver struct {
 	resolved map[uint]offeringprice.Resolved
 	calls    atomic.Int32
@@ -338,11 +297,6 @@ func (s *countingPriceResolver) ResolveMany(_ context.Context, rows []*domainmod
 	return s.resolved, nil
 }
 
-// TestModelsListReadsEveryKeysPricesInOneRead:
-// under PRICE_SOURCE=offerings GET /v1/models reads the offering prices of
-// every key in the response with ONE resolver call (one statement), not one
-// per key. 100 keys of two offerings each: one read of all 200 rows, and
-// each key is still listed from its own route-order winner at its sell.
 func TestModelsListReadsEveryKeysPricesInOneRead(t *testing.T) {
 	t.Cleanup(func() { pricesource.Install(nil) })
 	const keys = 100
@@ -355,12 +309,11 @@ func TestModelsListReadsEveryKeysPricesInOneRead(t *testing.T) {
 	resolver := &countingPriceResolver{resolved: map[uint]offeringprice.Resolved{}}
 	want := map[string]string{}
 	for i, pm := range models.ProviderModels {
-		// The second offering of each key is first in the route order.
 		pm.RoutePosition = pos(2 - i%2)
 		sell := domainmodel.MicroUSD(1000 * (i + 1))
 		resolver.resolved[pm.ID] = offeringprice.Resolved{Sell: textPrice(sell), SellPriced: true, Cost: textPrice(1), CostPriced: true}
 		if i%2 == 1 {
-			want[pm.ModelPublicID] = fmt.Sprint(i + 1) // µUSD per 1K × 1000 = USD per 1M
+			want[pm.ModelPublicID] = fmt.Sprint(i + 1)
 		}
 	}
 	route := &ModelRoute{modelHandler: &stubSource{models: models}}

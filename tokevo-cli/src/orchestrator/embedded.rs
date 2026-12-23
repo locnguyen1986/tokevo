@@ -1,10 +1,3 @@
-// Embedded orchestrator templates and skills.
-//
-// The files are tokevo-cli/orchestrator/, included at build time. The binary
-// carries them so `tokevo orchestrate` works before ~/.tokevo/orchestrator/
-// exists; init_orchestrator() syncs them there, where users may override.
-
-/// (template name, file name, content)
 pub const EMBEDDED_TEMPLATES: &[(&str, &str, &str)] = &[
     (
         "build_check",
@@ -78,9 +71,6 @@ pub const EMBEDDED_TEMPLATES: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// (skill name, file name, content). The tokevo_cli skill is the reference in
-/// tokevo-cli/SKILL.md; `tokevo` installs skills/tokevo_cli/SKILL.md for
-/// Claude Code, which is a separate document (see skills.rs).
 pub const EMBEDDED_SKILLS: &[(&str, &str, &str)] = &[
     (
         "api_design",

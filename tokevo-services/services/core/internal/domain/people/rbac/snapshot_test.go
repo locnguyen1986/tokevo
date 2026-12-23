@@ -17,7 +17,7 @@ func TestRoleNameRank_HighestWins(t *testing.T) {
 		{RoleOwner, RoleAdmin, RoleOwner},
 		{RoleAdmin, RoleMember, RoleAdmin},
 		{RoleMember, RoleMember, RoleMember},
-		{"qa_reviewer", RoleMember, RoleMember}, // custom role rank 0 loses to Member
+		{"qa_reviewer", RoleMember, RoleMember},
 		{"qa_reviewer", "qa_reviewer", "qa_reviewer"},
 	}
 	for _, c := range cases {
@@ -35,8 +35,6 @@ func TestRoleNameRank_HighestWins(t *testing.T) {
 func TestScopeKey_StableAcrossNilAndZero(t *testing.T) {
 	require.Equal(t, "platform:", Scope{Kind: ScopePlatform}.Key())
 	require.Equal(t, "team:42", Scope{Kind: ScopeTeam, ID: ptr(42)}.Key())
-	// Nil ID at non-platform scope is still distinct from id=0 — the
-	// engine doesn't enforce that here; it's a DB invariant.
 	require.Equal(t, "team:0", Scope{Kind: ScopeTeam, ID: ptr(0)}.Key())
 }
 
@@ -65,9 +63,9 @@ func TestSnapshot_Can_TruthTable(t *testing.T) {
 
 	assert.True(t, snap.Can(teamScope, "team.wiki.read"))
 	assert.True(t, snap.Can(teamScope, "team.automation.execute"))
-	assert.False(t, snap.Can(teamScope, "team.delete"))          // not granted
-	assert.False(t, snap.Can(otherTeam, "team.wiki.read"))       // wrong team
-	assert.False(t, (*Snapshot)(nil).Can(teamScope, "anything")) // nil safety
+	assert.False(t, snap.Can(teamScope, "team.delete"))
+	assert.False(t, snap.Can(otherTeam, "team.wiki.read"))
+	assert.False(t, (*Snapshot)(nil).Can(teamScope, "anything"))
 	assert.True(t, snap.CanAny(teamScope, "team.delete", "team.wiki.read"))
 	assert.False(t, snap.CanAny(teamScope, "team.delete", "team.x.y"))
 }
@@ -96,7 +94,6 @@ func TestSnapshot_HasMinimumRole(t *testing.T) {
 	require.True(t, snap.HasMinimumRole(teamScope, RoleAdmin))
 	require.True(t, snap.HasMinimumRole(teamScope, RoleMember))
 	require.False(t, snap.HasMinimumRole(teamScope, RoleOwner))
-	// Custom role names are never accepted as a minimum gate.
 	require.False(t, snap.HasMinimumRole(teamScope, "qa_reviewer"))
 }
 

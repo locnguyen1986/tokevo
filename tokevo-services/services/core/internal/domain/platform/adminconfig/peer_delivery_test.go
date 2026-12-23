@@ -41,8 +41,6 @@ func TestPeerSnapshotCarriesOnlyOverrides(t *testing.T) {
 		t.Fatal("fingerprint did not move with the delivered content")
 	}
 
-	// A core-only write must not move a peer fingerprint: the gateway would
-	// re-apply its traffic plane for a change it never sees.
 	moved := snap.Fingerprint
 	if _, err := svc.UpdateEntry(ctx, "MODEL_SYNC_ENABLED", "false", "op@test"); err != nil {
 		t.Fatalf("update: %v", err)
@@ -84,8 +82,6 @@ func TestPeerSnapshotDropsResetKeysAndUnknownServices(t *testing.T) {
 	}
 }
 
-// A peer override must never touch core's own configuration, even when its
-// runtime name is the one thing core stores about it.
 func TestPeerOverrideDoesNotReachCoreConfig(t *testing.T) {
 	svc, _ := settingsFixture(t)
 	ctx := context.Background()
@@ -107,20 +103,14 @@ func TestPeerValueValidation(t *testing.T) {
 		valid      bool
 	}{
 		{"TOKEVO_GATEWAY_RATELIMIT_MODE", "enforce", true},
-		// The gateway's parser also accepts "shadow" as an alias for observe;
-		// the console offers the three canonical names only.
 		{"TOKEVO_GATEWAY_RATELIMIT_MODE", "shadow", false},
 		{"TOKEVO_GATEWAY_RATELIMIT_FAIL_MODE", "closed", true},
 		{"TOKEVO_GATEWAY_RATELIMIT_FAIL_MODE", "shut", false},
-		// Zero is legal: the gateway reads RPM 0 as "dimension disabled".
 		{"TOKEVO_GATEWAY_RL_ORG_RPM", "0", true},
 		{"TOKEVO_GATEWAY_RL_ORG_RPM", "-1", false},
 		{"TOKEVO_GATEWAY_RL_ORG_RPM", "many", false},
 		{"TOKEVO_GATEWAY_MAX_INFLIGHT", "2000", true},
 		{"TOKEVO_GATEWAY_MAX_INFLIGHT", "-5", false},
-		// A ceiling is not an RPM: the gateway's normalize() rewrites a
-		// non-positive inflight ceiling to its built-in default, so accepting
-		// 0 would show the operator "unlimited" while 2000 stayed in force.
 		{"TOKEVO_GATEWAY_MAX_INFLIGHT", "0", false},
 		{"TOKEVO_GATEWAY_MAX_INFLIGHT_INFERENCE", "0", false},
 		{"TOKEVO_GATEWAY_MAX_INFLIGHT_INFERENCE", "1", true},

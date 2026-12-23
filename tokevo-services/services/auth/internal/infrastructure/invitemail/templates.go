@@ -5,15 +5,6 @@ import (
 	"html/template"
 )
 
-// The HTML half of every account/invitation email. html/template escapes
-// every non-template.HTML value by context, so a hostile organization name,
-// email address or display name cannot inject markup: only the fixed markup
-// written in these template strings is ever treated as trusted.
-//
-// Table layout and inline styles only: most mail clients strip <style>
-// blocks and ignore @font-face, so this must render correctly without
-// either. No remote images — a logo would be blocked by default in most
-// inboxes and would leak open-tracking information we do not want anyway.
 type buttonFields struct{ Href, Label string }
 
 func buttonData(href, label string) buttonFields { return buttonFields{Href: href, Label: label} }
@@ -102,11 +93,6 @@ var emailTemplates = template.Must(template.New("shell").Funcs(template.FuncMap{
 {{end}}
 `))
 
-// renderHTML executes the named body template with data, then wraps the
-// result in the shared shell. The body's own output is produced by
-// html/template from the same escaping rules, so passing it to the shell as
-// template.HTML does not reopen any injection: it was never attacker data to
-// begin with, only its already-escaped rendering.
 func renderHTML(appURL, title, bodyTemplate string, data any) (string, error) {
 	var body bytes.Buffer
 	if err := emailTemplates.ExecuteTemplate(&body, bodyTemplate, data); err != nil {

@@ -1,5 +1,3 @@
-/* Brand token values for @tokevo/ui (light and dark). Keep in sync with tokens.css. */
-
 :root {
   color-scheme: light;
   --radius: 0.5rem;

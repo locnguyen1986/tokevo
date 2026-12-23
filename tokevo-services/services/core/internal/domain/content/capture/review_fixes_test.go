@@ -18,8 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ── endpoint rules ──────────────────────────────────────────────────────────
-
 func TestValidateEndpoint(t *testing.T) {
 	cases := []struct {
 		endpoint     string
@@ -56,16 +54,11 @@ func TestValidateEndpoint(t *testing.T) {
 		{"https://localhost", false, false},
 		{"https://api.localhost", false, false},
 		{"https://minio.tokevo.svc.cluster.local", false, false},
-		// The local-development flag admits http and private hosts, never
-		// userinfo or a non-http scheme.
 		{"http://capture-minio:9000", true, true},
 		{"http://127.0.0.1:19000", true, true},
 		{"https://169.254.169.254", true, false},
 		{"http://[fe80::1]:9000", true, false},
 		{"http://metadata.google.internal", true, false},
-		// Verbatim what the settings form saved when a value was typed into
-		// the middle of "http://capture-minio:9000": host "cahttp", empty
-		// port and a path. Refused by the no-path/empty-port rule.
 		{"http://cahttp://169.254.169.254pture-minio:9000", true, false},
 		{"http://capture-minio:9000/169.254.169.254", true, false},
 		{"https://s3.example.com/bucket", false, false},
@@ -120,8 +113,6 @@ func TestSetDestinationEnforcesEndpointRules(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// ── verify probe ────────────────────────────────────────────────────────────
-
 type codedErr struct{ code, msg string }
 
 func (e codedErr) Error() string     { return e.msg }
@@ -157,8 +148,6 @@ func TestVerifyDestinationErrorsAreGeneric(t *testing.T) {
 	require.ErrorAs(t, err, &pe)
 	require.Equal(t, "network", pe.Code, "a code that is not a short token is not echoed")
 }
-
-// ── redaction ───────────────────────────────────────────────────────────────
 
 func TestRedactValueSkipsOnlyThinkingSignatures(t *testing.T) {
 	key := "AKIAABCDEFGHIJKLMNOP"
@@ -200,8 +189,6 @@ func TestRequestHashIsOverTheRedactedBody(t *testing.T) {
 	require.NoError(t, json.Unmarshal(raw, &env))
 	require.Equal(t, Hash(ev.Request), env["request"].(map[string]any)["sha256"], "no redaction: the body as sent")
 }
-
-// ── writer: destination lookups ─────────────────────────────────────────────
 
 func orgEvent(id string) Event {
 	ev := fullEvent()
@@ -248,8 +235,6 @@ func TestBuildDropsWhenOrgDestinationUnavailable(t *testing.T) {
 	require.Empty(t, repo.inserted)
 }
 
-// ── writer: shutdown ────────────────────────────────────────────────────────
-
 func TestStopIsIdempotent(t *testing.T) {
 	svc := NewService(Config{Enabled: true}, newReviewRepo(), nil, nil, nil, zerolog.Nop())
 	svc.Start()
@@ -268,8 +253,6 @@ func TestStopDrainsEventsThatArriveDuringShutdown(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		// In-flight requests finishing after Stop was called: each gap is
-		// shorter than the idle grace, so the drain must keep reading.
 		for i := 0; i < 5; i++ {
 			time.Sleep(50 * time.Millisecond)
 			ev := fullEvent()
@@ -294,8 +277,6 @@ func TestStopDrainHonoursDeadline(t *testing.T) {
 	require.Less(t, time.Since(started), 900*time.Millisecond, "the deadline bounds the drain")
 }
 
-// ── retention and purge ─────────────────────────────────────────────────────
-
 func seedRecords(repo *reviewRepo, store *reviewStore, n int, created time.Time, expires time.Time) {
 	for i := 0; i < n; i++ {
 		id := fmt.Sprintf("rec-%03d", i)
@@ -313,7 +294,7 @@ func TestPurgeKeepsRowsWhoseObjectsFailed(t *testing.T) {
 	seedRecords(repo, store, 450, now.Add(-time.Hour), now.Add(time.Hour))
 	store.failDelete["captures/org=5/rec-007.json.gz"] = true
 	store.failDelete["captures/org=5/rec-321.json.gz"] = true
-	delete(store.objects, "captures/org=5/rec-100.json.gz") // already absent
+	delete(store.objects, "captures/org=5/rec-100.json.gz")
 	store.notFound["captures/org=5/rec-100.json.gz"] = true
 	svc := NewService(Config{Enabled: true}, repo, nil, reviewFactory{platform: store}, nil, zerolog.Nop())
 
@@ -325,7 +306,6 @@ func TestPurgeKeepsRowsWhoseObjectsFailed(t *testing.T) {
 	require.Equal(t, 2, partial.Failed)
 	require.ElementsMatch(t, []string{"rec-007", "rec-321"}, repo.recordIDs(), "rows kept for a retry")
 
-	// Repeating the purge retries exactly those.
 	store.failDelete = map[string]bool{}
 	n, err = svc.Purge(context.Background(), 5, "", now.Add(-2*time.Hour), now)
 	require.NoError(t, err)
@@ -376,13 +356,11 @@ func TestRetentionStoreFailureKeepsRows(t *testing.T) {
 	store := newReviewStore()
 	now := time.Now().UTC()
 	seedRecords(repo, store, 3, now.Add(-100*24*time.Hour), now.Add(-time.Hour))
-	svc := NewService(Config{Enabled: true}, repo, nil, reviewFactory{}, nil, zerolog.Nop()) // no platform bucket
+	svc := NewService(Config{Enabled: true}, repo, nil, reviewFactory{}, nil, zerolog.Nop())
 	records, _ := NewRetention(svc, time.Hour, zerolog.Nop()).Sweep(context.Background(), now)
 	require.Zero(t, records)
 	require.Len(t, repo.recordIDs(), 3)
 }
-
-// ── fakes ───────────────────────────────────────────────────────────────────
 
 type reviewRepo struct {
 	Repository
@@ -405,7 +383,7 @@ func (r *reviewRepo) GetDestination(_ context.Context, orgID uint) (Destination,
 	err := r.destErr
 	d, ok := r.dest[orgID]
 	r.mu.Unlock()
-	time.Sleep(r.destDelay) // the read happened; a slow answer may be stale
+	time.Sleep(r.destDelay)
 	if err != nil {
 		return Destination{}, err
 	}
@@ -623,8 +601,6 @@ func TestDrainDeadlineDropsCountSeparately(t *testing.T) {
 	require.EqualValues(t, 2, svc.drops[5], "the organization still sees both drops")
 }
 
-// previewRepo is both a Repository and a BrowseRepository answering the
-// preview aggregate only.
 type previewRepo struct {
 	Repository
 	BrowseRepository
@@ -654,8 +630,6 @@ func TestPreviewIsAnUpperBoundWithBodyFilters(t *testing.T) {
 	}
 }
 
-// ── a transient destination error never reroutes to the platform bucket ────
-
 type featuresOn struct{}
 
 func (featuresOn) FeatureEnabled(context.Context, uint, string) (bool, error) { return true, nil }
@@ -666,7 +640,7 @@ type policyRepo struct {
 
 func (policyRepo) GetSettings(ctx context.Context, orgID uint) (Settings, error) {
 	if err := ctx.Err(); err != nil {
-		return Settings{}, err // as a real query would on a cancelled request
+		return Settings{}, err
 	}
 	st := DefaultSettings(orgID)
 	st.Mode = ModeFull
@@ -731,7 +705,7 @@ func TestCancelledCallerDoesNotFailTheOrgPolicy(t *testing.T) {
 	svc := NewService(Config{Enabled: true, PolicyTTL: time.Hour}, policyRepo{repo}, featuresOn{}, nil, nil, zerolog.Nop())
 	gone, cancel := context.WithCancel(context.Background())
 	cancel()
-	_ = svc.Decide(gone, 5, "", false) // this caller may give up; the load is detached
+	_ = svc.Decide(gone, 5, "", false)
 	d := svc.Decide(context.Background(), 5, "", false)
 	require.True(t, d.Capture, "a disconnected client does not switch capture off for its organization")
 	require.Equal(t, DestinationOrg, d.Destination)
@@ -768,12 +742,12 @@ func TestInvalidateDuringALoadIsNotOverwrittenByIt(t *testing.T) {
 
 	stale := make(chan Decision)
 	go func() { stale <- svc.Decide(context.Background(), 5, "", false) }()
-	time.Sleep(50 * time.Millisecond) // the first load has read the org bucket
+	time.Sleep(50 * time.Millisecond)
 
 	repo.mu.Lock()
-	delete(repo.dest, 5) // the admin removes the destination...
+	delete(repo.dest, 5)
 	repo.mu.Unlock()
-	svc.Invalidate(5) // ...and the write invalidates
+	svc.Invalidate(5)
 
 	require.Equal(t, DestinationPlatform, svc.Decide(context.Background(), 5, "", false).Destination,
 		"a request after Invalidate does not join the load that predates it")
@@ -796,7 +770,6 @@ func TestPolicyLoadPanicIsAFailureNotACrash(t *testing.T) {
 	require.EqualValues(t, 1, svc.metrics.PolicyFailures.Load())
 }
 
-// Media hoisted out of a reply is stored like media in a request.
 func TestBuildStoresMediaFromTheReply(t *testing.T) {
 	ev := fullEvent()
 	ev.Route, ev.ResponseSSE = "/v1/chat/completions", false

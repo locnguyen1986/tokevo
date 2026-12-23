@@ -1,13 +1,6 @@
 import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 import { INPUT_UNIT, OUTPUT_UNIT, samePrice, type FoundModel, type PriceLine } from "@/components/setup/setup-model";
 
-// Adds a model provider with its prices from the customer app's setup page.
-// These are platform administration calls (admin.models.manage): the page
-// shows them only to a platform administrator and the gateway authorizes each
-// one. The sequence is the one `tokevo admin provider add` runs
-// (tokevo-cli/src/lite/admin.rs); every step can be repeated, so a failure in
-// the middle is resolved by saving again.
-
 declare const TOKEVO_API_BASE_URL: string;
 
 const PROVIDERS = `${TOKEVO_API_BASE_URL}v1/admin/providers`;
@@ -19,12 +12,10 @@ const MANUAL_MODEL_IDS = "manual_model_ids";
 export interface ProviderDraft {
   vendor: string;
   name: string;
-  /** The page chose the name, so a taken one gets a number instead of a refusal. */
   autoName?: boolean;
   baseUrl: string;
   apiKey: string;
   headers: Record<string, string>;
-  /** Ids typed by hand, for a provider that does not list them. */
   modelIds: string[];
 }
 
@@ -85,7 +76,6 @@ const send = <T = unknown>(method: "POST" | "PATCH", url: string, body: unknown)
 
 const trimSlash = (url: string) => url.replace(/\/+$/, "");
 
-/** Zero for both input and output in a provider's list means "not stated" as often as "free". */
 function knownLines(pricing: Pricing | undefined): PriceLine[] | null {
   const lines = pricing?.lines ?? [];
   const amount = (unit: string) => lines.find((line) => line.unit === unit)?.amount_micro_usd;
@@ -98,11 +88,6 @@ async function listProviders(): Promise<ExistingProvider[]> {
   return rows<ExistingProvider>(await get(PROVIDERS), "providers");
 }
 
-/**
- * The provider a draft would update instead of adding another one: Tokevo
- * keeps one provider per named vendor, and one per address for the rest.
- * Throws when the draft contradicts it.
- */
 export function existingFor(draft: Pick<ProviderDraft, "vendor" | "name" | "autoName" | "baseUrl">, providers: ExistingProvider[]): ExistingProvider | undefined {
   const sameAddress = (provider: ExistingProvider) => trimSlash(provider.base_url ?? "") === trimSlash(draft.baseUrl);
   if (draft.vendor !== "custom") {
@@ -141,12 +126,9 @@ function body(draft: ProviderDraft, selected: string[] | undefined) {
   };
 }
 
-/** Asks the provider what it serves. Nothing is saved. */
 export async function findModels(draft: ProviderDraft): Promise<{ models: FoundModel[]; existing?: ExistingProvider }> {
   const existing = existingFor(draft, await listProviders());
   const answer = await send("POST", `${PROVIDERS}/preview-models`, body(draft, undefined));
-  // A model already in use starts from the price it has, never from a fresh
-  // suggestion: saving again must not change what people are charged.
   const inUse = new Map((existing ? await offerings(existing.id) : [])
     .filter((row) => row.active && row.pricing?.lines?.length)
     .map((row) => [row.provider_original_model_id, row.pricing?.lines ?? null]));
@@ -179,10 +161,8 @@ async function saveProvider(draft: ProviderDraft, selected: string[]): Promise<s
   }
   const typed = [...new Set([...(existing.metadata?.[MANUAL_MODEL_IDS] ?? "").split(",").filter(Boolean), ...draft.modelIds])];
   const change = {
-    // An empty key keeps the stored one.
     ...(draft.apiKey ? { api_key: draft.apiKey } : {}),
     ...(Object.keys(draft.headers).length > 0 ? { upstream_headers: draft.headers } : {}),
-    // The whole map is replaced, so the rest of it is sent back as it was.
     ...(draft.modelIds.length > 0 ? { metadata: { ...existing.metadata, [MANUAL_MODEL_IDS]: typed.join(",") } } : {}),
   };
   if (Object.keys(change).length > 0) await send("PATCH", `${PROVIDERS}/${encodeURIComponent(existing.id)}`, change);
@@ -192,7 +172,6 @@ async function saveProvider(draft: ProviderDraft, selected: string[]): Promise<s
 
 const PAGE = 100;
 
-/** Every offering of a provider: the list answers 20 rows unless asked for more. */
 async function offerings(providerId: string): Promise<OfferingRow[]> {
   const all: OfferingRow[] = [];
   for (;;) {
@@ -207,11 +186,6 @@ const detailOf = (modelId: number) => fetchJsonWithAuth<ManagedDetail>(`${MANAGE
 const search = async (publicId: string) =>
   rows<{ id: number; public_id?: string }>(await get(`${MANAGE}/models?${new URLSearchParams({ q: publicId })}`), "models");
 
-/**
- * An install that syncs into the Discovery inbox serves nothing new until it
- * is published: put each chosen model without an offering into the catalog,
- * switched off. priceAndEnable then prices it and makes it live.
- */
 async function publishDiscovered(providerId: string, choices: ModelChoice[]): Promise<void> {
   const known = new Set((await offerings(providerId)).map((row) => row.provider_original_model_id));
   const missing = choices.filter((choice) => !known.has(choice.id));
@@ -246,9 +220,6 @@ async function priceAndEnable(row: OfferingRow, lines: PriceLine[]): Promise<voi
   if (changed) {
     await send("POST", `${MANAGE}/models/${model.id}/prices`, { offering_id: offering.id, price: { lines }, reason: REASON });
   }
-  // What the provider charges is the same price, unless the provider reported
-  // its own cost or an administrator set one. Read after pricing: on an
-  // install without versioned prices the cost follows the price.
   const cost = (await detailOf(model.id)).offerings?.find((item) => item.id === offering.id)?.cost;
   const uncosted = !cost?.price && !offering.active;
   const follows = changed && cost?.source !== "synced" && Boolean(before?.length) && samePrice(cost?.price?.lines, before);
@@ -261,7 +232,6 @@ async function priceAndEnable(row: OfferingRow, lines: PriceLine[]): Promise<voi
   }
 }
 
-/** Saves the provider, prices the chosen models and switches them on. Returns their public ids. */
 export async function saveModels(draft: ProviderDraft, choices: ModelChoice[], onProgress: (done: number) => void): Promise<string[]> {
   const providerId = await saveProvider(draft, choices.map((choice) => choice.id));
   await publishDiscovered(providerId, choices);
@@ -273,7 +243,6 @@ export async function saveModels(draft: ProviderDraft, choices: ModelChoice[], o
     await priceAndEnable(row, choice.lines);
     onProgress(++done);
   }
-  // A price that did not take would be reported at an invented rate.
   const after = await offerings(providerId);
   return choices.map((choice) => {
     const row = after.find((candidate) => candidate.provider_original_model_id === choice.id);

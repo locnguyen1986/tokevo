@@ -19,82 +19,52 @@ import (
 	"tokevo/core/internal/handlers/inference/creditgate"
 )
 
-// Session types, as OpenAI names them in session.type.
 const (
 	typeRealtime      = "realtime"
 	typeTranscription = "transcription"
 )
 
-// drainWait is how long a closing session waits for the responses and
-// transcriptions it has in flight to report their usage.
 const drainWait = 10 * time.Second
 
-// writeTimeout bounds one frame write in either direction.
 const writeTimeout = 10 * time.Second
 
-// session relays one realtime session and meters it. client is nil for a
-// WebRTC call, whose browser talks to OpenAI directly and whose events core
-// sees on the control channel (upstream) only.
 type session struct {
-	h        *Handler
-	id       string
-	meter    *meter
-	kind     string // typeRealtime or typeTranscription
-	model    pricedModel
-	cap      int
-	upstream *websocket.Conn
-	client   *websocket.Conn
-	// browserDriven: the turns are started by a browser core cannot see
-	// (WebRTC), so each is admitted when upstream reports it.
+	h             *Handler
+	id            string
+	meter         *meter
+	kind          string
+	model         pricedModel
+	cap           int
+	upstream      *websocket.Conn
+	client        *websocket.Conn
 	browserDriven bool
-	// claim, set for a WebRTC call, takes a response or input item for this
-	// replica. Two replicas' control channels see the same events while a
-	// call is handed over; only the one holding the claim admits and
-	// settles it, so nothing is started or charged twice.
-	claim func(ctx context.Context, kind, id string) bool
-	// releasing are the generations ("<kind>:<id>") this session is settling
-	// unreported and has not yet marked released; a report arriving
-	// meanwhile is this session's to bill. Guarded by mu.
-	releasing map[string]bool
-	// release marks a claimed generation settled unreported; reclaim takes
-	// such a mark, once, for the replica that later sees it report. Both are
-	// in the store, so the report may reach any replica's channel — after a
-	// re-attach, a handover, or a sweep adopting the call.
-	release func(ctx context.Context, kind, id string)
-	reclaim func(ctx context.Context, kind, id string) bool
+	claim         func(ctx context.Context, kind, id string) bool
+	releasing     map[string]bool
+	release       func(ctx context.Context, kind, id string)
+	reclaim       func(ctx context.Context, kind, id string) bool
 
 	mu            sync.Mutex
 	transcription *pricedModel
-	wantAuto      bool // the client's create_response
+	wantAuto      bool
 	vadOn         bool
-	rate          int64 // input audio bytes per second, as upstream reports it
-	// pendingRate is the rate a client's session.update asked for, until
-	// upstream's session.updated says what it decodes at. It can only
-	// lengthen a bound: a client naming a rate upstream refuses or ignores
-	// must not shrink the seconds its audio is admitted for.
-	pendingRate int64
-	// The input audio timeline, in seconds: audioTotal is all the audio
-	// appended (WebSocket); a call's audio reaches upstream as WebRTC media
-	// core never sees, in real time, so its timeline is the time since start.
-	// commitPoint is where the last committed item ended — the VAD's
-	// audio_end_ms (speechEnd) when it reported one, since a VAD commit can
-	// leave audio after it in the buffer for the next item.
-	audioTotal  float64
-	start       time.Time
-	commitPoint float64
-	speechEnd   float64
-	pending     []*ticket
-	byEvent     map[string]*ticket
-	byResponse  map[string]*ticket
-	byItem      map[string]*ticket
-	nextEvent   int
-	refused     error
+	rate          int64
+	pendingRate   int64
+	audioTotal    float64
+	start         time.Time
+	commitPoint   float64
+	speechEnd     float64
+	pending       []*ticket
+	byEvent       map[string]*ticket
+	byResponse    map[string]*ticket
+	byItem        map[string]*ticket
+	nextEvent     int
+	refused       error
 
 	lastFrame atomic.Int64
 	closing   atomic.Bool
 	done      chan struct{}
 	doneOnce  sync.Once
-	reason    atomic.Value // closeReason
+	reason    atomic.Value
 }
 
 type closeReason struct {
@@ -112,10 +82,6 @@ func newSession(h *Handler, id string, m *meter, kind string, model pricedModel,
 
 func (s *session) touch() { s.lastFrame.Store(time.Now().UnixNano()) }
 
-// rearm puts the session on a fresh control channel after the last one
-// dropped, keeping its tickets: the turns in flight settle from what the new
-// channel reports. Only runCall calls it, once the old channel's reader has
-// returned.
 func (s *session) rearm(upstream *websocket.Conn) {
 	s.upstream = upstream
 	s.done = make(chan struct{})
@@ -136,7 +102,6 @@ func (s *session) rearm(upstream *websocket.Conn) {
 	}
 }
 
-// end asks the session to close, once, for reason.
 func (s *session) end(code websocket.StatusCode, text string) {
 	s.doneOnce.Do(func() {
 		s.reason.Store(closeReason{code: code, text: text})
@@ -168,10 +133,6 @@ func (s *session) writeClient(ctx context.Context, raw []byte) {
 	}
 }
 
-// initialUpdate is the session.update core sends before the client's first
-// frame: a finite output cap (OpenAI's default is "inf") and, whatever VAD
-// mode is in force, no automatic responses — a turn upstream starts on its
-// own is a turn core could not admit first.
 func (s *session) initialUpdate() []byte {
 	sess := map[string]any{"type": s.kind}
 	if s.kind == typeRealtime {
@@ -184,8 +145,6 @@ func (s *session) initialUpdate() []byte {
 	return raw
 }
 
-// presented rewrites a session object as the client asked for it: core's
-// create_response=false is shown as the client's own choice.
 func (s *session) presented(raw []byte, eventType string) []byte {
 	o, err := decodeObject(raw)
 	if err != nil {
@@ -209,7 +168,6 @@ func (s *session) presented(raw []byte, eventType string) []byte {
 	return out
 }
 
-// fromClient applies core's controls to one client frame and forwards it.
 func (s *session) fromClient(ctx context.Context, raw []byte) error {
 	ev, err := eventType(raw)
 	if err != nil {
@@ -218,7 +176,7 @@ func (s *session) fromClient(ctx context.Context, raw []byte) error {
 	}
 	switch ev.Type {
 	case "input_audio_buffer.append":
-		var a map[string]json.RawMessage // exact keys, as eventType reads them
+		var a map[string]json.RawMessage
 		var audio string
 		_ = json.Unmarshal(raw, &a)
 		_ = json.Unmarshal(a["audio"], &audio)
@@ -242,11 +200,6 @@ func (s *session) fromClient(ctx context.Context, raw []byte) error {
 	return s.writeUpstream(ctx, raw)
 }
 
-// controlSessionUpdate enforces the session controls on a client update:
-// the model is the one the session was opened for, the output cap holds,
-// automatic responses stay core's to start, and a transcription model must
-// be a priced catalog model. It answers the frame to send, or an error event
-// for the client and nothing to send.
 func (s *session) controlSessionUpdate(ctx context.Context, raw []byte) ([]byte, []byte) {
 	o, err := decodeObject(raw)
 	if err != nil {
@@ -257,8 +210,6 @@ func (s *session) controlSessionUpdate(ctx context.Context, raw []byte) ([]byte,
 	if sess == nil {
 		return raw, nil
 	}
-	// OpenAI ignores a changed model silently; core removes it so nothing
-	// downstream reads a model the session was not admitted for.
 	delete(sess, "model")
 	if s.kind == typeRealtime {
 		sess["max_output_tokens"] = capTokens(sess["max_output_tokens"], s.cap)
@@ -313,7 +264,6 @@ func (s *session) controlSessionUpdate(ctx context.Context, raw []byte) ([]byte,
 	return out, nil
 }
 
-// clientResponse admits a client's response.create, caps it, and sends it.
 func (s *session) clientResponse(ctx context.Context, raw []byte, ev envelope) error {
 	o, err := decodeObject(raw)
 	if err != nil {
@@ -326,7 +276,6 @@ func (s *session) clientResponse(ctx context.Context, raw []byte, ev envelope) e
 	return s.startTurn(ctx, o)
 }
 
-// startTurn admits one turn and sends its response.create upstream.
 func (s *session) startTurn(ctx context.Context, create object) error {
 	tk, err := s.meter.openTurn(ctx, s.model, s.cap)
 	if err != nil {
@@ -366,16 +315,12 @@ func (s *session) dropPending(ctx context.Context, tk *ticket, eventID, reason s
 	}
 	s.mu.Unlock()
 	if tk.awaitDispatch() {
-		// It went out and the upstream refused it: nothing was generated.
 		tk.settle(ctx, settledUsage{known: true, outcome: billingsettle.OutcomeProviderRejectedBeforeWork, reason: reason})
 		return
 	}
 	tk.abandon(ctx, reason)
 }
 
-// refuse ends a session whose next generation billing will not admit: the
-// client gets OpenAI's error event (insufficient_quota for a credit refusal,
-// server_error when billing could not answer) and the socket closes with 1008.
 func (s *session) refuse(ctx context.Context, err error, eventID string) {
 	errType := "insufficient_quota"
 	code, message := "insufficient_quota", "the organization's credit or usage limit does not cover another turn"
@@ -385,7 +330,6 @@ func (s *session) refuse(ctx context.Context, err error, eventID string) {
 			code = refusal.Code
 		}
 	} else if !isLimitError(err) {
-		// An outage is not a lack of credit, and is not reported as one.
 		errType, code, message = "server_error", "billing_unavailable", "billing could not admit the turn; retry shortly"
 	}
 	s.mu.Lock()
@@ -396,7 +340,6 @@ func (s *session) refuse(ctx context.Context, err error, eventID string) {
 	s.end(websocket.StatusPolicyViolation, code)
 }
 
-// fromUpstream meters one upstream event and forwards it to the client.
 func (s *session) fromUpstream(ctx context.Context, raw []byte) {
 	ev, err := eventType(raw)
 	if err != nil {
@@ -433,10 +376,6 @@ func (s *session) fromUpstream(ctx context.Context, raw []byte) {
 	s.writeClient(ctx, raw)
 }
 
-// observeSession tracks the input format a session reports and, for a
-// WebRTC call whose browser updates the session over its own data channel,
-// the transcription model: input transcriptions are metered on it, and one
-// that is not a priced catalog model is turned off.
 func (s *session) observeSession(ctx context.Context, raw []byte) {
 	o, err := decodeObject(raw)
 	if err != nil {
@@ -485,9 +424,6 @@ func (s *session) observeSession(ctx context.Context, raw []byte) {
 	s.mu.Unlock()
 }
 
-// inputRateLocked is the input rate a byte count is read at: the one
-// upstream reports, or a lower one a client asked for and upstream has not
-// confirmed (a longer bound). Callers hold mu.
 func (s *session) inputRateLocked() int64 {
 	rate := s.rate
 	if s.pendingRate > 0 && s.pendingRate < rate {
@@ -496,7 +432,6 @@ func (s *session) inputRateLocked() int64 {
 	return max(rate, 1)
 }
 
-// audioNowLocked is the end of the input audio timeline. Callers hold mu.
 func (s *session) audioNowLocked() float64 {
 	if s.browserDriven {
 		return time.Since(s.start).Seconds()
@@ -504,20 +439,15 @@ func (s *session) audioNowLocked() float64 {
 	return s.audioTotal
 }
 
-// committed is an input item: the moment its transcription (if any) is
-// admitted, and, with server VAD and automatic responses, the moment core
-// starts the turn the client asked to have started for it.
 func (s *session) committed(ctx context.Context, raw []byte) {
 	var c struct {
 		ItemID string `json:"item_id"`
 	}
 	_ = json.Unmarshal(raw, &c)
 	if s.claim != nil && c.ItemID != "" && !s.claim(ctx, "item", c.ItemID) {
-		return // another replica's control channel took this commit
+		return
 	}
 	s.mu.Lock()
-	// The item holds at most the audio since the last commit point; what the
-	// VAD left after its own end stays in the buffer for the next item.
 	now := s.audioNowLocked()
 	seconds := int64(math.Ceil(max(now-s.commitPoint, 0))) + 1
 	next := now
@@ -553,8 +483,6 @@ func (s *session) responseCreated(ctx context.Context, raw []byte) {
 	}
 	_ = json.Unmarshal(raw, &r)
 	if s.claim != nil && !s.claim(ctx, "response", r.Response.ID) {
-		// Another replica admitted this response. A response.create this one
-		// sent for it was never charged here.
 		s.mu.Lock()
 		var tk *ticket
 		var eventID string
@@ -585,8 +513,6 @@ func (s *session) responseCreated(ctx context.Context, raw []byte) {
 	}
 	s.mu.Unlock()
 	if tk == nil && s.browserDriven {
-		// The browser started this turn; admit it now. A refusal cancels it
-		// and ends the call.
 		var err error
 		tk, err = s.meter.openTurn(ctx, s.model, s.browserTurnCap(r.Response.MaxOutputTokens))
 		if err != nil {
@@ -597,7 +523,6 @@ func (s *session) responseCreated(ctx context.Context, raw []byte) {
 		_ = tk.dispatch(ctx, func() error { return nil })
 	}
 	if tk == nil {
-		// Nothing would be charged for it, so it does not go on.
 		log.Warn().Str("session", s.id).Str("response", r.Response.ID).
 			Msg("[realtime] upstream started a response core did not admit; cancelling it")
 		_ = s.writeUpstream(ctx, mustJSON(map[string]any{"type": "response.cancel", "response_id": r.Response.ID}))
@@ -637,15 +562,8 @@ func (s *session) responseDone(ctx context.Context, raw []byte) {
 	tk.settle(ctx, settledUsage{known: known, turn: usage, outcome: outcomeOf(r.Response.Status), status: r.Response.Status})
 }
 
-// realtimeOutputMax is the most output tokens one OpenAI Realtime response
-// can carry ("inf" means this), for a catalog model that states no limit.
 const realtimeOutputMax = 4096
 
-// browserTurnCap is the output bound a browser-started turn is admitted at.
-// The browser's response.create went straight to the provider, so its own
-// max_output_tokens — as response.created reports it — holds, not core's
-// cap: a larger figure, or "inf", is admitted as such, up to the model's
-// limit. Absent, the session's cap (which core keeps in force) applies.
 func (s *session) browserTurnCap(v any) int {
 	limit := realtimeOutputMax
 	if pm := s.model.providerModel; pm != nil && pm.TokenLimits != nil && pm.TokenLimits.MaxCompletionTokens > 0 {
@@ -664,18 +582,10 @@ func (s *session) browserTurnCap(v any) int {
 	return s.cap
 }
 
-// unseen is the ticket for a call's generation whose start core never saw:
-// it began while the control channel was being re-attached, so its
-// response.created (or committed item) reached no channel. The replica that
-// claims it admits it now and settles it from what it reported; one another
-// replica claimed is theirs. nil when there is nothing to settle here.
 func (s *session) unseen(ctx context.Context, kind, id string, open func() (*ticket, error)) *ticket {
 	if !s.browserDriven || s.claim == nil || id == "" {
 		return nil
 	}
-	// A generation this session is releasing, or one some replica released,
-	// is taken back by whichever sees it report; anything else must win its
-	// claim.
 	s.mu.Lock()
 	mine := s.releasing[kind+":"+id]
 	delete(s.releasing, kind+":"+id)
@@ -685,8 +595,6 @@ func (s *session) unseen(ctx context.Context, kind, id string, open func() (*tic
 	}
 	tk, err := open()
 	if err != nil {
-		// It was served before it could be admitted; the organization can
-		// afford no more, so the call ends.
 		s.refuse(ctx, err, "")
 		return nil
 	}
@@ -694,15 +602,8 @@ func (s *session) unseen(ctx context.Context, kind, id string, open func() (*tic
 	return tk
 }
 
-// carriedWait is how long a turn carried over a re-attach may go unreported
-// on the new channel. Its response.done may have been sent while no channel
-// was attached; it then never comes, and the turn's hold is released rather
-// than kept until the call ends. One that does report later (a long turn) is
-// admitted again then and settled from its usage, so it is not lost.
 var carriedWait = 2 * time.Minute
 
-// settleUnreported settles, with no rated figure, whichever of carried are
-// still open: their generations reported to no channel.
 func (s *session) settleUnreported(ctx context.Context, carried map[*ticket]bool) {
 	left := map[string]*ticket{}
 	s.mu.Lock()
@@ -723,9 +624,6 @@ func (s *session) settleUnreported(ctx context.Context, carried map[*ticket]bool
 	s.settleReleased(ctx, left, "unreported_after_reattach")
 }
 
-// releasingLocked records left as releasing. Callers hold mu and call it in
-// the same critical section that takes the tickets out of the maps, so there
-// is no moment a report could find neither a ticket nor a releasing entry.
 func (s *session) releasingLocked(left map[string]*ticket) {
 	if s.releasing == nil {
 		s.releasing = map[string]bool{}
@@ -737,14 +635,6 @@ func (s *session) releasingLocked(left map[string]*ticket) {
 	}
 }
 
-// settleReleased settles generations that never reported, with no rated
-// figure (the conservative release AT-39 prescribes), and marks each
-// released so that a report arriving later, on any replica, is still billed.
-// Keys are "<kind>:<id>"; a pending turn upstream never started has no id.
-//
-// From the moment a ticket leaves the maps (releasingLocked) until its mark
-// is written, a report for it is this session's; the mark is written only
-// for those no report took, under mu, so the two cannot interleave.
 func (s *session) settleReleased(ctx context.Context, left map[string]*ticket, reason string) {
 	for _, tk := range left {
 		tk.settle(ctx, settledUsage{outcome: billingsettle.OutcomeClientDisconnect, reason: reason})
@@ -753,7 +643,7 @@ func (s *session) settleReleased(ctx context.Context, left map[string]*ticket, r
 	defer s.mu.Unlock()
 	for key := range left {
 		if !s.releasing[key] {
-			continue // a report took it, and billed it
+			continue
 		}
 		delete(s.releasing, key)
 		if kind, id, ok := strings.Cut(key, ":"); ok && s.release != nil {
@@ -789,8 +679,6 @@ func (s *session) itemTranscribed(ctx context.Context, raw []byte, typ string) {
 	tk.settle(ctx, settledUsage{known: known, seconds: usage.Seconds, outcome: outcome, status: "completed"})
 }
 
-// upstreamError releases the turn a response.create error names: it never
-// started, so nothing is charged.
 func (s *session) upstreamError(ctx context.Context, raw []byte) {
 	var e struct {
 		Error struct {
@@ -809,11 +697,6 @@ func (s *session) upstreamError(ctx context.Context, raw []byte) {
 	}
 }
 
-// drain waits for the generations in flight to report, then settles what
-// never did. It runs once the session is closing; the upstream reader keeps
-// settling while it waits. cancel stops the responses in flight first: right
-// when the conversation is over, wrong for a WebRTC call this replica is
-// only handing over, whose user is still listening to the answer.
 func (s *session) drain(ctx context.Context, upstreamOpen, cancel bool) {
 	if upstreamOpen {
 		if cancel {
@@ -852,13 +735,9 @@ func (s *session) drain(ctx context.Context, upstreamOpen, cancel bool) {
 	s.byResponse, s.byItem, s.pending, s.byEvent = map[string]*ticket{}, map[string]*ticket{}, nil, map[string]*ticket{}
 	s.releasingLocked(left)
 	s.mu.Unlock()
-	// No usage came back (the session was cut first). On a call that goes on
-	// elsewhere, the report can still arrive on another channel.
 	s.settleReleased(ctx, left, "session_closed_before_usage")
 }
 
-// watch closes the session at its maximum duration, after idleness, or when
-// the replica drains.
 func (s *session) watch(ctx context.Context, maxDuration, idle time.Duration, drain <-chan struct{}) {
 	deadline := time.NewTimer(maxDuration)
 	defer deadline.Stop()

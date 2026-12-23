@@ -1,42 +1,5 @@
--- 000001_baseline: the one-time squash of the former 000001..000158 chain.
---
--- A fresh install applies this file and nothing else. The resulting schema is
--- functionally identical to what the 158 historical migrations produced, and
--- it was generated and verified that way: a normalised schema-only pg_dump of
--- a database built from this file is byte-identical to one built from the old
--- chain, as are every pg_get_functiondef and the seeded row counts.
---
--- What it deliberately does NOT carry over:
---   * CREATE EXTENSION vector. pgvector was installed by 000001 for the removed
---     pm_knowledge_* / pm_memory_* embedding columns; no remaining column,
---     function or index uses it, so a plain Postgres image is enough.
---   * The seven archived_000083_* / archived_000085_* tables (conversation,
---     document and response snapshots left by the removed chat surface). Nothing
---     reads or writes them.
---   * The conditional runtime-role GRANT loops that 000095, 000096, 000108,
---     000109, 000143, 000145, 000146 and 000150 each ran for their own tables
---     ("copy the explicit token_usage writers onto the new table"). They are
---     no-ops on a fresh schema, where no role holds an explicit token_usage
---     grant yet. A deployment that splits the migration role from the runtime
---     role grants the runtime role its table privileges itself; a future
---     migration that adds tables to such a deployment must carry that loop.
---   * Statically named monthly token_usage partitions. They are created below
---     for the current and the next UTC month, exactly as 000071 did, so the
---     online sweep (ensure_usage_partition) has a partition to extend from.
---
--- Roles and ownership: nothing here names a role. The usage-maintenance
--- boundary is still installed by an operator through
--- install_usage_maintenance_boundary(owner, runtime), as before.
---
--- Everything runs in the single transaction golang-migrate wraps a file in, so
--- there is no CONCURRENTLY anywhere.
-
 SET LOCAL check_function_bodies = false;
 SET LOCAL TIME ZONE 'UTC';
-
---
--- Name: access_policies_target_in_tenant(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.access_policies_target_in_tenant() RETURNS trigger
     LANGUAGE plpgsql
@@ -65,10 +28,6 @@ BEGIN
   RETURN NEW;
 END;
 $$;
-
---
--- Name: backfill_token_usage_team_attribution(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.backfill_token_usage_team_attribution() RETURNS bigint
     LANGUAGE plpgsql
@@ -226,15 +185,7 @@ BEGIN
 END;
 $_$;
 
---
--- Name: FUNCTION backfill_token_usage_team_attribution(); Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON FUNCTION {{SCHEMA}}.backfill_token_usage_team_attribution() IS 'Fills token_usage.team_id for historical rows from today''s rosters (the owner''s lowest-numbered live team in the row''s organization) and re-keys the matching rollup buckets in place. Idempotent; only ever fills a NULL. Requires the usage-maintenance owner.';
-
---
--- Name: billing_attempt_providers_parent_guard(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.billing_attempt_providers_parent_guard() RETURNS trigger
     LANGUAGE plpgsql
@@ -263,10 +214,6 @@ BEGIN
 END;
 $$;
 
---
--- Name: billing_attempts_birth_guard(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.billing_attempts_birth_guard() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -280,10 +227,6 @@ BEGIN
 END;
 $$;
 
---
--- Name: billing_attempts_claim_guard(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.billing_attempts_claim_guard() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -296,10 +239,6 @@ BEGIN
     RETURN NEW;
 END;
 $$;
-
---
--- Name: billing_attempts_guard(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.billing_attempts_guard() RETURNS trigger
     LANGUAGE plpgsql
@@ -371,10 +310,6 @@ BEGIN
 END;
 $$;
 
---
--- Name: billing_charge_outbox_delivery_clock(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.billing_charge_outbox_delivery_clock() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -385,10 +320,6 @@ BEGIN
     RETURN NEW;
 END;
 $$;
-
---
--- Name: billing_charge_outbox_envelope_immutable(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.billing_charge_outbox_envelope_immutable() RETURNS trigger
     LANGUAGE plpgsql
@@ -447,10 +378,6 @@ BEGIN
 END;
 $$;
 
---
--- Name: billing_charge_outbox_no_unresolved_delete(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.billing_charge_outbox_no_unresolved_delete() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -482,10 +409,6 @@ BEGIN
     RETURN OLD;
 END;
 $$;
-
---
--- Name: billing_overage_breaker_guard(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.billing_overage_breaker_guard() RETURNS trigger
     LANGUAGE plpgsql
@@ -523,10 +446,6 @@ BEGIN
 END;
 $$;
 
---
--- Name: billing_resolution_needs_sealed_usage(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.billing_resolution_needs_sealed_usage() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -549,10 +468,6 @@ BEGIN
 END;
 $$;
 
---
--- Name: billing_settlement_facts_no_delete(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.billing_settlement_facts_no_delete() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -565,10 +480,6 @@ BEGIN
 END;
 $$;
 
---
--- Name: billing_settlement_repairs_append_only(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.billing_settlement_repairs_append_only() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -579,10 +490,6 @@ BEGIN
 END;
 $$;
 
---
--- Name: billing_settlement_resolutions_immutable(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.billing_settlement_resolutions_immutable() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -592,10 +499,6 @@ BEGIN
         OLD.execution_id;
 END;
 $$;
-
---
--- Name: billing_subject_versions_monotone(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.billing_subject_versions_monotone() RETURNS trigger
     LANGUAGE plpgsql
@@ -615,10 +518,6 @@ BEGIN
 END;
 $$;
 
---
--- Name: bound_usage_workload_label(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.bound_usage_workload_label() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -632,10 +531,6 @@ DECLARE day date; BEGIN
  ELSE INSERT INTO {{SCHEMA}}.usage_workload_labels VALUES (NEW.organization_id,day,NEW.workload_class) ON CONFLICT DO NOTHING; END IF;
  RETURN NEW;
 END $$;
-
---
--- Name: correct_token_usage_rollups(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.correct_token_usage_rollups() RETURNS trigger
     LANGUAGE plpgsql
@@ -750,10 +645,6 @@ BEGIN
 END;
 $$;
 
---
--- Name: enqueue_budget_webhook(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.enqueue_budget_webhook() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -770,10 +661,6 @@ BEGIN
     RETURN NEW;
 END;
 $$;
-
---
--- Name: ensure_usage_partition(timestamp with time zone); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.ensure_usage_partition(month_start timestamp with time zone) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
@@ -815,10 +702,6 @@ BEGIN
     EXECUTE format('ALTER TABLE {{SCHEMA}}.token_usage ATTACH PARTITION %I.%I FOR VALUES FROM (%L) TO (%L)',
         '{{SCHEMA}}',partition_name,from_date,to_date);
 END $$;
-
---
--- Name: fold_team_rollup_buckets(bigint); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.fold_team_rollup_buckets(org_id bigint) RETURNS bigint
     LANGUAGE plpgsql SECURITY DEFINER
@@ -947,15 +830,7 @@ BEGIN
 END;
 $_$;
 
---
--- Name: FUNCTION fold_team_rollup_buckets(org_id bigint); Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON FUNCTION {{SCHEMA}}.fold_team_rollup_buckets(org_id bigint) IS 'Folds every team_id = 0 rollup bucket into its same-key twin under the owner''s team, for one organization or (NULL) all of them. Completes backfill_token_usage_team_attribution, which leaves such twins alone by design. Conserving and idempotent; requires the usage-maintenance owner.';
-
---
--- Name: guard_usage_identity(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.guard_usage_identity() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
@@ -999,10 +874,6 @@ BEGIN
     END IF;
     RETURN NEW;
 END $$;
-
---
--- Name: install_usage_maintenance_boundary(name, name); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.install_usage_maintenance_boundary(owner_role name, runtime_role name) RETURNS void
     LANGUAGE plpgsql
@@ -1200,10 +1071,6 @@ BEGIN
 END;
 $$;
 
---
--- Name: invalidate_promotion_on_late_cost(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.invalidate_promotion_on_late_cost() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -1215,10 +1082,6 @@ CREATE FUNCTION {{SCHEMA}}.invalidate_promotion_on_late_cost() RETURNS trigger
  RETURN NEW;
 END $$;
 
---
--- Name: invalidate_workload_promotion(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.invalidate_workload_promotion() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -1229,10 +1092,6 @@ CREATE FUNCTION {{SCHEMA}}.invalidate_workload_promotion() RETURNS trigger
  WHERE a.outcome_id=NEW.id AND w.user_id=e.owner_id AND w.workload IN (e.baseline,e.candidate));
  RETURN NEW;
 END $$;
-
---
--- Name: link_usage_run(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.link_usage_run() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1254,10 +1113,6 @@ DECLARE r {{SCHEMA}}.workload_runs; oid bigint; BEGIN
  IF oid IS NOT NULL THEN INSERT INTO {{SCHEMA}}.outcome_projection_queue(outcome_id) VALUES(oid) ON CONFLICT(outcome_id) DO UPDATE SET enqueued_at=now(); END IF;
  RETURN NEW;
 END $$;
-
---
--- Name: merge_legacy_user_usage(text, text); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.merge_legacy_user_usage(legacy_user_id text, surviving_user_id text) RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1400,9 +1255,6 @@ BEGIN
 END;
 $$;
 
--- Keep the separate billing activation check intact on PostgreSQL servers that
--- grant SET on this parameter. A host that refuses the attribute can start core
--- with billing disabled, while the billing boundary check continues to fail closed.
 DO $$
 BEGIN
     ALTER FUNCTION {{SCHEMA}}.merge_legacy_user_usage(text, text) SET "tokevo.usage_maintenance" TO 'on';
@@ -1411,15 +1263,7 @@ EXCEPTION WHEN insufficient_privilege THEN
 END;
 $$;
 
---
--- Name: FUNCTION merge_legacy_user_usage(legacy_user_id text, surviving_user_id text); Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON FUNCTION {{SCHEMA}}.merge_legacy_user_usage(legacy_user_id text, surviving_user_id text) IS 'The ONE declared mutation of the usage record: re-points a duplicate account''s token_usage rows and folds its rollup buckets onto the surviving account. SECURITY DEFINER so that, once install_usage_maintenance_boundary has run, this body is the only execution context in which the usage-maintenance guards open at all.';
-
---
--- Name: organization_email_domains(jsonb); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.organization_email_domains(domains jsonb) RETURNS text[]
     LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
@@ -1427,10 +1271,6 @@ CREATE FUNCTION {{SCHEMA}}.organization_email_domains(domains jsonb) RETURNS tex
     SELECT COALESCE(array_agg(lower(btrim(domain))), ARRAY[]::text[])
     FROM jsonb_array_elements_text(domains) AS entries(domain)
 $$;
-
---
--- Name: record_usage_batch(jsonb); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.record_usage_batch(rows jsonb) RETURNS bigint
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1557,10 +1397,6 @@ RETURN inserted;
 END;
 $$;
 
---
--- Name: relocate_usage_partition(timestamp with time zone); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.relocate_usage_partition(month_start timestamp with time zone) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -1606,10 +1442,6 @@ BEGIN
     EXECUTE format('ALTER TABLE {{SCHEMA}}.token_usage ATTACH PARTITION %I.%I FOR VALUES FROM (%L) TO (%L)',
         '{{SCHEMA}}',partition_name,from_date,to_date);
 END $_$;
-
---
--- Name: repair_settled_usage_rollups(timestamp with time zone, timestamp with time zone); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.repair_settled_usage_rollups(p_from timestamp with time zone, p_to timestamp with time zone) RETURNS bigint
     LANGUAGE plpgsql
@@ -1686,15 +1518,7 @@ BEGIN
 END;
 $$;
 
---
--- Name: FUNCTION repair_settled_usage_rollups(p_from timestamp with time zone, p_to timestamp with time zone); Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON FUNCTION {{SCHEMA}}.repair_settled_usage_rollups(p_from timestamp with time zone, p_to timestamp with time zone) IS 'Ops verb: adds every shortfall settled_usage_rollup_shortfall reports in [p_from, p_to) to its bucket, creating the bucket when absent. Adds a positive delta only, so it is idempotent and can never shrink a bucket whose source partition has been dropped. Run it as the usage-maintenance owner once the boundary is installed; see docs/reference/usage-metering.md.';
-
---
--- Name: rollup_bucket_key(jsonb, text); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.rollup_bucket_key(row_json jsonb, time_col text) RETURNS jsonb
     LANGUAGE sql IMMUTABLE
@@ -1709,10 +1533,6 @@ CREATE FUNCTION {{SCHEMA}}.rollup_bucket_key(row_json jsonb, time_col text) RETU
         'team_id',         row_json -> 'team_id',
         'api_key_id',      row_json -> 'api_key_id');
 $$;
-
---
--- Name: settled_usage_rollup_shortfall(timestamp with time zone, timestamp with time zone); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.settled_usage_rollup_shortfall(p_from timestamp with time zone, p_to timestamp with time zone) RETURNS TABLE(rollup text, bucket_start timestamp with time zone, user_id text, project_id text, model text, provider text, organization_id bigint, team_id bigint, api_key_id uuid, settled_rows bigint, missing_prompt bigint, missing_completion bigint, missing_total bigint, missing_requests bigint, missing_cost numeric)
     LANGUAGE sql STABLE
@@ -1790,15 +1610,7 @@ CREATE FUNCTION {{SCHEMA}}.settled_usage_rollup_shortfall(p_from timestamp with 
             OR SUM(s.requests) > COALESCE(max(d.request_count), 0));
 $$;
 
---
--- Name: FUNCTION settled_usage_rollup_shortfall(p_from timestamp with time zone, p_to timestamp with time zone); Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON FUNCTION {{SCHEMA}}.settled_usage_rollup_shortfall(p_from timestamp with time zone, p_to timestamp with time zone) IS 'Key groups containing a SEALED token_usage row whose 5-minute or daily bucket is SHORT of its own source rows — the signature of a settlement whose charge never reached the aggregates (plan B2). Shortfall only: a bucket may legitimately outlive a dropped partition, so a negative difference is history rather than damage.';
-
---
--- Name: token_usage_created_at_frozen(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.token_usage_created_at_frozen() RETURNS trigger
     LANGUAGE plpgsql
@@ -1814,10 +1626,6 @@ BEGIN
     RETURN NEW;
 END;
 $$;
-
---
--- Name: token_usage_rollup_fold_conserves(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.token_usage_rollup_fold_conserves() RETURNS trigger
     LANGUAGE plpgsql
@@ -1897,10 +1705,6 @@ BEGIN
 END;
 $$;
 
---
--- Name: token_usage_rollup_folds_append_only(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.token_usage_rollup_folds_append_only() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -1911,10 +1715,6 @@ BEGIN
         'conserved, and a proof that can be rewritten is not one';
 END;
 $$;
-
---
--- Name: token_usage_rollup_insert_is_derived(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.token_usage_rollup_insert_is_derived() RETURNS trigger
     LANGUAGE plpgsql
@@ -1931,10 +1731,6 @@ BEGIN
     RETURN NEW;
 END;
 $$;
-
---
--- Name: token_usage_rollup_key_frozen(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.token_usage_rollup_key_frozen() RETURNS trigger
     LANGUAGE plpgsql
@@ -2062,10 +1858,6 @@ BEGIN
 END;
 $$;
 
---
--- Name: token_usage_rollup_no_delete(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.token_usage_rollup_no_delete() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -2103,10 +1895,6 @@ BEGIN
         'a customer''s credit over an analytics row', TG_TABLE_NAME;
 END;
 $$;
-
---
--- Name: token_usage_seal_is_earned(timestamp with time zone, uuid, numeric, bigint); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.token_usage_seal_is_earned(sealed timestamp with time zone, execution uuid, charge numeric, row_id bigint) RETURNS void
     LANGUAGE plpgsql
@@ -2146,10 +1934,6 @@ BEGIN
 END;
 $$;
 
---
--- Name: token_usage_seal_on_insert(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.token_usage_seal_on_insert() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -2160,10 +1944,6 @@ BEGIN
     RETURN NEW;
 END;
 $$;
-
---
--- Name: token_usage_settled_is_sealed(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.token_usage_settled_is_sealed() RETURNS trigger
     LANGUAGE plpgsql
@@ -2222,10 +2002,6 @@ BEGIN
     RETURN NEW;
 END;
 $$;
-
---
--- Name: token_usage_settled_rollup_fold(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.token_usage_settled_rollup_fold() RETURNS trigger
     LANGUAGE plpgsql
@@ -2310,15 +2086,7 @@ BEGIN
 END;
 $$;
 
---
--- Name: FUNCTION token_usage_settled_rollup_fold(); Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON FUNCTION {{SCHEMA}}.token_usage_settled_rollup_fold() IS 'Folds a SETTLED token_usage row into token_usage_5min and token_usage_daily. The settlement writes its own row (AT-30 makes usage.cost the customer charge, so it cannot go through the batch writer, which re-rates), and since 000064 nothing else would have folded it — every credit-gated request was missing from both aggregates. Stands down when a rollup write is declared, so the batch writer keeps folding its own rows.';
-
---
--- Name: trust_plane_bump_org(bigint, boolean, boolean); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.trust_plane_bump_org(p_org_id bigint, p_bump_permission boolean, p_bump_policy boolean) RETURNS void
     LANGUAGE plpgsql
@@ -2340,10 +2108,6 @@ BEGIN
      WHERE id = p_org_id;
 END;
 $$;
-
---
--- Name: trust_plane_org_member_version_trigger(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.trust_plane_org_member_version_trigger() RETURNS trigger
     LANGUAGE plpgsql
@@ -2372,10 +2136,6 @@ BEGIN
     RETURN NEW;
 END;
 $$;
-
---
--- Name: uninstall_usage_maintenance_boundary(name, name); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.uninstall_usage_maintenance_boundary(owner_role name, runtime_role name) RETURNS void
     LANGUAGE plpgsql
@@ -2450,10 +2210,6 @@ BEGIN
 END;
 $$;
 
---
--- Name: update_token_usage_5min(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.update_token_usage_5min() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -2500,10 +2256,6 @@ BEGIN
 END;
 $$;
 
---
--- Name: update_token_usage_daily(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.update_token_usage_daily() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -2541,10 +2293,6 @@ BEGIN
 END;
 $$;
 
---
--- Name: update_updated_at_column(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.update_updated_at_column() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -2553,10 +2301,6 @@ BEGIN
     RETURN NEW;
 END;
 $$;
-
---
--- Name: usage_fold_nonce(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.usage_fold_nonce() RETURNS text
     LANGUAGE plpgsql
@@ -2573,10 +2317,6 @@ BEGIN
     RETURN n;
 END;
 $$;
-
---
--- Name: usage_maintenance_boundary(name); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.usage_maintenance_boundary(runtime_role name DEFAULT NULL::name) RETURNS TABLE(check_name text, holds boolean, detail text)
     LANGUAGE plpgsql STABLE
@@ -2871,15 +2611,7 @@ BEGIN
 END;
 $$;
 
---
--- Name: FUNCTION usage_maintenance_boundary(runtime_role name); Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON FUNCTION {{SCHEMA}}.usage_maintenance_boundary(runtime_role name) IS 'The deploy gate''s report on the usage-maintenance boundary, one row per property. hot_path_intact verifies EXECUTE on record_usage_batch(jsonb), the hot-path writer, as well as the table grants and the merge procedure (000088).';
-
---
--- Name: usage_maintenance_boundary_installed(name); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.usage_maintenance_boundary_installed(runtime_role name DEFAULT NULL::name) RETURNS boolean
     LANGUAGE sql STABLE
@@ -2889,15 +2621,7 @@ CREATE FUNCTION {{SCHEMA}}.usage_maintenance_boundary_installed(runtime_role nam
       FROM {{SCHEMA}}.usage_maintenance_boundary(runtime_role);
 $$;
 
---
--- Name: FUNCTION usage_maintenance_boundary_installed(runtime_role name); Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON FUNCTION {{SCHEMA}}.usage_maintenance_boundary_installed(runtime_role name) IS 'The deploy gate. False until a DBA has created the owner role, taken schema DDL away from the runtime, and run install_usage_maintenance_boundary; see ee/docs/billing-activation-runbook.md.';
-
---
--- Name: usage_maintenance_capability(name); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.usage_maintenance_capability(role_name name) RETURNS text
     LANGUAGE plpgsql STABLE
@@ -2952,10 +2676,6 @@ BEGIN
 END;
 $_$;
 
---
--- Name: usage_maintenance_declared(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.usage_maintenance_declared() RETURNS boolean
     LANGUAGE plpgsql STABLE
     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -2971,15 +2691,7 @@ BEGIN
 END;
 $$;
 
---
--- Name: FUNCTION usage_maintenance_declared(); Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON FUNCTION {{SCHEMA}}.usage_maintenance_declared() IS 'True only inside the maintenance owner''s execution context WITH the transaction-local declaration set. The declaration alone is not sufficient: that was the bearer-flag defect 000066 recorded as a release blocker.';
-
---
--- Name: usage_maintenance_definer_functions(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.usage_maintenance_definer_functions() RETURNS text[]
     LANGUAGE sql IMMUTABLE
@@ -2998,10 +2710,6 @@ CREATE FUNCTION {{SCHEMA}}.usage_maintenance_definer_functions() RETURNS text[]
         'token_usage_settled_rollup_fold()'
     ];
 $$;
-
---
--- Name: usage_maintenance_guard_functions(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.usage_maintenance_guard_functions() RETURNS text[]
     LANGUAGE sql IMMUTABLE
@@ -3045,20 +2753,12 @@ CREATE FUNCTION {{SCHEMA}}.usage_maintenance_guard_functions() RETURNS text[]
     ];
 $$;
 
---
--- Name: usage_maintenance_guard_oid(text); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.usage_maintenance_guard_oid(sig text) RETURNS oid
     LANGUAGE sql STABLE
     SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
     SELECT to_regprocedure('{{SCHEMA}}.' || sig)::oid;
 $$;
-
---
--- Name: usage_maintenance_guard_triggers(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.usage_maintenance_guard_triggers() RETURNS text[]
     LANGUAGE sql IMMUTABLE
@@ -3082,10 +2782,6 @@ CREATE FUNCTION {{SCHEMA}}.usage_maintenance_guard_triggers() RETURNS text[]
     ];
 $$;
 
---
--- Name: usage_maintenance_owner(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.usage_maintenance_owner() RETURNS name
     LANGUAGE sql STABLE
     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -3095,10 +2791,6 @@ CREATE FUNCTION {{SCHEMA}}.usage_maintenance_owner() RETURNS name
      WHERE p.oid = to_regprocedure('{{SCHEMA}}.merge_legacy_user_usage(text,text)')::oid;
 $$;
 
---
--- Name: usage_maintenance_tables(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.usage_maintenance_tables() RETURNS text[]
     LANGUAGE sql IMMUTABLE
     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -3107,10 +2799,6 @@ CREATE FUNCTION {{SCHEMA}}.usage_maintenance_tables() RETURNS text[]
                  'token_usage_rollup_folds', 'usage_event_identities'];
 $$;
 
---
--- Name: usage_rollup_write_declared(); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE FUNCTION {{SCHEMA}}.usage_rollup_write_declared() RETURNS boolean
     LANGUAGE plpgsql STABLE
     AS $$
@@ -3118,10 +2806,6 @@ BEGIN
     RETURN COALESCE(current_setting('tokevo.usage_rollup_write', true), '') = 'on';
 END;
 $$;
-
---
--- Name: token_usage; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.token_usage (
     id bigint NOT NULL,
@@ -3177,87 +2861,31 @@ CREATE TABLE {{SCHEMA}}.token_usage (
 )
 PARTITION BY RANGE (created_at);
 
---
--- Name: COLUMN token_usage.settled_at; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON COLUMN {{SCHEMA}}.token_usage.settled_at IS 'Set by the AT-17 settle transaction when this row carries a settled customer charge (AT-30). Once set, the row''s cost, token counts and execution id are immutable and the row cannot be deleted: it is the customer-facing half of a financial record, and reconciliation runs forward from a watermark so a later change would never be re-examined.';
-
---
--- Name: COLUMN token_usage.provider_cost_usd; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
 
 COMMENT ON COLUMN {{SCHEMA}}.token_usage.provider_cost_usd IS 'What the provider charged for this request, from the provider model''s catalog price lines at record time. NULL when the model had no price line. estimated_cost_usd is the price charged; this is the cost to serve.';
 
---
--- Name: COLUMN token_usage.workload_class; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON COLUMN {{SCHEMA}}.token_usage.workload_class IS 'Caller-declared workload class from X-Tokevo-Workload-Class: lower-case, <= 64 chars, open vocabulary (the Big-T taxonomy''s tiers when published). NULL when the request carried none.';
-
---
--- Name: COLUMN token_usage.agent_type; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
 
 COMMENT ON COLUMN {{SCHEMA}}.token_usage.agent_type IS 'Manual agent classification of the admitting API key at request time: claude_code | codex | opencode | custom. NULL = unassigned / session traffic / history.';
 
---
--- Name: COLUMN token_usage.agent_id; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON COLUMN {{SCHEMA}}.token_usage.agent_id IS 'Stable agent grouping identity at request time (contract/agentattr.Identity). Never back-filled from the key''s current assignment.';
-
---
--- Name: COLUMN token_usage.agent_revision; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
 
 COMMENT ON COLUMN {{SCHEMA}}.token_usage.agent_revision IS 'The key''s agent assignment revision the request observed (auth api_keys.agent_revision).';
 
---
--- Name: COLUMN token_usage.launch_id; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON COLUMN {{SCHEMA}}.token_usage.launch_id IS 'X-Tokevo-Launch-Id the client sent: one random id per `tokevo launch` process, shared with its OTLP exports. Label only; never authorization.';
-
---
--- Name: COLUMN token_usage.client_session_id; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
 
 COMMENT ON COLUMN {{SCHEMA}}.token_usage.client_session_id IS 'The client-declared session id found in the request (Anthropic metadata.user_id session_id, OpenAI prompt_cache_key, session/thread headers), bounded to 64 chars. Label only.';
 
---
--- Name: COLUMN token_usage.upstream_request_id; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON COLUMN {{SCHEMA}}.token_usage.upstream_request_id IS 'The request id the CLIENT saw on the response: the upstream''s request-id header, else the gateway request id the forward added. What Claude Code records as api_request.request_id.';
-
---
--- Name: COLUMN token_usage.org_credential_id; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
 
 COMMENT ON COLUMN {{SCHEMA}}.token_usage.org_credential_id IS 'org_provider_credentials.id when an organization''s own key served the row (credential_source org_key); NULL otherwise.';
 
---
--- Name: COLUMN token_usage.list_cost_usd; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON COLUMN {{SCHEMA}}.token_usage.list_cost_usd IS 'Tokevo list value of a BYOK-served request. estimated_cost_usd holds the org''s internal price; nothing was charged.';
-
---
--- Name: COLUMN token_usage.cache_creation_1h_tokens; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
 
 COMMENT ON COLUMN {{SCHEMA}}.token_usage.cache_creation_1h_tokens IS 'Part of cache_creation_tokens written with a one-hour cache TTL; the rest is 5m. Not added to total_tokens. 0 on rows before 000125.';
 
---
--- Name: COLUMN token_usage.tags; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON COLUMN {{SCHEMA}}.token_usage.tags IS 'Caller X-Tokevo-Tag labels, normalised (lower-case, sorted, <=16 x <=64 chars). NULL when none. Labels only. 000126.';
-
---
--- Name: usage_row_change_is_ownership_only({{SCHEMA}}.token_usage, {{SCHEMA}}.token_usage); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE FUNCTION {{SCHEMA}}.usage_row_change_is_ownership_only(old_row {{SCHEMA}}.token_usage, new_row {{SCHEMA}}.token_usage) RETURNS boolean
     LANGUAGE plpgsql IMMUTABLE
@@ -3271,10 +2899,6 @@ BEGIN
          = (to_jsonb(old_row) - 'user_id' - 'team_id');
 END;
 $$;
-
---
--- Name: access_policies; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.access_policies (
     id bigint NOT NULL,
@@ -3299,10 +2923,6 @@ CREATE TABLE {{SCHEMA}}.access_policies (
     CONSTRAINT ck_access_policies_target_matches_kind CHECK ((((scope_kind = 'platform'::text) AND (target_org_id IS NULL) AND (target_team_id IS NULL) AND (target_user_id IS NULL) AND (target_api_key_id IS NULL) AND (organization_id IS NULL)) OR ((scope_kind = 'org'::text) AND (target_org_id IS NOT NULL) AND (target_team_id IS NULL) AND (target_user_id IS NULL) AND (target_api_key_id IS NULL) AND (organization_id IS NOT NULL)) OR ((scope_kind = 'team'::text) AND (target_team_id IS NOT NULL) AND (target_org_id IS NULL) AND (target_user_id IS NULL) AND (target_api_key_id IS NULL) AND (organization_id IS NOT NULL)) OR ((scope_kind = 'user'::text) AND (target_user_id IS NOT NULL) AND (target_org_id IS NULL) AND (target_team_id IS NULL) AND (target_api_key_id IS NULL) AND (organization_id IS NOT NULL)) OR ((scope_kind = 'api_key'::text) AND (target_api_key_id IS NOT NULL) AND (target_org_id IS NULL) AND (target_team_id IS NULL) AND (target_user_id IS NULL) AND (organization_id IS NOT NULL))))
 );
 
---
--- Name: access_policies_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.access_policies_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -3310,15 +2930,7 @@ CREATE SEQUENCE {{SCHEMA}}.access_policies_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: access_policies_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.access_policies_id_seq OWNED BY {{SCHEMA}}.access_policies.id;
-
---
--- Name: admin_config; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.admin_config (
     id integer NOT NULL,
@@ -3335,10 +2947,6 @@ CREATE TABLE {{SCHEMA}}.admin_config (
     CONSTRAINT admin_config_source_check CHECK (((source)::text = ANY (ARRAY[('env'::character varying)::text, ('admin'::character varying)::text])))
 );
 
---
--- Name: admin_config_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.admin_config_id_seq
     AS integer
     START WITH 1
@@ -3347,15 +2955,7 @@ CREATE SEQUENCE {{SCHEMA}}.admin_config_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: admin_config_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.admin_config_id_seq OWNED BY {{SCHEMA}}.admin_config.id;
-
---
--- Name: api_keys; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.api_keys (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -3373,10 +2973,6 @@ CREATE TABLE {{SCHEMA}}.api_keys (
     source character varying(32) DEFAULT 'manual'::character varying NOT NULL
 );
 
---
--- Name: audit_logs; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TABLE {{SCHEMA}}.audit_logs (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     admin_user_id character varying(255) NOT NULL,
@@ -3392,10 +2988,6 @@ CREATE TABLE {{SCHEMA}}.audit_logs (
     created_at timestamp with time zone DEFAULT now()
 );
 
---
--- Name: auth_sync_outbox; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TABLE {{SCHEMA}}.auth_sync_outbox (
     id bigint NOT NULL,
     kind character varying(40) NOT NULL,
@@ -3407,10 +2999,6 @@ CREATE TABLE {{SCHEMA}}.auth_sync_outbox (
     dispatched_at timestamp with time zone
 );
 
---
--- Name: auth_sync_outbox_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.auth_sync_outbox_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -3418,15 +3006,7 @@ CREATE SEQUENCE {{SCHEMA}}.auth_sync_outbox_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: auth_sync_outbox_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.auth_sync_outbox_id_seq OWNED BY {{SCHEMA}}.auth_sync_outbox.id;
-
---
--- Name: billing_attempt_providers; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.billing_attempt_providers (
     id bigint NOT NULL,
@@ -3460,39 +3040,15 @@ CREATE TABLE {{SCHEMA}}.billing_attempt_providers (
     CONSTRAINT billing_attempt_providers_state_chk CHECK (((state)::text = ANY (ARRAY['DISPATCHING', 'ACCEPTED', 'FAILED']::character varying[])))
 );
 
---
--- Name: TABLE billing_attempt_providers; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.billing_attempt_providers IS 'ADR-0002 AT-13 child provider-attempt records: evidence, not financial statements (AT-15). Retained for at least as long as the parent attempt; ON DELETE RESTRICT so evidence cannot outlive-by-deletion the charge it justifies.';
-
---
--- Name: COLUMN billing_attempt_providers.provider_request_key; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
 
 COMMENT ON COLUMN {{SCHEMA}}.billing_attempt_providers.provider_request_key IS 'Core-minted idempotency key, committed BEFORE the outbound provider call (the AT-7 argument applied to the child). A crash-retry presents the same key so a provider that honours request idempotency cannot bill the generation twice, and the finalizer has a handle even when the provider never returned one of its own.';
 
---
--- Name: COLUMN billing_attempt_providers.state; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON COLUMN {{SCHEMA}}.billing_attempt_providers.state IS 'DISPATCHING = committed before the call, outcome unknown. ACCEPTED = the provider replied and provider_request_id (or first-byte evidence) is recorded. FAILED = the call failed without acceptance; the cost is still platform loss under AT-14, so the row is kept as evidence rather than deleted. The DEFAULT is ACCEPTED so rows written by the pre-000062 code path keep their meaning.';
-
---
--- Name: COLUMN billing_attempt_providers.call_lease_until; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
 
 COMMENT ON COLUMN {{SCHEMA}}.billing_attempt_providers.call_lease_until IS 'The instant until which the caller that opened — or last took over — this provider call OWNS it. A takeover is a conditional UPDATE on this column (state = DISPATCHING AND call_lease_until <= now AND provider_key matches), so exactly one of several retriers can win and the loser is refused rather than issuing a duplicate call under the same request key. Refreshed by the winner. NULL means no owner was ever declared, which is claimable: an unresumable child would leave the interaction permanently unrecoverable.';
 
---
--- Name: COLUMN billing_attempt_providers.call_owner; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON COLUMN {{SCHEMA}}.billing_attempt_providers.call_owner IS 'The process holding the call lease, so a stuck provider call can be traced to one rather than merely observed. Set by the winner of each takeover.';
-
---
--- Name: billing_attempt_providers_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE SEQUENCE {{SCHEMA}}.billing_attempt_providers_id_seq
     START WITH 1
@@ -3501,25 +3057,13 @@ CREATE SEQUENCE {{SCHEMA}}.billing_attempt_providers_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: billing_attempt_providers_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.billing_attempt_providers_id_seq OWNED BY {{SCHEMA}}.billing_attempt_providers.id;
-
---
--- Name: billing_attempt_transitions; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.billing_attempt_transitions (
     from_state character varying(24) NOT NULL,
     to_state character varying(24) NOT NULL,
     rule character varying(32) NOT NULL
 );
-
---
--- Name: billing_attempts; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.billing_attempts (
     execution_id uuid NOT NULL,
@@ -3569,33 +3113,13 @@ CREATE TABLE {{SCHEMA}}.billing_attempts (
     CONSTRAINT billing_attempts_subject_shape_chk CHECK (((billing_subject_id)::text ~ '^org_[0-9a-f]{16}$'::text))
 );
 
---
--- Name: TABLE billing_attempts; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.billing_attempts IS 'ADR-0002 attempt rows. RETENTION: attempts are NOT prunable on an age policy alone. An attempt may only be deleted once (a) it is SETTLED or CANCELLED, (b) its resolution has been acknowledged by billing, and (c) it is older than max(replay_horizon, tombstone_retention, client_retry_budget, dispatcher_retention, disaster_replay_window) as validated by billingcontract.RetentionPolicy (ADR-0001 AZ-11). Deleting an attempt inside that window destroys the only record that can tell a delayed operation from a new one, so the reaper and the finalizer would answer a replay as a first attempt. Non-terminal attempts are NEVER prunable: an UNCERTAIN row is a live customer hold (AT-11).';
-
---
--- Name: COLUMN billing_attempts.compensation_claimed_at; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
 
 COMMENT ON COLUMN {{SCHEMA}}.billing_attempts.compensation_claimed_at IS 'Set by the reaper BEFORE it issues any external cancel, and never cleared while the attempt lives. Once set, MarkDispatching refuses the attempt: we may already have told billing to release the hold, so dispatching afterwards would send a request to a provider with nothing reserved behind it. A claim whose lease (compensation_next_at) has expired is taken over by the next reaper, which re-runs the idempotent cancels — that is what makes a crashed compensator recoverable rather than terminal.';
 
---
--- Name: COLUMN billing_attempts.strand_pending; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON COLUMN {{SCHEMA}}.billing_attempts.strand_pending IS 'True when the local transition to UNCERTAIN committed but billing has not acknowledged the Strand. The reaper retries until it does. Without it a failed Strand is invisible: the hold stays ACTIVE on the billing side with no alarm attached (AZ-1), while core believes the attempt is safely stranded.';
 
---
--- Name: COLUMN billing_attempts.usage_user_id; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON COLUMN {{SCHEMA}}.billing_attempts.usage_user_id IS 'Analytics attribution for the token_usage row the settle transaction writes (AT-17, A0 EX-3). Zero means the attempt predates these columns AND had no usage row to backfill from — i.e. nobody knows who it was. NEVER read for a money decision: the subject is billing_subject_id, the credential is credential_id, the route is route_producer.';
-
---
--- Name: billing_breaker_work; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.billing_breaker_work (
     execution_id uuid NOT NULL,
@@ -3614,15 +3138,7 @@ CREATE TABLE {{SCHEMA}}.billing_breaker_work (
     CONSTRAINT billing_breaker_work_excess_chk CHECK ((excess > (0)::numeric))
 );
 
---
--- Name: TABLE billing_breaker_work; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.billing_breaker_work IS 'AZ-29 trips owed by provider interactions that did not serve their request (AT-14), committed WITH the settlement and discharged after it. The work is durable; the doing of it is retried. A row here is a route that may be mispriced and is still serving.';
-
---
--- Name: billing_charge_outbox; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.billing_charge_outbox (
     execution_id uuid NOT NULL,
@@ -3650,15 +3166,7 @@ CREATE TABLE {{SCHEMA}}.billing_charge_outbox (
     CONSTRAINT billing_charge_outbox_terminal_chk CHECK (((dispatched_at IS NULL) OR (dead_lettered_at IS NULL)))
 );
 
---
--- Name: TABLE billing_charge_outbox; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.billing_charge_outbox IS 'ADR-0002 AT-19 resolution envelopes, appended in the settle transaction (AT-17) and delivered to billing''s /internal/v1/authorizations/{id}/resolve. One row per attempt (AT-I11), envelope immutable (AT-I11a), delivered only on a billing 2xx. RETENTION: a row is prunable only once dispatched_at is set AND it is older than the ADR-0001 AZ-11 disaster-replay window. An undelivered or dead-lettered row is money owed and is NEVER prunable.';
-
---
--- Name: billing_outbox; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.billing_outbox (
     id bigint NOT NULL,
@@ -3678,21 +3186,9 @@ CREATE TABLE {{SCHEMA}}.billing_outbox (
     CONSTRAINT billing_outbox_version_chk CHECK ((subject_version > 0))
 );
 
---
--- Name: TABLE billing_outbox; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.billing_outbox IS 'A0 BS-16 org lifecycle facts for the billing service. Ordered per subject by the monotone subject_version of BS-11a (allocated from billing_subject_versions in the enqueueing transaction). RETENTION: rows are retained until delivered AND older than the ADR-0001 AZ-11 disaster-replay window — a pruned undelivered event is a lifecycle fact billing will never learn, and a pruned delivered one cannot be replayed into a restored billing database. Emission is unconditional; DELIVERY is gated on billing mode (plan §4.8), so rows accumulate harmlessly while mode is DISABLED.';
 
---
--- Name: COLUMN billing_outbox.billing_subject_id; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON COLUMN {{SCHEMA}}.billing_outbox.billing_subject_id IS 'For org.merged this is the FROM subject — the one transitioning to MERGED_AWAY — because BS-11a scopes the version to one subject and the merge changes that subject''s state. The INTO subject is carried in the payload as into_subject_id and gets its own events for its own changes.';
-
---
--- Name: billing_outbox_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE SEQUENCE {{SCHEMA}}.billing_outbox_id_seq
     START WITH 1
@@ -3701,15 +3197,7 @@ CREATE SEQUENCE {{SCHEMA}}.billing_outbox_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: billing_outbox_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.billing_outbox_id_seq OWNED BY {{SCHEMA}}.billing_outbox.id;
-
---
--- Name: billing_overage_breakers; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.billing_overage_breakers (
     route_producer character varying(64) NOT NULL,
@@ -3732,15 +3220,7 @@ CREATE TABLE {{SCHEMA}}.billing_overage_breakers (
     CONSTRAINT billing_overage_breakers_last_after_first CHECK ((last_overage_at >= tripped_at))
 );
 
---
--- Name: TABLE billing_overage_breakers; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.billing_overage_breakers IS 'ADR-0001 AZ-29 overage circuit breaker, keyed on (route_producer, provider_key, pricing_version). A row means a settlement exceeded its authorized ceiling on that triple; while cleared_at IS NULL, ENFORCED admissions on it fail closed. Cleared rows are retained as the audit trail.';
-
---
--- Name: billing_reconcile_watermark; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.billing_reconcile_watermark (
     id boolean DEFAULT true NOT NULL,
@@ -3756,15 +3236,7 @@ CREATE TABLE {{SCHEMA}}.billing_reconcile_watermark (
     CONSTRAINT billing_reconcile_watermark_singleton_chk CHECK (id)
 );
 
---
--- Name: TABLE billing_reconcile_watermark; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.billing_reconcile_watermark IS 'The forward cursor of the row-level settlement reconciliation (billing plan §4.4). It advances only past attempts proved consistent, so a discrepancy keeps being re-examined and keeps alarming until it is repaired — a reconciler rather than a report.';
-
---
--- Name: billing_settlement_evidence; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.billing_settlement_evidence (
     execution_id uuid NOT NULL,
@@ -3772,10 +3244,6 @@ CREATE TABLE {{SCHEMA}}.billing_settlement_evidence (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT billing_settlement_evidence_payload_check CHECK ((jsonb_typeof(payload) = 'object'::text))
 );
-
---
--- Name: billing_settlement_repairs; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.billing_settlement_repairs (
     id bigint NOT NULL,
@@ -3790,10 +3258,6 @@ CREATE TABLE {{SCHEMA}}.billing_settlement_repairs (
     CONSTRAINT billing_settlement_repairs_reason_chk CHECK ((reason <> ''::text))
 );
 
---
--- Name: billing_settlement_repairs_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.billing_settlement_repairs_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -3801,15 +3265,7 @@ CREATE SEQUENCE {{SCHEMA}}.billing_settlement_repairs_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: billing_settlement_repairs_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.billing_settlement_repairs_id_seq OWNED BY {{SCHEMA}}.billing_settlement_repairs.id;
-
---
--- Name: billing_settlement_resolutions; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.billing_settlement_resolutions (
     execution_id uuid NOT NULL,
@@ -3863,15 +3319,7 @@ CREATE TABLE {{SCHEMA}}.billing_settlement_resolutions (
     CONSTRAINT bsr_zero_charge_unless_capture_chk CHECK ((((resolution)::text = 'CAPTURE'::text) OR (customer_charge = (0)::numeric)))
 );
 
---
--- Name: TABLE billing_settlement_resolutions; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.billing_settlement_resolutions IS 'ADR-0002 AT-18/AT-35: exactly one resolution per attempt, enforced by the execution_id primary key. Immutable (AT-38). Written by PR C2. Retention follows billing_attempts.';
-
---
--- Name: billing_shadow_observations; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.billing_shadow_observations (
     execution_id uuid NOT NULL,
@@ -3892,15 +3340,7 @@ CREATE TABLE {{SCHEMA}}.billing_shadow_observations (
     CONSTRAINT billing_shadow_observations_subject_shape_chk CHECK (((billing_subject_id)::text ~ '^org_[0-9a-f]{16}$'::text))
 );
 
---
--- Name: TABLE billing_shadow_observations; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.billing_shadow_observations IS 'ADR-0002 AT-4/AT-I10: what a SHADOW or FREE_STATUS_APPROVED attempt WOULD have been charged. Written by the settle transaction alongside a SHADOW_OBSERVATION resolution; never dispatched anywhere, never joined to a charge effect. It exists because the resolution row is constrained to a zero charge, which is correct and leaves the counterfactual — the whole point of the plan §9 soak — with nowhere else to live.';
-
---
--- Name: billing_subject_versions; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.billing_subject_versions (
     billing_subject_id character varying(64) NOT NULL,
@@ -3909,10 +3349,6 @@ CREATE TABLE {{SCHEMA}}.billing_subject_versions (
     CONSTRAINT billing_subject_versions_shape_chk CHECK (((billing_subject_id)::text ~ '^org_[0-9a-f]{16}$'::text)),
     CONSTRAINT billing_subject_versions_version_chk CHECK ((version >= 0))
 );
-
---
--- Name: budget_events; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.budget_events (
     id bigint NOT NULL,
@@ -3932,10 +3368,6 @@ CREATE TABLE {{SCHEMA}}.budget_events (
     CONSTRAINT budget_events_threshold_check CHECK (((threshold >= 1) AND (threshold <= 100)))
 );
 
---
--- Name: budget_events_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.budget_events_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -3943,15 +3375,7 @@ CREATE SEQUENCE {{SCHEMA}}.budget_events_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: budget_events_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.budget_events_id_seq OWNED BY {{SCHEMA}}.budget_events.id;
-
---
--- Name: capture_blocks; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.capture_blocks (
     organization_id bigint NOT NULL,
@@ -3961,10 +3385,6 @@ CREATE TABLE {{SCHEMA}}.capture_blocks (
     first_seen timestamp with time zone DEFAULT now() NOT NULL,
     last_seen timestamp with time zone DEFAULT now() NOT NULL
 );
-
---
--- Name: capture_exports; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.capture_exports (
     id text NOT NULL,
@@ -3992,10 +3412,6 @@ CREATE TABLE {{SCHEMA}}.capture_exports (
     CONSTRAINT capture_exports_state_check CHECK ((state = ANY (ARRAY['queued'::text, 'running'::text, 'done'::text, 'failed'::text])))
 );
 
---
--- Name: capture_outbox; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TABLE {{SCHEMA}}.capture_outbox (
     id bigint NOT NULL,
     execution_id text NOT NULL,
@@ -4013,10 +3429,6 @@ CREATE TABLE {{SCHEMA}}.capture_outbox (
     CONSTRAINT capture_outbox_destination_check CHECK ((destination = ANY (ARRAY['platform'::text, 'org'::text])))
 );
 
---
--- Name: capture_outbox_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.capture_outbox_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -4024,15 +3436,7 @@ CREATE SEQUENCE {{SCHEMA}}.capture_outbox_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: capture_outbox_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.capture_outbox_id_seq OWNED BY {{SCHEMA}}.capture_outbox.id;
-
---
--- Name: capture_records; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.capture_records (
     execution_id text NOT NULL,
@@ -4085,10 +3489,6 @@ CREATE TABLE {{SCHEMA}}.capture_records (
     CONSTRAINT capture_records_storage_provider_check CHECK ((storage_provider = ANY (ARRAY['platform'::text, 'org'::text])))
 );
 
---
--- Name: capture_sessions; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TABLE {{SCHEMA}}.capture_sessions (
     organization_id bigint NOT NULL,
     session_key text NOT NULL,
@@ -4117,10 +3517,6 @@ CREATE TABLE {{SCHEMA}}.capture_sessions (
     CONSTRAINT capture_sessions_reward_check CHECK (((reward IS NULL) OR ((reward >= (0)::numeric) AND (reward <= (1)::numeric))))
 );
 
---
--- Name: claude_pool_credentials; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TABLE {{SCHEMA}}.claude_pool_credentials (
     id bigint NOT NULL,
     organization_id bigint NOT NULL,
@@ -4147,10 +3543,6 @@ CREATE TABLE {{SCHEMA}}.claude_pool_credentials (
     CONSTRAINT claude_pool_credentials_token_type_check CHECK (((token_type)::text = ANY (ARRAY['setup_token', 'api_key']::character varying[])))
 );
 
---
--- Name: claude_pool_credentials_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.claude_pool_credentials_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -4158,15 +3550,7 @@ CREATE SEQUENCE {{SCHEMA}}.claude_pool_credentials_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: claude_pool_credentials_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.claude_pool_credentials_id_seq OWNED BY {{SCHEMA}}.claude_pool_credentials.id;
-
---
--- Name: claude_pool_org_settings; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.claude_pool_org_settings (
     organization_id bigint NOT NULL,
@@ -4176,10 +3560,6 @@ CREATE TABLE {{SCHEMA}}.claude_pool_org_settings (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT claude_pool_org_settings_credential_order_check CHECK (((credential_order)::text = ANY (ARRAY['pool_first', 'provider_first']::character varying[])))
 );
-
---
--- Name: client_prompt_captures; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.client_prompt_captures (
     id bigint NOT NULL,
@@ -4194,15 +3574,7 @@ CREATE TABLE {{SCHEMA}}.client_prompt_captures (
     CONSTRAINT client_prompt_captures_prompt_check CHECK (((length(prompt) >= 1) AND (length(prompt) <= 16384)))
 );
 
---
--- Name: TABLE client_prompt_captures; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.client_prompt_captures IS 'Prompt text awaiting summarisation, written only for organizations with pulse_prompt_summaries on. Deleted once summarised; swept after TOKEVO_PULSE_SUMMARY_CAPTURE_RETENTION regardless.';
-
---
--- Name: client_prompt_captures_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE SEQUENCE {{SCHEMA}}.client_prompt_captures_id_seq
     START WITH 1
@@ -4211,15 +3583,7 @@ CREATE SEQUENCE {{SCHEMA}}.client_prompt_captures_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: client_prompt_captures_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.client_prompt_captures_id_seq OWNED BY {{SCHEMA}}.client_prompt_captures.id;
-
---
--- Name: client_session_summaries; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.client_session_summaries (
     session_row_id text NOT NULL,
@@ -4237,15 +3601,7 @@ CREATE TABLE {{SCHEMA}}.client_session_summaries (
     CONSTRAINT client_session_summaries_summary_check CHECK ((length(summary) <= 4000))
 );
 
---
--- Name: TABLE client_session_summaries; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.client_session_summaries IS 'Generated summary of one client session: paragraph, themes, one line per prompt with the tools that followed. Never quotes prompt text.';
-
---
--- Name: client_sessions; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.client_sessions (
     id text NOT NULL,
@@ -4304,33 +3660,13 @@ CREATE TABLE {{SCHEMA}}.client_sessions (
     CONSTRAINT client_sessions_time_order CHECK ((last_seen_at >= started_at))
 );
 
---
--- Name: TABLE client_sessions; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.client_sessions IS 'Nonbilling projection of client telemetry per (organization, user, session.id). Folded at ingest from accepted client_telemetry_events only; expires with them (93 days).';
-
---
--- Name: COLUMN client_sessions.source; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
 
 COMMENT ON COLUMN {{SCHEMA}}.client_sessions.source IS 'otel: folded from client telemetry only. api: built by the reconciler from metered requests alone (no telemetry). mixed: telemetry session with metered requests linked to it.';
 
---
--- Name: COLUMN client_sessions.metered_cost_usd; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON COLUMN {{SCHEMA}}.client_sessions.metered_cost_usd IS 'SUM(token_usage.estimated_cost_usd) over session_usage_links. A projection of the metering authority, maintained by the reconciler; never written by ingest.';
 
---
--- Name: COLUMN client_sessions.link_quality; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON COLUMN {{SCHEMA}}.client_sessions.link_quality IS 'Best tier among the session''s links: request (upstream request id), session (client session id on the request), launch (launch id), window (owner+key+time), none.';
-
---
--- Name: client_telemetry_events; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.client_telemetry_events (
     id text NOT NULL,
@@ -4362,39 +3698,15 @@ CREATE TABLE {{SCHEMA}}.client_telemetry_events (
     CONSTRAINT client_telemetry_events_signal_check CHECK ((signal = ANY (ARRAY['logs'::text, 'metrics'::text, 'traces'::text])))
 );
 
---
--- Name: COLUMN client_telemetry_events.session_id; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON COLUMN {{SCHEMA}}.client_telemetry_events.session_id IS 'Client-declared session identity (OTel session.id), bounded to 64 chars. Groups events into a client_sessions row; never grants scope.';
-
---
--- Name: COLUMN client_telemetry_events.attrs; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
 
 COMMENT ON COLUMN {{SCHEMA}}.client_telemetry_events.attrs IS 'Allowlisted low-cardinality attributes only (start_type, terminal_type, entrypoint, app_version, repository, type, tool_name, decision). Never bodies, prompts or arbitrary attributes.';
 
---
--- Name: COLUMN client_telemetry_events.kind; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON COLUMN {{SCHEMA}}.client_telemetry_events.kind IS 'Canonical event kind the adapter registry mapped the record to (user_prompt, api_request, token_usage, …, unknown). Per-client names stay in `name`.';
-
---
--- Name: COLUMN client_telemetry_events.launch_id; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
 
 COMMENT ON COLUMN {{SCHEMA}}.client_telemetry_events.launch_id IS 'X-Tokevo-Launch-Id / tokevo.launch.id the export carried; the same id the client put on its inference requests.';
 
---
--- Name: COLUMN client_telemetry_events.request_ref; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON COLUMN {{SCHEMA}}.client_telemetry_events.request_ref IS 'The request id the client recorded for an api_request (Claude Code api_request.request_id and kin), bounded. Joins token_usage.upstream_request_id.';
-
---
--- Name: delegation_revocations; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.delegation_revocations (
     jti text NOT NULL,
@@ -4403,15 +3715,7 @@ CREATE TABLE {{SCHEMA}}.delegation_revocations (
     reason text
 );
 
---
--- Name: TABLE delegation_revocations; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.delegation_revocations IS 'Revoked delegation JWT jtis. Read by serviceauth.SnapshotRevocation on a timer; rows self-expire at expires_at (<= now() + 300s).';
-
---
--- Name: domain_mappings; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.domain_mappings (
     id bigint NOT NULL,
@@ -4422,10 +3726,6 @@ CREATE TABLE {{SCHEMA}}.domain_mappings (
     updated_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
---
--- Name: domain_mappings_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.domain_mappings_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -4433,15 +3733,7 @@ CREATE SEQUENCE {{SCHEMA}}.domain_mappings_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: domain_mappings_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.domain_mappings_id_seq OWNED BY {{SCHEMA}}.domain_mappings.id;
-
---
--- Name: environment_reports; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.environment_reports (
     environment character varying(8) NOT NULL,
@@ -4452,10 +3744,6 @@ CREATE TABLE {{SCHEMA}}.environment_reports (
     CONSTRAINT environment_reports_environment_check CHECK (((environment)::text = ANY (ARRAY['dev', 'stag', 'prod']::character varying[]))),
     CONSTRAINT environment_reports_service_check CHECK (((service)::text = ANY (ARRAY['core', 'auth', 'billing', 'gateway']::character varying[])))
 );
-
---
--- Name: feature_flags; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.feature_flags (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -4468,19 +3756,11 @@ CREATE TABLE {{SCHEMA}}.feature_flags (
     updated_at timestamp with time zone DEFAULT now()
 );
 
---
--- Name: github_deliveries; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TABLE {{SCHEMA}}.github_deliveries (
     delivery_id uuid NOT NULL,
     digest text NOT NULL,
     received_at timestamp with time zone DEFAULT now() NOT NULL
 );
-
---
--- Name: github_evidence_queue; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.github_evidence_queue (
     installation_id bigint NOT NULL,
@@ -4492,10 +3772,6 @@ CREATE TABLE {{SCHEMA}}.github_evidence_queue (
     last_error text
 );
 
---
--- Name: github_installations; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TABLE {{SCHEMA}}.github_installations (
     id bigint NOT NULL,
     organization_id bigint NOT NULL,
@@ -4504,10 +3780,6 @@ CREATE TABLE {{SCHEMA}}.github_installations (
     required_checks jsonb NOT NULL,
     approved_at timestamp with time zone DEFAULT now() NOT NULL
 );
-
---
--- Name: github_pr_evidence; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.github_pr_evidence (
     installation_id bigint NOT NULL,
@@ -4526,20 +3798,12 @@ CREATE TABLE {{SCHEMA}}.github_pr_evidence (
     refreshed_at timestamp with time zone
 );
 
---
--- Name: github_reverts; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TABLE {{SCHEMA}}.github_reverts (
     installation_id bigint NOT NULL,
     repository text NOT NULL,
     merge_sha text NOT NULL,
     observed_at timestamp with time zone DEFAULT now() NOT NULL
 );
-
---
--- Name: guardrail_events; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.guardrail_events (
     id bigint NOT NULL,
@@ -4572,10 +3836,6 @@ CREATE TABLE {{SCHEMA}}.guardrail_events (
     CONSTRAINT guardrail_events_stage_check CHECK ((stage = ANY (ARRAY['input'::text, 'output'::text])))
 );
 
---
--- Name: guardrail_events_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.guardrail_events_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -4583,15 +3843,7 @@ CREATE SEQUENCE {{SCHEMA}}.guardrail_events_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: guardrail_events_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.guardrail_events_id_seq OWNED BY {{SCHEMA}}.guardrail_events.id;
-
---
--- Name: guardrail_key_bindings; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.guardrail_key_bindings (
     organization_id bigint NOT NULL,
@@ -4602,10 +3854,6 @@ CREATE TABLE {{SCHEMA}}.guardrail_key_bindings (
     bound_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
---
--- Name: guardrail_platform_settings; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TABLE {{SCHEMA}}.guardrail_platform_settings (
     id smallint DEFAULT 1 NOT NULL,
     enforcement text DEFAULT 'enforce'::text NOT NULL,
@@ -4614,10 +3862,6 @@ CREATE TABLE {{SCHEMA}}.guardrail_platform_settings (
     CONSTRAINT guardrail_platform_settings_enforcement_check CHECK ((enforcement = ANY (ARRAY['enforce'::text, 'flag_only'::text, 'off'::text]))),
     CONSTRAINT guardrail_platform_settings_id_check CHECK ((id = 1))
 );
-
---
--- Name: guardrail_policies; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.guardrail_policies (
     id bigint NOT NULL,
@@ -4637,10 +3881,6 @@ CREATE TABLE {{SCHEMA}}.guardrail_policies (
     CONSTRAINT guardrail_policies_version_check CHECK ((version >= 1))
 );
 
---
--- Name: guardrail_policies_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.guardrail_policies_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -4648,15 +3888,7 @@ CREATE SEQUENCE {{SCHEMA}}.guardrail_policies_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: guardrail_policies_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.guardrail_policies_id_seq OWNED BY {{SCHEMA}}.guardrail_policies.id;
-
---
--- Name: guardrail_policy_versions; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.guardrail_policy_versions (
     policy_id bigint NOT NULL,
@@ -4670,28 +3902,16 @@ CREATE TABLE {{SCHEMA}}.guardrail_policy_versions (
     allow_unscreened_voice boolean DEFAULT false NOT NULL
 );
 
---
--- Name: inference_capacity_cooldowns; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TABLE {{SCHEMA}}.inference_capacity_cooldowns (
     scope_key character varying(256) NOT NULL,
     cooldown_until timestamp with time zone NOT NULL
 );
-
---
--- Name: inference_capacity_leases; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.inference_capacity_leases (
     lease_id uuid NOT NULL,
     scope_key character varying(256) NOT NULL,
     expires_at timestamp with time zone NOT NULL
 );
-
---
--- Name: inference_capacity_windows; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.inference_capacity_windows (
     scope_key character varying(256) NOT NULL,
@@ -4701,10 +3921,6 @@ CREATE TABLE {{SCHEMA}}.inference_capacity_windows (
     CONSTRAINT inference_capacity_windows_requests_check CHECK ((requests >= 0)),
     CONSTRAINT inference_capacity_windows_tokens_check CHECK ((tokens >= 0))
 );
-
---
--- Name: insights_day_digests; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.insights_day_digests (
     id bigint NOT NULL,
@@ -4726,15 +3942,7 @@ CREATE TABLE {{SCHEMA}}.insights_day_digests (
     CONSTRAINT insights_day_digests_tz_offset_minutes_check CHECK (((tz_offset_minutes >= '-840'::integer) AND (tz_offset_minutes <= 840)))
 );
 
---
--- Name: TABLE insights_day_digests; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.insights_day_digests IS 'Generated text for one local day of one Insights scope; a finished day is written once and reused by every window that covers it.';
-
---
--- Name: insights_day_digests_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE SEQUENCE {{SCHEMA}}.insights_day_digests_id_seq
     START WITH 1
@@ -4743,15 +3951,7 @@ CREATE SEQUENCE {{SCHEMA}}.insights_day_digests_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: insights_day_digests_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.insights_day_digests_id_seq OWNED BY {{SCHEMA}}.insights_day_digests.id;
-
---
--- Name: insights_digests; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.insights_digests (
     id bigint CONSTRAINT pulse_digests_id_not_null NOT NULL,
@@ -4780,27 +3980,11 @@ CREATE TABLE {{SCHEMA}}.insights_digests (
     CONSTRAINT pulse_digests_summary_check CHECK ((length(summary) <= 6000))
 );
 
---
--- Name: TABLE insights_digests; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.insights_digests IS 'Generated narrative per scope (organization, member, team) and day-edged window; the Insights digest cache. Was pulse_digests until 000112.';
-
---
--- Name: COLUMN insights_digests.summarised_sessions; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
 
 COMMENT ON COLUMN {{SCHEMA}}.insights_digests.summarised_sessions IS 'Sessions in the window that had a generated summary when this digest was written; the cache rule compares it with the current count.';
 
---
--- Name: COLUMN insights_digests.source_fingerprint; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON COLUMN {{SCHEMA}}.insights_digests.source_fingerprint IS 'The day digests (day, generation time, summarised count) this period text was written from; a different fingerprint makes it stale.';
-
---
--- Name: insights_link_cursor; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.insights_link_cursor (
     id smallint DEFAULT 1 NOT NULL,
@@ -4816,15 +4000,7 @@ CREATE TABLE {{SCHEMA}}.insights_link_cursor (
     CONSTRAINT insights_link_cursor_scan_floor_check CHECK ((scan_floor >= 0))
 );
 
---
--- Name: TABLE insights_link_cursor; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.insights_link_cursor IS 'Insights reconciler scan progress over token_usage ids (one row). A cache of work done: deleting it only makes the next tick a full scan. Never billing evidence or authorization.';
-
---
--- Name: insights_summary_claims; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.insights_summary_claims (
     session_row_id text NOT NULL,
@@ -4844,15 +4020,7 @@ CREATE TABLE {{SCHEMA}}.insights_summary_claims (
     CONSTRAINT insights_summary_claims_ownership CHECK ((((owner_token IS NULL) AND (claimed_at IS NULL) AND (lease_until IS NULL) AND (claim_deadline IS NULL)) OR ((owner_token IS NOT NULL) AND (claimed_at IS NOT NULL) AND (lease_until IS NOT NULL) AND (claim_deadline IS NOT NULL) AND (lease_until > claimed_at) AND (lease_until <= claim_deadline) AND (claim_deadline <= (claimed_at + '00:05:00'::interval)))))
 );
 
---
--- Name: TABLE insights_summary_claims; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.insights_summary_claims IS 'Durable short session-summary leases, persistent monotone fences and retry eligibility; never billing evidence or authorization.';
-
---
--- Name: invite_requests; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.invite_requests (
     id character varying(36) NOT NULL,
@@ -4872,10 +4040,6 @@ CREATE TABLE {{SCHEMA}}.invite_requests (
     created_by bigint NOT NULL
 );
 
---
--- Name: login_events; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TABLE {{SCHEMA}}.login_events (
     id bigint NOT NULL,
     user_id bigint NOT NULL,
@@ -4889,27 +4053,11 @@ CREATE TABLE {{SCHEMA}}.login_events (
     created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
---
--- Name: TABLE login_events; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.login_events IS 'Append-only session-start history. One row per distinct sign-in (the writer de-duplicates within a window), unlike users.last_login_at which is overwritten. History begins when this migration ran; there is nothing to backfill from.';
-
---
--- Name: COLUMN login_events.ip_hash; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
 
 COMMENT ON COLUMN {{SCHEMA}}.login_events.ip_hash IS 'SHA-256 of the client address, never the address itself. Answers "same origin as last time" without identifying the origin.';
 
---
--- Name: COLUMN login_events.actor_user_id; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON COLUMN {{SCHEMA}}.login_events.actor_user_id IS 'For method=impersonation, the platform operator who assumed this account. NULL for ordinary sign-ins.';
-
---
--- Name: login_events_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE SEQUENCE {{SCHEMA}}.login_events_id_seq
     START WITH 1
@@ -4918,15 +4066,7 @@ CREATE SEQUENCE {{SCHEMA}}.login_events_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: login_events_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.login_events_id_seq OWNED BY {{SCHEMA}}.login_events.id;
-
---
--- Name: mcp_access_history; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.mcp_access_history (
     id bigint NOT NULL,
@@ -4947,10 +4087,6 @@ CREATE TABLE {{SCHEMA}}.mcp_access_history (
     CONSTRAINT mcp_access_history_http_status_check CHECK (((http_status >= 100) AND (http_status <= 599)))
 );
 
---
--- Name: mcp_access_history_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.mcp_access_history_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -4958,15 +4094,7 @@ CREATE SEQUENCE {{SCHEMA}}.mcp_access_history_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: mcp_access_history_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.mcp_access_history_id_seq OWNED BY {{SCHEMA}}.mcp_access_history.id;
-
---
--- Name: media_objects; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.media_objects (
     id character varying(40) NOT NULL,
@@ -4984,10 +4112,6 @@ CREATE TABLE {{SCHEMA}}.media_objects (
     CONSTRAINT media_owner_scope CHECK ((((organization_id IS NULL) AND (owner_id IS NULL)) OR ((organization_id IS NOT NULL) AND (owner_id IS NOT NULL) AND (organization_id > 0) AND (owner_id > 0))))
 );
 
---
--- Name: model_aliases; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TABLE {{SCHEMA}}.model_aliases (
     id bigint NOT NULL,
     model_public_id character varying(128) NOT NULL,
@@ -4998,10 +4122,6 @@ CREATE TABLE {{SCHEMA}}.model_aliases (
     CONSTRAINT ck_model_aliases_not_self CHECK (((alias)::text <> (model_public_id)::text))
 );
 
---
--- Name: model_aliases_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.model_aliases_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -5009,15 +4129,7 @@ CREATE SEQUENCE {{SCHEMA}}.model_aliases_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: model_aliases_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.model_aliases_id_seq OWNED BY {{SCHEMA}}.model_aliases.id;
-
---
--- Name: model_catalogs; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.model_catalogs (
     id integer NOT NULL,
@@ -5052,10 +4164,6 @@ CREATE TABLE {{SCHEMA}}.model_catalogs (
     CONSTRAINT model_catalogs_lifecycle_check CHECK (((lifecycle)::text = ANY (ARRAY['draft', 'live', 'retired']::character varying[])))
 );
 
---
--- Name: model_catalogs_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.model_catalogs_id_seq
     AS integer
     START WITH 1
@@ -5064,15 +4172,7 @@ CREATE SEQUENCE {{SCHEMA}}.model_catalogs_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: model_catalogs_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.model_catalogs_id_seq OWNED BY {{SCHEMA}}.model_catalogs.id;
-
---
--- Name: model_router_policies; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.model_router_policies (
     id bigint NOT NULL,
@@ -5101,10 +4201,6 @@ CREATE TABLE {{SCHEMA}}.model_router_policies (
     CONSTRAINT ck_model_router_policies_timeout CHECK (((classifier_timeout_ms >= 100) AND (classifier_timeout_ms <= 10000)))
 );
 
---
--- Name: model_router_policies_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.model_router_policies_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -5112,15 +4208,7 @@ CREATE SEQUENCE {{SCHEMA}}.model_router_policies_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: model_router_policies_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.model_router_policies_id_seq OWNED BY {{SCHEMA}}.model_router_policies.id;
-
---
--- Name: model_sell_prices; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.model_sell_prices (
     id bigint NOT NULL,
@@ -5135,10 +4223,6 @@ CREATE TABLE {{SCHEMA}}.model_sell_prices (
     CONSTRAINT model_sell_prices_organization_id_check CHECK ((organization_id IS NULL))
 );
 
---
--- Name: model_sell_prices_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.model_sell_prices_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -5146,15 +4230,7 @@ CREATE SEQUENCE {{SCHEMA}}.model_sell_prices_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: model_sell_prices_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.model_sell_prices_id_seq OWNED BY {{SCHEMA}}.model_sell_prices.id;
-
---
--- Name: notification_deliveries; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.notification_deliveries (
     id bigint NOT NULL,
@@ -5168,10 +4244,6 @@ CREATE TABLE {{SCHEMA}}.notification_deliveries (
     CONSTRAINT notification_deliveries_status_check CHECK (((status)::text = ANY (ARRAY['sent', 'failed', 'skipped']::character varying[])))
 );
 
---
--- Name: notification_deliveries_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.notification_deliveries_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -5179,15 +4251,7 @@ CREATE SEQUENCE {{SCHEMA}}.notification_deliveries_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: notification_deliveries_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.notification_deliveries_id_seq OWNED BY {{SCHEMA}}.notification_deliveries.id;
-
---
--- Name: notification_outbox; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.notification_outbox (
     id bigint NOT NULL,
@@ -5204,10 +4268,6 @@ CREATE TABLE {{SCHEMA}}.notification_outbox (
     CONSTRAINT notification_outbox_status_check CHECK (((status)::text = ANY (ARRAY['pending', 'delivered', 'failed']::character varying[])))
 );
 
---
--- Name: notification_outbox_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.notification_outbox_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -5215,15 +4275,7 @@ CREATE SEQUENCE {{SCHEMA}}.notification_outbox_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: notification_outbox_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.notification_outbox_id_seq OWNED BY {{SCHEMA}}.notification_outbox.id;
-
---
--- Name: notification_webhooks; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.notification_webhooks (
     organization_id bigint NOT NULL,
@@ -5234,10 +4286,6 @@ CREATE TABLE {{SCHEMA}}.notification_webhooks (
     enabled boolean DEFAULT true NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL
 );
-
---
--- Name: offering_costs; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.offering_costs (
     id bigint NOT NULL,
@@ -5251,10 +4299,6 @@ CREATE TABLE {{SCHEMA}}.offering_costs (
     CONSTRAINT offering_costs_source_check CHECK (((source)::text = ANY (ARRAY['legacy', 'synced', 'manual']::character varying[])))
 );
 
---
--- Name: offering_costs_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.offering_costs_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -5262,15 +4306,7 @@ CREATE SEQUENCE {{SCHEMA}}.offering_costs_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: offering_costs_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.offering_costs_id_seq OWNED BY {{SCHEMA}}.offering_costs.id;
-
---
--- Name: org_byok_settings; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.org_byok_settings (
     organization_id bigint NOT NULL,
@@ -5283,10 +4319,6 @@ CREATE TABLE {{SCHEMA}}.org_byok_settings (
     CONSTRAINT org_byok_settings_fee_bps_check CHECK (((fee_bps >= 0) AND (fee_bps <= 10000))),
     CONSTRAINT org_byok_settings_precedence_check CHECK (((precedence)::text = ANY (ARRAY['org_first', 'org_only', 'platform_first']::character varying[])))
 );
-
---
--- Name: org_capture_destinations; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.org_capture_destinations (
     organization_id bigint NOT NULL,
@@ -5304,10 +4336,6 @@ CREATE TABLE {{SCHEMA}}.org_capture_destinations (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT org_capture_destinations_bucket_check CHECK (((length(bucket) >= 3) AND (length(bucket) <= 255)))
 );
-
---
--- Name: org_capture_settings; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.org_capture_settings (
     organization_id bigint NOT NULL,
@@ -5329,10 +4357,6 @@ CREATE TABLE {{SCHEMA}}.org_capture_settings (
     CONSTRAINT org_capture_settings_retention_days_check CHECK (((retention_days >= 1) AND (retention_days <= 730)))
 );
 
---
--- Name: org_credential_events; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TABLE {{SCHEMA}}.org_credential_events (
     id bigint NOT NULL,
     credential_id bigint NOT NULL,
@@ -5343,10 +4367,6 @@ CREATE TABLE {{SCHEMA}}.org_credential_events (
     created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
---
--- Name: org_credential_events_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.org_credential_events_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -5354,15 +4374,7 @@ CREATE SEQUENCE {{SCHEMA}}.org_credential_events_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: org_credential_events_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.org_credential_events_id_seq OWNED BY {{SCHEMA}}.org_credential_events.id;
-
---
--- Name: org_credential_models; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.org_credential_models (
     id bigint NOT NULL,
@@ -5379,10 +4391,6 @@ CREATE TABLE {{SCHEMA}}.org_credential_models (
     CONSTRAINT org_credential_models_access_check CHECK (((access)::text = ANY (ARRAY['verified', 'denied', 'unlisted', 'unknown']::character varying[])))
 );
 
---
--- Name: org_credential_models_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.org_credential_models_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -5390,15 +4398,7 @@ CREATE SEQUENCE {{SCHEMA}}.org_credential_models_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: org_credential_models_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.org_credential_models_id_seq OWNED BY {{SCHEMA}}.org_credential_models.id;
-
---
--- Name: org_guardrail_settings; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.org_guardrail_settings (
     organization_id bigint NOT NULL,
@@ -5416,10 +4416,6 @@ CREATE TABLE {{SCHEMA}}.org_guardrail_settings (
     CONSTRAINT org_guardrail_settings_retention_days_check CHECK (((retention_days >= 1) AND (retention_days <= 365)))
 );
 
---
--- Name: org_model_prices; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TABLE {{SCHEMA}}.org_model_prices (
     id bigint NOT NULL,
     organization_id bigint NOT NULL,
@@ -5436,10 +4432,6 @@ CREATE TABLE {{SCHEMA}}.org_model_prices (
     CONSTRAINT org_model_prices_source_check CHECK (((source)::text = ANY (ARRAY['discount', 'custom']::character varying[])))
 );
 
---
--- Name: org_model_prices_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.org_model_prices_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -5447,15 +4439,7 @@ CREATE SEQUENCE {{SCHEMA}}.org_model_prices_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: org_model_prices_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.org_model_prices_id_seq OWNED BY {{SCHEMA}}.org_model_prices.id;
-
---
--- Name: org_provider_credentials; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.org_provider_credentials (
     id bigint NOT NULL,
@@ -5486,10 +4470,6 @@ CREATE TABLE {{SCHEMA}}.org_provider_credentials (
     CONSTRAINT org_provider_credentials_status_check CHECK (((status)::text = ANY (ARRAY['active', 'disabled', 'invalid']::character varying[])))
 );
 
---
--- Name: org_provider_credentials_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.org_provider_credentials_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -5497,15 +4477,7 @@ CREATE SEQUENCE {{SCHEMA}}.org_provider_credentials_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: org_provider_credentials_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.org_provider_credentials_id_seq OWNED BY {{SCHEMA}}.org_provider_credentials.id;
-
---
--- Name: org_usage_report_settings; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.org_usage_report_settings (
     organization_id bigint NOT NULL,
@@ -5514,10 +4486,6 @@ CREATE TABLE {{SCHEMA}}.org_usage_report_settings (
     updated_by bigint,
     updated_at timestamp with time zone DEFAULT now() NOT NULL
 );
-
---
--- Name: org_usage_reports; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.org_usage_reports (
     id text NOT NULL,
@@ -5548,10 +4516,6 @@ CREATE TABLE {{SCHEMA}}.org_usage_reports (
     CONSTRAINT org_usage_reports_trigger_check CHECK ((trigger = ANY (ARRAY['manual'::text, 'schedule'::text])))
 );
 
---
--- Name: organization_domains; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TABLE {{SCHEMA}}.organization_domains (
     id bigint NOT NULL,
     public_id character varying(64) NOT NULL,
@@ -5575,10 +4539,6 @@ CREATE TABLE {{SCHEMA}}.organization_domains (
     CONSTRAINT organization_domains_verified_at_chk CHECK ((((status)::text = 'verified'::text) = (verified_at IS NOT NULL)))
 );
 
---
--- Name: organization_domains_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.organization_domains_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -5586,15 +4546,7 @@ CREATE SEQUENCE {{SCHEMA}}.organization_domains_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: organization_domains_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.organization_domains_id_seq OWNED BY {{SCHEMA}}.organization_domains.id;
-
---
--- Name: organization_members; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.organization_members (
     id bigint NOT NULL,
@@ -5610,10 +4562,6 @@ CREATE TABLE {{SCHEMA}}.organization_members (
     CONSTRAINT ck_organization_members_role CHECK (((role)::text = ANY (ARRAY['owner'::text, 'admin'::text, 'billing_admin'::text, 'member'::text])))
 );
 
---
--- Name: organization_members_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.organization_members_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -5621,15 +4569,7 @@ CREATE SEQUENCE {{SCHEMA}}.organization_members_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: organization_members_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.organization_members_id_seq OWNED BY {{SCHEMA}}.organization_members.id;
-
---
--- Name: organizations; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.organizations (
     id bigint NOT NULL,
@@ -5650,10 +4590,6 @@ CREATE TABLE {{SCHEMA}}.organizations (
     budget_time_zone character varying(64) DEFAULT 'UTC'::character varying NOT NULL
 );
 
---
--- Name: organizations_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.organizations_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -5661,33 +4597,17 @@ CREATE SEQUENCE {{SCHEMA}}.organizations_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: organizations_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.organizations_id_seq OWNED BY {{SCHEMA}}.organizations.id;
-
---
--- Name: outcome_execution_allocations; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.outcome_execution_allocations (
     execution_id uuid NOT NULL,
     outcome_id bigint NOT NULL
 );
 
---
--- Name: outcome_projection_queue; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TABLE {{SCHEMA}}.outcome_projection_queue (
     outcome_id bigint NOT NULL,
     enqueued_at timestamp with time zone DEFAULT now() NOT NULL
 );
-
---
--- Name: outcome_reporters; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.outcome_reporters (
     organization_id bigint NOT NULL,
@@ -5696,10 +4616,6 @@ CREATE TABLE {{SCHEMA}}.outcome_reporters (
     api_key_id uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL
 );
-
---
--- Name: outcome_revisions; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.outcome_revisions (
     outcome_id bigint NOT NULL,
@@ -5710,18 +4626,10 @@ CREATE TABLE {{SCHEMA}}.outcome_revisions (
     created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
---
--- Name: outcome_run_allocations; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TABLE {{SCHEMA}}.outcome_run_allocations (
     run_id uuid NOT NULL,
     outcome_id bigint NOT NULL
 );
-
---
--- Name: pool_contributions_legacy_2026_09; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.pool_contributions_legacy_2026_09 (
     id bigint CONSTRAINT pool_contributions_id_not_null NOT NULL,
@@ -5753,10 +4661,6 @@ CREATE TABLE {{SCHEMA}}.pool_contributions_legacy_2026_09 (
     CONSTRAINT pool_contributions_usage_limit_pct_check CHECK (((usage_limit_pct >= 1) AND (usage_limit_pct <= 100)))
 );
 
---
--- Name: pool_contributions_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.pool_contributions_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -5764,15 +4668,7 @@ CREATE SEQUENCE {{SCHEMA}}.pool_contributions_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: pool_contributions_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.pool_contributions_id_seq OWNED BY {{SCHEMA}}.pool_contributions_legacy_2026_09.id;
-
---
--- Name: provider_discovered_models; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.provider_discovered_models (
     id bigint NOT NULL,
@@ -5790,10 +4686,6 @@ CREATE TABLE {{SCHEMA}}.provider_discovered_models (
     CONSTRAINT provider_discovered_models_raw_check CHECK ((pg_column_size(raw) <= 65536))
 );
 
---
--- Name: provider_discovered_models_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.provider_discovered_models_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -5801,15 +4693,7 @@ CREATE SEQUENCE {{SCHEMA}}.provider_discovered_models_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: provider_discovered_models_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.provider_discovered_models_id_seq OWNED BY {{SCHEMA}}.provider_discovered_models.id;
-
---
--- Name: provider_models; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.provider_models (
     id integer NOT NULL,
@@ -5847,10 +4731,6 @@ CREATE TABLE {{SCHEMA}}.provider_models (
     CONSTRAINT provider_models_pricing_source_check CHECK (((pricing_source)::text = ANY (ARRAY['synced', 'manual']::character varying[])))
 );
 
---
--- Name: provider_models_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.provider_models_id_seq
     AS integer
     START WITH 1
@@ -5859,15 +4739,7 @@ CREATE SEQUENCE {{SCHEMA}}.provider_models_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: provider_models_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.provider_models_id_seq OWNED BY {{SCHEMA}}.provider_models.id;
-
---
--- Name: providers; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.providers (
     id integer NOT NULL,
@@ -5890,10 +4762,6 @@ CREATE TABLE {{SCHEMA}}.providers (
     misses_counted_at timestamp with time zone
 );
 
---
--- Name: providers_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.providers_id_seq
     AS integer
     START WITH 1
@@ -5902,15 +4770,7 @@ CREATE SEQUENCE {{SCHEMA}}.providers_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: providers_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.providers_id_seq OWNED BY {{SCHEMA}}.providers.id;
-
---
--- Name: pulse_digests_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE SEQUENCE {{SCHEMA}}.pulse_digests_id_seq
     START WITH 1
@@ -5919,15 +4779,7 @@ CREATE SEQUENCE {{SCHEMA}}.pulse_digests_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: pulse_digests_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.pulse_digests_id_seq OWNED BY {{SCHEMA}}.insights_digests.id;
-
---
--- Name: refresh_tokens; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.refresh_tokens (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -5937,10 +4789,6 @@ CREATE TABLE {{SCHEMA}}.refresh_tokens (
     revoked_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL
 );
-
---
--- Name: request_archives; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.request_archives (
     id bigint NOT NULL,
@@ -5962,10 +4810,6 @@ CREATE TABLE {{SCHEMA}}.request_archives (
     created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
---
--- Name: request_archives_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.request_archives_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -5973,15 +4817,7 @@ CREATE SEQUENCE {{SCHEMA}}.request_archives_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: request_archives_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.request_archives_id_seq OWNED BY {{SCHEMA}}.request_archives.id;
-
---
--- Name: request_prompt_captures; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.request_prompt_captures (
     event_id text NOT NULL,
@@ -5998,15 +4834,7 @@ CREATE TABLE {{SCHEMA}}.request_prompt_captures (
     CONSTRAINT request_prompt_captures_text_until_adopted CHECK (((adopted_at IS NULL) = (prompt IS NOT NULL)))
 );
 
---
--- Name: TABLE request_prompt_captures; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.request_prompt_captures IS 'Prompt text read off request bodies for request-derived sessions, written only for organizations with insights_prompt_summaries on. Adopted into client_prompt_captures once the session row exists, which blanks prompt; the text-free row is the replay ledger until its session row goes. Unadopted text is swept after TOKEVO_INSIGHTS_SUMMARY_CAPTURE_RETENTION.';
-
---
--- Name: response_routes; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.response_routes (
     response_id text NOT NULL,
@@ -6019,10 +4847,6 @@ CREATE TABLE {{SCHEMA}}.response_routes (
     CONSTRAINT ck_response_routes_one_owner CHECK (((provider_id IS NULL) <> (org_credential_id IS NULL)))
 );
 
---
--- Name: session_usage_links; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TABLE {{SCHEMA}}.session_usage_links (
     token_usage_id bigint NOT NULL,
     usage_created_at timestamp with time zone NOT NULL,
@@ -6034,15 +4858,7 @@ CREATE TABLE {{SCHEMA}}.session_usage_links (
     CONSTRAINT session_usage_links_tier_target CHECK (((tier = 'none'::text) = (session_row_id IS NULL)))
 );
 
---
--- Name: TABLE session_usage_links; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.session_usage_links IS 'One row per metered request the Pulse reconciler examined: the client session it was joined to and by which evidence tier. Projection of token_usage; rebuilt, never authoritative.';
-
---
--- Name: team_kinds; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.team_kinds (
     id bigint NOT NULL,
@@ -6057,10 +4873,6 @@ CREATE TABLE {{SCHEMA}}.team_kinds (
     CONSTRAINT ck_team_kinds_key CHECK (((key)::text ~ '^[a-z][a-z0-9_]{0,39}$'::text))
 );
 
---
--- Name: team_kinds_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.team_kinds_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -6068,15 +4880,7 @@ CREATE SEQUENCE {{SCHEMA}}.team_kinds_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: team_kinds_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.team_kinds_id_seq OWNED BY {{SCHEMA}}.team_kinds.id;
-
---
--- Name: team_members; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.team_members (
     id bigint NOT NULL,
@@ -6090,10 +4894,6 @@ CREATE TABLE {{SCHEMA}}.team_members (
     CONSTRAINT team_members_role_check CHECK (((role)::text = ANY (ARRAY['owner'::text, 'admin'::text, 'member'::text])))
 );
 
---
--- Name: team_members_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.team_members_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -6101,15 +4901,7 @@ CREATE SEQUENCE {{SCHEMA}}.team_members_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: team_members_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.team_members_id_seq OWNED BY {{SCHEMA}}.team_members.id;
-
---
--- Name: teams; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.teams (
     id bigint NOT NULL,
@@ -6130,10 +4922,6 @@ CREATE TABLE {{SCHEMA}}.teams (
     CONSTRAINT ck_teams_parent_not_self CHECK (((parent_team_id IS NULL) OR (parent_team_id <> id)))
 );
 
---
--- Name: teams_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.teams_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -6141,15 +4929,7 @@ CREATE SEQUENCE {{SCHEMA}}.teams_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: teams_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.teams_id_seq OWNED BY {{SCHEMA}}.teams.id;
-
---
--- Name: telemetry_vocabulary_samples; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.telemetry_vocabulary_samples (
     client_name text NOT NULL,
@@ -6165,15 +4945,7 @@ CREATE TABLE {{SCHEMA}}.telemetry_vocabulary_samples (
     CONSTRAINT telemetry_vocabulary_samples_signal_check CHECK ((signal = ANY (ARRAY['logs'::text, 'metrics'::text, 'traces'::text])))
 );
 
---
--- Name: TABLE telemetry_vocabulary_samples; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.telemetry_vocabulary_samples IS 'Operator diagnostic: record NAMES (never values) each client exported and how the adapter registry classified them, at most 64 per client and signal. Tells us what to map next.';
-
---
--- Name: token_usage_5min; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.token_usage_5min (
     id bigint NOT NULL,
@@ -6194,10 +4966,6 @@ CREATE TABLE {{SCHEMA}}.token_usage_5min (
     api_key_id uuid DEFAULT '00000000-0000-0000-0000-000000000000'::uuid NOT NULL
 );
 
---
--- Name: token_usage_5min_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.token_usage_5min_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -6205,15 +4973,7 @@ CREATE SEQUENCE {{SCHEMA}}.token_usage_5min_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: token_usage_5min_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.token_usage_5min_id_seq OWNED BY {{SCHEMA}}.token_usage_5min.id;
-
---
--- Name: token_usage_daily; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.token_usage_daily (
     id bigint NOT NULL,
@@ -6234,10 +4994,6 @@ CREATE TABLE {{SCHEMA}}.token_usage_daily (
     api_key_id uuid DEFAULT '00000000-0000-0000-0000-000000000000'::uuid NOT NULL
 );
 
---
--- Name: token_usage_daily_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.token_usage_daily_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -6245,15 +5001,7 @@ CREATE SEQUENCE {{SCHEMA}}.token_usage_daily_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: token_usage_daily_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.token_usage_daily_id_seq OWNED BY {{SCHEMA}}.token_usage_daily.id;
-
---
--- Name: token_usage_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE SEQUENCE {{SCHEMA}}.token_usage_id_seq
     START WITH 1
@@ -6262,15 +5010,7 @@ CREATE SEQUENCE {{SCHEMA}}.token_usage_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: token_usage_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.token_usage_id_seq OWNED BY {{SCHEMA}}.token_usage.id;
-
---
--- Name: token_usage_default; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.token_usage_default (
     id bigint DEFAULT nextval('{{SCHEMA}}.token_usage_id_seq'::regclass) CONSTRAINT token_usage_id_not_null NOT NULL,
@@ -6325,10 +5065,6 @@ CREATE TABLE {{SCHEMA}}.token_usage_default (
     tags text[]
 );
 
---
--- Name: token_usage_rollup_folds; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TABLE {{SCHEMA}}.token_usage_rollup_folds (
     id bigint NOT NULL,
     fold_nonce text DEFAULT {{SCHEMA}}.usage_fold_nonce() NOT NULL,
@@ -6347,15 +5083,7 @@ CREATE TABLE {{SCHEMA}}.token_usage_rollup_folds (
     CONSTRAINT token_usage_rollup_folds_rollup_table_check CHECK ((rollup_table = ANY (ARRAY['token_usage_5min'::text, 'token_usage_daily'::text])))
 );
 
---
--- Name: TABLE token_usage_rollup_folds; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.token_usage_rollup_folds IS 'Both halves of every rollup fold performed inside the declared usage-maintenance window, matched at COMMIT so a fold that does not conserve is refused. Append-only: it is also the audit trail of every mutation of the usage aggregates.';
-
---
--- Name: token_usage_rollup_folds_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE SEQUENCE {{SCHEMA}}.token_usage_rollup_folds_id_seq
     START WITH 1
@@ -6364,25 +5092,13 @@ CREATE SEQUENCE {{SCHEMA}}.token_usage_rollup_folds_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: token_usage_rollup_folds_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.token_usage_rollup_folds_id_seq OWNED BY {{SCHEMA}}.token_usage_rollup_folds.id;
-
---
--- Name: usage_event_identities; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.usage_event_identities (
     identity text NOT NULL,
     payload jsonb,
     first_seen_at timestamp with time zone DEFAULT now() NOT NULL
 );
-
---
--- Name: usage_journal_entries; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.usage_journal_entries (
     id bigint NOT NULL,
@@ -6404,15 +5120,7 @@ CREATE TABLE {{SCHEMA}}.usage_journal_entries (
 )
 WITH (fillfactor='80', autovacuum_vacuum_scale_factor='0', autovacuum_vacuum_threshold='5000', autovacuum_analyze_scale_factor='0', autovacuum_analyze_threshold='5000');
 
---
--- Name: TABLE usage_journal_entries; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.usage_journal_entries IS 'Durable usage intake shared by every core replica: normalized usage events awaiting token_usage persistence and reservation settlement. Never billing evidence or authorization.';
-
---
--- Name: usage_journal_entries_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE {{SCHEMA}}.usage_journal_entries ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME {{SCHEMA}}.usage_journal_entries_id_seq
@@ -6422,10 +5130,6 @@ ALTER TABLE {{SCHEMA}}.usage_journal_entries ALTER COLUMN id ADD GENERATED ALWAY
     NO MAXVALUE
     CACHE 1
 );
-
---
--- Name: usage_limit_policies; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.usage_limit_policies (
     id bigint NOT NULL,
@@ -6476,10 +5180,6 @@ CREATE TABLE {{SCHEMA}}.usage_limit_policies (
     CONSTRAINT usage_limit_policies_window_seconds_check CHECK ((window_seconds > 0))
 );
 
---
--- Name: usage_limit_policies_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE {{SCHEMA}}.usage_limit_policies ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
     SEQUENCE NAME {{SCHEMA}}.usage_limit_policies_id_seq
     START WITH 1
@@ -6488,10 +5188,6 @@ ALTER TABLE {{SCHEMA}}.usage_limit_policies ALTER COLUMN id ADD GENERATED BY DEF
     NO MAXVALUE
     CACHE 1
 );
-
---
--- Name: usage_limit_reservations; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.usage_limit_reservations (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -6511,10 +5207,6 @@ CREATE TABLE {{SCHEMA}}.usage_limit_reservations (
     CONSTRAINT usage_limit_reservations_status_check CHECK (((status)::text = ANY (ARRAY['reserved', 'finalized', 'canceled']::character varying[])))
 );
 
---
--- Name: usage_limit_window_adjustments; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TABLE {{SCHEMA}}.usage_limit_window_adjustments (
     id bigint NOT NULL,
     policy_id bigint NOT NULL,
@@ -6529,10 +5221,6 @@ CREATE TABLE {{SCHEMA}}.usage_limit_window_adjustments (
     CONSTRAINT usage_limit_window_adjustments_kind_check CHECK (((kind)::text = ANY (ARRAY['extend', 'reset']::character varying[])))
 );
 
---
--- Name: usage_limit_window_adjustments_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.usage_limit_window_adjustments_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -6540,15 +5228,7 @@ CREATE SEQUENCE {{SCHEMA}}.usage_limit_window_adjustments_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: usage_limit_window_adjustments_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.usage_limit_window_adjustments_id_seq OWNED BY {{SCHEMA}}.usage_limit_window_adjustments.id;
-
---
--- Name: usage_limit_windows; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.usage_limit_windows (
     id bigint NOT NULL,
@@ -6571,10 +5251,6 @@ CREATE TABLE {{SCHEMA}}.usage_limit_windows (
     CONSTRAINT usage_limit_windows_status_check CHECK (((status)::text = ANY (ARRAY['active', 'reset']::character varying[])))
 );
 
---
--- Name: usage_limit_windows_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE {{SCHEMA}}.usage_limit_windows ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
     SEQUENCE NAME {{SCHEMA}}.usage_limit_windows_id_seq
     START WITH 1
@@ -6583,10 +5259,6 @@ ALTER TABLE {{SCHEMA}}.usage_limit_windows ALTER COLUMN id ADD GENERATED BY DEFA
     NO MAXVALUE
     CACHE 1
 );
-
---
--- Name: usage_outcomes; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.usage_outcomes (
     id bigint NOT NULL,
@@ -6630,27 +5302,11 @@ CREATE TABLE {{SCHEMA}}.usage_outcomes (
     CONSTRAINT usage_outcomes_workload_class_shape CHECK (((workload_class IS NULL) OR (workload_class ~ '^[a-z0-9][a-z0-9._:/-]{0,63}$'::text)))
 );
 
---
--- Name: TABLE usage_outcomes; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON TABLE {{SCHEMA}}.usage_outcomes IS 'Business outcomes reported against AI spend (Tokenomics "value" link): what the tokens bought, with the executions or window that produced it and the cost attributed at report time.';
-
---
--- Name: COLUMN usage_outcomes.metrics; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
 
 COMMENT ON COLUMN {{SCHEMA}}.usage_outcomes.metrics IS 'Flat JSON object of numbers: loc_added, loc_deleted, files_changed, tests_added, review_comments, quality_score, story_points, … Sums are what analytics reports.';
 
---
--- Name: COLUMN usage_outcomes.attribution; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
-
 COMMENT ON COLUMN {{SCHEMA}}.usage_outcomes.attribution IS 'How attributed_* was computed: executions (sum over execution_ids), window (sum over the reporter''s usage in [window_start, window_end)), none.';
-
---
--- Name: usage_outcomes_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE SEQUENCE {{SCHEMA}}.usage_outcomes_id_seq
     START WITH 1
@@ -6659,25 +5315,13 @@ CREATE SEQUENCE {{SCHEMA}}.usage_outcomes_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: usage_outcomes_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.usage_outcomes_id_seq OWNED BY {{SCHEMA}}.usage_outcomes.id;
-
---
--- Name: usage_workload_labels; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.usage_workload_labels (
     organization_id bigint NOT NULL,
     usage_date date NOT NULL,
     label text NOT NULL
 );
-
---
--- Name: users; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.users (
     id integer NOT NULL,
@@ -6695,10 +5339,6 @@ CREATE TABLE {{SCHEMA}}.users (
     last_login_at timestamp with time zone
 );
 
---
--- Name: users_id_seq; Type: SEQUENCE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE SEQUENCE {{SCHEMA}}.users_id_seq
     AS integer
     START WITH 1
@@ -6707,15 +5347,7 @@ CREATE SEQUENCE {{SCHEMA}}.users_id_seq
     NO MAXVALUE
     CACHE 1;
 
---
--- Name: users_id_seq; Type: SEQUENCE OWNED BY; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER SEQUENCE {{SCHEMA}}.users_id_seq OWNED BY {{SCHEMA}}.users.id;
-
---
--- Name: workload_definitions; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.workload_definitions (
     organization_id bigint NOT NULL,
@@ -6726,10 +5358,6 @@ CREATE TABLE {{SCHEMA}}.workload_definitions (
     acceptance text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL
 );
-
---
--- Name: workload_experiments; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.workload_experiments (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -6748,18 +5376,10 @@ CREATE TABLE {{SCHEMA}}.workload_experiments (
     CONSTRAINT workload_experiments_slo_ms_check CHECK ((slo_ms > 0))
 );
 
---
--- Name: workload_run_executions; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TABLE {{SCHEMA}}.workload_run_executions (
     execution_id uuid NOT NULL,
     run_id uuid NOT NULL
 );
-
---
--- Name: workload_runs; Type: TABLE; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TABLE {{SCHEMA}}.workload_runs (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -6779,4058 +5399,1522 @@ CREATE TABLE {{SCHEMA}}.workload_runs (
     CONSTRAINT workload_runs_workload_check CHECK ((workload ~ '^[a-z0-9][a-z0-9._:/-]{0,63}$'::text))
 );
 
---
--- Name: token_usage_default; Type: TABLE ATTACH; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.token_usage ATTACH PARTITION {{SCHEMA}}.token_usage_default DEFAULT;
-
---
--- Name: access_policies id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.access_policies ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.access_policies_id_seq'::regclass);
 
---
--- Name: admin_config id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.admin_config ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.admin_config_id_seq'::regclass);
-
---
--- Name: auth_sync_outbox id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.auth_sync_outbox ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.auth_sync_outbox_id_seq'::regclass);
 
---
--- Name: billing_attempt_providers id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.billing_attempt_providers ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.billing_attempt_providers_id_seq'::regclass);
-
---
--- Name: billing_outbox id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.billing_outbox ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.billing_outbox_id_seq'::regclass);
 
---
--- Name: billing_settlement_repairs id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.billing_settlement_repairs ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.billing_settlement_repairs_id_seq'::regclass);
-
---
--- Name: budget_events id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.budget_events ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.budget_events_id_seq'::regclass);
 
---
--- Name: capture_outbox id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.capture_outbox ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.capture_outbox_id_seq'::regclass);
-
---
--- Name: claude_pool_credentials id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.claude_pool_credentials ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.claude_pool_credentials_id_seq'::regclass);
 
---
--- Name: client_prompt_captures id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.client_prompt_captures ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.client_prompt_captures_id_seq'::regclass);
-
---
--- Name: domain_mappings id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.domain_mappings ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.domain_mappings_id_seq'::regclass);
 
---
--- Name: guardrail_events id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.guardrail_events ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.guardrail_events_id_seq'::regclass);
-
---
--- Name: guardrail_policies id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.guardrail_policies ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.guardrail_policies_id_seq'::regclass);
 
---
--- Name: insights_day_digests id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.insights_day_digests ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.insights_day_digests_id_seq'::regclass);
-
---
--- Name: insights_digests id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.insights_digests ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.pulse_digests_id_seq'::regclass);
 
---
--- Name: login_events id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.login_events ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.login_events_id_seq'::regclass);
-
---
--- Name: mcp_access_history id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.mcp_access_history ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.mcp_access_history_id_seq'::regclass);
 
---
--- Name: model_aliases id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.model_aliases ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.model_aliases_id_seq'::regclass);
-
---
--- Name: model_catalogs id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.model_catalogs ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.model_catalogs_id_seq'::regclass);
 
---
--- Name: model_router_policies id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.model_router_policies ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.model_router_policies_id_seq'::regclass);
-
---
--- Name: model_sell_prices id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.model_sell_prices ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.model_sell_prices_id_seq'::regclass);
 
---
--- Name: notification_deliveries id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.notification_deliveries ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.notification_deliveries_id_seq'::regclass);
-
---
--- Name: notification_outbox id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.notification_outbox ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.notification_outbox_id_seq'::regclass);
 
---
--- Name: offering_costs id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.offering_costs ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.offering_costs_id_seq'::regclass);
-
---
--- Name: org_credential_events id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.org_credential_events ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.org_credential_events_id_seq'::regclass);
 
---
--- Name: org_credential_models id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.org_credential_models ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.org_credential_models_id_seq'::regclass);
-
---
--- Name: org_model_prices id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.org_model_prices ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.org_model_prices_id_seq'::regclass);
 
---
--- Name: org_provider_credentials id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.org_provider_credentials ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.org_provider_credentials_id_seq'::regclass);
-
---
--- Name: organization_domains id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.organization_domains ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.organization_domains_id_seq'::regclass);
 
---
--- Name: organization_members id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.organization_members ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.organization_members_id_seq'::regclass);
-
---
--- Name: organizations id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.organizations ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.organizations_id_seq'::regclass);
 
---
--- Name: pool_contributions_legacy_2026_09 id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.pool_contributions_legacy_2026_09 ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.pool_contributions_id_seq'::regclass);
-
---
--- Name: provider_discovered_models id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.provider_discovered_models ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.provider_discovered_models_id_seq'::regclass);
 
---
--- Name: provider_models id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.provider_models ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.provider_models_id_seq'::regclass);
-
---
--- Name: providers id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.providers ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.providers_id_seq'::regclass);
 
---
--- Name: request_archives id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.request_archives ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.request_archives_id_seq'::regclass);
-
---
--- Name: team_kinds id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.team_kinds ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.team_kinds_id_seq'::regclass);
 
---
--- Name: team_members id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.team_members ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.team_members_id_seq'::regclass);
-
---
--- Name: teams id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.teams ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.teams_id_seq'::regclass);
 
---
--- Name: token_usage id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.token_usage ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.token_usage_id_seq'::regclass);
-
---
--- Name: token_usage_5min id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.token_usage_5min ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.token_usage_5min_id_seq'::regclass);
 
---
--- Name: token_usage_daily id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.token_usage_daily ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.token_usage_daily_id_seq'::regclass);
-
---
--- Name: token_usage_rollup_folds id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.token_usage_rollup_folds ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.token_usage_rollup_folds_id_seq'::regclass);
 
---
--- Name: usage_limit_window_adjustments id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.usage_limit_window_adjustments ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.usage_limit_window_adjustments_id_seq'::regclass);
-
---
--- Name: usage_outcomes id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.usage_outcomes ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.usage_outcomes_id_seq'::regclass);
 
---
--- Name: users id; Type: DEFAULT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.users ALTER COLUMN id SET DEFAULT nextval('{{SCHEMA}}.users_id_seq'::regclass);
-
---
--- Name: access_policies access_policies_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.access_policies
     ADD CONSTRAINT access_policies_pkey PRIMARY KEY (id);
 
---
--- Name: access_policies access_policies_public_id_key; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.access_policies
     ADD CONSTRAINT access_policies_public_id_key UNIQUE (public_id);
-
---
--- Name: admin_config admin_config_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.admin_config
     ADD CONSTRAINT admin_config_pkey PRIMARY KEY (id);
 
---
--- Name: api_keys api_keys_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.api_keys
     ADD CONSTRAINT api_keys_pkey PRIMARY KEY (id);
-
---
--- Name: audit_logs audit_logs_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.audit_logs
     ADD CONSTRAINT audit_logs_pkey PRIMARY KEY (id);
 
---
--- Name: auth_sync_outbox auth_sync_outbox_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.auth_sync_outbox
     ADD CONSTRAINT auth_sync_outbox_pkey PRIMARY KEY (id);
-
---
--- Name: billing_attempt_providers billing_attempt_providers_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.billing_attempt_providers
     ADD CONSTRAINT billing_attempt_providers_pkey PRIMARY KEY (id);
 
---
--- Name: billing_attempt_transitions billing_attempt_transitions_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.billing_attempt_transitions
     ADD CONSTRAINT billing_attempt_transitions_pkey PRIMARY KEY (from_state, to_state);
-
---
--- Name: billing_attempts billing_attempts_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.billing_attempts
     ADD CONSTRAINT billing_attempts_pkey PRIMARY KEY (execution_id);
 
---
--- Name: billing_breaker_work billing_breaker_work_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.billing_breaker_work
     ADD CONSTRAINT billing_breaker_work_pkey PRIMARY KEY (execution_id, child_seq);
-
---
--- Name: billing_charge_outbox billing_charge_outbox_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.billing_charge_outbox
     ADD CONSTRAINT billing_charge_outbox_pkey PRIMARY KEY (execution_id);
 
---
--- Name: billing_outbox billing_outbox_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.billing_outbox
     ADD CONSTRAINT billing_outbox_pkey PRIMARY KEY (id);
-
---
--- Name: billing_overage_breakers billing_overage_breakers_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.billing_overage_breakers
     ADD CONSTRAINT billing_overage_breakers_pkey PRIMARY KEY (route_producer, provider_key, pricing_version);
 
---
--- Name: billing_reconcile_watermark billing_reconcile_watermark_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.billing_reconcile_watermark
     ADD CONSTRAINT billing_reconcile_watermark_pkey PRIMARY KEY (id);
-
---
--- Name: billing_settlement_evidence billing_settlement_evidence_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.billing_settlement_evidence
     ADD CONSTRAINT billing_settlement_evidence_pkey PRIMARY KEY (execution_id);
 
---
--- Name: billing_settlement_repairs billing_settlement_repairs_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.billing_settlement_repairs
     ADD CONSTRAINT billing_settlement_repairs_pkey PRIMARY KEY (id);
-
---
--- Name: billing_settlement_resolutions billing_settlement_resolutions_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.billing_settlement_resolutions
     ADD CONSTRAINT billing_settlement_resolutions_pkey PRIMARY KEY (execution_id);
 
---
--- Name: billing_shadow_observations billing_shadow_observations_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.billing_shadow_observations
     ADD CONSTRAINT billing_shadow_observations_pkey PRIMARY KEY (execution_id);
-
---
--- Name: billing_subject_versions billing_subject_versions_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.billing_subject_versions
     ADD CONSTRAINT billing_subject_versions_pkey PRIMARY KEY (billing_subject_id);
 
---
--- Name: budget_events budget_events_once; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.budget_events
     ADD CONSTRAINT budget_events_once UNIQUE (policy_id, subject_key, period_start, kind, threshold);
-
---
--- Name: budget_events budget_events_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.budget_events
     ADD CONSTRAINT budget_events_pkey PRIMARY KEY (id);
 
---
--- Name: capture_blocks capture_blocks_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.capture_blocks
     ADD CONSTRAINT capture_blocks_pkey PRIMARY KEY (organization_id, storage_provider, sha256);
-
---
--- Name: capture_exports capture_exports_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.capture_exports
     ADD CONSTRAINT capture_exports_pkey PRIMARY KEY (id);
 
---
--- Name: capture_outbox capture_outbox_execution_id_key; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.capture_outbox
     ADD CONSTRAINT capture_outbox_execution_id_key UNIQUE (execution_id);
-
---
--- Name: capture_outbox capture_outbox_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.capture_outbox
     ADD CONSTRAINT capture_outbox_pkey PRIMARY KEY (id);
 
---
--- Name: capture_records capture_records_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.capture_records
     ADD CONSTRAINT capture_records_pkey PRIMARY KEY (execution_id);
-
---
--- Name: capture_sessions capture_sessions_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.capture_sessions
     ADD CONSTRAINT capture_sessions_pkey PRIMARY KEY (organization_id, session_key);
 
---
--- Name: claude_pool_credentials claude_pool_credentials_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.claude_pool_credentials
     ADD CONSTRAINT claude_pool_credentials_pkey PRIMARY KEY (id);
-
---
--- Name: claude_pool_org_settings claude_pool_org_settings_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.claude_pool_org_settings
     ADD CONSTRAINT claude_pool_org_settings_pkey PRIMARY KEY (organization_id);
 
---
--- Name: client_prompt_captures client_prompt_captures_event_id_key; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.client_prompt_captures
     ADD CONSTRAINT client_prompt_captures_event_id_key UNIQUE (event_id);
-
---
--- Name: client_prompt_captures client_prompt_captures_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.client_prompt_captures
     ADD CONSTRAINT client_prompt_captures_pkey PRIMARY KEY (id);
 
---
--- Name: client_session_summaries client_session_summaries_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.client_session_summaries
     ADD CONSTRAINT client_session_summaries_pkey PRIMARY KEY (session_row_id);
-
---
--- Name: client_sessions client_sessions_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.client_sessions
     ADD CONSTRAINT client_sessions_pkey PRIMARY KEY (id);
 
---
--- Name: client_telemetry_events client_telemetry_events_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.client_telemetry_events
     ADD CONSTRAINT client_telemetry_events_pkey PRIMARY KEY (id);
-
---
--- Name: client_telemetry_events client_telemetry_refs_shape; Type: CHECK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE {{SCHEMA}}.client_telemetry_events
     ADD CONSTRAINT client_telemetry_refs_shape CHECK (((length(kind) BETWEEN 1 AND 32) AND ((launch_id IS NULL) OR ((length(launch_id) >= 1) AND (length(launch_id) <= 64))) AND ((prompt_id IS NULL) OR ((length(prompt_id) >= 1) AND (length(prompt_id) <= 128))) AND ((request_ref IS NULL) OR ((length(request_ref) >= 1) AND (length(request_ref) <= 128))))) NOT VALID;
 
---
--- Name: client_telemetry_events client_telemetry_session_id_shape; Type: CHECK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE {{SCHEMA}}.client_telemetry_events
     ADD CONSTRAINT client_telemetry_session_id_shape CHECK (((session_id IS NULL) OR ((length(session_id) >= 1) AND (length(session_id) <= 64)))) NOT VALID;
-
---
--- Name: delegation_revocations delegation_revocations_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.delegation_revocations
     ADD CONSTRAINT delegation_revocations_pkey PRIMARY KEY (jti);
 
---
--- Name: domain_mappings domain_mappings_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.domain_mappings
     ADD CONSTRAINT domain_mappings_pkey PRIMARY KEY (id);
-
---
--- Name: environment_reports environment_reports_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.environment_reports
     ADD CONSTRAINT environment_reports_pkey PRIMARY KEY (environment, service, pod);
 
---
--- Name: feature_flags feature_flags_key_key; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.feature_flags
     ADD CONSTRAINT feature_flags_key_key UNIQUE (key);
-
---
--- Name: feature_flags feature_flags_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.feature_flags
     ADD CONSTRAINT feature_flags_pkey PRIMARY KEY (id);
 
---
--- Name: github_deliveries github_deliveries_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.github_deliveries
     ADD CONSTRAINT github_deliveries_pkey PRIMARY KEY (delivery_id);
-
---
--- Name: github_evidence_queue github_evidence_queue_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.github_evidence_queue
     ADD CONSTRAINT github_evidence_queue_pkey PRIMARY KEY (installation_id, repository, pr_number);
 
---
--- Name: github_installations github_installations_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.github_installations
     ADD CONSTRAINT github_installations_pkey PRIMARY KEY (id);
-
---
--- Name: github_pr_evidence github_pr_evidence_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.github_pr_evidence
     ADD CONSTRAINT github_pr_evidence_pkey PRIMARY KEY (installation_id, repository, pr_number);
 
---
--- Name: github_reverts github_reverts_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.github_reverts
     ADD CONSTRAINT github_reverts_pkey PRIMARY KEY (installation_id, repository, merge_sha);
-
---
--- Name: guardrail_events guardrail_events_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.guardrail_events
     ADD CONSTRAINT guardrail_events_pkey PRIMARY KEY (id);
 
---
--- Name: guardrail_key_bindings guardrail_key_bindings_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.guardrail_key_bindings
     ADD CONSTRAINT guardrail_key_bindings_pkey PRIMARY KEY (organization_id, api_key_id);
-
---
--- Name: guardrail_platform_settings guardrail_platform_settings_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.guardrail_platform_settings
     ADD CONSTRAINT guardrail_platform_settings_pkey PRIMARY KEY (id);
 
---
--- Name: guardrail_policies guardrail_policies_organization_id_name_key; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.guardrail_policies
     ADD CONSTRAINT guardrail_policies_organization_id_name_key UNIQUE (organization_id, name);
-
---
--- Name: guardrail_policies guardrail_policies_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.guardrail_policies
     ADD CONSTRAINT guardrail_policies_pkey PRIMARY KEY (id);
 
---
--- Name: guardrail_policies guardrail_policies_public_id_key; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.guardrail_policies
     ADD CONSTRAINT guardrail_policies_public_id_key UNIQUE (public_id);
-
---
--- Name: guardrail_policy_versions guardrail_policy_versions_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.guardrail_policy_versions
     ADD CONSTRAINT guardrail_policy_versions_pkey PRIMARY KEY (policy_id, version);
 
---
--- Name: inference_capacity_cooldowns inference_capacity_cooldowns_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.inference_capacity_cooldowns
     ADD CONSTRAINT inference_capacity_cooldowns_pkey PRIMARY KEY (scope_key);
-
---
--- Name: inference_capacity_leases inference_capacity_leases_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.inference_capacity_leases
     ADD CONSTRAINT inference_capacity_leases_pkey PRIMARY KEY (lease_id, scope_key);
 
---
--- Name: inference_capacity_windows inference_capacity_windows_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.inference_capacity_windows
     ADD CONSTRAINT inference_capacity_windows_pkey PRIMARY KEY (scope_key, window_start);
-
---
--- Name: insights_day_digests insights_day_digests_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.insights_day_digests
     ADD CONSTRAINT insights_day_digests_pkey PRIMARY KEY (id);
 
---
--- Name: insights_day_digests insights_day_digests_scope; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.insights_day_digests
     ADD CONSTRAINT insights_day_digests_scope UNIQUE (organization_id, scope_kind, scope_id, tz_offset_minutes, day);
-
---
--- Name: insights_digests insights_digests_scope; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.insights_digests
     ADD CONSTRAINT insights_digests_scope UNIQUE (organization_id, scope_kind, scope_id, tz_offset_minutes, period_start, period_end);
 
---
--- Name: insights_link_cursor insights_link_cursor_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.insights_link_cursor
     ADD CONSTRAINT insights_link_cursor_pkey PRIMARY KEY (id);
-
---
--- Name: insights_summary_claims insights_summary_claims_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.insights_summary_claims
     ADD CONSTRAINT insights_summary_claims_pkey PRIMARY KEY (session_row_id);
 
---
--- Name: invite_requests invite_requests_invite_token_key; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.invite_requests
     ADD CONSTRAINT invite_requests_invite_token_key UNIQUE (invite_token);
-
---
--- Name: invite_requests invite_requests_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.invite_requests
     ADD CONSTRAINT invite_requests_pkey PRIMARY KEY (id);
 
---
--- Name: login_events login_events_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.login_events
     ADD CONSTRAINT login_events_pkey PRIMARY KEY (id);
-
---
--- Name: mcp_access_history mcp_access_history_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.mcp_access_history
     ADD CONSTRAINT mcp_access_history_pkey PRIMARY KEY (id);
 
---
--- Name: media_objects media_objects_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.media_objects
     ADD CONSTRAINT media_objects_pkey PRIMARY KEY (id);
-
---
--- Name: model_aliases model_aliases_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.model_aliases
     ADD CONSTRAINT model_aliases_pkey PRIMARY KEY (id);
 
---
--- Name: model_catalogs model_catalogs_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.model_catalogs
     ADD CONSTRAINT model_catalogs_pkey PRIMARY KEY (id);
-
---
--- Name: model_catalogs model_catalogs_public_id_unique; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.model_catalogs
     ADD CONSTRAINT model_catalogs_public_id_unique UNIQUE (public_id);
 
---
--- Name: model_router_policies model_router_policies_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.model_router_policies
     ADD CONSTRAINT model_router_policies_pkey PRIMARY KEY (id);
-
---
--- Name: model_sell_prices model_sell_prices_interval_check; Type: CHECK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE {{SCHEMA}}.model_sell_prices
     ADD CONSTRAINT model_sell_prices_interval_check CHECK (((superseded_at IS NULL) OR (superseded_at >= effective_from))) NOT VALID;
 
---
--- Name: model_sell_prices model_sell_prices_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.model_sell_prices
     ADD CONSTRAINT model_sell_prices_pkey PRIMARY KEY (id);
-
---
--- Name: notification_deliveries notification_deliveries_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.notification_deliveries
     ADD CONSTRAINT notification_deliveries_pkey PRIMARY KEY (id);
 
---
--- Name: notification_outbox notification_outbox_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.notification_outbox
     ADD CONSTRAINT notification_outbox_pkey PRIMARY KEY (id);
-
---
--- Name: notification_webhooks notification_webhooks_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.notification_webhooks
     ADD CONSTRAINT notification_webhooks_pkey PRIMARY KEY (organization_id);
 
---
--- Name: offering_costs offering_costs_interval_check; Type: CHECK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE {{SCHEMA}}.offering_costs
     ADD CONSTRAINT offering_costs_interval_check CHECK (((superseded_at IS NULL) OR (superseded_at >= effective_from))) NOT VALID;
-
---
--- Name: offering_costs offering_costs_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.offering_costs
     ADD CONSTRAINT offering_costs_pkey PRIMARY KEY (id);
 
---
--- Name: org_byok_settings org_byok_settings_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.org_byok_settings
     ADD CONSTRAINT org_byok_settings_pkey PRIMARY KEY (organization_id);
-
---
--- Name: org_capture_destinations org_capture_destinations_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.org_capture_destinations
     ADD CONSTRAINT org_capture_destinations_pkey PRIMARY KEY (organization_id);
 
---
--- Name: org_capture_settings org_capture_settings_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.org_capture_settings
     ADD CONSTRAINT org_capture_settings_pkey PRIMARY KEY (organization_id);
-
---
--- Name: org_credential_events org_credential_events_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.org_credential_events
     ADD CONSTRAINT org_credential_events_pkey PRIMARY KEY (id);
 
---
--- Name: org_credential_models org_credential_models_credential_id_model_public_id_key; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.org_credential_models
     ADD CONSTRAINT org_credential_models_credential_id_model_public_id_key UNIQUE (credential_id, model_public_id);
-
---
--- Name: org_credential_models org_credential_models_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.org_credential_models
     ADD CONSTRAINT org_credential_models_pkey PRIMARY KEY (id);
 
---
--- Name: org_guardrail_settings org_guardrail_settings_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.org_guardrail_settings
     ADD CONSTRAINT org_guardrail_settings_pkey PRIMARY KEY (organization_id);
-
---
--- Name: org_model_prices org_model_prices_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.org_model_prices
     ADD CONSTRAINT org_model_prices_pkey PRIMARY KEY (id);
 
---
--- Name: org_provider_credentials org_provider_credentials_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.org_provider_credentials
     ADD CONSTRAINT org_provider_credentials_pkey PRIMARY KEY (id);
-
---
--- Name: org_provider_credentials org_provider_credentials_public_id_key; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.org_provider_credentials
     ADD CONSTRAINT org_provider_credentials_public_id_key UNIQUE (public_id);
 
---
--- Name: org_usage_report_settings org_usage_report_settings_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.org_usage_report_settings
     ADD CONSTRAINT org_usage_report_settings_pkey PRIMARY KEY (organization_id);
-
---
--- Name: org_usage_reports org_usage_reports_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.org_usage_reports
     ADD CONSTRAINT org_usage_reports_pkey PRIMARY KEY (id);
 
---
--- Name: organization_domains organization_domains_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.organization_domains
     ADD CONSTRAINT organization_domains_pkey PRIMARY KEY (id);
-
---
--- Name: organization_members organization_members_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.organization_members
     ADD CONSTRAINT organization_members_pkey PRIMARY KEY (id);
 
---
--- Name: organization_members organization_members_public_id_key; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.organization_members
     ADD CONSTRAINT organization_members_public_id_key UNIQUE (public_id);
-
---
--- Name: organizations organizations_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.organizations
     ADD CONSTRAINT organizations_pkey PRIMARY KEY (id);
 
---
--- Name: organizations organizations_public_id_key; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.organizations
     ADD CONSTRAINT organizations_public_id_key UNIQUE (public_id);
-
---
--- Name: organizations organizations_slug_key; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.organizations
     ADD CONSTRAINT organizations_slug_key UNIQUE (slug);
 
---
--- Name: outcome_execution_allocations outcome_execution_allocations_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.outcome_execution_allocations
     ADD CONSTRAINT outcome_execution_allocations_pkey PRIMARY KEY (execution_id);
-
---
--- Name: outcome_projection_queue outcome_projection_queue_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.outcome_projection_queue
     ADD CONSTRAINT outcome_projection_queue_pkey PRIMARY KEY (outcome_id);
 
---
--- Name: outcome_reporters outcome_reporters_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.outcome_reporters
     ADD CONSTRAINT outcome_reporters_pkey PRIMARY KEY (organization_id, namespace);
-
---
--- Name: outcome_revisions outcome_revisions_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.outcome_revisions
     ADD CONSTRAINT outcome_revisions_pkey PRIMARY KEY (outcome_id, revision);
 
---
--- Name: outcome_run_allocations outcome_run_allocations_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.outcome_run_allocations
     ADD CONSTRAINT outcome_run_allocations_pkey PRIMARY KEY (run_id);
-
---
--- Name: pool_contributions_legacy_2026_09 pool_contributions_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.pool_contributions_legacy_2026_09
     ADD CONSTRAINT pool_contributions_pkey PRIMARY KEY (id);
 
---
--- Name: provider_discovered_models provider_discovered_models_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.provider_discovered_models
     ADD CONSTRAINT provider_discovered_models_pkey PRIMARY KEY (id);
-
---
--- Name: provider_discovered_models provider_discovered_models_provider_id_upstream_model_id_key; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.provider_discovered_models
     ADD CONSTRAINT provider_discovered_models_provider_id_upstream_model_id_key UNIQUE (provider_id, upstream_model_id);
 
---
--- Name: provider_models provider_models_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.provider_models
     ADD CONSTRAINT provider_models_pkey PRIMARY KEY (id);
-
---
--- Name: providers providers_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.providers
     ADD CONSTRAINT providers_pkey PRIMARY KEY (id);
 
---
--- Name: insights_digests pulse_digests_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.insights_digests
     ADD CONSTRAINT pulse_digests_pkey PRIMARY KEY (id);
-
---
--- Name: refresh_tokens refresh_tokens_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.refresh_tokens
     ADD CONSTRAINT refresh_tokens_pkey PRIMARY KEY (id);
 
---
--- Name: refresh_tokens refresh_tokens_token_hash_key; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.refresh_tokens
     ADD CONSTRAINT refresh_tokens_token_hash_key UNIQUE (token_hash);
-
---
--- Name: request_archives request_archives_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.request_archives
     ADD CONSTRAINT request_archives_pkey PRIMARY KEY (id);
 
---
--- Name: request_prompt_captures request_prompt_captures_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.request_prompt_captures
     ADD CONSTRAINT request_prompt_captures_pkey PRIMARY KEY (event_id);
-
---
--- Name: response_routes response_routes_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.response_routes
     ADD CONSTRAINT response_routes_pkey PRIMARY KEY (response_id, user_id);
 
---
--- Name: session_usage_links session_usage_links_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.session_usage_links
     ADD CONSTRAINT session_usage_links_pkey PRIMARY KEY (token_usage_id);
-
---
--- Name: team_kinds team_kinds_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.team_kinds
     ADD CONSTRAINT team_kinds_pkey PRIMARY KEY (id);
 
---
--- Name: team_members team_members_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.team_members
     ADD CONSTRAINT team_members_pkey PRIMARY KEY (id);
-
---
--- Name: team_members team_members_public_id_key; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.team_members
     ADD CONSTRAINT team_members_public_id_key UNIQUE (public_id);
 
---
--- Name: teams teams_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.teams
     ADD CONSTRAINT teams_pkey PRIMARY KEY (id);
-
---
--- Name: teams teams_public_id_key; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.teams
     ADD CONSTRAINT teams_public_id_key UNIQUE (public_id);
 
---
--- Name: telemetry_vocabulary_samples telemetry_vocabulary_samples_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.telemetry_vocabulary_samples
     ADD CONSTRAINT telemetry_vocabulary_samples_pkey PRIMARY KEY (client_name, signal, name);
-
---
--- Name: token_usage_5min token_usage_5min_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.token_usage_5min
     ADD CONSTRAINT token_usage_5min_pkey PRIMARY KEY (id);
 
---
--- Name: token_usage_daily token_usage_daily_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.token_usage_daily
     ADD CONSTRAINT token_usage_daily_pkey PRIMARY KEY (id);
-
---
--- Name: token_usage token_usage_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.token_usage
     ADD CONSTRAINT token_usage_pkey PRIMARY KEY (id, created_at);
 
---
--- Name: token_usage_default token_usage_default_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.token_usage_default
     ADD CONSTRAINT token_usage_default_pkey PRIMARY KEY (id, created_at);
-
---
--- Name: token_usage_rollup_folds token_usage_rollup_folds_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.token_usage_rollup_folds
     ADD CONSTRAINT token_usage_rollup_folds_pkey PRIMARY KEY (id);
 
---
--- Name: billing_attempt_providers uq_billing_attempt_providers_seq; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.billing_attempt_providers
     ADD CONSTRAINT uq_billing_attempt_providers_seq UNIQUE (execution_id, child_seq);
-
---
--- Name: billing_outbox uq_billing_outbox_event_id; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.billing_outbox
     ADD CONSTRAINT uq_billing_outbox_event_id UNIQUE (event_id);
 
---
--- Name: billing_outbox uq_billing_outbox_subject_version; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.billing_outbox
     ADD CONSTRAINT uq_billing_outbox_subject_version UNIQUE (billing_subject_id, subject_version);
-
---
--- Name: domain_mappings uq_domain_mappings_source; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.domain_mappings
     ADD CONSTRAINT uq_domain_mappings_source UNIQUE (source_domain);
 
---
--- Name: model_aliases uq_model_aliases_alias; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.model_aliases
     ADD CONSTRAINT uq_model_aliases_alias UNIQUE (alias);
-
---
--- Name: model_aliases uq_model_aliases_model_public_id; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.model_aliases
     ADD CONSTRAINT uq_model_aliases_model_public_id UNIQUE (model_public_id);
 
---
--- Name: organization_members uq_organization_members_org_user; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.organization_members
     ADD CONSTRAINT uq_organization_members_org_user UNIQUE (organization_id, user_id);
-
---
--- Name: usage_event_identities usage_event_identities_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.usage_event_identities
     ADD CONSTRAINT usage_event_identities_pkey PRIMARY KEY (identity);
 
---
--- Name: usage_journal_entries usage_journal_entries_entry_key_key; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.usage_journal_entries
     ADD CONSTRAINT usage_journal_entries_entry_key_key UNIQUE (entry_key);
-
---
--- Name: usage_journal_entries usage_journal_entries_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.usage_journal_entries
     ADD CONSTRAINT usage_journal_entries_pkey PRIMARY KEY (id);
 
---
--- Name: usage_limit_policies usage_limit_policies_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.usage_limit_policies
     ADD CONSTRAINT usage_limit_policies_pkey PRIMARY KEY (id);
-
---
--- Name: usage_limit_reservations usage_limit_reservations_group_window_unique; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.usage_limit_reservations
     ADD CONSTRAINT usage_limit_reservations_group_window_unique UNIQUE (group_id, window_id);
 
---
--- Name: usage_limit_reservations usage_limit_reservations_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.usage_limit_reservations
     ADD CONSTRAINT usage_limit_reservations_pkey PRIMARY KEY (id);
-
---
--- Name: usage_limit_window_adjustments usage_limit_window_adjustments_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.usage_limit_window_adjustments
     ADD CONSTRAINT usage_limit_window_adjustments_pkey PRIMARY KEY (id);
 
---
--- Name: usage_limit_windows usage_limit_windows_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.usage_limit_windows
     ADD CONSTRAINT usage_limit_windows_pkey PRIMARY KEY (id);
-
---
--- Name: usage_outcomes usage_outcomes_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.usage_outcomes
     ADD CONSTRAINT usage_outcomes_pkey PRIMARY KEY (id);
 
---
--- Name: usage_workload_labels usage_workload_labels_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.usage_workload_labels
     ADD CONSTRAINT usage_workload_labels_pkey PRIMARY KEY (organization_id, usage_date, label);
-
---
--- Name: users users_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.users
     ADD CONSTRAINT users_pkey PRIMARY KEY (id);
 
---
--- Name: admin_config ux_admin_config_key; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.admin_config
     ADD CONSTRAINT ux_admin_config_key UNIQUE (config_key);
-
---
--- Name: provider_models ux_provider_model_public_id; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.provider_models
     ADD CONSTRAINT ux_provider_model_public_id UNIQUE (provider_id, model_public_id);
 
---
--- Name: users ux_users_issuer_subject; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.users
     ADD CONSTRAINT ux_users_issuer_subject UNIQUE (issuer, subject);
-
---
--- Name: workload_definitions workload_definitions_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.workload_definitions
     ADD CONSTRAINT workload_definitions_pkey PRIMARY KEY (organization_id, name, reporter_ns);
 
---
--- Name: workload_experiments workload_experiments_organization_id_owner_id_external_id_key; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.workload_experiments
     ADD CONSTRAINT workload_experiments_organization_id_owner_id_external_id_key UNIQUE (organization_id, owner_id, external_id);
-
---
--- Name: workload_experiments workload_experiments_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.workload_experiments
     ADD CONSTRAINT workload_experiments_pkey PRIMARY KEY (id);
 
---
--- Name: workload_run_executions workload_run_executions_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.workload_run_executions
     ADD CONSTRAINT workload_run_executions_pkey PRIMARY KEY (execution_id);
-
---
--- Name: workload_runs workload_runs_organization_id_reporter_ns_external_id_key; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.workload_runs
     ADD CONSTRAINT workload_runs_organization_id_reporter_ns_external_id_key UNIQUE (organization_id, reporter_ns, external_id);
 
---
--- Name: workload_runs workload_runs_pkey; Type: CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.workload_runs
     ADD CONSTRAINT workload_runs_pkey PRIMARY KEY (id);
 
---
--- Name: capture_blocks_last_seen; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX capture_blocks_last_seen ON {{SCHEMA}}.capture_blocks USING btree (last_seen);
-
---
--- Name: capture_exports_org; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX capture_exports_org ON {{SCHEMA}}.capture_exports USING btree (organization_id, created_at DESC);
 
---
--- Name: capture_exports_queued; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX capture_exports_queued ON {{SCHEMA}}.capture_exports USING btree (created_at) WHERE (state = ANY (ARRAY['queued'::text, 'running'::text]));
-
---
--- Name: capture_outbox_dead; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX capture_outbox_dead ON {{SCHEMA}}.capture_outbox USING btree (organization_id) WHERE (dead_lettered_at IS NOT NULL);
 
---
--- Name: capture_outbox_due; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX capture_outbox_due ON {{SCHEMA}}.capture_outbox USING btree (next_attempt_at) WHERE (dead_lettered_at IS NULL);
-
---
--- Name: capture_records_expiry; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX capture_records_expiry ON {{SCHEMA}}.capture_records USING btree (expires_at);
 
---
--- Name: capture_records_org_model; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX capture_records_org_model ON {{SCHEMA}}.capture_records USING btree (organization_id, model_requested);
-
---
--- Name: capture_records_org_session; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX capture_records_org_session ON {{SCHEMA}}.capture_records USING btree (organization_id, client_session_id);
 
---
--- Name: capture_records_org_session_key; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX capture_records_org_session_key ON {{SCHEMA}}.capture_records USING btree (organization_id, session_key, created_at);
-
---
--- Name: capture_records_org_status; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX capture_records_org_status ON {{SCHEMA}}.capture_records USING btree (organization_id, status);
 
---
--- Name: capture_records_org_time; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX capture_records_org_time ON {{SCHEMA}}.capture_records USING btree (organization_id, created_at DESC);
-
---
--- Name: capture_records_org_user_time; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX capture_records_org_user_time ON {{SCHEMA}}.capture_records USING btree (organization_id, user_id, created_at DESC);
 
---
--- Name: capture_records_preview; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX capture_records_preview ON {{SCHEMA}}.capture_records USING gin (preview);
-
---
--- Name: capture_records_tags; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX capture_records_tags ON {{SCHEMA}}.capture_records USING gin (tags);
 
---
--- Name: capture_sessions_manifest_due; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX capture_sessions_manifest_due ON {{SCHEMA}}.capture_sessions USING btree (updated_at) WHERE ((manifest_at IS NULL) OR (manifest_at < updated_at));
-
---
--- Name: capture_sessions_org_last; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX capture_sessions_org_last ON {{SCHEMA}}.capture_sessions USING btree (organization_id, last_at DESC);
 
---
--- Name: capture_sessions_tags; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX capture_sessions_tags ON {{SCHEMA}}.capture_sessions USING gin (tags);
-
---
--- Name: client_prompt_captures_created; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX client_prompt_captures_created ON {{SCHEMA}}.client_prompt_captures USING btree (created_at);
 
---
--- Name: client_prompt_captures_session_time; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX client_prompt_captures_session_time ON {{SCHEMA}}.client_prompt_captures USING btree (session_row_id, occurred_at);
-
---
--- Name: client_session_summaries_org_user; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX client_session_summaries_org_user ON {{SCHEMA}}.client_session_summaries USING btree (organization_id, user_id, generated_at DESC);
 
---
--- Name: client_sessions_org_seen; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX client_sessions_org_seen ON {{SCHEMA}}.client_sessions USING btree (organization_id, last_seen_at DESC);
-
---
--- Name: client_sessions_org_started; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX client_sessions_org_started ON {{SCHEMA}}.client_sessions USING btree (organization_id, started_at);
 
---
--- Name: client_sessions_team_seen; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX client_sessions_team_seen ON {{SCHEMA}}.client_sessions USING btree (team_id, last_seen_at DESC) WHERE (team_id IS NOT NULL);
-
---
--- Name: client_sessions_user_key_started; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX client_sessions_user_key_started ON {{SCHEMA}}.client_sessions USING btree (user_id, api_key_id, started_at) WHERE (api_key_id IS NOT NULL);
 
---
--- Name: client_sessions_user_launch; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX client_sessions_user_launch ON {{SCHEMA}}.client_sessions USING btree (user_id, launch_id) WHERE (launch_id IS NOT NULL);
-
---
--- Name: client_sessions_user_seen; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX client_sessions_user_seen ON {{SCHEMA}}.client_sessions USING btree (user_id, last_seen_at DESC);
 
---
--- Name: client_telemetry_expiry; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX client_telemetry_expiry ON {{SCHEMA}}.client_telemetry_events USING btree (occurred_at);
-
---
--- Name: client_telemetry_org_time; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX client_telemetry_org_time ON {{SCHEMA}}.client_telemetry_events USING btree (organization_id, occurred_at DESC);
 
---
--- Name: client_telemetry_request_ref; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX client_telemetry_request_ref ON {{SCHEMA}}.client_telemetry_events USING btree (user_id, request_ref) WHERE (request_ref IS NOT NULL);
-
---
--- Name: client_telemetry_session_time; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX client_telemetry_session_time ON {{SCHEMA}}.client_telemetry_events USING btree (user_id, session_id, occurred_at) WHERE (session_id IS NOT NULL);
 
---
--- Name: client_telemetry_user_time; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX client_telemetry_user_time ON {{SCHEMA}}.client_telemetry_events USING btree (user_id, occurred_at DESC);
-
---
--- Name: environment_reports_observed_at_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX environment_reports_observed_at_idx ON {{SCHEMA}}.environment_reports USING btree (observed_at);
 
---
--- Name: guardrail_events_org_time; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX guardrail_events_org_time ON {{SCHEMA}}.guardrail_events USING btree (organization_id, created_at DESC, id DESC);
-
---
--- Name: guardrail_events_public; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE UNIQUE INDEX guardrail_events_public ON {{SCHEMA}}.guardrail_events USING btree (public_id);
 
---
--- Name: guardrail_events_time; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX guardrail_events_time ON {{SCHEMA}}.guardrail_events USING btree (created_at);
-
---
--- Name: idx_access_policies_org; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_access_policies_org ON {{SCHEMA}}.access_policies USING btree (organization_id);
 
---
--- Name: idx_admin_config_category; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_admin_config_category ON {{SCHEMA}}.admin_config USING btree (category);
-
---
--- Name: idx_admin_config_source; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_admin_config_source ON {{SCHEMA}}.admin_config USING btree (source);
 
---
--- Name: idx_api_keys_expires_at; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_api_keys_expires_at ON {{SCHEMA}}.api_keys USING btree (expires_at);
-
---
--- Name: idx_api_keys_hash; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_api_keys_hash ON {{SCHEMA}}.api_keys USING btree (hash);
 
---
--- Name: idx_api_keys_is_system; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_api_keys_is_system ON {{SCHEMA}}.api_keys USING btree (is_system);
-
---
--- Name: idx_api_keys_prefix; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_api_keys_prefix ON {{SCHEMA}}.api_keys USING btree (prefix);
 
---
--- Name: idx_api_keys_source; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_api_keys_source ON {{SCHEMA}}.api_keys USING btree (source);
-
---
--- Name: idx_api_keys_user_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_api_keys_user_id ON {{SCHEMA}}.api_keys USING btree (user_id);
 
---
--- Name: idx_api_keys_user_id_revoked_at; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_api_keys_user_id_revoked_at ON {{SCHEMA}}.api_keys USING btree (user_id, revoked_at);
-
---
--- Name: idx_api_keys_user_system_active; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_api_keys_user_system_active ON {{SCHEMA}}.api_keys USING btree (user_id, is_system, expires_at) WHERE (revoked_at IS NULL);
 
---
--- Name: idx_audit_logs_admin_user_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_audit_logs_admin_user_id ON {{SCHEMA}}.audit_logs USING btree (admin_user_id);
-
---
--- Name: idx_audit_logs_created_at; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_audit_logs_created_at ON {{SCHEMA}}.audit_logs USING btree (created_at DESC);
 
---
--- Name: idx_audit_logs_resource_type; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_audit_logs_resource_type ON {{SCHEMA}}.audit_logs USING btree (resource_type);
-
---
--- Name: idx_auth_sync_outbox_pending; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_auth_sync_outbox_pending ON {{SCHEMA}}.auth_sync_outbox USING btree (next_attempt_at) WHERE (dispatched_at IS NULL);
 
---
--- Name: idx_billing_attempt_providers_request_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_billing_attempt_providers_request_id ON {{SCHEMA}}.billing_attempt_providers USING btree (provider_request_id) WHERE (provider_request_id IS NOT NULL);
-
---
--- Name: idx_billing_attempts_client_request_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_billing_attempts_client_request_id ON {{SCHEMA}}.billing_attempts USING btree (client_request_id, created_at DESC) WHERE (client_request_id IS NOT NULL);
 
---
--- Name: idx_billing_attempts_fence_claimable; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_billing_attempts_fence_claimable ON {{SCHEMA}}.billing_attempts USING btree (settlement_lease_until) WHERE ((state)::text = ANY (ARRAY['DISPATCHING', 'PROVIDER_ACCEPTED', 'SETTLING', 'UNCERTAIN']::character varying[]));
-
---
--- Name: idx_billing_attempts_pending_compensation; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_billing_attempts_pending_compensation ON {{SCHEMA}}.billing_attempts USING btree (compensation_next_at) WHERE ((state)::text = ANY (ARRAY['CREATED', 'LIMIT_RESERVED', 'ADMITTED']::character varying[]));
 
---
--- Name: idx_billing_attempts_settled_watermark; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_billing_attempts_settled_watermark ON {{SCHEMA}}.billing_attempts USING btree (state_changed_at, execution_id) WHERE ((state)::text = 'SETTLED'::text);
-
---
--- Name: idx_billing_attempts_stale; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_billing_attempts_stale ON {{SCHEMA}}.billing_attempts USING btree (stale_after) WHERE ((state)::text = ANY (ARRAY['DISPATCHING', 'PROVIDER_ACCEPTED', 'SETTLING']::character varying[]));
 
---
--- Name: idx_billing_attempts_strand_pending; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_billing_attempts_strand_pending ON {{SCHEMA}}.billing_attempts USING btree (compensation_next_at) WHERE strand_pending;
-
---
--- Name: idx_billing_attempts_subject_created; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_billing_attempts_subject_created ON {{SCHEMA}}.billing_attempts USING btree (billing_subject_id, created_at DESC);
 
---
--- Name: idx_billing_attempts_subject_exposure; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_billing_attempts_subject_exposure ON {{SCHEMA}}.billing_attempts USING btree (billing_subject_id) INCLUDE (authorized_amount) WHERE (((admission_kind)::text = 'CREDIT_AUTHORIZED'::text) AND ((state)::text <> ALL (ARRAY['SETTLED', 'CANCELLED']::character varying[])));
-
---
--- Name: idx_billing_attempts_uncertain; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_billing_attempts_uncertain ON {{SCHEMA}}.billing_attempts USING btree (evidence_window_until) WHERE ((state)::text = 'UNCERTAIN'::text);
 
---
--- Name: idx_billing_breaker_work_pending; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_billing_breaker_work_pending ON {{SCHEMA}}.billing_breaker_work USING btree (next_attempt_at) WHERE (completed_at IS NULL);
-
---
--- Name: idx_billing_charge_outbox_dlq; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_billing_charge_outbox_dlq ON {{SCHEMA}}.billing_charge_outbox USING btree (dead_lettered_at) WHERE (dead_lettered_at IS NOT NULL);
 
---
--- Name: idx_billing_charge_outbox_pending; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_billing_charge_outbox_pending ON {{SCHEMA}}.billing_charge_outbox USING btree (next_attempt_at) WHERE ((dispatched_at IS NULL) AND (dead_lettered_at IS NULL));
-
---
--- Name: idx_billing_outbox_pending; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_billing_outbox_pending ON {{SCHEMA}}.billing_outbox USING btree (next_attempt_at) WHERE (dispatched_at IS NULL);
 
---
--- Name: idx_billing_outbox_subject; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_billing_outbox_subject ON {{SCHEMA}}.billing_outbox USING btree (billing_subject_id, subject_version);
-
---
--- Name: idx_billing_overage_breakers_tripped; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_billing_overage_breakers_tripped ON {{SCHEMA}}.billing_overage_breakers USING btree (tripped_at DESC) WHERE (cleared_at IS NULL);
 
---
--- Name: idx_billing_settlement_repairs_execution; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_billing_settlement_repairs_execution ON {{SCHEMA}}.billing_settlement_repairs USING btree (execution_id, created_at DESC);
-
---
--- Name: idx_billing_shadow_observations_subject; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_billing_shadow_observations_subject ON {{SCHEMA}}.billing_shadow_observations USING btree (billing_subject_id, observed_at);
 
---
--- Name: idx_budget_events_org; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_budget_events_org ON {{SCHEMA}}.budget_events USING btree (organization_id, occurred_at DESC);
-
---
--- Name: idx_budget_events_policy; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_budget_events_policy ON {{SCHEMA}}.budget_events USING btree (policy_id, occurred_at DESC);
 
---
--- Name: idx_claude_pool_credentials_key_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_claude_pool_credentials_key_id ON {{SCHEMA}}.claude_pool_credentials USING btree (key_id);
-
---
--- Name: idx_claude_pool_credentials_org_select; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_claude_pool_credentials_org_select ON {{SCHEMA}}.claude_pool_credentials USING btree (organization_id, status, last_used_at);
 
---
--- Name: idx_delegation_revocations_expires_at; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_delegation_revocations_expires_at ON {{SCHEMA}}.delegation_revocations USING btree (expires_at);
-
---
--- Name: idx_domain_mappings_source; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_domain_mappings_source ON {{SCHEMA}}.domain_mappings USING btree (source_domain);
 
---
--- Name: idx_domain_mappings_target; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_domain_mappings_target ON {{SCHEMA}}.domain_mappings USING btree (target_domain);
-
---
--- Name: idx_feature_flags_category; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_feature_flags_category ON {{SCHEMA}}.feature_flags USING btree (category);
 
---
--- Name: idx_feature_flags_key; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_feature_flags_key ON {{SCHEMA}}.feature_flags USING btree (key);
-
---
--- Name: idx_invite_requests_created_by; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_invite_requests_created_by ON {{SCHEMA}}.invite_requests USING btree (created_by);
 
---
--- Name: idx_invite_requests_email; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_invite_requests_email ON {{SCHEMA}}.invite_requests USING btree (email);
-
---
--- Name: idx_invite_requests_organization; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_invite_requests_organization ON {{SCHEMA}}.invite_requests USING btree (organization_id);
 
---
--- Name: idx_invite_requests_requested_at; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_invite_requests_requested_at ON {{SCHEMA}}.invite_requests USING btree (requested_at DESC);
-
---
--- Name: idx_invite_requests_status; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_invite_requests_status ON {{SCHEMA}}.invite_requests USING btree (status);
 
---
--- Name: idx_invite_requests_token; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_invite_requests_token ON {{SCHEMA}}.invite_requests USING btree (invite_token) WHERE (invite_token IS NOT NULL);
-
---
--- Name: idx_login_events_time; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_login_events_time ON {{SCHEMA}}.login_events USING btree (occurred_at DESC);
 
---
--- Name: idx_login_events_user_time; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_login_events_user_time ON {{SCHEMA}}.login_events USING btree (user_id, occurred_at DESC);
-
---
--- Name: idx_media_objects_created_at; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_media_objects_created_at ON {{SCHEMA}}.media_objects USING btree (created_at);
 
---
--- Name: idx_media_objects_created_by; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_media_objects_created_by ON {{SCHEMA}}.media_objects USING btree (created_by);
-
---
--- Name: idx_media_objects_owner_hash; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_media_objects_owner_hash ON {{SCHEMA}}.media_objects USING btree (organization_id, owner_id, sha256);
 
---
--- Name: idx_media_objects_retention_until; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_media_objects_retention_until ON {{SCHEMA}}.media_objects USING btree (retention_until);
-
---
--- Name: idx_model_catalogs_active; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_model_catalogs_active ON {{SCHEMA}}.model_catalogs USING btree (active);
 
---
--- Name: idx_model_catalogs_deleted_at; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_model_catalogs_deleted_at ON {{SCHEMA}}.model_catalogs USING btree (deleted_at);
-
---
--- Name: idx_model_catalogs_experimental; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_model_catalogs_experimental ON {{SCHEMA}}.model_catalogs USING btree (experimental);
 
---
--- Name: idx_model_catalogs_family; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_model_catalogs_family ON {{SCHEMA}}.model_catalogs USING btree (family);
-
---
--- Name: idx_model_catalogs_is_moderated; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_model_catalogs_is_moderated ON {{SCHEMA}}.model_catalogs USING btree (is_moderated);
 
---
--- Name: idx_model_catalogs_org; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_model_catalogs_org ON {{SCHEMA}}.model_catalogs USING btree (organization_id);
-
---
--- Name: idx_model_catalogs_requires_feature_flag; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_model_catalogs_requires_feature_flag ON {{SCHEMA}}.model_catalogs USING btree (requires_feature_flag);
 
---
--- Name: idx_model_catalogs_status; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_model_catalogs_status ON {{SCHEMA}}.model_catalogs USING btree (status);
-
---
--- Name: idx_model_catalogs_status_active; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_model_catalogs_status_active ON {{SCHEMA}}.model_catalogs USING btree (status, active);
 
---
--- Name: idx_model_catalogs_supports_audio; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_model_catalogs_supports_audio ON {{SCHEMA}}.model_catalogs USING btree (supports_audio) WHERE (supports_audio = true);
-
---
--- Name: idx_model_catalogs_supports_browser; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_model_catalogs_supports_browser ON {{SCHEMA}}.model_catalogs USING btree (supports_browser) WHERE (supports_browser = true);
 
---
--- Name: idx_model_catalogs_supports_embeddings; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_model_catalogs_supports_embeddings ON {{SCHEMA}}.model_catalogs USING btree (supports_embeddings) WHERE (supports_embeddings = true);
-
---
--- Name: idx_model_catalogs_supports_images; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_model_catalogs_supports_images ON {{SCHEMA}}.model_catalogs USING btree (supports_images) WHERE (supports_images = true);
 
---
--- Name: idx_model_catalogs_supports_instruct; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_model_catalogs_supports_instruct ON {{SCHEMA}}.model_catalogs USING btree (supports_instruct) WHERE (supports_instruct = true);
-
---
--- Name: idx_model_catalogs_supports_reasoning; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_model_catalogs_supports_reasoning ON {{SCHEMA}}.model_catalogs USING btree (supports_reasoning) WHERE (supports_reasoning = true);
 
---
--- Name: idx_model_catalogs_supports_tools; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_model_catalogs_supports_tools ON {{SCHEMA}}.model_catalogs USING btree (supports_tools) WHERE (supports_tools = true);
-
---
--- Name: idx_model_catalogs_supports_video; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_model_catalogs_supports_video ON {{SCHEMA}}.model_catalogs USING btree (supports_video) WHERE (supports_video = true);
 
---
--- Name: idx_notification_deliveries_outbox; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_notification_deliveries_outbox ON {{SCHEMA}}.notification_deliveries USING btree (outbox_id, attempted_at);
-
---
--- Name: idx_notification_outbox_due; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_notification_outbox_due ON {{SCHEMA}}.notification_outbox USING btree (next_attempt_at) WHERE ((status)::text = 'pending'::text);
 
---
--- Name: idx_org_credential_events_cred; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_org_credential_events_cred ON {{SCHEMA}}.org_credential_events USING btree (credential_id, created_at DESC);
-
---
--- Name: idx_org_credential_models_route; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_org_credential_models_route ON {{SCHEMA}}.org_credential_models USING btree (organization_id, model_public_id) WHERE enabled;
 
---
--- Name: idx_org_provider_credentials_key_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_org_provider_credentials_key_id ON {{SCHEMA}}.org_provider_credentials USING btree (key_id) WHERE (deleted_at IS NULL);
-
---
--- Name: idx_org_provider_credentials_org; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_org_provider_credentials_org ON {{SCHEMA}}.org_provider_credentials USING btree (organization_id, status) WHERE (deleted_at IS NULL);
 
---
--- Name: idx_organization_members_org; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_organization_members_org ON {{SCHEMA}}.organization_members USING btree (organization_id);
-
---
--- Name: idx_organization_members_user; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_organization_members_user ON {{SCHEMA}}.organization_members USING btree (user_id);
 
---
--- Name: idx_organizations_owner_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_organizations_owner_id ON {{SCHEMA}}.organizations USING btree (owner_id) WHERE (owner_id IS NOT NULL);
-
---
--- Name: idx_pool_contributions_org_status; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_pool_contributions_org_status ON {{SCHEMA}}.pool_contributions_legacy_2026_09 USING btree (organization_id, status);
 
---
--- Name: idx_pool_contributions_provider; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_pool_contributions_provider ON {{SCHEMA}}.pool_contributions_legacy_2026_09 USING btree (provider);
-
---
--- Name: idx_pool_contributions_user_status; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_pool_contributions_user_status ON {{SCHEMA}}.pool_contributions_legacy_2026_09 USING btree (user_id, status) WHERE (deleted_at IS NULL);
 
---
--- Name: idx_pool_fingerprint; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_pool_fingerprint ON {{SCHEMA}}.pool_contributions_legacy_2026_09 USING btree (account_fingerprint) WHERE ((deleted_at IS NULL) AND (account_fingerprint IS NOT NULL));
-
---
--- Name: idx_pool_rate_limit; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_pool_rate_limit ON {{SCHEMA}}.pool_contributions_legacy_2026_09 USING btree (rate_limited_at) WHERE (deleted_at IS NULL);
 
---
--- Name: idx_pool_status; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_pool_status ON {{SCHEMA}}.pool_contributions_legacy_2026_09 USING btree (status) WHERE (deleted_at IS NULL);
-
---
--- Name: idx_provider_models_active; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_provider_models_active ON {{SCHEMA}}.provider_models USING btree (active);
 
---
--- Name: idx_provider_models_auto_mode; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_provider_models_auto_mode ON {{SCHEMA}}.provider_models USING btree (supports_auto_mode) WHERE (supports_auto_mode = true);
-
---
--- Name: idx_provider_models_catalog_active; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_provider_models_catalog_active ON {{SCHEMA}}.provider_models USING btree (model_catalog_id, active);
 
---
--- Name: idx_provider_models_category; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_provider_models_category ON {{SCHEMA}}.provider_models USING btree (category);
-
---
--- Name: idx_provider_models_category_order; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_provider_models_category_order ON {{SCHEMA}}.provider_models USING btree (category_order_number);
 
---
--- Name: idx_provider_models_category_sorting; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_provider_models_category_sorting ON {{SCHEMA}}.provider_models USING btree (category_order_number, model_order_number);
-
---
--- Name: idx_provider_models_deleted_at; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_provider_models_deleted_at ON {{SCHEMA}}.provider_models USING btree (deleted_at);
 
---
--- Name: idx_provider_models_kind; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_provider_models_kind ON {{SCHEMA}}.provider_models USING btree (kind);
-
---
--- Name: idx_provider_models_model_catalog_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_provider_models_model_catalog_id ON {{SCHEMA}}.provider_models USING btree (model_catalog_id);
 
---
--- Name: idx_provider_models_model_order; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_provider_models_model_order ON {{SCHEMA}}.provider_models USING btree (model_order_number);
-
---
--- Name: idx_provider_models_model_public_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_provider_models_model_public_id ON {{SCHEMA}}.provider_models USING btree (model_public_id);
 
---
--- Name: idx_provider_models_org; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_provider_models_org ON {{SCHEMA}}.provider_models USING btree (organization_id);
-
---
--- Name: idx_provider_models_provider_active; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_provider_models_provider_active ON {{SCHEMA}}.provider_models USING btree (provider_id, active);
 
---
--- Name: idx_provider_models_provider_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_provider_models_provider_id ON {{SCHEMA}}.provider_models USING btree (provider_id);
-
---
--- Name: idx_provider_models_thinking_mode; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_provider_models_thinking_mode ON {{SCHEMA}}.provider_models USING btree (supports_thinking_mode) WHERE (supports_thinking_mode = true);
 
---
--- Name: idx_providers_active; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_providers_active ON {{SCHEMA}}.providers USING btree (active);
-
---
--- Name: idx_providers_active_category; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_providers_active_category ON {{SCHEMA}}.providers USING btree (active, category) WHERE (active = true);
 
---
--- Name: idx_providers_active_kind; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_providers_active_kind ON {{SCHEMA}}.providers USING btree (active, kind);
-
---
--- Name: idx_providers_category; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_providers_category ON {{SCHEMA}}.providers USING btree (category);
 
---
--- Name: idx_providers_deleted_at; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_providers_deleted_at ON {{SCHEMA}}.providers USING btree (deleted_at);
-
---
--- Name: idx_providers_is_moderated; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_providers_is_moderated ON {{SCHEMA}}.providers USING btree (is_moderated);
 
---
--- Name: idx_providers_kind; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_providers_kind ON {{SCHEMA}}.providers USING btree (kind);
-
---
--- Name: idx_providers_multi_endpoint; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_providers_multi_endpoint ON {{SCHEMA}}.providers USING btree (((jsonb_array_length(endpoints) > 1))) WHERE (endpoints IS NOT NULL);
 
---
--- Name: idx_providers_org; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_providers_org ON {{SCHEMA}}.providers USING btree (organization_id);
-
---
--- Name: idx_refresh_tokens_hash; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_refresh_tokens_hash ON {{SCHEMA}}.refresh_tokens USING btree (token_hash);
 
---
--- Name: idx_refresh_tokens_user; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_refresh_tokens_user ON {{SCHEMA}}.refresh_tokens USING btree (user_id);
-
---
--- Name: idx_request_archives_conversation; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_request_archives_conversation ON {{SCHEMA}}.request_archives USING btree (conversation_id) WHERE (conversation_id IS NOT NULL);
 
---
--- Name: idx_request_archives_created_at; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_request_archives_created_at ON {{SCHEMA}}.request_archives USING btree (created_at);
-
---
--- Name: idx_request_archives_request_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_request_archives_request_id ON {{SCHEMA}}.request_archives USING btree (request_id);
 
---
--- Name: idx_request_archives_user_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_request_archives_user_id ON {{SCHEMA}}.request_archives USING btree (user_id);
-
---
--- Name: idx_response_routes_created_at; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_response_routes_created_at ON {{SCHEMA}}.response_routes USING btree (created_at);
 
---
--- Name: idx_team_kinds_organization_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_team_kinds_organization_id ON {{SCHEMA}}.team_kinds USING btree (organization_id);
-
---
--- Name: idx_team_members_user_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_team_members_user_id ON {{SCHEMA}}.team_members USING btree (user_id);
 
---
--- Name: idx_teams_ancestor_ids; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_teams_ancestor_ids ON {{SCHEMA}}.teams USING gin (ancestor_ids);
-
---
--- Name: idx_teams_archived_at; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_teams_archived_at ON {{SCHEMA}}.teams USING btree (archived_at);
 
---
--- Name: idx_teams_organization_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_teams_organization_id ON {{SCHEMA}}.teams USING btree (organization_id);
-
---
--- Name: idx_teams_parent_team_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_teams_parent_team_id ON {{SCHEMA}}.teams USING btree (parent_team_id) WHERE (parent_team_id IS NOT NULL);
 
---
--- Name: idx_token_usage_5min_bucket; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_token_usage_5min_bucket ON {{SCHEMA}}.token_usage_5min USING btree (bucket_time);
-
---
--- Name: idx_token_usage_5min_user_bucket; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_token_usage_5min_user_bucket ON {{SCHEMA}}.token_usage_5min USING btree (user_id, bucket_time);
 
---
--- Name: idx_token_usage_agent_created; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_token_usage_agent_created ON ONLY {{SCHEMA}}.token_usage USING btree (agent_id, created_at) WHERE (agent_id IS NOT NULL);
-
---
--- Name: idx_token_usage_api_key_created; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_token_usage_api_key_created ON ONLY {{SCHEMA}}.token_usage USING btree (api_key_id, created_at) WHERE (api_key_id IS NOT NULL);
 
---
--- Name: idx_token_usage_created_at; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_token_usage_created_at ON ONLY {{SCHEMA}}.token_usage USING btree (created_at);
-
---
--- Name: idx_token_usage_daily_date; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_token_usage_daily_date ON {{SCHEMA}}.token_usage_daily USING btree (usage_date);
 
---
--- Name: idx_token_usage_daily_org_date; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_token_usage_daily_org_date ON {{SCHEMA}}.token_usage_daily USING btree (organization_id, usage_date);
-
---
--- Name: idx_token_usage_daily_team_date; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_token_usage_daily_team_date ON {{SCHEMA}}.token_usage_daily USING btree (team_id, usage_date) WHERE (team_id <> 0);
 
---
--- Name: idx_token_usage_daily_user_date; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_token_usage_daily_user_date ON {{SCHEMA}}.token_usage_daily USING btree (user_id, usage_date);
-
---
--- Name: idx_token_usage_daily_user_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_token_usage_daily_user_id ON {{SCHEMA}}.token_usage_daily USING btree (user_id);
 
---
--- Name: idx_token_usage_errors; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_token_usage_errors ON ONLY {{SCHEMA}}.token_usage USING btree (created_at) WHERE (error_class IS NOT NULL);
-
---
--- Name: idx_token_usage_model; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_token_usage_model ON ONLY {{SCHEMA}}.token_usage USING btree (model);
 
---
--- Name: idx_token_usage_organization_created; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_token_usage_organization_created ON ONLY {{SCHEMA}}.token_usage USING btree (organization_id, created_at) WHERE (organization_id IS NOT NULL);
-
---
--- Name: idx_token_usage_project_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_token_usage_project_id ON ONLY {{SCHEMA}}.token_usage USING btree (project_id);
 
---
--- Name: idx_token_usage_provider; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_token_usage_provider ON ONLY {{SCHEMA}}.token_usage USING btree (provider);
-
---
--- Name: idx_token_usage_reservation_group; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_token_usage_reservation_group ON ONLY {{SCHEMA}}.token_usage USING btree (usage_limit_reservation_group_id) WHERE (usage_limit_reservation_group_id IS NOT NULL);
 
---
--- Name: idx_token_usage_rollup_folds_tx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_token_usage_rollup_folds_tx ON {{SCHEMA}}.token_usage_rollup_folds USING btree (fold_nonce, rollup_table, movement);
-
---
--- Name: idx_token_usage_source; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_token_usage_source ON ONLY {{SCHEMA}}.token_usage USING btree (source);
 
---
--- Name: idx_token_usage_team_created; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_token_usage_team_created ON ONLY {{SCHEMA}}.token_usage USING btree (team_id, created_at) WHERE (team_id IS NOT NULL);
-
---
--- Name: idx_token_usage_user_agent; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_token_usage_user_agent ON ONLY {{SCHEMA}}.token_usage USING btree (user_agent);
 
---
--- Name: idx_token_usage_user_created; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_token_usage_user_created ON ONLY {{SCHEMA}}.token_usage USING btree (user_id, created_at);
-
---
--- Name: idx_token_usage_user_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_token_usage_user_id ON ONLY {{SCHEMA}}.token_usage USING btree (user_id);
 
---
--- Name: idx_usage_limit_policies_enabled; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_usage_limit_policies_enabled ON {{SCHEMA}}.usage_limit_policies USING btree (enabled, enforcement_mode) WHERE (enabled = true);
-
---
--- Name: idx_usage_limit_policies_org_anchor; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_usage_limit_policies_org_anchor ON {{SCHEMA}}.usage_limit_policies USING btree (organization_id, scope_kind, scope_id) WHERE (organization_id IS NOT NULL);
 
---
--- Name: idx_usage_limit_policies_scope; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_usage_limit_policies_scope ON {{SCHEMA}}.usage_limit_policies USING btree (scope_kind, scope_id);
-
---
--- Name: idx_usage_limit_reservations_group; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_usage_limit_reservations_group ON {{SCHEMA}}.usage_limit_reservations USING btree (group_id, status);
 
---
--- Name: idx_usage_limit_reservations_window; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_usage_limit_reservations_window ON {{SCHEMA}}.usage_limit_reservations USING btree (window_id, status);
-
---
--- Name: idx_usage_limit_windows_active; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_usage_limit_windows_active ON {{SCHEMA}}.usage_limit_windows USING btree (window_end) WHERE ((status)::text = 'active'::text);
 
---
--- Name: idx_usage_limit_windows_policy_subject_end; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX idx_usage_limit_windows_policy_subject_end ON {{SCHEMA}}.usage_limit_windows USING btree (policy_id, subject_key, window_end DESC);
-
---
--- Name: idx_users_deleted_at; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX idx_users_deleted_at ON {{SCHEMA}}.users USING btree (deleted_at);
 
---
--- Name: inference_capacity_live_scope; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX inference_capacity_live_scope ON {{SCHEMA}}.inference_capacity_leases USING btree (scope_key, expires_at);
-
---
--- Name: mcp_access_history_actor; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX mcp_access_history_actor ON {{SCHEMA}}.mcp_access_history USING btree (organization_id, actor_id, id DESC);
 
---
--- Name: mcp_access_history_org; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX mcp_access_history_org ON {{SCHEMA}}.mcp_access_history USING btree (organization_id, id DESC);
-
---
--- Name: mcp_access_history_period; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX mcp_access_history_period ON {{SCHEMA}}.mcp_access_history USING btree (organization_id, created_at);
 
---
--- Name: mcp_access_history_retention; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX mcp_access_history_retention ON {{SCHEMA}}.mcp_access_history USING btree (created_at, id);
-
---
--- Name: model_sell_prices_history; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX model_sell_prices_history ON {{SCHEMA}}.model_sell_prices USING btree (model_catalog_id, effective_from);
 
---
--- Name: model_sell_prices_one_open; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE UNIQUE INDEX model_sell_prices_one_open ON {{SCHEMA}}.model_sell_prices USING btree (model_catalog_id, COALESCE(provider_model_id, 0)) WHERE (superseded_at IS NULL);
-
---
--- Name: notification_webhook_event_once; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE UNIQUE INDEX notification_webhook_event_once ON {{SCHEMA}}.notification_outbox USING btree (budget_event_id) WHERE ((kind)::text = 'budget.threshold.webhook'::text);
 
---
--- Name: offering_costs_history; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX offering_costs_history ON {{SCHEMA}}.offering_costs USING btree (provider_model_id, effective_from);
-
---
--- Name: offering_costs_one_open; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE UNIQUE INDEX offering_costs_one_open ON {{SCHEMA}}.offering_costs USING btree (provider_model_id, source) WHERE (superseded_at IS NULL);
 
---
--- Name: org_usage_reports_one_per_month; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE UNIQUE INDEX org_usage_reports_one_per_month ON {{SCHEMA}}.org_usage_reports USING btree (organization_id, period_month) WHERE ((NOT partial) AND (state = ANY (ARRAY['queued'::text, 'running'::text])));
-
---
--- Name: org_usage_reports_one_scheduled; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE UNIQUE INDEX org_usage_reports_one_scheduled ON {{SCHEMA}}.org_usage_reports USING btree (organization_id, schedule_month) WHERE (schedule_month IS NOT NULL);
 
---
--- Name: org_usage_reports_org; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX org_usage_reports_org ON {{SCHEMA}}.org_usage_reports USING btree (organization_id, period_month DESC, created_at DESC);
-
---
--- Name: org_usage_reports_queued; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX org_usage_reports_queued ON {{SCHEMA}}.org_usage_reports USING btree (created_at) WHERE (state = ANY (ARRAY['queued'::text, 'running'::text]));
 
---
--- Name: organization_domains_org_domain_uq; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE UNIQUE INDEX organization_domains_org_domain_uq ON {{SCHEMA}}.organization_domains USING btree (organization_id, domain);
-
---
--- Name: organization_domains_public_id_uq; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE UNIQUE INDEX organization_domains_public_id_uq ON {{SCHEMA}}.organization_domains USING btree (public_id);
 
---
--- Name: organization_domains_recheck_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX organization_domains_recheck_idx ON {{SCHEMA}}.organization_domains USING btree (last_checked_at NULLS FIRST) WHERE (((status)::text = 'verified'::text) AND ((verification_method)::text = 'dns_txt'::text));
-
---
--- Name: organization_domains_verified_domain_uq; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE UNIQUE INDEX organization_domains_verified_domain_uq ON {{SCHEMA}}.organization_domains USING btree (domain) WHERE ((status)::text = 'verified'::text);
 
---
--- Name: organizations_live_email_domains_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX organizations_live_email_domains_idx ON {{SCHEMA}}.organizations USING gin ({{SCHEMA}}.organization_email_domains(allowed_email_domains)) WHERE ((archived_at IS NULL) AND (is_personal = false));
-
---
--- Name: outcome_execution_allocations_outcome_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX outcome_execution_allocations_outcome_idx ON {{SCHEMA}}.outcome_execution_allocations USING btree (outcome_id);
 
---
--- Name: provider_discovered_models_provider_model; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX provider_discovered_models_provider_model ON {{SCHEMA}}.provider_discovered_models USING btree (provider_model_id) WHERE (provider_model_id IS NOT NULL);
-
---
--- Name: provider_models_public_id_unique; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE UNIQUE INDEX provider_models_public_id_unique ON {{SCHEMA}}.provider_models USING btree (public_id);
 
---
--- Name: providers_public_id_unique; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE UNIQUE INDEX providers_public_id_unique ON {{SCHEMA}}.providers USING btree (public_id);
-
---
--- Name: request_prompt_captures_ledger; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX request_prompt_captures_ledger ON {{SCHEMA}}.request_prompt_captures USING btree (created_at) WHERE (adopted_at IS NOT NULL);
 
---
--- Name: request_prompt_captures_pending; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX request_prompt_captures_pending ON {{SCHEMA}}.request_prompt_captures USING btree (created_at) WHERE (adopted_at IS NULL);
-
---
--- Name: request_prompt_captures_session; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX request_prompt_captures_session ON {{SCHEMA}}.request_prompt_captures USING btree (session_row_id);
 
---
--- Name: session_usage_links_session; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX session_usage_links_session ON {{SCHEMA}}.session_usage_links USING btree (session_row_id) WHERE (session_row_id IS NOT NULL);
-
---
--- Name: session_usage_links_stale; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX session_usage_links_stale ON {{SCHEMA}}.session_usage_links USING btree (usage_created_at, linked_at);
 
---
--- Name: token_usage_client_session; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX token_usage_client_session ON ONLY {{SCHEMA}}.token_usage USING btree (client_session_id, created_at) WHERE (client_session_id IS NOT NULL);
-
---
--- Name: token_usage_default_agent_id_created_at_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX token_usage_default_agent_id_created_at_idx ON {{SCHEMA}}.token_usage_default USING btree (agent_id, created_at) WHERE (agent_id IS NOT NULL);
 
---
--- Name: token_usage_default_api_key_id_created_at_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX token_usage_default_api_key_id_created_at_idx ON {{SCHEMA}}.token_usage_default USING btree (api_key_id, created_at) WHERE (api_key_id IS NOT NULL);
-
---
--- Name: token_usage_default_client_session_id_created_at_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX token_usage_default_client_session_id_created_at_idx ON {{SCHEMA}}.token_usage_default USING btree (client_session_id, created_at) WHERE (client_session_id IS NOT NULL);
 
---
--- Name: token_usage_default_created_at_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX token_usage_default_created_at_idx ON {{SCHEMA}}.token_usage_default USING btree (created_at);
-
---
--- Name: token_usage_default_created_at_idx1; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX token_usage_default_created_at_idx1 ON {{SCHEMA}}.token_usage_default USING btree (created_at) WHERE (error_class IS NOT NULL);
 
---
--- Name: uq_token_usage_execution_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE UNIQUE INDEX uq_token_usage_execution_id ON ONLY {{SCHEMA}}.token_usage USING btree (execution_id, created_at) WHERE (execution_id IS NOT NULL);
-
---
--- Name: token_usage_default_execution_id_created_at_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE UNIQUE INDEX token_usage_default_execution_id_created_at_idx ON {{SCHEMA}}.token_usage_default USING btree (execution_id, created_at) WHERE (execution_id IS NOT NULL);
 
---
--- Name: token_usage_launch; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX token_usage_launch ON ONLY {{SCHEMA}}.token_usage USING btree (launch_id, created_at) WHERE (launch_id IS NOT NULL);
-
---
--- Name: token_usage_default_launch_id_created_at_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX token_usage_default_launch_id_created_at_idx ON {{SCHEMA}}.token_usage_default USING btree (launch_id, created_at) WHERE (launch_id IS NOT NULL);
 
---
--- Name: token_usage_default_model_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX token_usage_default_model_idx ON {{SCHEMA}}.token_usage_default USING btree (model);
-
---
--- Name: token_usage_default_organization_id_created_at_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX token_usage_default_organization_id_created_at_idx ON {{SCHEMA}}.token_usage_default USING btree (organization_id, created_at) WHERE (organization_id IS NOT NULL);
 
---
--- Name: token_usage_org_workload_created_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX token_usage_org_workload_created_idx ON ONLY {{SCHEMA}}.token_usage USING btree (organization_id, workload_class, created_at);
-
---
--- Name: token_usage_default_organization_id_workload_class_created__idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX token_usage_default_organization_id_workload_class_created__idx ON {{SCHEMA}}.token_usage_default USING btree (organization_id, workload_class, created_at);
 
---
--- Name: token_usage_default_project_id_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX token_usage_default_project_id_idx ON {{SCHEMA}}.token_usage_default USING btree (project_id);
-
---
--- Name: token_usage_default_provider_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX token_usage_default_provider_idx ON {{SCHEMA}}.token_usage_default USING btree (provider);
 
---
--- Name: uq_token_usage_otlp_request_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE UNIQUE INDEX uq_token_usage_otlp_request_id ON ONLY {{SCHEMA}}.token_usage USING btree (request_id, created_at) WHERE ((request_id IS NOT NULL) AND ((source)::text = 'otlp'::text));
-
---
--- Name: token_usage_default_request_id_created_at_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE UNIQUE INDEX token_usage_default_request_id_created_at_idx ON {{SCHEMA}}.token_usage_default USING btree (request_id, created_at) WHERE ((request_id IS NOT NULL) AND ((source)::text = 'otlp'::text));
 
---
--- Name: uq_token_usage_proxy_request_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE UNIQUE INDEX uq_token_usage_proxy_request_id ON ONLY {{SCHEMA}}.token_usage USING btree (request_id, created_at) WHERE ((request_id IS NOT NULL) AND ((source IS NULL) OR ((source)::text <> 'otlp'::text)));
-
---
--- Name: token_usage_default_request_id_created_at_idx1; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE UNIQUE INDEX token_usage_default_request_id_created_at_idx1 ON {{SCHEMA}}.token_usage_default USING btree (request_id, created_at) WHERE ((request_id IS NOT NULL) AND ((source IS NULL) OR ((source)::text <> 'otlp'::text)));
 
---
--- Name: token_usage_default_source_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX token_usage_default_source_idx ON {{SCHEMA}}.token_usage_default USING btree (source);
-
---
--- Name: token_usage_default_team_id_created_at_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX token_usage_default_team_id_created_at_idx ON {{SCHEMA}}.token_usage_default USING btree (team_id, created_at) WHERE (team_id IS NOT NULL);
 
---
--- Name: token_usage_default_usage_limit_reservation_group_id_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX token_usage_default_usage_limit_reservation_group_id_idx ON {{SCHEMA}}.token_usage_default USING btree (usage_limit_reservation_group_id) WHERE (usage_limit_reservation_group_id IS NOT NULL);
-
---
--- Name: token_usage_default_user_agent_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX token_usage_default_user_agent_idx ON {{SCHEMA}}.token_usage_default USING btree (user_agent);
 
---
--- Name: token_usage_default_user_id_created_at_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX token_usage_default_user_id_created_at_idx ON {{SCHEMA}}.token_usage_default USING btree (user_id, created_at);
-
---
--- Name: token_usage_default_user_id_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX token_usage_default_user_id_idx ON {{SCHEMA}}.token_usage_default USING btree (user_id);
 
---
--- Name: uk_request_archives_s3_key; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE UNIQUE INDEX uk_request_archives_s3_key ON {{SCHEMA}}.request_archives USING btree (s3_bucket, s3_key);
-
---
--- Name: uk_token_usage_5min; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE UNIQUE INDEX uk_token_usage_5min ON {{SCHEMA}}.token_usage_5min USING btree (bucket_time, user_id, project_id, model, provider, organization_id, team_id, api_key_id);
 
---
--- Name: uk_token_usage_daily; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE UNIQUE INDEX uk_token_usage_daily ON {{SCHEMA}}.token_usage_daily USING btree (usage_date, user_id, project_id, model, provider, organization_id, team_id, api_key_id);
-
---
--- Name: uq_access_policies_api_key; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE UNIQUE INDEX uq_access_policies_api_key ON {{SCHEMA}}.access_policies USING btree (target_api_key_id) WHERE ((scope_kind = 'api_key'::text) AND enabled);
 
---
--- Name: uq_access_policies_org; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE UNIQUE INDEX uq_access_policies_org ON {{SCHEMA}}.access_policies USING btree (target_org_id) WHERE ((scope_kind = 'org'::text) AND enabled);
-
---
--- Name: uq_access_policies_platform; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE UNIQUE INDEX uq_access_policies_platform ON {{SCHEMA}}.access_policies USING btree ((true)) WHERE ((scope_kind = 'platform'::text) AND enabled);
 
---
--- Name: uq_access_policies_team; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE UNIQUE INDEX uq_access_policies_team ON {{SCHEMA}}.access_policies USING btree (target_team_id) WHERE ((scope_kind = 'team'::text) AND enabled);
-
---
--- Name: uq_access_policies_user; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE UNIQUE INDEX uq_access_policies_user ON {{SCHEMA}}.access_policies USING btree (organization_id, target_user_id) WHERE ((scope_kind = 'user'::text) AND enabled);
 
---
--- Name: uq_billing_attempt_providers_one_in_flight; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE UNIQUE INDEX uq_billing_attempt_providers_one_in_flight ON {{SCHEMA}}.billing_attempt_providers USING btree (execution_id) WHERE ((state)::text = 'DISPATCHING'::text);
-
---
--- Name: INDEX uq_billing_attempt_providers_one_in_flight; Type: COMMENT; Schema: {{SCHEMA}}; Owner: -
---
 
 COMMENT ON INDEX {{SCHEMA}}.uq_billing_attempt_providers_one_in_flight IS 'At most one unresolved provider interaction per attempt. A second DISPATCHING child is either two simultaneous provider calls under one credit authorization (which AT-13 does not describe — a fallback SUCCEEDS a resolved child) or a retry that minted a second identity for one call, which throws away the double-billing protection provider_request_key exists for. Also the finalizer''s queue index: children contacted but never resolved.';
 
---
--- Name: uq_billing_attempt_providers_request_key; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE UNIQUE INDEX uq_billing_attempt_providers_request_key ON {{SCHEMA}}.billing_attempt_providers USING btree (provider_request_key) WHERE (provider_request_key IS NOT NULL);
-
---
--- Name: uq_billing_attempts_charge_event_id; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE UNIQUE INDEX uq_billing_attempts_charge_event_id ON {{SCHEMA}}.billing_attempts USING btree (charge_event_id) WHERE (charge_event_id IS NOT NULL);
 
---
--- Name: uq_billing_charge_outbox_charge_event; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE UNIQUE INDEX uq_billing_charge_outbox_charge_event ON {{SCHEMA}}.billing_charge_outbox USING btree (charge_event_id);
-
---
--- Name: uq_invite_requests_active_email; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE UNIQUE INDEX uq_invite_requests_active_email ON {{SCHEMA}}.invite_requests USING btree (lower((email)::text)) WHERE (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('approved'::character varying)::text])) AND (deleted_at IS NULL));
 
---
--- Name: uq_model_router_policies_organization; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE UNIQUE INDEX uq_model_router_policies_organization ON {{SCHEMA}}.model_router_policies USING btree (organization_id) WHERE (organization_id IS NOT NULL);
-
---
--- Name: uq_model_router_policies_platform; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE UNIQUE INDEX uq_model_router_policies_platform ON {{SCHEMA}}.model_router_policies USING btree ((true)) WHERE (organization_id IS NULL);
 
---
--- Name: uq_organizations_default; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE UNIQUE INDEX uq_organizations_default ON {{SCHEMA}}.organizations USING btree (is_default) WHERE (is_default = true);
-
---
--- Name: uq_organizations_personal_owner; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE UNIQUE INDEX uq_organizations_personal_owner ON {{SCHEMA}}.organizations USING btree (owner_id) WHERE (is_personal AND (owner_id IS NOT NULL));
 
---
--- Name: uq_team_kinds_org_key; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE UNIQUE INDEX uq_team_kinds_org_key ON {{SCHEMA}}.team_kinds USING btree (COALESCE(organization_id, (0)::bigint), key);
-
---
--- Name: uq_team_member; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE UNIQUE INDEX uq_team_member ON {{SCHEMA}}.team_members USING btree (team_id, user_id);
 
---
--- Name: uq_teams_parent_slug; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE UNIQUE INDEX uq_teams_parent_slug ON {{SCHEMA}}.teams USING btree (organization_id, COALESCE(parent_team_id, (0)::bigint), slug) WHERE (archived_at IS NULL);
-
---
--- Name: usage_journal_entries_dead_lettered; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX usage_journal_entries_dead_lettered ON {{SCHEMA}}.usage_journal_entries USING btree (dead_lettered_at, id) WHERE (dead_lettered_at IS NOT NULL);
 
---
--- Name: usage_journal_entries_due; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX usage_journal_entries_due ON {{SCHEMA}}.usage_journal_entries USING btree (next_attempt_at, id) WHERE (dead_lettered_at IS NULL);
-
---
--- Name: usage_limit_window_adjustments_policy_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX usage_limit_window_adjustments_policy_idx ON {{SCHEMA}}.usage_limit_window_adjustments USING btree (policy_id, created_at DESC);
 
---
--- Name: usage_limit_window_adjustments_window_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX usage_limit_window_adjustments_window_idx ON {{SCHEMA}}.usage_limit_window_adjustments USING btree (window_id);
-
---
--- Name: usage_outcomes_api_key_occurred_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX usage_outcomes_api_key_occurred_idx ON {{SCHEMA}}.usage_outcomes USING btree (api_key_id, occurred_at DESC) WHERE (api_key_id IS NOT NULL);
 
---
--- Name: usage_outcomes_org_occurred_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX usage_outcomes_org_occurred_idx ON {{SCHEMA}}.usage_outcomes USING btree (organization_id, occurred_at DESC);
-
---
--- Name: usage_outcomes_reporter_external_uq; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE UNIQUE INDEX usage_outcomes_reporter_external_uq ON {{SCHEMA}}.usage_outcomes USING btree (organization_id, reporter_ns, kind, external_id) WHERE (external_id IS NOT NULL);
 
---
--- Name: usage_outcomes_team_occurred_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX usage_outcomes_team_occurred_idx ON {{SCHEMA}}.usage_outcomes USING btree (team_id, occurred_at DESC) WHERE (team_id IS NOT NULL);
-
---
--- Name: usage_outcomes_user_occurred_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX usage_outcomes_user_occurred_idx ON {{SCHEMA}}.usage_outcomes USING btree (user_id, occurred_at DESC) WHERE (user_id IS NOT NULL);
 
---
--- Name: ux_guardrail_one_default; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE UNIQUE INDEX ux_guardrail_one_default ON {{SCHEMA}}.guardrail_policies USING btree (organization_id) WHERE is_default;
-
---
--- Name: ux_org_model_prices_current; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE UNIQUE INDEX ux_org_model_prices_current ON {{SCHEMA}}.org_model_prices USING btree (organization_id, model_public_id) WHERE (superseded_at IS NULL);
 
---
--- Name: workload_run_executions_run_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE INDEX workload_run_executions_run_idx ON {{SCHEMA}}.workload_run_executions USING btree (run_id);
-
---
--- Name: workload_runs_org_started_idx; Type: INDEX; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE INDEX workload_runs_org_started_idx ON {{SCHEMA}}.workload_runs USING btree (organization_id, started_at);
 
---
--- Name: token_usage_default_agent_id_created_at_idx; Type: INDEX ATTACH; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER INDEX {{SCHEMA}}.idx_token_usage_agent_created ATTACH PARTITION {{SCHEMA}}.token_usage_default_agent_id_created_at_idx;
-
---
--- Name: token_usage_default_api_key_id_created_at_idx; Type: INDEX ATTACH; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER INDEX {{SCHEMA}}.idx_token_usage_api_key_created ATTACH PARTITION {{SCHEMA}}.token_usage_default_api_key_id_created_at_idx;
 
---
--- Name: token_usage_default_client_session_id_created_at_idx; Type: INDEX ATTACH; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER INDEX {{SCHEMA}}.token_usage_client_session ATTACH PARTITION {{SCHEMA}}.token_usage_default_client_session_id_created_at_idx;
-
---
--- Name: token_usage_default_created_at_idx; Type: INDEX ATTACH; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER INDEX {{SCHEMA}}.idx_token_usage_created_at ATTACH PARTITION {{SCHEMA}}.token_usage_default_created_at_idx;
 
---
--- Name: token_usage_default_created_at_idx1; Type: INDEX ATTACH; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER INDEX {{SCHEMA}}.idx_token_usage_errors ATTACH PARTITION {{SCHEMA}}.token_usage_default_created_at_idx1;
-
---
--- Name: token_usage_default_execution_id_created_at_idx; Type: INDEX ATTACH; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER INDEX {{SCHEMA}}.uq_token_usage_execution_id ATTACH PARTITION {{SCHEMA}}.token_usage_default_execution_id_created_at_idx;
 
---
--- Name: token_usage_default_launch_id_created_at_idx; Type: INDEX ATTACH; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER INDEX {{SCHEMA}}.token_usage_launch ATTACH PARTITION {{SCHEMA}}.token_usage_default_launch_id_created_at_idx;
-
---
--- Name: token_usage_default_model_idx; Type: INDEX ATTACH; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER INDEX {{SCHEMA}}.idx_token_usage_model ATTACH PARTITION {{SCHEMA}}.token_usage_default_model_idx;
 
---
--- Name: token_usage_default_organization_id_created_at_idx; Type: INDEX ATTACH; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER INDEX {{SCHEMA}}.idx_token_usage_organization_created ATTACH PARTITION {{SCHEMA}}.token_usage_default_organization_id_created_at_idx;
-
---
--- Name: token_usage_default_organization_id_workload_class_created__idx; Type: INDEX ATTACH; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER INDEX {{SCHEMA}}.token_usage_org_workload_created_idx ATTACH PARTITION {{SCHEMA}}.token_usage_default_organization_id_workload_class_created__idx;
 
---
--- Name: token_usage_default_pkey; Type: INDEX ATTACH; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER INDEX {{SCHEMA}}.token_usage_pkey ATTACH PARTITION {{SCHEMA}}.token_usage_default_pkey;
-
---
--- Name: token_usage_default_project_id_idx; Type: INDEX ATTACH; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER INDEX {{SCHEMA}}.idx_token_usage_project_id ATTACH PARTITION {{SCHEMA}}.token_usage_default_project_id_idx;
 
---
--- Name: token_usage_default_provider_idx; Type: INDEX ATTACH; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER INDEX {{SCHEMA}}.idx_token_usage_provider ATTACH PARTITION {{SCHEMA}}.token_usage_default_provider_idx;
-
---
--- Name: token_usage_default_request_id_created_at_idx; Type: INDEX ATTACH; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER INDEX {{SCHEMA}}.uq_token_usage_otlp_request_id ATTACH PARTITION {{SCHEMA}}.token_usage_default_request_id_created_at_idx;
 
---
--- Name: token_usage_default_request_id_created_at_idx1; Type: INDEX ATTACH; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER INDEX {{SCHEMA}}.uq_token_usage_proxy_request_id ATTACH PARTITION {{SCHEMA}}.token_usage_default_request_id_created_at_idx1;
-
---
--- Name: token_usage_default_source_idx; Type: INDEX ATTACH; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER INDEX {{SCHEMA}}.idx_token_usage_source ATTACH PARTITION {{SCHEMA}}.token_usage_default_source_idx;
 
---
--- Name: token_usage_default_team_id_created_at_idx; Type: INDEX ATTACH; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER INDEX {{SCHEMA}}.idx_token_usage_team_created ATTACH PARTITION {{SCHEMA}}.token_usage_default_team_id_created_at_idx;
-
---
--- Name: token_usage_default_usage_limit_reservation_group_id_idx; Type: INDEX ATTACH; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER INDEX {{SCHEMA}}.idx_token_usage_reservation_group ATTACH PARTITION {{SCHEMA}}.token_usage_default_usage_limit_reservation_group_id_idx;
 
---
--- Name: token_usage_default_user_agent_idx; Type: INDEX ATTACH; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER INDEX {{SCHEMA}}.idx_token_usage_user_agent ATTACH PARTITION {{SCHEMA}}.token_usage_default_user_agent_idx;
-
---
--- Name: token_usage_default_user_id_created_at_idx; Type: INDEX ATTACH; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER INDEX {{SCHEMA}}.idx_token_usage_user_created ATTACH PARTITION {{SCHEMA}}.token_usage_default_user_id_created_at_idx;
 
---
--- Name: token_usage_default_user_id_idx; Type: INDEX ATTACH; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER INDEX {{SCHEMA}}.idx_token_usage_user_id ATTACH PARTITION {{SCHEMA}}.token_usage_default_user_id_idx;
-
---
--- Name: access_policies access_policies_updated_at; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TRIGGER access_policies_updated_at BEFORE UPDATE ON {{SCHEMA}}.access_policies FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.update_updated_at_column();
 
---
--- Name: api_keys api_keys_updated_at; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TRIGGER api_keys_updated_at BEFORE UPDATE ON {{SCHEMA}}.api_keys FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.update_updated_at_column();
-
---
--- Name: billing_overage_breakers billing_overage_breaker_guard_trg; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TRIGGER billing_overage_breaker_guard_trg BEFORE UPDATE ON {{SCHEMA}}.billing_overage_breakers FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.billing_overage_breaker_guard();
 
---
--- Name: notification_outbox enqueue_budget_webhook; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TRIGGER enqueue_budget_webhook AFTER INSERT ON {{SCHEMA}}.notification_outbox FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.enqueue_budget_webhook();
-
---
--- Name: token_usage late_cost_invalidates_promotion; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TRIGGER late_cost_invalidates_promotion AFTER INSERT OR UPDATE OF estimated_cost_usd, pricing_version ON {{SCHEMA}}.token_usage FOR EACH ROW WHEN ((new.run_id IS NOT NULL)) EXECUTE FUNCTION {{SCHEMA}}.invalidate_promotion_on_late_cost();
 
---
--- Name: model_catalogs model_catalogs_updated_at; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TRIGGER model_catalogs_updated_at BEFORE UPDATE ON {{SCHEMA}}.model_catalogs FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.update_updated_at_column();
-
---
--- Name: usage_outcomes outcome_invalidates_promotion; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TRIGGER outcome_invalidates_promotion AFTER UPDATE OF acceptance_status, rubric_version ON {{SCHEMA}}.usage_outcomes FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.invalidate_workload_promotion();
 
---
--- Name: provider_models provider_models_updated_at; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TRIGGER provider_models_updated_at BEFORE UPDATE ON {{SCHEMA}}.provider_models FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.update_updated_at_column();
-
---
--- Name: providers providers_updated_at; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TRIGGER providers_updated_at BEFORE UPDATE ON {{SCHEMA}}.providers FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.update_updated_at_column();
 
---
--- Name: token_usage token_usage_aaa_workload_bound; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TRIGGER token_usage_aaa_workload_bound BEFORE INSERT ON {{SCHEMA}}.token_usage FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.bound_usage_workload_label();
-
---
--- Name: token_usage token_usage_identity_guard; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TRIGGER token_usage_identity_guard BEFORE INSERT ON {{SCHEMA}}.token_usage FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.guard_usage_identity();
 
 ALTER TABLE {{SCHEMA}}.token_usage ENABLE ALWAYS TRIGGER token_usage_identity_guard;
 
---
--- Name: token_usage token_usage_link_run; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TRIGGER token_usage_link_run AFTER INSERT OR UPDATE OF estimated_cost_usd ON {{SCHEMA}}.token_usage FOR EACH ROW WHEN ((new.run_id IS NOT NULL)) EXECUTE FUNCTION {{SCHEMA}}.link_usage_run();
-
---
--- Name: access_policies trg_access_policies_target_in_tenant; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TRIGGER trg_access_policies_target_in_tenant BEFORE INSERT OR UPDATE ON {{SCHEMA}}.access_policies FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.access_policies_target_in_tenant();
 
---
--- Name: billing_attempt_providers trg_billing_attempt_providers_parent_guard; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TRIGGER trg_billing_attempt_providers_parent_guard BEFORE INSERT ON {{SCHEMA}}.billing_attempt_providers FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.billing_attempt_providers_parent_guard();
-
---
--- Name: billing_attempts trg_billing_attempts_birth_guard; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TRIGGER trg_billing_attempts_birth_guard BEFORE INSERT ON {{SCHEMA}}.billing_attempts FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.billing_attempts_birth_guard();
 
---
--- Name: billing_attempts trg_billing_attempts_claim_guard; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TRIGGER trg_billing_attempts_claim_guard BEFORE UPDATE ON {{SCHEMA}}.billing_attempts FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.billing_attempts_claim_guard();
-
---
--- Name: billing_attempts trg_billing_attempts_guard; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TRIGGER trg_billing_attempts_guard BEFORE UPDATE ON {{SCHEMA}}.billing_attempts FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.billing_attempts_guard();
 
---
--- Name: billing_charge_outbox trg_billing_charge_outbox_delivery_clock; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TRIGGER trg_billing_charge_outbox_delivery_clock BEFORE INSERT ON {{SCHEMA}}.billing_charge_outbox FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.billing_charge_outbox_delivery_clock();
-
---
--- Name: billing_charge_outbox trg_billing_charge_outbox_envelope_immutable; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TRIGGER trg_billing_charge_outbox_envelope_immutable BEFORE UPDATE ON {{SCHEMA}}.billing_charge_outbox FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.billing_charge_outbox_envelope_immutable();
 
---
--- Name: billing_charge_outbox trg_billing_charge_outbox_no_unresolved_delete; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TRIGGER trg_billing_charge_outbox_no_unresolved_delete BEFORE DELETE ON {{SCHEMA}}.billing_charge_outbox FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.billing_charge_outbox_no_unresolved_delete();
-
---
--- Name: billing_settlement_resolutions trg_billing_resolution_needs_sealed_usage; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE CONSTRAINT TRIGGER trg_billing_resolution_needs_sealed_usage AFTER INSERT ON {{SCHEMA}}.billing_settlement_resolutions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.billing_resolution_needs_sealed_usage();
 
---
--- Name: billing_settlement_repairs trg_billing_settlement_repairs_append_only; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TRIGGER trg_billing_settlement_repairs_append_only BEFORE DELETE OR UPDATE ON {{SCHEMA}}.billing_settlement_repairs FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.billing_settlement_repairs_append_only();
-
---
--- Name: billing_settlement_resolutions trg_billing_settlement_resolutions_immutable; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TRIGGER trg_billing_settlement_resolutions_immutable BEFORE DELETE OR UPDATE ON {{SCHEMA}}.billing_settlement_resolutions FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.billing_settlement_resolutions_immutable();
 
---
--- Name: billing_shadow_observations trg_billing_shadow_observations_immutable; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TRIGGER trg_billing_shadow_observations_immutable BEFORE DELETE OR UPDATE ON {{SCHEMA}}.billing_shadow_observations FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.billing_settlement_facts_no_delete();
-
---
--- Name: billing_subject_versions trg_billing_subject_versions_monotone; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TRIGGER trg_billing_subject_versions_monotone BEFORE UPDATE ON {{SCHEMA}}.billing_subject_versions FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.billing_subject_versions_monotone();
 
---
--- Name: token_usage trg_correct_token_usage_rollups; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TRIGGER trg_correct_token_usage_rollups AFTER UPDATE ON {{SCHEMA}}.token_usage FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.correct_token_usage_rollups();
-
---
--- Name: token_usage_5min trg_token_usage_5min_insert_is_derived; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TRIGGER trg_token_usage_5min_insert_is_derived BEFORE INSERT ON {{SCHEMA}}.token_usage_5min FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.token_usage_rollup_insert_is_derived();
 
---
--- Name: token_usage_5min trg_token_usage_5min_key_frozen; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TRIGGER trg_token_usage_5min_key_frozen BEFORE UPDATE ON {{SCHEMA}}.token_usage_5min FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.token_usage_rollup_key_frozen();
-
---
--- Name: token_usage_5min trg_token_usage_5min_no_delete; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TRIGGER trg_token_usage_5min_no_delete BEFORE DELETE ON {{SCHEMA}}.token_usage_5min FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.token_usage_rollup_no_delete();
 
---
--- Name: token_usage trg_token_usage_created_at_frozen; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TRIGGER trg_token_usage_created_at_frozen BEFORE UPDATE ON {{SCHEMA}}.token_usage FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.token_usage_created_at_frozen();
-
---
--- Name: token_usage_daily trg_token_usage_daily_insert_is_derived; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TRIGGER trg_token_usage_daily_insert_is_derived BEFORE INSERT ON {{SCHEMA}}.token_usage_daily FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.token_usage_rollup_insert_is_derived();
 
---
--- Name: token_usage_daily trg_token_usage_daily_key_frozen; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TRIGGER trg_token_usage_daily_key_frozen BEFORE UPDATE ON {{SCHEMA}}.token_usage_daily FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.token_usage_rollup_key_frozen();
-
---
--- Name: token_usage_daily trg_token_usage_daily_no_delete; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TRIGGER trg_token_usage_daily_no_delete BEFORE DELETE ON {{SCHEMA}}.token_usage_daily FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.token_usage_rollup_no_delete();
 
---
--- Name: token_usage_rollup_folds trg_token_usage_rollup_fold_conserves; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE CONSTRAINT TRIGGER trg_token_usage_rollup_fold_conserves AFTER INSERT ON {{SCHEMA}}.token_usage_rollup_folds DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.token_usage_rollup_fold_conserves();
-
---
--- Name: token_usage_rollup_folds trg_token_usage_rollup_folds_append_only; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TRIGGER trg_token_usage_rollup_folds_append_only BEFORE DELETE OR UPDATE ON {{SCHEMA}}.token_usage_rollup_folds FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.token_usage_rollup_folds_append_only();
 
---
--- Name: token_usage trg_token_usage_seal_on_insert; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TRIGGER trg_token_usage_seal_on_insert BEFORE INSERT ON {{SCHEMA}}.token_usage FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.token_usage_seal_on_insert();
-
---
--- Name: token_usage trg_token_usage_settled_is_sealed; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TRIGGER trg_token_usage_settled_is_sealed BEFORE DELETE OR UPDATE ON {{SCHEMA}}.token_usage FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.token_usage_settled_is_sealed();
 
---
--- Name: token_usage trg_token_usage_settled_rollup_fold; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TRIGGER trg_token_usage_settled_rollup_fold AFTER INSERT ON {{SCHEMA}}.token_usage FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.token_usage_settled_rollup_fold();
-
---
--- Name: organization_members trg_trust_plane_org_members_versions; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
 
 CREATE TRIGGER trg_trust_plane_org_members_versions AFTER INSERT OR DELETE OR UPDATE ON {{SCHEMA}}.organization_members FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.trust_plane_org_member_version_trigger();
 
---
--- Name: usage_limit_policies usage_limit_policies_updated_at; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TRIGGER usage_limit_policies_updated_at BEFORE UPDATE ON {{SCHEMA}}.usage_limit_policies FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.update_updated_at_column();
 
---
--- Name: users users_updated_at; Type: TRIGGER; Schema: {{SCHEMA}}; Owner: -
---
-
 CREATE TRIGGER users_updated_at BEFORE UPDATE ON {{SCHEMA}}.users FOR EACH ROW EXECUTE FUNCTION {{SCHEMA}}.update_updated_at_column();
-
---
--- Name: access_policies access_policies_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.access_policies
     ADD CONSTRAINT access_policies_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id) ON DELETE CASCADE;
 
---
--- Name: access_policies access_policies_target_org_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.access_policies
     ADD CONSTRAINT access_policies_target_org_id_fkey FOREIGN KEY (target_org_id) REFERENCES {{SCHEMA}}.organizations(id) ON DELETE CASCADE;
-
---
--- Name: access_policies access_policies_target_team_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.access_policies
     ADD CONSTRAINT access_policies_target_team_id_fkey FOREIGN KEY (target_team_id) REFERENCES {{SCHEMA}}.teams(id) ON DELETE CASCADE;
 
---
--- Name: access_policies access_policies_target_user_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.access_policies
     ADD CONSTRAINT access_policies_target_user_id_fkey FOREIGN KEY (target_user_id) REFERENCES {{SCHEMA}}.users(id) ON DELETE CASCADE;
-
---
--- Name: billing_attempt_providers billing_attempt_providers_execution_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.billing_attempt_providers
     ADD CONSTRAINT billing_attempt_providers_execution_id_fkey FOREIGN KEY (execution_id) REFERENCES {{SCHEMA}}.billing_attempts(execution_id) ON DELETE RESTRICT;
 
---
--- Name: billing_breaker_work billing_breaker_work_execution_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.billing_breaker_work
     ADD CONSTRAINT billing_breaker_work_execution_id_fkey FOREIGN KEY (execution_id) REFERENCES {{SCHEMA}}.billing_attempts(execution_id) ON DELETE RESTRICT;
-
---
--- Name: billing_charge_outbox billing_charge_outbox_execution_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.billing_charge_outbox
     ADD CONSTRAINT billing_charge_outbox_execution_id_fkey FOREIGN KEY (execution_id) REFERENCES {{SCHEMA}}.billing_attempts(execution_id) ON DELETE RESTRICT;
 
---
--- Name: billing_settlement_evidence billing_settlement_evidence_execution_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.billing_settlement_evidence
     ADD CONSTRAINT billing_settlement_evidence_execution_id_fkey FOREIGN KEY (execution_id) REFERENCES {{SCHEMA}}.billing_attempts(execution_id) ON DELETE CASCADE;
-
---
--- Name: billing_settlement_repairs billing_settlement_repairs_execution_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.billing_settlement_repairs
     ADD CONSTRAINT billing_settlement_repairs_execution_id_fkey FOREIGN KEY (execution_id) REFERENCES {{SCHEMA}}.billing_attempts(execution_id) ON DELETE RESTRICT;
 
---
--- Name: billing_settlement_resolutions billing_settlement_resolutions_execution_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.billing_settlement_resolutions
     ADD CONSTRAINT billing_settlement_resolutions_execution_id_fkey FOREIGN KEY (execution_id) REFERENCES {{SCHEMA}}.billing_attempts(execution_id) ON DELETE RESTRICT;
-
---
--- Name: billing_shadow_observations billing_shadow_observations_execution_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.billing_shadow_observations
     ADD CONSTRAINT billing_shadow_observations_execution_id_fkey FOREIGN KEY (execution_id) REFERENCES {{SCHEMA}}.billing_attempts(execution_id) ON DELETE RESTRICT;
 
---
--- Name: budget_events budget_events_policy_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.budget_events
     ADD CONSTRAINT budget_events_policy_id_fkey FOREIGN KEY (policy_id) REFERENCES {{SCHEMA}}.usage_limit_policies(id) ON DELETE CASCADE;
-
---
--- Name: claude_pool_credentials claude_pool_credentials_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.claude_pool_credentials
     ADD CONSTRAINT claude_pool_credentials_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id) ON DELETE CASCADE;
 
---
--- Name: claude_pool_org_settings claude_pool_org_settings_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.claude_pool_org_settings
     ADD CONSTRAINT claude_pool_org_settings_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id) ON DELETE CASCADE;
-
---
--- Name: client_prompt_captures client_prompt_captures_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.client_prompt_captures
     ADD CONSTRAINT client_prompt_captures_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id);
 
---
--- Name: client_prompt_captures client_prompt_captures_session_row_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.client_prompt_captures
     ADD CONSTRAINT client_prompt_captures_session_row_id_fkey FOREIGN KEY (session_row_id) REFERENCES {{SCHEMA}}.client_sessions(id) ON DELETE CASCADE;
-
---
--- Name: client_prompt_captures client_prompt_captures_user_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.client_prompt_captures
     ADD CONSTRAINT client_prompt_captures_user_id_fkey FOREIGN KEY (user_id) REFERENCES {{SCHEMA}}.users(id);
 
---
--- Name: client_session_summaries client_session_summaries_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.client_session_summaries
     ADD CONSTRAINT client_session_summaries_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id);
-
---
--- Name: client_session_summaries client_session_summaries_session_row_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.client_session_summaries
     ADD CONSTRAINT client_session_summaries_session_row_id_fkey FOREIGN KEY (session_row_id) REFERENCES {{SCHEMA}}.client_sessions(id) ON DELETE CASCADE;
 
---
--- Name: client_session_summaries client_session_summaries_user_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.client_session_summaries
     ADD CONSTRAINT client_session_summaries_user_id_fkey FOREIGN KEY (user_id) REFERENCES {{SCHEMA}}.users(id);
-
---
--- Name: client_sessions client_sessions_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.client_sessions
     ADD CONSTRAINT client_sessions_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id);
 
---
--- Name: client_sessions client_sessions_user_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.client_sessions
     ADD CONSTRAINT client_sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES {{SCHEMA}}.users(id);
-
---
--- Name: client_telemetry_events client_telemetry_events_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.client_telemetry_events
     ADD CONSTRAINT client_telemetry_events_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id);
 
---
--- Name: client_telemetry_events client_telemetry_events_user_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.client_telemetry_events
     ADD CONSTRAINT client_telemetry_events_user_id_fkey FOREIGN KEY (user_id) REFERENCES {{SCHEMA}}.users(id);
-
---
--- Name: domain_mappings domain_mappings_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.domain_mappings
     ADD CONSTRAINT domain_mappings_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES {{SCHEMA}}.users(id) ON DELETE SET NULL;
 
---
--- Name: api_keys fk_api_keys_user; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.api_keys
     ADD CONSTRAINT fk_api_keys_user FOREIGN KEY (user_id) REFERENCES {{SCHEMA}}.users(id) ON DELETE CASCADE;
-
---
--- Name: organization_members fk_organization_members_disabled_by; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.organization_members
     ADD CONSTRAINT fk_organization_members_disabled_by FOREIGN KEY (disabled_by) REFERENCES {{SCHEMA}}.users(id) ON DELETE SET NULL NOT VALID;
 
---
--- Name: provider_models fk_provider_models_model_catalog; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.provider_models
     ADD CONSTRAINT fk_provider_models_model_catalog FOREIGN KEY (model_catalog_id) REFERENCES {{SCHEMA}}.model_catalogs(id) ON DELETE SET NULL;
-
---
--- Name: provider_models fk_provider_models_provider; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.provider_models
     ADD CONSTRAINT fk_provider_models_provider FOREIGN KEY (provider_id) REFERENCES {{SCHEMA}}.providers(id) ON DELETE CASCADE;
 
---
--- Name: response_routes fk_response_routes_org_credential; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.response_routes
     ADD CONSTRAINT fk_response_routes_org_credential FOREIGN KEY (org_credential_id) REFERENCES {{SCHEMA}}.org_provider_credentials(id) ON DELETE CASCADE;
-
---
--- Name: github_evidence_queue github_evidence_queue_installation_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.github_evidence_queue
     ADD CONSTRAINT github_evidence_queue_installation_id_fkey FOREIGN KEY (installation_id) REFERENCES {{SCHEMA}}.github_installations(id) ON DELETE CASCADE;
 
---
--- Name: github_pr_evidence github_pr_evidence_installation_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.github_pr_evidence
     ADD CONSTRAINT github_pr_evidence_installation_id_fkey FOREIGN KEY (installation_id) REFERENCES {{SCHEMA}}.github_installations(id) ON DELETE CASCADE;
-
---
--- Name: github_pr_evidence github_pr_evidence_outcome_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.github_pr_evidence
     ADD CONSTRAINT github_pr_evidence_outcome_id_fkey FOREIGN KEY (outcome_id) REFERENCES {{SCHEMA}}.usage_outcomes(id);
 
---
--- Name: github_reverts github_reverts_installation_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.github_reverts
     ADD CONSTRAINT github_reverts_installation_id_fkey FOREIGN KEY (installation_id) REFERENCES {{SCHEMA}}.github_installations(id) ON DELETE CASCADE;
-
---
--- Name: guardrail_key_bindings guardrail_key_bindings_policy_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.guardrail_key_bindings
     ADD CONSTRAINT guardrail_key_bindings_policy_id_fkey FOREIGN KEY (policy_id) REFERENCES {{SCHEMA}}.guardrail_policies(id) ON DELETE CASCADE;
 
---
--- Name: guardrail_policy_versions guardrail_policy_versions_policy_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.guardrail_policy_versions
     ADD CONSTRAINT guardrail_policy_versions_policy_id_fkey FOREIGN KEY (policy_id) REFERENCES {{SCHEMA}}.guardrail_policies(id) ON DELETE CASCADE;
-
---
--- Name: insights_day_digests insights_day_digests_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.insights_day_digests
     ADD CONSTRAINT insights_day_digests_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id);
 
---
--- Name: insights_summary_claims insights_summary_claims_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.insights_summary_claims
     ADD CONSTRAINT insights_summary_claims_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id);
-
---
--- Name: insights_summary_claims insights_summary_claims_session_row_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.insights_summary_claims
     ADD CONSTRAINT insights_summary_claims_session_row_id_fkey FOREIGN KEY (session_row_id) REFERENCES {{SCHEMA}}.client_sessions(id) ON DELETE CASCADE;
 
---
--- Name: insights_summary_claims insights_summary_claims_user_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.insights_summary_claims
     ADD CONSTRAINT insights_summary_claims_user_id_fkey FOREIGN KEY (user_id) REFERENCES {{SCHEMA}}.users(id);
-
---
--- Name: invite_requests invite_requests_created_by_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.invite_requests
     ADD CONSTRAINT invite_requests_created_by_fkey FOREIGN KEY (created_by) REFERENCES {{SCHEMA}}.users(id) ON DELETE SET NULL;
 
---
--- Name: invite_requests invite_requests_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.invite_requests
     ADD CONSTRAINT invite_requests_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id) ON DELETE SET NULL;
-
---
--- Name: mcp_access_history mcp_access_history_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.mcp_access_history
     ADD CONSTRAINT mcp_access_history_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id);
 
---
--- Name: media_objects media_objects_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.media_objects
     ADD CONSTRAINT media_objects_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id);
-
---
--- Name: media_objects media_objects_owner_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.media_objects
     ADD CONSTRAINT media_objects_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES {{SCHEMA}}.users(id);
 
---
--- Name: model_catalogs model_catalogs_org_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.model_catalogs
     ADD CONSTRAINT model_catalogs_org_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id) ON DELETE CASCADE;
-
---
--- Name: model_catalogs model_catalogs_requires_feature_flag_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.model_catalogs
     ADD CONSTRAINT model_catalogs_requires_feature_flag_fkey FOREIGN KEY (requires_feature_flag) REFERENCES {{SCHEMA}}.feature_flags(key) ON DELETE SET NULL;
 
---
--- Name: model_router_policies model_router_policies_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.model_router_policies
     ADD CONSTRAINT model_router_policies_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id) ON DELETE CASCADE;
-
---
--- Name: model_sell_prices model_sell_prices_created_by_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.model_sell_prices
     ADD CONSTRAINT model_sell_prices_created_by_fkey FOREIGN KEY (created_by) REFERENCES {{SCHEMA}}.users(id);
 
---
--- Name: model_sell_prices model_sell_prices_model_catalog_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.model_sell_prices
     ADD CONSTRAINT model_sell_prices_model_catalog_id_fkey FOREIGN KEY (model_catalog_id) REFERENCES {{SCHEMA}}.model_catalogs(id);
-
---
--- Name: model_sell_prices model_sell_prices_provider_model_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.model_sell_prices
     ADD CONSTRAINT model_sell_prices_provider_model_id_fkey FOREIGN KEY (provider_model_id) REFERENCES {{SCHEMA}}.provider_models(id);
 
---
--- Name: notification_deliveries notification_deliveries_outbox_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.notification_deliveries
     ADD CONSTRAINT notification_deliveries_outbox_id_fkey FOREIGN KEY (outbox_id) REFERENCES {{SCHEMA}}.notification_outbox(id) ON DELETE CASCADE;
-
---
--- Name: notification_outbox notification_outbox_budget_event_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.notification_outbox
     ADD CONSTRAINT notification_outbox_budget_event_id_fkey FOREIGN KEY (budget_event_id) REFERENCES {{SCHEMA}}.budget_events(id) ON DELETE CASCADE;
 
---
--- Name: notification_webhooks notification_webhooks_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.notification_webhooks
     ADD CONSTRAINT notification_webhooks_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id) ON DELETE CASCADE;
-
---
--- Name: offering_costs offering_costs_created_by_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.offering_costs
     ADD CONSTRAINT offering_costs_created_by_fkey FOREIGN KEY (created_by) REFERENCES {{SCHEMA}}.users(id);
 
---
--- Name: offering_costs offering_costs_provider_model_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.offering_costs
     ADD CONSTRAINT offering_costs_provider_model_id_fkey FOREIGN KEY (provider_model_id) REFERENCES {{SCHEMA}}.provider_models(id);
-
---
--- Name: org_byok_settings org_byok_settings_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.org_byok_settings
     ADD CONSTRAINT org_byok_settings_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id) ON DELETE CASCADE;
 
---
--- Name: org_credential_events org_credential_events_credential_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.org_credential_events
     ADD CONSTRAINT org_credential_events_credential_id_fkey FOREIGN KEY (credential_id) REFERENCES {{SCHEMA}}.org_provider_credentials(id) ON DELETE CASCADE;
-
---
--- Name: org_credential_models org_credential_models_credential_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.org_credential_models
     ADD CONSTRAINT org_credential_models_credential_id_fkey FOREIGN KEY (credential_id) REFERENCES {{SCHEMA}}.org_provider_credentials(id) ON DELETE CASCADE;
 
---
--- Name: org_credential_models org_credential_models_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.org_credential_models
     ADD CONSTRAINT org_credential_models_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id) ON DELETE CASCADE;
-
---
--- Name: org_model_prices org_model_prices_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.org_model_prices
     ADD CONSTRAINT org_model_prices_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id) ON DELETE CASCADE;
 
---
--- Name: org_provider_credentials org_provider_credentials_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.org_provider_credentials
     ADD CONSTRAINT org_provider_credentials_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id) ON DELETE CASCADE;
-
---
--- Name: organization_domains organization_domains_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.organization_domains
     ADD CONSTRAINT organization_domains_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id) ON DELETE CASCADE;
 
---
--- Name: organization_members organization_members_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.organization_members
     ADD CONSTRAINT organization_members_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id) ON DELETE CASCADE;
-
---
--- Name: organization_members organization_members_user_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.organization_members
     ADD CONSTRAINT organization_members_user_id_fkey FOREIGN KEY (user_id) REFERENCES {{SCHEMA}}.users(id) ON DELETE CASCADE;
 
---
--- Name: organizations organizations_owner_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.organizations
     ADD CONSTRAINT organizations_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES {{SCHEMA}}.users(id) ON DELETE SET NULL;
-
---
--- Name: outcome_execution_allocations outcome_execution_allocations_outcome_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.outcome_execution_allocations
     ADD CONSTRAINT outcome_execution_allocations_outcome_id_fkey FOREIGN KEY (outcome_id) REFERENCES {{SCHEMA}}.usage_outcomes(id);
 
---
--- Name: outcome_projection_queue outcome_projection_queue_outcome_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.outcome_projection_queue
     ADD CONSTRAINT outcome_projection_queue_outcome_id_fkey FOREIGN KEY (outcome_id) REFERENCES {{SCHEMA}}.usage_outcomes(id);
-
---
--- Name: outcome_revisions outcome_revisions_outcome_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.outcome_revisions
     ADD CONSTRAINT outcome_revisions_outcome_id_fkey FOREIGN KEY (outcome_id) REFERENCES {{SCHEMA}}.usage_outcomes(id);
 
---
--- Name: outcome_run_allocations outcome_run_allocations_outcome_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.outcome_run_allocations
     ADD CONSTRAINT outcome_run_allocations_outcome_id_fkey FOREIGN KEY (outcome_id) REFERENCES {{SCHEMA}}.usage_outcomes(id);
-
---
--- Name: outcome_run_allocations outcome_run_allocations_run_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.outcome_run_allocations
     ADD CONSTRAINT outcome_run_allocations_run_id_fkey FOREIGN KEY (run_id) REFERENCES {{SCHEMA}}.workload_runs(id);
 
---
--- Name: pool_contributions_legacy_2026_09 pool_contributions_org_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.pool_contributions_legacy_2026_09
     ADD CONSTRAINT pool_contributions_org_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id) ON DELETE CASCADE;
-
---
--- Name: pool_contributions_legacy_2026_09 pool_contributions_user_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.pool_contributions_legacy_2026_09
     ADD CONSTRAINT pool_contributions_user_id_fkey FOREIGN KEY (user_id) REFERENCES {{SCHEMA}}.users(id);
 
---
--- Name: provider_discovered_models provider_discovered_models_acknowledged_cost_version_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.provider_discovered_models
     ADD CONSTRAINT provider_discovered_models_acknowledged_cost_version_id_fkey FOREIGN KEY (acknowledged_cost_version_id) REFERENCES {{SCHEMA}}.offering_costs(id);
-
---
--- Name: provider_discovered_models provider_discovered_models_provider_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.provider_discovered_models
     ADD CONSTRAINT provider_discovered_models_provider_id_fkey FOREIGN KEY (provider_id) REFERENCES {{SCHEMA}}.providers(id);
 
---
--- Name: provider_discovered_models provider_discovered_models_provider_model_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.provider_discovered_models
     ADD CONSTRAINT provider_discovered_models_provider_model_id_fkey FOREIGN KEY (provider_model_id) REFERENCES {{SCHEMA}}.provider_models(id);
-
---
--- Name: provider_models provider_models_org_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.provider_models
     ADD CONSTRAINT provider_models_org_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id) ON DELETE CASCADE;
 
---
--- Name: providers providers_org_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.providers
     ADD CONSTRAINT providers_org_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id) ON DELETE CASCADE;
-
---
--- Name: insights_digests pulse_digests_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.insights_digests
     ADD CONSTRAINT pulse_digests_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id);
 
---
--- Name: refresh_tokens refresh_tokens_user_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.refresh_tokens
     ADD CONSTRAINT refresh_tokens_user_id_fkey FOREIGN KEY (user_id) REFERENCES {{SCHEMA}}.users(id) ON DELETE CASCADE;
-
---
--- Name: request_prompt_captures request_prompt_captures_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.request_prompt_captures
     ADD CONSTRAINT request_prompt_captures_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id);
 
---
--- Name: request_prompt_captures request_prompt_captures_user_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.request_prompt_captures
     ADD CONSTRAINT request_prompt_captures_user_id_fkey FOREIGN KEY (user_id) REFERENCES {{SCHEMA}}.users(id);
-
---
--- Name: response_routes response_routes_provider_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.response_routes
     ADD CONSTRAINT response_routes_provider_id_fkey FOREIGN KEY (provider_id) REFERENCES {{SCHEMA}}.providers(id) ON DELETE CASCADE;
 
---
--- Name: session_usage_links session_usage_links_session_row_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.session_usage_links
     ADD CONSTRAINT session_usage_links_session_row_id_fkey FOREIGN KEY (session_row_id) REFERENCES {{SCHEMA}}.client_sessions(id) ON DELETE CASCADE;
-
---
--- Name: team_kinds team_kinds_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.team_kinds
     ADD CONSTRAINT team_kinds_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id) ON DELETE CASCADE;
 
---
--- Name: team_members team_members_team_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.team_members
     ADD CONSTRAINT team_members_team_id_fkey FOREIGN KEY (team_id) REFERENCES {{SCHEMA}}.teams(id) ON DELETE CASCADE;
-
---
--- Name: team_members team_members_user_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.team_members
     ADD CONSTRAINT team_members_user_id_fkey FOREIGN KEY (user_id) REFERENCES {{SCHEMA}}.users(id) ON DELETE CASCADE;
 
---
--- Name: teams teams_created_by_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.teams
     ADD CONSTRAINT teams_created_by_fkey FOREIGN KEY (created_by) REFERENCES {{SCHEMA}}.users(id) ON DELETE SET NULL;
-
---
--- Name: teams teams_kind_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.teams
     ADD CONSTRAINT teams_kind_id_fkey FOREIGN KEY (kind_id) REFERENCES {{SCHEMA}}.team_kinds(id) ON DELETE RESTRICT;
 
---
--- Name: teams teams_organization_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.teams
     ADD CONSTRAINT teams_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES {{SCHEMA}}.organizations(id) ON DELETE CASCADE;
-
---
--- Name: teams teams_owner_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.teams
     ADD CONSTRAINT teams_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES {{SCHEMA}}.users(id) ON DELETE SET NULL;
 
---
--- Name: teams teams_parent_team_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.teams
     ADD CONSTRAINT teams_parent_team_id_fkey FOREIGN KEY (parent_team_id) REFERENCES {{SCHEMA}}.teams(id) ON DELETE RESTRICT;
-
---
--- Name: usage_limit_reservations usage_limit_reservations_policy_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.usage_limit_reservations
     ADD CONSTRAINT usage_limit_reservations_policy_id_fkey FOREIGN KEY (policy_id) REFERENCES {{SCHEMA}}.usage_limit_policies(id) ON DELETE CASCADE;
 
---
--- Name: usage_limit_reservations usage_limit_reservations_window_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.usage_limit_reservations
     ADD CONSTRAINT usage_limit_reservations_window_id_fkey FOREIGN KEY (window_id) REFERENCES {{SCHEMA}}.usage_limit_windows(id) ON DELETE CASCADE;
-
---
--- Name: usage_limit_window_adjustments usage_limit_window_adjustments_policy_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.usage_limit_window_adjustments
     ADD CONSTRAINT usage_limit_window_adjustments_policy_id_fkey FOREIGN KEY (policy_id) REFERENCES {{SCHEMA}}.usage_limit_policies(id) ON DELETE CASCADE;
 
---
--- Name: usage_limit_window_adjustments usage_limit_window_adjustments_window_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.usage_limit_window_adjustments
     ADD CONSTRAINT usage_limit_window_adjustments_window_id_fkey FOREIGN KEY (window_id) REFERENCES {{SCHEMA}}.usage_limit_windows(id) ON DELETE CASCADE;
-
---
--- Name: usage_limit_windows usage_limit_windows_policy_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE ONLY {{SCHEMA}}.usage_limit_windows
     ADD CONSTRAINT usage_limit_windows_policy_id_fkey FOREIGN KEY (policy_id) REFERENCES {{SCHEMA}}.usage_limit_policies(id) ON DELETE CASCADE;
 
---
--- Name: workload_run_executions workload_run_executions_run_id_fkey; Type: FK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE ONLY {{SCHEMA}}.workload_run_executions
     ADD CONSTRAINT workload_run_executions_run_id_fkey FOREIGN KEY (run_id) REFERENCES {{SCHEMA}}.workload_runs(id);
 
-
---
--- Privileges the historical chain removed from PUBLIC
---
 
 REVOKE ALL ON FUNCTION {{SCHEMA}}.merge_legacy_user_usage(text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION {{SCHEMA}}.repair_settled_usage_rollups(timestamptz, timestamptz) FROM PUBLIC;
@@ -10842,10 +6926,6 @@ REVOKE ALL ON FUNCTION {{SCHEMA}}.backfill_token_usage_team_attribution() FROM P
 REVOKE ALL ON FUNCTION {{SCHEMA}}.fold_team_rollup_buckets(bigint) FROM PUBLIC;
 REVOKE ALL ON TABLE {{SCHEMA}}.usage_event_identities FROM PUBLIC;
 REVOKE ALL ON TABLE {{SCHEMA}}.usage_workload_labels FROM PUBLIC;
-
---
--- token_usage monthly partitions: the current and the next UTC month
---
 
 DO $partitions$
 DECLARE
@@ -10862,15 +6942,6 @@ BEGIN
 END
 $partitions$;
 
---
--- token_usage CHECK constraints added NOT VALID after the partitions exist, so
--- every partition inherits them NOT VALID too (existing rows are not scanned)
---
-
---
--- Name: token_usage token_usage_agent_shape; Type: CHECK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE {{SCHEMA}}.token_usage
     ADD CONSTRAINT token_usage_agent_shape CHECK ((((agent_id IS NULL) AND (agent_type IS NULL) AND (agent_revision IS NULL)) OR ((agent_id IS NOT NULL) AND (agent_type IS NOT NULL) AND (agent_revision IS NOT NULL) AND (agent_id ~ '^(claude_code|codex|opencode|custom:[0-9a-f]{16})$'::text) AND (agent_type =
 CASE
@@ -10879,27 +6950,14 @@ CASE
 END) AND (agent_revision > 0)))) NOT VALID;
 
 
---
--- Name: token_usage token_usage_cost_basis_check; Type: CHECK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
-
 ALTER TABLE {{SCHEMA}}.token_usage
     ADD CONSTRAINT token_usage_cost_basis_check CHECK ((cost_basis = ANY (ARRAY['unknown'::text, 'per_source_estimate'::text, 'catalog_estimate'::text, 'fallback_estimate'::text, 'committed_charge'::text, 'not_billed_shadow'::text, 'not_billed_bypass'::text, 'byok_internal'::text]))) NOT VALID;
 
-
---
--- Name: token_usage token_usage_workload_class_shape; Type: CHECK CONSTRAINT; Schema: {{SCHEMA}}; Owner: -
---
 
 ALTER TABLE {{SCHEMA}}.token_usage
     ADD CONSTRAINT token_usage_workload_class_shape CHECK (((workload_class IS NULL) OR (workload_class ~ '^[a-z0-9][a-z0-9._:/-]{0,63}$'::text))) NOT VALID;
 
 
---
--- Seed data a fresh install needs
---
-
--- Allowed billing-attempt state transitions (the state machine's edge table).
 INSERT INTO {{SCHEMA}}.billing_attempt_transitions (from_state, to_state, rule) VALUES
     ('CREATED',           'ADMITTED',          'AT-6'),
     ('CREATED',           'CANCELLED',         'AT-32 K1/K12'),
@@ -10916,19 +6974,14 @@ INSERT INTO {{SCHEMA}}.billing_attempt_transitions (from_state, to_state, rule) 
     ('SETTLING',          'UNCERTAIN',         'AT-34'),
     ('UNCERTAIN',         'SETTLED',           'AT-34');
 
--- Singleton reconcile watermark.
 INSERT INTO {{SCHEMA}}.billing_reconcile_watermark (id) VALUES (true);
 
--- Platform team kinds (organization_id NULL).
 INSERT INTO {{SCHEMA}}.team_kinds (id, key, label, description, sort_order) VALUES
     (1, 'department',     'Department',     'Top of a structure branch. Usually holds sub-departments or teams, plus its leads as direct members.', 10),
     (2, 'sub_department', 'Sub-department', 'A grouping inside a department. Rolls its teams'' usage up to the department.', 20),
     (3, 'team',           'Team',           'Where people usually sit and where API keys are attributed. Can still have sub-teams.', 30);
 SELECT pg_catalog.setval('{{SCHEMA}}.team_kinds_id_seq', 3, true);
 
--- tokevo-1-preview: Tokevo's own in-house model. The provider has no upstream
--- to sync, so it is seeded inactive; the model row carries the admin-editable
--- rate (micro-USD per 1K tokens: $0.25/1M prompt, $1.25/1M completion).
 INSERT INTO {{SCHEMA}}.providers (id, public_id, display_name, kind, category, active)
 VALUES (1, 'prov_tokevoinhouse', 'Tokevo (in-house)', 'custom', 'llm', false);
 SELECT pg_catalog.setval('{{SCHEMA}}.providers_id_seq', 1, true);

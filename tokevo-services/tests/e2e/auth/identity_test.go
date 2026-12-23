@@ -8,9 +8,6 @@ import (
 	"github.com/locnguyen1986/tokevo/tests/e2e/internal/testclient"
 )
 
-// TestIdentityHappyPath asserts the canonical /v1/me/identity surface
-// returns the calling principal's identity. The gateway proxies to
-// tokevo-auth which terminates the JWT/API-key.
 func TestIdentityHappyPath(t *testing.T) {
 	testclient.SkipIfNoAuth(t)
 	resp, body := testclient.Get(t, "/v1/me/identity")
@@ -21,11 +18,8 @@ func TestIdentityHappyPath(t *testing.T) {
 	}
 }
 
-// TestLegacyAuthMeRedirects verifies /auth/me 308s to /v1/me/identity
-// (URL pattern split). Clients pinned to the old path keep working.
 func TestLegacyAuthMeRedirects(t *testing.T) {
 	testclient.SkipIfNoAuth(t)
-	// Disable redirects so we observe the 308 directly.
 	client := *testclient.HTTPClient
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		return http.ErrUseLastResponse
@@ -38,8 +32,6 @@ func TestLegacyAuthMeRedirects(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusPermanentRedirect && resp.StatusCode != http.StatusOK {
-		// Some deploys may have already swapped to a 200 passthrough;
-		// either is acceptable as long as auth still resolves.
 		t.Fatalf("expected 308 (or 200), got %d", resp.StatusCode)
 	}
 	if resp.StatusCode == http.StatusPermanentRedirect {
@@ -50,8 +42,6 @@ func TestLegacyAuthMeRedirects(t *testing.T) {
 	}
 }
 
-// TestIdentityUnauthenticated asserts that a request without any
-// credential is rejected before reaching auth.
 func TestIdentityUnauthenticated(t *testing.T) {
 	testclient.SkipIfNoAPI(t)
 	resp, body := testclient.DoWithToken(t, http.MethodGet, "/v1/me/identity", nil, "-")

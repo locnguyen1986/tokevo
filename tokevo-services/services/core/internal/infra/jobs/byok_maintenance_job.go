@@ -9,16 +9,6 @@ import (
 	"tokevo/core/internal/domain/routing/orgcredential"
 )
 
-// BYOKMaintenanceJob keeps organizations' own provider keys healthy in the
-// background (bring your own key):
-//
-//   - hourly, it re-seals keys that are not under the current encryption key,
-//     so a previous key can be retired after a rotation;
-//   - once a day, it re-checks every active key against its provider, free of
-//     charge: a rejected key is disabled and a model the account lost stops
-//     serving from it, before a member's request finds out.
-//
-// Runs on the core that owns background work; inert without a service.
 type BYOKMaintenanceJob struct {
 	service     *orgcredential.Service
 	interval    time.Duration
@@ -29,20 +19,18 @@ type BYOKMaintenanceJob struct {
 	stop        chan struct{}
 }
 
-// NewBYOKMaintenanceJob constructs the job.
 func NewBYOKMaintenanceJob(service *orgcredential.Service, log zerolog.Logger) *BYOKMaintenanceJob {
 	return &BYOKMaintenanceJob{
 		service:     service,
 		interval:    time.Hour,
 		verifyEvery: 24 * time.Hour,
 		batch:       200,
-		lastVerify:  time.Now(), // the first daily check runs a day after boot, not in a restart storm
+		lastVerify:  time.Now(),
 		log:         log.With().Str("component", "byok-maintenance-job").Logger(),
 		stop:        make(chan struct{}),
 	}
 }
 
-// Start launches the loop.
 func (j *BYOKMaintenanceJob) Start() {
 	if j.service == nil {
 		return
@@ -51,7 +39,6 @@ func (j *BYOKMaintenanceJob) Start() {
 	j.log.Info().Dur("interval", j.interval).Dur("verify_every", j.verifyEvery).Msg("byok maintenance job started")
 }
 
-// Stop halts the loop.
 func (j *BYOKMaintenanceJob) Stop() {
 	select {
 	case <-j.stop:
@@ -99,7 +86,6 @@ func (j *BYOKMaintenanceJob) rekey() {
 func (j *BYOKMaintenanceJob) reverify() {
 	var after int64
 	for {
-		// Each key is a model listing plus one probe per mapped model.
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		next, err := j.service.Reverify(ctx, after, 50)
 		cancel()

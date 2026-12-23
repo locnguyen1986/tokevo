@@ -9,11 +9,6 @@ import (
 	"time"
 )
 
-// The control surface and the browser page. Everything here is what a human
-// (or the drop-in) would have done at the provider; each verb records the fact
-// and delivers the webhook SYNCHRONOUSLY, so a caller can assert the receiver's
-// verification from the answer.
-
 func cardFromNumber(number string) card {
 	digits := strings.Map(func(r rune) rune {
 		if r >= '0' && r <= '9' {
@@ -50,9 +45,6 @@ func (s *server) consentOr404(w http.ResponseWriter, id string) *consent {
 	return c
 }
 
-// controlPay is "the customer paid in the drop-in": a fresh card (or the named
-// consent) settles the intent. An already-succeeded intent re-announces the
-// same event, the redelivery the receiver must dedupe.
 func (s *server) controlPay(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	s.mu.Lock()
@@ -78,7 +70,6 @@ func (s *server) controlPay(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if c.Status == "PENDING" {
-				// Paying with a consent in the drop-in verifies it too.
 				s.verifyConsent(c, cd)
 				events = append(events, s.eventJSON("payment_consent.verified", s.consentJSON(c)))
 			}
@@ -90,8 +81,6 @@ func (s *server) controlPay(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.deliverAll(events))
 }
 
-// controlDecline fails the intent's attempt (intent=), or scripts a consent to
-// decline every later confirm (consent=).
 func (s *server) controlDecline(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	s.mu.Lock()
@@ -122,8 +111,6 @@ func (s *server) controlDecline(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.deliverAll(events))
 }
 
-// controlRequireAction parks an intent in REQUIRES_CUSTOMER_ACTION (intent=), or
-// scripts a consent to need 3DS on every merchant-triggered confirm (consent=).
 func (s *server) controlRequireAction(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	s.mu.Lock()
@@ -161,7 +148,6 @@ func (s *server) verifyConsent(c *consent, cd card) {
 	}
 }
 
-// controlVerify is "the customer verified the consent in the drop-in".
 func (s *server) controlVerify(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	s.mu.Lock()
@@ -181,7 +167,6 @@ func (s *server) controlVerify(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.deliverAll(events))
 }
 
-// controlPause is a consent the provider still holds but will not charge.
 func (s *server) controlPause(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	c := s.consentOr404(w, r.URL.Query().Get("consent"))
@@ -199,7 +184,6 @@ func disputeEventName(status string) string {
 	return "payment_dispute." + strings.ToLower(status)
 }
 
-// controlDispute opens a dispute against the intent's settled attempt.
 func (s *server) controlDispute(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	s.mu.Lock()
@@ -237,8 +221,6 @@ func (s *server) controlDispute(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.deliverAll(events))
 }
 
-// controlDisputeMove moves a dispute to another stage/status, the way the
-// scheme would, and announces it.
 func (s *server) controlDisputeMove(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	s.mu.Lock()
@@ -260,8 +242,6 @@ func (s *server) controlDisputeMove(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.deliverAll(events))
 }
 
-// controlExternalRefund is a refund issued from the provider's dashboard: no
-// metadata of ours, SUCCEEDED at once.
 func (s *server) controlExternalRefund(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	s.mu.Lock()
@@ -297,8 +277,6 @@ func (s *server) controlExternalRefund(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.deliverAll(events))
 }
 
-// controlSettleRefunds settles every RECEIVED refund now, for a test that does
-// not want to wait for the settle delay.
 func (s *server) controlSettleRefunds(w http.ResponseWriter, _ *http.Request) {
 	s.mu.Lock()
 	var ids []string
@@ -315,9 +293,6 @@ func (s *server) controlSettleRefunds(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, s.deliverAll(events))
 }
 
-// controlOutage scripts the login: `login=503` makes every login answer 503
-// (an outage: the adapter registers unavailable and retries), `login=0` clears
-// it. A 401 is a configuration error and refuses boot; script it with login=401.
 func (s *server) controlOutage(w http.ResponseWriter, r *http.Request) {
 	var status int
 	_, _ = fmt.Sscanf(r.URL.Query().Get("login"), "%d", &status)
@@ -358,9 +333,6 @@ func (s *server) controlState(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-// payPage is the browser leg: what a web stub adapter lands on in place of the
-// Airwallex drop-in. Pay settles the intent and follows return_url; Fail
-// declines the attempt and stays.
 func (s *server) payPage(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/pay/")
 	s.mu.Lock()

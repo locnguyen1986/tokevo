@@ -77,7 +77,6 @@ import { ReasonDialog, ReasonInput } from "./reason-dialog";
 type Pending =
   | { kind: "lifecycle"; action: LifecycleAction }
   | { kind: "edit" }
-  // A price editor's target is pinned when it opens.
   | { kind: "default-price"; target: SellPriceTarget }
   | { kind: "override"; offering: CatalogOffering; target: SellPriceTarget }
   | { kind: "close-override"; offering: CatalogOffering }
@@ -95,9 +94,6 @@ function offeringStatus(o: CatalogOffering): { label: string; variant: "default"
   return { label: "eligible", variant: "default" };
 }
 
-// One model: its lifecycle and go-live checklist, its default sell
-// price, its offerings in route order with what each sells at and costs, and
-// the sell-price history.
 export function ModelDetail({ modelId, mapDiscoveredId }: { modelId: number; mapDiscoveredId?: number }) {
   return (
     <CatalogAccessGate>
@@ -116,8 +112,6 @@ function ModelDetailBody({ modelId, mapDiscoveredId }: { modelId: number; mapDis
   const applyOffering = useCatalogAdminStore((s) => s.applyOffering);
   const applyOfferings = useCatalogAdminStore((s) => s.applyOfferings);
 
-  // The sell-price history and its last read's error, for the model they were
-  // read for: another model's are not this one's.
   const [historyState, setHistoryState] = useState<{
     modelId: number;
     data: CatalogSellPriceHistory | null;
@@ -130,12 +124,7 @@ function ModelDetailBody({ modelId, mapDiscoveredId }: { modelId: number; mapDis
   const history = historyState?.modelId === modelId ? historyState.data : null;
   const historyError = historyState?.modelId === modelId ? historyState.error : null;
 
-  // The model this page shows now (null once unmounted). A refresh asked for
-  // by a write that finished after the operator moved to another model does
-  // nothing: it would load that other model's data into this page.
   const mountedModel = useRef<number | null>(modelId);
-  // Only the newest sell-price history read writes its result, and only for
-  // the model it was sent for.
   const historyRequest = useRef(createLatestRequest());
 
   async function loadHistory(forModel: number = modelId) {
@@ -157,9 +146,6 @@ function ModelDetailBody({ modelId, mapDiscoveredId }: { modelId: number; mapDis
     }
   }
 
-  // Reloads the model and its history, for the model still on the page. A
-  // price editor never decides anything from these reads: its reload reads
-  // its own scope.
   async function refresh(forModel: number = modelId) {
     if (mountedModel.current !== forModel) return;
     await Promise.all([loadModel(forModel), loadHistory(forModel)]);
@@ -167,9 +153,7 @@ function ModelDetailBody({ modelId, mapDiscoveredId }: { modelId: number; mapDis
 
   useEffect(() => {
     mountedModel.current = modelId;
-    // A history read for the previous model no longer writes.
     historyRequest.current.invalidate();
-    // Initial fetch; state changes happen after the awaits.
     void refresh(modelId);
     return () => {
       mountedModel.current = null;
@@ -218,9 +202,6 @@ function ModelDetailBody({ modelId, mapDiscoveredId }: { modelId: number; mapDis
     }
   }
 
-  // o is the offering as the confirmation opened on it: the write is made
-  // for its upstream id then, and refused once the offering was remapped.
-  // That refusal reloads the page and keeps the dialog open with its note.
   async function updateOffering(o: CatalogOffering, change: { active?: boolean; paused?: boolean }, reason: string) {
     const forModel = model.id;
     let updated: CatalogOffering;
@@ -239,9 +220,6 @@ function ModelDetailBody({ modelId, mapDiscoveredId }: { modelId: number; mapDis
     await refresh(forModel);
   }
 
-  // Closes only the override the dialog was opened on (o is the offering as
-  // it was then). A stale refusal reloads the page and keeps the dialog open
-  // with its note.
   async function closeOverride(o: CatalogOffering, reason: string) {
     const forModel = model.id;
     try {
@@ -364,9 +342,6 @@ function ModelDetailBody({ modelId, mapDiscoveredId }: { modelId: number; mapDis
           ) : (
             <span>{openDefault ? summarisePrice(openDefault.price) : "No default sell price"}</span>
           )}
-          {/* The editor saves only over the default version it opened on, known
-              once the history has loaded; not on a history whose last read
-              failed. */}
           <Button
             size="sm"
             disabled={!history || historyError !== null}
@@ -471,8 +446,6 @@ function ModelDetailBody({ modelId, mapDiscoveredId }: { modelId: number; mapDis
                             >
                               {o.paused_at ? "Resume" : "Pause"}
                             </DropdownMenuItem>
-                            {/* Sync paused it (gone upstream): an explicit pause takes
-                                it over, so a later sighting no longer resumes it. */}
                             {o.paused_at && o.paused_reason !== "admin" && (
                               <DropdownMenuItem
                                 onSelect={() =>
@@ -683,9 +656,6 @@ function EditAttributesDialog({
   onOpenChange: (open: boolean) => void;
   onSaved: (model: CatalogModel) => void;
 }) {
-  // The model as the editor opened it: the PATCH carries only the fields the
-  // operator changed from it, so a refresh arriving meanwhile never turns
-  // another administrator's save into a field this editor sends back.
   const [opened, setOpened] = useState<CatalogModel>(model);
   const [draft, setDraft] = useState<AttributesDraft>(() => attributesDraftFromModel(model));
   const [reason, setReason] = useState("");
@@ -693,8 +663,6 @@ function EditAttributesDialog({
   const [error, setError] = useState<string | null>(null);
   const { value, errors } = attributesFromDraft(draft, opened);
   const unchanged = Object.keys(value).length === 0;
-  // Fields the operator edited that another administrator also changed since
-  // the editor opened: saving would overwrite theirs, so it waits for a reload.
   const conflicts = attributesConflicts(value, opened, model);
 
   function reload() {

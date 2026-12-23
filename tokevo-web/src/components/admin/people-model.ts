@@ -24,23 +24,8 @@ export function invitationDelivery(invite: OrgInvite): string {
   }
 }
 
-// ── Organization settings › People ────────────────────────────────
-//
-// Who may act on whom. The same table core enforces in
-// authorizeMemberMutation (tokevo-services core domain/people/organization/
-// member_admin.go); the UI greys rows out from it so nobody is offered a
-// control the backend refuses.
-//
-//   actor \ target   owner   admin                billing admin / member
-//   owner            —       role, disable, remove role, disable, remove
-//   admin            —       read only            role (not to admin), disable, remove
-//   others           —       —                    — (tab hidden)
-//
-// Nobody acts on themselves from this page.
-
 export type PeopleRole = "admin" | "billing_admin" | "member";
 export const PEOPLE_ROLES: PeopleRole[] = ["member", "admin", "billing_admin"];
-/** Roles most organizations never need; pickers list them under Advanced. */
 export const ADVANCED_ROLES: PeopleRole[] = ["billing_admin"];
 
 export interface PeopleActor {
@@ -59,12 +44,6 @@ export const MEMBER_LOCK_REASON: Record<Exclude<MemberLock, null>, string> = {
   suspended: "Account suspended (platform). A platform operator restores it.",
 };
 
-/**
- * The caller as the People rule sees them, from THEIR roster row (is_self).
- * Never from the auth-store user id: on a real login that is the identity
- * provider's subject (a Keycloak UUID), and Number(uuid) is NaN, which made
- * every row read-only for the real owner.
- */
 export function peopleActor(roster: readonly Pick<OrganizationMember, "user_id" | "role" | "is_owner" | "disabled_at" | "is_self">[] | null | undefined): PeopleActor {
   const me = roster?.find((m) => m.is_self);
   return {
@@ -74,7 +53,6 @@ export function peopleActor(roster: readonly Pick<OrganizationMember, "user_id" 
   };
 }
 
-/** Why a row is read-only for this actor, or null when it is editable. */
 export function memberLock(actor: PeopleActor, member: Pick<OrganizationMember, "user_id" | "role" | "is_owner" | "suspended">): MemberLock {
   if (member.suspended) return "suspended";
   if (member.is_owner) return "owner";
@@ -84,12 +62,10 @@ export function memberLock(actor: PeopleActor, member: Pick<OrganizationMember, 
   return null;
 }
 
-/** The roles this actor may set on an editable row: only the owner promotes to admin. */
 export function assignableRoles(actor: PeopleActor): PeopleRole[] {
   return actor.isOwner ? PEOPLE_ROLES : PEOPLE_ROLES.filter((r) => r !== "admin");
 }
 
-/** Members who can be offered for new grants (pickers): not disabled, not suspended. */
 export function activeMembersOnly<T extends Pick<OrganizationMember, "disabled_at" | "suspended">>(members: T[]): T[] {
   return members.filter((m) => !m.disabled_at && !m.suspended);
 }
@@ -99,12 +75,9 @@ export type PeopleQuickFilter = "no_team" | "admins" | "disabled" | "never_signe
 
 export interface PeopleFilters {
   search: string;
-  /** Team internal id; null = any team. */
   teamId: number | null;
   includeSubTeams: boolean;
-  /** "owner" or a roster role; null = any. */
   role: "owner" | PeopleRole | null;
-  /** null = active + disabled (+ suspended). */
   status: PeopleStatus | null;
   quick: PeopleQuickFilter | null;
 }
@@ -118,12 +91,6 @@ export function memberStatus(m: Pick<OrganizationMember, "disabled_at" | "suspen
 
 const IDLE_MS = 14 * 24 * 60 * 60 * 1000;
 
-/**
- * Applies the People filters. teamPaths maps a team's internal id to its
- * path_ids (root-first, itself last): a member placed in team T matches a team
- * filter on S when T is S, or — with sub-teams included — when S is one of T's
- * ancestors.
- */
 export function filterPeople(
   members: OrganizationMember[],
   filters: PeopleFilters,
@@ -154,7 +121,6 @@ export function filterPeople(
   });
 }
 
-/** "Engineering / Research" → "Engineering › Research". */
 export function teamPathLabel(path: string): string {
   return path.split(" / ").join(" › ");
 }

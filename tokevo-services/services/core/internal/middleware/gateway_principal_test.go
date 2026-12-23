@@ -14,8 +14,6 @@ import (
 	"tokevo/core/internal/domain/people/apikey"
 )
 
-// Core takes the caller from the gateway's signed token and from nowhere else:
-// a credential sent straight to core opens nothing.
 func TestRequireGatewayPrincipalIgnoresCredentialsSentToCore(t *testing.T) {
 	for name, headers := range map[string]map[string]string{
 		"nothing":     {},
@@ -73,8 +71,6 @@ func (f fakeKeys) ValidateAPIKey(context.Context, string) (*apikey.Identity, boo
 	return f.identity, f.ok, f.err
 }
 
-// Auth alone decides about an exporter's key. A key it refuses is a 401; a
-// check it cannot make is a 503, which an exporter retries.
 func TestOTLPAPIKeyFollowsAuth(t *testing.T) {
 	for _, tt := range []struct {
 		name string

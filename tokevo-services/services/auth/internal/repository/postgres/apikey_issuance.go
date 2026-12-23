@@ -10,9 +10,6 @@ import (
 	"tokevo/auth/internal/domain/serviceaccount"
 )
 
-// prepareKeyIssuance runs in the INSERT transaction, including the owner-view
-// and team-verifying mint paths. Lock before reading counts: a single INSERT
-// snapshot with an advisory-lock CTE would still race across replicas.
 func prepareKeyIssuance(ctx context.Context, tx *sql.Tx, key apikey.Key) error {
 	if key.Kind == "" {
 		key.Kind = apikey.KindInference
@@ -42,8 +39,6 @@ func prepareKeyIssuance(ctx context.Context, tx *sql.Tx, key apikey.Key) error {
 			if live && key.ReplaceKeyID != id {
 				return apikey.ErrInstallationExists
 			}
-			// Compare-and-replace: a concurrent stale recovery cannot revoke the
-			// winner's newly created credential. Failure rolls this revocation back.
 			if key.ReplaceKeyID != "" && key.ReplaceKeyID != id {
 				return apikey.ErrConflict
 			}
@@ -69,7 +64,6 @@ func prepareKeyIssuance(ctx context.Context, tx *sql.Tx, key apikey.Key) error {
 	if active >= maximum {
 		return apikey.ErrKeyLimit
 	}
-	// Survives key deletion: create/revoke/delete loops cannot reset this throttle.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM api_key_issuance_events WHERE user_id=$1 AND organization_id=$2 AND created_at < now()-interval '1 day'`, key.UserID, key.OrganizationID); err != nil {
 		return err
 	}
@@ -79,11 +73,6 @@ func prepareKeyIssuance(ctx context.Context, tx *sql.Tx, key apikey.Key) error {
 	return nil
 }
 
-// prepareServiceKeyIssuance is the agent-key branch. An agent key has no user
-// owner, so the personal per-user counts would always read zero: the limits
-// are taken per service account instead, and the issuance event (whose
-// user_id is NOT NULL) is recorded against the account's backing principal.
-// The account row is locked so a concurrent disable cannot race a mint.
 func prepareServiceKeyIssuance(ctx context.Context, tx *sql.Tx, key apikey.Key) error {
 	if key.Kind != apikey.KindInference {
 		return apikey.ErrInvalidRequest

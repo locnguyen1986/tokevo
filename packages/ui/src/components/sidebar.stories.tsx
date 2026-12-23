@@ -54,8 +54,6 @@ const NAV_ITEMS = [
   { title: "Settings", icon: Settings },
 ];
 
-// Canonical desktop sidebar — fixed-width left rail with menu, badges, and an
-// active item. The active item shows the Blaze Orange accent on its left edge.
 export const Default: Story = {
   render: () => (
     <SidebarProvider>
@@ -111,8 +109,6 @@ export const Default: Story = {
   ),
 };
 
-// Collapsed icon-only mode. Tooltips on hover reveal the labels of icon
-// buttons — wired automatically via the `tooltip` prop on SidebarMenuButton.
 export const IconCollapsed: Story = {
   render: () => (
     <SidebarProvider defaultOpen={false}>
@@ -145,9 +141,6 @@ export const IconCollapsed: Story = {
   ),
 };
 
-// Nested menus (one level deep) — useful for grouping related routes under a
-// section header. The sub-menu collapses with the parent when the sidebar
-// goes icon-only.
 export const WithSubmenu: Story = {
   render: () => (
     <SidebarProvider>
@@ -222,9 +215,6 @@ export const WithSubmenu: Story = {
   ),
 };
 
-// Inset variant — main content sits in a rounded card adjacent to the
-// sidebar instead of flush against the viewport. Used when you want the
-// content to feel like an inset panel within a larger app shell.
 export const InsetVariant: Story = {
   render: () => (
     <SidebarProvider>

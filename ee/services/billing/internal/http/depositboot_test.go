@@ -13,25 +13,16 @@ import (
 	"tokevo/billing/internal/infrastructure/stripegw"
 )
 
-// baseValidConfig is a configuration that passes validate() with no Stripe
-// credential, so each test below can add exactly the one thing it is about.
 func baseValidConfig() Config {
 	return Config{
 		DBDSN:     "postgres://user:pass@localhost:5432/db?sslmode=disable",
 		DBSchema:  "tokevo_billing",
 		Retention: billing.DefaultRetentionPolicy(),
 		Status:    billing.DefaultStatusPolicy(),
-		// MP-5: the default provider is REQUIRED whenever a key is configured; the
-		// fixtures below that set one boot on Stripe.
-		Stripe: stripeConfig{SelfServe: selfServeConfig{DefaultProvider: "stripe"}},
+		Stripe:    stripeConfig{SelfServe: selfServeConfig{DefaultProvider: "stripe"}},
 	}
 }
 
-// TestDefaultProviderIsRequiredWithAKey pins MP-5's boot refusal: a configured
-// payment credential with no declared default provider does not boot, and a
-// default naming an unconfigured provider does not either. From the environment
-// the first case cannot arise, because LoadConfig drops the credential (see
-// TestUnsetDefaultProviderTurnsPaymentsOff); a Config built in code still can.
 func TestDefaultProviderIsRequiredWithAKey(t *testing.T) {
 	cfg := baseValidConfig()
 	cfg.Stripe.SecretKey, cfg.Stripe.Band = "sk_test_abc", "test"
@@ -47,7 +38,6 @@ func TestDefaultProviderIsRequiredWithAKey(t *testing.T) {
 	if err := cfg.validate(); err == nil || !strings.Contains(err.Error(), "must be") {
 		t.Fatalf("an unknown provider name must refuse boot, got %v", err)
 	}
-	// No key, no default: a deployment that sells no credit needs no provider.
 	cfg = baseValidConfig()
 	cfg.Stripe.SelfServe.DefaultProvider = ""
 	if err := cfg.validate(); err != nil {
@@ -55,10 +45,6 @@ func TestDefaultProviderIsRequiredWithAKey(t *testing.T) {
 	}
 }
 
-// TestUnsetDefaultProviderTurnsPaymentsOff pins the payments switch. Production
-// loads its secret item whole, so a live key staged there reaches the process
-// while the deployment is still on the test band; with no default provider that
-// key must neither mount the deposit surface nor refuse boot.
 func TestUnsetDefaultProviderTurnsPaymentsOff(t *testing.T) {
 	t.Setenv("TOKEVO_BILLING_DB_DSN", "postgres://user:pass@localhost:5432/db?sslmode=disable")
 	t.Setenv("TOKEVO_BILLING_DEPLOYMENT_BAND", "test")
@@ -90,13 +76,6 @@ func TestUnsetDefaultProviderTurnsPaymentsOff(t *testing.T) {
 	}
 }
 
-// TestBandMismatchRefusesBootAtConfigValidation is the boot gate, at
-// the level that actually stops the process.
-//
-// The donor could only check this per-request, because its key lived in an
-// encrypted database column unreadable before the DB was up — so a mismatched
-// deployment booted healthy and failed at the first payment. Our key is
-// env-provided, so the check happens before the process serves anything.
 func TestBandMismatchRefusesBootAtConfigValidation(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -125,7 +104,6 @@ func TestBandMismatchRefusesBootAtConfigValidation(t *testing.T) {
 		})
 	}
 
-	// The matching pairs boot.
 	for _, pair := range [][2]string{{"sk_test_abc", "test"}, {"sk_live_abc", "live"},
 		{"rk_test_abc", "test"}, {"rk_live_abc", "live"}} {
 		cfg := baseValidConfig()
@@ -136,13 +114,6 @@ func TestBandMismatchRefusesBootAtConfigValidation(t *testing.T) {
 	}
 }
 
-// TestNoStripeKeyIsNotABootFailure pins the first of three DIFFERENT
-// fail-closed shapes.
-//
-// A deployment with no Stripe credential still serves credits and the money API;
-// it simply cannot sell credit. Treating a missing key as fatal would make
-// billing unbootable in every environment that has not been given one — which
-// is every environment before the first Stripe account exists.
 func TestNoStripeKeyIsNotABootFailure(t *testing.T) {
 	cfg := baseValidConfig()
 	if err := cfg.validate(); err != nil {
@@ -151,17 +122,12 @@ func TestNoStripeKeyIsNotABootFailure(t *testing.T) {
 	if cfg.Stripe.Enabled() {
 		t.Error("an empty secret key must not report the deposit surface as enabled")
 	}
-	// And an undeclared band with no key is fine, because there is nothing to
-	// disagree with.
 	cfg.Stripe.Band = ""
 	if err := cfg.validate(); err != nil {
 		t.Fatalf("no key and no band must boot: %v", err)
 	}
 }
 
-// TestDepositRoutesAreNotMountedWithoutStripe pins the second fail-closed shape:
-// no credential, no routes. A 404 is the truth — the surface does not exist —
-// whereas a mounted route over a nil provider would be a 500.
 func TestDepositRoutesAreNotMountedWithoutStripe(t *testing.T) {
 	jwksURL, priv := jwksFixture(t)
 	cfg := baseValidConfig()
@@ -194,8 +160,6 @@ func TestDepositRoutesAreNotMountedWithoutStripe(t *testing.T) {
 			}
 		}
 	}
-	// The B2 surface is unaffected: a deployment that cannot sell credit can
-	// still report it.
 	req := httptest.NewRequest(http.MethodGet, "/v1/billing/ping", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
@@ -205,17 +169,7 @@ func TestDepositRoutesAreNotMountedWithoutStripe(t *testing.T) {
 	}
 }
 
-// TestWebhookSecretPresenceGatesTheMount pins the third fail-closed shape.
-//
-// An endpoint that cannot verify a signature is not a degraded endpoint — it
-// accepts forged payment notifications. So a missing secret removes the route
-// while the rest of the deposit surface keeps working, which is the same shape
-// B1 chose for a missing JWKS URL.
 func TestWebhookSecretPresenceGatesTheMount(t *testing.T) {
-	// The wiring is built through webhookAPIs over a one-member registry rather
-	// than through buildDeposits, because buildDeposits needs a live store. What
-	// is under test is the MOUNT condition: an adapter with no signing secret
-	// gets no route (MP-12).
 	for _, tc := range []struct {
 		name        string
 		secret      string
@@ -245,12 +199,6 @@ func TestWebhookSecretPresenceGatesTheMount(t *testing.T) {
 	}
 }
 
-// TestOpsSurfaceRequiresItsOwnToken pins that the ops credential is SEPARATE.
-//
-// The internal money API's token must not open the ops surface and vice versa.
-// The reason servicetoken.go gives for the first split applies harder here:
-// these three verbs list what is broken, re-trigger an effect and declare a
-// payment closed.
 func TestOpsSurfaceRequiresItsOwnToken(t *testing.T) {
 	const (
 		moneyToken = "money-api-token-0000000000000000000000"
@@ -277,39 +225,22 @@ func TestOpsSurfaceRequiresItsOwnToken(t *testing.T) {
 		router.ServeHTTP(w, req)
 		return w.Code
 	}
-	// The money token must NOT open the ops surface.
 	if got := call("/internal/v1/ops/inbox", moneyToken); got != http.StatusUnauthorized {
 		t.Errorf("ops/inbox with the money token = %d, want 401", got)
 	}
-	// No token at all is 401, never a 200.
 	if got := call("/internal/v1/ops/inbox", ""); got != http.StatusUnauthorized {
 		t.Errorf("ops/inbox with no token = %d, want 401", got)
 	}
-	// The ops token reaches the handler.
-	//
-	// The store is nil here, so the handler faults and gin's Recovery middleware
-	// (installed by serviceruntime.NewRouter) turns that into a 500. The
-	// assertion is therefore that the response is a 500 and NOT a 401: the
-	// credential was accepted and the request got as far as the handler.
-	//
-	// Asserting 500 explicitly rather than "not 401" matters. An earlier version
-	// wrapped this in `recover()` on the belief that the panic escaped
-	// ServeHTTP — with Recovery installed it never does, so the deferred recover
-	// swallowed nothing, and had the token been REJECTED the test would still
-	// have passed on the 401 never reaching the assertion.
 	if got := call("/internal/v1/ops/inbox", opsToken); got != http.StatusInternalServerError {
 		t.Errorf("ops/inbox with the ops token = %d, want 500 (authenticated, then faulted on the "+
 			"nil store); a 401 means the credential was rejected", got)
 	}
 }
 
-// TestOpsSurfaceIsUnmountedWithoutItsToken pins that an unconfigured ops
-// credential removes the routes rather than opening them.
 func TestOpsSurfaceIsUnmountedWithoutItsToken(t *testing.T) {
 	cfg := baseValidConfig()
 	cfg.Stripe.SecretKey = "sk_test_abc"
 	cfg.Stripe.Band = "test"
-	// OpsServiceTokens deliberately unset.
 	router, err := NewRouterWithDeposits(context.Background(), cfg, nil,
 		&depositWiring{api: &DepositAPI{}, ops: &OpsAPI{}})
 	if err != nil {
@@ -323,14 +254,6 @@ func TestOpsSurfaceIsUnmountedWithoutItsToken(t *testing.T) {
 	}
 }
 
-// TestDisputeOpsRoutesAreGatedOnTheDisputePort pins B4a's mount condition.
-//
-// The dispute queue is served over a store that has to be able to answer it, so
-// the routes exist only when the port does — presence gates mounting, the same
-// rule the Stripe key and the webhook secret follow. The value of the test is the
-// negative case: a dispute surface mounted over a store that cannot answer would
-// return 500s where a 404 is the truth, and the mistake is invisible in review
-// because the field is nil-checked three files away from the router.
 func TestDisputeOpsRoutesAreGatedOnTheDisputePort(t *testing.T) {
 	const opsToken = "ops-api-token-00000000000000000000000000"
 	routes := func(disputes billing.DisputeStore) map[string]bool {
@@ -369,19 +292,13 @@ func TestDisputeOpsRoutesAreGatedOnTheDisputePort(t *testing.T) {
 			t.Errorf("%s is mounted WITHOUT the dispute port; it could only 500", r)
 		}
 	}
-	// The B3 verbs are unaffected either way: B4a's absence must not take the
-	// deposit queue with it.
 	if !withoutPort["GET /internal/v1/ops/deposits"] {
 		t.Error("the deposit ops listing must stay mounted without the dispute port")
 	}
 }
 
-// stubDisputeStore satisfies the port without implementing it: what is under test
-// is the MOUNT condition, which reads exactly one field for nil-ness.
 type stubDisputeStore struct{ billing.DisputeStore }
 
-// TestShortOpsTokenRefusesBoot pins that a weak secret is a boot failure rather
-// than a warning. On this surface the token IS the boundary.
 func TestShortOpsTokenRefusesBoot(t *testing.T) {
 	cfg := baseValidConfig()
 	cfg.OpsServiceTokens = "too-short"
@@ -397,12 +314,6 @@ func TestShortOpsTokenRefusesBoot(t *testing.T) {
 	}
 }
 
-// TestLoadStripeConfigHasNoBandDefault pins that the env loader leaves the band
-// undeclared rather than inventing one.
-//
-// A default here would be silently load-bearing: `validate` refuses an
-// undeclared band only when a key is present, so a loader that defaulted to
-// "test" would let a live key boot in test mode with no complaint anywhere.
 func TestLoadStripeConfigHasNoBandDefault(t *testing.T) {
 	t.Setenv("TOKEVO_BILLING_DEPLOYMENT_BAND", "")
 	if got := loadStripeConfig().Band; got != "" {
@@ -414,11 +325,6 @@ func TestLoadStripeConfigHasNoBandDefault(t *testing.T) {
 	}
 }
 
-// TestAirwallexConfigIsBandCheckedAtBoot pins the presence rules for
-// the second adapter: half a credential, a missing environment, and every
-// disagreement between the declared environment and the deployment band refuse
-// boot; a base URL on the live band refuses boot; and a default naming Airwallex
-// boots once Airwallex is configured, even with no Stripe key at all.
 func TestAirwallexConfigIsBandCheckedAtBoot(t *testing.T) {
 	awx := func(mutate func(*Config)) error {
 		cfg := baseValidConfig()
@@ -460,7 +366,6 @@ func TestAirwallexConfigIsBandCheckedAtBoot(t *testing.T) {
 	if err := awx(func(c *Config) { c.Stripe.Band = "" }); err == nil || !strings.Contains(err.Error(), "has no default") {
 		t.Fatalf("a credential with no band must refuse boot, got %v", err)
 	}
-	// Both configured: the default may name either; a third name is refused.
 	both := func(def string) error {
 		return awx(func(c *Config) {
 			c.Stripe.SecretKey = "sk_test_abc"
@@ -476,14 +381,12 @@ func TestAirwallexConfigIsBandCheckedAtBoot(t *testing.T) {
 	if err := both(""); err == nil || !strings.Contains(err.Error(), "stripe, airwallex") {
 		t.Fatalf("no default with both configured must list both, got %v", err)
 	}
-	// Stripe only: the default may not name Airwallex.
 	cfg := baseValidConfig()
 	cfg.Stripe.SecretKey, cfg.Stripe.Band = "sk_test_abc", "test"
 	cfg.Stripe.SelfServe.DefaultProvider = "airwallex"
 	if err := cfg.validate(); err == nil || !strings.Contains(err.Error(), "configured: stripe)") {
 		t.Fatalf("default airwallex with only Stripe configured must refuse boot, got %v", err)
 	}
-	// The client configuration the config route publishes: no secret in either.
 	cfg.Airwallex = airwallexConfig{ClientID: "cid", APIKey: "very-secret", Env: "demo", WebhookSecret: "whsec"}
 	cfg.Stripe.SelfServe.PublishableKey = "pk_test_abc"
 	render := providerClientConfig(cfg)
@@ -495,8 +398,6 @@ func TestAirwallexConfigIsBandCheckedAtBoot(t *testing.T) {
 	}
 }
 
-// namedStub is a PaymentProvider that knows only its name; the client-config
-// renderer asks for nothing else.
 type namedStub struct {
 	billing.PaymentProvider
 	name billing.ProviderName
@@ -506,8 +407,6 @@ func (n namedStub) Name() billing.ProviderName { return n.name }
 
 func stubNamed(name billing.ProviderName) billing.PaymentProvider { return namedStub{name: name} }
 
-// Without a payment provider an operator still reads the wallets and changes
-// their activation; nothing that acts on a payment exists.
 func TestOpsSurfaceWithoutPayments(t *testing.T) {
 	cfg := baseValidConfig()
 	cfg.OpsServiceTokens = "ops-api-token-00000000000000000000000000"

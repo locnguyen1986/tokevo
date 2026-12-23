@@ -14,7 +14,6 @@ import (
 
 func usd(s string) decimal.Decimal { return decimal.RequireFromString(s) }
 
-// monthData is one month of fake usage.
 type monthData struct {
 	totals   Totals
 	daily    []DayRow
@@ -77,15 +76,12 @@ func (f fakeFeatures) FeatureEnabled(_ context.Context, _ uint, key string) (boo
 	return f[key], nil
 }
 
-// fakeStore is an in-memory Store.
 type fakeStore struct {
-	mu         sync.Mutex
-	reports    map[string]*Report
-	settings   map[uint]Settings
-	candidates []uint
-	recipients []string
-	// delivered and notifyLease model the announcement claim. The fake does
-	// not model lease expiry; the PostgreSQL tests do.
+	mu          sync.Mutex
+	reports     map[string]*Report
+	settings    map[uint]Settings
+	candidates  []uint
+	recipients  []string
 	delivered   map[string][]string
 	notifyLease map[string]time.Time
 }
@@ -103,7 +99,6 @@ func (s *fakeStore) Create(_ context.Context, r Report) error {
 			(x.State == StateQueued || x.State == StateRunning) {
 			return ErrExists
 		}
-		// One scheduled report per organization and month, in any state.
 		if x.OrganizationID == r.OrganizationID && x.Month == r.Month && x.Trigger == TriggerSchedule && r.Trigger == TriggerSchedule {
 			return ErrExists
 		}

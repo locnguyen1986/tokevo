@@ -1,5 +1,3 @@
-// Auto top-up: with a default card on file, set threshold and amount, turn it
-// on, and the screen shows the GROSS the card will be charged.
 import {
   api,
   assert,
@@ -16,14 +14,11 @@ import {
 
 export default async function autoTopup({ page, spec }) {
   const token = await bootstrapSession(page);
-  // A known wallet: the assertions below are about the rule this spec sets,
-  // not about whatever the previous run left saved.
   await resetWallet(token);
   await page.goto(`${config.webUrl}/settings/billing#saved-cards`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector('[data-testid="auto-topup"]', { timeout: config.timeoutMs });
   await page.waitForSelector('[data-testid="cards-list"]', { timeout: config.timeoutMs });
 
-  // A default card is a precondition; add one through the stub if none exists.
   const hasDefault = await waitFor(
     page,
     async (p) => {
@@ -62,7 +57,6 @@ export default async function autoTopup({ page, spec }) {
   assert(String(rule.body.amount).replace(/\.0+$/, "") === "20", `amount saved as ${rule.body.amount}`);
   assert(String(rule.body.threshold).replace(/\.0+$/, "") === "5", `threshold saved as ${rule.body.threshold}`);
 
-  // Leave the rule OFF so the cards spec can remove the last card later.
   await clickTestId(page, "auto-topup-disable");
   await waitFor(page, async (p) => !(await p.$('[data-testid="auto-topup-disable"]')));
   await shot(page, spec, "04-disabled-again");

@@ -12,9 +12,6 @@ import (
 	"tokevo/core/internal/domain/routing/inferencemetrics"
 )
 
-// Every refusal WriteAdmissionRefusal renders is counted at stage=credit
-// under its own code; a usage-limit breach under usage_limit_exceeded, so the
-// two systems are never summed by accident.
 func TestAdmissionRefusalsAreCountedAtTheCreditStage(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, tc := range []struct {
@@ -37,7 +34,6 @@ func TestAdmissionRefusalsAreCountedAtTheCreditStage(t *testing.T) {
 	}
 }
 
-// An error that is neither refusal is not written, and not counted.
 func TestANonRefusalIsNotCounted(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	before := inferencemetrics.RejectCount(inferencemetrics.StageCredit, inferencemetrics.Other)

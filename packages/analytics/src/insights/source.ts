@@ -19,26 +19,20 @@ export interface HttpInsightsSourceOptions {
   key: string;
   title: string;
   description?: string;
-  /** Base of the analytics surface, e.g. `${API}v1/usage/me/analytics`; Insights routes hang under it. */
   base: string;
   fetchJson: FetchJson;
   filterKeys: FilterKey[];
-  /** The surface names members (every level but platform). */
   supportsSessions: boolean;
-  /** Hidden filters applied to every query (a team pinned onto the org surface). */
   pinnedFilters?: Partial<Record<FilterKey, string | undefined>>;
-  /** Fixed query parameters sent with every request (`include_descendants`). */
   extraParams?: Record<string, string>;
 }
 
-/** Insights never carries the usage-only filters; the server refuses them with a 400. */
 export const INSIGHTS_FILTER_KEYS: FilterKey[] = ["model", "apiKeyId", "userId", "teamId", "organizationId", "client"];
 
 export function insightsFilterKeys(keys: FilterKey[]): FilterKey[] {
   return keys.filter((k) => INSIGHTS_FILTER_KEYS.includes(k));
 }
 
-/** The browser's UTC offset in minutes, signed the way the server expects (+420 is UTC+7). */
 export function localTZOffset(now: Date = new Date()): number {
   return -now.getTimezoneOffset();
 }
@@ -94,12 +88,6 @@ export function createHttpInsightsSource(opts: HttpInsightsSourceOptions): Insig
   return source;
 }
 
-/**
- * The summary routes answer 503 `summaries_unavailable`, 403
- * `summaries_disabled`, 404 `summary_no_prompts` (nothing to summarise will
- * arrive) or 404 `summary_pending`; the app's fetch helper surfaces the code
- * on the error. Anything else propagates unchanged.
- */
 export function rethrowSummaryState(err: unknown): never {
   const code = (err as { code?: unknown } | null)?.code;
   const status = (err as { status?: unknown } | null)?.status;

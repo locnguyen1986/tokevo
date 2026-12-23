@@ -9,11 +9,6 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// 1h and 5m cache writes are metered separately. These tests
-// are the epic's money gates.
-
-// preSplitCatalog is a catalog as it stands before any 1h line exists: Anthropic
-// list ratios on a $3/M model (5m write 1.25x, read 0.1x).
 func preSplitCatalog() billingceiling.Catalog {
 	return billingceiling.Catalog{
 		Lines: []domainmodel.PriceLine{
@@ -27,16 +22,12 @@ func preSplitCatalog() billingceiling.Catalog {
 	}
 }
 
-// splitCatalog adds the 1h write line at 2x base input.
 func splitCatalog() billingceiling.Catalog {
 	c := preSplitCatalog()
 	c.Lines = append(c.Lines, line(domainmodel.Per1KCacheCreation1hTokens, 6000))
 	return c
 }
 
-// TestRate_ASnapshotFrozenBeforeTheSplitPricesOneHourWritesAtTheCacheWriteRate:
-// a snapshot with no 1h line, settled against usage that carries 1h tokens,
-// charges them at the cache-creation rate and never at zero.
 func TestRate_ASnapshotFrozenBeforeTheSplitPricesOneHourWritesAtTheCacheWriteRate(t *testing.T) {
 	q := billingceiling.Compute(billingceiling.Input{
 		Dialect: billingceiling.DialectPassthrough,
@@ -50,7 +41,6 @@ func TestRate_ASnapshotFrozenBeforeTheSplitPricesOneHourWritesAtTheCacheWriteRat
 		CacheWriteTokens: 1_000_000, CacheWrite1hTokens: 1_000_000,
 	})
 	require.NoError(t, err)
-	// 1e6 tokens at the 5m write rate: 1e6 * 3750 / 1e9 = 3.75.
 	require.Equal(t, "3.750000000000", allOneHour.StringFixed(12))
 
 	allFiveMinute, err := billingceiling.RateFromSnapshot(q.Snapshot, billingceiling.Observed{
@@ -61,9 +51,6 @@ func TestRate_ASnapshotFrozenBeforeTheSplitPricesOneHourWritesAtTheCacheWriteRat
 		"with no 1h line, a 1h write costs exactly what a 5m write does")
 }
 
-// TestRate_CachedInputWithoutALineCostsThePromptRate: a price with only a prompt
-// and a completion line charges every cache class as uncached input, the ceiling
-// still covers it, and a line set to zero stays free.
 func TestRate_CachedInputWithoutALineCostsThePromptRate(t *testing.T) {
 	catalog := billingceiling.Catalog{
 		Lines: []domainmodel.PriceLine{
@@ -86,7 +73,6 @@ func TestRate_CachedInputWithoutALineCostsThePromptRate(t *testing.T) {
 	}
 	got, err := billingceiling.RateFromSnapshot(q.Snapshot, obs)
 	require.NoError(t, err)
-	// 200010 tokens at $3 per million.
 	require.Equal(t, "0.600030000000", got.StringFixed(12))
 	require.False(t, got.GreaterThan(q.Amount), "settlement %s is above the ceiling %s", got, q.Amount)
 
@@ -96,8 +82,6 @@ func TestRate_CachedInputWithoutALineCostsThePromptRate(t *testing.T) {
 	require.Equal(t, "0.000030000000", free.StringFixed(12), "a cache line set to zero is a decision")
 }
 
-// TestRate_OneHourWritesSettleAtTheOneHourLine: with a 1h line, the 1h part
-// settles at its own rate and the rest of the writes at the 5m rate.
 func TestRate_OneHourWritesSettleAtTheOneHourLine(t *testing.T) {
 	q := billingceiling.Compute(billingceiling.Input{
 		Dialect: billingceiling.DialectPassthrough,
@@ -114,12 +98,9 @@ func TestRate_OneHourWritesSettleAtTheOneHourLine(t *testing.T) {
 		CacheWrite1hTokens: 1_000_000,
 	})
 	require.NoError(t, err)
-	// prompt 3.00 + read 0.30 + 2e6 5m writes 7.50 + 1e6 1h writes 6.00 = 16.80
 	require.Equal(t, "16.800000000000", got.StringFixed(12))
 }
 
-// TestRate_AOneHourFigureOutsideTheTotalIsRefused: 1h is a subset of the total,
-// so a larger (or negative) 1h figure is an unratable report, not a charge.
 func TestRate_AOneHourFigureOutsideTheTotalIsRefused(t *testing.T) {
 	q := billingceiling.Compute(billingceiling.Input{
 		Dialect: billingceiling.DialectPassthrough,
@@ -136,11 +117,6 @@ func TestRate_AOneHourFigureOutsideTheTotalIsRefused(t *testing.T) {
 	}
 }
 
-// TestCeiling_BoundsEverySettlementSplitOfThePrompt is AZ-29's invariant for the
-// new class: for every way a request's prompt can split into fresh, 5m-write,
-// 1h-write and read tokens, the settlement never exceeds the ceiling. It is
-// checked against a catalog with a 1h line, one without, and one whose 1h line
-// is the only cache-write line.
 func TestCeiling_BoundsEverySettlementSplitOfThePrompt(t *testing.T) {
 	only1h := billingceiling.Catalog{
 		Lines: []domainmodel.PriceLine{
@@ -152,8 +128,6 @@ func TestCeiling_BoundsEverySettlementSplitOfThePrompt(t *testing.T) {
 		MaxCompletionTokens: 8192,
 		ContextLength:       200000,
 	}
-	// A 1h line cheaper than the 5m one is not a real price list, but the bound
-	// must not depend on the lines being in their usual order.
 	inverted := preSplitCatalog()
 	inverted.Lines = append(inverted.Lines, line(domainmodel.Per1KCacheCreation1hTokens, 1000))
 
@@ -194,8 +168,6 @@ func TestCeiling_BoundsEverySettlementSplitOfThePrompt(t *testing.T) {
 	}
 }
 
-// TestCeiling_TheOneHourLineRaisesThePromptRate: with a 1h line, the ceiling
-// prices the prompt side at the 1h rate, the highest of the input rates.
 func TestCeiling_TheOneHourLineRaisesThePromptRate(t *testing.T) {
 	q := billingceiling.Compute(billingceiling.Input{
 		Dialect: billingceiling.DialectPassthrough,
@@ -204,10 +176,8 @@ func TestCeiling_TheOneHourLineRaisesThePromptRate(t *testing.T) {
 		Config:  noSafety(),
 	})
 	require.True(t, q.Boundable(), q.Problem)
-	// 1e5 prompt tokens at the 1h rate (0.60) + 1e3 output at $15/M (0.015).
 	require.Equal(t, "0.615000000000", q.Amount.StringFixed(12))
 
-	// A 1h line alone prices the prompt side.
 	q = billingceiling.Compute(billingceiling.Input{
 		Dialect: billingceiling.DialectPassthrough,
 		Catalog: billingceiling.Catalog{Lines: []domainmodel.PriceLine{
@@ -220,9 +190,6 @@ func TestCeiling_TheOneHourLineRaisesThePromptRate(t *testing.T) {
 	require.True(t, q.Boundable(), q.Problem)
 }
 
-// TestCeiling_AnUnknownUnitStillFailsClosed: adding the 1h unit did not open the
-// closed set. A catalog with a unit this build cannot price is refused at
-// admission, and a snapshot carrying one cannot be rated.
 func TestCeiling_AnUnknownUnitStillFailsClosed(t *testing.T) {
 	cat := splitCatalog()
 	cat.Lines = append(cat.Lines, line(domainmodel.PriceUnit("per_1k_cache_creation_24h_tokens"), 9000))

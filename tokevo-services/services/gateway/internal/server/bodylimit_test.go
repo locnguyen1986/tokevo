@@ -46,8 +46,6 @@ func TestLimitRequestBody_RejectsDeclaredOversize(t *testing.T) {
 	}
 }
 
-// A body that lies about its length must still be bounded — this is the
-// case an eager Content-Length check alone would miss.
 func TestLimitRequestBody_OIDCTokenRefusalIsUncacheable(t *testing.T) {
 	r := bodyRouter(t, Config{MaxBodyDefault: 1024})
 	w := httptest.NewRecorder()
@@ -97,7 +95,7 @@ func TestLimitRequestBody_BoundsUndeclaredBody(t *testing.T) {
 	r := bodyRouter(t, Config{MaxBodyDefault: 1024})
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/admin/users", bytes.NewReader(make([]byte, 8192)))
-	req.ContentLength = -1 // chunked: length unknown up front
+	req.ContentLength = -1
 	r.ServeHTTP(w, req)
 	if w.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("got %d want 413 for an undeclared oversize body", w.Code)
@@ -114,8 +112,6 @@ func TestLimitRequestBody_AllowsWithinLimit(t *testing.T) {
 	}
 }
 
-// The inference dialects carry much larger prompts than the control plane;
-// one global cap would either break them or over-admit everything else.
 func TestLimitRequestBody_InferenceGetsItsOwnCeiling(t *testing.T) {
 	r := bodyRouter(t, Config{MaxBodyDefault: 1024, MaxBodyInference: 65536})
 	w := httptest.NewRecorder()
@@ -136,8 +132,6 @@ func TestLimitRequestBody_IngestCeilingApplies(t *testing.T) {
 	}
 }
 
-// The scope resolver must never buffer a body larger than its peek limit,
-// and must still forward every byte the caller sent.
 func TestScopeFromBody_LargeBodyStreamsThroughUnbuffered(t *testing.T) {
 	setScopePeekLimit(64)
 	t.Cleanup(func() { setScopePeekLimit(1 << 20) })
@@ -185,8 +179,6 @@ func TestScopeFromBody_SmallBodyStillResolvesAndReplays(t *testing.T) {
 	}
 }
 
-// The director must not copy bodies into memory any more: its only reason
-// to do so was a retry path that never applies to requests with bodies.
 func TestDirector_DoesNotBufferBody(t *testing.T) {
 	p, err := newCoreProxy(Config{CoreURL: "http://core:8090", AuthURL: "http://auth:8092"}.normalize(), testMinter(t))
 	if err != nil {
@@ -216,10 +208,6 @@ func testMinter(t *testing.T) *delegation.Minter {
 	return m
 }
 
-// The body ceiling is the gateway's, so the refusal must be the gateway's on
-// EVERY proxy — not just the core one. An oversized chunked body to the auth
-// or billing upstream previously answered 502, because only coreProxy had a
-// custom error handler.
 func TestServiceProxy_OversizedBodyAnswers413(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -239,9 +227,6 @@ func TestServiceProxy_OversizedBodyAnswers413(t *testing.T) {
 	router.Use(limitRequestBody(Config{MaxBodyDefault: 1024}.normalize()))
 	router.POST("/*path", proxy)
 
-	// A real server, not a ResponseRecorder: ReverseProxy needs a
-	// ResponseWriter that supports the full interface set, and chunked
-	// transfer-encoding only exists on the wire.
 	front := httptest.NewServer(router)
 	defer front.Close()
 
@@ -250,7 +235,7 @@ func TestServiceProxy_OversizedBodyAnswers413(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.ContentLength = -1 // chunked: the eager Content-Length check cannot catch it
+	req.ContentLength = -1
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -279,8 +264,6 @@ func TestUpstreamErrorResponder_MapsBodyLimitTo413(t *testing.T) {
 	}
 }
 
-// A client that hangs up has no connection left to write to, and must not be
-// logged as an upstream fault.
 func TestUpstreamErrorResponder_CancellationWritesNothing(t *testing.T) {
 	handler := upstreamErrorResponder("auth")
 	w := httptest.NewRecorder()
@@ -300,10 +283,6 @@ func testJWKS(t *testing.T) *delegation.JWKS {
 	return delegation.NewJWKS(map[string]ed25519.PublicKey{"test-kid": publicKey})
 }
 
-// If a body ceiling sits below the peek limit the peek read trips
-// MaxBytesReader mid-way. Returning without restoring what was consumed
-// forwards a TRUNCATED body upstream — the caller's request silently becomes
-// a different request.
 func TestScopeFromBody_PeekErrorRestoresConsumedPrefix(t *testing.T) {
 	setScopePeekLimit(1 << 20)
 	t.Cleanup(func() { setScopePeekLimit(1 << 20) })
@@ -312,14 +291,12 @@ func TestScopeFromBody_PeekErrorRestoresConsumedPrefix(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/admin/rbac/roles", bytes.NewReader(payload))
 	req.Header.Set("Content-Type", "application/json")
-	// A ceiling well below both the payload and the peek limit.
 	req.Body = http.MaxBytesReader(w, req.Body, 512)
 
 	scope, ok := scopeFromBody(req)
 	if ok {
 		t.Fatalf("a failed peek must not yield a scope, got %+v", scope)
 	}
-	// The prefix the peek consumed must still be at the front of the body.
 	forwarded, _ := io.ReadAll(req.Body)
 	if len(forwarded) == 0 {
 		t.Fatal("the consumed prefix was dropped; the upstream would receive a truncated body")
@@ -329,8 +306,6 @@ func TestScopeFromBody_PeekErrorRestoresConsumedPrefix(t *testing.T) {
 	}
 }
 
-// Defence in depth: the peek should never be able to exceed a body ceiling
-// in the first place.
 func TestNormalize_ClampsScopePeekToSmallestBodyCeiling(t *testing.T) {
 	cfg := Config{
 		ScopePeekBytes: 1 << 20,
@@ -345,9 +320,6 @@ func TestNormalize_ClampsScopePeekToSmallestBodyCeiling(t *testing.T) {
 	}
 }
 
-// A size ceiling bounds BYTES, not DURATION. Without a read deadline a
-// client can drip a chunked body under the cap forever, holding a
-// concurrency slot — slow-loris moved from the header phase to the body.
 func TestBodyReadDeadline_PerClass(t *testing.T) {
 	cfg := Config{TimeoutControl: 30 * time.Second, TimeoutInference: 5 * time.Minute}.normalize()
 
@@ -357,14 +329,11 @@ func TestBodyReadDeadline_PerClass(t *testing.T) {
 	if got := cfg.bodyReadDeadline(classInference); got != 5*time.Minute {
 		t.Fatalf("inference: got %v", got)
 	}
-	// A large upload over a slow link legitimately takes longer.
 	if got := cfg.bodyReadDeadline(classUpload); got <= cfg.bodyReadDeadline(classInference) {
 		t.Fatalf("upload deadline %v should exceed the inference one", got)
 	}
 }
 
-// The deadline must bound the REQUEST only — bounding the response is what
-// would truncate SSE, which is why the write deadline stays zero.
 func TestBodyReadDeadline_DoesNotTouchWriteTimeout(t *testing.T) {
 	if got := (Config{}.normalize()).WriteTimeout; got != 0 {
 		t.Fatalf("WriteTimeout became %v; a response deadline truncates streams", got)

@@ -7,24 +7,20 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// LoggingMiddleware logs HTTP requests with OpenTelemetry trace context
 func LoggingMiddleware(logger zerolog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
 		path := c.Request.URL.Path
 		raw := c.Request.URL.RawQuery
 
-		// Process request
 		c.Next()
 
-		// Calculate latency
 		latency := time.Since(start)
 		clientIP := c.ClientIP()
 		method := c.Request.Method
 		statusCode := c.Writer.Status()
 		errorMessage := c.Errors.ByType(gin.ErrorTypePrivate).String()
 
-		// Build log event
 		logEvent := logger.Info()
 		if statusCode >= 500 {
 			logEvent = logger.Error()
@@ -32,12 +28,10 @@ func LoggingMiddleware(logger zerolog.Logger) gin.HandlerFunc {
 			logEvent = logger.Warn()
 		}
 
-		// Add request ID if available
 		if requestID := RequestIDFromContext(c); requestID != "" {
 			logEvent = logEvent.Str("request_id", requestID)
 		}
 
-		// Log the request
 		logEvent.
 			Str("client_ip", clientIP).
 			Str("method", method).

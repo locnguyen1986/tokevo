@@ -11,31 +11,10 @@ import {
   DropdownMenuTrigger,
 } from "./dropdown-menu";
 
-/**
- * Theme handling for every Tokevo surface.
- *
- * The design tokens switch on a `.dark` class on `<html>` (see tokens.css), so
- * a surface that never adds that class is permanently light no matter what the
- * user's OS says — which is exactly what happened to the admin console. This
- * provider is the one place that class is managed:
- *
- * - `theme` is `light | dark | system`; `system` follows `prefers-color-scheme`
- *   and re-evaluates when the OS setting changes.
- * - the choice persists under `storageKey` (default `theme`);
- * - `legacyValues` maps retired stored values onto a current one, once, so an
- *   app that used to ship extra themes can migrate silently.
- *
- * `ThemeToggle` is the matching control: a quiet icon button with a three-way
- * menu. It uses the View Transitions API for a circular reveal when the
- * browser supports it and degrades to an instant switch otherwise.
- * `ThemeMenuRow` is the same choice as a row inside an existing menu (the
- * workspace account menu), for a host that folds the theme in there instead.
- */
 type Theme = "light" | "dark" | "system";
 
 type ThemeContextValue = {
   theme: Theme;
-  /** The theme actually applied: `system` resolved against the OS. */
   resolvedTheme: "light" | "dark";
   setTheme: (theme: Theme) => void;
 };
@@ -67,7 +46,6 @@ interface ThemeProviderProps {
   defaultTheme?: Theme;
   forcedTheme?: "light" | "dark";
   storageKey?: string;
-  /** Retired stored values → the theme they should become. */
   legacyValues?: Record<string, Theme>;
 }
 
@@ -105,8 +83,6 @@ function ThemeProvider({
       try {
         window.localStorage.setItem(storageKey, next);
       } catch {
-        // Storage can be unavailable (private mode, blocked); the in-memory
-        // choice still applies for this session.
       }
       setThemeState(next);
     },
@@ -141,8 +117,6 @@ function ThemeIcon({ theme }: { theme: Theme }) {
   return <Sun />;
 }
 
-// Applies `next` as a circle growing from `origin` where the browser has the
-// View Transitions API, instantly otherwise.
 function revealTheme(setTheme: (theme: Theme) => void, next: Theme, origin: Element | null) {
   const doc = document as Document & {
     startViewTransition?: (cb: () => void) => { ready: Promise<void> };
@@ -164,13 +138,11 @@ function revealTheme(setTheme: (theme: Theme) => void, next: Theme, origin: Elem
       );
     })
     .catch(() => {
-      // The theme is already applied; the reveal is decoration.
     });
 }
 
 interface ThemeToggleProps {
   className?: string;
-  /** Button size; `icon-sm` fits a 52px navbar. */
   size?: "icon-xs" | "icon-sm" | "icon";
 }
 
@@ -207,10 +179,6 @@ function ThemeToggle({ className, size = "icon-sm" }: ThemeToggleProps) {
   );
 }
 
-// Render inside a `DropdownMenuContent`: one row, "Theme" beside a Light /
-// Dark / System segmented control. A submenu would need room beside the menu,
-// and a full-width menu on a phone has none. Picking keeps the menu open so the
-// change is visible, and the reveal grows from the option picked.
 function ThemeMenuRow() {
   const { theme, setTheme } = useTheme();
 

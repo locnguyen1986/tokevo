@@ -1,4 +1,3 @@
-# Read and refusal checks against the disposable invitation browser fixture.
 param([int]$OrganizationId = 1)
 $ErrorActionPreference = 'Stop'
 $uxRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path

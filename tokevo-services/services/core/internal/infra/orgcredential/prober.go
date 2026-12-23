@@ -1,5 +1,3 @@
-// Package orgcredential holds the infrastructure behind domain/routing/orgcredential:
-// the side-effect-free HTTP probe that tests an organization's provider key.
 package orgcredential
 
 import (
@@ -19,22 +17,12 @@ import (
 	domain "tokevo/core/internal/domain/routing/orgcredential"
 )
 
-// anthropicVersion is the API version the probe speaks; the request path
-// forwards whatever the caller sent.
 const anthropicVersion = "2023-06-01"
 
-// Prober implements domain/routing/orgcredential.Prober over HTTP.
-//
-// Every call it makes is free and generates nothing: GET /models to list, and
-// for Anthropic POST /messages/count_tokens (which counts, it does not
-// complete) or for OpenAI GET /models/{id} to prove one model is reachable.
-// Nothing it does reaches token_usage. It never follows a redirect, so a key
-// cannot be walked to another host.
 type Prober struct {
 	client *http.Client
 }
 
-// NewProber builds the prober with a bounded timeout.
 func NewProber() *Prober {
 	return &Prober{client: &http.Client{
 		Timeout: 15 * time.Second,
@@ -46,10 +34,6 @@ func NewProber() *Prober {
 
 var _ domain.Prober = (*Prober)(nil)
 
-// authorize sets the key in its kind's header, then the key's configured
-// upstream headers, so the probe tests the key as the request path will send
-// it (a configured Anthropic-Version replaces the default; no configured
-// header can name an auth header).
 func authorize(req *http.Request, kind, secret string, headers map[string]string) {
 	defer credentialsource.ApplyUpstreamHeaders(req.Header, headers)
 	switch kind {
@@ -62,7 +46,6 @@ func authorize(req *http.Request, kind, secret string, headers map[string]string
 	req.Header.Set("Accept", "application/json")
 }
 
-// ListModels implements domain.Prober.
 func (p *Prober) ListModels(ctx context.Context, ep domain.Endpoint, secret string, headers map[string]string) domain.ProbeResult {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(ep.BaseURL, "/")+"/models?limit=1000", nil)
 	if err != nil {
@@ -105,7 +88,6 @@ func (p *Prober) ListModels(ctx context.Context, ep domain.Endpoint, secret stri
 	return out
 }
 
-// CheckModel implements domain.Prober.
 func (p *Prober) CheckModel(ctx context.Context, ep domain.Endpoint, secret string, headers map[string]string, upstream string) (string, string) {
 	var req *http.Request
 	var err error
@@ -121,7 +103,6 @@ func (p *Prober) CheckModel(ctx context.Context, ep domain.Endpoint, secret stri
 			req.Header.Set("Content-Type", "application/json")
 		}
 	default:
-		// The id is owner-supplied: escaped, it can only ever name a model.
 		req, err = http.NewRequestWithContext(ctx, http.MethodGet, base+"/models/"+url.PathEscape(upstream), nil)
 	}
 	if err != nil {
@@ -153,7 +134,6 @@ func firstHeader(h http.Header, names ...string) string {
 	return ""
 }
 
-// errorMessage is the provider's own short reason, never more than a line.
 func errorMessage(body []byte) string {
 	var env struct {
 		Error struct {

@@ -24,8 +24,6 @@ import { localTZOffset } from "./source";
 import { TrendChart } from "./trend-chart";
 import type { InsightsGrain, InsightsMemberRow, InsightsMembersSort, InsightsQuery, InsightsSession, InsightsSource, InsightsTeamStat } from "./types";
 
-// Live sessions refresh on this cadence while the tab is visible; the server
-// treats five minutes of silence as "gone", so fifteen seconds is well inside.
 export const LIVE_REFRESH_MS = 15_000;
 
 export type InsightsDepth = "simple" | "advanced";
@@ -36,13 +34,9 @@ export interface InsightsViewState {
   end?: string;
   filters: Partial<Record<FilterKey, string | undefined>>;
   grain: InsightsGrain;
-  /** Selected session row id; the detail opens for it. */
   session?: string;
-  /** People table order. */
   sort?: InsightsMembersSort;
-  /** Name/email search over the People and Sessions tables (client-side). */
   search?: string;
-  /** Theme label narrowing the People table to members whose summaries carry it (client-side). */
   theme?: string;
 }
 
@@ -51,35 +45,14 @@ export interface InsightsWorkspaceProps {
   window: DateWindow;
   state: InsightsViewState;
   onStateChange: (patch: Partial<InsightsViewState>) => void;
-  /**
-   * Information depth (the navbar's Simple / Advanced). Simple is the summary:
-   * who is here, the digest, the People table with the essentials. Advanced
-   * adds comparisons, the trend, the counters, cost, rhythm and reliability.
-   * It grants nothing: a figure that is unavailable stays unavailable.
-   */
   depth?: InsightsDepth;
-  /** The member × hour grain needs a member dimension; the platform level has none. */
   allowMemberGrain?: boolean;
-  /** Where a member's name should lead (the Insights person page). */
   onMemberClick?: (member: { user_id: number; name: string; email: string }) => void;
-  /** Where a team's bar should lead (the team scope). */
   onTeamClick?: (team: { team_id: number; team_name: string }) => void;
-  /** Hide the member column when the source is one person. */
   singleMember?: boolean;
-  /**
-   * Roster members (from the directory, when the caller can read it) so the
-   * People table can name who sent nothing. Never passed at the platform level.
-   */
   roster?: { user_id: number; name: string; email: string; team_name?: string }[];
-  /** The organization's teams, for the Team filter (organization scope). */
   teams?: { id: number; name: string; path?: string[] }[];
-  /** Whether the organization switched prompt summaries on; drives the digest panels. */
   summaries?: boolean;
-  /**
-   * Which page this is. `overview` (Insights) is the figures, digest, charts
-   * and people; `activities` is the sessions list alone, with the same range,
-   * filters and search, each session opening in the side panel.
-   */
   view?: "overview" | "activities";
   header?: ReactNode;
   className?: string;
@@ -96,16 +69,9 @@ function usePageVisible(): boolean {
   return visible;
 }
 
-/**
- * The live strip: one card per session seen in the last five minutes. The
- * card names the person and opens their page when the caller can; the
- * session's own timeline is behind the Details button, never the card.
- */
 export function LiveNowStrip({ sessions, onSelect, onMemberSelect, singleMember, className }: {
   sessions: InsightsSession[];
-  /** Opens the session's timeline (the Details button). */
   onSelect?: (s: InsightsSession) => void;
-  /** Opens the person's page (the card). */
   onMemberSelect?: (s: InsightsSession) => void;
   singleMember?: boolean;
   className?: string;
@@ -154,10 +120,6 @@ export function LiveNowStrip({ sessions, onSelect, onMemberSelect, singleMember,
   );
 }
 
-/**
- * Hooks the workspace and the member page share: summary, live list,
- * sessions page, timeline and (when a session is selected) its summary.
- */
 export function useInsightsData(source: InsightsSource, query: InsightsQuery, state: InsightsViewState, tz: number, options: { summaries?: boolean; live?: boolean } = {}) {
   const visible = usePageVisible();
   const listSessions = source.sessions;
@@ -199,11 +161,6 @@ export function useInsightsData(source: InsightsSource, query: InsightsQuery, st
   return { summary, live, list, timeline, sessionSummary, offset, setOffset, canListSessions };
 }
 
-/**
- * The page's window, moved up to now by `advance`. The page resolves a range
- * once, so "24 hours" would otherwise keep the end it had when it was opened.
- * A new window from the page always wins over an advanced one.
- */
 export function useAdvancingWindow(window: DateWindow, state: Pick<InsightsViewState, "range" | "start" | "end">): [DateWindow, () => void] {
   const [advanced, setAdvanced] = useState<{ from: DateWindow; to: DateWindow } | null>(null);
   const { range, start, end } = state;
@@ -211,11 +168,8 @@ export function useAdvancingWindow(window: DateWindow, state: Pick<InsightsViewS
   return [advanced?.from === window ? advanced.to : window, advance];
 }
 
-/** The digest query plus a regenerate action that swaps the cached answer. */
 export function useDigest(source: InsightsSource, query: InsightsQuery, tz: number, enabled: boolean) {
   const load = source.digest;
-  // Set by regenerate and used up by the one request it starts: every other
-  // read, including a later range or filter, asks for the stored digest.
   const forced = useRef<string | null>(null);
   const [regenerating, setRegenerating] = useState(false);
   const key = load && enabled ? `${source.key}|insights-digest|${JSON.stringify([query, tz])}` : null;
@@ -246,9 +200,6 @@ export function InsightsWorkspace({ source, window: pageWindow, state, onStateCh
   const [window, advanceWindow] = useAdvancingWindow(pageWindow, state);
   const tz = useMemo(() => localTZOffset(), []);
   const query = useMemo<InsightsQuery>(() => ({ window, filters: state.filters }), [window, state.filters]);
-  // The same window without the model, client and key filters. The digest
-  // reads it because the server refuses those filters for digests, and the
-  // filter dropdowns read it so a picked model still lists the others.
   const wideQuery = useMemo<InsightsQuery>(() => {
     const { model: _m, client: _c, apiKeyId: _k, ...rest } = state.filters;
     return { window, filters: rest };
@@ -258,8 +209,6 @@ export function InsightsWorkspace({ source, window: pageWindow, state, onStateCh
   const grain: InsightsGrain = state.grain === "member_hour" && !(allowMemberGrain && source.sessions) ? "hour_weekday" : state.grain;
   const sort: InsightsMembersSort = state.sort ?? "active";
   const [peopleTab, setPeopleTab] = useState<PeopleTab>("telemetry");
-  // The person open in the side panel (a People row's Details). Local, not in
-  // the URL: the full page is the shareable view of a person.
   const [personId, setPersonId] = useState<number | undefined>();
 
   const { summary, live, list, timeline, sessionSummary, offset, setOffset, canListSessions } = useInsightsData(source, query, state, tz, { summaries });
@@ -283,17 +232,12 @@ export function InsightsWorkspace({ source, window: pageWindow, state, onStateCh
     (signal) => source.heatmap(query, grain, tz, signal),
     { scope: source.key },
   );
-  // Name the filters that actually narrow the page but not the digest, so
-  // the note explains the disagreement a viewer sees rather than a generic one.
   const digestNarrowedBy = ([
     state.filters.model ? "model" : null,
     state.filters.client ? "client" : null,
     state.filters.apiKeyId ? "API key" : null,
   ] as (string | null)[]).filter((x): x is string => x != null);
   const digest = useDigest(source, wideQuery, tz, summaries && !activities && !singleMember && Boolean(source.digest));
-  // Option lists for the Model and Client dropdowns. When one of those
-  // filters is set, the page's own summary and insights only carry the
-  // chosen value, so the lists come from a second, unnarrowed read.
   const optionSummary = useAnalyticsQuery(
     narrowed ? `${source.key}|insights-summary|${JSON.stringify([wideQuery, tz])}` : null,
     (signal) => source.summary(wideQuery, tz, signal),
@@ -313,7 +257,6 @@ export function InsightsWorkspace({ source, window: pageWindow, state, onStateCh
     live.refetch();
     list.refetch();
     timeline.refetch();
-    // A panel this view does not show has no query, and refetching it is a no-op.
     series.refetch();
     insights.refetch();
     heatmap.refetch();
@@ -324,7 +267,6 @@ export function InsightsWorkspace({ source, window: pageWindow, state, onStateCh
   const openSessionMember = useCallback((s: InsightsSession) => onMemberClick?.({ user_id: s.user_id, name: s.user_name, email: s.user_email }), [onMemberClick]);
   const openSession = useCallback((id: string | undefined) => onStateChange({ session: id }), [onStateChange]);
   const person = personId != null ? members.data?.members.find((m) => m.user_id === personId) : undefined;
-  // The panel steps through the list the session was opened from.
   const sessionList = useMemo(() => {
     const id = state.session;
     if (!id) return [];
@@ -338,11 +280,8 @@ export function InsightsWorkspace({ source, window: pageWindow, state, onStateCh
   const s = summary.data;
   const prev = s?.previous ?? null;
   const missing = s?.members_without_telemetry ?? [];
-  // Under a filter the rows are only the people who match it, so everyone else
-  // would be named as silent: who sent nothing is answered only without one.
   const f = state.filters;
   const filtered = Boolean(f.model || f.apiKeyId || f.userId || f.teamId || f.client);
-  // Roster members with no row: the directory minus everyone with telemetry.
   const silent = useMemo<SilentMember[]>(() => {
     if (filtered) return [];
     const present = new Set((members.data?.members ?? []).map((m) => m.user_id));
@@ -353,8 +292,6 @@ export function InsightsWorkspace({ source, window: pageWindow, state, onStateCh
   const liveNames = (live.data?.sessions ?? []).map((x) => sessionDisplayName(x));
   const uniqueLive = Array.from(new Set(liveNames));
   const cacheHit = cacheHitRate(s?.reported_tokens);
-  // The Working on column reads each member's latest session summary and
-  // themes off the members response; it only exists once summaries are on.
   const workingOn = summaries && !singleMember;
   const filterKeys = useMemo(() => insightsFilterKeys(source.filterKeys).filter((k) => k !== "userId" && k !== "organizationId" && k !== "apiKeyId"), [source.filterKeys]);
   const setFilter = useCallback(
@@ -375,14 +312,9 @@ export function InsightsWorkspace({ source, window: pageWindow, state, onStateCh
   const search = state.search;
   const theme = state.theme;
   const setTheme = useCallback((value: string | undefined) => onStateChange({ theme: value && value !== state.theme ? value : undefined }), [onStateChange, state.theme]);
-  // Options come from the data in range: models and clients from the summary
-  // and insights, teams from the directory when the caller has it (else from
-  // the members rows), each with a session count where the source has one.
   const modelOptions = useMemo<InsightsFilterOption[]>(() => {
     const fromInsights = optionsInsightsData?.by_model ?? [];
     if (fromInsights.length > 0) return fromInsights.map((m) => ({ value: m.key, label: modelOptionLabel(m.key), count: m.count }));
-    // No insights (Simple depth, or still loading): the members rows name the
-    // models, but only when they are not themselves narrowed by a model.
     if (narrowed) return [];
     const seen = new Set<string>();
     for (const m of members.data?.members ?? []) for (const x of m.models) seen.add(x);
@@ -492,8 +424,6 @@ export function InsightsWorkspace({ source, window: pageWindow, state, onStateCh
       <ReconciliationPanel counts={s?.reconciliation} loading={summary.isLoading} error={!!summary.error} />
       </>}
 
-      {/* Live now shows on both pages, empty or not: an empty strip says
-          nobody is coding right now, which is itself the answer. */}
       {canListSessions ? (
         <section aria-labelledby="insights-live-heading" className="space-y-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -512,10 +442,6 @@ export function InsightsWorkspace({ source, window: pageWindow, state, onStateCh
       ) : null}
 
       {activities ? null : <>
-      {/* The digest takes two thirds of the row; the trend, the heat map,
-          By team and By member stack in the column beside it (Advanced). The column is
-          top-aligned: the digest's height depends on the text the model
-          wrote, and stretching the charts to match left mostly empty cards. */}
       {!singleMember && (summaries || advanced) ? (
         <div className={cn("grid gap-4", summaries && advanced && "xl:grid-cols-[minmax(0,2fr)_minmax(20rem,1fr)] xl:items-start", !summaries && "xl:grid-cols-2")} data-testid="insights-overview">
           {summaries ? (
@@ -561,9 +487,6 @@ export function InsightsWorkspace({ source, window: pageWindow, state, onStateCh
         </Panel>
       ) : null}
 
-      {/* Without a sessions list (the platform level) the heat map is the
-          page's main figure, so it shows at Simple depth too; one person's
-          scope (My sessions) shows it at Advanced below their people-free view. */}
       {(!advanced && !canListSessions) || (advanced && singleMember) ? heatmapPanel : null}
       </>}
 

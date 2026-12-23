@@ -17,12 +17,6 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// People settings: disable / re-enable, the include=teams roster shape,
-// and the refusal mapping shared by every member mutation.
-
-// actingUserID is the authenticated principal's user id (0 when absent). A
-// platform operator impersonating the owner carries the owner's id here, which
-// is what lets impersonation keep working through authorizeMemberMutation.
 func actingUserID(c *gin.Context) uint {
 	if ar, ok := contract.AuthorizedRequestFromContext(c); ok && ar.Principal.ID > 0 {
 		return uint(ar.Principal.ID)
@@ -30,14 +24,8 @@ func actingUserID(c *gin.Context) uint {
 	return 0
 }
 
-// respondMemberMutationError writes a MemberMutationDenied as 403 with its
-// typed code ("owner_required", "self_member_mutation") and everything else
-// through the ordinary domain-error mapping.
 func respondMemberMutationError(c *gin.Context, err error, message string) {
 	if refused, ok := organization.IsMemberSyncRefused(err); ok {
-		// Auth refused the change (e.g. last_team_owner: disabling would leave
-		// a team without a healthy owner). Core undid a refused disable, so
-		// the roster is as it was.
 		c.AbortWithStatusJSON(http.StatusConflict, responses.ErrorResponse{
 			Code:    refused.Code,
 			Error:   message,
@@ -67,10 +55,6 @@ func memberSyncRefusalMessage(code string) string {
 	}
 }
 
-// respondMemberChange answers a People action: 200 with the row when auth
-// applied the change, 202 {"state":"pending", "member": row} when it did not
-// acknowledge within the bound (the change is committed and will still be
-// delivered; the roster shows the row as pending until it is).
 func respondMemberChange(c *gin.Context, change *organization.MemberChange) {
 	if change == nil || change.Member == nil {
 		responses.HandleNewError(c, platformerrors.ErrorTypeNotFound, "organization member not found", "4b8e1c27-9d63-4f05-a2e7-6c1f0d3b8a94")
@@ -85,9 +69,6 @@ func respondMemberChange(c *gin.Context, change *organization.MemberChange) {
 	c.JSON(http.StatusOK, dto)
 }
 
-// attachSyncStates marks rows whose latest membership change auth has not
-// applied. A failing read leaves the rows unmarked (logged): the roster
-// still renders.
 func (h *AdminOrganizationHandler) attachSyncStates(ctx context.Context, orgID uint, data []organizationMemberDTO) {
 	ids := make([]uint, len(data))
 	for i := range data {
@@ -103,9 +84,6 @@ func (h *AdminOrganizationHandler) attachSyncStates(ctx context.Context, orgID u
 	}
 }
 
-// callerAdministersRoster reports whether the caller is the org's owner or an
-// enabled admin on this roster. It only decides whether disabled rows are
-// listed; it authorizes nothing (writes go through authorizeMemberMutation).
 func (h *AdminOrganizationHandler) callerAdministersRoster(ctx context.Context, c *gin.Context, members []organization.Member) bool {
 	caller := actingUserID(c)
 	if caller == 0 {
@@ -122,7 +100,6 @@ func (h *AdminOrganizationHandler) callerAdministersRoster(ctx context.Context, 
 	return false
 }
 
-// withoutDisabled drops members disabled in this organization.
 func withoutDisabled(members []organization.Member) []organization.Member {
 	kept := make([]organization.Member, 0, len(members))
 	for i := range members {
@@ -133,7 +110,6 @@ func withoutDisabled(members []organization.Member) []organization.Member {
 	return kept
 }
 
-// includesTeams parses ?include=teams (comma-separated include list).
 func includesTeams(raw string) bool {
 	for _, part := range strings.Split(raw, ",") {
 		if strings.EqualFold(strings.TrimSpace(part), "teams") {
@@ -143,7 +119,6 @@ func includesTeams(raw string) bool {
 	return false
 }
 
-// attachMemberTeams sets every row's teams, [] for a member with none.
 func attachMemberTeams(data []organizationMemberDTO, teams map[uint][]organization.MemberTeam) {
 	for i := range data {
 		places := teams[data[i].UserID]

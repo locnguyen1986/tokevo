@@ -1,4 +1,3 @@
-"""In-memory stand-in for the Tokevo gateway: just the routes onboard.py uses."""
 import json
 import re
 import sys
@@ -16,17 +15,17 @@ class FakeGateway:
         self.platform_admin, self.preview, self.upstream_ok = platform_admin, preview, upstream_ok
         self.chat_status, self.usage_visible, self.per_request = chat_status, usage_visible, per_request
         self.upstream_models = list(upstream_models)
-        self.inbox = inbox                  # an install on versioned prices: sync only fills Discovery
+        self.inbox = inbox
         self.discovered: list[dict] = []
         self.lifecycle: dict[int, str] = {}
-        self.drafts: dict[int, str] = {}    # model id -> public id, before it has an offering
+        self.drafts: dict[int, str] = {}
         self.costs: dict[int, dict] = {}
         self.log: list[str] = []
         self.bodies: list[tuple[str, str, object]] = []
         self.orgs: list[dict] = []
         self.providers: list[dict] = []
         self.rows: list[dict] = []
-        self.prices: dict[int, dict] = {}   # offering id -> {"open": price}
+        self.prices: dict[int, dict] = {}
         self.active: dict[int, bool] = {}
         self.keys: list[dict] = []
         self.valid_keys: set[str] = set()
@@ -34,7 +33,6 @@ class FakeGateway:
         self.admin_restarted = False
         self.base = "http://fake"
 
-    # Http interface ---------------------------------------------------------
     def request(self, method, path, body=None, token=None, headers=None, timeout=None):
         self.log.append(f"{method} {path.split('?')[0]}")
         self.bodies.append((method, path, body))
@@ -50,7 +48,6 @@ class FakeGateway:
         self.requests_seen += 1
         return 200, ['data: {"x":1}', "", 'data: {"usage":{}}', "", "data: [DONE]"]
 
-    # routing ----------------------------------------------------------------
     def route(self, m, path, body, token):
         p, _, q = path.partition("?")
         if p == "/healthz":

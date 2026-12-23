@@ -8,7 +8,6 @@ import (
 	"tokevo/core/internal/domain/platform/adminconfig"
 )
 
-// The form covers every audio setting, once, in the console's order.
 func TestAudioFieldsCoverEveryAudioKey(t *testing.T) {
 	var keys []string
 	for _, f := range audioFields {
@@ -17,8 +16,6 @@ func TestAudioFieldsCoverEveryAudioKey(t *testing.T) {
 	require.Equal(t, adminconfig.AudioKeys, keys)
 }
 
-// Every audio setting applies without a restart; the page says so only
-// because the registry does.
 func TestAudioSettingsAreHot(t *testing.T) {
 	require.True(t, audioHot())
 	for _, k := range adminconfig.AudioKeys {
@@ -52,8 +49,6 @@ func TestAudioFieldsEncodeTheirType(t *testing.T) {
 	require.Equal(t, "m", model.typed(" m "))
 }
 
-// A save is validated by the same validators the generic editor runs, before
-// anything is stored.
 func TestAudioValuesAreValidatedByTheRegistry(t *testing.T) {
 	require.NoError(t, adminconfig.ValidateValue(adminconfig.KeySpeechRetries, "5"))
 	require.Error(t, adminconfig.ValidateValue(adminconfig.KeySpeechRetries, "6"))

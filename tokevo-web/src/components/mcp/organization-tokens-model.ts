@@ -17,13 +17,11 @@ export function mcpTokenScopeSummary(scopes: readonly OrganizationMcpScope[]): s
   return scopes.map((scope) => (scope === "tokevo.usage.read" ? "Usage" : "Insights")).join(" · ");
 }
 
-/** Enabled applications only. A failed load throws, so no token can be created meanwhile. */
 export async function loadMcpApplications(organizationId: number) {
   const result = await applicationsService.organization(organizationId);
   return result.applications.filter((app) => app.enabled);
 }
 
-/** Fail closed until applications are known and the issuer chose a binding. */
 export function mcpApplicationSelectionError(
   apps: { loading: boolean; error: string | null; data: readonly { id: string }[] | null },
   application: string,
@@ -35,7 +33,6 @@ export function mcpApplicationSelectionError(
   return null;
 }
 
-/** Readable message for an MCP token refusal. */
 export function mcpTokenErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     switch (error.code) {
@@ -62,15 +59,11 @@ export function mcpTokenErrorMessage(error: unknown): string {
   return error instanceof Error && error.message ? error.message : "The MCP token request failed.";
 }
 
-/** Who an MCP access record was made by, for the activity table. */
 export interface McpTokenLabels {
-  /** The organization's MCP principal: every token's calls made without a member. */
   principalUserId?: string;
-  /** Token names by token id (an access record's grant_id). */
   names: Readonly<Record<string, string>>;
 }
 
-/** callerId is the caller's member id (the roster row marked is_self), not the signed-in subject. */
 export function mcpActorLabel(record: { actor_id: string | number; grant_id?: string | null }, callerId: number | null, tokens?: McpTokenLabels): string {
   const actor = String(record.actor_id);
   if (callerId !== null && actor === String(callerId)) return "You";

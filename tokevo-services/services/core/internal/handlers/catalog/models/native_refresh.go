@@ -17,8 +17,6 @@ type nativeRefreshState struct {
 	group   singleflight.Group
 }
 
-// RefreshNativeModels repairs opted-in providers at most once per minute per
-// process, including failures. Concurrent callers share the bounded operation.
 func (h *ProviderHandler) RefreshNativeModels(ctx context.Context) error {
 	return h.nativeRefresh.run(ctx, h.refreshNativeModels)
 }

@@ -13,9 +13,6 @@ import (
 	"tokevo/core/internal/domain/routing/sessionrouting"
 )
 
-// A self-hosted provider with three replicas: a forward carrying a session
-// key reaches the same replica every turn, round-robin without one, and the
-// key never travels upstream.
 func TestForwardPassthrough_SessionKeyPinsTheReplica(t *testing.T) {
 	var (
 		mu      sync.Mutex

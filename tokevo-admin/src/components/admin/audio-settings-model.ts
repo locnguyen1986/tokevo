@@ -1,16 +1,12 @@
 import type { AudioField, AudioSettings, AudioSettingsResponse } from "@/services/audio-settings-service";
 
-// Audio settings — the page's pure logic (no React), tested on its own.
-
 export type FieldKind = "bool" | "int" | "model" | "select";
 
 export interface FieldMeta {
   label: string;
   hint: string;
   kind: FieldKind;
-  /** model fields: which catalog models fit (Realtime or transcription). */
   models?: "realtime" | "transcription";
-  /** model fields that may be empty, and what empty means. */
   emptyLabel?: string;
   unit?: string;
 }
@@ -111,7 +107,6 @@ export const FIELD_META: Record<AudioField, FieldMeta> = {
   },
 };
 
-/** The form's values: numbers as typed strings, so a blank stays blank. */
 export type Draft = Record<AudioField, string | boolean>;
 
 export function toDraft(settings: AudioSettings): Draft {
@@ -125,8 +120,6 @@ export function toDraft(settings: AudioSettings): Draft {
 
 export type DraftErrors = Partial<Record<AudioField, string>>;
 
-/** Validates the draft against the server's bounds and options, and answers
- * the fields that differ from what is applied. */
 export function validateDraft(
   draft: Draft,
   current: AudioSettingsResponse,
@@ -186,7 +179,6 @@ export function validateDraft(
   return { errors, changes };
 }
 
-/** A change shown in the confirm dialog, in display terms. */
 export function describeChange(field: AudioField, value: AudioSettings[AudioField], current: AudioSettingsResponse): string {
   const show = (v: unknown) => {
     if (typeof v === "boolean") return v ? "on" : "off";
@@ -195,8 +187,6 @@ export function describeChange(field: AudioField, value: AudioSettings[AudioFiel
   };
   return `${FIELD_META[field].label}: ${show(current.settings[field])} → ${show(value)}`;
 }
-
-// ── Model options ──────────────────────────────────────────────────────────
 
 interface PricedModel {
   model_public_id: string;
@@ -208,16 +198,11 @@ interface PricedModel {
 export interface ModelOption {
   id: string;
   label: string;
-  /** USD per minute of audio, at list rates; undefined when not priced. */
   perMinute?: number;
 }
 
-// A Realtime model speaks 20 audio tokens per second (measured 2026-11-03),
-// so a minute of speech is 1.2 thousand audio output tokens.
 const AUDIO_OUT_K_PER_MINUTE = 1.2;
 
-/** The active catalog models a model field may name: Realtime models (priced
- * on audio output) or transcription models (priced per second). */
 export function modelOptions(models: PricedModel[], kind: "realtime" | "transcription"): ModelOption[] {
   const out: ModelOption[] = [];
   const seen = new Set<string>();
@@ -228,8 +213,6 @@ export function modelOptions(models: PricedModel[], kind: "realtime" | "transcri
     const line = lines.find((l) => l.unit === unit);
     if (!line) continue;
     seen.add(m.model_public_id);
-    // µUSD per 1K → USD per minute: realtime 1.2K tokens a minute,
-    // transcription 60 seconds = 0.06K.
     const perK = line.amount_micro_usd / 1_000_000;
     const perMinute = kind === "realtime" ? perK * AUDIO_OUT_K_PER_MINUTE : perK * 0.06;
     out.push({ id: m.model_public_id, label: m.model_display_name || m.model_public_id, perMinute });
@@ -242,8 +225,6 @@ export function formatPerMinute(perMinute: number | undefined): string {
   return `≈ $${perMinute < 0.01 ? perMinute.toFixed(4) : perMinute.toFixed(3)}/min`;
 }
 
-/** True when the configured model is not an active, priced catalog model —
- * requests would then be answered 404, so the page warns. */
 export function isUnservable(model: string, options: ModelOption[]): boolean {
   return model.trim() !== "" && !options.some((o) => o.id === model.trim());
 }

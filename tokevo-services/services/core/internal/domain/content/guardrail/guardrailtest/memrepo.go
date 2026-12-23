@@ -1,4 +1,3 @@
-// Package guardrailtest provides an in-memory guardrail.Repository for tests.
 package guardrailtest
 
 import (
@@ -10,7 +9,6 @@ import (
 	"tokevo/core/internal/domain/content/guardrail"
 )
 
-// Repo is an in-memory repository; it is safe for concurrent use.
 type Repo struct {
 	mu       sync.Mutex
 	nextID   int64
@@ -22,16 +20,13 @@ type Repo struct {
 	Events   []guardrail.Event
 }
 
-// New returns an empty repository.
 func New() *Repo {
 	return &Repo{policies: map[string]*guardrail.Policy{}, versions: map[string][]guardrail.PolicyVersion{},
 		binds: map[uint]map[string]guardrail.Binding{}, settings: map[uint]guardrail.Settings{}}
 }
 
-// Features is a feature source answering from a fixed set.
 type Features map[uint]bool
 
-// FeatureEnabled implements guardrail.FeatureSource.
 func (f Features) FeatureEnabled(_ context.Context, orgID uint, _ string) (bool, error) {
 	return f[orgID], nil
 }

@@ -15,38 +15,16 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// NewRoutingInsightsRepository reads the routing quality report from the fact
-// table.
 func NewRoutingInsightsRepository(db *gorm.DB) routinginsights.Repository {
 	return &TokenUsageGormRepository{db: db}
 }
 
-// scannedRows is the statement's one pass over the window's requests in
-// scope: the request count the routed share is taken of, and the ids of the
-// auto-routed ones. Testing a routing record for model_route is cheap; the
-// rest of the record is parsed only for the routed rows (routedRows), which
-// are re-read by primary key under the same predicates, so they are exactly
-// the requests of the window and scope that carry a model_route.
 const scannedRows = `
 SELECT COUNT(*) FILTER (WHERE r.source IN ('proxy', 'passthrough', 'image')) AS all_requests,
        COALESCE(array_agg(r.id) FILTER (WHERE r.routing_decision->'model_route' IS NOT NULL), '{}') AS routed_ids
 FROM token_usage r
 WHERE r.created_at >= ? AND r.created_at < ?%s`
 
-// routedRows projects each auto-routed request of the window once: its
-// outcome columns, the fields of its routing record the report groups by, and
-// its rejected candidates. Every cast is guarded by the JSON type so a damaged
-// record reads as NULL instead of failing the report. A record stored as a
-// JSON string (the double-encoded rows the batch writer stored before its
-// payload fix) has no model_route under ->, so it is not a routed request
-// here, as before; none of those rows holds one in practice. (No `?`
-// appears in the SQL text — it is gorm's placeholder — hence jsonb -> IS NOT
-// NULL rather than the ? operator, and {0,1} rather than ? in the regex.)
-//
-// OFFSET 0 keeps the inner query from being flattened into the projection,
-// so model_route is extracted (and the record detoasted) once per row rather
-// than once per field read from it. Only the columns the report reads are
-// carried, keeping the materialized set narrow.
 const routedRows = `
 SELECT r.created_at, r.model::text AS model, r.estimated_cost_usd, r.total_tokens, r.duration_ms, r.time_to_first_token_ms,
   (r.status >= 400 OR NULLIF(r.error_class, '') IS NOT NULL) AS failed,
@@ -82,17 +60,9 @@ FROM (SELECT r.created_at, r.model, r.estimated_cost_usd, r.total_tokens, r.dura
         AND r.routing_decision->'model_route' IS NOT NULL%s
       OFFSET 0) r`
 
-// conf_bucket: width_bucket puts 1.0 in an 11th bucket, so LEAST closes the
-// top one — but LEAST ignores NULLs, so a decision without a confidence must
-// be kept NULL explicitly rather than land in the top bucket.
-
-// routingGroupColumns are the GROUPING() arguments, in order; the bitmask a
-// row carries says which of them it is grouped by.
 var routingGroupColumns = []string{"tier", "model", "reason", "conf_bucket", "policy_scope", "policy_version", "bucket", "classifier", "task", "picked_by",
 	"previous_tier", "previous_tier_rank", "previous_model"}
 
-// groupingMask is GROUPING(routingGroupColumns...) for a set grouped by cols:
-// a bit is 1 for each argument NOT in the set, the first argument highest.
 func groupingMask(cols ...string) int {
 	n := len(routingGroupColumns)
 	mask := 1<<n - 1
@@ -122,10 +92,6 @@ var (
 	maskPrevModel  = groupingMask("previous_model")
 )
 
-// routingMetric is one aggregate column of the report. Light marks the
-// metrics the narrower groupings (reasons, confidence, policies, series,
-// classifiers, picked-by, previous routes) read; only the totals, tiers,
-// models and tasks read the rest, among them every percentile.
 type routingMetric struct {
 	name, sqlType, expr string
 	light               bool
@@ -162,16 +128,10 @@ var routingMetrics = []routingMetric{
 	{"last_seen", "timestamptz", `MAX(created_at)`, true},
 }
 
-// routingDimensionTypes are the SQL types of routingGroupColumns, in order.
 var routingDimensionTypes = []string{"text", "text", "text", "int", "text", "int", "timestamp", "text", "text", "text", "text", "int", "text"}
 
-// routingEventColumns carry the rejected candidates and corrected follow-ups,
-// which share the statement's row shape: ord keeps each list's own order.
 var routingEventColumns = [][2]string{{"ord", "bigint"}, {"at", "timestamptz"}, {"request_id", "text"}, {"probability", "float8"}, {"event_escalated", "boolean"}}
 
-// The groupings that read every metric, and the narrower ones that read only
-// the light metrics. Aggregating the narrow groupings without the percentile
-// and mean columns spares a sorted pass per grouping.
 var (
 	routingFullSets  = [][]string{{}, {"tier"}, {"model"}, {"task"}, {"task", "model"}}
 	routingLightSets = [][]string{{"reason"}, {"conf_bucket"}, {"policy_scope", "policy_version"}, {"bucket", "tier"}, {"classifier"},
@@ -184,8 +144,6 @@ const (
 	routingAllRequestsMark = -3
 )
 
-// routingBranch is one SELECT of the snapshot's UNION ALL: the given columns,
-// every other column of the shared shape a typed NULL.
 func routingBranch(values map[string]string, tail string) string {
 	var columns []string
 	add := func(name, sqlType string) {
@@ -208,10 +166,6 @@ func routingBranch(values map[string]string, tail string) string {
 	return "SELECT " + strings.Join(columns, ", ") + "\n" + tail
 }
 
-// routingGroupedBranch aggregates the routed rows over sets. GROUPING() only
-// accepts the branch's own grouping columns, so g is composed bit by bit into
-// the same mask GROUPING(routingGroupColumns...) gives, absent columns being
-// always "not grouped".
 func routingGroupedBranch(sets [][]string, lightOnly bool) string {
 	used := map[string]bool{}
 	var setSQL []string
@@ -242,14 +196,6 @@ func routingGroupedBranch(sets [][]string, lightOnly bool) string {
 	return routingBranch(values, "FROM routed GROUP BY GROUPING SETS ("+strings.Join(setSQL, ", ")+")")
 }
 
-// routingSnapshotSQL reads the report in one statement and one pass over the
-// window (scannedRows): the routed requests' records are parsed once, into a
-// materialized set every grouping, the rejected candidates and (when recent)
-// the latest corrected follow-ups are read from, and the window's request
-// count comes from the same pass. The scope fragment is bound twice, once per
-// read of token_usage. Rows are ordered so each list keeps the order the
-// per-grouping statements it replaced returned: groups by key, rejections by
-// requests then model, corrections newest first.
 func routingSnapshotSQL(trunc, scope string, recent bool) string {
 	branches := []string{
 		routingBranch(map[string]string{"g": strconv.Itoa(routingAllRequestsMark), "requests": "all_requests"}, "FROM scanned"),
@@ -327,7 +273,6 @@ type routingGroupRow struct {
 	FirstSeen *time.Time `gorm:"column:first_seen"`
 	LastSeen  *time.Time `gorm:"column:last_seen"`
 
-	// A rejected candidate or corrected follow-up row (routingSnapshotSQL).
 	At             *time.Time `gorm:"column:at"`
 	RequestID      *string    `gorm:"column:request_id"`
 	Probability    *float64   `gorm:"column:probability"`
@@ -350,18 +295,6 @@ func textOf(p *string) string {
 	return *p
 }
 
-// RoutingSnapshot implements routinginsights.Repository: one read-only
-// snapshot holding the routed side of the report (routingSnapshotSQL) and the
-// window's request count the routed share is taken of.
-//
-// The transaction pins a custom plan and turns JIT off. The planner cannot
-// tell how few requests carry a model_route (a small fraction on real data), so it costs the many-column GROUPING SETS as if every request in the
-// window were routed; past jit_optimize_above_cost PostgreSQL then spent
-// seconds compiling it. On a large organization's data the previous grouped
-// statement was several times slower with JIT than without, JIT compilation
-// costing more CPU across the parallel workers than the query itself. A cached generic plan cannot see the window
-// and walked the organization index serially. SET LOCAL semantics
-// (set_config(..., true)) confine both settings to this transaction.
 func (r *TokenUsageGormRepository) RoutingSnapshot(ctx context.Context, q tokenusage.AnalyticsQuery, g routinginsights.Granularity, opts routinginsights.Options) (routinginsights.Snapshot, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -415,7 +348,6 @@ func (r *TokenUsageGormRepository) RoutingSnapshot(ctx context.Context, q tokenu
 	return out, nil
 }
 
-// addRoutingGroup files one GROUPING SETS row under the list its mask names.
 func addRoutingGroup(out *routinginsights.Snapshot, row routingGroupRow) {
 	switch row.G {
 	case maskTotal:

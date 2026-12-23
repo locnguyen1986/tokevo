@@ -27,7 +27,6 @@ func TestBudgetTeamCalendarReservationAndOrganizationIsolation(t *testing.T) {
 	seedMember(t, h, int64(orgB), owner, "owner")
 	var team uint
 	require.NoError(t, h.DB.QueryRow(`INSERT INTO teams (public_id,organization_id,name,slug,owner_id,kind_id) VALUES ('team_budget',$1,'Budget team','budget-team',$2,(SELECT id FROM team_kinds WHERE key = 'team' AND organization_id IS NULL)) RETURNING id`, orgA, owner).Scan(&team))
-	// Seeded at 92, driven at the version the repository writes.
 	h.MigrateTo(t, baselineVersion)
 	gdb, err := gorm.Open(postgres.Open(BoundDSN(t)), &gorm.Config{})
 	require.NoError(t, err)
@@ -47,8 +46,6 @@ func TestBudgetTeamCalendarReservationAndOrganizationIsolation(t *testing.T) {
 	require.Len(t, status.Decisions, 1)
 	require.Equal(t, "not_started", status.Decisions[0].Window.Status)
 	require.Equal(t, time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC), status.Decisions[0].Window.WindowStart)
-	// Same member in another organization, an unbound key and a forged org/team
-	// pair do not consume this team's pool.
 	for _, subject := range []usagelimits.Subject{{UserID: user, OrganizationID: &orgA}, {UserID: user, OrganizationID: &orgB, TeamID: &team}} {
 		isolated := req
 		isolated.Subject = subject
@@ -85,7 +82,6 @@ func TestBudgetTeamCalendarReservationAndOrganizationIsolation(t *testing.T) {
 	}
 	oldWindow := admitted[0].Decisions[0].Window.ID
 	require.Equal(t, time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC), admitted[0].Decisions[0].Window.WindowEnd)
-	// New month gets a fresh pool; late settlement stays in the original one.
 	next := req
 	next.Now = time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC)
 	result, err := svc.CheckAndReserve(ctx, next)
@@ -108,7 +104,6 @@ func TestBudgetTeamCalendarReservationAndOrganizationIsolation(t *testing.T) {
 	old, err = svc.GetWindow(ctx, oldWindow)
 	require.NoError(t, err)
 	require.Zero(t, old.ReservedRequests)
-	// Named-member budgets are now confined to the creating organization.
 	memberLimit := int64(0)
 	member, err := svc.CreatePolicy(ctx, &usagelimits.Policy{ScopeKind: usagelimits.ScopeUser, ScopeID: &user, OrganizationID: &orgA, LimitRequests: &memberLimit, Enabled: true, EnforcementMode: usagelimits.EnforcementBlock})
 	require.NoError(t, err)
@@ -127,7 +122,6 @@ func TestBudgetTeamCalendarReservationAndOrganizationIsolation(t *testing.T) {
 	var breach *usagelimits.LimitExceededError
 	require.ErrorAs(t, err, &breach)
 	require.Equal(t, member.Policy.ID, breach.Result.Violations[0].Policy.ID)
-	// Cross-tenant targets are refused even through the platform repository path.
 	_, err = svc.CreatePolicy(ctx, &usagelimits.Policy{ScopeKind: usagelimits.ScopeTeam, ScopeID: &team, OrganizationID: &orgB, LimitRequests: &count, Enabled: true})
 	var invalid *usagelimits.ValidationError
 	require.ErrorAs(t, err, &invalid)
@@ -145,7 +139,6 @@ func TestBudgetTeamCalendarReservationAndOrganizationIsolation(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, other.Policies)
 	require.Empty(t, other.Windows)
-	// Reset uses the policy/subject lock and opens a fresh calendar allowance.
 	resetAt := now.Add(10 * time.Second)
 	_, err = repo.ResetWindow(ctx, oldWindow, resetAt, nil)
 	require.NoError(t, err)
@@ -156,8 +149,6 @@ func TestBudgetTeamCalendarReservationAndOrganizationIsolation(t *testing.T) {
 	require.NotEqual(t, oldWindow, resetResult.Decisions[0].Window.ID)
 	require.Equal(t, time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC), resetResult.Decisions[0].Window.WindowEnd)
 
-	// Tightening the parent warns about existing descendants, and a new team
-	// policy cannot exceed its own organization's comparable parent.
 	one := int64(1)
 	parent, err := svc.CreatePolicy(ctx, &usagelimits.Policy{ScopeKind: usagelimits.ScopeOrganization, ScopeID: &orgA, WindowKind: usagelimits.WindowCalendarMonth, LimitRequests: &one, Enabled: true, EnforcementMode: usagelimits.EnforcementBlock})
 	require.NoError(t, err)
@@ -174,8 +165,6 @@ func TestBudgetTeamCalendarReservationAndOrganizationIsolation(t *testing.T) {
 	var clamp *usagelimits.ClampError
 	require.ErrorAs(t, err, &clamp)
 	require.Equal(t, parent.Policy.ID, clamp.Violations[0].ParentPolicyID)
-	// The parent is also enforced at runtime, even though the existing child
-	// was deliberately left intact by the tightening operation.
 	_, err = svc.CheckAndReserve(ctx, req)
 	require.NoError(t, err)
 	_, err = svc.CheckAndReserve(ctx, req)

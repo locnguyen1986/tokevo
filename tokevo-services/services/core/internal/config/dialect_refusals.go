@@ -5,10 +5,6 @@ import (
 	"strings"
 )
 
-// DialectRefusalRouteNames are the values INFERENCE_DIALECT_REFUSALS accepts.
-// handlers/inference/refusaldialect maps them onto routes; they are listed here because
-// config is a leaf and refuses a typo at boot rather than silently leaving a
-// route on the flat envelope.
 var DialectRefusalRouteNames = []string{"chat", "messages", "responses", "all"}
 
 func validateDialectRefusalRoutes(names []string) error {

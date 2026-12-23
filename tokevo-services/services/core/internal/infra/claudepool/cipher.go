@@ -1,5 +1,3 @@
-// Package claudepool holds the infrastructure behind domain/routing/claudepool: the
-// at-rest cipher for pooled secrets and the upstream token validator.
 package claudepool
 
 import (
@@ -19,32 +17,19 @@ import (
 	domain "tokevo/core/internal/domain/routing/claudepool"
 )
 
-// KeyConfig is the rotation-aware key set from env.
 type KeyConfig struct {
-	// Current is the key new ciphertexts are written under, named by CurrentID.
-	Current   string
-	CurrentID string
-	// Previous is optional: the key that CurrentID replaced, still needed to
-	// decrypt rows the rekey job has not visited yet.
-	Previous   string
-	PreviousID string
-	// LegacySecret is MODEL_PROVIDER_SECRET, which the earlier pool scheme used
-	// with contract/utils/crypto (pad/truncate key handling, no AAD). Rows copied
-	// from the earlier pool_contributions table carry key id domain.LegacyKeyID and are decrypted with
-	// it — decrypt only, never encrypt.
+	Current              string
+	CurrentID            string
+	Previous             string
+	PreviousID           string
 	LegacySecret         string
 	LegacySecretPrevious string
 }
 
-// Cipher implements domain/routing/claudepool.Cipher: AES-256-GCM with a key derived
-// per key id by HKDF-SHA256 from the configured secret, AAD binding the
-// ciphertext to its organization. Wire format: base64(nonce || ciphertext).
 type Cipher struct {
 	cfg KeyConfig
 }
 
-// NewCipher validates the configuration. An empty current key is refused
-// here rather than at first use, so a misconfigured pool fails at boot.
 func NewCipher(cfg KeyConfig) (*Cipher, error) {
 	if strings.TrimSpace(cfg.Current) == "" {
 		return nil, errors.New("claude pool: encryption key is empty")
@@ -67,10 +52,8 @@ func NewCipher(cfg KeyConfig) (*Cipher, error) {
 	return &Cipher{cfg: cfg}, nil
 }
 
-// CurrentKeyID implements domain.Cipher.
 func (c *Cipher) CurrentKeyID() string { return c.cfg.CurrentID }
 
-// Encrypt implements domain.Cipher.
 func (c *Cipher) Encrypt(plaintext, aad string) (string, string, error) {
 	gcm, err := c.aead(c.cfg.Current, c.cfg.CurrentID)
 	if err != nil {
@@ -84,7 +67,6 @@ func (c *Cipher) Encrypt(plaintext, aad string) (string, string, error) {
 	return base64.StdEncoding.EncodeToString(sealed), c.cfg.CurrentID, nil
 }
 
-// Decrypt implements domain.Cipher.
 func (c *Cipher) Decrypt(keyID, ciphertext, aad string) (string, error) {
 	switch keyID {
 	case domain.LegacyKeyID:
@@ -124,10 +106,6 @@ func (c *Cipher) open(secret, keyID, ciphertext, aad string) (string, error) {
 	return string(plain), nil
 }
 
-// aead derives a 32-byte key with HKDF-SHA256 (salt: fixed label, info: the key
-// id) so a short or long secret is handled by a KDF rather than by padding or
-// truncation, and so two key ids never share an AES key even if an operator
-// reuses a secret.
 func (c *Cipher) aead(secret, keyID string) (cipher.AEAD, error) {
 	r := hkdf.New(sha256.New, []byte(secret), []byte("tokevo-claude-pool-v1"), []byte(keyID))
 	key := make([]byte, 32)
@@ -141,11 +119,6 @@ func (c *Cipher) aead(secret, keyID string) (cipher.AEAD, error) {
 	return cipher.NewGCM(block)
 }
 
-// DecryptableKeyIDs implements domain.Cipher: the key ids this process can
-// open — current, previous (if configured) and the legacy id when the legacy
-// secret is present. The rekey job only touches rows under these ids, so a
-// rolling deployment where an older pod meets a newer key id leaves those rows
-// alone instead of marking them invalid.
 func (c *Cipher) DecryptableKeyIDs() []string {
 	ids := []string{c.cfg.CurrentID}
 	if c.cfg.Previous != "" && c.cfg.PreviousID != "" {

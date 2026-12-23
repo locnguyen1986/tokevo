@@ -10,22 +10,6 @@ import (
 	"tokevo/billing/internal/domain/money"
 )
 
-// TestCheckoutOutcomeWithholdsOrgFinancialState pins what the UNAUTHENTICATED
-// redirect leg is allowed to say.
-//
-// Its credential is a capability, not an identity: it proves "you were sent here
-// by the checkout we created", and nothing about who you are. A link pasted into
-// a chat, or a `session_id` visible in a browser history on a shared machine, is
-// enough to fetch it — so the response must carry only what the person who just
-// paid needs to see.
-//
-// The support-grade deposit view is a different thing entirely. It goes to a
-// caller holding a delegation JWT with `org.billing.view`, and it publishes the
-// org's financial state: `debt_repaid_amount` says the organisation had a
-// chargeback or an adjustment against it, `reversible_exposure` and
-// `refunded_total` say how much has been clawed back, and the provider object
-// ids are joinable against a Stripe dashboard. None of that belongs behind a
-// capability.
 func TestCheckoutOutcomeWithholdsOrgFinancialState(t *testing.T) {
 	credited := time.Date(2026, 8, 23, 12, 0, 0, 0, time.UTC)
 	dep := billing.Deposit{
@@ -57,8 +41,6 @@ func TestCheckoutOutcomeWithholdsOrgFinancialState(t *testing.T) {
 	}
 	rendered := string(body)
 
-	// Every one of these is a fact about the ORGANISATION rather than about this
-	// purchase, or a value that is useful to an attacker holding it.
 	for field, secret := range map[string]string{
 		"the org's billing subject":   dep.SubjectID,
 		"the internal wallet id":      dep.WalletID,
@@ -77,8 +59,6 @@ func TestCheckoutOutcomeWithholdsOrgFinancialState(t *testing.T) {
 		}
 	}
 
-	// And it must still say enough to be useful: what happened, and how much
-	// credit the customer now has from this purchase.
 	var out map[string]any
 	if err := json.Unmarshal(body, &out); err != nil {
 		t.Fatal(err)
@@ -96,9 +76,6 @@ func TestCheckoutOutcomeWithholdsOrgFinancialState(t *testing.T) {
 	}
 }
 
-// TestCheckoutOutcomeOnAnUnpaidDepositSaysSo pins that the pending case is
-// distinguishable, so a customer whose async payment has not settled is not
-// shown "credited".
 func TestCheckoutOutcomeOnAnUnpaidDepositSaysSo(t *testing.T) {
 	dep := billing.Deposit{DepositID: "dep-2", PaymentStatus: billing.PaymentCheckoutCreated}
 	body, _ := json.Marshal(checkoutOutcomeToDTO(dep))

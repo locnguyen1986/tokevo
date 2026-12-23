@@ -22,21 +22,10 @@ type PostgresRepository struct {
 
 var _ organization.Store = (*PostgresRepository)(nil)
 
-// NewPostgresRepository binds the store to the TRANSACTION-AWARE handle.
-//
-// A raw *gorm.DB would not do: the lifecycle outbox row has to commit with the org write
-// that caused it, or a crash between the two loses the fact permanently — core
-// keeps no other journal of org changes, so billing would never learn that an org
-// was archived and would keep admitting its requests.
-//
-// Behaviour outside a transaction is unchanged: Database.GetTx returns the base
-// handle when the context carries no transaction.
 func NewPostgresRepository(db *transaction.Database) *PostgresRepository {
 	return &PostgresRepository{db: db}
 }
 
-// conn returns the ambient transaction when there is one, and the base handle
-// otherwise.
 func (r *PostgresRepository) conn(ctx context.Context) *gorm.DB {
 	return r.db.GetTx(ctx)
 }
@@ -75,8 +64,6 @@ func (r *PostgresRepository) SetOrganizationInternalModel(ctx context.Context, o
 }
 
 func (r *PostgresRepository) MergeOrganizationFeatures(ctx context.Context, organizationID uint, partial map[string]bool) error {
-	// JSONB concat merges atomically in one statement — no read-merge-write
-	// window for concurrent partial updates to clobber each other.
 	if err := r.conn(ctx).WithContext(ctx).
 		Model(&dbschema.Organization{}).
 		Where("id = ?", organizationID).
@@ -135,14 +122,6 @@ func (r *PostgresRepository) GetMembership(ctx context.Context, organizationID, 
 	return schema.EtoD(), nil
 }
 
-// ListOrganizationMembers returns the organization's roster restricted to LIVE
-// users. A soft-deleted user (users.deleted_at set — the legacy-account merge
-// does this after moving a duplicate's data) keeps no seat: nothing can act as
-// that account any more, and a row for it renders as a nameless "User <id>"
-// placeholder in every directory that reads the roster. The schema prunes
-// the rows themselves; the join keeps any that appear afterwards (a user
-// soft-deleted while still a member) out of the read path the same way
-// teamrepo.ListTeamMembers already does.
 func (r *PostgresRepository) ListOrganizationMembers(ctx context.Context, organizationID uint) ([]organization.Member, error) {
 	var schemas []dbschema.OrganizationMember
 	if err := r.conn(ctx).WithContext(ctx).
@@ -163,8 +142,6 @@ func (r *PostgresRepository) ListOrganizationMembers(ctx context.Context, organi
 
 func (r *PostgresRepository) ListOrganizationsForUser(ctx context.Context, userID uint) ([]organization.OrganizationMembershipView, error) {
 	var memberships []dbschema.OrganizationMember
-	// A membership disabled in that org is no membership for the
-	// switcher, the same rule auth applies.
 	if err := r.conn(ctx).WithContext(ctx).
 		Where("user_id = ? AND disabled_at IS NULL", userID).
 		Find(&memberships).Error; err != nil {
@@ -216,13 +193,6 @@ func (r *PostgresRepository) UpsertOrganizationMember(ctx context.Context, membe
 	return nil
 }
 
-// SetMemberDisabled is a conditional UPDATE: it changes the row only when it is
-// in the other state (disabled_at IS NULL to disable, IS NOT NULL to enable),
-// and reports whether it did. That write is the race guard — two concurrent
-// disables serialize on the row lock the UPDATE takes, the second re-evaluates
-// the predicate against the committed row (READ COMMITTED) and matches nothing.
-// Under REPEATABLE READ / SERIALIZABLE the second fails with a serialization
-// error instead, which is also a safe outcome (no duplicate fact).
 func (r *PostgresRepository) SetMemberDisabled(ctx context.Context, organizationID, userID uint, disabled bool, by *uint, at time.Time) (bool, error) {
 	var res *gorm.DB
 	if disabled {
@@ -242,37 +212,13 @@ UPDATE organization_members
 	return res.RowsAffected > 0, nil
 }
 
-// memberMutationLockTimeout / memberMutationStatementTimeout bound the People
-// action's transaction: a blocked lock fails with 55P03 (lock_not_available),
-// a slow statement with 57014, instead of holding a request open.
 const (
 	memberMutationLockTimeout      = "3s"
 	memberMutationStatementTimeout = "5s"
 )
 
-// ErrMemberMutationNeedsTransaction refuses LockMemberMutation outside a
-// transaction, where its locks would be released at statement end.
 var ErrMemberMutationNeedsTransaction = errors.New("member mutation lock requires a transaction")
 
-// LockMemberMutation is the People action's first statement set, inside the caller's transaction:
-//
-//  1. SET TRANSACTION ISOLATION LEVEL READ COMMITTED — after a lock wait,
-//     FOR UPDATE / FOR SHARE then return the latest committed row (the
-//     decision is made on it); fails if the transaction already ran a query;
-//  2. SET LOCAL lock_timeout / statement_timeout;
-//  3. organizations row FOR NO KEY UPDATE — owner_id cannot change
-//     (ownership transfer) until this commits. NOT FOR SHARE: every roster
-//     write fires trg_trust_plane_org_members_versions, which UPDATEs this
-//     same row (permission_version), so two actions holding FOR SHARE and
-//     then writing would each wait on the other's share lock (deadlock,
-//     observed in TestMemberSyncPG*). Taking the trigger's own lock strength
-//     first makes People actions in one organization queue here, in a fixed
-//     order, before any roster row;
-//  4. the caller's and target's organization_members rows FOR UPDATE, in
-//     user_id order in ONE statement, so two actions on overlapping rows
-//     lock them in the same order and cannot deadlock.
-//
-// Every lock is held until the transaction ends.
 func (r *PostgresRepository) LockMemberMutation(ctx context.Context, organizationID, callerID, userID uint) (*organization.MemberMutationRows, error) {
 	tx := r.conn(ctx)
 	if tx == r.db.GetTx(context.Background()) {
@@ -321,10 +267,6 @@ FOR UPDATE`, organizationID, callerID, userID).Scan(&rows).Error; err != nil {
 	return out, nil
 }
 
-// UndoMemberDisable re-enables a membership only while it is still disabled
-// at exactly `at` — the instant a disable auth then refused wrote. One
-// conditional UPDATE: a later enable (disabled_at NULL) or a newer disable (a
-// different instant) by anyone else does not match and is left alone.
 func (r *PostgresRepository) UndoMemberDisable(ctx context.Context, organizationID, userID uint, at time.Time) (bool, error) {
 	res := r.conn(ctx).WithContext(ctx).Exec(`
 UPDATE organization_members
@@ -336,10 +278,6 @@ UPDATE organization_members
 	return res.RowsAffected > 0, nil
 }
 
-// ListMemberTeams reads every team place in the org in ONE team_members ⋈
-// teams query. Archived teams are left out. The path is the ancestors' names
-// root-first plus the team's own name, resolved in the same statement from
-// teams.ancestor_ids (root-first).
 func (r *PostgresRepository) ListMemberTeams(ctx context.Context, organizationID uint) (map[uint][]organization.MemberTeam, error) {
 	type row struct {
 		UserID   uint

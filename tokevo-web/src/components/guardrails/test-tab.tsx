@@ -24,10 +24,6 @@ import { guardrailService, type GuardrailPolicySummary, type GuardrailTestFormat
 import { ACTIONS, ACTION_PAST, DECISION_LABEL, FORMAT_LABEL, countByAction, prettyJson, sampleInput } from "./guardrail-model";
 import { ActionBadge, Callout } from "./guardrail-ui";
 
-// Guardrails → Test: paste text or a full request body and see what a saved
-// policy would do. Nothing is sent to a provider, recorded or charged
-// (POST …/guardrails/test has no side effect).
-
 const FORMATS: GuardrailTestFormat[] = ["text", "chat", "messages", "responses"];
 
 export function TestTab({ orgId, policies, initialPolicy }: { orgId: number; policies: GuardrailPolicySummary[]; initialPolicy?: string }) {
@@ -39,14 +35,12 @@ export function TestTab({ orgId, policies, initialPolicy }: { orgId: number; pol
   const [running, setRunning] = useState(false);
   const [answer, setAnswer] = useState<{ orgId: number; result: GuardrailTestResult } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // An answer for another organization (a switch mid-run) is never shown.
   const result = answer && answer.orgId === orgId ? answer.result : null;
 
   if (!policies.length) return <EmptyState title="Nothing to test yet" description="Create a guardrail under Policies, then come back to try it on sample text." />;
 
   const changeFormat = (next: GuardrailTestFormat) => {
     setFormat(next);
-    // Swap the sample with the format until the input was edited by hand.
     if (!touched) setInput(sampleInput(next));
   };
   const run = async () => {

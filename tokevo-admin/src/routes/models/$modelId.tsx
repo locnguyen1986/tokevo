@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ModelDetail } from "@/components/admin/models/model-detail";
 
-// ?map=<discovered id>: opens the map-offering dialog on that row.
 export const Route = createFileRoute("/models/$modelId")({
   validateSearch: (search: Record<string, unknown>): { map?: number } => {
     const map = Number(search.map);

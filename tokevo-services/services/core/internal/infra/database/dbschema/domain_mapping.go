@@ -11,7 +11,6 @@ func init() {
 	database.RegisterSchemaForAutoMigrate(DomainMapping{})
 }
 
-// DomainMapping is the GORM schema for the domain_mappings table.
 type DomainMapping struct {
 	ID              uint   `gorm:"primaryKey"`
 	SourceDomain    string `gorm:"not null;uniqueIndex"`
@@ -21,12 +20,10 @@ type DomainMapping struct {
 	UpdatedAt       time.Time
 }
 
-// TableName specifies the fully-qualified table name for DomainMapping.
 func (DomainMapping) TableName() string {
 	return "domain_mappings"
 }
 
-// EtoD converts the GORM schema to the domain entity.
 func (d *DomainMapping) EtoD() *domainmapping.DomainMapping {
 	m := &domainmapping.DomainMapping{
 		ID:           d.ID,
@@ -41,7 +38,6 @@ func (d *DomainMapping) EtoD() *domainmapping.DomainMapping {
 	return m
 }
 
-// NewSchemaDomainMapping converts a domain entity to the GORM schema.
 func NewSchemaDomainMapping(d *domainmapping.DomainMapping) *DomainMapping {
 	var createdByUserID *uint
 	if d.CreatedByUserID != 0 {

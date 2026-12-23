@@ -13,19 +13,12 @@ import (
 	"tokevo/core/internal/domain/catalog/price"
 )
 
-// Internal prices apply ONLY to requests the organization's own keys serve.
-// A request Tokevo serves — including a fallback after the org key failed —
-// is always priced at Tokevo's list price, so an organization can never lower
-// what Tokevo charges it by editing a price here.
-
-// ServedBy names a key that serves a model.
 type ServedBy struct {
 	CredentialID string
 	Alias        string
 	Kind         string
 }
 
-// PriceRow is one line of the Models & prices tab.
 type PriceRow struct {
 	ModelPublicID string
 	ServedBy      []ServedBy
@@ -38,7 +31,6 @@ type PriceRow struct {
 	UpdatedBy     string
 }
 
-// PriceKPIs are the tab's tiles.
 type PriceKPIs struct {
 	Models          int
 	Custom          int
@@ -47,7 +39,6 @@ type PriceKPIs struct {
 	ListValueUSD    string
 }
 
-// Prices lists every model the org's keys serve with its list and internal price.
 func (s *Service) Prices(ctx context.Context, orgID uint) ([]PriceRow, PriceKPIs, error) {
 	if err := s.requireEnabled(ctx, orgID); err != nil {
 		return nil, PriceKPIs{}, err
@@ -122,10 +113,9 @@ func (s *Service) Prices(ctx context.Context, orgID uint) ([]PriceRow, PriceKPIs
 	return rows, kpis, nil
 }
 
-// PriceInput is an owner's edit of one model's price.
 type PriceInput struct {
 	ModelPublicID string
-	Source        string // discount | custom
+	Source        string
 	DiscountBPS   *int
 	Price         Price
 }
@@ -156,7 +146,6 @@ func (s *Service) linesFor(ctx context.Context, in PriceInput) (domainmodel.Pric
 	}
 }
 
-// Preview is what a price would have done to the last seven days.
 type Preview struct {
 	Requests7d   int64
 	ListValueUSD string
@@ -164,7 +153,6 @@ type Preview struct {
 	Price        *Price
 }
 
-// PreviewPrice evaluates an edit without saving it.
 func (s *Service) PreviewPrice(ctx context.Context, orgID uint, in PriceInput) (Preview, error) {
 	if err := s.requireEnabled(ctx, orgID); err != nil {
 		return Preview{}, err
@@ -188,10 +176,6 @@ func (s *Service) PreviewPrice(ctx context.Context, orgID uint, in PriceInput) (
 	if err != nil {
 		return Preview{}, err
 	}
-	// The recorded rows carry list and internal cost, not token counts per
-	// line; the preview scales the list value by the ratio of the new price's
-	// lines, summed, to the list price's, which is exact for a uniform
-	// discount and an estimate for a custom price that moves lines unevenly.
 	at := internalUSD
 	list, err := s.repo.ListPrices(ctx, []string{in.ModelPublicID})
 	if err != nil {
@@ -221,7 +205,6 @@ func scaleByPrice(listUSD string, list, own domainmodel.Pricing) string {
 	return lv.Mul(decimal.NewFromInt(priceSum)).Div(decimal.NewFromInt(listSum)).Round(6).String()
 }
 
-// SetPrice saves an internal price as a new version.
 func (s *Service) SetPrice(ctx context.Context, orgID uint, actor *uint, in PriceInput) error {
 	if err := s.requireEnabled(ctx, orgID); err != nil {
 		return err
@@ -252,7 +235,6 @@ func (s *Service) SetPrice(ctx context.Context, orgID uint, actor *uint, in Pric
 	return s.repo.SetPrice(ctx, p)
 }
 
-// ClearPrice returns a model to Tokevo's list price.
 func (s *Service) ClearPrice(ctx context.Context, orgID uint, modelPublicID string) error {
 	if err := s.requireEnabled(ctx, orgID); err != nil {
 		return err
@@ -260,13 +242,10 @@ func (s *Service) ClearPrice(ctx context.Context, orgID uint, modelPublicID stri
 	return s.repo.ClearPrice(ctx, orgID, modelPublicID)
 }
 
-// BulkDiscount applies one discount to every model the org's keys of a kind
-// (or all kinds) serve.
 func (s *Service) BulkDiscount(ctx context.Context, orgID uint, actor *uint, kind string, bps int) (int, error) {
 	if err := s.requireEnabled(ctx, orgID); err != nil {
 		return 0, err
 	}
-	// Checked once here: inside the loop an InputError means "no list price".
 	if err := validDiscount(bps); err != nil {
 		return 0, err
 	}
@@ -289,7 +268,7 @@ func (s *Service) BulkDiscount(ctx context.Context, orgID uint, actor *uint, kin
 		err := s.SetPrice(ctx, orgID, actor, PriceInput{ModelPublicID: id, Source: PriceSourceDiscount, DiscountBPS: &b})
 		if err != nil {
 			if errors.As(err, new(*InputError)) {
-				continue // no list price to discount; left at its current price
+				continue
 			}
 			return n, err
 		}
@@ -298,7 +277,6 @@ func (s *Service) BulkDiscount(ctx context.Context, orgID uint, actor *uint, kin
 	return n, nil
 }
 
-// MemberModel is one model a member can see is served by the org's key.
 type MemberModel struct {
 	ModelPublicID string
 	Alias         string
@@ -307,14 +285,9 @@ type MemberModel struct {
 	Price         *Price
 	ClaudeTier    string
 	CodexDefault  bool
-	// FallsBack says a request for the model is served by Tokevo when its key
-	// cannot serve, by the same rule the request path applies: Tokevo has a
-	// route for the model, the organization and the platform allow fallback,
-	// and no pin on the kind.
-	FallsBack bool
+	FallsBack     bool
 }
 
-// MemberModels is the read-only view any member of the org gets.
 func (s *Service) MemberModels(ctx context.Context, orgID uint) (bool, Settings, []MemberModel, error) {
 	if !s.Enabled(ctx, orgID) {
 		return false, Settings{}, nil, nil
@@ -343,9 +316,6 @@ func (s *Service) MemberModels(ctx context.Context, orgID uint) (bool, Settings,
 	for _, o := range overrides {
 		byModel[o.ModelPublicID] = o
 	}
-	// One row per model, from the key that would serve it: the first active
-	// one in routing order, else the first key at all (so a model whose keys
-	// are all down still shows, with that key's status).
 	pick := map[string]int{}
 	var order []string
 	for i, c := range cands {
@@ -360,7 +330,6 @@ func (s *Service) MemberModels(ctx context.Context, orgID uint) (bool, Settings,
 			pick[id] = i
 		}
 	}
-	// A model only the organization's keys serve has nothing to fall back to.
 	routable, err := s.repo.PlatformRoutable(ctx, order)
 	if err != nil {
 		return true, st, nil, err
@@ -387,7 +356,6 @@ func (s *Service) MemberModels(ctx context.Context, orgID uint) (bool, Settings,
 	return true, st, out, nil
 }
 
-// pinnedKind memoizes PinnedForKind per kind for one listing.
 func pinnedKind(ctx context.Context, s *Service, orgID uint, kind string, memo map[string]bool) bool {
 	v, ok := memo[kind]
 	if !ok {

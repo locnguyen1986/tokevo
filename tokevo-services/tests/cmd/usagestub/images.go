@@ -9,7 +9,6 @@ import (
 	"strings"
 )
 
-// A dummy transparent 1x1 PNG; no remote URL, filesystem write or image fetch.
 const syntheticPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aG1sAAAAASUVORK5CYII="
 
 func (s *stub) images(w http.ResponseWriter, r *http.Request) {
@@ -30,8 +29,6 @@ func (s *stub) images(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Stream {
-		// This minimal slice supports native JSON Images, not an invented Chat
-		// SSE translation. Messages/Responses use their own native SSE below.
 		writeError(w, http.StatusBadRequest, false, "image streaming is outside this synthetic stub slice")
 		return
 	}

@@ -10,25 +10,6 @@ import (
 	"tokevo/core/internal/responses/usagecost"
 )
 
-// ── The wire shape (OpenRouter parity) ─────────────────────────────────────
-//
-// Field names follow OpenRouter's `/api/v1/generation` WHERE THE MEANING IS THE
-// SAME, and diverge — visibly — where it is not. Borrowing a name for a
-// different quantity is the worst of both worlds: a client that trusted the
-// familiar name reads the wrong number and never finds out.
-//
-//	same meaning, same name:   id · model · streamed · total_cost ·
-//	                           native_tokens_prompt · native_tokens_completion ·
-//	                           provider_name
-//	different meaning, our own name: latency_ms (see the field note)
-//	no counterpart upstream:   billing_status · resolution · rated_cost ·
-//	                           authorized_amount · serving_provider ·
-//	                           client_request_id
-//
-// Every money field is an exact JSON number, for the reason usagecost documents:
-// a `numeric(24,12)` charge marshalled through float64 is a rounded charge, and
-// this is the surface a customer reconciles a balance against.
-
 type envelope struct {
 	Data generationDTO `json:"data"`
 }
@@ -173,8 +154,6 @@ func toDTO(g billinggeneration.Generation) generationDTO {
 	return dto
 }
 
-// amount renders an optional money field through the same exact-digits path the
-// inference response uses, so the two surfaces cannot disagree about a charge.
 func amount(d *decimal.Decimal) json.Number {
 	if d == nil {
 		return ""

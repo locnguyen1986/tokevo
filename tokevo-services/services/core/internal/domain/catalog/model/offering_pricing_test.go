@@ -12,9 +12,6 @@ func linePrice(micro MicroUSD) Pricing {
 	return Pricing{Lines: []PriceLine{{Unit: Per1KPromptTokens, Amount: micro}, {Unit: Per1KCompletionTokens, Amount: micro}}}
 }
 
-// TestRouteOrderSelect pins the rule: the admins' order picks the
-// offering, a missing position comes after every number, and ties fall back
-// to the legacy selection in the candidates' own (id) order.
 func TestRouteOrderSelect(t *testing.T) {
 	require.Nil(t, RouteOrderSelect(nil))
 	require.Nil(t, RouteOrderSelect([]*ProviderModel{nil}))

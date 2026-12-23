@@ -15,13 +15,11 @@ import (
 var GormGenerator *gen.Generator
 
 func init() {
-	// Get database DSN from environment - fail fast if not set
 	databaseDSN := os.Getenv("DB_POSTGRESQL_WRITE_DSN")
 	if databaseDSN == "" {
 		panic("DB_POSTGRESQL_WRITE_DSN environment variable is required")
 	}
 
-	// Connect directly without table prefix for schema inspection
 	db, err := gorm.Open(postgres.Open(databaseDSN), &gorm.Config{
 		NamingStrategy: schema.NamingStrategy{
 			SingularTable: false,

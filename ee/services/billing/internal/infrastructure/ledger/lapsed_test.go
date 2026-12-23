@@ -22,7 +22,6 @@ func (h *harness) grantExpiring(t *testing.T, subject, key, amount string, expir
 	return g
 }
 
-// storeAt is a second store over the same schema whose clock reads `now`.
 func (h *harness) storeAt(t *testing.T, now time.Time) *Store {
 	t.Helper()
 	s, err := Open(context.Background(), Config{DSN: h.dsn, Schema: h.schema,
@@ -45,9 +44,6 @@ func assertAvailable(t *testing.T, what string, w billing.Wallet, want string) {
 	}
 }
 
-// Every surface reports what admission would actually spend: a lapsed lot stays
-// in the ledger balance, out of `available`, and is never subtracted twice while
-// a hold names part of it.
 func TestLapsedCreditIsNotAvailable(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -58,7 +54,6 @@ func TestLapsedCreditIsNotAvailable(t *testing.T) {
 	h.deposit(t, subject, "dep-live", "3", nil)
 	assertAvailable(t, "before the term elapses", h.wallet(t, subject), "93")
 
-	// At the exact instant of expiry admission already refuses the lot.
 	later := h.storeAt(t, soon)
 	w, err := later.ReadWallet(ctx, subject)
 	if err != nil {
@@ -97,8 +92,6 @@ func TestLapsedCreditIsNotAvailable(t *testing.T) {
 	if pe == nil || pe.Status != 402 || !strings.Contains(pe.Message, "available credit 3.0") {
 		t.Fatalf("authorize above the live credit = %v, want 402 naming the 3 that is spendable", err)
 	}
-	// The wallet an operation returns carries the same figure, whether or not the
-	// operation wrote anything.
 	issued, err := authorize("ce-fits", "3")
 	if err != nil {
 		t.Fatal(err)
@@ -119,8 +112,6 @@ func TestExpireGrantRefusesALotThatHasNotLapsed(t *testing.T) {
 		"a future term": h.grantExpiring(t, subject, "future", "10", &future),
 		"no term":       h.grantExpiring(t, subject, "forever", "10", nil),
 	} {
-		// The command claims a time at which the lot would have lapsed; the store's
-		// own clock decides.
 		_, err := h.store.ExpireGrant(context.Background(), billing.ExpireGrantCommand{
 			SubjectID: subject, GrantID: g.GrantID, Now: fixedNow.Add(time.Hour)})
 		if pe := billing.AsProtocolError(err); pe == nil || pe.Code != billing.CodeGrantNotLapsed {
@@ -158,7 +149,6 @@ func TestListLapsedGrantsLeavesOutWhatAnExpiryWouldDefer(t *testing.T) {
 	if len(lots) != 1 || lots[0].GrantID != want.GrantID || lots[0].SubjectID != free {
 		t.Fatalf("lapsed lots = %+v, want only the free one", lots)
 	}
-	// The gauge still counts the deferred ones: they are lapsed and on the books.
 	totals, err := h.store.LapsedCreditTotals(ctx, at)
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +157,6 @@ func TestListLapsedGrantsLeavesOutWhatAnExpiryWouldDefer(t *testing.T) {
 		t.Fatalf("lapsed totals = %+v, want 3 lots worth 30", totals)
 	}
 
-	// A freeze that lands after the list was read still defers the write.
 	_, err = h.store.ExpireGrant(ctx, billing.ExpireGrantCommand{
 		SubjectID: frozen, GrantID: frozenLot.GrantID, Now: fixedNow, DeferIfFrozen: true})
 	if pe := billing.AsProtocolError(err); pe == nil || pe.Code != billing.CodeGrantWalletFrozen {

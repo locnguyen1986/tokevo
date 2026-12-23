@@ -12,20 +12,10 @@ import (
 	"tokevo/auth/internal/domain/idpsync"
 )
 
-// idpSyncLockKey names the session advisory lock that keeps the lifecycle
-// sync to one replica. The schema is part of the key so two auth schemas on
-// one server (test schemas, a side-by-side cutover) do not block each other.
 const idpSyncLockKey = `hashtextextended('tokevo-auth:idp-sync:' || current_schema(), 0)`
 
-// idpSyncRunRetention bounds idp_sync_runs: about a week at the default
-// five-minute interval.
 const idpSyncRunRetention = 2000
 
-// AcquireIdPSyncLock takes the sweep lock on a dedicated connection without
-// waiting. A session lock (not a transaction lock) because a run spans many
-// short transactions and minutes of directory reads; the connection is held
-// for the run and closed by release, which also drops the lock if the unlock
-// itself fails.
 func (s *Store) AcquireIdPSyncLock(ctx context.Context) (func(), bool, error) {
 	if s == nil {
 		return nil, false, ErrNoCredential
@@ -52,7 +42,6 @@ func (s *Store) AcquireIdPSyncLock(ctx context.Context) (func(), bool, error) {
 	return release, true, nil
 }
 
-// StartIdPSyncRun records a run as running and returns its id.
 func (s *Store) StartIdPSyncRun(ctx context.Context, trigger string, startedAt time.Time) (int64, error) {
 	if s == nil {
 		return 0, ErrNoCredential
@@ -65,7 +54,6 @@ func (s *Store) StartIdPSyncRun(ctx context.Context, trigger string, startedAt t
 	return id, nil
 }
 
-// FinishIdPSyncRun records the report and prunes old runs.
 func (s *Store) FinishIdPSyncRun(ctx context.Context, r idpsync.Report) error {
 	if s == nil {
 		return ErrNoCredential
@@ -87,10 +75,6 @@ WHERE id < (SELECT id FROM idp_sync_runs ORDER BY id DESC OFFSET $1 LIMIT 1)`, i
 	return nil
 }
 
-// ListIdPSyncCandidates implements application.IdPSyncStore: live humans of
-// the issuer that are active, or suspended by the sync. An operator's
-// suspension (any other source, including the pre-sync NULL) is excluded, so
-// no decision about it can even be formed.
 func (s *Store) ListIdPSyncCandidates(ctx context.Context, issuer string, afterUserID int64, limit int) ([]idpsync.Candidate, error) {
 	if s == nil {
 		return nil, ErrNoCredential
@@ -120,13 +104,6 @@ LIMIT $3`, issuer, afterUserID, limit)
 	return out, rows.Err()
 }
 
-// ApplyIdPSyncChange implements application.IdPSyncStore.
-//
-// Each change is one transaction: the conditional update, the refresh-token
-// revocation (suspensions only) and the audit row commit together or not at
-// all. The WHERE clauses re-check everything the decision rested on, so an
-// operator who suspended, re-activated or deleted the user while the run was
-// reading the directory wins and the change is a no-op.
 func (s *Store) ApplyIdPSyncChange(ctx context.Context, issuer string, runID int64, change idpsync.Change) (bool, error) {
 	if s == nil {
 		return false, ErrNoCredential
@@ -175,9 +152,6 @@ WHERE id = $1 AND issuer = $2 AND subject = $3
 		return false, nil
 	}
 	if change.Action == idpsync.ActionSuspend {
-		// RotateRefreshToken already refuses a suspended user; revoking as
-		// well means a later restoration does not revive old sessions —
-		// the person signs in again, and API keys simply resume.
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, c.UserID); err != nil {
 			return false, fmt.Errorf("revoke refresh tokens on idp suspension: %w", err)
@@ -198,7 +172,6 @@ VALUES ('system', NULL, $1, 'user', $2, $3::jsonb, $4::jsonb, $5, $6)`,
 	return true, nil
 }
 
-// IdPSyncRun is one recorded run, for the status surface.
 type IdPSyncRun struct {
 	ID                 int64      `json:"id"`
 	Trigger            string     `json:"trigger"`
@@ -213,7 +186,6 @@ type IdPSyncRun struct {
 	Detail             string     `json:"detail,omitempty"`
 }
 
-// IdPSuspendedUser is a user currently suspended by the sync.
 type IdPSuspendedUser struct {
 	ID         int64     `json:"id,string"`
 	Email      string    `json:"email,omitempty"`
@@ -221,7 +193,6 @@ type IdPSuspendedUser struct {
 	DisabledAt time.Time `json:"disabled_at"`
 }
 
-// RecentIdPSyncRuns returns the newest runs first.
 func (s *Store) RecentIdPSyncRuns(ctx context.Context, limit int) ([]IdPSyncRun, error) {
 	if s == nil {
 		return nil, ErrNoCredential
@@ -250,8 +221,6 @@ FROM idp_sync_runs ORDER BY id DESC LIMIT $1`, limit)
 	return out, rows.Err()
 }
 
-// IdPSuspendedUsers lists users the sync currently holds suspended, newest
-// first, with the total count.
 func (s *Store) IdPSuspendedUsers(ctx context.Context, limit int) ([]IdPSuspendedUser, int, error) {
 	if s == nil {
 		return nil, 0, ErrNoCredential

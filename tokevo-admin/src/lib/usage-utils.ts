@@ -1,9 +1,3 @@
-/**
- * Shared utilities for analytics/usage tabs.
- * Centralizes types, formatting, and date range logic
- * used across Overview, Cost, Models, and Users tabs.
- */
-
 export type DateRangePreset = "15m" | "1h" | "4h" | "12h" | "24h" | "7d" | "14d" | "30d" | "90d" | "all";
 
 export type TimeGranularity = "minutes" | "hours" | "days";
@@ -70,13 +64,6 @@ export function formatTokens(n: number): string {
   return n.toLocaleString();
 }
 
-/**
- * Parse a cost value that may arrive as a number, decimal-as-string ("0.000234"),
- * null, or undefined. Used by every analytics surface that reads
- * `estimated_cost_usd` off a token-usage payload. Centralised here so the
- * `parseFloat(value ?? "0")` pattern doesn't drift across call
- * sites.
- */
 export function parseCost(value: number | string | null | undefined): number {
   if (value == null) return 0;
   if (typeof value === "number") return Number.isFinite(value) ? value : 0;

@@ -8,24 +8,12 @@ import (
 	"time"
 )
 
-// GapSession is one request-derived session the silence-gap rule produced:
-// its stable session id and the requests it takes.
 type GapSession struct {
 	SessionID string
 	Owner     Owner
 	Requests  []Request
 }
 
-// Sessionize groups requests that carried no identity at all into sessions
-// by silence: within one owner and key, a request less than `gap` after the
-// previous one (or before the next) continues the session, a longer silence
-// starts a new one. Existing gap sessions of the same owners are continued
-// when the request falls within `gap` of their window, so the rule is stable
-// across ticks: a request that arrives ten minutes after the last one joins
-// the session that already exists rather than opening another.
-//
-// A new session's id is GapSessionPrefix plus a digest of (owner, key, first
-// request time), so the same requests always name the same session.
 func Sessionize(reqs []Request, existing []APISession, gap time.Duration) []GapSession {
 	if gap <= 0 {
 		gap = DefaultSessionGap
@@ -87,8 +75,6 @@ func Sessionize(reqs []Request, existing []APISession, gap time.Duration) []GapS
 	return out
 }
 
-// gapSessionID is stable for (owner, key, first request second): 4 + 24
-// characters, inside the 64-character session id bound.
 func gapSessionID(o Owner, first time.Time) string {
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%d|%d|%s|%d", o.OrganizationID, o.UserID, o.APIKeyID, first.Unix())))
 	return GapSessionPrefix + hex.EncodeToString(sum[:])[:24]

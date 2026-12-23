@@ -30,8 +30,6 @@ type featureOn struct{}
 
 func (featureOn) FeatureEnabled(context.Context, uint, string) (bool, error) { return true, nil }
 
-// begin runs Begin for one request of a principal, with the given headers, in
-// an organization that records everything.
 func begin(t *testing.T, p contract.Principal, headers map[string]string) *Pending {
 	t.Helper()
 	s := capture.DefaultSettings(5)
@@ -50,9 +48,6 @@ func begin(t *testing.T, p contract.Principal, headers map[string]string) *Pendi
 	return pending
 }
 
-// An agent's capture ceiling is enforced on the request path, after the
-// organization's policy and the member header, so nothing the client sends
-// can raise it.
 func TestBeginAppliesAgentCaptureCap(t *testing.T) {
 	const sa = "sa_0123456789abcdef0123"
 	person := contract.Principal{ID: 1, OrgID: 5, Type: contract.PrincipalAPIKey}
@@ -79,7 +74,6 @@ func TestBeginAppliesAgentCaptureCap(t *testing.T) {
 
 	require.Nil(t, begin(t, agent("paranoid"), nil), "an unreadable ceiling fails closed")
 
-	// A cap without the agent beside it is not an agent's cap.
 	stray := person
 	stray.CaptureCap = "off"
 	require.NotNil(t, begin(t, stray, nil))

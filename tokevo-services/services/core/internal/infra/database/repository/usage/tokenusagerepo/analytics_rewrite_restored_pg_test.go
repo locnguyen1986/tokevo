@@ -18,14 +18,6 @@ import (
 	"tokevo/core/internal/infra/database"
 )
 
-// TestRestoredAnalyticsRewrites runs only against a local restored copy of
-// production (TOKEVO_LOCAL_RESTORED_BENCH_DSN, a READ-ONLY session; the test
-// refuses a writable one). For the two busiest organizations and the 7-, 30-
-// and 90-day windows it checks that the routing snapshot and the Tools
-// inference read equal the statements they replaced, then times both the way
-// they were deployed and the way they are now: two warm-ups each, then five
-// alternating runs, medians logged. It logs ranks and timings only, never
-// identifiers or rows.
 func TestRestoredAnalyticsRewrites(test *testing.T) {
 	dsn := os.Getenv("TOKEVO_LOCAL_RESTORED_BENCH_DSN")
 	if dsn == "" {
@@ -103,8 +95,6 @@ func TestRestoredAnalyticsRewrites(test *testing.T) {
 	}
 }
 
-// roundRoutingMeans rounds the confidence means, the one float the two
-// statements may sum in a different row order.
 func roundRoutingMeans(snapshot *routinginsights.Snapshot) {
 	round := func(metrics *routinginsights.Metrics) {
 		if metrics.AvgConfidence != nil {
@@ -127,8 +117,6 @@ func roundRoutingMeans(snapshot *routinginsights.Snapshot) {
 	}
 }
 
-// alternateMedians warms both reads twice, then times five alternating runs
-// of each and returns the medians in milliseconds.
 func alternateMedians(test *testing.T, before, after func() error) (float64, float64) {
 	test.Helper()
 	for range 2 {

@@ -16,22 +16,6 @@ import (
 	"tokevo/core/internal/domain/limits/trafficlimit"
 )
 
-// The capacity transaction's cost on the hot path.
-//
-// Both run against a real Postgres (TOKEVO_CORE_TEST_DB_DSN) and skip
-// without one:
-//
-//	TOKEVO_CORE_TEST_DB_DSN=postgres://... go test -run TestAcquireStatementCount -v ./internal/infra/database/repository/limits/trafficlimitrepo/
-//	TOKEVO_CORE_TEST_DB_DSN=postgres://... go test -run '^$' -bench BenchmarkAcquireRelease ./internal/infra/database/repository/limits/trafficlimitrepo/
-//
-// The benchmark runs the pre-B13 statement-per-bucket Acquire (legacy) and
-// the set-based one side by side, and reports p50/p95 per acquire as custom
-// metrics, with
-// several goroutines sharing the organization bucket so the advisory lock is
-// actually contended (which is where fewer round trips under the lock pay).
-
-// statementCounter is a gorm logger that counts every statement gorm runs.
-// BEGIN and COMMIT are not traced by gorm, so callers add them.
 type statementCounter struct {
 	gormlogger.Interface
 	n atomic.Int64
@@ -55,9 +39,6 @@ func hotPathBuckets(n int, tag string) []trafficlimit.Bucket {
 	return out
 }
 
-// TestAcquireStatementCount pins how many statements one admission costs.
-// The number is the whole point of B13, so a regression shows up as a test
-// failure rather than as a slower p95 nobody measures.
 func TestAcquireStatementCount(t *testing.T) {
 	db := testDB(t)
 	for _, n := range []int{1, 3, 4} {
@@ -68,7 +49,7 @@ func TestAcquireStatementCount(t *testing.T) {
 		if err := repo.Acquire(ctx, id, hotPathBuckets(n, "count"), 10, time.Minute); err != nil {
 			t.Fatal(err)
 		}
-		acquire := counter.n.Load() + 2 // BEGIN + COMMIT
+		acquire := counter.n.Load() + 2
 		counter.n.Store(0)
 		if err := repo.Release(ctx, id); err != nil {
 			t.Fatal(err)
@@ -111,8 +92,6 @@ func BenchmarkAcquireRelease(b *testing.B) {
 						wg.Add(1)
 						go func(w int) {
 							defer wg.Done()
-							// Every worker shares the organization bucket (index 0),
-							// so its advisory lock is contended; the rest are its own.
 							buckets := hotPathBuckets(n, fmt.Sprintf("w%d", w))
 							buckets[0].Key = "organization:shared"
 							for next.Add(1) <= int64(b.N) {
@@ -151,5 +130,4 @@ func BenchmarkAcquireRelease(b *testing.B) {
 	}
 }
 
-// maxAcquireStatements is the ceiling TestAcquireStatementCount enforces.
 const maxAcquireStatements = 4

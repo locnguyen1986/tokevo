@@ -7,11 +7,6 @@ import (
 	"tokevo/auth/internal/domain/identity"
 )
 
-// TestWithDefaultActiveOrg pins the data-isolation fix: a caller with no
-// explicit active organization (active_organization_id NULL → org 0) must
-// default to their first active membership, so core's org-scoped repositories
-// apply a real organization_id filter instead of falling open to a cross-org
-// read. A caller who already has an org resolved is left untouched.
 func TestWithDefaultActiveOrg(t *testing.T) {
 	t.Run("defaults to first membership when no active org", func(t *testing.T) {
 		a := newAuthorizer("", true, nil)

@@ -9,22 +9,16 @@ import (
 	"tokevo/auth/internal/domain/passwordauth"
 )
 
-// fakeDirectory is an in-memory CredentialDirectory. Its password grant
-// mirrors Keycloak with the realm's verify-email requirement on: right
-// credentials on an unverified account answer "account not fully set up".
 type fakeDirectory struct {
-	users          map[string]*fakeUser // by id
+	users          map[string]*fakeUser
 	nextID         int
 	ended          []string
 	loggedOut      []string
 	down           bool
 	requireProfile bool
-	// clearFails makes ClearPassword fail, to prove nothing is verified when
-	// the password cannot be removed.
-	clearFails bool
-	cleared    []string
-	// order records the mutating calls, so tests can pin the sequence.
-	order []string
+	clearFails     bool
+	cleared        []string
+	order          []string
 }
 
 type fakeUser struct {
@@ -219,8 +213,6 @@ func TestPasswordLoginRefusesUnverifiedEmail(t *testing.T) {
 	}
 }
 
-// unverifiedTokenDirectory issues a session even though the address is not
-// verified, as Keycloak would with the realm's verify-email switch off.
 type unverifiedTokenDirectory struct{ *fakeDirectory }
 
 func (d unverifiedTokenDirectory) PasswordGrant(context.Context, string, string, string) (passwordauth.TokenSet, error) {
@@ -271,8 +263,6 @@ func TestRegisterThenVerifyRequiresPassword(t *testing.T) {
 	}
 	link := mailer.last(t, "verify")
 
-	// Someone holding only the link (the inbox owner, when a stranger
-	// registered their address) cannot verify the stranger's account.
 	if _, err := svc.VerifyEmail(ctx, link.token, "not the password", ""); !errors.Is(err, passwordauth.ErrInvalidCredentials) {
 		t.Fatalf("verify without the password: %v", err)
 	}
@@ -287,7 +277,6 @@ func TestRegisterThenVerifyRequiresPassword(t *testing.T) {
 	if !dir.byEmail("ann@example.com").EmailVerified {
 		t.Fatal("account should be verified")
 	}
-	// Idempotent: a second click signs in again.
 	if _, err := svc.VerifyEmail(ctx, link.token, "correct horse battery", ""); err != nil {
 		t.Fatalf("second verify: %v", err)
 	}
@@ -453,8 +442,6 @@ func (r *fakeRevoker) RevokeUserSessions(_ context.Context, issuer, subject stri
 	return r.err
 }
 
-// A reset ends the Tokevo-issued sessions as well as the provider's, and
-// reports truthfully when it could not.
 func TestResetPasswordEndsTokevoSessionsAndSaysWhenItCannot(t *testing.T) {
 	ctx := context.Background()
 	svc, dir, mailer := newPasswordTestService(t, true)
@@ -472,8 +459,6 @@ func TestResetPasswordEndsTokevoSessionsAndSaysWhenItCannot(t *testing.T) {
 		t.Fatalf("the Tokevo user is found by issuer and provider id: %v", revoker.calls)
 	}
 
-	// The password still changes when the revocation fails, but the answer
-	// must not claim every session was ended.
 	revoker.err = errors.New("db down")
 	_ = svc.ForgotPassword(ctx, "ann@example.com")
 	result, err = svc.ResetPassword(ctx, mailer.last(t, "reset").token, "another new password", "")

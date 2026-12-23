@@ -9,28 +9,18 @@ import (
 	"strings"
 )
 
-// maxTextField bounds one text part of the form.
 const maxTextField = 64 << 10
 
-// maxFileBytes is OpenAI's 25 MB upload limit, with room for a part header.
 const maxFileBytes = 26 << 20
 
-// transcriptionRequest is what bounds and routes a transcription: the form's
-// model, response format and stream flag, the prompt (for guardrails), and an
-// upper bound on the audio's duration.
 type transcriptionRequest struct {
 	Model          string
 	ResponseFormat string
 	Stream         bool
 	Prompt         string
-	// File is the audio. Reading its duration costs time in proportion to its
-	// size, so the handler does that only once the request is known to be
-	// servable.
-	File []byte
+	File           []byte
 }
 
-// parseTranscriptionForm reads OpenAI's multipart transcription form with the
-// Content-Type boundary. The body is not re-encoded; this only reads it.
 func parseTranscriptionForm(raw []byte, boundary string) (transcriptionRequest, error) {
 	if strings.TrimSpace(boundary) == "" {
 		return transcriptionRequest{}, errors.New("multipart/form-data requires a boundary parameter")
@@ -82,17 +72,12 @@ func parseTranscriptionForm(raw []byte, boundary string) (transcriptionRequest, 
 	if files != 1 {
 		return transcriptionRequest{}, errors.New("the form must carry exactly one file")
 	}
-	// Each of these decides how the request is routed, rendered or metered;
-	// a provider reading the first copy and core the last would disagree.
 	if seen["model"] > 1 || seen["response_format"] > 1 || seen["prompt"] > 1 || seen["stream"] > 1 {
 		return transcriptionRequest{}, errors.New("the form names model, response_format, prompt or stream more than once")
 	}
 	return req, nil
 }
 
-// durationBound is an upper bound, in whole seconds, on the audio in file:
-// its container's duration rounded up, plus a second for the provider's own
-// rounding. Zero means the duration could not be read.
 func durationBound(file []byte) int64 {
 	d, ok := audioDuration(file)
 	if !ok || d <= 0 || math.IsInf(d, 0) || math.IsNaN(d) {

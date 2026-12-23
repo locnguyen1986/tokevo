@@ -7,11 +7,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// TestBatchInsertCarriesAgentAttribution pins the three agent columns
-// by position, the same way execution_id and the Claude
-// Pool columns are pinned: listed-but-misaligned is the failure mode the
-// lockstep test alone cannot see, and a column dropped from the batch path is
-// NULL on every live row while the row-at-a-time path keeps working.
 func TestBatchInsertCarriesAgentAttribution(t *testing.T) {
 	pos := map[string]int{}
 	for i, c := range batchInsertColumns {
@@ -33,7 +28,6 @@ func TestBatchInsertCarriesAgentAttribution(t *testing.T) {
 	if got, ok := args[pos["agent_revision"]].(*int); !ok || got == nil || *got != rev {
 		t.Fatalf("batchRowArgs[%d] (agent_revision) = %#v, want %d", pos["agent_revision"], args[pos["agent_revision"]], rev)
 	}
-	// Unassigned rows write NULL, never "".
 	blank := batchRowArgs(&tokenusage.TokenUsage{CreatedAt: time.Now()})
 	if blank[pos["agent_id"]].(*string) != nil || blank[pos["agent_type"]].(*string) != nil || blank[pos["agent_revision"]].(*int) != nil {
 		t.Fatal("an unassigned row must carry NULL agent columns")

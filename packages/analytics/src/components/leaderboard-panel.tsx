@@ -23,7 +23,6 @@ export interface LeaderboardPanelProps {
 }
 
 export function LeaderboardPanel(props: LeaderboardPanelProps) {
-  // A changed filter or sort must never retain a page offset or another member's rows.
   return <LeaderboardBody key={queryKey(props.source.key, props.query, props.metric, props.dimension)} {...props} />;
 }
 

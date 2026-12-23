@@ -16,8 +16,6 @@ import (
 	"tokevo/core/internal/infra/inference"
 )
 
-// remoteUpstream is the provider bootstrap's upstream: it lists the one
-// model id "boot" and counts the listings it served.
 func remoteUpstream(t *testing.T) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
 	var listings atomic.Int32
@@ -30,10 +28,6 @@ func remoteUpstream(t *testing.T) (*httptest.Server, *atomic.Int32) {
 	return srv, &listings
 }
 
-// bootCatalog is a live model served by one offering of the configured
-// bootstrap provider ("Remote LLM Provider"), which is INACTIVE: the
-// offering is not routable, and it has a sell version but no cost version,
-// so it is unpriced for PRICE_SOURCE=offerings once it becomes routable.
 func bootCatalog(t *testing.T, h *pgInstall) (providerID uint, offeringPublicID string) {
 	t.Helper()
 	ctx := context.Background()
@@ -58,10 +52,6 @@ func (h *pgInstall) providerActive(t *testing.T, id uint) bool {
 	return active
 }
 
-// TestInstallLeavesAnExistingConfiguredProviderAlonePostgres: the environment
-// creates its provider once. An administrator disabled it, so boot neither
-// re-activates it nor reads its listing, and its unpriced offering stays
-// unroutable, which is what lets the PRICE_SOURCE=offerings preflight pass.
 func TestInstallLeavesAnExistingConfiguredProviderAlonePostgres(t *testing.T) {
 	resetPricingHooks(t)
 	t.Cleanup(func() { pricesource.Install(nil) })
@@ -77,10 +67,6 @@ func TestInstallLeavesAnExistingConfiguredProviderAlonePostgres(t *testing.T) {
 	require.Zero(t, listings.Load())
 }
 
-// TestInstallRefusesAnInvalidPriceSourceBeforeAnyWriterPostgres: PRICE_SOURCE=offerings with legacy catalog sync is refused
-// before any boot-time writer runs, so the refused boot leaves the catalog
-// as it was: the provider bootstrap neither re-activated its provider nor
-// fetched a listing.
 func TestInstallRefusesAnInvalidPriceSourceBeforeAnyWriterPostgres(t *testing.T) {
 	resetPricingHooks(t)
 	t.Cleanup(func() { pricesource.Install(nil) })

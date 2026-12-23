@@ -14,11 +14,6 @@ import (
 	"tokevo/core/internal/infra/database/repository/usage/tokenusagerepo"
 )
 
-// TestBatchInsertStoresRoutingDecisionAsAnObject: record_usage_batch's
-// jsonb_to_recordset stores whatever JSON value the payload carries, and the
-// batch payload used to carry routing_decision as a JSON string — so every row
-// held a jsonb STRING of escaped JSON and `routing_decision -> 'model_route'`
-// matched nothing. The document must arrive, and stay, an object.
 func TestBatchInsertStoresRoutingDecisionAsAnObject(t *testing.T) {
 	h := New(t)
 	h.MigrateTo(t, baselineVersion)

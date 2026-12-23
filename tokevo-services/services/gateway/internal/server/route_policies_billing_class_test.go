@@ -11,13 +11,6 @@ import (
 	"tokevo/contract"
 )
 
-// TestBillingMutationsDeclareManagementKeyClass pins the table: every
-// non-read method under /v1/billing resolves to the org.billing.manage
-// catch-all AND declares KeyClassManagement, while GET/HEAD keep
-// org.billing.view with no class, and the two public legs stay public with
-// no class. Prefix-matched, so routes another PR adds under /v1/billing/…
-// need no table change — the deposits/receipt and config paths below are
-// exactly such routes.
 func TestBillingMutationsDeclareManagementKeyClass(t *testing.T) {
 	for _, tc := range []struct {
 		method, path string
@@ -30,7 +23,6 @@ func TestBillingMutationsDeclareManagementKeyClass(t *testing.T) {
 		{http.MethodPut, "/v1/billing/auto-topup", "org.billing.manage", contract.KeyClassManagement, false},
 		{http.MethodPatch, "/v1/billing/config", "org.billing.manage", contract.KeyClassManagement, false},
 		{http.MethodDelete, "/v1/billing/payment-methods/pm_1", "org.billing.manage", contract.KeyClassManagement, false},
-		// An unforeseen method falls through to the STRICTER row.
 		{"PURGE", "/v1/billing/credits", "org.billing.manage", contract.KeyClassManagement, false},
 		{http.MethodGet, "/v1/billing/credits", "org.billing.view", contract.KeyClassUnset, false},
 		{http.MethodGet, "/v1/billing/deposits", "org.billing.view", contract.KeyClassUnset, false},
@@ -62,10 +54,6 @@ func TestBillingMutationsDeclareManagementKeyClass(t *testing.T) {
 	}
 }
 
-// classedAuthStub serves /api/auth/identity with a fixed payload and answers
-// /api/auth/authorize the way auth does for a billing route — allowed, with
-// the org and snapshot the decision was evaluated against — while counting
-// authorize hits so a refusal can be shown to cost zero RBAC round-trips.
 type classedAuthStub struct {
 	identity     string
 	authorizeHit int32
@@ -91,11 +79,6 @@ func (s *classedAuthStub) server(t *testing.T) *httptest.Server {
 	}))
 }
 
-// TestGatewayRefusesInferenceKeyOnBillingMutations drives the class gate end
-// to end: an inference-class API key POSTing to /v1/billing is refused with
-// 403 and a stable code before any RBAC or upstream call, while the same key
-// may still GET the balance, a management key may POST, and a session caller
-// is never class-gated.
 func TestGatewayRefusesInferenceKeyOnBillingMutations(t *testing.T) {
 	inferenceKey := `{"id":"23","auth_method":"api_key","api_key_id":"a1b2c3","key_class":"inference","organization_id":7,"billing_subject_id":"org_0000000000000007","rbac_version":9}`
 	managementKey := `{"id":"23","auth_method":"api_key","api_key_id":"a1b2c3","key_class":"management","organization_id":7,"billing_subject_id":"org_0000000000000007","rbac_version":9}`

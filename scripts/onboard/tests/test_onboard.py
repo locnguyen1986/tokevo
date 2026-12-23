@@ -1,7 +1,3 @@
-"""Unit tests for scripts/onboard/onboard.py. No network, no Docker.
-
-Run: python3 -m unittest discover -s scripts/onboard/tests -p 'test_*.py'
-"""
 import contextlib
 import io
 import json
@@ -35,7 +31,6 @@ def make(argv, gw, *, environ=None, tty=False, runner=None, tmp=None):
 
 
 class Quiet:
-    """Silence the one place the freshly minted key is printed."""
     def __enter__(self):
         self.old, sys.stdout = sys.stdout, io.StringIO()
         return sys.stdout
@@ -55,9 +50,9 @@ class HelpersTest(unittest.TestCase):
     def test_presets_load(self):
         p = onboard.load_presets()
         self.assertEqual(set(p), {"demo", "openai", "anthropic", "openrouter", "compatible"})
-        self.assertEqual(p["demo"]["vendor"], "custom")  # `openai` would block a later real OpenAI provider
+        self.assertEqual(p["demo"]["vendor"], "custom")
         self.assertTrue(p["demo"]["synthetic"])
-        self.assertNotIn("models", p["openai"])  # no hardcoded model ids or prices for real providers
+        self.assertNotIn("models", p["openai"])
 
     def test_price_conversion(self):
         f = onboard.usd_per_million_to_micro_per_1k
@@ -65,7 +60,7 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(f("2.5"), 2500)
         self.assertEqual(f("0.015"), 15)
         self.assertEqual(f("0"), 0)
-        self.assertEqual(f("3.3"), 3300)  # Decimal: no float drift
+        self.assertEqual(f("3.3"), 3300)
         with self.assertRaises(onboard.OnboardError):
             f("0.0001")
         with self.assertRaises(onboard.OnboardError):
@@ -101,7 +96,7 @@ class SettingsTest(unittest.TestCase):
             envf.write_text("GATEWAY_HTTP_PORT=49080\nWEB_PORT=49001\n")
             base = {"COMPOSE_ENV_FILE": str(envf)}
             c = onboard.resolve_settings([], base)
-            self.assertEqual(c.gateway, "http://localhost:49080")  # derived from the .env
+            self.assertEqual(c.gateway, "http://localhost:49080")
             self.assertEqual(c.web_url, "http://localhost:49001")
             self.assertEqual(c.org, "Tokevo Local")
             c = onboard.resolve_settings([], {**base, "GATEWAY_URL": "http://gw:1", "ONBOARD_PRESET": "openai", "ONBOARD_ORG": "E"})
@@ -284,7 +279,7 @@ class OnboardFlowTest(unittest.TestCase):
         rc, ob, text, tmp = self.run_flow(argv, gw, environ={"MY_KEY": PROVIDER_KEY})
         self.assertEqual(rc, 0)
         sent = [b for m, p, b in gw.bodies if p == "/v1/admin/providers" and m == "POST"]
-        self.assertEqual(sent[0]["api_key"], PROVIDER_KEY)  # sent to core in the body only
+        self.assertEqual(sent[0]["api_key"], PROVIDER_KEY)
         everything = text + (tmp / "state" / "summary.txt").read_text() + (tmp / "state" / "credentials.env").read_text() + json.dumps(ob.result)
         self.assertNotIn(PROVIDER_KEY, everything)
         self.assertNotIn(PROVIDER_KEY, " ".join(sys.argv))
@@ -333,7 +328,6 @@ class OnboardFlowTest(unittest.TestCase):
 
     def test_platform_admin_missing_with_token_is_an_error(self):
         ob, _, _ = make(["--yes", "--token", "tok-abcdefghij"], FakeGateway(platform_admin=False))
-        # the fake accepts any token for /v1/me/organizations
         ob.sign_in()
         with self.assertRaises(onboard.OnboardError):
             ob.ensure_platform_admin()
@@ -409,7 +403,6 @@ class OnboardFlowTest(unittest.TestCase):
 
 
 class FailureTest(unittest.TestCase):
-    """Every failure names its reason and the next step, on stderr and as JSON."""
 
     def run_main(self, error, *argv):
         out, err = io.StringIO(), io.StringIO()
@@ -433,7 +426,6 @@ class FailureTest(unittest.TestCase):
 
 
 class StartTest(unittest.TestCase):
-    """scripts/start.sh with a stand-in docker."""
 
     def start(self, docker):
         tmp = Path(tempfile.mkdtemp())
@@ -467,7 +459,6 @@ class StartTest(unittest.TestCase):
 
 class ComposePathTest(unittest.TestCase):
     def test_compose_directories_exist(self):
-        # A missing cwd makes every docker call fail as "docker: not found".
         for directory in (onboard.COMPOSE_DIR, onboard.LITE_COMPOSE_DIR):
             self.assertTrue((directory / "compose.yml").is_file(), directory)
 

@@ -11,10 +11,6 @@ import (
 	"tokevo/core/internal/responses/usagecost"
 )
 
-// TestTheZeroValueRendersNothing is the compatibility guarantee the whole design
-// rests on: a dialect struct that embeds Cost but is built by a code path with no
-// settlement — a retrieval endpoint, a `message_start` frame, a fallback envelope
-// — must serialize to exactly the bytes it did before this field existed.
 func TestTheZeroValueRendersNothing(t *testing.T) {
 	type usage struct {
 		PromptTokens int `json:"prompt_tokens"`
@@ -25,9 +21,6 @@ func TestTheZeroValueRendersNothing(t *testing.T) {
 	require.JSONEq(t, `{"prompt_tokens":7}`, string(out))
 }
 
-// TestAFinalChargeRendersTheExactDigits is AT-30 plus the reason the amount is a
-// json.Number: the customer charge is numeric(24,12) and a float64 cannot hold
-// twelve fraction digits on a value of this size without rounding.
 func TestAFinalChargeRendersTheExactDigits(t *testing.T) {
 	charge := decimal.RequireFromString("0.000123456789")
 	out, err := json.Marshal(usagecost.Final(charge, "USD"))
@@ -36,17 +29,12 @@ func TestAFinalChargeRendersTheExactDigits(t *testing.T) {
 		`{"cost":0.000123456789,"cost_details":{"billing_status":"final","currency":"USD"}}`,
 		string(out))
 
-	// The digits survive as digits, not as a rounded float. Marshalling through
-	// float64 would have produced 0.00012345678899999999… or 0.000123456789 by
-	// luck; the point is that nothing here can round at all.
 	require.Contains(t, string(out), "0.000123456789")
 	require.NotContains(t, string(out), `"0.000123456789"`,
 		"the amount must be a JSON number token, not a string: every OpenRouter-parity "+
 			"client parses usage.cost as a number")
 }
 
-// TestALargeChargeStillRendersExactly guards the boundary a float64 loses first —
-// a value needing more than 17 significant digits.
 func TestALargeChargeStillRendersExactly(t *testing.T) {
 	charge := decimal.RequireFromString("1234.567890123456")
 	out, err := json.Marshal(usagecost.Final(charge, "usd"))
@@ -55,10 +43,6 @@ func TestALargeChargeStillRendersExactly(t *testing.T) {
 	require.Contains(t, string(out), `"currency":"USD"`, "the unit is normalized upward")
 }
 
-// TestPendingPublishesNoAmount is the second half of the design note: an
-// undecided charge is not a charge of zero, and rendering one would tell the
-// customer they were charged nothing for a generation the finalizer is about to
-// settle.
 func TestPendingPublishesNoAmount(t *testing.T) {
 	out, err := json.Marshal(usagecost.Pending())
 	require.NoError(t, err)
@@ -67,10 +51,6 @@ func TestPendingPublishesNoAmount(t *testing.T) {
 		"a pending settlement has no figure to publish")
 }
 
-// TestNotBilledSeparatesTheChargeFromTheRatedEstimate is the SHADOW/unenrolled
-// semantics. The charge really is zero and always will be (AT-4), so it is
-// published as zero; the rated figure is what the generation would have cost, and
-// it travels under its own name so nothing can read it as a debit.
 func TestNotBilledSeparatesTheChargeFromTheRatedEstimate(t *testing.T) {
 	out, err := json.Marshal(usagecost.NotBilled(decimal.RequireFromString("0.25"), true, "USD"))
 	require.NoError(t, err)
@@ -79,9 +59,6 @@ func TestNotBilledSeparatesTheChargeFromTheRatedEstimate(t *testing.T) {
 		string(out))
 }
 
-// TestAnUnknownRatedFigureIsOmittedRatherThanZeroed keeps "we never priced it"
-// distinct from "it priced to nothing" — the AT-28l distinction, applied to the
-// public surface.
 func TestAnUnknownRatedFigureIsOmittedRatherThanZeroed(t *testing.T) {
 	out, err := json.Marshal(usagecost.NotBilled(decimal.Zero, false, ""))
 	require.NoError(t, err)
@@ -91,11 +68,6 @@ func TestAnUnknownRatedFigureIsOmittedRatherThanZeroed(t *testing.T) {
 	require.NotContains(t, string(out), "estimated_cost")
 }
 
-// TestEveryRenderableDecimalMarshalsAsAValidNumber is the one hazard json.Number
-// carries: an INVALID literal is a marshal ERROR, which would fail the entire
-// response for a generation that already happened. The guard exists so that
-// cannot happen, and this asserts it over the range money actually reaches —
-// including the values a naive renderer would emit in exponent form.
 func TestEveryRenderableDecimalMarshalsAsAValidNumber(t *testing.T) {
 	cases := []string{
 		"0",
@@ -104,8 +76,8 @@ func TestEveryRenderableDecimalMarshalsAsAValidNumber(t *testing.T) {
 		"0.000123456789",
 		"9223372036854775807",
 		"1234567890123456789012.123456789012",
-		decimal.New(1, 12).String(),  // 1e12 written out
-		decimal.New(1, -12).String(), // 1e-12 written out
+		decimal.New(1, 12).String(),
+		decimal.New(1, -12).String(),
 	}
 	for _, raw := range cases {
 		d := decimal.RequireFromString(raw)
@@ -123,14 +95,6 @@ func TestEveryRenderableDecimalMarshalsAsAValidNumber(t *testing.T) {
 	}
 }
 
-// The guard's own grammar is asserted from inside the package — see
-// guard_internal_test.go. It cannot be driven from out here, because the only
-// door into it takes a decimal.Decimal and today's decimal library cannot
-// produce the literals the guard exists to refuse. That is the point: the guard
-// is defence against a future String(), not against today's one.
-
-// TestMembersReturnsNilWhenThereIsNothingToSay is what the two byte-forwarding SSE
-// paths branch on: nil means "leave the provider's frame exactly as it arrived".
 func TestMembersReturnsNilWhenThereIsNothingToSay(t *testing.T) {
 	require.Nil(t, usagecost.Cost{}.Members())
 
@@ -139,8 +103,6 @@ func TestMembersReturnsNilWhenThereIsNothingToSay(t *testing.T) {
 	require.Len(t, usage, 1, "nothing to say means nothing changed")
 }
 
-// TestMergeIntoAddsWithoutRemoving is the property that makes merging safe on a
-// frozen wire contract: members this build has never heard of survive.
 func TestMergeIntoAddsWithoutRemoving(t *testing.T) {
 	usage := map[string]json.RawMessage{
 		"output_tokens":       json.RawMessage("12"),

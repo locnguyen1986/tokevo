@@ -13,29 +13,24 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// memRepo is an in-memory Repository for the domain tests.
 type memRepo struct {
 	mu        sync.Mutex
-	keyOnly   map[string]bool // models no Tokevo provider serves
+	keyOnly   map[string]bool
 	budgets   []BudgetSplitLine
 	members   []MemberUsageRow
 	failList  bool
-	failCount error // CountCredentials fails while set
+	failCount error
 	nextID    int64
 	creds     map[int64]*Credential
 	models    map[int64][]Model
 	events    []Event
 	settings  map[uint]Settings
-	prices    map[string]PriceOverride // org:model
+	prices    map[string]PriceOverride
 	list      map[string]ListPrice
 	catalog   map[string]bool
 	usage     []UsageRow
 
-	// afterStrict runs once a StrictOrganizations read has its answer and
-	// before it is returned: a write that lands while a re-read is in flight.
 	afterStrict func()
-	// beforeWrite runs before the next UpdateSettings or RotateSecret: a write
-	// that lands between the service's read and its own write.
 	beforeWrite func()
 }
 
@@ -92,8 +87,6 @@ func (r *memRepo) CreateCredential(_ context.Context, c *Credential, models []Mo
 	return nil
 }
 
-// runBeforeWrite runs a write that lands between a service's read and its own
-// write, once.
 func (r *memRepo) runBeforeWrite() {
 	hook := r.beforeWrite
 	r.beforeWrite = nil
@@ -394,16 +387,12 @@ func (r *memRepo) UserEmails(context.Context, []uint) (map[uint]string, error) {
 }
 func (r *memRepo) OrgSummaries(context.Context, time.Time) ([]OrgSummary, error) { return nil, nil }
 
-// fakeFeatures turns BYOK on for the listed orgs.
 type fakeFeatures map[uint]bool
 
 func (f fakeFeatures) FeatureEnabled(_ context.Context, orgID uint, _ string) (bool, error) {
 	return f[orgID], nil
 }
 
-// fakeProber lists `listed` for any key starting "good", rejects the rest.
-// With needHeader set it also rejects a probe that does not carry that header,
-// the way an upstream that wants anthropic-workspace-id answers.
 type fakeProber struct {
 	listed     []string
 	denied     map[string]bool
@@ -439,10 +428,6 @@ func pricing(in, out domainmodel.MicroUSD) domainmodel.Pricing {
 	}}
 }
 
-// fakeCipher stands in for the Claude Pool cipher (infra, which the domain
-// may not import). Like AES-GCM with associated data, a ciphertext opens only
-// under the AAD it was sealed with, so the domain's binding of a secret to its
-// organization and key is still what the tests exercise.
 type fakeCipher struct{}
 
 func (fakeCipher) Encrypt(plaintext, aad string) (string, string, error) {
@@ -506,8 +491,6 @@ func (r *memRepo) ActiveCredentialsAfter(_ context.Context, afterID int64, limit
 	return out, nil
 }
 
-// rotatingCipher is fakeCipher with a current key id that can be moved, as
-// after an encryption-key rotation; every earlier id stays readable.
 type rotatingCipher struct{ current string }
 
 func (c *rotatingCipher) Encrypt(plaintext, aad string) (string, string, error) {

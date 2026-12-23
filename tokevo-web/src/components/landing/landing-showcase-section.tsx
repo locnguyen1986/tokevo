@@ -3,16 +3,12 @@ import { useEffect, useState } from "react";
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
 export function LandingShowcaseSection({ className = "" }: { className?: string }) {
-  // Respect the OS "reduce motion" setting (also what data-saver users tend to
-  // enable): skip the autoplaying hero video entirely and show the static
-  // poster instead, so those visitors never pay for the video download.
   const [motionOk, setMotionOk] = useState(
     () =>
       typeof window === "undefined" ||
       !window.matchMedia(REDUCED_MOTION_QUERY).matches,
   );
 
-  // Keep in sync if the user toggles the setting while the tab is open.
   useEffect(() => {
     const mq = window.matchMedia(REDUCED_MOTION_QUERY);
     const update = () => setMotionOk(!mq.matches);

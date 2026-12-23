@@ -19,22 +19,17 @@ import (
 	"time"
 )
 
-// Site is one public origin: the customer app or the platform console.
-// Each serves its own static build and forwards the API to the gateway, so
-// both apps are same-origin with the API and need no CORS.
 type Site struct {
-	Root     string   // static build directory
-	DocsRoot string   // static docs export, served under /docs (customer app only)
-	SPAAuth  []string // /auth/* paths that are app routes, not API calls
+	Root     string
+	DocsRoot string
+	SPAAuth  []string
 	Headers  map[string]string
 }
 
-// apiPrefixes reach the gateway. Everything else is the app.
 var apiPrefixes = []string{"/v1/", "/auth/", "/api/", "/.well-known/", "/swagger/"}
 
 var hashedAsset = regexp.MustCompile(`^/assets/.*-[A-Za-z0-9_-]{8,}\.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$`)
 
-// WebSite is the customer app: the same routes the web image's nginx serves.
 func WebSite(root, docs string) Site {
 	return Site{
 		Root: root, DocsRoot: docs,
@@ -48,7 +43,6 @@ func WebSite(root, docs string) Site {
 	}
 }
 
-// AdminSite is the platform console, with the console image's stricter policy.
 func AdminSite(root string) Site {
 	return Site{
 		Root:    root,
@@ -66,16 +60,6 @@ func AdminSite(root string) Site {
 	}
 }
 
-// NewGatewayProxy forwards to the gateway, streaming responses as they
-// arrive (server-sent events must not be buffered).
-//
-// The gateway trusts forwarding headers from loopback, which is this proxy,
-// so this proxy decides what they say. Every client-supplied X-Forwarded-*,
-// Forwarded and X-Real-IP header is dropped, and X-Forwarded-For, -Host and
-// -Proto are rebuilt from the connection itself, unless the direct peer is
-// one of trusted (a TLS terminator the operator named in
-// TOKEVO_LITE_TRUSTED_PROXIES): then those three are kept from its request
-// and the peer is appended to the -For chain.
 func NewGatewayProxy(target string, trusted []netip.Prefix) http.Handler {
 	u, err := url.Parse(target)
 	if err != nil {
@@ -84,16 +68,12 @@ func NewGatewayProxy(target string, trusted []netip.Prefix) http.Handler {
 	return &httputil.ReverseProxy{
 		FlushInterval: -1,
 		Rewrite: func(pr *httputil.ProxyRequest) {
-			// ReverseProxy removes only Forwarded and X-Forwarded-For,
-			// -Host and -Proto; drop every other forwarding header a
-			// client could have sent (X-Forwarded-Port, -Prefix, ...).
 			for k := range pr.Out.Header {
 				if strings.HasPrefix(k, "X-Forwarded-") || k == "Forwarded" || k == "X-Real-Ip" {
 					delete(pr.Out.Header, k)
 				}
 			}
 			pr.SetURL(u)
-			// Keep the public Host so generated links name the public origin.
 			pr.Out.Host = pr.In.Host
 			if !peerTrusted(pr.In.RemoteAddr, trusted) {
 				pr.SetXForwarded()
@@ -132,7 +112,6 @@ func NewGatewayProxy(target string, trusted []netip.Prefix) http.Handler {
 	}
 }
 
-// peerTrusted reports whether the direct peer address is in trusted.
 func peerTrusted(remoteAddr string, trusted []netip.Prefix) bool {
 	if len(trusted) == 0 {
 		return false
@@ -150,22 +129,11 @@ func peerTrusted(remoteAddr string, trusted []netip.Prefix) bool {
 	return false
 }
 
-// Handler serves the site. api is the gateway proxy. The static and docs
-// directories are opened once as os.Root, so every file is opened through a
-// root that refuses paths, ".." and symlinks leading outside it, and the
-// opened file itself is what gets served: nothing is checked by name and
-// then reopened.
-//
-// The roots stay open for the process lifetime; the returned handler is
-// also an io.Closer that releases them. A directory that cannot be opened
-// is an error naming it, so startup fails rather than serving 404s.
 func (s Site) Handler(api http.Handler) (http.Handler, error) {
 	app, err := os.OpenRoot(s.Root)
 	if err != nil {
 		return nil, fmt.Errorf("open the app directory %s: %w", s.Root, err)
 	}
-	// The app's entry point must be there: without it every route would be
-	// a 404 behind a healthy-looking listener.
 	if f, _, ok := openFile(app, "/index.html"); ok {
 		_ = f.Close()
 	} else {
@@ -182,7 +150,6 @@ func (s Site) Handler(api http.Handler) (http.Handler, error) {
 	return h, nil
 }
 
-// Close releases the opened directories.
 func (h *siteHandler) Close() error {
 	for _, r := range []*os.Root{h.app, h.docs} {
 		if r != nil {
@@ -204,8 +171,6 @@ func (h *siteHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		api.ServeHTTP(w, r)
 		return
 	case p == "/openapi.json":
-		// The machine-readable API description, at the address tools try
-		// first. Core serves it, merged with auth's, as /swagger/doc.json.
 		doc := r.Clone(r.Context())
 		doc.URL.Path, doc.URL.RawPath = "/swagger/doc.json", ""
 		api.ServeHTTP(w, doc)
@@ -214,9 +179,6 @@ func (h *siteHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		api.ServeHTTP(w, r)
 		return
 	}
-	// Everything below is static content (SPA auth routes, docs, assets
-	// and the app index): reads only. http.ServeContent itself would
-	// answer any method.
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -232,11 +194,10 @@ func (h *siteHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// siteHandler is a Site with its directories opened.
 type siteHandler struct {
 	Site
 	api       http.Handler
-	app, docs *os.Root // docs is nil for a site without docs
+	app, docs *os.Root
 }
 
 func isAPI(p string) bool {
@@ -264,9 +225,6 @@ func (s Site) setHeaders(w http.ResponseWriter) {
 	}
 }
 
-// openFile opens a URL path inside root. Anything that escapes the root
-// (lexically or through a symlink) or is not a regular file is refused. The
-// caller closes the file.
 func openFile(root *os.Root, urlPath string) (*os.File, os.FileInfo, bool) {
 	if root == nil {
 		return nil, nil, false
@@ -275,8 +233,6 @@ func openFile(root *os.Root, urlPath string) (*os.File, os.FileInfo, bool) {
 	if name == "" {
 		return nil, nil, false
 	}
-	// openFlags includes O_NONBLOCK on Unix, so opening a FIFO or device
-	// cannot block before the regular-file check below rejects it.
 	f, err := root.OpenFile(filepath.FromSlash(name), openFlags, 0)
 	if err != nil {
 		return nil, nil, false
@@ -289,8 +245,6 @@ func openFile(root *os.Root, urlPath string) (*os.File, os.FileInfo, bool) {
 	return f, info, true
 }
 
-// serveOpened serves an already opened file. http.ServeContent, unlike
-// http.ServeFile, neither reopens by name nor redirects index.html.
 func serveOpened(w http.ResponseWriter, r *http.Request, f *os.File, info os.FileInfo) {
 	defer f.Close()
 	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
@@ -304,8 +258,6 @@ func (h *siteHandler) serveStatic(w http.ResponseWriter, r *http.Request) {
 	}
 	f, info, ok := openFile(h.app, p)
 	if !ok {
-		// Directories and unknown paths are app routes: no `$uri/` step, so
-		// a directory never shadows the route of the same name.
 		h.serveIndex(w, r)
 		return
 	}
@@ -330,8 +282,6 @@ func (h *siteHandler) serveIndex(w http.ResponseWriter, r *http.Request) {
 	serveOpened(w, r, f, info)
 }
 
-// serveDocs mirrors the docs static export rules: extensionless pages are
-// .html files, and a missing page is a 404, never the app.
 func (h *siteHandler) serveDocs(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
 	switch p {
@@ -356,23 +306,12 @@ func (h *siteHandler) serveDocs(w http.ResponseWriter, r *http.Request) {
 	http.NotFound(w, r)
 }
 
-// privateStorageKeys are core's storage settings. The operator may point
-// them anywhere (they are not launcher-owned), so the effective values are
-// what CheckStaticRoots compares, not Lite's defaults.
 var privateStorageKeys = []string{
 	"TOKEVO_CORE_CAPTURE_LOCAL_STORAGE_PATH",
 	"TOKEVO_CORE_MEDIA_LOCAL_STORAGE_PATH",
 	"TOKEVO_CORE_USAGE_JOURNAL_DIR",
 }
 
-// CheckStaticRoots refuses a served directory that is, contains or lies
-// inside private storage: the data directory (secrets) and core's
-// effective capture, media and usage-journal paths, after operator
-// overrides in parent (the process environment). Paths are compared with
-// symlinks resolved (for a path that does not exist yet, its nearest
-// existing ancestor), and a relative core path is taken relative to core's
-// working directory, BinDir. os.Root confines requests to a root; this keeps
-// private data out of every root.
 func CheckStaticRoots(cfg Config, parent []string) error {
 	type place struct{ name, path string }
 	private := []place{
@@ -416,8 +355,6 @@ func CheckStaticRoots(cfg Config, parent []string) error {
 	return nil
 }
 
-// resolveExisting resolves symlinks in path; for a path that does not exist
-// yet, it resolves the nearest existing ancestor and appends the rest.
 func resolveExisting(path string) (string, error) {
 	path = filepath.Clean(path)
 	var rest []string
@@ -441,7 +378,6 @@ func resolveExisting(path string) (string, error) {
 	}
 }
 
-// within reports whether path is dir or lies below it.
 func within(path, dir string) bool {
 	rel, err := filepath.Rel(dir, path)
 	if err != nil {
@@ -450,9 +386,6 @@ func within(path, dir string) bool {
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel))
 }
 
-// ShutdownServers drains every server at once under ctx and returns when all
-// have finished (or ctx expired). Concurrent, so one listener's long drain
-// (an inference stream) never leaves another accepting new connections.
 func ShutdownServers(ctx context.Context, servers []*http.Server) {
 	var wg sync.WaitGroup
 	for _, srv := range servers {
@@ -465,8 +398,6 @@ func ShutdownServers(ctx context.Context, servers []*http.Server) {
 	wg.Wait()
 }
 
-// NewServer wraps a handler with the timeouts a public listener needs.
-// There is no write timeout: inference streams for minutes.
 func NewServer(host string, port int, h http.Handler) *http.Server {
 	return &http.Server{
 		Addr:              net.JoinHostPort(host, strconv.Itoa(port)),

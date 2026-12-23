@@ -17,10 +17,8 @@ func dispatchCtx(method, path string) (*gin.Context, *httptest.ResponseRecorder)
 	return c, rec
 }
 
-// TestHandleSelfIdentityRoutes_Dispatch covers every caller-self route branch:
-// each known method+path is reported handled, and an unknown path is not.
 func TestHandleSelfIdentityRoutes_Dispatch(t *testing.T) {
-	authz := newAuthorizer("", false, nil) // no core, no store
+	authz := newAuthorizer("", false, nil)
 
 	for _, tc := range []struct {
 		name        string
@@ -41,8 +39,6 @@ func TestHandleSelfIdentityRoutes_Dispatch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, _ := dispatchCtx(tc.method, tc.path)
-			// proxy == nil: identity / validate-api-key terminate with 401 here
-			// rather than falling through, so every known route is "handled".
 			if got := handleSelfIdentityRoutes(c, authz, nil); got != tc.wantHandled {
 				t.Fatalf("handleSelfIdentityRoutes(%s %s) = %v, want %v", tc.method, tc.path, got, tc.wantHandled)
 			}
@@ -50,9 +46,6 @@ func TestHandleSelfIdentityRoutes_Dispatch(t *testing.T) {
 	}
 }
 
-// TestHandleSelfIdentityRoutes_IdentityFallsThroughToProxy: when a core-compat
-// proxy is configured and the local identity lookup declines, the identity and
-// validate-api-key routes return false so the caller forwards to the proxy.
 func TestHandleSelfIdentityRoutes_IdentityFallsThroughToProxy(t *testing.T) {
 	authz := newAuthorizer("", false, nil)
 	noopProxy := gin.HandlerFunc(func(*gin.Context) {})
@@ -69,9 +62,6 @@ func TestHandleSelfIdentityRoutes_IdentityFallsThroughToProxy(t *testing.T) {
 	}
 }
 
-// TestNewAuthProxy_DispatchAndFallthrough drives the assembled proxy handler:
-// a self-route is served, and an unknown path falls through every handle*Routes
-// helper to the terminal 404 (proxy is nil).
 func TestNewAuthProxy_DispatchAndFallthrough(t *testing.T) {
 	proxy := newAuthProxy(authProxyDeps{authz: newAuthorizer("", false, nil)})
 

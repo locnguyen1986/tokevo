@@ -3,11 +3,6 @@ import { X } from "lucide-react";
 import { Label } from "@tokevo/ui";
 import { patternMatches, patternsFor } from "./model-patterns";
 
-// Catalog-validated model set for a budget: exact model ids
-// and prefix patterns ("anthropic/claude-opus-*", "openai/*"). Suggestions come
-// from /v1/models; the server validates again on save and answers 422
-// unknown_model, whose entries arrive here as `rejected`.
-
 type CatalogModel = {
   id: string;
   model_display_name?: string;
@@ -38,8 +33,6 @@ export function ModelSetPicker({
 }) {
   const inputId = useId();
   const [query, setQuery] = useState("");
-  // The suggestion Enter adds, moved by the arrow keys, hover and focus, so
-  // aria-selected names the option that will actually be added.
   const [active, setActive] = useState(0);
   const catalog = useMemo(
     () => [...new Map(models.map((m) => [m.id.toLowerCase(), m])).values()],

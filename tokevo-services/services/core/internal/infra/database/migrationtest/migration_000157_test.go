@@ -25,8 +25,6 @@ func orgRepo(t *testing.T) (*Harness, *gorm.DB, *organizationrepo.PostgresReposi
 	return h, gdb, organizationrepo.NewPostgresRepository(transaction.NewDatabase(gdb))
 }
 
-// SetMemberDisabled is a conditional write: it reports a change only for the
-// transition it makes, and keeps the role.
 func Test000157_SetMemberDisabledIsConditional(t *testing.T) {
 	h, _, repo := orgRepo(t)
 	ctx := context.Background()
@@ -49,14 +47,12 @@ func Test000157_SetMemberDisabledIsConditional(t *testing.T) {
 	require.Equal(t, owner, int64(*m.DisabledBy))
 	require.Equal(t, "admin", string(m.Role))
 
-	// A role write while disabled keeps the state (ON CONFLICT updates role only).
 	m.Role = "member"
 	require.NoError(t, repo.UpsertOrganizationMember(ctx, m))
 	m, err = repo.GetMembership(ctx, uint(org), uint(member))
 	require.NoError(t, err)
 	require.NotNil(t, m.DisabledAt, "a role change must not re-enable")
 
-	// The member's org drops out of their own switcher list.
 	views, err := repo.ListOrganizationsForUser(ctx, uint(member))
 	require.NoError(t, err)
 	require.Empty(t, views)
@@ -73,10 +69,6 @@ func Test000157_SetMemberDisabledIsConditional(t *testing.T) {
 	require.Nil(t, m.DisabledBy)
 }
 
-// Two concurrent disables: exactly one reports the change (and so emits the
-// outbox fact). The second blocks on the first's row lock — observed through
-// pg_stat_activity, not a sleep — and, re-evaluating the predicate against the
-// committed row, matches nothing.
 func Test000157_ConcurrentDisablesChangeOnce(t *testing.T) {
 	h, gdb, repo := orgRepo(t)
 	ctx := context.Background()
@@ -132,7 +124,6 @@ WHERE wait_event_type = 'Lock' AND $1 = ANY(pg_blocking_pids(pid))`, pidA).Scan(
 	}
 }
 
-// ListMemberTeams: one read, archived teams left out, paths root-first.
 func Test000157_ListMemberTeamsPaths(t *testing.T) {
 	h, _, repo := orgRepo(t)
 	ctx := context.Background()

@@ -163,8 +163,6 @@ func newEnvelope(actor insightsaccess.Actor, scope tokenusage.AnalyticsScope, ki
 			via["requested_as"] = actor.Grant.RequestedAs
 		}
 		if actor.Grant.ByDelegation() {
-			// The person asked; the application's token executed, under the
-			// person's recorded consent. Both are named.
 			identity["account_id"] = actor.Grant.ActingFor
 			via["application_id"] = actor.Grant.ApplicationID
 			via["delegation_id"] = actor.Grant.DelegationID
@@ -184,9 +182,6 @@ func newEnvelope(actor insightsaccess.Actor, scope tokenusage.AnalyticsScope, ki
 	return result
 }
 
-// serviceTokenOwner names who a service token acts as: its organization, or
-// the agent a token was issued to under the earlier
-// agent-owned scheme.
 func serviceTokenOwner(grant *grantaccess.Grant) map[string]any {
 	if grant.OrganizationOwned() {
 		return map[string]any{"kind": "organization_token", "organization_id": grant.OrganizationID, "token_name": grant.TokenName}
@@ -207,7 +202,6 @@ func (handler *Handler) access(ctx context.Context, actor insightsaccess.Actor, 
 	usageAllowed := actor.Grant.Allows(grantaccess.UsageRead)
 	insightsAllowed := insights && actor.Grant.Allows(grantaccess.InsightsRead)
 	summariesAllowed := insightsAllowed && summaries && actor.Grant.Allows(grantaccess.SummariesRead)
-	// An agent behind a service token has no "self" to read.
 	person := !actor.Grant.Service()
 	response.Data = map[string]any{"consent": actor.Grant.Scopes, "usage": map[string]any{"self": person && usageAllowed, "organization": usageAllowed && actor.Grant.CanReadOrganization(false)}, "insights": map[string]any{"self": person && insightsAllowed, "organization": insightsAllowed && actor.Grant.CanReadOrganization(true)}, "summaries": map[string]any{"self": person && summariesAllowed, "organization": summariesAllowed && actor.Grant.CanReadOrganization(true)}, "features": map[string]any{"insights": insights, "summaries": summaries}, "max_window_days": 31, "max_page_size": 100}
 	response.Provenance["source"] = "verified_grant_and_current_permissions"

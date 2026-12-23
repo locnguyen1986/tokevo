@@ -13,8 +13,6 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// Refunds: our own (B4b) and external (B4a).
-
 type refundObject struct {
 	ID               string            `json:"id"`
 	RequestID        string            `json:"request_id"`
@@ -33,12 +31,9 @@ type refundList struct {
 	HasMore bool           `json:"has_more"`
 }
 
-// RefundStatusToState maps Airwallex's refund status onto the domain state
-// (MP-7): SUCCEEDED → succeeded, FAILED → failed, RECEIVED/ACCEPTED → pending;
-// anything else is the empty state, in flight.
 func RefundStatusToState(status string) billing.RefundState {
 	switch strings.ToUpper(strings.TrimSpace(status)) {
-	case "SUCCEEDED", "SETTLED": // retain the original adapter's legacy spelling
+	case "SUCCEEDED", "SETTLED":
 		return billing.RefundSucceeded
 	case "FAILED":
 		return billing.RefundFailed
@@ -71,12 +66,6 @@ func (g *Gateway) refundToDomain(r refundObject) (billing.ProviderRefund, error)
 	return out, nil
 }
 
-// RefundPayment: `POST /api/v1/pa/refunds/create` against the ATTEMPT (never the
-// intent, so a sibling attempt can never be refunded by mistake), with the
-// amount ALWAYS explicit (omitted means "everything remaining", the same trap as
-// Stripe's). A create that fails because nothing refundable remains is
-// `AlreadyRefunded` ONLY after a re-read confirms `refunded_amount ==
-// captured_amount` on the attempt; every other error is an error.
 func (g *Gateway) RefundPayment(ctx context.Context, in billing.RefundPaymentInput) (billing.ProviderRefundResult, error) {
 	if strings.TrimSpace(in.IdempotencyKey) == "" {
 		return billing.ProviderRefundResult{}, errors.New("airwallexgw: refusing to refund without an idempotency key")
@@ -112,9 +101,6 @@ func (g *Gateway) RefundPayment(ctx context.Context, in billing.RefundPaymentInp
 	if err != nil {
 		pe := billing.AsProtocolError(err)
 		if pe != nil && pe.Terminal {
-			// ALREADY REFUNDED is reported only after the attempt itself says nothing
-			// remains: the provider's refusal alone is not evidence of where the
-			// money went.
 			at, rerr := g.readAttempt(ctx, attempt)
 			if rerr != nil {
 				return billing.ProviderRefundResult{}, err
@@ -165,11 +151,6 @@ func (g *Gateway) readAttempt(ctx context.Context, attemptID string) (attemptObj
 	return at, nil
 }
 
-// ReadCharge(attemptID): the attempt for `captured_amount`, `refunded_amount`,
-// `payment_intent_id`; then `GET /api/v1/pa/refunds?payment_attempt_id=` paged
-// until `has_more` is false. `RefundsComplete` is true only then, and a paging
-// failure returns an error rather than a partial list. Every refund is checked
-// to name this attempt before it is admitted.
 func (g *Gateway) ReadCharge(ctx context.Context, attemptID string) (billing.ProviderChargeFacts, error) {
 	ctx, cancel := context.WithTimeout(ctx, providerReadTimeout)
 	defer cancel()
@@ -201,8 +182,6 @@ func (g *Gateway) ReadCharge(ctx context.Context, attemptID string) (billing.Pro
 		Livemode:            g.Livemode(),
 		Source:              "reconcile:payment_attempt.retrieve",
 	}
-	// The metadata cross-check fields come from the INTENT, which is where the
-	// adapter writes them.
 	var pi intentObject
 	if at.PaymentIntentID != "" {
 		if err := g.call(ctx, "retrieve payment intent", http.MethodGet, "/api/v1/pa/payment_intents/"+urlEscape(at.PaymentIntentID), nil, &pi); err != nil {
@@ -213,7 +192,6 @@ func (g *Gateway) ReadCharge(ctx context.Context, attemptID string) (billing.Pro
 		facts.Binding = pi.Metadata[billing.BindingMetadataKey]
 		facts.CustomerID = pi.CustomerID
 	}
-	// Every refund, paged to completion.
 	var (
 		refunds []billing.ProviderRefund
 		page    = 0
@@ -226,8 +204,6 @@ func (g *Gateway) ReadCharge(ctx context.Context, attemptID string) (billing.Pro
 		}
 		for _, r := range list.Items {
 			if r.PaymentAttemptID != attemptID {
-				// The provider's own list filter, VERIFIED (AGENTS.md: a refund's own
-				// id is checked against the charge we resolved).
 				return billing.ProviderChargeFacts{}, &billing.ProtocolError{
 					Code: billing.CodeVerificationFailed, Status: http.StatusConflict,
 					Message: "the refund list for attempt " + attemptID + " returned refund " + r.ID +
@@ -253,7 +229,6 @@ func (g *Gateway) ReadCharge(ctx context.Context, attemptID string) (billing.Pro
 			}
 		}
 	}
-	// Disputed: a COMPLETE listing, or a refusal.
 	listing, derr := g.listDisputesForIntent(ctx, at.PaymentIntentID, at.ID)
 	if derr != nil {
 		return billing.ProviderChargeFacts{}, derr
@@ -264,8 +239,6 @@ func (g *Gateway) ReadCharge(ctx context.Context, attemptID string) (billing.Pro
 	return facts, nil
 }
 
-// ReadRefund: `GET /api/v1/pa/refunds/{id}`; the refund carries both the intent
-// and the attempt [doc], so the thin-event problem does not arise.
 func (g *Gateway) ReadRefund(ctx context.Context, refundID string) (billing.ProviderRefundFacts, error) {
 	if strings.TrimSpace(refundID) == "" {
 		return billing.ProviderRefundFacts{}, errors.New("airwallexgw: a refund id is required")
@@ -306,8 +279,6 @@ func boolText(b bool) string {
 	return "false"
 }
 
-// truncate cuts s to at most n BYTES on a rune boundary, so a multi-byte
-// character is dropped whole rather than split into invalid UTF-8.
 func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
@@ -322,5 +293,4 @@ func itoa(n int) string {
 	return formatUint(uint64(n)) //nolint:gosec // G115: itoa is only used on non-negative counters
 }
 
-// rfc3339 renders a time for the list filters.
 func rfc3339(t time.Time) string { return t.UTC().Format(time.RFC3339) }

@@ -1,4 +1,3 @@
--- Development only: production never relies on a down-migration (R6).
 SET LOCAL lock_timeout = '5s';
 
 CREATE TABLE IF NOT EXISTS {{SCHEMA}}.request_archives (

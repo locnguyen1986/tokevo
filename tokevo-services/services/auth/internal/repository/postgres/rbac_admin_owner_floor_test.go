@@ -9,8 +9,6 @@ import (
 	"tokevo/auth/internal/domain/rbac"
 )
 
-// ownerAssignmentPublicID returns the public id of the user's org-scope
-// assignment, which SyncMembershipMirror creates as a side effect.
 func ownerAssignmentPublicID(t *testing.T, store *Store, userID, orgID int64) string {
 	t.Helper()
 	assignments, err := store.ListAssignments(ctx(), rbac.PrincipalKindUser,
@@ -24,17 +22,6 @@ func ownerAssignmentPublicID(t *testing.T, store *Store, userID, orgID int64) st
 	return assignments[0].PublicID
 }
 
-// TestRevokeOrgOwnerFloor pins the scoped owner floor (R8) on the RBAC-admin
-// revoke path.
-//
-// Before this test's fix, Store.Revoke checked a floor only when
-// scope_kind == "platform" and deleted org- and team-scope assignments
-// unconditionally. Because core authorizes an org-scope revoke for anyone
-// holding org.admin at that org (handlers/rbac/authority.go), an org admin
-// could strip their own organization's last owner through the very API R8
-// tells callers to use, leaving the org with no owner and no transfer path.
-// membership_sync's removePrincipalAtScope guarded only the *membership
-// removal* route; this covers the RBAC-admin route with the same semantics.
 func TestRevokeOrgOwnerFloor(t *testing.T) {
 	store := openTestStore(t)
 	const orgID = 21
@@ -51,17 +38,14 @@ func TestRevokeOrgOwnerFloor(t *testing.T) {
 
 	ownerAssignment := ownerAssignmentPublicID(t, store, ownerU.ID, orgID)
 
-	// The org's only owner cannot be revoked through the admin path.
 	if err := store.Revoke(ctx(), ownerAssignment); !errors.Is(err, rbac.ErrScopeOwnerFloor) {
 		t.Fatalf("revoke last org owner err = %v, want ErrScopeOwnerFloor", err)
 	}
 
-	// Still there — the refusal must not have deleted anything.
 	if got := roleAtScope(t, store, ownerU.ID, "org", orgID); got != "owner" {
 		t.Fatalf("owner role after refused revoke = %q, want owner", got)
 	}
 
-	// With a second owner present the floor is satisfied and the revoke lands.
 	if err := store.SyncMembershipMirror(ctx(), orgID, secondU.ID, "owner"); err != nil {
 		t.Fatalf("second owner membership: %v", err)
 	}
@@ -73,13 +57,6 @@ func TestRevokeOrgOwnerFloor(t *testing.T) {
 	}
 }
 
-// TestOrgRoleSyncOwnerFloor pins the floor on the third path: the roster sync
-// that *replaces* an org assignment. It deletes the prior grant outright, so a
-// roster demotion of the last owner (owner -> member) would orphan the org
-// without ever calling the membership-removal path that R8's floor lived in.
-//
-// Ownership transfer is unaffected: it promotes the incoming owner first, so a
-// second live owner exists by the time the outgoing one is demoted.
 func TestOrgRoleSyncOwnerFloor(t *testing.T) {
 	store := openTestStore(t)
 	const orgID = 22
@@ -94,7 +71,6 @@ func TestOrgRoleSyncOwnerFloor(t *testing.T) {
 		t.Fatalf("owner membership: %v", err)
 	}
 
-	// Demoting the sole owner through the roster is refused.
 	if err := store.SyncMembershipMirror(ctx(), orgID, ownerU.ID, "member"); !errors.Is(err, rbac.ErrScopeOwnerFloor) {
 		t.Fatalf("demote last org owner err = %v, want ErrScopeOwnerFloor", err)
 	}
@@ -102,7 +78,6 @@ func TestOrgRoleSyncOwnerFloor(t *testing.T) {
 		t.Fatalf("role after refused demotion = %q, want owner", got)
 	}
 
-	// Promote-then-demote (the transfer shape) succeeds.
 	if err := store.SyncMembershipMirror(ctx(), orgID, otherU.ID, "owner"); err != nil {
 		t.Fatalf("promote second owner: %v", err)
 	}
@@ -114,20 +89,6 @@ func TestOrgRoleSyncOwnerFloor(t *testing.T) {
 	}
 }
 
-// TestOrgRoleSyncOwnerFloorConcurrent is the regression test for the race a
-// review caught on this PR.
-//
-// The first version of the org_sync floor check was a plain SELECT EXISTS.
-// That reads like the locked version and is not equivalent: under READ
-// COMMITTED, two sessions demoting the org's last two owners each run their
-// check before the other commits, each sees the other as "remaining", and both
-// proceed — leaving the org with no owner at all.
-//
-// removePrincipalAtScope documented exactly this hazard and used FOR UPDATE;
-// the new copy dropped it. All three paths now share lockScopeOwners, so the
-// lock cannot be omitted by one of them again.
-//
-// With the lock, one demotion wins and the other trips the floor.
 func TestOrgRoleSyncOwnerFloorConcurrent(t *testing.T) {
 	store := openTestStore(t)
 	c := ctx()
@@ -174,7 +135,6 @@ func TestOrgRoleSyncOwnerFloorConcurrent(t *testing.T) {
 				round, nilErrs, floorErrs)
 		}
 
-		// The org must still have an owner.
 		var owners int
 		if err := store.db.QueryRowContext(c, `
 SELECT count(*) FROM rbac_assignments a
@@ -188,14 +148,6 @@ WHERE a.scope_kind = 'org' AND a.scope_id = $1 AND r.name = 'owner'`, orgID).Sca
 	}
 }
 
-// TestOwnerFloorIgnoresUnusableOwners pins the attack the floor was open to:
-// satisfying it with a principal nobody can log in as.
-//
-// The floor's purpose is that SOMEBODY can still administer the scope. Counting
-// assignment rows alone let that be defeated through the check rather than
-// around it — leave a second "owner" whose account is suspended, revoke the
-// real one, and the count reports an owner remaining while the org is in
-// practice ownerless.
 func TestOwnerFloorIgnoresUnusableOwners(t *testing.T) {
 	store := openTestStore(t)
 	const orgID = 77
@@ -213,8 +165,6 @@ func TestOwnerFloorIgnoresUnusableOwners(t *testing.T) {
 		}
 	}
 
-	// Two live owners: the floor is satisfied and a revoke would land. Suspend
-	// one and it must stop counting.
 	if _, err := store.db.ExecContext(ctx(),
 		`UPDATE users SET disabled_at = now() WHERE id = $1`, deadU.ID); err != nil {
 		t.Fatalf("disable second owner: %v", err)
@@ -226,8 +176,6 @@ func TestOwnerFloorIgnoresUnusableOwners(t *testing.T) {
 			"— a suspended account cannot administer the org, so it is not a floor", err)
 	}
 
-	// Re-enable, and the same revoke is allowed: the predicate is liveness, not
-	// a blanket refusal.
 	if _, err := store.db.ExecContext(ctx(),
 		`UPDATE users SET disabled_at = NULL WHERE id = $1`, deadU.ID); err != nil {
 		t.Fatalf("re-enable second owner: %v", err)
@@ -237,16 +185,6 @@ func TestOwnerFloorIgnoresUnusableOwners(t *testing.T) {
 	}
 }
 
-// TestDeleteRoleCannotEmptyThePlatformFloor pins the third path into the floor.
-//
-// Revoke checks it. DeleteRole did not, and deleting a role cascades its
-// assignments — so the floor could be emptied by a sequence in which every
-// individual step was allowed:
-//
-//  1. create a custom platform role carrying admin.workspace.manage
-//  2. assign it (now two platform admins)
-//  3. revoke the system Owner — permitted, the custom role holds the floor
-//  4. delete the custom role — nobody can administer the deployment
 func TestDeleteRoleCannotEmptyThePlatformFloor(t *testing.T) {
 	store := openTestStore(t)
 	c := ctx()
@@ -273,14 +211,10 @@ SELECT $1, id FROM rbac_permission_catalog WHERE name = 'admin.workspace.manage'
 		t.Fatalf("assign custom platform role: %v", err)
 	}
 
-	// This role is now the deployment's only platform administrator. Deleting
-	// it would cascade that assignment away.
 	if err := store.DeleteRole(c, roleID); !errors.Is(err, rbac.ErrLastPlatformAdminFloor) {
 		t.Fatalf("delete of the only floor-holding role err = %v, want ErrLastPlatformAdminFloor", err)
 	}
 
-	// With a second, independent platform admin the delete is allowed again —
-	// the check is "would this empty the floor", not "is this role special".
 	second := mustUser(t, store, "floor-delete-2", "floor-delete-2@example.com")
 	var otherRoleID int64
 	if err := store.db.QueryRowContext(c, `
@@ -307,9 +241,6 @@ SELECT $1, id FROM rbac_permission_catalog WHERE name = 'admin.workspace.manage'
 	}
 }
 
-// TestReplaceRoleGrantsCannotEmptyThePlatformFloor pins the quieter sibling of
-// the DeleteRole path. Nothing is deleted: the assignments survive and simply
-// stop conferring administration.
 func TestReplaceRoleGrantsCannotEmptyThePlatformFloor(t *testing.T) {
 	store := openTestStore(t)
 	c := ctx()
@@ -343,15 +274,10 @@ VALUES ($1, 'strippable_admin', 'Strippable Admin', 'platform', false) RETURNING
 		t.Fatalf("assign: %v", err)
 	}
 
-	// This role is now the only platform administrator. Stripping its floor
-	// permission would leave the deployment unadministrable without deleting
-	// a single row.
 	if err := store.ReplaceRoleGrants(c, roleID, []int64{harmlessPerm}); !errors.Is(err, rbac.ErrLastPlatformAdminFloor) {
 		t.Fatalf("stripping the last floor permission err = %v, want ErrLastPlatformAdminFloor", err)
 	}
 
-	// The refusal must have rolled back, not just reported: the role still
-	// carries the floor permission.
 	var stillFloor bool
 	if err := store.db.QueryRowContext(c, `
 SELECT EXISTS (SELECT 1 FROM rbac_role_grants WHERE role_id = $1 AND permission_id = $2)`,
@@ -362,23 +288,11 @@ SELECT EXISTS (SELECT 1 FROM rbac_role_grants WHERE role_id = $1 AND permission_
 		t.Error("the refused replace left the role without its floor permission — it did not roll back")
 	}
 
-	// A replace that KEEPS a floor permission is still allowed.
 	if err := store.ReplaceRoleGrants(c, roleID, []int64{floorPerm, harmlessPerm}); err != nil {
 		t.Fatalf("replace that keeps the floor permission: %v", err)
 	}
 }
 
-// TestRevokeMachineOwnerCannotEmptyScope pins the principal-kind gap.
-//
-// AssignInput.Validate lets an api_key or service principal hold `owner`, and
-// the floor branch used to run only for user principals — so a scope whose
-// SOLE owner was a machine principal fell through to the unconditional delete
-// and ended with zero owner rows. Ownership then cannot be transferred,
-// because transfer promotes from an incumbent and there is none.
-//
-// The machine principal still does not satisfy the RECOVERY floor: it cannot
-// log in. Both facts hold at once, which is why the check tests two invariants
-// rather than one.
 func TestRevokeMachineOwnerCannotEmptyScope(t *testing.T) {
 	store := openTestStore(t)
 	c := ctx()
@@ -393,15 +307,6 @@ func TestRevokeMachineOwnerCannotEmptyScope(t *testing.T) {
 		t.Fatalf("resolve org owner role: %v", err)
 	}
 
-	// The scope's only owner is a service principal.
-	//
-	// Seeded with raw SQL on purpose. Assign now refuses `owner` at org/team
-	// scope outright (ErrOwnerNotAssignable — ownership moves by transfer), so
-	// this row cannot be created through the API any more. That does NOT make
-	// the case hypothetical: rows like it predate the freeze, and Revoke is
-	// the path that has to cope with what is already in the table. A floor
-	// that only defends states the current API can still produce is not a
-	// floor.
 	machinePublicID := newRBACPublicID("rba")
 	if _, err := store.db.ExecContext(c, `
 INSERT INTO rbac_assignments (public_id, principal_kind, principal_id, role_id, scope_kind, scope_id, organization_id)
@@ -415,8 +320,6 @@ VALUES ($1, 'service', 'billing-robot', $2, 'org', $3, $3)`,
 			"want ErrScopeOwnerFloor — it would leave zero owner rows and nothing to transfer from", err)
 	}
 
-	// Give the org a real human owner, and the machine grant becomes removable:
-	// rows remain AND a usable human owner remains.
 	human := mustUser(t, store, "floor-machine", "floor-machine@example.com")
 	if err := store.SyncMembershipMirror(c, orgID, human.ID, "owner"); err != nil {
 		t.Fatalf("human owner membership: %v", err)
@@ -425,8 +328,6 @@ VALUES ($1, 'service', 'billing-robot', $2, 'org', $3, $3)`,
 		t.Fatalf("revoke machine owner with a human owner present: %v", err)
 	}
 
-	// And the human owner is still protected — a machine principal must never
-	// be what stands between a scope and having no usable owner.
 	humanAssignment := ownerAssignmentPublicID(t, store, human.ID, orgID)
 	if err := store.Revoke(c, humanAssignment); !errors.Is(err, rbac.ErrScopeOwnerFloor) {
 		t.Fatalf("revoke of the last human owner err = %v, want ErrScopeOwnerFloor", err)

@@ -14,19 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The AIRWALLEX half of the provider matrix:
-// the same money paths billing_test.go and elements_test.go prove against
-// fakestripe, driven through fakeairwallex.
-//
-// A purchase does NOT choose its provider (MP-5): new
-// purchases and new saved-card setups go to the deployment's DEFAULT. So this
-// half runs as its own phase of `make test-e2e-billing`, after the stack's
-// billing service is recreated with TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER=
-// airwallex — and every test here skips loudly unless the config route reports
-// that default (CI turns a skip into a failure, so the matrix cannot silently
-// shrink to one provider). The Stripe rows created in the first phase stay
-// routed to Stripe while the default is Airwallex, which is MP-4 in the wild.
-
 type providersConfig struct {
 	DefaultProvider string                    `json:"default_provider"`
 	Providers       map[string]map[string]any `json:"providers"`
@@ -59,7 +46,6 @@ func readProviders(t *testing.T) providersConfig {
 	return c
 }
 
-// skipUnlessAirwallexConfigured needs the adapter registered and its fake up.
 func skipUnlessAirwallexConfigured(t *testing.T) providersConfig {
 	t.Helper()
 	skipUnlessDepositSurface(t)
@@ -73,8 +59,6 @@ func skipUnlessAirwallexConfigured(t *testing.T) providersConfig {
 	return c
 }
 
-// skipUnlessAirwallex additionally needs Airwallex to be the DEFAULT, because a
-// purchase cannot name its provider (MP-5).
 func skipUnlessAirwallex(t *testing.T) providersConfig {
 	t.Helper()
 	c := skipUnlessAirwallexConfigured(t)
@@ -84,7 +68,6 @@ func skipUnlessAirwallex(t *testing.T) providersConfig {
 	return c
 }
 
-// awx drives fakeairwallex's control surface.
 func awx(t *testing.T, path string) map[string]any {
 	t.Helper()
 	resp, body := testclient.Do(t, http.MethodPost, fakeAirwallexURL()+path, nil, "-")
@@ -153,9 +136,6 @@ func TestAirwallexDepositAnchorsOnAnIntentWithNoHostedURL(t *testing.T) {
 	require.NotEmpty(t, dep.ClientSecret, "the drop-in confirms with the intent's client secret")
 	require.Empty(t, dep.CheckoutURL, "Airwallex has no hosted session (MP-13)")
 	require.Equal(t, 0, new(big.Rat).Add(rat(t, dep.Quote.Principal), rat(t, dep.Quote.Fee)).Cmp(rat(t, dep.Quote.Gross)))
-	// A hosted checkout on a provider without sessions: no URL is
-	// minted; the browser launches the hosted page itself from the intent id and
-	// client secret, and the deposit anchors on the intent.
 	resp, body := testclient.Post(t, "/v1/billing/deposits", map[string]any{
 		"amount": "10.00", "currency": "USD", "client_operation_key": opKey("awx-hosted"), "mode": "checkout",
 	})
@@ -184,15 +164,11 @@ func TestAirwallexPaymentCreditsThePrincipalExactlyOnce(t *testing.T) {
 	dep := createAirwallexDeposit(t, "25.00", opKey("awx-pay"), nil)
 	want := new(big.Rat).Add(rat(t, before.Available), rat(t, dep.Quote.Principal))
 
-	// The customer pays in the drop-in. The webhook is HMAC-verified over
-	// x-timestamp ‖ body and STORED; the drain re-reads the intent through the
-	// Airwallex adapter and credits the principal.
 	res := awx(t, "/_control/pay?intent="+dep.PaymentIntentID)
 	require.EqualValues(t, 200, res["webhook_status"], "the x-signature must verify: %v", res)
 	require.Contains(t, fmt.Sprint(res["webhook_body"]), `"stored":true`, "store-and-drain, not applied inline")
 	awaitAvailable(t, "the Airwallex deposit credited", func(v *big.Rat) bool { return v.Cmp(want) == 0 })
 
-	// Redelivery never credits twice.
 	awx(t, "/_control/pay?intent="+dep.PaymentIntentID)
 	time.Sleep(drainSettle)
 	after, _ := readCredits(t)
@@ -202,13 +178,10 @@ func TestAirwallexPaymentCreditsThePrincipalExactlyOnce(t *testing.T) {
 	require.Equal(t, "SUCCEEDED", d.PaymentStatus)
 	require.Equal(t, 0, rat(t, dep.Quote.Principal).Cmp(rat(t, d.CreditedPrincipal)), "credited the principal, not the gross")
 	require.NotEmpty(t, d.GrantID)
-	// MP-14: the Tokevo receipt is published for a provider with no receipt URL.
 	resp, body := testclient.Get(t, "/v1/billing/deposits/"+dep.DepositID+"/receipt")
 	testclient.RequireStatus(t, resp, http.StatusOK, body)
 }
 
-// A failed attempt is a RE-READ, never a terminal verdict (MP-16): the intent
-// survives it and stays payable; paying afterwards credits normally.
 func TestAirwallexFailedAttemptKeepsTheDepositPayable(t *testing.T) {
 	skipUnlessAirwallex(t)
 	before, _ := readCredits(t)
@@ -227,8 +200,6 @@ func TestAirwallexFailedAttemptKeepsTheDepositPayable(t *testing.T) {
 	awaitDepositStatus(t, dep.DepositID, "SUCCEEDED")
 }
 
-// Saved cards are PaymentConsents; a charge on one is create + SEPARATE confirm
-// (MP-15). The card list is per provider and the row records `airwallex`.
 func TestAirwallexSavedCardChargesThroughASeparateConfirm(t *testing.T) {
 	skipUnlessAirwallex(t)
 	resp, body := testclient.Post(t, "/v1/billing/payment-methods/setup-intents",
@@ -267,7 +238,6 @@ func TestAirwallexSavedCardChargesThroughASeparateConfirm(t *testing.T) {
 	awaitAvailable(t, "the saved-card charge credited through the separate confirm", func(v *big.Rat) bool { return v.Cmp(want) == 0 })
 	awaitDepositStatus(t, dep.DepositID, "SUCCEEDED")
 
-	// Saving a card DURING a payment is refused until the provider's behaviour is known.
 	resp, body = testclient.Post(t, "/v1/billing/deposits", map[string]any{
 		"amount": "10.00", "currency": "USD", "client_operation_key": opKey("awx-save"),
 		"mode": "elements", "save_payment_method": true,
@@ -275,8 +245,6 @@ func TestAirwallexSavedCardChargesThroughASeparateConfirm(t *testing.T) {
 	require.Equalf(t, http.StatusUnprocessableEntity, resp.StatusCode, "save_payment_method on airwallex: %s", body)
 }
 
-// Disputes and refunds, through the ops surface: the same verbs the Stripe rows
-// use, resolved to the Airwallex adapter by the row's provider.
 func TestAirwallexDisputeAndRefundFlows(t *testing.T) {
 	skipUnlessAirwallex(t)
 	tok := os.Getenv("TEST_BILLING_OPS_TOKEN")
@@ -292,7 +260,6 @@ func TestAirwallexDisputeAndRefundFlows(t *testing.T) {
 	awx(t, "/_control/pay?intent="+dep.PaymentIntentID)
 	awaitAvailable(t, "the disputed-to-be deposit credited", func(v *big.Rat) bool { return v.Cmp(paid) == 0 })
 
-	// A chargeback: the wallet freezes; the ops listing shows the qualified key.
 	res := awx(t, "/_control/dispute?intent="+dep.PaymentIntentID)
 	require.EqualValues(t, 200, res["webhook_status"], "%v", res)
 	var disputeKey string
@@ -323,7 +290,6 @@ func TestAirwallexDisputeAndRefundFlows(t *testing.T) {
 	frozen, _ := readCredits(t)
 	require.True(t, frozen.Frozen, "an open chargeback freezes the wallet")
 
-	// The dispute is WON: the freeze lifts.
 	awx(t, "/_control/dispute-move?dispute="+strings.TrimPrefix(disputeKey, "airwallex:")+"&status=WON")
 	deadline = time.Now().Add(pollTimeout)
 	for time.Now().Before(deadline) {
@@ -335,10 +301,6 @@ func TestAirwallexDisputeAndRefundFlows(t *testing.T) {
 	thawed, _ := readCredits(t)
 	require.False(t, thawed.Frozen, "a won dispute thaws the wallet")
 
-	// Our own refund (B4b), on a FRESH Airwallex deposit: LG-22's rule refunds
-	// a lot's entire remaining principal, and the disputed deposit's lot has been
-	// through a debit and a compensation above. The order settles when the
-	// provider settles the refund, and exactly the principal comes back out.
 	before, _ = readCredits(t)
 	dep = createAirwallexDeposit(t, "20.00", opKey("awx-rfd"), nil)
 	paid = new(big.Rat).Add(rat(t, before.Available), rat(t, dep.Quote.Principal))
@@ -361,8 +323,6 @@ func TestAirwallexDisputeAndRefundFlows(t *testing.T) {
 	deadline = time.Now().Add(pollTimeout)
 	state := ""
 	for time.Now().Before(deadline) && state != "SUCCEEDED" {
-		// The listing shows in-flight orders by default; `in_flight=false` shows
-		// the settled ones too, and this deposit's are the only ones asked for.
 		resp, body := ops(http.MethodGet, "/refund-orders?in_flight=false&deposit_id="+dep.DepositID+"&limit=100", nil)
 		testclient.RequireStatus(t, resp, http.StatusOK, body)
 		var page struct {
@@ -377,7 +337,6 @@ func TestAirwallexDisputeAndRefundFlows(t *testing.T) {
 			if o.RefundOrderID == order.RefundOrderID {
 				state = o.State
 				if state == "SUCCEEDED" {
-					// The ops surface shows the QUALIFIED key (MP-3): `airwallex:rfd_…`.
 					require.True(t, strings.HasPrefix(o.ProviderRefundID, "airwallex:rfd_"), "a qualified Airwallex refund key, got %q", o.ProviderRefundID)
 				}
 			}
@@ -387,9 +346,6 @@ func TestAirwallexDisputeAndRefundFlows(t *testing.T) {
 		}
 	}
 	require.Equal(t, "SUCCEEDED", state, "the Airwallex refund order never settled")
-	// EXACTLY the principal comes back out — the balance returns to where it was
-	// before the purchase — and a second settlement of the same refund moves
-	// nothing. A one-cent debit, an over-debit and a double debit all fail here.
 	awaitAvailable(t, "the refund left the wallet exactly", func(v *big.Rat) bool {
 		return v.Cmp(rat(t, before.Available)) == 0
 	})
@@ -400,13 +356,6 @@ func TestAirwallexDisputeAndRefundFlows(t *testing.T) {
 		"a re-settled refund must not move the balance again: %s -> %s", before.Available, after.Available)
 }
 
-// ── MP-4 across a default switch ───────────────────────────────────────────
-
-// matrixStateFile is where phase 1 (Stripe default) leaves a Stripe deposit for
-// phase 1b (Airwallex default) to finish: the row was created on Stripe and MUST
-// keep routing to Stripe — its webhook, its re-read, its credit — whatever the
-// deployment's default says now. Set TEST_MATRIX_STATE_FILE for both phases;
-// without it both halves skip loudly.
 func matrixStateFile() string { return os.Getenv("TEST_MATRIX_STATE_FILE") }
 
 type matrixState struct {
@@ -415,8 +364,6 @@ type matrixState struct {
 	Principal string `json:"principal"`
 }
 
-// TestStripeDepositLeftOpenForTheMatrix runs in phase 1: an UNPAID Stripe
-// checkout is created and recorded for the Airwallex phase to pay.
 func TestStripeDepositLeftOpenForTheMatrix(t *testing.T) {
 	skipUnlessDepositSurface(t)
 	if matrixStateFile() == "" {
@@ -432,10 +379,6 @@ func TestStripeDepositLeftOpenForTheMatrix(t *testing.T) {
 	require.NoError(t, os.WriteFile(matrixStateFile(), raw, 0o600))
 }
 
-// TestAirwallexDefaultKeepsStripeRowsOnStripe runs in phase 1b: with Airwallex
-// as the default, the Stripe deposit from phase 1 is paid at FAKESTRIPE and its
-// webhook, re-read and credit all route to Stripe (MP-4). The Airwallex fake
-// must not see it.
 func TestAirwallexDefaultKeepsStripeRowsOnStripe(t *testing.T) {
 	skipUnlessAirwallex(t)
 	if matrixStateFile() == "" {
@@ -458,15 +401,10 @@ func TestAirwallexDefaultKeepsStripeRowsOnStripe(t *testing.T) {
 	d := readProviderDeposit(t, st.DepositID)
 	require.Equal(t, "stripe", d.Provider, "the row keeps the provider that created it")
 	require.Equal(t, "SUCCEEDED", d.PaymentStatus)
-	// Nothing about this deposit reached the Airwallex fake: no intent, no
-	// customer, no attempt was created there by a Stripe row's settlement.
 	require.Equal(t, awxBefore, awxState(t), "the Airwallex fake saw traffic for a Stripe deposit (MP-4 fallback)")
-	// Its re-read goes to Stripe too: the deposit's own history reads back a
-	// Stripe session id, never an Airwallex intent.
 	require.Equal(t, st.SessionID, readDeposit(t, st.DepositID).CheckoutSessionID)
 }
 
-// awxState is a fingerprint of everything fakeairwallex holds.
 func awxState(t *testing.T) string {
 	t.Helper()
 	resp, body := testclient.Do(t, http.MethodGet, fakeAirwallexURL()+"/_control/state", nil, "-")

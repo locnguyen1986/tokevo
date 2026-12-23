@@ -1,57 +1,14 @@
-# Tokevo Docker / Compose Makefile.
-#
-# Owns the docker-compose lifecycle for the tokevo stack: image builds, up
-# /down/restart/logs per profile, reload variants, health
-# checks, and the compose-based database operations.
-#
-# Invoke from anywhere via `make -C ee/infra/docker <target>` or from
-# the repo root via the namespaced `tokevo-*` targets in the root Makefile.
-#
-# Common targets:
-#   make start             - First run: setup, build, infra, migrate, seed, then every service
-#   make onboard / doctor  - Provider, pricing, key and smoke test / diagnose (scripts/onboard)
-#   make build-all         - Build all images (full + web profiles)
-#   make up-full           - Start services (COMPOSE_PROFILES, from .env or the command line)
-#   make reload            - Rebuild and recreate containers
-#   make restart / logs    - Restart containers / follow their logs
-#   make down / down-clean - Stop containers (optionally remove volumes)
-#   make health-check
-#   make up-billing-dev    - Start with local stand-ins for payments, providers and mail
-#   make db-{reset,console,backup,restore}
-#
-# reload, restart and logs act on every service, or on the ones named in S:
-#   make reload S=web
-#   make logs S="tokevo-gateway tokevo-core tokevo-auth"
-#
-# The docs site is built from tokevo-docs (see apps-docs.Dockerfile).
-
-# ============================================================================
-# VARIABLES
-# ============================================================================
-
 COMPOSE_PROJECT_NAME ?= tokevo
 COMPOSE_ENV_FILE     ?= ../../../tokevo-services/.env
 export COMPOSE_PROJECT_NAME
 
 COMPOSE          = docker compose --env-file $(COMPOSE_ENV_FILE) -p $(COMPOSE_PROJECT_NAME) -f compose.yml
-# Plus the local stand-ins for payments, providers and mail.
 COMPOSE_BILLING_DEV = $(COMPOSE) -f compose.dev.yml
 TOKEVO_API_SERVICES = tokevo-gateway tokevo-core tokevo-auth tokevo-billing
 
-# BuildKit is required for additional_contexts in compose builds.
 DOCKER_BUILDKIT          ?= 1
 COMPOSE_DOCKER_CLI_BUILD ?= 1
 export DOCKER_BUILDKIT COMPOSE_DOCKER_CLI_BUILD
-
-# ============================================================================
-# FIRST RUN — start, onboard, doctor (ee/docs/onboarding.md)
-# ============================================================================
-#
-# `start` is the whole bring-up in one target: setup, port/.env preflight, image
-# build, infra + migrations + dev seed (up-dev), then every service in the
-# profiles. COMPOSE_PROFILES defaults to api,web,admin,demo (the demo upstream is
-# a small stub); export it to choose your own.
-# `onboard` and `doctor` run scripts/onboard/onboard.py against this project.
 
 START_PROFILES = $${COMPOSE_PROFILES:-api,web,admin,demo}
 ONBOARD = python3 ../../../scripts/onboard/onboard.py --env-file "$(abspath $(COMPOSE_ENV_FILE))" --project "$(COMPOSE_PROJECT_NAME)"
@@ -79,10 +36,6 @@ onboard: ## Register a provider, price its models, mint an API key and prove one
 doctor: ## Diagnose the stack: containers, .env, ports, login, status, catalog, key (non-zero on failure)
 	@$(ONBOARD) --doctor $(ARGS)
 
-# ============================================================================
-# BUILD
-# ============================================================================
-
 .PHONY: dev-service-token up-dev wait-migrations
 
 .PHONY: build-all
@@ -91,10 +44,6 @@ build-all:
 	@echo "Building all Docker images..."
 	$(COMPOSE) --profile full --profile web build
 	@echo "  All images built"
-
-# ============================================================================
-# LIFECYCLE — MONITORING
-# ============================================================================
 
 .PHONY: up-monitoring
 
@@ -106,10 +55,6 @@ up-monitoring:
 	@echo "  Pyroscope:  http://localhost:4040"
 	@echo "  Jaeger:     http://localhost:16686"
 
-# ============================================================================
-# LIFECYCLE — FULL STACK
-# ============================================================================
-
 .PHONY: up-full restart reload stop down down-clean logs
 
 dev-service-token: ## Seed the local dev service token (needs api-db up) so provider bootstrap can store keys
@@ -118,23 +63,6 @@ dev-service-token: ## Seed the local dev service token (needs api-db up) so prov
 wait-migrations: ## Block until core's AUTO_MIGRATE has created the schema the seed writes into
 	@bash ../../../tokevo-services/scripts/wait-for-migrations.sh
 
-# Ordering matters here. seed-dev-service-token.sh INSERTs into
-# tokevo_auth.organizations, which does not exist until a service has run its
-# migrations — so seeding before anything boots fails on a genuinely fresh
-# database with:
-#
-#   ERROR:  relation "tokevo_auth.organizations" does not exist
-#
-# That table lives in the tokevo_auth schema, which is owned by tokevo-auth
-# and created by its own boot migrations (always on, not gated by
-# AUTO_MIGRATE). tokevo-core owns a different schema (llm_api) and only reads
-# tokevo_auth, and its compose depends_on is api-db alone — so starting core
-# by itself would never produce the table and the wait below would just time
-# out. Start auth too.
-#
-# Hence: infra -> auth+core (migrate) -> wait -> seed -> recreate auth+core so
-# they pick up the seeded organization and service token. The rest of a profile
-# (gateway, billing, web) comes from up-full afterwards.
 up-dev: ## Fresh-DB-safe bring-up: infra -> migrate -> seed -> restart auth + core
 	@echo "Starting infrastructure (api-db, redis)..."
 	$(COMPOSE) up -d --wait api-db redis
@@ -151,8 +79,6 @@ up-dev: ## Fresh-DB-safe bring-up: infra -> migrate -> seed -> restart auth + co
 	@echo ""
 	@$(COMPOSE) ps --status running --format "table {{.Name}}\t{{.State}}\t{{.Ports}}"
 
-# ── Billing dev stack ───────────────────────────────────────────────────────
-# byokstub is Anthropic and OpenAI for an organization's own keys on the stand-in stack.
 .PHONY: byok-dev-revoke byok-dev-reset
 
 byok-dev-revoke:
@@ -162,8 +88,6 @@ byok-dev-revoke:
 byok-dev-reset:
 	curl -fsS -X POST http://localhost:$${BYOKSTUB_PORT:-9877}/_stub/reset
 
-# The whole money path on one machine with no outside account (compose.dev.yml).
-# Requires the generated secrets in .env (`make -C ../../../tokevo-services setup`).
 .PHONY: up-billing-dev down-billing-dev billing-dev-ps billing-dev-logs billing-dev-provision billing-dev-enroll billing-dev-reset billing-dev-default
 
 up-billing-dev:
@@ -184,25 +108,10 @@ up-billing-dev:
 	@echo "Core runs at TOKEVO_BILLING_MODE=$${TOKEVO_BILLING_MODE_DEV:-AUTHORITY}: an org with NO wallet gets 503 on paid"
 	@echo "models until its balance is read once. Run 'make billing-dev-provision' (and 'billing-dev-enroll') next."
 
-# Reads the caller's balance once through the gateway, which provisions the
-# wallet (DISABLED) for the preview identity's active org. Needed under
-# AUTHORITY before that org can use a paid model.
 billing-dev-provision:
 	@J=$$(curl -sS -X POST http://localhost:$${GATEWAY_HTTP_PORT:-8080}/auth/preview-login -H 'Content-Type: application/json' | sed -E 's/.*"access_token":"([^"]+)".*/\1/'); \
 	curl -sS -i http://localhost:$${GATEWAY_HTTP_PORT:-8080}/v1/billing/credits -H "Authorization: Bearer $$J" | grep -E '^HTTP|X-Tokevo-Organization-Id|^\{'
 
-# Moves one wallet's activation state by hand. There is no ops verb for this
-# yet (E1 adds one); the runbook's staged enrolment is SQL today too.
-#   make billing-dev-enroll ORG=org_8c21bec057b64e65 STATE=ENFORCED
-# STATE ∈ DISABLED | SHADOW | ENFORCED. Bumps the epoch so cached activation
-# entries in core are invalidated within 30 seconds.
-# ORG and STATE are read as SHELL variables ($$ORG), never pasted into the
-# recipe as Make text ($(ORG)). Make exports command-line variables to the
-# recipe's environment, so the values arrive as data: a crafted ORG containing
-# `$(...)` or backticks used to be substituted into the very echo/grep line that
-# validated it and ran before the check could refuse it. They then reach psql as
-# -v variables and the SQL quotes them with :'org' / :'state', so no part of
-# either value is ever interpreted by a shell or by SQL.
 billing-dev-enroll:
 	@printf '%s' "$${ORG:-}" | grep -Eq '^org_[0-9a-f]{16}$$' || { echo "ORG must be org_<16 hex chars>"; exit 1; }
 	@case "$${STATE:-}" in DISABLED|SHADOW|ENFORCED) ;; *) echo "STATE must be DISABLED, SHADOW or ENFORCED"; exit 1;; esac
@@ -210,25 +119,16 @@ billing-dev-enroll:
 	  -v org="$$ORG" -v state="$$STATE" \
 	  -c "UPDATE $${TOKEVO_BILLING_DB_SCHEMA:-tokevo_billing}.wallets SET activation_state=:'state', activation_epoch=activation_epoch+1, activation_effective_at=now(), updated_at=now() WHERE org_public_id=:'org' RETURNING org_public_id, activation_state, activation_epoch;"
 
-# Registers the usagestub container as a priced provider (idempotent) so a
-# paid model exists for the 402 -> top-up -> 200 e2e. Prints the model's public
-# id as TEST_BILLING_PAID_MODEL=... on its last line.
 billing-dev-seed-provider:
 	@GW=http://localhost:$${GATEWAY_HTTP_PORT:-8080} USAGESTUB_URL=http://usagestub:9876/v1 \
 	  bash ../../../tokevo-services/scripts/dev/seed-usagestub-provider.sh
 
-# Drops the billing schema so absolute-figure walks (payment-flows.sh) start
-# from zero. Billing re-migrates on boot. Touches ONLY tokevo_billing.
 billing-dev-reset:
 	MSYS_NO_PATHCONV=1 docker exec $(COMPOSE_PROJECT_NAME)-api-db-1 psql -U $${POSTGRES_USER:-tokevo} -d $${POSTGRES_DB:-tokevo} -v ON_ERROR_STOP=1 \
 	  -c "DROP SCHEMA IF EXISTS $${TOKEVO_BILLING_DB_SCHEMA:-tokevo_billing} CASCADE;"
 	$(COMPOSE_BILLING_DEV) --profile api up -d --force-recreate --wait tokevo-billing fakestripe fakeairwallex
 	@echo "  billing schema reset; fakestripe and fakeairwallex state cleared"
 
-# Recreates billing with another DEFAULT payment provider (MP-5: the default is
-# configuration, never inferred). The e2e provider matrix uses it to run the
-# Airwallex half:  make billing-dev-default PROVIDER=airwallex   (then =stripe).
-# Existing rows keep routing to the provider that created them (MP-4).
 billing-dev-default:
 	@case "$${PROVIDER:-}" in stripe|airwallex) ;; *) echo "PROVIDER must be stripe or airwallex"; exit 1;; esac
 	TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER="$$PROVIDER" $(COMPOSE_BILLING_DEV) --profile api up -d --force-recreate --wait tokevo-billing
@@ -254,7 +154,6 @@ up-full:
 	@echo "  Tokevo API: http://localhost:8080"
 	@echo "  Web App:   http://localhost:3001"
 
-# Every profile is on for a named service, so S works whatever COMPOSE_PROFILES says.
 ONLY = $(if $(S),COMPOSE_PROFILES='*')
 
 restart: ## Restart containers (S="service ...")
@@ -283,10 +182,6 @@ down-clean:
 
 logs: ## Follow logs (S="service ...")
 	COMPOSE_PROFILES='*' $(COMPOSE) logs -f $(S)
-
-# ============================================================================
-# DATABASE (via compose exec)
-# ============================================================================
 
 .PHONY: db-reset db-console db-backup db-restore
 
@@ -320,10 +215,6 @@ db-restore:
 	@cat $(FILE) | $(COMPOSE) exec -T api-db sh -lc 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
 	@echo "  Restored"
 
-# ============================================================================
-# HEALTH CHECKS
-# ============================================================================
-
 .PHONY: health-check wait-api
 
 wait-api:
@@ -350,9 +241,6 @@ else
 	@$(ONBOARD) --doctor --only containers,gateway
 endif
 
-# ============================================================================
-# Help
-# ============================================================================
 .PHONY: help
 help: ## List the targets in this Makefile
 	@sed -n '/^#/p;/^[^#]/q' $(firstword $(MAKEFILE_LIST)) | sed 's/^# \{0,1\}//'

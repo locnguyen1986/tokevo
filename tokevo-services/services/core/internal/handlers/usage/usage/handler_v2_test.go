@@ -25,16 +25,15 @@ func TestCursorRoundTrip(t *testing.T) {
 func TestDecodeCursorRejectsGarbage(t *testing.T) {
 	for _, raw := range []string{
 		"not-base64!!",
-		"bm9wZQ",                     // base64 of "nope" — no separator
-		"MjAyNnwtNQ",                 // bad time
-		encodeCursor(time.Now(), 0),  // id must be positive
-		encodeCursor(time.Now(), -1), // negative id
+		"bm9wZQ",
+		"MjAyNnwtNQ",
+		encodeCursor(time.Now(), 0),
+		encodeCursor(time.Now(), -1),
 	} {
 		if _, _, ok := decodeCursor(raw); ok {
 			t.Fatalf("cursor %q must be rejected", raw)
 		}
 	}
-	// Empty means "first page", not an error.
 	if _, _, ok := decodeCursor(""); !ok {
 		t.Fatal("empty cursor must be accepted as first page")
 	}
@@ -60,7 +59,6 @@ func TestValidKeyFilterValue(t *testing.T) {
 		}
 	}
 
-	// Absent filter means "all", not an error.
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodGet, "/v1/usage/me/activity", nil)
 	if got, ok := parseKeyFilter(c); !ok || got != "" {

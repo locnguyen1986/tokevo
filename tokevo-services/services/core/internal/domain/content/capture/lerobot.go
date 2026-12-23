@@ -9,26 +9,10 @@ import (
 	"github.com/parquet-go/parquet-go"
 )
 
-// The LeRobot v3 view (docs §7): episode = session, frame = one request/
-// response pair. Every frame carries LeRobot's index columns; messages are a
-// JSON string column so Arrow sees one type across rows.
-//
-// Frames are STREAMED: each goes straight into a parquet.GenericWriter, row
-// groups are flushed once their buffered text passes lerobotRowGroupBytes,
-// and the data file is closed and uploaded once it passes lerobotFileBytes
-// (never mid-episode: v3 keeps an episode inside one file). Frame data is
-// bounded by one row group plus one data file, however many sessions an
-// export has; the episode rows and the task list are small per session and
-// are still held until finish, so they grow with the session count.
-// Files land at data/chunk-{chunk_index:03d}/file-{file_index:03d}.parquet,
-// lerobotChunkSize files per chunk directory, and every episode row records
-// the file that holds it (data/chunk_index, data/file_index) and its global
-// frame range (dataset_from_index, dataset_to_index).
-
 const (
-	lerobotChunkSize     = 1000     // data files per chunk directory (info.json chunks_size)
-	lerobotFileBytes     = 64 << 20 // roll the data file once it passes this (data_files_size_in_mb)
-	lerobotRowGroupBytes = 8 << 20  // flush a row group once its buffered frame text passes this
+	lerobotChunkSize     = 1000
+	lerobotFileBytes     = 64 << 20
+	lerobotRowGroupBytes = 8 << 20
 )
 
 type lerobotFrame struct {
@@ -69,21 +53,19 @@ type lerobotTask struct {
 	Task      string `parquet:"task"`
 }
 
-// lerobotPut uploads one finished file of the dataset.
 type lerobotPut func(name string, body []byte, contentType string) error
 
 const parquetContentType = "application/vnd.apache.parquet"
 
 type lerobotWriter struct {
-	put lerobotPut
-	// thresholds (the constants above; smaller in tests)
+	put                                 lerobotPut
 	fileBytes, rowGroupBytes, chunkSize int
 
 	dataBuf   bytes.Buffer
 	data      *parquet.GenericWriter[lerobotFrame]
-	fileIndex int // the data file being written (global, across chunks)
+	fileIndex int
 	fileRows  int64
-	pending   int // frame text buffered in the open row group
+	pending   int
 
 	epBuf    bytes.Buffer
 	eps      *parquet.GenericWriter[lerobotEpisode]
@@ -97,8 +79,6 @@ type lerobotWriter struct {
 func newLeRobotWriter(put lerobotPut) *lerobotWriter {
 	w := &lerobotWriter{put: put, fileBytes: lerobotFileBytes, rowGroupBytes: lerobotRowGroupBytes,
 		chunkSize: lerobotChunkSize, tasks: map[string]int64{}}
-	// No bufio stage: the output is already memory, and an unbuffered writer
-	// keeps dataBuf.Len() an exact measure of the flushed file.
 	w.data = parquet.NewGenericWriter[lerobotFrame](&w.dataBuf, parquet.WriteBufferSize(0))
 	w.eps = parquet.NewGenericWriter[lerobotEpisode](&w.epBuf, parquet.WriteBufferSize(0))
 	return w
@@ -171,14 +151,12 @@ func (w *lerobotWriter) add(episode int, tr Trajectory, stripSystem bool) error 
 		return fmt.Errorf("lerobot episodes: %w", err)
 	}
 	w.episodes++
-	// Roll between episodes only: an episode never spans two files.
 	if w.dataBuf.Len()+w.pending >= w.fileBytes {
 		return w.rollData()
 	}
 	return nil
 }
 
-// rollData closes the open data file, uploads it and starts the next one.
 func (w *lerobotWriter) rollData() error {
 	if err := w.data.Close(); err != nil {
 		return fmt.Errorf("lerobot data: %w", err)
@@ -193,8 +171,6 @@ func (w *lerobotWriter) rollData() error {
 	return nil
 }
 
-// finish uploads the last data file (an empty one if the export selected
-// nothing, so the dataset always has one), then the metadata.
 func (w *lerobotWriter) finish(e *Export) error {
 	if w.fileRows > 0 || w.fileIndex == 0 {
 		if err := w.rollData(); err != nil {

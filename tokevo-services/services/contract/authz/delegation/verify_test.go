@@ -165,7 +165,7 @@ func TestVerify_FailsClosedWhenRevocationUnavailable(t *testing.T) {
 
 func TestVerify_RejectsUnknownKid(t *testing.T) {
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
-	tok := issue(t, priv, "kid-B", nil) // signed with kid-B
+	tok := issue(t, priv, "kid-B", nil)
 	if _, err := Verify(tok, defaultOpts(pub, "kid-A")); !errors.Is(err, ErrUnknownKey) {
 		t.Fatalf("expected ErrUnknownKey, got %v", err)
 	}

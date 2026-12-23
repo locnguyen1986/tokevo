@@ -16,11 +16,6 @@ import (
 	"tokevo/core/internal/infra/database/repository/content/capturerepo"
 )
 
-// the schema: a member exports only the requests they sent. A session two people
-// wrote to (one client session id, so one session key) is exported to each
-// with their own steps only, and the second writer finds it although the
-// folded session names the first. The switch, the per-member cap, the
-// subject column and the read isolation are checked against Postgres.
 func Test000140_MemberSelfExportIsLimitedToTheMembersOwnRecords(t *testing.T) {
 	h := New(t)
 	h.MigrateTo(t, baselineVersion)
@@ -38,7 +33,6 @@ func Test000140_MemberSelfExportIsLimitedToTheMembersOwnRecords(t *testing.T) {
 		_, err := h.DB.Exec(q)
 		require.NoError(t, err, q)
 	}
-	// The constraint ties the subject to the scope.
 	_, err := h.DB.Exec(`INSERT INTO capture_exports (id, organization_id, format, request, scope) VALUES ('cex_bad', 9, 'atif', '{}', 'self')`)
 	require.Error(t, err, "a self export without a subject is refused")
 	_, err = h.DB.Exec(`INSERT INTO capture_exports (id, organization_id, format, request, scope, subject_user_id) VALUES ('cex_bad2', 9, 'atif', '{}', 'org', '42')`)
@@ -49,19 +43,14 @@ func Test000140_MemberSelfExportIsLimitedToTheMembersOwnRecords(t *testing.T) {
 	repo := capturerepo.New(gdb)
 	ctx := context.Background()
 	bucket := newMemStore("tokevo-capture")
-	// One upload worker: parallel uploads of one session's records can deadlock
-	// in Postgres and be retried later, which a single drain loop would miss.
 	svc := capture.NewService(capture.Config{Enabled: true, UploadWorkers: 1}, repo, featuresOn{}, storeFactory{bucket}, plainCipher{}, zerolog.Nop())
 
 	now := time.Now().UTC().Truncate(time.Second)
 	mai := func(ev capture.Event) capture.Event { ev.UserID = "43"; return ev }
 	turns := []capture.Event{
-		// sess-shared: Mai (43) writes first, James (42) second.
 		mai(anthropicTurn("dddddddd-0000-4000-8000-000000000001", "sess-shared", now.Add(-5*time.Minute), []string{"mai's secret plan"}, "Noted.", "")),
 		anthropicTurn("dddddddd-0000-4000-8000-000000000002", "sess-shared", now.Add(-4*time.Minute), []string{"james asks about cubes"}, "Cubes.", ""),
-		// sess-james: James alone.
 		anthropicTurn("dddddddd-0000-4000-8000-000000000003", "sess-james", now.Add(-3*time.Minute), []string{"pick the red cube"}, "Done.", ""),
-		// sess-mai: Mai alone.
 		mai(anthropicTurn("dddddddd-0000-4000-8000-000000000004", "sess-mai", now.Add(-2*time.Minute), []string{"only mai"}, "Ok.", "")),
 	}
 	up := capture.NewUploader(svc, zerolog.Nop())
@@ -79,7 +68,6 @@ func Test000140_MemberSelfExportIsLimitedToTheMembersOwnRecords(t *testing.T) {
 
 	window := capture.ExportRequest{From: now.Add(-time.Hour), To: now.Add(time.Minute), Format: capture.FormatATIF}
 
-	// Off by default: the summary says so and an export is refused.
 	sum, err := svc.SelfSummary(ctx, 9, 42, window.From, window.To)
 	require.NoError(t, err)
 	require.False(t, sum.MemberExport)
@@ -95,7 +83,6 @@ func Test000140_MemberSelfExportIsLimitedToTheMembersOwnRecords(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, got.MemberSelfExport, "the switch round-trips")
 
-	// A non-member is refused even with the switch on.
 	_, err = svc.SelfSummary(ctx, 9, 44, window.From, window.To)
 	require.ErrorIs(t, err, capture.ErrNotMember)
 	_, err = svc.CreateSelfExport(ctx, 9, 44, window)
@@ -107,14 +94,11 @@ func Test000140_MemberSelfExportIsLimitedToTheMembersOwnRecords(t *testing.T) {
 	require.EqualValues(t, 2, sum.Counts.Records)
 	require.EqualValues(t, 2, sum.Counts.Sessions)
 
-	// The preview counts James's sessions (the shared one included) and only
-	// his steps in them.
 	p, err := svc.PreviewSelfExport(ctx, 9, 42, window)
 	require.NoError(t, err)
 	require.Equal(t, 2, p.Sessions)
 	require.Equal(t, 2, p.Steps)
 
-	// Naming anyone else, or asking for annotations, is refused.
 	other := window
 	other.UserIDs = []string{"43"}
 	_, err = svc.CreateSelfExport(ctx, 9, 42, other)
@@ -123,8 +107,6 @@ func Test000140_MemberSelfExportIsLimitedToTheMembersOwnRecords(t *testing.T) {
 	ann.Annotations = true
 	_, err = svc.CreateSelfExport(ctx, 9, 42, ann)
 	require.ErrorIs(t, err, capture.ErrInvalid)
-	// session_keys may only name sessions the member wrote to; the shared
-	// one counts, Mai's own does not.
 	shared := window
 	shared.SessionKeys = []string{"sess-shared"}
 	p, err = svc.PreviewSelfExport(ctx, 9, 42, shared)
@@ -137,9 +119,6 @@ func Test000140_MemberSelfExportIsLimitedToTheMembersOwnRecords(t *testing.T) {
 	_, err = svc.CreateSelfExport(ctx, 9, 42, foreign)
 	require.ErrorIs(t, err, capture.ErrInvalid)
 
-	// Tags are judged on the member's own records: Mai's tag on the shared
-	// session (which the folded session carries) selects it for Mai, never
-	// for James, so his preview cannot reveal it.
 	_, err = h.DB.Exec(`UPDATE capture_records SET tags = '{task:secret}' WHERE organization_id = 9 AND session_key = 'sess-shared' AND user_id = '43'`)
 	require.NoError(t, err)
 	_, err = h.DB.Exec(`UPDATE capture_sessions SET tags = '{task:secret}' WHERE organization_id = 9 AND session_key = 'sess-shared'`)
@@ -154,9 +133,6 @@ func Test000140_MemberSelfExportIsLimitedToTheMembersOwnRecords(t *testing.T) {
 	require.Equal(t, 1, p.Sessions)
 	require.Equal(t, 1, p.Steps)
 
-	// The window is judged on the member's own records: James continuing the
-	// shared session after Mai's turn does not pull it into a window that
-	// holds none of hers.
 	late := window
 	late.From = now.Add(-4*time.Minute - 30*time.Second)
 	p, err = svc.PreviewSelfExport(ctx, 9, 43, late)
@@ -164,15 +140,11 @@ func Test000140_MemberSelfExportIsLimitedToTheMembersOwnRecords(t *testing.T) {
 	require.Equal(t, 1, p.Sessions, "only sess-mai has a record of Mai's in the window")
 	require.Equal(t, 1, p.Steps)
 
-	// An administrator's judgement of the shared session covers Mai's steps
-	// too, so it does not travel with James's trajectory of it.
 	resolved, reward, src := true, 0.9, "user"
 	_, err = svc.SetLabels(ctx, 9, "sess-shared", capture.Labels{Labels: []string{"success"}, Resolved: &resolved, Reward: &reward, LabelSource: &src}, nil)
 	require.NoError(t, err)
 	_, err = svc.SetLabels(ctx, 9, "sess-james", capture.Labels{Resolved: &resolved, LabelSource: &src}, nil)
 	require.NoError(t, err)
-	// The preview matches what the export writes: the shared session counts
-	// as unlabelled and is not "resolved" for James.
 	p, err = svc.PreviewSelfExport(ctx, 9, 42, window)
 	require.NoError(t, err)
 	require.Equal(t, 2, p.Sessions)
@@ -190,9 +162,6 @@ func Test000140_MemberSelfExportIsLimitedToTheMembersOwnRecords(t *testing.T) {
 	_, err = svc.CreateSelfExport(ctx, 9, 42, window)
 	require.ErrorIs(t, err, capture.ErrExportInProgress, "one queued or running export per member")
 	require.Equal(t, "42", h.QueryStr(t, `SELECT subject_user_id FROM capture_exports WHERE id = '`+e.ID+`'`))
-	// A worker from before that schema change reads only the request JSON, which names a
-	// user that does not exist: such a worker selects nothing instead of
-	// running the member's export across the organization.
 	var stored capture.ExportRequest
 	require.NoError(t, json.Unmarshal([]byte(h.QueryStr(t, `SELECT request::text FROM capture_exports WHERE id = '`+e.ID+`'`)), &stored))
 	require.Equal(t, []string{"member-self-export"}, stored.UserIDs)
@@ -241,8 +210,6 @@ func Test000140_MemberSelfExportIsLimitedToTheMembersOwnRecords(t *testing.T) {
 	require.Equal(t, "self", manifest["scope"])
 	require.Equal(t, "42", manifest["subject_user_id"])
 
-	// The export is James's alone: Mai cannot read or list it, and the
-	// organization's list shows it with its scope and requester.
 	_, err = svc.SelfExportWithLinks(ctx, 9, 43, e.ID, time.Minute)
 	require.ErrorIs(t, err, capture.ErrNotFound)
 	maiList, err := svc.SelfExports(ctx, 9, 43)
@@ -262,8 +229,7 @@ func Test000140_MemberSelfExportIsLimitedToTheMembersOwnRecords(t *testing.T) {
 	require.Equal(t, "self|james@acme.test", scopes[e.ID])
 	require.Equal(t, "org|", scopes[admin.ID])
 
-	// Mai's own export of the shared session holds only her step.
-	require.True(t, x.RunOnce(ctx)) // the admin export
+	require.True(t, x.RunOnce(ctx))
 	em, err := svc.CreateSelfExport(ctx, 9, 43, window)
 	require.NoError(t, err)
 	require.True(t, x.RunOnce(ctx))
@@ -276,8 +242,6 @@ func Test000140_MemberSelfExportIsLimitedToTheMembersOwnRecords(t *testing.T) {
 	require.Contains(t, maiData, "mai's secret plan")
 	require.NotContains(t, maiData, "james asks about cubes")
 
-	// A metadata-only record is counted apart, never as a step: with sess-james
-	// reduced to one, only the shared session is written.
 	_, err = h.DB.Exec(`UPDATE capture_records SET content_omitted = true WHERE organization_id = 9 AND session_key = 'sess-james'`)
 	require.NoError(t, err)
 	p, err = svc.PreviewSelfExport(ctx, 9, 42, window)
@@ -286,8 +250,6 @@ func Test000140_MemberSelfExportIsLimitedToTheMembersOwnRecords(t *testing.T) {
 	require.Equal(t, 1, p.Steps)
 	require.Equal(t, 1, p.MetadataOnly)
 
-	// A queued export is re-checked when the worker picks it up: switching
-	// member exports off, or removing the member, stops it before it writes.
 	queued, err := svc.CreateSelfExport(ctx, 9, 42, window)
 	require.NoError(t, err)
 	st.MemberSelfExport = false

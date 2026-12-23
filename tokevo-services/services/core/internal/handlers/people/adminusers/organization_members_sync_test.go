@@ -15,9 +15,6 @@ import (
 	"tokevo/core/internal/domain/people/user"
 )
 
-// The People writes' 200/202/409 answers, the roster's
-// sync_state and is_self, and the last_login_at gate (M4).
-
 type passUOW struct{}
 
 func (passUOW) Within(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
@@ -49,8 +46,6 @@ func (s *stubMemberSync) MemberSyncStates(context.Context, uint, []uint) (map[ui
 	return s.states, nil
 }
 
-// LatestMemberStateFact: the stub's facts are not kept per member; the newest
-// one recorded stands for it (the handler tests act on one member at a time).
 func (s *stubMemberSync) LatestMemberStateFact(context.Context, uint, uint, bool) (uint, error) {
 	return s.next, nil
 }
@@ -89,9 +84,6 @@ func TestMemberWritesAnswer202WhenAuthHasNotAcknowledged(t *testing.T) {
 	}
 }
 
-// A retry of a pending disable changes nothing
-// in core, and still answers from auth: 202 while the first call's fact is
-// outstanding, 409 when auth refused it, 200 only once it is applied.
 func TestRetriedPendingDisableAnswersFromTheOutstandingFact(t *testing.T) {
 	ms := &stubMemberSync{outcome: organization.FactOutcome{State: organization.FactPending}}
 	h, _ := newSyncHandler(ms)
@@ -175,8 +167,6 @@ func TestRosterMarksSelfAndSyncStateForAdministrators(t *testing.T) {
 	}
 }
 
-// M4: last_login_at is listed for the owner and admins, never for an
-// ordinary member.
 func TestRosterLastLoginAtOnlyForOwnerAndAdmins(t *testing.T) {
 	login := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
 	repo := &rosterUserRepo{users: map[uint]*user.User{}}

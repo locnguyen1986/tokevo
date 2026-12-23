@@ -13,12 +13,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// two syncs that list the same ids in opposite orders
-// lock the stored rows in one order and so cannot deadlock. A third
-// transaction holds row "a" so that both upserts are queued before either
-// runs: the [a, b] one waits for "a" holding nothing; unsorted, the [b, a]
-// one would lock "b" first and then wait for "a", and once "a" is released
-// each would wait for the other's row (PostgreSQL aborts one with 40P01).
 func TestDiscoveryUpsertLocksRowsInOneOrderPostgres(t *testing.T) {
 	f := newOfferingFixture(t)
 	pool := extraPool(t, f.db, 4)

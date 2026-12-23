@@ -36,7 +36,6 @@ func mcpTestGateway(testContext *testing.T, authURL, coreURL string) (*gin.Engin
 }
 
 func TestMCPTokenProxyReplacesSpoofedClientAddresses(t *testing.T) {
-	// Use auth's production Gin defaults: it trusts the private gateway hop.
 	authRouter := gin.New()
 	authRouter.POST("/auth/mcp/token", func(c *gin.Context) {
 		c.String(http.StatusOK, c.ClientIP())
@@ -75,10 +74,6 @@ func TestMCPTokenProxyReplacesSpoofedClientAddresses(t *testing.T) {
 	}
 }
 
-// A person's OAuth grant: the email header is optional (a standard MCP client
-// sends none) but one that is sent must name the grant's account. The fake
-// auth below never checks the email, so the gateway's own check is what
-// refuses the spoof.
 func TestMCPGatewayPinsGrantAndChecksEmailWhenSent(testContext *testing.T) {
 	identityHits, coreHits := 0, 0
 	var forwardedEmail string
@@ -107,8 +102,6 @@ func TestMCPGatewayPinsGrantAndChecksEmailWhenSent(testContext *testing.T) {
 	defer core.Close()
 	router, keys := mcpTestGateway(testContext, auth.URL, core.URL)
 	for _, method := range []string{"initialize", "tools/list", "tools/call", "notifications/initialized", "ping"} {
-		// "" sends no header at all; "   " sends a present blank one, an
-		// assertion that cannot match.
 		for _, email := range []string{"", "   ", "spoofed@example.test", "owner@example.test"} {
 			testContext.Run(method+"/"+email, func(testContext *testing.T) {
 				before := coreHits
@@ -244,8 +237,6 @@ func TestMCPGatewayServiceTokenActsForAnAgent(testContext *testing.T) {
 		testContext.Fatalf("service grant binding: %+v", claims)
 	}
 
-	// A caller naming a member must get that member back from auth; an
-	// agent identity answered for a named member fails closed.
 	if recorder := send("/v1/mcp", "owner@example.test"); recorder.Code != 502 || coreHits != 1 {
 		testContext.Fatalf("asserted email answered as the agent: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
@@ -279,9 +270,6 @@ func TestMCPGatewayServiceTokenActsForAnAgent(testContext *testing.T) {
 	}
 }
 
-// An organization's service token acts as the organization's
-// MCP principal, or for the member its caller names; any other shape fails
-// closed.
 func TestMCPGatewayOrganizationTokenActsForTheOrganization(testContext *testing.T) {
 	organizationGrant := func() *insightsaccess.Grant {
 		return &insightsaccess.Grant{ID: "token-a", OrganizationID: 42, Scopes: []string{insightsaccess.UsageRead}, Permissions: []string{insightsaccess.UsagePermission}, Owner: insightsaccess.OwnerOrganization, TokenName: "example-app"}
@@ -334,12 +322,10 @@ func TestMCPGatewayOrganizationTokenActsForTheOrganization(testContext *testing.
 	if recorder := send("/v1/chat/completions", ""); recorder.Code != 401 || coreHits != 1 {
 		testContext.Fatalf("organization token escaped the MCP resource: %d", recorder.Code)
 	}
-	// An organization identity answered for a named member fails closed.
 	if recorder := send("/v1/mcp", "ana@example.test"); recorder.Code != 502 || coreHits != 1 {
 		testContext.Fatalf("asserted email answered as the organization: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 
-	// Acting for the member the caller names.
 	identity = identityResponse{ID: "7", Subject: "user-ana", Email: "ana@example.test", EmailVerified: true, AuthMethod: insightsaccess.AuthMethodService, OrganizationID: 42, MCPGrant: organizationGrant()}
 	identity.MCPGrant.OnBehalfOf, identity.MCPGrant.Permissions = "ana@example.test", []string{}
 	if recorder := send("/v1/mcp", "Ana@example.test"); recorder.Code != 202 || coreHits != 2 {
@@ -349,7 +335,6 @@ func TestMCPGatewayOrganizationTokenActsForTheOrganization(testContext *testing.
 		testContext.Fatalf("delegated organization grant: %+v", claims)
 	}
 
-	// A malformed label is dropped, not fatal.
 	identity = identityResponse{ID: "88", Subject: "organization:42", AuthMethod: insightsaccess.AuthMethodService, OrganizationID: 42, MCPGrant: organizationGrant()}
 	identity.MCPGrant.TokenName = " padded "
 	if recorder := send("/v1/mcp", ""); recorder.Code != 202 || coreHits != 3 || verify().TokevoMCPGrant.TokenName != "" {
@@ -511,9 +496,6 @@ func TestMCPGatewayServiceTokenAliasAndMemberRefusal(testContext *testing.T) {
 			testContext.Fatalf("%s: status=%d body=%s", name, recorder.Code, recorder.Body.String())
 		}
 	}
-	// A person auth does not know is a refusal about them, not the token:
-	// mirrored as 403 member_not_found, never a 401 that sends an MCP client
-	// back through login.
 	refuse = true
 	recorder := send("stranger@corp.test")
 	if recorder.Code != 403 || !strings.Contains(recorder.Body.String(), "member_not_found") || coreHits != 1 {
@@ -521,9 +503,6 @@ func TestMCPGatewayServiceTokenAliasAndMemberRefusal(testContext *testing.T) {
 	}
 }
 
-// TestMCPGatewayServiceTokenActsByDelegation: an application's token names a
-// member by account id (ActForHeader); auth must answer a grant for exactly
-// that account under a recorded delegation, and the header reaches core.
 func TestMCPGatewayServiceTokenActsByDelegation(testContext *testing.T) {
 	const account = "usr_0123456789abcdef0123456789abcdef"
 	delegatedIdentity := func() identityResponse {
@@ -593,7 +572,6 @@ func TestMCPGatewayServiceTokenActsByDelegation(testContext *testing.T) {
 			testContext.Fatalf("%s: status=%d body=%s", name, recorder.Code, recorder.Body.String())
 		}
 	}
-	// A delegated grant answering an email request, or both headers at once.
 	identity = delegatedIdentity()
 	if recorder := send(map[string]string{insightsaccess.EmailHeader: "ana@example.test"}); recorder.Code != 502 {
 		testContext.Fatalf("delegated grant for an email request: status=%d", recorder.Code)
@@ -603,9 +581,6 @@ func TestMCPGatewayServiceTokenActsByDelegation(testContext *testing.T) {
 	}
 }
 
-// TestMCPGatewayMirrorsDelegationRefusals: auth's refusals about the actor of
-// an application's token are about the request or the member's consent, not
-// the token, so they reach the caller with their status and code.
 func TestMCPGatewayMirrorsDelegationRefusals(testContext *testing.T) {
 	for code, status := range map[string]int{"delegation_required": 403, "delegation_scope": 403, "email_actor_disabled": 403, "actor_conflict": 400} {
 		auth := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
@@ -620,7 +595,6 @@ func TestMCPGatewayMirrorsDelegationRefusals(testContext *testing.T) {
 		request := httptest.NewRequest(http.MethodPost, "/v1/mcp", strings.NewReader(`{"jsonrpc":"2.0","method":"tools/list"}`))
 		request.Header.Set("Authorization", "Bearer "+insightsaccess.ServiceTokenPrefix+"secret")
 		request.Header.Set("Content-Type", "application/json")
-		// A public account identifier, deliberately low-entropy rather than a credential-shaped fixture.
 		request.Header.Set(insightsaccess.ActForHeader, "usr_"+strings.Repeat("a", 32))
 		recorder := httptest.NewRecorder()
 		router.ServeHTTP(recorder, request)

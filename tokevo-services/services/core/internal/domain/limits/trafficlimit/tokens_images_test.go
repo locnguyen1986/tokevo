@@ -6,10 +6,6 @@ import (
 	"testing"
 )
 
-// An Images API body declares no max_tokens, so the token-bound estimator
-// refuses it; the images estimator bounds it from the image count and the
-// requested quality instead, at both layers (the inbound route and the
-// upstream suffix).
 func TestPlanImagesReservation_BoundsFromTheImageCount(t *testing.T) {
 	body := []byte(`{"model":"openai/gpt-image-2","prompt":"a lighthouse at blue hour","n":2,"quality":"medium"}`)
 	want := int64(len(body)) + 2*ImageOutputTokens("medium")
@@ -21,7 +17,6 @@ func TestPlanImagesReservation_BoundsFromTheImageCount(t *testing.T) {
 	if TokenReservation(body) != -1 {
 		t.Fatal("the token-bound estimator must still refuse an image body; only the images dispatch bounds it")
 	}
-	// Absent n and quality: one image at the high figure.
 	one := []byte(`{"model":"m","prompt":"p"}`)
 	if got := PlanImagesReservation(one, "").For(one); got != int64(len(one))+ImageOutputTokens("") {
 		t.Fatalf("defaults: got %d", got)
@@ -29,8 +24,6 @@ func TestPlanImagesReservation_BoundsFromTheImageCount(t *testing.T) {
 	if ImageOutputTokens("low") >= ImageOutputTokens("medium") || ImageOutputTokens("medium") >= ImageOutputTokens("high") || ImageOutputTokens("auto") != ImageOutputTokens("high") {
 		t.Fatal("quality figures must be ordered, with auto reserving the high figure")
 	}
-	// The plan does not depend on the body it is applied to: the forward
-	// rewrites only the model id.
 	plan := PlanReservation("/v1/images/generations", body)
 	if plan.For(body) != plan.For([]byte(`{"model":"gpt-image-2","prompt":"a lighthouse at blue hour","n":2,"quality":"medium"}`)) {
 		t.Fatal("the images plan must give the same figure for the rewritten body")
@@ -67,8 +60,6 @@ func TestParseImageRequest_ReadsTheMultipartEditsForm(t *testing.T) {
 	if got := PlanImagesReservation(raw, w.Boundary()).For(raw); got != req.TextBytes+3*ImageOutputTokens("low") {
 		t.Fatalf("multipart reservation: got %d", got)
 	}
-	// The boundary is the header's, never the body's: a preamble carrying a
-	// different delimiter changes nothing, and the wrong boundary reads no form.
 	withPreamble := append([]byte("--decoy\r\nContent-Disposition: form-data; name=\"n\"\r\n\r\n99\r\n"), raw...)
 	if got, ok := ParseMultipartImageRequest(withPreamble, w.Boundary()); !ok || got.N != 3 {
 		t.Fatalf("preamble must be ignored under the header boundary: %+v ok=%v", got, ok)
@@ -84,10 +75,6 @@ func TestParseImageRequest_ReadsTheMultipartEditsForm(t *testing.T) {
 	}
 }
 
-// `n` is what prices and reserves an image request, so the parser keeps the
-// MAXIMUM over duplicate and case-variant keys (an upstream may read either),
-// reads `stream`, and refuses a multipart form with two model parts (the
-// rewrite could leave an upstream on a model that was never priced).
 func TestParseImageRequest_TakesTheLargestCountAndRefusesAmbiguousForms(t *testing.T) {
 	req, ok := ParseImageRequest([]byte(`{"model":"m","prompt":"p","n":1,"N":10,"n":3}`))
 	if !ok || req.N != 10 {
@@ -134,8 +121,6 @@ func TestParseImageRequest_TakesTheLargestCountAndRefusesAmbiguousForms(t *testi
 		t.Fatalf("two model parts must be refused, got %+v", req)
 	}
 
-	// The same for prompt (the screen sees one value) and quality (the
-	// reservation uses one value); an upstream may read the other part.
 	for _, dup := range []string{"prompt", "quality"} {
 		buf.Reset()
 		w = multipart.NewWriter(&buf)
@@ -147,8 +132,6 @@ func TestParseImageRequest_TakesTheLargestCountAndRefusesAmbiguousForms(t *testi
 			t.Fatalf("two %s parts must be refused, got %+v", dup, req)
 		}
 	}
-	// A text part past the read limit is screened and bounded only up to the
-	// cutoff, so it is refused rather than partly read.
 	buf.Reset()
 	w = multipart.NewWriter(&buf)
 	_ = w.WriteField("model", "openai/gpt-image-2")

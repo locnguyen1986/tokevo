@@ -65,7 +65,6 @@ func TestIngestErrorsAreClassifiedAndRedacted(t *testing.T) {
 					want = http.StatusBadRequest
 					wantOperation = "validate"
 				case "lookup":
-					// A typed repository error's message/cause must not reach the client or log.
 					repo.lookupErr = platformerrors.NewError(context.Background(), platformerrors.LayerRepository, platformerrors.ErrorTypeDatabaseError, sensitiveMediaMarker, cause, "")
 				case "upload":
 					storage.err = cause
@@ -206,8 +205,6 @@ func (r *unreadableRepository) GetByID(context.Context, domainmedia.Scope, strin
 	return nil, r.err
 }
 
-// Only an object that is not there is a 404; an outage must not look like
-// deleted media.
 func TestAFailedMediaReadIsNotReportedAsMissing(t *testing.T) {
 	for _, tc := range []struct {
 		err  error

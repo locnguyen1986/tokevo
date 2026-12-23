@@ -27,12 +27,7 @@ import (
 	middleware "tokevo/core/internal/middleware"
 )
 
-// AllProviders is the single source of every provider and interface
-// binding the runtime needs. The wire injectors below consume it —
-// the gateway / core split is expressed at the wire.Build level via
-// the struct targets, not via separate generated files.
 var AllProviders = wire.NewSet(
-	// --- Foundational provider sets ---
 	domain.ServiceProvider,
 	infrastructure.InfrastructureProvider,
 	infrastructure.BillingProvider,
@@ -43,34 +38,21 @@ var AllProviders = wire.NewSet(
 
 	wire.Bind(new(contract.AuthGate), new(*gatewayauth.AuthHandler)),
 
-	// Invite + domain-mapping checkers used by middleware.
 	wire.Bind(new(middleware.InviteChecker), new(*invite.Service)),
 	wire.Bind(new(domainmappinghandler.DomainMappingService), new(*domainmapping.Service)),
 
-	// Archive domain interfaces.
-
-	// Usage tracking finalizes preflight usage-limit reservations after
-	// actual token/cost accounting is persisted, and reuses the limit
-	// subject resolution to attribute org-less events (OTLP, webhooks).
 	wire.Bind(new(usagetracking.UsageLimitFinalizer), new(*usagelimits.Service)),
 	wire.Bind(new(usagetracking.SubjectResolver), new(*usagelimits.Service)),
 
-	// Member-facing active-org usage reads resolve the platform default org
-	// through the organization service.
 	wire.Bind(new(usagehandler.OrgDirectory), new(*organization.Service)),
-	// The analytics value view reads outcomes through the reader interface the
-	// usage handler declares; the outcome service is the one implementation.
 	wire.Bind(new(usagehandler.ValueReader), new(*outcome.Service)),
 	wire.Bind(new(usagehandler.ToolReader), new(*toolinsights.Service)),
 	wire.Bind(new(usagehandler.RoutingReader), new(*routinginsights.Service)),
-	// Insights reads client sessions through the reader the usage handler declares.
 	wire.Bind(new(usagehandler.SessionReader), new(*clientsessions.Service)),
 	wire.Bind(new(usagehandler.SummaryReader), new(*insightsummary.Service)),
-	// Agent budget targets are checked against auth's service-principal directory.
 	wire.Bind(new(usagehandler.AgentDirectory), new(*authinfra.RBACAdminClient)),
 )
 
-// CreateApplication resolves the Core Application struct.
 func CreateApplication() (*Application, error) {
 	wire.Build(
 		AllProviders,

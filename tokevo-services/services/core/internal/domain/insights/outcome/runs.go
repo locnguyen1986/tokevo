@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// Namespace is derived exclusively from the authenticated principal.
 func (a Actor) Namespace() string {
 	if a.APIKeyID != "" {
 		return "key:" + a.APIKeyID
@@ -97,8 +96,6 @@ func (s *Service) EndRun(ctx context.Context, a Actor, id, state string) (RunRep
 	return repo.EndRun(ctx, a, id, state)
 }
 
-// Reconcile is restart-safe: the repository claims durable queue rows inside
-// the same transaction as their refreshed projection.
 func (s *Service) Reconcile(ctx context.Context) error {
 	repo, ok := s.repo.(RunRepository)
 	if !ok {
@@ -136,7 +133,6 @@ type ProviderChild struct {
 	PricingVersion string           `json:"pricing_version"`
 }
 
-// Admission reads only run ownership/state. It never aggregates usage on the inference path.
 func (s *Service) RunForAdmission(ctx context.Context, a Actor, id string) (Run, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return Run{}, validation(ctx, "invalid run id", "ab2e2e2b-4917-46ba-b28d-34fc6722789a")

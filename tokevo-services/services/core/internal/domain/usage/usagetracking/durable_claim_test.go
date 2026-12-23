@@ -1,12 +1,5 @@
 package usagetracking
 
-// Failure-path tests for the shared (claim) journal replay in durable_claim.go,
-// against an in-memory ClaimJournal that models the database store's contract:
-// Persist and Settle are all-or-nothing, only entries the lease still holds are
-// processed, Fail counts an attempt and dead-letters on final or at the cap,
-// Release never counts one. The PostgreSQL store itself is exercised in
-// infra/usagejournal/db_pg_test.go.
-
 import (
 	"context"
 	"errors"
@@ -42,7 +35,7 @@ type claimFake struct {
 	cap       int
 	released  int
 	persists  int
-	beforeTx  func(lease string) // runs before Persist locks (e.g. a takeover)
+	beforeTx  func(lease string)
 	persistFn func(held []ClaimedEntry)
 }
 
@@ -122,7 +115,7 @@ func (f *claimFake) Persist(ctx context.Context, lease string, entries []Claimed
 	}
 	settle, err := write(ctx, held)
 	if err != nil {
-		return err // rolled back: nothing changes
+		return err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -198,7 +191,6 @@ func (f *claimFake) Backlog(context.Context) (JournalBacklog, error) {
 	return b, nil
 }
 
-// makeDue lets a backed-off entry be claimed again.
 func (f *claimFake) makeDue() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -285,7 +277,6 @@ func TestClaimReplayPoisonIsBisectedCountedAndRetriedAlone(t *testing.T) {
 	require.False(t, poison.dead)
 	require.Contains(t, poison.lastErr, "synthetic poison")
 
-	// Due again: tried alone, once, with no retry ladder, until the cap.
 	for attempt := 2; attempt <= 3; attempt++ {
 		rig.journal.makeDue()
 		before := rig.repo.calls
@@ -321,7 +312,7 @@ func TestClaimReplaySettleFailureKeepsPersistedEntryWithoutRewriting(t *testing.
 	rig := newClaimRig(t)
 	rig.put(t, p5Event("m", "g2", "0.000000000123"))
 	rig.finalizer.fail = func(_ string, call int) error {
-		if call <= 3 { // the whole ladder of the first tick
+		if call <= 3 {
 			return errors.New("limits store unavailable")
 		}
 		return nil
@@ -344,7 +335,6 @@ func TestClaimReplaySettleFailureKeepsPersistedEntryWithoutRewriting(t *testing.
 func TestClaimReplayLostLeaseIsNotProcessed(t *testing.T) {
 	rig := newClaimRig(t)
 	rig.put(t, p5Event("m", "g3", "0.01"))
-	// Another replica takes the entry over between this claim and its commit.
 	rig.journal.beforeTx = func(string) {
 		rig.journal.mu.Lock()
 		rig.journal.rows[1].lease = "other-replica"
@@ -376,7 +366,6 @@ func TestClaimReplayClientTelemetryIsRetainedNeverMetered(t *testing.T) {
 	otlp := p5Event("m", "g4", "1")
 	otlp.Source = SourceOTLP
 	require.ErrorIs(t, rig.journal.Put(otlp), ErrClientTelemetryNotUsage)
-	// An entry that bypassed intake (operator insert or a legacy drain).
 	rig.journal.mu.Lock()
 	rig.journal.rows[99] = &claimRow{event: otlp}
 	rig.journal.mu.Unlock()
@@ -392,7 +381,7 @@ func TestClaimReplayFreshBeforeRetriedAndBatchedTogether(t *testing.T) {
 		rig.put(t, p5Event("m", "", "0.01"))
 	}
 	rig.journal.mu.Lock()
-	rig.journal.rows[1].attempts = 1 // failed before
+	rig.journal.rows[1].attempts = 1
 	rig.journal.mu.Unlock()
 	rig.writer.replay()
 	require.Equal(t, []int{3, 1}, rig.repo.sizes, "fresh entries share one batch; a retried entry goes alone")

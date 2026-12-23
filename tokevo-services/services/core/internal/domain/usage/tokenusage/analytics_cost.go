@@ -64,8 +64,6 @@ type CostToServeRow struct {
 	MarginPct        *float64        `json:"margin_pct"`
 }
 
-// GetAnalyticsCostToServe reads the aggregate and derives the ratios the
-// repository leaves to the domain.
 func (s *Service) GetAnalyticsCostToServe(ctx context.Context, q AnalyticsQuery) (*AnalyticsCostToServe, error) {
 	out, err := s.repo.GetAnalyticsCostToServe(ctx, q)
 	if err != nil {
@@ -75,8 +73,6 @@ func (s *Service) GetAnalyticsCostToServe(ctx context.Context, q AnalyticsQuery)
 	return &out, nil
 }
 
-// finalizeCostToServe derives coverage and margins from the sums. Exported
-// through the service so the arithmetic is tested once, here.
 func finalizeCostToServe(c *AnalyticsCostToServe) {
 	if c.RequestCount > 0 {
 		c.Coverage = float64(c.PricedRequests) / float64(c.RequestCount)

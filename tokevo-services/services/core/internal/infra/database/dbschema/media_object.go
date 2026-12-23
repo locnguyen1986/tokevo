@@ -11,7 +11,6 @@ func init() {
 	database.RegisterSchemaForAutoMigrate(MediaObject{})
 }
 
-// MediaObject represents the persisted media metadata.
 type MediaObject struct {
 	OrganizationID  int64
 	OwnerID         int64
@@ -27,12 +26,10 @@ type MediaObject struct {
 	UpdatedAt       time.Time  `gorm:"autoUpdateTime"`
 }
 
-// TableName specifies the table name for MediaObject
 func (MediaObject) TableName() string {
 	return "media_objects"
 }
 
-// EtoD converts database schema to domain media object (Entity to Domain)
 func (m *MediaObject) EtoD() *media.MediaObject {
 	var retentionUntil time.Time
 	if m.RetentionUntil != nil {
@@ -54,7 +51,6 @@ func (m *MediaObject) EtoD() *media.MediaObject {
 	}
 }
 
-// MediaObjectDtoE converts domain media object to database schema (Domain to Entity)
 func MediaObjectDtoE(obj *media.MediaObject) *MediaObject {
 	var retentionUntil *time.Time
 	if !obj.RetentionUntil.IsZero() {

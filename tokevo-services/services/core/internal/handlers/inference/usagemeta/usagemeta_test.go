@@ -90,23 +90,16 @@ func TestCollectReadsLaunchAndClientSessionIdentities(t *testing.T) {
 	if e.ClientSessionID == nil || *e.ClientSessionID != "8f1c2d3e-4b5a-6c7d-8e9f-0a1b2c3d4e5f" {
 		t.Fatalf("client session from header: %v", e.ClientSessionID)
 	}
-	// The parsed-body key wins over a header.
 	c.Set(ClientSessionKey, "conv-from-body")
 	if m := Collect(c); m.ClientSessionID == nil || *m.ClientSessionID != "conv-from-body" {
 		t.Fatalf("body key: %v", m.ClientSessionID)
 	}
-	// Free text and over-long values are dropped, never truncated.
 	c.Request.Header.Set(LaunchHeader, "not a label")
 	if m := Collect(c); m.LaunchID != nil {
 		t.Fatalf("malformed launch id kept: %v", *m.LaunchID)
 	}
 }
 
-// TestCollectReadsJanAgentRequestsWithNoJanSpecificParsing pins the request
-// shape Jan Agent sends (Jan PR 1): a `Jan-Agent/<ver>` User-Agent names the
-// client and X-Session-Id carries its session, even though passthrough already
-// walked a Jan body that names no session (the key is set to ""). A launched
-// run adds X-Client-Name and the launch id through JAN_CUSTOM_HEADERS.
 func TestCollectReadsJanAgentRequestsWithNoJanSpecificParsing(t *testing.T) {
 	const session = "0f8e7d6c-5b4a-4938-8271-605f4e3d2c1b"
 	c := testContext(t)
@@ -134,7 +127,6 @@ func TestCollectReadsJanAgentRequestsWithNoJanSpecificParsing(t *testing.T) {
 		t.Fatalf("launched Jan: client %v launch %v session %v", e.ClientName, e.LaunchID, e.ClientSessionID)
 	}
 
-	// Jan Desktop's `Jan/<ver>` is not the agent.
 	d := testContext(t)
 	d.Request.Header.Set("User-Agent", "Jan/0.7.6")
 	if m := Collect(d); m.ClientName != nil {
@@ -144,14 +136,11 @@ func TestCollectReadsJanAgentRequestsWithNoJanSpecificParsing(t *testing.T) {
 
 func TestClientSessionBodyIsReadAtMostOnce(t *testing.T) {
 	body := []byte(`{"model":"gpt","prompt_cache_key":"conv-from-raw-body"}`)
-	// Nobody parsed the body yet: the captured raw body is the fallback.
 	c := testContext(t)
 	c.Set("tokevo_raw_request_body", body)
 	if m := Collect(c); m.ClientSessionID == nil || *m.ClientSessionID != "conv-from-raw-body" {
 		t.Fatalf("raw body fallback: %v", m.ClientSessionID)
 	}
-	// A handler already walked the body and found nothing: the raw body is
-	// NOT read again, and a header still counts.
 	c = testContext(t)
 	c.Set("tokevo_raw_request_body", body)
 	c.Set(ClientSessionKey, "")

@@ -9,42 +9,21 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// Repository is the read side over client_sessions / client_telemetry_events
-// and the read-only attribution join on token_usage. Every method narrows by
-// the AnalyticsScope the handler resolved; none widens it.
 type Repository interface {
 	MemberPage(context.Context, tokenusage.AnalyticsQuery, ListOptions, time.Time) ([]ActivityMember, bool, error)
-	// Summary counts sessions, prompts and members with telemetry in scope.
 	Summary(ctx context.Context, q tokenusage.AnalyticsQuery, now time.Time) (*Summary, error)
-	// List pages sessions in scope, newest activity first unless sorted otherwise.
 	List(ctx context.Context, q tokenusage.AnalyticsQuery, opts ListOptions, now time.Time) ([]Session, int64, error)
-	// Get returns one session by row id, only when it lies inside scope.
 	Get(ctx context.Context, scope tokenusage.AnalyticsScope, id string, now time.Time) (*Session, error)
-	// Timeline returns the per-minute buckets of one session's events.
 	Timeline(ctx context.Context, session *Session) ([]TimelineBucket, error)
-	// Heatmap answers one grain; member rows carry only members with telemetry.
 	Heatmap(ctx context.Context, q tokenusage.AnalyticsQuery, grain Grain, tzOffsetMinutes int) (*Heatmap, error)
-	// Attribute fills Attribution on the given sessions from token_usage.
 	Attribute(ctx context.Context, sessions []Session) error
-	// Totals is the comparable KPI subset over one window, attributed cost
-	// included; the service asks twice (this window, the one before).
 	Totals(ctx context.Context, q tokenusage.AnalyticsQuery) (*SummaryTotals, *ReportedTokens, error)
-	// Members is one row per member with telemetry in scope, sparkline
-	// included; previous-window active time is filled from a second call.
 	Members(ctx context.Context, q tokenusage.AnalyticsQuery, tzOffsetMinutes int, now time.Time) ([]MemberStats, error)
-	// MemberActiveSeconds is active time per member over a window (the
-	// previous-period figure on a People row).
 	MemberActiveSeconds(ctx context.Context, q tokenusage.AnalyticsQuery) (map[uint]float64, error)
-	// Series is active time, sessions and prompts per local day.
 	Series(ctx context.Context, q tokenusage.AnalyticsQuery, tzOffsetMinutes int) ([]SeriesPoint, error)
-	// Insights answers the Advanced-depth breakdowns from the projection and
-	// the event table.
 	Insights(ctx context.Context, q tokenusage.AnalyticsQuery) (*Insights, error)
 }
 
-// Service applies the read rules: bounded windows, the grain vocabulary, the
-// roster merge that turns "no rows" into "no telemetry", and the shares the
-// heat map is painted with.
 type Service struct {
 	repo Repository
 	now  func() time.Time
@@ -52,10 +31,6 @@ type Service struct {
 
 func NewService(repo Repository) *Service { return &Service{repo: repo, now: time.Now} }
 
-// ValidateQuery clamps a future end to now and refuses a window the retained
-// data cannot answer. Provider and agent are usage-fact filters; telemetry has
-// neither, so a query carrying one is a 400 rather than a silently wrong
-// number (R3).
 func ValidateQuery(q tokenusage.AnalyticsQuery, now time.Time) (tokenusage.AnalyticsQuery, error) {
 	if q.EndDate.After(now) {
 		q.EndDate = now.UTC()
@@ -97,9 +72,6 @@ func (s *Service) Summary(ctx context.Context, q tokenusage.AnalyticsQuery, rost
 		}
 	}
 	sum.Warnings = Warnings
-	// The comparable totals, this window and the one before it. The previous
-	// window is offered only when it lies inside the retained telemetry; a
-	// delta against a partially retained window would understate the past.
 	totals, tokens, err := s.repo.Totals(ctx, q)
 	if err != nil {
 		return nil, err
@@ -122,8 +94,6 @@ func (s *Service) Summary(ctx context.Context, q tokenusage.AnalyticsQuery, rost
 	return sum, nil
 }
 
-// previousWindow is the window of the same length ending where q starts,
-// when that whole window is still inside the retained telemetry.
 func previousWindow(q tokenusage.AnalyticsQuery, now time.Time) (tokenusage.AnalyticsQuery, bool) {
 	span := q.EndDate.Sub(q.StartDate)
 	prev := q
@@ -135,9 +105,6 @@ func previousWindow(q tokenusage.AnalyticsQuery, now time.Time) (tokenusage.Anal
 	return prev, true
 }
 
-// Members is the People table: every member with telemetry in scope, most
-// active first unless sorted otherwise, each with a per-day sparkline and the
-// previous window's active time for the change column.
 func (s *Service) Members(ctx context.Context, q tokenusage.AnalyticsQuery, sortBy string, tzOffsetMinutes int) (*MembersPage, error) {
 	now := s.now()
 	q, err := ValidateQuery(q, now)
@@ -210,9 +177,6 @@ func sortMemberStats(rows []MemberStats, sortBy string) {
 	})
 }
 
-// Series is the daily trend of this window beside the previous one; both are
-// zero-filled to the window's local days so the lines align point for point.
-// The previous line is empty when that window falls outside retention.
 func (s *Service) Series(ctx context.Context, q tokenusage.AnalyticsQuery, tzOffsetMinutes int) (*ActivitySeries, error) {
 	now := s.now()
 	q, err := ValidateQuery(q, now)
@@ -241,8 +205,6 @@ func (s *Service) Series(ctx context.Context, q tokenusage.AnalyticsQuery, tzOff
 	return out, nil
 }
 
-// Insights answers the Advanced-depth breakdowns; the distributions are
-// bucketed here so the edges live in one place (LengthBuckets, PromptBuckets).
 func (s *Service) Insights(ctx context.Context, q tokenusage.AnalyticsQuery) (*Insights, error) {
 	now := s.now()
 	q, err := ValidateQuery(q, now)
@@ -276,8 +238,6 @@ func (s *Service) Insights(ctx context.Context, q tokenusage.AnalyticsQuery) (*I
 	return in, nil
 }
 
-// BucketLength and BucketPrompts place one session on the fixed edges; the
-// repository counts with them so the SQL and the labels cannot drift apart.
 func BucketLength(activeSeconds float64) string {
 	for _, b := range LengthBuckets {
 		if b.MaxSeconds == 0 || activeSeconds < b.MaxSeconds {
@@ -320,8 +280,6 @@ func emptyBuckets(labels []string) []Bucket {
 	return out
 }
 
-// CompleteBuckets orders counted buckets on the fixed labels, zero-filling
-// the empty ones, so a bar chart always has every bar.
 func CompleteBuckets(counted map[string]int64, labels []string) []Bucket {
 	out := make([]Bucket, 0, len(labels))
 	for _, l := range labels {
@@ -330,11 +288,9 @@ func CompleteBuckets(counted map[string]int64, labels []string) []Bucket {
 	return out
 }
 
-// LengthLabels and PromptLabels expose the fixed orders to the repository.
 func LengthLabels() []string { return lengthLabels() }
 func PromptLabels() []string { return promptLabels() }
 
-// localDays lists the local calendar days (YYYY-MM-DD) a window touches.
 func localDays(start, end time.Time, tzOffsetMinutes int) []string {
 	shift := time.Duration(tzOffsetMinutes) * time.Minute
 	first := start.UTC().Add(shift).Truncate(24 * time.Hour)
@@ -371,10 +327,6 @@ func padDaily(daily []float64, n int) []float64 {
 	return out
 }
 
-// SummaryWithRoster is Summary plus the roster members who sent nothing,
-// which needs the ids that DID send something. Repositories answer that
-// through Heatmap(member_hour); the handler calls this variant when it has a
-// roster so the coverage list is exact.
 func (s *Service) SummaryWithRoster(ctx context.Context, q tokenusage.AnalyticsQuery, roster Roster, tzOffsetMinutes int) (*Summary, error) {
 	sum, err := s.Summary(ctx, q, roster)
 	if err != nil {
@@ -483,8 +435,6 @@ func (s *Service) Timeline(ctx context.Context, scope tokenusage.AnalyticsScope,
 	return &Timeline{Session: *sess, Buckets: buckets, Warnings: Warnings}, nil
 }
 
-// Heatmap answers one grain. For member_hour a roster, when known, is merged
-// in so members who sent nothing appear as rows flagged has_telemetry=false.
 func (s *Service) Heatmap(ctx context.Context, q tokenusage.AnalyticsQuery, grain Grain, tzOffsetMinutes int, roster Roster) (*Heatmap, error) {
 	now := s.now()
 	q, err := ValidateQuery(q, now)
@@ -570,7 +520,6 @@ func (s *Service) Heatmap(ctx context.Context, q tokenusage.AnalyticsQuery, grai
 	return hm, nil
 }
 
-// finish derives the display fields the row does not store.
 func finish(s *Session, now time.Time) {
 	s.Live = now.Sub(s.LastSeenAt) <= LiveWindow
 	s.DurationSeconds = s.LastSeenAt.Sub(s.StartedAt).Seconds()
@@ -622,8 +571,6 @@ func completeHours(cells []Cell) []Cell {
 	return out
 }
 
-// completeDays fills every local calendar day of the window so the calendar
-// has a cell for a day with nothing in it.
 func completeDays(cells []Cell, start, end time.Time, tzOffsetMinutes int) []Cell {
 	shift := time.Duration(tzOffsetMinutes) * time.Minute
 	index := map[string]Cell{}

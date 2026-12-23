@@ -2,10 +2,6 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { PolicyEditorPage } from "@/components/guardrails/policy-editor";
 
-// /admin/organization/guardrails/$policyId — one guardrail policy's editor
-// (org.admin). `new` starts a policy, from `?preset=` when given. The trailing
-// underscore keeps it a sibling of the guardrails page rather than a child
-// rendered inside it.
 interface EditorSearch {
   preset?: string;
 }

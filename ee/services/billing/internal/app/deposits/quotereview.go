@@ -22,8 +22,6 @@ type QuoteResponse struct {
 	Replayed  bool     `json:"replayed"`
 }
 
-// Quote has no provider calls or financial writes. Recovery reads the original
-// quote before consulting today's schedule, including after a lost POST response.
 func (s *Service) Quote(ctx context.Context, req QuoteRequest) (QuoteResponse, error) {
 	if err := billing.ValidateSubjectID(req.SubjectID); err != nil {
 		return QuoteResponse{}, err

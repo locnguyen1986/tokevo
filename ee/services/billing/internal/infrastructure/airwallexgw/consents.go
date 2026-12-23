@@ -9,9 +9,6 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// Saved cards as PaymentConsents. The consent id is the chargeable
-// handle `payment_methods` stores; there is no customer-level default card.
-
 type consentObject struct {
 	ID                    string            `json:"id"`
 	RequestID             string            `json:"request_id"`
@@ -39,9 +36,6 @@ type consentList struct {
 	HasMore bool            `json:"has_more"`
 }
 
-// ConsentStatusToState maps a consent status onto the domain's setup state
-// (MP-7): VERIFIED → succeeded; REQUIRES_* / PENDING → in progress; DISABLED and
-// a verification failure → failed.
 func ConsentStatusToState(status string) billing.SetupState {
 	switch strings.ToUpper(strings.TrimSpace(status)) {
 	case "VERIFIED":
@@ -56,8 +50,6 @@ func ConsentStatusToState(status string) billing.SetupState {
 	return billing.SetupProcessing
 }
 
-// consentUsable is the rule: VERIFIED is chargeable; PAUSED, PENDING and
-// REQUIRES_* are present but not (`card_unusable`); DISABLED is gone.
 func consentUsable(status string) (usable, present bool) {
 	switch strings.ToUpper(strings.TrimSpace(status)) {
 	case "VERIFIED":
@@ -68,11 +60,6 @@ func consentUsable(status string) (usable, present bool) {
 	return false, true
 }
 
-// CreateSetupIntent: `POST /api/v1/pa/payment_consents/create` with
-// `next_triggered_by: merchant`, `merchant_trigger_reason: unscheduled`, the
-// derived `request_id`, and our operation tag in the metadata (the lookup
-// adopts by it). The browser verifies with the drop-in in `mode: 'recurring'`
-// using the CUSTOMER's client secret.
 func (g *Gateway) CreateSetupIntent(ctx context.Context, in billing.CreateSetupIntentInput) (billing.SetupIntent, error) {
 	if strings.TrimSpace(in.IdempotencyKey) == "" {
 		return billing.SetupIntent{}, errors.New("airwallexgw: refusing to create a consent without an idempotency key")
@@ -106,9 +93,6 @@ func (g *Gateway) CreateSetupIntent(ctx context.Context, in billing.CreateSetupI
 	return g.consentToSetup(out, secret), nil
 }
 
-// ReadSetupIntent: the consent for status and card facts, plus a FRESH customer
-// client secret so a replayed setup request hands the browser a usable
-// credential.
 func (g *Gateway) ReadSetupIntent(ctx context.Context, consentID string) (billing.SetupIntent, error) {
 	if strings.TrimSpace(consentID) == "" {
 		return billing.SetupIntent{}, errors.New("airwallexgw: a consent id is required")
@@ -139,14 +123,11 @@ func (g *Gateway) consentToSetup(c consentObject, clientSecret string) billing.S
 		Livemode:     g.Livemode(),
 	}
 	if out.State == billing.SetupSucceeded {
-		// The consent id IS the chargeable handle.
 		out.PaymentMethodID = c.ID
 	}
 	return out
 }
 
-// LookupSetup is the §5.5 recovery read: the customer's consents, adopting one
-// whose metadata carries our operation tag.
 func (g *Gateway) LookupSetup(ctx context.Context, customerID, idempotencyKey string) (billing.SetupIntent, bool, error) {
 	consents, err := g.listConsents(ctx, customerID)
 	if err != nil {
@@ -188,12 +169,6 @@ func (g *Gateway) listConsents(ctx context.Context, customerID string) ([]consen
 	}
 }
 
-// ListPaymentMethods: the customer's consents WITHOUT a status filter, paged to
-// completion. Unfilled setup consents are not cards. VERIFIED is usable;
-// PAUSED / PENDING / REQUIRES_* with a payment method are present and
-// unusable; DISABLED is omitted, which reconciliation reads as detached (plan
-// §5.8; whether a PAUSED consent can resume is Q10, and keeping it attached and
-// unusable loses nothing either way).
 func (g *Gateway) ListPaymentMethods(ctx context.Context, customerID string) ([]billing.ProviderPaymentMethod, error) {
 	if strings.TrimSpace(customerID) == "" {
 		return nil, errors.New("airwallexgw: a customer id is required")
@@ -215,8 +190,6 @@ func (g *Gateway) ListPaymentMethods(ctx context.Context, customerID string) ([]
 	return out, nil
 }
 
-// ReadPaymentMethod retrieves one consent as a card. A DISABLED consent is
-// returned with an EMPTY id and Usable false, which the callers read as "gone".
 func (g *Gateway) ReadPaymentMethod(ctx context.Context, consentID string) (billing.ProviderPaymentMethod, error) {
 	if strings.TrimSpace(consentID) == "" {
 		return billing.ProviderPaymentMethod{}, errors.New("airwallexgw: a consent id is required")
@@ -234,8 +207,6 @@ func (g *Gateway) ReadPaymentMethod(ctx context.Context, consentID string) (bill
 	return pm, nil
 }
 
-// Creating a setup consent precedes collecting a card. Listing that placeholder
-// would adopt an empty card and could make an abandoned setup the default.
 func emptySetupConsent(c consentObject) bool {
 	if c.PaymentMethod != nil && strings.TrimSpace(c.PaymentMethod.ID) != "" {
 		return false
@@ -268,7 +239,6 @@ func (g *Gateway) consentToCard(c consentObject) billing.ProviderPaymentMethod {
 	return pm
 }
 
-// DetachPaymentMethod: `POST /api/v1/pa/payment_consents/{id}/disable`.
 func (g *Gateway) DetachPaymentMethod(ctx context.Context, consentID string) error {
 	if strings.TrimSpace(consentID) == "" {
 		return errors.New("airwallexgw: a consent id is required")
@@ -278,14 +248,8 @@ func (g *Gateway) DetachPaymentMethod(ctx context.Context, consentID string) err
 		map[string]any{"request_id": DerivedRequestID("disable:" + consentID)}, nil)
 }
 
-// SetCustomerDefaultPaymentMethod is a NO-OP: Airwallex has no customer-level
-// default card (`Capabilities().ProviderDefaultCard == false`), and Tokevo's own
-// `payment_methods.is_default` is what the job reads.
 func (g *Gateway) SetCustomerDefaultPaymentMethod(context.Context, string, string) error { return nil }
 
-// ChargeableHandlesForDetachedMethod resolves the consents of a customer backed
-// by an Airwallex payment method (`mtd_…`), for a `payment_method.detached`
-// event that names an id we do not store.
 func (g *Gateway) ChargeableHandlesForDetachedMethod(ctx context.Context, customerID, paymentMethodID string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, providerReadTimeout)
 	defer cancel()
@@ -293,8 +257,6 @@ func (g *Gateway) ChargeableHandlesForDetachedMethod(ctx context.Context, custom
 		return nil, errors.New("airwallexgw: a customer id and a payment method id are required")
 	}
 	var out []string
-	// Paged to completion: a partial answer would leave later consents attached
-	// and chargeable for a card the provider no longer holds.
 	for page := 0; ; page++ {
 		var list consentList
 		path := "/api/v1/pa/payment_consents?customer_id=" + queryEscape(customerID) +
@@ -303,9 +265,6 @@ func (g *Gateway) ChargeableHandlesForDetachedMethod(ctx context.Context, custom
 			return nil, err
 		}
 		for _, c := range list.Items {
-			// The provider's filter, VERIFIED: a consent that does not name this
-			// method is not detached by this event. One whose method the listing does
-			// not show is retrieved rather than assumed.
 			pm := c.PaymentMethod
 			if pm == nil || pm.ID == "" {
 				var full consentObject

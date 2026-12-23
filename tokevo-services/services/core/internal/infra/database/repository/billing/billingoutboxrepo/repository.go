@@ -1,11 +1,3 @@
-// Package billingoutboxrepo implements the lifecycle-outbox ports for
-// PostgreSQL.
-//
-// Append and Next both join the caller's ambient transaction (via
-// transaction.Database), which is what makes the outbox an outbox: the lifecycle
-// fact, its ordering version, and the org write that caused them all commit
-// together. A row that can commit without its cause is not an outbox, it is a
-// second source of truth that can disagree with the first.
 package billingoutboxrepo
 
 import (
@@ -25,13 +17,8 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// billingOutboxDispatchLockID keys the advisory lock that serializes dispatch
-// across core replicas. Distinct from authSyncDispatchLockID: the two outboxes
-// drain independently, and sharing a key would make a slow billing dispatch
-// block auth's membership facts.
-const billingOutboxDispatchLockID int64 = 0x746B_6269_6C6C // "tkbill"
+const billingOutboxDispatchLockID int64 = 0x746B_6269_6C6C
 
-// PostgresRepository implements both the outbox and the version allocator.
 type PostgresRepository struct {
 	db *transaction.Database
 }
@@ -41,7 +28,6 @@ var (
 	_ billingoutbox.VersionAllocator = (*PostgresRepository)(nil)
 )
 
-// NewPostgresRepository binds the repository to the transaction-aware handle.
 func NewPostgresRepository(db *transaction.Database) *PostgresRepository {
 	return &PostgresRepository{db: db}
 }
@@ -50,18 +36,6 @@ func (r *PostgresRepository) conn(ctx context.Context) *gorm.DB {
 	return r.db.GetTx(ctx).WithContext(ctx)
 }
 
-// Next allocates the subject's next version (BS-11a).
-//
-// One statement: an UPSERT that inserts version 1 for a new subject and
-// increments under a row lock for an existing one, returning the value it
-// assigned. A read-then-write would let two concurrent lifecycle changes on one
-// org read the same version and both write it — and two events sharing a version
-// are two facts a consumer cannot order, which BS-16a resolves by discarding one.
-//
-// It runs in the CALLER's transaction on purpose. A version allocated in its own
-// transaction and then lost to the caller's rollback leaves a permanent gap in
-// the subject's sequence, and a gap is indistinguishable to a consumer from an
-// event that was produced and dropped.
 func (r *PostgresRepository) Next(ctx context.Context, billingSubjectID string) (uint64, error) {
 	if err := billingoutbox.ValidateSubject(billingSubjectID); err != nil {
 		return 0, platformerrors.NewError(ctx,
@@ -88,9 +62,6 @@ func (r *PostgresRepository) Next(ctx context.Context, billingSubjectID string) 
 			"7d18f5b2-3c69-4a40-95e7-b2841de60c39")
 	}
 	if version == 0 {
-		// Defence in depth: the statement above cannot return zero, so a zero here
-		// means the scan did not bind — and an event carrying version 0 can never
-		// satisfy BS-16a, so it would be silently discarded forever.
 		return 0, platformerrors.NewError(ctx,
 			platformerrors.LayerRepository,
 			platformerrors.ErrorTypeInternal,
@@ -101,7 +72,6 @@ func (r *PostgresRepository) Next(ctx context.Context, billingSubjectID string) 
 	return version, nil
 }
 
-// Append inserts the lifecycle fact.
 func (r *PostgresRepository) Append(ctx context.Context, e *billingoutbox.Event) error {
 	if e == nil {
 		return fmt.Errorf("billingoutboxrepo: nil event")
@@ -129,14 +99,6 @@ func (r *PostgresRepository) Append(ctx context.Context, e *billingoutbox.Event)
 	return nil
 }
 
-// ClaimBatch takes ownership of due, undelivered events.
-//
-// Ordered by id, which is the insertion order and therefore per-subject event
-// order too, since the version is allocated in the same transaction as the
-// insert. Delivering a subject's events out of order is survivable — BS-16a's
-// version check makes the consumer discard the stale one — but it costs the
-// consumer a state it then has to reach by another route, so in-order delivery is
-// worth the ORDER BY.
 func (r *PostgresRepository) ClaimBatch(ctx context.Context, now time.Time, limit int) ([]billingoutbox.Event, error) {
 	if limit <= 0 {
 		limit = 50
@@ -163,7 +125,6 @@ func (r *PostgresRepository) ClaimBatch(ctx context.Context, now time.Time, limi
 	return out, nil
 }
 
-// MarkDispatched records acknowledgement. Called only on a billing 2xx.
 func (r *PostgresRepository) MarkDispatched(ctx context.Context, eventID uuid.UUID, at time.Time) error {
 	res := r.conn(ctx).
 		Model(&dbschema.BillingOutbox{}).
@@ -180,19 +141,9 @@ func (r *PostgresRepository) MarkDispatched(ctx context.Context, eventID uuid.UU
 			res.Error,
 			"5c0f8d31-2e74-4b96-83a1-71fd9e4c25b8")
 	}
-	// Zero rows means someone else already delivered it. That is not an error:
-	// delivery is at-least-once by design (BS-17), so a concurrent duplicate is a
-	// normal outcome rather than a fault.
 	return nil
 }
 
-// RecordFailure advances the backoff without marking the event delivered.
-//
-// The event stays pending on purpose. A lifecycle fact billing never learns is a
-// subject whose state is permanently wrong — an archived org still admitting
-// requests, or a deleted one whose wallet never froze — so there is no
-// give-up-and-drop path here. Persistent failures surface through the pending
-// backlog and the stored last_error.
 func (r *PostgresRepository) RecordFailure(ctx context.Context, eventID uuid.UUID, reason string, nextAttemptAt time.Time) error {
 	res := r.conn(ctx).
 		Model(&dbschema.BillingOutbox{}).
@@ -213,7 +164,6 @@ func (r *PostgresRepository) RecordFailure(ctx context.Context, eventID uuid.UUI
 	return nil
 }
 
-// PendingCount reports the backlog for the lag SLO.
 func (r *PostgresRepository) PendingCount(ctx context.Context) (int64, error) {
 	var n int64
 	err := r.conn(ctx).
@@ -231,9 +181,6 @@ func (r *PostgresRepository) PendingCount(ctx context.Context) (int64, error) {
 	return n, nil
 }
 
-// WithDispatchLock serializes dispatch across replicas, mirroring
-// authsyncoutboxrepo.WithDispatchLock. The lock is transaction-scoped so it can
-// never leak on a crashed or returned connection.
 func (r *PostgresRepository) WithDispatchLock(ctx context.Context, fn func(ctx context.Context) error) (bool, error) {
 	acquired := false
 	err := r.db.WithinTransaction(ctx, func(txCtx context.Context) error {
@@ -260,9 +207,6 @@ func (r *PostgresRepository) WithDispatchLock(ctx context.Context, fn func(ctx c
 	return acquired, nil
 }
 
-// UnreportedOrganizations compares each organization with the last fact
-// recorded about its existence or archival. Public ids of another shape cannot
-// be billing subjects and are left out.
 func (r *PostgresRepository) UnreportedOrganizations(ctx context.Context, limit int) ([]billingoutbox.UnreportedOrganization, error) {
 	var out []billingoutbox.UnreportedOrganization
 	err := r.conn(ctx).Raw(`

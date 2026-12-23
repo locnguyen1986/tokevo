@@ -30,8 +30,6 @@ func TestFormatBootstrapStatus(t *testing.T) {
 	}
 }
 
-// bootstrap-status end to end against a real database: none, then pending,
-// then complete, each as exactly one line, with no email or password given.
 func TestBootstrapStatusCommand(t *testing.T) {
 	dsn := os.Getenv("TOKEVO_AUTH_TEST_DB_DSN")
 	if dsn == "" {
@@ -82,7 +80,6 @@ func TestBootstrapStatusCommand(t *testing.T) {
 	}
 }
 
-// failOnRead fails the test if a password is read.
 type failOnRead struct{ t *testing.T }
 
 func (f failOnRead) Read([]byte) (int, error) {
@@ -90,9 +87,6 @@ func (f failOnRead) Read([]byte) (int, error) {
 	return 0, io.EOF
 }
 
-// bootstrap-admin decides from the state whether a password is needed: none
-// needs one; pending resumes reading none; a pending record for another
-// address is refused before reading.
 func TestBootstrapAdminResumesWithoutAPassword(t *testing.T) {
 	dsn := os.Getenv("TOKEVO_AUTH_TEST_DB_DSN")
 	if dsn == "" {
@@ -119,13 +113,10 @@ func TestBootstrapAdminResumesWithoutAPassword(t *testing.T) {
 	if err := run([]string{"migrate"}, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}
-	// None: a password is required.
 	if err := run([]string{"bootstrap-admin", "--email", "ann@example.com"}, strings.NewReader(""), &out); err == nil || !strings.Contains(err.Error(), "password") {
 		t.Fatalf("a fresh bootstrap needs a password: %v", err)
 	}
 
-	// An interrupted bootstrap, as provisioning leaves it: a local account,
-	// its credential, and the pending record bound to both.
 	hash, err := localpassword.Hash("the interrupted run's password")
 	if err != nil {
 		t.Fatal(err)

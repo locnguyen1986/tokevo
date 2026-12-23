@@ -19,14 +19,8 @@ import (
 	"tokevo/contract/dbutil"
 )
 
-// TestDBEnv is the DSN a DB-backed billing test needs. Unset skips, so
-// `go test ./...` needs no infrastructure — the same contract auth's
-// migration tests use.
 const testDBEnv = "TOKEVO_BILLING_TEST_DB_DSN"
 
-// openMigrationTestDB provisions a throwaway schema, runs the real billing
-// migrations into it, and returns the handle plus the schema name (raw and
-// quoted).
 func openMigrationTestDB(t *testing.T) (*sql.DB, string, string) {
 	t.Helper()
 	dsn := os.Getenv(testDBEnv)
@@ -55,9 +49,6 @@ func openMigrationTestDB(t *testing.T) (*sql.DB, string, string) {
 	return db, schema, `"` + schema + `"`
 }
 
-// applyMigrationFile runs one migration file with {{SCHEMA}} substituted the way
-// the runner does, in a single statement batch — so it exercises the same
-// statement grouping production sees.
 func applyMigrationFile(t *testing.T, db *sql.DB, quotedSchema, name string) error {
 	t.Helper()
 	body, err := migrations.FS.ReadFile(name)
@@ -97,16 +88,6 @@ SELECT EXISTS (
 	return exists
 }
 
-// TestSearchPathBindsTheConfiguredSchema is the integration half of
-// dbutil.WithSearchPath, and it is here rather than in `contract/dbutil` because
-// this is the suite with a real Postgres in front of it.
-//
-// The unit tests prove the option string is SHAPED right. Only a backend can
-// prove it is ACCEPTED — that the double-quoted identifier survives libpq's
-// `options` splitter, the startup packet and the GUC parser, and that an
-// unqualified read therefore resolves into the migrated schema. The previous
-// implementation returned keyword-form DSNs unchanged, so a caller could have
-// been reading `public` all along and nothing in the suite would have noticed.
 func TestSearchPathBindsTheConfiguredSchema(t *testing.T) {
 	_, schema, _ := openMigrationTestDB(t)
 
@@ -127,16 +108,11 @@ func TestSearchPathBindsTheConfiguredSchema(t *testing.T) {
 	if !strings.Contains(path, schema) {
 		t.Fatalf("SHOW search_path = %q, which does not name %s", path, schema)
 	}
-	// The real assertion. `refund_orders` exists in the migrated schema and
-	// nowhere else, so an UNQUALIFIED read of it succeeding is proof the
-	// connection resolves into that schema rather than into `public`.
 	var n int
 	if err := db.QueryRow("SELECT count(*) FROM refund_orders").Scan(&n); err != nil {
 		t.Fatalf("an unqualified read did not resolve into %s: %v", schema, err)
 	}
 
-	// And the same DSN in KEYWORD form, which the earlier implementation passed
-	// through untouched — the shape that made this test worth writing.
 	kw, kerr := dbutil.WithSearchPath(keywordDSN(t, os.Getenv(testDBEnv)), schema)
 	if kerr != nil {
 		t.Fatalf("bind search_path onto a keyword DSN: %v", kerr)
@@ -151,8 +127,6 @@ func TestSearchPathBindsTheConfiguredSchema(t *testing.T) {
 	}
 }
 
-// keywordDSN rewrites a URL DSN into libpq's keyword form so the integration
-// assertion can exercise both grammars against one database.
 func keywordDSN(t *testing.T, dsn string) string {
 	t.Helper()
 	u, err := url.Parse(dsn)
@@ -178,18 +152,6 @@ func keywordDSN(t *testing.T, dsn string) string {
 	return strings.Join(pairs, " ")
 }
 
-// TestMigrationsUpDownUp is the up/down/up drill, against a real database.
-//
-// Nothing in the boot path executes a down file (the runner is up-only, R6), so
-// this test is the ONLY thing that runs them — which is the point. A down
-// migration is discovered to be broken during an incident unless something
-// exercises it, and by the time an operator needs one, "we never ran it" is not
-// an acceptable answer for a schema that holds customer money.
-//
-// Re-applying UP afterwards is the half that catches the subtler bug: a down
-// migration that drops a table but leaves its trigger function, or drops
-// functions in an order that leaves a dependency behind, fails on the second up
-// rather than on the down.
 func TestMigrationsUpDownUp(t *testing.T) {
 	db, schema, quoted := openMigrationTestDB(t)
 
@@ -200,11 +162,8 @@ func TestMigrationsUpDownUp(t *testing.T) {
 		"billing_subjects", "billing_subject_aliases", "billing_subject_events",
 		"fee_schedules", "deposits", "purchase_operations", "payment_events",
 		"billing_ops_audit",
-		// B4a.
 		"deposit_disputes", "wallet_freeze_holds",
-		// B4b.
 		"refund_orders",
-		// B4a's per-refund anchor and P2's saved cards.
 		"external_refund_settlements", "payment_methods", "setup_intent_operations",
 	}
 	for _, table := range moneyTables {
@@ -213,7 +172,6 @@ func TestMigrationsUpDownUp(t *testing.T) {
 		}
 	}
 
-	// Down, newest first.
 	downs := migrationFiles(t, ".down.sql")
 	for i := len(downs) - 1; i >= 0; i-- {
 		if err := applyMigrationFile(t, db, quoted, downs[i]); err != nil {
@@ -226,9 +184,6 @@ func TestMigrationsUpDownUp(t *testing.T) {
 		}
 	}
 
-	// Up again. The runner records applied versions, so clear the ledger first —
-	// otherwise it would consider every file already applied and do nothing,
-	// which would make this half of the test vacuous.
 	if _, err := db.Exec(fmt.Sprintf(`DELETE FROM %s.schema_migrations`, quoted)); err != nil {
 		t.Fatalf("clear schema_migrations: %v", err)
 	}
@@ -244,21 +199,6 @@ func TestMigrationsUpDownUp(t *testing.T) {
 	}
 }
 
-// TestDownMigrationsLeaveNoOrphanedFunctions closes the gap TestMigrationsUpDownUp
-// structurally cannot see.
-//
-// The re-apply half of the drill uses CREATE OR REPLACE FUNCTION, so a down file
-// that drops its tables and leaves their trigger functions behind passes it
-// silently — which is exactly what the schema did with billing_authorization_immutable
-// and billing_hold_release_is_one_way. The down migration had always been symmetric,
-// so the asymmetry looked like a convention rather than an omission. A rollback
-// that leaves live functions behind in a namespace an operator has been told is
-// vacated is a rollback that did not happen: the next up silently adopts them,
-// and any drift between the abandoned body and the new one is invisible.
-//
-// This asserts the postcondition directly — no functions of ours survive a full
-// down — rather than naming the two, so a function added by a future migration
-// with no matching drop fails here on the day it is added.
 func TestDownMigrationsLeaveNoOrphanedFunctions(t *testing.T) {
 	db, schema, quoted := openMigrationTestDB(t)
 
@@ -284,14 +224,6 @@ func TestDownMigrationsLeaveNoOrphanedFunctions(t *testing.T) {
 	}
 }
 
-// TestHotPathIndexesExist pins the access paths the money operations depend on.
-//
-// activeHolds filters authorization_allocations on (wallet_id, released_at IS
-// NULL) and runs on EVERY Authorize and every ExpireGrant. With only the
-// grant_id-keyed partial index, that predicate had no usable path and degraded
-// to a scan of a table that only grows — a discharged hold is KEPT, because it
-// is the record of what was held. An index is not a detail a reviewer can see in
-// a diff of Go code, so it is asserted here.
 func TestHotPathIndexesExist(t *testing.T) {
 	db, schema, _ := openMigrationTestDB(t)
 	for _, index := range []string{
@@ -336,13 +268,6 @@ func containsString(haystack []string, needle string) bool {
 	return false
 }
 
-// TestLedgerIdentityIsADatabaseConstraint pins LG-1 as something the DATABASE
-// enforces, not merely something the service remembers to assert.
-//
-// The Go-side assertion (billing.Wallet.CheckInvariants) and this CHECK are two
-// independent implementations of one equation on purpose: a bug in either alone
-// cannot commit a broken wallet. This test proves the SQL half is real by
-// attempting the write the equation forbids.
 func TestLedgerIdentityIsADatabaseConstraint(t *testing.T) {
 	db, _, quoted := openMigrationTestDB(t)
 	seedSubjects(t, db, quoted, "org_0000000000000001", "org_0000000000000002")
@@ -351,8 +276,6 @@ func TestLedgerIdentityIsADatabaseConstraint(t *testing.T) {
 		 VALUES (gen_random_uuid(), 'org_0000000000000001', 100, 0, 0)`, quoted)); err == nil {
 		t.Fatal("expected the LG-1 CHECK to refuse ledger_balance != grant_remaining_total - outstanding_debt")
 	}
-	// The same row with a consistent identity must be accepted, so the test is
-	// not passing because of an unrelated failure.
 	if _, err := db.Exec(fmt.Sprintf(
 		`INSERT INTO %s.wallets (wallet_id, org_public_id, ledger_balance, grant_remaining_total, outstanding_debt)
 		 VALUES (gen_random_uuid(), 'org_0000000000000002', 100, 100, 0)`, quoted)); err != nil {
@@ -360,9 +283,6 @@ func TestLedgerIdentityIsADatabaseConstraint(t *testing.T) {
 	}
 }
 
-// TestLedgerEffectsAreAppendOnly pins LG-I5 as a trigger rather than a
-// convention. An UPDATE that "fixes" an effect destroys the only record of what
-// was actually charged, so the database refuses it.
 func TestLedgerEffectsAreAppendOnly(t *testing.T) {
 	db, _, quoted := openMigrationTestDB(t)
 	seedSubjects(t, db, quoted, "org_000000000000000a")
@@ -380,12 +300,6 @@ func TestLedgerEffectsAreAppendOnly(t *testing.T) {
 	}
 }
 
-// TestEffectSignMatchesType pins LG-7a, including the pair whose signs are the
-// REVERSE of the intuitive reading: merge_debt_out is POSITIVE and merge_debt_in
-// is NEGATIVE, because debt LEAVING a subject raises its balance (it owed money
-// and no longer does) while debt ARRIVING lowers the recipient's. A merge
-// modelled as one symmetric pair mis-signs every merge of a subject that owes
-// money — which is the merge most likely to happen.
 func TestEffectSignMatchesType(t *testing.T) {
 	db, _, quoted := openMigrationTestDB(t)
 	seedSubjects(t, db, quoted, "org_000000000000000b")
@@ -405,7 +319,7 @@ func TestEffectSignMatchesType(t *testing.T) {
 		{"merge_debt_out", "-5", false},
 		{"merge_debt_in", "-5", true},
 		{"merge_debt_in", "5", false},
-		{"expiry_debit", "0", false}, // LG-7a: a zero-amount effect is not lawful.
+		{"expiry_debit", "0", false},
 	}
 	for i, tc := range cases {
 		linked := "NULL"
@@ -425,10 +339,6 @@ func TestEffectSignMatchesType(t *testing.T) {
 	}
 }
 
-// TestSubjectRekeyIsRefused pins BS-13 as a trigger on every table that carries
-// a billing subject. There is no code path that may re-point a financial row at
-// a different payer — not a migration, not a repair command, not an admin
-// endpoint — so the guard lives where no code path can bypass it.
 func TestSubjectRekeyIsRefused(t *testing.T) {
 	db, _, quoted := openMigrationTestDB(t)
 	seedSubjects(t, db, quoted, "org_000000000000000c", "org_000000000000000d")
@@ -440,12 +350,6 @@ func TestSubjectRekeyIsRefused(t *testing.T) {
 	}
 }
 
-// seedSubjects inserts the lifecycle projections a wallet now REQUIRES.
-//
-// wallets.org_public_id is an FK to billing_subjects, which is what makes "a
-// wallet always has a lifecycle state" a database fact rather than a property of
-// whichever code path happened to insert both. Admission reads that state, so a
-// wallet without one would have to be admitted on a guess.
 func seedSubjects(t *testing.T, db *sql.DB, quotedSchema string, subjects ...string) {
 	t.Helper()
 	for _, s := range subjects {

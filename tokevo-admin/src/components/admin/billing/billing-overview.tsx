@@ -20,9 +20,6 @@ import {
 import { billingAdminService, type StateCount } from "@/services/billing-admin-service";
 import { Gate, StateBadge, minor, money, useBillingResource, utcDay, when } from "./shared";
 
-// The book at a glance. Totals are all-time; the daily series is bounded by
-// the day picker. Every figure is billing's own aggregate, relayed by core.
-
 const DAY_OPTIONS = [7, 14, 30, 90] as const;
 
 export function BillingOverview() {

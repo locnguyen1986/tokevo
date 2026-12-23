@@ -9,44 +9,24 @@ import (
 	"strings"
 )
 
-// A coding agent resends its whole context on every turn: the system prompt,
-// twenty-odd tool definitions and a messages array that only grows. The
-// request is therefore stored as references to content-addressed blocks
-// (docs §5.7): tools as one block, each system block and each message as its
-// own, hashed over canonical JSON AFTER redaction. The bucket keeps each block
-// once per organization; the record keeps the refs.
-
-// BlockRef names a stored block.
 type BlockRef = string
 
-// SplitRequest is the request with its repeated prefix factored out.
 type SplitRequest struct {
-	// Fields is every top-level request field that is not factored out
-	// (model, max_tokens, temperature, metadata, tool_choice, ...).
-	Fields map[string]any `json:"fields"`
-	// ToolsRef is the tools array as one block.
-	ToolsRef BlockRef `json:"tools_ref,omitempty"`
-	// SystemRefs are the system blocks; SystemString is set instead when the
-	// caller sent system as a plain string (Anthropic allows both).
-	SystemRefs   []BlockRef `json:"system_refs,omitempty"`
-	SystemString bool       `json:"system_string,omitempty"`
-	// MessagesKey is the array the conversation lives in: "messages" for
-	// Messages and Chat Completions, "input" for Responses.
-	MessagesKey string     `json:"messages_key,omitempty"`
-	MessageRefs []BlockRef `json:"message_refs,omitempty"`
-	// InputString is set when Responses input was a plain string (kept inline).
-	InputString *string `json:"input_string,omitempty"`
+	Fields       map[string]any `json:"fields"`
+	ToolsRef     BlockRef       `json:"tools_ref,omitempty"`
+	SystemRefs   []BlockRef     `json:"system_refs,omitempty"`
+	SystemString bool           `json:"system_string,omitempty"`
+	MessagesKey  string         `json:"messages_key,omitempty"`
+	MessageRefs  []BlockRef     `json:"message_refs,omitempty"`
+	InputString  *string        `json:"input_string,omitempty"`
 }
 
-// Blob is a hoisted image or document.
 type Blob struct {
 	SHA256    string
 	MediaType string
 	Data      []byte
 }
 
-// Canonical renders a decoded value as canonical JSON: sorted keys (Go's map
-// encoding), no HTML escaping, numbers as decoded.
 func Canonical(v any) []byte {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -55,14 +35,11 @@ func Canonical(v any) []byte {
 	return bytes.TrimRight(buf.Bytes(), "\n")
 }
 
-// Hash is the hex sha256 of b.
 func Hash(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
 
-// Split factors a decoded request into refs, filling blocks with every block
-// it references (sha → canonical JSON).
 func Split(req map[string]any, blocks map[string][]byte) SplitRequest {
 	out := SplitRequest{Fields: map[string]any{}}
 	put := func(v any) BlockRef {
@@ -115,7 +92,6 @@ func Split(req map[string]any, blocks map[string][]byte) SplitRequest {
 	return out
 }
 
-// refs are the blocks the split references.
 func (s SplitRequest) refs() []BlockRef {
 	out := append([]BlockRef{}, s.SystemRefs...)
 	out = append(out, s.MessageRefs...)
@@ -125,8 +101,6 @@ func (s SplitRequest) refs() []BlockRef {
 	return out
 }
 
-// storedSplit reads the split request out of a decoded envelope; false when
-// the record holds no request split into blocks.
 func storedSplit(envelope any) (SplitRequest, bool) {
 	env, _ := envelope.(map[string]any)
 	req, _ := env["request"].(map[string]any)
@@ -140,14 +114,10 @@ func storedSplit(envelope any) (SplitRequest, bool) {
 	if json.Unmarshal(b, &split) != nil {
 		return SplitRequest{}, false
 	}
-	// Numbers lose their exact form on the round trip above; keep the fields
-	// as they were decoded.
 	split.Fields = fields
 	return split, true
 }
 
-// Join rebuilds the request object from a split and its blocks. A missing
-// block is replaced by {"$tokevo_missing_block": sha} rather than failing.
 func Join(s SplitRequest, blocks map[string][]byte) map[string]any {
 	out := map[string]any{}
 	systemKey := "system"
@@ -201,10 +171,6 @@ func Join(s SplitRequest, blocks map[string][]byte) map[string]any {
 	return out
 }
 
-// HoistMedia replaces inline base64 images/documents in v with typed blob
-// references (sidecar) or omission markers (drop), returning the blobs.
-// Anthropic `source: {type: base64, media_type, data}` and OpenAI data URLs
-// (`data:image/png;base64,...`) are recognised.
 func HoistMedia(v any, mode Images) (any, []Blob) {
 	if mode == ImagesInline {
 		return v, nil

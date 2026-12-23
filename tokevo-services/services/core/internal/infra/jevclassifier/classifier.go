@@ -1,12 +1,3 @@
-// Package jevclassifier answers domain/routing/modelrouter's tier question with a
-// TypeSafe Jev System One call (POST /systemone on a provider of kind `jev`).
-//
-// The call is the ordinary provider forward every /v1 dialect makes —
-// endpoint selection, the provider's stored credential, capacity reservation
-// and the 429 cooldown — into memory instead of a client connection, the same
-// way the Insights summariser calls its model. It is not metered as a usage
-// row: its cost (~500-700 input tokens at 42 µUSD/1K, output free) is recorded
-// on the routed request's decision as classifier_input_tokens.
 package jevclassifier
 
 import (
@@ -25,21 +16,16 @@ import (
 	"tokevo/core/internal/infra/inference"
 )
 
-// Resolver picks the provider row serving a catalog id.
 type Resolver interface {
 	SelectProviderModelForModelPublicID(ctx context.Context, modelPublicID string) (*domainmodel.ProviderModel, *domainmodel.Provider, error)
 }
 
-// Forwarder is the shared upstream call (inference.InferenceProvider).
 type Forwarder interface {
 	ForwardPassthrough(ctx context.Context, w http.ResponseWriter, req inference.PassthroughRequest) (int, *inference.PassthroughUsage, error)
 }
 
-// maxAnswerBytes bounds the kept answer; a one-question System One answer is
-// a few hundred bytes.
 const maxAnswerBytes = 64 << 10
 
-// Classifier implements modelrouter.Classifier.
 type Classifier struct {
 	resolver  Resolver
 	forwarder Forwarder
@@ -47,12 +33,10 @@ type Classifier struct {
 
 var _ modelrouter.Classifier = (*Classifier)(nil)
 
-// New wires the classifier.
 func New(resolver Resolver, forwarder Forwarder) *Classifier {
 	return &Classifier{resolver: resolver, forwarder: forwarder}
 }
 
-// Classify implements modelrouter.Classifier.
 func (c *Classifier) Classify(ctx context.Context, req modelrouter.ClassifyRequest) (*modelrouter.Classification, error) {
 	if c == nil || c.resolver == nil || c.forwarder == nil {
 		return nil, errors.New("classifier routing is not available")
@@ -109,8 +93,6 @@ func (c *Classifier) Classify(ctx context.Context, req modelrouter.ClassifyReque
 	if !ok || answer.Choice == "" {
 		return nil, errors.New("classifier answer has no tier choice")
 	}
-	// The extra answers ride along: one that is missing is absent, never an
-	// error — the tier answer alone still routes the request.
 	var extra map[string]modelrouter.ChoiceAnswer
 	for id := range req.Extra {
 		if a, ok := resp.Answers[id]; ok {
@@ -136,11 +118,6 @@ type forwardResult struct {
 	err    error
 }
 
-// forward runs the passthrough into memory and bounds the wait. The forward's
-// upstream context is detached from the caller's (so a disconnected client
-// still has its usage scraped), so the bound is enforced here: past it the
-// answer is abandoned and the request moves on to its fallback tier while the
-// forward finishes on its own.
 func (c *Classifier) forward(ctx context.Context, req inference.PassthroughRequest, timeout time.Duration) (int, []byte, error) {
 	if timeout <= 0 {
 		timeout = modelrouter.DefaultClassifierTimeout
@@ -174,29 +151,20 @@ func snippet(raw []byte) string {
 	return s
 }
 
-// Catalog implements modelrouter.Catalog over the same resolver, including
-// inactive provider models: a policy may name a model an operator has
-// paused, and routing skips it until it is active again.
 type Catalog struct {
 	resolver CatalogResolver
 }
 
-// CatalogResolver finds a catalog id's provider model whether or not it is
-// active.
 type CatalogResolver interface {
 	SelectProviderModelForModelPublicIDIncludingInactive(ctx context.Context, modelPublicID string) (*domainmodel.ProviderModel, *domainmodel.Provider, error)
 }
 
 var _ modelrouter.Catalog = (*Catalog)(nil)
 
-// NewCatalog wires the catalog check.
 func NewCatalog(resolver CatalogResolver) *Catalog {
 	return &Catalog{resolver: resolver}
 }
 
-// ProviderKind implements modelrouter.Catalog. The resolver answers an unknown
-// id with a NOT_FOUND error, which is "not in the catalog"; any other error is
-// a failed lookup and is returned as one.
 func (c *Catalog) ProviderKind(ctx context.Context, modelPublicID string) (domainmodel.ProviderKind, bool, error) {
 	pm, provider, err := c.resolver.SelectProviderModelForModelPublicIDIncludingInactive(ctx, modelPublicID)
 	if err != nil {

@@ -6,17 +6,6 @@ import (
 	"tokevo/contract"
 )
 
-// TestOrgStandingInheritsTeamPermissions pins the gated inheritance rule from
-// docs/architecture/rbac.md.
-//
-// Before this, scopedAdminFallback's team branch returned org.admin for ANY
-// requested team permission, so an org admin implicitly held every team
-// permission that exists — including ones reserved for the team's Owner. The
-// rule is narrower:
-//
-//	org Owner/Admin   => Team Admin in every team of that org
-//	org Billing Admin => the team's usage, read-only
-//	org Member        => nothing; membership must be explicit
 func TestOrgStandingInheritsTeamPermissions(t *testing.T) {
 	const orgID = int64(7)
 
@@ -50,9 +39,6 @@ func TestOrgStandingInheritsTeamPermissions(t *testing.T) {
 	})
 
 	t.Run("org admin does not inherit ownership transfer", func(t *testing.T) {
-		// Ownership moves through transfer, which core and auth perform
-		// together. An org admin inheriting it could desynchronise
-		// teams.owner_id from the RBAC owner assignment.
 		allowed, _ := Allows(orgAdmin, teamReq("team.transfer_ownership"), []string{"team.transfer_ownership"})
 		if allowed {
 			t.Error("org admin must NOT inherit team.transfer_ownership")
@@ -91,8 +77,6 @@ func TestOrgStandingInheritsTeamPermissions(t *testing.T) {
 	})
 
 	t.Run("platform standing grants nothing at team scope", func(t *testing.T) {
-		// The Platform -> Organization wall: a team lives inside an org, so
-		// platform standing does not reach it either.
 		platform := Snapshot{Permissions: map[string]map[string]bool{
 			"platform:": {"admin.workspace.manage": true, "admin.users.manage": true},
 		}}

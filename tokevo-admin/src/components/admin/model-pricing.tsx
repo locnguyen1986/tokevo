@@ -35,11 +35,6 @@ function countLabel(total: number, filtered: number, query: string): string {
   return query.trim() ? `${filtered}/${total}` : String(total);
 }
 
-// The backend stores pricing as Lines[] in micro-USD per 1K tokens
-// ($1 = 1_000_000 µUSD), but admins think in $ per 1M tokens. µUSD/1K → $/1M
-// divides by 1000 (250 µUSD/1K = $0.25/1M). This page writes one kind of
-// price only: that of an offering with no model.
-
 interface FlatPricing {
   prompt: number | null;
   completion: number | null;
@@ -86,8 +81,6 @@ const MAX_PAGES = 50;
 export function ModelPricing() {
   const [models, setModels] = useState<ProviderModel[]>([]);
   const [editing, setEditing] = useState<(ProviderModel & { offering_id: number }) | null>(null);
-  // An offering with no model is activated or deactivated here: it has no
-  // model page, yet inference routes it.
   const [toggling, setToggling] = useState<(ProviderModel & { offering_id: number }) | null>(null);
   const canManage = useModelsAccess().access === "allowed";
   const [isLoading, setIsLoading] = useState(true);
@@ -98,10 +91,6 @@ export function ModelPricing() {
     void loadModels();
   }, []);
 
-  // Resolves to the list (and so each row's current price) as fetched, or
-  // null when the read failed. quiet: keep the page (and an open editor)
-  // mounted instead of swapping in the loading or error view; the caller
-  // reports a failure.
   async function loadModels(quiet = false): Promise<ProviderModel[] | null> {
     try {
       if (!quiet) {
@@ -123,10 +112,6 @@ export function ModelPricing() {
     }
   }
 
-  // The unlinked price editor's reload: it closes only once the list was
-  // fetched and still holds the edited offering, linked to no model, so the
-  // editor is reopened on that offering's current price. Otherwise it stays
-  // open with the error.
   async function reloadPrices(offeringId: number) {
     const all = await loadModels(true);
     if (!all) {
@@ -305,8 +290,6 @@ export function ModelPricing() {
           }
           confirmLabel={toggling.active ? "Deactivate" : "Activate"}
           onConfirm={async (reason) => {
-            // Made for the upstream id the list showed: a remap meanwhile is
-            // refused, with the reload-and-reconfirm note.
             try {
               await updateOfferingIfUpstream(
                 catalogAdminService,
@@ -315,7 +298,6 @@ export function ModelPricing() {
                 reason,
               );
             } catch (err) {
-              // The list then shows the offering as it is now.
               if (isStaleOverrideClose(err)) await loadModels(true);
               throw err;
             }

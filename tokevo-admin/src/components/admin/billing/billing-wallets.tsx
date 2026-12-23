@@ -32,10 +32,6 @@ import {
 } from "@/services/billing-admin-service";
 import { age, CapNotice, Gate, money, ReasonDialog, StateBadge, useBillingResource, when } from "./shared";
 
-// Every wallet on the platform, and the two operator verbs that act on one:
-// change its activation state (the per-org SHADOW/ENFORCED ladder from the
-// activation runbook) and override a freeze. Both go through ReasonDialog.
-
 const ANY = "__any__";
 
 export function BillingWallets() {

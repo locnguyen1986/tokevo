@@ -24,13 +24,11 @@ func (s *slowRoutes) Find(context.Context, string, uint) (*responseroute.Route, 
 func (s *slowRoutes) Prune(ctx context.Context, _ time.Time) (int64, error) {
 	atomic.AddInt32(&s.calls, 1)
 	close(s.sawDone)
-	<-ctx.Done() // a "slow" delete that only ends when the context does
+	<-ctx.Done()
 	close(s.returned)
 	return 0, ctx.Err()
 }
 
-// TestResponseRouteReaper_StopCancelsAndWaits: Stop must not return while a
-// sweep is still running against the database.
 func TestResponseRouteReaper_StopCancelsAndWaits(t *testing.T) {
 	repo := &slowRoutes{sawDone: make(chan struct{}), returned: make(chan struct{})}
 	job := NewResponseRouteReaperJob(repo, 30, zerolog.Nop())
@@ -50,8 +48,6 @@ func TestResponseRouteReaper_StopCancelsAndWaits(t *testing.T) {
 	}
 }
 
-// TestResponseRouteReaper_RetentionIsBounded: a huge configured window cannot
-// overflow into a negative retention that would prune every row.
 func TestResponseRouteReaper_RetentionIsBounded(t *testing.T) {
 	job := NewResponseRouteReaperJob(nil, 1<<40, zerolog.Nop())
 	if job.retention <= 0 || job.retention > time.Duration(maxRetentionDays)*24*time.Hour {

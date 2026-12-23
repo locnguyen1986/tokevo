@@ -2,9 +2,6 @@ package server
 
 import "testing"
 
-// serviceAccountName() decides which agent name is minted. It rides only with
-// the agent it names, and a value that is not an agent name is dropped
-// rather than failing the request.
 func TestIdentityResponseServiceAccountName(t *testing.T) {
 	const sa = "sa_0123456789abcdef0123"
 	cases := map[string]struct {

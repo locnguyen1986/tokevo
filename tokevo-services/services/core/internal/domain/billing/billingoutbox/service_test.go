@@ -14,16 +14,12 @@ import (
 	"tokevo/core/internal/domain/billing/billingoutbox"
 )
 
-// ── Fakes ───────────────────────────────────────────────────────────────────
-
 type fakeRepo struct {
 	appended  []billingoutbox.Event
 	appendErr error
 	missing   []billingoutbox.UnreportedOrganization
 }
 
-// UnreportedOrganizations hands out the missing ones once, as a repository
-// whose outbox now holds their facts would.
 func (r *fakeRepo) UnreportedOrganizations(_ context.Context, limit int) ([]billingoutbox.UnreportedOrganization, error) {
 	n := min(limit, len(r.missing))
 	out := r.missing[:n]
@@ -51,13 +47,9 @@ func (r *fakeRepo) WithDispatchLock(ctx context.Context, fn func(context.Context
 	return true, fn(ctx)
 }
 
-// fakeVersions models the real allocator: monotone per subject, independent
-// across subjects.
 type fakeVersions struct {
-	next map[string]uint64
-	err  error
-	// fixed, when non-zero, overrides the counter — used to prove the service
-	// refuses a version the consumer could never accept.
+	next  map[string]uint64
+	err   error
 	fixed uint64
 }
 
@@ -100,14 +92,6 @@ func newService(v *fakeVersions) (*billingoutbox.Service, *fakeRepo) {
 const subjA = "org_00000000000000aa"
 const subjB = "org_00000000000000bb"
 
-// ── Tests ───────────────────────────────────────────────────────────────────
-
-// TestEmit_StampsAMonotonePerSubjectVersion is BS-11a and BS-16a together.
-//
-// The version is asserted on BOTH the column and the payload, because the
-// consumer reads the payload and the reconciliation query reads the column. Two
-// copies that could disagree would be worse than one, so the service produces
-// them from a single allocation and this test pins that they match.
 func TestEmit_StampsAMonotonePerSubjectVersion(t *testing.T) {
 	svc, repo := newService(&fakeVersions{next: map[string]uint64{}})
 	ctx := context.Background()
@@ -124,9 +108,6 @@ func TestEmit_StampsAMonotonePerSubjectVersion(t *testing.T) {
 				"reconciliation reads the other")
 	}
 
-	// Independent per subject. A global counter would make one org's activity
-	// advance another's version, and BS-16a would then discard the second org's
-	// next legitimate event.
 	e, err := svc.Emit(ctx, billingoutbox.OrgCreated(subjB, "Acme", "acme", time.Now(), "u1", false))
 	require.NoError(t, err)
 	require.Equal(t, uint64(1), e.SubjectVersion)
@@ -134,9 +115,6 @@ func TestEmit_StampsAMonotonePerSubjectVersion(t *testing.T) {
 	require.Len(t, repo.appended, 4)
 }
 
-// TestEmit_RefusesVersionZero: version 0 is the allocator's pre-first-event
-// resting value, so an event carrying it can never satisfy BS-16a's "must
-// exceed the recorded version" and would be silently discarded forever.
 func TestEmit_RefusesVersionZero(t *testing.T) {
 	svc, repo := newService(&fakeVersions{fixed: 0})
 
@@ -146,9 +124,6 @@ func TestEmit_RefusesVersionZero(t *testing.T) {
 	require.Empty(t, repo.appended, "an event that can never be accepted must not be enqueued")
 }
 
-// TestEmit_AllocationFailureEnqueuesNothing: the version comes first, so a
-// failure there leaves no row. The reverse order would append an event with no
-// ordering key.
 func TestEmit_AllocationFailureEnqueuesNothing(t *testing.T) {
 	svc, repo := newService(&fakeVersions{err: errors.New("db down")})
 
@@ -157,10 +132,6 @@ func TestEmit_AllocationFailureEnqueuesNothing(t *testing.T) {
 	require.Empty(t, repo.appended)
 }
 
-// TestEmit_RejectsABadSubject covers BS-2 and BS-3. The numeric-id case is the
-// one that matters: the translation from numeric org id to public_id happens in
-// core, so core is where the mistake would be made, and BS-3 forbids the result
-// from ever reaching a financial row.
 func TestEmit_RejectsABadSubject(t *testing.T) {
 	svc, repo := newService(&fakeVersions{next: map[string]uint64{}})
 
@@ -173,21 +144,17 @@ func TestEmit_RejectsABadSubject(t *testing.T) {
 	require.Empty(t, repo.appended)
 }
 
-// TestEmit_RejectsAnUnknownKind: BS-18 forbids a financial consumer from
-// inferring a lifecycle fact, which only holds if the producer cannot invent one.
 func TestEmit_RejectsAnUnknownKind(t *testing.T) {
 	svc, _ := newService(&fakeVersions{next: map[string]uint64{}})
 
 	_, err := svc.Emit(context.Background(), billingoutbox.EmitRequest{
-		Kind:             "org.upsert", // auth's kind, meaningless to billing
+		Kind:             "org.upsert",
 		BillingSubjectID: subjA,
 	})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "BS-16")
 }
 
-// TestEmit_RefusesACallerSuppliedVersion: a caller-chosen version is not
-// monotone, and one that collided would make two facts unorderable.
 func TestEmit_RefusesACallerSuppliedVersion(t *testing.T) {
 	svc, _ := newService(&fakeVersions{next: map[string]uint64{}})
 
@@ -200,10 +167,6 @@ func TestEmit_RefusesACallerSuppliedVersion(t *testing.T) {
 	require.Contains(t, err.Error(), "BS-11a")
 }
 
-// TestConstructors_CarryTheBS16Payloads pins each constructor against the A0
-// §1.5 table. A field billing needs but core never sends is a fact it cannot
-// act on, and the failure would appear as a subject stuck in the wrong state
-// rather than as an error.
 func TestConstructors_CarryTheBS16Payloads(t *testing.T) {
 	at := time.Date(2026, 8, 24, 10, 30, 0, 0, time.UTC)
 	svc, _ := newService(&fakeVersions{next: map[string]uint64{}})
@@ -271,10 +234,6 @@ func TestConstructors_CarryTheBS16Payloads(t *testing.T) {
 	}
 }
 
-// TestOrgMerged_IsScopedToTheFromSubject: BS-11a scopes the version to one
-// subject, and the merge is what changes the FROM subject's state (to
-// MERGED_AWAY). Emitting it against the INTO subject would advance the wrong
-// counter and leave the tombstoned subject's history without its final event.
 func TestOrgMerged_IsScopedToTheFromSubject(t *testing.T) {
 	svc, _ := newService(&fakeVersions{next: map[string]uint64{}})
 
@@ -290,9 +249,6 @@ func TestOrgMerged_IsScopedToTheFromSubject(t *testing.T) {
 			"BS-9 forbids rekeying either side's financial rows")
 }
 
-// TestAllEventKinds_CoversTheBS16Table is the enumeration guard. A constant
-// declared without being listed here would be invisible to the migration pin and
-// to any exhaustiveness check built on the list.
 func TestAllEventKinds_CoversTheBS16Table(t *testing.T) {
 	want := []billingoutbox.EventKind{
 		"org.created", "org.renamed", "org.archived", "org.unarchived",
@@ -310,8 +266,6 @@ func TestAllEventKinds_CoversTheBS16Table(t *testing.T) {
 			"to the org row, so it is not a lifecycle fact a financial consumer may act on")
 }
 
-// Organizations that existed before billing was switched on get the facts
-// they would have had, and nothing else.
 func TestReportMissingRecordsTheFactsBillingNeverSaw(t *testing.T) {
 	svc, repo := newService(&fakeVersions{next: map[string]uint64{}})
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)

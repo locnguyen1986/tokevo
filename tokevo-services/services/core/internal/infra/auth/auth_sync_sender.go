@@ -13,9 +13,6 @@ import (
 	"tokevo/core/internal/domain/people/authsync"
 )
 
-// SyncSender delivers outbox events to the auth service's internal
-// membership-sync API using the shared core service token. It is the only
-// transport between core business flows and auth's RBAC store.
 type SyncSender struct {
 	authServiceURL   string
 	authServiceToken string
@@ -41,24 +38,14 @@ func (s *SyncSender) configured() bool {
 	return s.authServiceURL != "" && s.authServiceToken != ""
 }
 
-// Send routes one event to its auth endpoint. Auth 4xx responses mean the
-// event itself is unacceptable (validation, owner-floor conflict) — they
-// wrap authsync.ErrPermanent so the dispatcher records and skips instead of
-// retrying forever. Everything else (network, 5xx) is transient.
 func (s *SyncSender) Send(ctx context.Context, event authsync.Event) error {
 	if !s.configured() {
-		// Treat as transient: the operator can wire AUTH_SERVICE_URL/TOKEN
-		// and the queue drains without losing events.
 		return fmt.Errorf("authsync sender not configured (AUTH_SERVICE_URL / AUTH_SERVICE_TOKEN)")
 	}
 	method, path, err := s.route(event)
 	if err != nil {
 		return fmt.Errorf("%w: %w", authsync.ErrPermanent, err)
 	}
-	// Lifecycle kinds carry the BS-11a monotone subject_version, stamped from
-	// the outbox row id here rather than at enqueue (the id does not exist
-	// yet then). A malformed stored payload can never become well-formed, so
-	// it is permanent.
 	body, err := authsync.StampSubjectVersion(event)
 	if err != nil {
 		return fmt.Errorf("%w: %w", authsync.ErrPermanent, err)
@@ -66,14 +53,8 @@ func (s *SyncSender) Send(ctx context.Context, event authsync.Event) error {
 	return s.do(ctx, method, s.authServiceURL+path, body)
 }
 
-// OrgLifecyclePath is the auth endpoint that receives every org lifecycle
-// fact. One endpoint for all four kinds, with the kind in the path's last
-// segment, because auth applies them through one receiver whose switch is
-// proved total — see services/auth/internal/http/org_lifecycle_handlers.go.
 const OrgLifecyclePath = "/api/auth/internal/organizations/lifecycle/"
 
-// route maps an event kind to its auth internal endpoint. Payload field
-// names are the wire contract defined in the authsync domain package.
 func (s *SyncSender) route(event authsync.Event) (method, path string, err error) {
 	switch event.Kind {
 	case authsync.KindOrgUpsert:
@@ -112,9 +93,6 @@ func (s *SyncSender) route(event authsync.Event) (method, path string, err error
 		return http.MethodPost, "/api/auth/internal/scopes/purge", nil
 	case authsync.KindOrgArchived, authsync.KindOrgUnarchived,
 		authsync.KindOrgDeleted, authsync.KindOrgMerged:
-		// The kind travels in the path so auth's receiver never has to trust
-		// a `kind` field inside a body it also has to validate; the body then
-		// carries only facts about the subject.
 		return http.MethodPost, OrgLifecyclePath + string(event.Kind), nil
 	default:
 		return "", "", fmt.Errorf("unknown auth sync event kind %q", event.Kind)
@@ -145,8 +123,6 @@ func (s *SyncSender) do(ctx context.Context, method, endpoint string, body []byt
 	case resp.StatusCode < 300:
 		return nil
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		// Misconfigured/rotated service token — fixable by the operator, so
-		// keep retrying rather than dropping membership facts.
 		return fmt.Errorf("auth sync unauthorized (%d): check AUTH_SERVICE_TOKEN", resp.StatusCode)
 	case resp.StatusCode >= 400 && resp.StatusCode < 500:
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))

@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// These regression tests deliberately exercise the original handlers without
-// starting a server or contacting a provider. Keep legacy usage and wire shapes.
 func TestLegacyModels(t *testing.T) {
 	w := httptest.NewRecorder()
 	handleModels(w, httptest.NewRequest(http.MethodGet, "/v1/models", nil))

@@ -7,17 +7,6 @@ import (
 	"tokevo/core/internal/domain/billing/billingcharge"
 )
 
-// ── E1 at the exposition end ────────────────────────────────────────────────
-//
-// The dispatcher's own tests pin that a failed count produces the sentinel
-// instead of zero. These pin the other half: that the sentinel reaches the GAUGE
-// unclamped, that the series is unknown before any pass has run, and that only
-// one loop writes the dead-letter depth.
-//
-// Read back through the registry rather than with prometheus/testutil, which
-// would add a module requirement (kylelemons/godebug) for three assertions.
-
-// gaugeValue reads one unlabelled gauge off the process registry.
 func gaugeValue(t *testing.T, name string) float64 {
 	t.Helper()
 	families, err := promRegistry.Gather()
@@ -38,23 +27,7 @@ func gaugeValue(t *testing.T, name string) float64 {
 	return 0
 }
 
-// TestTheOutboxGaugesStartUnknown.
-//
-// A scrape landing between process start and the dispatcher's first pass would
-// otherwise report an empty outbox — and so would every scrape during a database
-// outage, because the count queries are the first thing to fail. Both are "nobody
-// knows", and 0 is the one value that must never stand in for it: 0 RESOLVES the
-// alert that says a customer's hold is still standing.
-//
-// It calls the boot routine itself rather than reading whatever the live gauges
-// happen to hold: init() runs once per process, so a test that read them
-// directly would be pinning whichever test ran before it.
 func TestTheOutboxGaugesStartUnknown(t *testing.T) {
-	// Every "how much is outstanding" gauge, including the three that were left
-	// out at first: `reconcile_undelivered` is written in the same call as
-	// `reconcile_inconsistent`, and the finalizer's two were written only on a
-	// healthy pass — so all three sat at 0 from boot until the first successful
-	// read, each a positive claim made by a process that had not looked.
 	var sink billingSettlementMetrics
 	sink.ChargeOutboxLag(4, time.Second, 1)
 	sink.ReconcileState(2, 3)
@@ -79,9 +52,6 @@ func TestTheOutboxGaugesStartUnknown(t *testing.T) {
 	}
 }
 
-// TestTheFinalizerSentinelsReachTheGaugeUnclamped: the finalizer loop publishes
-// -1 for a backlog or depth it could not read, and the sink must pass that
-// through the same way it does for the outbox figures.
 func TestTheFinalizerSentinelsReachTheGaugeUnclamped(t *testing.T) {
 	var sink billingSettlementMetrics
 
@@ -95,10 +65,6 @@ func TestTheFinalizerSentinelsReachTheGaugeUnclamped(t *testing.T) {
 	}
 }
 
-// TestTheSentinelReachesTheGaugeUnclamped: the dispatcher publishes -1 for a
-// figure it could not read, and the sink must pass it through. Clamping it to
-// zero — "a count cannot be negative" — would reintroduce the whole defect at the
-// last hop.
 func TestTheSentinelReachesTheGaugeUnclamped(t *testing.T) {
 	var sink billingSettlementMetrics
 
@@ -121,13 +87,6 @@ func TestTheSentinelReachesTheGaugeUnclamped(t *testing.T) {
 	}
 }
 
-// TestOnlyTheDispatcherWritesTheDeadLetterGauge.
-//
-// Two loops writing one series means the published value is whichever ran last,
-// and these two run at different rates: the dispatcher every 5s, the reconciler
-// every 60s behind a flag. So the reconciler routinely overwrote a fresh reading
-// with a minute-old one — and a reconciler pass whose own count came back stale
-// or zero would overwrite the dispatcher's reading of a real backlog with it.
 func TestOnlyTheDispatcherWritesTheDeadLetterGauge(t *testing.T) {
 	var sink billingSettlementMetrics
 
@@ -136,9 +95,6 @@ func TestOnlyTheDispatcherWritesTheDeadLetterGauge(t *testing.T) {
 		t.Fatalf("dead_lettered = %v, want 9 from the dispatcher", got)
 	}
 
-	// The reconciler reports its own view of the invariants and NOTHING about the
-	// dead-letter depth. If ReconcileState still took a third figure this would not
-	// compile; that it does is the enforcement.
 	sink.ReconcileState(0, 3)
 	if got := gaugeValue(t, "tokevo_billing_charge_outbox_dead_lettered"); got != 9 {
 		t.Errorf("dead_lettered = %v after a reconciler pass, want the dispatcher's 9 "+
@@ -149,9 +105,6 @@ func TestOnlyTheDispatcherWritesTheDeadLetterGauge(t *testing.T) {
 	}
 }
 
-// TestTheJobPanicCounterIsRegisteredPerLoop: the counter is what turns "this loop
-// is crash-looping on one row" from log archaeology into a number, so it has to
-// be on the registry and it has to separate the loops.
 func TestTheJobPanicCounterIsRegisteredPerLoop(t *testing.T) {
 	var sink billingSettlementMetrics
 	sink.CyclePanic("billing_charge_dispatcher")
@@ -180,12 +133,6 @@ func TestTheJobPanicCounterIsRegisteredPerLoop(t *testing.T) {
 	}
 }
 
-// TestTheSettlementOutcomeCollectorsAreRegistered.
-//
-// The counters live in the domain package that decides them, and this repo does
-// not use the global prometheus registerer — so a collector nobody registers here
-// is a metric that exists in the code and on no exposition endpoint. That failure
-// is completely silent, which is why it is asserted.
 func TestTheSettlementOutcomeCollectorsAreRegistered(t *testing.T) {
 	families, err := promRegistry.Gather()
 	if err != nil {
@@ -195,10 +142,6 @@ func TestTheSettlementOutcomeCollectorsAreRegistered(t *testing.T) {
 	for _, fam := range families {
 		seen[fam.GetName()] = true
 	}
-	// settlements_total is a CounterVec with no children until something settles, so
-	// Gather does not report it; the charge total is a plain Counter and always
-	// present. Registration is proved by the second, and by the fact that a
-	// duplicate or missing registration would have panicked in init().
 	if !seen["tokevo_billing_settled_charge_usd_total"] {
 		t.Error("tokevo_billing_settled_charge_usd_total is not on the registry; the " +
 			"settlement collectors were never registered")

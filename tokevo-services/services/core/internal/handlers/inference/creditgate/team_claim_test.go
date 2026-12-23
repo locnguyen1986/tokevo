@@ -18,11 +18,6 @@ import (
 	"tokevo/core/internal/infra/billing"
 )
 
-// A team budget binds a member only through the team their credential is
-// attributed to: the signed tokevo.principal.team_id
-// claim. A team a producer copied into the request, or a caller header, must
-// never reach the reservation — otherwise a member could spend another team's
-// pool, or escape their own by naming a team with headroom.
 func TestAdmitReservesAgainstTheSignedTeamClaimOnly(t *testing.T) {
 	for _, ceiling := range []billing.ModeCeiling{billing.CeilingDisabled, billing.CeilingAuthority} {
 		t.Run(string(ceiling), func(t *testing.T) {
@@ -53,8 +48,6 @@ func TestAdmitReservesAgainstTheSignedTeamClaimOnly(t *testing.T) {
 	}
 }
 
-// An admitted request reports the tightest blocking budget's remaining USD and
-// its reset before the first byte, so streamed responses carry it too.
 func TestAdmitPublishesBudgetHeadroom(t *testing.T) {
 	reset := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	limits := &countingLimits{headroom: &billingadmission.BudgetHeadroom{RemainingUSD: decimal.RequireFromString("165.69"), ResetAt: reset}}

@@ -8,14 +8,6 @@ import (
 	"testing"
 )
 
-// The reservation plan against the estimators it was
-// factored out of. TokenReservation and SystemOneTokenReservation must give
-// exactly the old figures, and a plan made on one body must price a rewrite
-// of it (a different model id, an added stream_options) exactly as a fresh
-// estimate of the rewrite would.
-
-// ── the pre-change estimators, verbatim but for their names ────────────────
-
 func legacyTokenReservation(raw []byte) int64 {
 	var body map[string]json.RawMessage
 	if json.Unmarshal(raw, &body) != nil {
@@ -126,10 +118,6 @@ func reservationCorpus(t testing.TB) []string {
 	return bodies
 }
 
-// rewrite stands in for passthrough.RewriteBody's two edits (that package
-// imports this one): the model id replaced and stream_options set, both at
-// the top level. The equivalence only needs "a top-level edit to model and
-// stream_options", which is what RewriteBody makes.
 func rewrite(raw []byte, model string) []byte {
 	var m map[string]json.RawMessage
 	if json.Unmarshal(raw, &m) != nil || m == nil {

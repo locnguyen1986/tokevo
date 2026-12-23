@@ -13,8 +13,6 @@ import (
 	"tokevo/auth/internal/domain/identity"
 )
 
-// CLISessionRepository is the persistence surface for browser-approval CLI
-// login sessions.
 type CLISessionRepository interface {
 	CreateCLILoginSession(ctx context.Context, in clisession.Session) (clisession.Session, error)
 	FindCLILoginSessionByID(ctx context.Context, id string) (clisession.Session, bool, error)
@@ -24,16 +22,12 @@ type CLISessionRepository interface {
 	DeleteExpiredCLILoginSessions(ctx context.Context, before time.Time) (int64, error)
 }
 
-// CLIUserResolver resolves the approving user when a claim mints the key.
 type CLIUserResolver interface {
 	FindUserByID(ctx context.Context, id int64) (identity.User, bool, error)
 }
 
 type CLILoginConfig struct {
-	// TTL bounds a session from creation to claim. Zero means 10 minutes.
-	TTL time.Duration
-	// PollInterval is the seconds the CLI should wait between polls. Zero
-	// means 5.
+	TTL          time.Duration
 	PollInterval int
 }
 
@@ -45,8 +39,6 @@ type CLILoginService struct {
 	pollInterval int
 }
 
-// CLILoginClaim is one poll outcome. Key and User are set only when Status
-// is clisession.StatusApproved — the single time the minted key is revealed.
 type CLILoginClaim struct {
 	Status string
 	Key    *CreatedAPIKey
@@ -54,20 +46,13 @@ type CLILoginClaim struct {
 }
 
 var (
-	// ErrCLILoginExpired covers missing, expired, and already-claimed
-	// sessions alike so a poll cannot distinguish them.
 	ErrCLILoginExpired = errors.New("cli login session expired")
 )
 
-// userCodeAlphabet is Crockford base32: no I, L, O, U, so codes survive
-// being read aloud or retyped.
 const userCodeAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 const userCodeLength = 8
 
-// codeChallengePattern matches a PKCE S256 challenge: base64url, no padding.
-// SHA-256 output is always 43 chars, but accept the RFC 7636 verifier range
-// to stay permissive about client implementations.
 var codeChallengePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43,128}$`)
 
 func NewCLILoginService(repo CLISessionRepository, users CLIUserResolver, apiKeys *APIKeyService, cfg CLILoginConfig) *CLILoginService {
@@ -89,14 +74,10 @@ func (s *CLILoginService) PollInterval() int {
 	return s.pollInterval
 }
 
-// ValidCodeChallenge reports whether raw looks like a PKCE S256 challenge.
 func ValidCodeChallenge(raw string) bool {
 	return codeChallengePattern.MatchString(raw)
 }
 
-// Create opens a pending session for the given PKCE challenge and returns it
-// with a fresh human approval code. Expired rows are swept opportunistically
-// so the table stays small without a dedicated job.
 func (s *CLILoginService) Create(ctx context.Context, codeChallenge, clientName string, options ...CLICreateOptions) (clisession.Session, error) {
 	opt := CLICreateOptions{}
 	if len(options) > 0 {
@@ -140,8 +121,6 @@ func (s *CLILoginService) Create(ctx context.Context, codeChallenge, clientName 
 	return clisession.Session{}, errors.New("could not allocate a unique user code")
 }
 
-// Lookup returns the session behind a human code for the approve page. Only
-// live pending sessions resolve — settled or expired codes read as absent.
 func (s *CLILoginService) Lookup(ctx context.Context, userCode string) (clisession.Session, bool, error) {
 	if s == nil || s.repo == nil {
 		return clisession.Session{}, false, ErrAuthDisabled
@@ -156,8 +135,6 @@ func (s *CLILoginService) Lookup(ctx context.Context, userCode string) (clisessi
 	return sess, true, nil
 }
 
-// Decide settles a pending session as approved or denied on behalf of the
-// authenticated browser user.
 func (s *CLILoginService) Decide(ctx context.Context, approver identity.User, userCode string, approve bool, choices ...clisession.Approval) error {
 	if s == nil || s.repo == nil {
 		return ErrAuthDisabled
@@ -188,20 +165,12 @@ func (s *CLILoginService) Decide(ctx context.Context, approver identity.User, us
 			return err
 		}
 		selected.OrganizationID = org
-		// The CLI may have pre-declared a team (`tokevo auth --team`); the
-		// approver may override it. A disagreement is refused rather than
-		// silently resolved, exactly as the payer above is.
 		if sess.DefaultTeamID > 0 && selected.DefaultTeamID > 0 && sess.DefaultTeamID != selected.DefaultTeamID {
 			return apikey.ErrInvalidRequest
 		}
 		if selected.DefaultTeamID == 0 {
 			selected.DefaultTeamID = sess.DefaultTeamID
 		}
-		// Refuse a team here, while the approver is present to be told, rather
-		// than at mint time when the browser is gone and the CLI would see
-		// only a failed poll. Create re-checks it at mint anyway: membership
-		// can lapse between approval and claim, and the key's team is
-		// immutable once written.
 		if selected.DefaultTeamID < 0 {
 			return apikey.ErrInvalidRequest
 		}
@@ -228,9 +197,6 @@ func (s *CLILoginService) Decide(ctx context.Context, approver identity.User, us
 	return nil
 }
 
-// Claim is the CLI's poll. On an approved session with a matching PKCE
-// verifier it atomically burns the session, mints an organization-bound API
-// key for the approving user, and returns it — exactly once.
 func (s *CLILoginService) Claim(ctx context.Context, sessionID, codeVerifier string) (CLILoginClaim, error) {
 	if s == nil || s.repo == nil || s.apiKeys == nil || s.users == nil {
 		return CLILoginClaim{}, ErrAuthDisabled
@@ -242,9 +208,6 @@ func (s *CLILoginService) Claim(ctx context.Context, sessionID, codeVerifier str
 	if !ok {
 		return CLILoginClaim{}, ErrCLILoginExpired
 	}
-	// Verify the PKCE binding before revealing ANY session state: a caller
-	// who knows only the session id must not be able to distinguish a
-	// pending login from an approved-and-claimed one.
 	if !clisession.VerifierMatches(sess.CodeChallenge, codeVerifier) {
 		return CLILoginClaim{}, clisession.ErrVerifierMismatch
 	}
@@ -273,8 +236,6 @@ func (s *CLILoginService) Claim(ctx context.Context, sessionID, codeVerifier str
 	if !ok {
 		return CLILoginClaim{}, ErrCLILoginExpired
 	}
-	// Approval freezes the payer; later browser organization changes cannot
-	// redirect billing. Membership is checked again at mint time.
 	user.ActiveOrganizationID = 0
 	if claimed.OrganizationID == 0 {
 		org, resolveErr := s.apiKeys.ResolveCLIOrganization(ctx, user, 0)
@@ -286,7 +247,6 @@ func (s *CLILoginService) Claim(ctx context.Context, sessionID, codeVerifier str
 		}
 	}
 	name := fmt.Sprintf("tokevo-cli-%d", now.UnixMilli())
-	// CLI keys are inference-class: `tokevo` talks to the LLM dialects.
 	created, err := s.apiKeys.Create(ctx, CreateAPIKeyInput{
 		User:           user,
 		OrganizationID: claimed.OrganizationID,

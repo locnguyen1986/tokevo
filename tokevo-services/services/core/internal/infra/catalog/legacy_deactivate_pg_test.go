@@ -14,8 +14,6 @@ import (
 	"tokevo/core/internal/utils/httpclients/chat"
 )
 
-// legacyRemoval is a legacy-mode sync service and a custom provider with one
-// active offering, gone, of key acme/old-key forwarding upstream id old-id.
 type legacyRemoval struct {
 	db       *gorm.DB
 	sync     *domainmodel.ProviderService
@@ -64,12 +62,6 @@ func (l legacyRemoval) active(t *testing.T, id uint) bool {
 	return active
 }
 
-// Legacy sync reads gone with upstream id old-id, which the listing omits,
-// while an administrator's remap of gone to the listed replacement new-id
-// holds the row. The deactivation is conditional on the upstream id the
-// sync judged missing: it waits for the remap's row lock, then finds the
-// row no longer forwarding old-id and leaves it running. A key-wide update
-// would disable the remapped offering although new-id is listed.
 func TestLegacySyncDoesNotDeactivateAnOfferingRemappedAfterItsReadPostgres(t *testing.T) {
 	l := newLegacyRemoval(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -98,11 +90,6 @@ func TestLegacySyncDoesNotDeactivateAnOfferingRemappedAfterItsReadPostgres(t *te
 	require.True(t, l.active(t, l.gone), "remapped to the listed new-id after the sync read it: still served")
 }
 
-// The offering of key acme/old-key forwards upstream id old-id, which the
-// listing no longer has, while another listing entry normalizes to its key.
-// The creation loop skips that existing key, so nothing replaces old-id:
-// presence is judged on the stored upstream id alone, and the sync turns the
-// offering off instead of leaving requests forwarded to a missing model.
 func TestLegacySyncDeactivatesARemappedOfferingWhoseUpstreamIDIsGoneAlthoughItsKeyIsListedPostgres(t *testing.T) {
 	l := newLegacyRemoval(t)
 	ctx := context.Background()

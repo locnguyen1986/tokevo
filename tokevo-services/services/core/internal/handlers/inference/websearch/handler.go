@@ -1,16 +1,3 @@
-// Package websearch serves POST /v1/web_search and POST /v1/web_fetch.
-//
-// The request and response are Tokevo's own format, the same whichever
-// provider answers: the three providers share no field names, limits, filter
-// syntax or response layout, so a raw forward would give callers three APIs
-// behind one URL. This is a documented exception to the forwarding rule,
-// which governs the model dialects; these routes are not model calls and
-// touch no model request.
-//
-// Each call is admitted, dispatched and settled through the credit gate like
-// any billed route, priced from the provider's own settings: per_web_search
-// for a search, per_request for a fetch. A call that returns nothing or fails
-// is released uncharged.
 package websearch
 
 import (
@@ -54,24 +41,19 @@ const (
 	sourceFetch       = "web_fetch"
 )
 
-// selector picks the provider for a call (domain.Service).
 type selector interface {
 	Select(ctx context.Context, capability domainmodel.WebCapability, name string) (*domain.Selected, error)
 }
 
-// Handler serves the two routes.
 type Handler struct {
 	service selector
 	hosts   domain.HostGuard
 	gate    *creditgate.Gate
 	limits  *usagelimits.Service
-	// now is the clock (tests).
-	now func() time.Time
-	// observe, when set, sees every settlement (tests).
+	now     func() time.Time
 	observe func(creditgate.SettleOutcome)
 }
 
-// NewHandler is the DI constructor.
 func NewHandler(service *domain.Service, hosts domain.HostGuard, gate *creditgate.Gate, limits *usagelimits.Service) *Handler {
 	return &Handler{service: service, hosts: hosts, gate: gate, limits: limits, now: time.Now}
 }
@@ -257,7 +239,6 @@ func (h *Handler) Search(c *gin.Context) {
 	}
 	results := answer.Results
 	if results == nil {
-		// An empty search is `"results": []`, never null.
 		results = []domain.Result{}
 	}
 	resp := SearchResponse{
@@ -355,8 +336,6 @@ func (h *Handler) Fetch(c *gin.Context) {
 	})
 }
 
-// selectProvider resolves the caller's `provider` and writes the refusal
-// when nothing can serve the call.
 func (h *Handler) selectProvider(c *gin.Context, capability domainmodel.WebCapability, name string) (*domain.Selected, bool) {
 	sel, err := h.service.Select(c.Request.Context(), capability, name)
 	if err == nil {
@@ -376,8 +355,6 @@ func (h *Handler) selectProvider(c *gin.Context, capability domainmodel.WebCapab
 	return nil, false
 }
 
-// call is one admitted provider call, from the guardrail screen to the
-// response.
 type call struct {
 	h          *Handler
 	c          *gin.Context
@@ -404,9 +381,6 @@ func (h *Handler) open(c *gin.Context, userID uint, sel *domain.Selected, capabi
 		model: sel.ModelKey(capability), source: source, opened: h.now()}
 }
 
-// screen runs the organization's guardrail policy on the call's text (the
-// query, or the URL). A block answers here; a mask or cloak edits the text
-// through apply.
 func (k *call) screen(fields map[string]any, path string, apply func(map[string]any)) bool {
 	raw, _ := json.Marshal(fields)
 	k.request = raw
@@ -426,8 +400,6 @@ func (k *call) screen(fields map[string]any, path string, apply func(map[string]
 	return true
 }
 
-// admit asks the credit gate for the call, priced from the provider's
-// settings.
 func (k *call) admit() bool {
 	units := billingceiling.Units{Requests: 1}
 	producer := billingroute.ProducerWebFetch
@@ -468,7 +440,6 @@ func (k *call) admit() bool {
 	return true
 }
 
-// dispatch runs the provider call inside the gate's dispatch saga.
 func (k *call) dispatch(fn func(ctx context.Context) error) error {
 	var callErr error
 	err := k.h.gate.Dispatch(k.c.Request.Context(), k.ticket, func(ctx context.Context, _ uuid.UUID) error {
@@ -479,16 +450,12 @@ func (k *call) dispatch(fn func(ctx context.Context) error) error {
 		return callErr
 	}
 	if err != nil {
-		// The gate could not record the dispatch; the provider was not called.
 		log.Error().Err(err).Str("model", k.model).Msg("[websearch] the dispatch could not be recorded")
 		return domain.Errorf(domain.KindBillingUnavailable, 0, "billing could not record the call; retry shortly")
 	}
 	return nil
 }
 
-// settle writes the usage row and resolves the attempt. charge is true only
-// for a call that produced something (results, or a page): everything else
-// is released uncharged.
 func (k *call) settle(callErr error, charge bool) {
 	ctx := context.WithoutCancel(k.c.Request.Context())
 	status := http.StatusOK
@@ -555,9 +522,6 @@ func (k *call) event(status int, finish, errorClass string, reported bool) usage
 		DurationMS:       &duration,
 		TeamID:           usagetracking.PrincipalTeamID(k.c.Request.Context()),
 	}
-	// The call's own price, so an unbilled deployment's analytics still shows
-	// what it would cost; a billed row is overwritten by the settlement's
-	// charge.
 	if reported {
 		cost := decimal.Zero
 		for _, l := range k.sel.Settings.PriceLines(k.capability) {
@@ -577,7 +541,6 @@ func (k *call) event(status int, finish, errorClass string, reported bool) usage
 
 func (k *call) id() string { return strings.ReplaceAll(k.executed.String(), "-", "") }
 
-// fail writes the provider error and records the call for data capture.
 func (k *call) fail(err error) {
 	e := domain.AsError(err)
 	status := statusFor(e)
@@ -588,7 +551,6 @@ func (k *call) fail(err error) {
 	k.c.JSON(status, body)
 }
 
-// respond writes a successful answer.
 func (k *call) respond(v any) {
 	raw, err := json.Marshal(v)
 	if err != nil {
@@ -606,7 +568,6 @@ func (k *call) capture(response []byte, status int) {
 		k.model, k.sel.Provider.DisplayName, &id)
 }
 
-// statusFor maps a provider error to the caller's status.
 func statusFor(e *domain.Error) int {
 	switch e.Kind {
 	case domain.KindInvalidRequest:
@@ -622,8 +583,6 @@ func statusFor(e *domain.Error) int {
 	}
 }
 
-// readBody decodes a JSON body strictly: an unknown field is refused, so a
-// misspelt option is not silently ignored.
 func readBody(c *gin.Context, out any) bool {
 	raw, err := io.ReadAll(io.LimitReader(c.Request.Body, maxBody+1))
 	if err != nil {

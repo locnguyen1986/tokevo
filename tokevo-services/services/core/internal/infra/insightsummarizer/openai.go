@@ -1,14 +1,3 @@
-// Package insightsummarizer is the one model call Insights summaries make: a
-// non-streaming chat completion. Routed (catalog.go) is the production
-// Generator: it calls the internal model a platform administrator chose for
-// the organization in the console, through core's own catalog → provider
-// routing and the same upstream forward as the public routes, speaking the
-// provider's dialect (dialect.go: Anthropic Messages for `anthropic`
-// providers, OpenAI chat completions otherwise). Client (this file) is the
-// legacy external-endpoint path, kept for deployments that set
-// TOKEVO_INSIGHTS_SUMMARY_{BASE_URL,API_KEY,MODEL} to point the summaries of
-// organizations without a chosen model at a separate OpenAI-compatible
-// service.
 package insightsummarizer
 
 import (
@@ -30,8 +19,6 @@ type Client struct {
 	model   string
 }
 
-// New returns nil when the configuration is incomplete: a missing base URL,
-// key or model means "summaries off", never a half-configured client.
 func New(baseURL, apiKey, model string, timeout time.Duration) *Client {
 	baseURL, apiKey, model = strings.TrimRight(strings.TrimSpace(baseURL), "/"), strings.TrimSpace(apiKey), strings.TrimSpace(model)
 	if baseURL == "" || apiKey == "" || model == "" {
@@ -69,7 +56,6 @@ type chatResponse struct {
 	} `json:"error"`
 }
 
-// Complete sends one system + user exchange and returns the assistant text.
 func (c *Client) Complete(ctx context.Context, system, user string) (string, error) {
 	body, err := json.Marshal(newChatRequest(c.model, system, user))
 	if err != nil {
@@ -94,15 +80,10 @@ func (c *Client) Complete(ctx context.Context, system, user string) (string, err
 	return parseChatResponse(raw, res.StatusCode)
 }
 
-// newChatRequest is the one request shape both generators send: low
-// temperature, bounded output, never streamed.
 func newChatRequest(model, system, user string) chatRequest {
 	return chatRequest{Model: model, Temperature: 0.2, MaxTokens: summaryMaxTokens, Messages: []chatMessage{{Role: "system", Content: system}, {Role: "user", Content: user}}}
 }
 
-// parseChatResponse reads an OpenAI-compatible chat completion body and
-// returns the assistant text, turning an error status or an empty answer
-// into an error the caller can log.
 func parseChatResponse(raw []byte, status int) (string, error) {
 	var out chatResponse
 	if err := json.Unmarshal(raw, &out); err != nil {

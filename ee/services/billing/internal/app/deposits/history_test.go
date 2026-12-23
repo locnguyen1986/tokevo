@@ -9,15 +9,6 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// TestHistoryIsEveryPurchaseAndNotTheSweepsBacKlog.
-//
-// The ops query and the customer's history look superficially like the same
-// listing, and they are complements. `ListNonterminalDeposits` selects on the
-// SWEEP's eligibility — what the reconciler still has to ask the provider about
-// — so a purchase that succeeded and was credited is exactly what it excludes.
-// Building the customer surface on it would have produced a history that is
-// emptiest when everything has worked, which is the worst possible failure mode
-// for a screen a customer opens to check that their money arrived.
 func TestHistoryIsEveryPurchaseAndNotTheSweepsBacklog(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xD201)
@@ -54,7 +45,6 @@ func TestHistoryIsEveryPurchaseAndNotTheSweepsBacklog(t *testing.T) {
 	if len(history) != 2 {
 		t.Errorf("history has %d rows, want exactly the two this subject made", len(history))
 	}
-	// The credited row carries the figures support reads.
 	for _, d := range history {
 		if d.DepositID != settled.DepositID {
 			continue
@@ -68,11 +58,6 @@ func TestHistoryIsEveryPurchaseAndNotTheSweepsBacklog(t *testing.T) {
 	}
 }
 
-// TestHistoryNeverCrossesSubjects.
-//
-// The scoping is the subject and there is no query option that widens it. This
-// is the assertion that a future filter cannot be written past the scope,
-// because the scope is the query's own required field.
 func TestHistoryNeverCrossesSubjects(t *testing.T) {
 	h := newHarness(t)
 	mine := h.subject(t, 0xD202)
@@ -94,20 +79,12 @@ func TestHistoryNeverCrossesSubjects(t *testing.T) {
 		t.Fatal("another subject's purchase reached this history")
 	}
 
-	// An empty subject is refused rather than answered, because the answer would
-	// be every org's purchases.
 	if _, err := h.store.ListDepositsBySubject(context.Background(),
 		billing.DepositHistoryQuery{}); err == nil {
 		t.Fatal("an unscoped history query must be refused, not answered")
 	}
 }
 
-// TestHistoryPagesWithoutRepeatingOrSkipping.
-//
-// Against the real index and the real ORDER BY. The tie-break on `deposit_id`
-// matters here in a way a fake cannot show: these rows are created in a tight
-// loop, so several genuinely share a `created_at`, and a cursor that carried only
-// the timestamp would either loop on them forever or lose one.
 func TestHistoryPagesWithoutRepeatingOrSkipping(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xD204)
@@ -144,8 +121,6 @@ func TestHistoryPagesWithoutRepeatingOrSkipping(t *testing.T) {
 	}
 }
 
-// TestHistoryClampsThePageSize keeps one org's history from being a way to ask
-// the table for a full scan.
 func TestHistoryClampsThePageSize(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xD205)
@@ -169,12 +144,6 @@ func TestHistoryClampsThePageSize(t *testing.T) {
 	}
 }
 
-// TestHistoryRefusesAMalformedCursor.
-//
-// A cursor id that is not a deposit id would otherwise reach Postgres as a bad
-// uuid cast. Silently restarting the page from the newest row instead reads to a
-// customer as their history repeating itself — the exact thing this endpoint is
-// opened to rule out.
 func TestHistoryRefusesAMalformedCursor(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xD206)

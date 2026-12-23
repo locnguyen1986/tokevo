@@ -1,5 +1,3 @@
-// Package usagereportrepo persists monthly usage reports and reads the month
-// of usage they are built from (domain/usage/usagereport).
 package usagereportrepo
 
 import (
@@ -19,7 +17,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// Repository implements usagereport.Store and usagereport.DataReader.
 type Repository struct {
 	db *transaction.Database
 }
@@ -29,12 +26,10 @@ var (
 	_ usagereport.DataReader = (*Repository)(nil)
 )
 
-// NewRepository wires the repository.
 func NewRepository(db *transaction.Database) *Repository { return &Repository{db: db} }
 
 func (r *Repository) conn(ctx context.Context) *gorm.DB { return r.db.GetTx(ctx).WithContext(ctx) }
 
-// reportRow is one org_usage_reports row.
 type reportRow struct {
 	ID               string
 	OrganizationID   uint
@@ -76,8 +71,6 @@ func deref(s *string) string {
 const listColumns = `id, organization_id, period_month, state, partial, trigger, schema_version, error, created_by,
 	created_at, started_at, finished_at, lease_until, generate_attempts, notified_at, notify_attempts, notify_error`
 
-// listColumnsOf is listColumns qualified by a table alias, for statements
-// (UPDATE ... FROM) where a bare column name would be ambiguous.
 func listColumnsOf(alias string) string {
 	cols := strings.Split(listColumns, ",")
 	for i, c := range cols {
@@ -86,15 +79,8 @@ func listColumnsOf(alias string) string {
 	return strings.Join(cols, ", ")
 }
 
-// scheduledIndex admits one scheduled report per organization and month, in
-// any state, so overlapping schedulers queue a month once.
 const scheduledIndex = "org_usage_reports_one_scheduled"
 
-// Create inserts a queued report. The partial unique index admits one queued
-// or running full-month report per organization and month; a scheduled
-// report also takes its month's schedule_month slot, which admits one
-// scheduled report per organization and month whatever its state. Either
-// clash is ErrExists; a reused id is not.
 func (r *Repository) Create(ctx context.Context, rep usagereport.Report) error {
 	var scheduleMonth *time.Time
 	if rep.Trigger == usagereport.TriggerSchedule {
@@ -132,12 +118,8 @@ func uniqueViolationOn(err error, constraint string) bool {
 	return false
 }
 
-// maxErrorBytes bounds a stored error or notify_error.
 const maxErrorBytes = 2000
 
-// boundedText makes msg storable in a text column: invalid UTF-8 and NUL
-// bytes (both refused by PostgreSQL, SQLSTATE 22021) are replaced, and the
-// result is cut to at most max bytes on a rune boundary.
 func boundedText(msg string, max int) string {
 	msg = strings.ToValidUTF8(msg, "\uFFFD")
 	msg = strings.ReplaceAll(msg, "\x00", "\uFFFD")
@@ -191,24 +173,15 @@ func (r *Repository) Get(ctx context.Context, orgID uint, id string) (*usagerepo
 	return &rep, nil
 }
 
-// AbandonedError is the stored error of a report whose every build attempt
-// ended without a result (the worker stopped, or its lease ran out first).
 func AbandonedError(attempts int) string {
 	return fmt.Sprintf("report generation abandoned after %d attempts: no attempt recorded a result before its lease expired", attempts)
 }
 
-// Claim leases the oldest queued report, or one whose worker's lease ran out,
-// and counts the attempt in the same statement. A row that already used
-// maxAttempts is failed here instead of leased: the lease is cleared (no late
-// Finish or Fail of an earlier holder matches it any more), finished_at is
-// now, and the one-per-month slot of the schema frees as with any failure; a
-// scheduled report keeps its schedule slot, so the month is not rescheduled.
 func (r *Repository) Claim(ctx context.Context, now, leaseUntil time.Time, maxAttempts int) (*usagereport.Report, error) {
 	if maxAttempts < 1 {
 		maxAttempts = 1
 	}
 	var rows []reportRow
-	// exhausted is the row as it was before this claim: its attempts are used up.
 	err := r.conn(ctx).Raw(`
 		UPDATE org_usage_reports r SET
 			state = CASE WHEN due.exhausted THEN 'failed' ELSE 'running' END,
@@ -309,13 +282,7 @@ func (r *Repository) PendingNotifications(ctx context.Context, since time.Time, 
 	return out, nil
 }
 
-// ClaimNotification leases one announcement attempt. The UPDATE re-checks
-// every PendingNotifications condition on the row it locks, so of two
-// replicas that read the same pending list only one claims each attempt; a
-// live lease (notify_lease_until at or after now) is refused.
 func (r *Repository) ClaimNotification(ctx context.Context, id string, since, now, leaseUntil time.Time, maxAttempts int) (*usagereport.NotificationClaim, error) {
-	// The delivery set comes back as JSON text: gorm cannot scan a bare
-	// text[] into a struct field.
 	var rows []struct {
 		NotifyAttempts  int
 		NotifyDelivered string
@@ -340,9 +307,6 @@ func (r *Repository) ClaimNotification(ctx context.Context, id string, since, no
 	return &usagereport.NotificationClaim{Attempt: rows[0].NotifyAttempts, Delivered: delivered}, nil
 }
 
-// MarkNotified records a claimed attempt's outcome and releases the lease,
-// fenced on the lease the worker holds. Delivery keys merge into the stored
-// set.
 func (r *Repository) MarkNotified(ctx context.Context, id string, held time.Time, at *time.Time, errMsg string, delivered []string) (bool, error) {
 	var errCol *string
 	if errMsg != "" {
@@ -358,7 +322,6 @@ func (r *Repository) MarkNotified(ctx context.Context, id string, held time.Time
 	return res.RowsAffected == 1, res.Error
 }
 
-// recipientRoles are the roles holding org.admin in the fixed role catalog.
 var recipientRoles = []string{"owner", "admin"}
 
 func (r *Repository) Recipients(ctx context.Context, orgID uint) ([]string, error) {

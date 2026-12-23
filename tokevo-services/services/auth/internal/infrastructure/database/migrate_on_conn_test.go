@@ -8,7 +8,6 @@ import (
 	"tokevo/auth/migrations"
 )
 
-// RunMigrationsOn applies every migration on the one session it is given.
 func TestRunMigrationsOnPinnedSession(t *testing.T) {
 	db, schema, quoted := openEmptySchema(t)
 	ctx := context.Background()
@@ -30,14 +29,11 @@ func TestRunMigrationsOnPinnedSession(t *testing.T) {
 	if got := tableCount(t, db, schema); got != allMigrationTables {
 		t.Fatalf("tables = %d, want %d", got, allMigrationTables)
 	}
-	// Idempotent on the same session.
 	if err := RunMigrationsOn(ctx, conn, schema); err != nil {
 		t.Fatalf("rerun: %v", err)
 	}
 }
 
-// When the session (and with it any session lock its caller holds) is lost,
-// the migration fails: nothing runs on another connection.
 func TestRunMigrationsOnFailsWhenTheSessionIsLost(t *testing.T) {
 	db, schema, _ := openEmptySchema(t)
 	ctx := context.Background()

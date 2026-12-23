@@ -45,9 +45,6 @@ const CATEGORIES = [
 
 interface ModelFormData {
   model_display_name: string;
-  // The one client-visible alias of the model (empty = none). Saved through
-  // the aliases API, not the provider-model PATCH, because it belongs to the
-  // model id and is shared by every provider serving it.
   alias: string;
   category: string;
   category_order_number: number | undefined;
@@ -69,7 +66,6 @@ const defaultFormData: ModelFormData = {
 export function ProviderModelsManagement() {
   const [models, setModels] = useState<ProviderModel[]>([]);
   const [aliases, setAliases] = useState<Record<string, string>>({});
-  // Model ids whose alias a synced model has since taken as its own id.
   const [shadowedAliases, setShadowedAliases] = useState<Set<string>>(new Set());
   const [providers, setProviders] = useState<Provider[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -80,11 +76,9 @@ export function ProviderModelsManagement() {
   const [supportsImagesFilter, setSupportsImagesFilter] = useState(false);
   const [page, setPage] = useState(1);
 
-  // Dialog states
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [modelToEdit, setModelToEdit] = useState<ProviderModel | null>(null);
 
-  // Form state
   const [formData, setFormData] = useState<ModelFormData>(defaultFormData);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -122,14 +116,12 @@ export function ProviderModelsManagement() {
       if (supportsImagesFilter) {
         params.supports_images = true;
       }
-      // Every row is read, not one page: the search below covers them all.
       const rows = await fetchAllPages(
         (offset, limit) => providerModelService.listProviderModels({ ...params, offset, limit }),
         { limit: 500, maxPages: 40 },
       );
       if (request !== latestLoad.current) return;
       setModels(rows);
-      // Aliases are presentation data; a failure here must not hide the models.
       try {
         const aliasRows = await modelAliasService.listModelAliases();
         setAliases(
@@ -169,10 +161,6 @@ export function ProviderModelsManagement() {
 
       await providerModelService.updateProviderModel(modelToEdit.id, updateData);
 
-      // The model is saved at this point. The alias is a separate call, so a
-      // rejected alias (409: another model holds it, or it is a model id) must
-      // not read as "nothing was saved": say which half failed and why, and
-      // keep the dialog open so the alias can be corrected.
       const nextAlias = formData.alias.trim().toLowerCase();
       const currentAlias = aliases[modelToEdit.model_public_id] ?? "";
       if (nextAlias !== currentAlias) {
@@ -287,7 +275,6 @@ export function ProviderModelsManagement() {
         </AlertDescription>
       </Alert>
 
-      {/* Filters */}
       <div className="flex flex-wrap items-center gap-4">
         <div className="relative flex-1 min-w-[200px] max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -393,7 +380,6 @@ export function ProviderModelsManagement() {
         </div>
       </div>
 
-      {/* Models Table */}
       <div className="border rounded-lg overflow-hidden">
         <table className="w-full">
           <thead className="bg-muted/50">
@@ -481,7 +467,6 @@ export function ProviderModelsManagement() {
                     </span>
                   </td>
                   <td className="p-4 text-sm text-muted-foreground">
-                    {/* Read-only: prices and activation are set in the Models area. */}
                     <div className="space-y-0.5">
                       {model.pricing?.lines?.length
                         ? model.pricing.lines.map((line) => <div key={line.unit}>{formatUnitPrice(line)}</div>)
@@ -517,7 +502,6 @@ export function ProviderModelsManagement() {
         </table>
       </div>
 
-      {/* Pagination */}
       {totalPages > 1 && (
         <div className="flex items-center justify-between">
           <div className="text-sm text-muted-foreground">
@@ -546,7 +530,6 @@ export function ProviderModelsManagement() {
         </div>
       )}
 
-      {/* Edit Provider Model Dialog */}
       <Dialog
         open={editDialogOpen}
         onOpenChange={(open) => {
@@ -697,4 +680,3 @@ export function ProviderModelsManagement() {
     </div>
   );
 }
-

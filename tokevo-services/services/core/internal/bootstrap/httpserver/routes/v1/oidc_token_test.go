@@ -16,9 +16,6 @@ import (
 	"tokevo/core/internal/config"
 )
 
-// newOIDCTestRoute wires a V1Route whose Keycloak points at a stub upstream.
-// It returns the route plus a pointer to the form values the stub last saw,
-// so tests can assert what Core actually sent on the wire.
 func newOIDCTestRoute(t *testing.T, status int, body string) (*V1Route, *url.Values, *http.Header) {
 	t.Helper()
 	seen := &url.Values{}
@@ -60,8 +57,6 @@ func postOIDC(t *testing.T, route *V1Route, payload string) *httptest.ResponseRe
 	return rec
 }
 
-// The happy path is the whole point of the endpoint: the browser sends only
-// code + verifier, and Core supplies the client and redirect from config.
 func TestPostOIDCTokenAuthorizationCodeInjectsServerSideClient(t *testing.T) {
 	route, seen, _ := newOIDCTestRoute(t, http.StatusOK, `{"access_token":"at","refresh_token":"rt"}`)
 
@@ -94,10 +89,6 @@ func TestPostOIDCTokenAuthorizationCodeInjectsServerSideClient(t *testing.T) {
 	}
 }
 
-// A caller must not be able to steer the exchange at another client, and a
-// redirect target outside the allowlist must be refused outright rather than
-// quietly replaced — a silent substitution would mask a misconfigured frontend
-// as a confusing upstream error.
 func TestPostOIDCTokenRejectsUnknownRedirectAndPinsClient(t *testing.T) {
 	route, seen, _ := newOIDCTestRoute(t, http.StatusOK, `{"access_token":"at"}`)
 
@@ -129,13 +120,9 @@ func TestPostOIDCTokenPinsClientIDRegardlessOfCallerInput(t *testing.T) {
 	}
 }
 
-// The admin console lives on its own origin with its own callback, so a
-// second, allowlisted redirect_uri has to be redeemable.
 func TestPostOIDCTokenHonoursAllowlistedRedirectURI(t *testing.T) {
 	const adminCallback = "https://admin-dev.example.com/auth/callback"
 	route, seen, _ := newOIDCTestRoute(t, http.StatusOK, `{"access_token":"at"}`)
-	// Whitespace around configured entries must not defeat the match — env
-	// lists are hand-edited.
 	route.cfg.OAuthRedirectURIsExtra = []string{"  " + adminCallback + " "}
 
 	rec := postOIDC(t, route, `{"grant_type":"authorization_code","code":"c","code_verifier":"v",`+
@@ -149,9 +136,6 @@ func TestPostOIDCTokenHonoursAllowlistedRedirectURI(t *testing.T) {
 	}
 }
 
-// resolveOIDCRedirectURI is the security-critical comparison, so pin it
-// directly — especially the near-miss shapes a prefix or suffix match would
-// wrongly admit, each of which would hand a victim's code to another host.
 func TestResolveOIDCRedirectURIMatchesExactlyOnly(t *testing.T) {
 	const deflt = "https://dev.example.com/auth/callback"
 	extra := []string{"https://admin-dev.example.com/auth/callback"}
@@ -174,20 +158,14 @@ func TestResolveOIDCRedirectURIMatchesExactlyOnly(t *testing.T) {
 
 	for _, bad := range []string{
 		"https://evil.example/steal",
-		// Suffix games.
 		"https://dev.example.com.evil.example/auth/callback",
 		"https://admin-dev.example.com.evil.example/auth/callback",
-		// Prefix games.
 		"https://dev.example.com/auth/callback.evil",
 		"https://dev.example.com/auth/callback/../../evil",
-		// Query/fragment appended to an otherwise-allowed value.
 		"https://dev.example.com/auth/callback?next=https://evil.example",
 		"https://dev.example.com/auth/callback#@evil.example",
-		// Scheme downgrade and userinfo.
 		"http://dev.example.com/auth/callback",
 		"https://dev.example.com@evil.example/auth/callback",
-		// Case variation on the host is still not a byte match, and Keycloak
-		// compares bytes too.
 		"https://DEV.example.com/auth/callback",
 	} {
 		if got, ok := resolveOIDCRedirectURI(bad, deflt, extra); ok {
@@ -215,8 +193,6 @@ func TestPostOIDCTokenRefreshGrantSendsNoRedirectURI(t *testing.T) {
 	}
 }
 
-// Keycloak's own error must survive untouched, so the SPA keeps seeing real
-// OAuth error codes instead of a Core-invented one.
 func TestPostOIDCTokenPassesUpstreamErrorThrough(t *testing.T) {
 	route, _, _ := newOIDCTestRoute(t, http.StatusBadRequest, `{"error":"invalid_grant","error_description":"Code not valid"}`)
 
@@ -230,9 +206,6 @@ func TestPostOIDCTokenPassesUpstreamErrorThrough(t *testing.T) {
 	}
 }
 
-// An oversized upstream body must fail loudly. Forwarding it truncated under a
-// 200 would hand the browser invalid JSON and surface as an inscrutable
-// client-side parse error instead of a diagnosable server one.
 func TestPostOIDCTokenRejectsOversizedUpstreamResponse(t *testing.T) {
 	huge := `{"access_token":"` + strings.Repeat("x", oidcTokenMaxResponseBytes+64) + `"}`
 	route, _, _ := newOIDCTestRoute(t, http.StatusOK, huge)
@@ -247,8 +220,6 @@ func TestPostOIDCTokenRejectsOversizedUpstreamResponse(t *testing.T) {
 	}
 }
 
-// A response exactly at the cap is still valid and must pass through — the
-// cap-detection read must not treat the boundary as an overflow.
 func TestPostOIDCTokenAllowsResponseExactlyAtCap(t *testing.T) {
 	const prefix = `{"access_token":"`
 	const suffix = `"}`
@@ -269,9 +240,6 @@ func TestPostOIDCTokenAllowsResponseExactlyAtCap(t *testing.T) {
 	}
 }
 
-// The end user's IP is forwarded for attribution in Keycloak's event log. It is
-// best-effort only (see the X-Forwarded-For note in oidc_token.go); this pins
-// that the header is populated, not that it can be trusted.
 func TestPostOIDCTokenForwardsClientIP(t *testing.T) {
 	route, _, hdr := newOIDCTestRoute(t, http.StatusOK, `{"access_token":"at"}`)
 
@@ -370,7 +338,6 @@ func TestPostOIDCTokenLocalFailureCacheHeaders(t *testing.T) {
 	}
 }
 
-// An unconfigured deployment must say so rather than dial an empty URL.
 func TestPostOIDCTokenRequiresOAuthConfig(t *testing.T) {
 	cases := map[string]*config.Config{
 		"nil config":   nil,

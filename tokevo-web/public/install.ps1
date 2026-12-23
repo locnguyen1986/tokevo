@@ -1,4 +1,3 @@
-#Requires -Version 5.1
 <#
 .SYNOPSIS
     Tokevo CLI Installer for Windows
@@ -26,13 +25,10 @@
     iwr -useb https://raw.githubusercontent.com/locnguyen1986/tokevo/main/tokevo-web/public/install.ps1 | iex
 
 .EXAMPLE
-    # A mirror, via environment variable
     $env:TOKEVO_RELEASES_URL="https://mirror.example.com/tokevo"; iwr -useb https://raw.githubusercontent.com/locnguyen1986/tokevo/main/tokevo-web/public/install.ps1 | iex
 
 .EXAMPLE
-    # Local script with parameters
     .\install.ps1 -ReleasesUrl "http://localhost:3001/cli" -ApiUrl "http://localhost:8080"
-#>
 
 [CmdletBinding()]
 param(
@@ -44,7 +40,6 @@ param(
     [switch]$NoPathUpdate
 )
 
-# Ensure TLS 1.2
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 function Write-Banner {
@@ -57,20 +52,14 @@ function Write-Info    { param([string]$Message); Write-Host "[i] $Message" -For
 function Write-Success { param([string]$Message); Write-Host "[+] $Message" -ForegroundColor Green }
 function Write-Warn    { param([string]$Message); Write-Host "[!] $Message" -ForegroundColor Yellow }
 function Write-ErrorMsg { param([string]$Message); Write-Host "[-] $Message" -ForegroundColor Red }
-# Download details (URLs, hashes) are for debugging, not for a first
-# install: shown only with TOKEVO_DEBUG set.
 function Write-Detail  { param([string]$Message); if ($env:TOKEVO_DEBUG) { Write-Host "    $Message" -ForegroundColor DarkGray } }
 
 function Get-ReleasesUrl {
     if ($ReleasesUrl) { return $ReleasesUrl.TrimEnd('/') }
     if ($env:TOKEVO_RELEASES_URL) { return $env:TOKEVO_RELEASES_URL.TrimEnd('/') }
-    # Rewritten for the deployment by the web build. iex cannot recover the
-    # URL that Invoke-WebRequest fetched before piping this script into it.
     return "https://github.com/locnguyen1986/tokevo/releases/latest/download" # TOKEVO_INSTALLER_DEFAULT_URL
 }
 
-# Exclusive lock shared with the CLI's self-update (fs2 LockFileEx on the
-# same file); waits up to a minute for an update in progress.
 function Lock-Install {
     param([string]$Path)
     for ($i = 0; $i -lt 240; $i++) {
@@ -90,8 +79,6 @@ function Lock-Install {
     return $null
 }
 
-# The release number inside a tag: tokevo-v0.1.81, tokevo-stag-v0.1.81 and
-# 0.1.81 all name 0.1.81 (mirrors release_number in commands/update.rs).
 function Get-ReleaseNumber {
     param([string]$Value)
     return ($Value.Trim() -replace '^tokevo-(prod-|stag-|dev-)?', '' -replace '^[vV]', '')
@@ -103,8 +90,6 @@ function Get-ReleaseDirName {
     return "unversioned-$Stamp"
 }
 
-# Run `<exe> --version`; returns an error message, or nothing when it reports
-# the expected release.
 function Test-ReleaseBinary {
     param([string]$Exe, [string]$Expected)
     $hadSkip = Test-Path Env:\TOKEVO_SKIP_AUTO_UPDATE
@@ -130,8 +115,6 @@ function Test-ReleaseBinary {
     return $null
 }
 
-# Windows makes bin a junction (no administrator rights needed). PowerShell 7
-# off Windows, where the install end-to-end test runs, has only symlinks.
 function Get-BinLinkType {
     if ($null -ne $IsWindows -and -not $IsWindows) { return "SymbolicLink" }
     return "Junction"
@@ -143,9 +126,6 @@ function Test-IsJunction {
     return [bool]($item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint))
 }
 
-# Point an existing junction at a new target by replacing its reparse data
-# (FSCTL_SET_REPARSE_POINT), as tokevo-cli/src/commands/update/windows_layout.rs
-# does. Deleting and recreating it would leave a moment with no bin at all.
 function Set-JunctionTarget {
     param([string]$Link, [string]$Target)
     if (-not ([System.Management.Automation.PSTypeName]'TokevoInstaller.Junction').Type) {
@@ -202,7 +182,6 @@ namespace TokevoInstaller {
     [TokevoInstaller.Junction]::SetTarget($Link, $Target)
 }
 
-# Files Tokevo itself puts in a pre-junction bin directory.
 function Test-IsInstallFile {
     param([string]$Name, [string]$ExeName)
     $stem = [IO.Path]::GetFileNameWithoutExtension($ExeName)
@@ -210,17 +189,11 @@ function Test-IsInstallFile {
         ($Name -ieq "$stem.ps1") -or ($Name -ieq "$stem.cmd")
 }
 
-# Point bin at the release: retarget the junction, create it, or migrate a
-# bin directory from an older install. Falls back to renaming the (possibly
-# running) exe aside and copying the new one in when bin cannot become a
-# junction yet; a later update migrates it.
 function Switch-BinDirectory {
     param([string]$BinDir, [string]$ReleaseDir, [string]$VersionsDir, [string]$ExeName, [long]$Stamp)
 
     if (Test-IsJunction $BinDir) {
         if ((Get-BinLinkType) -eq "Junction") {
-            # In place, like the CLI's updater: bin never stops existing, so a
-            # launch meanwhile (or an installer killed here) still finds it.
             try {
                 Set-JunctionTarget $BinDir $ReleaseDir
                 return $true
@@ -230,7 +203,6 @@ function Switch-BinDirectory {
                 return $false
             }
         }
-        # Symlinks (only off Windows, in the end-to-end test) are recreated.
         [System.IO.Directory]::Delete($BinDir)
         New-Item -ItemType SymbolicLink -Path $BinDir -Target $ReleaseDir | Out-Null
         return $true
@@ -247,8 +219,6 @@ function Switch-BinDirectory {
         }
     }
 
-    # Windows will not move a directory while a file in it runs, but it does
-    # let the running exe itself be renamed, so move the files one by one.
     $children = @(Get-ChildItem -LiteralPath $BinDir -Force)
     $ours = @($children | Where-Object { -not $_.PSIsContainer -and (Test-IsInstallFile $_.Name $ExeName) })
     if ($ours.Count -eq $children.Count) {
@@ -269,7 +239,6 @@ function Switch-BinDirectory {
             foreach ($name in $moved) {
                 Move-Item -LiteralPath (Join-Path $legacyDir $name) -Destination (Join-Path $BinDir $name) -ErrorAction SilentlyContinue
             }
-            # Only once empty: anything still in it is a file we could not put back.
             if (-not (Get-ChildItem -LiteralPath $legacyDir -Force)) {
                 Remove-Item -LiteralPath $legacyDir -Force -ErrorAction SilentlyContinue
             }
@@ -287,8 +256,6 @@ function Switch-BinDirectory {
         Copy-Item -LiteralPath (Join-Path $ReleaseDir $ExeName) -Destination $target -ErrorAction Stop
     }
     catch {
-        # Only once the original is safely aside: whatever is at $target now
-        # is a partial copy (a full disk), never the working binary.
         if ($movedAside) {
             Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
             Move-Item -LiteralPath $aside -Destination $target -ErrorAction SilentlyContinue
@@ -296,7 +263,6 @@ function Switch-BinDirectory {
         Write-Warn "Could not replace $target : $_"
         return $false
     }
-    # Usually fails while the old exe runs; a later update reaps it.
     Remove-Item -LiteralPath $aside -Force -ErrorAction SilentlyContinue
     $stem = [IO.Path]::GetFileNameWithoutExtension($ExeName)
     foreach ($ext in @(".ps1", ".cmd")) {
@@ -309,8 +275,6 @@ function Switch-BinDirectory {
     return $true
 }
 
-# Drop releases nothing points at. A release whose exe is still running
-# cannot be deleted; it is skipped and removed by a later update.
 function Remove-UnusedReleases {
     param([string]$VersionsDir, [string]$KeepDir)
     foreach ($dir in @(Get-ChildItem -LiteralPath $VersionsDir -Directory -Force)) {
@@ -325,9 +289,6 @@ function Main {
     $releasesUrl = Get-ReleasesUrl
     Write-Detail "Release source: $releasesUrl"
 
-    # Binary name: plain tokevo.exe, or a band's own binary (tokevo-dev.exe /
-    # tokevo-stag.exe under %USERPROFILE%\.tokevo-<band>\bin) when the
-    # release source publishes one. See tokevo-cli/src/band.rs.
     $cliName = "tokevo"
     $configDirName = ".tokevo"
     $label = ""
@@ -343,7 +304,6 @@ function Main {
 
     Write-Info "Installing Tokevo$label..."
 
-    # Download manifest
     try {
         $manifest = Invoke-RestMethod -Uri $manifestUrl -UseBasicParsing
     }
@@ -352,19 +312,12 @@ function Main {
         return
     }
 
-    # Checksum the manifest publishes as `sha256_<binary>`. A manifest entry
-    # always carries one, so its absence means no such binary is published.
     $expectedHash = $manifest."sha256_$binaryName"
     if (-not $expectedHash) {
         Write-ErrorMsg "No CLI binary available for Windows at $manifestUrl"
         return
     }
 
-    # Layout (see tokevo-cli/src/commands/update/windows_layout.rs): every
-    # release in its own versions\<release> directory, and bin - the PATH
-    # entry - a junction to the current one. A running tokevo.exe can then
-    # stay where it is while the junction moves to the new release; Windows
-    # refuses to overwrite or delete a running exe.
     $installRoot = Join-Path $env:USERPROFILE $configDirName
     $binDir = Join-Path $installRoot "bin"
     $versionsDir = Join-Path $installRoot "versions"
@@ -372,7 +325,6 @@ function Main {
     $installPath = Join-Path $binDir $exeName
     New-Item -ItemType Directory -Path $versionsDir -Force | Out-Null
 
-    # The CLI's self-update takes the same lock, so the two never race on bin.
     $lock = Lock-Install (Join-Path $installRoot "update.lock")
     if (-not $lock) {
         Write-ErrorMsg "Another Tokevo update is still running; try again when it finishes."
@@ -394,12 +346,7 @@ function Main {
             return
         }
 
-        # Verify before installing. This is the one moment the user is piping a
-        # remote script into their shell, so a tampered or truncated download must
-        # never be moved into place and run.
         $actualHash = (Get-FileHash -Path $tmpPath -Algorithm SHA256).Hash
-        # PowerShell's -ne on strings is case-insensitive, which is what we
-        # want: Get-FileHash returns upper-case, the manifest lower-case.
         if ($actualHash -ne $expectedHash) {
             Remove-Item -LiteralPath $stagingDir -Recurse -Force -ErrorAction SilentlyContinue
             Write-ErrorMsg "Downloaded binary failed checksum verification."
@@ -410,18 +357,13 @@ function Main {
         Write-Detail "sha256 $actualHash"
         Write-Success "Downloaded and verified"
 
-        # A release directory that already exists may be the running version
-        # (a reinstall); never touch it, use a fresh name.
         $releaseName = Get-ReleaseDirName $manifest.version $stamp
         $releaseDir = Join-Path $versionsDir $releaseName
         if (Test-Path -LiteralPath $releaseDir) { $releaseDir = "$releaseDir.$stamp" }
         Move-Item -LiteralPath $stagingDir -Destination $releaseDir -ErrorAction Stop
         $releaseExe = Join-Path $releaseDir $exeName
-        # Off Windows (the end-to-end test) a download is not executable yet.
         if ((Get-BinLinkType) -eq "SymbolicLink") { & chmod +x $releaseExe }
 
-        # The new binary must run and report the release the manifest promised
-        # before anything on PATH changes.
         $probeError = Test-ReleaseBinary $releaseExe $manifest.version
         if ($probeError) {
             Remove-Item -LiteralPath $releaseDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -441,7 +383,6 @@ function Main {
         $lock.Dispose()
     }
 
-    # Add to user PATH if needed
     $currentPath = [Environment]::GetEnvironmentVariable("PATH", "User")
     if (-not $NoPathUpdate -and (-not $currentPath -or $currentPath -notlike "*$binDir*")) {
         if ($currentPath) {
@@ -452,8 +393,6 @@ function Main {
         }
         $env:PATH = "$binDir;$env:PATH"
         Write-Success "Added $binDir to your PATH"
-        # This session already has it (set above); only other, already-open
-        # terminals need a restart.
         Write-Info "'$cliName' works here now; terminals that were already open need a restart."
     }
 
@@ -465,7 +404,6 @@ function Main {
         return
     }
 
-    # Run auth flow via the installed binary
     Write-Info "Signing in..."
     Write-Host ""
 

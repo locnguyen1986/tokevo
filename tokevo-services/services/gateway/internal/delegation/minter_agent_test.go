@@ -6,9 +6,6 @@ import (
 	pkgdelegation "tokevo/contract/authz/delegation"
 )
 
-// The agent classification rides only on api_key principals: minted when auth
-// reported one, omitted entirely for an unassigned key, and refused outright
-// on any other principal type.
 func TestMintCarriesAgentAttributionForAPIKeys(t *testing.T) {
 	m := newTestMinter(t)
 	req := baseReq()
@@ -27,7 +24,6 @@ func TestMintCarriesAgentAttributionForAPIKeys(t *testing.T) {
 			claims.TokevoPrincipalAgentType, claims.TokevoPrincipalAgentID, claims.TokevoPrincipalAgentRevision)
 	}
 
-	// Unassigned key: the claims are absent, never defaulted.
 	req.AgentType, req.AgentID, req.AgentRevision = "", "", 0
 	signed, err = m.Mint(req)
 	if err != nil {
@@ -62,9 +58,6 @@ func TestMintRefusesAgentAttributionOnNonAPIKeyPrincipals(t *testing.T) {
 	}
 }
 
-// The minter validates the agent claim's shape itself: a caller that skipped
-// server.go's agentAttribution() cannot get a malformed or inconsistent
-// classification signed.
 func TestMintRefusesMalformedAgentAttribution(t *testing.T) {
 	m := newTestMinter(t)
 	for name, mutate := range map[string]func(*MintRequest){
@@ -85,7 +78,6 @@ func TestMintRefusesMalformedAgentAttribution(t *testing.T) {
 			t.Fatalf("%s: expected refusal", name)
 		}
 	}
-	// The well-formed built-in shape still mints.
 	req := baseReq()
 	req.Type = pkgdelegation.PrincipalAPIKey
 	req.APIKeyID = "11111111-1111-1111-1111-111111111111"

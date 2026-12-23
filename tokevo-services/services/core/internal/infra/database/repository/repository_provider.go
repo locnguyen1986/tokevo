@@ -74,68 +74,40 @@ var RepositoryProvider = wire.NewSet(
 	responserouterepo.NewPostgresRepository,
 	wire.Bind(new(responseroute.Repository), new(*responserouterepo.PostgresRepository)),
 
-	// Admin config repository
 	adminconfigrepo.NewGormRepository,
 
-	// Media repository
 	mediarepo.NewMediaRepository,
 	wire.Bind(new(media.Repository), new(*mediarepo.MediaRepository)),
 
-	// Archive repository
-
-	// Singleton organization repository
 	organizationrepo.NewPostgresRepository,
 	claudepoolrepo.NewPostgresRepository,
 	wire.Bind(new(claudepool.Repository), new(*claudepoolrepo.PostgresRepository)),
 
-	// tokevo/auto routing policies and the read-only
-	// access-policy loader the router filters its candidates through.
 	modelrouterrepo.NewPostgresRepository,
 	wire.Bind(new(modelrouter.Repository), new(*modelrouterrepo.PostgresRepository)),
 	accesspolicyrepo.NewPostgresRepository,
 	wire.Bind(new(modelrouter.AccessPolicies), new(*accesspolicyrepo.PostgresRepository)),
 	wire.Bind(new(organization.Store), new(*organizationrepo.PostgresRepository)),
-	// The numeric-org to billing-subject read. A one-method port
-	// rather than organization.Store whole, so the translation's dependency is as
-	// narrow as the fact it needs.
 	wire.Bind(new(billing.OrgReader), new(*organizationrepo.PostgresRepository)),
 
-	// Organization teams
 	teamrepo.NewPostgresRepository,
 	wire.Bind(new(team.Store), new(*teamrepo.PostgresRepository)),
 
-	// Auth-sync outbox (core -> auth membership/tenancy facts)
 	authsyncoutboxrepo.NewPostgresRepository,
 	wire.Bind(new(authsync.Outbox), new(*authsyncoutboxrepo.PostgresRepository)),
 
-	// Billing attempts (ADR-0002). One implementation, two ports: the attempt is
-	// a guarded state machine, a provider child is append-then-annotate, and
-	// merging the interfaces would put an append with no state precondition next
-	// to methods that are nothing but preconditions.
 	billingattemptrepo.NewPostgresRepository,
 	wire.Bind(new(billingattempt.Repository), new(*billingattemptrepo.PostgresRepository)),
 	wire.Bind(new(billingattempt.ProviderRepository), new(*billingattemptrepo.PostgresRepository)),
-	// A THIRD port on the same implementation (C1): the per-subject exposure caps
-	// are a query over the attempt rows rather than a counter, because
-	// a counter forgets every hold it was holding when the process died — and the
-	// reaper exists precisely because those holds outlive the process.
 	wire.Bind(new(billingadmission.ExposureReader), new(*billingattemptrepo.PostgresRepository)),
 
-	// The generation READ. A separate, read-only port on its own
-	// implementation rather than a method on billingattempt.Repository: that
-	// interface is money-critical and every method added to it is a method a mock
-	// has to implement correctly, whereas this one can only ever answer questions.
 	billinggenerationrepo.NewPostgresRepository,
 	wire.Bind(new(billinggeneration.Repository), new(*billinggenerationrepo.PostgresRepository)),
 
-	// Billing lifecycle outbox (core -> billing org facts). Also two
-	// ports on one implementation: the outbox is append-only, the version
-	// allocator is a compare-and-increment on one row per subject.
 	billingoutboxrepo.NewPostgresRepository,
 	wire.Bind(new(billingoutbox.Repository), new(*billingoutboxrepo.PostgresRepository)),
 	wire.Bind(new(billingoutbox.VersionAllocator), new(*billingoutboxrepo.PostgresRepository)),
 
-	// Domain mapping repository
 	domainmappingrepo.NewDomainMappingRepository,
 	wire.Bind(new(domainmapping.Repository), new(*domainmappingrepo.PostgresRepository)),
 )

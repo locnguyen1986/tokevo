@@ -2,9 +2,6 @@ package model
 
 import "testing"
 
-// A price is billable only when it carries every unit admission requires of
-// the requests the offering serves, never because it carries some line, and
-// the dialect is the offering's own, never read off its price.
 func TestPricesRequiredUnits(t *testing.T) {
 	line := func(u PriceUnit) PriceLine { return PriceLine{Unit: u, Amount: 1, Currency: "USD"} }
 	lines := func(us ...PriceUnit) []PriceLine {
@@ -20,27 +17,25 @@ func TestPricesRequiredUnits(t *testing.T) {
 		lines   []PriceLine
 		want    bool
 	}{
-		"text: none":                    {ServedText, nil, false},
-		"text: per_request only":        {ServedText, lines(PerRequest), false},
-		"text: per_image only":          {ServedText, lines(PerImage), false},
-		"text: audio seconds only":      {ServedText, lines(Per1KAudioInputSeconds), false},
-		"text: prompt only":             {ServedText, lines(Per1KPromptTokens), false},
-		"text: completion only":         {ServedText, lines(Per1KCompletionTokens), false},
-		"text: prompt and completion":   {ServedText, lines(Per1KPromptTokens, Per1KCompletionTokens), true},
-		"text: cache read + completion": {ServedText, lines(Per1KCacheReadTokens, Per1KCompletionTokens), true},
-		"images: per_image":             {ServedImages, lines(PerImage), true},
-		"images: per_request":           {ServedImages, lines(PerRequest), true},
-		"images: tokens only":           {ServedImages, lines(Per1KPromptTokens, Per1KCompletionTokens), false},
-		"transcription: audio seconds":  {ServedTranscription, lines(Per1KAudioInputSeconds), true},
-		"transcription: tokens only":    {ServedTranscription, lines(Per1KPromptTokens, Per1KCompletionTokens), false},
-		"realtime: all four":            {ServedRealtime, realtime, true},
-		"realtime: text rates only":     {ServedRealtime, lines(Per1KPromptTokens, Per1KCompletionTokens), false},
-		"realtime: audio rates only":    {ServedRealtime, lines(Per1KAudioInputTokens, Per1KAudioOutputTokens), false},
-		"web tools: per_web_search":     {ServedWebTools, lines(PerWebSearch), true},
-		"web tools: per_request":        {ServedWebTools, lines(PerRequest), true},
-		"web tools: tokens only":        {ServedWebTools, lines(Per1KPromptTokens, Per1KCompletionTokens), false},
-		// The ceiling refuses a whole price that carries a unit this build
-		// cannot price, so the required units beside it price nothing.
+		"text: none":                                {ServedText, nil, false},
+		"text: per_request only":                    {ServedText, lines(PerRequest), false},
+		"text: per_image only":                      {ServedText, lines(PerImage), false},
+		"text: audio seconds only":                  {ServedText, lines(Per1KAudioInputSeconds), false},
+		"text: prompt only":                         {ServedText, lines(Per1KPromptTokens), false},
+		"text: completion only":                     {ServedText, lines(Per1KCompletionTokens), false},
+		"text: prompt and completion":               {ServedText, lines(Per1KPromptTokens, Per1KCompletionTokens), true},
+		"text: cache read + completion":             {ServedText, lines(Per1KCacheReadTokens, Per1KCompletionTokens), true},
+		"images: per_image":                         {ServedImages, lines(PerImage), true},
+		"images: per_request":                       {ServedImages, lines(PerRequest), true},
+		"images: tokens only":                       {ServedImages, lines(Per1KPromptTokens, Per1KCompletionTokens), false},
+		"transcription: audio seconds":              {ServedTranscription, lines(Per1KAudioInputSeconds), true},
+		"transcription: tokens only":                {ServedTranscription, lines(Per1KPromptTokens, Per1KCompletionTokens), false},
+		"realtime: all four":                        {ServedRealtime, realtime, true},
+		"realtime: text rates only":                 {ServedRealtime, lines(Per1KPromptTokens, Per1KCompletionTokens), false},
+		"realtime: audio rates only":                {ServedRealtime, lines(Per1KAudioInputTokens, Per1KAudioOutputTokens), false},
+		"web tools: per_web_search":                 {ServedWebTools, lines(PerWebSearch), true},
+		"web tools: per_request":                    {ServedWebTools, lines(PerRequest), true},
+		"web tools: tokens only":                    {ServedWebTools, lines(Per1KPromptTokens, Per1KCompletionTokens), false},
 		"text: required units and an unknown one":   {ServedText, lines(Per1KPromptTokens, Per1KCompletionTokens, "per_1k_future_tokens"), false},
 		"images: per_image and an unknown one":      {ServedImages, lines(PerImage, "per_quantum_flux"), false},
 		"transcription: seconds and an unknown one": {ServedTranscription, lines(Per1KAudioInputSeconds, "per_quantum_flux"), false},
@@ -51,8 +46,6 @@ func TestPricesRequiredUnits(t *testing.T) {
 	}
 }
 
-// An offering is judged for the dialect it serves: a text model priced
-// per_image only is not billable, an image model priced per_request only is.
 func TestBillableJudgesTheServedDialect(t *testing.T) {
 	perImage := Pricing{Lines: []PriceLine{{Unit: PerImage, Amount: 1, Currency: "USD"}}}
 	perRequest := Pricing{Lines: []PriceLine{{Unit: PerRequest, Amount: 1, Currency: "USD"}}}
@@ -79,16 +72,11 @@ func TestBillableJudgesTheServedDialect(t *testing.T) {
 			t.Errorf("%s: ServedDialect = %s; want %s", id, got, want)
 		}
 	}
-	// A realtime model priced on text lines alone is refused by realtime
-	// admission, so it is not billable either.
 	voice := &ProviderModel{ProviderOriginalModelID: "gpt-realtime", Pricing: Pricing{Lines: []PriceLine{
 		{Unit: Per1KPromptTokens, Amount: 1, Currency: "USD"}, {Unit: Per1KCompletionTokens, Amount: 1, Currency: "USD"}}}}
 	if voice.Billable() {
 		t.Fatal("a realtime model with no audio rates is billable")
 	}
-	// Realtime Whisper is admitted as a transcription (audio seconds), so a
-	// seconds rate alone makes it billable and the Realtime token set does
-	// not.
 	seconds := Pricing{Lines: []PriceLine{{Unit: Per1KAudioInputSeconds, Amount: 1, Currency: "USD"}}}
 	whisper := &ProviderModel{ProviderOriginalModelID: "gpt-realtime-whisper", ModelPublicID: "openai/gpt-realtime-whisper", Pricing: seconds}
 	if !whisper.Billable() {
@@ -102,10 +90,6 @@ func TestBillableJudgesTheServedDialect(t *testing.T) {
 	}
 }
 
-// TestServedDialectAt_DurationPriceIsTranscription: a model whose id names no
-// dialect (nova-3) is a transcription model when its price bills audio
-// seconds, the unit the transcription endpoint admits it on, and the voice
-// listing reads the same rule; a text price keeps it text.
 func TestServedDialectAt_DurationPriceIsTranscription(t *testing.T) {
 	seconds := Pricing{Lines: []PriceLine{{Unit: Per1KAudioInputSeconds, Amount: 1, Currency: "USD"}}}
 	nova := &ProviderModel{ProviderOriginalModelID: "nova-3", ModelPublicID: "deepgram/nova-3", Category: "Chat", Pricing: seconds}
@@ -120,12 +104,6 @@ func TestServedDialectAt_DurationPriceIsTranscription(t *testing.T) {
 	}
 }
 
-// TestAdmissionBillable_DialectIsTheOfferingsOwn: the dialect is decided by
-// the offering itself, its own price or, when it has none, the rows of its
-// own upstream id; the key's combined rate only prices the units. An
-// unpriced nova-3 next to a per-second nova-3 row of another provider is a
-// transcription offering and billable; an unpriced chat-x under a key where
-// only nova-3 carries a per-second rate stays text and unpriced.
 func TestAdmissionBillable_DialectIsTheOfferingsOwn(t *testing.T) {
 	seconds := Pricing{Lines: []PriceLine{line(Per1KAudioInputSeconds, 1)}}
 	priced := &ProviderModel{ID: 1, Active: true, ProviderID: 1, ProviderOriginalModelID: "nova-3", ModelPublicID: "speech", Pricing: seconds}
@@ -146,9 +124,6 @@ func TestAdmissionBillable_DialectIsTheOfferingsOwn(t *testing.T) {
 		t.Fatal("another upstream's per-second tariff made an unpriced chat-x billable")
 	}
 
-	// Two rows with no upstream id share no upstream evidence: an empty id
-	// is not "the same upstream", so the per-second row's tariff does not
-	// make the unpriced one transcription.
 	noIDPriced := &ProviderModel{ID: 4, Active: true, ProviderID: 4, ModelPublicID: "speech", Pricing: seconds}
 	noIDUnpriced := &ProviderModel{ID: 5, Active: true, ProviderID: 5, ModelPublicID: "speech"}
 	rows := []*ProviderModel{noIDPriced, noIDUnpriced}

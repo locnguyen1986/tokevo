@@ -10,11 +10,6 @@ import (
 	middlewares "tokevo/core/internal/middleware"
 )
 
-// ModelResolutionOutcome classifies a dialect handler's provider-model
-// selection for the model_resolution admission stage: found on the platform
-// catalog is ok, an unknown model is rejected (it may still be served by the
-// organization's own key, which byok_route times), and any other resolver
-// failure is an error.
 func ModelResolutionOutcome(err error, platformRoutable bool) inferencemetrics.Outcome {
 	switch {
 	case err == nil && platformRoutable:
@@ -26,8 +21,6 @@ func ModelResolutionOutcome(err error, platformRoutable bool) inferencemetrics.O
 	}
 }
 
-// ObserveModelResolution records the model_resolution stage (`tokevo/auto`
-// routing plus provider-model selection) from start.
 func ObserveModelResolution(c *gin.Context, start time.Time, outcome inferencemetrics.Outcome) {
 	middlewares.ObserveAdmissionStage(c, inferencemetrics.AdmissionModelResolution, outcome, start)
 }

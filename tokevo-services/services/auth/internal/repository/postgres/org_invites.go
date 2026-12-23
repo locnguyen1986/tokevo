@@ -11,9 +11,6 @@ import (
 	"tokevo/auth/internal/domain/invite"
 )
 
-// orgInviteColumns is the projection for rows that carry the organization
-// fields. Kept separate from the platform access-request queries so those
-// keep their existing column list and scanner untouched.
 const orgInviteColumns = `id, email, status, invite_token, requested_at, reviewed_at, reviewed_by,
           expires_at, used_at, COALESCE(notes, ''), created_at, updated_at,
           organization_id, COALESCE(role_name, 'member'), invited_by_user_id,
@@ -79,20 +76,6 @@ func scanOrgInviteRow(scanner rowScanner) (invite.Invite, error) {
 	return out, nil
 }
 
-// CreateOrgInvite inserts an organization invitation, already approved and
-// carrying its single-use token.
-//
-// Born approved on purpose: a platform access request is submitted by the
-// prospective user and needs an admin to approve it, but this one IS the
-// admin's act — there is nobody left to approve. That also means the row
-// satisfies HasApprovedInvite, so inviting an external address into an
-// organization grants them platform access in the same step rather than
-// stranding them at the access gate.
-//
-// Returns invite.ErrAlreadyExists when a live invitation for the same
-// (organization, email) already exists — surfaced from the partial unique
-// index rather than a read-then-write, so two concurrent invites cannot both
-// pass the check.
 func (s *Store) CreateOrgInvite(ctx context.Context, in invite.Invite) (invite.Invite, error) {
 	if s == nil {
 		return invite.Invite{}, ErrNoCredential
@@ -122,9 +105,7 @@ func (s *Store) CreateOrgInvite(ctx context.Context, in invite.Invite) (invite.I
 	if err != nil {
 		return invite.Invite{}, fmt.Errorf("begin org invite insert: %w", err)
 	}
-	defer func() { _ = tx.Rollback() }() // no-op once committed
-	// An expired invitation nobody accepted is spent: it must not hold the
-	// address against a new one.
+	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `
 UPDATE invite_requests SET deleted_at = now(), updated_at = now()
 WHERE organization_id = $1 AND lower(email) = lower($2) AND status = 'approved'
@@ -153,9 +134,6 @@ RETURNING `+orgInviteColumns,
 	return out, nil
 }
 
-// ListOrgInvites returns an organization's invitations, newest first.
-// Revoked rows are excluded; consumed ones are kept so an admin can see who
-// has joined through an invitation.
 func (s *Store) ListOrgInvites(ctx context.Context, orgID int64) ([]invite.Invite, error) {
 	if s == nil {
 		return nil, ErrNoCredential
@@ -187,9 +165,6 @@ ORDER BY created_at DESC`, orgID)
 	return out, nil
 }
 
-// FindOrgInviteByToken resolves a live organization invitation by its token.
-// Returns invite.ErrNotFound when the token is unknown, revoked, or belongs to
-// a platform access request rather than an organization invitation.
 func (s *Store) FindOrgInviteByToken(ctx context.Context, token string) (invite.Invite, error) {
 	if s == nil {
 		return invite.Invite{}, ErrNoCredential
@@ -212,12 +187,6 @@ WHERE invite_token = $1 AND organization_id IS NOT NULL AND deleted_at IS NULL`,
 	return out, nil
 }
 
-// RevokeOrgInvite soft-deletes an invitation, scoped to the organization that
-// issued it.
-//
-// The orgID predicate is the authorization boundary, not a convenience: the
-// caller is an admin of ONE organization, and without it an id from another
-// org would be revocable by anyone who could guess it.
 func (s *Store) RevokeOrgInvite(ctx context.Context, orgID int64, id string) error {
 	if s == nil {
 		return ErrNoCredential
@@ -243,11 +212,6 @@ WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL
 	return nil
 }
 
-// MarkOrgInviteAccepted consumes an invitation: it stamps used_at and flips
-// the status to 'used'.
-//
-// Consumption is atomic and binds the record to one recipient. That same
-// recipient can resume interrupted grants; other identities cannot reuse it.
 func (s *Store) MarkOrgInviteAccepted(ctx context.Context, token string, acceptedBy int64) (invite.Invite, error) {
 	if s == nil {
 		return invite.Invite{}, ErrNoCredential
@@ -273,8 +237,6 @@ WHERE invite_token = $1
 RETURNING `+orgInviteColumns, token, acceptor)
 	out, err := scanOrgInviteRow(row)
 	if errors.Is(err, sql.ErrNoRows) {
-		// Either the token never existed, or somebody already consumed it.
-		// Distinguish the two so the caller can say which.
 		existing, findErr := s.FindOrgInviteByToken(ctx, token)
 		if findErr != nil {
 			return invite.Invite{}, findErr
@@ -296,8 +258,6 @@ RETURNING `+orgInviteColumns, token, acceptor)
 	return out, nil
 }
 
-// FindOrgInviteByID is scoped even though only the trusted service API reaches
-// it. Returned tokens stay internal for delivery; HTTP listings omit them.
 func (s *Store) FindOrgInviteByID(ctx context.Context, orgID int64, id string) (invite.Invite, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT `+orgInviteColumns+`
 FROM invite_requests WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL`, id, orgID)
@@ -338,8 +298,6 @@ RETURNING `+orgInviteColumns, id, orgID, string(encoded))
 	return out, nil
 }
 
-// ClaimOrgInviteDelivery serializes retries with a short lease. A process crash
-// can leave an uncertain SMTP outcome; a later retry sends the same link.
 func (s *Store) ClaimOrgInviteDelivery(ctx context.Context, orgID int64, id string) (invite.Invite, bool, error) {
 	row := s.db.QueryRowContext(ctx, `UPDATE invite_requests
 SET delivery_status = 'pending', delivery_attempts = delivery_attempts + 1,

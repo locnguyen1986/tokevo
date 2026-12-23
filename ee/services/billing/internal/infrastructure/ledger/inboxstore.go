@@ -1,21 +1,5 @@
 package ledger
 
-// The Postgres implementation of the payment-event inbox.
-//
-// Two properties are worth stating up front because everything below serves
-// them:
-//
-//   - the CLAIM is a renewable lease, taken with `SKIP LOCKED` so N workers
-//     never queue behind each other. A worker that dies mid-effect leaves a
-//     `processing` row whose lease expires and which the next drain re-claims.
-//   - the claim is NOT the exactly-once guarantee. That comes from the ledger's
-//     `(effect_type, source_id)` uniqueness (LG-7), which is why re-claiming an
-//     event whose effect already landed is harmless rather than a double credit.
-//     A claim that tried to be the guarantee would have to be released before
-//     the effect (double credit) or after it (lost credit); there is no third
-//     option, and the donor's claim table chose "before" and papered over it
-//     with a scanner.
-
 import (
 	"context"
 	"errors"
@@ -58,18 +42,6 @@ func scanInboxEvent(row pgx.Row) (billing.PaymentEvent, error) {
 	return e, nil
 }
 
-// InsertInboxEvent stores a verified event.
-//
-// `ON CONFLICT DO NOTHING` rather than the donor's bare INSERT-and-read-the-
-// unique-violation. The donor's shape works, but it forces every caller to
-// classify a driver error as "duplicate" or "real", and a `pgconn.PgError` code
-// comparison is a fragile place for the difference between "200 OK, already have
-// it" and "500, retry" to live. `RowsAffected` says the same thing without
-// interpreting an error.
-//
-// A duplicate is emphatically NOT an error. Stripe redelivers on any non-2xx and
-// on its own schedule; a redelivery is the normal case, and the whole exactly-
-// once story assumes it happens.
 func (s *Store) InsertInboxEvent(ctx context.Context, ev billing.PaymentEvent) (bool, error) {
 	if strings.TrimSpace(ev.ProviderEventID) == "" {
 		return false, billing.ErrInvalidRequest("a provider event id is required: it is the inbox's primary key")
@@ -95,20 +67,6 @@ ON CONFLICT (provider_event_id) DO NOTHING`,
 	return tag.RowsAffected() == 0, nil
 }
 
-// ClaimInboxEvents takes a renewable lease on up to `limit` due events.
-//
-// The eligibility predicate is the interesting part:
-//
-//	state IN ('received','failed')                     -- never claimed, or retryable
-//	  OR (state = 'processing' AND claim_expires_at <= now)  -- lease expired
-//
-// The third disjunct is what makes the crash-between-claim-and-effect kill point
-// recoverable. Without it a worker that died after claiming would strand the
-// event forever, which is exactly the donor's failure mode: its claim was
-// permanent, so a crashed handler meant the credit never landed and only a
-// separate 30-minute scanner over PENDING transactions eventually noticed.
-//
-// `FOR UPDATE SKIP LOCKED` so N drains take disjoint batches without queueing.
 func (s *Store) ClaimInboxEvents(ctx context.Context, owner string, lease time.Duration, limit int, now time.Time) ([]billing.PaymentEvent, error) {
 	if strings.TrimSpace(owner) == "" {
 		return nil, billing.ErrInternal("an inbox claim needs an owner id", nil)
@@ -166,23 +124,6 @@ RETURNING `+inboxColumns, owner, lease.Seconds(), now, limit)
 	return out, rows.Err()
 }
 
-// FinishInboxEvent marks a claimed event processed.
-//
-// The claim fields are CLEARED, so a `processing` row always means "someone is
-// working on this" and never "someone once was". A processed row that still
-// carried a lease would show up in every stuck-event query as a false positive.
-//
-// The write is FENCED on the caller's claim — owner and generation both. The
-// gap that leaves otherwise is ordinary rather than exotic: a worker whose lease
-// expires mid-effect has its event re-claimed by the next drain, and its own
-// Finish then lands afterwards. Keyed on the event id alone that late write would
-// mark PROCESSED an event the current worker is still processing (whose effect
-// may yet fail) or, worse, clear a claim an operator's replay had just taken.
-// Both are silent: the row looks handled and the money has not moved.
-//
-// Zero rows is not an error condition in the database sense but it IS one the
-// caller must hear about, because "I finished this" and "somebody else owns it
-// now" lead to different logs and different metrics.
 func (s *Store) FinishInboxEvent(
 	ctx context.Context, claim billing.InboxClaim, res billing.InboxResult, now time.Time,
 ) error {
@@ -191,9 +132,6 @@ func (s *Store) FinishInboxEvent(
 		depositArg = res.DepositID
 	}
 	if res.Outcome == "" {
-		// Unreachable from this repository — every call site names one — and
-		// asserted because an event finished with no outcome is the state the
-		// column exists to eliminate.
 		return billing.ErrInvalidRequest("an inbox event cannot be finished without an outcome")
 	}
 	tag, err := s.pool.Exec(ctx, `
@@ -223,16 +161,6 @@ WHERE provider_event_id = $1 AND state <> 'processed'
 	return nil
 }
 
-// FailInboxEvent records a retryable failure and schedules the next attempt.
-//
-// The reason is MANDATORY (a table CHECK enforces it too). A failed event with
-// no reason is one an operator can only guess about, and the ops surface exists
-// precisely so nobody has to.
-//
-// Fenced on the same claim as Finish, and the case it protects is the sharper of
-// the two: an operator replays a stuck event, and a stale worker's failure then
-// lands on top — resetting the state to `failed` with a backoff and making the
-// replay look like it did nothing.
 func (s *Store) FailInboxEvent(
 	ctx context.Context, claim billing.InboxClaim, reason string, nextAt time.Time,
 	blockedOnDepositID string,
@@ -240,10 +168,6 @@ func (s *Store) FailInboxEvent(
 	if strings.TrimSpace(reason) == "" {
 		reason = "unspecified failure"
 	}
-	// `blocked_on_deposit_id` is written on every failure, including as NULL: a
-	// failure that is not a wait must CLEAR a previous wait, or an event that was
-	// once deferred and now fails verification would still be woken by a verdict it
-	// no longer has anything to do with.
 	tag, err := s.pool.Exec(ctx, `
 UPDATE payment_events SET
   state                 = 'failed',
@@ -266,24 +190,14 @@ WHERE provider_event_id = $1 AND state <> 'processed'
 	return nil
 }
 
-// truncateError bounds what goes into `last_error`.
-//
-// A provider error message can be long, and this column is read by an ops
-// endpoint that lists many rows. Bounded at insert rather than at read, because
-// the unbounded version is what makes a listing response arbitrarily large.
 func truncateError(s string) string {
 	const max = 2000
 	if len(s) <= max {
 		return s
 	}
-	// Cut on a character boundary: PostgreSQL refuses invalid UTF-8, and the write
-	// that records the failure would then fail too.
 	return strings.ToValidUTF8(s[:max], "") + "…(truncated)"
 }
 
-// InboxBacklog counts the events received at or before `cutoff` that are not
-// processed, and names the oldest. Counted in SQL so a backlog longer than any
-// listing page is reported at its real size.
 func (s *Store) InboxBacklog(ctx context.Context, cutoff time.Time) (int, time.Time, error) {
 	var (
 		n      int
@@ -300,13 +214,6 @@ WHERE state <> 'processed' AND received_at <= $1`, cutoff).Scan(&n, &oldest); er
 	return n, *oldest, nil
 }
 
-// ListInboxEvents backs the ops surface.
-//
-// An empty `States` means "everything not processed", because that is the
-// question an operator actually asks. An event stuck in `processing` because its
-// worker keeps dying and one stuck in `failed` because the command keeps
-// refusing are the same operational problem, and making the caller enumerate
-// both would let one be forgotten.
 func (s *Store) ListInboxEvents(ctx context.Context, q billing.InboxQuery) ([]billing.PaymentEvent, error) {
 	limit := q.Limit
 	if limit <= 0 {
@@ -352,18 +259,6 @@ LIMIT $3`, states, cutoff, limit)
 	return out, rows.Err()
 }
 
-// ReplayInboxEvent re-opens a non-processed event and audits the action.
-//
-// It is idempotent BY CONSTRUCTION, not by checking: the command it re-triggers
-// is keyed on the deposit, so the ledger refuses a second effect (LG-7)
-// regardless of how many times an operator presses the button. That is the only
-// property that makes a replay button safe to expose at all.
-//
-// A `processed` event is refused. Replaying one would not double-credit — the
-// ledger stops that — but it would say something false in the audit log ("this
-// needed replaying") and hide the real problem, which is that a processed event
-// did not have the effect the operator expected. The right tool for that is a
-// repair command, and it is not this.
 func (s *Store) ReplayInboxEvent(ctx context.Context, providerEventID, actor, onBehalfOf, reason string, now time.Time) (billing.PaymentEvent, error) {
 	if strings.TrimSpace(actor) == "" || strings.TrimSpace(reason) == "" {
 		return billing.PaymentEvent{}, billing.ErrInvalidRequest("a replay requires an actor and a reason")

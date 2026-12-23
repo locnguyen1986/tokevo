@@ -12,8 +12,6 @@ import (
 	"tokevo/core/internal/domain/routing/credentialsource"
 )
 
-// newPassthroughProvider builds a custom-kind provider pointed at ts with the
-// passthrough flag set.
 func newPassthroughProvider(baseURL string) *domainmodel.Provider {
 	return &domainmodel.Provider{
 		ID:          1,
@@ -25,10 +23,6 @@ func newPassthroughProvider(baseURL string) *domainmodel.Provider {
 	}
 }
 
-// TestForwardPassthrough_BodyIsByteIdentical is the core guarantee. The upstream
-// asserts on the exact bytes, including a field Tokevo's request struct does
-// not model and one it would normally rewrite or strip — a struct-level
-// implementation would silently lose both.
 func TestForwardPassthrough_BodyIsByteIdentical(t *testing.T) {
 	const body = `{"model":"tokevo-1-preview","max_tokens":600,"messages":[{"role":"system","content":"inline"},{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}],"thinking":{"type":"enabled"},"some_future_field":{"nested":[1,2,3]}}`
 
@@ -56,9 +50,9 @@ func TestForwardPassthrough_BodyIsByteIdentical(t *testing.T) {
 	header := http.Header{}
 	header.Set("Content-Type", "application/json")
 	header.Set("anthropic-version", "2023-06-01")
-	header.Set("X-API-Key", "caller-tokevo-key") // caller credential: must be dropped
-	header.Set("Connection", "keep-alive")       // hop-by-hop: must be dropped
-	header.Set("Content-Length", "999999")       // bogus: must be recomputed
+	header.Set("X-API-Key", "caller-tokevo-key")
+	header.Set("Connection", "keep-alive")
+	header.Set("Content-Length", "999999")
 
 	rec := httptest.NewRecorder()
 	status, usage, err := ip.ForwardPassthrough(context.Background(), rec, PassthroughRequest{
@@ -100,9 +94,6 @@ func TestForwardPassthrough_BodyIsByteIdentical(t *testing.T) {
 	}
 }
 
-// TestForwardPassthrough_MirrorsUpstreamStatusAndBody proves an upstream error is
-// relayed as-is rather than being reshaped into a Tokevo error envelope. A proxy
-// that rewrites 4xx bodies breaks client error handling.
 func TestForwardPassthrough_MirrorsUpstreamStatusAndBody(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -134,8 +125,6 @@ func TestForwardPassthrough_MirrorsUpstreamStatusAndBody(t *testing.T) {
 	}
 }
 
-// TestForwardPassthrough_StreamsSSEAndCapturesUsage checks the streaming path end
-// to end: the client gets the raw event stream and usage is still recovered.
 func TestForwardPassthrough_StreamsSSEAndCapturesUsage(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -176,9 +165,6 @@ func TestForwardPassthrough_StreamsSSEAndCapturesUsage(t *testing.T) {
 	}
 }
 
-// TestForwardPassthrough_NoEndpointsIsAnError keeps the failure mode identical to
-// the transformed path (createRestyClientWithKey returns the same message), so a
-// misconfigured provider fails the same way whichever mode it is in.
 func TestForwardPassthrough_NoEndpointsIsAnError(t *testing.T) {
 	ip := NewInferenceProvider(nil)
 	rec := httptest.NewRecorder()
@@ -196,7 +182,6 @@ func TestForwardPassthrough_NoEndpointsIsAnError(t *testing.T) {
 	}
 }
 
-// TestForwardPassthrough_NilProvider guards the programmer-error path.
 func TestForwardPassthrough_NilProvider(t *testing.T) {
 	ip := NewInferenceProvider(nil)
 	if _, _, err := ip.ForwardPassthrough(context.Background(), httptest.NewRecorder(), PassthroughRequest{}); err == nil {
@@ -204,10 +189,6 @@ func TestForwardPassthrough_NilProvider(t *testing.T) {
 	}
 }
 
-// TestForwardPassthrough_DropsCallerIdentityHeaders: the identity headers core's
-// auth middleware writes onto the request are for core, not for the provider.
-// A third-party model API must not learn who the caller is; ordinary headers
-// still go through.
 func TestForwardPassthrough_DropsCallerIdentityHeaders(t *testing.T) {
 	var seen http.Header
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -240,8 +221,6 @@ func TestForwardPassthrough_DropsCallerIdentityHeaders(t *testing.T) {
 	}
 }
 
-// B5: a mock upstream sees none of Tokevo's own client
-// headers, and still sees what the upstream relay and the Messages API read.
 func TestForwardPassthrough_DropsTokevoClientHeadersKeepsUpstreamOnes(t *testing.T) {
 	var seen http.Header
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -250,7 +229,6 @@ func TestForwardPassthrough_DropsTokevoClientHeadersKeepsUpstreamOnes(t *testing
 	}))
 	defer ts.Close()
 	hdr := http.Header{}
-	// Lower-case, as clients send them: the match is on the canonical form.
 	hdr["x-tokevo-launch-id"] = []string{"launch-1"}
 	hdr["x-tokevo-run-id"] = []string{"run-1"}
 	hdr["x-tokevo-workload-class"] = []string{"interactive"}

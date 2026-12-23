@@ -7,12 +7,8 @@ import (
 	"github.com/locnguyen1986/tokevo/tests/e2e/internal/testclient"
 )
 
-// TestJWKSPublished verifies the gateway exposes its public Ed25519
-// key set at /.well-known/tokevo-authz-jwks.json so downstream
-// services can verify minted delegation JWTs. Plan §5.4.
 func TestJWKSPublished(t *testing.T) {
 	testclient.SkipIfNoAPI(t)
-	// The JWKS doc is public — no token.
 	resp, body := testclient.DoWithToken(t, http.MethodGet, "/.well-known/tokevo-authz-jwks.json", nil, "-")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("jwks doc want 200, got %d body=%s", resp.StatusCode, string(body))

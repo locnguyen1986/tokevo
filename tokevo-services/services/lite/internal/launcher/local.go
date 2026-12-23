@@ -18,26 +18,9 @@ import (
 	"time"
 )
 
-// Local mode: `tokevo-lite local` runs Tokevo Lite on one machine without
-// Docker, from a release bundle, with the PostgreSQL that ships in it.
-//
-//	<bundle>/app/        the services, migrations, apps and docs (TOKEVO_LITE_BIN_DIR)
-//	<bundle>/postgres/   PostgreSQL (bin, lib, share)
-//	<home>/data/         the launcher's data directory (secrets, media, capture)
-//	<home>/pg/data/      the database cluster
-//	<home>/settings.env  the operator's settings (settings.go)
-//	<home>/local.env     the database role passwords (0600)
-//	<home>/lite.lock     held while running; its content is the launcher's pid
-//	<home>/children.pid  the programs it started; removed by a clean stop
-//
-// Every listener, the web app and the console included, binds loopback
-// unless TOKEVO_LITE_LISTEN_HOST says otherwise.
-
 const (
-	// LocalDBPort is the bundled PostgreSQL's default port.
 	LocalDBPort = 18432
-	// DemoPort is the bundled synthetic upstream's loopback port.
-	DemoPort = 18876
+	DemoPort    = 18876
 
 	localDBName   = "tokevo"
 	localAuthRole = "lite_auth"
@@ -46,7 +29,6 @@ const (
 	localBillingRole = "lite_billing"
 )
 
-// Local is a running local install: its lock, database and demo upstream.
 type Local struct {
 	Home, Bundle string
 	dbPort       int
@@ -58,10 +40,9 @@ type Local struct {
 	postgres     *exec.Cmd
 	pgDone       chan error
 	demo         *exec.Cmd
-	noOrphans    bool // children.pid lists only this launcher's own programs
+	noOrphans    bool
 }
 
-// OpenLocal prepares home and takes its lock.
 func OpenLocal(home string, logger *log.Logger, out io.Writer) (*Local, error) {
 	if home == "" {
 		return nil, errors.New("local needs --home DIR, where the database and generated secrets are kept")
@@ -84,8 +65,6 @@ func OpenLocal(home string, logger *log.Logger, out io.Writer) (*Local, error) {
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return nil, err
 	}
-	// Before the lock: `tokevo up` takes a settings file newer than the lock
-	// as changed since the start.
 	if err := l.loadSettings(); err != nil {
 		return nil, err
 	}
@@ -147,8 +126,6 @@ func (l *Local) unlock() {
 	}
 }
 
-// loadPasswords reads the role passwords, generating them on first use.
-// They are hexadecimal, so they need no quoting in SQL.
 func (l *Local) loadPasswords() error {
 	path := filepath.Join(l.Home, "local.env")
 	l.passwords = map[string]string{}
@@ -196,8 +173,6 @@ func replaceFile(path, text string) error {
 	return os.Rename(tmp, path)
 }
 
-// provisionBilling gives the stopped cluster billing's role and schema. The
-// password is recorded last: while it is missing, the next start does it again.
 func (l *Local) provisionBilling(ctx context.Context) error {
 	password, err := newPassword()
 	if err != nil {
@@ -221,7 +196,6 @@ func (l *Local) provisionBilling(ctx context.Context) error {
 	return nil
 }
 
-// billingSQL is infra/docker/lite-db-billing.sh for the bundled database.
 func billingSQL(password string) string {
 	return strings.Join([]string{
 		"DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '" + localBillingRole + "') THEN CREATE ROLE " + localBillingRole + "; END IF; END $$",
@@ -232,15 +206,12 @@ func billingSQL(password string) string {
 	}, ";\n\n") + ";\n\n"
 }
 
-// StartDatabase creates the cluster on first use and starts PostgreSQL.
 func (l *Local) StartDatabase(ctx context.Context) error {
 	if _, err := os.Stat(l.pgData()); errors.Is(err, os.ErrNotExist) {
 		if err := l.createCluster(ctx); err != nil {
 			return fmt.Errorf("create the database: %w", err)
 		}
 	}
-	// A launcher that was killed leaves its PostgreSQL behind. pg_ctl
-	// checks the pid file against the live process before it signals.
 	if _, err := os.Stat(filepath.Join(l.pgData(), "postmaster.pid")); err == nil {
 		_ = l.pg(ctx, "", "pg_ctl", "stop", "-D", l.pgData(), "-m", "fast", "-w", "-t", "20")
 	}
@@ -264,7 +235,6 @@ func (l *Local) StartDatabase(ctx context.Context) error {
 		return err
 	}
 	l.postgres, l.pgDone = cmd, make(chan error, 1)
-	// Closed after the one report, so every later receive returns at once.
 	go func() {
 		l.pgDone <- errOrExited(cmd.Wait())
 		close(l.pgDone)
@@ -289,8 +259,6 @@ func (l *Local) StartDatabase(ctx context.Context) error {
 	}
 }
 
-// errOrExited names a clean exit too: a program that should keep running and
-// stops with status 0 has still failed.
 func errOrExited(err error) error {
 	if err == nil {
 		return errors.New("exit status 0")
@@ -298,16 +266,8 @@ func errOrExited(err error) error {
 	return err
 }
 
-// Exited reports PostgreSQL stopping on its own.
 func (l *Local) Exited() <-chan error { return l.pgDone }
 
-// createCluster builds the cluster beside its final place and renames it
-// there last, so an interrupted first start leaves nothing half-made.
-//
-// Roles, grants and schemas are those of infra/docker/lite-db-init.sh; a
-// test keeps the two in step. They run in PostgreSQL's single-user mode, so
-// the bundle needs no client and the superuser never gets a password: only
-// the service roles can connect at all (pg_hba.conf).
 func (l *Local) createCluster(ctx context.Context) error {
 	tmp := filepath.Join(l.Home, "pg", "data.new")
 	if err := os.RemoveAll(tmp); err != nil {
@@ -336,14 +296,10 @@ func (l *Local) provision(ctx context.Context, dir string) error {
 	return os.Rename(dir, l.pgData())
 }
 
-// single runs sql as the superuser in single-user mode, on a stopped cluster.
 func (l *Local) single(ctx context.Context, dir, db, sql string) error {
-	// -j ends a statement at a semicolon and an empty line, not at a newline.
 	return l.pg(ctx, sql, "postgres", "--single", "-j", "-D", dir, "-c", "exit_on_error=true", db)
 }
 
-// writeHBA lets only the named service roles in, only over loopback. The file
-// is truncated in place, so it keeps the account PostgreSQL runs as for owner.
 func (l *Local) writeHBA(dir string, roles ...string) error {
 	hba := "# Written by tokevo-lite local: only the service roles, only over loopback.\n"
 	for _, role := range roles {
@@ -382,7 +338,6 @@ func (l *Local) pgEnv() []string {
 	return env
 }
 
-// pg runs one bundled PostgreSQL program to completion.
 func (l *Local) pg(ctx context.Context, stdin, name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, l.pgBin(name), args...) //nolint:gosec // G204: the bundled PostgreSQL programs
 	l.account.apply(cmd)
@@ -396,7 +351,6 @@ func (l *Local) pg(ctx context.Context, stdin, name string, args ...string) erro
 	return nil
 }
 
-// StartDemo runs the synthetic upstream the demo provider points at.
 func (l *Local) StartDemo() {
 	path := filepath.Join(l.Bundle, "app", "usagestub")
 	if _, err := os.Stat(path); err != nil {
@@ -414,8 +368,6 @@ func (l *Local) StartDemo() {
 	go func() { _ = cmd.Wait() }()
 }
 
-// Getenv is the launcher configuration for this install: the operator's
-// environment over the local defaults, except the database, which is ours.
 func (l *Local) Getenv(key string) string {
 	switch key {
 	case "TOKEVO_LITE_DATA_DIR":
@@ -453,8 +405,6 @@ func (l *Local) Getenv(key string) string {
 	return os.Getenv(key)
 }
 
-// Stop ends the demo upstream and PostgreSQL (a fast shutdown: open
-// transactions roll back, the cluster closes cleanly) and frees the lock.
 func (l *Local) Stop() {
 	if l.demo != nil {
 		_ = l.demo.Process.Kill()
@@ -463,7 +413,7 @@ func (l *Local) Stop() {
 		_ = l.postgres.Process.Signal(os.Interrupt)
 		stopped := make(chan struct{})
 		go func() {
-			for range l.pgDone { // any exit is the stop we asked for
+			for range l.pgDone {
 			}
 			close(stopped)
 		}()
@@ -483,8 +433,6 @@ func (l *Local) Stop() {
 
 func (l *Local) childrenPath() string { return filepath.Join(l.Home, "children.pid") }
 
-// Started records a program this launcher runs, one "pid path" line each, so
-// the next start can stop it if this launcher is killed.
 func (l *Local) Started(path string, pid int) {
 	f, err := os.OpenFile(l.childrenPath(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err == nil {
@@ -496,13 +444,8 @@ func (l *Local) Started(path string, pid int) {
 	}
 }
 
-// orphanStop is how long an orphan may take to stop before it is killed.
 var orphanStop = 20 * time.Second
 
-// StopOrphans stops the programs a killed launcher left behind: they still
-// hold their ports. A pid counts only while it runs the recorded program, so
-// a reused pid is never signaled. The caller holds the lock, so no live
-// launcher owns them. PostgreSQL is StartDatabase's.
 func (l *Local) StopOrphans() error {
 	raw, err := os.ReadFile(l.childrenPath())
 	if errors.Is(err, os.ErrNotExist) {
@@ -513,7 +456,6 @@ func (l *Local) StopOrphans() error {
 		return err
 	}
 	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
-	// Newest first, as Supervisor.Stop does.
 	for i := len(lines) - 1; i >= 0; i-- {
 		number, path, ok := strings.Cut(lines[i], " ")
 		pid, err := strconv.Atoi(number)
@@ -547,7 +489,6 @@ func stopProcess(pid int, path string) error {
 	return errors.New("it does not stop")
 }
 
-// CheckPorts reports a port another program holds, before anything starts.
 func CheckPorts(cfg Config) error {
 	ports := []int{cfg.WebPort, cfg.AdminPort, GatewayPort, CorePort, AuthPort, GatewayMetricsPort, CoreMetricsPort, AuthMetricsPort}
 	if cfg.Billing {

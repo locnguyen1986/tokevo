@@ -2,11 +2,6 @@ package server
 
 import "testing"
 
-// agentAttribution() decides whether auth's agent classification becomes a
-// trusted delegation claim. Every branch that drops or rewrites the value is
-// security-relevant: the auth-method gate, the identity shape check, the
-// positive-revision requirement, and re-deriving the type from the identity
-// instead of trusting the wire field.
 func TestIdentityResponseAgentAttribution(t *testing.T) {
 	cases := map[string]struct {
 		in               identityResponse

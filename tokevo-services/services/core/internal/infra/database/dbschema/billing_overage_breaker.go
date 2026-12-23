@@ -9,13 +9,6 @@ import (
 	"tokevo/core/internal/domain/billing/billingroute"
 )
 
-// BillingOverageBreaker maps billing_overage_breakers (ADR-0001 AZ-29).
-//
-// As with the attempt tables, this is deliberately NOT registered for
-// AutoMigrate: the schema owns the composite primary key, the
-// key-not-blank and cleared-attribution CHECKs and the write-once trigger on
-// tripped_at, none of which a GORM tag can express — and every one of which is
-// there so a repair command cannot route around it.
 type BillingOverageBreaker struct {
 	RouteProducer  string `gorm:"column:route_producer;size:64;primaryKey"`
 	ProviderKey    string `gorm:"column:provider_key;size:128;primaryKey"`
@@ -35,10 +28,8 @@ type BillingOverageBreaker struct {
 	UpdatedAt time.Time `gorm:"column:updated_at;not null"`
 }
 
-// TableName returns the table name.
 func (BillingOverageBreaker) TableName() string { return "billing_overage_breakers" }
 
-// EtoD converts the row to the domain state.
 func (e *BillingOverageBreaker) EtoD() billingbreaker.State {
 	return billingbreaker.State{
 		Key: billingbreaker.Key{

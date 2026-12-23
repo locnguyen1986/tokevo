@@ -9,21 +9,17 @@ import (
 	"io"
 )
 
-// EncryptString encrypts plaintext using AES-GCM with the given secret key
 func EncryptString(secret, plaintext string) (string, error) {
 	if secret == "" {
 		return "", errors.New("secret key cannot be empty")
 	}
 
-	// Ensure the key is 32 bytes for AES-256
 	key := []byte(secret)
 	if len(key) < 32 {
-		// Pad the key to 32 bytes
 		paddedKey := make([]byte, 32)
 		copy(paddedKey, key)
 		key = paddedKey
 	} else if len(key) > 32 {
-		// Truncate the key to 32 bytes
 		key = key[:32]
 	}
 
@@ -46,21 +42,17 @@ func EncryptString(secret, plaintext string) (string, error) {
 	return base64.StdEncoding.EncodeToString(ciphertext), nil
 }
 
-// DecryptString decrypts ciphertext using AES-GCM with the given secret key
 func DecryptString(secret, ciphertext string) (string, error) {
 	if secret == "" {
 		return "", errors.New("secret key cannot be empty")
 	}
 
-	// Ensure the key is 32 bytes for AES-256
 	key := []byte(secret)
 	if len(key) < 32 {
-		// Pad the key to 32 bytes
 		paddedKey := make([]byte, 32)
 		copy(paddedKey, key)
 		key = paddedKey
 	} else if len(key) > 32 {
-		// Truncate the key to 32 bytes
 		key = key[:32]
 	}
 

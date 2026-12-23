@@ -11,14 +11,6 @@ import (
 	"tokevo/billing/internal/domain/money"
 )
 
-// TestConfigRouteIsAlwaysMounted: a deployment with no Stripe key still reports
-// how it takes cards.
-//
-// It reports `checkout`, not `elements`, and that is the point: in-page card
-// entry cannot be confirmed without a publishable key, so a deployment holding
-// none must not advertise a surface it cannot serve. The default follows the
-// deployment's capability (see selfServeConfig.cardEntry); an operator who
-// declares `elements` without a key gets a boot failure instead.
 func TestConfigRouteIsAlwaysMounted(t *testing.T) {
 	e := newEnv(t, &fakeStore{}, func(c *Config) {
 		c.Stripe.Currency = "USD"
@@ -40,8 +32,6 @@ func TestConfigRouteIsAlwaysMounted(t *testing.T) {
 		t.Fatalf("unauthenticated config = %d, want 401", rr.Code)
 	}
 
-	// The same deployment WITH a publishable key advertises in-page entry and
-	// publishes the key, which is the one Stripe credential meant for a browser.
 	withKey := newEnv(t, &fakeStore{}, func(c *Config) {
 		c.Stripe.Currency = "USD"
 		c.Stripe.SelfServe = loadSelfServeConfig()
@@ -61,7 +51,6 @@ func TestConfigRouteIsAlwaysMounted(t *testing.T) {
 	}
 }
 
-// TestSelfServeConfigValidation pins the boot refusals.
 func TestSelfServeConfigValidation(t *testing.T) {
 	cfg := baseValidConfig()
 	cfg.Stripe.SecretKey, cfg.Stripe.Band = "sk_test_abc", "test"
@@ -84,8 +73,6 @@ func TestSelfServeConfigValidation(t *testing.T) {
 	}
 }
 
-// TestDepositDTOPublishesReceiptsByMode pins which links each mode publishes,
-// and that ours appears only for a SUCCEEDED deposit.
 func TestDepositDTOPublishesReceiptsByMode(t *testing.T) {
 	now := time.Now().UTC()
 	dep := billing.Deposit{
@@ -101,8 +88,6 @@ func TestDepositDTOPublishesReceiptsByMode(t *testing.T) {
 		both.PaymentMethod == nil || both.PaymentMethod.Last4 != "4242" || both.DepositKind != "elements" {
 		t.Fatalf("both = %+v", both)
 	}
-	// MP-14: the Tokevo receipt is published for every settled purchase, in the
-	// provider mode too; the mode decides only whether the provider's is shown.
 	if s := depositToDTOWith(dep, billing.ReceiptModeProvider, true); s.TokevoReceiptURL == "" || s.ReceiptURL == "" {
 		t.Fatalf("provider = %+v", s)
 	}
@@ -116,7 +101,6 @@ func TestDepositDTOPublishesReceiptsByMode(t *testing.T) {
 	if p := depositToDTOWith(dep, billing.ReceiptModeBoth, true); p.TokevoReceiptURL != "" {
 		t.Fatal("an unsettled deposit must publish no Tokevo receipt")
 	}
-	// And the receipt view renders the currency-scaled figures.
 	dep.PaymentStatus, dep.CreditedPrincipal = billing.PaymentSucceeded, money.MustParse("25")
 	view := receiptOf(dep)
 	if view.Gross != "26.38" || view.Fee != "1.38" || view.Credited != "25.00" || view.Seller != "Tokevo" {

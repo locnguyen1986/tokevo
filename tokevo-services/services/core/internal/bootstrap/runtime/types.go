@@ -1,6 +1,3 @@
-// Package runtime owns the wire-injected Core Application and the
-// tokevo-core bootstrap loop. Gateway, Auth and Billing have
-// service-local bootstraps outside the Core module.
 package runtime
 
 import (
@@ -20,91 +17,47 @@ import (
 	"tokevo/core/internal/infra/jobs"
 )
 
-// Mode selects which service runtime Core is acting as. The Core module now
-// supports only ModeCore; non-Core services use their own modules.
 type Mode string
 
 const (
-	// ModeCore listens on CORE_HTTP_PORT (default 8090), runs core-side jobs,
-	// and accepts gateway-minted delegation tokens on private routes.
 	ModeCore Mode = "core"
 )
 
-// Application is the wire-injected bag of Core jobs, registrations, HTTP
-// server, and crontab.
 type Application struct {
-	OutcomeService         *outcome.Service
-	HTTPServer             *httpserver.HTTPServer
-	Crontab                *crontab.Crontab
-	ResponseRouteReaperJob *jobs.ResponseRouteReaperJob
-	// BudgetAlertJob drains the notification outbox budget thresholds fill.
-	BudgetAlertJob *jobs.BudgetAlertJob
-	// Data capture: the Stage 1 writer (CaptureService), Stage 2 uploader
-	// and the retention sweep (domain/content/capture).
-	CaptureService   *capture.Service
-	CaptureUploader  *capture.Uploader
-	CaptureRetention *capture.Retention
-	// Session manifests and training-data exports.
-	CaptureManifester *capture.Manifester
-	CaptureExporter   *capture.Exporter
-	UsageReportJob    *usagereport.Job
-	// GuardrailService writes guardrail match events and sweeps retention.
-	GuardrailService *guardrail.Service
-	// InsightsSummaryJob is nil only when the summary service is absent; which
-	// model each organization is summarised with is decided inside the sweep.
-	InsightsSummaryJob *jobs.InsightsSummaryJob
-	// InsightsLinkJob joins metered requests to client sessions.
+	OutcomeService           *outcome.Service
+	HTTPServer               *httpserver.HTTPServer
+	Crontab                  *crontab.Crontab
+	ResponseRouteReaperJob   *jobs.ResponseRouteReaperJob
+	BudgetAlertJob           *jobs.BudgetAlertJob
+	CaptureService           *capture.Service
+	CaptureUploader          *capture.Uploader
+	CaptureRetention         *capture.Retention
+	CaptureManifester        *capture.Manifester
+	CaptureExporter          *capture.Exporter
+	UsageReportJob           *usagereport.Job
+	GuardrailService         *guardrail.Service
+	InsightsSummaryJob       *jobs.InsightsSummaryJob
 	InsightsLinkJob          *jobs.InsightsLinkJob
 	AuthSyncDispatcherJob    *jobs.AuthSyncDispatcherJob
 	OrgProvisioningDriverJob *jobs.OrgProvisioningDriverJob
 	OrgDomainRecheckJob      *jobs.OrgDomainRecheckJob
 
-	// Billing (plan C0). Both jobs are inert while the activation mode is
-	// DISABLED: the reaper finds no attempts because none are written, and the
-	// lifecycle dispatcher's gate refuses delivery.
 	BillingAdmissionReaperJob     *jobs.BillingAdmissionReaperJob
 	BillingLifecycleDispatcherJob *jobs.BillingLifecycleDispatcherJob
 
-	// BillingCoordinator and BillingOutbox are held here so C1 can reach them
-	// when it wires admission into the four inference handlers, and so the whole
-	// graph is exercised at boot today — an unreferenced provider is one Wire
-	// prunes, and a pruned coordinator is one nobody discovers is misconfigured
-	// until the PR that needs it.
 	BillingCoordinator *billingadmission.Coordinator
 	BillingOutbox      *billingoutbox.Service
 
-	// Billing (plan C2). The three settlement loops. All three are inert while
-	// nothing settles: the dispatcher's gate refuses delivery under a DISABLED
-	// ceiling, the finalizer finds no post-dispatch attempts because none are
-	// written, and the reconciler is behind its own flag.
 	BillingChargeDispatcherJob     *jobs.BillingChargeDispatcherJob
 	BillingSettlementFinalizerJob  *jobs.BillingSettlementFinalizerJob
 	BillingSettlementReconcilerJob *jobs.BillingSettlementReconcilerJob
 
-	// BillingSettlementOps is held here for the same reason BillingCoordinator is:
-	// it is the audited operator surface (redrive, park, requeue) and the PR that
-	// mounts it as a route mounted under /admin/billing/settlements behind RequireAdmin, but an unreferenced provider is one Wire
-	// prunes — and a pruned ops verb is one nobody discovers is misconfigured until
-	// the day an operator needs to redrive a dead-lettered charge.
 	BillingSettlementOps *billingsettle.Ops
 
-	// UsageTrackingService is exposed so run.go can size and start the usage
-	// batch writer as a core-owned job (Start/Stop satisfy runJob's
-	// startable).
-	UsageTrackingService *usagetracking.Service
-	// UsageJournalDB is the write pool the shared usage journal
-	// claims and acknowledges on; its transactions are the ones the token
-	// usage and usage-limit repositories join.
-	UsageJournalDB *gorm.DB
-	// UsagePartitionJob creates token_usage's upcoming monthly partitions.
-	// It drops none.
-	UsagePartitionJob *jobs.UsagePartitionJob
-	// ClaudePoolRekeyJob re-encrypts pooled credentials that are not under the
-	// current key (legacy rows from the schema, or after a rotation).
-	// Inert while TOKEVO_CLAUDE_POOL_ENABLED is false.
-	ClaudePoolRekeyJob *jobs.ClaudePoolRekeyJob
-	// BYOKMaintenanceJob re-seals organizations' provider keys under the
-	// current encryption key and re-checks them daily.
+	UsageTrackingService     *usagetracking.Service
+	UsageJournalDB           *gorm.DB
+	UsagePartitionJob        *jobs.UsagePartitionJob
+	ClaudePoolRekeyJob       *jobs.ClaudePoolRekeyJob
 	BYOKMaintenanceJob       *jobs.BYOKMaintenanceJob
 	ServicePrincipalNamesJob *jobs.ServicePrincipalNamesJob
 }

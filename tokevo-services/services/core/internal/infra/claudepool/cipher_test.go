@@ -24,15 +24,12 @@ func TestCipher_RoundTripAndAAD(t *testing.T) {
 	if err != nil || plain != "sk-ant-oat01-secret" {
 		t.Fatalf("decrypt: %q %v", plain, err)
 	}
-	// Moving a row to another org must fail, not serve the wrong tenant.
 	if _, err := c.Decrypt("v1", ct, domain.AAD(8)); err == nil {
 		t.Fatal("AAD mismatch must fail decryption")
 	}
-	// Unknown key id is refused rather than guessed.
 	if _, err := c.Decrypt("v9", ct, domain.AAD(7)); err == nil {
 		t.Fatal("unknown key id must fail")
 	}
-	// Each encryption uses a fresh nonce.
 	ct2, _, _ := c.Encrypt("sk-ant-oat01-secret", domain.AAD(7))
 	if ct2 == ct {
 		t.Fatal("nonce reuse")
@@ -55,7 +52,6 @@ func TestCipher_PreviousKeyDecryptsAndRekeyPathUsesCurrent(t *testing.T) {
 	if kid != "v2" {
 		t.Fatalf("new ciphertexts must carry the current key id, got %q", kid)
 	}
-	// Same secret, different id → different AES key (HKDF info).
 	a, _ := NewCipher(KeyConfig{Current: "same", CurrentID: "a"})
 	b, _ := NewCipher(KeyConfig{Current: "same", CurrentID: "b"})
 	ct, _, _ = a.Encrypt("x", "")
@@ -65,9 +61,6 @@ func TestCipher_PreviousKeyDecryptsAndRekeyPathUsesCurrent(t *testing.T) {
 }
 
 func TestCipher_LegacyRowsFromEarlierPoolScheme(t *testing.T) {
-	// The earlier pool scheme encrypted with contract/utils/crypto under
-	// MODEL_PROVIDER_SECRET and no AAD. Copied rows carry
-	// key id legacy-mps; they must decrypt until the rekey job rewrites them.
 	legacy, err := legacycrypto.EncryptString("dev-only-model-provider-secret", "sk-ant-oat01-legacy")
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +70,6 @@ func TestCipher_LegacyRowsFromEarlierPoolScheme(t *testing.T) {
 	if err != nil || plain != "sk-ant-oat01-legacy" {
 		t.Fatalf("legacy decrypt: %q %v", plain, err)
 	}
-	// Without the legacy secret the row is an explicit error, not a silent skip.
 	none, _ := NewCipher(KeyConfig{Current: "new", CurrentID: "v1"})
 	if _, err := none.Decrypt(domain.LegacyKeyID, legacy, ""); err == nil {
 		t.Fatal("legacy row without MODEL_PROVIDER_SECRET must error")
@@ -100,8 +92,6 @@ func TestNewCipher_RefusesBadConfig(t *testing.T) {
 }
 
 func TestNewCipher_RefusesAmbiguousRotation(t *testing.T) {
-	// Same id for old and new key: every row written under the old key would be
-	// opened with the new secret, fail, and never be selected for rekey.
 	if _, err := NewCipher(KeyConfig{Current: "new", CurrentID: "v1", Previous: "old", PreviousID: "v1"}); err == nil {
 		t.Fatal("previous key id equal to the current id must be refused")
 	}

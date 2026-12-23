@@ -1,4 +1,3 @@
-# Creates fresh, ignored local-only configuration. Never reads another checkout's env.
 $ErrorActionPreference = 'Stop'
 $uxRoot = (Resolve-Path (Join-Path $PSScriptRoot '../../../..')).Path
 $uxEnvPath = Join-Path $uxRoot 'tokevo-services/.env'

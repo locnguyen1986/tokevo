@@ -1,5 +1,3 @@
-// Package budgetalertrepo is the Postgres side of budget alert delivery:
-// the notification outbox, its delivery log and recipient resolution.
 package budgetalertrepo
 
 import (
@@ -20,11 +18,8 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// maxMemberRecipients caps how many members of a shared team budget are
-// emailed; the organization's budget managers are always included.
 const maxMemberRecipients = 50
 
-// managerRoles hold org.usage_limits.manage in the fixed role catalog.
 var managerRoles = []string{"owner", "admin", "billing_admin"}
 
 type Repository struct {
@@ -47,9 +42,6 @@ type claimedRow struct {
 
 func (r *Repository) ClaimDue(ctx context.Context, now, leaseUntil time.Time, limit int) ([]budgetalerts.Pending, error) {
 	var rows []claimedRow
-	// Leasing by moving next_attempt_at forward makes the claim one statement:
-	// a second dispatcher's SKIP LOCKED scan cannot see a row this one took,
-	// and a dispatcher that dies mid-delivery releases it when the lease ends.
 	err := r.conn(ctx).Raw(`
 		UPDATE notification_outbox o SET next_attempt_at = ?
 		 WHERE o.id IN (
@@ -67,11 +59,6 @@ func (r *Repository) ClaimDue(ctx context.Context, now, leaseUntil time.Time, li
 		p, err := r.load(ctx, row)
 		p.LeaseUntil = leaseUntil
 		if err != nil {
-			// One row that cannot be loaded must not strand the rest of the
-			// leased batch: it is rescheduled (or closed once out of attempts)
-			// on its own, and the others are delivered. Both the load error and
-			// any failure to reschedule are logged, since otherwise the row
-			// would sit leased with nothing recording why.
 			attempts := row.Attempts + 1
 			var resched error
 			if attempts >= budgetalerts.MaxAttempts {
@@ -135,8 +122,6 @@ func (r *Repository) scopeName(ctx context.Context, policy usagelimits.Policy) (
 	return names[0], nil
 }
 
-// activeMember keeps alerts to people who still have access to the
-// organization: a disabled member keeps their row and role.
 const activeMember = "m.organization_id = ? AND m.disabled_at IS NULL AND u.deleted_at IS NULL"
 
 func (r *Repository) Recipients(ctx context.Context, p budgetalerts.Pending) ([]budgetalerts.Recipient, error) {
@@ -163,9 +148,6 @@ func (r *Repository) Recipients(ctx context.Context, p budgetalerts.Pending) ([]
 	}
 	add(managers, "manager")
 
-	// Members hear about the budget they are subject to: their own allowance,
-	// or a team pool they draw on. An organization-wide shared pool is only
-	// announced to its managers, not to the whole organization.
 	var members []string
 	switch {
 	case strings.HasPrefix(p.Event.SubjectKey, "user:"):
@@ -185,7 +167,6 @@ func (r *Repository) Recipients(ctx context.Context, p budgetalerts.Pending) ([]
 	}
 	add(members, "member")
 
-	// A retry only reaches the addresses the earlier attempts did not.
 	var reached []string
 	if err := r.conn(ctx).Table("notification_deliveries").Where("outbox_id = ? AND status = ?", p.OutboxID, budgetalerts.StatusSent).
 		Pluck("recipient", &reached).Error; err != nil {
@@ -214,9 +195,6 @@ func (r *Repository) RecordDeliveries(ctx context.Context, outboxID int64, deliv
 	return nil
 }
 
-// Renew moves the lease forward only while it is still the one held: the
-// next_attempt_at this dispatcher set. A row that lapsed and was claimed again
-// carries the other dispatcher's lease, so the update matches nothing.
 func (r *Repository) Renew(ctx context.Context, outboxID int64, held, until time.Time) (bool, error) {
 	res := r.conn(ctx).Exec(`UPDATE notification_outbox SET next_attempt_at = ? WHERE id = ? AND status = 'pending' AND next_attempt_at = ?`,
 		until, outboxID, held)

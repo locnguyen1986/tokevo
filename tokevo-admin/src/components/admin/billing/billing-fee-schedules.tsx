@@ -3,11 +3,6 @@ import { Badge, Button, PageHeader, Table, TableBody, TableCell, TableHead, Tabl
 import { billingAdminService } from "@/services/billing-admin-service";
 import { Gate, minor, useBillingResource, when } from "./shared";
 
-// The fee schedules as they stand. Read-only on purpose: the table is guarded
-// by immutability and no-overlap triggers, and a successor row is a data
-// change finance makes, not a button. What this page gives an operator is
-// certainty about what a purchase is being quoted right now.
-
 export function BillingFeeSchedules() {
   const [state, reload] = useBillingResource(() => billingAdminService.feeSchedules(), []);
   return (
@@ -92,7 +87,6 @@ export function BillingFeeSchedules() {
   );
 }
 
-/** "0.055000" → "5.5%" */
 export function ratePercent(raw: string): string {
   const n = Number(raw);
   if (!Number.isFinite(n)) return raw;

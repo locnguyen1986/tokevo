@@ -3,11 +3,6 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ProvidersPage } from "@/components/providers/providers-page";
 import { PROVIDERS_TABS, type ProvidersTab } from "@/components/providers/byok-model";
 
-// Providers — the organization's own provider keys (bring your own key), a
-// destination of the rail's Organization group when the `byok` feature is on.
-// Every member may open it: without org.providers.manage it is the read-only
-// list of models the organization's keys serve. The tab rides the URL so a
-// section is a link (/admin/organization/providers?tab=prices).
 function ProvidersRoute() {
   const { tab } = Route.useSearch();
   const navigate = useNavigate();

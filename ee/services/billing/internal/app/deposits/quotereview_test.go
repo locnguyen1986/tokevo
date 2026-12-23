@@ -10,8 +10,6 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// Real Postgres plus the local provider fake: a stale review must roll back the
-// claim and deposit, and must never create/confirm a saved-card intent.
 func TestReviewedQuoteGuardsSavedCardAndPreservesReplay(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -37,7 +35,6 @@ func TestReviewedQuoteGuardsSavedCardAndPreservesReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The immutable successor changes the total while leaving the principal valid.
 	pool := h.pool(t)
 	cut := h.now.Add(time.Second)
 	if _, err := pool.Exec(ctx, `UPDATE fee_schedules SET effective_to = $1 WHERE fee_schedule_id = 'launch-usd-v1'`, cut); err != nil {
@@ -68,7 +65,6 @@ func TestReviewedQuoteGuardsSavedCardAndPreservesReplay(t *testing.T) {
 		t.Fatalf("stale review left orphan deposit: %d %v", len(rows), err)
 	}
 
-	// Lost-response recovery prices the EXISTING purchase from its original row.
 	recovery, err := h.svc.Quote(ctx, deposits.QuoteRequest{SubjectID: subject, Amount: "25.00", Currency: "USD", ClientOpKey: req.ClientOpKey})
 	if err != nil {
 		t.Fatal(err)

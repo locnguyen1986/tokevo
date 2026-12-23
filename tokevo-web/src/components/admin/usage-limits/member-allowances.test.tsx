@@ -99,8 +99,6 @@ describe("member allowances", () => {
 });
 
 describe("agents under a per-member budget", () => {
-  // Production: the org's agents (service-account principals) spend under the
-  // per-member budget as user:<id> and showed as "Former member #<id>".
   const withAgents: BudgetTarget[] = [
     ...targets,
     { scope_kind: "agent", id: 194279, name: "jan-slack-agent" },

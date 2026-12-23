@@ -5,11 +5,6 @@ import { useGuardrailAccess, type GuardrailAccess } from "./guardrail-data";
 
 export type { GuardrailAccess };
 
-/**
- * Guardrail pages render only for an owner or administrator of the active
- * organization whose `guardrails` feature the platform operator switched on;
- * every other state says why. The gateway re-authorizes every call.
- */
 export function GuardrailGate({ children }: { children: (access: GuardrailAccess) => ReactNode }) {
   const access = useGuardrailAccess();
   if (access.rbacError) return <ErrorBanner message="Could not load your permissions." onRetry={access.retryRbac} />;

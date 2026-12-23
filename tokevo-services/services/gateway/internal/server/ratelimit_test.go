@@ -59,7 +59,6 @@ func TestRateLimiter_RefillsOverTime(t *testing.T) {
 	if v := l.consume("k", rule); v.Allowed {
 		t.Fatal("second request should exhaust a burst of 1")
 	}
-	// 60 rpm == 1 token/sec.
 	now = now.Add(time.Second)
 	if v := l.consume("k", rule); !v.Allowed {
 		t.Fatal("token should have refilled after one second")
@@ -102,9 +101,6 @@ func TestRateLimiter_KeysAreIndependent(t *testing.T) {
 	}
 }
 
-// The default: a full bucket map must not start refusing traffic, because a
-// memory bound that turns into an outage is worse than the unbounded map it
-// replaced.
 func TestRateLimiter_SaturatedMapFailsOpenByDefault(t *testing.T) {
 	now := time.Unix(1700000000, 0)
 	l := testLimiter(t, &now)
@@ -119,9 +115,6 @@ func TestRateLimiter_SaturatedMapFailsOpenByDefault(t *testing.T) {
 	}
 }
 
-// ...but GATEWAY_RATELIMIT_FAIL_MODE=closed must actually bind. A setting
-// that is documented, plumbed through Config and never read is
-// indistinguishable from one that does not work.
 func TestRateLimiter_SaturatedMapHonorsFailClosed(t *testing.T) {
 	now := time.Unix(1700000000, 0)
 	l := testLimiter(t, &now)
@@ -163,7 +156,6 @@ func TestParseRateLimitMode(t *testing.T) {
 	}
 }
 
-// The zero value of Config must not half-enable the limiter.
 func TestRateLimitMode_ZeroValueIsInactive(t *testing.T) {
 	var cfg Config
 	if cfg.RateLimitMode.active() {
@@ -180,8 +172,6 @@ func edgeRouter(t *testing.T, cfg Config) (*gin.Engine, *rateLimiter) {
 	r.Use(resolveClientIP(mustResolver(newClientIPResolver(nil, "test"))))
 	r.Use(edgeRateLimit(cfg.normalize(), l))
 	r.GET("/x", func(c *gin.Context) { c.Status(http.StatusOK) })
-	// Mark it the way the real handlers do: a REJECTED credential, not a
-	// dependency failure that merely surfaced as 401.
 	r.GET("/unauthorized", func(c *gin.Context) {
 		markCredentialRejected(c)
 		c.Status(http.StatusUnauthorized)
@@ -215,7 +205,6 @@ func TestEdgeRateLimit_AnonymousIPIsLimited(t *testing.T) {
 	if w.Header().Get("RateLimit-Limit") == "" {
 		t.Fatal("429 must carry RateLimit-Limit")
 	}
-	// core owns X-RateLimit-* for usage budgets; the edge must not collide.
 	if w.Header().Get("X-RateLimit-Limit") != "" {
 		t.Fatal("edge limiter must not emit X-RateLimit-*, which core uses for budgets")
 	}
@@ -249,8 +238,6 @@ func TestEdgeRateLimit_OffModeIsInert(t *testing.T) {
 	}
 }
 
-// A credentialed caller is governed by the principal dimensions, not by the
-// anonymous IP bucket — otherwise one tenant behind a NAT throttles another.
 func TestEdgeRateLimit_CredentialedTrafficSkipsAnonBucket(t *testing.T) {
 	cfg := Config{RateLimitMode: rateLimitEnforce, RLAnonIPRPM: 1, RLAuthFailIPRPM: 100}
 	r, _ := edgeRouter(t, cfg)
@@ -266,8 +253,6 @@ func TestEdgeRateLimit_CredentialedTrafficSkipsAnonBucket(t *testing.T) {
 	}
 }
 
-// The brute-force gate charges a token per FAILURE, so valid traffic is
-// never throttled by it, and a run of 401s eventually closes the door.
 func TestEdgeRateLimit_AuthFailureGate(t *testing.T) {
 	cfg := Config{RateLimitMode: rateLimitEnforce, RLAnonIPRPM: 0, RLAuthFailIPRPM: 2}
 	r, _ := edgeRouter(t, cfg)
@@ -280,9 +265,6 @@ func TestEdgeRateLimit_AuthFailureGate(t *testing.T) {
 		return w.Code
 	}
 
-	// The budget is the bucket's CAPACITY — authFailBurst, not the RPM. The
-	// two used to be the same number; separating them is what keeps a NAT's
-	// concurrency off an abuse threshold.
 	budget := authFailBurst(cfg.RLAuthFailIPRPM)
 	for i := 0; i < budget; i++ {
 		if got := call("/unauthorized"); got != http.StatusUnauthorized {
@@ -294,11 +276,6 @@ func TestEdgeRateLimit_AuthFailureGate(t *testing.T) {
 	}
 }
 
-// The auth mounts are served by a plain proxy that resolves no identity, so
-// nothing there calls markCredentialRejected — leaving the most direct
-// credential-checking endpoints in the system as the ones the brute-force
-// gate did not cover. A 401 that AUTH wrote is auth's own verdict on the
-// credential, and safe to charge.
 func TestEdgeRateLimit_AuthProxyRejectionChargesTheGate(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	now := time.Unix(1700000000, 0)
@@ -308,7 +285,6 @@ func TestEdgeRateLimit_AuthProxyRejectionChargesTheGate(t *testing.T) {
 	r := gin.New()
 	r.Use(resolveClientIP(mustResolver(newClientIPResolver(nil, "test"))))
 	r.Use(edgeRateLimit(cfg, l))
-	// What the plain auth proxy does: relay auth's status, mark nothing.
 	r.POST("/*path", func(c *gin.Context) { c.Status(http.StatusUnauthorized) })
 
 	call := func() int {
@@ -362,8 +338,6 @@ func TestPrincipalRules_SessionPrincipalUsesSessionRule(t *testing.T) {
 	}
 }
 
-// Billing mutations get their own bucket; billing READS do not, so the
-// credential that spent the credits can still read the balance.
 func TestPrincipalRules_BillingMutationOnly(t *testing.T) {
 	cfg := Config{RLSessionRPM: 600, RLBillingMutateRPM: 20, RLOrgRPM: 3000}.normalize()
 	id := identityResponse{AuthMethod: "jwt", ID: "user-1", OrganizationID: 3, BillingSubjectID: "org_abc"}
@@ -437,13 +411,9 @@ func TestPrincipalRateLimit_UnresolvedIdentityIsNotGated(t *testing.T) {
 	}
 }
 
-// Eviction must never hand a depleted key a fresh burst. A limiter that can
-// be reset by going quiet for the sweep interval is not a limiter.
 func TestRateLimiter_SweepPreservesDepletedBucket(t *testing.T) {
 	now := time.Unix(1700000000, 0)
 	l := testLimiter(t, &now)
-	// Burst far larger than the per-second refill, so idling for the sweep
-	// interval does NOT refill the bucket.
 	rule := rateRule{Dimension: "test", RPM: 6, Burst: 600}
 
 	for i := 0; i < 600; i++ {
@@ -461,8 +431,6 @@ func TestRateLimiter_SweepPreservesDepletedBucket(t *testing.T) {
 	}
 }
 
-// A bucket that would have refilled anyway is still reclaimed — dropping it
-// is observably identical to keeping it.
 func TestRateLimiter_SweepEvictsRefilledBucket(t *testing.T) {
 	now := time.Unix(1700000000, 0)
 	l := testLimiter(t, &now)
@@ -494,12 +462,9 @@ func TestRateLimiter_EvictionUnderSaturationKeepsDepleted(t *testing.T) {
 	}
 }
 
-// An API key whose id auth did not supply must not fall through to the
-// looser SESSION limit — that inverts the privilege the key classes exist to
-// express, handing a management key the bigger allowance.
 func TestPrincipalRules_UnidentifiedAPIKeyGetsTheStrictestRule(t *testing.T) {
 	cfg := Config{RLKeyInferenceRPM: 600, RLKeyManagementRPM: 120, RLSessionRPM: 6000, RLOrgRPM: 3000}.normalize()
-	id := identityResponse{AuthMethod: "api_key", ID: "principal-1", OrganizationID: 4} // no APIKeyID, no KeyClass
+	id := identityResponse{AuthMethod: "api_key", ID: "principal-1", OrganizationID: 4}
 
 	rules := principalRules(cfg.traffic(), id, classInference, http.MethodPost)
 	if len(rules) == 0 {
@@ -525,7 +490,6 @@ func TestPrincipalRules_ManagementKeyKeepsItsTighterLimit(t *testing.T) {
 	}
 }
 
-// A session principal is still a session principal.
 func TestPrincipalRules_SessionUnaffected(t *testing.T) {
 	cfg := Config{RLSessionRPM: 600, RLOrgRPM: 3000}.normalize()
 	id := identityResponse{AuthMethod: "jwt", ID: "user-1", OrganizationID: 2}
@@ -534,10 +498,6 @@ func TestPrincipalRules_SessionUnaffected(t *testing.T) {
 	}
 }
 
-// The credential header is UNVERIFIED at the edge pass, so it must not buy
-// an exemption from the IP bucket on a route whose principal pass never
-// runs. A public billing webhook with a junk Authorization header was
-// charged to no limiter at all.
 func TestEdgeRateLimit_PublicRouteWithJunkCredentialIsStillMetered(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	now := time.Unix(1700000000, 0)
@@ -565,8 +525,6 @@ func TestEdgeRateLimit_PublicRouteWithJunkCredentialIsStillMetered(t *testing.T)
 	}
 }
 
-// A caller on an authenticated route is still governed by the principal
-// pass, so it keeps its exemption.
 func TestEdgeRateLimit_CredentialedPrivateRouteStillExempt(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	now := time.Unix(1700000000, 0)
@@ -590,8 +548,6 @@ func TestEdgeRateLimit_CredentialedPrivateRouteStillExempt(t *testing.T) {
 	}
 }
 
-// The OTLP key is unverified, so rotating it must not mint a fresh burst.
-// A stable IP dimension has to carry the floor.
 func TestIngestRateLimit_RotatingKeysCannotEvadeTheLimit(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	now := time.Unix(1700000000, 0)
@@ -618,10 +574,6 @@ func TestIngestRateLimit_RotatingKeysCannotEvadeTheLimit(t *testing.T) {
 	}
 }
 
-// An auth OUTAGE must not burn the shared brute-force bucket. Before this,
-// identity failures that were our problem surfaced as 401 and charged the
-// IP, so a few minutes of auth being down kept answering 429 to an entire
-// NAT after auth recovered.
 func TestEdgeRateLimit_AuthOutageDoesNotChargeTheBruteForceBucket(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	now := time.Unix(1700000000, 0)
@@ -631,8 +583,6 @@ func TestEdgeRateLimit_AuthOutageDoesNotChargeTheBruteForceBucket(t *testing.T) 
 	r := gin.New()
 	r.Use(resolveClientIP(mustResolver(newClientIPResolver(nil, "test"))))
 	r.Use(edgeRateLimit(cfg, l))
-	// A 401 that is NOT a credential rejection — the shape an auth outage
-	// used to produce.
 	r.GET("/x", func(c *gin.Context) { c.Status(http.StatusUnauthorized) })
 
 	for i := 0; i < 10; i++ {
@@ -646,8 +596,6 @@ func TestEdgeRateLimit_AuthOutageDoesNotChargeTheBruteForceBucket(t *testing.T) 
 	}
 }
 
-// Direct auth-proxy mounts never reach the principal pass, so an unverified
-// header must not exempt them from the edge bucket.
 func TestPrincipalPassCharges_DirectAuthMountsAreMetered(t *testing.T) {
 	for _, p := range []string{"/api/auth/preview-login", "/auth/callback", "/v1/me/identity", "/v1/me/organizations"} {
 		if principalPassCharges(http.MethodPost, p) {
@@ -664,18 +612,12 @@ func TestPrincipalPassCharges_DirectAuthMountsAreMetered(t *testing.T) {
 	}
 }
 
-// A valid but wrong-class key is rejected 403 by the class gate — which is
-// neither a credential rejection (so the brute-force gate ignores it) nor a
-// principal charge. Metering has to happen first, or such a key drives
-// unlimited identity lookups against auth for free.
 func TestPrincipalRateLimit_ChargedBeforeTheClassGate(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	now := time.Unix(1700000000, 0)
 	l := testLimiter(t, &now)
 	cfg := Config{RateLimitMode: rateLimitEnforce, RLKeyManagementRPM: 2, RLKeyInferenceRPM: 600}.normalize()
 
-	// A management-class key aimed at an inference route: the class gate
-	// will refuse it, but it must be charged on the way.
 	identity := identityResponse{
 		AuthMethod: "api_key", APIKeyID: "mgmt-key", KeyClass: string(contract.KeyClassManagement),
 	}
@@ -700,7 +642,6 @@ func TestPrincipalRateLimit_ChargedBeforeTheClassGate(t *testing.T) {
 	}
 }
 
-// rateEventCount reads one rate-limit outcome counter.
 func rateEventCount(t *testing.T, dimension, event string) float64 {
 	t.Helper()
 	c, err := metricRateLimitEvents.GetMetricWithLabelValues(dimension, event)
@@ -714,22 +655,12 @@ func rateEventCount(t *testing.T, dimension, event string) float64 {
 	return m.GetCounter().GetValue()
 }
 
-// Checking the brute-force bucket without charging it bounds the RATE of
-// failed credential attempts but not their CONCURRENCY: tokens were only
-// taken after a 401 had been written, so every request in a parallel burst
-// read the same full bucket before any of them had been answered. An attacker
-// could put as many guesses in flight as the global in-flight ceiling allows
-// — 2000 by default — against a limit of 20 per minute, each one costing Auth
-// a full identity lookup.
 func TestEdgeRateLimit_ConcurrentGuessesCannotOutrunTheBucket(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	now := time.Unix(1700000000, 0)
 	l := testLimiter(t, &now)
 	cfg := Config{RateLimitMode: rateLimitEnforce, RLAuthFailIPRPM: 1}.normalize()
 
-	// The gate's CAPACITY, not its rate: authFailBurstFloor keeps a NAT's
-	// legitimate concurrency from hitting an abuse threshold, so the bound a
-	// guesser meets is that floor.
 	capacity := authFailBurst(cfg.RLAuthFailIPRPM)
 
 	release := make(chan struct{})
@@ -753,7 +684,6 @@ func TestEdgeRateLimit_ConcurrentGuessesCannotOutrunTheBucket(t *testing.T) {
 		return w.Code
 	}
 
-	// Fill the bucket with guesses that reach the handler and stay there.
 	for i := 0; i < capacity; i++ {
 		go call()
 	}
@@ -765,7 +695,6 @@ func TestEdgeRateLimit_ConcurrentGuessesCannotOutrunTheBucket(t *testing.T) {
 		}
 	}
 
-	// One more, while they are all still in flight, must not reach Auth.
 	if got := call(); got != http.StatusTooManyRequests {
 		t.Fatalf("a concurrent guess got %d; in-flight attempts outran a bucket of %d", got, capacity)
 	}
@@ -778,9 +707,6 @@ func TestEdgeRateLimit_ConcurrentGuessesCannotOutrunTheBucket(t *testing.T) {
 	}
 }
 
-// ...and the refund keeps the property the check-only shape was written for:
-// a caller with valid credentials is never throttled here, however much
-// traffic it sends.
 func TestEdgeRateLimit_ValidCredentialsAreNeverChargedTheBruteForceBucket(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	now := time.Unix(1700000000, 0)
@@ -791,7 +717,6 @@ func TestEdgeRateLimit_ValidCredentialsAreNeverChargedTheBruteForceBucket(t *tes
 	r.Use(resolveClientIP(mustResolver(newClientIPResolver(nil, "test"))))
 	r.Use(edgeRateLimit(cfg, l))
 	r.POST("/*path", func(c *gin.Context) {
-		// What the real handlers do the moment Auth verifies the credential.
 		markCredentialAccepted(c)
 		c.Status(http.StatusOK)
 	})
@@ -808,10 +733,6 @@ func TestEdgeRateLimit_ValidCredentialsAreNeverChargedTheBruteForceBucket(t *tes
 	}
 }
 
-// OTLP ingest carries an X-API-Key that CORE validates, answering 200 even on
-// a bad key so exporters do not retry-storm. It can never be a credential
-// rejection, so reserving brute-force capacity for it would only let a burst
-// of telemetry throttle real logins.
 func TestEdgeRateLimit_IngestDoesNotReserveBruteForceCapacity(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	now := time.Unix(1700000000, 0)
@@ -835,11 +756,6 @@ func TestEdgeRateLimit_IngestDoesNotReserveBruteForceCapacity(t *testing.T) {
 	}
 }
 
-// Observe mode exists to size a limit before enforcing it, so it has to
-// evaluate every dimension. `return !refuse(...)` on the IP breach looked
-// equivalent and was not: refuse returns false when nothing is enforced, so
-// the early return skipped the key check and omitted every ingest_key
-// would_block precisely when both dimensions were breached.
 func TestIngestRateLimit_ObserveModeRecordsBothDimensions(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	now := time.Unix(1700000000, 0)
@@ -855,7 +771,7 @@ func TestIngestRateLimit_ObserveModeRecordsBothDimensions(t *testing.T) {
 		return ingestRateLimit(c, cfg, l)
 	}
 
-	call() // drains both buckets
+	call()
 	beforeIP := rateEventCount(t, "ingest_ip", "would_block")
 	beforeKey := rateEventCount(t, "ingest_key", "would_block")
 
@@ -871,15 +787,10 @@ func TestIngestRateLimit_ObserveModeRecordsBothDimensions(t *testing.T) {
 	}
 }
 
-// The reservation must not turn a 20-per-minute abuse threshold into a
-// 20-request concurrency ceiling for one NAT. A customer's office, or a burst
-// of inference keys sharing an egress IP, is one source — and its concurrency
-// was capped below the 60-request burst the inference key rule itself grants.
 func TestEdgeRateLimit_ConcurrentValidCredentialsAreNotThrottled(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	now := time.Unix(1700000000, 0)
 	l := testLimiter(t, &now)
-	// The shipped default.
 	cfg := Config{RateLimitMode: rateLimitEnforce, RLAuthFailIPRPM: 20}.normalize()
 
 	release := make(chan struct{})
@@ -888,14 +799,11 @@ func TestEdgeRateLimit_ConcurrentValidCredentialsAreNotThrottled(t *testing.T) {
 	r.Use(resolveClientIP(mustResolver(newClientIPResolver(nil, "test"))))
 	r.Use(edgeRateLimit(cfg, l))
 	r.POST("/*path", func(c *gin.Context) {
-		// Auth answers, and the gateway hands the token straight back — but
-		// the request itself runs on, as a generation does for minutes.
 		markCredentialAccepted(c)
 		<-release
 		c.Status(http.StatusOK)
 	})
 
-	// Comfortably above the configured rate and above the inference burst.
 	const concurrent = 40
 	var wg sync.WaitGroup
 	for i := 0; i < concurrent; i++ {
@@ -914,7 +822,6 @@ func TestEdgeRateLimit_ConcurrentValidCredentialsAreNotThrottled(t *testing.T) {
 			}
 		}()
 	}
-	// Let them pile up before any of them can finish.
 	time.Sleep(50 * time.Millisecond)
 	close(release)
 	wg.Wait()
@@ -927,11 +834,6 @@ func TestEdgeRateLimit_ConcurrentValidCredentialsAreNotThrottled(t *testing.T) {
 	}
 }
 
-// A reservation abandoned on an early return is never given back. A
-// credential-bearing request that met an exhausted anonymous bucket was
-// refused 429 *and* kept its brute-force token — so repeating a refusal that
-// validated no credential at all drained the gate and eventually locked out
-// the valid traffic behind that NAT.
 func TestEdgeRateLimit_RefusalElsewhereDoesNotDrainTheBruteForceGate(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	now := time.Unix(1700000000, 0)
@@ -953,8 +855,6 @@ func TestEdgeRateLimit_RefusalElsewhereDoesNotDrainTheBruteForceGate(t *testing.
 		return w.Code
 	}
 
-	// A public route on a SERVICE proxy: edge-metered, so the tiny anonymous
-	// bucket refuses everything after the first.
 	refusals := 0
 	for i := 0; i < authFailBurst(cfg.RLAuthFailIPRPM)+6; i++ {
 		if call("/v1/billing/webhooks/stripe") == http.StatusTooManyRequests {
@@ -965,20 +865,11 @@ func TestEdgeRateLimit_RefusalElsewhereDoesNotDrainTheBruteForceGate(t *testing.
 		t.Fatal("the anonymous bucket never refused; the test proves nothing")
 	}
 
-	// None of those refusals judged a credential, so the brute-force budget
-	// must be untouched — a private route is exempt from the anonymous bucket
-	// and governed only by the gate.
 	if got := call("/v1/chat/completions"); got != http.StatusOK {
 		t.Fatalf("got %d after %d unrelated refusals; the gate leaked a token on every one", got, refusals)
 	}
 }
 
-// coreProxy.handler does NOT return early on a public route: it resolves
-// whatever credential the request carries and runs the principal pass. Saying
-// otherwise charged those requests twice — once to the shared anonymous IP
-// bucket and again to the caller's key and organization — so a client that
-// attaches its API key globally burned inference quota polling /v1/version,
-// and was throttled by strangers behind the same NAT while doing it.
 func TestPrincipalPassCharges_MatchesWhereTheMountActuallyCharges(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -1001,8 +892,6 @@ func TestPrincipalPassCharges_MatchesWhereTheMountActuallyCharges(t *testing.T) 
 	}
 }
 
-// ...and end to end: a credentialed public core request is not also charged
-// to the anonymous bucket it shares with everyone behind its NAT.
 func TestEdgeRateLimit_CredentialedPublicCoreRouteIsNotDoubleCharged(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	now := time.Unix(1700000000, 0)
@@ -1025,7 +914,6 @@ func TestEdgeRateLimit_CredentialedPublicCoreRouteIsNotDoubleCharged(t *testing.
 		}
 	}
 
-	// The exemption still needs a credential: anonymous callers keep the bucket.
 	anon := func() int {
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/v1/version", nil)
@@ -1073,7 +961,6 @@ func TestEdgeRateLimit_CredentialRouteRefusalIsUncacheable(t *testing.T) {
 	if got := w.Header().Get("Pragma"); got != "no-cache" {
 		t.Fatalf("Pragma = %q, want no-cache", got)
 	}
-	// The edge policy must not change for ordinary routes.
 	w = request("/v1/models")
 	if w.Code != http.StatusTooManyRequests || w.Header().Get("Cache-Control") != "" || w.Header().Get("Pragma") != "" {
 		t.Fatal("credential cache policy leaked to a non-credential route")

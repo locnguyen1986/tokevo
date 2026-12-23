@@ -22,56 +22,14 @@ interface DepositHistoryProps {
   orgId: number;
   deposits: BillingDeposit[];
   isLoading: boolean;
-  /**
-   * The failure of the account's own list read, or null when it answered.
-   *
-   * It is the difference between "this account has no purchases" and "nobody
-   * could ask", and rendering the first from the second is the single worst
-   * thing this table can do: a customer looking for a payment they made reads an
-   * empty list as proof it never happened.
-   */
   listError?: unknown;
-  /**
-   * True when the rows below came from THIS BROWSER'S local record rather than
-   * the account's list.
-   *
-   * The two are never blended, and the label is why: a list a customer cannot
-   * attribute is a list they cannot reason about. When this is set the table
-   * says, in as many words, that it is showing what this browser happens to know
-   * and not what the account holds.
-   */
   fromLocalRecord?: boolean;
-  /**
-   * Ids that are known but could NOT be read — a 403, a 503, a transport
-   * failure. Some of them may already be ON this list from an earlier read, and
-   * those rows are marked stale: a purchase that has since been refunded or
-   * charged back would otherwise keep the green badge it was last seen with.
-   */
   unreadableIds?: string[];
-  /**
-   * True when the service published a cursor.
-   *
-   * That is "there may be more", not "there are more": the service publishes
-   * `next` for any page that came back FULL, so a history whose length happens
-   * to be an exact multiple of the page size ends with a cursor that leads to an
-   * empty page. Over-promising here would be a smaller lie than under-promising
-   * — a customer who is not offered the control concludes they have seen
-   * everything — so the control is shown and the copy stays vague about it.
-   */
   hasMore?: boolean;
   isLoadingMore?: boolean;
-  /**
-   * The failure of the last "show earlier", SEPARATE from `listError`.
-   *
-   * The pages already on screen were read successfully and are still true; only
-   * the attempt to reach further back failed. Reporting that as a list failure
-   * would tell a customer the whole history is unreadable while they are looking
-   * at it.
-   */
   loadMoreError?: unknown;
   onLoadMore?: () => void;
   onRetry?: () => void;
-  /** The nouns for whose purchases these are — "this account" or "this organization". */
   copy: BillingCopy;
 }
 
@@ -82,17 +40,6 @@ const toneBadge: Record<WalletTone, string> = {
   blocked: "bg-destructive/10 text-destructive",
 };
 
-/**
- * DepositHistory lists the purchases this ACCOUNT made.
- *
- * `GET /v1/billing/deposits` scopes the list server-side to the caller's billing
- * subject, so a purchase made on another device, by a colleague, or before a
- * cache clear is here.
- *
- * A purchase that could not be READ is not one that does not EXIST: an outage
- * on the list endpoint must never render as an empty table, because "no
- * purchases" is the claim a customer hunting a missing payment would act on.
- */
 export function DepositHistory({
   orgId,
   deposits,
@@ -123,15 +70,8 @@ export function DepositHistory({
   const hiddenAttention =
     !expanded && rows.slice(5).some((row) => row.needsAttention);
   const unreadableCount = unreadableIds.length;
-  // TWO INDEPENDENT REASONS THIS TABLE MAY BE SHORT, and they are reported
-  // separately because they have different remedies: the account's list failed
-  // (retry, or it is an outage), or individual purchases in the fallback record
-  // could not be read (a 403 means it is not this organization's).
   const listFailed = listError != null;
   const incomplete = unreadableCount > 0;
-  // A refusal carries a code and a message worth quoting; anything else — a
-  // transport failure, a timeout — is reported as itself rather than dressed up
-  // as a billing decision.
   const refusal = explainRefusal(listError);
 
   return (
@@ -164,14 +104,6 @@ export function DepositHistory({
             </button>
           </p>
         )}
-        {/*
-          THE SUBTITLE MAY NOT CLAIM COMPLETENESS IT DOES NOT HAVE. It said
-          "every purchase for this organization", which is false the moment the
-          list is paged — only the newest page is on screen. On a screen whose
-          job is letting a customer rule out "you never took my money", telling
-          them they are looking at everything while a cursor is outstanding is
-          the one sentence that must not be there.
-        */}
         <p className="text-sm text-muted-foreground">
           {fromLocalRecord
             ? "Only what this browser recorded — the full list for " +
@@ -188,10 +120,6 @@ export function DepositHistory({
         </p>
       )}
 
-      {/*
-        What is below, if anything, is this browser's own record — a different
-        set from the account's, and one that must not be presented as it.
-      */}
       {!isLoading && listFailed && (
         <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-xs text-foreground">
           <span className="flex-1">
@@ -213,11 +141,6 @@ export function DepositHistory({
         </div>
       )}
 
-      {/*
-        A READ THAT FAILED IS NOT AN ABSENT PURCHASE. Without this, a 503 on
-        every known id rendered an empty table announcing "no purchases" — which
-        is a claim, and a false one.
-      */}
       {!isLoading && incomplete && (
         <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-xs text-foreground">
           <span className="flex-1">
@@ -252,12 +175,6 @@ export function DepositHistory({
           </div>
         ) : rows.length === 0 ? (
           <div className="p-8 text-center text-sm text-muted-foreground">
-            {/*
-              "NO PURCHASES" IS ONLY SAID WHEN THE ACCOUNT'S OWN LIST SAID IT.
-              Every other empty state names what went wrong instead — an empty
-              table is the answer a customer acts on, so it may only be given by
-              something that actually knows.
-            */}
             {listFailed
               ? `${copy.ownerPossessive} purchases could not be read.`
               : incomplete
@@ -295,13 +212,6 @@ export function DepositHistory({
                   >
                     {row.status}
                   </span>
-                  {/*
-                    A SECOND BADGE, NOT A DIFFERENT STATUS. The backend's status
-                    vocabulary is closed and this app does not get to invent a
-                    value in it — but a parked purchase and a merely slow one
-                    both say "pending", and only one of them is waiting on a
-                    person. The row's note says how long.
-                  */}
                   {row.needsAttention ? (
                     <span
                       data-testid="deposit-needs-attention"
@@ -311,11 +221,6 @@ export function DepositHistory({
                     </span>
                   ) : null}
                   <div className="mt-2 text-xs text-muted-foreground">
-                    {/*
-                    The reductions are NAMED rather than netted off the credited
-                    figure. "You bought $100 and hold $40" is not an explanation;
-                    "$60 repaid debt" is.
-                  */}
                     {row.reductionNote}
                     <details className="mt-1">
                       <summary className="cursor-pointer">
@@ -352,13 +257,6 @@ export function DepositHistory({
                   </div>
                 </div>
                 <div className="min-w-0 md:col-span-2 md:text-right text-xs">
-                  {/*
-                    THE RECEIPT IS THE SERVICE'S, preferring Tokevo's own over
-                    Stripe's when both exist, in a NEW TAB with no opener: the
-                    receipt page must not be able to reach back into this one.
-                    A purchase without one — a Checkout purchase before D2, or
-                    one not yet paid — shows nothing rather than a dead link.
-                  */}
                   {row.receipt?.source === "tokevo" ? (
                     <ReceiptDownload orgId={orgId} depositId={row.id} />
                   ) : row.receipt ? (
@@ -382,14 +280,6 @@ export function DepositHistory({
         )}
       </div>
 
-      {/*
-        THE CONTROL FOLLOWS THE SERVICE'S CURSOR, never a row count this screen
-        compared against a page size it asked for and may not have got. `next`
-        means the page was full, which is "there may be more" — a full LAST page
-        also carries one — so the button can lead to an empty page. That is the
-        right way round: a customer not offered the control concludes they have
-        seen everything.
-      */}
       {expanded && hasMore && onLoadMore && (
         <div className="space-y-2">
           <button
@@ -401,12 +291,6 @@ export function DepositHistory({
             {isLoadingMore && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Show earlier purchases
           </button>
-          {/*
-            SAID ABOUT THE PAGE, not about the list. The rows above were read
-            successfully; only the attempt to reach further back failed, and
-            telling a customer their history is unreadable while they are looking
-            at it would be false.
-          */}
           {loadMoreError != null && !isLoadingMore && (
             <p className="text-xs text-warning">
               Earlier purchases could not be loaded just now. The ones above
@@ -420,10 +304,6 @@ export function DepositHistory({
 }
 
 function formatDate(raw: string): string {
-  // THE CATCH WAS UNREACHABLE. `new Date("not-a-date")` returns an Invalid Date
-  // rather than throwing, so the fallback never ran and the Date column rendered
-  // the literal string "Invalid Date" — worse than showing the raw value, because
-  // it looks like a rendering bug rather than data the server sent.
   const date = new Date(raw);
   if (Number.isNaN(date.getTime())) {
     return raw;

@@ -13,10 +13,6 @@ import (
 	"tokevo/contract"
 )
 
-// TestRelayMutationForwardsFieldsByteForByte: the relay owns exactly two
-// fields — it requires reason and overwrites on_behalf_of — and every other
-// value reaches billing as the operator typed it. A money surface must not
-// turn 5.00 into 5 or round an id above 2^53.
 func TestRelayMutationForwardsFieldsByteForByte(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	body := `{"reason":"customer asked","requested_amount":"5.00","exact":5.00,"big":12345678901234567890,"on_behalf_of":"forged@example.com"}`
@@ -27,8 +23,6 @@ func TestRelayMutationForwardsFieldsByteForByte(t *testing.T) {
 
 	var forwarded []byte
 	h := &Handler{client: nil}
-	// relay() refuses without a client; capture the body the mutation would send
-	// by exercising the same shaping the handler does.
 	forwarded, status := shapeMutationBody(c, h)
 	if status != 0 {
 		t.Fatalf("shaping refused with %d: %s", status, rec.Body.String())

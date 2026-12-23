@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// Request bounds that hold whatever the provider.
 const (
 	MaxQueryChars   = 2000
 	MaxDomains      = 20
@@ -19,9 +18,6 @@ const (
 
 var domainLabel = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 
-// NormalizeDomain checks one include/exclude domain and returns it lower-case.
-// It takes a bare host ("github.com"), optionally with a leading "*." or a
-// path ("github.com/janhq"); a scheme is stripped. Anything else is refused.
 func NormalizeDomain(raw string) (string, error) {
 	d := strings.ToLower(strings.TrimSpace(raw))
 	d = strings.TrimPrefix(strings.TrimPrefix(d, "https://"), "http://")
@@ -48,8 +44,6 @@ func NormalizeDomain(raw string) (string, error) {
 	return host, nil
 }
 
-// ParseDate reads a published_after / published_before value: a date
-// (2026-01-31) or an RFC 3339 time. The result is in UTC.
 func ParseDate(raw string) (time.Time, error) {
 	v := strings.TrimSpace(raw)
 	if t, err := time.Parse("2006-01-02", v); err == nil {
@@ -61,12 +55,8 @@ func ParseDate(raw string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("%q is not a date (use YYYY-MM-DD or RFC 3339)", raw)
 }
 
-// blockedHostSuffixes are names that only mean something inside a network.
 var blockedHostSuffixes = []string{".local", ".localhost", ".internal", ".intranet", ".lan", ".home.arpa", ".svc", ".cluster.local"}
 
-// ValidateFetchURL checks a fetch target before any lookup: an absolute HTTP
-// or HTTPS URL with a public-looking host and no credentials. The DNS half of
-// the check is HostGuard's.
 func ValidateFetchURL(raw string) (*url.URL, error) {
 	v := strings.TrimSpace(raw)
 	if v == "" {
@@ -106,10 +96,8 @@ func ValidateFetchURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-// cgnat is RFC 6598 shared address space, which net.IP.IsPrivate omits.
 var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
 
-// IsPublicIP reports whether ip is a globally routable unicast address.
 func IsPublicIP(ip net.IP) bool {
 	if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() ||
 		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() ||

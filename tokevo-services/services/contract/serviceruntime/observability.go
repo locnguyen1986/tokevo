@@ -28,31 +28,16 @@ func InitOTel(serviceName string) {
 	}
 }
 
-// metricsRegistry is the process's ONE Prometheus registry.
-//
-// It is package-level rather than created inside StartMetricsListener so a
-// service can register its own collectors without having to do it before the
-// listener starts. Registration order used to be load-bearing — a collector
-// registered after the listener was built went to a registry nobody scraped,
-// and the symptom was a metric that simply never appeared. A single lazily
-// created registry removes the ordering constraint entirely.
 var (
 	metricsRegistryOnce sync.Once
 	metricsRegistry     *prometheus.Registry
 )
 
-// MetricsRegistry returns the registry the /metrics listener serves.
 func MetricsRegistry() *prometheus.Registry {
 	metricsRegistryOnce.Do(func() { metricsRegistry = prometheus.NewRegistry() })
 	return metricsRegistry
 }
 
-// RegisterMetrics adds service-owned collectors to the scraped registry.
-//
-// It tolerates a duplicate registration rather than panicking, because the
-// alternative makes a test that builds two service instances in one process
-// crash on the second — and "the metric was already registered" is never a
-// reason to fail a request path.
 func RegisterMetrics(cs ...prometheus.Collector) {
 	reg := MetricsRegistry()
 	for _, c := range cs {

@@ -1,8 +1,5 @@
 package tokenusagerepo
 
-// The routing report as it read before the single-scan statement (2026-10). It is kept verbatim as the oracle the current statement is compared
-// against: the same snapshot from the same rows, group for group.
-
 import (
 	"context"
 	"database/sql"

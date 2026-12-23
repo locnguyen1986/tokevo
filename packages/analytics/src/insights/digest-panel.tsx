@@ -7,16 +7,6 @@ import { Panel } from "../components/states";
 import { formatActive } from "./format";
 import type { InsightsDayLine, InsightsDayStatus, InsightsDigest, InsightsHighlight, InsightsSummaryError, InsightsSummaryState } from "./types";
 
-// Generated text is shown as generated text: where it came from, when, from
-// how many sessions, and that the prompts are gone. Each of the three "no
-// text" states gets its own sentence so an administrator knows whether to
-// configure a model, ask a platform administrator, or simply wait.
-//
-// The digest has two layers and the panel mirrors them: the period (a
-// headline and its main threads of work) on top, then one entry per day.
-// Every day's counters are live; its text is cached, and a day that has ended
-// keeps the text it was given, so the timeline reads the same tomorrow.
-
 export function summaryStateOf(err: unknown): InsightsSummaryState | null {
   const state = (err as InsightsSummaryError | null)?.state;
   return state === "unavailable" || state === "disabled" || state === "pending" || state === "no_prompts" ? state : null;
@@ -54,7 +44,6 @@ export function ThemeChips({ themes, onSelect, className }: { themes: { label: s
   );
 }
 
-/** The generating state: a caption the reader can act on, over a text-shaped skeleton. */
 function DigestGenerating({ regenerating }: { regenerating?: boolean }) {
   return (
     <div className="space-y-3" role="status" aria-live="polite" data-testid="insights-digest-loading">
@@ -76,9 +65,6 @@ function DigestGenerating({ regenerating }: { regenerating?: boolean }) {
   );
 }
 
-// ── dates ────────────────────────────────────────────────────────────────────
-
-/** The reader's local date as YYYY-MM-DD. */
 function localToday(now: Date = new Date()): string {
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, "0");
@@ -86,12 +72,10 @@ function localToday(now: Date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
-/** Day lines carry calendar dates, so they are formatted as UTC dates, not instants. */
 function dayLabel(date: string, opts: Intl.DateTimeFormatOptions): string {
   return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
 }
 
-/** "Mon 21" — weekday first, whatever the locale's part order. */
 function shortDay(date: string): string {
   return `${dayLabel(date, { weekday: "short" })} ${dayLabel(date, { day: "numeric" })}`;
 }
@@ -105,8 +89,6 @@ function relativeDay(date: string, today: string): string | null {
 function dayAnchor(date: string): string {
   return `insights-digest-day-${date}`;
 }
-
-// ── period ───────────────────────────────────────────────────────────────────
 
 function HighlightItem({ h, onDay }: { h: InsightsHighlight; onDay?: (date: string) => void }) {
   return (
@@ -134,8 +116,6 @@ function HighlightItem({ h, onDay }: { h: InsightsHighlight; onDay?: (date: stri
   );
 }
 
-/** The period's threads, always all of them: the server bounds them to six. */
-/** Without `onDay` (no day list on the page) the day chips are plain text. */
 function HighlightList({ highlights, onDay }: { highlights: InsightsHighlight[]; onDay?: (date: string) => void }) {
   return (
     <ul className="space-y-1.5" data-testid="insights-digest-highlights">
@@ -144,7 +124,6 @@ function HighlightList({ highlights, onDay }: { highlights: InsightsHighlight[];
   );
 }
 
-/** A plain note under the headline: what share of the period the text actually draws on. */
 function CoverageNote({ digest }: { digest: InsightsDigest }) {
   if (!digest.sessions) return null;
   const share = digest.summarised_sessions / digest.sessions;
@@ -155,8 +134,6 @@ function CoverageNote({ digest }: { digest: InsightsDigest }) {
     </p>
   );
 }
-
-// ── days ─────────────────────────────────────────────────────────────────────
 
 function statusOf(d: InsightsDayLine): InsightsDayStatus {
   if (d.status) return d.status;
@@ -186,7 +163,6 @@ function plural(n: number, one: string, many = `${one}s`): string {
   return `${formatInt(n)} ${n === 1 ? one : many}`;
 }
 
-/** Every counter for a day, for the expanded row. */
 function dayStats(d: InsightsDayLine): string {
   return [
     plural(d.sessions, "session"),
@@ -198,7 +174,6 @@ function dayStats(d: InsightsDayLine): string {
   ].filter(Boolean).join(" · ");
 }
 
-/** The two figures that fit on the collapsed row. */
 function compactStats(d: InsightsDayLine): string {
   return [plural(d.sessions, "session"), d.commits ? plural(d.commits, "commit") : null].filter(Boolean).join(" · ");
 }
@@ -228,7 +203,6 @@ function DayRow({ d, today, maxSessions, showPeople, open, onToggle }: { d: Insi
         <span className={cn("min-w-0 text-[13px]", !open && "truncate", headline ? "text-foreground" : "text-muted-foreground")}>{headline || placeholder}</span>
         <span className="flex items-center gap-2">
           <span className="hidden text-[11px] tabular-nums text-muted-foreground md:inline">{compactStats(d)}</span>
-          {/* How busy the day was next to the busiest in view. */}
           <span className="hidden h-1 w-10 overflow-hidden rounded-full bg-muted sm:block" aria-hidden>
             <span className="block h-full rounded-full bg-primary/60" style={{ width: `${maxSessions ? Math.max(8, Math.round((d.sessions / maxSessions) * 100)) : 0}%` }} />
           </span>
@@ -261,29 +235,22 @@ function DayRow({ d, today, maxSessions, showPeople, open, onToggle }: { d: Insi
   );
 }
 
-/** How many days show before "Show all". */
 const SHOWN_DAYS = 7;
-/** How many of the newest days start expanded. */
 const OPEN_DAYS = 2;
 
 function DayTimeline({ days, showPeople, jump }: {
   days: InsightsDayLine[];
   showPeople: boolean;
-  /** The day a highlight asked for; a new object for every click. */
   jump: { date: string } | null;
 }) {
   const [showAll, setShowAll] = useState(false);
   const today = useMemo(() => localToday(), []);
-  // The two newest days start open, and the newest day with text too when
-  // neither of them has any; older days are one line each until clicked.
   const [open, setOpen] = useState<Set<string>>(() => {
     const initial = new Set(days.slice(0, OPEN_DAYS).map((d) => d.date));
     const firstWithText = days.find((d) => d.headline || d.summary)?.date;
     if (firstWithText) initial.add(firstWithText);
     return initial;
   });
-  // Lands on the asked-for day with its bullets open. A day behind "Show all"
-  // has no row yet, so the list expands first and the effect runs again.
   const handled = useRef<{ date: string } | null>(null);
   useEffect(() => {
     if (!jump || handled.current === jump) return;
@@ -324,24 +291,17 @@ function DayTimeline({ days, showPeople, jump }: {
   );
 }
 
-// ── panel ────────────────────────────────────────────────────────────────────
-
 export function DigestPanel({ title, digest, loading, fetching, error, onRegenerate, regenerating, depth = "simple", onThemeClick, note, compact = false, className }: {
   title: string;
   digest: InsightsDigest | undefined;
-  /** No digest to show yet (first read). */
   loading?: boolean;
-  /** A read is in flight while an earlier digest is still shown (range change, refresh). */
   fetching?: boolean;
   error?: unknown;
   onRegenerate?: () => void;
   regenerating?: boolean;
   depth?: "simple" | "advanced";
-  /** A theme chip was clicked; the caller turns it into a filter or search. */
   onThemeClick?: (theme: string) => void;
-  /** One line under the description, e.g. that active filters do not narrow the digest. */
   note?: string;
-  /** Headline, highlights and themes only; no day-by-day list (Home's one-day digest). */
   compact?: boolean;
   className?: string;
 }) {

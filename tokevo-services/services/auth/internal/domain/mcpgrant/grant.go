@@ -20,24 +20,22 @@ const MaxActiveConnections = 25
 const ManagePermission = "org.admin"
 
 type Grant struct {
-	ID             string     `json:"id"`
-	UserID         int64      `json:"-"`
-	OrganizationID int64      `json:"organization_id"`
-	Email          string     `json:"email"`
-	ClientID       string     `json:"client_id"`
-	Scopes         []string   `json:"scopes"`
-	Resource       string     `json:"resource"`
-	RedirectURI    string     `json:"-"`
-	CodeHash       string     `json:"-"`
-	CodeChallenge  string     `json:"-"`
-	CodeExpiresAt  time.Time  `json:"-"`
-	CreatedAt      time.Time  `json:"created_at"`
-	ExpiresAt      time.Time  `json:"expires_at"`
-	LastUsedAt     *time.Time `json:"last_used_at"`
-	RevokedAt      *time.Time `json:"revoked_at"`
-	// RegisteredClient asks CreateMCPGrant to record the use on the client's
-	// registration in the grant's own transaction (not persisted on the grant).
-	RegisteredClient bool `json:"-"`
+	ID               string     `json:"id"`
+	UserID           int64      `json:"-"`
+	OrganizationID   int64      `json:"organization_id"`
+	Email            string     `json:"email"`
+	ClientID         string     `json:"client_id"`
+	Scopes           []string   `json:"scopes"`
+	Resource         string     `json:"resource"`
+	RedirectURI      string     `json:"-"`
+	CodeHash         string     `json:"-"`
+	CodeChallenge    string     `json:"-"`
+	CodeExpiresAt    time.Time  `json:"-"`
+	CreatedAt        time.Time  `json:"created_at"`
+	ExpiresAt        time.Time  `json:"expires_at"`
+	LastUsedAt       *time.Time `json:"last_used_at"`
+	RevokedAt        *time.Time `json:"revoked_at"`
+	RegisteredClient bool       `json:"-"`
 }
 
 type Tokens struct {
@@ -79,13 +77,8 @@ type Store interface {
 }
 
 type OrganizationSettings struct {
-	OrganizationID int64 `json:"organization_id"`
-	Enabled        bool  `json:"enabled"`
-	// IdentityDomains are email domains one directory serves:
-	// x@ on each is the same person. Empty, or at least two.
-	IdentityDomains []string `json:"identity_domains"`
-	// LegacyEmailActor lets a service token act for a member the caller
-	// names by email. Off, a token acts for a member only by
-	// that member's delegation.
-	LegacyEmailActor bool `json:"legacy_email_actor"`
+	OrganizationID   int64    `json:"organization_id"`
+	Enabled          bool     `json:"enabled"`
+	IdentityDomains  []string `json:"identity_domains"`
+	LegacyEmailActor bool     `json:"legacy_email_actor"`
 }

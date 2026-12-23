@@ -17,10 +17,6 @@ import (
 	"tokevo/core/internal/utils/httpclients/chat"
 )
 
-// hookedProviders runs aroundActiveRead once, with the sync's transaction
-// context, when inbox sync reads its siblings' provider state under the
-// model lock: before the read when before is set, else right after it,
-// before the pause decision.
 type hookedProviders struct {
 	domainmodel.ProviderRepository
 	mu               sync.Mutex
@@ -43,10 +39,6 @@ func (r *hookedProviders) ActiveForShare(ctx context.Context, ids []uint) (map[u
 	return active, err
 }
 
-// providerRace is one model key, acme/race, served by two active, billable
-// offerings: gone, the cheaper, on the provider being synced, missed once
-// already, and backup on a second provider. A sync that misses gone again
-// may pause it only while backup's provider is active.
 type providerRace struct {
 	db        *gorm.DB
 	sync      *domainmodel.ProviderService
@@ -104,25 +96,18 @@ func newProviderRace(t *testing.T) *providerRace {
 	return &providerRace{db: db, sync: syncSvc, providers: providerRepo, synced: synced, backup: backup, goneID: ids[0]}
 }
 
-// syncWithoutGone runs a full sync of the synced provider that lists
-// another model, so gone misses its second sync.
 func (r *providerRace) syncWithoutGone(t *testing.T) {
 	t.Helper()
 	_, err := r.sync.SyncProviderModelsWithOptions(context.Background(), r.synced, r.sync.ListingStart(), []chat.Model{{ID: "other", Raw: map[string]any{"id": "other"}}}, false)
 	require.NoError(t, err)
 }
 
-// disableBackup disables the backup provider through the provider update
-// path an administrator uses (it also deactivates the provider's offerings).
 func (r *providerRace) disableBackup() error {
 	off := false
 	_, err := r.sync.UpdateProvider(context.Background(), r.backup, domainmodel.UpdateProviderInput{Active: &off})
 	return err
 }
 
-// disableBackupRecordingPID is disableBackup in a transaction of its own,
-// so the backend that runs its UPDATE is known: it stores that backend's
-// PID in pid before the update.
 func (r *providerRace) disableBackupRecordingPID(pid *atomic.Int64) error {
 	tx := r.db.Begin()
 	if tx.Error != nil {
@@ -149,10 +134,6 @@ func (r *providerRace) gonePaused(t *testing.T) bool {
 	return paused == 1
 }
 
-// The backup provider is disabled after the sync planned its misses and
-// took the model lock but before it read the providers: the read, under the
-// lock, sees the disable, routing would have no offering left for the key,
-// and the sync leaves gone running instead of pausing it.
 func TestInboxPauseSeesAProviderDisabledBeforeItsReadPostgres(t *testing.T) {
 	r := newProviderRace(t)
 	r.providers.before = true
@@ -165,12 +146,6 @@ func TestInboxPauseSeesAProviderDisabledBeforeItsReadPostgres(t *testing.T) {
 	require.False(t, r.gonePaused(t), "with the backup provider disabled, pausing gone would leave the key unserved")
 }
 
-// The backup provider is disabled while the sync decides, right after it
-// read the providers: the provider update must wait for the sync's
-// transaction (its FOR SHARE read blocks the UPDATE), so the pause is
-// decided on a provider state no disable has overtaken. Without the lock the
-// disable commits first and the sync pauses gone on the stale state that
-// backup still serves the key.
 func TestInboxPauseHoldsOffAConcurrentProviderDisablePostgres(t *testing.T) {
 	r := newProviderRace(t)
 	disabled := make(chan error, 1)
@@ -190,11 +165,6 @@ func TestInboxPauseHoldsOffAConcurrentProviderDisablePostgres(t *testing.T) {
 			close(waiterDone)
 			return
 		}
-		// An unrelated backend waits for an advisory lock the sync's backend
-		// holds, so a check for any backend the sync blocks would pass
-		// without the disable waiting. It waits on another
-		// lock than the provider row: a second waiter on that row would
-		// queue ahead of the disable and become its blocker instead.
 		if err := tx.Exec(`SELECT pg_advisory_xact_lock(667)`).Error; err != nil {
 			t.Errorf("take the advisory lock: %v", err)
 			close(waiterDone)
@@ -215,8 +185,6 @@ func TestInboxPauseHoldsOffAConcurrentProviderDisablePostgres(t *testing.T) {
 				return
 			default:
 			}
-			// Only the disabling backend, blocked by the sync's backend,
-			// counts; the unrelated waiter does not.
 			pid := disablePID.Load()
 			if pid == 0 {
 				continue
@@ -247,8 +215,6 @@ func TestInboxPauseHoldsOffAConcurrentProviderDisablePostgres(t *testing.T) {
 	}
 	require.False(t, committedFirst, "the provider disable committed while the sync was deciding on the provider state it had read")
 	require.True(t, waited, "the provider disable did not wait for the sync's transaction")
-	// Decided while backup's provider was active, the pause was safe then;
-	// the disable, ordered after it, is the administrator's own change.
 	require.True(t, r.gonePaused(t))
 	var active bool
 	require.NoError(t, r.db.Raw(`SELECT active FROM providers WHERE id = ?`, r.backup.ID).Scan(&active).Error)

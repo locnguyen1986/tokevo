@@ -11,7 +11,6 @@ func init() {
 	database.RegisterSchemaForAutoMigrate(AdminConfig{})
 }
 
-// AdminConfig is the GORM schema for the admin_config table.
 type AdminConfig struct {
 	ID          uint      `gorm:"primaryKey"`
 	ConfigKey   string    `gorm:"column:config_key;type:varchar(255);not null;uniqueIndex:ux_admin_config_key"`
@@ -26,12 +25,10 @@ type AdminConfig struct {
 	UpdatedAt   time.Time `gorm:"not null;default:now()"`
 }
 
-// TableName specifies the table name for AdminConfig.
 func (AdminConfig) TableName() string {
 	return "admin_config"
 }
 
-// EtoD converts entity (database schema) to domain model.
 func (e *AdminConfig) EtoD() *adminconfig.AdminConfigEntry {
 	sensitive := false
 	if e.IsSensitive != nil {
@@ -52,7 +49,6 @@ func (e *AdminConfig) EtoD() *adminconfig.AdminConfigEntry {
 	}
 }
 
-// NewSchemaAdminConfig converts domain model to entity (database schema).
 func NewSchemaAdminConfig(d *adminconfig.AdminConfigEntry) *AdminConfig {
 	sensitive := d.IsSensitive
 	return &AdminConfig{

@@ -69,11 +69,6 @@ function SidebarProvider({
   const isMobile = useIsMobile();
   const [openMobile, setOpenMobile] = React.useState(false);
 
-  // Internal state for open. Cookie-persisted across sessions so
-  // the user's "I collapsed the sidebar" preference survives reload — same
-  // mechanism shadcn's canonical sidebar uses. Server starts with
-  // `defaultOpen`; the mount-time effect below hydrates
-  // from the cookie if present (SPA + SSR-safe both work this way).
   const [_open, _setOpen] = React.useState(defaultOpen);
   const open = openProp ?? _open;
   const setOpen = React.useCallback(
@@ -92,10 +87,6 @@ function SidebarProvider({
     [setOpenProp, open],
   );
 
-  // Hydrate from cookies on mount. Runs once (no deps) — re-hydration on
-  // re-renders would clobber user toggles. If the cookie is missing or
-  // malformed, the state stays at the `defaultOpen`
-  // initial value. Guarded by `typeof document` so SSR doesn't crash.
   // biome-ignore lint/correctness/useExhaustiveDependencies: mount-only hydration; depending on openProp would re-run the effect and clobber user toggles
   React.useEffect(() => {
     if (typeof document === "undefined") return;
@@ -113,10 +104,8 @@ function SidebarProvider({
 
   const toggleSidebar = React.useCallback(() => {
     return isMobile ? setOpenMobile((open) => !open) : setOpen((open) => !open);
-    // setOpenMobile is a stable useState setter, so it is intentionally not a dependency.
   }, [isMobile, setOpen]);
 
-  // Cmd/Ctrl+B toggles. Matches Notion / Linear / VS Code convention.
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
@@ -132,7 +121,6 @@ function SidebarProvider({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [toggleSidebar]);
 
-  // data-state for Tailwind variant selectors (expanded vs collapsed).
   const state = open ? "expanded" : "collapsed";
 
   const contextValue = React.useMemo<SidebarContextProps>(
@@ -145,7 +133,6 @@ function SidebarProvider({
       setOpenMobile,
       toggleSidebar,
     }),
-    // setOpenMobile is a stable useState setter and intentionally omitted.
     [
       state,
       open,
@@ -245,7 +232,6 @@ function Sidebar({
       data-side={side}
       data-slot="sidebar"
     >
-      {/* Sidebar gap that pushes the inset content over. */}
       <div
         data-slot="sidebar-gap"
         className={cn(
@@ -321,8 +307,6 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
       onClick={toggleSidebar}
       title="Toggle Sidebar"
       className={cn(
-        // A click target, not a resize handle: it only toggles, so it must not
-        // wear a resize cursor that promises dragging.
         "hover:after:bg-sidebar-border absolute inset-y-0 z-20 hidden w-4 -translate-x-1/2 cursor-pointer transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:left-1/2 after:w-0.5 sm:flex",
         "hover:group-data-[collapsible=offcanvas]:bg-sidebar group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full",
         "[[data-side=left][data-collapsible=offcanvas]_&]:-right-2",
@@ -460,7 +444,6 @@ function SidebarGroupAction({
       data-sidebar="group-action"
       className={cn(
         "text-sidebar-foreground ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground absolute top-3.5 right-3 flex aspect-square w-5 items-center justify-center rounded-md p-0 outline-hidden transition-transform focus-visible:ring-2 [&>svg]:size-4 [&>svg]:shrink-0",
-        // Bigger hit target on mobile.
         "after:absolute after:-inset-2 md:after:hidden",
         "group-data-[collapsible=icon]:hidden",
         className,
@@ -507,9 +490,6 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
 }
 
 const sidebarMenuButtonVariants = cva(
-  // Active state ships with a 2px Blaze Orange left accent (::before), bg-tint,
-  // and font-medium. focus-visible ring is 3px (matches Button) with a
-  // ring-offset against the sidebar surface so it's visible on cream bg.
   "peer/menu-button relative flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm outline-hidden ring-sidebar-ring transition-[height,padding] hover:bg-foreground/10 hover:text-sidebar-accent-foreground focus-visible:ring-[3px] focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar active:bg-foreground/10 active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 group-has-data-[sidebar=menu-action]/menu-item:pr-8 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:bg-foreground/10 data-[active=true]:font-medium data-[active=true]:text-sidebar-accent-foreground data-[active=true]:before:absolute data-[active=true]:before:left-0 data-[active=true]:before:top-1/2 data-[active=true]:before:h-4 data-[active=true]:before:w-[2px] data-[active=true]:before:-translate-y-1/2 data-[active=true]:before:rounded-r data-[active=true]:before:bg-primary data-[state=open]:bg-foreground/10 data-[state=open]:text-sidebar-accent-foreground group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! group-data-[collapsible=icon]:data-[active=true]:before:hidden [&>span:last-child]:truncate [&>span:last-child]:transition-opacity [&>span:last-child]:duration-150 group-data-[collapsible=icon]:[&>span:last-child]:opacity-0 [&>svg]:size-4 [&>svg]:shrink-0",
   {
     variants: {
@@ -638,10 +618,6 @@ function SidebarMenuSkeleton({
 }: React.ComponentProps<"div"> & {
   showIcon?: boolean;
 }) {
-  // Random width 50%–90% so a stack of skeleton rows looks like real text
-  // (which doesn't end at the same column). Memoized so the row doesn't
-  // re-randomize on re-render — Math.random()'s non-determinism is the
-  // whole point here.
   const width = React.useMemo(
     () => `${Math.floor(Math.random() * 40) + 50}%`,
     [],

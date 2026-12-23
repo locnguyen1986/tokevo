@@ -5,11 +5,6 @@ import { visibleSettingsTabs } from "@/components/workspace/nav-model";
 import { useOrgFeatures, useOrgFeaturesStore } from "@/stores/org-features-store";
 import { resolveActiveOrganization, useOrganizationStore } from "@/stores/organization-store";
 
-/**
- * The General | MCP | … | Guardrails tabs under every Organization
- * settings page. A feature-gated tab (Guardrails) shows only once the active
- * organization's resolved feature map says ON.
- */
 export function OrganizationSettingsTabs({ active }: { active: string }) {
   const organizations = useOrganizationStore((s) => s.organizations);
   const activeOrganizationId = useOrganizationStore((s) => s.activeOrganizationId);

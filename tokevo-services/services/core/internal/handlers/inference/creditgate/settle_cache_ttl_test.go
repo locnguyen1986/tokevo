@@ -18,11 +18,6 @@ import (
 	"tokevo/core/internal/infra/billing"
 )
 
-// TestSettleRatesOneHourCacheWritesThroughARealGate is the same rule at the seam:
-// a passthrough forward that wrote a 1h cache, settled through a real gate on a
-// catalog with no 1h line (every catalog today), is charged for the 1h writes at
-// the cache-creation rate, stays within its ceiling, and its usage row carries
-// the 1h part.
 func TestSettleRatesOneHourCacheWritesThroughARealGate(t *testing.T) {
 	r := buildRig(t, newPeer(), billing.CeilingAuthority)
 	stubs := newSettleStubs()

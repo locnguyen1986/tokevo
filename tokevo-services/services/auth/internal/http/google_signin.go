@@ -183,9 +183,6 @@ func (g *googleSignIn) exchange(c *gin.Context, deps authProxyDeps) {
 	}
 	user, err := deps.store.GoogleUser(ctx, credential)
 	if errors.Is(err, authpostgres.ErrGoogleLinkRequired) {
-		// Replace the authorization cookie with exactly one link cookie.
-		// A deletion and replacement for the same name on one response can
-		// leave the browser without proof after it follows the callback.
 		err = g.setFlow(c, googleFlow{Purpose: "link", Email: credential.Email,
 			RegisteredClaims: jwt.RegisteredClaims{Subject: credential.Subject}})
 		if err != nil {

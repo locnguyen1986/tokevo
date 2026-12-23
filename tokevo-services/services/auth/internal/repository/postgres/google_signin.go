@@ -14,16 +14,12 @@ var (
 	ErrGoogleAccount      = errors.New("google identity cannot use this account")
 )
 
-// GoogleUser never rebinds a users row by email. A stable Google subject can
-// only use the account it created or the one explicitly linked with a password.
 func (s *Store) GoogleUser(ctx context.Context, in identity.ExternalIdentity) (identity.User, error) {
 	if user, linked, err := s.linkedGoogleUser(ctx, in); linked || err != nil {
 		return user, err
 	}
 	user, err := s.createGoogleUser(ctx, in)
 	if errors.Is(err, ErrGoogleLinkRequired) {
-		// Two browser sessions can complete the first Google sign-in at once.
-		// The winner may already have committed a link for this exact subject.
 		if user, linked, lookupErr := s.linkedGoogleUser(ctx, in); linked || lookupErr != nil {
 			return user, lookupErr
 		}
@@ -66,8 +62,6 @@ func (s *Store) createGoogleUser(ctx context.Context, in identity.ExternalIdenti
 	if _, err := tx.ExecContext(ctx, `SET LOCAL lock_timeout = '5s'`); err != nil {
 		return identity.User{}, err
 	}
-	// Serialize with ordinary user writes and the local-account provisioning
-	// path so neither can create a duplicate during the email collision check.
 	if _, err := tx.ExecContext(ctx, `LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE`); err != nil {
 		return identity.User{}, err
 	}

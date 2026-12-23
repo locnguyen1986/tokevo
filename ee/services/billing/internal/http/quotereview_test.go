@@ -24,8 +24,6 @@ func (s *quoteReadStore) ReadPurchaseQuote(_ context.Context, subject, _ string)
 	return nil, nil
 }
 
-// unusedQuoteProvider is the one adapter the registry needs to exist: a quote
-// never reaches a provider, so only its name and (empty) capabilities are real.
 type unusedQuoteProvider struct{ billing.PaymentProvider }
 
 func (unusedQuoteProvider) Name() billing.ProviderName { return billing.ProviderStripe }
