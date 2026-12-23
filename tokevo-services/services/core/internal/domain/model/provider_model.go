@@ -116,9 +116,10 @@ type ReasoningConfig struct {
 	ModeDisplay     []ReasoningModeOption `json:"mode_display,omitempty"`     // UI display options
 }
 
-// PricingSource says where a provider model's price came from. Sync (native or legacy)
-// rewrites the price of a PricingSourceSynced row only; an administrator's edit
-// switches the row to PricingSourceManual and sync leaves the price alone.
+// PricingSource says where a provider model's price came from. Native
+// sync rewrites the price of a PricingSourceSynced row only; an administrator's
+// edit switches the row to PricingSourceManual and sync leaves the price alone.
+// Legacy sync does not touch a row that already exists.
 type PricingSource string
 
 const (
@@ -499,8 +500,8 @@ type ProviderModelRepository interface {
 	FindByPublicID(ctx context.Context, publicID string) (*ProviderModel, error)
 	FindByFilter(ctx context.Context, filter ProviderModelFilter, p *query.Pagination) ([]*ProviderModel, error)
 	Count(ctx context.Context, filter ProviderModelFilter) (int64, error)
-	// ListActiveModelPublicIDs returns every distinct model_public_id, whatever the
-	// state of the row or its provider.
+	// ListActiveModelPublicIDs returns the distinct model_public_id of the
+	// active rows.
 	ListActiveModelPublicIDs(ctx context.Context) ([]string, error)
 	BatchUpdateActive(ctx context.Context, filter ProviderModelFilter, active bool) (int64, error)
 	BatchUpdateModelDisplayName(ctx context.Context, filter ProviderModelFilter, modelDisplayName string) (int64, error)

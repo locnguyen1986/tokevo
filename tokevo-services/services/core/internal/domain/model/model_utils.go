@@ -174,25 +174,28 @@ func detectEmbeddingSupport(modelID string, raw map[string]any) bool {
 func extractFamily(modelID string) string {
 	lowerID := strings.ToLower(modelID)
 
-	// Known model families with patterns
-	families := map[string][]string{
-		"gpt-4":      {"gpt-4", "gpt4"},
-		"gpt-3.5":    {"gpt-3.5", "gpt35"},
-		"claude-3":   {"claude-3"},
-		"claude-3.5": {"claude-3.5"},
-		"llama-3":    {"llama-3", "llama3"},
-		"llama-2":    {"llama-2", "llama2"},
-		"gemini":     {"gemini"},
-		"mistral":    {"mistral"},
-		"mixtral":    {"mixtral"},
-		"phi":        {"phi-"},
-		"qwen":       {"qwen"},
+	// Ordered: a more specific family comes before one whose pattern it contains.
+	families := []struct {
+		name     string
+		patterns []string
+	}{
+		{"gpt-4", []string{"gpt-4", "gpt4"}},
+		{"gpt-3.5", []string{"gpt-3.5", "gpt35"}},
+		{"claude-3.5", []string{"claude-3.5"}},
+		{"claude-3", []string{"claude-3"}},
+		{"llama-3", []string{"llama-3", "llama3"}},
+		{"llama-2", []string{"llama-2", "llama2"}},
+		{"gemini", []string{"gemini"}},
+		{"mixtral", []string{"mixtral"}},
+		{"mistral", []string{"mistral"}},
+		{"phi", []string{"phi-"}},
+		{"qwen", []string{"qwen"}},
 	}
 
-	for family, patterns := range families {
-		for _, pattern := range patterns {
+	for _, family := range families {
+		for _, pattern := range family.patterns {
 			if strings.Contains(lowerID, pattern) {
-				return family
+				return family.name
 			}
 		}
 	}

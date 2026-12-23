@@ -114,12 +114,6 @@ func newResolutionCache(ttl time.Duration, maxEntries int, now func() time.Time)
 	return &ResolutionCache{ttl: ttl, maxEntries: maxEntries, now: now, entries: map[resolutionKey]resolutionEntry{}}
 }
 
-// NewResolutionCacheForTest builds a cache with a caller-controlled clock and
-// size, for tests in other packages.
-func NewResolutionCacheForTest(ttl time.Duration, maxEntries int, now func() time.Time) *ResolutionCache {
-	return newResolutionCache(ttl, maxEntries, now)
-}
-
 // Get returns the cached resolution for lookup, when one is fresh and was
 // cached under the current catalog version.
 func (c *ResolutionCache) Get(lookup string, includeInactive bool) (Resolution, bool) {
