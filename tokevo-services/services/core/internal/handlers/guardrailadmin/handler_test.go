@@ -1,7 +1,9 @@
 package guardrailadmin
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -85,5 +87,59 @@ func TestPlatformSummaryCarriesNoRules(t *testing.T) {
 	rec := call(r, http.MethodGet, "/org/1", "")
 	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "project-falcon") || strings.Contains(rec.Body.String(), "rules") {
 		t.Fatalf("platform summary leaked tenant rules: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestMalformedEventFiltersAreRefused(t *testing.T) {
+	svc := guardrail.NewService(guardrailtest.New(), guardrailtest.Features{1: true}, []byte("s"), zerolog.Nop())
+	r := eventsRouter(svc)
+	for _, path := range []string{"/events?limit=ten", "/events?before=x", "/stats?days=week", "/export?before=x"} {
+		if rec := call(r, http.MethodGet, path, ""); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := call(r, http.MethodGet, "/events?limit=10", ""); rec.Code != http.StatusOK {
+		t.Errorf("a valid filter: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// pagedEvents returns full pages until failAt, which answers an error; 0 never
+// fails and never ends.
+type pagedEvents struct {
+	*guardrailtest.Repo
+	failAt, calls int
+}
+
+func (p *pagedEvents) ListEvents(context.Context, uint, guardrail.EventFilter) ([]guardrail.Event, error) {
+	p.calls++
+	if p.calls == p.failAt {
+		return nil, errors.New("database went away")
+	}
+	return []guardrail.Event{{ID: int64(1_000_000 - p.calls), OrganizationID: 1, PolicyName: "acme"}}, nil
+}
+
+func eventsRouter(svc *guardrail.Service) *gin.Engine {
+	gin.SetMode(gin.TestMode)
+	h := NewHandler(svc, guardrailtest.Features{1: true}, nil)
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		contract.SetAuthorizedRequest(c, contract.AuthorizedRequest{Principal: contract.Principal{ID: 3, OrgID: 1}})
+	})
+	r.GET("/events", h.Events)
+	r.GET("/stats", h.Stats)
+	r.GET("/export", h.Export)
+	return r
+}
+
+func TestExportNeverPassesAShorterFileOffAsComplete(t *testing.T) {
+	failing := &pagedEvents{Repo: guardrailtest.New(), failAt: 2}
+	rec := call(eventsRouter(guardrail.NewService(failing, guardrailtest.Features{1: true}, []byte("s"), zerolog.Nop())), http.MethodGet, "/export", "")
+	if rec.Code < 500 || strings.Contains(rec.Body.String(), "acme") {
+		t.Fatalf("a failed page: %d %s", rec.Code, rec.Body.String())
+	}
+	endless := &pagedEvents{Repo: guardrailtest.New()}
+	rec = call(eventsRouter(guardrail.NewService(endless, guardrailtest.Features{1: true}, []byte("s"), zerolog.Nop())), http.MethodGet, "/export", "")
+	if rec.Code != http.StatusOK || rec.Header().Get("X-Tokevo-Export-Truncated") != "true" {
+		t.Fatalf("a capped file must say so: %d %v", rec.Code, rec.Header())
 	}
 }

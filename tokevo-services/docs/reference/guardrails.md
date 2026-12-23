@@ -217,6 +217,9 @@ GET    /guardrails/events[/stats|/export]  POST|DELETE /guardrails/events/:event
 GET|PUT /guardrail-settings                POST /guardrail-settings/rotate-cloak-key
 ```
 
+The export is a CSV of the newest matches. A file cut at the row limit has the header
+`X-Tokevo-Export-Truncated: true`; a read that fails part way answers an error and no file.
+
 Platform (`admin.workspace.manage`, counts only):
 
 ```
