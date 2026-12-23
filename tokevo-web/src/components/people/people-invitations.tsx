@@ -1,27 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { Button, toast } from "@tokevo/ui";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@tokevo/ui";
-
 import { organizationActiveService, organizationTeamsService } from "@/services/admin-service";
 import type { OrgInvite, OrgTeam } from "@/services/admin-service";
 import { useOrganizationStore } from "@/stores/organization-store";
 import { PlatformPermissions, useOrgPermission } from "@/stores/platform-rbac-store";
 import { InvitationTeamPicker } from "@/components/admin/invitation-team-picker";
-import { invitationDelivery, invitationStatus, organizationRoleHelp, organizationRoleLabels } from "@/components/admin/people-model";
+import { RoleSelect } from "./role-select";
+import { invitationDelivery, invitationStatus, organizationRoleHelp, organizationRoleLabels, PEOPLE_ROLES, type PeopleRole } from "@/components/admin/people-model";
 
 // Closed by core's organization_members CHECK and auth's invite
 // CHECK. manager was retired in both; offering it here would give
 // an admin a picker entry whose only outcome is a constraint error.
 // owner is absent because it moves through transfer, not assignment.
-type OrgRole = "admin" | "billing_admin" | "member";
-const ROLES: OrgRole[] = ["admin", "billing_admin", "member"];
 
 // The API returns { message } on failure; surface that rather than a generic
 // string so "already a member" and "already invited" reach the admin verbatim.
@@ -52,7 +43,7 @@ export function PeopleInvitations({ open, onClose }: { open: boolean; onClose: (
 
   const [invites, setInvites] = useState<OrgInvite[]>([]);
   const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<OrgRole>("member");
+  const [inviteRole, setInviteRole] = useState<PeopleRole>("member");
   const [inviteBusy, setInviteBusy] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [teams, setTeams] = useState<OrgTeam[]>([]);
@@ -169,22 +160,7 @@ export function PeopleInvitations({ open, onClose }: { open: boolean; onClose: (
               className="h-9 min-w-0 w-full flex-1 rounded-md border bg-background px-3 text-sm outline-none focus:border-foreground/30"
               aria-label="Email address to invite"
             />
-            <Select
-              value={inviteRole}
-              onValueChange={(v) => setInviteRole(v as OrgRole)}
-              disabled={inviteBusy}
-            >
-              <SelectTrigger aria-label="Invitation role" className="h-9 w-full sm:w-52">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ROLES.map((r) => (
-                  <SelectItem key={r} value={r}>
-                    {organizationRoleLabels[r]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <RoleSelect value={inviteRole} roles={PEOPLE_ROLES} label="Invitation role" disabled={inviteBusy} onChange={setInviteRole} className="h-9 w-full sm:w-52" />
             <Button
               disabled={inviteBusy || !inviteEmail.trim()}
               onClick={() => void sendInvite()}

@@ -1,7 +1,7 @@
 import type { OrgInvite } from "@/services/admin-service";
 
 export const organizationRoleLabels: Record<string, string> = {
-  owner: "Owner", admin: "Administrator", billing_admin: "Billing administrator", member: "Member",
+  owner: "Owner", admin: "Admin", billing_admin: "Billing admin", member: "Member",
 };
 export const organizationRoleHelp: Record<string, string> = {
   member: "Use permitted models, manage personal API keys and inspect personal usage.",
@@ -39,7 +39,9 @@ export function invitationDelivery(invite: OrgInvite): string {
 // Nobody acts on themselves from this page.
 
 export type PeopleRole = "admin" | "billing_admin" | "member";
-const PEOPLE_ROLES: PeopleRole[] = ["member", "billing_admin", "admin"];
+export const PEOPLE_ROLES: PeopleRole[] = ["member", "admin", "billing_admin"];
+/** Roles most organizations never need; pickers list them under Advanced. */
+export const ADVANCED_ROLES: PeopleRole[] = ["billing_admin"];
 
 export interface PeopleActor {
   userId: number | null;

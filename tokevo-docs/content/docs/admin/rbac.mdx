@@ -28,6 +28,8 @@ Platform standing never substitutes for an organization permission. Organization
 | Member | Baseline permitted platform discovery | `org.members.view` plus personal surfaces | `team.view`, `team.members.view` |
 | Billing Admin | Not available | `org.billing.view`, `org.billing.manage`, `org.usage_limits.manage` | Not available |
 
+Start with two of them: Admin for the people who run something, Member for everyone else. Role pickers list these first and keep the others under **Advanced**. In the console, **Access control** opens on who has which role; **Advanced** shows the roles, their permissions, one person's access and the audit trail.
+
 The fixed role model rejects custom and derived role creation with `409 role_model_frozen`. System roles are protected. Legacy role-definition routes and storage are not evidence that custom-role creation is enabled. Manager is retired.
 
 ## Permission catalog

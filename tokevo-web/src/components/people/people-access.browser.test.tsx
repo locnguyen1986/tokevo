@@ -46,7 +46,7 @@ vi.mock("@tokevo/ui", async (original) => {
     Select: ({ value, onValueChange, children, disabled }: { value: string; onValueChange: (v: string) => void; children: ReactNode; disabled?: boolean }) =>
       <select value={value} disabled={disabled} onChange={(e) => onValueChange(e.target.value)}>{children}</select>,
     SelectTrigger: ({ "aria-label": label }: { "aria-label"?: string }) => <span data-select-label={label} />,
-    SelectValue: () => null, SelectContent: childrenOnly,
+    SelectValue: () => null, SelectContent: childrenOnly, SelectGroup: childrenOnly, SelectLabel: () => null, SelectSeparator: () => null,
     SelectItem: ({ value, children, disabled }: { value: string; children: ReactNode; disabled?: boolean }) => <option value={value} disabled={disabled}>{children}</option>,
     RadioGroup: ({ children, onValueChange }: { children: ReactNode; onValueChange: (v: string) => void }) =>
       <div onChange={(e) => onValueChange((e.target as HTMLInputElement).value)}>{children}</div>,

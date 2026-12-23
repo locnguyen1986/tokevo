@@ -1,9 +1,10 @@
 import { useLayoutEffect, useMemo, useState } from "react";
 import { Link, useLocation, useParams } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
-import { Badge, Button, PageHeader, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast } from "@tokevo/ui";
+import { Badge, Button, PageHeader, toast } from "@tokevo/ui";
 import { type AnalyticsSource, EmptyState, ErrorBanner, invalidateAnalytics } from "@tokevo/analytics";
-import { MEMBER_LOCK_REASON, assignableRoles, memberLock, organizationRoleHelp, organizationRoleLabels, peopleActor, type PeopleActor, type PeopleRole } from "@/components/admin/people-model";
+import { MEMBER_LOCK_REASON, assignableRoles, memberLock, organizationRoleLabels, peopleActor, type PeopleActor, type PeopleRole } from "@/components/admin/people-model";
+import { RoleSelect } from "./role-select";
 import { organizationActiveService } from "@/services/admin-service";
 import { UrlAnalyticsWorkspace } from "@/components/workspace/url-analytics-workspace";
 import { searchAsStrings, tidySearch, type SearchRecord } from "@/lib/search-record";
@@ -150,12 +151,10 @@ function MemberRoleSlot({ member, roster, canAdminister, orgId, onChanged }: {
 // only the owner offers admin. Owner moves only through ownership transfer.
 // There is no agent role: a team's owners and admins manage that team's
 // agents, org owners and admins every agent.
-type MemberRole = PeopleRole;
-
 function MemberRoleControl({ member, orgId, roles, onChanged }: { member: OrganizationMember; orgId?: number; roles: PeopleRole[]; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const name = member.name || member.email || `Member ${member.user_id}`;
-  async function change(next: MemberRole) {
+  async function change(next: PeopleRole) {
     if (next === member.role) return;
     const state = useOrganizationStore.getState();
     if (state.isSwitching || resolveActiveOrganization(state.organizations, state.activeOrganizationId)?.id !== orgId) {
@@ -175,18 +174,6 @@ function MemberRoleControl({ member, orgId, roles, onChanged }: { member: Organi
     }
   }
   return (
-    <Select value={member.role} onValueChange={(v) => void change(v as MemberRole)} disabled={busy}>
-      <SelectTrigger aria-label={`Organization role for ${name}`} className="h-8 w-52 text-xs"><SelectValue /></SelectTrigger>
-      <SelectContent>
-        {(roles.includes(member.role) ? roles : [member.role, ...roles]).map((r) => (
-          <SelectItem key={r} value={r} disabled={!roles.includes(r)}>
-            <span className="flex flex-col">
-              <span>{organizationRoleLabels[r]}</span>
-              {organizationRoleHelp[r] ? <span className="max-w-64 text-xs text-muted-foreground">{organizationRoleHelp[r]}</span> : null}
-            </span>
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <RoleSelect value={member.role} roles={roles} label={`Organization role for ${name}`} disabled={busy} onChange={(next) => void change(next)} className="h-8 w-52 text-xs" />
   );
 }

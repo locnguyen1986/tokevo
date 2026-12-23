@@ -2,7 +2,7 @@
 
 The gateway and core enforce typed route permissions. Members can read the
 organization roster through org.members.view; writes and settings still require
-org.admin. Billing administrators manage budgets and credit without roster rights.
+org.admin. Billing admins manage budgets and credit without roster rights.
 Every caller can read their own identity and memberships; credentials remain required.
 
 | caller | `/v1/me/identity` | `/v1/me/organizations` | `/v1/admin/active-org/settings` | `/v1/admin/active-org/members` | `/v1/admin/active-org/usage` |

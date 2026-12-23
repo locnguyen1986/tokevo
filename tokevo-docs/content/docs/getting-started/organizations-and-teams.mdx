@@ -16,6 +16,8 @@ A personal account uses the same organization billing machinery. A shared organi
 
 ## Invite people
 
+Most organizations need two roles: **Member** uses the models, **Admin** also runs the organization. **Billing admin**, under **Advanced** in the role list, manages money and budgets only.
+
 The setup page invites several people at once as members and can set a monthly limit for each. For another role or a team, open **People** as an organization administrator and choose **Invite people**. Enter the recipient's email, choose an available fixed role and optionally select teams. Review the organization and team names before sending.
 
 Email delivery requires the deployment's SMTP configuration. A failed email does not delete the invitation: inspect its delivery status and use **Retry delivery** when available. Pending invitations can have their team selection updated before acceptance. Delivery retry uses the existing invitation rather than granting access twice.
@@ -26,7 +28,7 @@ Instead of inviting everyone, you can [verify your company's email domain](/gett
 
 ## Create and manage teams
 
-Open **People**. Teams is the first tab. The **Structure** view shows the organization's teams as a tree: expand a node with its **+** button to see its sub-teams and then its own roster (Load more appears for large teams), or open the team name for details. **Flat list** shows every team in one sortable table with its type and path. With organization usage permission, **Share of organization cost** and **Cost per team over time** chart the selected period above the table; the share includes usage from keys with no team, so its slices add up to the organization total, and an expanded team shows its own split by member.
+Open **People → Teams**. The **Structure** view shows the organization's teams as a tree: expand a node with its **+** button to see its sub-teams and then its own roster (Load more appears for large teams), or open the team name for details. **Flat list** shows every team in one sortable table with its type and path. With organization usage permission, **Share of organization cost** and **Cost per team over time** chart the selected period above the table; the share includes usage from keys with no team, so its slices add up to the organization total, and an expanded team shows its own split by member.
 
 Select **New team** to create one. Give it a clear name and choose a **type**, a **parent** and an **owner** (a description is optional). Then expand the team to manage its roster: **Add an organization member** as **Administrator** or **Member**, change a member's role, **Move to…** another team (their role goes with them), or remove them from the team (they stay in the organization). With a mouse you can also drag a member's grip onto another team's row. The team owner's row is fixed; ownership changes only through **Transfer ownership** in the team's **Settings**. For someone who has not joined the organization yet, use an invitation with team selection.
 

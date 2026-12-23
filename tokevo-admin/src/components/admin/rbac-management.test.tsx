@@ -49,6 +49,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const openAdvanced = () => fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
 const openTab = (name: string) =>
   fireEvent.mouseDown(screen.getByRole("tab", { name }), { button: 0 });
 
@@ -64,6 +65,7 @@ it("never shows one person's roles under another person's name", async () => {
       ? new Promise((resolve) => { answerAnn = resolve; })
       : { data: [assignment(2, 12, "member")] };
   render(<RBACManagement />);
+  openAdvanced();
   openTab("People");
   await pick(ann.email);
   await waitFor(() => expect(sent.some((r) => r.path.includes("/user/11/"))).toBe(true));
@@ -80,6 +82,7 @@ it("shows no roles when the next person's cannot be loaded, and names who loses 
     person === ann.id ? { data: [assignment(1, 11, "owner")] } : jsonResponse({ message: "down" }, 500);
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
   render(<RBACManagement />);
+  openAdvanced();
   openTab("People");
   await pick(ann.email);
   fireEvent.click(await screen.findByRole("button", { name: "Revoke" }));
@@ -99,7 +102,6 @@ it("shows no roles when the next person's cannot be loaded, and names who loses 
 it("grants a role to a person, by their id, and drops the cached admin answer", async () => {
   useAdminStore.setState({ isAdmin: true, lastChecked: Date.now() });
   render(<RBACManagement />);
-  openTab("Assignments");
   fireEvent.click((await screen.findAllByRole("button", { name: "Grant role" }))[0]);
   const dialog = await screen.findByRole("dialog");
   expect(dialog.textContent).not.toContain("API key");
@@ -122,6 +124,7 @@ it("grants a role to a person, by their id, and drops the cached admin answer", 
 
 it("applies the role search to the diagram", async () => {
   render(<RBACManagement />);
+  openAdvanced();
   expect((await screen.findByTestId("diagram")).textContent).toBe("admin,billing_admin");
   fireEvent.change(screen.getByPlaceholderText("Search by name or description"), { target: { value: "billing" } });
   expect(screen.getByTestId("diagram").textContent).toBe("billing_admin");
