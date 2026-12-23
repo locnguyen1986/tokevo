@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -33,7 +34,7 @@ func (s *server) deliver(event map[string]any) map[string]any {
 	fmt.Fprintf(mac, "%d.%s", ts, payload)
 	sig := fmt.Sprintf("t=%d,v1=%s", ts, hex.EncodeToString(mac.Sum(nil)))
 
-	req, err := http.NewRequest(http.MethodPost, s.webhookURL, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, s.webhookURL, bytes.NewReader(payload))
 	if err != nil {
 		return map[string]any{"delivered": false, "error": err.Error(), "event_id": event["id"]}
 	}
@@ -153,7 +154,7 @@ func (s *server) refundJSON(ref *refund, withCharge bool) map[string]any {
 	if withCharge {
 		if ch := s.charges[ref.ChargeID]; ch != nil {
 			out["charge"] = map[string]any{
-				"id": ch.ID, "object": "charge", "created": ch.AmountMinor,
+				"id": ch.ID, "object": "charge", "created": ch.Created,
 				"livemode": s.livemode,
 			}
 			out["payment_intent"] = map[string]any{"id": ch.IntentID, "object": "payment_intent"}

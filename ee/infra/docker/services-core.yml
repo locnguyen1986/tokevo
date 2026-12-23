@@ -1,10 +1,7 @@
-# Tokevo Core service. Plan §5.2.
+# Tokevo Core service.
 #
-# Cluster-private business-logic service. Today shares the same wire-
-# resolved Application as tokevo-gateway (Phase 1.1) — the gateway/core
-# split is expressed at the deployment level via separate containers +
-# ports + OTel service names. Owns the Postgres schema and runs
-# migrations on boot via AUTO_MIGRATE=true (plan §2.1).
+# Cluster-private business-logic service behind tokevo-gateway. Owns the llm_api
+# schema and runs its migrations on boot when AUTO_MIGRATE=true.
 #
 # Port 8090 is the internal listener. There is no host port mapping —
 # only gateway pods reach it (NetworkPolicy in K8s; docker network in
@@ -23,6 +20,7 @@ services:
       TOKEVO_CORE_OIDC_REALM: ${TOKEVO_CORE_OIDC_REALM:-${KEYCLOAK_REALM:-}}
       TOKEVO_CORE_OIDC_CLIENT_ID: ${TOKEVO_CORE_OIDC_CLIENT_ID:-${KEYCLOAK_CLIENT_ID:-}}
       TOKEVO_CORE_ADMIN_IMPERSONATION_ENABLED: ${TOKEVO_CORE_ADMIN_IMPERSONATION_ENABLED:-${ADMIN_IMPERSONATION_ENABLED:-false}}
+      # Only for impersonation; must equal auth's JWT_SIGNING_SECRET, or every impersonated session answers 401.
       TOKEVO_CORE_IMPERSONATION_SIGNING_SECRET: ${TOKEVO_CORE_IMPERSONATION_SIGNING_SECRET:-}
       TOKEVO_CORE_MODEL_PROVIDER_SECRET_PREVIOUS: ${TOKEVO_CORE_MODEL_PROVIDER_SECRET_PREVIOUS:-}
       TOKEVO_CORE_CLAUDE_POOL_ENABLED: ${TOKEVO_CORE_CLAUDE_POOL_ENABLED:-${TOKEVO_CLAUDE_POOL_ENABLED:-false}}
@@ -53,7 +51,6 @@ services:
       TOKEVO_CORE_API_KEY_PREFIX: ${TOKEVO_CORE_API_KEY_PREFIX:-${API_KEY_PREFIX:-sk_live}}
       TOKEVO_CORE_API_KEY_DEFAULT_TTL: ${TOKEVO_CORE_API_KEY_DEFAULT_TTL:-${API_KEY_DEFAULT_TTL:-2160h}}
       TOKEVO_CORE_API_KEY_MAX_TTL: ${TOKEVO_CORE_API_KEY_MAX_TTL:-${API_KEY_MAX_TTL:-2160h}}
-      TOKEVO_CORE_API_KEY_MAX_PER_USER: ${TOKEVO_CORE_API_KEY_MAX_PER_USER:-${API_KEY_MAX_PER_USER:-100}}
       # The model gate's unknown-model replay; 0 turns it off.
       TOKEVO_CORE_UNKNOWN_MODEL_REJECT_TTL: ${TOKEVO_CORE_UNKNOWN_MODEL_REJECT_TTL:-30s}
 

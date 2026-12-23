@@ -88,8 +88,7 @@ type Config struct {
 	StatusLeaseMaxLifetime time.Duration
 
 	// MaxInFlightPerSubject caps how many CREDIT_AUTHORIZED attempts one subject
-	// may hold un-settled at once (plan §4.3, "aggregate loss capped per route
-	// and per org").
+	// may hold un-settled at once, so the aggregate loss is bounded per subject.
 	//
 	// It is a bound on CONCURRENT EXPOSURE, not a rate limit: a subject with a
 	// thousand simultaneous holds has a thousand ceilings' worth of the platform's
@@ -718,7 +717,7 @@ func (req AdmitRequest) validate() error {
 }
 
 // admissionKind maps activation state and request shape onto the orthogonal
-// admission kind (AT-1), or refuses. It is the plan §4.7 truth table, read
+// admission kind (AT-1), or refuses. It is the admission truth table, read
 // row by row.
 func (c *Coordinator) admissionKind(ctx context.Context, act Activation, req AdmitRequest) (billingcontract.AdmissionKind, *Refusal) {
 	switch act.Mode {
@@ -824,7 +823,7 @@ func (c *Coordinator) refuseTrippedBreaker(ctx context.Context, req AdmitRequest
 		req.Classification.Producer, req.ProviderKey, req.PricingVersion))
 }
 
-// refuseOverExposure enforces the per-subject caps of plan §4.3.
+// refuseOverExposure enforces the per-subject caps.
 //
 // Both caps answer 503 + Retry-After for the same reason the breaker does: the
 // condition is the platform's, not the customer's, and it clears by itself as the
@@ -906,20 +905,10 @@ func (c *Coordinator) open(
 	kind billingcontract.AdmissionKind,
 	now time.Time,
 ) (*billingattempt.Attempt, LimitReservation, error) {
-	// THERE ARE NOW TWO MINTERS, AND C1 MUST COLLAPSE THEM TO ONE.
-	//
-	// This is the attempt's execution id. The usage funnel mints its own for the
-	// token_usage row (usagetracking.NewExecutionID, called from the four
-	// inference handlers), because until the coordinator is on the request path
-	// that row would otherwise have no uniqueness key at all and a retried insert
-	// would double-count its cost.
-	//
-	// Nothing conflicts today: the coordinator is not yet wired into the handlers,
-	// so exactly one id exists per request. The moment C1 wires it in, the handler
-	// must stop minting and stamp the UsageEvent with the id from THIS line
-	// instead. If both mints survive, EX-3's join between billing_attempts and
-	// token_usage silently matches zero rows — every settlement would look
-	// unattributable, and nothing would fail to say so.
+	// The request's execution id. Settlement stamps the token_usage row with this
+	// same id, which is what EX-3 joins billing_attempts to token_usage on. A
+	// request billing does not track has no attempt, and its usage row gets an id
+	// from usagetracking.NewExecutionID instead.
 	executionID := c.ids.NewUUID()
 	var chargeEventID *uuid.UUID
 	if kind.RequiresChargeEventID() {

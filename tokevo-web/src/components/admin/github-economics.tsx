@@ -29,7 +29,7 @@ export function GitHubEconomics() {
 function GitHubPanel({ org }: { org: number }) {
   const [mappings, setMappings] = useState<GitHubMapping[]>([]),
     [evidence, setEvidence] = useState<GitHubEvidence[]>([]);
-  const [configured, setConfigured] = useState(false),
+  const [configured, setConfigured] = useState<boolean>(),
     [error, setError] = useState<string>(),
     [refresh, setRefresh] = useState(0),
     [busy, setBusy] = useState(false);
@@ -83,7 +83,9 @@ function GitHubPanel({ org }: { org: number }) {
           {error}
         </p>
       )}
-      {!configured ? (
+      {configured === undefined ? (
+        error ? null : <p role="status" className="text-sm text-muted-foreground">Loading GitHub evidence…</p>
+      ) : !configured ? (
         <p className="text-sm text-muted-foreground">
           The GitHub App is not configured for this deployment. An operator must
           approve the installation for your organization before you connect it.

@@ -88,3 +88,32 @@ func TestHoldFloorRaisesAFreeServingPrice(t *testing.T) {
 	free := billingceiling.Compute(floorInput(0, 0))
 	require.Equal(t, billingceiling.OutcomeFree, free.Outcome, "with no floor a free price stays free")
 }
+
+// TestHoldFloorAppliesToEveryDialect: transcription and web calls are routed
+// over the same offerings, so their holds cover the dearest one too.
+func TestHoldFloorAppliesToEveryDialect(t *testing.T) {
+	for _, in := range []billingceiling.Input{
+		{
+			Dialect: billingceiling.DialectTranscription,
+			Catalog: billingceiling.Catalog{Lines: []domainmodel.PriceLine{{Unit: domainmodel.Per1KAudioInputSeconds, Amount: 1_000_000, Currency: "USD"}}},
+			Units:   billingceiling.Units{Requests: 1, AudioInputSeconds: 1000},
+		},
+		{
+			Dialect: billingceiling.DialectWebTools,
+			Catalog: billingceiling.Catalog{Lines: []domainmodel.PriceLine{{Unit: domainmodel.PerRequest, Amount: 1_000_000, Currency: "USD"}}},
+			Units:   billingceiling.Units{Requests: 1},
+		},
+	} {
+		t.Run(string(in.Dialect), func(t *testing.T) {
+			require.Equal(t, "1", billingceiling.Compute(in).Amount.String())
+			in.HoldFloor = decimal.NewFromInt(5)
+			q := billingceiling.Compute(in)
+			require.Equal(t, "5", q.Amount.String())
+			require.True(t, q.HoldRaised)
+			require.Equal(t, "1", q.HoldRaisedFrom.String())
+			var snap map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(q.Snapshot, &snap))
+			require.JSONEq(t, `"1.000000000000"`, string(snap["serving_amount"]))
+		})
+	}
+}

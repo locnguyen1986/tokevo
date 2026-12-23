@@ -3,10 +3,8 @@ import { defineConfig } from "vitest/config";
 import path from "node:path";
 
 // Standalone Vitest config (kept separate from vite.config.ts so the build
-// pipeline is untouched). The current unit tests are pure-logic and DOM-free,
-// so the default `node` environment is sufficient — no jsdom/testing-library
-// needed. Add `environment: "jsdom"` + @testing-library/react when component
-// render tests are introduced.
+// pipeline is untouched). Tests run in `node`; a test that needs a browser says
+// so in its first line with `// @vitest-environment jsdom`.
 export default defineConfig({
   resolve: {
     alias: {
@@ -19,7 +17,6 @@ export default defineConfig({
   // throw ReferenceError (e.g. admin-service reads TOKEVO_API_BASE_URL).
   define: {
     TOKEVO_API_BASE_URL: JSON.stringify("/"),
-    VITE_GA_ID: JSON.stringify(""),
     VITE_REPORT_ISSUE_URL: JSON.stringify("/"),
     TOKEVO_CHECKOUT_ORIGINS: JSON.stringify(""),
     // The card-entry adapter selection, mirrored as the PRODUCTION default so a
@@ -27,10 +24,6 @@ export default defineConfig({
     // tested by importing it directly with an injected fetch.
     TOKEVO_STRIPE_ADAPTER: JSON.stringify("real"),
     TOKEVO_FAKESTRIPE_URL: JSON.stringify(""),
-    // The three TOKEVO_BILLING_* defines are gone along with the module-level
-    // constants that read them: the currency and the fee schedule's bounds come
-    // off the credits response now. Mirror only what a module still reads at
-    // import time.
   },
   test: {
     include: ["src/**/*.test.{ts,tsx}", "tooling/**/*.test.ts"],

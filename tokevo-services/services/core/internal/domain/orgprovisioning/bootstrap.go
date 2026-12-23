@@ -6,6 +6,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"tokevo/contract/billingcontract"
 	"tokevo/core/internal/domain/organization"
 )
 
@@ -136,9 +137,9 @@ func statusOf(intent Intent) *PersonalOrgStatus {
 		BillingSubjectID: intent.BillingSubjectID,
 	}
 	switch intent.State {
-	case StateActive:
+	case billingcontract.ProvisioningActive:
 		out.State = PersonalOrgActive
-	case StateFailed, StateBlocked, StateAbandoned:
+	case billingcontract.ProvisioningFailed, billingcontract.ProvisioningBlocked, billingcontract.ProvisioningAbandoned:
 		out.State = PersonalOrgFailed
 		out.Reason = string(intent.Reason)
 	default:

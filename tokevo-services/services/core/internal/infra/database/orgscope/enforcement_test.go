@@ -1,3 +1,5 @@
+// Package orgscope holds the check that org-owned repositories scope their
+// reads.
 package orgscope
 
 import (
@@ -10,13 +12,12 @@ import (
 )
 
 // orgOwnedRepoFiles are the per-organization resource repositories whose rows
-// are isolated by the caller's ACTIVE organization (the orgscope pattern, plus Initiatives). A multi-row read in one of these files that does
-// not apply the per-org filter is a cross-org data leak — exactly the bug that
-// shipped for Initiatives until the schema added organization_id.
+// are isolated by the caller's ACTIVE organization. A multi-row read in one of these files
+// that does not apply the per-org filter is a cross-org data leak.
 //
 // TestOrgOwnedReposScopeEveryListRead turns that class of regression into a CI
-// failure: every multi-row read (gorm's .Find) must scope to the caller's org
-// via orgscope.* or an explicit organization_id predicate.
+// failure: every multi-row read (gorm's .Find) must carry an organization_id
+// predicate.
 //
 // When you add a new per-organization resource repository, add its file here.
 // A read that is intentionally cross-org (system/background path) or is scoped
@@ -65,7 +66,7 @@ func TestOrgOwnedReposScopeEveryListRead(t *testing.T) {
 				continue // scoped to the caller's org
 			}
 			t.Errorf("%s: %s.%s runs a multi-row .Find without an org filter "+
-				"(expected orgscope.* or an organization_id predicate). Add the "+
+				"(expected an organization_id predicate). Add the "+
 				"active-org filter, or annotate the method with "+
 				"`// orgscope:exempt <reason>` if the read is intentionally "+
 				"cross-org or scoped by an already-org-scoped parent id.",

@@ -8,7 +8,7 @@ origin.
 ```bash
 pnpm --filter @tokevo/admin dev      # :3003, against TOKEVO_API_BASE_URL
 pnpm --filter @tokevo/admin test
-pnpm --filter @tokevo/admin exec tsc -b  # type check
+pnpm --filter @tokevo/admin build  # build, which also checks types
 pnpm --filter @tokevo/admin build
 ```
 
@@ -63,7 +63,9 @@ This console has no partially-admitted state:
 
 1. Authenticate (OIDC, or preview-login on sandbox stacks).
 2. Check platform-admin standing — forced, never from cache, so a revoked
-   administrator does not keep the console for the life of a TTL.
+   administrator does not keep the console for the life of a TTL. When the check
+   itself fails (offline, or the server is restarting) the session is kept and
+   the page offers a retry; the console stays closed until the check succeeds.
 3. Not an administrator → **sign out** and show a refusal.
 
 The refused caller holds no token against this origin at all. That is the point
@@ -74,6 +76,13 @@ The backend remains the boundary. Every `/v1/admin/*` call is authorized
 server-side regardless of what the client decides — this gate is about not
 handing an administrative surface, or a session for it, to someone who cannot
 use it.
+
+## One session for all tabs
+
+One tab at a time refreshes the session and the others take over the new pair. A
+refresh result applies only to the session it started from. Only a 400, 401 or 403
+from the refresh endpoint ends the session. If that happens while impersonating an
+owner, the operator returns to their own session.
 
 ## Shared code
 

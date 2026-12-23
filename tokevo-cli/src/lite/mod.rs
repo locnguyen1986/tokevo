@@ -240,10 +240,14 @@ impl Install {
             "Downloading Tokevo Lite {} (about 100 MB, once)",
             plan.version.as_deref().unwrap_or("")
         ));
-        let archive = self.home.join("bundle.tar.gz.download");
-        update::download_cli_binary_to_file(&plan.binary_url, &archive)?;
-        update::verify_downloaded_binary(&archive, &plan.sha256)?;
-        let unpacked = self.unpack(&archive);
+        // Another `tokevo up` may be downloading too.
+        let archive = self
+            .home
+            .join(format!("bundle.{}.tar.gz.download", std::process::id()));
+        let unpacked = update::download_cli_binary_to_file(&plan.binary_url, &archive)
+            .and_then(|()| update::verify_downloaded_binary(&archive, &plan.sha256))
+            .map_err(Failure::from)
+            .and_then(|()| self.unpack(&archive));
         let _ = std::fs::remove_file(&archive);
         Ok((unpacked?, true))
     }
@@ -321,6 +325,7 @@ impl Install {
         let console = self.port("TOKEVO_LITE_ADMIN_PORT", "admin_port", 8081);
         self.state.insert("web_port".into(), json!(web));
         self.state.insert("admin_port".into(), json!(console));
+        self.state.insert("started_from".into(), json!(bundle));
         if self.admin_login().is_none() {
             let given = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
             let email = given("TOKEVO_LITE_ADMIN_EMAIL").unwrap_or(ADMIN_EMAIL.to_string());
@@ -393,6 +398,11 @@ impl Install {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    /// Whether the running server was started from a bundle other than this.
+    fn runs_another_bundle(&self, bundle: &Path) -> bool {
+        self.text("started_from") != bundle.to_str()
     }
 
     /// Ask the running launcher to stop and wait for it. False: not running.
@@ -543,6 +553,7 @@ fn up(options: &UpOptions, say: &dyn Fn(&str)) -> Result<Value, Failure> {
 
     let already = install.running_pid().is_some();
     let mut started = false;
+    let mut restart_needed = false;
     if !already || options.upgrade || options.bundle.is_some() {
         let (bundle, fresh) = install.ensure_bundle(source.as_deref(), options.upgrade, say)?;
         if install.running_pid().is_none() {
@@ -552,6 +563,12 @@ fn up(options: &UpOptions, say: &dyn Fn(&str)) -> Result<Value, Failure> {
             if fresh {
                 install.drop_old_bundles(&bundle);
             }
+        } else if install.runs_another_bundle(&bundle) {
+            restart_needed = true;
+            say(&format!(
+                "Tokevo Lite keeps running its current bundle. To use {}, run `tokevo down` and then this command again",
+                bundle.display()
+            ));
         }
     }
     let ready_ms = began.elapsed().as_millis() as u64;
@@ -559,6 +576,7 @@ fn up(options: &UpOptions, say: &dyn Fn(&str)) -> Result<Value, Failure> {
     let mut result = json!({
         "ok": true,
         "started": started,
+        "restart_needed": restart_needed,
         "api_base_url": format!("{}/v1", install.web_url()),
         "base_url": install.web_url(),
         "console_url": install.console_url(),
@@ -711,6 +729,17 @@ mod tests {
         let install = Install::open(dir.path().to_path_buf()).unwrap();
         assert_eq!(install.running_pid(), None);
         assert_eq!(install.stop(), Ok(false));
+    }
+
+    #[test]
+    fn a_bundle_directory_other_than_the_running_one_needs_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut install = Install::open(dir.path().to_path_buf()).unwrap();
+        // A server started before the bundle was recorded counts as another.
+        assert!(install.runs_another_bundle(Path::new("/b/one")));
+        install.state.insert("started_from".into(), json!("/b/one"));
+        assert!(!install.runs_another_bundle(Path::new("/b/one")));
+        assert!(install.runs_another_bundle(Path::new("/b/two")));
     }
 
     #[test]

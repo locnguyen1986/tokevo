@@ -40,7 +40,7 @@ export function DragHandle({ disabled, title }: { disabled: boolean; title: stri
   );
 }
 
-export interface MemberActionsProps {
+interface MemberActionsProps {
   team: OrgTeam;
   member: OrgTeamMember;
   teams: OrgTeam[];
@@ -117,7 +117,7 @@ export function MemberActions({ team, member, teams, membership }: MemberActions
   );
 }
 
-export interface AddMemberProps {
+interface AddMemberProps {
   team: OrgTeam;
   roster: OrgTeamMember[] | null;
   membership: TeamMembership;

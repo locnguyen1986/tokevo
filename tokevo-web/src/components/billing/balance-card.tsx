@@ -62,14 +62,14 @@ export function BalanceCard({
         </summary>
         <p className="mt-3 text-xs text-muted-foreground">
           Updated {formatInstant(credits.as_of)}. Available credit excludes
-          pending requests and refunds. Account status, model access and usage
+          pending requests, refunds and expired credit. Account status, model access and usage
           budgets also govern requests.
         </p>
         <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
           <Figure
             label="Ledger balance"
             value={formatAmount(credits.ledger_balance, credits.currency)}
-            hint="Wallet funds before subtracting pending requests and refunds."
+            hint="Wallet funds before subtracting pending requests, refunds and expired credit."
           />
           <Figure
             label="Reserved"

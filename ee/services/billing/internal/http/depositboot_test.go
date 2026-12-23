@@ -88,7 +88,7 @@ func TestUnsetDefaultProviderTurnsPaymentsOff(t *testing.T) {
 	}
 }
 
-// TestBandMismatchRefusesBootAtConfigValidation is plan §5 B3's boot gate, at
+// TestBandMismatchRefusesBootAtConfigValidation is the boot gate, at
 // the level that actually stops the process.
 //
 // The donor could only check this per-request, because its key lived in an
@@ -412,7 +412,7 @@ func TestLoadStripeConfigHasNoBandDefault(t *testing.T) {
 	}
 }
 
-// TestAirwallexConfigIsBandCheckedAtBoot pins plan §3.4's presence rules for
+// TestAirwallexConfigIsBandCheckedAtBoot pins the presence rules for
 // the second adapter: half a credential, a missing environment, and every
 // disagreement between the declared environment and the deployment band refuse
 // boot; a base URL on the live band refuses boot; and a default naming Airwallex

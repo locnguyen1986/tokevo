@@ -1,21 +1,32 @@
 # Docker Compose override for dev-full mode
-# Allows running services natively on host for debugging
+# Lets the containers reach a service you run natively on the host, as
+# host.docker.internal
 # Usage: docker compose -f ee/infra/docker/compose.yml -f ee/infra/docker/compose.dev-full.yml up -d
 
 services:
   tokevo-gateway:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       TOKEVO_ENVIRONMENT: ${TOKEVO_ENVIRONMENT:-dev}
 
   tokevo-core:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       TOKEVO_ENVIRONMENT: ${TOKEVO_ENVIRONMENT:-dev}
       TOKEVO_CORE_LOG_LEVEL: ${TOKEVO_CORE_LOG_LEVEL:-${LOG_LEVEL:-debug}}
       TOKEVO_CORE_LOG_FORMAT: ${TOKEVO_CORE_LOG_FORMAT:-${LOG_FORMAT:-console}}
 
   tokevo-auth:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       TOKEVO_ENVIRONMENT: ${TOKEVO_ENVIRONMENT:-dev}
+
+  tokevo-billing:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
   web:
     build:

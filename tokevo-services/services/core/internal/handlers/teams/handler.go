@@ -357,17 +357,10 @@ func (h *Handler) UpdateTeam(c *gin.Context) {
 			"e31622ff-a89d-4a93-957e-db78d3e4013c")
 		return
 	}
-	updated, err := h.teams.UpdateTeam(c.Request.Context(), orgID, teamID, req.Name, req.Description)
+	updated, err := h.teams.UpdateTeam(c.Request.Context(), orgID, teamID, req.Name, req.Description, req.KindID)
 	if err != nil {
 		responses.HandleError(c, err, "failed to update team")
 		return
-	}
-	if req.KindID != nil {
-		updated, err = h.teams.SetKind(c.Request.Context(), orgID, teamID, *req.KindID)
-		if err != nil {
-			responses.HandleError(c, err, "failed to update team kind")
-			return
-		}
 	}
 	c.JSON(http.StatusOK, h.singleDTO(c, orgID, *updated))
 }

@@ -223,6 +223,14 @@ the admission). The commit point is the VAD's `audio_end_ms` when it reports
 one, since a VAD commit can leave audio after it in the buffer for the next
 item.
 
+Core reads each event by its exact key names, the last value of a repeated
+key winning, and forwards the event as sent. A response upstream starts without
+an admission is cancelled (`response.cancel`), since nothing could be charged
+for it. When a turn is refused, the `error` event's type is `insufficient_quota`
+for a credit or limit refusal and `server_error` with code
+`billing_unavailable` when billing could not answer. A hangup that cannot read
+the call's record answers 503 `service_unavailable`, not 404.
+
 The store is Redis when configured (`infra/realtimestore`), in-memory
 otherwise (single replica only).
 
@@ -247,8 +255,8 @@ OpenAI's speech endpoint, whose TTS models shut down on 2027-01-06.
    `wav` (default) and `pcm`, what a Realtime model emits; compressed formats
    are refused (the only pure-Go MP3 encoder is LGPL). `speed` is 0.25–1.5,
    OpenAI's Realtime range.
-2. The input is screened by the organization's guardrail policy like a
-   prompt (`guardrailhook.Screen`), then split into sentences
+2. The input and the instructions are screened by the organization's
+   guardrail policy like a prompt (`guardrailhook.Screen`), then split into sentences
    (`speech_text.go`).
 3. The whole request's bound is admitted once and abandoned (a 402 before
    any audio), and counts against the realtime per-org session cap.
@@ -271,6 +279,10 @@ OpenAI's speech endpoint, whose TTS models shut down on 2027-01-06.
    `TOKEVO_CORE_SPEECH_RETRIES` times, then once on
    `TOKEVO_CORE_SPEECH_FALLBACK_MODEL` when set; still failing, the request
    answers 502 `speech_unverified` (a stream ends; SSE with an `error` event).
+   When billing cannot answer, the request is a 503 `billing_unavailable`
+   before any audio. An SSE `error` event has one fixed message per code
+   (`upstream_error`, `speech_unverified`, `insufficient_quota`,
+   `billing_unavailable`); the cause is logged with the execution ids.
 6. Only verified audio is emitted: a WAV or PCM body, chunked audio
    sentence by sentence (`stream_format=audio`, a streaming WAV header), or
    OpenAI's `speech.audio.delta` / `speech.audio.done` (with usage) events.

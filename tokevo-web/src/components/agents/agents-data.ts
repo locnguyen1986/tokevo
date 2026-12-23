@@ -15,7 +15,7 @@ import { type UsageFigures, figuresFrom } from "@/components/people/people-data"
 // A group with usage but no current keys is a retired agent; a group with
 // keys but no usage in the period has No calls. Both are shown as such.
 
-export interface AgentsLoaded {
+interface AgentsLoaded {
   data: AgentAssignments | null;
   loading: boolean;
   error: string | null;
@@ -86,7 +86,7 @@ export function agentLabelFrom(assignments: AgentAssignments | null): (id: strin
   return (id) => (id === "none" ? "Unassigned" : labels.get(id) ?? agentIdentityLabel(id));
 }
 
-export interface AgentRow {
+interface AgentRow {
   /** "none" for the Unassigned group. */
   agentId: string;
   agentType: string;

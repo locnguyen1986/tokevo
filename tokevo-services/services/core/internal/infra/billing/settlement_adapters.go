@@ -174,9 +174,8 @@ func orgIDOf(v *uint) *int64 {
 // Finalize discharges the usage-limit reservation with the settled figures.
 //
 // It is on LimitReserver rather than in a type of its own because it is the same
-// service and the same transaction, and because the note on FinalizeEstimate
-// already explains why a finalize is a SETTLEMENT concern rather than an
-// admission one: the admission port's only two outcomes are reserve and release,
+// service and the same transaction. It is not part of the admission port, whose
+// only two outcomes are reserve and release: a finalize belongs to settlement,
 // and AT-17 requires the finalize to happen inside the settle transaction.
 func (r *LimitReserver) Finalize(ctx context.Context, groupID string, tokens int, cost decimal.Decimal) error {
 	if r == nil || r.svc == nil || groupID == "" {

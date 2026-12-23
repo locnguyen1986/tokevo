@@ -3,7 +3,7 @@ package contract
 import "tokevo/contract/authz/headers"
 
 // AllAuthzHeaders enumerates every X-Tokevo-Authz-* header name. Used by
-// the gateway header-strip middleware and its unit test (plan §5.3, §11).
+// the gateway header-strip middleware and its unit test.
 //
 // Internal callers that need a single header name should import
 // pkg/authz/headers directly — there's no value in re-exporting the
@@ -11,7 +11,7 @@ import "tokevo/contract/authz/headers"
 func AllAuthzHeaders() []string { return headers.All() }
 
 // LegacyIdentityHeaders enumerates the legacy header names that the gateway
-// must strip on ingress (plan §5.3, §5.6). They're kept in this list so
+// must strip on ingress. They're kept in this list so
 // the same package owns BOTH the auth-contract header names and the
 // "do not let clients spoof identity" deny-list.
 func LegacyIdentityHeaders() []string {
@@ -51,7 +51,7 @@ func LegacyIdentityHeaders() []string {
 const ActingOrganizationHeader = "X-Tokevo-Organization-Id"
 
 // ForwardedIdentityHeaders enumerates the reverse-proxy header names that
-// the gateway must strip on ingress. Plan §5.3.
+// the gateway must strip on ingress.
 func ForwardedIdentityHeaders() []string {
 	return []string{
 		"X-Forwarded-User",

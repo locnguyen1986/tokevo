@@ -11,7 +11,8 @@ import (
 )
 
 // EnsurePlatformOwnerByEmail grants the platform/owner system role to every
-// non-deleted user matching email (case-insensitive). Used by the
+// non-deleted user whose verified address is email (case-insensitive). An
+// unverified address proves nothing about who holds the account. Used by the
 // SYSTEM_ADMIN_EMAIL startup seed so allowlisted operators hold a real RBAC
 // assignment in the authoritative store, not just the env-list bypass.
 //
@@ -37,7 +38,7 @@ func (s *Store) EnsurePlatformOwnerByEmail(ctx context.Context, email string) (i
 
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id FROM users
-WHERE lower(email) = $1 AND deleted_at IS NULL
+WHERE lower(email) = $1 AND email_verified AND deleted_at IS NULL
 ORDER BY id`, email)
 	if err != nil {
 		return 0, fmt.Errorf("find users for platform-owner seed: %w", err)
@@ -172,10 +173,6 @@ LIMIT 1`, scopeKind, name).Scan(&roleID)
 
 // hasDurablePlatformRole reports whether the principal holds a platform-scope
 // assignment of exactly roleID with no expiry.
-func (s *Store) hasDurablePlatformRole(ctx context.Context, principalID string, roleID int64) (bool, error) {
-	return hasDurablePlatformRole(ctx, s.db, principalID, roleID)
-}
-
 func hasDurablePlatformRole(ctx context.Context, q rowQuerier, principalID string, roleID int64) (bool, error) {
 	var exists bool
 	err := q.QueryRowContext(ctx, `

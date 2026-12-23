@@ -10,7 +10,7 @@ import (
 	"tokevo/core/internal/domain/billingoutbox"
 )
 
-// BillingOutbox maps billing_outbox (A0 BS-16 lifecycle facts).
+// BillingOutbox maps billing_outbox (org lifecycle facts).
 //
 // As with the attempt tables, this is deliberately NOT registered for
 // AutoMigrate: the schema owns the kind CHECK, the per-subject version
@@ -51,13 +51,3 @@ func (e *BillingOutbox) EtoD() billingoutbox.Event {
 		DispatchedAt:     e.DispatchedAt,
 	}
 }
-
-// BillingSubjectVersion maps billing_subject_versions, the BS-11a allocator.
-type BillingSubjectVersion struct {
-	BillingSubjectID string    `gorm:"column:billing_subject_id;size:64;primaryKey"`
-	Version          uint64    `gorm:"column:version;not null"`
-	UpdatedAt        time.Time `gorm:"column:updated_at;not null"`
-}
-
-// TableName returns the table name for BillingSubjectVersion.
-func (BillingSubjectVersion) TableName() string { return "billing_subject_versions" }

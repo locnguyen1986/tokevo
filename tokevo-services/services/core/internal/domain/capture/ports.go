@@ -10,6 +10,10 @@ import (
 // ErrNotFound is returned for a missing settings, destination or record.
 var ErrNotFound = errors.New("capture: not found")
 
+// ErrBlockGone is returned when a block an upload relied on was deleted before
+// the upload completed; the retry uploads it again.
+var ErrBlockGone = errors.New("capture: a stored block was deleted during the upload")
+
 // OutboxRow is one staged record claimed by the uploader.
 type OutboxRow struct {
 	ID             int64
@@ -54,8 +58,10 @@ type Repository interface {
 	// disjoint rows.
 	ClaimOutbox(ctx context.Context, limit int, lease time.Duration) ([]OutboxRow, error)
 	// CompleteOutbox writes the index row, records the blocks now present and
-	// deletes the outbox row, in one transaction.
-	CompleteOutbox(ctx context.Context, row OutboxRow, blockSHAs []string, blockBytes map[string]int) error
+	// deletes the outbox row, in one transaction. known are the blocks the
+	// caller did not upload because KnownBlocks had them; when one was deleted
+	// since, nothing is written and the error wraps ErrBlockGone.
+	CompleteOutbox(ctx context.Context, row OutboxRow, blockSHAs []string, blockBytes map[string]int, known map[string]bool) error
 	FailOutbox(ctx context.Context, id int64, attempts int, nextAttempt time.Time, lastError string, deadLetter bool) error
 	RetryDeadLetters(ctx context.Context, orgID uint) (int64, error)
 	OutboxBytes(ctx context.Context) (int64, error)
@@ -69,12 +75,30 @@ type Repository interface {
 	// (expires_at, execution_id). It deletes nothing: DeleteRecords removes
 	// the index rows whose objects are gone.
 	Expired(ctx context.Context, now time.Time, after RecordCursor, limit int) ([]IndexRow, error)
+	// DeleteRecords removes index rows and folds the sessions they belonged to
+	// again from the records that remain.
 	DeleteRecords(ctx context.Context, executionIDs []string) error
 	// StaleBlocks returns blocks whose last_seen is older than their
-	// organization's retention, after the given block in key order;
-	// DeleteBlocks removes them.
-	StaleBlocks(ctx context.Context, now time.Time, after StaleBlock, limit int) ([]StaleBlock, error)
-	DeleteBlocks(ctx context.Context, blocks []StaleBlock) error
+	// organization's retention, after the given block in key order.
+	StaleBlocks(ctx context.Context, now time.Time, after StoredBlock, limit int) ([]StoredBlock, error)
+	// StoredBlocks returns the rows of the given blocks that exist.
+	StoredBlocks(ctx context.Context, orgID uint, provider string, shas []string) ([]StoredBlock, error)
+	// RemoveBlock runs deleteObjects and then deletes the block's row, holding
+	// the row so that no upload can start to rely on the block in between. It
+	// does nothing and returns false when last_seen is no longer b.LastSeen.
+	RemoveBlock(ctx context.Context, b StoredBlock, deleteObjects func() error) (bool, error)
+	// EmptySessions returns sessions with no record left after the given one in
+	// key order, one organization's or (orgID 0) every organization's.
+	// DeleteEmptySession removes the row unless a record arrived meanwhile.
+	EmptySessions(ctx context.Context, orgID uint, after EmptySession, limit int) ([]EmptySession, error)
+	DeleteEmptySession(ctx context.Context, orgID uint, sessionKey string) error
+	// DeleteStaged deletes the scope's records that wait for upload, dead
+	// letters included, and returns how many.
+	DeleteStaged(ctx context.Context, scope PurgeScope) (int64, error)
+	// RecordsOutside returns the records of the scope's organization that the
+	// scope does not cover, stored at provider and uploaded in [from, to],
+	// newest upload first, after the cursor.
+	RecordsOutside(ctx context.Context, scope PurgeScope, provider string, from, to time.Time, after RecordCursor, limit int) ([]IndexRow, error)
 	// RecordsInRange returns (without deleting) one org's records created in
 	// [from, to) after the cursor, ordered by (created_at, execution_id). A
 	// non-empty userID narrows it to that principal's records (one person, or
@@ -83,18 +107,30 @@ type Repository interface {
 }
 
 // RecordCursor is a keyset position over capture_records: At is expires_at
-// (Expired) or created_at (RecordsInRange). The zero value starts at the
+// (Expired), created_at (RecordsInRange) or uploaded_at (RecordsOutside). The zero value starts at the
 // beginning.
 type RecordCursor struct {
 	At time.Time
 	ID string
 }
 
-// StaleBlock is a block retention will delete.
-type StaleBlock struct {
+// StoredBlock is one block an organization's destination holds. Each upload
+// that uses the block moves LastSeen.
+type StoredBlock struct {
 	OrganizationID  uint
 	StorageProvider string
 	SHA256          string
+	FirstSeen       time.Time
+	LastSeen        time.Time
+}
+
+// EmptySession is a session none of whose records remain.
+type EmptySession struct {
+	OrganizationID  uint
+	SessionKey      string
+	StorageProvider string
+	// ManifestKey is empty when no manifest write was recorded.
+	ManifestKey string
 }
 
 // ObjectStore is one bucket (+ key prefix). Delete of an absent key returns

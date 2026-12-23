@@ -15,24 +15,10 @@
 // decisions are applied to, plus the one thing the projection deliberately
 // cannot express: production money.
 //
-// THE MONEY TYPE IS THE ONE PLACE THIS PACKAGE DOES NOT DELEGATE, and the reason
-// is arithmetic rather than preference. billingcontract.Amount is int64
-// micro-USD, chosen so the contract's invariant checks are exact integer
-// arithmetic with no third-party decimal dependency. Production storage is
-// numeric(24,12), and the figures that reach a settlement are genuinely finer
-// than a micro-dollar: billingceiling prices a token line as
-// `micro_usd_per_1k × tokens / 1000`, which lands on 1e-9 USD routinely. Pushing
-// those through Amount would round every settlement to the nearest micro-dollar
-// BEFORE validating it, and the AT-28d equation `customer_charge =
-// min(rated, ceiling)` would then fail on values that satisfy it exactly.
-//
-// So the equations are implemented here over decimal.Decimal, and
-// conformance_test.go drives BOTH implementations over one shared case table —
-// building the contract's SettlementMoney and this package's Money from the same
-// micro-USD figures and asserting they agree on the verdict and on every
-// obligation. The projection stays the checkable spec; production stays exact;
-// a divergence is a failing test rather than a silent difference between the
-// rule and the code.
+// Money is decimal.Decimal here, because production storage is numeric(24,12)
+// and a settlement's figures are finer than the contract's micro-USD. The
+// equations are still the contract's: money.go converts each figure to an exact
+// integer at the storage scale and lets the contract decide.
 package billingsettle
 
 import (
@@ -43,7 +29,7 @@ import (
 	"tokevo/core/internal/domain/billingroute"
 )
 
-// ── The billability matrix (ADR-0002 §9, billing plan §4.4) ─────────────────
+// ── The billability matrix (ADR-0002 §9) ─────────────────
 //
 // AT-39's default rule is one sentence: **a customer charge requires durable
 // evidence attributable to the serving provider.** Everything below is that

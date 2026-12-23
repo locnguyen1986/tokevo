@@ -41,7 +41,7 @@ func TestMatchRoutePolicy(t *testing.T) {
 		{"active-org usage analytics requests", http.MethodGet, "/v1/admin/active-org/usage/analytics/requests", contract.ServiceCore, "org.usage_limits.manage", false, false},
 		// Team usage routes are still AUTH-ONLY at the gateway — core's
 		// RequireTeamPermission(team.usage_limits.manage) / roster check enforces —
-		// but they are no longer UNMATCHED. The /v1/usage row (plan §3 C2) covers
+		// but they are no longer UNMATCHED. The /v1/usage row covers
 		// the whole prefix with no permission and a STATIC org scope, and the
 		// difference between "no entry" and "an entry with no permission" is the
 		// point of adding it: an unmatched route keeps the REQUEST-DERIVED scope,
@@ -128,7 +128,7 @@ func TestGatewayAuthorizationRequest(t *testing.T) {
 		}
 	})
 
-	t.Run("unpoliced scoped read stays auth-only and preserves resolved scope", func(t *testing.T) {
+	t.Run("unpoliced scoped read stays auth-only and drops the unverified scope", func(t *testing.T) {
 		req, err := gatewayAuthorizationRequest(contract.ServiceCore, http.MethodGet, "/v1/widgets/teams/62", requestScope{Kind: contract.ScopeTeam, ID: 62})
 		if err != nil {
 			t.Fatalf("unexpected err: %v", err)
@@ -136,8 +136,8 @@ func TestGatewayAuthorizationRequest(t *testing.T) {
 		if req.Permission != "" {
 			t.Fatalf("permission = %q want auth-only", req.Permission)
 		}
-		if req.Scope.Kind != contract.ScopeTeam || req.Scope.ID != 62 {
-			t.Fatalf("scope = %+v want team:62", req.Scope)
+		if req.Scope.Kind != contract.ScopeNone || req.Scope.ID != 0 {
+			t.Fatalf("scope = %+v; nobody verified the caller's team", req.Scope)
 		}
 	})
 

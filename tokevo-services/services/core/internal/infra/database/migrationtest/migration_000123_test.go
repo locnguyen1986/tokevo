@@ -186,10 +186,10 @@ func TestBudgetModelSetMatchesValidatesAndFallsThrough(t *testing.T) {
 	f.h.Exec(t, `DELETE FROM model_catalogs WHERE public_id='openai/gpt-6-sol'`)
 	two := int64(2)
 	limit := &two
-	_, err = f.svc.UpdatePolicy(ctx, created.Policy.ID, usagelimits.PolicyUpdate{LimitRequests: &limit})
+	_, err = f.svc.UpdatePolicy(ctx, created.Policy.ID, usagelimits.PolicyPatch{LimitRequests: &limit})
 	require.NoError(t, err)
 	ids := []string{"openai/gpt-6-sol"}
-	_, err = f.svc.UpdatePolicy(ctx, created.Policy.ID, usagelimits.PolicyUpdate{ModelIDs: &ids})
+	_, err = f.svc.UpdatePolicy(ctx, created.Policy.ID, usagelimits.PolicyPatch{ModelIDs: &ids})
 	_, ok = usagelimits.IsUnknownModels(err)
 	require.True(t, ok, "%v", err)
 }

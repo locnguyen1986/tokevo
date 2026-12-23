@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"testing"
+	"time"
 
 	"tokevo/auth/internal/domain/identity"
 	"tokevo/auth/internal/domain/rbac"
@@ -260,4 +261,122 @@ WHERE principal_kind = 'user' AND principal_id = $1
 		t.Fatalf("count assignments at scope: %v", err)
 	}
 	return n
+}
+
+// An admin can hold a second role at a scope through a direct assignment, and
+// an assignment can lapse. The mirrored role must still end up as the only
+// live one, or a demotion leaves the old permissions in place.
+func TestMemberSyncLeavesExactlyTheMirroredRole(t *testing.T) {
+	store := openTestStore(t)
+	const orgID, teamID = 71, 72
+	if err := store.SyncOrganizationMirror(ctx(), OrgMirror{ID: orgID, PublicID: "org_0000000000000071", Slug: "exact", Name: "Exact"}); err != nil {
+		t.Fatal(err)
+	}
+	owner := mustUser(t, store, "exact-owner", "exact-owner@example.com")
+	if err := store.SyncTeamOwner(ctx(), teamID, owner.ID, orgID); err != nil {
+		t.Fatal(err)
+	}
+	for scope, sync := range map[string]struct {
+		id  int64
+		run func(user int64, role string) error
+	}{
+		"org":  {orgID, func(user int64, role string) error { return store.SyncMembershipMirror(ctx(), orgID, user, role) }},
+		"team": {teamID, func(user int64, role string) error { return store.SyncTeamMember(ctx(), teamID, user, orgID, role) }},
+	} {
+		t.Run(scope, func(t *testing.T) {
+			u := mustUser(t, store, "exact-"+scope, "exact-"+scope+"@example.com")
+			if err := sync.run(u.ID, "member"); err != nil {
+				t.Fatal(err)
+			}
+			adminRole, err := store.systemRoleID(ctx(), scope, "admin")
+			if err != nil {
+				t.Fatal(err)
+			}
+			id, org := sync.id, int64(orgID)
+			if _, err := store.Assign(ctx(), rbac.AssignInput{PrincipalKind: rbac.PrincipalKindUser, PrincipalID: strconv.FormatInt(u.ID, 10),
+				RoleID: adminRole, ScopeKind: scope, ScopeID: &id, OrganizationID: &org}); err != nil {
+				t.Fatal(err)
+			}
+			if err := sync.run(u.ID, "member"); err != nil {
+				t.Fatal(err)
+			}
+			if got := roleAtScope(t, store, u.ID, scope, id); got != "member" {
+				t.Fatalf("role after demotion = %q, want member only", got)
+			}
+			if _, err := store.db.ExecContext(ctx(), `UPDATE rbac_assignments SET expires_at = now() - interval '1 hour'
+WHERE principal_id = $1 AND scope_kind = $2`, strconv.FormatInt(u.ID, 10), scope); err != nil {
+				t.Fatal(err)
+			}
+			if err := sync.run(u.ID, "member"); err != nil {
+				t.Fatal(err)
+			}
+			var live bool
+			if err := store.db.QueryRowContext(ctx(), `SELECT bool_and(expires_at IS NULL) FROM rbac_assignments
+WHERE principal_id = $1 AND scope_kind = $2`, strconv.FormatInt(u.ID, 10), scope).Scan(&live); err != nil || !live {
+				t.Fatalf("a lapsed role counted as current: live=%v err=%v", live, err)
+			}
+		})
+	}
+}
+
+// A member write that starts while an ownership transfer to the same person is
+// committing must not take the ownership away again.
+func TestMemberSyncWaitsForAnOwnershipTransfer(t *testing.T) {
+	store := openTestStore(t)
+	const orgID, teamID = 81, 82
+	founder := mustUser(t, store, "race-founder", "race-founder@example.com")
+	successor := mustUser(t, store, "race-successor", "race-successor@example.com")
+	if err := store.SyncTeamOwner(ctx(), teamID, founder.ID, orgID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SyncTeamMember(ctx(), teamID, successor.ID, orgID, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	// The transfer pauses after writing the new owner, on this advisory lock.
+	gate, err := store.db.Conn(ctx())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = gate.Close() }()
+	if _, err := gate.ExecContext(ctx(), `SELECT pg_advisory_lock(8182)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(ctx(), `CREATE FUNCTION transfer_gate() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN PERFORM pg_advisory_xact_lock_shared(8182); RETURN NEW; END $$;
+CREATE TRIGGER transfer_gate AFTER INSERT ON rbac_assignments FOR EACH ROW WHEN (NEW.granted_by_user_id IS NOT NULL) EXECUTE FUNCTION transfer_gate()`); err != nil {
+		t.Fatal(err)
+	}
+	waiting := func(what string, n int) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			var blocked int
+			if err := gate.QueryRowContext(ctx(), `SELECT count(*) FROM pg_stat_activity
+WHERE datname = current_database() AND wait_event_type = 'Lock' AND (query LIKE '%rbac_a%')`).Scan(&blocked); err != nil {
+				t.Fatal(err)
+			}
+			if blocked >= n {
+				return
+			}
+		}
+		t.Fatalf("%s never waited", what)
+	}
+	transfer, sync := make(chan error, 1), make(chan error, 1)
+	go func() {
+		transfer <- store.TransferOwnershipInOrg(ctx(), "team", teamID, orgID, founder.ID, successor.ID, founder.ID)
+	}()
+	waiting("the transfer", 1)
+	go func() { sync <- store.SyncTeamMember(ctx(), teamID, successor.ID, orgID, "member") }()
+	waiting("the member write", 2)
+	if _, err := gate.ExecContext(ctx(), `SELECT pg_advisory_unlock(8182)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-transfer; err != nil {
+		t.Fatalf("transfer: %v", err)
+	}
+	if err := <-sync; err != nil {
+		t.Fatalf("member write: %v", err)
+	}
+	if got := roleAtScope(t, store, successor.ID, "team", teamID); got != "owner" {
+		t.Fatalf("role after the race = %q, want owner", got)
+	}
 }

@@ -23,10 +23,10 @@ type transcriptionRequest struct {
 	ResponseFormat string
 	Stream         bool
 	Prompt         string
-	FileBytes      int64
-	// MaxSeconds is the duration bound: the container's stated duration,
-	// rounded up, plus a second. Zero when the duration could not be read.
-	MaxSeconds int64
+	// File is the audio. Reading its duration costs time in proportion to its
+	// size, so the handler does that only once the request is known to be
+	// servable.
+	File []byte
 }
 
 // parseTranscriptionForm reads OpenAI's multipart transcription form with the
@@ -49,14 +49,16 @@ func parseTranscriptionForm(raw []byte, boundary string) (transcriptionRequest, 
 		}
 		name := part.FormName()
 		if part.FileName() != "" || name == "file" {
-			files++
+			if files++; files > 1 {
+				_ = part.Close()
+				return transcriptionRequest{}, errors.New("the form must carry exactly one file")
+			}
 			file, err := io.ReadAll(io.LimitReader(part, maxFileBytes+1))
 			_ = part.Close()
 			if err != nil {
 				return transcriptionRequest{}, errors.New("request body must be a multipart/form-data form")
 			}
-			req.FileBytes = int64(len(file))
-			req.MaxSeconds = durationBound(file)
+			req.File = file
 			continue
 		}
 		value, err := io.ReadAll(io.LimitReader(part, maxTextField+1))

@@ -31,8 +31,6 @@ func NewUsageRoute(handler *UsageHandler, authHandler contract.AuthGate, rbacMW 
 }
 
 // RegisterRouter registers usage routes on the given router.
-//
-// Plan §4.2 puts /v1/usage/* on the core side.
 func (r *UsageRoute) RegisterRouter(router gin.IRouter) {
 	reg := contract.NewRegistrar(router.Group("/usage"), nil, contract.ServiceCore, nil)
 	policy := contract.RoutePolicy{
@@ -77,23 +75,8 @@ func (r *UsageRoute) RegisterRouter(router gin.IRouter) {
 	reg.Register(http.MethodGet, "/active-org/trends/daily", policy, r.handler.GetActiveOrgMemberUsageTrends, mw)
 	reg.Register(http.MethodGet, "/active-org/members", policy, r.handler.GetActiveOrgMemberUsageMembers, mw)
 
-	// /v1/generation IS NOT REGISTERED HERE ANY MORE, and core could not boot
-	// while it was.
-	//
-	// Two features arrived at the same public path independently: analytics A6
-	// registered it through this handler, and billing C3a added a dedicated
-	// handlers/generation package that serves the singular read AND the plural
-	// /v1/generations as one surface. Both merged. gin does not tolerate a second
-	// registration of a path — it panics at mountRoutes, so core failed to start
-	// at all rather than serving one of them:
-	//
-	//   panic: handlers are already registered for path '/v1/generation'
-	//
-	// handlers/generation owns it: it is the plan §4.6 parity read, it answers
-	// with the attempt, its settlement and its usage row, and the plural belongs
-	// with it. GetGeneration below is deliberately KEPT rather than deleted — the
-	// analytics view it renders is still the better answer for some callers, and
-	// re-pointing a route is a smaller decision than rewriting a handler.
+	// /v1/generation and /v1/generations belong to handlers/generation; gin
+	// panics on a second registration of a path.
 }
 
 // The platform-admin usage surface (/v1/usage, /statistics, /trends/daily,

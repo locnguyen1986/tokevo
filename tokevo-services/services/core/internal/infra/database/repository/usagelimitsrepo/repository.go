@@ -173,7 +173,11 @@ func (r *Repository) DeletePolicy(ctx context.Context, id int64) error {
 
 func (r *Repository) GetPolicy(ctx context.Context, id int64) (*usagelimits.Policy, error) {
 	var policy usagelimits.Policy
-	if err := r.conn(ctx).WithContext(ctx).First(&policy, id).Error; err != nil {
+	err := r.conn(ctx).WithContext(ctx).First(&policy, id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	return &policy, nil

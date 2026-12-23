@@ -4,8 +4,8 @@
 // dies.
 //
 // Everything in this package is inert while the org's activation mode is
-// DISABLED (plan §4.8). That is deliberate and it is what lets the whole of C0
-// merge before the billing service is deployed: with mode DISABLED the
+// DISABLED. That is what lets a deployment run without the billing
+// service: with mode DISABLED the
 // coordinator writes no attempt row, contacts no peer, and returns a decision
 // that tells the caller to proceed exactly as it did before billing existed.
 //
@@ -241,7 +241,7 @@ type LimitReserveRequest struct {
 // ── Activation ──────────────────────────────────────────────────────────────
 
 // Activation is the per-org cutover state billing is authoritative for and core
-// caches (plan §4.8).
+// caches.
 type Activation struct {
 	Mode billingattempt.Mode
 

@@ -3,7 +3,7 @@
 // Two authenticated surfaces, two different credentials:
 //
 //   - `/v1/billing/*` is the GATEWAY-facing one, behind AcceptGatewayJWT
-//     (audience tokevo-billing, purpose billing-access). Plan §5 row B2 makes
+//     (audience tokevo-billing, purpose billing-access). The design makes
 //     `GET /v1/billing/credits` the first real route on it.
 //   - `/internal/v1/*` is the CORE-facing money API of ADR-0001, behind a
 //     scoped service token. It is a SECOND, SEPARATE credential from any future
@@ -33,6 +33,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"tokevo/billing/internal/app/deposits"
+	"tokevo/billing/internal/app/ledgerjobs"
 	"tokevo/billing/internal/domain/billing"
 	"tokevo/billing/internal/infrastructure/airwallexgw"
 	billingdatabase "tokevo/billing/internal/infrastructure/database"
@@ -74,9 +75,8 @@ type Config struct {
 	// (fail closed).
 	//
 	// It is a LIST so a rotation can hold the old and the new secret at once,
-	// and it is a variable of its OWN so that core's future token
-	// (TOKEVO_BILLING_CORE_TOKENS, C0/C1) is a different secret that can be
-	// rotated and revoked independently. See ServiceTokenAuth.
+	// and it is separate from the operator surface's variable so either can be
+	// rotated or revoked alone. See ServiceTokenAuth.
 	InternalServiceTokens string
 
 	// Status is the pair of authority-issued bounds the core-facing status route
@@ -85,6 +85,12 @@ type Config struct {
 	// see billing.StatusPolicy.Validate.
 	Status billing.StatusPolicy
 
+	// CreditExpiryWriteOff lets the background sweep write lapsed credit off the
+	// ledger. OFF unless the operator turns it on: the write cannot be undone, and
+	// it takes away credit a customer paid for. Lapsed credit is unspendable and
+	// absent from `available` either way.
+	CreditExpiryWriteOff bool
+
 	// Retention is ADR-0001 AZ-11's replay-horizon / tombstone-retention pair.
 	// Validated at boot: AZ-I10 requires a tombstone_retention below the
 	// replay_horizon to be REJECTED, because past that point a reaped tombstone
@@ -92,7 +98,7 @@ type Config struct {
 	// was already compensated.
 	Retention billing.RetentionPolicy
 
-	// OpsServiceTokens gates the internal ops surface (plan §5 row B3's in-PR
+	// OpsServiceTokens gates the internal ops surface (the in-PR
 	// replay tooling). A THIRD credential, separate from
 	// InternalServiceTokens and from core's future one: these three verbs list
 	// what is broken, re-trigger an effect and declare a payment closed, which is
@@ -101,20 +107,20 @@ type Config struct {
 	OpsServiceTokens string
 
 	// Stripe is the deposit flow's configuration plus the Stripe adapter's. See
-	// stripeConfig. A second adapter's credentials live beside it (plan §3.4);
+	// stripeConfig. A second adapter's credentials live beside it;
 	// which of them new purchases go to is `SelfServe.DefaultProvider`.
 	Stripe stripeConfig
-	// Airwallex is the second adapter's credentials (plan §3.4). Its presence
+	// Airwallex is the second adapter's credentials. Its presence
 	// registers the adapter beside Stripe's; it does not move the default.
 	Airwallex airwallexConfig
 }
 
-// airwallexConfig is the Airwallex adapter's configuration (plan §3.4). The
+// airwallexConfig is the Airwallex adapter's configuration. The
 // presence rules mirror Stripe's: a credential registers the adapter, the
 // deployment band must agree with the declared environment at BOOT, the
 // webhook secret gates the webhook route, and the base URL is refused on the
 // live band. The idempotency window has NO default: Airwallex does not
-// document `request_id` retention (plan §10 Q1), so unset means unknown and a
+// document `request_id` retention, so unset means unknown and a
 // crashed create is parked rather than re-driven (MP-10).
 type airwallexConfig struct {
 	ClientID string
@@ -136,7 +142,7 @@ func (a airwallexConfig) Enabled() bool {
 	return strings.TrimSpace(a.ClientID) != "" || strings.TrimSpace(a.APIKey) != ""
 }
 
-// validate is the Airwallex half of plan §5 B3's boot band check.
+// validate is the Airwallex half of the boot band check.
 func (a airwallexConfig) validate(band stripegw.Band) error {
 	if strings.TrimSpace(a.ClientID) == "" || strings.TrimSpace(a.APIKey) == "" {
 		return errors.New("TOKEVO_BILLING_AIRWALLEX_CLIENT_ID and TOKEVO_BILLING_AIRWALLEX_API_KEY are " +
@@ -164,7 +170,7 @@ func (a airwallexConfig) validate(band stripegw.Band) error {
 }
 
 // paymentsEnabled reports whether ANY payment provider credential is present —
-// the gate on the whole deposit surface (plan §3.4).
+// the gate on the whole deposit surface.
 func (c Config) paymentsEnabled() bool { return c.Stripe.Enabled() || c.Airwallex.Enabled() }
 
 // configuredProviders lists the adapters this configuration would register, in
@@ -188,7 +194,7 @@ func loadAirwallexConfig() airwallexConfig {
 		WebhookSecret: serviceruntime.Env("TOKEVO_BILLING_AIRWALLEX_WEBHOOK_SECRET", ""),
 		BaseURL:       serviceruntime.Env("TOKEVO_BILLING_AIRWALLEX_BASE_URL", ""),
 		// No default on purpose: unknown retention parks, it never re-drives. A
-		// nonzero value is an operator's written assertion (plan §10 Q1) and is
+		// nonzero value is an operator's written assertion and is
 		// logged loudly at boot, because it is the one knob that turns a parked
 		// ambiguous create into an automatic second present.
 		IdempotencyWindow: time.Duration(serviceruntime.IntEnv("TOKEVO_BILLING_AIRWALLEX_IDEMPOTENCY_WINDOW_HOURS", 0)) * time.Hour,
@@ -203,7 +209,7 @@ func loadAirwallexConfig() airwallexConfig {
 //   - no SECRET KEY ⇒ the whole deposit surface is unregistered. Billing still
 //     serves credits and the money API; it simply cannot sell credit.
 //   - a secret key but NO DEPLOYMENT BAND, or a band that disagrees with the
-//     key ⇒ REFUSED BOOT. This is plan §5 B3's boot check, and it is possible
+//     key ⇒ REFUSED BOOT. This is the boot check, and it is possible
 //     here only because the key is env-provided: the donor's key lived in an
 //     encrypted database column unreadable before the DB was up, so it could
 //     only check per-request and a mismatched deployment booted healthy.
@@ -270,6 +276,7 @@ func LoadConfig() Config {
 		OpsServiceTokens:      serviceruntime.Env("TOKEVO_BILLING_OPS_TOKENS", ""),
 		Retention:             loadRetention(),
 		Status:                loadStatusPolicy(),
+		CreditExpiryWriteOff:  serviceruntime.BoolEnv("TOKEVO_BILLING_CREDIT_EXPIRY_WRITEOFF"),
 		Stripe:                loadStripeConfig(),
 		Airwallex:             loadAirwallexConfig(),
 	}.applyPaymentsSwitch()
@@ -310,7 +317,7 @@ func loadStripeConfig() stripeConfig {
 		AppReturnURL:  serviceruntime.Env("TOKEVO_BILLING_CHECKOUT_APP_RETURN_URL", ""),
 
 		// 365 days of credit lifetime and a 24h unused-refund window are the
-		// OpenRouter parity numbers of plan §2.3 / LG-22 R1.
+		// OpenRouter parity numbers of LG-22 R1.
 		CreditLifetime:     hours("TOKEVO_BILLING_CREDIT_LIFETIME_HOURS", 365*24),
 		RefundWindow:       hours("TOKEVO_BILLING_REFUND_WINDOW_HOURS", 24),
 		CallbackTokenTTL:   hours("TOKEVO_BILLING_CHECKOUT_CALLBACK_TTL_HOURS", 48),
@@ -453,7 +460,7 @@ func (c Config) validate() error {
 	if err := c.Status.Validate(); err != nil {
 		return err
 	}
-	// Plan §5 B3's BOOT band check. Only reachable when a payment credential is
+	// the BOOT band check. Only reachable when a payment credential is
 	// configured at all — a deployment with no key sells no credit and has no
 	// band to disagree with. Every configured adapter is checked against the ONE
 	// deployment band (MP-8): Stripe by its key prefix, Airwallex by its declared
@@ -552,21 +559,10 @@ func Run() {
 	}
 	defer store.Close()
 
-	// The org-lifecycle consumer, wired with a stub source. A0 Q5/Q13 are
-	// unratified and BS-18 records that core emits no org.deleted / org.merged
-	// facts today, so the handler exists and is exercised while the source
-	// produces nothing — and says so, loudly, once, because a silent stub is
-	// indistinguishable from a working outbox with no traffic. Swapping the stub
-	// for the real outbox reader is the only change this needs when Q5 lands.
-	// The org-lifecycle consumer. The source is the PUSH route — core's
-	// billing_lifecycle_outbox dispatcher POSTs to
-	// /internal/v1/subjects/lifecycle, which this service now answers.
-	//
+	// The org-lifecycle consumer. The source is the PUSH route: core's
+	// billing_lifecycle_outbox dispatcher posts to /internal/v1/subjects/lifecycle.
 	// This call drains nothing (there is nothing to poll) and exists for its log
-	// line: "the outbox is quiet" and "billing is not wired to an outbox at all"
-	// look identical in a metric and are not the same incident. It was
-	// NoopLifecycleSource until the ingest route landed, and leaving that stub
-	// wired would now warn that subject states cannot advance while they can.
+	// line.
 	if _, err := billing.DrainLifecycle(ctx, billing.PushLifecycleSource{},
 		billing.StoreLifecycleHandler{Store: store}); err != nil {
 		log.Error().Err(err).Msg("drain billing org-lifecycle events")
@@ -587,6 +583,12 @@ func Run() {
 		// self-heal from quickly.
 		dep.worker.Run(ctx)
 	}
+
+	jobLock, err := shedlock.New(store.CoordinationPool(), serviceruntime.Env("HOSTNAME", ""))
+	if err != nil {
+		log.Fatal().Err(err).Msg("build billing wallet jobs")
+	}
+	ledgerjobs.New(store, jobLock, cfg.CreditExpiryWriteOff, store.Now).Start(ctx)
 
 	router, err := NewRouterWithDeposits(ctx, cfg, store, dep)
 	if err != nil {
@@ -729,7 +731,7 @@ func NewRouterWithDeposits(ctx context.Context, cfg Config, store billing.Store,
 	}
 
 	// The webhook and the cancel callback are mounted BEFORE the gateway-JWT
-	// group and OUTSIDE it (plan §4.1: "webhook/callbacks outside identity
+	// group and OUTSIDE it ("webhook/callbacks outside identity
 	// group").
 	//
 	// Stripe has no Tokevo credential and never will: a webhook is authenticated
@@ -776,13 +778,13 @@ func NewRouterWithDeposits(ctx context.Context, cfg Config, store billing.Store,
 	}
 	billingGroup.GET("/config", configAPI.GetConfig)
 	if api != nil {
-		// Plan §4.6 / §5 row B2: the first real gateway-facing route.
+		// The first real gateway-facing route.
 		billingGroup.GET("/credits", api.GetCredits)
 	} else {
 		log.Warn().Msg("billing store unavailable; /v1/billing/credits NOT registered")
 	}
 	if dep != nil {
-		// Plan §5 row B3. POST is gated on org.billing.manage by the gateway's
+		// POST is gated on org.billing.manage by the gateway's
 		// catch-all /v1/billing entry; the GET reads are org.billing.view.
 		billingGroup.POST("/deposits", dep.api.PostDeposit)
 		contract.NewRegistrar(billingGroup, nil, contract.ServiceBilling, nil).Register(http.MethodGet, "/deposit-quote", contract.RoutePolicy{
@@ -842,7 +844,7 @@ func mountUnauthenticatedDepositRoutes(router *gin.Engine, dep *depositWiring) {
 }
 
 // providerClientConfig renders the per-provider client configuration the config
-// route publishes (MP-11, plan §7): Stripe's publishable key, Airwallex's
+// route publishes (MP-11): Stripe's publishable key, Airwallex's
 // environment. Nothing here is secret.
 func providerClientConfig(cfg Config) func(billing.PaymentProvider) map[string]any {
 	return func(p billing.PaymentProvider) map[string]any {
@@ -905,7 +907,7 @@ func mountOpsAPI(router *gin.Engine, cfg Config, dep *depositWiring) error {
 	if dep.ops.Activation != nil {
 		ops.POST("/wallets/:billingSubjectId/activation", dep.ops.PostWalletActivation)
 	}
-	// Plan §5.5: the operator's answer to a PARKED provider customer binding.
+	// The operator's answer to a PARKED provider customer binding.
 	if dep.ops.Customers != nil {
 		ops.POST("/wallets/:billingSubjectId/provider-customers/:provider", dep.ops.PostProviderCustomerBind)
 	}
@@ -999,7 +1001,7 @@ func buildDeposits(ctx context.Context, cfg Config, store *ledger.Store) (*depos
 		if cfg.Airwallex.IdempotencyWindow > 0 {
 			log.Warn().Dur("window", cfg.Airwallex.IdempotencyWindow).
 				Msg("TOKEVO_BILLING_AIRWALLEX_IDEMPOTENCY_WINDOW_HOURS asserts a request_id retention Airwallex does not " +
-					"document (plan §10 Q1); inside it an ambiguous create is RE-PRESENTED rather than parked")
+					"document; inside it an ambiguous create is RE-PRESENTED rather than parked")
 		}
 		adapters = append(adapters, awx)
 	}
@@ -1209,14 +1211,6 @@ type RevocationSource interface {
 
 // newRevocationChecker builds the delegation revocation checker billing
 // verifies inbound gateway JWTs against.
-//
-// It replaces RequireRevocationOrAllowPermissive(nil), which had exactly two
-// outcomes: the permissive stub when TOKEVO_DELEGATION_PERMISSIVE_REVOCATION=1,
-// and a refusal to boot otherwise. Since production configuration forbids that
-// value (configenv.validateProduction), billing could not be deployed to
-// production at all without disabling a fail-closed check.
-//
-// Now:
 //
 //   - the dev/CI opt-in still selects the permissive stub, explicitly and
 //     loudly, and production still rejects the value that reaches it;

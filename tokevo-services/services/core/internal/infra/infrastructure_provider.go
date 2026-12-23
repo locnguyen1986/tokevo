@@ -124,9 +124,9 @@ func ProvideOrgProvisioningDriver(
 	if cfg != nil {
 		batch = cfg.OrgProvisioningBatchSize
 	}
-	// The subject projection is nil: billing's subject/wallet tables are B2
-	// work. The driver logs once that it is activating without PP-3's billing
-	// read-back, which the contract permits until B2 ships.
+	// The subject projection is nil: core has no view of billing's subjects to
+	// read. The driver logs each activation made without PP-3's billing
+	// read-back, which the contract permits.
 	return orgprovisioning.NewDriver(
 		client,
 		orgprovisioning.NewOrgServiceProvisioner(orgSvc),
@@ -242,8 +242,7 @@ func ProvideKeycloakValidator(cfg *config.Config) (*auth.KeycloakValidator, erro
 // to the appropriate validator based on the signing algorithm.
 //
 // Includes the DelegationValidator so EdDSA-signed gateway-minted tokens
-// (plan §5.4) authenticate on inbound calls — without it, /v1/responses →
-// /v1/mcp tool dispatch fails with 401.
+// authenticate on inbound calls.
 func ProvideCompositeValidator(
 	keycloak *auth.KeycloakValidator,
 	jwt *auth.JWTValidator,
@@ -253,15 +252,9 @@ func ProvideCompositeValidator(
 }
 
 // ProvideDelegationValidator wires the inbound delegated-token verifier.
-// Plan §5.4: this binary serves both /v1/mcp (audience tokevo-mcp) and
-// the LLM-API surface (audience tokevo-llm-api — chat/responses/messages
-// + the task-agent callback). Tokens minted by any in-binary outbound
-// path (responsehandler, taskagenthandler, the connector MCP forwarder)
-// authenticate here.
-//
-// Audiences targeting other binaries (tokevo-image for media service,
-// tokevo-media for storage) are intentionally NOT on this list — those
-// are verified at the receiving service, never at the LLM-API binary.
+// This binary serves both /v1/mcp (audience tokevo-mcp) and the LLM-API
+// surface (audience tokevo-llm-api). A token for any other audience is
+// verified by the service it targets, never here.
 func ProvideDelegationValidator(
 	keys pkgdelegation.KeyResolver,
 	revocation pkgdelegation.RevocationChecker,
@@ -301,6 +294,7 @@ func ProvideDatabase(cfg *config.Config, log zerolog.Logger) (*gorm.DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	database.DB = db
 
 	// Run migrations if AUTO_MIGRATE is enabled
 	if cfg.AutoMigrate {
@@ -491,9 +485,8 @@ func ProvideInsightsLinkJob(svc *insightlink.Service, log zerolog.Logger) *jobs.
 	return jobs.NewInsightsLinkJob(svc, log)
 }
 
-// ProvideUsagePartitionJob creates the token_usage partition maintainer
-// (analytics A8): pre-creates upcoming monthly partitions and applies the
-// USAGE_RETENTION_DAYS window.
+// ProvideUsagePartitionJob creates the token_usage partition maintainer, which
+// pre-creates upcoming monthly partitions and drops none.
 func ProvideUsagePartitionJob(db *gorm.DB, cfg *config.Config, log zerolog.Logger) *jobs.UsagePartitionJob {
 	return jobs.NewUsagePartitionJob(db, cfg.DBSchema, cfg.UsageRetentionDays, log)
 }
@@ -556,11 +549,6 @@ var InfrastructureProvider = wire.NewSet(
 	// Inbox-mode provider sync.
 	CatalogSyncProvider,
 
-	// Trust plane UI navigation cache
-
-	// Per-team disabled-model set cache (input side of the /v1/models
-	// intersection).
-
 	// Centralized RBAC: the auth service is the single RBAC store and
 	// engine. Core wires the auth-backed access reader, the permission
 	// middlewares that consume it, and the side-effect wiring that hooks
@@ -602,10 +590,6 @@ var InfrastructureProvider = wire.NewSet(
 	inference.NewInferenceProviderWithPool,
 	ProvideTrafficLimit,
 
-	// Image generation service
-
-	// Document OCR service
-
 	// Media storage and configuration
 	ProvideMediaConfig,
 	ProvideMediaFetcher,
@@ -621,7 +605,6 @@ var InfrastructureProvider = wire.NewSet(
 	ProvideDelegationValidator,
 	ProvideRevocationChecker,
 	ProvideCompositeValidator,
-	auth.NewTokenValidatorAdapter,
 	ProvideRefreshTokenStore,
 
 	// Crontab for model sync

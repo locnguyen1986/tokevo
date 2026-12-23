@@ -1,11 +1,9 @@
-// Port of lib/launch/agent-adapter.ts — the small registry that lets the four
-// launch paths (claude/codex/pi/opencode) share one install/spawn spine.
+// The registry of clients `tokevo launch` installs through npm when they are
+// missing.
 
-/// Agent backends `tokevo launch` knows how to install and spawn.
+/// Clients installed on demand. Claude Code is pinned separately (claude/pin.rs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)] // Claude is pinned separately; the variant documents the registry
 pub enum AgentName {
-    Claude,
     Codex,
     Pi,
     Opencode,
@@ -62,9 +60,6 @@ pub fn agent_install(name: AgentName) -> AgentInstall {
             bin: "copilot",
             version: "1.0.108",
         },
-        AgentName::Claude => {
-            unreachable!("agent \"claude\" has no install descriptor (pinned separately)")
-        }
     }
 }
 

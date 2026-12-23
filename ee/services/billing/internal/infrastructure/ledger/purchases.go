@@ -1,7 +1,7 @@
 package ledger
 
 // Purchase operations: the client-idempotency claim and the deposit row it
-// creates, in ONE transaction, before any provider call (plan §4.5).
+// creates, in ONE transaction, before any provider call.
 
 import (
 	"context"
@@ -123,16 +123,23 @@ func (s *Store) tryCreatePurchase(ctx context.Context, cmd billing.CreatePurchas
 		lock = " FOR UPDATE"
 	}
 	if err := tx.QueryRow(ctx, `
-SELECT wallet_id::text, auto_topup_enabled, frozen_at IS NOT NULL, outstanding_debt > 0,
-       coalesce(greatest(0, ledger_balance - reserved_authorizations - reserved_refunds) < auto_topup_threshold, false)
+SELECT wallet_id::text, auto_topup_enabled, frozen_at IS NOT NULL, outstanding_debt > 0
   FROM wallets WHERE org_public_id = $1`+lock, cmd.SubjectID).Scan(
-		&walletID, &autoEnabled, &frozen, &inDebt, &belowThreshold); err != nil {
+		&walletID, &autoEnabled, &frozen, &inDebt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return billing.PurchaseResult{}, walletNotFound(cmd.SubjectID)
 		}
 		return billing.PurchaseResult{}, billing.ErrInternal("read wallet for purchase", err)
 	}
 	if kind == billing.DepositKindAutoTopup {
+		// The threshold is read AFTER the lock is held, in its own statement: a
+		// locking read that waited sees the current wallet row beside the credit
+		// lots as they were before the wait, and `available` needs both.
+		if err := tx.QueryRow(ctx, `
+SELECT coalesce(`+availableSQL("w", "$2")+` < w.auto_topup_threshold, false)
+  FROM wallets w WHERE w.wallet_id = $1::uuid`, walletID, s.now()).Scan(&belowThreshold); err != nil {
+			return billing.PurchaseResult{}, billing.ErrInternal("read available balance for auto top-up", err)
+		}
 		// ONE AUTO TOP-UP IN FLIGHT PER WALLET, decided here under the wallet row
 		// lock. The candidate scan's "no auto deposit in flight" conjunct is
 		// read with no lock, and the client key only dedupes ONE bucket: a pass
@@ -265,7 +272,7 @@ ON CONFLICT (org_public_id, client_op_key) DO NOTHING`,
 //
 // Same key + equal hash is a REPLAY: the stored operation and its deposit are
 // returned so the handler can answer with the stored session. Same key +
-// different hash is a 409 (plan §5 B3), because both other readings are wrong —
+// different hash is a 409, because both other readings are wrong —
 // honouring the new amount charges something the first request never asked for,
 // and replaying the old one returns a session for an amount the caller no longer
 // wants.

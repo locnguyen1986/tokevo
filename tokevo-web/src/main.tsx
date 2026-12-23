@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { RouterProvider, createRouter } from "@tanstack/react-router";
 import "./index.css";
 import { NotFoundPage } from "./components/not-found-page";
+import { RouteError } from "./components/route-error";
 import { RoutePending } from "./components/route-pending";
 import { installChunkReload } from "./lib/chunk-reload";
 import { prefetchSignedInWorkspace } from "./lib/boot-prefetch";
@@ -27,6 +28,7 @@ const router = createRouter({
   routeTree,
   defaultNotFoundComponent: NotFoundPage,
   defaultPendingComponent: RoutePending,
+  defaultErrorComponent: RouteError,
   // Hovering or focusing a link fetches that route's code (and runs its
   // cached access check), so the click does not start with a chunk download.
   defaultPreload: "intent",

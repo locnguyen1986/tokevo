@@ -487,3 +487,17 @@ func TestPeopleActionsAuthorizeOnTheLockedRows(t *testing.T) {
 		t.Fatalf("admin disabling a (locked) admin: %v", err)
 	}
 }
+
+// Every People action needs an existing membership; joining is by invitation.
+func TestPeopleActionsRefuseANonMember(t *testing.T) {
+	for _, a := range []memberAction{actRoleToMember, actRoleToAdmin, actDisable, actEnable, actRemove} {
+		svc, store, _, org := newPeopleService(t)
+		err := runAction(context.Background(), svc, store, org, uOwner, 999, a)
+		if err == nil {
+			t.Fatalf("%s: a person outside the organization must be refused", a)
+		}
+		if store.members[mkey(org, 999)] != nil {
+			t.Fatalf("%s: created a membership for a person outside the organization", a)
+		}
+	}
+}

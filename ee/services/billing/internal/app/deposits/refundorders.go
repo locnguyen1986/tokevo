@@ -15,7 +15,7 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// Our own refunds (plan §5 row B4b): full-only, unused, admin-triggered, 24h.
+// Our own refunds: full-only, unused, admin-triggered, 24h.
 //
 // # The shape, and why it is a saga rather than a call
 //
@@ -103,8 +103,7 @@ type RefundDepositRequest struct {
 
 // RefundOutcome is what the verb did.
 type RefundOutcome struct {
-	Order  billing.RefundOrder
-	Wallet billing.Wallet
+	Order billing.RefundOrder
 	// Created is true when this call opened the order. False means an order already
 	// existed — a retry, or a second admin — and this call drove it forward instead.
 	Created bool
@@ -112,7 +111,7 @@ type RefundOutcome struct {
 	Settled bool
 }
 
-// RefundDeposit is the audited admin refund (plan §5 row B4b, the ops verb).
+// RefundDeposit is the audited admin refund (the ops verb).
 //
 // It reserves, requests and settles in one request when the provider answers
 // immediately, which is the ordinary card case. Everything else — a `pending`
@@ -179,7 +178,7 @@ func (s *Service) RefundDeposit(ctx context.Context, req RefundDepositRequest) (
 		s.metrics.Refunds.WithLabelValues("refused").Inc()
 		return RefundOutcome{}, err
 	}
-	out := RefundOutcome{Order: res.Order, Wallet: res.Wallet, Created: res.Created}
+	out := RefundOutcome{Order: res.Order, Created: res.Created}
 	if res.Created {
 		s.metrics.Refunds.WithLabelValues("reserved").Inc()
 		log.Warn().

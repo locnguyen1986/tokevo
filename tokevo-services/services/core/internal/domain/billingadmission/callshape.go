@@ -11,10 +11,10 @@ import (
 	"tokevo/core/internal/domain/billingattempt"
 )
 
-// ── The call shape C1 will use ──────────────────────────────────────────────
+// ── The call shape ──────────────────────────────────────────────
 //
-// C0 does not wire the coordinator into the four inference handlers; that is
-// C1. What C0 owes C1 is a seam that is hard to use incorrectly, because the
+// The inference handlers reach the coordinator through handlers/creditgate.
+// This is a seam that is hard to use incorrectly, because the
 // ordering constraints here are not stylistic — getting them wrong is how money
 // leaks:
 //
@@ -67,7 +67,7 @@ import (
 //     nothing above is durable when the provider is contacted (AT-31), and the
 //     refusal is ErrAmbientTransaction.
 //
-// Settlement is NOT part of this seam. C2 owns it, and it is deliberately not
+// Settlement is NOT part of this seam. billingsettle owns it, and it is deliberately not
 // expressible here: AT-17 makes settlement one transaction that writes the
 // resolution, the token_usage row, the limit finalize and the outbox envelope
 // together, and a handler-facing helper that wrote only some of those would be
@@ -279,7 +279,7 @@ func (c *Coordinator) Dispatch(ctx context.Context, dec Decision, plan ProviderP
 }
 
 // AttemptOf returns the attempt a decision admitted, or nil when billing is
-// DISABLED. C1's settlement call site uses it so a handler never has to reach
+// DISABLED. The settlement call site uses it so a handler never has to reach
 // into Decision and reason about which fields are populated together.
 func AttemptOf(dec Decision) *billingattempt.Attempt {
 	if dec.Bypassed {

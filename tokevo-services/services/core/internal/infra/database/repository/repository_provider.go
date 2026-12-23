@@ -99,12 +99,10 @@ var RepositoryProvider = wire.NewSet(
 	accesspolicyrepo.NewPostgresRepository,
 	wire.Bind(new(modelrouter.AccessPolicies), new(*accesspolicyrepo.PostgresRepository)),
 	wire.Bind(new(organization.Store), new(*organizationrepo.PostgresRepository)),
-	// The A0 BS-3 numeric-org to billing-subject read (C1). A one-method port
+	// The numeric-org to billing-subject read. A one-method port
 	// rather than organization.Store whole, so the translation's dependency is as
 	// narrow as the fact it needs.
 	wire.Bind(new(billing.OrgReader), new(*organizationrepo.PostgresRepository)),
-	organizationrepo.NewPermissionRepository,
-	wire.Bind(new(organization.PermissionStore), new(*organizationrepo.PermissionRepository)),
 
 	// Organization teams
 	teamrepo.NewPostgresRepository,
@@ -122,19 +120,19 @@ var RepositoryProvider = wire.NewSet(
 	wire.Bind(new(billingattempt.Repository), new(*billingattemptrepo.PostgresRepository)),
 	wire.Bind(new(billingattempt.ProviderRepository), new(*billingattemptrepo.PostgresRepository)),
 	// A THIRD port on the same implementation (C1): the per-subject exposure caps
-	// of plan §4.3 are a query over the attempt rows rather than a counter, because
+	// are a query over the attempt rows rather than a counter, because
 	// a counter forgets every hold it was holding when the process died — and the
 	// reaper exists precisely because those holds outlive the process.
 	wire.Bind(new(billingadmission.ExposureReader), new(*billingattemptrepo.PostgresRepository)),
 
-	// The generation READ (C3a, plan §4.6). A separate, read-only port on its own
+	// The generation READ. A separate, read-only port on its own
 	// implementation rather than a method on billingattempt.Repository: that
 	// interface is money-critical and every method added to it is a method a mock
 	// has to implement correctly, whereas this one can only ever answer questions.
 	billinggenerationrepo.NewPostgresRepository,
 	wire.Bind(new(billinggeneration.Repository), new(*billinggenerationrepo.PostgresRepository)),
 
-	// Billing lifecycle outbox (core -> billing org facts, A0 BS-16). Also two
+	// Billing lifecycle outbox (core -> billing org facts). Also two
 	// ports on one implementation: the outbox is append-only, the version
 	// allocator is a compare-and-increment on one row per subject.
 	billingoutboxrepo.NewPostgresRepository,

@@ -27,8 +27,8 @@ func TestNewAPIKeySnapshotForOrg_CopiesOnlyTheBoundOrg(t *testing.T) {
 	if platform["admin.workspace.manage"] {
 		t.Error("a key must not inherit its owner's platform administration")
 	}
-	if !platform["platform.organization.view"] || !platform["platform.projects.view_assigned"] {
-		t.Errorf("legacy platform Member set missing: %v", platform)
+	if !platform["platform.organization.view"] || len(platform) != 1 {
+		t.Errorf("platform Member set = %v", platform)
 	}
 	if got := snap.Permissions[orgKey(1)]; !got["org.billing.view"] || !got["org.admin"] {
 		t.Errorf("bound org bucket not copied: %v", got)

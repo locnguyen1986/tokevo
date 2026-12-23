@@ -118,7 +118,20 @@ func (s *Store) CreateOrgInvite(ctx context.Context, in invite.Invite) (invite.I
 	if in.DeliveryStatus == "" {
 		in.DeliveryStatus = "not_configured"
 	}
-	row := s.db.QueryRowContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return invite.Invite{}, fmt.Errorf("begin org invite insert: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }() // no-op once committed
+	// An expired invitation nobody accepted is spent: it must not hold the
+	// address against a new one.
+	if _, err := tx.ExecContext(ctx, `
+UPDATE invite_requests SET deleted_at = now(), updated_at = now()
+WHERE organization_id = $1 AND lower(email) = lower($2) AND status = 'approved'
+  AND expires_at <= now() AND deleted_at IS NULL`, *in.OrganizationID, in.Email); err != nil {
+		return invite.Invite{}, fmt.Errorf("retire expired org invite: %w", err)
+	}
+	row := tx.QueryRowContext(ctx, `
 INSERT INTO invite_requests
   (id, email, status, invite_token, notes, organization_id, role_name, invited_by_user_id,
    reviewed_at, reviewed_by, expires_at, organization_name, team_ids, delivery_status)
@@ -133,6 +146,9 @@ RETURNING `+orgInviteColumns,
 			return invite.Invite{}, invite.ErrAlreadyExists
 		}
 		return invite.Invite{}, fmt.Errorf("insert org invite: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return invite.Invite{}, fmt.Errorf("commit org invite: %w", err)
 	}
 	return out, nil
 }

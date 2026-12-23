@@ -586,3 +586,14 @@ func TestTeamOwnershipTransferrerSendsTheTeamsOrganization(t *testing.T) {
 		t.Fatalf("transfer body = %#v, want team 7 in organization 42", req.Body)
 	}
 }
+
+func TestSetUserDisabledReturnsTypedErrors(t *testing.T) {
+	fake := newFakeRBACAuth()
+	fake.handle(http.MethodPost, "/api/auth/internal/users/9/deactivate", http.StatusNotFound, map[string]string{"error": "user not found"})
+	srv := fake.server(t)
+	defer srv.Close()
+	err := newTestRBACAdminClient(srv.URL).SetUserDisabled(context.Background(), 9, true)
+	if !platformerrors.IsErrorType(err, platformerrors.ErrorTypeNotFound) {
+		t.Fatalf("got %v, want a not-found error", err)
+	}
+}

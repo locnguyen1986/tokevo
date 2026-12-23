@@ -108,7 +108,7 @@ reuse their services; both read the fact table under the same 92-day bound.
 
 | Section | Figures | Notes |
 |---|---|---|
-| 01 Summary | usage cost, requests, tokens (input, output, cache read, cache write), active members of the roster, active API keys, models, error rate; each against the previous **calendar** month, with a per-day rate beside the monthly change | A previous-month dimension the database did not record (no `api_key_id`, `team_id` or `duration_ms` on any row that month) is `null` in the snapshot and rendered "Not recorded", never as 0 or −100% |
+| 01 Summary | usage cost, requests, tokens (input, output, cache read, cache write), active members of the roster, active API keys, models, error rate; each against the previous **calendar** month, with a per-day rate beside the monthly change. The per-day rate of a month-to-date report divides by the days elapsed (at least one), not by the length of the month | A previous-month dimension the database did not record (no `api_key_id`, `team_id` or `duration_ms` on any row that month) is `null` in the snapshot and rendered "Not recorded", never as 0 or −100% |
 | Month in brief | bullets written **deterministically** from the figures: cost and per-day change, busiest day, largest model, most-requested model, no-team share (from 10%), coding-session totals | No model call; the same snapshot always gives the same text |
 | 02 Daily usage cost | every UTC day of the month, zero days included; previous month's daily average | Server-drawn inline SVG with a native tooltip per bar |
 | 03 Teams | per team: roster, members using, requests, tokens, cost, share, previous-month cost when recorded; idle teams; **No team** | Team comes from the API key used (usage attribution), not membership |
@@ -126,4 +126,4 @@ The report carries no prompt or response content and no capture data.
   formula-injection guard, handler gating); gateway `TestUsageReportRoutesNeedOrgAdmin`.
 - Postgres: the `TestP5Report*` fixtures in `usagereportrepo` cover overlapping schedulers and notifiers, the lease fences,
   per-recipient retries, the attempt cap and error truncation. They are opt-in: set `TOKEVO_TEST_ALLOW_PIPELINE_FIXTURES=1`
-  and `TOKEVO_TEST_DATABASE_URL` to a disposable `tokevo_perf531_tests` or `perf_*` database.
+  and `TOKEVO_CORE_TEST_DB_DSN` to a disposable `tokevo_perf531_tests` or `perf_*` database.

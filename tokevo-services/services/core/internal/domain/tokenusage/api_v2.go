@@ -280,8 +280,7 @@ type GenerationPage struct {
 }
 
 // KeyUsageSummary aggregates one API key's traffic for the caller. A nil
-// APIKeyID groups rows recorded without key attribution (session traffic,
-// and gateway-fronted API-key traffic until analytics A5 lands the claim).
+// APIKeyID groups rows recorded without key attribution (session traffic).
 type KeyUsageSummary struct {
 	APIKeyID              *string         `json:"api_key_id"`
 	TotalPromptTokens     int64           `json:"total_prompt_tokens"`

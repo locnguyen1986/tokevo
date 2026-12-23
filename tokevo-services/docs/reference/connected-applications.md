@@ -64,6 +64,7 @@ The person then goes through the same resolution as a Tokevo session (`Store.Ide
 - An organization the person is not in is answered `deny not_a_member` with status `unknown`. That is the same answer as for an organization that does not exist, so the endpoint reveals nothing.
 - Per organization, the result is `allow` only for an active membership in a live organization that has the application enabled. Otherwise it is `deny` with reason `not_a_member`, `organization_archived` or `application_not_enabled`.
 - A suspended or deleted account answers the top-level `decision` as `deny account_suspended`, with no organizations. `account.status` distinguishes `suspended` from `deleted`; the existing denial reason is retained for compatibility.
+- A sign-in that an organization's single sign-on rules refuse answers the top-level `decision` as `deny sso_required` or `deny sso_domain_mismatch`, with `account.status` `unknown`, no account id and no organizations.
 - `valid_until` is `min(now + TTL, token expiry)`. A consumer must not use an allow past it, and may use a shorter limit.
 - `revision` is a feed-delivery watermark captured before the eligibility read, not an entity version or a claim that the answer reflects exactly that transaction. Neither a larger revision nor an event after it proves newer permission facts. Invalidate cached allows and refresh authoritative eligibility.
 - `503 eligibility_unavailable` carries `"decision": {"result": "unknown"}`. Unknown is never an allow: deny until an answer arrives.

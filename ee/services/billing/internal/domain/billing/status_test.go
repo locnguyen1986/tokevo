@@ -250,7 +250,7 @@ func TestLeaseIsWithheldWhereItCannotBeHonest(t *testing.T) {
 
 // TestFrozenAndInDebtStillGetALease pins the opposite: those two states are
 // exactly what makes core's refusal a specific 403/402 rather than an opaque 503,
-// and plan §4.7 requires the debt row to answer 402 for free models too.
+// and the design requires the debt row to answer 402 for free models too.
 func TestFrozenAndInDebtStillGetALease(t *testing.T) {
 	p := DefaultStatusPolicy()
 	frozenAt := statusNow.Add(-time.Minute)
@@ -282,7 +282,7 @@ func TestFrozenAndInDebtStillGetALease(t *testing.T) {
 	}
 	if got.Lease == nil || got.Lease.Status != billingcontract.SubjectStatusInDebt {
 		t.Fatalf("a subject in debt must lease IN_DEBT so the free refusal can be the 402 the "+
-			"plan §4.7 debt row requires; got %+v", got.Lease)
+			"debt row requires; got %+v", got.Lease)
 	}
 }
 

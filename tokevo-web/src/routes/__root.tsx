@@ -19,8 +19,9 @@ import {
   URL_PARAM,
   URL_PARAM_VALUE,
 } from "@/constants";
-import { isAllowedExternalRedirect, previewLogin } from "@/lib/oauth";
-import { isPlatformAdminPath } from "@/lib/admin-route-guard";
+import { previewLogin } from "@/lib/oauth";
+import { isInternalPath } from "@/lib/external-redirect";
+import { accessAfterFailure, isPlatformAdminPath, type AccessResult } from "@/lib/admin-route-guard";
 import { loginReturnTarget } from "@/lib/mcp-consent-redirect";
 import { userManagementService } from "@/services/admin-service";
 import { getAuthConfig } from "@/services/auth-config-service";
@@ -60,7 +61,7 @@ function RootLayout() {
   const user = useAuth((state) => state.user);
   const logout = useAuth((state) => state.logout);
   const loginWithOAuth = useAuth((state) => state.loginWithOAuth);
-  const [accessResult, setAccessResult] = useState<{ identity: string; token: string; allowed: boolean } | null>(null);
+  const [accessResult, setAccessResult] = useState<AccessResult | null>(null);
   const [accessRetry, setAccessRetry] = useState(0);
   const accessIdentity = String(user?.id ?? "");
   const hasAccess = accessResult?.identity === accessIdentity && accessResult.token === accessToken ? accessResult.allowed : null;
@@ -126,7 +127,7 @@ function RootLayout() {
       });
   }, [authMode, isAuthenticated, loginWithOAuth]);
 
-  // RiCheckLine if path requires authentication
+  // Check if path requires authentication
   const isProtectedPath = (path: string) => {
     if (path === "/login") {
       return false;
@@ -147,11 +148,13 @@ function RootLayout() {
 
     const protectedPrefixes = [
       "/account",
+      "/activities",
       "/analytics",
       "/agents",
       "/dashboard",
       "/admin",
       "/cli",
+      "/insights",
       "/invites",
       "/leaderboard",
       // The MCP consent page (/mcp/authorize): a signed-out visitor signs in
@@ -198,8 +201,8 @@ function RootLayout() {
     let cancelled = false;
     void userManagementService.getMe().then(() => {
       if (!cancelled) setAccessResult({ identity: accessIdentity, token: accessToken, allowed: true });
-    }).catch(() => {
-      if (!cancelled) setAccessResult({ identity: accessIdentity, token: accessToken, allowed: false });
+    }).catch((error: unknown) => {
+      if (!cancelled) setAccessResult((previous) => accessAfterFailure(previous, accessIdentity, accessToken, error));
     });
     return () => { cancelled = true; };
   }, [isAuthenticated, accessIdentity, accessToken, accessRetry]);
@@ -298,7 +301,7 @@ function RootLayout() {
   const needsSetup = isAuthenticated && hasAccess === true && (organizationsLoaded || organizationsError !== null)
     && organizations.length === 0 && !setupBypass && requiresActiveOrganization(location.pathname);
 
-  // RiCheckLine if modals should be shown via search params
+  // Check if modals should be shown via search params
   const searchParams = new URLSearchParams(location.searchStr);
   const isLoginRoute = location.pathname === "/login";
   const suppressLoginModal = authMode === "preview_local";
@@ -309,30 +312,20 @@ function RootLayout() {
   const isInviteRequestModal =
     searchParams.get(URL_PARAM.MODAL) === URL_PARAM_VALUE.INVITE_REQUEST;
   const handleCloseModal = (redirectUrl?: string) => {
-    // Case 1: External redirect (e.g., http://localhost:29999 from install script)
-    if (redirectUrl && isAllowedExternalRedirect(redirectUrl)) {
-      const bearerToken = `Bearer ${accessToken}`;
-      const encodedToken = btoa(bearerToken);
-      const target = new URL(redirectUrl);
-      target.searchParams.set("token", encodedToken);
-      window.location.href = target.toString();
-      return;
-    }
-
-    // Case 2: Internal redirect path (e.g., /dashboard)
-    if (redirectUrl && redirectUrl.startsWith("/")) {
+    // Return to the page the sign-in started from.
+    if (isInternalPath(redirectUrl)) {
       router.navigate({ to: redirectUrl });
       return;
     }
 
-    // Case 3: Modal login (/?modal=login) - close modal and go to homepage
+    // Modal login (/?modal=login) - close modal and go to homepage
     // Or /login route without redirect - go to homepage
     if (location.pathname === "/login") {
       router.navigate({ to: "/" });
       return;
     }
 
-    // Case 4: Modal was opened on another page - just close modal, stay on current page
+    // Modal was opened on another page - just close modal, stay on current page
     const url = new URL(window.location.href);
     url.searchParams.delete(URL_PARAM.MODAL);
     url.searchParams.delete(URL_PARAM.REDIRECT);
@@ -356,7 +349,7 @@ function RootLayout() {
     <ThemeProvider forcedTheme={location.pathname === "/" && !isAuthenticated ? "light" : undefined}>
         {/* Impersonation Banner */}
         <ImpersonationBanner />
-        {hasAccess === true && repairError?.token === accessToken && <div role="alert" className="flex flex-wrap items-center gap-3 border-b p-4">
+        {hasAccess === true && repairError?.token === accessToken && <div role="alert" className="sticky top-0 z-20 flex flex-wrap items-center gap-3 border-b bg-background p-4">
           <span>{repairError.message}</span>
           {!needsSetup && <Button variant="outline" onClick={retryAccountSetup} disabled={repairPending === accessToken}>Retry account setup</Button>}
         </div>}

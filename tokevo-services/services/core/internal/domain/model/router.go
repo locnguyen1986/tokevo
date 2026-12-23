@@ -10,8 +10,6 @@ var (
 // EndpointRouter selects the next endpoint for a request.
 //
 // Implementations must be safe for concurrent use by multiple goroutines.
-// Calls to NextEndpoint and Reset may occur concurrently without causing
-// data races or corrupting internal state.
 type EndpointRouter interface {
 	// NextEndpoint returns the next endpoint URL for the given provider.
 	//
@@ -23,8 +21,4 @@ type EndpointRouter interface {
 	//
 	// Thread-safe: may be called from multiple goroutines concurrently.
 	NextEndpoint(providerID string, endpoints EndpointList) (string, error)
-
-	// Reset clears any internal router state (counters, health cache, etc.).
-	// Thread-safe: may be called concurrently with NextEndpoint.
-	Reset()
 }

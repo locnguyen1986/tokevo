@@ -106,7 +106,7 @@ const FEATURE_LABELS: Array<{ key: string; label: string; hint: string; defaultE
   {
     key: "byok",
     label: "Bring your own key",
-    hint: "Lets this organization's owners and admins add their own Anthropic or OpenAI keys; requests those keys serve are metered at the org's internal price and never charged to its wallet. Off by default; the server refuses every BYOK route while it is off. Fee, fallback and allowed kinds live on the BYOK tab.",
+    hint: "Lets this organization's owners and admins add their own Anthropic or OpenAI keys; requests those keys serve are metered at the org's internal price and never charged to its wallet. Off by default; the server refuses every BYOK route while it is off. Fallback and allowed kinds live on the BYOK tab.",
     defaultEnabled: false,
   },
   {
@@ -257,7 +257,7 @@ export function OrganizationAdmin({
     try {
       const session = await platformOrganizationsService.impersonateOwner(o.id);
       startImpersonation(
-        { access_token: session.access_token, refresh_token: session.refresh_token },
+        { access_token: session.access_token },
         { id: session.user.id, email: session.user.email, name: session.user.name, picture: session.user.picture },
       );
       // No active-organization switch here, unlike the customer app: every

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchJson = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api-client", () => ({ fetchJsonWithAuth: fetchJson }));
+vi.mock("@/stores/admin-store", () => ({ notifyAdminWriteOccurred: vi.fn() }));
 import { loadOrganizationTeams } from "./organization-teams-service";
 
 const signal = new AbortController().signal;

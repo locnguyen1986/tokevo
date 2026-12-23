@@ -63,18 +63,7 @@ var (
 		Help:    "Rows per batch-writer flush.",
 		Buckets: []float64{1, 2, 5, 10, 25, 50, 100, 200, 400},
 	})
-
-	usagePartitionsDropped = prometheus.NewCounter(prometheus.CounterOpts{
-		Name: "tokevo_usage_partitions_dropped_total",
-		Help: "token_usage monthly partitions dropped by the retention job.",
-	})
 )
-
-// ObservePartitionDropped counts one retention drop (analytics A8). Lives
-// here so the partition job shares the package's single registration path.
-func ObservePartitionDropped() {
-	usagePartitionsDropped.Inc()
-}
 
 // ObserveJournalIntake counts one durable intake by the store that took it:
 // "db", "file_fallback" or "failed". Lives here so the journal store shares
@@ -97,7 +86,6 @@ func PrometheusCollectors() []prometheus.Collector {
 		usageWriterQueueDepth,
 		usageEventsDropped,
 		usageWriterFlushRows,
-		usagePartitionsDropped,
 	}
 }
 

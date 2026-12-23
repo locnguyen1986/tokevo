@@ -1,7 +1,7 @@
 package application
 
 // Mandatory principal → org binding, personal-org provisioning and the
-// legacy migration window. Billing plan §5 row A2b; contract
+// legacy migration window. Contract
 // ee/docs/billing-subject-contract.md §2 (PP-*) and §3 (PB-*).
 
 import (

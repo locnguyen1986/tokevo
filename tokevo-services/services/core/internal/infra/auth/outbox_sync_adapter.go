@@ -32,12 +32,6 @@ var (
 	_ organization.OrgLifecycle = (*OutboxSyncAdapter)(nil)
 )
 
-// TeamOrgResolver resolves a team's parent organization id. Wired from the
-// team repository so team events carry their real org (auth denormalizes
-// organization_id onto the assignment); the backfill migration resolves the
-// same join, and runtime events should match it.
-type TeamOrgResolver func(ctx context.Context, teamID uint) (uint, error)
-
 func NewOutboxSyncAdapter(recorder *authsync.Recorder) *OutboxSyncAdapter {
 	return &OutboxSyncAdapter{recorder: recorder}
 }
@@ -247,22 +241,10 @@ func (a *OutboxSyncAdapter) MirrorTeamMemberRemoval(ctx context.Context, teamID,
 }
 
 // PurgeScope is team.RBACMirror's scope-purge leg. It takes the kind as a
-// string so the port stays free of infra vocabulary; PurgeTeamScope below is
-// the same call with the kind fixed.
+// string so the port stays free of infra vocabulary.
 func (a *OutboxSyncAdapter) PurgeScope(ctx context.Context, scopeKind string, scopeID uint) error {
 	if a == nil || a.recorder == nil || scopeKind == "" || scopeID == 0 {
 		return nil
 	}
 	return a.recorder.ScopePurged(ctx, scopeKind, scopeID)
-}
-
-// --- pm/group.ScopePurger -----------------------------------------------------
-
-// PurgeTeamScope records a team deletion; auth drops every grant at the
-// scope (no floor check — the scope is gone).
-func (a *OutboxSyncAdapter) PurgeTeamScope(ctx context.Context, teamID uint) error {
-	if a == nil || a.recorder == nil || teamID == 0 {
-		return nil
-	}
-	return a.recorder.ScopePurged(ctx, "team", teamID)
 }

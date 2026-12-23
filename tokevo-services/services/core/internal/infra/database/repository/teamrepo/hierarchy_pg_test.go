@@ -3,6 +3,7 @@ package teamrepo
 import (
 	"context"
 	"strconv"
+	"sync"
 	"testing"
 
 	"tokevo/core/internal/domain/team"
@@ -108,5 +109,34 @@ func TestHierarchyAgainstPostgres(t *testing.T) {
 	}
 	if n, _ := repo.CountTeamsWithKind(ctx, own.ID); n != 1 {
 		t.Fatalf("teams with own kind = %d", n)
+	}
+}
+
+// Two opposite moves at once cannot both pass the check for a cycle.
+func TestConcurrentOppositeMovesPostgres(t *testing.T) {
+	repo, db := openTestRepo(t)
+	ctx := context.Background()
+	orgID, _ := seedOrgAndUser(t, db)
+	kind := systemTeamKind(t, repo)
+	svc := team.NewService(repo, nil)
+	for round := range 5 {
+		var ids [2]uint
+		for i := range ids {
+			name := "cycle-" + strconv.Itoa(round) + "-" + strconv.Itoa(i)
+			tm := &team.Team{PublicID: "team_" + name, OrganizationID: orgID, Name: name, Slug: name, KindID: kind, AncestorIDs: []uint{}}
+			if err := repo.CreateTeam(ctx, tm); err != nil {
+				t.Fatal(err)
+			}
+			ids[i] = tm.ID
+		}
+		var errs [2]error
+		var wg sync.WaitGroup
+		for i := range ids {
+			wg.Go(func() { _, errs[i] = svc.MoveTeam(ctx, orgID, ids[i], &ids[1-i]) })
+		}
+		wg.Wait()
+		if (errs[0] == nil) == (errs[1] == nil) {
+			t.Fatalf("round %d: exactly one move must succeed: %v, %v", round, errs[0], errs[1])
+		}
 	}
 }

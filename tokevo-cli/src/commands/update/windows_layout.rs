@@ -401,12 +401,12 @@ fn swap_into_legacy_bin(layout: &Layout, release: &Path) -> Result<(), String> {
 /// The old file is renamed aside first and put back if the replacement
 /// cannot be moved (or copied) in, so `target` is never left missing.
 pub fn swap_in_place(target: &Path, replacement: &Path, copy: bool) -> Result<(), String> {
-    let aside = aside_path(target, now_ms());
     let had_target = target.exists();
-    if had_target {
-        std::fs::rename(target, &aside)
-            .map_err(|err| format!("could not move {} aside: {err}", target.display()))?;
-    }
+    let aside = if had_target {
+        move_aside(target)?
+    } else {
+        PathBuf::new()
+    };
     let placed = if copy {
         std::fs::copy(replacement, target).map(|_| ())
     } else {
@@ -433,6 +433,15 @@ pub fn undo_swap(target: &Path) -> bool {
     };
     let _ = std::fs::remove_file(target);
     std::fs::rename(aside, target).is_ok()
+}
+
+/// Move a file that is running out of the way: the closest Windows allows to
+/// deleting it. A later install or update removes it.
+pub fn move_aside(target: &Path) -> Result<PathBuf, String> {
+    let aside = aside_path(target, now_ms());
+    std::fs::rename(target, &aside)
+        .map_err(|err| format!("could not move {} aside: {err}", target.display()))?;
+    Ok(aside)
 }
 
 fn aside_path(target: &Path, stamp: i64) -> PathBuf {

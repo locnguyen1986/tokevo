@@ -80,11 +80,13 @@ func TestGatewayAuthenticatesPMRouteAndMintsDelegation(t *testing.T) {
 	if got := claims.TokevoDelegationPermissions; len(got) != 1 || got[0] != permissionAuthenticated {
 		t.Fatalf("permissions = %#v, want [%s]", got, permissionAuthenticated)
 	}
-	if claims.TokevoScopeKind != string(contract.ScopeTeam) || claims.TokevoScopeID != 62 {
-		t.Fatalf("scope = %s:%d, want team:62", claims.TokevoScopeKind, claims.TokevoScopeID)
+	// Nobody verified the team the path names, so it is not signed; core reads
+	// it from the path and applies its own membership check.
+	if claims.TokevoScopeKind != string(contract.ScopeNone) || claims.TokevoScopeID != 0 {
+		t.Fatalf("scope = %s:%d, want none", claims.TokevoScopeKind, claims.TokevoScopeID)
 	}
-	if claims.PrincipalOrganizationID() != 7 || claims.TokevoScopeOrganizationID != 7 || claims.TokevoScopeParentTeamID != 62 {
-		t.Fatalf("organization claims principal=%d scope_org=%d parent_team=%d, want 7/7/62",
+	if claims.PrincipalOrganizationID() != 7 || claims.TokevoScopeOrganizationID != 0 || claims.TokevoScopeParentTeamID != 0 {
+		t.Fatalf("organization claims principal=%d scope_org=%d parent_team=%d, want 7/0/0",
 			claims.PrincipalOrganizationID(), claims.TokevoScopeOrganizationID, claims.TokevoScopeParentTeamID)
 	}
 }

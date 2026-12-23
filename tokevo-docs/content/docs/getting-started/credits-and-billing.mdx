@@ -15,16 +15,20 @@ Open **Organization › Billing & credits** in the sidebar and check the payer n
 
 | Figure | Meaning |
 |---|---|
-| Available credit | Ledger balance minus credit reserved for work in progress. |
-| Ledger balance | The wallet balance before subtracting reservations. |
+| Available credit | What you can spend now: the ledger balance minus reserved credit and expired credit. |
+| Ledger balance | The wallet balance before subtracting reservations. It can still include expired credit. |
 | Reserved | Credit held while requests complete and settle. |
 | Outstanding debt | Money owed after a reversal; new deposits repay debt first. |
 | Purchased credit | Lifetime purchased principal, not the amount still available. |
 | Settled wallet charges | Lifetime settled charges, not the selected analytics period's usage cost. |
 
+Purchased credit can expire, depending on how your operator configured the deployment. Expired credit cannot be spent and leaves your available credit at once.
+
 Budgets do not fund this wallet. [Usage & spending](/getting-started/usage-and-spending) reports request cost separately; it is not a wallet statement.
 
 ## Add credit
+
+On a deployment without a payment provider there is no **Add credit** button; the page says that card payments are not enabled, and the deployment's operator adds credit.
 
 1. Choose **Add credit** beside your balance. Enter an amount and choose an available saved-card or new-card option in the payment dialog.
 2. Review the named payer, credit amount, processing fee, tax and total payment calculated by the server.

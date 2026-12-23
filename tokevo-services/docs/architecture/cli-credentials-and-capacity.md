@@ -206,4 +206,5 @@ HTTP account approval/provenance, shared capacity/rate/cooldown transactions,
 actual forwarding to a mock upstream, canceled billing dispatch, CLI subprocess
 switching and environment isolation. DB tests require `TOKEVO_AUTH_TEST_DB_DSN`
 and `TOKEVO_CORE_TEST_DB_DSN`. Run core DB packages with `go test -p 1 ./...` on
-an isolated database.
+an isolated database. The `database` job in CI sets both, and every core package whose tests read
+`TOKEVO_CORE_TEST_DB_DSN` runs there.

@@ -422,3 +422,31 @@ func TestFeatureKeyMatchesOrganization(t *testing.T) {
 	// domain free of the organization package.
 	require.Equal(t, "usage_reports", FeatureKey)
 }
+
+// $100 over the first ten days and $310 over the 31 days before are the same
+// daily rate; dividing by the whole month would report a fall that is not there.
+func TestMonthToDateRateUsesTheDaysSoFar(t *testing.T) {
+	data := &fakeData{
+		org: OrgInfo{ID: 1, PublicID: "org_1", Name: "Acme", CreatedAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)},
+		months: map[string]monthData{
+			"2026-09": {totals: Totals{Requests: 10, CostUSD: usd("100")}},
+			"2026-08": {totals: Totals{Requests: 31, CostUSD: usd("310")}},
+		},
+	}
+	snap, err := NewBuilder(data, fakeReliability{}, nil, nil).
+		Build(context.Background(), 1, sep2026, time.Date(2026, 9, 11, 0, 0, 0, 0, time.UTC), "23")
+	require.NoError(t, err)
+	require.True(t, snap.Partial)
+	require.Equal(t, "10", snap.Summary.CostPerDayUSD.String())
+	require.NotNil(t, snap.Summary.CostPerDayChange)
+	require.InDelta(t, 0, *snap.Summary.CostPerDayChange, 1e-9)
+
+	for at, want := range map[time.Time]float64{
+		time.Date(2026, 9, 1, 0, 5, 0, 0, time.UTC):   1, // the first hours are one day
+		time.Date(2026, 9, 16, 12, 0, 0, 0, time.UTC): 15.5,
+		time.Date(2026, 10, 1, 3, 0, 0, 0, time.UTC):  30, // over, not settled yet
+		time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC):  30,
+	} {
+		require.InDelta(t, want, sep2026.elapsedDays(at), 1e-9, at.String())
+	}
+}

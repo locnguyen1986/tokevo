@@ -10,7 +10,7 @@ export function normalizeDomainInput(input: string): string {
   return value.replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/\.$/, "");
 }
 
-export type DomainBadge = { label: string; tone: "verified" | "pending" | "warning" };
+type DomainBadge = { label: string; tone: "verified" | "pending" | "warning" };
 
 // domainBadge says what an admin needs to know at a glance: verified and
 // auto-joining, verified but idle, verified with a record that has started

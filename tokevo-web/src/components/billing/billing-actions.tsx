@@ -28,6 +28,7 @@ export function BillingActions({
   stale,
   active,
   canManage,
+  paymentsOff,
   elements,
   adapters,
   adapterReady,
@@ -39,6 +40,8 @@ export function BillingActions({
   stale: boolean;
   active: boolean;
   canManage: boolean;
+  /** The deployment has no payment provider, so nothing can be bought. */
+  paymentsOff: boolean;
   elements: boolean;
   adapters: PaymentAdapterRegistry;
   adapterReady: boolean;
@@ -54,7 +57,7 @@ export function BillingActions({
 
   useEffect(() => {
     function openAnchor() {
-      if (location.hash === "#add-credit") setPurchaseOpen(true);
+      if (location.hash === "#add-credit" && !paymentsOff) setPurchaseOpen(true);
       if (location.hash === "#saved-cards") setCardsOpen(true);
       if (["#add-credit", "#saved-cards"].includes(location.hash)) {
         // Consume the entry action so switching accounts cannot reopen its form.
@@ -73,7 +76,7 @@ export function BillingActions({
         event.target instanceof Element
           ? event.target.closest('a[href="#add-credit"],a[href="#saved-cards"]')
           : null;
-      if (target?.getAttribute("href") === "#add-credit") setPurchaseOpen(true);
+      if (target?.getAttribute("href") === "#add-credit" && !paymentsOff) setPurchaseOpen(true);
       if (target?.getAttribute("href") === "#saved-cards") setCardsOpen(true);
     }
     document.addEventListener("click", onAnchor);
@@ -81,7 +84,7 @@ export function BillingActions({
       window.removeEventListener("hashchange", openAnchor);
       document.removeEventListener("click", onAnchor);
     };
-  }, []);
+  }, [paymentsOff]);
 
   function manageCards() {
     setAutoOpen(false);
@@ -93,7 +96,7 @@ export function BillingActions({
       /* Inline return still works. */
     }
   }
-  const purchaseButton = (
+  const purchaseButton = !canManage || paymentsOff ? null : (
     <Button id="add-credit" onClick={() => setPurchaseOpen(true)}>
       {pending ? "Resume purchase" : "Add credit"}
     </Button>
@@ -105,10 +108,16 @@ export function BillingActions({
           credits={credits}
           stale={stale}
           active={active}
-          action={canManage ? purchaseButton : undefined}
+          action={purchaseButton}
         />
       ) : (
-        canManage && purchaseButton
+        purchaseButton
+      )}
+      {canManage && paymentsOff && (
+        <p className="text-sm text-muted-foreground" data-testid="billing-add-credit-not-offered">
+          Card payments are not enabled on this deployment. Ask its operator to
+          add credit.
+        </p>
       )}
       {(pending || unverified) && (
         <div role="status" className="rounded-lg border p-3 text-sm">

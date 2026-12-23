@@ -133,8 +133,11 @@ type BreakerWork interface {
 	// ClaimPending returns owed trips that are due, oldest first.
 	ClaimPending(ctx context.Context, now time.Time, limit int) ([]PendingTrip, error)
 
-	// Complete marks one discharged; Defer records a failure and backs it off.
-	Complete(ctx context.Context, executionID uuid.UUID, childSeq int, at time.Time) error
+	// Discharge runs trip and closes the row in one transaction, so each owed trip
+	// is counted once. It answers false without running trip when another worker has
+	// already closed the row. Defer records a failure and backs the row off.
+	Discharge(ctx context.Context, executionID uuid.UUID, childSeq int, at time.Time,
+		trip func(context.Context) error) (bool, error)
 	Defer(ctx context.Context, executionID uuid.UUID, childSeq int, reason string,
 		nextAttemptAt time.Time) error
 

@@ -50,8 +50,9 @@ func nativeBareModelKind(kind ProviderKind) bool {
 	switch kind {
 	case ProviderCustom, ProviderGoogle, ProviderOpenAI, ProviderAzureOpenAI, ProviderAnthropic:
 		return true
+	default:
+		return false
 	}
-	return false
 }
 
 // stripSyntheticVendor removes a vendor prefix only when the prefix matches

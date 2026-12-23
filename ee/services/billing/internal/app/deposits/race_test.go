@@ -331,7 +331,7 @@ func TestFeeSchedulesSeedMatchesTheGoldenSchedule(t *testing.T) {
 // TestNoFeeScheduleRefusesRatherThanDefaults pins the fail-closed pricing path.
 //
 // A currency with no covering schedule must REFUSE. Pricing against an invented
-// default is exactly the silent fallback plan §5 forbids, and it would charge a
+// default is exactly the silent fallback the design forbids, and it would charge a
 // customer a fee nobody ratified.
 func TestNoFeeScheduleRefusesRatherThanDefaults(t *testing.T) {
 	h := newHarness(t)

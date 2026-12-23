@@ -20,7 +20,7 @@ func (h *UsageHandler) getScopedUsage(c *gin.Context, scope tokenusage.ScopeFilt
 	startDate, endDate := parseDateRange(c)
 	usage, err := h.usageService.GetScopedUsage(c.Request.Context(), scope, startDate, endDate)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get usage"})
+		responses.HandleInternalError(c, err, "failed to get usage")
 		return
 	}
 	c.JSON(http.StatusOK, toAdminPlatformUsageResponse(usage))
@@ -31,7 +31,7 @@ func (h *UsageHandler) getScopedTrends(c *gin.Context, scope tokenusage.ScopeFil
 	granularity := tokenusage.ParseGranularity(c.DefaultQuery("granularity", "days"))
 	trends, err := h.usageService.GetScopedTrends(c.Request.Context(), scope, startDate, endDate, granularity)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get usage trends"})
+		responses.HandleInternalError(c, err, "failed to get usage trends")
 		return
 	}
 	c.JSON(http.StatusOK, toAdminPlatformDailyTrendsWithGranularity(trends, granularity))
@@ -43,7 +43,7 @@ func (h *UsageHandler) getScopedMembers(c *gin.Context, scope tokenusage.ScopeFi
 	offset := parsePositiveIntQuery(c, "offset", 0)
 	members, err := h.usageService.GetScopedMemberUsage(c.Request.Context(), scope, startDate, endDate, limit, offset)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get member usage"})
+		responses.HandleInternalError(c, err, "failed to get member usage")
 		return
 	}
 	c.JSON(http.StatusOK, toAdminAllUsersUsageResponse(members))
@@ -110,7 +110,7 @@ func (h *UsageHandler) requirePathOrg(c *gin.Context) (uint, bool) {
 		}
 		org, err := h.orgDirectory.GetOrganizationByPublicID(c.Request.Context(), raw)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to resolve organization"})
+			responses.HandleInternalError(c, err, "failed to resolve organization")
 			return 0, false
 		}
 		if org == nil || org.ID == 0 {
@@ -223,5 +223,3 @@ func (h *UsageHandler) GetActiveOrgMemberUsageMembers(c *gin.Context) {
 	}
 	h.getScopedMembers(c, tokenusage.ScopeFilter{OrganizationID: &orgID})
 }
-
-// --- Team variants --------------------------------------------------------

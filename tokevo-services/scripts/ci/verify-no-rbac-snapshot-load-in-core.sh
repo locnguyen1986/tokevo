@@ -1,18 +1,15 @@
 #!/usr/bin/env bash
 # Verifies that snapshot loads (rbac.Service.LoadUserAccess) only happen
-# in the internalapi surface inside core. Plan §6.4 — gateway is the
+# in the internalapi surface inside core. Gateway is the
 # single owner of the snapshot cache; core only exposes the loader via
 # /v1/internal/principals/:id/access-snapshot for the gateway to call.
 #
 # Any other reader inside internal/core/* would be a re-introduction of
 # the dual-cache anti-pattern.
 #
-# Transitional exception: services/core/internal/handlers/rbac/handler.go
+# Exception: services/core/internal/handlers/rbac/handler.go
 # hosts MyPermissions, the user-facing endpoint the frontend hits to gate
-# UI affordances. It legitimately needs the full snapshot. Phase 5 of the
-# split (commit 6f2ba0a6) relocated this handler from gateway/rbac/ to
-# core/handlers/rbac/. In the post-§4.5 world, MyPermissions moves
-# gateway-side (the cache is already there) and this exception goes away.
+# UI affordances. It legitimately needs the full snapshot.
 set -euo pipefail
 
 name="verify-no-rbac-snapshot-load-in-core"

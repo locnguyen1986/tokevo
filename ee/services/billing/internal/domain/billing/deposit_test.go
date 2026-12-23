@@ -19,7 +19,7 @@ var allPaymentStatuses = []PaymentStatus{
 //
 // Two rows carry the whole design:
 //
-//   - SUCCEEDED → FAILED / CANCELLED is REFUSED. That is plan §5 B3's "no
+//   - SUCCEEDED → FAILED / CANCELLED is REFUSED. That is the "no
 //     status regression": a late `payment_intent.payment_failed` arriving after
 //     a settled payment must not undo it.
 //   - FAILED / CANCELLED → SUCCEEDED is ALLOWED. This is not a lapse. A session
@@ -245,7 +245,7 @@ func TestDisplayStatusDistinguishesPaidFromCredited(t *testing.T) {
 	}
 }
 
-// TestPurchaseRequestHashSeparatesTerms pins the 409 condition of plan §5 B3.
+// TestPurchaseRequestHashSeparatesTerms pins the 409 condition.
 //
 // The hash covers exactly the fields that change what the customer is charged.
 // A retry differing only in a field with no monetary meaning is still a retry,

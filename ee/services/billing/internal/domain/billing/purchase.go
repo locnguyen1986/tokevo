@@ -11,8 +11,7 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// PurchaseOperation is the client-idempotency record for one deposit request
-// (plan §4.5, §5 row B3).
+// PurchaseOperation is the client-idempotency record for one deposit request.
 //
 // Its job is to make a retry a REPLAY. The client supplies a key, `(org, key)`
 // is UNIQUE, and the row is written — with the Stripe idempotency key and the
@@ -46,7 +45,7 @@ type PurchaseOperation struct {
 	// second step, persisted BEFORE the confirm call for a provider that confirms
 	// a saved-card charge in a second call. A deposit found bound to an intent
 	// with a persisted confirm and no recorded outcome is a confirm of unknown
-	// outcome, and it is PARKED rather than re-confirmed (plan §5.8, §10 Q1).
+	// outcome, and it is PARKED rather than re-confirmed.
 	ProviderConfirmRequest            []byte
 	ProviderConfirmIdempotencyKeySent string
 	// ProviderRequest is the request body material the first provider call used,
@@ -95,7 +94,7 @@ func CheckoutIdempotencyKey(depositID string) string {
 }
 
 // CustomerIdempotencyKey is the DETERMINISTIC customer-creation key of
-// plan §5 B3: `wallet:<id>:customer:v1`.
+// `wallet:<id>:customer:v1`.
 //
 // This is the replacement for the donor's metadata-search identity
 // (stripe.go:136-182), and it kills the race rather than narrowing it. The donor
@@ -193,7 +192,7 @@ func HashPurchaseRequestTerms(t PurchaseRequestTerms) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// ErrPurchaseKeyConflict is the 409 of plan §5 B3's "same key + different amount
+// ErrPurchaseKeyConflict is the 409 of the "same key + different amount
 // → 409".
 //
 // It is a conflict rather than a fresh purchase because both readings are

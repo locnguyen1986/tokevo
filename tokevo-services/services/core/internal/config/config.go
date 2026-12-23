@@ -180,7 +180,7 @@ type Config struct {
 	BillingOpsToken string `env:"TOKEVO_BILLING_OPS_TOKEN"`
 
 	// BillingMode is the process-wide CEILING on what billing's per-org answer may
-	// mean in this deployment (plan §4.8). Three values, validated in Load:
+	// mean in this deployment. Three values, validated in Load:
 	//
 	//	DISABLED   billing is not consulted at all; every subject resolves DISABLED,
 	//	           no attempt row is written and no peer is contacted. The default,
@@ -188,7 +188,7 @@ type Config struct {
 	//	           pre-billing behaviour.
 	//	SHADOW     billing IS consulted per subject and the answer is capped at
 	//	           SHADOW: an org billing reports as ENFORCED is observed, never
-	//	           charged. This is the plan §9 soak gate as a configuration.
+	//	           charged. This is the soak gate as a configuration.
 	//	AUTHORITY  billing's per-org answer is used verbatim, enforcing modes
 	//	           included. This is the setting under which money moves.
 	//
@@ -351,7 +351,7 @@ type Config struct {
 	// its whole pass wasted.
 	BillingFinalizerLease time.Duration `env:"TOKEVO_BILLING_FINALIZER_LEASE" envDefault:"2m"`
 
-	// BillingReconcileEnabled gates the row-level reconciliation of plan §4.4.
+	// BillingReconcileEnabled gates the row-level reconciliation.
 	//
 	// It is the only one of the three settlement loops behind a flag, because it is
 	// the only one that writes nothing but its own cursor: a deployment can leave
@@ -385,7 +385,7 @@ type Config struct {
 	// BillingMaxInFlightPerSubject caps how many un-settled credit
 	// authorizations one billing subject may hold at once. 0 disables the cap.
 	//
-	// Plan §4.3 requires aggregate loss to be capped per route and per org. This
+	// The design requires aggregate loss to be capped per route and per org. This
 	// is the count half: a subject with a thousand simultaneous holds has a
 	// thousand ceilings of the platform's risk outstanding, and any systematic
 	// mispricing is multiplied by that number before the breaker notices.
@@ -490,7 +490,6 @@ type Config struct {
 	// API Keys
 	APIKeyDefaultTTL time.Duration `env:"API_KEY_DEFAULT_TTL" envDefault:"2160h"` // 90 days
 	APIKeyMaxTTL     time.Duration `env:"API_KEY_MAX_TTL" envDefault:"2160h"`
-	APIKeyMaxPerUser int           `env:"API_KEY_MAX_PER_USER" envDefault:"100"`
 	APIKeyPrefix     string        `env:"API_KEY_PREFIX" envDefault:"sk_live"`
 
 	// Model Provider
@@ -630,11 +629,6 @@ type Config struct {
 	// to stay open. It is read per forward.
 	StreamEarlyCommitAfter time.Duration `env:"STREAM_EARLY_COMMIT_AFTER" envDefault:"30s"`
 
-	// Deprecated / migration compatibility placeholder:
-	// IMAGE_GENERATION_TIMEOUT is retired (the Images API is a passthrough dialect);
-	// retained as a no-op to tolerate legacy deployment environments.
-	ImageGenerationTimeout time.Duration `env:"IMAGE_GENERATION_TIMEOUT" envDefault:"120s"`
-
 	OAuthFrontendURL string `env:"OAUTH_FRONTEND_URL" envDefault:"http://localhost:3001"`
 
 	// Internal Access Control
@@ -727,10 +721,9 @@ type Config struct {
 	// persistent storage per replica). Anything else fails boot.
 	UsageJournalMode string `env:"USAGE_JOURNAL_MODE" envDefault:"db"`
 
-	// Usage retention (analytics A8): token_usage partitions whose whole
-	// month is older than this many days are dropped by the partition
-	// maintenance job. 0 (the default) keeps history forever — the job then
-	// only pre-creates upcoming partitions.
+	// UsageRetentionDays is not applied: token_usage rows are kept forever,
+	// because usage reports and settlement checks read the raw rows. A value
+	// above 0 only makes the partition job log usage_retention_blocked.
 	UsageRetentionDays int `env:"USAGE_RETENTION_DAYS" envDefault:"0"`
 
 	// OTLP Telemetry Debugging
@@ -848,22 +841,6 @@ func (c *Config) BillingMaxExposurePerSubjectDecimal() decimal.Decimal {
 		return decimal.Zero
 	}
 	return v
-}
-
-// ParseAdminEmails splits a comma-separated SYSTEM_ADMIN_EMAIL string into
-// a normalised (lowercased, trimmed) slice. Safe to call with an empty string.
-func ParseAdminEmails(raw string) []string {
-	if raw == "" {
-		return nil
-	}
-	var out []string
-	for _, email := range strings.Split(raw, ",") {
-		trimmed := strings.TrimSpace(email)
-		if trimmed != "" {
-			out = append(out, strings.ToLower(trimmed))
-		}
-	}
-	return out
 }
 
 // DefaultModelProviderSecret is MODEL_PROVIDER_SECRET's envDefault, named so

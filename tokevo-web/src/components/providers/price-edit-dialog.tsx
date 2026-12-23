@@ -23,10 +23,10 @@ import { byokService, type ByokPrice, type ModelPriceRow, type PricePreviewQuery
 import { useDebounce } from "@/hooks/use-debounce";
 import { organizationBudgetService } from "@/services/usage-limits-service";
 import { errorMessage, useByokAccess, useByokLoad } from "./byok-hooks";
-import { PRICE_LINES, draftPrice, initialDraft, isPriceText, kindMeta, modelTail, pctToBps, type PriceDraft, type PriceDraftSource } from "./byok-model";
+import { PRICE_LINES, budgetCountsModel, draftPrice, initialDraft, isPriceText, kindMeta, modelTail, pctToBps, type PriceDraft, type PriceDraftSource } from "./byok-model";
 import { ModelCell, ProviderLogo, RadioCard } from "./byok-ui";
 
-/** Edit one model's internal price (mock 08): list, an exact discount, or custom per-line rates. */
+/** Edit one model's internal price: list, an exact discount, or custom per-line rates. */
 export function PriceEditDialog({ row, onOpenChange, onSaved }: { row: ModelPriceRow | null; onOpenChange: (open: boolean) => void; onSaved: () => void }) {
   return (
     <Dialog open={row !== null} onOpenChange={onOpenChange}>
@@ -216,14 +216,14 @@ function useAffectedBudgets(modelId: string): string[] | null {
     if (!access.orgId) return;
     let cancelled = false;
     organizationBudgetService(access.orgId)
-      .getWorkspace?.()
+      .getWorkspace()
       .then((ws) => {
         if (cancelled) return;
         const label = (p: UsageLimitPolicy) =>
           p.description?.trim() || ws.targets.find((t) => t.scope_kind === p.scope_kind && t.id === p.scope_id)?.name || `${p.scope_kind} budget`;
         setNames(
           ws.policies
-            .filter((p) => p.enabled && p.limit_usd != null && !p.exclude_org_key && !p.provider && (!p.model || p.model === modelId || p.model === modelTail(modelId)))
+            .filter((p) => p.enabled && p.limit_usd != null && !p.exclude_org_key && !p.provider && budgetCountsModel(p, modelId))
             .map((p) => `${label(p)} (${formatCurrency(p.limit_usd ?? 0)})`),
         );
       })

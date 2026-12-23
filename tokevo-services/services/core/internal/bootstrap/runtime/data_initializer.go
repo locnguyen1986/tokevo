@@ -416,7 +416,7 @@ func (d *DataInitializer) bootstrapProvider(ctx context.Context, entry config.Pr
 	if !entry.SyncModels {
 		return nil
 	}
-	if provider == nil || provider.Category != model.ProviderCategoryLLM {
+	if provider == nil || !provider.Active || provider.Category != model.ProviderCategoryLLM {
 		return nil
 	}
 
@@ -430,6 +430,8 @@ func (d *DataInitializer) bootstrapProvider(ctx context.Context, entry config.Pr
 	return err
 }
 
+// ensureProvider creates the provider when it does not exist. It never changes
+// one that does, so console edits survive a restart.
 func (d *DataInitializer) ensureProvider(ctx context.Context, entry config.ProviderBootstrapEntry) (*model.Provider, error) {
 	kind := model.ProviderKindFromVendor(entry.Vendor)
 	metadata := cloneMetadata(entry.Metadata)
@@ -444,54 +446,25 @@ func (d *DataInitializer) ensureProvider(ctx context.Context, entry config.Provi
 		}
 	}
 
+	input := model.RegisterProviderInput{
+		Name:      entry.Name,
+		Vendor:    entry.Vendor,
+		Category:  category,
+		BaseURL:   entry.BaseURL,
+		Endpoints: endpoints,
+		APIKey:    entry.APIKey,
+		Metadata:  metadata,
+		Active:    entry.Active,
+	}
 	if kind == model.ProviderCustom {
-		return d.Provider.UpsertProvider(ctx, model.UpsertProviderInput{
-			Name:      entry.Name,
-			Vendor:    entry.Vendor,
-			Category:  category,
-			BaseURL:   entry.BaseURL,
-			Endpoints: endpoints,
-			APIKey:    entry.APIKey,
-			Metadata:  metadata,
-			Active:    entry.Active,
-		})
+		return d.Provider.EnsureProvider(ctx, input)
 	}
 
 	existing, err := d.Provider.FindProviderByVendor(ctx, entry.Vendor)
-	if err != nil {
-		return nil, err
+	if err != nil || existing != nil {
+		return existing, err
 	}
-
-	if existing == nil {
-		return d.Provider.RegisterProvider(ctx, model.RegisterProviderInput{
-			Name:      entry.Name,
-			Vendor:    entry.Vendor,
-			Category:  category,
-			BaseURL:   entry.BaseURL,
-			Endpoints: endpoints,
-			APIKey:    entry.APIKey,
-			Metadata:  metadata,
-			Active:    entry.Active,
-		})
-	}
-
-	updateMetadata := metadata
-	updateInput := model.UpdateProviderInput{
-		BaseURL:   &entry.BaseURL,
-		Endpoints: &endpoints,
-		APIKey:    &entry.APIKey,
-		Metadata:  &updateMetadata,
-		Active:    &entry.Active,
-	}
-	if entry.Name != "" && entry.Name != existing.DisplayName {
-		updateInput.Name = &entry.Name
-	}
-
-	updated, err := d.Provider.UpdateProvider(ctx, existing, updateInput)
-	if err != nil {
-		return nil, err
-	}
-	return updated, nil
+	return d.Provider.RegisterProvider(ctx, input)
 }
 
 func cloneMetadata(src map[string]string) map[string]string {

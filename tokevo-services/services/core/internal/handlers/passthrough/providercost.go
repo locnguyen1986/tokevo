@@ -25,14 +25,6 @@ import (
 // stays in integers until the final scaling: micro * tokens / 1000 / 1e6, so
 // what is written is exact to the twelve decimals the column carries.
 
-// ProviderCostUSD prices the token usage the upstream reported against the
-// provider model's lines (RateUsage of a text request). ok is false when the
-// model carries no token price line at all, so the caller writes NULL rather
-// than a zero that would read as "free".
-func ProviderCostUSD(pricing *domainmodel.Pricing, usage *inference.PassthroughUsage) (decimal.Decimal, bool) {
-	return RateUsage(billingceiling.DialectPassthrough, pricing, usage)
-}
-
 // RateUsage prices the usage the upstream reported against pricing, in the
 // units of dialect, the producer's own (UsageIdentity.Dialect): what the
 // request IS, never what its response looks like.

@@ -28,17 +28,18 @@ var (
 	ErrVerifierMismatch = errors.New("code verifier does not match challenge")
 )
 
-// Session is one pending-or-settled CLI login attempt.
+// Approval is what the approver chose for the key the session will mint.
 type Approval struct {
 	OrganizationID int64
 	// DefaultTeamID is the team the approver chose for the key this session
 	// will mint, or 0 for no team attribution. It is recorded here because
 	// the mint happens in Claim, after the approval page is gone, and a
-	// key's default team is immutable once minted (api_keys the schema).
+	// key's default team is immutable once minted.
 	DefaultTeamID int64
 	ReplaceKeyID  string
 }
 
+// Session is one pending-or-settled CLI login attempt.
 type Session struct {
 	InstallationID string
 	OrganizationID int64

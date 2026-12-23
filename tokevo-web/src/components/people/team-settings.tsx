@@ -31,6 +31,7 @@ import { organizationTeamsService, type OrgTeam, type OrgTeamKind } from "@/serv
 import { useAuth } from "@/stores/auth-store";
 import { resolveActiveOrganization, useOrganizationStore } from "@/stores/organization-store";
 import { useLoaded, useTeamKinds, useTeamRoster, useTeamsDirectory } from "./people-data";
+import { blockingNames } from "./archived-teams";
 import { errorText } from "./team-membership";
 import { KindCards, MoveTeamDialog, TeamKindBadge, TeamPath } from "./team-structure";
 
@@ -225,7 +226,7 @@ function ScopedTeamSettings() {
                 <h2 className="font-semibold text-destructive">Danger zone</h2>
                 <div className="space-y-2 text-sm">
                   <p className="font-medium">Archive {team.name}</p>
-                  <p className="text-xs text-muted-foreground">Hides the team and releases its name. Keys attributed to it keep working and its history stays. Reversible from the API.{children.length ? ` Blocked while it has sub-teams (${children.map((c) => c.name).join(", ")}).` : ""}</p>
+                  <p className="text-xs text-muted-foreground">Hides the team and releases its name. Keys attributed to it keep working and its history stays. You can unarchive it from the Teams page.{children.length ? ` Blocked while it has sub-teams (${children.map((c) => c.name).join(", ")}).` : ""}</p>
                   <Button variant="outline" size="sm" disabled={children.length > 0 || destroying} onClick={() => setConfirmArchive(true)}>Archive…</Button>
                 </div>
                 <hr className="border-destructive/20" />
@@ -234,7 +235,7 @@ function ScopedTeamSettings() {
                   {impactError ? <p className="text-xs text-destructive">{impactError}</p> : null}
                   {impact ? (
                     <ul className="list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">
-                      {impact.blocked ? <li className="text-destructive">Blocked: move or delete {impact.children.map((c) => c.name).join(", ")} first.</li> : null}
+                      {impact.blocked ? <li className="text-destructive">Blocked: move or delete {blockingNames(impact)} first.</li> : null}
                       <li>{formatInt(impact.direct_members)} direct {impact.direct_members === 1 ? "member loses their" : "members lose their"} team role{impact.descendant_members !== impact.direct_members ? ` (${formatInt(impact.descendant_members)} people across the subtree)` : ""}.</li>
                       <li>API keys attributed to {team.name} stop working (403 default_team_unavailable) until they are reissued. Core cannot count them here.</li>
                       <li>Usage history keeps the team id and is not deleted.</li>
@@ -331,7 +332,7 @@ function GeneralForm({ team, parentName, childCount, kinds, onSaved }: { team: O
       <div className="space-y-2">
         <Label>Type</Label>
         <KindCards kinds={kinds} value={kindId} onChange={setKindId} name="team-kind" />
-        <p className="rounded-md border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-100">
+        <p className="rounded-md border border-info/30 bg-info/10 p-3 text-xs text-foreground">
           Type is a label. Changing it keeps {team.name}&apos;s {childCount} {childCount === 1 ? "sub-team" : "sub-teams"}, its {formatInt(team.descendant_member_count)} people and every budget. Only the badge and the grouping level in Insights change.
         </p>
       </div>

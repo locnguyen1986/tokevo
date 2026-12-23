@@ -58,7 +58,6 @@ func toATIF(tr Trajectory, stripSystem bool) map[string]any {
 	model := ""
 	id := 0
 	next := func() int { id++; return id }
-	pendingCalls := map[string]bool{}
 	for _, s := range tr.Steps {
 		if model == "" {
 			model = s.Model
@@ -80,7 +79,6 @@ func toATIF(tr Trajectory, stripSystem bool) map[string]any {
 		for _, in := range s.NewInput {
 			if in.Role == "tool" {
 				results = append(results, map[string]any{"source_call_id": in.ToolCallID, "content": textOf(in.Content), "is_error": in.IsError})
-				delete(pendingCalls, in.ToolCallID)
 				continue
 			}
 			steps = append(steps, map[string]any{"step_id": next(), "timestamp": s.Timestamp, "source": "user", "message": in.Content})
@@ -110,7 +108,6 @@ func toATIF(tr Trajectory, stripSystem bool) map[string]any {
 				args = tc.Function.Arguments
 			}
 			calls = append(calls, map[string]any{"tool_call_id": tc.ID, "function_name": tc.Function.Name, "arguments": args})
-			pendingCalls[tc.ID] = true
 		}
 		agent := map[string]any{"step_id": next(), "timestamp": s.Timestamp, "source": "agent", "model_name": s.Model,
 			"message": s.Response.Content, "llm_call_count": 1,

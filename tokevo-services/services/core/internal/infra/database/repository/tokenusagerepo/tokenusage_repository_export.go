@@ -29,13 +29,16 @@ func (r *TokenUsageGormRepository) GetDailyExportRows(ctx context.Context, q tok
 	timeClause, timeArgs := timeBounds(src, "r", q.StartDate, q.EndDate)
 	args := append(append([]interface{}{}, timeArgs...), scopeArgs...)
 	args = append(args, limit)
+	teamAndKey := `r.team_id, r.api_key_id::text AS api_key_id`
+	if q.ExportByOrganization {
+		teamAndKey = `0::bigint AS team_id, ''::text AS api_key_id`
+	}
 	var rows []tokenusage.DailyExportRow
 	err := r.db.WithContext(ctx).Raw(`
 		SELECT
 			r.usage_date,
 			r.organization_id,
-			r.team_id,
-			r.api_key_id::text AS api_key_id,
+			`+teamAndKey+`,
 			r.model,
 			r.provider,
 			SUM(r.total_prompt_tokens) AS total_prompt_tokens,

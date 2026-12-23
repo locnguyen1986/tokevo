@@ -3,17 +3,13 @@ package crontab
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sync"
 	"time"
 
-	"tokevo/contract/utils/platformerrors"
 	"tokevo/core/internal/config"
 	"tokevo/core/internal/domain/model"
 	"tokevo/core/internal/infra/inference"
 	"tokevo/core/internal/infra/logger"
-
-	"github.com/mileusna/crontab"
 )
 
 const (
@@ -23,7 +19,6 @@ const (
 )
 
 type Crontab struct {
-	ctab              *crontab.Crontab
 	providerService   *model.ProviderService
 	inferenceProvider *inference.InferenceProvider
 }
@@ -33,7 +28,6 @@ func NewCrontab(
 	inferenceProvider *inference.InferenceProvider,
 ) *Crontab {
 	return &Crontab{
-		ctab:              crontab.New(),
 		providerService:   providerService,
 		inferenceProvider: inferenceProvider,
 	}
@@ -61,24 +55,34 @@ func (c *Crontab) Run(ctx context.Context) error {
 		syncInterval = DefaultModelSyncInterval
 	}
 
-	cronExpr := fmt.Sprintf("*/%d * * * *", syncInterval)
-	if err := c.ctab.AddJob(cronExpr, func() {
-		jobCtx, cancel := context.WithTimeout(context.Background(), CronJobTimeout)
-		defer cancel()
-		c.syncAllProviderModels(jobCtx)
-	}); err != nil {
-		return platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "failed to add model sync job")
-	}
-	log.Warn().Msgf("Model sync scheduled: every %d minute(s)", syncInterval)
+	log.Info().Msgf("Model sync scheduled: every %d minute(s)", syncInterval)
 
 	// No env-reload job: a process's environment cannot change after exec,
 	// so the old once-a-minute config.Load() could never observe new values —
 	// it only re-pointed the GetGlobal singleton at a fresh env-only instance,
 	// silently discarding admin config overrides applied to the shared config.
 
-	<-ctx.Done()
-	c.ctab.Shutdown()
+	runEvery(ctx, time.Duration(syncInterval)*time.Minute, func() {
+		jobCtx, cancel := context.WithTimeout(ctx, CronJobTimeout)
+		defer cancel()
+		c.syncAllProviderModels(jobCtx)
+	})
 	return nil
+}
+
+// runEvery calls job once per interval until ctx ends. Runs never overlap: a
+// job that outlasts the interval delays the next one.
+func runEvery(ctx context.Context, interval time.Duration, job func()) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			job()
+		}
+	}
 }
 
 func (c *Crontab) syncAllProviderModels(ctx context.Context) {

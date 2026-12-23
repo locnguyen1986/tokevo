@@ -11,7 +11,7 @@ import type { MyTeam } from "@/services/analytics-service";
 // an unattributed key by never touching a select that silently defaulted.
 export type TeamChoice = number | null;
 
-export type TeamDecision =
+type TeamDecision =
   // Teams are still loading; the form must not mint yet, or a one-team user
   // who clicks fast ends up with the unattributed key the auto-select was
   // about to prevent.
@@ -66,7 +66,7 @@ export function teamDecisionBlocks(decision: TeamDecision): boolean {
 // moves — so the list names which one it is. An auth service that predates
 // the field reports neither, and a key with a stored team but no attributed
 // one is still read as fixed.
-export type TeamAttribution =
+type TeamAttribution =
   | { mode: "fixed"; teamId: number; name?: string }
   | { mode: "derived"; teamId: number; name?: string }
   | { mode: "none" };

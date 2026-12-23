@@ -1,6 +1,6 @@
 package ledger
 
-// The activation ops verb (plan P2): one audited write of the plan §4.8
+// The activation ops verb: one audited write of the
 // per-wallet activation state.
 
 import (

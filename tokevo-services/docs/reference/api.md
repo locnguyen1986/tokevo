@@ -379,7 +379,7 @@ public URL. See [media.md](./media.md).
 | GET | `/v1/me/captures/summary`, `/exports`, `/exports/preview`, `/exports/:exportId`, `/exports/:exportId/files/*fileName` | auth-only, own data ([data-capture.md](data-capture.md)) |
 | POST | `/v1/me/captures/exports` | auth-only, own data |
 | GET | `/v1/agent-pool/launch-auth` | auth-only |
-| GET | `/v1/me/org-features` | auth-only — registered only when the org-features handler is wired |
+| GET | `/v1/me/org-features` | auth-only — registered only when the org-features handler is wired. `?organization_id=` names an organization the person belongs to; any other is `403` |
 | GET | `/v1/me/permissions` | auth-only |
 
 ## `/v1` — self-serve organizations
@@ -505,24 +505,6 @@ email domain is listed in `INTERNAL_EMAIL` gets in. Scope: platform (static).
 | GET | `/v1/usage/users/:userId` |
 | GET | `/v1/usage/users/:userId/enhanced` |
 
-### Deprecated aliases
-
-Public 308 redirects (`Deprecation: true`, `Sunset: Tue, 01 Dec 2026 00:00:00
-GMT`, `Link: </v1/usage>; rel="successor-version"`), mounted before auth so any
-stale client learns the new path. Redirect targets keep the internal-email gate. The sunset date has passed,
-but the redirects are still registered.
-
-| Method | Path | → |
-|---|---|---|
-| GET | `/v1/admin/usage` | `/v1/usage` |
-| GET | `/v1/admin/usage/stats` | `/v1/usage/stats` |
-| GET | `/v1/admin/usage/statistics` | `/v1/usage/statistics` |
-| GET | `/v1/admin/usage/trends/daily` | `/v1/usage/trends/daily` |
-| GET | `/v1/admin/usage/leaderboard` | `/v1/usage/leaderboard` |
-| GET | `/v1/admin/usage/users` | `/v1/usage/users` |
-| GET | `/v1/admin/usage/users/:userId` | `/v1/usage/users/:userId` |
-| GET | `/v1/admin/usage/users/:userId/enhanced` | `/v1/usage/users/:userId/enhanced` |
-
 ## `/v1` — OTLP telemetry ingest
 
 Public paths; the API key is validated inside core by
@@ -553,11 +535,7 @@ carry `purpose=core-access`. The gateway matches the `/v1/internal/` prefix as
 
 | Method | Path |
 |---|---|
-| POST | `/v1/internal/principals/api-key` |
-| GET | `/v1/internal/principals/by-subject/:sub` |
-| POST | `/v1/internal/sessions/rotate` |
 | POST | `/v1/internal/sessions/sweep` |
-| GET | `/v1/internal/domain-mappings/:domain` |
 | GET | `/v1/internal/runtime-config/:service` |
 | POST | `/v1/internal/environment-report` |
 
@@ -640,15 +618,12 @@ wildcard so the wildcard cannot swallow them.
 
 | Method | Path |
 |---|---|
-| GET / POST | `/v1/admin/users` |
-| GET / PATCH / DELETE | `/v1/admin/users/:id` |
+| GET | `/v1/admin/users` |
+| GET | `/v1/admin/users/:id` |
 | POST | `/v1/admin/users/:id/activate` |
 | POST | `/v1/admin/users/:id/deactivate` |
 | POST / DELETE | `/v1/admin/users/:id/roles/:role` |
 | POST | `/v1/admin/users/impersonate` |
-| GET | `/v1/admin/users/legacy-duplicates` |
-| POST | `/v1/admin/users/merge-legacy` |
-| POST / DELETE | `/v1/admin/users/:id/groups/:groupId` |
 
 ### People directory
 
@@ -661,7 +636,8 @@ Additional parameters: `activity` (`active_today`, `idle_14d`,
 `never_logged_in`, `never_requested`, `errors_24h`), `org_id`,
 `personal_only`, `sort` (`last_active`, `requests`, `created`, `name`), and
 `window` (`7d` / `30d` / `90d`, capped at 92 days) or explicit `start_date` /
-`end_date`.
+`end_date`, under the same cap. A bare `end_date` includes that day. A value of
+`ids`, `window` or a date that cannot be read is `400`.
 
 Each activity filter is answerable from core's own tables before pagination.
 There is deliberately no "has no API key" filter: keys live in auth, so such a
@@ -753,7 +729,8 @@ organization (re-enable first), and auth's transfer refuses the same
 (`member_disabled`). `:id/impersonate-owner` mints a session as the
 organization's owner — the one sanctioned path from platform scope into an
 organization. It requires `ADMIN_IMPERSONATION_ENABLED`, writes an audit row
-(`impersonate_user`, `via: organization_owner`), and answers `400 no_owner` when
+(`impersonate_user`, `via: organization_owner`), carries no refresh token, so it
+ends when the access token expires, and answers `400 no_owner` when
 the organization has no owner to become.
 
 ## Active org (org scope — no `RequireAdmin`)
@@ -784,7 +761,7 @@ hierarchy clamping. Agent policies (`scope_kind: "agent"`) also accept
 | GET | `/v1/admin/active-org/usage/members` |
 | GET | `/v1/admin/active-org/members` (`?include=teams` adds each member's non-archived `teams: [{id, public_id, name, path}]`; rows carry `disabled_at` and `is_self` on the caller's own row; disabled members, `last_login_at` and `sync_state` (`pending` / `rejected` while the member's latest change has not been applied by auth) are listed only for the owner and admins) |
 | GET | `/v1/admin/active-org/members/suspended` |
-| PUT / DELETE | `/v1/admin/active-org/members/:user_id` |
+| PUT / DELETE | `/v1/admin/active-org/members/:user_id` (PUT changes the role of someone who already belongs, 404 otherwise; people join through an invitation) |
 | POST | `/v1/admin/active-org/members/:user_id/disable`, `/enable` (per-organization disable) |
 | GET / PUT | `/v1/admin/active-org/settings` |
 | POST | `/v1/admin/active-org/backfill` |
@@ -800,7 +777,7 @@ hierarchy clamping. Agent policies (`scope_kind: "agent"`) also accept
 | PATCH / DELETE | `/v1/admin/active-org/teams/:teamId`, `/team-kinds/:kindId` |
 | GET | `/v1/admin/active-org/teams/:teamId/members`, `/delete-impact` |
 | PUT / DELETE | `/v1/admin/active-org/teams/:teamId/members/:userId` |
-| POST | `/v1/admin/active-org/teams/:teamId/archive`, `/unarchive`, `/move`, `/transfer-ownership` |
+| POST | `/v1/admin/active-org/teams/:teamId/archive`, `/unarchive`, `/move`, `/transfer-ownership`. A delete is refused while any sub-team exists, archived ones included (`children[].archived` in `/delete-impact`); an archive only while a live one does. `/unarchive` returns the team under its parent, or to the top level when the parent is archived or gone or the old place is deeper than five levels |
 | * | `/v1/admin/active-org/guardrails*`, `/guardrail-settings*` ([guardrails.md](guardrails.md)) |
 | * | `/v1/admin/active-org/capture-settings`, `/capture-destination*`, `/captures*` ([data-capture.md](data-capture.md)) |
 | * | `/v1/admin/active-org/provider-credentials*`, `/byok*`, `/model-prices*` ([byok.md](byok.md#api)) |
@@ -867,24 +844,14 @@ themselves (their original `disabled_at` is kept); nothing re-enables it, not
 even a re-invite. Keys bound to the member's personal or other organizations
 are untouched.
 
-## Groups (platform)
-
-| Method | Path |
-|---|---|
-| GET / POST | `/v1/admin/groups` |
-| GET / PATCH / DELETE | `/v1/admin/groups/:id` |
-| GET | `/v1/admin/groups/:id/members` |
-| GET / PATCH | `/v1/admin/groups/:id/feature-flags` |
-| POST / DELETE | `/v1/admin/groups/:id/feature-flags/:flagKey` |
-
-Group membership is written through `/v1/admin/users/:id/groups/:groupId`.
-
 ## Feature flags (platform)
 
 | Method | Path |
 |---|---|
 | GET / POST | `/v1/admin/feature-flags` |
 | PATCH / DELETE | `/v1/admin/feature-flags/:id` |
+
+The table and its console page store flags; no request path reads them. A model catalog that names a flag is served like any other.
 
 ## Invites (platform)
 
@@ -933,9 +900,13 @@ The `config`, `status`, `traffic-policy` and `sign-in-methods` routes carry the 
 | GET | `/v1/admin/archives/:request_id` |
 | GET | `/v1/admin/archives/:request_id/payload` |
 
+Every read writes an audit row naming the operator. `start_date` and `end_date` are RFC 3339 times; anything else is `400`.
+
 ## Billing operations (platform, `admin.workspace.manage`)
 
 `GET /v1/admin/billing/settlements/:execution_id` and `POST …/repair` read and repair one settlement.
+`GET /v1/admin/billing/pricing-breakers` lists the tripped overage breakers, and `POST …/clear` with `producer`,
+`provider`, `pricing_version` and `reason` clears one and writes an audit row (`404` when it is not tripped).
 `/v1/admin/billing/ops/*` covers wallets, deposits, refund orders, disputes, fee schedules, the webhook inbox and
 the report. See [the billing documentation](../../../ee/docs/billing.md).
 
@@ -1012,7 +983,7 @@ Auth validates membership before writing `active_organization_id`.
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/api/auth/preview-login` | 404 unless `PREVIEW_AUTH_MODE=local` |
-| POST | `/api/auth/refresh-token` | Reads the `refresh_token` cookie or body; rotates and re-sets the cookie |
+| POST | `/api/auth/refresh-token` | Reads the `refresh_token` in the body, or else the cookie; rotates and re-sets the cookie |
 | POST / GET | `/api/auth/logout` | |
 
 ## Sign-in methods
@@ -1254,6 +1225,9 @@ the external IdP.
 `GET /api/auth/internal/invites/approved?email=` answers a bare boolean and
 leaks no invite details — it backs core's internal/invited gate.
 
+The admin rows cover platform access requests only. Organization invitations
+never appear there; their own organization manages them.
+
 ## Provider API keys (service-token gated)
 
 | Method | Path | Required scope |
@@ -1349,6 +1323,11 @@ Plus, under `/api/auth/internal/principals/`:
 | PUT / PATCH / DELETE | `/api/auth/rbac/roles/{id}` |
 | GET / POST | `/api/auth/rbac/assignments` |
 | DELETE | `/api/auth/rbac/assignments/{publicId}` |
+
+`permissions` and `snapshot` need a valid credential; the rest need a platform
+administrator. Assignments are written at platform scope only: an org or team
+assignment answers `403 platform_scope_only`, because a platform role gives no
+access inside an organization. A filter that does not parse answers `400`.
 
 ---
 

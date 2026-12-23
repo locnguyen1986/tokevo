@@ -12,6 +12,8 @@ import { useOrgFeaturesStore } from "@/stores/org-features-store";
 import { McpActivity } from "@/components/mcp/mcp-activity";
 import { OrganizationMcpTokens } from "@/components/mcp/organization-tokens";
 import type { McpTokenLabels } from "@/components/mcp/organization-tokens-model";
+import { peopleActor } from "@/components/admin/people-model";
+import { useOrgMembers } from "@/components/people/people-data";
 
 // McpPage is the Organization settings → MCP tab: how to connect a client,
 // a member's own connections, and for an administrator the organization's
@@ -33,6 +35,7 @@ function McpConnectionPage() {
   const organizationId = active?.id ?? 0;
   const organization = organizations.find((entry) => entry.id === organizationId);
   const authority = useOrgUsageAuthority(organizationId);
+  const members = useOrgMembers(organizationId || null, authority.rbacReady && authority.canAdminister);
   const state = useMcpStore();
   const featureEntry = useOrgFeaturesStore((store) => store.byOrg[String(organizationId)]);
   const loadFeatures = useOrgFeaturesStore((store) => store.load);
@@ -87,7 +90,7 @@ function McpConnectionPage() {
       </ul> : <p className="text-sm text-muted-foreground">No connections loaded for this account and organization.</p>}
     </Panel>
     {organization && authority.rbacReady && authority.canAdminister && <OrganizationMcpTokens organizationId={organizationId} onLabels={setTokenLabels} />}
-    {user && organization && authority.rbacReady && <McpActivity key={`${user.id}:${organizationId}:${authority.canAdminister}`} userId={user.id} organizationId={organizationId} canViewOrganization={authority.canAdminister} tokenLabels={tokenLabels} />}
+    {user && organization && authority.rbacReady && <McpActivity key={`${user.id}:${organizationId}:${authority.canAdminister}`} userId={user.id} callerId={peopleActor(members.data).userId} organizationId={organizationId} canViewOrganization={authority.canAdminister} tokenLabels={tokenLabels} />}
     <Panel title="How data is provided" description="The same scoped data sources as Analytics and Insights, not a new billing system.">
       <div className="grid gap-4 text-sm sm:grid-cols-3">
         <div><h4 className="font-medium">1. Verify</h4><p className="mt-1 text-muted-foreground">Client → gateway → auth. Check the live grant, membership and permissions on every request.</p></div>

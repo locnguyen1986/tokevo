@@ -213,7 +213,7 @@ func TestIdempotencyPolicyParksOnAnUnknownWindow(t *testing.T) {
 	}
 }
 
-// TestReceiptModeAcceptsTheStripeAliasAndKeepsTheWire pins plan §7: `provider`
+// TestReceiptModeAcceptsTheStripeAliasAndKeepsTheWire: `provider`
 // is spelled `stripe` on the wire until the contract release, and `stripe` is
 // accepted on input as an alias; MP-14 publishes the Tokevo receipt whenever the
 // provider has none.

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/rs/zerolog/log"
 
 	"tokevo/auth/internal/application"
 	authpostgres "tokevo/auth/internal/repository/postgres"
@@ -36,7 +37,7 @@ func handleSignInSettingsRoutes(c *gin.Context, policy *application.SignInPolicy
 		c.JSON(http.StatusOK, body)
 		return true
 	}
-	if _, ok := trimAuthPrefix(path, "/internal/signin-settings"); !ok {
+	if _, ok := trimInternalPrefix(path, "/internal/signin-settings"); !ok {
 		return false
 	}
 	if _, ok := requireServiceToken(c, serviceTokenSvc, signInSettingsAudience); !ok {
@@ -107,8 +108,15 @@ func putSignInSettings(c *gin.Context, policy *application.SignInPolicy, store *
 
 func deleteSignInSettings(c *gin.Context, policy *application.SignInPolicy, store *authpostgres.Store) {
 	keys := c.QueryArray("key")
+	for _, key := range keys {
+		if !authpostgres.ValidSignInKey(key) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "unknown sign-in setting", "code": "unknown_setting", "setting": key})
+			return
+		}
+	}
 	if err := store.ClearSignInOverrides(c.Request.Context(), keys...); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "could not reset sign-in settings", "code": "invalid_request"})
+		log.Error().Err(err).Msg("reset sign-in settings")
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not reset sign-in settings"})
 		return
 	}
 	policy.Invalidate()

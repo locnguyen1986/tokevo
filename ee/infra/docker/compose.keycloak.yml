@@ -21,7 +21,7 @@
 #                 http://keycloak:8080/realms/acme-idp/.well-known/openid-configuration;
 #                 its SAML metadata is
 #                 http://keycloak:8080/realms/acme-idp/protocol/saml/descriptor.
-#                 Its SAML client id is the jan realm's issuer at the default
+#                 Its SAML client id is the tokevo realm's issuer at the default
 #                 KEYCLOAK_LOCAL_PORT (8085); rename it if you change the port.
 #   * mailpit     catches every email. Read them at http://localhost:8025.
 #   * tokevo-auth  validates Keycloak tokens and serves /auth/password/*.
@@ -69,7 +69,7 @@ services:
       # organization single sign-on (OIDC and SAML) without a real one.
       - ./keycloak/realm-acme-idp.local.json:/opt/keycloak/data/import/realm-acme-idp.json:ro
     ports:
-      - "${KEYCLOAK_LOCAL_PORT:-8085}:8080"
+      - "127.0.0.1:${KEYCLOAK_LOCAL_PORT:-8085}:8080"
     healthcheck:
       # The image ships no curl; probe the management port with bash.
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
@@ -83,7 +83,7 @@ services:
     image: axllent/mailpit:v1.32.0
     restart: unless-stopped
     ports:
-      - "${MAILPIT_UI_PORT:-8025}:8025"
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
     profiles: ["api", "full"]
 
   tokevo-auth:
@@ -130,7 +130,7 @@ services:
       TOKEVO_CORE_PREVIEW_AUTH_MODE: oauth
       TOKEVO_CORE_OIDC_BASE_URL: http://keycloak:8080
       TOKEVO_CORE_OIDC_PUBLIC_URL: http://localhost:${KEYCLOAK_LOCAL_PORT:-8085}
-      TOKEVO_CORE_OIDC_REALM: jan
+      TOKEVO_CORE_OIDC_REALM: tokevo
       TOKEVO_CORE_OIDC_CLIENT_ID: jan-client
       TOKEVO_CORE_OAUTH_REDIRECT_URI: http://localhost:${WEB_PORT:-3001}/auth/callback
       TOKEVO_CORE_OAUTH_REDIRECT_URIS_EXTRA: http://localhost:${ADMIN_PORT:-3003}/auth/callback

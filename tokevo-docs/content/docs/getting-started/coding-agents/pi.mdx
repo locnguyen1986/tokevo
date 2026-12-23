@@ -55,6 +55,8 @@ On each run, `tokevo launch pi` writes two files under `~/.pi/agent/`.
 
 `apiKey` is the **name** of the environment variable Pi reads at runtime — not a literal key and not a `$VAR` reference. Tokevo sets `TOKEVO_API_KEY` in Pi's environment at launch, and Pi resolves it when calling the provider.
 
+Both files may contain comments and trailing commas; they are kept. If a file cannot be parsed, the launch stops, names the file and leaves it as it is.
+
 ## Changing your model
 
 ```bash

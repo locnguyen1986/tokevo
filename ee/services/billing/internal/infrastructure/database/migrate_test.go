@@ -14,7 +14,7 @@ import (
 //
 // That test pinned "the skeleton migration set establishes the schema and the
 // worker-lease table only", and its own doc said to delete it in the PR that
-// legitimately adds the money tables. This is that PR (plan §5 row B2, with
+// legitimately adds the money tables. This is that PR (with
 // ADR-1/2/3 in hand), so the assertion is INVERTED rather than removed: the
 // tables the old test forbade are now required, and a migration set that lost
 // one of them is as much of a regression as one that added them early was.

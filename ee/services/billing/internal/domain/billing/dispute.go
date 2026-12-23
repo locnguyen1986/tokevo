@@ -9,7 +9,7 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// Disputes and dashboard refunds (plan §4.5, §5 row B4a).
+// Disputes and dashboard refunds.
 //
 // # Why a dispute has its own state machine
 //
@@ -197,7 +197,7 @@ func CanTransitionDispute(from, to DisputeState) bool {
 	return tr == fr && tr == 2
 }
 
-// Dispute is the child aggregate of plan §4.2.
+// Dispute is the child aggregate of a deposit.
 //
 // The provider's facts and our money stamps are separate field groups on purpose:
 // they arrive at different times and either can be present without the other. A
@@ -330,7 +330,7 @@ func PlanDisputeReversal(withdrawn, exposure money.Amount) (DisputeReversalPlan,
 	return DisputeReversalPlan{Reversal: reversal, PlatformLoss: loss}, nil
 }
 
-// ── Settlement command keys (plan §5 B3: one command per provider ECONOMIC
+// ── Settlement command keys (one command per provider ECONOMIC
 // EFFECT) ────────────────────────────────────────────────────────────────────
 //
 // A dispute produces TWO economic effects over its life and they are keyed

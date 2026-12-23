@@ -3,12 +3,12 @@
 // The queries here are the kind that compile and typecheck perfectly and then
 // fail at runtime: a varchar user_id cast, a partitioned fact table, named
 // parameters, FILTER clauses and a recursive-free CTE chain. None of that is
-// exercised by a fake, so these tests run against a live database when one is
-// offered and skip otherwise.
+// exercised by a fake, so these tests run in the throwaway schema of
+// TOKEVO_CORE_TEST_DB_DSN and skip without one.
 //
-// Run against the local stack's mirror:
+// Run against a database with data:
 //
-//	PERSONDIRECTORY_TEST_DSN='postgres://tokevo:jan_password@localhost:5433/tokevo?sslmode=disable&search_path=tokevo_core' \
+//	PERSONDIRECTORY_TEST_DSN='postgres://user:pass@localhost:5432/db?sslmode=disable&search_path=tokevo_core' \
 //	  go test ./internal/infra/database/repository/persondirectoryrepo/ -run TestPG -v
 //
 // They are READ-ONLY apart from the login-event test, which writes rows for a
@@ -36,7 +36,7 @@ func openTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	dsn := os.Getenv("PERSONDIRECTORY_TEST_DSN")
 	if dsn == "" {
-		t.Skip("PERSONDIRECTORY_TEST_DSN not set; skipping the Postgres-backed directory tests")
+		return openFilterFixture(t).db
 	}
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Error),

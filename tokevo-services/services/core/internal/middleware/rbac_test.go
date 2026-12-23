@@ -78,71 +78,71 @@ func runWithSnap(snap *rbac.Snapshot, h gin.HandlerFunc, mw gin.HandlerFunc) *ht
 // were retired with the team tier: the scope hierarchy is now
 // platform -> org -> user.
 
-func TestRequireOrgRole_SingleOrgFallback(t *testing.T) {
+func TestRequireOrgPermission_SingleOrgFallback(t *testing.T) {
 	mws := NewRBACMiddlewares(nil)
 	snap := newSnap(rbac.Assignment{
 		ScopeKind: rbac.ScopeOrg, ScopeID: rbac.PtrUint(99), RoleName: rbac.RoleAdmin,
 	})
 	rec := runWithSnap(snap, func(c *gin.Context) { c.Status(204) },
-		mws.RequireOrgRole(rbac.RoleAdmin, nil))
+		mws.RequireOrgPermission(rbac.PermOrgAdmin, nil))
 	require.Equal(t, 204, rec.Code)
 }
 
-func TestRequireOrgRole_AcceptsCustomRoleWithAdminPermission(t *testing.T) {
+func TestRequireOrgPermission_AcceptsCustomRoleWithAdminPermission(t *testing.T) {
 	mws := NewRBACMiddlewares(nil)
 	snap := newSnap(rbac.Assignment{
 		ScopeKind: rbac.ScopeOrg, ScopeID: rbac.PtrUint(42), RoleName: "qa_lead",
 	})
 	grant(snap, orgScope(42), "org.admin")
 	rec := runWithSnap(snap, func(c *gin.Context) { c.Status(204) },
-		mws.RequireOrgRole(rbac.RoleAdmin, func(_ *gin.Context) uint { return 42 }))
+		mws.RequireOrgPermission(rbac.PermOrgAdmin, func(_ *gin.Context) uint { return 42 }))
 	require.Equal(t, 204, rec.Code)
 }
 
-func TestRequireOrgRole_ExplicitOrgIDMatches(t *testing.T) {
+func TestRequireOrgPermission_ExplicitOrgIDMatches(t *testing.T) {
 	mws := NewRBACMiddlewares(nil)
 	snap := newSnap(rbac.Assignment{
 		ScopeKind: rbac.ScopeOrg, ScopeID: rbac.PtrUint(42), RoleName: rbac.RoleAdmin,
 	})
 	rec := runWithSnap(snap, func(c *gin.Context) { c.Status(204) },
-		mws.RequireOrgRole(rbac.RoleAdmin, func(_ *gin.Context) uint { return 42 }))
+		mws.RequireOrgPermission(rbac.PermOrgAdmin, func(_ *gin.Context) uint { return 42 }))
 	require.Equal(t, 204, rec.Code)
 }
 
-func TestRequireOrgRole_AcceptsHigherRole(t *testing.T) {
+func TestRequireOrgPermission_AcceptsHigherRole(t *testing.T) {
 	mws := NewRBACMiddlewares(nil)
 	snap := newSnap(rbac.Assignment{
 		ScopeKind: rbac.ScopeOrg, ScopeID: rbac.PtrUint(42), RoleName: rbac.RoleOwner,
 	})
 	rec := runWithSnap(snap, func(c *gin.Context) { c.Status(204) },
-		mws.RequireOrgRole(rbac.RoleAdmin, func(_ *gin.Context) uint { return 42 }))
+		mws.RequireOrgPermission(rbac.PermOrgAdmin, func(_ *gin.Context) uint { return 42 }))
 	require.Equal(t, 204, rec.Code)
 }
 
-func TestRequireOrgRole_DeniesLowerRole(t *testing.T) {
+func TestRequireOrgPermission_DeniesLowerRole(t *testing.T) {
 	mws := NewRBACMiddlewares(nil)
 	snap := newSnap(rbac.Assignment{
 		ScopeKind: rbac.ScopeOrg, ScopeID: rbac.PtrUint(42), RoleName: rbac.RoleMember,
 	})
 	rec := runWithSnap(snap, func(c *gin.Context) { c.Status(204) },
-		mws.RequireOrgRole(rbac.RoleAdmin, func(_ *gin.Context) uint { return 42 }))
+		mws.RequireOrgPermission(rbac.PermOrgAdmin, func(_ *gin.Context) uint { return 42 }))
 	require.Equal(t, 403, rec.Code)
 }
 
-func TestRequireOrgRole_ExplicitOrgIDDeniesWrongOrg(t *testing.T) {
+func TestRequireOrgPermission_ExplicitOrgIDDeniesWrongOrg(t *testing.T) {
 	mws := NewRBACMiddlewares(nil)
 	snap := newSnap(rbac.Assignment{
 		ScopeKind: rbac.ScopeOrg, ScopeID: rbac.PtrUint(42), RoleName: rbac.RoleAdmin,
 	})
 	rec := runWithSnap(snap, func(c *gin.Context) { c.Status(204) },
-		mws.RequireOrgRole(rbac.RoleAdmin, func(_ *gin.Context) uint { return 99 }))
+		mws.RequireOrgPermission(rbac.PermOrgAdmin, func(_ *gin.Context) uint { return 99 }))
 	require.Equal(t, 403, rec.Code)
 }
 
-func TestRequireOrgRole_NoSnapshotDenies(t *testing.T) {
+func TestRequireOrgPermission_NoSnapshotDenies(t *testing.T) {
 	mws := NewRBACMiddlewares(nil)
 	rec := runWithSnap(nil, func(c *gin.Context) { c.Status(204) },
-		mws.RequireOrgRole(rbac.RoleMember, nil))
+		mws.RequireOrgPermission(rbac.PermOrgMembersView, nil))
 	require.Equal(t, 403, rec.Code)
 }
 

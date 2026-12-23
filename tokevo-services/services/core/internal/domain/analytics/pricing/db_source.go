@@ -243,55 +243,14 @@ func (w sourcePriceLookup) Lookup(model string) (tokenusage.ModelPrice, bool) {
 // (e.g. ProviderModelHandler.UpdateProviderModel) after a pricing write lands.
 // It clears the in-process DBSource cache so the next lookup sees the new rate
 // immediately instead of waiting for the 5-minute TTL to expire.
-// The callbacks are registered via SetCacheInvalidator and AddCacheInvalidator
-// below; it stays nil while none is registered.
+// SetCacheInvalidator registers it; it stays nil while none is registered.
 var OnPricingUpdated func()
 
-var (
-	invalidatorsMu sync.Mutex
-	invalidators   []func()
-)
-
-// SetCacheInvalidator replaces the registered callbacks with fn (none when fn
+// SetCacheInvalidator replaces the registered callback with fn (none when fn
 // is nil). The argument should be a closure that calls DBSource.Invalidate on
 // the live instance, so the current process picks up admin-edited rates
 // without waiting for the cache TTL to expire.
-func SetCacheInvalidator(fn func()) {
-	invalidatorsMu.Lock()
-	defer invalidatorsMu.Unlock()
-	invalidators = nil
-	if fn != nil {
-		invalidators = append(invalidators, fn)
-	}
-	rebuildOnPricingUpdated()
-}
-
-// AddCacheInvalidator registers one more callback, so several price caches
-// (the DBSource and the offering price resolver) clear on one write.
-func AddCacheInvalidator(fn func()) {
-	if fn == nil {
-		return
-	}
-	invalidatorsMu.Lock()
-	defer invalidatorsMu.Unlock()
-	invalidators = append(invalidators, fn)
-	rebuildOnPricingUpdated()
-}
-
-// rebuildOnPricingUpdated points OnPricingUpdated at a copy of the current
-// list. The caller holds invalidatorsMu.
-func rebuildOnPricingUpdated() {
-	if len(invalidators) == 0 {
-		OnPricingUpdated = nil
-		return
-	}
-	fns := append([]func(){}, invalidators...)
-	OnPricingUpdated = func() {
-		for _, fn := range fns {
-			fn()
-		}
-	}
-}
+func SetCacheInvalidator(fn func()) { OnPricingUpdated = fn }
 
 // LookupWithBasis returns a rate and its provenance from the same source read.
 func (w sourcePriceLookup) LookupWithBasis(model string) (tokenusage.ModelPrice, bool, string) {

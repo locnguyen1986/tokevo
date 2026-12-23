@@ -24,15 +24,11 @@ func NewOTLPIngestRoute(handler *Handler, apiKeyService *apikey.Service, logger 
 }
 
 // RegisterPublicRouter mounts /v1/metrics/:taskId/v1/logs and
-// /v1/telemetry/users/:userId/v1/logs. Plan §4.2: core-owned.
+// /v1/telemetry/users/:userId/v1/logs.
 //
-// Plan §5.5 hoist (this commit): the AuthzOTLPAPIKey middleware
-// terminates the API-key check on the gateway side, sets the
-// validated principal id in context, and strips X-API-Key /
-// Authorization before the handler runs. The handler reads only
-// the typed principal id from context.
-//
-// Manifest: AuthzKind = TargetAuthzKind = AuthzOTLPAPIKey.
+// AuthzOTLPAPIKey checks the API key at the gateway, puts the validated
+// principal id in the context and strips X-API-Key and Authorization; the
+// handler reads only that id.
 func (r *OTLPIngestRoute) RegisterPublicRouter(router gin.IRouter) {
 	reg := contract.NewRegistrar(router, nil, contract.ServiceCore, nil)
 	policy := contract.RoutePolicy{

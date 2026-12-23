@@ -37,9 +37,9 @@ func (r *rowsRekeyRepo) ListForRekey(_ context.Context, _ string, _ []string, _ 
 	return r.rows, nil
 }
 
-func (r *rowsRekeyRepo) UpdateCiphertext(_ context.Context, id int64, _, _ string) error {
-	r.updated = append(r.updated, id)
-	return nil
+func (r *rowsRekeyRepo) UpdateCiphertext(_ context.Context, previous Credential, _, _ string) (bool, error) {
+	r.updated = append(r.updated, previous.ID)
+	return true, nil
 }
 
 // The rekey sweep runs with no request behind it. A decrypt failure there —

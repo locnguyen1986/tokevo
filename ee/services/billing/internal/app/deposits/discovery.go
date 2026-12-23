@@ -14,7 +14,7 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// The per-provider dispute DISCOVERY pass (multi-provider plan §5.7).
+// The per-provider dispute DISCOVERY pass.
 //
 // The dispute sweep (disputesweep.go) re-reads disputes we already have rows
 // for. A dispute whose OPENING notification never arrived has no row, and its
@@ -26,7 +26,7 @@ import (
 // # The window rule
 //
 // Progress is guaranteed by SHRINKING the window, never by paging further. A
-// pass that spends its page budget before the window is complete advances
+// pass that spends its page or time budget before the window is complete advances
 // nothing and halves the window (floor 1 h); a pass that completes a window
 // advances the watermark to its end and doubles the window back toward 7 days.
 // A 1 h window that still exceeds the budget is an incident — alerted, not
@@ -155,6 +155,9 @@ func (s *Service) discoverFor(
 		log.Error().Err(err).Str("provider", name).Str("dispute_id", id).
 			Msg("a discovered dispute failed; processing remaining items without advancing the watermark")
 	}
+	for _, f := range res.Failures {
+		recordFailure(f.DisputeID, f.Err)
+	}
 	for _, item := range res.Disputes {
 		facts := item.Facts
 		if facts.Provider == "" {
@@ -233,11 +236,11 @@ func (s *Service) discoverFor(
 		}
 		if next == billing.DisputeDiscoveryWindowFloor && wm.Window == billing.DisputeDiscoveryWindowFloor {
 			log.Error().Str("provider", name).Int("pages", res.Pages).Int("items", len(res.Disputes)).
-				Msg("a one-hour dispute discovery window still exceeds the page budget; this is an incident, " +
+				Msg("a one-hour dispute discovery window still exceeds the listing budget; this is an incident, " +
 					"not a loop — discovery cannot advance until it is investigated")
 		} else {
 			log.Warn().Str("provider", name).Dur("window", wm.Window).Dur("next_window", next).
-				Int("pages", res.Pages).Msg("dispute discovery spent its page budget; halving the window")
+				Int("pages", res.Pages).Msg("dispute discovery spent its listing budget; halving the window")
 		}
 		wm.Window = next
 		return errors.Join(errors.Join(itemErrors...), store.PutDisputeDiscoveryWatermark(ctx, wm))

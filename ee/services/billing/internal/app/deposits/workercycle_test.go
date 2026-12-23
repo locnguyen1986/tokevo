@@ -1,6 +1,6 @@
 package deposits
 
-// The operability suite for the background loops (plan §5 E3, E4, E5).
+// The operability suite for the background loops (E4, E5).
 //
 // It is an IN-PACKAGE test, unlike the rest of the deposit suite, and that is
 // deliberate rather than convenient. What is under test here is the wrapper every
@@ -93,13 +93,18 @@ func (s *sweepStore) ListNonterminalDeposits(
 	return s.page, nil
 }
 
-func (s *sweepStore) ListInboxEvents(
-	_ context.Context, _ billing.InboxQuery) ([]billing.PaymentEvent, error) {
+func (s *sweepStore) InboxBacklog(_ context.Context, _ time.Time) (int, time.Time, error) {
 	s.inboxSeen++
-	if s.inboxErr != nil {
-		return nil, s.inboxErr
+	if s.inboxErr != nil || len(s.inbox) == 0 {
+		return 0, time.Time{}, s.inboxErr
 	}
-	return s.inbox, nil
+	oldest := s.inbox[0].ReceivedAt
+	for _, ev := range s.inbox {
+		if ev.ReceivedAt.Before(oldest) {
+			oldest = ev.ReceivedAt
+		}
+	}
+	return len(s.inbox), oldest, nil
 }
 
 func (s *sweepStore) RecordReconcileOutcome(
@@ -337,8 +342,6 @@ func gaugeOf(t *testing.T, g prometheus.Gauge) float64 {
 // E3 — a panicking pass must not take the process with it
 // ─────────────────────────────────────────────────────────────────────────────
 
-// TestACyclePanicIsContainedCountedAndTheLoopKeepsTicking is plan §5 E3.
-//
 // The loops run in their own goroutines inside the process that also serves
 // billing's HTTP surface, and an unrecovered panic in a goroutine cannot be
 // recovered by anyone else: it kills the program. One malformed deposit row
@@ -431,7 +434,7 @@ func TestAPanicLeavesTheLeaseReleasable(t *testing.T) {
 }
 
 // TestALeaseHeldElsewhereIncrementsSkippedLock closes the documented-but-dead
-// label (plan §5 E4).
+// label.
 //
 // `reconcile_sweeps_total{outcome="skipped_lock"}` has been documented since B3
 // as the way to tell a sweep that never wins its lease from a healthy one, and
@@ -464,8 +467,6 @@ func TestALeaseHeldElsewhereIncrementsSkippedLock(t *testing.T) {
 // E4 — one failing query must not take four signals with it
 // ─────────────────────────────────────────────────────────────────────────────
 
-// TestAFailedDepositQueryStillRunsTheOtherPasses is plan §5 E4.
-//
 // The full sweep used to return at the first error, and the deposit sweep is
 // first. A broken deposit query therefore skipped the inbox, dispute, freeze and
 // refund passes — and each of those publishes a GAUGE. An unwritten gauge keeps
@@ -579,8 +580,7 @@ func TestEveryPassErrorIsCollected(t *testing.T) {
 	}
 }
 
-// TestAFailedDiscoveryPassIsIsolatedAndUnstamped pins E4 for the pass plan §5.7
-// added: the provider's listing fails, the other passes still run and stamp,
+// TestAFailedDiscoveryPassIsIsolatedAndUnstamped: the provider's listing fails, the other passes still run and stamp,
 // the discovery job does not, and its failure is in the joined error.
 func TestAFailedDiscoveryPassIsIsolatedAndUnstamped(t *testing.T) {
 	f := newCycleFixture(t)
@@ -651,8 +651,6 @@ func depositOnPage(id string, created time.Time) billing.Deposit {
 	}
 }
 
-// TestTheAgeGaugeComesFromTheAggregateNotThePage is plan §5 E5.
-//
 // The sweep walks a LIMITed page ordered by backoff deadline. A per-deposit
 // exponential backoff makes "oldest" and "next due" OPPOSED orderings — the
 // oldest deposit has failed the most times, so it carries the largest deadline
@@ -754,7 +752,7 @@ func TestParkedDepositsAppearOnTheirOwnGauges(t *testing.T) {
 }
 
 // TestAFailedAggregateLeavesTheGaugesAloneAndFailsThePass keeps the fix from
-// introducing the defect plan §5 E1 describes in core.
+// introducing the defect core had.
 //
 // A failed count must not publish zero. Zeroes on these gauges silently resolve
 // every "money is outstanding" alert, which is the most dangerous thing a

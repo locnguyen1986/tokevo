@@ -101,7 +101,7 @@ export interface OpsWallet {
   auto_topup_enabled: boolean;
   auto_topup_threshold: string;
   auto_topup_amount: string;
-  // Multi-provider (plan §8): one customer id per provider the wallet is bound
+  // One customer id per provider the wallet is bound
   // at. `stripe_customer_id` is the historical alias kept until the contract
   // release; readers prefer the map and tolerate the old key.
   provider_customers?: Record<string, string>;
@@ -187,7 +187,7 @@ export interface OpsDeposit {
 // ---------------------------------------------------------------- queues
 
 export interface InboxEvent {
-  // The QUALIFIED key the replay verb takes (MP-3): the bare id for Stripe,
+  // The QUALIFIED key the replay verb takes: the bare id for Stripe,
   // `<provider>:<id>` otherwise. `provider` names the adapter it came from.
   provider_event_id: string;
   provider?: string;
@@ -226,7 +226,7 @@ export interface RefundOrder {
 }
 
 export interface Dispute {
-  // The QUALIFIED key (MP-3); `provider` and `provider_dispute_id` are its halves.
+  // The QUALIFIED key; `provider` and `provider_dispute_id` are its halves.
   dispute_id: string;
   provider?: string;
   provider_dispute_id?: string;
@@ -292,7 +292,7 @@ export interface RefundRequest extends ReasonedAction {
 export interface ReconcileRequest extends ReasonedAction {
   // The provider object an operator FOUND for a parked deposit: a hosted
   // session for a provider that has them, or a payment intent for one that does
-  // not (plan §5.5). At most one.
+  // not. At most one.
   checkout_session_id?: string;
   provider_payment_id?: string;
 }

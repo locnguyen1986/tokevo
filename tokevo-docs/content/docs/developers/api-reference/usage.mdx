@@ -16,7 +16,7 @@ curl -sS https://gateway.example.com/v1/usage/me \
 
 This reads your usage across credentials, not only the key used for this request.
 
-For recent recorded requests, use `GET /v1/usage/me/requests`. For daily totals, use `GET /v1/usage/me/daily`.
+For recent recorded requests, use `GET /v1/usage/me/requests`. For daily totals, use `GET /v1/usage/me/daily`. On `/v1/usage/me/requests`, `/activity` and `/keys`, `start_date` and `end_date` are `YYYY-MM-DD` or RFC 3339 and cover at most 366 days; a date that cannot be read, a reversed range or a longer one answers `400`.
 
 ## Inspect one generation
 

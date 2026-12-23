@@ -1,7 +1,6 @@
 // Package migrationtest provides a test harness that applies real migration
-// files from services/migrations against a live PostgreSQL database, so the
-// down-migration audit from the original plan (Appendix D) can run as
-// regular Go tests in CI.
+// files from services/migrations against a live PostgreSQL database, so up
+// and down migrations are tested as regular Go tests in CI.
 //
 // Each test calls New(t) to get a Harness on its own clean schema, then drives
 // the migrator forward and back via MigrateTo / MigrateDown, asserting on the
@@ -141,11 +140,6 @@ func New(t *testing.T) *Harness {
 		_ = db.Close()
 		t.Fatalf("set search_path: %v", err)
 	}
-	// This harness owns an isolated, reset database and explicitly authorizes
-	// maintenance upgrades. Gate tests override this on the same connection.
-	if _, err := conn.ExecContext(context.Background(), "SET tokevo.usage_identity_maintenance = 'on'"); err != nil {
-		t.Fatalf("enable isolated migration maintenance: %v", err)
-	}
 	drv, err := postgres.WithConnection(context.Background(), conn, &postgres.Config{
 		MigrationsTable: "schema_migrations",
 		SchemaName:      SchemaName,
@@ -198,31 +192,6 @@ func (h *Harness) MigrateDown(t *testing.T) {
 	t.Helper()
 	if err := h.M.Steps(-1); err != nil {
 		t.Fatalf("migrate down one step: %v", err)
-	}
-}
-
-// MigrateDownExpectError rolls back one step and asserts the resulting
-// error contains `want`. The migration runner sets the schema_migrations
-// row dirty when a down fails, so callers that want to retry must call
-// Force(...) themselves.
-func (h *Harness) MigrateDownExpectError(t *testing.T, want string) error {
-	t.Helper()
-	err := h.M.Steps(-1)
-	if err == nil {
-		t.Fatalf("migrate down: expected error containing %q, got nil", want)
-	}
-	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("migrate down: error %q did not contain %q", err.Error(), want)
-	}
-	return err
-}
-
-// Force sets the migrate driver's recorded version, clearing the dirty bit.
-// Use after MigrateDownExpectError when the test wants to continue stepping.
-func (h *Harness) Force(t *testing.T, version int) {
-	t.Helper()
-	if err := h.M.Force(version); err != nil {
-		t.Fatalf("force version %d: %v", version, err)
 	}
 }
 
@@ -360,30 +329,6 @@ func (h *Harness) QueryStr(t *testing.T, query string, args ...any) string {
 	return s
 }
 
-// SetMigrationSetting applies a session-level SET to the connection the
-// migrator runs on, so a migration that reads the GUC sees it. See Harness.Conn
-// for why this cannot be done with ALTER DATABASE.
-//
-// The name is checked against the identifier pattern because it is
-// interpolated: a GUC name is not a parameter position.
-func (h *Harness) SetMigrationSetting(t *testing.T, name, value string) {
-	t.Helper()
-	for _, part := range strings.Split(name, ".") {
-		if !dbutil.PgIdentRE.MatchString(part) {
-			t.Fatalf("%q is not a settable parameter name", name)
-		}
-	}
-	if _, err := h.Conn.ExecContext(context.Background(),
-		fmt.Sprintf("SET %s = %s", name, quoteSQLLiteral(value))); err != nil {
-		t.Fatalf("set %s: %v", name, err)
-	}
-}
-
-// quoteSQLLiteral renders a string as a single-quoted SQL literal.
-func quoteSQLLiteral(v string) string {
-	return "'" + strings.ReplaceAll(v, "'", "''") + "'"
-}
-
 // HasColumn reports whether the given column exists on the given table in
 // the llm_api schema.
 func (h *Harness) HasColumn(t *testing.T, table, column string) bool {
@@ -410,23 +355,6 @@ func (h *Harness) HasIndex(t *testing.T, index string) bool {
 		SELECT COUNT(*) FROM pg_indexes
 		WHERE schemaname = $1 AND indexname = $2`,
 		SchemaName, index) > 0
-}
-
-// IsNullable returns information_schema.columns.is_nullable for the column.
-func (h *Harness) IsNullable(t *testing.T, table, column string) string {
-	t.Helper()
-	var s string
-	err := h.DB.QueryRowContext(context.Background(), `
-		SELECT is_nullable FROM information_schema.columns
-		WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
-		SchemaName, table, column).Scan(&s)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "(missing)"
-	}
-	if err != nil {
-		t.Fatalf("is_nullable: %v", err)
-	}
-	return s
 }
 
 // SchemaSnapshot returns a deterministic, line-oriented fingerprint of the

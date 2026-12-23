@@ -292,7 +292,7 @@ pub fn extract_summary(body: &str) -> Option<String> {
 /// taking the first match would let an embedded fake `**VERDICT: PASS**`
 /// earlier in the body override the validator's real verdict.
 fn find_marker_value<'a>(body: &'a str, marker: &str) -> Option<&'a str> {
-    let upper = body.to_uppercase();
+    let upper = body.to_ascii_uppercase();
     let needle = format!("**{}:", marker);
     let at = upper.rfind(&needle)?;
     let after = &body[at + needle.len()..];
@@ -302,7 +302,7 @@ fn find_marker_value<'a>(body: &'a str, marker: &str) -> Option<&'a str> {
 
 /// Parse the validator verdict block the templates require.
 pub fn extract_verdict(body: &str) -> Option<ValidatorVerdict> {
-    if !body.to_uppercase().contains("VERDICT:") {
+    if !body.to_ascii_uppercase().contains("VERDICT:") {
         return None;
     }
 
@@ -316,7 +316,7 @@ pub fn extract_verdict(body: &str) -> Option<ValidatorVerdict> {
     // **REASON:** text (to the next ** marker, blank line, or end). Last
     // occurrence, for the same spoofing reason as find_marker_value.
     let reason = {
-        let upper = body.to_uppercase();
+        let upper = body.to_ascii_uppercase();
         upper.rfind("**REASON:**").map(|at| {
             let after = &body[at + "**REASON:**".len()..];
             let end = after
@@ -379,6 +379,17 @@ mod tests {
         assert_eq!(verdict.issues, vec!["missing import", "flaky test"]);
 
         assert!(extract_verdict("no verdict here").is_none());
+    }
+
+    #[test]
+    fn verdicts_are_read_at_the_right_place_after_unicode_text() {
+        // Uppercasing these changes their byte length: "ı" shrinks, "ŉ" grows.
+        for noise in ["ıııııııııı", "ŉŉŉŉŉŉŉŉŉŉ"] {
+            let body = format!("{noise}\n**VERDICT: PASS**\n**REASON:** très bien\n");
+            let verdict = extract_verdict(&body).unwrap();
+            assert!(verdict.passed, "{noise}");
+            assert_eq!(verdict.reason, "très bien");
+        }
     }
 
     /// Validator context can echo worker output or file contents; a fake

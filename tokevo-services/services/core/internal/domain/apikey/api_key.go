@@ -33,14 +33,7 @@ type APIKey struct {
 // Repository defines storage operations for API keys.
 type Repository interface {
 	Create(ctx context.Context, key *APIKey) (*APIKey, error)
-	ListByUser(ctx context.Context, userID uint) ([]APIKey, error)
-	ListUserKeys(ctx context.Context, userID uint) ([]APIKey, error) // Excludes system keys
-	FindByID(ctx context.Context, id string) (*APIKey, error)
 	FindByHash(ctx context.Context, hash string) (*APIKey, error)
-	FindActiveSystemKey(ctx context.Context, userID uint) (*APIKey, error) // Find reusable system key
-	CountActiveByUser(ctx context.Context, userID uint) (int64, error)
-	MarkRevoked(ctx context.Context, id string, revokedAt time.Time) error
-	HardDelete(ctx context.Context, id string) error
 	// PurgeExpiredSystemKeys hard-deletes system keys whose expires_at is older
 	// than the cutoff. Returns the number of rows removed. The reaper grace
 	// period before deletion is the caller's responsibility — pass a cutoff

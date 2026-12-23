@@ -14,12 +14,17 @@ import { AdvancedUsageCells, HEADER_CELL, InsightCell, ProgressCell, TableShell,
 // ranking metric and an explicit Other row, and cost is descriptive: nobody is
 // ranked by inferred productivity.
 
-export interface MembersTableProps {
+interface MembersTableProps {
+  /** The people listed. */
   members: OrganizationMember[];
+  /** Everyone in the organization, disabled members too: their usage is still a member's. */
+  directory: OrganizationMember[];
   canViewUsage: boolean;
   usageByUser: Map<string, BreakdownRow>;
   usageLoading: boolean;
   usageError: boolean;
+  /** Every usage row was read, so a member without one has no usage. */
+  usageComplete: boolean;
   totals: Totals | undefined;
   top10: boolean;
   onToggleTop10: (next: boolean) => void;
@@ -45,9 +50,9 @@ export interface MembersTableProps {
 /** One row of the table: a directory member, or an agent with usage. */
 type Entry = { kind: "member"; key: string; member: OrganizationMember } | AgentEntry;
 
-export function MembersTable({ members, canViewUsage, usageByUser, usageLoading, usageError, totals, top10, onToggleTop10, advanced, linkSearch, selected, onSelect, teamPathsByUser, agents }: MembersTableProps) {
+export function MembersTable({ members, directory, canViewUsage, usageByUser, usageLoading, usageError, usageComplete, totals, top10, onToggleTop10, advanced, linkSearch, selected, onSelect, teamPathsByUser, agents }: MembersTableProps) {
   const orgCost = totals ? parseNumber(totals.estimated_cost_usd) : null;
-  const memberIds = useMemo(() => new Set(members.map((m) => String(m.user_id))), [members]);
+  const memberIds = useMemo(() => new Set(directory.map((m) => String(m.user_id))), [directory]);
   const agentRows = useMemo(() => (canViewUsage ? agentEntries(usageByUser, memberIds, agents) : []), [canViewUsage, usageByUser, memberIds, agents]);
   const sorted = useMemo<Entry[]>(() => {
     const byName: Entry[] = [...members].sort(compareMembersByName).map((member) => ({ kind: "member", key: String(member.user_id), member }));
@@ -142,7 +147,7 @@ export function MembersTable({ members, canViewUsage, usageByUser, usageLoading,
             }
             const member = entry.member;
             const row = usageByUser.get(String(member.user_id));
-            const figures = canViewUsage ? figuresFrom(row) ?? (usageLoading ? null : { requests: 0, tokens: 0, cost: 0 }) : null;
+            const figures = canViewUsage ? figuresFrom(row) ?? (usageComplete ? { requests: 0, tokens: 0, cost: 0 } : null) : null;
             const share = figures && orgCost !== null ? shareOf(figures.cost, orgCost) : null;
             const key = `member:${member.user_id}`;
             return (
@@ -166,7 +171,7 @@ export function MembersTable({ members, canViewUsage, usageByUser, usageLoading,
                   </div>
                 </td>
                 <td className="p-3"><ProgressCell compact /></td>
-                <td className="p-3"><UsageCell figures={figures} loading={usageLoading} restricted={!canViewUsage} error={usageError} /></td>
+                <td className="p-3"><UsageCell figures={figures} loading={usageLoading} restricted={!canViewUsage} error={usageError} unknown={!usageComplete} /></td>
                 <td className="p-3">
                   <InsightCell text={!canViewUsage ? "Usage authority is separate from directory access" : usageError ? "Insight unavailable" : usageInsight(figures, share, "organization")} muted />
                 </td>

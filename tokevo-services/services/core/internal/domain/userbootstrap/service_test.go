@@ -13,7 +13,7 @@ func (forbiddenEnrollmentStore) ListOrganizations(context.Context, bool) ([]orga
 }
 
 func TestMaterializeRequiresBothVerificationAndEligibility(t *testing.T) {
-	svc := NewService(organization.NewService(forbiddenEnrollmentStore{}, nil))
+	svc := NewService(organization.NewService(forbiddenEnrollmentStore{}))
 	for _, input := range []Input{
 		{UserID: 7, Email: "raw@example.com"},
 		{UserID: 7, Email: "verified@example.com", EmailVerified: true},

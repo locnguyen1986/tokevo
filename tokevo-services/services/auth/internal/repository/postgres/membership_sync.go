@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strconv"
@@ -45,7 +46,7 @@ SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NULL)`, userI
 }
 
 // SyncTeamMember upserts a user's team-scope role. roleName must be one of
-// the team system roles (admin/manager/member). A user who currently owns
+// the team system roles (admin/member). A user who currently owns
 // the team is left untouched — ownership is not demotable via member sync.
 func (s *Store) SyncTeamMember(ctx context.Context, teamID, userID, orgID int64, roleName string) error {
 	if s == nil {
@@ -62,19 +63,11 @@ func (s *Store) SyncTeamMember(ctx context.Context, teamID, userID, orgID int64,
 	}
 	principalID := strconv.FormatInt(userID, 10)
 
-	isOwner, err := s.principalHoldsRoleAtScope(ctx, principalID, "team", teamID, "owner")
-	if err != nil {
-		return err
-	}
-	if isOwner {
-		return nil
-	}
-
 	roleID, err := s.systemRoleID(ctx, "team", roleName)
 	if err != nil {
 		return fmt.Errorf("%w: team/%s", rbac.ErrInvalidRole, roleName)
 	}
-	return s.replacePrincipalAtScope(ctx, principalID, roleID, "team", teamID, orgID)
+	return s.replacePrincipalAtScope(ctx, principalID, roleID, "team", teamID, orgID, true)
 }
 
 // SyncTeamOwner upserts a user's team-scope role to Owner. Called from the
@@ -97,7 +90,7 @@ func (s *Store) SyncTeamOwner(ctx context.Context, teamID, userID, orgID int64) 
 	if err != nil {
 		return err
 	}
-	return s.replacePrincipalAtScope(ctx, strconv.FormatInt(userID, 10), roleID, "team", teamID, orgID)
+	return s.replacePrincipalAtScope(ctx, strconv.FormatInt(userID, 10), roleID, "team", teamID, orgID, false)
 }
 
 // SyncTeamMemberRemoval drops the user's team-scope assignments. Refuses to
@@ -138,8 +131,8 @@ func (s *Store) SyncOrgMemberRemoval(ctx context.Context, orgID, userID int64) e
 	// One transaction, in the lock order SyncMembershipMirrorState uses: the
 	// membership row, the owner rows, the user's org-bound keys, sessions,
 	// the users row, rbac_meta. Deleting the membership first is safe: the
-	// owner floor does not read memberships, and a floor refusal rolls the
-	// whole removal back.
+	// owner floor reads memberships only to skip disabled ones, and a floor
+	// refusal rolls the whole removal back.
 	if _, err := tx.ExecContext(ctx, `
 DELETE FROM memberships WHERE organization_id = $1 AND user_id = $2`, orgID, userID); err != nil {
 		return fmt.Errorf("delete membership mirror: %w", err)
@@ -163,7 +156,7 @@ WHERE principal_kind = 'user' AND principal_id = $1 AND scope_kind = 'org' AND s
 	if err := disableOrgBoundKeysTx(ctx, tx, orgID, userID, apikey.DisabledReasonOrgMembershipRemoved); err != nil {
 		return err
 	}
-	if err := endOrgSessionsTx(ctx, tx, orgID, userID); err != nil {
+	if err := clearActiveOrgTx(ctx, tx, orgID, userID); err != nil {
 		return err
 	}
 	if err := bumpRBACVersionTx(ctx, tx); err != nil {
@@ -203,9 +196,11 @@ DELETE FROM rbac_assignments WHERE scope_kind = $1 AND scope_id = $2`, scopeKind
 // replacePrincipalAtScope wipes the principal's assignments at the scope and
 // inserts the target role, in one transaction so a crash can't leave the
 // principal role-less. No-ops when the principal already holds exactly the
-// target role.
-func (s *Store) replacePrincipalAtScope(ctx context.Context, principalID string, roleID int64, scopeKind string, scopeID, orgID int64) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+// target role, or when keepOwner is set and they own the scope: ownership moves
+// only through a transfer, never through a member write.
+func (s *Store) replacePrincipalAtScope(ctx context.Context, principalID string, roleID int64, scopeKind string, scopeID, orgID int64, keepOwner bool) error {
+	// READ COMMITTED: the owner check below needs a fresh snapshot after its lock.
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return fmt.Errorf("begin replace-at-scope: %w", err)
 	}
@@ -215,6 +210,31 @@ func (s *Store) replacePrincipalAtScope(ctx context.Context, principalID string,
 		}
 	}()
 
+	if keepOwner {
+		// Two statements: the first waits for a transfer in progress, the
+		// second reads what that transfer left behind. Only this principal's
+		// rows are locked: a transfer writes the new owner's rows before the
+		// old owner's, so also locking the old owner's could deadlock with it.
+		const own = `
+SELECT EXISTS (
+  SELECT 1 FROM rbac_role_definitions r
+  WHERE r.id = a.role_id AND r.name = 'owner' AND r.is_system
+    AND (a.expires_at IS NULL OR a.expires_at > now()))
+FROM rbac_assignments a
+WHERE a.principal_kind = 'user' AND a.principal_id = $1 AND a.scope_kind = $2 AND a.scope_id = $3`
+		if _, err := tx.ExecContext(ctx, own+` FOR UPDATE OF a`, principalID, scopeKind, scopeID); err != nil {
+			return fmt.Errorf("lock assignments at scope: %w", err)
+		}
+		var isOwner bool
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(bool_or(o.owner), false) FROM (`+own+`) AS o(owner)`,
+			principalID, scopeKind, scopeID).Scan(&isOwner); err != nil {
+			return fmt.Errorf("check ownership at scope: %w", err)
+		}
+		if isOwner {
+			return nil
+		}
+	}
+
 	// organization_id is part of "exact" even though it is only denormalized
 	// context, because the insert below degrades it to NULL when the org mirror
 	// row has not arrived yet (outbox events are independent and unordered).
@@ -223,14 +243,17 @@ func (s *Store) replacePrincipalAtScope(ctx context.Context, principalID string,
 	// NULL. Readers that scope by organization — the API key's derived default
 	// team, and per-org custom roles — then see nothing for that grant and
 	// cannot tell it from "no grant at all".
+	//
+	// A second row at the scope, or an expired one, is not exact either: the
+	// first keeps granting a role nobody asked for, the second grants nothing.
 	var alreadyExact bool
 	if err := tx.QueryRowContext(ctx, `
-SELECT EXISTS (
-  SELECT 1 FROM rbac_assignments
-  WHERE principal_kind = 'user' AND principal_id = $1
-    AND scope_kind = $2 AND scope_id = $3 AND role_id = $4
-    AND organization_id IS NOT DISTINCT FROM (SELECT id FROM organizations WHERE id = $5)
-)`, principalID, scopeKind, scopeID, roleID, orgRef(orgID)).Scan(&alreadyExact); err != nil {
+SELECT count(*) = 1
+  AND COALESCE(bool_and(role_id = $4 AND (expires_at IS NULL OR expires_at > now())
+    AND organization_id IS NOT DISTINCT FROM (SELECT id FROM organizations WHERE id = $5)), false)
+FROM rbac_assignments
+WHERE principal_kind = 'user' AND principal_id = $1
+  AND scope_kind = $2 AND scope_id = $3`, principalID, scopeKind, scopeID, roleID, orgRef(orgID)).Scan(&alreadyExact); err != nil {
 		return fmt.Errorf("check existing assignment: %w", err)
 	}
 	if alreadyExact {
@@ -303,26 +326,6 @@ UPDATE rbac_meta SET schema_version = schema_version + 1, updated_at = now() WHE
 	s.recordAudit(ctx, auditEntry{Action: "membership.remove", TargetKind: scopeKind, TargetID: scopeID,
 		Before: jsonObject(map[string]any{"principal_id": principalID})})
 	return nil
-}
-
-// principalHoldsRoleAtScope reports whether the principal holds a live
-// assignment of the named system role at the scope.
-func (s *Store) principalHoldsRoleAtScope(ctx context.Context, principalID, scopeKind string, scopeID int64, roleName string) (bool, error) {
-	var exists bool
-	err := s.db.QueryRowContext(ctx, `
-SELECT EXISTS (
-  SELECT 1
-  FROM rbac_assignments a
-  JOIN rbac_role_definitions r ON r.id = a.role_id
-  WHERE a.principal_kind = 'user' AND a.principal_id = $1
-    AND a.scope_kind = $2 AND a.scope_id = $3
-    AND r.name = $4
-    AND (a.expires_at IS NULL OR a.expires_at > now())
-)`, principalID, scopeKind, scopeID, roleName).Scan(&exists)
-	if err != nil {
-		return false, fmt.Errorf("check role at scope: %w", err)
-	}
-	return exists, nil
 }
 
 // orgRef renders an organization id for a nullable organization_id column:

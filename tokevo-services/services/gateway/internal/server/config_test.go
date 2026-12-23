@@ -183,7 +183,7 @@ func TestLoadConfig_LegacyResponseHeaderTimeoutDrivesInference(t *testing.T) {
 	if cfg.TimeoutInference != 90*time.Second {
 		t.Fatalf("inference ceiling ignored the legacy variable: %v", cfg.TimeoutInference)
 	}
-	if got := cfg.normalize().upstreamTimeout(classInference); got != 90*time.Second {
+	if got := cfg.normalize().TimeoutInference; got != 90*time.Second {
 		t.Fatalf("transport would use %v", got)
 	}
 }

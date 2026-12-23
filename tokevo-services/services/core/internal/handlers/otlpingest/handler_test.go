@@ -44,7 +44,7 @@ func request(body []byte, principal, org int64) (*gin.Context, *httptest.Respons
 	return c, w
 }
 func TestAuthenticationAndInputFailures(t *testing.T) {
-	h := NewHandler(nil, nil, zerolog.Nop())
+	h := NewHandler(nil, zerolog.Nop())
 	for _, tc := range []struct {
 		principal, org int64
 		body, content  string
@@ -67,7 +67,7 @@ func TestAuthenticationAndInputFailures(t *testing.T) {
 func TestProtobufPersistenceAndRetryUseAuthenticatedScope(t *testing.T) {
 	raw, _ := proto.Marshal(&logs.ExportLogsServiceRequest{ResourceLogs: []*logpb.ResourceLogs{{ScopeLogs: []*logpb.ScopeLogs{{LogRecords: []*logpb.LogRecord{{TimeUnixNano: uint64(time.Now().UnixNano())}}}}}}})
 	store := &testStore{}
-	h := NewHandler(clienttelemetry.NewService(store), nil, zerolog.Nop())
+	h := NewHandler(clienttelemetry.NewService(store), zerolog.Nop())
 	c, w := request(raw, 7, 8)
 	c.Request.Header.Set("Content-Type", "application/x-protobuf")
 	h.HandleUserLogs(c)
@@ -90,7 +90,7 @@ func TestProtobufPersistenceAndRetryUseAuthenticatedScope(t *testing.T) {
 	}
 }
 func TestMetricsAndTracesAreRealOTLPSurfaces(t *testing.T) {
-	h := NewHandler(clienttelemetry.NewService(&testStore{}), nil, zerolog.Nop())
+	h := NewHandler(clienttelemetry.NewService(&testStore{}), zerolog.Nop())
 	for _, handle := range []func(*gin.Context){h.HandleMetrics, h.HandleTraces} {
 		c, w := request([]byte(`{}`), 7, 8)
 		handle(c)
@@ -103,7 +103,7 @@ func TestMetricsAndTracesAreRealOTLPSurfaces(t *testing.T) {
 func TestPartialAcknowledgmentAndGzipLimits(t *testing.T) {
 	raw, _ := protojson.Marshal(&logs.ExportLogsServiceRequest{ResourceLogs: []*logpb.ResourceLogs{{ScopeLogs: []*logpb.ScopeLogs{{LogRecords: []*logpb.LogRecord{{TimeUnixNano: uint64(time.Now().UnixNano())}, {TimeUnixNano: 1}}}}}}})
 	store := &testStore{}
-	h := NewHandler(clienttelemetry.NewService(store), nil, zerolog.Nop())
+	h := NewHandler(clienttelemetry.NewService(store), zerolog.Nop())
 	var compressed bytes.Buffer
 	z := gzip.NewWriter(&compressed)
 	_, _ = z.Write(raw)

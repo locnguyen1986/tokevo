@@ -218,12 +218,12 @@ func (s *session) fromClient(ctx context.Context, raw []byte) error {
 	}
 	switch ev.Type {
 	case "input_audio_buffer.append":
-		var a struct {
-			Audio string `json:"audio"`
-		}
+		var a map[string]json.RawMessage // exact keys, as eventType reads them
+		var audio string
 		_ = json.Unmarshal(raw, &a)
+		_ = json.Unmarshal(a["audio"], &audio)
 		s.mu.Lock()
-		s.audioTotal += float64(audioBytes(a.Audio)) / float64(s.inputRateLocked())
+		s.audioTotal += float64(audioBytes(audio)) / float64(s.inputRateLocked())
 		s.mu.Unlock()
 	case "input_audio_buffer.clear":
 		s.mu.Lock()
@@ -374,9 +374,10 @@ func (s *session) dropPending(ctx context.Context, tk *ticket, eventID, reason s
 }
 
 // refuse ends a session whose next generation billing will not admit: the
-// client gets OpenAI's error event (insufficient_quota for a credit refusal)
-// and the socket closes with 1008.
+// client gets OpenAI's error event (insufficient_quota for a credit refusal,
+// server_error when billing could not answer) and the socket closes with 1008.
 func (s *session) refuse(ctx context.Context, err error, eventID string) {
+	errType := "insufficient_quota"
 	code, message := "insufficient_quota", "the organization's credit or usage limit does not cover another turn"
 	if refusal, ok := creditgate.Refused(err); ok && refusal != nil {
 		message = refusal.Detail
@@ -384,13 +385,14 @@ func (s *session) refuse(ctx context.Context, err error, eventID string) {
 			code = refusal.Code
 		}
 	} else if !isLimitError(err) {
-		code, message = "billing_unavailable", "billing could not admit the turn; retry shortly"
+		// An outage is not a lack of credit, and is not reported as one.
+		errType, code, message = "server_error", "billing_unavailable", "billing could not admit the turn; retry shortly"
 	}
 	s.mu.Lock()
 	s.refused = err
 	s.mu.Unlock()
 	log.Info().Err(err).Str("session", s.id).Str("code", code).Msg("[realtime] turn refused; closing the session")
-	s.writeClient(ctx, errorEvent("insufficient_quota", code, message, "", eventID))
+	s.writeClient(ctx, errorEvent(errType, code, message, "", eventID))
 	s.end(websocket.StatusPolicyViolation, code)
 }
 
@@ -595,8 +597,10 @@ func (s *session) responseCreated(ctx context.Context, raw []byte) {
 		_ = tk.dispatch(ctx, func() error { return nil })
 	}
 	if tk == nil {
+		// Nothing would be charged for it, so it does not go on.
 		log.Warn().Str("session", s.id).Str("response", r.Response.ID).
-			Msg("[realtime] upstream started a response core did not admit; it will settle with no ticket")
+			Msg("[realtime] upstream started a response core did not admit; cancelling it")
+		_ = s.writeUpstream(ctx, mustJSON(map[string]any{"type": "response.cancel", "response_id": r.Response.ID}))
 		return
 	}
 	s.mu.Lock()

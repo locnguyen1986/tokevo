@@ -265,16 +265,11 @@ func ImageOutputTokens(quality string) int64 {
 	}
 }
 
-// ImagesTokenReservation is the TPM budget for an Images API body: the bytes
-// of its text fields plus n × ImageOutputTokens(quality). boundary is the
-// Content-Type header's multipart boundary for OpenAI's edits form and ""
-// for the JSON generations body.
-func ImagesTokenReservation(raw []byte, boundary string) int64 {
-	return PlanImagesReservation(raw, boundary).For(raw)
-}
-
-// PlanImagesReservation is ImagesTokenReservation's plan, reusable for the
-// rewritten body the forward sends (ReservationPlan).
+// PlanImagesReservation is the TPM budget of an Images API body: the bytes of
+// its text fields plus n × ImageOutputTokens(quality). boundary is the
+// Content-Type header's multipart boundary for OpenAI's edits form and "" for
+// the JSON generations body. The plan is reusable for the rewritten body the
+// forward sends (ReservationPlan).
 func PlanImagesReservation(raw []byte, boundary string) ReservationPlan {
 	var req ImageRequest
 	var ok bool
@@ -303,7 +298,8 @@ type ImageRequest struct {
 	// Multipart reports OpenAI's multipart/form-data edits shape, whose
 	// `model` field is rewritten in place rather than as JSON.
 	Multipart bool
-	// Stream reports a truthy `stream`. The Images API is forwarded and
+	// Stream reports a `stream` other than false or null: a lenient decoder
+	// reads "true" or 1 as true. The Images API is forwarded and
 	// settled as one JSON answer; a streamed one would carry no countable
 	// data[] and the per_image charge would be lost, so the handler refuses it.
 	Stream bool
@@ -315,8 +311,9 @@ type ImageRequest struct {
 // the Content-Type boundary.
 //
 // THE JSON OBJECT IS WALKED KEY BY KEY, as passthrough's parseBodyShape is,
-// and for the same reasons: keys are matched by Unicode case folding because
-// encoding/json's own struct matching is, and `n` is the MAXIMUM over every
+// and for the same reasons: `model` and `stream` are matched exactly, as the
+// provider reads them, the fields that bound the cost by Unicode case folding
+// because encoding/json's own struct matching is, and `n` is the MAXIMUM over every
 // occurrence because JSON does not forbid `{"n":10,"n":1}` and this layer
 // cannot know whether the upstream keeps the first or the last. The count is
 // what prices and reserves the request, so the only bound that holds for both
@@ -352,14 +349,14 @@ func ParseImageRequest(raw []byte) (ImageRequest, bool) {
 			if count > n {
 				n = count
 			}
-		case strings.EqualFold(key, "model"):
+		case key == "model":
 			_ = json.Unmarshal(value, &req.Model)
 		case strings.EqualFold(key, "quality"):
 			_ = json.Unmarshal(value, &req.Quality)
 		case strings.EqualFold(key, "prompt"):
 			_ = json.Unmarshal(value, &req.Prompt)
-		case strings.EqualFold(key, "stream"):
-			req.Stream = req.Stream || bytes.Equal(bytes.TrimSpace(value), []byte("true"))
+		case key == "stream":
+			req.Stream = req.Stream || (string(value) != "false" && string(value) != "null")
 		}
 	}
 	if closing, err := dec.Token(); err != nil {
@@ -459,7 +456,11 @@ func ParseMultipartImageRequest(raw []byte, boundary string) (ImageRequest, bool
 		case "prompt":
 			req.Prompt = string(value)
 		case "stream":
-			req.Stream = req.Stream || strings.EqualFold(strings.TrimSpace(string(value)), "true")
+			switch strings.ToLower(strings.TrimSpace(string(value))) {
+			case "", "false", "0":
+			default:
+				req.Stream = true
+			}
 		}
 	}
 	// No parts is not a form; a second model, prompt or quality part is a

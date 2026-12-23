@@ -8,7 +8,7 @@ import { patternMatches, patternsFor } from "./model-patterns";
 // from /v1/models; the server validates again on save and answers 422
 // unknown_model, whose entries arrive here as `rejected`.
 
-export type CatalogModel = {
+type CatalogModel = {
   id: string;
   model_display_name?: string;
   provider_name?: string;

@@ -70,6 +70,9 @@ func (stubStore) FinishInboxEvent(context.Context, billing.InboxClaim, billing.I
 func (stubStore) FailInboxEvent(context.Context, billing.InboxClaim, string, time.Time, string) error {
 	panic("stubStore: not used")
 }
+func (stubStore) InboxBacklog(context.Context, time.Time) (int, time.Time, error) {
+	panic("stubStore: not used")
+}
 func (stubStore) ListInboxEvents(context.Context, billing.InboxQuery) ([]billing.PaymentEvent, error) {
 	panic("stubStore: not used")
 }

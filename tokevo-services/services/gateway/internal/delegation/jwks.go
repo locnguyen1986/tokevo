@@ -13,9 +13,8 @@ import (
 )
 
 // JWKS publishes the public keys downstream verifiers consume to
-// validate delegated tokens. Plan §5.4: served at
-// /.well-known/tokevo-authz-jwks.json. Two active kids during
-// quarterly rotation with 24h overlap.
+// validate delegated tokens, served at /.well-known/tokevo-authz-jwks.json.
+// Two kids are active while a rotation overlaps.
 type JWKS struct {
 	mu   sync.RWMutex
 	keys map[string]ed25519.PublicKey
@@ -31,20 +30,12 @@ func NewJWKS(starter map[string]ed25519.PublicKey) *JWKS {
 	return out
 }
 
-// Add registers an additional key. Used during quarterly rotation to
-// publish the next kid alongside the current one for 24h overlap.
+// Add registers an additional key. A rotation uses it to publish the next
+// kid alongside the current one.
 func (j *JWKS) Add(kid string, key ed25519.PublicKey) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.keys[kid] = key
-}
-
-// Remove drops a key. Used to retire a kid after the overlap window
-// closes.
-func (j *JWKS) Remove(kid string) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	delete(j.keys, kid)
 }
 
 // PublicKey resolves a kid to its public key. Implements

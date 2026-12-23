@@ -160,7 +160,7 @@ The resolver therefore has **three** outcomes, and they are not interchangeable:
 
 | Event kind | Payload (minimum) | Billing effect |
 |---|---|---|
-| `org.created` | `{billing_subject_id, subject_version, created_at, created_by, is_personal}` | provision wallet (state `DISABLED`), subject state `ACTIVE` |
+| `org.created` | `{billing_subject_id, subject_version, created_at, created_by, name, slug, is_personal}` | provision wallet (state `DISABLED`), subject state `ACTIVE` |
 | `org.archived` | `{billing_subject_id, subject_version, archived_at, actor}` | subject state `ARCHIVED`; refuse new admissions; keep balances readable |
 | `org.unarchived` | `{billing_subject_id, subject_version, actor}` | subject state `ACTIVE` |
 | `org.delete_requested` | `{billing_subject_id, subject_version, requested_at, actor, grace_until}` | subject state `PENDING_DELETE`; refuse admissions **and** deposits; balances stay readable |

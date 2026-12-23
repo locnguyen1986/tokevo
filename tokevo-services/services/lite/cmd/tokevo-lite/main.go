@@ -46,7 +46,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: tokevo-lite [run] | tokevo-lite local --home DIR | tokevo-lite user set-password --email EMAIL [--name NAME] [--create] [--platform-owner]")
 		os.Exit(2)
 	}
-	if err := run(logger, launcher.Getenv, nil); err != nil {
+	if err := run(logger, launcher.Getenv, nil, nil); err != nil {
 		logger.Printf("fatal: %v", err)
 		os.Exit(1)
 	}
@@ -69,6 +69,9 @@ func local(logger *log.Logger, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := l.StopOrphans(); err != nil {
+		return err
+	}
 	if err := launcher.CheckPorts(cfg); err != nil {
 		return err
 	}
@@ -78,7 +81,7 @@ func local(logger *log.Logger, args []string) error {
 		return err
 	}
 	l.StartDemo()
-	return run(logger, l.Getenv, l.Exited())
+	return run(logger, l.Getenv, l.Exited(), l.Started)
 }
 
 // Shutdown budget. Everything fits in shutdownBudget, which is below the
@@ -115,8 +118,9 @@ func user(args []string) error {
 }
 
 // run starts everything and blocks until a signal or a failure. database, when
-// set, reports a database this process also owns stopping.
-func run(logger *log.Logger, getenv func(string) string, database <-chan error) error {
+// set, reports a database this process also owns stopping; started, when set, is
+// told of each service process.
+func run(logger *log.Logger, getenv func(string) string, database <-chan error, started func(path string, pid int)) error {
 	cfg, err := launcher.LoadConfig(getenv)
 	if err != nil {
 		return err
@@ -142,6 +146,7 @@ func run(logger *log.Logger, getenv func(string) string, database <-chan error) 
 		return err
 	}
 	sup := launcher.NewSupervisor(cfg, sec, logger, os.Stdout)
+	sup.OnStart = started
 	if err := sup.Bootstrap(ctx); err != nil {
 		return err
 	}

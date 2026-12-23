@@ -90,7 +90,7 @@ type Effect struct {
 // ValidateSign enforces the LG-7-adjacent shape rule: a deposit credit is
 // never negative, a spend capture is never positive, and no effect is ever a
 // zero-amount row (a zero effect is either a bug or a placeholder, and both
-// break the one-effect-per-economic-event reconciliation of plan §4.4).
+// break the one-effect-per-economic-event reconciliation).
 func (e Effect) ValidateSign() bool {
 	if e.Amount == 0 {
 		return false
@@ -255,6 +255,10 @@ type WalletSnapshot struct {
 	ReservedAuthorizations Amount
 	// ReservedRefunds is the sum of active refund reservations (LG-3).
 	ReservedRefunds Amount
+	// LapsedCredit is the un-held value in lots whose term has elapsed and whose
+	// expiry_debit is not written yet (LG-4). It is still part of the balance and
+	// admission does not spend it.
+	LapsedCredit Amount
 	// FrozenAtUnix of 0 means not frozen.
 	FrozenAtUnix int64
 	// FreezeEpoch is bumped by every freeze, unfreeze and debt-crossing
@@ -375,6 +379,9 @@ func (w WalletSnapshot) Available() (Amount, error) {
 	}
 	v, err := SubAmount(balance, reserved)
 	if err != nil {
+		return 0, err
+	}
+	if v, err = SubAmount(v, w.LapsedCredit); err != nil {
 		return 0, err
 	}
 	if v < 0 {

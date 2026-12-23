@@ -29,7 +29,7 @@ Tokevo accepts three request shapes and forwards each one to whatever provider s
 
 **Anthropic Messages** — `POST /v1/messages`. For the Anthropic SDK and clients built against it. Anthropic's own server tools (`web_search_20250305`, `web_fetch_20250910`, and the rest) are forwarded to the provider exactly as declared — Tokevo does not intercept or execute them.
 
-**OpenAI Responses** — `POST /v1/responses`, plus `GET`/`DELETE /v1/responses/{response_id}` and the `/cancel` and `/input_items` sub-resources (the legacy `/items` spelling still works as an alias). The provider that served the original request owns the state the dialect implies — including `previous_response_id` chaining — so a follow-up turn, or a retrieve/delete/cancel by id, is forwarded to that same provider. Tokevo keeps only a routing index from response id to provider, not the response itself.
+**OpenAI Responses** — `POST /v1/responses`, plus `GET`/`DELETE /v1/responses/{response_id}` and the `/cancel` and `/input_items` sub-resources (the legacy `/items` spelling still works as an alias). The provider that served the original request owns the state the dialect implies — including `previous_response_id` chaining — so a follow-up turn, or a retrieve/delete/cancel by id, is forwarded to that same provider. Tokevo keeps only a routing index from response id to provider, not the response itself. A response id works only for the person who created it, in the organization it was created in; anywhere else it answers `404`.
 
 ### Tools are executed by the client
 

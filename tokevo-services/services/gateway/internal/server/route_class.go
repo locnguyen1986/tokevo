@@ -41,7 +41,7 @@ const (
 // routeClassKey / routeLabelKey memoize the policy-table lookup on the gin
 // context.
 //
-// Resolving the class means scanning the 57-entry policy table, and five
+// Resolving the class means scanning the policy table, and five
 // separate stages want the answer on every request — metrics, concurrency,
 // the edge limiter, the body cap and the proxy handler. Five linear scans
 // per request is real work on the hottest path in the service for a value
@@ -110,25 +110,6 @@ func (c Config) maxBodyBytes(class routeClass) int64 {
 		return c.MaxBodyIngest
 	default:
 		return c.MaxBodyDefault
-	}
-}
-
-// upstreamTimeout returns the first-byte ceiling for a class.
-//
-// The single global 5-minute header timeout was sized for the worst case —
-// a large non-streaming generation — and applying it to a control-plane
-// read means a hung core holds that connection for five minutes before the
-// caller learns anything.
-func (c Config) upstreamTimeout(class routeClass) time.Duration {
-	switch class {
-	case classInference, classRealtime:
-		return c.TimeoutInference
-	case classBilling:
-		return c.TimeoutBilling
-	case classIngest:
-		return c.TimeoutInference
-	default:
-		return c.TimeoutControl
 	}
 }
 

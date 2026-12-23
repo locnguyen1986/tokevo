@@ -1,7 +1,7 @@
 // FROZEN CONTRACT (headers): every outbound request must carry the stable
 // identity header set — User-Agent "tokevo/<ver> (+https://github.com/locnguyen1986/tokevo)" and
 // X-Tokevo-Client — to avoid default runtime user agents that edge WAF rules
-// block, plus X-Tokevo-No-Log when logging is disabled. Port of
+// block, plus X-Tokevo-No-Log after `tokevo disable-log`. Port of
 // lib/http-headers.ts + lib/api-client.ts.
 
 use std::collections::HashMap;
@@ -86,14 +86,63 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// polls) without capping a large body that keeps arriving.
 pub const IO_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// The one HTTP agent this process uses. It is built on first use and keeps
-/// idle connections, so the calls a launch makes to one host share a TCP and
-/// TLS handshake instead of paying for a new one each time. The settings are
-/// the ones the per-call agent had, plus the two timeouts above.
-fn agent() -> &'static ureq::Agent {
-    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-    AGENT.get_or_init(|| {
-        let config = ureq::Agent::config_builder()
+/// Whether a URL names this machine. Such a request never goes through a
+/// proxy: the proxy's own loopback is another machine.
+pub fn is_loopback_url(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|u| match u.host() {
+        Some(url::Host::Domain(name)) => name == "localhost",
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    })
+}
+
+/// The certificate authorities HTTPS trusts: the operating system's store, or
+/// what SSL_CERT_FILE and SSL_CERT_DIR name in its place, plus the built-in
+/// Mozilla roots. A company's own authority therefore works once the machine
+/// trusts it, and a container without a store still works.
+fn tls_config() -> ureq::tls::TlsConfig {
+    static ROOTS: OnceLock<ureq::tls::RootCerts> = OnceLock::new();
+    let roots = ROOTS.get_or_init(|| {
+        rustls_native_certs::load_native_certs()
+            .certs
+            .iter()
+            .chain(webpki_root_certs::TLS_SERVER_ROOT_CERTS)
+            .map(|der| ureq::tls::Certificate::from_der(der.as_ref()).to_owned())
+            .into()
+    });
+    ureq::tls::TlsConfig::builder()
+        .root_certs(roots.clone())
+        .build()
+}
+
+/// The proxy and trust settings for requests to `url`. Reading the operating
+/// system's certificates takes time, so plain HTTP to this machine skips it.
+pub fn connection_config(url: &str) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    let mut builder = ureq::Agent::config_builder();
+    if is_loopback_url(url) {
+        builder = builder.proxy(None);
+        if url.starts_with("http://") {
+            return builder;
+        }
+    }
+    builder.tls_config(tls_config())
+}
+
+/// The HTTP agent for `url`. Each kind is built on first use and keeps idle
+/// connections, so the calls a launch makes to one host share a TCP and TLS
+/// handshake instead of paying for a new one each time.
+fn agent(url: &str) -> &'static ureq::Agent {
+    static REMOTE: OnceLock<ureq::Agent> = OnceLock::new();
+    static LOCAL: OnceLock<ureq::Agent> = OnceLock::new();
+    static LOCAL_TLS: OnceLock<ureq::Agent> = OnceLock::new();
+    let slot = match (is_loopback_url(url), url.starts_with("http://")) {
+        (false, _) => &REMOTE,
+        (true, true) => &LOCAL,
+        (true, false) => &LOCAL_TLS,
+    };
+    slot.get_or_init(|| {
+        let config = connection_config(url)
             // Any HTTP status is a response, not an error (fetch semantics).
             .http_status_as_error(false)
             .max_redirects(5)
@@ -134,11 +183,12 @@ pub fn http_request(
         .body(body.unwrap_or("").to_string())
         .map_err(|err| err.to_string())?;
 
-    let mut configured = agent().configure_request(request);
+    let agent = agent(url);
+    let mut configured = agent.configure_request(request);
     if let Some(t) = timeout {
         configured = configured.timeout_global(Some(t));
     }
-    let response = agent()
+    let response = agent
         .run(configured.build())
         .map_err(|err| err.to_string())?;
 
@@ -335,7 +385,6 @@ pub fn api_get(path: &str, config: &TokevoConfig) -> Result<ApiResponse, String>
     api_request("GET", path, config, None)
 }
 
-#[allow(dead_code)] // kept for parity with lib/api-client.ts
 pub fn api_post(path: &str, config: &TokevoConfig, body: &Value) -> Result<ApiResponse, String> {
     api_request("POST", path, config, Some(body))
 }

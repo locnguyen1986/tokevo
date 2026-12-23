@@ -33,7 +33,7 @@ func NewMessagesRoute(
 	}
 }
 
-// RegisterRouter mounts /v1/messages/* — FROZEN public API per plan §3.
+// RegisterRouter mounts /v1/messages/* — a FROZEN public API (R9).
 // Wire contract is immutable: path, method, accepted Authorization
 // shapes, request/response schema, and SSE event names
 // (message_start, content_block_start, content_block_delta, ...).
@@ -62,7 +62,7 @@ func (r *MessagesRoute) RegisterRouter(router gin.IRouter) {
 func (r *MessagesRoute) CreateMessage(reqCtx *gin.Context) {
 	user, ok := contract.AppUserFromContext(reqCtx)
 	if !ok {
-		responses.HandleNewError(reqCtx, platformerrors.ErrorTypeUnauthorized, "authentication required", "msg-auth-001")
+		responses.HandleNewError(reqCtx, platformerrors.ErrorTypeUnauthorized, "authentication required", "2f278e0b-6f19-4c38-a89f-b728964c83f1")
 		return
 	}
 	// The raw bytes ARE the request: nothing is bound into a struct, so nothing
@@ -90,7 +90,7 @@ func (r *MessagesRoute) CreateMessage(reqCtx *gin.Context) {
 func (r *MessagesRoute) CountTokens(reqCtx *gin.Context) {
 	user, ok := contract.AppUserFromContext(reqCtx)
 	if !ok {
-		responses.HandleNewError(reqCtx, platformerrors.ErrorTypeUnauthorized, "authentication required", "msg-auth-002")
+		responses.HandleNewError(reqCtx, platformerrors.ErrorTypeUnauthorized, "authentication required", "bdab2a3e-3b69-47da-85ad-d7793d763ee0")
 		return
 	}
 	middlewares.CaptureRawBody(reqCtx)

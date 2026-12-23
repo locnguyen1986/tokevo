@@ -39,7 +39,7 @@ export function invitationDelivery(invite: OrgInvite): string {
 // Nobody acts on themselves from this page.
 
 export type PeopleRole = "admin" | "billing_admin" | "member";
-export const PEOPLE_ROLES: PeopleRole[] = ["member", "billing_admin", "admin"];
+const PEOPLE_ROLES: PeopleRole[] = ["member", "billing_admin", "admin"];
 
 export interface PeopleActor {
   userId: number | null;
@@ -47,7 +47,7 @@ export interface PeopleActor {
   isAdmin: boolean;
 }
 
-export type MemberLock = null | "owner" | "self" | "owner_only" | "not_admin" | "suspended";
+type MemberLock = null | "owner" | "self" | "owner_only" | "not_admin" | "suspended";
 
 export const MEMBER_LOCK_REASON: Record<Exclude<MemberLock, null>, string> = {
   owner: "Ownership moves only by transfer.",

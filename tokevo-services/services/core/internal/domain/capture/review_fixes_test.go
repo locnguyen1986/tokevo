@@ -2,6 +2,7 @@ package capture
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -510,7 +511,15 @@ func (r *reviewRepo) recordIDs() []string {
 	return out
 }
 
-func (r *reviewRepo) StaleBlocks(context.Context, time.Time, StaleBlock, int) ([]StaleBlock, error) {
+func (r *reviewRepo) StaleBlocks(context.Context, time.Time, StoredBlock, int) ([]StoredBlock, error) {
+	return nil, nil
+}
+
+func (r *reviewRepo) StoredBlocks(context.Context, uint, string, []string) ([]StoredBlock, error) {
+	return nil, nil
+}
+func (r *reviewRepo) DeleteStaged(context.Context, PurgeScope) (int64, error) { return 0, nil }
+func (r *reviewRepo) EmptySessions(context.Context, uint, EmptySession, int) ([]EmptySession, error) {
 	return nil, nil
 }
 
@@ -785,4 +794,51 @@ func TestPolicyLoadPanicIsAFailureNotACrash(t *testing.T) {
 	require.EqualValues(t, 1, svc.metrics.PolicyFailures.Load())
 	require.False(t, svc.Decide(context.Background(), 5, "", false).Capture, "held as a failure, not reloaded")
 	require.EqualValues(t, 1, svc.metrics.PolicyFailures.Load())
+}
+
+// Media hoisted out of a reply is stored like media in a request.
+func TestBuildStoresMediaFromTheReply(t *testing.T) {
+	ev := fullEvent()
+	ev.Route, ev.ResponseSSE = "/v1/chat/completions", false
+	ev.Request = []byte(`{"model":"m","messages":[{"role":"user","content":"draw"}]}`)
+	image := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("p", 900)))
+	ev.Response = []byte(`{"choices":[{"message":{"role":"assistant","content":"","images":[{"type":"image_url","image_url":{"url":"data:image/png;base64,` + image + `"}}]}}]}`)
+	b, err := Build(ev, "captures", "bucket")
+	require.NoError(t, err)
+	raw, err := Gunzip(b.Sidecar)
+	require.NoError(t, err)
+	var sc Sidecar
+	require.NoError(t, json.Unmarshal(raw, &sc))
+	require.Len(t, sc.Blobs, 1)
+	payload, err := Gunzip(b.Payload)
+	require.NoError(t, err)
+	for sha, blob := range sc.Blobs {
+		require.Equal(t, "image/png", blob.MediaType)
+		require.Contains(t, string(payload), sha, "the envelope references the stored blob")
+	}
+}
+
+func TestResolveMediaHandlesBothReferenceForms(t *testing.T) {
+	sha := Hash([]byte("img"))
+	store := &reviewStore{objects: map[string]bool{BlobKey("captures", 5, sha): true}}
+	body := func() []any {
+		return []any{
+			map[string]any{"type": "image_url", "image_url": map[string]any{"url": map[string]any{"$tokevo_blob": sha, "media_type": "image/png", "bytes": 3}}},
+			map[string]any{"type": "image_url", "image_url": map[string]any{"url": "tokevo-blob:" + sha}},
+			map[string]any{"type": "image_url", "image_url": map[string]any{"url": map[string]any{"$tokevo_blob": nil, "omitted": true}}},
+			map[string]any{"type": "image_url", "image_url": map[string]any{"url": "https://example.com/a.png"}},
+		}
+	}
+	for mode, want := range map[string]string{"ref": "tokevo-blob:" + sha, "inline": "data:image/png;base64,eA==", "omit": omittedMedia} {
+		parts := body()
+		media := mediaSources{}
+		media.collect(map[string]any{"request": parts}, store)
+		tr := Trajectory{Steps: []Step{{NewInput: []Message{{Role: "user", Content: parts}}}}}
+		resolveMedia(context.Background(), media, 5, &tr, mode)
+		url := func(i int) any { return parts[i].(map[string]any)["image_url"].(map[string]any)["url"] }
+		require.Equal(t, want, url(0), mode)
+		require.Equal(t, want, url(1), mode)
+		require.Equal(t, omittedMedia, url(2), mode)
+		require.Equal(t, "https://example.com/a.png", url(3), mode)
+	}
 }

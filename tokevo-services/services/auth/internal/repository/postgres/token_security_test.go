@@ -61,7 +61,7 @@ func TestSessionIssuerBearerPurpose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	issuer, err := token.NewIssuer([]byte(store.jwtSecret), "tokevo-auth", time.Hour, 24*time.Hour)
+	issuer, err := token.NewIssuer([]byte(store.jwtSecret), "tokevo-auth", "", time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,5 +153,26 @@ func TestRefreshRotationAtomic(t *testing.T) {
 	}
 	if err := store.RotateRefreshToken(ctx, user.ID, "rollback-old", "disabled", expires); !errors.Is(err, ErrInvalidCredential) {
 		t.Fatal("disabled user refreshed")
+	}
+}
+
+// With an audience configured, the sessions auth issues must carry it.
+func TestIssuedSessionsCarryTheConfiguredAudience(t *testing.T) {
+	store := openTestStore(t)
+	store.jwtSecret = strings.Repeat("fixture-", 8)
+	store.jwtAudience = "tokevo-api"
+	user := mustUser(t, store, "audience", "audience@example.com")
+	for audience, want := range map[string]bool{"tokevo-api": true, "": false} {
+		issuer, err := token.NewIssuer([]byte(store.jwtSecret), store.jwtIssuer, audience, time.Hour, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pair, err := issuer.IssuePair(user, nil, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok, err := store.IdentityFromBearer(ctx(), pair.AccessToken); ok != want {
+			t.Fatalf("audience %q accepted=%v, want %v (%v)", audience, ok, want, err)
+		}
 	}
 }

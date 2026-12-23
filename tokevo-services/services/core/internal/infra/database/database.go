@@ -19,6 +19,8 @@ func RegisterSchemaForAutoMigrate(models ...interface{}) {
 	SchemaRegistry = append(SchemaRegistry, models...)
 }
 
+// DB is the main application pool. Health checks and pool metrics read it, so
+// only the main database provider assigns it; other pools must not.
 var DB *gorm.DB
 
 // Config holds database configuration
@@ -32,7 +34,7 @@ type Config struct {
 
 // Connect creates a new database connection with the given configuration.
 // Callers must have already injected the target schema into the DSN's
-// `search_path` runtime option (see infrastructure_provider.WithSearchPath).
+// `search_path` runtime option (see dbutil.WithSearchPath).
 // All TableName() implementations return unqualified names and rely on the
 // connection-level search_path to resolve to the configured schema.
 func Connect(cfg Config) (*gorm.DB, error) {
@@ -70,8 +72,7 @@ func Connect(cfg Config) (*gorm.DB, error) {
 	}
 
 	log.Info().Msg("Successfully connected to database")
-	DB = db
-	return DB, nil
+	return db, nil
 }
 
 // otelTracingEnabled mirrors serviceruntime.BoolEnv for the database

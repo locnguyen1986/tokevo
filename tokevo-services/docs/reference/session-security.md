@@ -29,6 +29,14 @@ Disabled or deleted accounts cannot rotate. Clients must serialize refreshes
 for one session and retain the successful replacement; a consumed token cannot
 be retried. Losing the successful response requires sign-in again.
 
+The customer app keeps one session for all its tabs. One tab at a time refreshes
+it, held by a browser lock (Web Locks, or a short lease in local storage where
+those are missing), and the other tabs take over the new pair. A refresh result
+is used only if the session it started from is still the current one, so a late
+answer never signs anyone in or out of another session. The app signs out only
+when the refresh endpoint answers 400, 401 or 403. When it is offline, or the
+endpoint answers 429 or 5xx, the session stays and the app tries again.
+
 ## Refresh cookies and browser origins
 
 Auth's self-issued sessions (preview, refresh and emailed-code verification) use
@@ -49,8 +57,11 @@ An empty allowlist fails closed for requests supplying browser origins and for
 cookie-selected refresh/logout. This is independent of global CORS and does not
 change bearer/API-key inference authentication.
 
-Refresh credential precedence remains cookie, then JSON `refresh_token`, then
-Authorization. A present cookie, including an empty one, selects cookie policy:
+Refresh credential precedence is JSON `refresh_token`, then the cookie, then
+Authorization. The customer app and the platform console can share one API host,
+and so one cookie, while signed in to different accounts; the token a client
+names in the body is therefore the one that is used. A present cookie, including
+an empty one, always selects cookie policy, whatever else the request carries:
 refresh/logout requires exactly one valid allowlisted `Origin`. Missing, `null`,
 malformed, duplicate and unapproved origins are refused before token validation,
 rotation, revocation or cookie mutation. Adding body/header credentials cannot
@@ -59,6 +70,13 @@ cookie remain supported. Preview and emailed-code start/verify validate any
 supplied origin and require one when a refresh cookie is present; rejection
 precedes identity/session creation or challenge redemption. Non-browser
 session-setting clients without cookies may omit Origin.
+
+Auth answers 401 only when it refuses the credential. When it cannot check one
+(its database or the identity provider's signing keys are unreachable) it answers
+`503` with `Retry-After`; clients keep the session and try again. Identity
+resolution and API-key validation follow the same rule with code
+`identity_unavailable`, so an outage neither signs people out nor counts as a
+failed attempt at the gateway's brute-force limit.
 
 Logout is POST-only on `/auth/logout` and `/api/auth/logout`. Other methods return
 405 with `Allow: POST`, never fall through to CoreCompat and do not revoke or

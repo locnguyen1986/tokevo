@@ -19,7 +19,7 @@ import (
 // exactly that ad-hoc path, one caller away from a wallet whose aggregates no
 // longer match its lots.
 //
-// Every effect-applying method has the same internal shape (plan §4.2):
+// Every effect-applying method has the same internal shape:
 // lock the wallet → conditionally insert the effect → mutate lots and debt →
 // update the materialized balances → assert LG-1..LG-4 before commit.
 type Store interface {
@@ -41,7 +41,7 @@ type Store interface {
 	// statement, for the core-facing status route.
 	//
 	// It is its own method rather than two calls to ReadWallet and a subject read
-	// for two reasons, and both are about the answer being ONE fact. Plan §4.3
+	// for two reasons, and both are about the answer being ONE fact. The design
 	// budgets core's pre-flight at exactly one billing RTT, so the route must not
 	// pay two database round trips either; and the freeze epoch and the freeze
 	// STATE have to come from the same row version, because a freeze landing
@@ -143,6 +143,10 @@ type ExpireGrantCommand struct {
 	SubjectID string
 	GrantID   string
 	Now       time.Time
+	// DeferIfFrozen refuses to expire a lot on a frozen wallet. The unattended
+	// sweep sets it: a dispute's withdrawal can still be waiting to revoke this
+	// lot, and expiring it first would turn that revocation into customer debt.
+	DeferIfFrozen bool
 }
 
 // AuthorizeCommand is ADR-0001's Authorize. Billing never mints
@@ -279,7 +283,7 @@ type ReversalCommand struct {
 }
 
 // ReversalOrigin says why money is being taken back, which is what decides
-// whether the wallet is frozen (plan §4.7: a dispute freezes; §5 B4a).
+// whether the wallet is frozen (a dispute freezes).
 //
 // A chargeback freezes because money is actively in dispute and we do not yet
 // know who keeps it. A refund WE caused — an operator in the provider dashboard,

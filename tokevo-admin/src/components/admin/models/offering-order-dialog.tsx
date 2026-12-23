@@ -16,15 +16,26 @@ import {
 import { catalogAdminService } from "@/services/admin-service";
 import { errorText, isPermutation, moveOffering, orderDifference, summarisePrice } from "./catalog-model";
 import { ReasonInput } from "./reason-dialog";
+import { usePriceSource, type PriceSource } from "./use-price-source";
 
 function firstLabel(o: CatalogOffering | null): string {
   return o ? `${o.provider_name} · ${o.upstream_model_id}` : "no eligible offering";
 }
 
-// Sets the admin's order of a model's offerings: first preferred. Once routing
-// follows it, the first eligible offering serves and its sell price is what
-// callers pay, so the dialog shows that price before and after the change and
-// asks for a reason.
+const ORDER_EFFECT: Record<PriceSource, string> = {
+  loading: "",
+  offerings:
+    "Routing follows this order: from the moment you save, the first eligible offering serves the model and callers pay its sell price.",
+  legacy:
+    "Routing does not follow this order in this deployment: it is recorded and used when prices come from offerings (PRICE_SOURCE=offerings).",
+  unknown:
+    "If this deployment prices from offerings (PRICE_SOURCE=offerings), routing follows this order from the moment you save.",
+};
+
+// Sets the admin's order of a model's offerings: first preferred. Where prices
+// come from offerings, the first eligible offering serves and its sell price is
+// what callers pay, so the dialog shows that price before and after the change
+// and asks for a reason.
 export function OfferingOrderDialog({
   modelId,
   offerings,
@@ -41,6 +52,8 @@ export function OfferingOrderDialog({
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const priceSource = usePriceSource();
 
   const byId = new Map(offerings.map((o) => [o.id, o]));
   const diff = orderDifference(offerings, ids);
@@ -65,8 +78,7 @@ export function OfferingOrderDialog({
         <DialogHeader>
           <DialogTitle>Change the offering order</DialogTitle>
           <DialogDescription>
-            First preferred; ineligible offerings are skipped. Routing does not follow this order yet: it is
-            recorded now and used once routing reads it.
+            First preferred; ineligible offerings are skipped. {ORDER_EFFECT[priceSource]}
           </DialogDescription>
         </DialogHeader>
 
@@ -119,8 +131,10 @@ export function OfferingOrderDialog({
         {diff.priceChanged && (
           <Alert>
             <AlertDescription>
-              The first eligible offering sells at a different price. Once routing follows this order, callers
-              pay that price for this model.
+              The first eligible offering sells at a different price.{" "}
+              {priceSource === "offerings"
+                ? "Callers pay that price for this model as soon as you save."
+                : "Callers pay that price for this model where routing follows this order."}
             </AlertDescription>
           </Alert>
         )}
@@ -131,7 +145,7 @@ export function OfferingOrderDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
             Cancel
           </Button>
-          <Button onClick={() => void save()} disabled={busy || !diff.orderChanged || reason.trim() === ""}>
+          <Button onClick={() => void save()} disabled={busy || priceSource === "loading" || !diff.orderChanged || reason.trim() === ""}>
             {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Save order
           </Button>

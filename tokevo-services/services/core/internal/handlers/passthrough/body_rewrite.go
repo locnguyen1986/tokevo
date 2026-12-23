@@ -14,15 +14,20 @@ import (
 //
 //  1. `model` is replaced with the provider's own model id. The public id is
 //     Tokevo's; the provider needs its own. Every top-level occurrence is
-//     rewritten (JSON permits duplicate keys and this layer cannot know which
-//     one the provider's decoder keeps), and an occurrence that already carries
+//     rewritten (JSON permits duplicate keys, and the provider must read the
+//     same model whichever it keeps), and an occurrence that already carries
 //     the target value is left untouched.
-//  2. When ensureStreamUsage is set, `stream_options.include_usage` is forced to
-//     true. This is metering, not transformation: an OpenAI-dialect stream
-//     reports usage only on request, and a generation with no usage frame cannot
-//     be settled against evidence (AT-39 then releases it uncharged). The one
-//     visible consequence for the caller is a final chunk with empty `choices`
-//     carrying `usage`, which is the shape the dialect itself defines.
+//  2. When ensureStreamUsage is set and the body asks for a stream,
+//     `stream_options.include_usage` is forced to true. This is metering, not
+//     transformation: an OpenAI-dialect stream reports usage only on request,
+//     and a generation with no usage frame cannot be settled against evidence
+//     (AT-39 then releases it uncharged). The one visible consequence for the
+//     caller is a final chunk with empty `choices` carrying `usage`, which is
+//     the shape the dialect itself defines.
+//
+// Keys are matched exactly, after JSON unescaping, because that is how
+// providers read them. Forward refuses a body with a look-alike key such as
+// `Stream`.
 //
 // Anything else — whitespace, key order, unknown fields, number formatting,
 // duplicate keys — is preserved, which is the whole point of forwarding the raw
@@ -31,6 +36,8 @@ import (
 // The body must be a single JSON object. Anything else is an error, because a
 // model cannot be substituted into a body this layer cannot read, and forwarding
 // it unchanged would send the PUBLIC model id to a provider that does not know it.
+//
+// The time taken is linear in the size of the body, however many keys repeat.
 func RewriteBody(raw []byte, model string, ensureStreamUsage bool) ([]byte, error) {
 	if model == "" && !ensureStreamUsage {
 		return raw, nil
@@ -46,18 +53,15 @@ func RewriteBody(raw []byte, model string, ensureStreamUsage bool) ([]byte, erro
 		return nil, errors.New("body is not a JSON object")
 	}
 
-	type edit struct {
-		start, end  int64
-		replacement []byte
+	type span struct {
+		start, end int64
+		isModel    bool
 	}
-	var edits []edit
+	// The values to edit, in body order: every `model`, and every
+	// `stream_options` (edited only once the body is known to stream).
+	var spans []span
 	streaming := false
 	hasStreamOptions := false
-	// One edit per top-level stream_options occurrence: JSON permits duplicate
-	// keys, and this layer cannot know whether the provider's decoder keeps the
-	// first or the last, so — exactly as for `model` — every occurrence is
-	// forced, and none can carry an unmetered copy past the guarantee.
-	var streamOptionEdits []edit
 
 	for dec.More() {
 		keyTok, keyErr := dec.Token()
@@ -73,31 +77,23 @@ func RewriteBody(raw []byte, model string, ensureStreamUsage bool) ([]byte, erro
 		start := end - int64(len(value))
 
 		switch {
-		case model != "" && strings.EqualFold(key, "model"):
+		case model != "" && key == "model":
 			var current string
-			if bytes.Equal(bytes.TrimSpace(value), []byte("null")) || json.Unmarshal(value, &current) != nil {
+			if bytes.Equal(value, []byte("null")) || json.Unmarshal(value, &current) != nil {
 				// A model that is not a string is the caller's mistake; repairing it
 				// would forward a request the caller never sent.
 				return nil, errors.New("model must be a JSON string")
 			}
-			if current == model {
-				continue
+			if current != model {
+				spans = append(spans, span{start: start, end: end, isModel: true})
 			}
-			quoted, _ := json.Marshal(model)
-			edits = append(edits, edit{start: start, end: end, replacement: quoted})
-		case ensureStreamUsage && strings.EqualFold(key, "stream"):
+		case ensureStreamUsage && key == "stream":
 			// Any occurrence saying true counts: a first-key-wins decoder would
 			// otherwise stream a body whose last `stream` said false.
-			streaming = streaming || bytes.Equal(bytes.TrimSpace(value), []byte("true"))
-		case ensureStreamUsage && strings.EqualFold(key, "stream_options"):
+			streaming = streaming || bytes.Equal(value, []byte("true"))
+		case ensureStreamUsage && key == "stream_options":
 			hasStreamOptions = true
-			merged, changed, optErr := forceIncludeUsage(value)
-			if optErr != nil {
-				return nil, optErr
-			}
-			if changed {
-				streamOptionEdits = append(streamOptionEdits, edit{start: start, end: end, replacement: merged})
-			}
+			spans = append(spans, span{start: start, end: end})
 		}
 	}
 
@@ -113,43 +109,49 @@ func RewriteBody(raw []byte, model string, ensureStreamUsage bool) ([]byte, erro
 		return nil, errors.New("malformed body: trailing content after the object")
 	}
 
-	if streaming {
-		if hasStreamOptions {
-			edits = append(edits, streamOptionEdits...)
-		} else {
-			// A leading comma is always right: streaming is true only when a
-			// `stream` key was seen, so the object is never empty here.
-			insert := []byte(`,"stream_options":{"include_usage":true}`)
-			edits = append(edits, edit{start: closeAt, end: closeAt, replacement: insert})
+	// One forward pass: the untouched bytes between edits are copied once.
+	out := make([]byte, 0, len(raw)+64)
+	copied := int64(0)
+	replace := func(start, end int64, with []byte) {
+		out = append(append(out, raw[copied:start]...), with...)
+		copied = end
+	}
+	quoted, _ := json.Marshal(model)
+	for _, sp := range spans {
+		if sp.isModel {
+			replace(sp.start, sp.end, quoted)
+			continue
+		}
+		if !streaming {
+			continue
+		}
+		// Every occurrence is forced, so none can carry an unmetered copy past
+		// the guarantee.
+		merged, changed, optErr := forceIncludeUsage(raw[sp.start:sp.end])
+		if optErr != nil {
+			return nil, optErr
+		}
+		if changed {
+			replace(sp.start, sp.end, merged)
 		}
 	}
-	if len(edits) == 0 {
+	if streaming && !hasStreamOptions {
+		// A leading comma is always right: streaming is true only when a
+		// `stream` key was seen, so the object is never empty here.
+		replace(closeAt, closeAt, []byte(`,"stream_options":{"include_usage":true}`))
+	}
+	if copied == 0 {
 		return raw, nil
 	}
-
-	// Apply from the end so earlier offsets stay valid.
-	for i := 0; i < len(edits); i++ {
-		for j := i + 1; j < len(edits); j++ {
-			if edits[j].start > edits[i].start {
-				edits[i], edits[j] = edits[j], edits[i]
-			}
-		}
-	}
-	out := make([]byte, 0, len(raw)+64)
-	out = append(out, raw...)
-	for _, e := range edits {
-		tail := append([]byte(nil), out[e.end:]...)
-		out = append(append(out[:e.start], e.replacement...), tail...)
-	}
-	return out, nil
+	return append(out, raw[copied:]...), nil
 }
 
 // forceIncludeUsage returns the stream_options object with include_usage set to
 // true. Members are re-emitted from their ORIGINAL bytes in their original
 // order — keys, values, duplicates, unknown fields all survive — with every
-// member whose key folds to include_usage (the folding a Go-style decoder
-// applies, so `Include_Usage` or a Unicode look-alike cannot shadow the injected
-// one) removed. Only whitespace inside the object is normalized. `null` counts
+// member whose key folds to include_usage removed (so `Include_Usage` or a
+// Unicode look-alike cannot shadow the injected one in a decoder that folds
+// case). Only whitespace inside the object is normalized. `null` counts
 // as an absent object. Any other non-object is the caller's mistake and is
 // refused rather than repaired.
 func forceIncludeUsage(value json.RawMessage) ([]byte, bool, error) {
@@ -167,7 +169,7 @@ func forceIncludeUsage(value json.RawMessage) ([]byte, bool, error) {
 		return nil, false, errors.New("stream_options must be a JSON object")
 	}
 	out := []byte(`{"include_usage":true`)
-	alreadyTrue := false
+	alreadyTrue := false // the last member dropped is exactly `"include_usage": true`
 	dropped := 0
 	for dec.More() {
 		// The key starts at the first byte after the separator; Token() only hands
@@ -188,7 +190,7 @@ func forceIncludeUsage(value json.RawMessage) ([]byte, bool, error) {
 		}
 		if strings.EqualFold(key, "include_usage") {
 			dropped++
-			alreadyTrue = bytes.Equal(bytes.TrimSpace(member), []byte("true"))
+			alreadyTrue = key == "include_usage" && bytes.Equal(bytes.TrimSpace(member), []byte("true"))
 			continue
 		}
 		out = append(out, ',')
@@ -211,12 +213,4 @@ func forceIncludeUsage(value json.RawMessage) ([]byte, bool, error) {
 func IsJSONObject(raw []byte) bool {
 	trimmed := bytes.TrimSpace(raw)
 	return len(trimmed) > 0 && trimmed[0] == '{' && json.Valid(trimmed)
-}
-
-// ModelOf is the caller's `model`, read from the raw body without decoding the
-// rest of it. It is "" when the body is not an object or carries no string model.
-// A caller holding the gin context uses ModelOfRequest, which parses once per
-// request.
-func ModelOf(raw []byte) string {
-	return parseBodyShape(raw).Model
 }

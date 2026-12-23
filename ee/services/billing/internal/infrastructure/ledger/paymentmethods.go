@@ -511,16 +511,9 @@ WHERE payment_method_id = $1::uuid RETURNING `+paymentMethodColumns, id, now))
 			return translateCommitError(err)
 		}
 		out = pm
-		if pm.DetachedAt != nil && !pm.DetachedAt.Equal(now) {
-			return nil
-		}
-		_, err = t.tx.Exec(ctx, `
-UPDATE payment_methods SET is_default = true
-WHERE payment_method_id = (
-  SELECT payment_method_id FROM payment_methods
-  WHERE wallet_id = $1::uuid AND detached_at IS NULL
-    AND NOT EXISTS (SELECT 1 FROM payment_methods d WHERE d.wallet_id = $1::uuid AND d.is_default AND d.detached_at IS NULL)
-  ORDER BY attached_at ASC, payment_method_id ASC LIMIT 1)`, t.wallet.WalletID)
+		// On every delivery, a repeated one included: it does nothing while an
+		// attached default exists.
+		_, err = promoteDefaultIfNone(ctx, t)
 		return err
 	})
 	if werr != nil {
@@ -566,7 +559,7 @@ func (s *Store) ReconcilePaymentMethods(ctx context.Context, subjectID string, p
 				c.Provider = provider
 			}
 			if c.Provider != provider {
-				// One provider's list reconciles ONE provider's cards (plan §5.8).
+				// One provider's list reconciles ONE provider's cards.
 				return billing.ErrInvalidRequest("card " + c.ID + " belongs to provider " + string(c.Provider) +
 					" and was offered to a " + string(provider) + " reconciliation")
 			}

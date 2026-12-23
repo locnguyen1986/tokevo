@@ -13,7 +13,7 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// Customers and payment intents (plan §5.2, §5.5, §5.8).
+// Customers and payment intents.
 
 // checkoutDescriptor is the statement descriptor (≤ 32 characters [doc]). A
 // constant because it is part of the request BODY under a body-bound key.
@@ -31,7 +31,7 @@ type customerObject struct {
 
 // CreateCustomer: `POST /api/v1/pa/customers/create` with `request_id` derived
 // from the persisted key, `merchant_customer_id` = the wallet id, and metadata
-// for humans plus the binding tag the lookup adopts by (plan §5.5).
+// for humans plus the binding tag the lookup adopts by.
 func (g *Gateway) CreateCustomer(ctx context.Context, in billing.CreateCustomerInput) (string, error) {
 	if strings.TrimSpace(in.IdempotencyKey) == "" {
 		return "", errors.New("airwallexgw: refusing to create a customer without an idempotency key")
@@ -198,7 +198,7 @@ func IntentStatusToState(status string) billing.PaymentIntentState {
 	return billing.PaymentIntentProcessing
 }
 
-// intentMetadata is the metadata every intent carries (plan §5.2).
+// intentMetadata is the metadata every intent carries.
 func (g *Gateway) intentMetadata(depositID, subjectID, binding string, principalMinor, feeMinor int64) map[string]string {
 	meta := map[string]string{
 		metaDepositID:      depositID,
@@ -215,7 +215,7 @@ func (g *Gateway) intentMetadata(depositID, subjectID, binding string, principal
 
 // CreateHostedPayment: `POST /api/v1/pa/payment_intents/create`. There is no
 // session object; the browser launches the hosted page from the intent id and
-// client secret, and the deposit anchors on the intent (plan §5.2).
+// client secret, and the deposit anchors on the intent.
 func (g *Gateway) CreateHostedPayment(ctx context.Context, in billing.CreateCheckoutInput) (billing.HostedPayment, error) {
 	if strings.TrimSpace(in.IdempotencyKey) == "" {
 		return billing.HostedPayment{}, errors.New("airwallexgw: refusing to create a payment without an idempotency key")
@@ -275,7 +275,7 @@ func (g *Gateway) ReadPayment(_ context.Context, sessionID string) (billing.Prov
 	}
 }
 
-// ReadPaymentIntent is the authoritative read (plan §5.2): `Paid` iff SUCCEEDED
+// ReadPaymentIntent is the authoritative read: `Paid` iff SUCCEEDED
 // with `captured_amount == amount`, the attempt's refunded amount and card, and
 // `Disputed` from a COMPLETE dispute listing — or a refusal if the listing cannot
 // be completed.
@@ -296,7 +296,7 @@ func (g *Gateway) ReadPaymentIntent(ctx context.Context, intentID string) (billi
 }
 
 // CancelPaymentIntent: `POST /api/v1/pa/payment_intents/{id}/cancel`, the
-// abandonment path for an intent nobody paid (plan §5.2).
+// abandonment path for an intent nobody paid.
 func (g *Gateway) CancelPaymentIntent(ctx context.Context, intentID string) (billing.ProviderPaymentFacts, error) {
 	if strings.TrimSpace(intentID) == "" {
 		return billing.ProviderPaymentFacts{}, errors.New("airwallexgw: a payment intent id is required")
@@ -423,7 +423,7 @@ func (g *Gateway) CreatePaymentIntent(ctx context.Context, in billing.CreatePaym
 		return billing.PaymentIntent{}, errors.New("airwallexgw: a payment intent needs the wallet's customer")
 	}
 	if in.SaveForFutureUse {
-		// Plan §5.8 / §10 Q4: refused until the consent-on-confirm shape is confirmed.
+		// Refused until the consent-on-confirm shape is confirmed.
 		return billing.PaymentIntent{}, &billing.ProtocolError{
 			Code: billing.CodeInvalidRequest, Status: http.StatusBadRequest,
 			Message: "saving a card during an Airwallex payment is not supported; save it through the setup flow",
@@ -461,7 +461,7 @@ func (g *Gateway) CreatePaymentIntent(ctx context.Context, in billing.CreatePaym
 // job) or customer (present). A REQUIRES_CUSTOMER_ACTION answer to a
 // MERCHANT-triggered confirm is a DECLINE (`authentication_required`), exactly
 // as Stripe's off-session path is treated; a declined confirm is a RESULT, never
-// an error (plan §5.8).
+// an error.
 func (g *Gateway) ConfirmPaymentIntent(ctx context.Context, in billing.ConfirmPaymentIntentInput) (billing.PaymentIntent, error) {
 	if strings.TrimSpace(in.IdempotencyKey) == "" {
 		return billing.PaymentIntent{}, errors.New("airwallexgw: refusing to confirm without an idempotency key")

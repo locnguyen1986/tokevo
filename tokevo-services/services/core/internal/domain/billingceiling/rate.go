@@ -155,12 +155,12 @@ func RateLines(priceLines []domainmodel.PriceLine, obs Observed) (decimal.Decima
 	}
 
 	total := decimal.Zero
-	// EACH TOKEN CLASS AT ITS OWN RATE. A class the catalog does not price is
-	// priced at zero here and NOT an error, which is the one place this function is
-	// deliberately lenient — and the leniency is bounded: the ceiling refused the
-	// admission outright if a unit the request CONSUMES was unpriced (see
-	// missingRequiredUnits), so a missing line at settlement means the request did
-	// not consume that class or the catalog genuinely charges nothing for it.
+	// EACH TOKEN CLASS AT ITS OWN RATE. A class the price has no line for is rated
+	// at zero and is not an error. Admission does not rule that out: any one input
+	// line (prompt, cache write, 1h cache write or cache read) satisfies its check
+	// (missingRequiredUnits). So cache reads and ordinary cache writes are free on a
+	// price with only a prompt line, and prompt tokens are free on a price with only
+	// a cache line. The price a model is saved with decides this.
 	for _, f := range []struct {
 		unit   domainmodel.PriceUnit
 		tokens int64

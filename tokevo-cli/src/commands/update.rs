@@ -18,7 +18,7 @@ use crate::platform::{home_dir, is_windows};
 use crate::ui::logger::{log_error, log_info, log_success, log_warning};
 use crate::version::CLI_VERSION;
 
-mod windows_layout;
+pub mod windows_layout;
 pub use windows_layout::Layout as WindowsLayout;
 
 pub const LAUNCH_AUTO_UPDATE_COOLDOWN_MS: i64 = 6 * 60 * 60 * 1000;
@@ -217,7 +217,7 @@ pub fn normalize_version(value: Option<&str>) -> Option<String> {
 }
 
 /// The version inside a release tag: prod stamps the binary and its manifest
-/// with the tag itself (`tokevo-v0.1.55`, see tokevo-prod-release.yml), the
+/// with the tag itself (`tokevo-v0.1.55`, see release.yml), the
 /// band workflows with the bare number. Anything else is returned unchanged.
 fn release_number(value: &str) -> &str {
     let value = value.trim();
@@ -283,10 +283,10 @@ pub fn should_check_launch_auto_update(
 }
 
 /// Re-exec the updated binary with the same args and mirror its exit code.
-/// The parent ignores terminal signals so only the child reacts (see
-/// process::ignore_terminal_signals). Never returns.
+/// The parent leaves terminal signals to the child (see
+/// process::hold_terminal_signals). Never returns.
 pub fn relaunch_updated_binary(binary_path: &Path, args: &[String]) -> ! {
-    crate::process::ignore_terminal_signals();
+    crate::process::hold_terminal_signals();
     let mut command = Command::new(binary_path);
     command.args(args).env(
         // The child is the updated binary re-running the same command; this
@@ -294,7 +294,10 @@ pub fn relaunch_updated_binary(binary_path: &Path, args: &[String]) -> ! {
         "TOKEVO_SKIP_AUTO_UPDATE",
         "1",
     );
-    match command.status() {
+    let status = command
+        .spawn()
+        .and_then(|mut child| crate::process::wait_forwarding_signals(&mut child));
+    match status {
         Ok(status) => std::process::exit(crate::process::exit_code_from_status(status)),
         Err(err) => {
             log_error(&format!("Failed to restart updated Tokevo CLI: {err}"));
@@ -443,7 +446,8 @@ pub fn download_path_for(windows: bool, install_dir: &Path, binary_path: &Path) 
 
 pub fn tmp_download_path(binary_path: &Path) -> PathBuf {
     let mut os_string = binary_path.as_os_str().to_os_string();
-    os_string.push(".tmp");
+    // Two updates at once must not write the same file.
+    os_string.push(format!(".{}.tmp", std::process::id()));
     PathBuf::from(os_string)
 }
 
@@ -545,7 +549,7 @@ pub fn download_cli_binary_to_file(binary_url: &str, output_path: &Path) -> Resu
 /// - `TOKEVO_SKIP_AUTO_UPDATE=1` — set on the relaunched child so it never tries
 ///   to update again (prevents an update→relaunch→update loop).
 /// - `TOKEVO_DISABLE_AUTO_UPDATE=1` — user opt-out (managed installs, CI, etc.).
-/// - `RUST_TEST` shims / `NODE_ENV=test` — never auto-update inside a test runner.
+/// - `BUN_TEST` / `NODE_ENV=test` — never auto-update inside a test runner.
 pub fn should_skip_auto_update_from_env(env: &dyn Fn(&str) -> Option<String>) -> bool {
     env("TOKEVO_SKIP_AUTO_UPDATE").as_deref() == Some("1")
         || env("TOKEVO_DISABLE_AUTO_UPDATE").as_deref() == Some("1")

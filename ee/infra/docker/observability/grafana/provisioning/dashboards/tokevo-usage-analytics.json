@@ -234,30 +234,6 @@
           "datasource": "Prometheus"
         }
       ]
-    },
-    {
-      "id": 9,
-      "type": "stat",
-      "title": "Partitions dropped by retention (per day)",
-      "datasource": "Prometheus",
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 32
-      },
-      "fieldConfig": {
-        "defaults": {},
-        "overrides": []
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "increase(tokevo_usage_partitions_dropped_total[1d])",
-          "legendFormat": "dropped",
-          "datasource": "Prometheus"
-        }
-      ]
     }
   ]
 }

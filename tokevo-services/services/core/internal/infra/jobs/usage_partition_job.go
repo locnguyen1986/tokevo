@@ -21,8 +21,9 @@ type UsagePartitionJob struct {
 	stop          chan struct{}
 }
 
-// NewUsagePartitionJob constructs the maintainer: daily sweep, one month of
-// partitions created ahead. retentionDays <= 0 disables drops entirely.
+// NewUsagePartitionJob constructs the maintainer: daily sweep, partitions
+// created ahead. No partition is ever dropped: a
+// positive retentionDays only logs that retention needs archival first.
 func NewUsagePartitionJob(db *gorm.DB, schema string, retentionDays int, log zerolog.Logger) *UsagePartitionJob {
 	return &UsagePartitionJob{
 		db:            db,
@@ -78,9 +79,6 @@ func (j *UsagePartitionJob) sweep() {
 
 	j.pruneClientTelemetry()
 
-	// Each half gets its own budget. Sharing one deadline let a long
-	// retention backlog be cut off mid-loop by a timeout that the partition
-	// creation had already spent most of.
 	if ok := j.withLock(2*time.Minute, func(ctx context.Context) {
 		if !j.isPartitioned(ctx) {
 			// the schema skipped the conversion on a large table, and the
@@ -95,15 +93,7 @@ func (j *UsagePartitionJob) sweep() {
 		return
 	}
 
-	if j.retentionDays <= 0 {
-		return
-	}
-	j.withLock(5*time.Minute, func(ctx context.Context) {
-		if !j.isPartitioned(ctx) {
-			return
-		}
-		j.applyRetention(ctx)
-	})
+	j.reportBlockedRetention()
 }
 
 // withLock runs fn while holding the cluster-wide partition-maintenance
@@ -185,7 +175,7 @@ func (j *UsagePartitionJob) ensureUpcoming(ctx context.Context) {
 // Automatic deletion is unsafe while request reports and settlement reconciliation
 // depend on raw evidence. Keep all attached history until an archive/read-through
 // contract is implemented; a retention setting must never silently erase facts.
-func (j *UsagePartitionJob) applyRetention(ctx context.Context) {
+func (j *UsagePartitionJob) reportBlockedRetention() {
 	if j.retentionDays > 0 {
 		j.log.Warn().Int("retention_days", j.retentionDays).Msg("usage_retention_blocked: raw evidence retained; archival is required before deletion")
 	}

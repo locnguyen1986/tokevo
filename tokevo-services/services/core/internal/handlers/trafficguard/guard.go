@@ -108,7 +108,7 @@ func Middleware(service *trafficlimit.Service) gin.HandlerFunc {
 			tokens = planReservation(c, c.FullPath(), nil).For(nil)
 		} else if counts {
 			// An Images API edit is OpenAI's multipart form, bounded from its
-			// own fields (trafficlimit.ImagesTokenReservation); every other
+			// own fields (trafficlimit.PlanImagesReservation); every other
 			// generation is JSON or unbounded.
 			contentType := c.ContentType()
 			readable := contentType == "application/json" ||
@@ -284,7 +284,7 @@ func WriteError(c *gin.Context, err error) {
 		c.Header("Retry-After", strconv.Itoa(retry))
 	}
 	// The flat envelope repeats the code as its message and stays byte-for-byte
-	// what it was. A route that answers in its own dialect (refusaldialect, B3)
+	// what it was. A route that answers in its own dialect (refusaldialect)
 	// gets a sentence instead, because that message is what Claude Code and omp
 	// print; retryable and retry_after_seconds stay top-level siblings.
 	dialect := refusaldialect.Of(c)

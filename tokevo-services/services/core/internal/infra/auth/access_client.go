@@ -155,7 +155,7 @@ func (c *AccessClient) ScopeAccess(ctx context.Context, userID uint, scopeKind, 
 		return access, nil
 	}
 
-	value, err, _ := c.group.Do(key, func() (any, error) {
+	access, err := shared(ctx, &c.group, key, minVersion, scopeVersion, func(ctx context.Context) (authz.ScopeAccess, error) {
 		// Re-check under the flight: a concurrent fetch may have satisfied us.
 		if access, ok := c.cached(key, minVersion); ok {
 			return access, nil
@@ -186,7 +186,39 @@ func (c *AccessClient) ScopeAccess(ctx context.Context, userID uint, scopeKind, 
 		}
 		return authz.ScopeAccess{}, err
 	}
-	return value.(authz.ScopeAccess), nil
+	return access, nil
+}
+
+func scopeVersion(a authz.ScopeAccess) int64           { return a.Version }
+func snapshotVersion(s authz.PermissionSnapshot) int64 { return s.Version }
+
+// shared collapses concurrent fetches of one key. The fetch does not end when
+// the caller that started it disconnects (the HTTP client bounds it), while
+// each caller still stops waiting when its own context ends. A caller that
+// joined a fetch started before its version existed asks once more; that
+// second fetch cannot have started before the caller did.
+func shared[T any](ctx context.Context, group *singleflight.Group, key string, minVersion int64,
+	version func(T) int64, fetch func(context.Context) (T, error)) (T, error) {
+	var zero T
+	for attempt := 0; ; attempt++ {
+		started := false
+		results := group.DoChan(key, func() (any, error) {
+			started = true
+			return fetch(context.WithoutCancel(ctx))
+		})
+		select {
+		case <-ctx.Done():
+			return zero, ctx.Err()
+		case res := <-results:
+			if res.Err != nil {
+				return zero, res.Err
+			}
+			value := res.Val.(T)
+			if version(value) >= minVersion || started || attempt > 0 {
+				return value, nil
+			}
+		}
+	}
 }
 
 func (c *AccessClient) cached(key string, minVersion int64) (authz.ScopeAccess, bool) {
@@ -282,7 +314,7 @@ func (c *AccessClient) PermissionSnapshot(ctx context.Context, userID uint, minV
 	// "snapshot|<id>" cannot collide with the ScopeAccess keys, whose
 	// first segment is always the numeric user id.
 	key := fmt.Sprintf("snapshot|%d", userID)
-	value, err, _ := c.group.Do(key, func() (any, error) {
+	snap, err := shared(ctx, &c.group, key, minVersion, snapshotVersion, func(ctx context.Context) (authz.PermissionSnapshot, error) {
 		// Re-check under the flight: a concurrent fetch may have satisfied us.
 		if snap, ok := c.cachedSnapshot(userID, minVersion); ok {
 			return snap, nil
@@ -313,7 +345,7 @@ func (c *AccessClient) PermissionSnapshot(ctx context.Context, userID uint, minV
 		}
 		return authz.PermissionSnapshot{}, err
 	}
-	return value.(authz.PermissionSnapshot), nil
+	return snap, nil
 }
 
 func (c *AccessClient) cachedSnapshot(userID uint, minVersion int64) (authz.PermissionSnapshot, bool) {

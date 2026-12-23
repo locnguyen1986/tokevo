@@ -52,7 +52,7 @@ Named volumes (two): `api-db-data`, `redis-data`.
 
 | File | Applied by | Effect |
 |---|---|---|
-| `compose.dev-full.yml` | `make dev-full` | Sets `TOKEVO_ENVIRONMENT=dev` on gateway/core/auth, `debug` / `console` logging on core, and re-declares the `web` build arg |
+| `compose.dev-full.yml` | `make dev-full` | Sets `TOKEVO_ENVIRONMENT=dev` on gateway/core/auth, `debug` / `console` logging on core, maps `host.docker.internal` to the host in the four API containers, and re-declares the `web` build arg |
 | `compose.preview.yml` | `make start-preview` | Forces `PREVIEW_AUTH_MODE=local` and appends `preview@tokevo.local` to `SYSTEM_ADMIN_EMAIL` on core and auth |
 | `compose.isolated.local.yml` | manual (`-f`) | Runs a **second, isolated stack** (project `tokevo-an`). Renames the default network and remaps the db/redis host ports (still loopback-only). Needed because a second project joining `tokevo_default` hijacks the `api-db` alias — Docker DNS round-robins between the two Postgres containers |
 | `compose.billing-dev.yml` | `make up-billing-dev` | Fake Stripe and Airwallex, billing on a test band, core in `AUTHORITY` mode |
@@ -61,9 +61,6 @@ Named volumes (two): `api-db-data`, `redis-data`.
 | `compose.keycloak.yml` | manual (`-f`) | A local Keycloak realm and a stand-in corporate identity provider |
 | `compose.mcp.local.json` | manual (`-f`) | Local settings for the [Insights MCP](insights-mcp.md) |
 | `compose.customer-ux.yml`, `compose.ci-images.yml` | QA and CI | Browser QA; prebuilt images |
-
-`make dev-full` adds no `host.docker.internal` mapping. `dev-full.yml` has one, but no
-target uses that file; only `scripts/configuration/check_compose.py` renders it.
 
 ## Service ports
 
@@ -79,11 +76,11 @@ target uses that file; only `scripts/configuration/check_compose.py` renders it.
 | `web` | `${WEB_PORT:-3001}` | `3001` | |
 | `admin` | `${ADMIN_PORT:-3003}` | `3003` | |
 | `docs` | `${DOCS_PORT:-3000}` | `3000` | |
-| `prometheus` | `${PROMETHEUS_PORT:-9090}` | `9090` | |
-| `pyroscope` | `${PYROSCOPE_PORT:-4040}` | `4040` | |
-| `jaeger` | `${JAEGER_UI_PORT:-16686}` | `16686` | |
-| `otel-collector` | `${OTEL_GRPC_PORT:-4317}`, `${OTEL_HTTP_PORT:-4318}` | `4317`, `4318` | |
-| `grafana` | `${GRAFANA_PORT:-3002}` | `3000` | |
+| `prometheus` | `${OBSERVABILITY_BIND_ADDR:-127.0.0.1}:${PROMETHEUS_PORT:-9090}` | `9090` | |
+| `pyroscope` | `${OBSERVABILITY_BIND_ADDR:-127.0.0.1}:${PYROSCOPE_PORT:-4040}` | `4040` | |
+| `jaeger` | `${OBSERVABILITY_BIND_ADDR:-127.0.0.1}:${JAEGER_UI_PORT:-16686}` | `16686` | |
+| `otel-collector` | `${OBSERVABILITY_BIND_ADDR:-127.0.0.1}:${OTEL_GRPC_PORT:-4317}`, `…:${OTEL_HTTP_PORT:-4318}` | `4317`, `4318` | |
+| `grafana` | `${OBSERVABILITY_BIND_ADDR:-127.0.0.1}:${GRAFANA_PORT:-3002}` | `3000` | |
 
 Move the database host port with `POSTGRES_HOST_PORT`. `POSTGRES_PORT` is the port inside
 the service DSNs, so changing it breaks auth and core.
@@ -95,7 +92,12 @@ network, with a nondefault `POSTGRES_PASSWORD` set before the volume is first
 initialized and a `REDIS_PASSWORD`. The `tokevo` / `jan_password` values in the
 Compose defaults and `config/env.dev.example` are local fixtures, not deployable
 credentials. `scripts/configuration/check_compose.py` fails if a rendered
-combination publishes either store beyond loopback.
+combination publishes anything but the gateway and the web apps beyond loopback.
+
+The observability tools publish on loopback too: Grafana ships with `admin` /
+`admin` and the others have no sign-in. `OBSERVABILITY_BIND_ADDR` widens them. The
+development overlays (Keycloak, Mailpit, the payment and model stubs, MinIO, and
+billing's own ports) are loopback only, with no setting.
 
 ## Startup graph
 
@@ -175,9 +177,7 @@ only works because both schemas share a database.
 The gateway has no database.
 
 Volume: `api-db-data:/var/lib/postgresql` (the parent directory, not
-`/var/lib/postgresql/data`). `./init-db:/docker-entrypoint-initdb.d:ro` is
-mounted, but the directory is not in the repository, so Docker creates it empty:
-there are no init scripts.
+`/var/lib/postgresql/data`). There are no init scripts.
 
 `infrastructure.yml` resolves `POSTGRES_USER`, `POSTGRES_DB` and `POSTGRES_PASSWORD` from the
 same inputs as the service DSNs. A shell variable overrides `.env`, so clear stale ones before
@@ -195,8 +195,9 @@ replica. Compose starts Redis, but core connects only when
 `REDIS_PASSWORD` makes the server require it (`requirepass`, also used by the
 healthcheck), and Compose passes the same value to core as
 `TOKEVO_CORE_REDIS_PASSWORD`. RBAC
-snapshots are not cached in Redis, and delegation revocation reads each service's own
-`delegation_revocations` table.
+snapshots are not cached in Redis, and neither is delegation revocation: core does
+not check it on requests, and billing reads its own `delegation_revocations`
+table, which nothing writes.
 
 ## Observability
 

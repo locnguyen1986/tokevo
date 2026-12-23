@@ -20,30 +20,18 @@ import (
 
 // ── The internal subject-status contract ────────────────────────────────────
 //
-// THIS ENDPOINT DOES NOT EXIST ON THE BILLING SERVICE YET, AND THAT IS RECORDED
-// HERE RATHER THAN ASSUMED.
-//
-// The B2 branch (billing/b2-wallets-ledger) publishes exactly one route that
-// reads wallet state — `GET /v1/billing/credits` — and it is GATEWAY-facing: it
-// resolves the subject from the caller's delegation-JWT claim
-// `tokevo.billing.subject_id`, which core does not hold when it calls
-// service-to-service. There is no internal (service-token) status route, no
-// activation-state route, and no status-lease route: `billingcontract.StatusLease`
-// exists on both branches with zero HTTP surface.
-//
 // Core needs three facts before it may admit, and it needs them in ONE round trip
-// because plan §4.3 budgets exactly one billing RTT for the pre-flight:
+// because the pre-flight is allowed exactly one call to billing:
 //
 //  1. the subject's ACTIVATION state, with the authority-issued `valid_until` and
-//     the epoch of plan §4.8/r4-1 — without which a partitioned replica keeps
-//     treating stale SHADOW as authoritative after a cutover;
+//     its epoch — without which a partitioned replica keeps treating stale SHADOW
+//     as authoritative after a cutover;
 //  2. an ADR-0001 §10 STATUS LEASE, so a free model can be admitted as
-//     FREE_STATUS_APPROVED rather than refused 503 (AT-5);
+//     FREE_STATUS_APPROVED rather than refused 503;
 //  3. the balance projection, so the refusal for a free model under debt can be
-//     the 402 the plan §4.7 debt row requires rather than an opaque 503.
+//     a 402 rather than an opaque 503.
 //
-// So the minimal internal contract is DEFINED HERE and implemented against, and
-// it is a required tiny billing-side addition for the stack:
+// Billing answers them on one service-token route:
 //
 //	GET /internal/v1/subjects/{billing_subject_id}/status
 //	Authorization: Bearer <core service token>
@@ -64,15 +52,15 @@ import (
 //	503 {"error":{"code":"billing_unavailable","message":"…",
 //	              "retry_after_seconds":5}}   unprovisioned subject, or no
 //	                                         lifecycle projection — mirrors what
-//	                                         B2's Authorize already answers
-//	503 {"error":{"code":"principal_provisioning", …}}   A0 PP-2
+//	                                         Authorize answers
+//	503 {"error":{"code":"principal_provisioning", …}}   org not provisioned
 //	401 {"error":{"code":"unauthorized", …}}
 //
 // Two properties the billing side MUST honour, both of which are the reason the
 // fields exist rather than decoration:
 //
 //   - `activation.valid_until` is issued by the AUTHORITY, not computed by core.
-//     r4-1 requires `effective_at` to be set beyond the maximum cache lifetime
+//     A cutover's `effective_at` has to be set beyond the maximum cache lifetime
 //     plus clock skew, and core cannot know that bound. A response with no
 //     valid_until is refused here (see decodeStatus) rather than defaulted,
 //     because a default would be core inventing the very bound it is supposed to
@@ -82,10 +70,9 @@ import (
 //     StatusLeaseMaxLifetime) and refuses a longer lease, so an over-long lease
 //     is a visible refusal rather than a silent stale-SHADOW window.
 //
-// Until billing ships the route, this client answers ErrBillingUnavailable for
-// every call and the effect is exactly the C0 behaviour: enforcing modes cannot be
-// entered (the activation source refuses), and free models are refused 503 rather
-// than optimistically admitted.
+// When billing cannot answer, every call returns ErrBillingUnavailable: enforcing
+// modes cannot be entered, and free models are refused 503 rather than
+// optimistically admitted.
 
 // StatusRefusalError carries a status-read refusal whose code the ADR-0001 §9
 // table defines, so the differentiated code survives to the client.
@@ -128,7 +115,7 @@ func (e *StatusRefusalError) RefusalCode() string { return e.Code }
 // that an unconfirmed one cannot borrow it.
 //
 // The two codes here are the two a status read can honestly report: the
-// credential's provisioning is incomplete (A0 PP-2), or the peer cannot answer.
+// credential's provisioning is incomplete, or the peer cannot answer.
 var statusRefusalCodes = map[string]bool{
 	"principal_provisioning":                true,
 	billingadmission.CodeBillingUnavailable: true,
@@ -152,7 +139,7 @@ func recognisedRefusalCode(code string) bool {
 
 // subjectStatusPathFor renders the status path for a subject.
 //
-// The subject is path-escaped even though A0 BS-2 constrains it to
+// The subject is path-escaped even though its format is constrained to
 // `^org_[0-9a-f]{16}$`: the value arrives from a database column, and a client
 // that trusts a format it does not enforce is one schema change away from
 // building a request URL out of arbitrary bytes.
@@ -206,7 +193,7 @@ func (c *StatusClient) Configured() bool {
 // statusEnvelope is the wire shape.
 //
 // It reads `code` BOTH at the top level and nested under `error`, and the reason
-// is the B2 branch: every refusal it produces nests the code, message and
+// is the billing service: every refusal it produces nests the code, message and
 // retry_after under `"error"`, while ADR-0001's own examples show them at the top
 // level. Accepting one shape only would turn every differentiated refusal into an
 // opaque one, which is the AZ-31 accuracy failure in a different costume.
@@ -325,7 +312,7 @@ func (c *StatusClient) Snapshot(ctx context.Context, billingSubjectID string) (S
 		// enrolled, so proceed unbilled" — and it is exactly the reasoning that
 		// un-bills an enforced org during a routing mistake. Enrolment is the
 		// ACTIVATION state, and a response core could not read tells it nothing about
-		// that state. B2's Authorize already answers 503 for an unprovisioned subject
+		// that state. Billing's Authorize answers 503 for an unprovisioned subject
 		// for the same reason.
 		//
 		// But the CODE is preserved when the peer sent one the §9 table defines. An
@@ -357,8 +344,8 @@ func (c *StatusClient) Snapshot(ctx context.Context, billingSubjectID string) (S
 //   - An UNKNOWN mode is fail-closed rather than DISABLED. Defaulting to DISABLED
 //     on an unrecognised string would silently un-bill an org whose mode this
 //     build has not learned yet.
-//   - A MISSING valid_until is refused rather than defaulted. r4-1 makes the
-//     expiry authority-issued precisely because the authority is the only party
+//   - A MISSING valid_until is refused rather than defaulted. The
+//     expiry is authority-issued because the authority is the only party
 //     that knows the cutover's effective_at; a core-invented expiry is the
 //     stale-SHADOW hazard with a timestamp on it.
 //   - A valid_until ALREADY IN THE PAST is refused. An entry that arrives expired
@@ -394,8 +381,8 @@ func (c *StatusClient) decodeStatus(subject string, env statusEnvelope) (Subject
 	}
 	if env.Activation.ValidUntil == nil || env.Activation.ValidUntil.IsZero() {
 		return SubjectSnapshot{}, fmt.Errorf(
-			"%w: billing reported activation for %s with no valid_until; plan r4-1 makes the "+
-				"expiry authority-issued, so core has nothing to bound the cache entry with",
+			"%w: billing reported activation for %s with no valid_until; the expiry "+
+				"is authority-issued, so core has nothing to bound the cache entry with",
 			billingadmission.ErrBillingUnavailable, subject)
 	}
 

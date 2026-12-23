@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 
+	"tokevo/contract"
 	"tokevo/core/internal/domain/orgcredential"
 	modelresponses "tokevo/core/internal/responses/model"
 )
@@ -58,5 +60,24 @@ func TestGetModels_LeavesVoiceModelsOffTheAgentList(t *testing.T) {
 	}
 	if len(withProvider.Data) != 5 {
 		t.Fatalf("provider-data rows keep every model: %d", len(withProvider.Data))
+	}
+}
+
+// A platform model listed under its alias is not listed again under its own id
+// because the organization's key serves it too.
+func TestAppendBYOKModelsKnowsThePlatformAlias(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	route := &ModelRoute{byokModels: stubBYOK{models: []orgcredential.MemberModel{
+		{ModelPublicID: "acme/long-name", Kind: "openai", Status: orgcredential.StatusActive},
+	}}}
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	contract.SetAuthorizedRequest(c, contract.AuthorizedRequest{Principal: contract.Principal{ID: 1, OrgID: 42}})
+	platform := []modelresponses.ModelResponse{{ID: "acme/short"}}
+	if got := route.appendBYOKModels(c, platform, map[string]string{"acme/long-name": "acme/short"}); len(got) != 1 {
+		t.Fatalf("listed twice: %v", got)
+	}
+	if got := route.appendBYOKModels(c, platform, nil); len(got) != 2 {
+		t.Fatalf("a model only the key serves must be listed: %v", got)
 	}
 }

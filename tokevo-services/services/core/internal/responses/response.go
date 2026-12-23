@@ -1,6 +1,7 @@
 package responses
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"tokevo/core/internal/config"
 
 	"github.com/gin-gonic/gin"
+	"github.com/rs/zerolog/log"
 )
 
 type ErrorResponse struct {
@@ -17,6 +19,19 @@ type ErrorResponse struct {
 	Message       string `json:"message,omitempty"`
 	ErrorInstance error  `json:"-"`
 	RequestID     string `json:"request_id,omitempty"`
+}
+
+// HandleInternalError answers a failure of ours: 500 with a fixed message and an
+// error id, and the cause logged under that id.
+func HandleInternalError(reqCtx *gin.Context, err error, message string) {
+	ctx := context.Background()
+	if reqCtx.Request != nil {
+		ctx = reqCtx.Request.Context()
+	}
+	internal := platformerrors.NewErrorWithContext(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeInternal,
+		message, err, "", map[string]any{"route": reqCtx.FullPath()})
+	platformerrors.LogError(log.Logger, internal)
+	HandleError(reqCtx, internal, message)
 }
 
 func NewInternalServerError(reqCtx *gin.Context, errResp ErrorResponse) {
@@ -62,6 +77,16 @@ func HandleError(reqCtx *gin.Context, err error, message string) {
 		}
 		reqCtx.AbortWithStatusJSON(http.StatusInternalServerError, errResp)
 	}
+}
+
+// ErrorText is err as a client may read it. A PlatformError's Error() carries
+// its layer, type and cause, which are for the log.
+func ErrorText(err error) string {
+	var domainErr *platformerrors.PlatformError
+	if errors.As(err, &domainErr) && domainErr.Message != "" {
+		return domainErr.Message
+	}
+	return err.Error()
 }
 
 // HandleErrorWithStatus handles domain errors with a custom status code

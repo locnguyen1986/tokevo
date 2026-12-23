@@ -12,7 +12,7 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// Disputes (plan §5.7): the stage × status mapping into the existing
+// Disputes: the stage × status mapping into the existing
 // DisputeState machine, the complete per-payment listing, and the discovery
 // pass's time-windowed listing.
 
@@ -37,9 +37,8 @@ type disputeList struct {
 	PageAfter string          `json:"page_after"`
 }
 
-// DisputeStateOf maps stage × status onto the DisputeState machine (plan §5.7's
-// table). The one financial assumption — that a CHARGEBACK-stage dispute has
-// debited the merchant balance — is plan §10 Q2; the PRE-CHARGEBACK row that
+// DisputeStateOf maps stage × status onto the DisputeState machine. The one financial assumption — that a CHARGEBACK-stage dispute has
+// debited the merchant balance — is not documented by the provider; the PRE-CHARGEBACK row that
 // depends on the OTHER half of that answer (ACCEPTED / EXPIRED / LOST) is
 // UNMAPPED, which the drain records as a refusal and pages, so no automatic
 // debit and no double accounting happens on an unconfirmed fact. An unrecognised
@@ -134,7 +133,7 @@ func (g *Gateway) disputeToDomain(ctx context.Context, d disputeObject, withInte
 	return f, nil
 }
 
-// Dispute listing budgets (plan §5.7): 200 per page, at most 5 pages per call,
+// Dispute listing budgets: 200 per page, at most 5 pages per call,
 // one 20 s timeout around the whole call.
 const (
 	disputePageSize      = 200
@@ -212,20 +211,26 @@ func (g *Gateway) listDisputesForIntent(ctx context.Context, intentID, attemptID
 	}
 }
 
-// DiscoveredDispute is one item of a discovery window (plan §5.7).
-// DiscoverDisputes lists every dispute updated inside [from, to] (plan §5.7):
+// DiscoverDisputes lists every dispute updated inside [from, to]:
 // `from_updated_at`/`to_updated_at`, `size=200`, cursor paging until `page_after`
 // is empty or the pass's budget (10 pages) is spent, under one 60 s timeout. It
 // assumes NOTHING about the order items come in; every item is processed
-// idempotently by the caller. Cursor completeness is the provider's promise
-// (plan §10 Q11), not this method's.
-func (g *Gateway) DiscoverDisputes(ctx context.Context, from, to time.Time) (billing.DisputeDiscovery, error) {
-	ctx, cancel := context.WithTimeout(ctx, discoveryPassTimeout)
+// idempotently by the caller. Cursor completeness is the provider's promise, not
+// this method's.
+//
+// An item that cannot be converted is returned in Failures beside the others.
+// Running out of time after the listing has answered is an unfinished window, not
+// an error: the caller halves the window and settles what was read. A listing
+// that never answered is an error, because a smaller window would not help.
+func (g *Gateway) DiscoverDisputes(parent context.Context, from, to time.Time) (billing.DisputeDiscovery, error) {
+	ctx, cancel := context.WithTimeout(parent, g.discoveryTimeout)
 	defer cancel()
 	var (
 		res   billing.DisputeDiscovery
 		after string
 	)
+	// This method's own deadline, as opposed to a caller that is shutting down.
+	outOfTime := func() bool { return ctx.Err() != nil && parent.Err() == nil }
 	for page := 0; page < discoveryMaxPages; page++ {
 		path := "/api/v1/pa/payment_disputes?from_updated_at=" + queryEscape(rfc3339(from)) +
 			"&to_updated_at=" + queryEscape(rfc3339(to)) + "&size=" + itoa(disputePageSize)
@@ -234,13 +239,23 @@ func (g *Gateway) DiscoverDisputes(ctx context.Context, from, to time.Time) (bil
 		}
 		var list disputeList
 		if err := g.call(ctx, "discover disputes", http.MethodGet, path, nil, &list); err != nil {
+			if res.Pages > 0 && outOfTime() {
+				return res, nil
+			}
 			return res, err
 		}
 		res.Pages++
 		for _, d := range list.Items {
 			facts, derr := g.disputeToDomain(ctx, d, true)
 			if derr != nil {
-				return res, derr
+				if outOfTime() {
+					return res, nil
+				}
+				if parent.Err() != nil {
+					return res, derr
+				}
+				res.Failures = append(res.Failures, billing.DisputeDiscoveryFailure{DisputeID: d.ID, Err: derr})
+				continue
 			}
 			facts.Source = "discovery:dispute.list"
 			item := billing.DiscoveredDispute{Facts: facts}

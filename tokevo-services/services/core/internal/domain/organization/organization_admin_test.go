@@ -74,7 +74,7 @@ func (f *fakeStore) ListOrganizations(_ context.Context, includeArchived bool) (
 func (f *fakeStore) ListOrganizationsByEmailDomain(_ context.Context, domain string) ([]Organization, error) {
 	var organizations []Organization
 	for _, org := range f.orgs {
-		if !org.IsArchived() && !IsPersonalOrg(org) && EmailDomainAllowed("test@"+domain, org.AllowedEmailDomains) {
+		if !org.IsArchived() && !IsPersonalOrg(org) && emailDomainAllowed("test@"+domain, org.AllowedEmailDomains) {
 			organizations = append(organizations, *org)
 		}
 	}
@@ -245,7 +245,7 @@ func (f *fakeStore) UpsertOrganizationMember(_ context.Context, m *Member) error
 
 func (f *fakeStore) EnrollOrganizationMember(ctx context.Context, member *Member, email string, publish func(context.Context) error) (bool, error) {
 	org := f.orgs[member.OrganizationID]
-	if org == nil || org.IsArchived() || org.IsPersonal || !EmailDomainAllowed(email, org.AllowedEmailDomains) {
+	if org == nil || org.IsArchived() || org.IsPersonal || !emailDomainAllowed(email, org.AllowedEmailDomains) {
 		return false, nil
 	}
 	if f.members[mkey(member.OrganizationID, member.UserID)] != nil {
@@ -273,6 +273,8 @@ type fakeSync struct {
 	// makes the next mirror call fail.
 	disabled []bool
 	failNext error
+	// roleErr fails every MirrorOrgRole while set.
+	roleErr error
 }
 
 func (f *fakeSync) SyncOrganization(context.Context, *Organization) error { f.orgs++; return nil }
@@ -280,6 +282,9 @@ func (f *fakeSync) SyncOrganization(context.Context, *Organization) error { f.or
 // fakeSync also implements RBACMirror: with auth as the single RBAC writer,
 // membership facts travel through the mirror port (outbox adapter in prod).
 func (f *fakeSync) MirrorOrgRole(_ context.Context, _ uint, _ uint, role string) error {
+	if f.roleErr != nil {
+		return f.roleErr
+	}
 	f.members++
 	f.roles = append(f.roles, role)
 	return nil
@@ -290,10 +295,31 @@ func (f *fakeSync) MirrorOrgRoleRemoval(context.Context, uint, uint) error {
 	return nil
 }
 
+// emailDomainAllowed is the fake store's copy of the exact-domain match the
+// repository does in SQL.
+func emailDomainAllowed(email string, domains []string) bool {
+	if email == "" || len(domains) == 0 {
+		return false
+	}
+	email = strings.ToLower(strings.TrimSpace(email))
+	at := strings.LastIndex(email, "@")
+	if at <= 0 || at == len(email)-1 || strings.Count(email, "@") != 1 {
+		return false
+	}
+	userDomain := email[at+1:]
+	for _, d := range domains {
+		d = strings.ToLower(strings.TrimSpace(d))
+		if d != "" && d == userDomain {
+			return true
+		}
+	}
+	return false
+}
+
 func newTestService() (*Service, *fakeStore, *fakeSync) {
 	store := newFakeStore()
 	sync := &fakeSync{}
-	svc := NewService(store, nil)
+	svc := NewService(store)
 	svc.SetOrgSync(sync)
 	svc.SetRBACMirror(sync)
 	return svc, store, sync
@@ -606,6 +632,41 @@ func TestBackfillMembersForOrg(t *testing.T) {
 	// Idempotent: existing members are skipped on a re-run.
 	if n2, _ := svc.BackfillMembersForOrg(context.Background(), 7); n2 != 0 {
 		t.Fatalf("second backfill created %d, want 0 (idempotent)", n2)
+	}
+}
+
+// A membership auth was never told about would stay unknown to it: the next run
+// skips rows that exist. So a failed enqueue ends the backfill and leaves none.
+func TestBackfillLeavesNoRowAuthWasNotToldAbout(t *testing.T) {
+	svc, store, sync := newTestService()
+	store.orgs[7] = &Organization{ID: 7, Name: "Org7", AllowedEmailDomains: []string{"org7.com"}}
+	store.usersByDomain = []UserEmail{{UserID: 11, Email: "a@org7.com"}}
+	sync.roleErr = errors.New("outbox insert failed")
+
+	if n, err := svc.BackfillMembersForOrg(context.Background(), 7); err == nil || n != 0 {
+		t.Fatalf("backfill = %d, %v; want 0 and the enqueue error", n, err)
+	}
+	if store.members[mkey(7, 11)] != nil {
+		t.Fatal("the row survived although auth was never told")
+	}
+	sync.roleErr = nil
+	if n, err := svc.BackfillMembersForOrg(context.Background(), 7); err != nil || n != 1 {
+		t.Fatalf("retry = %d, %v; want 1, nil", n, err)
+	}
+}
+
+func TestUpsertMemberRestoresTheExistingMembershipWhenTheMirrorFails(t *testing.T) {
+	svc, store, sync := newTestService()
+	store.orgs[7] = &Organization{ID: 7, Name: "Org7"}
+	store.members[mkey(7, 11)] = &Member{OrganizationID: 7, UserID: 11, Role: RoleBillingAdmin}
+	sync.roleErr = errors.New("outbox insert failed")
+
+	if _, err := svc.UpsertMemberForOrgID(context.Background(), 7, 11, RoleMember); err == nil {
+		t.Fatal("the enqueue failure must surface")
+	}
+	m := store.members[mkey(7, 11)]
+	if m == nil || m.Role != RoleBillingAdmin {
+		t.Fatalf("membership after rollback = %+v, want the billing_admin row it was", m)
 	}
 }
 
@@ -1040,7 +1101,7 @@ func TestSetOrganizationOwnerRollsBackTheTransferWhenTheLocalWriteFails(t *testi
 	base := newFakeStore()
 	store := &failingOwnerWriteStore{fakeStore: base}
 	sync := &fakeSync{}
-	svc := NewService(store, nil)
+	svc := NewService(store)
 	svc.SetOrgSync(sync)
 	svc.SetRBACMirror(sync)
 	transfers := &fakeTransferrer{}
@@ -1120,7 +1181,7 @@ func TestSetOrganizationOwnerWithoutTransferPortNeverLeavesTheOrgOwnerless(t *te
 	base := newFakeStore()
 	store := &failingOwnerWriteStore{fakeStore: base}
 	sync := &fakeSync{}
-	svc := NewService(store, nil)
+	svc := NewService(store)
 	svc.SetOrgSync(sync)
 	svc.SetRBACMirror(sync)
 	// Deliberately NO ownership transferrer.
@@ -1160,7 +1221,7 @@ func TestSetOrganizationOwnerWithoutTransferPortNeverLeavesTheOrgOwnerless(t *te
 // never helped. Verified against a live stack before the fix.
 func TestAutoEnrollIfAllowed_NoDefaultOrgIsNotAnError(t *testing.T) {
 	store := newFakeStore() // no organizations at all -> no default
-	svc := NewService(store, nil)
+	svc := NewService(store)
 
 	enrolled, err := svc.AutoEnrollIfAllowed(context.Background(), 42, "someone@corp.test")
 
@@ -1182,7 +1243,7 @@ func TestAutoEnrollIfAllowed_StillEnrollsWhenADefaultOrgExists(t *testing.T) {
 		IsDefault:           true,
 		AllowedEmailDomains: []string{"corp.test"},
 	}
-	svc := NewService(store, nil)
+	svc := NewService(store)
 
 	enrolled, err := svc.AutoEnrollIfAllowed(context.Background(), 42, "someone@corp.test")
 	if err != nil {
@@ -1203,7 +1264,7 @@ func TestAutoEnrollIfAllowed_NonMatchingDomainDoesNotEnroll(t *testing.T) {
 		ID: 1, Name: "Default", IsDefault: true,
 		AllowedEmailDomains: []string{"corp.test"},
 	}
-	svc := NewService(store, nil)
+	svc := NewService(store)
 
 	enrolled, err := svc.AutoEnrollIfAllowed(context.Background(), 42, "outsider@example.com")
 	if err != nil {

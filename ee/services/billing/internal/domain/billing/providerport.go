@@ -37,7 +37,7 @@ type PaymentProvider interface {
 	IdempotencyPolicy() IdempotencyPolicy
 
 	// Livemode is the band the configured credential operates in. Compared
-	// against the declared deployment band at BOOT (plan §5 B3), and against
+	// against the declared deployment band at BOOT, and against
 	// every inbound webhook event's own livemode (MP-8).
 	Livemode() bool
 

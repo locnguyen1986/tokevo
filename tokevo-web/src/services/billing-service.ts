@@ -1,8 +1,8 @@
 import { ApiError, fetchWithAuth } from "@/lib/api-client";
 import { billingKnownDisabled } from "@/stores/deployment-store";
 
-// The gateway-facing billing surface: the wallet read (plan §5 row B2) and the
-// deposit flow (B3). Everything here goes through the gateway, which routes
+// The gateway-facing billing surface: the wallet read and the
+// deposit flow. Everything here goes through the gateway, which routes
 // `/v1/billing/*` to the billing service and gates it on `org.billing.view`
 // (reads) / `org.billing.manage` (writes).
 
@@ -44,7 +44,7 @@ function assertBillingAvailable(): void {
  * writes distinct, deliberately-worded text per refusal code, and rewriting it
  * here would mean two places disagreeing about what a customer is told.
  */
-export class BillingRefusalError extends ApiError {
+class BillingRefusalError extends ApiError {
   billing?: BillingRefusalDetail;
 
   constructor(
@@ -205,7 +205,7 @@ export class BillingScopeUnreadableError extends BillingScopeError {
  * organization the caller named. It is not merely the absence of a mismatch —
  * see the fail-soft rule on `assertActingOrganization`.
  */
-export interface BillingScopeAssertion {
+interface BillingScopeAssertion {
   attributed: boolean;
   /** The organization the gateway named, when it named one. */
   assertedOrgId?: number;
@@ -821,7 +821,7 @@ function parseDepositPage(body: unknown): BillingDepositPage {
  * deployment that changes provider or region changes CONFIGURATION rather than
  * bypassing the check.
  */
-export const DEFAULT_CHECKOUT_ORIGINS_BY_PROVIDER: Record<BillingPaymentProvider, readonly string[]> = {
+const DEFAULT_CHECKOUT_ORIGINS_BY_PROVIDER: Record<BillingPaymentProvider, readonly string[]> = {
   stripe: ["https://checkout.stripe.com"],
   airwallex: [],
 };
@@ -837,7 +837,7 @@ const DEFAULT_CHECKOUT_ORIGINS = Object.values(DEFAULT_CHECKOUT_ORIGINS_BY_PROVI
  * provider only, so a dual-provider deployment can name both hosted origins
  * without letting a URL produced by one provider open on the other's origin
  * (MP-4). A bare entry applies to every provider EXCEPT Airwallex, whose
- * hosted-page origins are plan §10 Q3: they are admitted only when an operator
+ * hosted-page origins are not built in: they are admitted only when an operator
  * names them for Airwallex explicitly (`airwallex=https://…`). When the caller
  * does not know the producing provider (legacy call sites), every entry applies.
  */

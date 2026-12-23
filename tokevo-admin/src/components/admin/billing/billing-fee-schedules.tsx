@@ -59,7 +59,7 @@ export function BillingFeeSchedules() {
                             </Badge>
                           ) : null}
                         </div>
-                        {f.notes ? <div className="text-xs text-muted-foreground max-w-md">{f.notes}</div> : null}
+                        {f.notes ? <div className="max-w-md whitespace-normal text-xs text-muted-foreground">{f.notes}</div> : null}
                       </TableCell>
                       <TableCell>{f.currency}</TableCell>
                       <TableCell>{f.applies_to}</TableCell>

@@ -21,7 +21,7 @@ func NewModelProviderRoute(modelHandler *ModelHandler) *ModelProviderRoute {
 	}
 }
 
-// RegisterRouter mounts /v1/models/providers — core-owned per plan §4.2.
+// RegisterRouter mounts /v1/models/providers.
 // Accepts a *contract.Registrar for the parent /models group; the
 // signature change is the only place the package-internal coupling
 // shows up.

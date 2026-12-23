@@ -43,6 +43,7 @@ import (
 	"tokevo/core/internal/handlers/usagelimitguard"
 	"tokevo/core/internal/infra/inference"
 	middlewares "tokevo/core/internal/middleware"
+	"tokevo/core/internal/responses"
 )
 
 // usageSource is the token_usage `source` of a transcription row.
@@ -174,6 +175,7 @@ func (h *Handler) Transcribe(c *gin.Context) {
 	}
 	classification := billingroute.MustLookupProducer(billingroute.ProducerAudioTranscription)
 	renderText := format == "text" && !req.Stream
+	maxSeconds := durationBound(req.File)
 
 	adm := passthrough.Admission{
 		UpstreamModel:  upstream,
@@ -186,8 +188,8 @@ func (h *Handler) Transcribe(c *gin.Context) {
 		ModelKey:       model,
 		ProviderModel:  providerModel,
 		Provider:       provider,
-		AudioSeconds:   max(req.MaxSeconds, 1),
-		AudioUnbounded: unboundedReason(req),
+		AudioSeconds:   max(maxSeconds, 1),
+		AudioUnbounded: unboundedReason(maxSeconds),
 		Archive:        passthrough.ArchiveHook(h.archiveService, c, user.ID, model, provider.DisplayName, "transcription"),
 		RewriteBody: func(raw []byte, upstreamModel string) ([]byte, error) {
 			out, err := passthrough.RewriteMultipartField(raw, boundary, "model", upstreamModel)
@@ -244,7 +246,8 @@ func (h *Handler) finish(c *gin.Context, handled bool, err error) {
 	case platformerrors.IsErrorType(err, platformerrors.ErrorTypeForbidden):
 		status = http.StatusForbidden
 	}
-	writeError(c, status, err.Error(), "")
+	log.Warn().Err(err).Int("status", status).Msg("[audio] request refused before it was forwarded")
+	writeError(c, status, responses.ErrorText(err), "")
 }
 
 // textFilter renders upstream's JSON transcription as OpenAI's `text`
@@ -275,8 +278,8 @@ type nopCloser struct{ io.Writer }
 func (nopCloser) Close() error { return nil }
 
 // unboundedReason is why a transcription has no duration bound, or "".
-func unboundedReason(req transcriptionRequest) string {
-	if req.MaxSeconds > 0 {
+func unboundedReason(maxSeconds int64) string {
+	if maxSeconds > 0 {
 		return ""
 	}
 	return "the audio file's duration could not be read from its container (wav, flac, mp3, mp4/m4a, ogg " +

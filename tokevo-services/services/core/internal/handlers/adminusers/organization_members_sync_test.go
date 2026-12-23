@@ -60,7 +60,7 @@ func newSyncHandler(ms *stubMemberSync) (*AdminOrganizationHandler, *orgStoreFak
 	owner := uint(1)
 	store.orgs[7] = &organization.Organization{ID: 7, Name: "Acme", OwnerID: &owner}
 	seedPeople(store)
-	svc := organization.NewService(store, nil)
+	svc := organization.NewService(store)
 	svc.SetMemberSync(ms, passUOW{})
 	return NewAdminOrganizationHandler(svc, nil, nil, nil, nil), store
 }
@@ -188,7 +188,7 @@ func TestRosterLastLoginAtOnlyForOwnerAndAdmins(t *testing.T) {
 	owner := uint(1)
 	store.orgs[7] = &organization.Organization{ID: 7, Name: "Acme", OwnerID: &owner}
 	seedPeople(store)
-	h := NewAdminOrganizationHandler(organization.NewService(store, nil), user.NewService(repo), nil, nil, nil)
+	h := NewAdminOrganizationHandler(organization.NewService(store), user.NewService(repo), nil, nil, nil)
 	for caller, visible := range map[int64]bool{1: true, 2: true, 4: false, 5: false} {
 		c, rec := callerCtx(caller, http.MethodGet, "", nil)
 		h.ListActiveOrgMembers(c)

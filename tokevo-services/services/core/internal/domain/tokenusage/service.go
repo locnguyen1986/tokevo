@@ -50,7 +50,7 @@ func normalizeUsageRow(usage *TokenUsage) {
 	// only yield zero, and skipping avoids a spurious fallback_pricing_used
 	// warn for every errored call to an unpriced model.
 	hasTokens := usage.PromptTokens+usage.CompletionTokens+usage.CacheCreationTokens+usage.CacheReadTokens > 0
-	if usage.EstimatedCostUSD.IsZero() && hasTokens && !shouldSkipAutomaticCostCalculation(usage) {
+	if usage.EstimatedCostUSD.IsZero() && !usage.CostIsExplicit && hasTokens && !shouldSkipAutomaticCostCalculation(usage) {
 		usage.EstimatedCostUSD = CalculateCostForModelsTTL(
 			[]string{usage.Model, usage.RoutingTarget},
 			usage.PromptTokens,

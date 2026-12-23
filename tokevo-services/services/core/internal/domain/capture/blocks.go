@@ -115,6 +115,37 @@ func Split(req map[string]any, blocks map[string][]byte) SplitRequest {
 	return out
 }
 
+// refs are the blocks the split references.
+func (s SplitRequest) refs() []BlockRef {
+	out := append([]BlockRef{}, s.SystemRefs...)
+	out = append(out, s.MessageRefs...)
+	if s.ToolsRef != "" {
+		out = append(out, s.ToolsRef)
+	}
+	return out
+}
+
+// storedSplit reads the split request out of a decoded envelope; false when
+// the record holds no request split into blocks.
+func storedSplit(envelope any) (SplitRequest, bool) {
+	env, _ := envelope.(map[string]any)
+	req, _ := env["request"].(map[string]any)
+	body, _ := req["body"].(map[string]any)
+	fields, ok := body["fields"].(map[string]any)
+	if !ok {
+		return SplitRequest{}, false
+	}
+	var split SplitRequest
+	b, _ := json.Marshal(body)
+	if json.Unmarshal(b, &split) != nil {
+		return SplitRequest{}, false
+	}
+	// Numbers lose their exact form on the round trip above; keep the fields
+	// as they were decoded.
+	split.Fields = fields
+	return split, true
+}
+
 // Join rebuilds the request object from a split and its blocks. A missing
 // block is replaced by {"$tokevo_missing_block": sha} rather than failing.
 func Join(s SplitRequest, blocks map[string][]byte) map[string]any {

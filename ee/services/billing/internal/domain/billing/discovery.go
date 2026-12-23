@@ -7,7 +7,7 @@ import (
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Dispute discovery (multi-provider plan §5.7)
+// Dispute discovery
 // ─────────────────────────────────────────────────────────────────────────────
 //
 // A dispute whose OPENING webhook never arrived has no row in deposit_disputes
@@ -40,11 +40,21 @@ type DiscoveredDispute struct {
 // DisputeDiscovery is what one closed-window listing produced.
 type DisputeDiscovery struct {
 	Disputes []DiscoveredDispute
+	// Failures are listed items the adapter could not turn into facts. They are
+	// reported beside the good ones so one of them cannot hide the rest, and any
+	// of them keeps the watermark where it is.
+	Failures []DisputeDiscoveryFailure
 	// Complete is true when the window was listed to its end within the pass's
-	// page budget. False means the caller must NOT advance its watermark: the
+	// page and time budget. False means the caller must NOT advance its watermark: the
 	// window has items nobody saw.
 	Complete bool
 	Pages    int
+}
+
+// DisputeDiscoveryFailure names one listed dispute and why it has no facts.
+type DisputeDiscoveryFailure struct {
+	DisputeID string
+	Err       error
 }
 
 // DisputeDiscoverer is the optional adapter surface behind
@@ -106,7 +116,7 @@ func DisputeDiscoveryEventID(provider ProviderName, disputeID string, updatedAt 
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Operator candidates (plan §5.5 / §8)
+// Operator candidates
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ReconcileCandidate is the provider object an operator FOUND during review of
@@ -123,7 +133,7 @@ type ReconcileCandidate struct {
 func (c ReconcileCandidate) Empty() bool { return c.SessionID == "" && c.PaymentIntentID == "" }
 
 // BindProviderCustomerCommand is the operator's answer to a PARKED customer
-// binding (plan §5.5): the provider customer id found at the provider for a
+// binding: the provider customer id found at the provider for a
 // wallet whose create ended ambiguously past the retry budget. The service
 // verifies the id through the adapter's own lookup before the store binds it.
 type BindProviderCustomerCommand struct {

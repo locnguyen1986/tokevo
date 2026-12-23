@@ -34,13 +34,6 @@ const revocationLoadSQL = `SELECT jti FROM delegation_revocations WHERE expires_
 // that line even though its output is consumed by the same verifier. The fence
 // is the contract; the convenience of co-locating it was not.
 //
-// It replaces the MemoryRevocation binding delegation.ProviderSet used to
-// carry. That type is documented "NEVER use in production — the set disappears
-// on restart", and since nothing ever wrote to it, it was a checker that
-// structurally could not refuse anything. configenv.validateProduction blocked
-// core's production startup outright rather than let a production label imply a
-// kill switch that did not exist.
-//
 // Two shapes:
 //
 //   - TOKEVO_DELEGATION_PERMISSIVE_REVOCATION=1 — the explicit dev/CI opt-in.

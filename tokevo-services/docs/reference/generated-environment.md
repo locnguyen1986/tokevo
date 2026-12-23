@@ -193,7 +193,6 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_ADMIN_BYPASS` | `ADMIN_BYPASS` | string | no | service default / unset | no |
 | `TOKEVO_CORE_ADMIN_IMPERSONATION_ENABLED` | `ADMIN_IMPERSONATION_ENABLED` | bool | no | false | no |
 | `TOKEVO_CORE_API_KEY_DEFAULT_TTL` | `API_KEY_DEFAULT_TTL` | duration | no | 2160h | no |
-| `TOKEVO_CORE_API_KEY_MAX_PER_USER` | `API_KEY_MAX_PER_USER` | int | no | 100 | no |
 | `TOKEVO_CORE_API_KEY_MAX_TTL` | `API_KEY_MAX_TTL` | duration | no | 2160h | no |
 | `TOKEVO_CORE_API_KEY_PREFIX` | `API_KEY_PREFIX` | string | no | sk_live | no |
 | `TOKEVO_CORE_ARCHIVE_BUFFER_SIZE` | `ARCHIVE_BUFFER_SIZE` | int | no | 100 | no |
@@ -295,7 +294,6 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_GUARDRAILS_CLOAK_SECRET` | `TOKEVO_GUARDRAILS_CLOAK_SECRET` | string | yes | service default / unset | no |
 | `TOKEVO_CORE_HTTP_HOST` | `HTTP_HOST` | string | no |  | no |
 | `TOKEVO_CORE_HTTP_PORT` | `HTTP_PORT` | int | no | 8080 | no |
-| `TOKEVO_CORE_IMAGE_GENERATION_TIMEOUT` | `IMAGE_GENERATION_TIMEOUT` | duration | no | 120s | no |
 | `TOKEVO_CORE_IMPERSONATION_SIGNING_SECRET` | `TOKEVO_CORE_IMPERSONATION_SIGNING_SECRET` | string | yes | service default / unset | [{"key": "ADMIN_IMPERSONATION_ENABLED", "equals": "true"}] |
 | `TOKEVO_CORE_INFERENCE_COOLDOWN_MAX` | `INFERENCE_COOLDOWN_MAX` | duration | no | 60s | no |
 | `TOKEVO_CORE_INFERENCE_DIALECT_REFUSALS` | `INFERENCE_DIALECT_REFUSALS` | string | no | service default / unset | no |
@@ -424,8 +422,6 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_STREAM_TIMEOUT` | `STREAM_TIMEOUT` | duration | no | 3600s | no |
 | `TOKEVO_CORE_SWAGGER_ASSETS_DIR` | `SWAGGER_ASSETS_DIR` | string | no | service default / unset | no |
 | `TOKEVO_CORE_UNKNOWN_MODEL_REJECT_TTL` | `UNKNOWN_MODEL_REJECT_TTL` | duration | no | 30s | no |
-| `TOKEVO_CORE_URL` | `TOKEVO_CORE_URL` | string | no | service default / unset | no |
-| `TOKEVO_CORE_USAGE_IDENTITY_MAINTENANCE` | `USAGE_IDENTITY_MAINTENANCE` | string | no | service default / unset | no |
 | `TOKEVO_CORE_USAGE_JOURNAL_DIR` | `USAGE_JOURNAL_DIR` | string | no | service default / unset | no |
 | `TOKEVO_CORE_USAGE_JOURNAL_MODE` | `USAGE_JOURNAL_MODE` | string | no | db | no |
 | `TOKEVO_CORE_USAGE_RETENTION_DAYS` | `USAGE_RETENTION_DAYS` | int | no | 0 | no |
@@ -455,6 +451,7 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_BILLING_CHECKOUT_RETURN_BASE_URL` | `TOKEVO_BILLING_CHECKOUT_RETURN_BASE_URL` | string | no |  | no |
 | `TOKEVO_BILLING_CHECKOUT_SESSION_TTL_SECONDS` | `TOKEVO_BILLING_CHECKOUT_SESSION_TTL_SECONDS` | int | no | 3600 | no |
 | `TOKEVO_BILLING_CLOCK_SKEW_SECONDS` | `TOKEVO_BILLING_CLOCK_SKEW_SECONDS` | int | no | service default / unset | no |
+| `TOKEVO_BILLING_CREDIT_EXPIRY_WRITEOFF` | `TOKEVO_BILLING_CREDIT_EXPIRY_WRITEOFF` | bool | no | service default / unset | no |
 | `TOKEVO_BILLING_CREDIT_LIFETIME_HOURS` | `TOKEVO_BILLING_CREDIT_LIFETIME_HOURS` | int | no | service default / unset | no |
 | `TOKEVO_BILLING_CURRENCY` | `TOKEVO_BILLING_CURRENCY` | string | no | USD | no |
 | `TOKEVO_BILLING_DB_DSN` | `TOKEVO_BILLING_DB_DSN` | string | yes | service default / unset | yes |

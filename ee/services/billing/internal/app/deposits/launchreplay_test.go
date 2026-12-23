@@ -2,8 +2,8 @@ package deposits
 
 // In-package checks for two pure rules the DB-backed `deposits_test` suite can
 // only reach through a provider: the launch-shape rule the service applies
-// before a hosted payment is recorded (plan §5.2) and the replay rule for a
-// persisted customer request (plan §5.5, MP-10).
+// before a hosted payment is recorded and the replay rule for a
+// persisted customer request (MP-10).
 
 import (
 	"encoding/json"
@@ -62,9 +62,6 @@ func TestSuccessURLCarriesStripesPlaceholderOnlyToASessionProvider(t *testing.T)
 	if got := s.successURLFor(billing.ProviderCapabilities{}, "dep_1"); got !=
 		"https://api.example.test/v1/billing/checkout/success/dep_1" {
 		t.Fatalf("a provider without sessions must not receive Stripe's substitution syntax, got %q", got)
-	}
-	if s.successURL("dep_1") != s.successURLFor(billing.ProviderCapabilities{HostedSessions: true}, "dep_1") {
-		t.Fatal("successURL is the session-provider form")
 	}
 }
 

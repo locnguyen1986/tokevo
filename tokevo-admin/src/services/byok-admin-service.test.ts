@@ -9,10 +9,9 @@ import {
   formatFeeBps,
   parseOrganizationDetail,
   parseOverview,
-  percentInputToBps,
 } from "./byok-admin-service";
 
-describe("fee_bps ↔ percent", () => {
+describe("fee_bps as a percentage", () => {
   it("renders basis points as a percentage with at most two decimals", () => {
     expect(bpsToPercentInput(0)).toBe("0");
     expect(bpsToPercentInput(250)).toBe("2.5");
@@ -21,31 +20,6 @@ describe("fee_bps ↔ percent", () => {
     expect(bpsToPercentInput(1)).toBe("0.01");
     expect(bpsToPercentInput(10_000)).toBe("100");
     expect(formatFeeBps(250)).toBe("2.5%");
-  });
-
-  it("parses a percentage into integer basis points", () => {
-    expect(percentInputToBps("0")).toBe(0);
-    expect(percentInputToBps("2.5")).toBe(250);
-    expect(percentInputToBps(" 2.50 % ")).toBe(250);
-    expect(percentInputToBps("12.34")).toBe(1234);
-    expect(percentInputToBps("0.07")).toBe(7);
-    expect(percentInputToBps("100")).toBe(10_000);
-    expect(percentInputToBps("3.")).toBe(300);
-  });
-
-  it("refuses out-of-range and over-precise input instead of rounding it", () => {
-    expect(percentInputToBps("")).toBeNull();
-    expect(percentInputToBps("100.01")).toBeNull();
-    expect(percentInputToBps("-1")).toBeNull();
-    expect(percentInputToBps("2.505")).toBeNull();
-    expect(percentInputToBps("abc")).toBeNull();
-    expect(percentInputToBps("1e2")).toBeNull();
-  });
-
-  it("round-trips every basis point", () => {
-    for (let bps = 0; bps <= 10_000; bps += 1) {
-      expect(percentInputToBps(bpsToPercentInput(bps))).toBe(bps);
-    }
   });
 });
 

@@ -14,11 +14,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The AIRWALLEX half of the provider matrix (multi-provider plan §9 row 5):
+// The AIRWALLEX half of the provider matrix:
 // the same money paths billing_test.go and elements_test.go prove against
 // fakestripe, driven through fakeairwallex.
 //
-// A purchase does NOT choose its provider (plan §2 reading B, MP-5): new
+// A purchase does NOT choose its provider (MP-5): new
 // purchases and new saved-card setups go to the deployment's DEFAULT. So this
 // half runs as its own phase of `make test-e2e-billing`, after the stack's
 // billing service is recreated with TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER=
@@ -153,7 +153,7 @@ func TestAirwallexDepositAnchorsOnAnIntentWithNoHostedURL(t *testing.T) {
 	require.NotEmpty(t, dep.ClientSecret, "the drop-in confirms with the intent's client secret")
 	require.Empty(t, dep.CheckoutURL, "Airwallex has no hosted session (MP-13)")
 	require.Equal(t, 0, new(big.Rat).Add(rat(t, dep.Quote.Principal), rat(t, dep.Quote.Fee)).Cmp(rat(t, dep.Quote.Gross)))
-	// A hosted checkout on a provider without sessions (plan §5.2): no URL is
+	// A hosted checkout on a provider without sessions: no URL is
 	// minted; the browser launches the hosted page itself from the intent id and
 	// client secret, and the deposit anchors on the intent.
 	resp, body := testclient.Post(t, "/v1/billing/deposits", map[string]any{
@@ -267,7 +267,7 @@ func TestAirwallexSavedCardChargesThroughASeparateConfirm(t *testing.T) {
 	awaitAvailable(t, "the saved-card charge credited through the separate confirm", func(v *big.Rat) bool { return v.Cmp(want) == 0 })
 	awaitDepositStatus(t, dep.DepositID, "SUCCEEDED")
 
-	// Saving a card DURING a payment is refused until plan §10 Q4 is answered.
+	// Saving a card DURING a payment is refused until the provider's behaviour is known.
 	resp, body = testclient.Post(t, "/v1/billing/deposits", map[string]any{
 		"amount": "10.00", "currency": "USD", "client_operation_key": opKey("awx-save"),
 		"mode": "elements", "save_payment_method": true,

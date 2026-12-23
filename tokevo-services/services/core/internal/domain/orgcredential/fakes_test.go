@@ -34,6 +34,9 @@ type memRepo struct {
 	// afterStrict runs once a StrictOrganizations read has its answer and
 	// before it is returned: a write that lands while a re-read is in flight.
 	afterStrict func()
+	// beforeWrite runs before the next UpdateSettings or RotateSecret: a write
+	// that lands between the service's read and its own write.
+	beforeWrite func()
 }
 
 func newMemRepo() *memRepo {
@@ -89,11 +92,53 @@ func (r *memRepo) CreateCredential(_ context.Context, c *Credential, models []Mo
 	return nil
 }
 
-func (r *memRepo) UpdateCredential(_ context.Context, c *Credential) error {
+// runBeforeWrite runs a write that lands between a service's read and its own
+// write, once.
+func (r *memRepo) runBeforeWrite() {
+	hook := r.beforeWrite
+	r.beforeWrite = nil
+	if hook != nil {
+		hook()
+	}
+}
+
+func (r *memRepo) UpdateSettings(_ context.Context, id int64, in UpdateInput, actor *uint) error {
+	r.runBeforeWrite()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	cp := *c
-	cp.UpdatedAt = time.Now()
+	cp := *r.creds[id]
+	if in.Alias != nil {
+		cp.Alias = *in.Alias
+	}
+	if in.Status != nil && (*in.Status != StatusActive || cp.Status != StatusInvalid) {
+		cp.Status = *in.Status
+	}
+	if in.Pinned != nil {
+		cp.Pinned = *in.Pinned
+	}
+	if in.SortOrder != nil {
+		cp.SortOrder = *in.SortOrder
+	}
+	if in.UpstreamHeaders != nil {
+		cp.UpstreamHeaders = *in.UpstreamHeaders
+	}
+	cp.UpdatedBy, cp.UpdatedAt = actor, time.Now()
+	r.creds[id] = &cp
+	return nil
+}
+
+func (r *memRepo) RotateSecret(_ context.Context, c *Credential) error {
+	r.runBeforeWrite()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cp := *r.creds[c.ID]
+	cp.Ciphertext, cp.KeyID, cp.SecretHint = c.Ciphertext, c.KeyID, c.SecretHint
+	cp.AccountFingerprint, cp.AccountLabel = c.AccountFingerprint, c.AccountLabel
+	if cp.Status == StatusInvalid {
+		cp.Status = StatusActive
+	}
+	cp.InvalidReason, cp.LastErrorCode, cp.LastErrorAt = nil, nil, nil
+	cp.UpdatedBy, cp.UpdatedAt = c.UpdatedBy, time.Now()
 	r.creds[c.ID] = &cp
 	return nil
 }
@@ -211,11 +256,11 @@ func (r *memRepo) OrgModels(_ context.Context, orgID uint) ([]RouteCandidate, er
 	return r.candidates(orgID, "", false), nil
 }
 
-func (r *memRepo) MarkInvalid(_ context.Context, id int64, code, reason string) (bool, error) {
+func (r *memRepo) MarkInvalid(_ context.Context, id int64, ciphertext, code, reason string) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	c, ok := r.creds[id]
-	if !ok || c.Status != StatusActive {
+	if !ok || c.Status != StatusActive || c.Ciphertext != ciphertext {
 		return false, nil
 	}
 	c.Status, c.InvalidReason, c.LastErrorCode = StatusInvalid, &reason, &code
@@ -433,14 +478,16 @@ func (r *memRepo) ListForRekey(_ context.Context, current string, decryptable []
 	return out, nil
 }
 
-func (r *memRepo) UpdateCiphertext(_ context.Context, id int64, ciphertext, keyID string) error {
+func (r *memRepo) UpdateCiphertext(_ context.Context, previous Credential, ciphertext, keyID string) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if c, ok := r.creds[id]; ok {
-		c.Ciphertext, c.KeyID = ciphertext, keyID
-		c.UpdatedAt = c.UpdatedAt.Add(time.Nanosecond)
+	c, ok := r.creds[previous.ID]
+	if !ok || c.Ciphertext != previous.Ciphertext || c.KeyID != previous.KeyID {
+		return false, nil
 	}
-	return nil
+	c.Ciphertext, c.KeyID = ciphertext, keyID
+	c.UpdatedAt = c.UpdatedAt.Add(time.Nanosecond)
+	return true, nil
 }
 
 func (r *memRepo) ActiveCredentialsAfter(_ context.Context, afterID int64, limit int) ([]Credential, error) {

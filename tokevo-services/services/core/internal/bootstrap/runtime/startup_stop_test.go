@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 )
 
 // A startup step cancelled by the shutdown signal is a clean stop; the same
@@ -29,5 +30,29 @@ func TestStoppedDuringStartup(t *testing.T) {
 		if got := stoppedDuringStartup(c.ctx, c.err); got != c.want {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// The profiler must not keep the process alive after the shutdown signal.
+func TestPprofStopsWithTheProcess(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- servePprof(ctx, "127.0.0.1:0") }()
+	select {
+	case err := <-done:
+		t.Fatalf("stopped before the signal: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	stop()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("a clean stop is not a failure: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("still serving after the signal")
+	}
+	if err := servePprof(context.Background(), "127.0.0.1:-1"); err == nil {
+		t.Fatal("an address it cannot listen on must be reported")
 	}
 }

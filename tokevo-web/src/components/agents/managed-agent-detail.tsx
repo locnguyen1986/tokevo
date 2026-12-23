@@ -36,7 +36,7 @@ import { AgentCaptureCard, AgentCapturePill, AgentCapturedData } from "./agent-c
 import { ConfirmDialog, CreateAgentKeyDialog } from "./agent-dialogs";
 import { agentUsageSource } from "./agent-usage";
 import { StatusPill } from "./managed-agents";
-import { AGENT_CAPTURE_LABEL, agentCaptureMode, agentErrorMessage, agentNameError, clientsSeen, describeAgentEvent, expiringSoon, managedByLabel, ownerLabel, usageReach } from "./managed-agents-model";
+import { AGENT_CAPTURE_LABEL, agentCaptureMode, agentErrorMessage, agentNameError, clientsSeen, currentAgent, describeAgentEvent, expiringSoon, managedByLabel, ownerLabel, usageReach } from "./managed-agents-model";
 
 type Section = "overview" | "keys" | "activity" | "settings";
 
@@ -65,11 +65,9 @@ function ScopedAgentDetail({ agentId }: { agentId: string }) {
 
   const loaded = useLoaded(() => agentService.get(agentId), [agentId, org?.id], Boolean(org?.id && agentId));
   const teams = useTeamsDirectory(org?.id);
-  // A write answers with the agent as it now stands; keep that until a fetch
-  // returns something at least as new.
   const [written, setAgent] = useState<ManagedAgent | null>(null);
   const fetched = loaded.data?.agent ?? null;
-  const agent = written && (!fetched || written.updated_at >= fetched.updated_at) ? written : fetched;
+  const agent = currentAgent(written, fetched);
   // The server decides per agent: an organization agent is managed by org
   // owners/admins, a team's agent also by that team's owners/admins.
   const canManage = agent?.can_manage === true;
@@ -336,7 +334,7 @@ function Keys({ agent, onNewKey, onChanged }: { agent: ManagedAgent; onNewKey: (
               <td className="p-3 text-sm text-muted-foreground">{k.last_used_at ? formatRelative(k.last_used_at) : "Never"}</td>
               <td className="p-3 text-sm">
                 {new Date(k.expires_at).toLocaleDateString()}
-                {k.status === "active" && expiringSoon(k.expires_at, now) ? <Badge variant="outline" className="ml-2 border-amber-500/40 text-amber-700 dark:text-amber-300">Expires soon</Badge> : null}
+                {k.status === "active" && expiringSoon(k.expires_at, now) ? <Badge variant="outline" className="ml-2 border-warning/40 text-warning">Expires soon</Badge> : null}
               </td>
               <td className="p-3 text-sm capitalize">{k.status}</td>
               <td className="p-3 text-right">

@@ -86,7 +86,7 @@ func newRosterHandlerWith(repo *rosterUserRepo, suspended SuspendedAccounts) *Ad
 	store.members[mkey(7, 42)] = &organization.Member{ID: 1, PublicID: "om_42", OrganizationID: 7, UserID: 42, Role: organization.RoleAdmin}
 	store.members[mkey(7, 43)] = &organization.Member{ID: 2, PublicID: "om_43", OrganizationID: 7, UserID: 43, Role: organization.RoleMember}
 	store.members[mkey(7, 44)] = &organization.Member{ID: 3, PublicID: "om_44", OrganizationID: 7, UserID: 44, Role: organization.RoleMember}
-	return NewAdminOrganizationHandler(organization.NewService(store, nil), user.NewService(repo), suspended, nil, nil)
+	return NewAdminOrganizationHandler(organization.NewService(store), user.NewService(repo), suspended, nil, nil)
 }
 
 // fakeSuspended stands in for auth's platform-wide suspended set. The real

@@ -26,7 +26,7 @@ func NewAdminProviderRoute(
 	}
 }
 
-// RegisterRouter mounts /v1/admin/providers/* — core-owned per plan §4.2.
+// RegisterRouter mounts /v1/admin/providers/*.
 // AuthzAuthOnly + ScopePlatform; the parent admin group's RequireAdmin
 // middleware does the actual gate. :providerPublicId grandfathered
 // (rename to :providerPublicId tracked in legacy_param_grandfather.txt).

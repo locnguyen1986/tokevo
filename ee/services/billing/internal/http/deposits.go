@@ -238,7 +238,7 @@ func (a *DepositAPI) GetDeposits(c *gin.Context) {
 	c.JSON(http.StatusOK, body)
 }
 
-// GetSuccessCallback is GET /v1/billing/deposits/:depositId/callback/success.
+// GetSuccessCallback is GET /v1/billing/checkout/success/:depositId.
 //
 // OUTSIDE the identity group: Stripe returns the customer's browser here as a
 // top-level navigation, so there is no Authorization header and no delegation
@@ -252,7 +252,7 @@ func (a *DepositAPI) GetDeposits(c *gin.Context) {
 //
 // Two are accepted because the Stripe idempotency key is bound to the request
 // body: a random token embedded in `success_url` would make every re-drive of a
-// crashed create fail with an idempotency error. See deposits.Service.successURL.
+// crashed create fail with an idempotency error. See deposits.Service.successURLFor.
 //
 // The handler does a synchronous reconcile so a customer who just paid sees the
 // credited balance immediately rather than after the next webhook. That is a
@@ -300,7 +300,7 @@ func (a *DepositAPI) GetSuccessCallback(c *gin.Context) {
 	c.JSON(http.StatusOK, checkoutOutcomeToDTO(dep))
 }
 
-// GetCancelCallback is GET /v1/billing/deposits/:depositId/callback/cancel.
+// GetCancelCallback is GET /v1/billing/checkout/cancel/:depositId.
 //
 // It reads no deposit state and requires no credential, because it has nothing
 // to do. A customer who clicks "back" has NOT cancelled the payment: the session

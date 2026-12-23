@@ -10,6 +10,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 )
 
@@ -64,6 +65,18 @@ func (a *pgAccount) own(home, dir string) error {
 			return nil
 		}
 	}
+}
+
+// runs reports whether pid is a live process started as path.
+func runs(pid int, path string) bool {
+	if raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); err == nil {
+		// Empty for a process that has exited and was not collected yet.
+		return strings.HasPrefix(string(raw), path+"\x00")
+	}
+	// macOS has no /proc.
+	out, err := exec.Command("ps", "-ww", "-o", "args=", "-p", strconv.Itoa(pid)).Output() //nolint:gosec,noctx // G204: a fixed program and a number
+	args := strings.TrimSpace(string(out))
+	return err == nil && (args == path || strings.HasPrefix(args, path+" "))
 }
 
 func (a *pgAccount) apply(cmd *exec.Cmd) {

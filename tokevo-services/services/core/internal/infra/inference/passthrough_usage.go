@@ -349,6 +349,8 @@ type wireEnvelope struct {
 		Model  string     `json:"model"`
 		Usage  *wireUsage `json:"usage"`
 	} `json:"response"`
+	// failed is usageProjection.failed: the event has an `error` of its own.
+	failed bool
 }
 
 // responseID is the upstream object id this frame carries, "" when none.
@@ -474,7 +476,7 @@ func (l *sseUsageLedger) add(env *wireEnvelope) {
 	if reason := env.finishReason(); reason != "" {
 		l.merged.FinishReason = reason
 	}
-	if env.Type == "error" || env.Type == "response.failed" {
+	if env.Type == "error" || env.Type == "response.failed" || env.failed {
 		l.merged.ErrorClass = "upstream_error"
 	}
 	if env.Model != "" {

@@ -90,3 +90,55 @@ func TestRepeatedDisputeCursorRefusesCompleteness(t *testing.T) {
 		t.Fatalf("result=%+v err=%v", discovered, err)
 	}
 }
+
+func TestDiscoveryReportsAnUnreadableItemBesideTheOthers(t *testing.T) {
+	f := newFakeAWX(t)
+	f.handlers["GET /api/v1/pa/payment_disputes"] = func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"items":[
+			{"id":"dst_bad","stage":"RFI","status":"REQUIRES_RESPONSE","amount":10,"currency":"XXX"},
+			{"id":"dst_good","stage":"RFI","status":"REQUIRES_RESPONSE","amount":10,"currency":"USD"}]}`))
+	}
+	got, err := testGateway(t, f, nil).DiscoverDisputes(context.Background(), time.Now().Add(-time.Hour), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Complete || len(got.Disputes) != 1 || got.Disputes[0].Facts.DisputeID != "dst_good" ||
+		len(got.Failures) != 1 || got.Failures[0].DisputeID != "dst_bad" {
+		t.Fatalf("discovery = %+v, want the good item and the bad one named", got)
+	}
+}
+
+// Its own deadline leaves an unfinished window for the caller to halve; a caller
+// that went away is an error.
+func TestDiscoveryOutOfTimeIsAnUnfinishedWindow(t *testing.T) {
+	for _, callerGone := range []bool{false, true} {
+		f := newFakeAWX(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		f.handlers["GET /api/v1/pa/payment_disputes"] = func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("page") != "" {
+				if callerGone {
+					cancel()
+				}
+				<-r.Context().Done()
+				return
+			}
+			_, _ = w.Write([]byte(`{"items":[{"id":"dst_1","stage":"RFI","status":"REQUIRES_RESPONSE","amount":10,"currency":"USD"}],"page_after":"p2"}`))
+		}
+		g := testGateway(t, f, nil)
+		g.discoveryTimeout = 500 * time.Millisecond
+		got, err := g.DiscoverDisputes(ctx, time.Now().Add(-time.Hour), time.Now())
+		if callerGone != (err != nil) || got.Complete || len(got.Disputes) != 1 {
+			t.Fatalf("caller gone %v: discovery = %+v, err = %v", callerGone, got, err)
+		}
+	}
+}
+
+func TestAmbiguousStatusesAreRetryable(t *testing.T) {
+	for status, retryable := range map[int]bool{400: false, 404: false, 408: true, 409: true, 422: false, 429: true, 500: true} {
+		pe := billing.AsProtocolError(providerError("op", status, nil, nil))
+		if pe.Retryable != retryable || pe.Terminal == retryable {
+			t.Errorf("HTTP %d: retryable = %v, terminal = %v", status, pe.Retryable, pe.Terminal)
+		}
+	}
+}

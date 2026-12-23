@@ -24,6 +24,11 @@ type usageProjection struct {
 	// without running the decoder. This is the shape of every Responses
 	// `*.delta` event, whose text is otherwise decoded only to be refused.
 	undecodable bool
+	// failed records a top-level `error` that says something: a non-empty
+	// object or string. OpenAI-style streams report a failure that way, with no
+	// event type. The value itself is not kept. errorText is set while the
+	// first byte of such a string is awaited.
+	failed, errorText bool
 }
 type projectionFrame struct {
 	kind            byte
@@ -123,6 +128,10 @@ func (p *usageProjection) Write(data []byte) {
 		}
 		b := data[i]
 		if p.inString {
+			if p.errorText {
+				p.errorText = false
+				p.failed = p.failed || b != '"'
+			}
 			// Inside a string that is neither kept nor a key, a byte other than
 			// a quote, a backslash or a control character changes no state, so
 			// the run of them (generated text, almost all of a stream) is
@@ -179,6 +188,12 @@ func (p *usageProjection) Write(data []byte) {
 			continue
 		case '"':
 			p.countImage()
+			if p.inError(1) {
+				p.errorText = true
+			}
+			if p.inError(2) {
+				p.failed = true
+			}
 			p.keyToken = len(p.stack) > 0 && p.stack[len(p.stack)-1].kind == '{' && p.stack[len(p.stack)-1].keyNext
 			p.keepToken = p.active() && (p.keyToken || p.valueRole() != "")
 			if p.keyToken && !p.active() {
@@ -250,6 +265,15 @@ func (p *usageProjection) Write(data []byte) {
 			}
 		}
 	}
+}
+
+// inError reports whether the scanner is at the value of the event's own
+// `error` key (depth 1) or inside the object it holds (depth 2).
+func (p *usageProjection) inError(depth int) bool {
+	if len(p.stack) != depth || p.stack[0].kind != '{' || p.stack[0].key != "error" || p.stack[0].keyNext {
+		return false
+	}
+	return depth == 1 || p.stack[1].kind == '{'
 }
 
 // plainStringByte marks the bytes that, inside a string literal, are neither
@@ -447,6 +471,7 @@ func (p *usageProjection) envelope() *wireEnvelope {
 	if json.Unmarshal(p.out.Bytes(), &env) != nil {
 		return nil
 	}
+	env.failed = p.failed
 	return &env
 }
 

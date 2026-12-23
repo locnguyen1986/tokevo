@@ -25,13 +25,3 @@ type Principal struct {
 	Attributes      map[string]any
 	Credentials     map[string]string
 }
-
-// HasScope checks if the principal possesses a scope.
-func (p Principal) HasScope(scope string) bool {
-	for _, s := range p.Scopes {
-		if s == scope {
-			return true
-		}
-	}
-	return false
-}

@@ -10,6 +10,44 @@ pub struct ResolvedUrls {
     pub web_url: String,
 }
 
+/// Where the full stack publishes the web app on this machine.
+const STACK_WEB_URL: &str = "http://localhost:3001";
+
+/// Settle where a local stack serves the web app: Tokevo Lite on the API's own
+/// origin, the full stack on its own port. The one that answers the login page
+/// with HTML is used. When neither does, the address stays and the caller is
+/// told, because a page opened there will not load.
+pub fn locate_local_web_app(urls: &mut ResolvedUrls) -> Result<(), String> {
+    if !is_loopback(&urls.api_url) {
+        return Ok(());
+    }
+    let serves_login = |origin: &str| {
+        crate::http::http_get(
+            &format!("{origin}/cli/authorize"),
+            vec![("Accept".to_string(), "text/html".to_string())],
+            Some(std::time::Duration::from_secs(3)),
+        )
+        .is_ok_and(|response| {
+            response.ok()
+                && response
+                    .headers
+                    .get("content-type")
+                    .is_some_and(|kind| kind.starts_with("text/html"))
+        })
+    };
+    if serves_login(&urls.api_url) {
+        urls.web_url = urls.api_url.clone();
+        return Ok(());
+    }
+    if serves_login(&urls.web_url) {
+        return Ok(());
+    }
+    Err(format!(
+        "No web app answers at {} or {}. Start it, or sign in with `tokevo auth-token`.",
+        urls.api_url, urls.web_url
+    ))
+}
+
 pub fn resolve_urls(base_url: Option<&str>) -> ResolvedUrls {
     resolve_urls_for_band(base_url, crate::band::current())
 }
@@ -23,17 +61,25 @@ pub fn resolve_urls_for_band(base_url: Option<&str>, default_band: Band) -> Reso
     };
     let trimmed = base.trim();
 
-    // Any loopback base is a local stack. An explicit 8xxx port is honoured as
-    // the API port; anything else maps to the gateway's default 8080.
+    // Any loopback base is a local stack. The port given is the API's, except
+    // the full stack's web port; without one it is the gateway's default 8080.
+    // Which origin serves the web app depends on the stack that runs there:
+    // see `locate_local_web_app`.
     if is_loopback(trimmed) {
-        let port = extract_port(trimmed);
-        let api_url = match port {
-            Some(p) if p.len() == 4 && p.starts_with('8') => format!("http://localhost:{p}"),
+        let api_url = match extract_port(trimmed) {
+            Some(p) if p != "3001" => {
+                let scheme = if trimmed.to_lowercase().starts_with("https://") {
+                    "https"
+                } else {
+                    "http"
+                };
+                format!("{scheme}://localhost:{p}")
+            }
             _ => "http://localhost:8080".to_string(),
         };
         return ResolvedUrls {
             api_url,
-            web_url: "http://localhost:3001".to_string(),
+            web_url: STACK_WEB_URL.to_string(),
         };
     }
 
@@ -191,6 +237,44 @@ mod tests {
 
         let urls = resolve_urls(Some("http://127.0.0.1:8088/"));
         assert_eq!(urls.api_url, "http://localhost:8088");
+
+        // Any other port is the API's own, as given.
+        let urls = resolve_urls(Some("http://127.0.0.1:18923"));
+        assert_eq!(urls.api_url, "http://localhost:18923");
+        let urls = resolve_urls(Some("https://localhost:9443/v1"));
+        assert_eq!(urls.api_url, "https://localhost:9443");
+    }
+
+    #[test]
+    fn the_web_app_is_where_the_login_page_answers() {
+        use crate::testutil::{json, serve, TestResponse};
+        let page = |body: &str| TestResponse {
+            content_type: "text/html; charset=utf-8",
+            ..json(200, body)
+        };
+        let lite = serve(move |_| page("<html></html>"));
+        let api = serve(|_| json(404, "{}"));
+        let web = serve(move |_| page("<html></html>"));
+        let closed = "http://127.0.0.1:1";
+        let locate = |api: &str, web: &str| {
+            let mut urls = ResolvedUrls {
+                api_url: api.into(),
+                web_url: web.into(),
+            };
+            locate_local_web_app(&mut urls).map(|()| urls.web_url)
+        };
+        assert_eq!(locate(&lite.url, closed), Ok(lite.url.clone()));
+        assert_eq!(locate(&api.url, &web.url), Ok(web.url.clone()));
+        let warning = locate(&api.url, closed).unwrap_err();
+        assert!(
+            warning.contains(&api.url) && warning.contains(closed),
+            "{warning}"
+        );
+        assert_eq!(
+            locate("https://gateway.example.com", "https://gateway.example.com"),
+            Ok("https://gateway.example.com".into()),
+            "a remote deployment is not probed"
+        );
     }
 
     #[test]

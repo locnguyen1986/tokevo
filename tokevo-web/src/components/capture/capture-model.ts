@@ -38,10 +38,10 @@ export function formatBytes(n: number | null | undefined): string {
 export function formatMs(ms: number | null | undefined): string {
   if (ms == null || !Number.isFinite(ms)) return "—";
   if (ms < 1000) return `${Math.round(ms)} ms`;
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;
-  const m = Math.floor(ms / 60_000);
-  const s = Math.round((ms % 60_000) / 1000);
-  return `${m}m ${s}s`;
+  // Round first, so a figure just under a minute never reads "60.0 s" or "1m 60s".
+  if (Math.round(ms / 100) < 600) return `${(ms / 1000).toFixed(1)} s`;
+  const total = Math.round(ms / 1000);
+  return `${Math.floor(total / 60)}m ${total % 60}s`;
 }
 
 /** Local wall-clock time, "10:41:07". */
@@ -57,6 +57,11 @@ export function shortDateTime(iso: string | null | undefined): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+/** Times in a list: the clock is enough within a day, longer ranges need the date. */
+export function captureTimeFormat(range: CaptureRange): (iso: string) => string {
+  return range === "24h" ? clockTime : shortDateTime;
 }
 
 export type Tone = "success" | "warning" | "destructive" | "info" | "muted";

@@ -154,3 +154,28 @@ func TestFilename(t *testing.T) {
 		t.Errorf("Filename = %q", got)
 	}
 }
+
+// A name a person chose cannot run as a formula in the file's reader; numbers
+// and the JSON fields are left alone.
+func TestWriteCSV_NeutralisesFormulasInText(t *testing.T) {
+	in := sample()
+	in.OrganizationName, in.TeamID, in.TeamName = "=HYPERLINK(1)", 3, "@cmd"
+	in.Model, in.Provider = "+model", "-prov"
+	in.PriceCharged = decimal.RequireFromString("-0.5")
+	row := Build([]Input{in})[0]
+	if row.BillingAccountName != "=HYPERLINK(1)" {
+		t.Errorf("the JSON row changed: %q", row.BillingAccountName)
+	}
+	rec := map[string]string{}
+	for i, v := range row.Record() {
+		rec[Columns[i]] = v
+	}
+	for col, want := range map[string]string{
+		"BillingAccountName": "'=HYPERLINK(1)", "SubAccountName": "'@cmd", "ResourceId": "'+model", "ResourceName": "'+model",
+		"SkuId": "'+model", "SkuPriceId": "'+model:-prov", "PublisherName": "'-prov", "BilledCost": "-0.5",
+	} {
+		if rec[col] != want {
+			t.Errorf("%s = %q, want %q", col, rec[col], want)
+		}
+	}
+}

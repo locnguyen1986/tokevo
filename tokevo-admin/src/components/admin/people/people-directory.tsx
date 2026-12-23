@@ -272,7 +272,6 @@ export function PeopleDirectory({
       startImpersonation(
         {
           access_token: result.access_token,
-          refresh_token: result.refresh_token,
         },
         {
           id: result.user.id,

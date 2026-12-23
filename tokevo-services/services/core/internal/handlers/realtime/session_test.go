@@ -738,7 +738,7 @@ func TestSweep_HangsUpACallWhoseModelIsNoLongerServed(t *testing.T) {
 	hung := append([]string(nil), up.hungUp...)
 	up.mu.Unlock()
 	require.Equal(t, []string{"rtc_old"}, hung)
-	_, found := h.loadCall(context.Background(), "rtc_old")
+	_, found, _ := h.loadCall(context.Background(), "rtc_old")
 	require.False(t, found, "the record goes once the call is hung up")
 }
 
@@ -799,7 +799,7 @@ func TestCalls_ARefusedTurnHangsUpTheCall(t *testing.T) {
 	resp := postCall(t, url, map[string]any{"type": "realtime", "model": "gpt-realtime-2.1"}) //nolint:bodyclose // the post helper closes the body in t.Cleanup
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 	eventually(t, func() bool { return len(up.hung()) == 1 })
-	eventually(t, func() bool { _, found := up.h.loadCall(context.Background(), "rtc_test"); return !found })
+	eventually(t, func() bool { _, found, _ := up.h.loadCall(context.Background(), "rtc_test"); return !found })
 }
 
 // A control channel that drops is attached again: the call outlives its
@@ -811,7 +811,7 @@ func TestCalls_ADroppedControlChannelIsAttachedAgain(t *testing.T) {
 	resp := postCall(t, url, map[string]any{"type": "realtime", "model": "gpt-realtime-2.1"}) //nolint:bodyclose // the post helper closes the body in t.Cleanup
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 	eventually(t, func() bool { up.mu.Lock(); defer up.mu.Unlock(); return up.attaches == 2 })
-	_, found := up.h.loadCall(context.Background(), "rtc_test")
+	_, found, _ := up.h.loadCall(context.Background(), "rtc_test")
 	require.True(t, found)
 	require.Empty(t, up.hung())
 }
@@ -824,7 +824,7 @@ func TestCalls_AnEndedCallIsForgottenWhenItsChannelDrops(t *testing.T) {
 	up.callScript = func(send func(v any), _ int) { time.Sleep(100 * time.Millisecond) }
 	resp := postCall(t, url, map[string]any{"type": "realtime", "model": "gpt-realtime-2.1"}) //nolint:bodyclose // the post helper closes the body in t.Cleanup
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
-	eventually(t, func() bool { _, found := up.h.loadCall(context.Background(), "rtc_test"); return !found })
+	eventually(t, func() bool { _, found, _ := up.h.loadCall(context.Background(), "rtc_test"); return !found })
 }
 
 // A lookup that fails is not an answer: the sweeper leaves the call for a
@@ -836,7 +836,7 @@ func TestSweep_ATransientLookupErrorDoesNotHangUp(t *testing.T) {
 		Started: time.Now(), Expires: time.Now().Add(time.Minute)}))
 	up.h.sweepOnce(context.Background())
 	require.Empty(t, up.hung())
-	_, found := up.h.loadCall(context.Background(), "rtc_live")
+	_, found, _ := up.h.loadCall(context.Background(), "rtc_live")
 	require.True(t, found)
 	leased, _, _ := up.h.store.Get(context.Background(), leaseKeyPrefix+"rtc_live")
 	require.Empty(t, leased, "the lease is released for the next sweep")
@@ -935,7 +935,7 @@ func TestCalls_ATransientAttachFailureIsRetriedNotHungUp(t *testing.T) {
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 	eventually(t, func() bool { up.mu.Lock(); defer up.mu.Unlock(); return up.attaches == 4 })
 	require.Empty(t, up.hung())
-	_, found := up.h.loadCall(context.Background(), "rtc_test")
+	_, found, _ := up.h.loadCall(context.Background(), "rtc_test")
 	require.True(t, found)
 }
 
@@ -997,7 +997,7 @@ func TestCalls_ACarriedTurnTheNewChannelNeverReportsIsReleased(t *testing.T) {
 	got := settlements()[0]
 	require.False(t, got.u.known)
 	require.Equal(t, "unreported_after_reattach", got.u.reason)
-	_, found := up.h.loadCall(context.Background(), "rtc_test")
+	_, found, _ := up.h.loadCall(context.Background(), "rtc_test")
 	require.True(t, found, "the call goes on")
 }
 

@@ -8,5 +8,3 @@ tools_to_run:
   - "pytest"
   - "npm test"
   - "go test ./..."
-
-expects_verdict: true

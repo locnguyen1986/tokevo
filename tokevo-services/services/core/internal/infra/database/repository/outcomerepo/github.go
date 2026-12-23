@@ -124,14 +124,24 @@ func (r *Repository) NoticeGitHub(ctx context.Context, n outcome.GitHubNotice) e
 		return tx.Exec(`INSERT INTO github_evidence_queue(installation_id,repository,pr_number) SELECT installation_id,repository,pr_number FROM github_pr_evidence WHERE installation_id=? AND repository=? ON CONFLICT(installation_id,repository,pr_number) DO UPDATE SET revision=github_evidence_queue.revision+1`, n.InstallationID, n.Repository).Error
 	})
 }
-func (r *Repository) GitHubJobs(ctx context.Context) ([]outcome.GitHubJob, error) {
+func (r *Repository) GitHubJobs(ctx context.Context, approved map[int64]int64) ([]outcome.GitHubJob, error) {
 	jobs := []outcome.GitHubJob{}
+	if len(approved) == 0 {
+		return jobs, nil
+	}
+	pairs := make([][]any, 0, len(approved))
+	for installation, organization := range approved {
+		pairs = append(pairs, []any{installation, organization})
+	}
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Reconcile acceptance after the observation interval and update late costs.
-		if err := tx.Exec(`INSERT INTO github_evidence_queue(installation_id,repository,pr_number) SELECT installation_id,repository,pr_number FROM github_pr_evidence WHERE refreshed_at<now()-interval '1 hour' OR refreshed_at IS NULL ON CONFLICT DO NOTHING`).Error; err != nil {
+		// Reconcile acceptance after the observation interval and update late
+		// costs. A settled pull request (accepted, rejected or reverted, or merged
+		// without green checks and refreshed after the interval) changes only
+		// through a webhook, which queues it itself.
+		if err := tx.Exec(`INSERT INTO github_evidence_queue(installation_id,repository,pr_number) SELECT e.installation_id,e.repository,e.pr_number FROM github_pr_evidence e JOIN github_installations i ON i.id=e.installation_id WHERE (i.id,i.organization_id) IN ? AND (e.refreshed_at IS NULL OR (e.refreshed_at<now()-interval '1 hour' AND e.state='pending' AND (e.merged_at IS NULL OR e.refreshed_at<e.merged_at+interval '14 days'))) ON CONFLICT DO NOTHING`, pairs).Error; err != nil {
 			return err
 		}
-		return tx.Raw(`WITH due AS (SELECT installation_id,repository,pr_number FROM github_evidence_queue WHERE available_at<=now() ORDER BY available_at FOR UPDATE SKIP LOCKED LIMIT 5) UPDATE github_evidence_queue q SET available_at=now()+interval '10 minutes' FROM due WHERE (q.installation_id,q.repository,q.pr_number)=(due.installation_id,due.repository,due.pr_number) RETURNING q.installation_id,q.repository,q.pr_number,q.revision`).Scan(&jobs).Error
+		return tx.Raw(`WITH due AS (SELECT w.installation_id,w.repository,w.pr_number FROM github_evidence_queue w JOIN github_installations i ON i.id=w.installation_id WHERE w.available_at<=now() AND (i.id,i.organization_id) IN ? ORDER BY w.available_at FOR UPDATE OF w SKIP LOCKED LIMIT 5) UPDATE github_evidence_queue q SET available_at=now()+interval '10 minutes' FROM due WHERE (q.installation_id,q.repository,q.pr_number)=(due.installation_id,due.repository,due.pr_number) RETURNING q.installation_id,q.repository,q.pr_number,q.revision`, pairs).Scan(&jobs).Error
 	})
 	return jobs, err
 }

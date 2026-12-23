@@ -34,8 +34,7 @@ import (
 // AllProviders is the single source of every provider and interface
 // binding the runtime needs. The wire injectors below consume it —
 // the gateway / core split is expressed at the wire.Build level via
-// the struct targets, not via separate generated files. Plan §10
-// step 0.9.
+// the struct targets, not via separate generated files.
 var AllProviders = wire.NewSet(
 	// --- Foundational provider sets ---
 	domain.ServiceProvider,
@@ -76,26 +75,15 @@ var AllProviders = wire.NewSet(
 	// Agent budget targets are checked against auth's service-principal directory.
 	wire.Bind(new(usagehandler.AgentDirectory), new(*authinfra.RBACAdminClient)),
 
-	// /v1/internal/* — gateway-only endpoints (plan §4.5). Bind the
+	// /v1/internal/* — gateway-only endpoints. Bind the
 	// concrete *auth.RefreshTokenStore (gateway-side infra) to the
 	// narrow RefreshTokenSweeper interface declared in
 	// internal/core/internalapi/ so core handlers never import
-	// internal/infrastructure/auth (depguard fence, plan §6.2).
+	// internal/infrastructure/auth (depguard fence).
 	wire.Bind(new(internalapihandler.RefreshTokenSweeper), new(*authinfra.RefreshTokenStore)),
 )
 
-// CreateCoreApp builds the core-side App.
-func CreateCoreApp() (*CoreApp, error) {
-	wire.Build(
-		AllProviders,
-		wire.Struct(new(CoreApp), "*"),
-	)
-	return nil, nil
-}
-
-// CreateApplication resolves the Core Application struct. GatewayApp remains
-// in this Wire file only as a migration artifact until the provider graph is
-// regenerated without gateway-era ownership.
+// CreateApplication resolves the Core Application struct.
 func CreateApplication() (*Application, error) {
 	wire.Build(
 		AllProviders,

@@ -872,11 +872,9 @@ export function providerLabel(providerId: number, names: Readonly<Record<number,
 
 /**
  * Separate cost edits (a manual cost, going back to the synced one, accepting a
- * synced cost change) open once prices come from offerings
- * (PRICE_SOURCE=offerings). Until then the server refuses them with 409, so
- * the pages show them disabled. The setting is not exposed to the console yet.
+ * synced cost change) need prices that come from offerings
+ * (PRICE_SOURCE=offerings, see usePriceSource). In any other mode the server
+ * refuses them with 409, so the pages show them disabled for this reason.
  */
-export const COST_EDITS_ENABLED = false;
-
 export const COST_EDITS_DISABLED_REASON =
-  "Costs can be edited on their own only once prices come from offerings. Until then an offering's cost follows its sell price.";
+  "Costs can be edited on their own only when prices come from offerings (PRICE_SOURCE=offerings). In this deployment an offering's cost follows its sell price.";

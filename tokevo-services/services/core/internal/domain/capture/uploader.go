@@ -198,7 +198,7 @@ func (u *Uploader) deliver(ctx context.Context, row OutboxRow) error {
 		return fmt.Errorf("put record: %w", err)
 	}
 	row.Index.Bucket = store.Bucket()
-	return u.svc.repo.CompleteOutbox(ctx, row, shas, sizes)
+	return u.svc.repo.CompleteOutbox(ctx, row, shas, sizes, known)
 }
 
 func (u *Uploader) fail(ctx context.Context, row OutboxRow, cause error, countAttempt bool) {

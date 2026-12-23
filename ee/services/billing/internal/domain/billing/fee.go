@@ -84,11 +84,14 @@ const (
 	CodeAmountNotCentAligned = "deposit_amount_not_cent_aligned"
 	CodeNoFeeSchedule        = "no_fee_schedule"
 	CodePurchaseKeyConflict  = "purchase_key_conflict"
-	CodeDepositNotFound      = "deposit_not_found"
-	CodeDepositTerminal      = "deposit_already_terminal"
-	CodeProviderUnavailable  = "payment_provider_unavailable"
-	CodeVerificationFailed   = "provider_payment_verification_failed"
-	CodeInvalidCapability    = "invalid_capability_token"
+	// CodePurchaseInProgress: the first request for this purchase is still
+	// talking to the provider. Retryable with the same key.
+	CodePurchaseInProgress  = "purchase_in_progress"
+	CodeDepositNotFound     = "deposit_not_found"
+	CodeDepositTerminal     = "deposit_already_terminal"
+	CodeProviderUnavailable = "payment_provider_unavailable"
+	CodeVerificationFailed  = "provider_payment_verification_failed"
+	CodeInvalidCapability   = "invalid_capability_token"
 	// CodeOperatorReview is a deposit the machine deliberately stops driving.
 	// It is not a failure of the provider and not a failure of ours — it is a
 	// state where the safe automatic action is "none", and the recovery is a

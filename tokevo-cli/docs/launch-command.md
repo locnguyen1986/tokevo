@@ -51,7 +51,7 @@ Tags are normalised exactly as the server does: split on commas, trimmed, lower-
 
 When the organization has `data_capture` on, every routed launch prints a one-line notice on stderr. `--no-capture` sends `X-Tokevo-Capture: off`, honoured only when the organization allows member opt-out. `--capture=metadata` keeps the usage row and omits content. `TOKEVO_CAPTURE=off|metadata` is the environment fallback. A failed feature fetch reads as off and never blocks the launch. [Attribution](attribution.md) has the wire format per client.
 
-`tokevo config claude` writes shell exports with the tag header and launch id frozen at write time; use `tokevo launch claude --tag ...` to tag a run.
+`tokevo config claude` writes shell exports with the default tags at write time and no launch id; use `tokevo launch claude --tag ...` to tag a run.
 
 ## Offline check
 

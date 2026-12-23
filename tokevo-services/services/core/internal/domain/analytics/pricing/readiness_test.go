@@ -194,7 +194,7 @@ func TestCheckReadiness_FlagsOnlyServableModels(t *testing.T) {
 // cannot be reached and must not be reported (or deactivated again).
 //
 // It used to be the opposite: API-key requests resolved through
-// SelectProviderModelForModelPublicIDIncludingInactive (plan §5.6), and this
+// SelectProviderModelForModelPublicIDIncludingInactive, and this
 // check had to count inactive rows. If that lookup ever comes back to an
 // inference route, this test and the Active filter must go with it.
 func TestCheckReadiness_IgnoresInactiveProviderModels(t *testing.T) {

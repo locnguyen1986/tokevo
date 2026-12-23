@@ -32,7 +32,7 @@ func TestCORSMiddleware_CredentialedOrigins(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			r := gin.New()
-			r.Use(corsMiddleware(allowed))
+			r.Use(corsMiddlewareWithMode(allowed, false))
 			r.GET("/x", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 			req := httptest.NewRequest(http.MethodGet, "/x", nil)
@@ -58,7 +58,7 @@ func TestCORSMiddleware_CredentialedOrigins(t *testing.T) {
 func TestCORSMiddleware_PreflightShortCircuits(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(corsMiddleware([]string{"http://localhost:3001"}))
+	r.Use(corsMiddlewareWithMode([]string{"http://localhost:3001"}, false))
 
 	req := httptest.NewRequest(http.MethodOptions, "/auth/preview-login", nil)
 	req.Header.Set("Origin", "http://localhost:3001")
@@ -79,7 +79,7 @@ func TestCORSMiddleware_PreflightShortCircuits(t *testing.T) {
 func TestModelMetadataPreflightAllowsProviderData(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(corsMiddleware([]string{"http://localhost:33001"}))
+	r.Use(corsMiddlewareWithMode([]string{"http://localhost:33001"}, false))
 	req := httptest.NewRequest(http.MethodOptions, "/v1/models", nil)
 	req.Header.Set("Origin", "http://localhost:33001")
 	req.Header.Set("Access-Control-Request-Headers", "authorization,x-provider-data")

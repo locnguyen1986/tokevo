@@ -1,5 +1,4 @@
-// Command depguard enforces the gateway/core import fences from plan
-// §6.2 and the billing provider fences from
+// Command depguard enforces the gateway/core import fences and the billing provider fences from
 // ee/docs/adr/0006-multi-provider-billing.md.
 //
 // Rules (matching .golangci.yml's depguard config):
@@ -8,7 +7,7 @@
 //   - core/internal/handlers/... must NOT import core/internal/gateway/...
 //   - core/internal/handlers/... must NOT import core/internal/infra/auth/...
 //
-// Plus a domain-purity rule that pre-empts plan §6.1:
+// Plus a domain-purity rule:
 //
 //   - core/internal/domain/...   must NOT import core/internal/handlers/...,
 //     core/internal/gateway/..., core/internal/bootstrap/...,
@@ -63,17 +62,17 @@ var rules = []rule{
 	{
 		files:  "core/internal/gateway/",
 		deny:   []string{"tokevo/core/internal/handlers/"},
-		reason: "plan §6.2: gateway must not import core handlers (communicate via tokevo/contract)",
+		reason: "gateway must not import core handlers (communicate via tokevo/contract)",
 	},
 	{
 		files:  "core/internal/handlers/",
 		deny:   []string{"tokevo/core/internal/gateway/"},
-		reason: "plan §6.2: core handlers must not import gateway internals (communicate via tokevo/contract)",
+		reason: "core handlers must not import gateway internals (communicate via tokevo/contract)",
 	},
 	{
 		files:  "core/internal/handlers/",
 		deny:   []string{"tokevo/core/internal/infra/auth/"},
-		reason: "plan §5.7: core never sees the user JWT; auth lives behind the gateway. Read contract.AuthorizedRequest instead.",
+		reason: "core never sees the user JWT; auth lives behind the gateway. Read contract.AuthorizedRequest instead.",
 	},
 	{
 		files: "core/internal/domain/",
@@ -83,16 +82,16 @@ var rules = []rule{
 			"tokevo/core/internal/bootstrap/",
 			"tokevo/core/internal/infra/",
 		},
-		reason: "plan §6.1: domain stays neutral — no HTTP, no DB, no gateway/core dependencies",
+		reason: "domain stays neutral — no HTTP, no DB, no gateway/core dependencies",
 	},
 	{
-		// Plan §4.6: AcceptGatewayJWT + the JWKS client are the only
+		// AcceptGatewayJWT + the JWKS client are the only
 		// places inside core/internal/handlers/ allowed to import the
 		// delegation verifier. Every other core file must reach the
 		// authenticated principal via contract.AuthorizedRequest.
 		files:  "core/internal/handlers/",
 		deny:   []string{"tokevo/contract/authz/delegation"},
-		reason: "plan §4.6: only core/internal/handlers/middleware/accept_gateway_jwt.go and core/internal/handlers/auth/ may import tokevo/contract/authz/delegation. Read contract.AuthorizedRequest instead.",
+		reason: "only core/internal/handlers/middleware/accept_gateway_jwt.go and core/internal/handlers/auth/ may import tokevo/contract/authz/delegation. Read contract.AuthorizedRequest instead.",
 		allowFiles: []string{
 			"core/internal/handlers/middleware/accept_gateway_jwt.go",
 			"core/internal/handlers/middleware/accept_gateway_jwt_test.go",

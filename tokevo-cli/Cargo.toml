@@ -3,7 +3,7 @@ name = "tokevo-cli"
 # Baseline version for dev builds. Release builds override it via the
 # TOKEVO_CLI_VERSION env var read by build.rs (stamped from the git tag by
 # the release workflows), the successor to inject-build-info.ts.
-version = "2.6.0"
+version = "2.7.0"
 edition = "2021"
 description = "Tokevo CLI — auth, usage, and agent launchers for the Tokevo AI API router"
 license = "MIT"
@@ -17,9 +17,11 @@ path = "src/main.rs"
 clap = { version = "4.5", features = ["string"] }
 clap_complete = "4.5"
 ureq = { version = "3.5", features = ["json"] }
+rustls-native-certs = "0.8"
+webpki-root-certs = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-jsonc-parser = { version = "0.34.0", features = ["serde"] }
+jsonc-parser = { version = "0.34.0", features = ["serde", "serde_json", "cst"] }
 indexmap = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 sha2 = "0.10"

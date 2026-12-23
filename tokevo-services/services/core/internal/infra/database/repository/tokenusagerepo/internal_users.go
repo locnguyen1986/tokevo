@@ -3,6 +3,7 @@ package tokenusagerepo
 import (
 	"strings"
 
+	"tokevo/contract/dbutil"
 	"tokevo/core/internal/config"
 	"tokevo/core/internal/domain/invite"
 )
@@ -30,10 +31,11 @@ func internalEmailDomains() []string {
 
 // internalUserPredicate builds the "internal or invited" condition used by the
 // internal_only leaderboard and stats readers. It expects the query to join
-// users as u and invite_requests as ir, and returns an " AND (...)" fragment
+// users as u, and returns an " AND (...)" fragment
 // with its bind arguments. A user is internal when the email or username ends
 // with @<domain> for a configured domain (case-insensitive), or invited when
-// the matching invite request is approved.
+// a live invite request for their email is approved. The invite is tested, not
+// joined: an email can have several rows, and each would count usage again.
 func internalUserPredicate(domains []string) (string, []interface{}) {
 	var conds []string
 	var args []interface{}
@@ -42,16 +44,10 @@ func internalUserPredicate(domains []string) (string, []interface{}) {
 		if d == "" {
 			continue
 		}
-		pattern := "%@" + escapeLike(d)
+		pattern := "%@" + dbutil.EscapeLike(d)
 		conds = append(conds, "LOWER(u.email) LIKE ?", "LOWER(u.username) LIKE ?")
 		args = append(args, pattern, pattern)
 	}
-	conds = append(conds, "ir.status = 'approved'")
+	conds = append(conds, "EXISTS (SELECT 1 FROM invite_requests ir WHERE LOWER(ir.email) = LOWER(u.email) AND ir.status = 'approved' AND ir.deleted_at IS NULL)")
 	return " AND (" + strings.Join(conds, " OR ") + ")", args
-}
-
-// escapeLike escapes LIKE metacharacters so a domain matches literally under
-// PostgreSQL's default backslash escape.
-func escapeLike(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }

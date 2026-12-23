@@ -178,10 +178,8 @@ func (e env) call(t *testing.T, method, path, bearer, body string) *httptest.Res
 
 // gatewayToken mints a verified delegation JWT carrying the A0 PB-7 claims.
 //
-// The claims are built as a raw map rather than through pkgdelegation.Claims
-// because `tokevo.billing.subject_id` is not a field on that struct on this
-// branch — A2b adds it. The billing-side reader is a matching shim (see
-// subject.go), and both go away together when A2b lands.
+// The claims are a raw map so a test pins the wire names, not the struct tags
+// the reader shares.
 func (e env) gatewayToken(t *testing.T, subjectID string, orgID int64) string {
 	t.Helper()
 	now := time.Now()
@@ -461,7 +459,7 @@ func TestLateEvidenceCarriesOnlyTheAssertion(t *testing.T) {
 	}
 }
 
-// TestCreditsShapeIsTheParitySurface pins the plan §4.6 field list exactly, and
+// TestCreditsShapeIsTheParitySurface pins the field list exactly, and
 // pins that `available` is COMPUTED from the balance and the reservations rather
 // than read from a column.
 func TestCreditsShapeIsTheParitySurface(t *testing.T) {

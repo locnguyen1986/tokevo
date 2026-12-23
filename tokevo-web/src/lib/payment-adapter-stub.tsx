@@ -83,7 +83,7 @@ function StubCardForm({ mode, provider, onReady }: CardFormProps) {
 
   return (
     <div className="space-y-2" data-testid="stub-card-form" data-intent={mode} data-provider={provider}>
-      <p className="text-xs text-amber-700 dark:text-amber-400">
+      <p className="text-xs text-warning">
         Test card form — this build talks to a fake payment provider ({provider}). Use{" "}
         <span className="font-mono">4242 4242 4242 4242</span>.
       </p>
@@ -235,7 +235,7 @@ export function createStubPaymentAdapter(
         const query = new URLSearchParams({ consent: ref.intentId, card: cardNumber(form.card()) });
         const done = await control(`/_control/verify?${query.toString()}`, `The fake provider could not verify ${ref.intentId}`);
         if ("error" in done) return done;
-        // The consent id IS the saved card's provider id (plan §5.8).
+        // The consent id IS the saved card's provider id.
         return { payment_method_id: ref.intentId };
       },
 

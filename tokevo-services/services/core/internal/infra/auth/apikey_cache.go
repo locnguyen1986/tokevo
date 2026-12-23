@@ -26,9 +26,7 @@ type cachedAPIKey struct {
 // apiKeyCache is a small, thread-safe, TTL-bounded cache for resolved provider
 // API keys. It is intentionally tiny — get/set/delete plus size-bounded eviction.
 //
-// Note on consistency: each ProviderAPIKeyClient owns its own cache, and several
-// services (the two InferenceProviders, DocumentOCRService) each
-// build their own client. Store/Delete invalidate only the calling client's cache,
+// Note on consistency: each ProviderAPIKeyClient owns its own cache. Store/Delete invalidate only the calling client's cache,
 // so after a key rotation the other clients may serve the previous key until their
 // entries expire (≤ apiKeyCacheTTL). This eventual-consistency window is acceptable
 // for rotation; inject a single shared client if strict immediacy is ever required.

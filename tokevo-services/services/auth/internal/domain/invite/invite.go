@@ -1,10 +1,8 @@
 // Package invite owns the invite-request lifecycle in Auth.
 //
-// Pre-microservices-split, invite requests lived in `llm_api.invite_requests`
-// and were managed by Core's adminusers handler. Phase 2 moves the canonical
-// table to `tokevo_auth.invite_requests` so Auth owns the full identity
-// surface. Core's existing handler stays in place behind
-// `TOKEVO_CORE_ENABLE_AUTH_COMPAT` until parity ships.
+// The table is `tokevo_auth.invite_requests`. It holds two kinds of row:
+// platform access requests, and organization invitations, which name their
+// organization.
 package invite
 
 import (
@@ -211,7 +209,9 @@ func NormalizeEmail(raw string) (string, error) {
 	if value == "" {
 		return "", ErrInvalidEmail
 	}
-	if _, err := mail.ParseAddress(value); err != nil {
+	// The value is compared with the account's address later, so a form with a
+	// display name ("Ann <ann@example.com>") would never match anyone.
+	if parsed, err := mail.ParseAddress(value); err != nil || parsed.Address != value {
 		return "", ErrInvalidEmail
 	}
 	return value, nil

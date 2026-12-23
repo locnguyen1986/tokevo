@@ -14,7 +14,7 @@ import (
 // POST /internal/v1/ops/wallets/:billingSubjectId/provider-customers/:provider.
 //
 // A wallet's customer create at a provider that ended ambiguously past the
-// retry budget is PARKED (plan §5.5, MP-10): purchases on that provider answer
+// retry budget is PARKED (MP-10): purchases on that provider answer
 // 503 and nothing automatic touches the row again, because re-presenting a
 // create under a key the provider may have forgotten mints a second customer.
 // This verb is the way back: the operator finds the customer at the provider

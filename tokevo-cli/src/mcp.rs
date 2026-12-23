@@ -155,8 +155,8 @@ fn now() -> u64 {
         .as_secs()
 }
 
-fn agent() -> ureq::Agent {
-    let config = ureq::Agent::config_builder()
+fn agent(url: &str) -> ureq::Agent {
+    let config = crate::http::connection_config(url)
         .max_redirects(0)
         .timeout_global(Some(Duration::from_secs(25)))
         .build();
@@ -315,7 +315,7 @@ fn access_entry(name: &str, entry: &keyring::Entry) -> Result<Connection, String
     }
     connection.email = validate_email(&connection.email)?;
     if connection.expires_at <= now() + 60 {
-        let response = agent()
+        let response = agent(&connection.issuer)
             .post(&format!("{}/auth/mcp/token", connection.issuer))
             .send_form([
                 ("grant_type", "refresh_token"),
@@ -347,7 +347,7 @@ fn login(name: &str, options: &ArgMatches) -> Result<(), String> {
         .filter(|value| *value > 0 && *value <= i64::MAX as u64)
         .ok_or("Use a positive numeric organization ID")?;
     let resource = format!("{issuer}/v1/mcp");
-    let client = agent();
+    let client = agent(&issuer);
     let metadata = bounded_json(
         client
             .get(&format!(
@@ -589,7 +589,7 @@ fn forward(
         .read()
         .map_err(|_| "Protocol lock unavailable")?
         .clone();
-    let response = agent()
+    let response = agent(&connection.resource)
         .post(&connection.resource)
         .header(
             "Authorization",

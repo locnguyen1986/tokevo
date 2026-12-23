@@ -170,7 +170,7 @@ func Test000060_FenceIsMonotoneAndAdmissionFieldsAreImmutable(t *testing.T) {
 	_, err = h.DB.Exec("UPDATE billing_attempts SET settlement_fence_token = 3 WHERE execution_id = $1", exec)
 	require.ErrorContains(t, err, "must be monotone")
 
-	// AT-I8: reclassification is forbidden, which is what makes plan §4.8's
+	// AT-I8: reclassification is forbidden, which is what makes
 	// "dispatch-time state never reclassifies" enforceable.
 	_, err = h.DB.Exec("UPDATE billing_attempts SET admission_kind = 'SHADOW' WHERE execution_id = $1", exec)
 	require.ErrorContains(t, err, "immutable field")

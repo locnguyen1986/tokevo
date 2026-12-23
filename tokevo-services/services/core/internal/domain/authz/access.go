@@ -42,12 +42,6 @@ func (a ScopeAccess) Allows(scopeID, scopeOrgID uint) bool {
 	return scopeOrgID != 0 && a.AdminOrgIDs[scopeOrgID]
 }
 
-// AllowsAnyOrg reports whether the principal is an org admin anywhere —
-// the historical fallback for requests that carry no organization context.
-func (a ScopeAccess) AllowsAnyOrg() bool {
-	return a.PlatformAdmin || len(a.AdminOrgIDs) > 0
-}
-
 // PermissionSnapshot is a principal's full effective permission set as
 // reported by the auth service. Keys of Permissions are scope keys in
 // the "<kind>:<id>" format ("platform:", "org:5", "team:77") — identical

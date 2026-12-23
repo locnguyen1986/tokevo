@@ -71,7 +71,7 @@ export interface MoveApi {
 }
 
 /** What a move turned out to be, so the announcement can say the true thing. */
-export type MoveOutcome = "moved" | "left-source";
+type MoveOutcome = "moved" | "left-source";
 
 /**
  * Move a member between teams.
@@ -107,7 +107,7 @@ export async function performMove(
   return "moved";
 }
 
-export interface TeamMembershipDeps {
+interface TeamMembershipDeps {
   canManage: boolean;
   orgMembers: OrganizationMember[];
   /** Refetch one team's roster after it changed. */

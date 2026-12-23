@@ -29,10 +29,6 @@ A failed startup cleanup of stored overrides is logged and retried on the next
 startup; API filtering applies even while cleanup has not succeeded. Backups may
 still contain historical values and follow the normal retention and access policy.
 
-The old [`contract/configloader`](../../services/contract/configloader/README.md)
-package is frozen; no binary imports it. It is not an alternative source of defaults. Removing
-that exported package requires checking external tooling first.
-
 ## Auth browser-session policy
 
 `TOKEVO_AUTH_REFRESH_COOKIE_SECURE` is a catalog-managed boolean, default `true`.

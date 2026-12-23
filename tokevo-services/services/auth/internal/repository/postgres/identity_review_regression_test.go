@@ -37,7 +37,7 @@ func TestIdentityFeedInvalidationsRequireAuthoritativeSnapshot(t *testing.T) {
 	if _, err := store.SetUserDisabled(c, user, false); err != nil {
 		t.Fatal(err)
 	}
-	if events, next := readAll(t, store, org, start); len(events) != 0 || next != start {
+	if events, next := readServed(t, store, org, start); len(events) != 0 || next != start {
 		t.Fatalf("horizon passed unfinished older transaction: events=%v cursor=%v", events, next)
 	}
 	if _, err := older.ExecContext(c, "UPDATE users SET disabled_at = now() WHERE id = $1", user); err != nil {

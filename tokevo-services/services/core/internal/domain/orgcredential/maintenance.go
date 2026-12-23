@@ -43,8 +43,12 @@ func (s *Service) Rekey(ctx context.Context, limit int) (int, error) {
 		if err != nil {
 			return done, err
 		}
-		if err := s.repo.UpdateCiphertext(ctx, c.ID, ct, kid); err != nil {
+		changed, err := s.repo.UpdateCiphertext(ctx, c, ct, kid)
+		if err != nil {
 			return done, err
+		}
+		if !changed {
+			continue // rotated or deleted since the batch was read
 		}
 		s.invalidate(c.OrganizationID, c.PublicID)
 		done++

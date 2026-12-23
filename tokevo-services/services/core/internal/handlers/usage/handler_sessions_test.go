@@ -225,3 +225,21 @@ func TestInsightsRefusesAnOrganizationWithTheFeatureOff(t *testing.T) {
 }
 
 func ginParam(key, value string) gin.Param { return gin.Param{Key: key, Value: value} }
+
+// Recorded usage has no client dimension, so a client filter there is refused;
+// the same surface honours it for sessions.
+func TestClientFilterIsForSessionsOnly(t *testing.T) {
+	f := &fakeSessionReader{}
+	h := sessionsHandler(f)
+	const window = "/?start_date=2026-09-01&end_date=2026-09-30&client=claude-code"
+	c, w := analyticsContext(window, 9, 1, nil)
+	h.AnalyticsSummary(h.OrgAdminAnalyticsSurface())(c)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("usage with a client filter: %d %s", w.Code, w.Body.String())
+	}
+	c, w = analyticsContext(window, 9, 1, nil)
+	h.SessionsSummary(h.OrgAdminAnalyticsSurface())(c)
+	if w.Code != http.StatusOK || f.q.Scope.Client != "claude-code" {
+		t.Fatalf("sessions with a client filter: %d %+v", w.Code, f.q.Scope)
+	}
+}

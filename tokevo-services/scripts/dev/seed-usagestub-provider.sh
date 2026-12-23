@@ -22,6 +22,9 @@ py(){ python3 -c "$1"; }
 J=${TOKEN:-$(curl -sS -X POST "$GW/auth/preview-login" -H 'Content-Type: application/json' \
   | py 'import sys,json;print(json.load(sys.stdin)["access_token"])')}
 auth=(-H "Authorization: Bearer $J" -H 'Content-Type: application/json')
+# On a fresh database core has no row for this user until bootstrap runs, and a
+# price names its author.
+curl -fsS -o /dev/null -X POST "$GW/v1/me/bootstrap" "${auth[@]}" -d '{}'
 
 PROVIDERS=$(curl -sS "$GW/v1/admin/providers" "${auth[@]}")
 # Operator-supplied names reach python through the environment, not the

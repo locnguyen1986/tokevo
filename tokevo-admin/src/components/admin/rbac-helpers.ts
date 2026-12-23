@@ -1,10 +1,9 @@
-import {
-  rbacService,
-  type RBACPermission,
-  type RBACRole,
-  type RBACRoleDetail,
-  type RBACRoleHierarchyRef,
-  type ScopeKind,
+import type {
+  RBACPermission,
+  RBACRole,
+  RBACRoleDetail,
+  RBACRoleHierarchyRef,
+  ScopeKind,
 } from "@/services/rbac-service";
 
 export type RoleTreeNodeData = {
@@ -56,71 +55,6 @@ export function rolePermissionChips(
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function cloneRoleMachineName(role: RBACRole, roles: RBACRole[]): string {
-  const base = `copy_of_${slugRoleName(String(role.Name))}`;
-  const existing = new Set(
-    roles.map((candidate) =>
-      roleIdentityKey(
-        candidate.ScopeKind,
-        candidate.OrganizationID,
-        String(candidate.Name),
-      ),
-    ),
-  );
-  let candidate = base;
-  let suffix = 2;
-  while (
-    existing.has(roleIdentityKey(role.ScopeKind, role.OrganizationID, candidate))
-  ) {
-    candidate = `${base}_${suffix}`;
-    suffix += 1;
-  }
-  return candidate;
-}
-
-export function slugRoleName(value: string): string {
-  return (
-    value
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "_")
-      .replace(/^_+|_+$/g, "") || "role"
-  );
-}
-
-export function roleIdentityKey(
-  scope: ScopeKind,
-  organizationID: number | null,
-  name: string,
-): string {
-  return `${scope}:${organizationID ?? ""}:${name.toLowerCase()}`;
-}
-
-export async function findRoleNameCollision(
-  scope: ScopeKind,
-  organizationID: number | undefined,
-  name: string,
-): Promise<RBACRole | null> {
-  const roles = await rbacService.listRoles({
-    scope_kind: scope,
-    organization_id: organizationID,
-    name,
-  });
-  return (
-    roles.find(
-      (role) =>
-        role.ScopeKind === scope &&
-        String(role.Name).trim().toLowerCase() === name.toLowerCase(),
-    ) ?? null
-  );
-}
-
-export function roleCollisionMessage(role: RBACRole, name: string): string {
-  const roleLabel = role.DisplayName || String(role.Name);
-  const scopeLabel = SCOPE_LABEL[role.ScopeKind].toLowerCase();
-  return `A ${scopeLabel} role named "${name}" already exists (${roleLabel}). Use a different machine name.`;
-}
-
 export function buildRoleTree(
   roles: RBACRole[],
   details: Map<number, RBACRoleDetail>,
@@ -155,32 +89,6 @@ export function buildRoleTree(
   };
 
   return roots.map((role) => build(role, 0, new Set()));
-}
-
-export function descendantRoleIDs(
-  roleID: number,
-  roles: RBACRole[],
-  details: Map<number, RBACRoleDetail>,
-): Set<number> {
-  const children = new Map<number, number[]>();
-  for (const role of roles) {
-    const detail = details.get(role.ID);
-    for (const parent of detail?.inherits_from ?? []) {
-      const list = children.get(parent.role_id) ?? [];
-      list.push(role.ID);
-      children.set(parent.role_id, list);
-    }
-  }
-  const out = new Set<number>();
-  const visit = (id: number) => {
-    for (const child of children.get(id) ?? []) {
-      if (out.has(child)) continue;
-      out.add(child);
-      visit(child);
-    }
-  };
-  visit(roleID);
-  return out;
 }
 
 export function refLabel(ref: RBACRoleHierarchyRef): string {

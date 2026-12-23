@@ -11,33 +11,20 @@ import (
 	"github.com/google/wire"
 	"github.com/rs/zerolog/log"
 
-	"tokevo/contract"
 	pkgdelegation "tokevo/contract/authz/delegation"
 	"tokevo/core/internal/config"
 )
 
-// ProviderSet wires the gateway-side delegation pieces:
-//   - JWKS publisher (for /.well-known/tokevo-authz-jwks.json)
-//   - Minter (signs delegated tokens)
-//   - Forwarder (the contract.DelegationForwarder handlers consume)
+// ProviderSet wires the JWKS document served at
+// /.well-known/tokevo-authz-jwks.json, and binds it as the key resolver of the
+// inbound verifier so the auth package needs no import of this one.
 //
 // The revocation checker is NOT here: it needs a database handle, and
 // internal/gateway/ is fenced against database imports (verify-no-db-from-gateway).
 // It is infrastructure.ProvideRevocationChecker, on core's side of that line.
-//   - Interface bindings so the inbound verifier wired in
-//     internal/infrastructure/auth/delegation_validator.go can depend
-//     on pkg/authz/delegation interfaces rather than the concrete
-//     gateway types (keeps the auth package free of an internal/gateway
-//     import)
-//
-// Call ProvideForwarder/ProvideJWKS from cmd/server/wire.go to get the
-// concrete instances, or import this set wholesale.
 var ProviderSet = wire.NewSet(
 	ProvideKeyMaterial,
-	ProvideMinter,
 	ProvideJWKS,
-	ProvideForwarder,
-	wire.Bind(new(contract.DelegationForwarder), new(*Forwarder)),
 	wire.Bind(new(pkgdelegation.KeyResolver), new(*JWKS)),
 )
 
@@ -92,19 +79,9 @@ func ProvideKeyMaterial(cfg *config.Config) (KeyMaterial, error) {
 	return KeyMaterial{KID: kid, PrivateKey: priv, PublicKey: pub}, nil
 }
 
-// ProvideMinter wraps the loaded key material in a Minter.
-func ProvideMinter(km KeyMaterial) (*Minter, error) {
-	return NewMinter(km.KID, km.PrivateKey)
-}
-
 // ProvideJWKS publishes the corresponding public key.
 func ProvideJWKS(km KeyMaterial) *JWKS {
 	return NewJWKS(map[string]ed25519.PublicKey{km.KID: km.PublicKey})
-}
-
-// ProvideForwarder builds the Forwarder used by handlers.
-func ProvideForwarder(m *Minter) *Forwarder {
-	return NewForwarder(m)
 }
 
 // envOrConfig is a small helper that reads from a config struct first

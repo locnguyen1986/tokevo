@@ -8,7 +8,7 @@ import (
 	"tokevo/billing/internal/domain/money"
 )
 
-// The dispute state machine, tested DIRECTLY (plan §5 row B4a, ADR-0003 LG-12/13).
+// The dispute state machine, tested DIRECTLY (ADR-0003 LG-12/13).
 //
 // It had coverage only through the application layer, which exercises it via real
 // webhooks and therefore only ever walks the sequences Stripe actually produces.

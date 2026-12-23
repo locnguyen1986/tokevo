@@ -202,7 +202,7 @@ func AbandonedError(attempts int) string {
 // maxAttempts is failed here instead of leased: the lease is cleared (no late
 // Finish or Fail of an earlier holder matches it any more), finished_at is
 // now, and the one-per-month slot of the schema frees as with any failure; a
-// scheduled report keeps its the schema slot, so the month is not rescheduled.
+// scheduled report keeps its schedule slot, so the month is not rescheduled.
 func (r *Repository) Claim(ctx context.Context, now, leaseUntil time.Time, maxAttempts int) (*usagereport.Report, error) {
 	if maxAttempts < 1 {
 		maxAttempts = 1

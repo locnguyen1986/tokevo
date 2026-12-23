@@ -29,6 +29,13 @@ describe("prices", () => {
     const known = price(3000, 15000, line("per_1k_cache_read_tokens", 300), line("per_1k_cache_creation_tokens", 3750));
     expect(priceLines(known, 1500, 15000)).toEqual(price(1500, 15000, line("per_1k_cache_read_tokens", 150), line("per_1k_cache_creation_tokens", 1875)));
   });
+  it("keeps the charges it does not show when a price changes", () => {
+    const search = line("per_web_search", 10_000);
+    const reasoning = line("per_1k_internal_reasoning_tokens", 7);
+    const known = price(3000, 15000, line("per_1k_cache_read_tokens", 300), search, reasoning);
+    expect(priceLines(known, 3000, 20000)).toEqual(expect.arrayContaining([...price(3000, 20000), line("per_1k_cache_read_tokens", 300), search, reasoning]));
+    expect(priceLines(known, 0, 20000)).toEqual(price(0, 20000, search, reasoning));
+  });
   it("never leaves cached input free when only the input price is known", () => {
     expect(priceLines(null, 1000, 2000)).toEqual(price(1000, 2000, line("per_1k_cache_read_tokens", 1000), line("per_1k_cache_creation_tokens", 1000)));
     expect(priceLines(null, 0, 0)).toEqual(price(0, 0));
@@ -100,9 +107,13 @@ describe("people", () => {
     expect(["sam@acme-labs.com", "sam@acme.co.uk", "sam@gmail.com", "admin@localhost", null].map(suggestedTeamName)).toEqual(["Acme Labs", "Acme", "", "", ""]);
   });
   it("finds the monthly limit that covers every request of each person", () => {
-    const policy = { scope_kind: "organization", organization_id: 5, allocation: "per_user", enabled: true, limit_usd: "50" } as unknown as UsageLimitPolicy;
+    const policy = { scope_kind: "organization", organization_id: 5, allocation: "per_user", enabled: true, limit_usd: "50", window_kind: "calendar_month", enforcement_mode: "block" } as unknown as UsageLimitPolicy;
     expect(perPersonLimit([policy], 5)).toBe(policy);
     expect(perPersonLimit([policy], 6)).toBeUndefined();
     expect(perPersonLimit([{ ...policy, enabled: false }, { ...policy, model: "gpt-5" }], 5)).toBeUndefined();
+    // Another period, a budget that only watches, or one that leaves requests out is not that limit.
+    for (const other of [{ window_kind: "calendar_week" }, { window_kind: "rolling" }, { enforcement_mode: "observe" }, { exclude_org_key: true }]) {
+      expect(perPersonLimit([{ ...policy, ...other } as UsageLimitPolicy], 5)).toBeUndefined();
+    }
   });
 });

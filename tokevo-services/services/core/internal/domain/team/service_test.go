@@ -65,8 +65,6 @@ func (f *fakeStore) GetTeamByID(_ context.Context, id uint) (*Team, error) {
 	return &copied, nil
 }
 
-func (f *fakeStore) GetTeamByPublicID(context.Context, string) (*Team, error) { return nil, nil }
-
 func (f *fakeStore) CreateTeam(_ context.Context, t *Team) error {
 	t.ID = f.nextID
 	f.nextID++
@@ -152,16 +150,6 @@ func (f *fakeStore) RemoveTeamMember(_ context.Context, teamID, userID uint) err
 	return nil
 }
 
-func (f *fakeStore) CountTeamMembersWithRole(_ context.Context, teamID uint, role Role) (int64, error) {
-	var n int64
-	for _, m := range f.members[teamID] {
-		if m.Role == role {
-			n++
-		}
-	}
-	return n, nil
-}
-
 // failUpsertAfter makes the Nth UpsertTeamMember call fail, so the
 // create-time roster write can be broken without touching anything else.
 type failingRosterStore struct {
@@ -179,6 +167,10 @@ func (f *failingRosterStore) UpsertTeamMember(ctx context.Context, m *Member) er
 }
 
 // --- hierarchy -------------------------------------------------------
+
+func (f *fakeStore) WithTreeLock(_ context.Context, _ uint, fn func(Store) error) error {
+	return fn(f)
+}
 
 func (f *fakeStore) SetTeamParent(_ context.Context, teamID uint, parentID *uint, ancestorsByTeam map[uint][]uint) error {
 	t, ok := f.teams[teamID]

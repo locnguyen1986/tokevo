@@ -8,7 +8,7 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// TestAParkedDepositTellsTheCallerItNeedsAHuman is plan §5 E5's caller-facing
+// TestAParkedDepositTellsTheCallerItNeedsAHuman is the caller-facing
 // half.
 //
 // Parking is the machine admitting it has no safe automatic action left, and it

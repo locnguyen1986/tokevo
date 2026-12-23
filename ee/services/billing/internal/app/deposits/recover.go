@@ -232,7 +232,7 @@ func (s *Service) settleCandidateSession(
 }
 
 // settleCandidateIntent recovers a parked, intent-less deposit from a payment
-// intent an operator found at the provider (plan §5.5).
+// intent an operator found at the provider.
 //
 // The proof is the one the candidate-session path demands — re-read through our
 // own credential, the product binding for THIS deposit in the object's metadata,
@@ -363,7 +363,7 @@ func (s *Service) settleCandidateIntent(
 // an Elements purchase, and any purchase at a provider with no hosted sessions
 // (Airwallex), mint intents; a hosted checkout at a session provider mints a
 // session. Without this, an intent-less deposit fell into the session branch and
-// the operator's candidate intent (plan §5.5) could never reach it.
+// the operator's candidate intent could never reach it.
 func (s *Service) expectsPaymentIntent(dep billing.Deposit) bool {
 	if kind := dep.Anchor().Kind; kind != "" {
 		return kind == billing.AnchorPaymentIntent
@@ -441,6 +441,10 @@ func (s *Service) park(ctx context.Context, dep billing.Deposit, reason string, 
 	return parked, cause
 }
 
+// createInFlightGrace is how long after the deposit row was written its first
+// provider create is presumed still running. It matches confirmInFlightGrace.
+const createInFlightGrace = confirmInFlightGrace
+
 // redriveAllowed decides whether re-presenting the persisted provider
 // idempotency key is still SAFE.
 //
@@ -465,9 +469,12 @@ func (s *Service) park(ctx context.Context, dep billing.Deposit, reason string, 
 // an operator resolves it with the audited re-read action (or a close, if the
 // payment turns out never to have happened).
 //
-// Note what is NOT gated: the interactive first create. A fresh purchase writes
-// its deposit and calls the provider within milliseconds, so the window is only
-// ever consulted for a RE-drive.
+// The interactive first create is not gated here, but it can be OVERLAPPED: the
+// row is committed before the provider is called, so a duplicate request or the
+// short scan can arrive while that call is still running. Until
+// createInFlightGrace has passed the answer is therefore "in progress", and the
+// row is left alone. Parking it then would hide a deposit that is about to
+// become payable from every sweep.
 func (s *Service) redriveAllowed(ctx context.Context, dep billing.Deposit) error {
 	provider, perr := s.providerFor(dep)
 	if perr != nil {
@@ -475,12 +482,20 @@ func (s *Service) redriveAllowed(ctx context.Context, dep billing.Deposit) error
 	}
 	// The PROVIDER's window (MP-10), declared by its adapter. Zero means the
 	// retention is undocumented, and an undocumented window is no window: the
-	// deposit parks on the first ambiguous failure rather than being re-driven
-	// on a guess about how long the provider remembers.
+	// deposit parks once its create can no longer be running, rather than being
+	// re-driven on a guess about how long the provider remembers.
 	policy := provider.IdempotencyPolicy()
 	age := s.now().Sub(dep.CreatedAt)
 	if policy.ReDriveAllowed(age) {
 		return nil
+	}
+	if age < createInFlightGrace {
+		return &billing.ProtocolError{
+			Code: billing.CodePurchaseInProgress, Status: http.StatusConflict,
+			Message: "deposit " + dep.DepositID + " is still being created at the payment provider; " +
+				"retry with the same key in a few minutes",
+			Rule: "B3-redrive-window", Retryable: true,
+		}
 	}
 	window := "undocumented for " + string(provider.Name())
 	if policy.RetentionWindow > 0 {

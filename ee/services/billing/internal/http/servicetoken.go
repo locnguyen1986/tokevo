@@ -21,19 +21,9 @@ const minServiceTokenLength = 32
 //
 // # Why this is a SECOND, SEPARATE credential
 //
-// The mono donor shared one token between two callers, and the lesson (plan
-// §4.1, R12) is that a shared service token has no revocation story: rotating it
-// for one caller breaks the other, so in practice nobody rotates it, and a leak
-// on either side grants both surfaces. So the credential set here is:
-//
-//	TOKEVO_BILLING_INTERNAL_TOKENS   — this PR's internal money API (B2)
-//	TOKEVO_BILLING_CORE_TOKENS       — core's admission path (C0/C1), a
-//	                                    DIFFERENT variable holding a DIFFERENT
-//	                                    secret, added by that PR
-//
-// They are separate variables rather than one list with two values on purpose:
-// two variables can be rotated and revoked independently, and an operator can
-// see from the environment alone which caller a leaked secret belongs to.
+// TOKEVO_BILLING_INTERNAL_TOKENS authenticates core on the internal money API,
+// and the operator surface has its own variable. Rotating or revoking one caller's
+// secret must not break another caller.
 //
 // Each variable is comma-separated so a rotation can hold the old and the new
 // secret at once, which is the other half of making rotation actually happen.

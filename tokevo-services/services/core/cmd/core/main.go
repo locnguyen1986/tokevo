@@ -1,9 +1,9 @@
 // Package main is the cmd/core entry point for the eventual
-// tokevo-core binary. Plan §4.1 — cluster-private service that owns
+// tokevo-core binary. The design — cluster-private service that owns
 // the database schema, runs business-logic jobs, and answers requests
 // authenticated by a gateway-minted delegation JWT.
 //
-// Plan §4.6 defense-in-depth: core refuses to start if legacy
+// Defense in depth: core refuses to start if legacy
 // user-JWT env vars (JWT_SIGNING_SECRET, KEYCLOAK_BASE_URL) are
 // present, since those would imply the operator forgot that
 // AcceptGatewayJWT — not the monolith auth chain — is the inbound
@@ -34,7 +34,7 @@ func main() {
 	runtime.Run(runtime.ModeCore)
 }
 
-// refuseLegacyAuthEnv enforces plan §4.6: core must not see the
+// refuseLegacyAuthEnv enforces one rule: core must not see the
 // JWT_SIGNING_SECRET / KEYCLOAK_* env. The only auth path on core is
 // AcceptGatewayJWT verifying delegation tokens via JWKS.
 //
@@ -48,7 +48,7 @@ func refuseLegacyAuthEnv() error {
 		violations = append(violations, "KEYCLOAK_BASE_URL")
 	}
 	if len(violations) > 0 {
-		return fmt.Errorf("plan §4.6: core must not see legacy auth env; remove %v and use scoped core settings", violations)
+		return fmt.Errorf("core must not see legacy auth env; remove %v and use scoped core settings", violations)
 	}
 	return nil
 }

@@ -29,14 +29,14 @@ export const API_KEYS_HREF = "/account/api-keys";
 export const CAPTURED_DATA_HREF = "/account/captured-data";
 export const ACCOUNT_APPLICATIONS_HREF = "/account/applications";
 export const ORGANIZATION_SETTINGS_HREF = "/admin/organization/settings";
-export const DATA_CAPTURE_SETTINGS_HREF = "/admin/organization/data-capture";
+const DATA_CAPTURE_SETTINGS_HREF = "/admin/organization/data-capture";
 export const USAGE_REPORTS_HREF = "/admin/organization/reports";
 export const MCP_SETTINGS_HREF = "/admin/organization/mcp";
-export const APPLICATIONS_HREF = "/admin/organization/applications";
-export const CAPTURES_HREF = "/insights/captures";
+const APPLICATIONS_HREF = "/admin/organization/applications";
+const CAPTURES_HREF = "/insights/captures";
 export const GUARDRAILS_HREF = "/admin/organization/guardrails";
 export const PEOPLE_SETTINGS_HREF = "/admin/organization/people";
-export interface SettingsTab {
+interface SettingsTab {
   id: string;
   label: string;
   to: string;
@@ -75,7 +75,7 @@ export const PEOPLE_HREF = "/people";
 export const AGENTS_HREF = "/agents";
 export const PROVIDERS_HREF = "/admin/organization/providers";
 
-export interface NavItem {
+interface NavItem {
   id: string;
   title: string;
   href: string;
@@ -93,19 +93,18 @@ export interface NavItem {
   /** Needs the deployment's billing service; hidden where it is absent (Tokevo Lite). */
   billing?: boolean;
 }
-export interface NavSection { id: string; label: string; items: NavItem[] }
+interface NavSection { id: string; label: string; items: NavItem[] }
 
 // The rail, breadcrumbs and command search share these. Permissions always
 // come from the active org's bucket, never the flattened RBAC snapshot.
 //
 // The rail follows ownership. Workspace is the organization's activity
-// (Home → Analytics → People → Agents, from the design package
-// todos/new-design-people-agent). Organization is its configuration — budgets,
+// (Home → Analytics → People → Agents). Organization is its configuration — budgets,
 // credit and its own settings — each a destination of its own. The person's
 // own pages are not in the rail at all: they are the Account area
 // (accountSections), opened from the account menu at the rail's foot, because
 // a key or a theme belongs to the person in every organization they join.
-export const navSections: NavSection[] = [{
+const navSections: NavSection[] = [{
   id: "workspace", label: "Workspace", items: [
     { id: "home", title: "Home", href: "/", icon: LayoutGrid, hint: "Cost, requests, exceptions and setup" },
     { id: "analytics", title: "Analytics", href: "/analytics", icon: BarChart3, hint: "Overview, costs, reliability and requests", keywords: ["usage", "cost", "spend", "reliability", "requests"] },
@@ -135,7 +134,7 @@ export const navSections: NavSection[] = [{
   ],
 }];
 
-export interface AccountSection {
+interface AccountSection {
   id: string;
   title: string;
   href: string;

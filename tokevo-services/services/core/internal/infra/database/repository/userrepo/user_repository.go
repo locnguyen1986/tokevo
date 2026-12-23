@@ -25,9 +25,6 @@ func NewUserGormRepository(db *gorm.DB) user.Repository {
 
 func (repo *UserGormRepository) FindByIssuerAndSubject(ctx context.Context, issuer, subject string) (*user.User, error) {
 	var entity dbschema.User
-	// Synthetic agent users (Phase 8) must never resolve through auth-identity
-	// paths — they have no real IdP and an attacker who guessed an issuer/
-	// subject pair shouldn't get to log in as one.
 	err := repo.db.WithContext(ctx).
 		Where("issuer = ? AND subject = ?", issuer, subject).
 		First(&entity).
@@ -72,9 +69,6 @@ func (repo *UserGormRepository) FindByID(ctx context.Context, id uint) (*user.Us
 
 func (repo *UserGormRepository) FindByEmail(ctx context.Context, email string) (*user.User, error) {
 	var entity dbschema.User
-	// Synthetic agent users (Phase 8) reuse a deterministic email convention
-	// (`agent+<def>+<uuid>@agents.tokevo.local`). They must never satisfy a
-	// human-email lookup — for invite-accept, team-member-link-by-email, etc.
 	err := repo.db.WithContext(ctx).
 		Where("LOWER(email) = LOWER(?) AND deleted_at IS NULL", email).
 		Order("id DESC").

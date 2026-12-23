@@ -71,7 +71,9 @@ func (route *Route) readActivity(organization bool) gin.HandlerFunc {
 		orgID := ar.Principal.OrgID
 		if organization {
 			snapshot, _ := middleware.SnapshotFromContext(c)
-			delegated := ar.Permission == rbac.PermOrgAdmin && ar.Scope.Kind == contract.ScopeOrg && ar.Scope.ID == orgID
+			// The gateway sends no scope id on an active-org route: auth decided
+			// the permission for the caller's active organization, orgID.
+			delegated := ar.Permission == rbac.PermOrgAdmin && ar.Scope.Kind == contract.ScopeOrg && (ar.Scope.ID == 0 || ar.Scope.ID == orgID)
 			if !delegated && !middleware.SnapshotCanOrgPermission(snapshot, uint(orgID), rbac.PermOrgAdmin) {
 				c.JSON(http.StatusForbidden, gin.H{"error": "organization_permission_required"})
 				return

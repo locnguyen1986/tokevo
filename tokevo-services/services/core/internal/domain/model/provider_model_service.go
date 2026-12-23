@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+	"github.com/shopspring/decimal"
 
 	"tokevo/contract/utils/idgen"
 	"tokevo/contract/utils/platformerrors"
@@ -311,7 +312,7 @@ func (s *ProviderModelService) UpsertProviderModelWithOptions(ctx context.Contex
 		}
 		updateProviderModelFromRaw(pm, provider, catalog, model)
 		if err := pm.Validate(); err != nil {
-			return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation, err.Error(), nil, "validation-failed")
+			return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation, err.Error(), nil, "700c67e1-f3fe-46f0-ab6f-7e86a488b647")
 		}
 		if NativeModelsEnabled(provider) {
 			updater, ok := s.providerModelRepo.(interface {
@@ -360,7 +361,7 @@ func (s *ProviderModelService) UpsertProviderModelWithOptions(ctx context.Contex
 
 	// Validate before creating
 	if err := pm.Validate(); err != nil {
-		return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation, err.Error(), nil, "validation-failed")
+		return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation, err.Error(), nil, "ec331c09-4623-4f04-9a6a-2aa07d40804e")
 	}
 
 	if err := s.providerModelRepo.Create(ctx, pm); err != nil {
@@ -404,7 +405,7 @@ func (s *ProviderModelService) Update(ctx context.Context, providerModel *Provid
 
 	// Validate before updating
 	if err := providerModel.Validate(); err != nil {
-		return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation, err.Error(), nil, "validation-failed")
+		return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation, err.Error(), nil, "9fa58275-b395-40cd-9f3c-670293f732fd")
 	}
 
 	if providerModel.Active && providerModel.ModelCatalogID != nil {
@@ -554,10 +555,6 @@ func buildProviderModelFromRaw(provider *Provider, catalogID *uint, model chat.M
 	// Generate ModelPublicID using NormalizeModelKey which returns canonical vendor/model format
 	kind := ProviderKind(provider.Kind)
 	modelPublicID := NormalizeModelKey(kind, model.ID)
-	// if modelPublicID contains string "jan", set category to "jan"
-	if strings.Contains(modelPublicID, "jan") {
-		category = "jan"
-	}
 
 	pm := &ProviderModel{
 		OrganizationID:          provider.OrganizationID,
@@ -646,13 +643,23 @@ func extractPricing(value any) Pricing {
 			}
 			pricing.Lines = append(pricing.Lines, PriceLine{
 				Unit:     PriceUnit(strings.ToLower(strings.TrimSpace(unitStr))),
-				Amount:   MicroUSD(int64(amount * 1_000_000)),
+				Amount:   microUSDFromUSD(amount),
 				Currency: "USD",
 			})
 		}
 	}
 
 	return pricing
+}
+
+// microUSDFromUSD rounds to the nearest micro-dollar. A positive price never
+// becomes 0, which would mean free.
+func microUSDFromUSD(usd float64) MicroUSD {
+	micros := decimal.NewFromFloat(usd).Shift(6).Round(0).IntPart()
+	if usd > 0 {
+		micros = max(micros, 1)
+	}
+	return MicroUSD(micros)
 }
 
 func extractTokenLimits(raw map[string]any) *TokenLimits {

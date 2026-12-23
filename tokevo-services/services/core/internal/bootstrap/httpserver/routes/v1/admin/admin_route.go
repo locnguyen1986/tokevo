@@ -1,12 +1,9 @@
 package admin
 
 import (
-	"context"
 	"net/http"
-	"strings"
 
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
 
 	"tokevo/contract"
 	"tokevo/core/internal/config"
@@ -38,7 +35,6 @@ type AdminRoute struct {
 	adminProviderRoute   *adminmodel.AdminProviderRoute
 	userHandler          *adminhandler.AdminUserHandler
 	personHandler        *adminhandler.PersonHandler
-	groupHandler         *adminhandler.AdminGroupHandler
 	organizationHandler  *adminhandler.AdminOrganizationHandler
 	featureFlagHandler   *adminhandler.FeatureFlagHandler
 	impersonateHandler   *adminhandler.ImpersonateHandler
@@ -60,26 +56,10 @@ type AdminRoute struct {
 	statusHandler        *platformstatushandler.Handler
 	rbacMW               *middleware.RBACMiddlewares
 	billingOpsHandler    *billingopshandler.Handler
+	pricingBreakers      *billingopshandler.BreakerHandler
 	billingAdminHandler  *billingadminhandler.Handler
 	emailLookup          middleware.UserEmailLookup
 	authHandler          *authhandler.AuthHandler
-	db                   *gorm.DB
-	grantsReassigner     GrantsReassigner // optional; nil skips auth-side grant moves on merge
-}
-
-// GrantsReassigner moves a user's auth-side RBAC grants onto another user —
-// the authorization half of the legacy user merge. Implemented by the auth
-// RBAC admin client; tests pass nil.
-type GrantsReassigner interface {
-	ReassignPrincipalGrants(ctx context.Context, fromUserID, toUserID uint) (int64, error)
-}
-
-// SetGrantsReassigner wires the auth-side grant mover onto the route
-// (setter to keep the Wire constructor churn-free).
-func (r *AdminRoute) SetGrantsReassigner(g GrantsReassigner) {
-	if r != nil {
-		r.grantsReassigner = g
-	}
 }
 
 // NewAdminRoute creates a new AdminRoute
@@ -89,7 +69,6 @@ func NewAdminRoute(
 	adminProviderRoute *adminmodel.AdminProviderRoute,
 	userHandler *adminhandler.AdminUserHandler,
 	personHandler *adminhandler.PersonHandler,
-	groupHandler *adminhandler.AdminGroupHandler,
 	organizationHandler *adminhandler.AdminOrganizationHandler,
 	featureFlagHandler *adminhandler.FeatureFlagHandler,
 	impersonateHandler *adminhandler.ImpersonateHandler,
@@ -111,17 +90,16 @@ func NewAdminRoute(
 	statusHandler *platformstatushandler.Handler,
 	rbacMW *middleware.RBACMiddlewares,
 	billingOpsHandler *billingopshandler.Handler,
+	pricingBreakers *billingopshandler.BreakerHandler,
 	billingAdminHandler *billingadminhandler.Handler,
 	authHandler *authhandler.AuthHandler,
 	emailLookup middleware.UserEmailLookup,
-	db *gorm.DB,
 ) *AdminRoute {
 	return &AdminRoute{
 		adminModelRoute:      adminModelRoute,
 		adminProviderRoute:   adminProviderRoute,
 		userHandler:          userHandler,
 		personHandler:        personHandler,
-		groupHandler:         groupHandler,
 		organizationHandler:  organizationHandler,
 		orgInviteHandler:     orgInviteHandler,
 		featureFlagHandler:   featureFlagHandler,
@@ -143,39 +121,27 @@ func NewAdminRoute(
 		statusHandler:        statusHandler,
 		rbacMW:               rbacMW,
 		billingOpsHandler:    billingOpsHandler,
+		pricingBreakers:      pricingBreakers,
 		billingAdminHandler:  billingAdminHandler,
 		authHandler:          authHandler,
 		emailLookup:          emailLookup,
-		db:                   db,
 	}
 }
 
 // RegisterRouter registers admin routes under /admin prefix.
 //
-// Plan §4.1 puts user/group/org/invite/sessions/audit/domain-mappings on
-// the gateway side; everything else under /v1/admin/* is core. Both
-// service classifications are recorded against the same path space —
-// the manifest entries call this out so the eventual binary split
-// knows which routes go where.
-//
-// Authorization: the group itself runs middleware.RequireAdmin which
-// gates admin access. Manifest records AuthzAuthOnly for the standard
-// admin tree; the AuthzInternalEmail subtree (/v1/admin/usage/*) is
-// already migrated separately via UsageRoute.RegisterAdminRouter and
-// is left out of this method per the existing structure.
-//
-// Path-param renames are NOT performed here. The admin tree is the
-// largest single source of `:id` and snake_case `_id` params; renames
-// are tracked in legacy_param_grandfather.txt and depend on coordinated
-// updates to the matching handlers. New routes from now on must use
-// scoped camelCase per plan §8.
+// The group itself runs middleware.RequireAdmin. The manifest records
+// AuthzAuthOnly for the untyped part of the tree; routes that carry a typed
+// permission name it in their own policy. New path parameters use scoped
+// camelCase names; the older `:id` ones are listed in
+// legacy_param_grandfather.txt.
 func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 	adminGroup := router.Group("/admin")
 	adminGroup.Use(middleware.RequireAdmin(), middleware.RateLimitMiddleware(100))
 
-	// Two registrars for the same group — one ServiceGateway (auth/identity
-	// surface), one ServiceCore (business state) — so the manifest reflects
-	// future ownership accurately.
+	// Two registrars for the same group, so the manifest records which routes
+	// are identity surface (ServiceGateway) and which are business state
+	// (ServiceCore).
 	gw := contract.NewRegistrar(adminGroup, nil, contract.ServiceGateway, nil)
 	core := contract.NewRegistrar(adminGroup, nil, contract.ServiceCore, nil)
 
@@ -220,7 +186,7 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 	// Org-scoped admin resources (usage limits, teams, members, settings)
 	// mount on a sibling /admin group WITHOUT the platform RequireAdmin gate.
 	// The gateway already authorizes these on the org.<area>.manage permission
-	// at org scope (Phase A), and core trusts the gateway's authz (plan §4.6)
+	// at org scope, and core trusts the gateway's authz
 	// — so an organization's own admins can manage that org's resources, not
 	// just platform admins. Platform-only admin surfaces below keep
 	// RequireAdmin as defense in depth. Model/Provider/Exposed-Model
@@ -569,18 +535,9 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 		coreOrg.Register(http.MethodPost, "/active-org/invites/:invite_id/deliver", invitePolicy, r.orgInviteHandler.DeliverOrgInvite, inviteAdmin)
 	}
 
-	// User management (gateway — plan §4.1)
-	//
-	// The list and the by-id read moved to personHandler: the same contract
-	// (limit/offset/search/ids, every field the old DTO carried) plus the
-	// directory columns — organization, derived status, logins, keys, metered
-	// usage and recent failures — and `enabled`, which the old handler
-	// accepted and silently ignored. GET /users/:id used to answer 501.
+	// People: the directory list and by-id read, and account actions.
 	gw.Register(http.MethodGet, "/users", authPolicy, r.personHandler.ListUsers)
-	gw.Register(http.MethodPost, "/users", authPolicy, r.userHandler.CreateUser)
 	gw.Register(http.MethodGet, "/users/:id", authPolicy, r.personHandler.GetUser)
-	gw.Register(http.MethodPatch, "/users/:id", authPolicy, r.userHandler.UpdateUser)
-	gw.Register(http.MethodDelete, "/users/:id", authPolicy, r.userHandler.DeleteUser)
 	gw.Register(http.MethodPost, "/users/:id/activate", authPolicy, r.userHandler.ActivateUser)
 	gw.Register(http.MethodPost, "/users/:id/deactivate", authPolicy, r.userHandler.DeactivateUser)
 	gw.Register(http.MethodPost, "/users/:id/roles/:role", authPolicy, r.userHandler.AssignRole)
@@ -695,20 +652,6 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 		core.Register(http.MethodPut, "/guardrails/platform", poolPolicy, r.guardrailHandler.UpdatePlatform, poolMW...)
 	}
 
-	// Group management (gateway)
-	gw.Register(http.MethodGet, "/groups", authPolicy, r.groupHandler.ListGroups)
-	gw.Register(http.MethodPost, "/groups", authPolicy, r.groupHandler.CreateGroup)
-	gw.Register(http.MethodGet, "/groups/:id", authPolicy, r.groupHandler.GetGroup)
-	gw.Register(http.MethodPatch, "/groups/:id", authPolicy, r.groupHandler.UpdateGroup)
-	gw.Register(http.MethodDelete, "/groups/:id", authPolicy, r.groupHandler.DeleteGroup)
-	gw.Register(http.MethodGet, "/groups/:id/members", authPolicy, r.groupHandler.GetGroupMembers)
-	gw.Register(http.MethodPost, "/users/:id/groups/:groupId", authPolicy, r.groupHandler.AddUserToGroup)
-	gw.Register(http.MethodDelete, "/users/:id/groups/:groupId", authPolicy, r.groupHandler.RemoveUserFromGroup)
-	gw.Register(http.MethodGet, "/groups/:id/feature-flags", authPolicy, r.groupHandler.GetGroupFeatureFlags)
-	gw.Register(http.MethodPatch, "/groups/:id/feature-flags", authPolicy, r.groupHandler.SetGroupFeatureFlags)
-	gw.Register(http.MethodPost, "/groups/:id/feature-flags/:flagKey", authPolicy, r.groupHandler.EnableGroupFeatureFlag)
-	gw.Register(http.MethodDelete, "/groups/:id/feature-flags/:flagKey", authPolicy, r.groupHandler.DisableGroupFeatureFlag)
-
 	// Feature flag definitions (core)
 	core.Register(http.MethodGet, "/feature-flags", authPolicy, r.featureFlagHandler.ListFeatureFlags)
 	core.Register(http.MethodPost, "/feature-flags", authPolicy, r.featureFlagHandler.CreateFeatureFlag)
@@ -766,7 +709,7 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 	core.Register(http.MethodGet, "/audio-settings", settingsPolicy, r.adminConfigHandler.GetAudioSettings, settingsMW...)
 	core.Register(http.MethodPut, "/audio-settings", settingsPolicy, r.adminConfigHandler.UpdateAudioSettings, settingsMW...)
 	core.Register(http.MethodDelete, "/audio-settings/override", settingsPolicy, r.adminConfigHandler.ResetAudioSettings, settingsMW...)
-	// Domain mapping management (gateway — plan §4.1)
+	// Domain mapping management (gateway)
 	gw.Register(http.MethodGet, "/domain-mappings", authPolicy, r.domainMappingHandler.ListMappings)
 	gw.Register(http.MethodPost, "/domain-mappings", authPolicy, r.domainMappingHandler.CreateMapping)
 	gw.Register(http.MethodDelete, "/domain-mappings/:id", authPolicy, r.domainMappingHandler.DeleteMapping)
@@ -787,7 +730,7 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 	core.Register(http.MethodPost, "/usage-limits/windows/:id/reset", authPolicy, r.usageHandler.ResetUsageLimitWindow)
 	core.Register(http.MethodGet, "/usage-limits/effective", authPolicy, r.usageHandler.GetEffectiveUsageLimits)
 
-	// Settlement repair (core, PR C2).
+	// Settlement repair.
 	//
 	// This is the ONLY way back from the charge outbox's dead-letter queue, and
 	// without it the DLQ is a hole with an alert on it: every parked envelope is a
@@ -800,6 +743,11 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 	settlements := core.Group("/billing/settlements")
 	settlements.Register(http.MethodGet, "/:execution_id", authPolicy, r.billingOpsHandler.Get)
 	settlements.Register(http.MethodPost, "/:execution_id/repair", authPolicy, r.billingOpsHandler.Repair)
+	// Pricing versions that stopped admitting requests after a charge exceeded
+	// its hold. Clearing one reopens spending at that price, so it carries the
+	// typed permission.
+	core.Register(http.MethodGet, "/billing/pricing-breakers", poolPolicy, r.pricingBreakers.List, poolMW...)
+	core.Register(http.MethodPost, "/billing/pricing-breakers/clear", poolPolicy, r.pricingBreakers.Clear, poolMW...)
 
 	// Billing's operator surface, relayed. Billing's /internal/v1/ops/* sits
 	// behind a service token the gateway cannot mint, so this is the only way an
@@ -832,7 +780,7 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 	archives.Register(http.MethodGet, "/:request_id/payload", authPolicy, r.archiveHandler.GetPayloadURL)
 
 	// Usage analytics — restricted to internal email domains (not admin-only).
-	// Plan §4.2 marks this AuthzInternalEmail. Mounted at /v1/usage (off the
+	// Mounted at /v1/usage (off the
 	// /admin group) so the org-wide usage dashboard is reachable by any
 	// internal user, not just platform admins. RequireAdmin does NOT apply;
 	// RequireInternalEmail is the gate.
@@ -860,58 +808,20 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 
 }
 
-// usageRoutesSunset is the RFC-1123 Sunset header for the deprecated
-// /v1/admin/usage/* and /v1/admin/pm/usage/* aliases. ≥ 6 months out
-// per R11 (today 2026-05-29).
-const usageRoutesSunset = "Tue, 01 Dec 2026 00:00:00 GMT"
-
-// redirectDeprecatedUsage 308-redirects the old admin-gated usage paths to
-// their new internal-gated homes: /v1/admin/usage/* → /v1/usage/* and
-// /v1/admin/pm/usage/* → /v1/usage/pm/*. 308 preserves method + body; the
-// param value rides along in the path so the prefix swap is name-agnostic.
-func redirectDeprecatedUsage(c *gin.Context) {
-	p := c.Request.URL.Path
-	var target string
-	if strings.Contains(p, "/admin/pm/usage") {
-		target = strings.Replace(p, "/admin/pm/usage", "/usage/pm", 1)
-	} else {
-		target = strings.Replace(p, "/admin/usage", "/usage", 1)
-	}
-	if c.Request.URL.RawQuery != "" {
-		target += "?" + c.Request.URL.RawQuery
-	}
-	c.Header("Deprecation", "true")
-	c.Header("Sunset", usageRoutesSunset)
-	c.Header("Link", `</v1/usage>; rel="successor-version"`)
-	c.Redirect(http.StatusPermanentRedirect, target)
-}
-
-// RegisterPublicRouter mounts the deprecated /v1/admin/usage/* and
-// /v1/admin/pm/usage/* 308-redirects on the public router. They run before
-// auth so a stale client (admin or not) still learns the new path; the
-// redirect itself leaks nothing — the new targets keep the internal-email
-// gate. Plan §4.2 / R11.
+// RegisterPublicRouter mounts the admin family's one anonymous route.
 func (r *AdminRoute) RegisterPublicRouter(router gin.IRouter) {
 	reg := contract.NewRegistrar(router, nil, contract.ServiceCore, nil)
-	deprecatedPolicy := contract.RoutePolicy{
+	publicPolicy := contract.RoutePolicy{
 		AuthzKind:       contract.AuthzNone,
 		TargetAuthzKind: contract.AuthzNone,
 		ScopeKind:       contract.ScopeNone,
 		ScopeSource:     contract.ScopeNotApplicable,
 	}
-	reg.Register(http.MethodGet, "/admin/usage", deprecatedPolicy, redirectDeprecatedUsage)
-	reg.Register(http.MethodGet, "/admin/usage/stats", deprecatedPolicy, redirectDeprecatedUsage)
-	reg.Register(http.MethodGet, "/admin/usage/statistics", deprecatedPolicy, redirectDeprecatedUsage)
-	reg.Register(http.MethodGet, "/admin/usage/trends/daily", deprecatedPolicy, redirectDeprecatedUsage)
-	reg.Register(http.MethodGet, "/admin/usage/leaderboard", deprecatedPolicy, redirectDeprecatedUsage)
-	reg.Register(http.MethodGet, "/admin/usage/users", deprecatedPolicy, redirectDeprecatedUsage)
-	reg.Register(http.MethodGet, "/admin/usage/users/:userId", deprecatedPolicy, redirectDeprecatedUsage)
-	reg.Register(http.MethodGet, "/admin/usage/users/:userId/enhanced", deprecatedPolicy, redirectDeprecatedUsage)
 
 	// GET /v1/status is the redacted component summary a status site polls.
 	// Anonymous by design; the snapshot behind it is cached for 30s so
 	// callers cannot drive probe traffic, and the rate limit bounds the rest.
 	if r.statusHandler != nil {
-		reg.Register(http.MethodGet, "/status", deprecatedPolicy, r.statusHandler.Public, middleware.RateLimitMiddleware(300))
+		reg.Register(http.MethodGet, "/status", publicPolicy, r.statusHandler.Public, middleware.RateLimitMiddleware(300))
 	}
 }

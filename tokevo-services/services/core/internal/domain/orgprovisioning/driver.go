@@ -1,3 +1,21 @@
+// Package orgprovisioning is CORE's half of the personal-org provisioning
+// handshake described in ee/docs/billing-subject-contract.md §2
+// (rules PP-1 … PP-8) and §2.3 ("the core-side handshake").
+//
+// Division of ownership, because getting it wrong is the whole hazard the
+// contract exists to close:
+//
+//   - CORE owns organizations and mints the immutable public_id (PP-1). It
+//     creates the org and DRIVES the intent forward.
+//   - AUTH owns the credential. It records an INTENT — a durable statement
+//     that a personal org is needed — and writes the key's binding exactly
+//     once, when the intent reaches ACTIVE. Auth MUST NOT create an org row
+//     or mint a public_id, and has no code that could.
+//
+// The states, failure reasons and legal transitions are billingcontract's,
+// which auth enforces too. The driver checks them first so it never sends a
+// transition auth would answer 422, which the dispatcher would (correctly)
+// treat as a permanent driver bug.
 package orgprovisioning
 
 import (
@@ -7,6 +25,8 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+
+	"tokevo/contract/billingcontract"
 )
 
 // Intent is core's view of one provisioning intent, decoded from auth's
@@ -15,8 +35,8 @@ type Intent struct {
 	Memberships []OnboardingMembership
 	ID          string
 	OwnerUserID uint
-	State       State
-	Reason      Reason
+	State       billingcontract.ProvisioningState
+	Reason      billingcontract.ProvisioningFailureReason
 	// OrganizationID / BillingSubjectID are set from PROVISIONED_CORE onward
 	// and never rewritten (PP-6: a retry reuses the same org row, so it must
 	// never mint a second public_id).
@@ -37,8 +57,8 @@ type OnboardingMembership struct {
 
 // TransitionRequest is one command sent to auth's transition endpoint.
 type TransitionRequest struct {
-	State            State
-	Reason           Reason
+	State            billingcontract.ProvisioningState
+	Reason           billingcontract.ProvisioningFailureReason
 	ExpectedVersion  int64
 	OrganizationID   uint
 	BillingSubjectID string
@@ -95,7 +115,7 @@ var (
 type IntentClient interface {
 	EnsureIntentForUser(ctx context.Context, userID uint) (Intent, error)
 	// List returns intents in one state, oldest deadline first.
-	List(ctx context.Context, state State, limit int) ([]Intent, error)
+	List(ctx context.Context, state billingcontract.ProvisioningState, limit int) ([]Intent, error)
 	// Transition applies one state change and returns the updated intent.
 	Transition(ctx context.Context, id string, req TransitionRequest) (Intent, error)
 }
@@ -164,11 +184,9 @@ type SyncProbe interface {
 // SubjectProjection is billing's side of PP-3's third read-back: the subject
 // exists with state ACTIVE and a wallet row.
 //
-// Nil until B2 ships, which the contract explicitly permits — "until B2 ships
-// this step is vacuously true". It is a port rather than a TODO so that
-// wiring B2 in is one constructor argument and cannot be forgotten: with it
-// nil the driver logs that it is activating without a billing read-back, so
-// the gap is visible in production rather than only in this comment.
+// It is optional: with it nil the driver activates without this read-back, as
+// the contract permits, and logs each activation, so the gap is visible in
+// production rather than only in this comment.
 type SubjectProjection interface {
 	// Admissible reports whether the subject is projected and admissible.
 	Admissible(ctx context.Context, billingSubjectID string) (bool, error)
@@ -205,7 +223,7 @@ type Driver struct {
 	now       func() time.Time
 }
 
-// NewDriver builds the driver. subjects may be nil until B2 ships.
+// NewDriver builds the driver. subjects may be nil.
 func NewDriver(
 	client IntentClient,
 	orgs OrgProvisioner,
@@ -249,12 +267,12 @@ func (d *Driver) RunOnce(ctx context.Context) (Stats, error) {
 		return stats, nil
 	}
 	for _, step := range []struct {
-		state  State
+		state  billingcontract.ProvisioningState
 		handle func(context.Context, Intent, *Stats) error
 	}{
-		{StateRequested, d.handleRequested},
-		{StateProvisionedCore, d.handleProvisionedCore},
-		{StateProvisionedBoth, d.handleProvisionedBoth},
+		{billingcontract.ProvisioningRequested, d.handleRequested},
+		{billingcontract.ProvisioningCore, d.handleProvisionedCore},
+		{billingcontract.ProvisioningBoth, d.handleProvisionedBoth},
 	} {
 		intents, err := d.client.List(ctx, step.state, d.batchSize)
 		if err != nil {
@@ -290,8 +308,8 @@ func (d *Driver) step(ctx context.Context, intent Intent, handle func(context.Co
 			Time("deadline_at", intent.DeadlineAt).
 			Msg("provisioning intent past its deadline; closing as FAILED(timeout)")
 		return d.transition(ctx, intent, TransitionRequest{
-			State:           StateFailed,
-			Reason:          ReasonTimeout,
+			State:           billingcontract.ProvisioningFailed,
+			Reason:          billingcontract.ReasonTimeout,
 			ExpectedVersion: intent.StateVersion,
 		}, stats)
 	}
@@ -331,8 +349,8 @@ func (d *Driver) handleRequested(ctx context.Context, intent Intent, stats *Stat
 		d.log.Error().Err(err).Str("intent_id", intent.ID).
 			Msg("core org insert failed for provisioning intent")
 		return d.transition(ctx, intent, TransitionRequest{
-			State:           StateFailed,
-			Reason:          ReasonCoreInsert,
+			State:           billingcontract.ProvisioningFailed,
+			Reason:          billingcontract.ReasonCoreInsert,
 			ExpectedVersion: intent.StateVersion,
 		}, stats)
 	}
@@ -343,7 +361,7 @@ func (d *Driver) handleRequested(ctx context.Context, intent Intent, stats *Stat
 	// against, and sending only the id would leave PP-3's read-back with
 	// nothing to compare public_ids to.
 	return d.transition(ctx, intent, TransitionRequest{
-		State:            StateProvisionedCore,
+		State:            billingcontract.ProvisioningCore,
 		ExpectedVersion:  intent.StateVersion,
 		OrganizationID:   view.ID,
 		BillingSubjectID: view.BillingSubjectID,
@@ -418,8 +436,8 @@ func (d *Driver) handleProvisionedCore(ctx context.Context, intent Intent, stats
 			Str("intent_billing_subject_id", intent.BillingSubjectID).
 			Msg("P1: public_id divergence between core and the provisioning intent; not retrying")
 		return d.transition(ctx, intent, TransitionRequest{
-			State:           StateFailed,
-			Reason:          ReasonPublicIDDivergence,
+			State:           billingcontract.ProvisioningFailed,
+			Reason:          billingcontract.ReasonPublicIDDivergence,
 			ExpectedVersion: intent.StateVersion,
 		}, stats)
 	}
@@ -448,8 +466,8 @@ func (d *Driver) handleProvisionedCore(ctx context.Context, intent Intent, stats
 			Uint("organization_id", intent.OrganizationID).
 			Msg("PAGE: auth permanently rejected this org's sync events; failing the provisioning intent")
 		return d.transition(ctx, intent, TransitionRequest{
-			State:           StateFailed,
-			Reason:          ReasonAuthPermanent,
+			State:           billingcontract.ProvisioningFailed,
+			Reason:          billingcontract.ReasonAuthPermanent,
 			ExpectedVersion: intent.StateVersion,
 		}, stats)
 	}
@@ -462,7 +480,7 @@ func (d *Driver) handleProvisionedCore(ctx context.Context, intent Intent, stats
 		return nil
 	}
 	return d.transition(ctx, intent, TransitionRequest{
-		State:            StateProvisionedBoth,
+		State:            billingcontract.ProvisioningBoth,
 		ExpectedVersion:  intent.StateVersion,
 		OrganizationID:   view.ID,
 		BillingSubjectID: view.BillingSubjectID,
@@ -491,8 +509,8 @@ func (d *Driver) handleProvisionedBoth(ctx context.Context, intent Intent, stats
 			Str("intent_billing_subject_id", intent.BillingSubjectID).
 			Msg("P1: public_id divergence at activation; not retrying")
 		return d.transition(ctx, intent, TransitionRequest{
-			State:           StateFailed,
-			Reason:          ReasonPublicIDDivergence,
+			State:           billingcontract.ProvisioningFailed,
+			Reason:          billingcontract.ReasonPublicIDDivergence,
 			ExpectedVersion: intent.StateVersion,
 		}, stats)
 	}
@@ -509,7 +527,7 @@ func (d *Driver) handleProvisionedBoth(ctx context.Context, intent Intent, stats
 		return d.notAdmissible(ctx, intent, stats, "billing subject is not admissible")
 	}
 	return d.transition(ctx, intent, TransitionRequest{
-		State:            StateActive,
+		State:            billingcontract.ProvisioningActive,
 		ExpectedVersion:  intent.StateVersion,
 		OrganizationID:   view.ID,
 		BillingSubjectID: view.BillingSubjectID,
@@ -529,21 +547,19 @@ func (d *Driver) syncState(ctx context.Context, orgID uint) (pending bool, rejec
 }
 
 // subjectAdmissible reports (admissible, known, err). known=false means there
-// is no projection to consult, which the contract makes vacuously passing
-// until B2 ships.
+// is no projection to consult, which the contract makes vacuously passing.
 func (d *Driver) subjectAdmissible(ctx context.Context, subjectID string) (bool, bool, error) {
 	if d.subjects == nil {
 		// PP-3 gates activation on THREE positive read-backs; this is the
-		// third, and there is nothing to read it from until B2 ships the
-		// subject projection. The contract permits that explicitly ("until B2
-		// ships this step is vacuously true"), but it does mean a key can
-		// reach ACTIVE with no confirmed wallet — so it is logged PER
-		// ACTIVATION, with the subject, not once per process. An auditor
-		// asking "which credentials were activated without a billing
-		// read-back?" needs one line per credential, not one line per boot.
+		// third, and no projection is wired to read it from. The contract
+		// permits that, but it does mean a key can reach ACTIVE with no
+		// confirmed wallet — so it is logged PER ACTIVATION, with the subject,
+		// not once per process. An auditor asking "which credentials were
+		// activated without a billing read-back?" needs one line per
+		// credential, not one line per boot.
 		d.log.Warn().
 			Str("billing_subject_id", subjectID).
-			Msg("activating without the PP-3 billing read-back: no subject projection is wired (expected until B2 ships)")
+			Msg("activating without the PP-3 billing read-back: no subject projection is wired")
 		return true, false, nil
 	}
 	admissible, err := d.subjects.Admissible(ctx, subjectID)
@@ -561,7 +577,7 @@ func (d *Driver) subjectAdmissible(ctx context.Context, subjectID string) (bool,
 // means "provisioning COMPLETED but the subject is not admissible". From
 // PROVISIONED_CORE nothing has completed, so the only legal edge is FAILED —
 // and FAILED(subject_not_admissible) is the better outcome anyway: it does not
-// revoke the key (RevokesKey is reason-sensitive), so an operator who
+// revoke the key (billingcontract.ProvisioningRevokesKey is reason-sensitive), so an operator who
 // un-archives the org can retry the intent back to REQUESTED under PP-6 and
 // the user's key survives it.
 //
@@ -569,9 +585,9 @@ func (d *Driver) subjectAdmissible(ctx context.Context, subjectID string) (bool,
 // to be bound to a subject that will never admit it, and PP-7a says such a key
 // must be revoked rather than left answering 403 forever.
 func (d *Driver) notAdmissible(ctx context.Context, intent Intent, stats *Stats, why string) error {
-	next := StateBlocked
-	if intent.State == StateProvisionedCore || intent.State == StateRequested {
-		next = StateFailed
+	next := billingcontract.ProvisioningBlocked
+	if intent.State == billingcontract.ProvisioningCore || intent.State == billingcontract.ProvisioningRequested {
+		next = billingcontract.ProvisioningFailed
 	}
 	d.log.Warn().
 		Str("intent_id", intent.ID).
@@ -579,11 +595,11 @@ func (d *Driver) notAdmissible(ctx context.Context, intent Intent, stats *Stats,
 		Str("from", string(intent.State)).
 		Str("to", string(next)).
 		Str("why", why).
-		Bool("revokes_keys", RevokesKey(next, ReasonSubjectNotAdmissible)).
+		Bool("revokes_keys", billingcontract.ProvisioningRevokesKey(next, billingcontract.ReasonSubjectNotAdmissible)).
 		Msg("provisioning intent's subject is not admissible")
 	return d.transition(ctx, intent, TransitionRequest{
 		State:           next,
-		Reason:          ReasonSubjectNotAdmissible,
+		Reason:          billingcontract.ReasonSubjectNotAdmissible,
 		ExpectedVersion: intent.StateVersion,
 	}, stats)
 }
@@ -593,7 +609,7 @@ func (d *Driver) notAdmissible(ctx context.Context, intent Intent, stats *Stats,
 // bug into a log line and a skipped intent instead of a 422 that the outbox
 // records as a permanent rejection.
 func (d *Driver) transition(ctx context.Context, intent Intent, req TransitionRequest, stats *Stats) error {
-	if err := CheckTransition(intent.State, req.State, req.Reason); err != nil {
+	if err := billingcontract.CheckProvisioningTransition(intent.State, req.State, req.Reason); err != nil {
 		stats.PermanentDrops++
 		d.log.Error().Err(err).
 			Str("intent_id", intent.ID).
@@ -613,7 +629,7 @@ func (d *Driver) transition(ctx context.Context, intent Intent, req TransitionRe
 			Str("to", string(updated.State)).
 			Str("reason", string(req.Reason)).
 			Int64("state_version", updated.StateVersion).
-			Bool("revokes_keys", RevokesKey(req.State, req.Reason)).
+			Bool("revokes_keys", billingcontract.ProvisioningRevokesKey(req.State, req.Reason)).
 			Msg("provisioning intent advanced")
 		return nil
 	case errors.Is(err, ErrVersionConflict):
@@ -637,7 +653,7 @@ func (d *Driver) transition(ctx context.Context, intent Intent, req TransitionRe
 			Str("from", string(intent.State)).
 			Str("to", string(req.State)).
 			Msg("auth refused the transition as illegal; this is a driver bug")
-		return d.quarantine(ctx, intent, ReasonAuthPermanent, stats)
+		return d.quarantine(ctx, intent, billingcontract.ReasonAuthPermanent, stats)
 	case errors.Is(err, ErrSubjectDivergence):
 		// PP-3's hard stop, reported by auth this time. Do not retry the same
 		// command and do not attempt to "correct" it: the whole point is that
@@ -648,7 +664,7 @@ func (d *Driver) transition(ctx context.Context, intent Intent, req TransitionRe
 			Uint("organization_id", req.OrganizationID).
 			Str("billing_subject_id", req.BillingSubjectID).
 			Msg("P1: auth reports a different org/subject for this intent; stopping")
-		return d.quarantine(ctx, intent, ReasonPublicIDDivergence, stats)
+		return d.quarantine(ctx, intent, billingcontract.ReasonPublicIDDivergence, stats)
 	default:
 		// Transient. Fail the cycle so the next tick resumes from the same
 		// intent rather than marching past it.
@@ -673,13 +689,13 @@ func (d *Driver) transition(ctx context.Context, intent Intent, req TransitionRe
 //
 // It deliberately does NOT reuse `transition`'s success path accounting: the
 // escalation is bookkeeping about a failure, not progress.
-func (d *Driver) quarantine(ctx context.Context, intent Intent, reason Reason, stats *Stats) error {
-	if intent.State == StateFailed {
+func (d *Driver) quarantine(ctx context.Context, intent Intent, reason billingcontract.ProvisioningFailureReason, stats *Stats) error {
+	if intent.State == billingcontract.ProvisioningFailed {
 		// Already terminal-for-retry; nothing to escalate to. Guards against
 		// a quarantine of a quarantine.
 		return nil
 	}
-	if err := CheckTransition(intent.State, StateFailed, reason); err != nil {
+	if err := billingcontract.CheckProvisioningTransition(intent.State, billingcontract.ProvisioningFailed, reason); err != nil {
 		d.log.Error().Err(err).
 			Str("intent_id", intent.ID).
 			Str("from", string(intent.State)).
@@ -687,7 +703,7 @@ func (d *Driver) quarantine(ctx context.Context, intent Intent, reason Reason, s
 		return nil
 	}
 	updated, err := d.client.Transition(ctx, intent.ID, TransitionRequest{
-		State:           StateFailed,
+		State:           billingcontract.ProvisioningFailed,
 		Reason:          reason,
 		ExpectedVersion: intent.StateVersion,
 	})
@@ -705,17 +721,17 @@ func (d *Driver) quarantine(ctx context.Context, intent Intent, reason Reason, s
 		Str("intent_id", intent.ID).
 		Str("state", string(updated.State)).
 		Str("reason", string(reason)).
-		Bool("revokes_keys", RevokesKey(StateFailed, reason)).
+		Bool("revokes_keys", billingcontract.ProvisioningRevokesKey(billingcontract.ProvisioningFailed, reason)).
 		Msg("quarantined a permanently-refused provisioning intent")
 	stats.Failed++
 	return nil
 }
 
-func (d *Driver) countTransition(to State, stats *Stats) {
+func (d *Driver) countTransition(to billingcontract.ProvisioningState, stats *Stats) {
 	switch to {
-	case StateFailed:
+	case billingcontract.ProvisioningFailed:
 		stats.Failed++
-	case StateBlocked:
+	case billingcontract.ProvisioningBlocked:
 		stats.Blocked++
 	default:
 		stats.Advanced++

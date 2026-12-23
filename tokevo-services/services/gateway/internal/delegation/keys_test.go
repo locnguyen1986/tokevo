@@ -21,7 +21,7 @@ func TestLoadKeyMaterial_EphemeralWhenUnset(t *testing.T) {
 	t.Setenv("AUTHZ_DELEGATION_PRIVATE_KEY", "")
 	t.Setenv("AUTHZ_DELEGATION_KEY_ID", "")
 
-	km, err := LoadKeyMaterialFromEnv()
+	_, _, km, err := NewMinterAndJWKSWithOptions(Options{})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -78,11 +78,11 @@ func TestLoadKeyMaterial_PersistentKeyIsNotEphemeral(t *testing.T) {
 
 func TestLoadKeyMaterial_RejectsMalformedKey(t *testing.T) {
 	t.Setenv("AUTHZ_DELEGATION_PRIVATE_KEY", "not-base64!!")
-	if _, err := LoadKeyMaterialFromEnv(); err == nil {
+	if _, _, _, err := NewMinterAndJWKSWithOptions(Options{}); err == nil {
 		t.Fatal("expected a base64 error")
 	}
 	t.Setenv("AUTHZ_DELEGATION_PRIVATE_KEY", base64.StdEncoding.EncodeToString([]byte("too short")))
-	if _, err := LoadKeyMaterialFromEnv(); err == nil {
+	if _, _, _, err := NewMinterAndJWKSWithOptions(Options{}); err == nil {
 		t.Fatal("expected a key-length error")
 	}
 }

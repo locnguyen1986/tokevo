@@ -14,7 +14,7 @@ interface HomePreferencesState {
   snoozeNotice: (key: string, now?: Date) => void;
 }
 
-export const NOTICE_SNOOZE_MS = 24 * 60 * 60 * 1000;
+const NOTICE_SNOOZE_MS = 24 * 60 * 60 * 1000;
 
 export const useHomePreferences = create<HomePreferencesState>()(
   persist(

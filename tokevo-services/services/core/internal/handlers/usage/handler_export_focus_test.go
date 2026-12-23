@@ -113,3 +113,43 @@ func TestAnalyticsExportFocus_RejectsUnknownFormat(t *testing.T) {
 		t.Fatalf("status = %d", rec.Code)
 	}
 }
+
+type exportGrainRepo struct {
+	stubTokenUsageRepo
+	rows int
+	got  *tokenusage.AnalyticsQuery
+}
+
+func (r exportGrainRepo) GetDailyExportRows(_ context.Context, q tokenusage.AnalyticsQuery, _ int) ([]tokenusage.DailyExportRow, error) {
+	*r.got = q
+	return make([]tokenusage.DailyExportRow, r.rows), nil
+}
+
+// The platform reads aggregates per organization: its export is summed over
+// teams and keys, as its breakdown refuses both. An organization's own is not.
+func TestAnalyticsExportFocus_PlatformNamesNoTeamOrKey(t *testing.T) {
+	got := &tokenusage.AnalyticsQuery{}
+	h := NewUsageHandler(tokenusage.NewService(exportGrainRepo{got: got}), nil, nil, stubOrgDirectory{defaultID: 1}, nil, nil, nil, nil, nil, nil)
+	for _, tc := range []struct {
+		surface analyticsSurface
+		want    bool
+	}{{h.PlatformAnalyticsSurface(), true}, {h.OrgAdminAnalyticsSurface(), false}} {
+		c, rec := analyticsContext("/?start_date=2026-09-01&end_date=2026-09-30", 7, 1, nil)
+		h.AnalyticsExportFocus(tc.surface)(c)
+		if rec.Code != http.StatusOK || got.ExportByOrganization != tc.want {
+			t.Errorf("%s: status %d, by organization = %v", tc.surface.name, rec.Code, got.ExportByOrganization)
+		}
+	}
+}
+
+// A CSV cut at the row limit says so in a header.
+func TestAnalyticsExportFocus_ATruncatedCSVSaysSo(t *testing.T) {
+	for rows, want := range map[int]string{1: "", tokenusage.MaxExportRows: "true"} {
+		h := NewUsageHandler(tokenusage.NewService(exportGrainRepo{rows: rows, got: &tokenusage.AnalyticsQuery{}}), nil, nil, stubOrgDirectory{defaultID: 1}, nil, nil, nil, nil, nil, nil)
+		c, rec := exportRequest(t, "/?start_date=2026-09-01&end_date=2026-09-30")
+		h.AnalyticsExportFocus(h.PlatformAnalyticsSurface())(c)
+		if got := rec.Header().Get("X-Focus-Truncated"); got != want {
+			t.Errorf("%d rows: X-Focus-Truncated = %q, want %q", rows, got, want)
+		}
+	}
+}

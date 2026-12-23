@@ -302,17 +302,28 @@ func handleInternalAuditLog(c *gin.Context, store *authpostgres.Store) {
 		Action:     c.Query("action"),
 		TargetKind: c.Query("target_kind"),
 	}
-	if v, err := strconv.ParseInt(c.Query("actor_id"), 10, 64); err == nil && v > 0 {
-		query.ActorID = &v
+	// A filter that does not parse is refused, never dropped: dropping it
+	// would answer with a wider list than the caller asked for.
+	for name, target := range map[string]**int64{"actor_id": &query.ActorID, "target_id": &query.TargetID} {
+		v, ok := optionalInt64Query(c, name)
+		if !ok {
+			return
+		}
+		if v > 0 {
+			*target = &v
+		}
 	}
-	if v, err := strconv.ParseInt(c.Query("target_id"), 10, 64); err == nil && v > 0 {
-		query.TargetID = &v
-	}
-	if v, err := time.Parse(time.RFC3339, c.Query("from")); err == nil {
-		query.From = &v
-	}
-	if v, err := time.Parse(time.RFC3339, c.Query("to")); err == nil {
-		query.To = &v
+	for name, target := range map[string]**time.Time{"from": &query.From, "to": &query.To} {
+		raw := strings.TrimSpace(c.Query(name))
+		if raw == "" {
+			continue
+		}
+		v, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid " + name})
+			return
+		}
+		*target = &v
 	}
 	query.Page, _ = strconv.Atoi(c.Query("page"))
 	query.PageSize, _ = strconv.Atoi(c.Query("page_size"))

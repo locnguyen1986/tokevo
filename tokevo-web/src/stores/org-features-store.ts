@@ -9,7 +9,7 @@ declare const TOKEVO_API_BASE_URL: string;
 // the UI. Read on demand, cached per organization id, refreshed when the
 // caller asks; a platform administrator flipping a switch shows up on the
 // next load of a gated page rather than requiring a sign-out.
-export interface OrgFeatures {
+interface OrgFeatures {
   organizationId: number;
   features: Record<string, boolean>;
 }
@@ -50,17 +50,20 @@ export const useOrgFeaturesStore = create<OrgFeaturesState>()((set, get) => ({
     // The boot prefetch usually answers for this very organization.
     if (!force && pendingActive) await pendingActive;
     if (!force && (get().byOrg[k] || get().loading[k])) return;
+    const started = generation;
     set((s) => ({ loading: { ...s.loading, [k]: true } }));
     try {
       const res = await fetchJsonWithAuth<{ organization_id: number; features: Record<string, boolean> }>(
         ORG_FEATURES_URL(),
       );
+      if (started !== generation) return;
       set((s) => ({
         byOrg: { ...s.byOrg, [k]: { organizationId: res.organization_id, features: res.features ?? {} } },
         loading: { ...s.loading, [k]: false },
         errors: { ...s.errors, [k]: undefined },
       }));
     } catch (e) {
+      if (started !== generation) return;
       set((s) => ({
         loading: { ...s.loading, [k]: false },
         errors: { ...s.errors, [k]: e instanceof Error ? e.message : String(e) },
@@ -133,7 +136,5 @@ export const ORG_FEATURE_INSIGHTS_PROMPT_SUMMARIES = "insights_prompt_summaries"
 export const ORG_FEATURE_BYOK = "byok";
 /** Requests and responses are recorded for search and training (off by default; platform console). */
 export const ORG_FEATURE_DATA_CAPTURE = "data_capture";
-/** Monthly usage reports under Organization › Settings › Reports (off by default; platform console). */
-export const ORG_FEATURE_USAGE_REPORTS = "usage_reports";
 /** Content policies that flag, mask, cloak or block PII and secrets (off by default; platform console). */
 export const ORG_FEATURE_GUARDRAILS = "guardrails";

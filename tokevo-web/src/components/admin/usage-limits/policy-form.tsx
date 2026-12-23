@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useForm, useWatch, type FieldErrors } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button, Input, Label, Textarea, toast } from "@tokevo/ui";
 import {
@@ -71,6 +71,8 @@ const periodChoices: PeriodChoice[] = [
   { kind: "fixed", title: "Fixed duration", detail: "From the first request" },
 ];
 const alertChoices = [50, 80, 100];
+/** Fields only the advanced editor shows. */
+const ADVANCED_FIELDS = ["window_seconds", "limit_requests", "limit_total_tokens", "provider", "model", "source", "description"] as const;
 
 export function PolicyForm({
   service,
@@ -115,11 +117,9 @@ export function PolicyForm({
           }
         : {
             ...defaultFormValues,
-            // Organization budgets default to a calendar month in the
-            // organization's zone; platform policies keep the legacy default.
-            ...(service.getWorkspace
-              ? { window_kind: "calendar_month" as const, time_zone: defaultTimeZone || "UTC" }
-              : {}),
+            // A calendar month in the organization's zone.
+            window_kind: "calendar_month" as const,
+            time_zone: defaultTimeZone || "UTC",
             scope_kind: initialScope?.kind ?? service.allowedScopes[0],
             scope_id: initialScope?.id ?? "",
           },
@@ -141,14 +141,15 @@ export function PolicyForm({
   const [catalogError, setCatalogError] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [rejectedModels, setRejectedModels] = useState<string[]>([]);
-  const [serverErrorField, setServerErrorField] = useState<
-    keyof PolicyFormValues | null
-  >(null);
+  // The field to focus once it is on screen; a new object focuses it again.
+  const [errorFocus, setErrorFocus] = useState<{
+    name: keyof PolicyFormValues;
+  } | null>(null);
   useEffect(() => {
-    if (review || !serverErrorField) return;
-    const frame = requestAnimationFrame(() => form.setFocus(serverErrorField));
+    if (review || !errorFocus) return;
+    const frame = requestAnimationFrame(() => form.setFocus(errorFocus.name));
     return () => cancelAnimationFrame(frame);
-  }, [review, serverErrorField, form]);
+  }, [review, errorFocus, form]);
   const [query, setQuery] = useState("");
   const alive = useRef(true);
   const saving = useRef(false);
@@ -237,7 +238,7 @@ export function PolicyForm({
     if (saving.current) return;
     saving.current = true;
     setSaveError(null);
-    setServerErrorField(null);
+    setErrorFocus(null);
     try {
       const payload = toPayload(data);
       if (initialPolicy) {
@@ -283,7 +284,7 @@ export function PolicyForm({
               ? "limit_total_tokens"
               : "limit_usd";
         if (field !== "limit_usd") setAdvanced(true);
-        setServerErrorField(field);
+        setErrorFocus({ name: field });
         setReview(false);
         setSaveError(
           "A parent limit is stricter. Review the highlighted amount.",
@@ -311,9 +312,19 @@ export function PolicyForm({
     setQuery("");
     setOptions([]);
   }
+  // The advanced fields are unmounted in the standard editor: open them when
+  // one is what stops the budget, so its message can be read.
+  function showInvalidField(invalid: FieldErrors<PolicyFormValues>) {
+    const field = ADVANCED_FIELDS.find((name) => invalid[name]);
+    if (!field || advanced) return;
+    setAdvanced(true);
+    // A visible field with an error keeps the focus the form gives it.
+    if (Object.keys(invalid).every((name) => (ADVANCED_FIELDS as readonly string[]).includes(name)))
+      setErrorFocus({ name: field });
+  }
   return (
     <form
-      onSubmit={(event) => void form.handleSubmit(submit)(event)}
+      onSubmit={(event) => void form.handleSubmit(submit, showInvalidField)(event)}
       className="min-w-0 space-y-5 rounded-lg border bg-card p-4 sm:p-6"
       data-testid="usage-limit-create-form"
     >

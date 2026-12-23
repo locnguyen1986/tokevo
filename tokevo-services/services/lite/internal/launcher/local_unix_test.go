@@ -7,10 +7,12 @@ import (
 	"io"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 func testLocal(t *testing.T) *Local {
@@ -122,6 +124,93 @@ func TestLocalLockIsExclusiveAndNamesTheProcess(t *testing.T) {
 		t.Fatalf("the lock was not released: %v", err)
 	}
 	b.unlock()
+}
+
+// TestHelperProcess is not a test: TestStopOrphans runs it as a service.
+func TestHelperProcess(*testing.T) {
+	if os.Getenv("TOKEVO_LITE_HELPER") == "1" {
+		time.Sleep(time.Minute)
+	}
+}
+
+func TestStopOrphansStopsOnlyWhatTheKilledLauncherStarted(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := func() (int, chan error) {
+		cmd := exec.Command(exe, "-test.run=^TestHelperProcess$")
+		cmd.Env = append(os.Environ(), "TOKEVO_LITE_HELPER=1")
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		t.Cleanup(func() { _ = cmd.Process.Kill() })
+		return cmd.Process.Pid, done
+	}
+	orphan, orphanDone := start()
+	other, otherDone := start()
+
+	killed := testLocal(t)
+	killed.Started(exe, orphan)
+	// The pid now belongs to another program.
+	killed.Started("/bundle/app/gateway", other)
+
+	next := &Local{Home: killed.Home, logger: killed.logger}
+	next.Stop()
+	if _, err := os.Stat(next.childrenPath()); err != nil {
+		t.Fatalf("a start that failed before stopping the orphans lost the record: %v", err)
+	}
+	if err := next.StopOrphans(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-orphanDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the orphan still runs")
+	}
+	select {
+	case <-otherDone:
+		t.Fatal("a program the launcher did not start was stopped")
+	case <-time.After(100 * time.Millisecond):
+	}
+	if err := next.StopOrphans(); err != nil {
+		t.Fatalf("nothing left to stop: %v", err)
+	}
+	next.Started(exe, other)
+	next.Stop()
+	if _, err := os.Stat(next.childrenPath()); !os.IsNotExist(err) {
+		t.Fatalf("a clean stop keeps the record: %v", err)
+	}
+}
+
+// A service that stops with status 0 is a failure with a readable reason.
+func TestSupervisorNamesACleanExit(t *testing.T) {
+	c := &child{name: "auth", done: make(chan error, 1)}
+	c.done <- nil
+	s := &Supervisor{children: []*child{c}}
+	for _, err := range []error{s.exited(), s.Wait(t.Context())} {
+		if err == nil || !strings.HasSuffix(err.Error(), ": exit status 0") {
+			t.Errorf("got %v", err)
+		}
+	}
+}
+
+func TestGatewaySkipsTheOperatorsProxies(t *testing.T) {
+	for trusted, want := range map[string]string{
+		"":                        "127.0.0.1/32",
+		"10.1.2.3, 2001:db8::/32": "127.0.0.1/32,10.1.2.3/32,2001:db8::/32",
+	} {
+		t.Setenv("TOKEVO_LITE_TRUSTED_PROXIES", trusted)
+		cfg, err := LoadConfig(testLocal(t).Getenv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := Defaults(Gateway, cfg, Secrets{})["TOKEVO_GATEWAY_TRUSTED_PROXIES"]; got != want {
+			t.Errorf("trusted %q: gateway trusts %q, want %q", trusted, got, want)
+		}
+	}
 }
 
 // With a real PostgreSQL (TOKEVO_TEST_POSTGRES_BUNDLE is a directory holding

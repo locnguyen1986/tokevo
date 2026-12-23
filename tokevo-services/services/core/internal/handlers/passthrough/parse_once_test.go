@@ -130,8 +130,9 @@ func TestShapeIsParsedOncePerRequest(t *testing.T) {
 	if shape.MaxOutputTokens == nil || *shape.MaxOutputTokens != 8 {
 		t.Fatalf("shape %+v", shape)
 	}
-	if s, ok := usagemeta.RememberedBodySession(c); !ok || s != "conv-1" {
-		t.Fatalf("the shape's session was not handed to usagemeta: %q %v", s, ok)
+	// A body with no session: the answer can only come from the shape walk.
+	if s := usagemeta.BodySession(c, []byte(`{}`)); s != "conv-1" {
+		t.Fatalf("the shape's session was not handed to usagemeta: %q", s)
 	}
 	if _, set := c.Get(usagemeta.ClientSessionKey); set {
 		t.Fatal("the shape walk must not set ClientSessionKey: only Forward does, so attribution order is unchanged")

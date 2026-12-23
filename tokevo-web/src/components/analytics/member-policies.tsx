@@ -5,7 +5,7 @@ import { organizationBudgetService } from "@/services/usage-limits-service";
 
 export function MemberPolicies({ organizationId, memberId, userId }: { organizationId: number; memberId: string; userId: string }) {
   const result = useAnalyticsQuery(queryKey("member-policies", userId, organizationId, memberId),
-    () => organizationBudgetService(organizationId).getWorkspace!(), { keepPrevious: false });
+    () => organizationBudgetService(organizationId).getWorkspace(), { keepPrevious: false });
   const workspace = result.error ? undefined : result.data;
   const policies = workspace ? [...workspace.inherited, ...workspace.policies].filter((policy) => policy.scope_kind === "platform" || policy.scope_kind === "organization" || (policy.scope_kind === "user" && (policy.scope_id == null || String(policy.scope_id) === memberId))) : [];
   const teams = workspace?.policies.filter((policy) => policy.scope_kind === "team") ?? [];

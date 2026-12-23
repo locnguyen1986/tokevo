@@ -79,11 +79,15 @@ type secretRule struct {
 	required []string
 	allow    []allowlist
 	tag      string
+	// tracker follows the rule over a streamed answer; nil when its masked
+	// value always fits in the holdback.
+	tracker *tracker
 }
 
 type secretEngine struct {
 	rules       []*secretRule
 	always      []int // rules with no keywords: run over the whole text
+	searched    []int // rules with a tracker that are not anchored at a keyword
 	ac          *acMachine
 	kwRules     [][]int // keyword index -> rule indexes
 	globalAllow []allowlist
@@ -194,8 +198,18 @@ func buildSecretEngine() (*secretEngine, error) {
 			}
 			r.allow = append(r.allow, al)
 		}
+		source := re
+		if r.anchored != nil {
+			source = r.anchored
+		}
+		if r.tracker, err = newTracker(source.String(), gr.SecretGroup); err != nil {
+			return nil, fmt.Errorf("guardrail: rule %s (tracker): %w", gr.ID, err)
+		}
 		idx := len(e.rules)
 		e.rules = append(e.rules, r)
+		if r.tracker != nil && r.anchored == nil {
+			e.searched = append(e.searched, idx)
+		}
 		if len(gr.Keywords) == 0 {
 			e.always = append(e.always, idx)
 			continue

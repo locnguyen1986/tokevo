@@ -333,20 +333,37 @@ func nonNilStrings(in []string) []string {
 func (r *Repository) SweepCaptures(ctx context.Context, before time.Time) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
-	res := r.db.WithContext(ctx).Exec(`DELETE FROM client_prompt_captures WHERE created_at < ?`, before)
-	if res.Error != nil {
-		return 0, repoError(ctx, res.Error)
+	// The sessions' counts of prompts not yet summarised follow the deletion.
+	// Their rows are locked first, in the order AdoptRequestPrompts takes them.
+	var swept int64
+	if err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var sessions []string
+		if err := tx.Raw(`SELECT session_row_id FROM client_session_summaries
+ WHERE session_row_id IN (SELECT session_row_id FROM client_prompt_captures WHERE created_at < ?)
+ ORDER BY session_row_id FOR UPDATE`, before).Scan(&sessions).Error; err != nil {
+			return err
+		}
+		res := tx.Exec(`DELETE FROM client_prompt_captures WHERE created_at < ?`, before)
+		if res.Error != nil {
+			return res.Error
+		}
+		swept = res.RowsAffected
+		return tx.Exec(`UPDATE client_session_summaries z SET prompts_pending =
+ (SELECT count(*) FROM client_prompt_captures c WHERE c.session_row_id = z.session_row_id AND c.organization_id = z.organization_id AND c.user_id = z.user_id)
+ WHERE z.session_row_id = ANY(?::text[])`, pq.Array(sessions)).Error
+	}); err != nil {
+		return 0, repoError(ctx, err)
 	}
 	staged := r.db.WithContext(ctx).Exec(`DELETE FROM request_prompt_captures WHERE adopted_at IS NULL AND created_at < ?`, before)
 	if staged.Error != nil {
-		return res.RowsAffected, repoError(ctx, staged.Error)
+		return swept, repoError(ctx, staged.Error)
 	}
 	ledger := r.db.WithContext(ctx).Exec(`DELETE FROM request_prompt_captures r WHERE r.adopted_at IS NOT NULL AND r.created_at < ?
    AND NOT EXISTS (SELECT 1 FROM client_sessions s WHERE s.id = r.session_row_id)`, before)
 	if ledger.Error != nil {
-		return res.RowsAffected + staged.RowsAffected, repoError(ctx, ledger.Error)
+		return swept + staged.RowsAffected, repoError(ctx, ledger.Error)
 	}
-	return res.RowsAffected + staged.RowsAffected, nil
+	return swept + staged.RowsAffected, nil
 }
 
 // PromptsWaiting reports whether a summary may still come: a captured

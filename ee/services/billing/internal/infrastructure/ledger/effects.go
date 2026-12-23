@@ -34,7 +34,7 @@ type effect struct {
 // equal returns the stored effect and writes nothing further, unequal is a 409
 // plus an alert. It is never an overwrite and never a silent second row —
 // `(effect_type, source_id)` is UNIQUE precisely so an economic event maps to
-// exactly one effect, which is the basis of the plan §4.4 reconciliation.
+// exactly one effect, which is the basis of the reconciliation.
 //
 // The comparison is on the fields that make the effect a financial statement:
 // the wallet, the amount and the currency, plus the charge it is linked to.
@@ -290,12 +290,10 @@ ORDER BY spend_priority ASC, expires_at ASC NULLS LAST, created_at ASC, grant_id
 // activeHolds is the amount held against each lot by ACTIVE or STRANDED
 // authorizations.
 //
-// It does NOT include refund reservations, and the earlier doc claiming it did
-// was wrong. A refund reservation is represented in B2 by the lot's own
-// `refund_reservation_state`, which `loadSpendableLots` excludes outright, and
-// its wallet-level total lives in `reserved_refunds`; `refund_orders` arrives in
-// B4b. Anyone reading this for LG-3's full `reserved` figure must add that
-// column.
+// It does NOT include refund reservations. Those are the lot's own
+// `refund_reservation_state`, which `loadSpendableLots` excludes outright, with
+// the wallet-level total in `reserved_refunds`. Anyone reading this for LG-3's
+// full `reserved` figure must add that column.
 //
 // STRANDED is included, and that is the whole point of AZ-1: STRANDED is ACTIVE
 // with an alarm attached, the hold DELIBERATELY stays, and an allocation planner

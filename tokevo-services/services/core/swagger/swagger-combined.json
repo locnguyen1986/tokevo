@@ -1085,6 +1085,28 @@
     },
     "httpapi.SwaggerAPIKey": {
       "properties": {
+        "agent_assigned_at": {
+          "type": "string"
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "agent_label": {
+          "type": "string"
+        },
+        "agent_revision": {
+          "type": "integer"
+        },
+        "agent_type": {
+          "description": "AgentType is the manual classification; absent when unassigned.\nAgentRevision is always present, because an edit must send it back.",
+          "enum": [
+            "claude_code",
+            "codex",
+            "opencode",
+            "custom"
+          ],
+          "type": "string"
+        },
         "attributed_team_id": {
           "description": "AttributedTeamID is the team this key's requests attribute to right now,\ncomputed on every read: default_team_id when set, else the team derived\nfrom the owner's live membership for a key minted before the team\nquestion (before the attribution cutoff), else absent. Equal to default_team_id\nmeans fixed; present while default_team_id is absent means derived and\nfollowing membership changes.",
           "example": 7,
@@ -1108,6 +1130,9 @@
           ],
           "type": "string"
         },
+        "client_name": {
+          "type": "string"
+        },
         "created_at": {
           "type": "string"
         },
@@ -1125,6 +1150,12 @@
         },
         "id": {
           "type": "string"
+        },
+        "installation_id": {
+          "type": "string"
+        },
+        "is_system": {
+          "type": "boolean"
         },
         "kind": {
           "description": "Kind is the key CLASS. inference keys may call the LLM dialects;\nmanagement keys are control-plane only and are refused with 403 on\n/v1/chat/completions, /v1/messages, /v1/responses and /v1/images/*.",
@@ -1169,6 +1200,11 @@
         "revoked_at": {
           "type": "string"
         },
+        "source": {
+          "description": "Source is how the key was created.",
+          "example": "manual",
+          "type": "string"
+        },
         "status": {
           "enum": [
             "active",
@@ -1178,9 +1214,25 @@
           ],
           "type": "string"
         },
+        "suffix": {
+          "description": "Suffix is the last four characters of the secret.",
+          "example": "wxyz",
+          "type": "string"
+        },
         "unbound": {
           "description": "Unbound is true when the key has no payer.",
           "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "httpapi.SwaggerAPIKeyList": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/definitions/httpapi.SwaggerAPIKey"
+          },
+          "type": "array"
         }
       },
       "type": "object"
@@ -1378,7 +1430,6 @@
         "service": {
           "enum": [
             "core",
-            "ads",
             "auth"
           ],
           "type": "string"
@@ -1485,13 +1536,148 @@
     },
     "httpapi.SwaggerCreateAPIKey": {
       "properties": {
-        "key": {
-          "$ref": "#/definitions/httpapi.SwaggerAPIKey"
+        "agent_assigned_at": {
+          "type": "string"
         },
-        "token": {
-          "description": "Token is returned exactly once; the caller must persist it.",
+        "agent_id": {
+          "type": "string"
+        },
+        "agent_label": {
+          "type": "string"
+        },
+        "agent_revision": {
+          "type": "integer"
+        },
+        "agent_type": {
+          "description": "AgentType is the manual classification; absent when unassigned.\nAgentRevision is always present, because an edit must send it back.",
+          "enum": [
+            "claude_code",
+            "codex",
+            "opencode",
+            "custom"
+          ],
+          "type": "string"
+        },
+        "attributed_team_id": {
+          "description": "AttributedTeamID is the team this key's requests attribute to right now,\ncomputed on every read: default_team_id when set, else the team derived\nfrom the owner's live membership for a key minted before the team\nquestion (before the attribution cutoff), else absent. Equal to default_team_id\nmeans fixed; present while default_team_id is absent means derived and\nfollowing membership changes.",
+          "example": 7,
+          "type": "integer"
+        },
+        "billing_subject_id": {
+          "description": "BillingSubjectID is the payer this key spends against (`org_…`).\nImmutable once set; absent means unbound.",
+          "example": "org_0123456789abcdef",
+          "type": "string"
+        },
+        "binding_required_after": {
+          "description": "BindingRequiredAfter is the configured API_KEY_BINDING_DEADLINE,\nreported on unbound keys only and only when a deadline is configured.",
+          "type": "string"
+        },
+        "binding_state": {
+          "description": "BindingState distinguishes \"not yet\" from \"never, by grandfather\".\npending_org keys cannot serve inference AT ALL (not even free models);\nlegacy_unbound keys are free-models-only.",
+          "enum": [
+            "bound",
+            "pending_org",
+            "legacy_unbound"
+          ],
+          "type": "string"
+        },
+        "client_name": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "default_team_id": {
+          "description": "DefaultTeamID is the team chosen at creation, immutable (000025); absent\nwhen none was chosen.",
+          "example": 7,
+          "type": "integer"
+        },
+        "disabled_at": {
+          "description": "DisabledAt is the reversible-disable instant; absent means enabled.\nDistinct from revoked_at, which is terminal.",
+          "type": "string"
+        },
+        "expires_at": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "installation_id": {
+          "type": "string"
+        },
+        "is_system": {
+          "type": "boolean"
+        },
+        "key": {
+          "description": "Key is the secret, returned exactly once; the caller must persist it.",
           "example": "sk_live_...",
           "type": "string"
+        },
+        "kind": {
+          "description": "Kind is the key CLASS. inference keys may call the LLM dialects;\nmanagement keys are control-plane only and are refused with 403 on\n/v1/chat/completions, /v1/messages, /v1/responses and /v1/images/*.",
+          "enum": [
+            "inference",
+            "management"
+          ],
+          "type": "string"
+        },
+        "last_used_at": {
+          "type": "string"
+        },
+        "name": {
+          "example": "ci-key",
+          "type": "string"
+        },
+        "organization_id": {
+          "description": "OrganizationID is the numeric RBAC/analytics scope the key is bound to\n(0/absent when unbound). Not the payer — see billing_subject_id.",
+          "type": "integer"
+        },
+        "prefix": {
+          "example": "sk_live_abcd",
+          "type": "string"
+        },
+        "provisioning_intent_id": {
+          "description": "ProvisioningIntentID identifies the intent, for support lookups.",
+          "type": "string"
+        },
+        "provisioning_state": {
+          "description": "ProvisioningState is the personal-org provisioning state this key waits\non; absent when it is not waiting on one.",
+          "enum": [
+            "REQUESTED",
+            "PROVISIONED_CORE",
+            "PROVISIONED_BOTH",
+            "ACTIVE",
+            "BLOCKED",
+            "FAILED",
+            "ABANDONED"
+          ],
+          "type": "string"
+        },
+        "revoked_at": {
+          "type": "string"
+        },
+        "source": {
+          "description": "Source is how the key was created.",
+          "example": "manual",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "disabled",
+            "expired",
+            "revoked"
+          ],
+          "type": "string"
+        },
+        "suffix": {
+          "description": "Suffix is the last four characters of the secret.",
+          "example": "wxyz",
+          "type": "string"
+        },
+        "unbound": {
+          "description": "Unbound is true when the key has no payer.",
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -1517,9 +1703,10 @@
           "example": 7,
           "type": "integer"
         },
-        "expires_in": {
-          "example": "720h",
-          "type": "string"
+        "expires_in_seconds": {
+          "description": "ExpiresInSeconds is the lifetime, capped at the deployment's maximum.\nOmitted means the deployment's default.",
+          "example": 2592000,
+          "type": "integer"
         },
         "kind": {
           "description": "Kind is the key class. Omitted defaults to \"inference\".",
@@ -2034,24 +2221,6 @@
       },
       "type": "object"
     },
-    "model.ModelCatalogStatus": {
-      "enum": [
-        "init",
-        "filled",
-        "updated"
-      ],
-      "type": "string",
-      "x-enum-comments": {
-        "ModelCatalogStatusFilled": "may update from Provider like OpenRouter",
-        "ModelCatalogStatusInit": "default status when creating entry",
-        "ModelCatalogStatusUpdated": "manually updated by admin (cannot be auto-updated anymore"
-      },
-      "x-enum-varnames": [
-        "ModelCatalogStatusInit",
-        "ModelCatalogStatusFilled",
-        "ModelCatalogStatusUpdated"
-      ]
-    },
     "model.PriceLine": {
       "properties": {
         "amount_micro_usd": {
@@ -2063,47 +2232,10 @@
           "type": "string"
         },
         "unit": {
-          "$ref": "#/definitions/model.PriceUnit"
+          "type": "string"
         }
       },
       "type": "object"
-    },
-    "model.PriceUnit": {
-      "enum": [
-        "per_1k_prompt_tokens",
-        "per_1k_completion_tokens",
-        "per_1k_cache_creation_tokens",
-        "per_1k_cache_creation_1h_tokens",
-        "per_1k_cache_read_tokens",
-        "per_request",
-        "per_image",
-        "per_web_search",
-        "per_internal_reasoning",
-        "per_1k_audio_input_tokens",
-        "per_1k_audio_output_tokens",
-        "per_1k_audio_cache_read_tokens",
-        "per_1k_image_input_tokens",
-        "per_1k_image_cache_read_tokens",
-        "per_1k_audio_input_seconds"
-      ],
-      "type": "string",
-      "x-enum-varnames": [
-        "Per1KPromptTokens",
-        "Per1KCompletionTokens",
-        "Per1KCacheCreationTokens",
-        "Per1KCacheCreation1hTokens",
-        "Per1KCacheReadTokens",
-        "PerRequest",
-        "PerImage",
-        "PerWebSearch",
-        "PerInternalReasoning",
-        "Per1KAudioInputTokens",
-        "Per1KAudioOutputTokens",
-        "Per1KAudioCacheReadTokens",
-        "Per1KImageInputTokens",
-        "Per1KImageCacheReadTokens",
-        "Per1KAudioInputSeconds"
-      ]
     },
     "model.Pricing": {
       "properties": {
@@ -2657,7 +2789,7 @@
           "type": "string"
         },
         "status": {
-          "$ref": "#/definitions/model.ModelCatalogStatus"
+          "type": "string"
         },
         "supported_parameters": {
           "$ref": "#/definitions/model.SupportedParameters"
@@ -3011,7 +3143,7 @@
         "unrated_units": {
           "description": "UnratedUnits are priced units stored usage cannot reconstruct; the\ntotals leave out what they cost.",
           "items": {
-            "$ref": "#/definitions/model.PriceUnit"
+            "type": "string"
           },
           "type": "array"
         },
@@ -3080,12 +3212,12 @@
           "type": "string"
         },
         "reference_pricing": {
-          "description": "ReferencePricing is a suggestion for a model whose provider gives no\nprice Tokevo syncs. It is never saved by itself.",
           "allOf": [
             {
               "$ref": "#/definitions/model.Pricing"
             }
-          ]
+          ],
+          "description": "ReferencePricing is a suggestion for a model whose provider gives no\nprice Tokevo syncs. It is never saved by itself."
         },
         "reference_pricing_source": {
           "description": "ReferencePricingSource is \"provider\" (the provider's own list, in USD per\ntoken) or \"public_list\" (the configured public price list).",
@@ -3237,10 +3369,10 @@
           "type": "string"
         },
         "upstream_headers": {
-          "type": "object",
           "additionalProperties": {
             "type": "string"
-          }
+          },
+          "type": "object"
         },
         "vendor": {
           "type": "string"
@@ -3302,10 +3434,10 @@
           "type": "string"
         },
         "upstream_headers": {
-          "type": "object",
           "additionalProperties": {
             "type": "string"
-          }
+          },
+          "type": "object"
         },
         "vendor": {
           "type": "string"
@@ -3349,10 +3481,10 @@
           "type": "string"
         },
         "upstream_headers": {
-          "type": "object",
           "additionalProperties": {
             "type": "string"
-          }
+          },
+          "type": "object"
         },
         "vendor": {
           "type": "string"
@@ -4662,10 +4794,11 @@
           "type": "array"
         },
         "upstream_headers": {
-          "type": "object",
           "additionalProperties": {
             "type": "string"
-          }
+          },
+          "description": "UpstreamHeaders are extra headers sent with this provider's key on every\nupstream call, e.g. {\"anthropic-workspace-id\": \"wrkspc_...\"}.",
+          "type": "object"
         },
         "url": {
           "type": "string"
@@ -5263,10 +5396,11 @@
           "type": "string"
         },
         "upstream_headers": {
-          "type": "object",
           "additionalProperties": {
             "type": "string"
-          }
+          },
+          "description": "UpstreamHeaders replaces the whole set when present; {} clears it.",
+          "type": "object"
         },
         "url": {
           "type": "string"
@@ -6165,19 +6299,6 @@
       },
       "type": "object"
     },
-    "tokenusage.ActivityGranularity": {
-      "enum": [
-        "5min",
-        "hour",
-        "day"
-      ],
-      "type": "string",
-      "x-enum-varnames": [
-        "Activity5Min",
-        "ActivityHour",
-        "ActivityDay"
-      ]
-    },
     "tokenusage.ActivityPoint": {
       "properties": {
         "bucket_time": {
@@ -6314,10 +6435,10 @@
     "tokenusage.AnalyticsSeries": {
       "properties": {
         "granularity": {
-          "$ref": "#/definitions/tokenusage.ActivityGranularity"
+          "type": "string"
         },
         "group_by": {
-          "$ref": "#/definitions/tokenusage.BreakdownDimension"
+          "type": "string"
         },
         "groups": {
           "items": {
@@ -6384,35 +6505,10 @@
       },
       "type": "object"
     },
-    "tokenusage.BreakdownDimension": {
-      "enum": [
-        "model",
-        "provider",
-        "api_key",
-        "user",
-        "team",
-        "organization",
-        "workload_class",
-        "agent",
-        "tag"
-      ],
-      "type": "string",
-      "x-enum-varnames": [
-        "BreakdownModel",
-        "BreakdownProvider",
-        "BreakdownAPIKey",
-        "BreakdownUser",
-        "BreakdownTeam",
-        "BreakdownOrganization",
-        "BreakdownWorkloadClass",
-        "BreakdownAgent",
-        "BreakdownTag"
-      ]
-    },
     "tokenusage.BreakdownPage": {
       "properties": {
         "dimension": {
-          "$ref": "#/definitions/tokenusage.BreakdownDimension"
+          "type": "string"
         },
         "limit": {
           "type": "integer"
@@ -6851,7 +6947,7 @@
     "tokenusage.ReliabilitySeries": {
       "properties": {
         "granularity": {
-          "$ref": "#/definitions/tokenusage.ActivityGranularity"
+          "type": "string"
         },
         "points": {
           "items": {
@@ -8424,10 +8520,7 @@
           "200": {
             "description": "OK",
             "schema": {
-              "items": {
-                "$ref": "#/definitions/httpapi.SwaggerAPIKey"
-              },
-              "type": "array"
+              "$ref": "#/definitions/httpapi.SwaggerAPIKeyList"
             }
           },
           "400": {
@@ -9008,7 +9101,7 @@
         "consumes": [
           "application/json"
         ],
-        "description": "Settles a pending session on behalf of the authenticated browser user. Approval lets the CLI's next poll mint a floating sk_live_* API key for that user.",
+        "description": "Settles a pending session on behalf of the authenticated browser user. Approval lets the CLI's next poll mint an sk_live_* API key for that user.",
         "parameters": [
           {
             "description": "decision payload",
@@ -9250,7 +9343,7 @@
         "consumes": [
           "application/json"
         ],
-        "description": "Owner-floor protected — if the assignment would orphan a scope, returns 409.",
+        "description": "Platform scope only: an org or team assignment is refused with 403 platform_scope_only. Manage those through /v1/admin/rbac/assignments.",
         "produces": [
           "application/json"
         ],
@@ -9287,7 +9380,7 @@
     },
     "/api/auth/rbac/assignments/{id}": {
       "delete": {
-        "description": "Refuses to drop the last Owner at any scope (409).",
+        "description": "Platform scope only: an org or team assignment is refused with 403 platform_scope_only. Refuses to drop the last platform Owner (409).",
         "parameters": [
           {
             "description": "assignment id",
@@ -9324,7 +9417,7 @@
         "consumes": [
           "application/json"
         ],
-        "description": "Exchange a refresh token for a fresh access + refresh pair. Rotates the refresh token (one-time-use).",
+        "description": "Exchange a refresh token for a fresh access + refresh pair. Rotates the refresh token (one-time-use). A token in the body is used before the refresh cookie, and the cookie before the Authorization header. A request that carries the cookie must also carry an allowed Origin.",
         "parameters": [
           {
             "description": "refresh payload",
@@ -9364,7 +9457,7 @@
         "consumes": [
           "application/json"
         ],
-        "description": "Mints an svc_* token for a specific downstream audience. Platform-admin only. Used by RCS providers and other server-to-server callers.",
+        "description": "Mints an svc_* token for a specific downstream audience. Platform-admin only. Used by server-to-server callers.",
         "produces": [
           "application/json"
         ],
@@ -9398,7 +9491,7 @@
         "consumes": [
           "application/json"
         ],
-        "description": "Inbound service-token verification used by RCS-monitoring and other peer services to check svc_* credentials they receive at the network edge.",
+        "description": "Inbound service-token verification used by peer services to check svc_* credentials they receive at the network edge.",
         "produces": [
           "application/json"
         ],
@@ -9679,6 +9772,7 @@
     },
     "/v1/admin/active-org/guardrails/events/export": {
       "get": {
+        "description": "The newest 10,000 matches of the filter. X-Tokevo-Export-Truncated: true says older ones were left out.",
         "produces": [
           "text/csv"
         ],
@@ -10837,7 +10931,7 @@
     },
     "/v1/admin/active-org/usage/analytics/export/focus": {
       "get": {
-        "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope.",
+        "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
         "parameters": [
           {
             "description": "Start (YYYY-MM-DD or RFC3339), default 7 days ago",
@@ -11514,7 +11608,7 @@
     },
     "/v1/admin/analytics/export/focus": {
       "get": {
-        "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope.",
+        "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
         "parameters": [
           {
             "description": "Start (YYYY-MM-DD or RFC3339), default 7 days ago",
@@ -13850,7 +13944,7 @@
         "consumes": [
           "application/json"
         ],
-        "description": "Enables or disables provider models with flexible patterns: enable all, disable all, enable all except, or disable all except. Optionally filter by provider.",
+        "description": "Changes nothing. Answers 200 when every selected row already has the requested state and 409 when one would change, because activation is changed in the Models area.",
         "parameters": [
           {
             "description": "Bulk toggle payload with enable flag, optional provider filter, and exception list",
@@ -15002,7 +15096,7 @@
     },
     "/v1/admin/rbac/principals/{kind}/{id}/effective-permissions": {
       "get": {
-        "description": "Flattens active assignments x direct role permissions. Phase C will add inherited scope resolution.",
+        "description": "Flattens active assignments x direct role permissions. Permissions inherited from a parent scope are not included.",
         "parameters": [
           {
             "description": "Principal kind",
@@ -15279,6 +15373,12 @@
             "schema": {
               "$ref": "#/definitions/realtime.ErrorResponse"
             }
+          },
+          "503": {
+            "description": "Billing could not admit the request",
+            "schema": {
+              "$ref": "#/definitions/realtime.ErrorResponse"
+            }
           }
         },
         "security": [
@@ -15508,10 +15608,10 @@
     },
     "/v1/generation": {
       "get": {
-        "description": "Returns the caller's own generation (request-grade usage detail) for a request id",
+        "description": "Returns the billing and metering record for one generation, keyed on the canonical execution id returned in every inference response (`execution_id`, and the `X-Tokevo-Execution-Id` response header).",
         "parameters": [
           {
-            "description": "Request id of the generation",
+            "description": "Execution id (UUID)",
             "in": "query",
             "name": "id",
             "required": true,
@@ -15525,45 +15625,25 @@
           "200": {
             "description": "OK",
             "schema": {
-              "$ref": "#/definitions/tokenusage.Generation"
+              "$ref": "#/definitions/generation.envelope"
             }
           },
           "400": {
-            "description": "Bad Request",
+            "description": "id is missing or is not a UUID",
             "schema": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "schema": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
+              "$ref": "#/definitions/responses.ErrorResponse"
             }
           },
           "404": {
-            "description": "Not Found",
+            "description": "no such generation for the caller's organization",
             "schema": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
+              "$ref": "#/definitions/responses.ErrorResponse"
             }
           }
         },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "summary": "Get one generation by request id",
+        "summary": "Look up one generation",
         "tags": [
-          "Usage"
+          "Billing"
         ]
       }
     },
@@ -16298,6 +16378,12 @@
             "schema": {
               "$ref": "#/definitions/realtime.ErrorResponse"
             }
+          },
+          "503": {
+            "description": "The call could not be looked up",
+            "schema": {
+              "$ref": "#/definitions/realtime.ErrorResponse"
+            }
           }
         },
         "security": [
@@ -16736,7 +16822,7 @@
     },
     "/v1/usage/active-org/analytics/export/focus": {
       "get": {
-        "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope.",
+        "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
         "parameters": [
           {
             "description": "Start (YYYY-MM-DD or RFC3339), default 7 days ago",
@@ -17473,7 +17559,7 @@
     },
     "/v1/usage/me/analytics/export/focus": {
       "get": {
-        "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope.",
+        "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
         "parameters": [
           {
             "description": "Start (YYYY-MM-DD or RFC3339), default 7 days ago",
@@ -18106,6 +18192,15 @@
               "type": "array"
             }
           },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            }
+          },
           "401": {
             "description": "Unauthorized",
             "schema": {
@@ -18478,7 +18573,7 @@
     },
     "/v1/usage/teams/{teamId}/analytics/export/focus": {
       "get": {
-        "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope.",
+        "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
         "parameters": [
           {
             "description": "Start (YYYY-MM-DD or RFC3339), default 7 days ago",
@@ -19269,7 +19364,7 @@
             }
           },
           "503": {
-            "description": "No web fetch provider is configured",
+            "description": "No web fetch provider is configured, or billing could not admit or record the call",
             "schema": {
               "$ref": "#/definitions/websearch.ErrorResponse"
             }
@@ -19344,7 +19439,7 @@
             }
           },
           "503": {
-            "description": "No web search provider is configured",
+            "description": "No web search provider is configured, or billing could not admit or record the call",
             "schema": {
               "$ref": "#/definitions/websearch.ErrorResponse"
             }
@@ -19381,8 +19476,8 @@
           "application/json"
         ],
         "responses": {
-          "200": {
-            "description": "OK",
+          "201": {
+            "description": "Created",
             "schema": {
               "$ref": "#/definitions/outcome.Experiment"
             }
@@ -19506,8 +19601,8 @@
           "application/json"
         ],
         "responses": {
-          "200": {
-            "description": "OK",
+          "201": {
+            "description": "Created",
             "schema": {
               "$ref": "#/definitions/outcome.Run"
             }

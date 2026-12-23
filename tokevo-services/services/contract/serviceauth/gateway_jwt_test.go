@@ -162,36 +162,3 @@ func TestAcceptGatewayJWT_AudienceMismatch(t *testing.T) {
 		t.Fatalf("wrong audience: want 401, got %d", rr.Code)
 	}
 }
-
-func TestRequireRevocationOrAllowPermissive_RealCheckerPassesThrough(t *testing.T) {
-	type stub struct {
-		pkgdelegation.RevocationChecker
-	}
-	real := stub{}
-	got, err := serviceauth.RequireRevocationOrAllowPermissive(real)
-	if err != nil {
-		t.Fatalf("real checker should pass through, got err: %v", err)
-	}
-	if got != real {
-		t.Fatalf("real checker should be returned unchanged")
-	}
-}
-
-func TestRequireRevocationOrAllowPermissive_FailClosedByDefault(t *testing.T) {
-	t.Setenv("TOKEVO_DELEGATION_PERMISSIVE_REVOCATION", "")
-	_, err := serviceauth.RequireRevocationOrAllowPermissive(nil)
-	if err == nil {
-		t.Fatalf("expected error when no checker is configured and opt-in env unset")
-	}
-}
-
-func TestRequireRevocationOrAllowPermissive_OptInAllowsPermissive(t *testing.T) {
-	t.Setenv("TOKEVO_DELEGATION_PERMISSIVE_REVOCATION", "1")
-	got, err := serviceauth.RequireRevocationOrAllowPermissive(nil)
-	if err != nil {
-		t.Fatalf("opt-in must succeed, got %v", err)
-	}
-	if _, ok := got.(serviceauth.PermissiveRevocation); !ok {
-		t.Fatalf("expected PermissiveRevocation, got %T", got)
-	}
-}

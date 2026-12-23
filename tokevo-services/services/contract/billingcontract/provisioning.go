@@ -302,7 +302,7 @@ type ProvisioningRefusal struct {
 const (
 	// CodeOrgProvisioningPending — the credential's personal org is still
 	// being provisioned. 503 + Retry-After (PP-2). Deliberately NOT 402:
-	// per plan §4.3 the "buy more credits" answer is reserved for confirmed
+	// the "buy more credits" answer is reserved for confirmed
 	// insufficiency, and this is a platform-side provisioning delay.
 	CodeOrgProvisioningPending = "org_provisioning_pending"
 
@@ -428,7 +428,7 @@ func BindingAdmitsPaidInference(state BindingState) bool {
 // BindingAdmitsFreeInference reports whether a principal in this state may
 // reach an inference route at all, on free models.
 //
-// legacy_unbound: yes — free-models-only (PB-3, plan §4.7 "Legacy unbound
+// legacy_unbound: yes — free-models-only (PB-3, "Legacy unbound
 // key"). pending_org: NO — PP-2 makes it unusable on every route including
 // free models, which is precisely why the two states cannot be merged.
 func BindingAdmitsFreeInference(state BindingState) bool {
@@ -451,7 +451,7 @@ const (
 
 	// ClaimCredentialClass carries A2a's key class (`inference` |
 	// `management`). Only `inference` may reach an inference route.
-	ClaimCredentialClass = "tokevo.principal.credential_class" //nolint:gosec // G101: a claim name, not a credential
+	ClaimCredentialClass = "tokevo.principal.credential_class"
 
 	// ClaimCredentialID carries the canonical id of the credential that
 	// authorized the call.
@@ -466,5 +466,5 @@ const (
 	// the mapping. When a second inference-capable credential class lands
 	// (PB-1), that PR renames the claim with a dual-read window and updates
 	// this constant.
-	ClaimCredentialID = "tokevo.principal.api_key_id" //nolint:gosec // G101: a claim name, not a credential
+	ClaimCredentialID = "tokevo.principal.api_key_id"
 )

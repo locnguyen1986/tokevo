@@ -48,7 +48,7 @@ func TestActingOrganizationHeaderIsExposedToBrowsers(t *testing.T) {
 	rr := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rr)
 	c.Request = httptest.NewRequest(http.MethodGet, "/v1/billing/credits", nil)
-	corsMiddleware([]string{"http://localhost:3001"})(c)
+	corsMiddlewareWithMode([]string{"http://localhost:3001"}, false)(c)
 
 	exposed := rr.Header().Get("Access-Control-Expose-Headers")
 	if !strings.Contains(exposed, contract.ActingOrganizationHeader) {

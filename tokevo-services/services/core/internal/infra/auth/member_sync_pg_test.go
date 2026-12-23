@@ -100,7 +100,7 @@ func openMemberPG(t *testing.T, bound time.Duration) *memberPG {
 }
 
 func (p *memberPG) service(store organization.Store) *organization.Service {
-	svc := organization.NewService(store, nil)
+	svc := organization.NewService(store)
 	svc.SetMemberSync(p.ms, billing.NewUnitOfWork(p.tdb))
 	return svc
 }

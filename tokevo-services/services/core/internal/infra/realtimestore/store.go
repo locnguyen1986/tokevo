@@ -141,8 +141,8 @@ func (s *redisStore) Keys(ctx context.Context, prefix string) ([]string, error) 
 	scan := func(ctx context.Context, c goredis.UniversalClient) ([]string, error) {
 		var out []string
 		iter := c.Scan(ctx, 0, prefix+"*", 200).Iterator()
-		for iter.Next(ctx) {
-			out = append(out, iter.Val())
+		for key := range iter.Vals(ctx) {
+			out = append(out, key)
 		}
 		return out, iter.Err()
 	}

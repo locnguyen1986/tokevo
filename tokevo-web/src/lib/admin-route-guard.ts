@@ -1,31 +1,53 @@
 import { redirect } from "@tanstack/react-router";
 import { resolveActiveOrganization, useOrganizationStore } from "@/stores/organization-store";
 import { orgPermissionOf, PlatformPermissions, usePlatformRbacStore } from "@/stores/platform-rbac-store";
+import { ApiError } from "@/lib/api-client";
 import { useAuth } from "@/stores/auth-store";
 import { URL_PARAM } from "@/constants";
+
+export interface AccessResult {
+  identity: string;
+  token: string;
+  allowed: boolean;
+}
+
+/**
+ * What a failed account read means for the page on screen. Only 401 and 403
+ * refuse the account; anything else keeps an earlier positive answer for the
+ * same person, so that a short outage does not throw away an open form.
+ */
+export function accessAfterFailure(previous: AccessResult | null, identity: string, token: string, error: unknown): AccessResult {
+  const refused = error instanceof ApiError && (error.status === 401 || error.status === 403);
+  return { identity, token, allowed: !refused && previous?.identity === identity && previous.allowed };
+}
 
 /** Where the guard was asked to go: the router's location for the route. */
 type GuardLocation = { pathname: string; href?: string };
 
+/** Sends a signed-out visitor to sign in, carrying the page they asked for so that signing in returns them to it. */
+export function requireSignedInBeforeLoad({ location }: { location?: GuardLocation } = {}): void {
+  if (useAuth.getState().isAuthenticated) return;
+  const target = location ? (location.href ?? location.pathname) : null;
+  if (!target) throw redirect({ to: "/login" as const });
+  throw redirect({ href: `/login?${new URLSearchParams({ [URL_PARAM.REDIRECT]: target })}` });
+}
+
 export async function requireOrgPermissionBeforeLoad(permission: string, location?: GuardLocation): Promise<void> {
-  // A signed-out visitor has no permissions to judge: send them to sign in,
-  // as every other protected route does, rather than to a permission notice
-  // on the landing page — carrying the page they asked for, so signing in
-  // returns them to it.
-  if (!useAuth.getState().isAuthenticated) {
-    const target = location ? (location.href ?? location.pathname) : null;
-    if (!target) throw redirect({ to: "/login" as const });
-    throw redirect({ href: `/login?${new URLSearchParams({ [URL_PARAM.REDIRECT]: target })}` });
-  }
+  // A signed-out visitor has no permissions to judge, so sign-in comes before
+  // any permission notice.
+  requireSignedInBeforeLoad({ location });
   // Independent reads, so in parallel: awaiting one before starting the other
   // put a full round trip in front of every guarded page's first render.
   await Promise.all([
     useOrganizationStore.getState().fetchOrganizations(),
     usePlatformRbacStore.getState().loadPlatformAccess(),
   ]);
-  const { organizations, activeOrganizationId } = useOrganizationStore.getState();
+  const { organizations, activeOrganizationId, lastError: organizationsError } = useOrganizationStore.getState();
+  const access = usePlatformRbacStore.getState();
   const active = resolveActiveOrganization(organizations, activeOrganizationId);
-  if (active && orgPermissionOf(usePlatformRbacStore.getState(), permission, active.id)) return;
+  if (active && orgPermissionOf(access, permission, active.id)) return;
+  // An answer that never came is not a refusal: the error page offers a retry.
+  if (access.lastError || (!active && organizationsError)) throw new Error("Your permissions could not be loaded.");
   throw redirect({ to: "/", search: { notice: "permission-required" } });
 }
 

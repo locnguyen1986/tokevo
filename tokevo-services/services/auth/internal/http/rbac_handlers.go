@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"tokevo/auth/internal/domain/identity"
 	"tokevo/auth/internal/domain/rbac"
 )
 
@@ -78,8 +78,7 @@ func handleRBACRoutes(c *gin.Context, authz *authorizer) bool {
 }
 
 func handleRBACPermissions(c *gin.Context, authz *authorizer) {
-	if !hasCallerCredential(c.Request) {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
+	if _, ok := currentUser(c, authz); !ok {
 		return
 	}
 	items, err := authz.store.ListRBACPermissions(c.Request.Context())
@@ -91,12 +90,14 @@ func handleRBACPermissions(c *gin.Context, authz *authorizer) {
 }
 
 func handleRBACSnapshot(c *gin.Context, authz *authorizer) {
-	identity, ok, err := authz.storeIdentity(c.Request.Context(), c.Request.Header)
+	caller, ok, err := authz.storeIdentity(c.Request.Context(), c.Request.Header)
 	if err != nil || !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
+		if !writeProvisioningRefusal(c, err) {
+			writeIdentityFailure(c, err, "authentication required")
+		}
 		return
 	}
-	snapshot, _, err := authz.storePermissionSnapshot(c.Request.Context(), identity.ID)
+	snapshot, _, err := authz.storePermissionSnapshot(c.Request.Context(), caller.ID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to load permission snapshot"})
 		return
@@ -120,11 +121,14 @@ type updateRoleRequest struct {
 }
 
 func handleListRoles(c *gin.Context, authz *authorizer) {
-	if !requirePlatformAdmin(c, authz) {
+	if _, ok := requirePlatformAdmin(c, authz); !ok {
 		return
 	}
 	scopeKind := strings.TrimSpace(c.Query("scope_kind"))
-	orgID := parseInt64Query(c, "organization_id")
+	orgID, ok := optionalInt64Query(c, "organization_id")
+	if !ok {
+		return
+	}
 	roles, err := authz.store.ListRoles(c.Request.Context(), scopeKind, orgID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to list roles"})
@@ -134,7 +138,7 @@ func handleListRoles(c *gin.Context, authz *authorizer) {
 }
 
 func handleCreateRole(c *gin.Context, authz *authorizer) {
-	if !requirePlatformAdmin(c, authz) {
+	if _, ok := requirePlatformAdmin(c, authz); !ok {
 		return
 	}
 	var req createRoleRequest
@@ -167,7 +171,7 @@ func handleCreateRole(c *gin.Context, authz *authorizer) {
 }
 
 func handleUpdateRole(c *gin.Context, authz *authorizer, roleID int64) {
-	if !requirePlatformAdmin(c, authz) {
+	if _, ok := requirePlatformAdmin(c, authz); !ok {
 		return
 	}
 	var req updateRoleRequest
@@ -189,7 +193,7 @@ func handleUpdateRole(c *gin.Context, authz *authorizer, roleID int64) {
 }
 
 func handleDeleteRole(c *gin.Context, authz *authorizer, roleID int64) {
-	if !requirePlatformAdmin(c, authz) {
+	if _, ok := requirePlatformAdmin(c, authz); !ok {
 		return
 	}
 	if err := authz.store.DeleteRole(c.Request.Context(), roleID); err != nil {
@@ -213,7 +217,7 @@ type assignRequest struct {
 }
 
 func handleListAssignments(c *gin.Context, authz *authorizer) {
-	if !requirePlatformAdmin(c, authz) {
+	if _, ok := requirePlatformAdmin(c, authz); !ok {
 		return
 	}
 	principalKind := rbac.PrincipalKind(strings.TrimSpace(c.Query("principal_kind")))
@@ -223,7 +227,10 @@ func handleListAssignments(c *gin.Context, authz *authorizer) {
 	}
 	principalID := strings.TrimSpace(c.Query("principal_id"))
 	scopeKind := strings.TrimSpace(c.Query("scope_kind"))
-	scopeID := parseInt64Query(c, "scope_id")
+	scopeID, ok := optionalInt64Query(c, "scope_id")
+	if !ok {
+		return
+	}
 	assignments, err := authz.store.ListAssignments(c.Request.Context(), principalKind, principalID, scopeKind, scopeID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to list assignments"})
@@ -233,14 +240,8 @@ func handleListAssignments(c *gin.Context, authz *authorizer) {
 }
 
 func handleAssign(c *gin.Context, authz *authorizer) {
-	caller, ok := currentUser(c, authz)
+	caller, ok := requirePlatformAdmin(c, authz)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
-		return
-	}
-	platformAdmin, _ := authz.store.IsPlatformAdmin(c.Request.Context(), caller.ID)
-	if !platformAdmin {
-		c.JSON(http.StatusForbidden, gin.H{"error": "platform admin required"})
 		return
 	}
 	var req assignRequest
@@ -262,6 +263,9 @@ func handleAssign(c *gin.Context, authz *authorizer) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	if !requirePlatformScope(c, in.ScopeKind) {
+		return
+	}
 	assignment, err := authz.store.Assign(c.Request.Context(), in)
 	if err != nil {
 		status, payload := rbacErrorResponse(err, "failed to assign role")
@@ -272,7 +276,16 @@ func handleAssign(c *gin.Context, authz *authorizer) {
 }
 
 func handleRevoke(c *gin.Context, authz *authorizer, publicID string) {
-	if !requirePlatformAdmin(c, authz) {
+	if _, ok := requirePlatformAdmin(c, authz); !ok {
+		return
+	}
+	scopeKind, err := authz.store.AssignmentScopeKind(c.Request.Context(), publicID)
+	if err != nil {
+		status, payload := rbacErrorResponse(err, "failed to revoke assignment")
+		c.JSON(status, payload)
+		return
+	}
+	if !requirePlatformScope(c, scopeKind) {
 		return
 	}
 	if err := authz.store.Revoke(c.Request.Context(), publicID); err != nil {
@@ -286,24 +299,38 @@ func handleRevoke(c *gin.Context, authz *authorizer, publicID string) {
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
 // requirePlatformAdmin gates a handler on the caller having a platform-admin
-// assignment in tokevo_auth.rbac_assignments. Returns false when the
-// request was rejected; the handler must return immediately.
-func requirePlatformAdmin(c *gin.Context, authz *authorizer) bool {
+// assignment in tokevo_auth.rbac_assignments. Returns the caller, or false when
+// the request was rejected; the handler must return immediately.
+func requirePlatformAdmin(c *gin.Context, authz *authorizer) (identity.User, bool) {
 	caller, ok := currentUser(c, authz)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
-		return false
+		return identity.User{}, false
 	}
 	platformAdmin, err := authz.store.IsPlatformAdmin(c.Request.Context(), caller.ID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "platform admin check failed"})
-		return false
+		return identity.User{}, false
 	}
 	if !platformAdmin {
 		c.JSON(http.StatusForbidden, gin.H{"error": "platform admin required"})
-		return false
+		return identity.User{}, false
 	}
-	return true
+	return caller, true
+}
+
+// requirePlatformScope refuses an assignment outside platform scope. Platform
+// standing carries no authority inside an organization or a team: those grants
+// are made by that organization's own admins, through core. Without this a
+// platform admin could give themselves org.admin in any organization.
+func requirePlatformScope(c *gin.Context, scopeKind string) bool {
+	if strings.EqualFold(strings.TrimSpace(scopeKind), "platform") {
+		return true
+	}
+	c.JSON(http.StatusForbidden, gin.H{
+		"error": "only platform-scope assignments can be changed here",
+		"code":  "platform_scope_only",
+	})
+	return false
 }
 
 func rbacErrorResponse(err error, fallbackMessage string) (int, gin.H) {
@@ -335,18 +362,6 @@ func rbacErrorResponse(err error, fallbackMessage string) (int, gin.H) {
 	default:
 		return http.StatusInternalServerError, gin.H{"error": fallbackMessage}
 	}
-}
-
-func parseInt64Query(c *gin.Context, key string) int64 {
-	raw := strings.TrimSpace(c.Query(key))
-	if raw == "" {
-		return 0
-	}
-	value, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil {
-		return 0
-	}
-	return value
 }
 
 // rbacRoleIDFromPath returns (roleID, true) when path matches
@@ -385,6 +400,3 @@ func rbacAssignmentPublicIDFromPath(path string) (string, bool) {
 	}
 	return "", false
 }
-
-// Compile-time check that the JSON tags are accurate for assignRequest.
-var _ = json.Unmarshal

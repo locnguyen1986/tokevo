@@ -1058,21 +1058,6 @@ definitions:
         description: '"GPT" / "SentencePiece" / etc.'
         type: string
     type: object
-  model.ModelCatalogStatus:
-    enum:
-    - init
-    - filled
-    - updated
-    type: string
-    x-enum-comments:
-      ModelCatalogStatusFilled: may update from Provider like OpenRouter
-      ModelCatalogStatusInit: default status when creating entry
-      ModelCatalogStatusUpdated: manually updated by admin (cannot be auto-updated
-        anymore
-    x-enum-varnames:
-    - ModelCatalogStatusInit
-    - ModelCatalogStatusFilled
-    - ModelCatalogStatusUpdated
   model.PriceLine:
     properties:
       amount_micro_usd:
@@ -1082,42 +1067,8 @@ definitions:
         description: '"USD" (fixed if you only bill in USD)'
         type: string
       unit:
-        $ref: '#/definitions/model.PriceUnit'
+        type: string
     type: object
-  model.PriceUnit:
-    enum:
-    - per_1k_prompt_tokens
-    - per_1k_completion_tokens
-    - per_1k_cache_creation_tokens
-    - per_1k_cache_creation_1h_tokens
-    - per_1k_cache_read_tokens
-    - per_request
-    - per_image
-    - per_web_search
-    - per_internal_reasoning
-    - per_1k_audio_input_tokens
-    - per_1k_audio_output_tokens
-    - per_1k_audio_cache_read_tokens
-    - per_1k_image_input_tokens
-    - per_1k_image_cache_read_tokens
-    - per_1k_audio_input_seconds
-    type: string
-    x-enum-varnames:
-    - Per1KPromptTokens
-    - Per1KCompletionTokens
-    - Per1KCacheCreationTokens
-    - Per1KCacheCreation1hTokens
-    - Per1KCacheReadTokens
-    - PerRequest
-    - PerImage
-    - PerWebSearch
-    - PerInternalReasoning
-    - Per1KAudioInputTokens
-    - Per1KAudioOutputTokens
-    - Per1KAudioCacheReadTokens
-    - Per1KImageInputTokens
-    - Per1KImageCacheReadTokens
-    - Per1KAudioInputSeconds
   model.Pricing:
     properties:
       lines:
@@ -1489,7 +1440,7 @@ definitions:
       requires_feature_flag:
         type: string
       status:
-        $ref: '#/definitions/model.ModelCatalogStatus'
+        type: string
       supported_parameters:
         $ref: '#/definitions/model.SupportedParameters'
       supports_audio:
@@ -1747,7 +1698,7 @@ definitions:
           UnratedUnits are priced units stored usage cannot reconstruct; the
           totals leave out what they cost.
         items:
-          $ref: '#/definitions/model.PriceUnit'
+          type: string
         type: array
       unreported_rows:
         description: |-
@@ -2956,6 +2907,9 @@ definitions:
       upstream_headers:
         additionalProperties:
           type: string
+        description: |-
+          UpstreamHeaders are extra headers sent with this provider's key on every
+          upstream call, e.g. {"anthropic-workspace-id": "wrkspc_..."}.
         type: object
       url:
         type: string
@@ -3371,6 +3325,8 @@ definitions:
       upstream_headers:
         additionalProperties:
           type: string
+        description: UpstreamHeaders replaces the whole set when present; {} clears
+          it.
         type: object
       url:
         type: string
@@ -4036,16 +3992,6 @@ definitions:
       slug:
         type: string
     type: object
-  tokenusage.ActivityGranularity:
-    enum:
-    - 5min
-    - hour
-    - day
-    type: string
-    x-enum-varnames:
-    - Activity5Min
-    - ActivityHour
-    - ActivityDay
   tokenusage.ActivityPoint:
     properties:
       bucket_time:
@@ -4150,9 +4096,9 @@ definitions:
   tokenusage.AnalyticsSeries:
     properties:
       granularity:
-        $ref: '#/definitions/tokenusage.ActivityGranularity'
+        type: string
       group_by:
-        $ref: '#/definitions/tokenusage.BreakdownDimension'
+        type: string
       groups:
         items:
           $ref: '#/definitions/tokenusage.GroupedSeriesPoint'
@@ -4199,32 +4145,10 @@ definitions:
       total_tokens:
         type: integer
     type: object
-  tokenusage.BreakdownDimension:
-    enum:
-    - model
-    - provider
-    - api_key
-    - user
-    - team
-    - organization
-    - workload_class
-    - agent
-    - tag
-    type: string
-    x-enum-varnames:
-    - BreakdownModel
-    - BreakdownProvider
-    - BreakdownAPIKey
-    - BreakdownUser
-    - BreakdownTeam
-    - BreakdownOrganization
-    - BreakdownWorkloadClass
-    - BreakdownAgent
-    - BreakdownTag
   tokenusage.BreakdownPage:
     properties:
       dimension:
-        $ref: '#/definitions/tokenusage.BreakdownDimension'
+        type: string
       limit:
         type: integer
       offset:
@@ -4544,7 +4468,7 @@ definitions:
   tokenusage.ReliabilitySeries:
     properties:
       granularity:
-        $ref: '#/definitions/tokenusage.ActivityGranularity'
+        type: string
       points:
         items:
           $ref: '#/definitions/tokenusage.ReliabilityPoint'
@@ -5854,6 +5778,8 @@ paths:
       - Guardrails
   /v1/admin/active-org/guardrails/events/export:
     get:
+      description: 'The newest 10,000 matches of the filter. X-Tokevo-Export-Truncated:
+        true says older ones were left out.'
       produces:
       - text/csv
       responses:
@@ -6476,7 +6402,8 @@ paths:
     get:
       description: 'Source-level export contract; deployment availability requires
         separate verification. CSV is the default; format=json or Accept: application/json
-        selects a JSON envelope.'
+        selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated:
+        true marks a CSV cut at the row limit.'
       parameters:
       - description: Start (YYYY-MM-DD or RFC3339), default 7 days ago
         in: query
@@ -6920,7 +6847,8 @@ paths:
     get:
       description: 'Source-level export contract; deployment availability requires
         separate verification. CSV is the default; format=json or Accept: application/json
-        selects a JSON envelope.'
+        selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated:
+        true marks a CSV cut at the row limit.'
       parameters:
       - description: Start (YYYY-MM-DD or RFC3339), default 7 days ago
         in: query
@@ -8549,9 +8477,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: 'Enables or disables provider models with flexible patterns: enable
-        all, disable all, enable all except, or disable all except. Optionally filter
-        by provider.'
+      description: Changes nothing. Answers 200 when every selected row already has
+        the requested state and 409 when one would change, because activation is changed
+        in the Models area.
       parameters:
       - description: Bulk toggle payload with enable flag, optional provider filter,
           and exception list
@@ -8677,10 +8605,9 @@ paths:
     put:
       consumes:
       - application/json
-      description: 'Creates or replaces the default policy for `tokevo/auto`: it
-        governs every organization without an override. The classifier must be a Jev
-        (TypeSafe) model and every candidate a catalog model; tiers are ordered cheapest
-        first.'
+      description: 'Creates or replaces the default policy for `tokevo/auto`: it governs
+        every organization without an override. The classifier must be a Jev (TypeSafe)
+        model and every candidate a catalog model; tiers are ordered cheapest first.'
       parameters:
       - description: Policy
         in: body
@@ -9230,8 +9157,8 @@ paths:
       - admin-rbac
   /v1/admin/rbac/principals/{kind}/{id}/effective-permissions:
     get:
-      description: Flattens active assignments x direct role permissions. Phase C
-        will add inherited scope resolution.
+      description: Flattens active assignments x direct role permissions. Permissions
+        inherited from a parent scope are not included.
       parameters:
       - description: Principal kind
         enum:
@@ -9430,6 +9357,10 @@ paths:
           description: A sentence was not read back verbatim
           schema:
             $ref: '#/definitions/realtime.ErrorResponse'
+        "503":
+          description: Billing could not admit the request
+          schema:
+            $ref: '#/definitions/realtime.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Read text aloud
@@ -9590,10 +9521,11 @@ paths:
       - Chat Completions API
   /v1/generation:
     get:
-      description: Returns the caller's own generation (request-grade usage detail)
-        for a request id
+      description: Returns the billing and metering record for one generation, keyed
+        on the canonical execution id returned in every inference response (`execution_id`,
+        and the `X-Tokevo-Execution-Id` response header).
       parameters:
-      - description: Request id of the generation
+      - description: Execution id (UUID)
         in: query
         name: id
         required: true
@@ -9604,30 +9536,18 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/tokenusage.Generation'
+            $ref: '#/definitions/generation.envelope'
         "400":
-          description: Bad Request
+          description: id is missing or is not a UUID
           schema:
-            additionalProperties:
-              type: string
-            type: object
-        "401":
-          description: Unauthorized
-          schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/responses.ErrorResponse'
         "404":
-          description: Not Found
+          description: no such generation for the caller's organization
           schema:
-            additionalProperties:
-              type: string
-            type: object
-      security:
-      - BearerAuth: []
-      summary: Get one generation by request id
+            $ref: '#/definitions/responses.ErrorResponse'
+      summary: Look up one generation
       tags:
-      - Usage
+      - Billing
   /v1/generations:
     get:
       description: Returns every generation the caller's organization correlated under
@@ -10119,6 +10039,10 @@ paths:
           description: No such call
           schema:
             $ref: '#/definitions/realtime.ErrorResponse'
+        "503":
+          description: The call could not be looked up
+          schema:
+            $ref: '#/definitions/realtime.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Hang up a realtime WebRTC call
@@ -10417,7 +10341,8 @@ paths:
     get:
       description: 'Source-level export contract; deployment availability requires
         separate verification. CSV is the default; format=json or Accept: application/json
-        selects a JSON envelope.'
+        selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated:
+        true marks a CSV cut at the row limit.'
       parameters:
       - description: Start (YYYY-MM-DD or RFC3339), default 7 days ago
         in: query
@@ -10737,8 +10662,9 @@ paths:
         in: query
         name: offset
         type: integer
-      - description: Filter to internal users only (INTERNAL_EMAIL domains or approved invites). Defaults to false
-          — leaderboard shows all users unless explicitly opted in.
+      - description: Filter to internal users only (INTERNAL_EMAIL domains or approved
+          invites). Defaults to false — leaderboard shows all users unless explicitly
+          opted in.
         in: query
         name: internal_only
         type: boolean
@@ -10904,7 +10830,8 @@ paths:
     get:
       description: 'Source-level export contract; deployment availability requires
         separate verification. CSV is the default; format=json or Accept: application/json
-        selects a JSON envelope.'
+        selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated:
+        true marks a CSV cut at the row limit.'
       parameters:
       - description: Start (YYYY-MM-DD or RFC3339), default 7 days ago
         in: query
@@ -11319,6 +11246,12 @@ paths:
             items:
               $ref: '#/definitions/tokenusage.KeyUsageSummary'
             type: array
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
         "401":
           description: Unauthorized
           schema:
@@ -11565,7 +11498,8 @@ paths:
     get:
       description: 'Source-level export contract; deployment availability requires
         separate verification. CSV is the default; format=json or Accept: application/json
-        selects a JSON envelope.'
+        selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated:
+        true marks a CSV cut at the row limit.'
       parameters:
       - description: Start (YYYY-MM-DD or RFC3339), default 7 days ago
         in: query
@@ -12096,7 +12030,8 @@ paths:
           schema:
             $ref: '#/definitions/websearch.ErrorResponse'
         "503":
-          description: No web fetch provider is configured
+          description: No web fetch provider is configured, or billing could not admit
+            or record the call
           schema:
             $ref: '#/definitions/websearch.ErrorResponse'
       security:
@@ -12150,7 +12085,8 @@ paths:
           schema:
             $ref: '#/definitions/websearch.ErrorResponse'
         "503":
-          description: No web search provider is configured
+          description: No web search provider is configured, or billing could not
+            admit or record the call
           schema:
             $ref: '#/definitions/websearch.ErrorResponse'
       security:
@@ -12172,8 +12108,8 @@ paths:
       produces:
       - application/json
       responses:
-        "200":
-          description: OK
+        "201":
+          description: Created
           schema:
             $ref: '#/definitions/outcome.Experiment'
         "400":
@@ -12253,8 +12189,8 @@ paths:
       produces:
       - application/json
       responses:
-        "200":
-          description: OK
+        "201":
+          description: Created
           schema:
             $ref: '#/definitions/outcome.Run'
         "400":

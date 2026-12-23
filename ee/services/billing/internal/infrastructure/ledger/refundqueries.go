@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"tokevo/billing/internal/domain/billing"
 	"tokevo/billing/internal/domain/money"
@@ -33,7 +32,7 @@ func (s *Store) ReadRefundOrder(ctx context.Context, refundOrderID string) (bill
 		return billing.RefundOrder{}, billing.ErrRefundOrderNotFound(refundOrderID)
 	}
 	if err != nil {
-		if isMalformedUUID(err) {
+		if isInvalidUUID(err) {
 			// An id that is not a uuid arrives as a Postgres cast failure. It is a 404
 			// rather than a 500: the caller named something that cannot be an order,
 			// which is the same answer as naming an order that does not exist — and a
@@ -43,13 +42,6 @@ func (s *Store) ReadRefundOrder(ctx context.Context, refundOrderID string) (bill
 		return billing.RefundOrder{}, billing.ErrInternal("read refund order", err)
 	}
 	return o, nil
-}
-
-// isMalformedUUID reports whether a query failed because a parameter was not a
-// uuid. `22P02` is Postgres's `invalid_text_representation`.
-func isMalformedUUID(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "22P02"
 }
 
 // RefundOrdersForDeposit returns every order against a deposit, newest first.

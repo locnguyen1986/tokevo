@@ -151,20 +151,30 @@ var Columns = []string{
 // Record renders the row as a CSV record in Columns order.
 func (r Row) Record() []string {
 	return []string{
-		r.BillingAccountId, r.BillingAccountName, r.BillingAccountType, r.BillingCurrency,
+		r.BillingAccountId, textCell(r.BillingAccountName), r.BillingAccountType, r.BillingCurrency,
 		r.BillingPeriodStart, r.BillingPeriodEnd,
 		r.BilledCost, r.EffectiveCost, r.ListCost, r.ContractedCost,
-		r.ChargeCategory, r.ChargeClass, r.ChargeDescription, r.ChargeFrequency,
+		r.ChargeCategory, r.ChargeClass, textCell(r.ChargeDescription), r.ChargeFrequency,
 		r.ChargePeriodStart, r.ChargePeriodEnd,
 		r.ConsumedQuantity, r.ConsumedUnit, r.PricingQuantity, r.PricingUnit, r.PricingCategory, r.PricingCurrency,
 		r.ListUnitPrice, r.ContractedUnitPrice,
-		r.ProviderName, r.PublisherName, r.InvoiceIssuerName,
+		r.ProviderName, textCell(r.PublisherName), r.InvoiceIssuerName,
 		r.ServiceCategory, r.ServiceSubcategory, r.ServiceName,
-		r.ResourceId, r.ResourceName, r.ResourceType,
-		r.SubAccountId, r.SubAccountName, r.SubAccountType,
-		r.RegionId, r.RegionName, r.SkuId, r.SkuPriceId, r.Tags,
-		r.XPromptTokens, r.XCompletionTokens, r.XRequestCount, r.XApiKeyId, r.XSource, r.XProviderCost,
+		textCell(r.ResourceId), textCell(r.ResourceName), r.ResourceType,
+		r.SubAccountId, textCell(r.SubAccountName), r.SubAccountType,
+		r.RegionId, r.RegionName, textCell(r.SkuId), textCell(r.SkuPriceId), r.Tags,
+		r.XPromptTokens, r.XCompletionTokens, r.XRequestCount, r.XApiKeyId, textCell(r.XSource), r.XProviderCost,
 	}
+}
+
+// textCell quotes free text a spreadsheet would run as a formula: people choose
+// organization, team and model names. Numbers and the JSON rows stay as they
+// are.
+func textCell(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
 }
 
 // Build maps aggregated inputs to FOCUS rows, sorted by charge period, billing

@@ -79,8 +79,8 @@ Run what matches your change, from the repository root.
 | Area | Commands |
 |---|---|
 | Go services | `make -C tokevo-services fmt lint test` |
-| Customer app | `pnpm --filter @tokevo/web exec tsc -b`; `pnpm --filter @tokevo/web test` |
-| Platform console | `pnpm --filter @tokevo/admin exec tsc -b`; `pnpm --filter @tokevo/admin test` |
+| Customer app | `pnpm --filter @tokevo/web build`; `pnpm --filter @tokevo/web test` |
+| Platform console | `pnpm --filter @tokevo/admin build`; `pnpm --filter @tokevo/admin test` |
 | CLI | `cargo fmt --manifest-path tokevo-cli/Cargo.toml --check`; `cargo clippy --manifest-path tokevo-cli/Cargo.toml --locked --all-targets -- -D warnings`; `cargo test --manifest-path tokevo-cli/Cargo.toml` |
 | Browser | [qa/README.md](qa/README.md). Some suites create and revoke keys, so use a test stack |
 | Setup scripts | `python3 -m unittest discover -s scripts/onboard/tests -p 'test_*.py'`; `bash .github/scripts/lite-smoke.sh` on a fresh checkout |

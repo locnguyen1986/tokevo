@@ -3,6 +3,7 @@ package team
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"tokevo/contract/utils/platformerrors"
@@ -192,7 +193,7 @@ func TestDeleteImpactCountsDistinctPeopleAcrossTheSubtree(t *testing.T) {
 	}
 }
 
-func TestSubtreeIDsAndDescendantMemberCounts(t *testing.T) {
+func TestSubtreeIDsAndMemberCountsForTree(t *testing.T) {
 	svc, store, _ := newService()
 	seedTree(t, store)
 	_ = store.UpsertTeamMember(context.Background(), &Member{TeamID: 3, UserID: 1, Role: RoleMember})
@@ -206,15 +207,8 @@ func TestSubtreeIDsAndDescendantMemberCounts(t *testing.T) {
 		t.Fatalf("cross-org subtree must be 404: %v", err)
 	}
 	tree, _ := svc.LoadTree(context.Background(), 9)
-	counts, err := svc.DescendantMemberCounts(context.Background(), 9, tree)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if counts[1] != 2 || counts[2] != 1 || counts[3] != 1 || counts[7] != 0 {
-		t.Fatalf("counts: %v", counts)
-	}
 	direct, desc, err := svc.MemberCountsForTree(context.Background(), 9, tree)
-	if err != nil || direct[1] != 0 || direct[3] != 1 || desc[1] != 2 || desc[6] != 1 {
+	if err != nil || direct[1] != 0 || direct[3] != 1 || desc[1] != 2 || desc[2] != 1 || desc[3] != 1 || desc[6] != 1 || desc[7] != 0 {
 		t.Fatalf("both counts: %v %v %v", direct, desc, err)
 	}
 }
@@ -232,18 +226,20 @@ func TestMemberCountsForTreeSkipsTheFoldWhenNothingIsNested(t *testing.T) {
 	}
 }
 
+func kindPtr(id uint) *uint { return &id }
+
 func TestSetKindRelabelsOnly(t *testing.T) {
 	svc, store, _ := newService()
 	seedTree(t, store)
 	_ = store.UpsertTeamMember(context.Background(), &Member{TeamID: 2, UserID: 1, Role: RoleMember})
-	updated, err := svc.SetKind(context.Background(), 9, 2, 3)
+	updated, err := svc.UpdateTeam(context.Background(), 9, 2, nil, nil, kindPtr(3))
 	if err != nil || updated.KindID != 3 {
 		t.Fatalf("set kind: %+v %v", updated, err)
 	}
 	if store.teams[2].ParentID == nil || len(store.members[2]) != 1 || len(store.teams[3].AncestorIDs) != 2 {
 		t.Fatal("a relabel must touch nothing else")
 	}
-	if _, err := svc.SetKind(context.Background(), 9, 2, 999); errType(err) != platformerrors.ErrorTypeValidation {
+	if _, err := svc.UpdateTeam(context.Background(), 9, 2, nil, nil, kindPtr(999)); errType(err) != platformerrors.ErrorTypeValidation {
 		t.Fatalf("unknown kind: %v", err)
 	}
 }
@@ -278,13 +274,13 @@ func TestKindsLifecycle(t *testing.T) {
 		t.Fatalf("system kind must not be editable: %v", err)
 	}
 	// An in-use kind cannot be archived.
-	if _, err := svc.SetKind(context.Background(), 9, 8, k.ID); err != nil {
+	if _, err := svc.UpdateTeam(context.Background(), 9, 8, nil, nil, kindPtr(k.ID)); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.ArchiveKind(context.Background(), 9, k.ID); errType(err) != platformerrors.ErrorTypeConflict {
 		t.Fatalf("in-use kind must conflict: %v", err)
 	}
-	if _, err := svc.SetKind(context.Background(), 9, 8, 3); err != nil {
+	if _, err := svc.UpdateTeam(context.Background(), 9, 8, nil, nil, kindPtr(3)); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.ArchiveKind(context.Background(), 9, k.ID); err != nil {
@@ -294,7 +290,7 @@ func TestKindsLifecycle(t *testing.T) {
 		t.Fatal("not archived")
 	}
 	// An archived kind is no longer assignable.
-	if _, err := svc.SetKind(context.Background(), 9, 8, k.ID); errType(err) != platformerrors.ErrorTypeValidation {
+	if _, err := svc.UpdateTeam(context.Background(), 9, 8, nil, nil, kindPtr(k.ID)); errType(err) != platformerrors.ErrorTypeValidation {
 		t.Fatalf("archived kind must be refused: %v", err)
 	}
 }
@@ -316,5 +312,89 @@ func TestUnarchiveReturnsToTheRootWhenTheParentIsGone(t *testing.T) {
 	}
 	if back.ParentID != nil || len(back.AncestorIDs) != 0 {
 		t.Fatalf("unarchived under an archived parent must be a root: %+v", back)
+	}
+}
+
+// A change is saved whole or not at all: a kind that cannot be set leaves the
+// name as it was.
+func TestUpdateTeamChecksTheKindBeforeSavingTheName(t *testing.T) {
+	svc, store, _ := newService()
+	seedTree(t, store)
+	before, name := store.teams[2].Name, "Renamed"
+	if _, err := svc.UpdateTeam(context.Background(), 9, 2, &name, nil, kindPtr(999)); errType(err) != platformerrors.ErrorTypeValidation {
+		t.Fatalf("unknown kind: %v", err)
+	}
+	if store.teams[2].Name != before {
+		t.Fatalf("the rename was saved: %q", store.teams[2].Name)
+	}
+	updated, err := svc.UpdateTeam(context.Background(), 9, 2, &name, nil, kindPtr(3))
+	if err != nil || updated.Name != name || updated.KindID != 3 || store.teams[2].Name != name || store.teams[2].KindID != 3 {
+		t.Fatalf("update: %+v %v", updated, err)
+	}
+}
+
+// An archived sub-team still names its parent through a RESTRICT foreign key,
+// so it blocks the delete before anything is purged. It does not block an
+// archive, which only has to keep live sub-teams visible.
+func TestDeleteRefusesWhileAnArchivedChildExists(t *testing.T) {
+	svc, store, mirror := newService()
+	seedTree(t, store)
+	if _, err := svc.ArchiveTeam(context.Background(), 9, 6); err != nil {
+		t.Fatal(err)
+	}
+	impact, err := svc.DeleteImpact(context.Background(), 9, 5)
+	if err != nil || len(impact.Children) != 1 || impact.Children[0].ID != 6 {
+		t.Fatalf("impact must name the archived sub-team: %+v %v", impact, err)
+	}
+	if err := svc.DeleteTeam(context.Background(), 9, 5); errType(err) != platformerrors.ErrorTypeConflict {
+		t.Fatalf("delete with an archived child must be a conflict: %v", err)
+	}
+	if len(mirror.purgeCalls) != 0 || store.deleted[5] {
+		t.Fatalf("a refused delete must change nothing: purges %v deleted %v", mirror.purgeCalls, store.deleted)
+	}
+	if _, err := svc.ArchiveTeam(context.Background(), 9, 5); err != nil {
+		t.Fatalf("an archived child must not block an archive: %v", err)
+	}
+}
+
+func TestUnarchiveTakesTheParentsCurrentChain(t *testing.T) {
+	svc, store, _ := newService()
+	seedTree(t, store)
+	ctx := context.Background()
+	if _, err := svc.ArchiveTeam(ctx, 9, 6); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.MoveTeam(ctx, 9, 5, uptr(3)); err != nil {
+		t.Fatal(err)
+	}
+	back, err := svc.UnarchiveTeam(ctx, 9, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.ParentID == nil || *back.ParentID != 5 || !slices.Equal(back.AncestorIDs, []uint{1, 2, 3, 5}) {
+		t.Fatalf("unarchived team: parent %v chain %v, want 5 and [1 2 3 5]", back.ParentID, back.AncestorIDs)
+	}
+}
+
+func TestUnarchiveReturnsToTheRootWhenItsPlaceIsNowTooDeep(t *testing.T) {
+	svc, store, _ := newService()
+	seedTree(t, store)
+	ctx := context.Background()
+	if _, err := svc.ArchiveTeam(ctx, 9, 6); err != nil {
+		t.Fatal(err)
+	}
+	mid, err := svc.CreateTeamWithStructure(ctx, 9, 1, CreateTeamInput{Name: "Mid", ParentID: uptr(3)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.MoveTeam(ctx, 9, 5, uptr(mid.ID)); err != nil {
+		t.Fatal(err)
+	}
+	back, err := svc.UnarchiveTeam(ctx, 9, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.ParentID != nil || len(back.AncestorIDs) != 0 || back.IsArchived() {
+		t.Fatalf("a place beyond the depth limit must become the root: %+v", back)
 	}
 }

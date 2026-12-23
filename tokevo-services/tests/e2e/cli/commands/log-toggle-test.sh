@@ -14,34 +14,33 @@ fi
 suite "Log Toggle — Help"
 
 DISABLE_HELP=$(run_tokevo disable-log --help)
-assert_contains "$DISABLE_HELP" "Disable" "disable-log --help shows description"
-assert_contains "$DISABLE_HELP" "--session" "disable-log has --session option"
+assert_contains "$DISABLE_HELP" "does not act on this header" "disable-log --help says what the header does not do"
+assert_contains "$DISABLE_HELP" "--no-capture" "disable-log --help names the capture switch"
 assert_contains "$DISABLE_HELP" "--permanent" "disable-log has --permanent option"
 
 ENABLE_HELP=$(run_tokevo enable-log --help)
-assert_contains "$ENABLE_HELP" "Enable" "enable-log --help shows description"
+assert_contains "$ENABLE_HELP" "Stop sending" "enable-log --help shows description"
 
-suite "Log Toggle — Source: Disable Modes"
+suite "Log Toggle — Saved choice"
 
-LOG_SRC=$(cat "$CLI_DIR/src/commands/log_toggle.rs")
+FAKE_HOME=$(mktemp -d)
+trap 'rm -rf "$FAKE_HOME"' EXIT
+mkdir -p "$FAKE_HOME/.tokevo"
+cat > "$FAKE_HOME/.tokevo/config.json" <<'JSON'
+{"config_version":5,"api_endpoint":"http://127.0.0.1:1","api_key":"tok_e2e_log","default_model":"m","email":"e2e@test","logging_enabled": true,"created_at":"2026-01-01T00:00:00.000Z"}
+JSON
+toggle() { HOME="$FAKE_HOME" run_tokevo "$@" 2>&1; }
+saved() { cat "$FAKE_HOME/.tokevo/config.json"; }
 
-# Session mode
-assert_contains "$LOG_SRC" "TOKEVO_LOGGING_DISABLED" "disable-log sets env var for session mode"
-assert_contains "$LOG_SRC" "session" "disable-log checks --session flag"
+OUT=$(toggle disable-log --session)
+assert_contains "$OUT" "--session has no effect" "--session says it does nothing"
+assert_contains "$(saved)" '"logging_enabled": true' "--session changes nothing"
 
-# Permanent mode
-assert_contains "$LOG_SRC" "set_logging_enabled" "disable-log updates config field"
-assert_contains "$LOG_SRC" "logging_enabled" "disable-log toggles logging_enabled"
-assert_contains "$LOG_SRC" "false" "disable-log sets logging_enabled to false"
+OUT=$(toggle disable-log --permanent)
+assert_contains "$OUT" "does not act on this header" "disable-log says the server records anyway"
+assert_contains "$(saved)" '"logging_enabled": false' "disable-log saves the choice"
 
-suite "Log Toggle — Source: Enable"
-
-assert_contains "$LOG_SRC" "true" "enable-log sets logging_enabled to true"
-assert_contains "$LOG_SRC" "API logging enabled" "enable-log shows success message"
-
-suite "Log Toggle — Source: Config Validation"
-
-# Both commands validate config exists
-assert_contains "$LOG_SRC" "load_saved_tokevo_config" "log commands validate config exists"
+toggle enable-log > /dev/null
+assert_contains "$(saved)" '"logging_enabled": true' "enable-log undoes it"
 
 summary

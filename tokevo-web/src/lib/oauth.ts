@@ -2,9 +2,10 @@
  * OAuth 2.0 PKCE (Proof Key for Code Exchange) utilities for Keycloak integration
  */
 
-import { LOCAL_STORAGE_KEY, URL_PARAM_VALUE, ROUTE } from "@/constants";
+import { LOCAL_STORAGE_KEY } from "@/constants";
 import { getAuthConfig, type IdentityProvider } from "@/services/auth-config-service";
-import { isAllowedExternalRedirect } from "./external-redirect";
+import { isInternalPath } from "./external-redirect";
+import { REFRESH_TIMEOUT_MS } from "./session-refresh-lock";
 
 declare const TOKEVO_API_BASE_URL: string;
 
@@ -45,7 +46,7 @@ function base64URLEncode(buffer: ArrayBuffer): string {
 /**
  * Generate PKCE code verifier and challenge
  */
-export async function generatePKCE() {
+async function generatePKCE() {
   const codeVerifier = generateRandomString(128);
   const hashed = await sha256(codeVerifier);
   const codeChallenge = base64URLEncode(hashed);
@@ -55,7 +56,7 @@ export async function generatePKCE() {
 /**
  * Generate OAuth state parameter
  */
-export function generateState(): string {
+function generateState(): string {
   return generateRandomString(32);
 }
 
@@ -78,14 +79,7 @@ export function storeOAuthState(data: {
   if (!oauthStatePattern.test(data.state)) {
     throw new Error("Invalid OAuth state");
   }
-  const localRedirect = data.redirectUrl?.startsWith("/") &&
-    !data.redirectUrl.startsWith("//") &&
-    !Array.from(data.redirectUrl).some(
-      (character) => character === "\\" || character.charCodeAt(0) <= 32,
-    );
-  const redirectUrl = (localRedirect || (data.redirectUrl && isAllowedExternalRedirect(data.redirectUrl)))
-    ? data.redirectUrl
-    : undefined;
+  const redirectUrl = isInternalPath(data.redirectUrl) ? data.redirectUrl : undefined;
   sessionStorage.setItem(
     `${LOCAL_STORAGE_KEY.OAUTH_STATE}:${data.state}`,
     JSON.stringify({
@@ -190,15 +184,6 @@ export async function buildIdpAuthUrl(
 }
 
 /**
- * Build Keycloak authorization URL for Google login
- */
-export async function buildGoogleAuthUrl(
-  redirectUrl?: string,
-): Promise<string> {
-  return buildIdpAuthUrl("google", redirectUrl);
-}
-
-/**
  * The token grants the browser is allowed to ask the backend to perform.
  * `client_id` and `redirect_uri` are deliberately absent: the backend fills
  * those in from its own config so a caller cannot redirect a code elsewhere.
@@ -206,6 +191,22 @@ export async function buildGoogleAuthUrl(
 type OIDCTokenGrant =
   | { grant_type: "authorization_code"; code: string; code_verifier: string }
   | { grant_type: "refresh_token"; refresh_token: string };
+
+/** A refresh request that got an answer other than a new token pair. */
+export class TokenRefreshError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super(`Token refresh failed (${status})`);
+    this.name = "TokenRefreshError";
+    this.status = status;
+  }
+
+  /** The server refused this token, as opposed to being unable to answer. */
+  get refused(): boolean {
+    return this.status === 400 || this.status === 401 || this.status === 403;
+  }
+}
 
 /**
  * POST a grant to the backend's token proxy.
@@ -224,25 +225,15 @@ type OIDCTokenGrant =
  * `getAuthConfig()` path, so a slow config probe can no longer eat into
  * Keycloak's 60-second authorization-code lifetime.
  */
-async function postOIDCTokenGrant(
-  grant: OIDCTokenGrant,
-  failureLabel: string,
-): Promise<OAuthTokenResponse> {
-  const response = await fetch(`${TOKEVO_API_BASE_URL}v1/auth/oidc/token`, {
+function postOIDCTokenGrant(grant: OIDCTokenGrant, signal?: AbortSignal): Promise<Response> {
+  return fetch(`${TOKEVO_API_BASE_URL}v1/auth/oidc/token`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
     body: JSON.stringify(grant),
+    signal,
   });
-
-  if (!response.ok) {
-    // Do not carry provider response bodies into UI errors or telemetry: they
-    // can echo authorization codes, verifiers or other credential material.
-    throw new Error(`${failureLabel} failed (${response.status})`);
-  }
-
-  return response.json();
 }
 
 function postGoogle(action: "start" | "token" | "link", body: Record<string, string>) {
@@ -290,15 +281,17 @@ export async function linkGoogleAccount(password: string): Promise<OAuthTokenRes
   return response.json();
 }
 
+// Response bodies of a failed grant are never carried into an error: they can
+// echo authorization codes, verifiers or other credential material.
+
 /** Exchange a brokered authorization code for tokens. */
 export async function exchangeCodeForTokens(
   code: string,
   codeVerifier: string,
 ): Promise<OAuthTokenResponse> {
-  return postOIDCTokenGrant(
-    { grant_type: "authorization_code", code, code_verifier: codeVerifier },
-    "Token exchange",
-  );
+  const response = await postOIDCTokenGrant({ grant_type: "authorization_code", code, code_verifier: codeVerifier });
+  if (!response.ok) throw new Error(`Token exchange failed (${response.status})`);
+  return response.json();
 }
 
 /**
@@ -307,10 +300,12 @@ export async function exchangeCodeForTokens(
 export async function refreshKeycloakToken(
   refreshToken: string,
 ): Promise<OAuthTokenResponse> {
-  return postOIDCTokenGrant(
+  const response = await postOIDCTokenGrant(
     { grant_type: "refresh_token", refresh_token: refreshToken },
-    "Token refresh",
+    AbortSignal.timeout(REFRESH_TIMEOUT_MS),
   );
+  if (!response.ok) throw new TokenRefreshError(response.status);
+  return response.json();
 }
 
 /**
@@ -326,12 +321,9 @@ export async function refreshLocalToken(
     },
     body: JSON.stringify({ refresh_token: refreshToken }),
     credentials: "include",
+    signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
   });
-
-  if (!response.ok) {
-    throw new Error(`Local token refresh failed (${response.status})`);
-  }
-
+  if (!response.ok) throw new TokenRefreshError(response.status);
   return response.json();
 }
 
@@ -396,33 +388,6 @@ export function decodeJWT(token: string): Record<string, unknown> {
     // JWT decode error
     throw new Error("Failed to decode JWT token");
   }
-}
-
-// Loopback-redirect validation lives in ./external-redirect so it stays unit
-// testable without pulling this file's auth-config dependencies.
-export { isAllowedExternalRedirect };
-
-/**
- * Resolves the post-login redirect destination from the current URL.
- * Returns undefined when no redirect is needed (e.g., plain homepage login).
- */
-export function resolveLoginRedirect(): string | undefined {
-  const url = new URL(window.location.href);
-  const redirectParam = url.searchParams.get("redirect");
-  const loginType = url.searchParams.get("type");
-
-  if (loginType === URL_PARAM_VALUE.CLI) {
-    return ROUTE.AUTH_CLI_CALLBACK;
-  }
-
-  if (
-    redirectParam &&
-    (redirectParam.startsWith("/") || isAllowedExternalRedirect(redirectParam))
-  ) {
-    return redirectParam;
-  }
-
-  return undefined;
 }
 
 /**

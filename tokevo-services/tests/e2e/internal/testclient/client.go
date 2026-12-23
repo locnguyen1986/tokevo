@@ -13,6 +13,7 @@ package testclient
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -88,7 +89,7 @@ func Teardown() {
 
 	for i := len(entries) - 1; i >= 0; i-- {
 		entry := entries[i]
-		req, err := http.NewRequest(entry.method, entry.url, nil)
+		req, err := http.NewRequestWithContext(context.Background(), entry.method, entry.url, nil)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "testclient: cleanup build %s %s: %v\n", entry.method, entry.url, err)
 			continue
@@ -101,7 +102,7 @@ func Teardown() {
 			fmt.Fprintf(os.Stderr, "testclient: cleanup do %s %s: %v\n", entry.method, entry.url, err)
 			continue
 		}
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		switch resp.StatusCode {
 		case http.StatusOK, http.StatusNoContent, http.StatusNotFound:
 			// expected
@@ -129,7 +130,9 @@ func TrackURL(method, url string) {
 // SkipIfNoAPI skips the test when the gateway healthz is unreachable.
 func SkipIfNoAPI(t *testing.T) {
 	t.Helper()
-	resp, err := HTTPClient.Get(BaseURL + "/healthz")
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, BaseURL+"/healthz", nil)
+	require.NoError(t, err, "build health request")
+	resp, err := HTTPClient.Do(req)
 	if err != nil {
 		t.Skipf("API not reachable at %s: %v", BaseURL, err)
 	}
@@ -184,8 +187,8 @@ func DoURL(t *testing.T, method, url string, body interface{}) (*http.Response, 
 	return Do(t, method, url, body, "")
 }
 
-// DoWithToken overrides the bearer token for this single call. Empty
-// `token` means the call goes out unauthenticated.
+// DoWithToken overrides the bearer token for this single call. An empty
+// `token` sends the shared access token; "-" sends none.
 func DoWithToken(t *testing.T, method, path string, body interface{}, token string) (*http.Response, []byte) {
 	return Do(t, method, BaseURL+path, body, token)
 }
@@ -201,7 +204,8 @@ func Do(t *testing.T, method, url string, body interface{}, token string) (*http
 		require.NoError(t, err, "marshal body")
 		r = bytes.NewReader(j)
 	}
-	req, err := http.NewRequest(method, url, r)
+	// t.Context() is canceled before cleanups run, and cleanups call this too.
+	req, err := http.NewRequestWithContext(context.WithoutCancel(t.Context()), method, url, r)
 	require.NoError(t, err, "build request")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -271,7 +275,7 @@ func authenticate() error {
 		}
 		token = t
 	}
-	req, err := http.NewRequest(http.MethodGet, GatewayURL+"/v1/me/identity", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, GatewayURL+"/v1/me/identity", nil)
 	if err != nil {
 		return fmt.Errorf("build identity request: %w", err)
 	}
@@ -293,7 +297,7 @@ func authenticate() error {
 // Only reachable when auth runs with PREVIEW_AUTH_MODE=local; anything else
 // answers 404 and this returns an error rather than a token.
 func previewLogin() (string, error) {
-	req, err := http.NewRequest(http.MethodPost, GatewayURL+"/auth/preview-login", bytes.NewReader([]byte("{}")))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, GatewayURL+"/auth/preview-login", bytes.NewReader([]byte("{}")))
 	if err != nil {
 		return "", fmt.Errorf("build preview-login request: %w", err)
 	}

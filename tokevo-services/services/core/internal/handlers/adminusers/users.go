@@ -2,6 +2,7 @@ package adminusers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"tokevo/core/internal/domain/rbac"
 	"tokevo/core/internal/domain/user"
 	middleware "tokevo/core/internal/middleware"
+	"tokevo/core/internal/responses"
 )
 
 // RBACAdmin is the narrow consumer-side port this handler needs on the
@@ -71,16 +73,18 @@ func (h *AdminUserHandler) platformSystemRole(ctx context.Context, name rbac.Rol
 // now returns the person page's payload. They are gone from this file rather
 // than kept as thin shims so there is one implementation of each route.
 
-func (h *AdminUserHandler) CreateUser(c *gin.Context) {
-	c.JSON(http.StatusNotImplemented, gin.H{"error": "user management via external IdP removed"})
-}
-
-func (h *AdminUserHandler) UpdateUser(c *gin.Context) {
-	c.JSON(http.StatusNotImplemented, gin.H{"error": "user management via external IdP removed"})
-}
-
-func (h *AdminUserHandler) DeleteUser(c *gin.Context) {
-	c.JSON(http.StatusNotImplemented, gin.H{"error": "user management via external IdP removed"})
+// writeAuthError answers an error from the auth service with the status it
+// carries, so a refusal is not reported as an outage.
+func writeAuthError(c *gin.Context, err error, message string) {
+	if errors.Is(err, rbac.ErrOwnerFloorViolation) {
+		c.AbortWithStatusJSON(http.StatusConflict, responses.ErrorResponse{
+			Code:    "owner_floor",
+			Error:   message,
+			Message: "this change would leave the platform without an owner",
+		})
+		return
+	}
+	responses.HandleError(c, err, message)
 }
 
 // ActivateUser clears a user's suspension so their credentials work again.
@@ -124,8 +128,8 @@ func (h *AdminUserHandler) setUserDisabled(c *gin.Context, disabled bool) {
 	}
 
 	if err := h.rbacAdmin.SetUserDisabled(c.Request.Context(), uint(userID), disabled); err != nil {
-		h.logAudit(c, action, "user", fmt.Sprintf("%d", userID), gin.H{"disabled": disabled}, http.StatusInternalServerError, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update user status"})
+		writeAuthError(c, err, "failed to update user status")
+		h.logAudit(c, action, "user", fmt.Sprintf("%d", userID), gin.H{"disabled": disabled}, c.Writer.Status(), err)
 		return
 	}
 
@@ -148,7 +152,7 @@ func (h *AdminUserHandler) AssignRole(c *gin.Context) {
 	}
 
 	userID, err := strconv.ParseUint(c.Param("id"), 10, 64)
-	if err != nil {
+	if err != nil || userID == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid user ID"})
 		return
 	}
@@ -172,8 +176,8 @@ func (h *AdminUserHandler) AssignRole(c *gin.Context) {
 	if _, err := h.rbacAdmin.Assign(ctx, rbac.PrincipalUser, uint(userID), systemRole.ID,
 		rbac.Scope{Kind: rbac.ScopePlatform},
 		grantedBy, nil, "admin handler: assign_role admin"); err != nil {
-		h.logAudit(c, "assign_role", "user", fmt.Sprintf("%d", userID), gin.H{"role": role}, http.StatusInternalServerError, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to assign role"})
+		writeAuthError(c, err, "failed to assign role")
+		h.logAudit(c, "assign_role", "user", fmt.Sprintf("%d", userID), gin.H{"role": role}, c.Writer.Status(), err)
 		return
 	}
 
@@ -194,7 +198,7 @@ func (h *AdminUserHandler) RemoveRole(c *gin.Context) {
 	}
 
 	userID, err := strconv.ParseUint(c.Param("id"), 10, 64)
-	if err != nil {
+	if err != nil || userID == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid user ID"})
 		return
 	}
@@ -206,7 +210,7 @@ func (h *AdminUserHandler) RemoveRole(c *gin.Context) {
 	ctx := c.Request.Context()
 	assigns, err := h.rbacAdmin.ListAssignmentsByPrincipal(ctx, rbac.PrincipalUser, uint(userID))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to list assignments"})
+		writeAuthError(c, err, "failed to list assignments")
 		return
 	}
 	var assignmentID uint
@@ -221,18 +225,14 @@ func (h *AdminUserHandler) RemoveRole(c *gin.Context) {
 		return
 	}
 	if err := h.rbacAdmin.Revoke(ctx, assignmentID, rbac.PrincipalUser, uint(userID)); err != nil {
-		h.logAudit(c, "remove_role", "user", fmt.Sprintf("%d", userID), gin.H{"role": role}, http.StatusInternalServerError, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to remove role"})
+		writeAuthError(c, err, "failed to remove role")
+		h.logAudit(c, "remove_role", "user", fmt.Sprintf("%d", userID), gin.H{"role": role}, c.Writer.Status(), err)
 		return
 	}
 
 	h.logAudit(c, "remove_role", "user", fmt.Sprintf("%d", userID), gin.H{"role": role}, http.StatusOK, nil)
 	c.JSON(http.StatusOK, gin.H{"message": "admin role removed"})
 }
-
-// silenceUnusedTime keeps the time import wired in if RemoveRole's
-// expires_at handling is added later; harmless and avoids churn.
-var _ = time.Time{}
 
 func (h *AdminUserHandler) logAudit(c *gin.Context, action, resourceType, resourceID string, payload any, status int, err error) {
 	if h.audit == nil {

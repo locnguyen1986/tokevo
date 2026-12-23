@@ -3,7 +3,7 @@ package capture
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -124,11 +124,16 @@ func (m *Manifester) write(ctx context.Context, br BrowseRepository, orgID uint,
 			"image_scrub": "none", "license": nil},
 	}
 	body, _ := json.MarshalIndent(manifest, "", "  ")
-	key := joinKey(store.Prefix(), fmt.Sprintf("org=%d/sessions/%s.manifest.json", orgID, Hash([]byte(se.SessionKey))[:32]))
+	key := ManifestKey(store.Prefix(), orgID, se.SessionKey)
 	c, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	if err := store.Put(c, key, body, "application/json", ""); err != nil {
 		return err
 	}
-	return br.MarkManifest(ctx, orgID, se.SessionKey, key)
+	err = br.MarkManifest(ctx, orgID, se.SessionKey, key)
+	if errors.Is(err, ErrNotFound) {
+		// The session was deleted while its manifest was being written.
+		return deleteObject(ctx, store, key)
+	}
+	return err
 }

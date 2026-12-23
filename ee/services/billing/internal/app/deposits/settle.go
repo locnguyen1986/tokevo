@@ -15,8 +15,7 @@ import (
 
 // The settlement command.
 //
-// ONE command per provider economic effect, keyed `deposit:<id>:credit` (plan §5
-// B3). Every path that could credit a deposit — a `checkout.session.completed`
+// ONE command per provider economic effect, keyed `deposit:<id>:credit`. Every path that could credit a deposit — a `checkout.session.completed`
 // webhook, a `payment_intent.succeeded` webhook, an async-payment webhook, the
 // reconcile sweep's authoritative read, an operator's inbox replay — converges
 // here, and the credit itself lands through B2's `deposit_credit` /
@@ -45,7 +44,7 @@ func (v verificationFailure) String() string {
 
 // verify checks the provider's facts against the deposit, field by field.
 //
-// EVERY field is checked and the first disagreement refuses (plan §5 B3:
+// EVERY field is checked and the first disagreement refuses (
 // "verify authoritative paid status + exact amount/currency/livemode/deposit-id/
 // org metadata before crediting"). There is deliberately no tolerance anywhere,
 // including on the amount: a payment for a different amount than we quoted is
@@ -61,7 +60,7 @@ func verify(dep billing.Deposit, facts billing.ProviderPaymentFacts, expectLivem
 	add := func(field, got, want string) { out = append(out, verificationFailure{field, got, want}) }
 
 	if !facts.Paid {
-		// The gate plan §5 B3 names explicitly: a `checkout.session.completed`
+		// The gate the design names explicitly: a `checkout.session.completed`
 		// whose `payment_status` is `unpaid` MUST NOT credit. It is not an error
 		// — the session completed, the payment did not — so the caller treats
 		// this refusal as "nothing to do yet" rather than as a failure.
@@ -459,7 +458,7 @@ func (s *Service) creditDeposit(ctx context.Context, dep billing.Deposit, facts 
 			return CreditResult{Deposit: dep, Skipped: true,
 				Reason: "the provider has not settled this payment yet"}, nil
 		}
-		// THE B4a RELAXATION (plan §5 B4a deliverable 4).
+		// THE B4a RELAXATION.
 		//
 		// A CREDITED deposit whose only disagreements are the two reversal flags is
 		// not a verification failure any more: the credit is settled history, the
@@ -696,7 +695,7 @@ func (s *Service) reconcileExisting(ctx context.Context, dep billing.Deposit) (b
 	if err != nil {
 		return dep, err
 	}
-	// MP-15 / plan §5.8: a separately-confirmed intent found still awaiting a
+	// MP-15: a separately-confirmed intent found still awaiting a
 	// payment method with a persisted confirm request is a confirm of UNKNOWN
 	// outcome. On a provider whose idempotency retention is undocumented it is
 	// parked, never re-confirmed automatically.
@@ -757,7 +756,12 @@ func (s *Service) reconcileExisting(ctx context.Context, dep billing.Deposit) (b
 	return updated, nil
 }
 
-// parkAmbiguousConfirm is plan §5.8's recovery rule for a SEPARATE confirm
+// confirmInFlightGrace is how long after its request was persisted a separate
+// confirm is presumed still in flight (an HTTP call plus the drain's own
+// stamp), before a missing outcome counts as lost.
+const confirmInFlightGrace = 5 * time.Minute
+
+// parkAmbiguousConfirm is the recovery rule for a SEPARATE confirm
 // (MP-15) whose outcome was lost.
 //
 // The shape it looks for is exact: the deposit is anchored on an intent, the
@@ -766,7 +770,7 @@ func (s *Service) reconcileExisting(ctx context.Context, dep billing.Deposit) (b
 // sent — and the authoritative read says the intent is still awaiting a payment
 // method. That combination means a confirm was sent and its answer never
 // recorded. Re-sending it would be a second charge attempt under a key whose
-// retention the provider does not document (plan §10 Q1), so the deposit is
+// retention the provider does not document, so the deposit is
 // PARKED with `confirm_ambiguous`; the operator's reconcile verb re-reads it —
 // SUCCEEDED credits through the ordinary path, still-unconfirmed offers the
 // cancel the abandonment path also performs after the checkout TTL — and no
@@ -775,11 +779,6 @@ func (s *Service) reconcileExisting(ctx context.Context, dep billing.Deposit) (b
 //
 // Inside a DOCUMENTED retention window a re-confirm under the same key is a
 // replay and the deposit is left to the ordinary path.
-// confirmInFlightGrace is how long after its request was persisted a separate
-// confirm is presumed still in flight (an HTTP call plus the drain's own
-// stamp), before a missing outcome counts as lost.
-const confirmInFlightGrace = 5 * time.Minute
-
 func (s *Service) parkAmbiguousConfirm(ctx context.Context, dep billing.Deposit, facts billing.ProviderPaymentFacts) (billing.Deposit, error) {
 	if dep.Parked() || facts.Paid || !dep.AnchoredOnPaymentIntent() || dep.ProviderPaymentID == "" {
 		return dep, nil
@@ -829,7 +828,7 @@ func (s *Service) parkAmbiguousConfirm(ctx context.Context, dep billing.Deposit,
 	refusal := &billing.ProtocolError{
 		Code: billing.CodeOperatorReview, Status: http.StatusConflict,
 		Message: "deposit " + dep.DepositID + " has a confirm of unknown outcome on payment intent " +
-			dep.ProviderPaymentID + "; it is parked rather than re-confirmed (MP-15, plan §5.8). " +
+			dep.ProviderPaymentID + "; it is parked rather than re-confirmed (MP-15). " +
 			"POST /internal/v1/ops/deposits/" + dep.DepositID + "/reconcile re-reads it: a settled intent " +
 			"credits, an unconfirmed one is cancelled after the checkout TTL",
 		Rule: "MP-15-confirm-ambiguous", Alert: billingcontract.AlertPage, Terminal: true,
@@ -866,7 +865,7 @@ func statusFromFacts(facts billing.ProviderPaymentFacts) billing.PaymentStatus {
 	return billing.PaymentProcessing
 }
 
-// AgeAlert is the age-based alert of plan §5 B3. It logs and it moves a gauge —
+// AgeAlert is the age-based alert. It logs and it moves a gauge —
 // both, because a log line is what an on-call engineer reads at 3am and a gauge
 // is what pages them in the first place.
 func (s *Service) AgeAlert(kind string, count int, oldest time.Duration, threshold time.Duration) {

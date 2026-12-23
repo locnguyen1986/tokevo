@@ -14,7 +14,7 @@ vi.mock("@/services/auth-config-service", async (importOriginal) => ({
   }),
 }));
 
-import { buildGoogleAuthUrl, buildIdpAuthUrl, retrieveOAuthState } from "./oauth";
+import { buildIdpAuthUrl, retrieveOAuthState } from "./oauth";
 
 beforeEach(() => {
   const store = new Map<string, string>();
@@ -77,10 +77,6 @@ describe("buildIdpAuthUrl", () => {
     expect(url.searchParams.has("prompt")).toBe(false);
   });
 
-  it("keeps buildGoogleAuthUrl as the Google shortcut", async () => {
-    const url = new URL(await buildGoogleAuthUrl());
-    expect(url.searchParams.get("kc_idp_hint")).toBe("google");
-  });
 });
 
 describe("isSelfIssuedSession", () => {

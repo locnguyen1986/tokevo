@@ -69,7 +69,7 @@ A change that would remove the last owner returns `409 owner_floor`. The check l
 
 ### R9: Interface checks use permissions
 
-Use `usePlatformPermission(PlatformPermissions.…)`, never a role comparison. `tokevo-web` and `tokevo-admin` each have a copy of the permission store; keep both in step with auth. Code that writes through `/v1/admin/rbac/assignments` calls `notifyAdminWriteOccurred()`.
+Use a permission, never a role comparison: `useOrgPermission(PlatformPermissions.…, organizationId)` in `tokevo-web`, `usePlatformPermission(PlatformPermissions.…)` in `tokevo-admin`. `tokevo-web` and `tokevo-admin` each have a copy of the permission store; keep both in step with auth. Code that writes through `/v1/admin/rbac/assignments` calls `notifyAdminWriteOccurred()`.
 
 ### R10: Backfills join through users
 

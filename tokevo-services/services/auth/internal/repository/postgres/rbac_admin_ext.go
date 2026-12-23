@@ -50,15 +50,15 @@ func (s *Store) AddRoleInheritance(ctx context.Context, roleID, inheritsFromRole
 	if roleID <= 0 || inheritsFromRoleID <= 0 || roleID == inheritsFromRoleID {
 		return RoleHierarchyEdge{}, rbac.ErrInvalidRole
 	}
-	var childScope, parentScope string
-	var childSystem, parentSystem bool
+	// The subqueries yield NULL for a role that does not exist.
+	var childScope, parentScope sql.NullString
+	var childSystem sql.NullBool
 	if err := s.db.QueryRowContext(ctx, `
 SELECT
   (SELECT scope_kind FROM rbac_role_definitions WHERE id = $1),
   (SELECT scope_kind FROM rbac_role_definitions WHERE id = $2),
-  (SELECT COALESCE(is_system, false) FROM rbac_role_definitions WHERE id = $1),
-  (SELECT COALESCE(is_system, false) FROM rbac_role_definitions WHERE id = $2)`,
-		roleID, inheritsFromRoleID).Scan(&childScope, &parentScope, &childSystem, &parentSystem); err != nil {
+  (SELECT COALESCE(is_system, false) FROM rbac_role_definitions WHERE id = $1)`,
+		roleID, inheritsFromRoleID).Scan(&childScope, &parentScope, &childSystem); err != nil {
 		return RoleHierarchyEdge{}, fmt.Errorf("load roles for inheritance: %w", err)
 	}
 	// Phase 2: a fixed role set whose members can be re-parented is not fixed.
@@ -69,16 +69,15 @@ SELECT
 	// does not mutate the system role, and custom roles are themselves frozen,
 	// so that direction cannot introduce anything new. The table holds zero
 	// rows in production either way.
-	if childSystem {
+	if childSystem.Bool {
 		return RoleHierarchyEdge{}, rbac.ErrRoleModelFrozen
 	}
-	_ = parentSystem
-	if childScope == "" || parentScope == "" {
+	if !childScope.Valid || !parentScope.Valid {
 		return RoleHierarchyEdge{}, rbac.ErrInvalidRole
 	}
-	if childScope != parentScope {
+	if childScope.String != parentScope.String {
 		return RoleHierarchyEdge{}, fmt.Errorf("%w: cannot inherit across scope kinds (%s -> %s)",
-			rbac.ErrInvalidScopeKind, childScope, parentScope)
+			rbac.ErrInvalidScopeKind, childScope.String, parentScope.String)
 	}
 
 	// Cycle check: if anything the parent (transitively) inherits from is

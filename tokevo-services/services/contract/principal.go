@@ -5,7 +5,7 @@
 //
 // Today these values flow through gin.Context. Tomorrow, when the binary
 // splits, gateway code serializes them into the X-Tokevo-Authz-* headers
-// from services/pkg/authz/headers and core deserializes them via
+// from contract/authz/headers and core deserializes them via
 // FromHeaders.
 package contract
 
@@ -156,9 +156,7 @@ type Principal struct {
 type ScopeKind string
 
 const (
-	// ScopeUnset is the zero value and is invalid for registered routes.
-	// The boot-time invariant in cmd/routemanifest fails on it so an
-	// authoring omission cannot accidentally become a public/no-scope route.
+	// ScopeUnset is the zero value; a registered route names a kind.
 	ScopeUnset ScopeKind = ""
 
 	// ScopeNone marks a route that legitimately has no resource scope
@@ -169,15 +167,6 @@ const (
 	ScopeTeam     ScopeKind = "team"
 )
 
-// AllScopeKinds enumerates the registered scopes for boot-lint validation.
-// Keep in sync with rbac.AllScopeKinds — duplicating here so contract/ does
-// not import internal/domain/rbac.
-func AllScopeKinds() []ScopeKind {
-	return []ScopeKind{
-		ScopeNone, ScopePlatform, ScopeOrg, ScopeTeam,
-	}
-}
-
 // ScopeRef pins a request to a specific scope instance.
 type ScopeRef struct {
 	Kind ScopeKind `json:"kind"`
@@ -186,7 +175,7 @@ type ScopeRef struct {
 
 // AuthorizedRequest is everything a core handler legitimately needs from
 // the gateway. The handler must read it via AuthorizedRequestFromContext
-// rather than dipping into raw headers (plan §6.4).
+// rather than dipping into raw headers.
 type AuthorizedRequest struct {
 	Principal       Principal
 	Scope           ScopeRef
@@ -195,8 +184,8 @@ type AuthorizedRequest struct {
 	RequestID       string
 	TraceID         string
 
-	// DelegatedToken is non-empty only for the narrow paths described in
-	// plan §5.4 (MCP connector outbound, /v1/responses tool calls).
+	// DelegatedToken is non-empty only for the narrow paths that
+	// need it (MCP connector outbound, /v1/responses tool calls).
 	DelegatedToken string
 }
 
@@ -211,9 +200,7 @@ const authorizedRequestKey = "tokevo.contract.authorized_request"
 // engine.HandleContext (which routing.InProcessProxy calls to dispatch
 // a gateway-unmatched request into the core engine's route tree). The
 // request-context copy survives that reset, so AuthorizedRequest stays
-// readable on the core side of the in-process hop. Plan §6.5 acceptance
-// hinges on this: removing the in-process dispatcher and replacing it
-// with an HTTP client must not change handler-visible behavior.
+// readable on the core side of the in-process hop.
 type authorizedRequestRequestKeyType struct{}
 
 var authorizedRequestRequestKey = authorizedRequestRequestKeyType{}
@@ -268,7 +255,7 @@ func ContextWithAuthorizedRequest(ctx context.Context, ar AuthorizedRequest) con
 
 // AuthorizedRequestFromRequestContext is the gin-agnostic accessor used
 // by the gateway HTTP dispatcher (which sits below gin and only sees an
-// *http.Request). Plan §4.3: when the gateway proxies a request to
+// *http.Request). When the gateway proxies a request to
 // core, the AR set by the gateway-side auth middleware must travel via
 // the request-context key, since gin's c.Keys never reaches the
 // reverse-proxy Director.

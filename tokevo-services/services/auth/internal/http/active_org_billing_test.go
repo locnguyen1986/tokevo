@@ -16,7 +16,10 @@ func TestDefaultSessionOrganizationBindsCanonicalPayer(t *testing.T) {
 				{ID: 7, PublicID: "org_0000000000000007", Name: "Shared", Active: activeShared},
 				{ID: 9, PublicID: "org_0000000000000009", Name: "Personal", IsPersonal: true, Role: "owner"},
 			}}
-			got := authz.withDefaultActiveOrg(context.Background(), identityResponse{ID: "5", AuthMethod: method})
+			got, err := authz.withDefaultActiveOrg(context.Background(), identityResponse{ID: "5", AuthMethod: method})
+			if err != nil {
+				t.Fatal(err)
+			}
 			wantOrg, wantPayer := int64(9), "org_0000000000000009"
 			if activeShared {
 				wantOrg, wantPayer = 7, "org_0000000000000007"
@@ -33,7 +36,10 @@ func TestDefaultOrganizationDoesNotRebindOtherCredentials(t *testing.T) {
 		for _, subject := range []string{"", "org_0000000000000042"} {
 			authz := newAuthorizer("", true, nil)
 			authz.orgs = &fakeOrgStore{list: []identity.OrganizationMembership{{ID: 9, PublicID: "org_0000000000000009"}}}
-			got := authz.withDefaultActiveOrg(context.Background(), identityResponse{ID: "5", AuthMethod: method, BillingSubjectID: subject})
+			got, err := authz.withDefaultActiveOrg(context.Background(), identityResponse{ID: "5", AuthMethod: method, BillingSubjectID: subject})
+			if err != nil {
+				t.Fatal(err)
+			}
 			if got.BillingSubjectID != subject {
 				t.Fatalf("method=%s: payer=%q, want unchanged %q", method, got.BillingSubjectID, subject)
 			}
@@ -59,7 +65,10 @@ func TestDefaultOrganizationPayerFailsClosed(t *testing.T) {
 			authz := newAuthorizer("", true, nil)
 			authz.orgs = &fakeOrgStore{list: test.memberships, listErr: test.listErr}
 			test.caller.ID, test.caller.AuthMethod = "5", "oidc"
-			got := authz.withDefaultActiveOrg(context.Background(), test.caller)
+			got, err := authz.withDefaultActiveOrg(context.Background(), test.caller)
+			if !errors.Is(err, test.listErr) {
+				t.Fatalf("err=%v, want %v", err, test.listErr)
+			}
 			if got.BillingSubjectID != test.wantPayer {
 				t.Fatalf("payer=%q, want %q", got.BillingSubjectID, test.wantPayer)
 			}

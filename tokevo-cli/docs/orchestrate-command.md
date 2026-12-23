@@ -34,17 +34,23 @@ tokevo orch ...                        # Alias
 3. **Batches**: tasks in the same batch run from a queue, up to 5 at once, each
    in its own git worktree under `.tokevo/worktrees/`. A worker that finishes
    takes the next task at once, so one slow task does not hold up the rest.
-   The tasks then merge back one at a time. A merge conflict spawns the `conflict_resolver` agent; if it cannot
-   resolve, the task is serialized and re-run on the base branch. A single-task
-   batch (or a non-git work dir) runs sequentially with no worktree.
+   The tasks then merge back one at a time. A merge conflict spawns the
+   `conflict_resolver` agent; if it cannot resolve it, or git refuses the merge,
+   the task's branch is kept and the task is re-run on the base branch. A
+   single-task batch, a non-git work dir, or a checkout with uncommitted changes
+   to tracked files runs sequentially with no worktree. A worktree is removed
+   only when it is clean, and a branch only when it is merged; anything else is
+   kept and named in the output.
 4. **Gates**: after each task, `every_batch` shell checks run; at phase end,
    `end_of_phase` checks and validator agents run; after the last phase, all of
    them run once more. Shell checks run one after another. Validator agents
    only read the tree, so they run side by side (up to 5), and their verdicts
    are reported in configuration order. A failing gate spawns a fix task (`1.1.1`, `1.1.2`, …)
-   with the failure output as guidelines — bounded by a retry budget, and
-   bailing early when a retry reproduces byte-identical failures (fingerprints
-   scrub timestamps and commit hashes first).
+   with the output of every failed check as guidelines — bounded by a retry
+   budget, and bailing early when a retry reproduces byte-identical failures
+   (fingerprints scrub timestamps and commit hashes first).
+   A task whose worker failed, or whose checks still fail after that, is marked
+   failed; the run goes on with the other tasks and its phase stays open.
 5. **Bookkeeping**: if a worker forgets to commit, the orchestrator commits for
    it — staging only business-relevant files and never sensitive ones (.env,
    keys, credentials). Task summaries append to `.tokevo/history/<run>/` and
@@ -87,7 +93,12 @@ there. A customised worker template keeps its own layout.
 
 Progress checkpoints after every batch (`checkpoint.json`), so a killed run
 resumes where it stopped. On unix, one Ctrl-C requests a graceful stop at the
-next boundary; a second aborts immediately.
+next boundary; a second aborts immediately. After a stop, the time limit or a
+failed task, the session stays open: resuming it runs the pending and failed
+tasks again.
+
+The command exits 0 only when every phase is complete and the final checks
+pass. Any other end exits 1 and prints the command that resumes the session.
 
 ## Sessions and files
 
@@ -98,7 +109,7 @@ next boundary; a second aborts immediately.
 | `~/.tokevo/orchestrator/skills/` | Skills referenced by templates via `{skills_dir}` (includes `plan_verification/validate_checklist.py`). |
 | `~/.tokevo/orchestrator/sessions/<name>/` | One session: `PLAN.md` copy, `session.json`, `runs/` (run folders, `CHECKLIST.json`, `checkpoint.json`). |
 | `<repo>/.tokevo/history/` | Per-run task summaries, committed to the repo. |
-| `<repo>/.tokevo/worktrees/` | Ephemeral worktrees; gitignored automatically, orphans swept at startup. |
+| `<repo>/.tokevo/worktrees/` | Ephemeral worktrees; gitignored automatically; orphans that hold no work are swept at startup. |
 
 ## Flags
 
@@ -107,12 +118,10 @@ next boundary; a second aborts immediately.
 | `--plan <file>` | Create a new session and copy the plan into it. |
 | `--session <dir>` | Resume that session (checkpoint + checklist state). |
 | `-c, --config <path>` | Explicit config file (default: global, then project-local). |
-| `--worker-turns <n>` | Override the worker step's turns. |
-| `--no-validators` | Worker-only mode: drop all validator agents. |
-| `--no-setup` | Skip the planning templates (requires an existing checklist). |
+| `--no-validators` | Run no validator agents. Shell checks still run. |
+| `--no-setup` | Run no planning agents. The session must have a `CHECKLIST.json`; phases without tasks stay open. |
 | `--max-hours <n>` | Stop starting new phases after this budget. |
 | `--default-claude` | Strip the Tokevo auth env; agents use the machine's own Claude auth. Model env vars in profiles are preserved. |
-| `-v, --verbose` | Verbose output. |
 
 ## Tokevo env bridge
 

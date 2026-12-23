@@ -612,7 +612,7 @@ func TestTheWatermarkStopsAtTheFirstInconsistency(t *testing.T) {
 		at:   testNow.Add(-time.Hour),
 		rows: []SettledRow{good1, bad, good2},
 	}
-	rec := NewReconciler(repo, &fixedClock{at: testNow}, 100, zerolog.Nop())
+	rec := NewReconciler(repo, &fixedClock{at: testNow.Add(time.Hour)}, 100, zerolog.Nop())
 
 	report, err := rec.Check(context.Background())
 	if err != nil {
@@ -679,6 +679,47 @@ func TestACleanPassAdvancesPastEverythingItSaw(t *testing.T) {
 	}
 }
 
+// TestAnEnvelopeTheDispatcherHasNotReachedYetIsPending: the reconciler runs more
+// often than it can assume a dispatch has happened, so a settlement seconds old
+// holds the watermark without paging. Any other fault on such a row still pages,
+// and so does the same envelope once the grace period is over.
+func TestAnEnvelopeTheDispatcherHasNotReachedYetIsPending(t *testing.T) {
+	settledAt := testNow
+	check := func(row SettledRow, age time.Duration) Report {
+		row.StateChangedAt = settledAt
+		repo := &memReconcileRepo{at: testNow.Add(-time.Hour), rows: []SettledRow{row}}
+		report, err := NewReconciler(repo, &fixedClock{at: settledAt.Add(age)}, 100, zerolog.Nop()).Check(context.Background())
+		if err != nil {
+			t.Fatalf("Check: %v", err)
+		}
+		return report
+	}
+	waiting := consistentRow()
+	waiting.EnvelopeDelivered = false
+
+	report := check(waiting, 3*time.Second)
+	if !report.Clean() {
+		t.Errorf("a settlement three seconds old was reported: %v", rules(report.Findings))
+	}
+	if !report.AdvancedTo.Equal(testNow.Add(-time.Hour)) {
+		t.Errorf("the watermark moved past an undelivered envelope, to %s", report.AdvancedTo)
+	}
+	if report = check(waiting, deliveryGrace); report.Inconsistent != 1 || !hasRule(report.Findings, "AT-19b") {
+		t.Errorf("after the grace period: %v, want AT-19b", rules(report.Findings))
+	}
+
+	broken := waiting
+	broken.UsageRows = 0
+	if report = check(broken, 3*time.Second); report.Clean() || hasRule(report.Findings, "AT-19b") {
+		t.Errorf("a young row with another fault: %v", rules(report.Findings))
+	}
+	dead := waiting
+	dead.EnvelopeDeadLettered = true
+	if report = check(dead, 3*time.Second); !hasRule(report.Findings, "AT-19b") {
+		t.Error("a dead-lettered envelope needs an operator whatever its age")
+	}
+}
+
 // TestTheFindingsListIsCappedAndTheCountIsNot.
 //
 // A systemic break would otherwise produce one alert per settled row and bury the
@@ -694,7 +735,7 @@ func TestTheFindingsListIsCappedAndTheCountIsNot(t *testing.T) {
 		rows = append(rows, row)
 	}
 	repo := &memReconcileRepo{at: testNow.Add(-time.Hour), rows: rows}
-	rec := NewReconciler(repo, &fixedClock{at: testNow}, 1000, zerolog.Nop())
+	rec := NewReconciler(repo, &fixedClock{at: testNow.Add(time.Hour)}, 1000, zerolog.Nop())
 
 	report, err := rec.Check(context.Background())
 	if err != nil {

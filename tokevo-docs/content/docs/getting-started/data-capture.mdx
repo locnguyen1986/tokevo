@@ -26,14 +26,14 @@ In the app open **Settings → Data capture**. You need `org.admin`.
 | Setting | Options | What it means |
 |---|---|---|
 | **What is recorded** | Off · Metadata only · Full | *Metadata only* keeps identity, model, tags, tokens, cost, timing and status, no prompts or responses. *Full* keeps every message, tool definition, tool call, thinking block and the reassembled response. |
-| **Images and documents** | Sidecar · Inline · Drop | Base64 images and documents inside prompts become content-addressed sidecar objects (deduplicated), stay inline, or are replaced by a marker. |
+| **Images and documents** | Sidecar · Inline · Drop | Base64 images and documents in prompts and replies become content-addressed sidecar objects (deduplicated), stay inline, or are replaced by a marker. |
 | **Redact secrets before storage** | on / off | API keys, tokens, AWS keys, JWTs and PEM blocks become `[REDACTED:<kind>]` before hashing, storage and export. Best-effort. |
 | **Only capture tagged requests** | on / off | Record a request only when it carries a tag. Useful when you want experiments recorded and everyday work left alone. |
 | **Members may opt out** | on / off | Honour `tokevo launch --no-capture`. Metadata only (`--capture=metadata`) is always honoured. |
 | **Members can export their own data** | on / off (off by default) | Let every member export the requests they sent themselves from **Account → Captured data**, in Full mode. See [Members export their own data](#members-export-their-own-data). |
 | **Keep raw SSE events** | on / off | Also keep the exact stream bytes for replay. Off keeps only the reassembled response. |
 | **Default tags** | list | Merged into every record's tags. They never displace a request's own tags. |
-| **Retention** | 1 to 730 days | Rows, objects and prompt blocks are deleted after this. |
+| **Retention** | 1 to 730 days | Rows, objects and prompt blocks are deleted after this. A shorter period also applies to records already stored; a longer one applies to new records only. |
 
 ### Destination
 
@@ -43,7 +43,7 @@ The endpoint must be a public `https` host. Private, loopback, link-local and si
 
 Add a lifecycle rule on your bucket matching the retention as a backstop.
 
-**Purge** deletes captured records, objects and prompt blocks in a date range. It is audit-logged, deletes objects first and keeps the index row of anything it could not delete so a repeated purge retries exactly that.
+**Purge** deletes captured records, objects and prompt blocks in a date range, including records still waiting to be written, and the sessions left empty. A prompt block or image that a record outside the range also uses stays until that record goes. Exports you already made are separate copies: delete them from your bucket. A purge is audit-logged, deletes objects first and keeps the index row of anything it could not delete so a repeated purge retries exactly that.
 
 ## 3. Tag what you collect
 
@@ -153,7 +153,7 @@ curl -X POST https://<gateway>/v1/admin/active-org/captures/sessions/<session_ke
 | **LeRobot parquet** | `data/chunk-000/file-000.parquet`, `meta/…` | Episode = session, frame = request; `messages` and `response` as JSON strings, `next.success` = resolved. openpi, GR00T loaders. |
 | **Native** | `data/part-NNNNN.jsonl.gz` | The rehydrated record envelopes, one per line. Your own tooling. |
 
-**Filters** select, never delete: resolved sessions only, at most N turns, at most N tokens, drop sessions that ended on a limit, one session per `task:*` tag, strip ephemeral system blocks. **Media** writes images as typed `tokevo-blob:<sha>` references, inline data URIs, or omits them. **Annotations** attaches the Insights session summary when your organization has prompt summaries on.
+**Filters** select, never delete: resolved sessions only, at most N turns, at most N tokens, drop sessions that ended on a limit, one session per `task:*` tag, strip ephemeral system blocks. **Media** writes images as typed `tokevo-blob:<sha>` references, inline data URIs, or omits them; the native format always keeps the stored references. An export counts as **skipped** every record it could not read and every record written with a missing prompt block. **Annotations** attaches the Insights session summary when your organization has prompt summaries on.
 
 Every export line carries a `_tokevo` block (session key, person, client, models, start and end time, step count, token totals, cost, exit reason, tags, labels, resolved, reward) so a row can always be traced back to its session and filtered after the fact.
 

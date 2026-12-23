@@ -289,8 +289,7 @@ func (r *Router) callClassifier(ctx context.Context, policy *Policy, state State
 // the kind of work when the policy names kinds, and on a follow-up whether it
 // corrects an earlier answer when the policy acts on corrections
 // (Policy.AsksCorrection). The correction question costs ~90 input tokens and,
-// on the evaluation (eval5), changed no kind-of-work
-// answer and 2 of 46 tier answers, both to the labelled tier — small, but not
+// on 46 labelled prompts, changed no kind-of-work answer and 2 tier answers, both to the labelled tier — small, but not
 // nothing, so a policy that uses neither follow-up setting is not asked it
 // and routes exactly as it did.
 func extraQuestions(policy *Policy, state State) map[string]ChoiceQuestion {

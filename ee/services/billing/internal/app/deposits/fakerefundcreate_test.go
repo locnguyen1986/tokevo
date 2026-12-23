@@ -26,6 +26,8 @@ import (
 //   - nextRefundCreateStatus: "succeeded" (default) or "pending" — an ACH return
 //     is created pending and only later settles.
 //   - failNextRefundCreate: one 500 before anything is stored.
+//   - refundKeyInUse: one 409 idempotency_key_in_use, which is what a second create
+//     gets while the first is still running. It says nothing about the outcome.
 //   - dropNextRefundCreateResponse: the refund IS created and keyed; the response
 //     is lost. The ambiguous success the persisted key exists for.
 //   - forceAlreadyRefunded: the provider's charge_already_refunded error, which
@@ -55,6 +57,7 @@ type refundControls struct {
 	refundCreateCalls            int
 	nextRefundCreateStatus       string
 	failNextRefundCreate         bool
+	refundKeyInUse               bool
 	dropNextRefundCreateResponse bool
 	forceAlreadyRefunded         bool
 	refundCreateOmitsCharge      bool
@@ -85,6 +88,12 @@ func (f *fakeStripe) createRefund(w http.ResponseWriter, key, body string) {
 		f.failNextRefundCreate = false
 		f.stripeError(w, http.StatusInternalServerError, "api_error", "",
 			"the fake failed the refund create before storing anything")
+		return
+	}
+	if f.refundKeyInUse {
+		f.refundKeyInUse = false
+		f.stripeError(w, http.StatusConflict, "idempotency_error", "idempotency_key_in_use",
+			"another request with this Idempotency-Key is in progress")
 		return
 	}
 	if f.refundCreates == nil {

@@ -10,8 +10,9 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// Retention deletes index rows AND their objects past expires_at, and prompt
-// blocks no record has touched within the organization's retention. It runs
+// Retention deletes index rows AND their objects past expires_at, prompt
+// blocks no record has touched within the organization's retention, and
+// sessions (with their manifest) that have no record left. It runs
 // on every replica; each batch is small and idempotent. Objects go first: a
 // row whose object delete failed stays for the next sweep.
 type Retention struct {
@@ -65,10 +66,9 @@ func (r *Retention) Stop() {
 // row kept after a failed object delete never hides the rows behind it.
 const sweepPages = 20
 
-// Sweep runs one retention pass; it returns records and blocks deleted. An
-// index row or block row is removed only once its object is gone (deleted,
-// or already absent); a failed delete keeps the row so the next pass
-// retries it.
+// Sweep runs one retention pass; it returns records and blocks deleted. A
+// row is removed only once its object is gone (deleted, or already absent); a
+// failed delete keeps the row so the next pass retries it.
 func (r *Retention) Sweep(ctx context.Context, now time.Time) (records, blocks int) {
 	repo := r.svc.repo
 	failedRecords, failedBlocks := 0, 0
@@ -92,7 +92,7 @@ func (r *Retention) Sweep(ctx context.Context, now time.Time) (records, blocks i
 		}
 		records += len(gone)
 	}
-	var after StaleBlock
+	var after StoredBlock
 	for i := 0; i < sweepPages; i++ {
 		stale, err := repo.StaleBlocks(ctx, now, after, 500)
 		if err != nil {
@@ -103,35 +103,30 @@ func (r *Retention) Sweep(ctx context.Context, now time.Time) (records, blocks i
 			break
 		}
 		after = stale[len(stale)-1]
-		gone := make([]StaleBlock, 0, len(stale))
 		stores := r.svc.newStoreCache()
 		for _, b := range stale {
-			err := stores.delete(ctx, b.OrganizationID, b.StorageProvider,
-				func(prefix string) string { return BlockKey(prefix, b.OrganizationID, b.SHA256) })
-			if err == nil {
-				err = stores.delete(ctx, b.OrganizationID, b.StorageProvider,
-					func(prefix string) string { return BlobKey(prefix, b.OrganizationID, b.SHA256) })
-			}
+			removed, err := r.svc.removeBlock(ctx, stores, b)
 			if err != nil {
 				failedBlocks++
 				r.log.Debug().Err(err).Uint("org", b.OrganizationID).Str("sha256", b.SHA256).Msg("capture block delete failed; kept for the next sweep")
 				continue
 			}
-			gone = append(gone, b)
+			if removed {
+				blocks++
+			}
 		}
-		if err := repo.DeleteBlocks(ctx, gone); err != nil {
-			r.log.Warn().Err(err).Msg("capture retention block delete failed")
-			break
-		}
-		blocks += len(gone)
 	}
-	if failedRecords+failedBlocks > 0 {
-		r.svc.metrics.RetentionFailures.Add(int64(failedRecords + failedBlocks))
-		r.log.Warn().Int("records_failed", failedRecords).Int("blocks_failed", failedBlocks).
+	sessions, failedSessions, err := r.svc.deleteEmptySessions(ctx, 0, sweepPages)
+	if err != nil {
+		r.log.Warn().Err(err).Msg("capture retention: deleting empty sessions failed")
+	}
+	if failed := failedRecords + failedBlocks + failedSessions; failed > 0 {
+		r.svc.metrics.RetentionFailures.Add(int64(failed))
+		r.log.Warn().Int("records_failed", failedRecords).Int("blocks_failed", failedBlocks).Int("sessions_failed", failedSessions).
 			Msg("capture retention: object deletes failed; rows kept for the next sweep")
 	}
-	if records+blocks > 0 {
-		r.log.Info().Int("records", records).Int("blocks", blocks).Msg("capture retention sweep")
+	if records+blocks+sessions > 0 {
+		r.log.Info().Int("records", records).Int("blocks", blocks).Int("sessions", sessions).Msg("capture retention sweep")
 	}
 	return records, blocks
 }
@@ -218,51 +213,6 @@ func (s *Service) deleteRecordObjects(ctx context.Context, rows []IndexRow) (gon
 		gone = append(gone, row.ExecutionID)
 	}
 	return gone, failed
-}
-
-// PurgeIncompleteError reports a purge that removed some records but could
-// not delete the objects of others; those index rows are kept, so repeating
-// the purge retries exactly them.
-type PurgeIncompleteError struct {
-	Purged int
-	Failed int
-}
-
-func (e *PurgeIncompleteError) Error() string {
-	return fmt.Sprintf("purge incomplete: %d records deleted, %d kept because their objects could not be deleted", e.Purged, e.Failed)
-}
-
-// Purge deletes an organization's records (and objects) in [from, to), only
-// userID's when it is set (an agent's backing principal, say). Each
-// object is deleted before its index row, and a row whose object could not be
-// deleted is kept; any such row makes Purge return *PurgeIncompleteError
-// together with the count that was deleted.
-func (s *Service) Purge(ctx context.Context, orgID uint, userID string, from, to time.Time) (int, error) {
-	total, failed := 0, 0
-	var cursor RecordCursor
-	for {
-		rows, err := s.repo.RecordsInRange(ctx, orgID, userID, from, to, cursor, 200)
-		if err != nil {
-			return total, err
-		}
-		if len(rows) == 0 {
-			break
-		}
-		last := rows[len(rows)-1]
-		cursor = RecordCursor{At: last.CreatedAt, ID: last.ExecutionID}
-		gone, f := s.deleteRecordObjects(ctx, rows)
-		failed += f
-		if err := s.repo.DeleteRecords(ctx, gone); err != nil {
-			return total, err
-		}
-		total += len(gone)
-	}
-	if failed > 0 {
-		s.metrics.RetentionFailures.Add(int64(failed))
-		s.log.Warn().Uint("org", orgID).Str("user", userID).Int("purged", total).Int("failed", failed).Msg("capture purge incomplete; index rows kept")
-		return total, &PurgeIncompleteError{Purged: total, Failed: failed}
-	}
-	return total, nil
 }
 
 func decodeB64(s string) ([]byte, error) { return base64.StdEncoding.DecodeString(s) }

@@ -32,14 +32,43 @@ func (m Match) Value() string { return m.value }
 
 type compiledCustom struct {
 	CustomEntity
-	re *regexp.Regexp
+	re compiledPattern
+}
+
+// compiledPattern is a customer pattern. cut is used for a text whose beginning
+// is missing, when the pattern is anchored to the start of the text.
+type compiledPattern struct {
+	*regexp.Regexp
+	cut *regexp.Regexp
+}
+
+func compilePattern(pattern string) (compiledPattern, error) {
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return compiledPattern{}, err
+	}
+	p := compiledPattern{Regexp: re, cut: re}
+	if rest := notAtStart(pattern); rest != "" {
+		if p.cut, err = regexp.Compile(rest); err != nil {
+			return compiledPattern{}, err
+		}
+	}
+	return p, nil
+}
+
+// in is the expression to run over sp.
+func (p compiledPattern) in(sp Span) *regexp.Regexp {
+	if sp.cutStart {
+		return p.cut
+	}
+	return p.Regexp
 }
 
 type compiledRule struct {
 	*Rule
 	entities  map[string]bool
 	custom    []compiledCustom
-	patterns  []*regexp.Regexp
+	patterns  []compiledPattern
 	keywordRe *regexp.Regexp
 	exclude   map[string]bool
 }
@@ -49,6 +78,11 @@ type Compiled struct {
 	Policy  *Policy
 	rules   []*compiledRule
 	secrets *secretEngine
+	// for streamed answers: patterns that can match more than the holdback,
+	// and the secret rules that mask or block
+	trackers     []outputTracker
+	secretOutput []*compiledRule
+	emailOutput  bool
 }
 
 // Compile prepares a normalized policy.
@@ -65,14 +99,14 @@ func Compile(p *Policy) (*Compiled, error) {
 			cr.entities[e] = true
 		}
 		for _, ce := range r.Custom {
-			re, err := regexp.Compile(ce.Pattern)
+			re, err := compilePattern(ce.Pattern)
 			if err != nil {
 				return nil, invalid("custom entity %s: %v", ce.Name, err)
 			}
 			cr.custom = append(cr.custom, compiledCustom{CustomEntity: ce, re: re})
 		}
 		for _, pat := range r.Patterns {
-			re, err := regexp.Compile(pat)
+			re, err := compilePattern(pat)
 			if err != nil {
 				return nil, invalid("pattern %q: %v", pat, err)
 			}
@@ -105,6 +139,9 @@ func Compile(p *Policy) (*Compiled, error) {
 			return nil, err
 		}
 		c.secrets = eng
+	}
+	if err := c.buildOutputTrackers(); err != nil {
+		return nil, err
 	}
 	return c, nil
 }
@@ -218,7 +255,7 @@ func (c *Compiled) detect(r *compiledRule, sp Span, lower string, stage Stage) [
 			}
 		}
 		for _, ce := range r.custom {
-			for _, m := range ce.re.FindAllStringIndex(text, -1) {
+			for _, m := range ce.re.in(sp).FindAllStringIndex(text, -1) {
 				if m[1] == m[0] {
 					continue
 				}
@@ -241,7 +278,7 @@ func (c *Compiled) detect(r *compiledRule, sp Span, lower string, stage Stage) [
 	case RuleRegex:
 		var out []hit
 		for _, re := range r.patterns {
-			for _, m := range re.FindAllStringIndex(text, -1) {
+			for _, m := range re.in(sp).FindAllStringIndex(text, -1) {
 				if m[1] > m[0] {
 					out = append(out, hit{start: m[0], end: m[1], entity: "pattern", score: 1, ruleType: RuleRegex})
 				}
@@ -392,8 +429,9 @@ func (c *Compiled) finish(d *Decision, opt EvalOptions) {
 	}
 }
 
-// resolveOverlaps keeps a non-overlapping set, preferring mask over cloak and
-// then the longer match.
+// resolveOverlaps merges matches that overlap: the whole stretch they cover is
+// replaced once, by the match that wins (mask over cloak, then the longer one),
+// so no part of a protected value is left beside another rule's replacement.
 func resolveOverlaps(ms []*Match) []*Match {
 	sort.Slice(ms, func(a, b int) bool {
 		if ms[a].Start != ms[b].Start {
@@ -402,17 +440,21 @@ func resolveOverlaps(ms []*Match) []*Match {
 		return ms[a].End > ms[b].End
 	})
 	var kept []*Match
+	best := 0 // length of the match whose replacement is used last
 	for _, m := range ms {
-		if n := len(kept); n > 0 && m.Start < kept[n-1].End {
-			last := kept[n-1]
-			better := editPriority(m.Action) > editPriority(last.Action) ||
-				(editPriority(m.Action) == editPriority(last.Action) && m.End-m.Start > last.End-last.Start)
-			if better && (n < 2 || m.Start >= kept[n-2].End) {
-				kept[n-1] = m
-			}
+		n := len(kept)
+		if n == 0 || m.Start >= kept[n-1].End {
+			merged := *m
+			kept, best = append(kept, &merged), m.End-m.Start
 			continue
 		}
-		kept = append(kept, m)
+		last := kept[n-1]
+		if p, q := editPriority(m.Action), editPriority(last.Action); p > q || (p == q && m.End-m.Start > best) {
+			start, end := last.Start, last.End
+			*last = *m
+			last.Start, last.End, best = start, end, m.End-m.Start
+		}
+		last.End = maxInt(last.End, m.End)
 	}
 	return kept
 }
@@ -455,31 +497,74 @@ func (d *Decision) applyToJSON(raw []byte) []byte {
 
 // Restorer replaces stand-ins with the real values in answer text.
 type Restorer struct {
-	r      *strings.Replacer
-	maxLen int
-	n      int
+	values map[string]string
+	lens   []int // the stand-ins' distinct lengths, longest first
+	first  [256]bool
 }
 
 // NewRestorer builds a restorer for a request's stand-ins (nil when none).
 func NewRestorer(restore map[string]string) *Restorer {
-	if len(restore) == 0 {
-		return nil
-	}
-	pairs := make([]string, 0, 2*len(restore))
-	max := 0
-	for s, v := range restore {
-		pairs = append(pairs, s, v)
-		if len(s) > max {
-			max = len(s)
+	r := &Restorer{values: restore}
+	seen := map[int]bool{}
+	for s := range restore {
+		if s == "" {
+			continue
+		}
+		r.first[s[0]] = true
+		if !seen[len(s)] {
+			seen[len(s)] = true
+			r.lens = append(r.lens, len(s))
 		}
 	}
-	return &Restorer{r: strings.NewReplacer(pairs...), maxLen: max, n: len(restore)}
+	if len(r.lens) == 0 {
+		return nil
+	}
+	sort.Sort(sort.Reverse(sort.IntSlice(r.lens)))
+	return r
 }
 
 // Apply restores every stand-in in s.
 func (r *Restorer) Apply(s string) string {
+	out, _ := r.next(s, true)
+	return out
+}
+
+// next restores the stand-ins in s and returns what of s is left because more
+// text could still complete a stand-in there; with final, nothing is left. One
+// stand-in can be the beginning of another (192.0.2.1 and 192.0.2.15), so the
+// longest that fits is the one meant.
+func (r *Restorer) next(s string, final bool) (out, rest string) {
 	if r == nil {
-		return s
+		return s, ""
 	}
-	return r.r.Replace(s)
+	end := len(s)
+	if !final {
+		end = maxInt(0, len(s)-r.lens[0]+1)
+	}
+	var b strings.Builder
+	prev, i := 0, 0
+scan:
+	for i < end {
+		if r.first[s[i]] {
+			for _, n := range r.lens {
+				if i+n > len(s) {
+					continue
+				}
+				if v, ok := r.values[s[i:i+n]]; ok {
+					b.WriteString(s[prev:i])
+					b.WriteString(v)
+					i += n
+					prev = i
+					continue scan
+				}
+			}
+		}
+		i++
+	}
+	i = clampUTF8(s, i)
+	if prev == 0 {
+		return s[:i], s[i:]
+	}
+	b.WriteString(s[prev:i])
+	return b.String(), s[i:]
 }

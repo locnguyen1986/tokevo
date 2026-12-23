@@ -129,7 +129,7 @@ func (s *Service) resolveKind(
 			return "", "", nil, err
 		}
 		if req.SavePaymentMethod && !provider.Capabilities().SaveCardDuringPayment {
-			// Plan §5.8 / §10 Q4: refused at request validation with a clear
+			// Refused at request validation with a clear
 			// message until the provider's consent-on-confirm shape is confirmed.
 			return "", "", nil, billing.ErrInvalidRequest(
 				"save_payment_method is not supported for payment provider " + string(provider.Name()) +
@@ -172,7 +172,7 @@ func (s *Service) assertClientConfigured(provider billing.PaymentProvider) error
 }
 
 // assertCardUsable refuses a charge against a saved card the provider still
-// holds but will not charge (plan §5.8: a paused or unverified consent stays
+// holds but will not charge (a paused or unverified consent stays
 // attached and is refused with `card_unusable`). Only a provider whose cards
 // CAN be paused is asked; for the others the projection's "attached" is the
 // whole answer and no provider read is spent before the charge.
@@ -599,7 +599,7 @@ func persistedPaymentIntentInput(op billing.PurchaseOperation) (billing.CreatePa
 func (s *Service) abandonStaleIntent(ctx context.Context, dep billing.Deposit, facts billing.ProviderPaymentFacts) billing.ProviderPaymentFacts {
 	// By the ROW's anchor, not the kind: a hosted-page deposit on a provider with
 	// no session object is intent-anchored too, and its intent does not expire on
-	// a TTL we set either (plan §5.2).
+	// a TTL we set either.
 	if !dep.AnchoredOnPaymentIntent() || facts.Paid {
 		return facts
 	}

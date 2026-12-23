@@ -9,7 +9,7 @@ import (
 // regression guard for the leaderboard lockout: a non-admin caller with an
 // internal-domain email must get has_internal_access=true (is_admin stays
 // false). Previously HasInternalAccess was assigned = isAdmin, so internal
-// non-admins were wrongly denied /v1/admin/usage (the usage leaderboard).
+// non-admins were wrongly denied /v1/usage (the usage leaderboard).
 func TestPopulateAdminFlags_InternalEmailGrantsAccessWithoutAdmin(t *testing.T) {
 	t.Setenv("INTERNAL_EMAIL", "acme.test,corp.test")
 	a := newAuthorizer("", false, nil) // empty admin allowlist, no store

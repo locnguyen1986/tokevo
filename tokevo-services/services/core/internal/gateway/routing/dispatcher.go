@@ -1,28 +1,10 @@
-// Package routing holds the gateway-internal dispatcher that bridges
-// the gateway engine's NoRoute fallback to the core route tree.
-//
-// Two concrete implementations:
-//
-//   - InProcessProxy: cmd/core (and tests) keep this default. Same
-//     process; gin.HandleContext re-dispatches the request through the
-//     in-process core engine.
-//   - HTTPDispatcher: cmd/gateway swaps to this at boot. Different
-//     process; the gateway proxies the request to tokevo-core over
-//     HTTP with a minted delegation JWT in the Authorization header.
-//
-// Both implementations satisfy the Dispatcher interface so HTTPServer
-// can be wired with either with no other code change. Plan §6.5.
+// Package routing bridges the public engine's NoRoute fallback to the core
+// route tree (InProcessProxy) and proxies the auth boundary (ServiceProxy).
 package routing
 
 import (
 	"github.com/gin-gonic/gin"
 )
-
-// Dispatcher is the boundary between the gateway engine's NoRoute
-// fallback and the core route tree.
-type Dispatcher interface {
-	Handler() gin.HandlerFunc
-}
 
 // InProcessProxy wraps a gin.Engine that owns the core route tree and
 // exposes it as a gin.HandlerFunc the gateway engine can register as
@@ -63,9 +45,6 @@ func NewInProcessProxy(core *gin.Engine) *InProcessProxy {
 //     loop — bypassing the abort RAA emitted. We call c.Abort() here
 //     to set c.index past the chain so the outer loop exits cleanly,
 //     leaving core's response intact.
-//
-// cmd/gateway swaps this Dispatcher for HTTPDispatcher at boot; no
-// callers change.
 func (p *InProcessProxy) Handler() gin.HandlerFunc {
 	core := p.core
 	return func(c *gin.Context) {

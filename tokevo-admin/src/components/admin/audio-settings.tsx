@@ -95,25 +95,32 @@ function AudioSettingsForm() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [realtimeModels, setRealtimeModels] = useState<ModelOption[]>([]);
   const [transcriptionModels, setTranscriptionModels] = useState<ModelOption[]>([]);
+  const [modelsError, setModelsError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
+  // Apart from load(), so that a retry keeps what the operator has typed.
+  const loadModels = useCallback(async () => {
+    try {
+      const models = (await providerModelService.listProviderModels({ active: true, limit: 500 })).data ?? [];
+      setModelsError(null);
+      setRealtimeModels(modelOptions(models, "realtime"));
+      setTranscriptionModels(modelOptions(models, "transcription"));
+    } catch (err) {
+      setModelsError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
   const load = useCallback(async () => {
     try {
-      const [settings, models] = await Promise.all([
-        audioSettingsService.get(),
-        providerModelService.listProviderModels({ active: true, limit: 500 }).catch(() => ({ data: [] })),
-      ]);
+      const [settings] = await Promise.all([audioSettingsService.get(), loadModels()]);
       setLoadError(null);
       setCurrent(settings);
       setDraft(toDraft(settings.settings));
-      setRealtimeModels(modelOptions(models.data ?? [], "realtime"));
-      setTranscriptionModels(modelOptions(models.data ?? [], "transcription"));
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : String(err));
     }
-  }, []);
+  }, [loadModels]);
   useEffect(() => {
     // Initial data fetch, the console-wide idiom (no query cache in this
     // app). Every state update inside load() happens after the first await.
@@ -186,6 +193,7 @@ function AudioSettingsForm() {
       error={result.errors[name]}
       current={current}
       changed={name in result.changes}
+      optionsKnown={modelsError === null}
       options={FIELD_META[name].models === "transcription" ? transcriptionModels : realtimeModels}
       onChange={(v) => setField(name, v)}
     />
@@ -215,6 +223,15 @@ function AudioSettingsForm() {
           </div>
         }
       />
+
+      {modelsError && (
+        <p className="text-sm text-destructive" role="alert">
+          Could not load the model list, so the configured models cannot be checked: {modelsError}{" "}
+          <Button variant="link" size="sm" className="h-auto p-0" onClick={() => void loadModels()}>
+            Retry
+          </Button>
+        </p>
+      )}
 
       <Card>
         <CardHeader>
@@ -276,9 +293,11 @@ function AudioFieldRow(props: {
   current: AudioSettingsResponse;
   changed: boolean;
   options: ModelOption[];
+  /** False when the model list could not be loaded, so `options` says nothing. */
+  optionsKnown: boolean;
   onChange: (value: string | boolean) => void;
 }) {
-  const { name, value, error, current, changed, options, onChange } = props;
+  const { name, value, error, current, changed, options, optionsKnown, onChange } = props;
   const meta = FIELD_META[name];
   const id = `audio-${name}`;
   const source = current.sources[name];
@@ -343,10 +362,10 @@ function AudioFieldRow(props: {
                   {name === "speech_model" && o.id.endsWith("-mini") ? " · recommended" : ""}
                 </SelectItem>
               ))}
-              {text !== "" && !listed && <SelectItem value={text}>{text} (not in the catalog)</SelectItem>}
+              {text !== "" && !listed && <SelectItem value={text}>{text}{optionsKnown ? " (not in the catalog)" : ""}</SelectItem>}
             </SelectContent>
           </Select>
-          {isUnservable(text, options) && (
+          {optionsKnown && isUnservable(text, options) && (
             <p className="flex items-center gap-1 text-xs text-amber-600">
               <AlertTriangle className="h-3 w-3" />
               Not an active, priced model in the catalog: requests that need it are answered 404.

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ProposedModel } from "@/services/byok-service";
 import {
   applyDiscount,
+  budgetCountsModel,
   bpsToPct,
   byokDaysForRange,
   claudeCodeEnvLines,
@@ -195,5 +196,16 @@ describe("custom mappings", () => {
       { model_public_id: "anthropic/claude-opus-5-5", upstream_model_id: "claude-opus-5-5", enabled: true },
       { model_public_id: "anthropic/claude-sonnet-5", upstream_model_id: "claude-sonnet-5-20260801", enabled: true },
     ]);
+  });
+});
+
+describe("budgetCountsModel", () => {
+  it("follows a budget's model set before its single model", () => {
+    expect(budgetCountsModel({}, "openai/gpt-5")).toBe(true);
+    expect(budgetCountsModel({ model: "gpt-5" }, "openai/gpt-5")).toBe(true);
+    expect(budgetCountsModel({ model: "gpt-5-mini" }, "openai/gpt-5")).toBe(false);
+    expect(budgetCountsModel({ model_ids: ["other/model"] }, "openai/gpt-5")).toBe(false);
+    expect(budgetCountsModel({ model_ids: ["other/model"], model_patterns: ["openai/*"] }, "openai/gpt-5")).toBe(true);
+    expect(budgetCountsModel({ model_patterns: ["anthropic/claude-*"] }, "openai/gpt-5")).toBe(false);
   });
 });

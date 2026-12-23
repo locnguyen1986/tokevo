@@ -89,6 +89,7 @@ var settledColumnsNeverWritten = map[string]string{
 	"SettledAt":       "the seal, stamped by tokenusagerepo.CreateForSettlement",
 	"ID":              "storage: the serial",
 	"Inserted":        "storage: a write receipt, not a column",
+	"CostIsExplicit":  "not a column: RecordSettled never recomputes a cost, so it needs no marker",
 	"CreatedAt":       "storage: the settled insert takes the database clock",
 }
 

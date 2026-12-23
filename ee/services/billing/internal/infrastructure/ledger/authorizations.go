@@ -439,7 +439,7 @@ func (s *Store) insertAuthorization(ctx context.Context, t *txn, cmd billing.Aut
 		return billing.ErrFrozen("wallet is frozen: " + t.wallet.FrozenReason)
 	}
 	if t.wallet.OutstandingDebt.IsPositive() {
-		// AZ-30/plan §4.7: debt > 0 refuses BOTH paid and free admission, and
+		// AZ-30: debt > 0 refuses BOTH paid and free admission, and
 		// it is a CONFIRMED insufficiency, so 402 is the accurate answer.
 		return billing.ErrInsufficient("wallet has outstanding debt of " + t.wallet.OutstandingDebt.String())
 	}
@@ -454,6 +454,9 @@ func (s *Store) insertAuthorization(ctx context.Context, t *txn, cmd billing.Aut
 	}
 	plan, err := billing.PlanAllocation(lots, holds, cmd.MaxAmount)
 	if errors.Is(err, billing.ErrInsufficientCredit) {
+		if lerr := t.loadLapsed(ctx, cmd.Now); lerr != nil {
+			return lerr
+		}
 		available, aerr := t.wallet.Available()
 		if aerr != nil {
 			return billing.ErrInternal("compute available", aerr)

@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -91,19 +92,29 @@ func TestMaxBodyBytes_PerClass(t *testing.T) {
 // The generous first-byte ceiling exists for generations; every other class
 // must get a timeout proportional to its work.
 func TestUpstreamTimeout_PerClass(t *testing.T) {
-	cfg := Config{
-		TimeoutInference: 5 * time.Minute,
-		TimeoutControl:   30 * time.Second,
-		TimeoutBilling:   20 * time.Second,
-	}
-	if got := cfg.upstreamTimeout(classInference); got != 5*time.Minute {
-		t.Fatalf("inference: got %v", got)
-	}
-	if got := cfg.upstreamTimeout(classControl); got != 30*time.Second {
-		t.Fatalf("control: got %v", got)
-	}
-	if got := cfg.upstreamTimeout(classBilling); got != 20*time.Second {
-		t.Fatalf("billing: got %v", got)
+	release := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		case <-time.After(300 * time.Millisecond):
+		}
+	}))
+	defer upstream.Close()
+	defer close(release)
+	transport := newClassAwareTransport(Config{
+		UpstreamConnectTimeout: time.Second,
+		TimeoutInference:       10 * time.Second,
+		TimeoutControl:         30 * time.Millisecond,
+	})
+	for class, patient := range map[routeClass]bool{
+		classInference: true, classIngest: true, classUpload: true,
+		classControl: false, classBilling: false, classPublic: false,
+	} {
+		req := withRouteClass(httptest.NewRequest(http.MethodGet, upstream.URL, http.NoBody), class)
+		if err := roundTripErr(transport, req); (err == nil) != patient {
+			t.Errorf("%s: err=%v, want the inference ceiling: %v", class, err, patient)
+		}
 	}
 }
 

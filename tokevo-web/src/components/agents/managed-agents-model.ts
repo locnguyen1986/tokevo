@@ -13,7 +13,7 @@ export function isManagedAgentId(id: string): boolean {
   return /^sa_[0-9a-f]{8,}$/.test(id);
 }
 
-export const AGENT_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
+const AGENT_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
 
 /** Client-side mirror of auth's serviceaccount.NormalizeName. Returns an error message or null. */
 export function agentNameError(raw: string): string | null {
@@ -80,7 +80,7 @@ export interface AgentAccess {
   teamIds: number[];
 }
 
-export const NO_AGENT_ACCESS: AgentAccess = { canCreate: false, canManageOrg: false, teamIds: [] };
+const NO_AGENT_ACCESS: AgentAccess = { canCreate: false, canManageOrg: false, teamIds: [] };
 
 export function agentAccess(list: Pick<ListAgentsResponse, "can_manage" | "can_manage_org_agents" | "manageable_team_ids"> | null | undefined): AgentAccess {
   if (!list) return NO_AGENT_ACCESS;
@@ -114,7 +114,7 @@ export function managedByLabel(agent: Pick<ManagedAgent, "team_id">, ownerName: 
     : "Organization owners and admins";
 }
 
-export interface AgentFilters {
+interface AgentFilters {
   q: string;
   owner: string; // "all" | "org" | team internal id
   status: string; // "all" | "active" | "disabled"
@@ -179,7 +179,7 @@ export function lowersCapture(from: AgentCaptureMode, to: AgentCaptureMode): boo
   return rank[to] < rank[from];
 }
 
-export interface AgentFigures {
+interface AgentFigures {
   requests: number;
   tokens: number;
   cost: number;
@@ -231,7 +231,7 @@ export function ownerLabel(agent: Pick<ManagedAgent, "team_id">, teams: OrgTeam[
   return team.path_names?.length ? team.path_names.join(" / ") : team.name;
 }
 
-export interface ClientSeen {
+interface ClientSeen {
   client: string;
   label: string;
   requests: number;
@@ -291,4 +291,13 @@ export function describeAgentEvent(e: AgentEvent): string {
     default:
       return `${who}: ${e.action}`;
   }
+}
+
+/**
+ * The agent to show after a write. The write answers with the agent as it then
+ * stands, so it is shown until a fetch is as new. On equal times the fetch
+ * wins: a key change alters the key count but not updated_at.
+ */
+export function currentAgent(written: ManagedAgent | null, fetched: ManagedAgent | null): ManagedAgent | null {
+  return written && (!fetched || written.updated_at > fetched.updated_at) ? written : fetched;
 }

@@ -9,7 +9,7 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// Saved cards as PaymentConsents (plan §5.8). The consent id is the chargeable
+// Saved cards as PaymentConsents. The consent id is the chargeable
 // handle `payment_methods` stores; there is no customer-level default card.
 
 type consentObject struct {
@@ -56,7 +56,7 @@ func ConsentStatusToState(status string) billing.SetupState {
 	return billing.SetupProcessing
 }
 
-// consentUsable is plan §5.8's rule: VERIFIED is chargeable; PAUSED, PENDING and
+// consentUsable is the rule: VERIFIED is chargeable; PAUSED, PENDING and
 // REQUIRES_* are present but not (`card_unusable`); DISABLED is gone.
 func consentUsable(status string) (usable, present bool) {
 	switch strings.ToUpper(strings.TrimSpace(status)) {
@@ -108,7 +108,7 @@ func (g *Gateway) CreateSetupIntent(ctx context.Context, in billing.CreateSetupI
 
 // ReadSetupIntent: the consent for status and card facts, plus a FRESH customer
 // client secret so a replayed setup request hands the browser a usable
-// credential (plan §5.8).
+// credential.
 func (g *Gateway) ReadSetupIntent(ctx context.Context, consentID string) (billing.SetupIntent, error) {
 	if strings.TrimSpace(consentID) == "" {
 		return billing.SetupIntent{}, errors.New("airwallexgw: a consent id is required")
@@ -285,7 +285,7 @@ func (g *Gateway) SetCustomerDefaultPaymentMethod(context.Context, string, strin
 
 // ChargeableHandlesForDetachedMethod resolves the consents of a customer backed
 // by an Airwallex payment method (`mtd_…`), for a `payment_method.detached`
-// event that names an id we do not store (plan §5.3).
+// event that names an id we do not store.
 func (g *Gateway) ChargeableHandlesForDetachedMethod(ctx context.Context, customerID, paymentMethodID string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, providerReadTimeout)
 	defer cancel()

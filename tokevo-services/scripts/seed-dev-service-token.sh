@@ -5,7 +5,7 @@
 #   2. the dev service token core uses to talk to tokevo-auth.
 #
 # Why this is needed: core's provider bootstrap
-# (config.BuildProviderEntryFromEnv -> DataInitializer.bootstrapProvider)
+# (DataInitializer.bootstrapProvider)
 # stores the provider's API key in the auth service, not locally:
 #
 #   PUT {TOKEVO_AUTH_URL}/api/auth/internal/providers/{id}/api-key
@@ -19,8 +19,8 @@
 #   FTL install data ... 403 {"error":"service token scope denied",
 #                             "required_scope":"provider:write"}
 #
-# Production mints real tokens through the admin endpoint (see
-# issue-bot-service-token.sh, which needs a platform-admin access token). That
+# Production mints real tokens through the admin endpoint, which
+# needs a platform-admin access token. That
 # is a chicken-and-egg problem on a brand-new local database: you cannot log in
 # as an admin until the stack is up, and the stack will not come up until the
 # token exists. So for LOCAL DEV ONLY this seeds the row directly, hashing the

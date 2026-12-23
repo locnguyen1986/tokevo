@@ -101,10 +101,9 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 			"TOKEVO_GATEWAY_AUTHZ_DELEGATION_KEY_ID":      "lite-1",
 			"TOKEVO_GATEWAY_REQUIRE_PERSISTENT_KEY":       "true",
 			"TOKEVO_GATEWAY_READYZ_PEERS":                 "core,auth",
-			// The launcher's own front door is the only proxy in front.
-			"TOKEVO_GATEWAY_TRUSTED_PROXIES":      "127.0.0.1/32",
-			"TOKEVO_GATEWAY_CORS_ALLOWED_ORIGINS": origins,
-			"TOKEVO_GATEWAY_MCP_PUBLIC_URL":       cfg.PublicURL,
+			"TOKEVO_GATEWAY_TRUSTED_PROXIES":              gatewayTrustedProxies(cfg),
+			"TOKEVO_GATEWAY_CORS_ALLOWED_ORIGINS":         origins,
+			"TOKEVO_GATEWAY_MCP_PUBLIC_URL":               cfg.PublicURL,
 		}
 	case Core:
 		// Versioned prices need the Discovery inbox: core refuses the other
@@ -182,6 +181,18 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 		}
 	}
 	return nil
+}
+
+// gatewayTrustedProxies names the hops the gateway skips when it looks for the
+// caller's address: the launcher's own front door, and the proxies the
+// operator put in front of that. The front door drops forwarding headers from
+// every other peer, so the gateway never sees an address a stranger claimed.
+func gatewayTrustedProxies(cfg Config) string {
+	hops := []string{"127.0.0.1/32"}
+	for _, p := range cfg.TrustedProxies {
+		hops = append(hops, p.String())
+	}
+	return strings.Join(hops, ",")
 }
 
 // Environ builds one child's environment: the process basics, Lite's

@@ -10,7 +10,7 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// The reconcile-until-terminal scanner (plan §5 row B3).
+// The reconcile-until-terminal scanner.
 //
 // # What changed from the donor
 //
@@ -85,8 +85,8 @@ type ScanResult struct {
 	// Oldest is the age of the oldest nonterminal deposit THIS PASS SAW — i.e.
 	// the oldest row on its page, which is not the oldest deposit.
 	//
-	// The gauge does NOT come from here any more, and the distinction is plan §5
-	// E5: the page is LIMITed and ordered by backoff deadline, and the oldest
+	// The gauge does NOT come from here any more, and the distinction matters:
+	// the page is LIMITed and ordered by backoff deadline, and the oldest
 	// deposit has failed the most times so it carries the LARGEST deadline and
 	// sorts last. A backlog therefore pushed the oldest rows off the page and this
 	// figure reported the age of the newest ones — the age signal missing exactly
@@ -247,7 +247,7 @@ func (s *Service) Scan(ctx context.Context, opts ScanOptions) (ScanResult, error
 // publishDepositGauges refreshes the four deposit alert signals from a DEDICATED
 // AGGREGATE, and falls back to the page only when the store cannot answer one.
 //
-// # Why not from the page (plan §5 E5)
+// # Why not from the page
 //
 // The pass above walks a LIMITed page ordered by backoff deadline. A per-deposit
 // exponential backoff makes "oldest" and "next due" opposed orderings — the
@@ -265,7 +265,7 @@ func (s *Service) Scan(ctx context.Context, opts ScanOptions) (ScanResult, error
 //
 // The aggregate returning an error means the figures are UNKNOWN, and unknown
 // must not be published: writing zeroes would silently resolve every
-// "money is outstanding" alert (the same defect as plan §5 E1 in core), and
+// "money is outstanding" alert (the same defect as in core), and
 // writing a stale value is what the timestamp beside it exists to expose. So the
 // gauges keep their last value, the error travels back, and the pass's
 // `last_success_timestamp_seconds` does not advance — which is the signal that
@@ -275,7 +275,7 @@ func (s *Service) Scan(ctx context.Context, opts ScanOptions) (ScanResult, error
 //
 // `known` is false when the page query itself failed. The fallback then publishes
 // NOTHING, because zeroes on these gauges silently resolve every "money is
-// outstanding" alert — the defect plan §5 E1 describes in core, which is
+// outstanding" alert — the defect core had, which is
 // indistinguishable from the problem having been fixed.
 type pageFallback struct {
 	known  bool
@@ -383,7 +383,7 @@ func (s *Service) recordReconcileFailure(ctx context.Context, dep billing.Deposi
 	}
 }
 
-// reconcileBackoff is the per-deposit exponential backoff (plan §5 B3).
+// reconcileBackoff is the per-deposit exponential backoff.
 //
 // Capped at 30 minutes. Past the cap the deposit is a human problem, and an
 // unbounded exponential would eventually mean "never" while still looking like
@@ -438,22 +438,16 @@ func reconcileBackoff(attempts int) time.Duration {
 // never becoming visible as stuck. The stuck query asks the opposite question —
 // what has been here too long, whatever its state — and it is the one an
 // operator needs.
-func (s *Service) SweepInbox(ctx context.Context, threshold time.Duration, limit int) (int, error) {
-	events, err := s.store.ListInboxEvents(ctx, billing.InboxQuery{
-		MinAge: threshold,
-		Now:    s.now(),
-		Limit:  limit,
-	})
+func (s *Service) SweepInbox(ctx context.Context, threshold time.Duration) (int, error) {
+	now := s.now()
+	count, first, err := s.store.InboxBacklog(ctx, now.Add(-threshold))
 	if err != nil {
 		return 0, err
 	}
 	var oldest time.Duration
-	now := s.now()
-	for _, ev := range events {
-		if age := ev.Age(now); age > oldest {
-			oldest = age
-		}
+	if count > 0 {
+		oldest = now.Sub(first)
 	}
-	s.AgeAlert("inbox", len(events), oldest, threshold)
-	return len(events), nil
+	s.AgeAlert("inbox", count, oldest, threshold)
+	return count, nil
 }

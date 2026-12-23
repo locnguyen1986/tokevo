@@ -4,9 +4,8 @@
 //
 // Why this exists: the suite's denial cases are the whole point of the wall,
 // and they skip loudly when their env knobs are unset. Skipping is the right
-// default for a developer running against an arbitrary stack — but in CI it
-// meant the wall was never actually exercised, so a regression that reopened
-// platform standing at an org surface would go green.
+// default for a developer running against an arbitrary stack, but it leaves the
+// wall untested; this command sets those knobs.
 //
 // It needs a stack in preview-auth mode (for the platform-admin session) and
 // direct Postgres access, because the platform-only operator — a platform
@@ -15,7 +14,7 @@
 //
 // Usage:
 //
-//	eval "$(go run ./cmd/boundaryfixtures)"
+//	eval "$(cd tests && go run ./cmd/boundaryfixtures)"
 //	make test-e2e-boundary
 package main
 
@@ -49,8 +48,7 @@ const platformOnlyUserID = 900900
 // anything else only via an approved invite — which core resolves by calling
 // auth over a SERVICE TOKEN, and fails closed when it cannot. A stack that has
 // not seeded that token therefore refuses every non-internal address with
-// "Access restricted to internal and invited users only", which is what
-// happened in CI while a locally-seeded stack passed.
+// "Access restricted to internal and invited users only".
 //
 // Borrowing the preview admin's domain sidesteps that entirely: that identity
 // demonstrably clears the gate, or nothing in this suite would run. The gate is

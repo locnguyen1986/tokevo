@@ -12,12 +12,12 @@ var modelKey = []byte("model")
 // plus the shape parse were most of core's cost of answering such a request
 // again (about 80% of a 50 KiB body's handling in BenchmarkUnknownModelFlood).
 //
-// It agrees with passthrough.ModelOf wherever it answers, and refuses (ok
+// It agrees with passthrough.ModelOfRequest wherever it answers, and refuses (ok
 // false) wherever the two could disagree, so the caller falls back to the
 // full path:
 //
-//   - the last top-level member whose key matches "model" under
-//     strings.EqualFold wins, as with the decoder walk;
+//   - the last top-level member whose key is exactly "model" wins, as with the
+//     decoder walk;
 //   - any key or model value containing an escape is refused (an escaped key
 //     might spell "model"; an escaped value would need decoding);
 //   - a `model` that is not a string (null, a number, an object) is refused;
@@ -56,7 +56,7 @@ func peekModel(raw []byte) (string, bool) {
 		if i >= len(raw) {
 			return "", false
 		}
-		if bytes.EqualFold(key, modelKey) {
+		if bytes.Equal(key, modelKey) {
 			if raw[i] != '"' {
 				return "", false
 			}

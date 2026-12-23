@@ -1,8 +1,8 @@
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { createFileRoute, Outlet } from "@tanstack/react-router";
 
 import { AccountNav } from "@/components/account/account-nav";
 import { AppShell } from "@/components/workspace/app-shell";
-import { useAuth } from "@/stores/auth-store";
+import { requireSignedInBeforeLoad } from "@/lib/admin-route-guard";
 
 // The Account area: the signed-in person's own pages — profile, API keys,
 // preferences — opened from the account menu at the foot of the rail. None of
@@ -20,10 +20,6 @@ function AccountRoot() {
 }
 
 export const Route = createFileRoute("/account")({
-  beforeLoad: () => {
-    if (!useAuth.getState().isAuthenticated) {
-      throw redirect({ to: "/login" as const });
-    }
-  },
+  beforeLoad: requireSignedInBeforeLoad,
   component: AccountRoot,
 });

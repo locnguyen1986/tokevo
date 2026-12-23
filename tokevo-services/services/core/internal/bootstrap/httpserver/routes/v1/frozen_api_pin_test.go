@@ -11,7 +11,7 @@ import (
 )
 
 // TestFrozenPublicAPI_WireContract pins the wire-level surface of the
-// three frozen public-API endpoints from plan §3:
+// three frozen public-API endpoints:
 //
 //	POST /v1/chat/completions
 //	GET|POST /v1/messages and /v1/messages/count_tokens
@@ -24,7 +24,7 @@ import (
 // captured-baseline test once the handlers are exercisable from
 // inside the test process.
 //
-// Plan §11 / Phase 3 step 23 acceptance: this is the automated guard
+// This is the automated guard
 // that future changes to chat/responses/messages handlers must not
 // alter wire contract without intent.
 func TestFrozenPublicAPI_WireContract(t *testing.T) {
@@ -90,7 +90,7 @@ func TestFrozenPublicAPI_WireContract(t *testing.T) {
 
 // TestFrozenPublicAPI_BearerAcceptance asserts that every frozen
 // endpoint accepts BOTH Bearer-JWT and Bearer-sk_ shapes — the
-// AuthzAPIKeyOrJWT contract from plan §3. The test mounts the routes
+// AuthzAPIKeyOrJWT contract. The test mounts the routes
 // behind a stub auth middleware that records which auth shape the
 // request carried, then drives a request per shape.
 func TestFrozenPublicAPI_BearerAcceptance(t *testing.T) {

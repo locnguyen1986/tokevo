@@ -13,7 +13,7 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// The reconcile verb's two candidate shapes (multi-provider plan §5.5 / §8):
+// The reconcile verb's two candidate shapes:
 // `checkout_session_id` for a hosted-session provider, `provider_payment_id`
 // for a payment-intent one. Both reach the audit row and the reconciler; both at
 // once is refused before either is written.

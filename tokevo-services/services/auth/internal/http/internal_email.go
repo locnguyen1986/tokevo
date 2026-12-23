@@ -12,7 +12,7 @@ import (
 // no domain is internal. Auth's HasInternalAccess gate and core's
 // RequireInternalEmail middleware read the same variable so they agree on who
 // counts as "internal". It backs HasInternalAccess:
-// the internal-only usage dashboards (/v1/admin/usage, e.g. the usage
+// the internal-only usage dashboards (/v1/usage, e.g. the usage
 // leaderboard) are reachable by any internal-domain user, not just
 // platform admins.
 func isInternalEmail(email string) bool {

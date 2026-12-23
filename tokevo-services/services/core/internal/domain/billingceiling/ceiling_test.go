@@ -32,7 +32,7 @@ func tokenCatalog(lines ...domainmodel.PriceLine) billingceiling.Catalog {
 func tokens(v int64) *int64 { return &v }
 
 // noSafety turns the prompt-estimate margin off so the arithmetic in these tests
-// is the plan's own formula and a reader can check it by hand. The margin has its
+// is the bare formula and a reader can check it by hand. The margin has its
 // own test below.
 func noSafety() billingceiling.Config {
 	// The sentinel: zero means "use the default", so only an explicit negative can
@@ -224,7 +224,7 @@ func TestCeiling_UnboundableCases(t *testing.T) {
 // TestCeiling_FreeIsNotTheSameAsUnpriced is the distinction the whole three-way
 // outcome exists for. Both produce a zero and they mean opposite things: a
 // catalog that priced every unit at zero is a FREE model (admitted through
-// FREE_STATUS_APPROVED per plan §4.7), and a catalog with no rows is unmetered
+// FREE_STATUS_APPROVED), and a catalog with no rows is unmetered
 // spend admitted on the strength of a missing row.
 func TestCeiling_FreeIsNotTheSameAsUnpriced(t *testing.T) {
 	free := billingceiling.Compute(billingceiling.Input{

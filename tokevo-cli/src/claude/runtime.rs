@@ -354,7 +354,7 @@ pub fn build_otel_exporter_env(
         // (launch mode, app version, repository NAME — never the URL). Prompt
         // content stays off HERE: OTEL_LOG_USER_PROMPTS is set only by the
         // launcher, and only after the server confirms the organization
-        // switched prompt summaries on (see prompt_capture_env).
+        // switched prompt summaries on (see apply_prompt_capture).
         (
             "OTEL_METRIC_EXPORT_INTERVAL".to_string(),
             "30000".to_string(),
@@ -1323,6 +1323,25 @@ pub fn build_claude_shell_exports(
             }
         }
     }
+    // The block outlives this command, so the launch id is left out of the
+    // headers and the resource attributes. Default tags stay.
+    use crate::launch::telemetry::{LAUNCH_HEADER, LAUNCH_RESOURCE_ATTRIBUTE};
+    for (key, separator, owned) in [
+        ("ANTHROPIC_CUSTOM_HEADERS", "\n", LAUNCH_HEADER),
+        ("OTEL_EXPORTER_OTLP_HEADERS", ",", LAUNCH_HEADER),
+        ("OTEL_RESOURCE_ATTRIBUTES", ",", LAUNCH_RESOURCE_ATTRIBUTE),
+    ] {
+        let Some(value) = plan.env.shift_remove(key) else {
+            continue;
+        };
+        let kept: Vec<&str> = value
+            .split(separator)
+            .filter(|part| part.split([':', '=']).next() != Some(owned))
+            .collect();
+        if !kept.is_empty() {
+            plan.env.insert(key.to_string(), kept.join(separator));
+        }
+    }
     let plan = plan;
     let mut statements = Vec::new();
 
@@ -1350,6 +1369,12 @@ pub fn build_claude_shell_exports(
         // has to stay unquoted to execute.
         let rendered = if key == "ANTHROPIC_AUTH_TOKEN" || key == "ANTHROPIC_API_KEY" {
             token_expression.to_string()
+        } else if key == "OTEL_EXPORTER_OTLP_HEADERS" {
+            // The exporter authenticates with the same key, so it is read from
+            // the config like the token above and never written here.
+            let rest = value.split_once(',').map_or("", |(_key, rest)| rest);
+            let rest = shell_quote_for(shell_name, &format!(",{rest}"));
+            format!("x-api-key={token_expression}{rest}")
         } else if shell_name == "fish" {
             fish_single_quote(value)
         } else {
@@ -2518,6 +2543,26 @@ mod tests {
             VALID_AGENT_TYPES,
             ["minimax", "claude", "codex", "research", "preview", "qa"]
         );
+    }
+
+    #[test]
+    fn shell_exports_hold_neither_the_key_nor_one_launchs_id() {
+        let mut config = make_config();
+        config.user_id = Some("7".into());
+        for shell in ["bash", "fish"] {
+            let block =
+                build_claude_shell_exports(ClaudeMode::Tokevo, &config, shell, "TOKEN").join("\n");
+            assert!(!block.contains(&config.api_key), "{block}");
+            assert!(
+                !block.contains(crate::launch::telemetry::launch_id()),
+                "{block}"
+            );
+            assert!(block.contains("X-Client-Name: claude-code"), "{block}");
+            assert!(
+                block.contains("x-api-key=TOKEN',X-Client-Name=claude-code'"),
+                "{block}"
+            );
+        }
     }
 
     #[test]

@@ -208,18 +208,6 @@ export function formatFeeBps(bps: number): string {
   return `${bpsToPercentInput(bps)}%`;
 }
 
-/**
- * "2.5" → 250. Returns null for anything that is not a percentage between 0
- * and 100 with at most two decimals, so a typo is refused rather than rounded.
- */
-export function percentInputToBps(input: string): number | null {
-  const s = input.trim().replace(/%$/, "").trim();
-  const m = /^(\d{1,3})(?:\.(\d{0,2}))?$/.exec(s);
-  if (!m) return null;
-  const bps = Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
-  return bps > MAX_FEE_BPS ? null : bps;
-}
-
 export const byokAdminService = {
   overview: async (): Promise<ByokOverview> =>
     parseOverview(await fetchJsonWithAuth<unknown>(`${ADMIN}/byok/organizations`)),

@@ -67,7 +67,6 @@ type Config struct {
 	UpstreamConnectTimeout time.Duration
 	TimeoutInference       time.Duration
 	TimeoutControl         time.Duration
-	TimeoutBilling         time.Duration
 
 	// ── Auth hop (F3) ────────────────────────────────────────────────
 	AuthTimeout             time.Duration
@@ -556,13 +555,6 @@ func (c Config) normalize() Config {
 	}
 	if c.TimeoutControl <= 0 {
 		c.TimeoutControl = 30 * time.Second
-	}
-	// Billing shares the control-plane ceiling. Both are same-cluster
-	// request/response latencies with the same shape; a second knob that is
-	// always set to the same value is a knob that only exists to be set
-	// wrong.
-	if c.TimeoutBilling <= 0 {
-		c.TimeoutBilling = c.TimeoutControl
 	}
 	if c.AuthTimeout <= 0 {
 		c.AuthTimeout = defaultAuthTimeout

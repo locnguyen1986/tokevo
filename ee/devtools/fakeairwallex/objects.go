@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,6 +12,7 @@ import (
 	"log"
 	"math/big"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -139,7 +141,7 @@ func writeStatusJSON(w http.ResponseWriter, status int, v any) {
 
 func withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/_control/") || strings.HasPrefix(r.URL.Path, "/pay/") {
+		if corsPath(r.URL.Path) {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
@@ -150,6 +152,13 @@ func withCORS(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// corsPath is what a page from another origin may call: the two control paths the
+// web app's stub payment form posts to, and the hosted payment page. The rest of
+// /_control/ is driven by tests and curl.
+func corsPath(p string) bool {
+	return p == "/_control/pay" || p == "/_control/verify" || strings.HasPrefix(p, "/pay/")
 }
 
 func pageParams(r *http.Request, sizeKey string) (size, num int) {
@@ -187,7 +196,7 @@ func (s *server) deliver(event map[string]any) map[string]any {
 		return res
 	}
 	ts := strconv.FormatInt(time.Now().UnixMilli(), 10)
-	req, err := http.NewRequest(http.MethodPost, s.webhookURL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, s.webhookURL, bytes.NewReader(body))
 	if err != nil {
 		res["error"] = err.Error()
 		return res
@@ -640,7 +649,17 @@ func (s *server) listConsents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"items": items, "has_more": hasMore})
 }
 
+// page slices one page, oldest first. The callers build `all` from a map, whose
+// order changes on every call, so it is sorted here or pages would repeat and miss
+// rows.
 func page(all []any, size, num int) ([]any, bool) {
+	sort.Slice(all, func(i, j int) bool {
+		a, b := all[i].(map[string]any), all[j].(map[string]any)
+		if x, y := a["created_at"].(string), b["created_at"].(string); x != y {
+			return x < y
+		}
+		return a["id"].(string) < b["id"].(string)
+	})
 	start := num * size
 	if start >= len(all) {
 		return []any{}, false

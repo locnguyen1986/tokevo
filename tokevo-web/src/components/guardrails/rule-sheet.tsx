@@ -30,7 +30,7 @@ import type {
   GuardrailRule,
   GuardrailStage,
 } from "@/services/guardrail-service";
-import { ACTION_LABEL, CUSTOM_NAME, RULE_ID, RULE_TYPE_LABEL, STAGE_LABEL, actionsFor, linesOf, stagesFor, validateRule } from "./guardrail-model";
+import { ACTION_LABEL, CUSTOM_NAME, MIN_THRESHOLD, RULE_ID, RULE_TYPE_LABEL, STAGE_LABEL, actionsFor, linesOf, stagesFor, validateRule } from "./guardrail-model";
 import { Callout, Field } from "./guardrail-ui";
 
 // The drawer that edits one rule of a policy draft. Common fields first
@@ -289,8 +289,8 @@ function PiiFields({ rule, entities, actions, cloakAvailable, onChange }: {
         </div>
       </Field>
 
-      <Field label="Confidence threshold" htmlFor="rule-threshold" hint="Matches scored below this are ignored (0 to 1). Context words raise a score.">
-        <Input id="rule-threshold" type="number" min={0} max={1} step={0.05} value={rule.threshold ?? 0.5} onChange={(e) => onChange({ threshold: Number(e.target.value) })} className="w-28" />
+      <Field label="Confidence threshold" htmlFor="rule-threshold" hint="Matches scored below this are ignored (0.05 to 1). Context words raise a score.">
+        <Input id="rule-threshold" type="number" min={MIN_THRESHOLD} max={1} step={0.05} value={rule.threshold ?? 0.5} onChange={(e) => onChange({ threshold: Number(e.target.value) })} className="w-28" />
       </Field>
 
       <Field label="When a block rule matches">

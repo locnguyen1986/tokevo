@@ -279,11 +279,7 @@ func (h *Handler) resolveModel(ctx context.Context, name string, dialect billing
 	default:
 		return pricedModel{}, http.StatusBadRequest, fmt.Sprintf("model %s is not served by an OpenAI Realtime provider", name)
 	}
-	upstream := strings.TrimSpace(pm.ProviderOriginalModelID)
-	if upstream == "" {
-		upstream = name
-	}
-	m := pricedModel{key: passthrough.CanonicalModelKey(name, pm), upstream: upstream, providerModel: pm, provider: p}
+	m := pricedModel{key: passthrough.CanonicalModelKey(name, pm), upstream: domainmodel.UpstreamModelID(pm), providerModel: pm, provider: p}
 	if !pricedFor(pm, dialect) {
 		return pricedModel{}, http.StatusBadRequest, fmt.Sprintf("model %s is not priced for %s", name, dialect)
 	}

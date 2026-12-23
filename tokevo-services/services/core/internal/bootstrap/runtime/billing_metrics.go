@@ -9,7 +9,7 @@ import (
 	"tokevo/core/internal/infra/jobs"
 )
 
-// ── The billing settlement lag SLO (billing plan §4.4) ──────────────────────
+// ── The billing settlement lag SLO ──────────────────────
 //
 // These are the FIRST tokevo_billing_* series in the tree, and they exist
 // because the three facts they carry are the only ones an operator cannot get
@@ -30,7 +30,7 @@ import (
 //	outbox_dead_lettered    resolutions nobody is trying to deliver at all. Above
 //	                        zero means a human has to redrive something.
 //	attempts_uncertain      AT-11's open alert as a number.
-//	reconcile_inconsistent  the plan §4.4 invariant check. Above zero means the
+//	reconcile_inconsistent  the invariant check. Above zero means the
 //	                        two sides disagree about a settled charge.
 //
 // They are GAUGES rather than counters because every one answers "how much is

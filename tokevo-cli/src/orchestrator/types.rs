@@ -19,17 +19,10 @@ pub struct ModelProfile {
 #[derive(Debug, Clone, Default)]
 pub struct StepConfig {
     pub template: String,
-    pub turns: Option<u32>,
     pub profile: Option<String>,
     pub can_run_commands: Option<bool>,
     pub can_install_tools: Option<bool>,
     pub tools_to_run: Option<Vec<String>>,
-}
-
-#[derive(Debug, Clone)]
-pub struct CycleStepConfig {
-    pub worker: StepConfig,
-    pub validators: Vec<StepConfig>,
 }
 
 #[derive(Debug, Clone)]
@@ -40,14 +33,16 @@ pub struct LimitsConfig {
 
 #[derive(Debug, Clone)]
 pub struct OrchestratorConfig {
-    pub setup: Vec<StepConfig>,
-    pub cycle: CycleStepConfig,
+    pub worker: StepConfig,
+    /// `--no-validators`: gates run shell checks only.
+    pub no_validators: bool,
+    /// `--no-setup`: no planning agents; the session's checklist is the plan.
+    pub no_planning: bool,
     pub cleanup: Vec<StepConfig>,
     pub profiles: BTreeMap<String, ModelProfile>,
     pub max_retries: u32,
     pub max_context_chars: usize,
     pub limits: LimitsConfig,
-    pub verbose: bool,
     pub work_dir: String,
     pub session_dir: Option<String>,
     pub plan_path: Option<String>,
@@ -204,6 +199,10 @@ pub struct TaskItem {
         rename = "fail_reason"
     )]
     pub fail_reason: Option<String>,
+    /// Set on tasks the engine adds to repair a failed check: the id of the
+    /// task or phase they repair.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fix_for: Option<String>,
 }
 
 fn default_batch() -> u32 {

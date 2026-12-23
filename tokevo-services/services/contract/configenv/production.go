@@ -56,7 +56,7 @@ func validateProduction(service string, env map[string]string) error {
 			return err
 		}
 		// Core now builds a strict revocation checker over its own
-		// delegation_revocations table (gateway/delegation.ProvideRevocationChecker),
+		// delegation_revocations table (infrastructure.ProvideRevocationChecker),
 		// which fails closed when the set cannot be read. What production must
 		// still forbid is the escape hatch: the permissive stub is a dev/CI
 		// opt-in, and a production label may not imply strict revocation while

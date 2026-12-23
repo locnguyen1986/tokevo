@@ -199,6 +199,7 @@ func (h *Handler) Calls(c *gin.Context) {
 // @Param callId path string true "Call id from the Location header"
 // @Success 200 {string} string "Hung up"
 // @Failure 404 {object} ErrorResponse "No such call"
+// @Failure 503 {object} ErrorResponse "The call could not be looked up"
 // @Router /v1/realtime/calls/{callId}/hangup [post]
 func (h *Handler) Hangup(c *gin.Context) {
 	user, ok := contract.AppUserFromContext(c)
@@ -207,7 +208,14 @@ func (h *Handler) Hangup(c *gin.Context) {
 		return
 	}
 	callID := c.Param("callId")
-	rec, found := h.loadCall(c.Request.Context(), callID)
+	rec, found, err := h.loadCall(c.Request.Context(), callID)
+	if err != nil {
+		// The call may still be live: "no such call" would end the caller's
+		// attempts to hang it up.
+		log.Error().Err(err).Str("call", callID).Msg("[realtime] could not read the call to hang it up")
+		writeError(c, http.StatusServiceUnavailable, "the call could not be looked up; retry shortly", "service_unavailable")
+		return
+	}
 	if !found || rec.UserID != user.ID {
 		writeError(c, http.StatusNotFound, "No session found for the provided call_id", "call_id_not_found")
 		return
@@ -418,11 +426,7 @@ func (h *Handler) resolveCallModel(ctx context.Context, rec callRecord) (pricedM
 	if err != nil || pm == nil || p == nil || !pm.Eligible() || !p.Active {
 		return pricedModel{}, http.StatusNotFound, fmt.Sprintf("the offering call %s was created on no longer serves", rec.CallID)
 	}
-	upstream := strings.TrimSpace(pm.ProviderOriginalModelID)
-	if upstream == "" {
-		upstream = rec.Model
-	}
-	m := pricedModel{key: rec.Model, upstream: upstream, providerModel: pm, provider: p}
+	m := pricedModel{key: rec.Model, upstream: domainmodel.UpstreamModelID(pm), providerModel: pm, provider: p}
 	if !pricedFor(pm, billingceiling.DialectRealtime) {
 		return pricedModel{}, http.StatusBadRequest, fmt.Sprintf("the offering call %s was created on is not priced for %s", rec.CallID, billingceiling.DialectRealtime)
 	}
@@ -437,16 +441,17 @@ func (h *Handler) saveCall(ctx context.Context, rec callRecord) error {
 	return h.store.Set(ctx, callKeyPrefix+rec.CallID, string(raw), time.Until(rec.Expires)+time.Minute)
 }
 
-func (h *Handler) loadCall(ctx context.Context, callID string) (callRecord, bool) {
+// loadCall is the call's record; found is false when there is none, and err is
+// set when the store could not say.
+func (h *Handler) loadCall(ctx context.Context, callID string) (rec callRecord, found bool, err error) {
 	raw, found, err := h.store.Get(ctx, callKeyPrefix+callID)
 	if err != nil || !found {
-		return callRecord{}, false
+		return callRecord{}, false, err
 	}
-	var rec callRecord
-	if json.Unmarshal([]byte(raw), &rec) != nil {
-		return callRecord{}, false
+	if err := json.Unmarshal([]byte(raw), &rec); err != nil {
+		return callRecord{}, false, err
 	}
-	return rec, true
+	return rec, true, nil
 }
 
 // reserveCallSlot takes one of the cap's slots for a new call — one SetNX
@@ -790,8 +795,8 @@ func (h *Handler) adopt(ctx context.Context, callID string) {
 	if err != nil || !acquired {
 		return
 	}
-	rec, ok := h.loadCall(ctx, callID)
-	if !ok {
+	rec, ok, err := h.loadCall(ctx, callID)
+	if err != nil || !ok {
 		_ = h.store.Release(ctx, lease, holder)
 		return
 	}

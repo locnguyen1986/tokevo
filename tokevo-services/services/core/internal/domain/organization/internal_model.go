@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"tokevo/contract/utils/platformerrors"
 )
 
 // maxInternalModelLen caps the stored model id length (matches the column).
@@ -47,10 +49,12 @@ func (s *Service) ResolveInternalModel(ctx context.Context, orgID *uint) string 
 func (s *Service) UpdateOrganizationInternalModel(ctx context.Context, orgID uint, model string) (string, error) {
 	model = strings.TrimSpace(model)
 	if len(model) > maxInternalModelLen {
-		return "", fmt.Errorf("model id too long (max %d)", maxInternalModelLen)
+		return "", platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation,
+			fmt.Sprintf("model id too long (max %d)", maxInternalModelLen), nil, "c61f0a83-2d5e-4b97-8e34-71a9d6f2b058")
 	}
 	if model != "" && !internalModelPattern.MatchString(model) {
-		return "", fmt.Errorf("invalid model id %q", model)
+		return "", platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation,
+			fmt.Sprintf("invalid model id %q", model), nil, "0e9b47d2-86f1-4c3a-a5d0-3b7e18c4f926")
 	}
 
 	org, err := s.requireOrg(ctx, orgID)

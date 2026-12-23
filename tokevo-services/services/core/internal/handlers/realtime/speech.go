@@ -85,6 +85,7 @@ type speechTotals struct {
 // @Failure 400 {object} ErrorResponse "Invalid request"
 // @Failure 402 {object} ErrorResponse "The organization cannot afford the request"
 // @Failure 502 {object} ErrorResponse "A sentence was not read back verbatim"
+// @Failure 503 {object} ErrorResponse "Billing could not admit the request"
 // @Router /v1/audio/speech [post]
 func (h *Handler) Speech(c *gin.Context) {
 	conf := h.conf()
@@ -121,20 +122,26 @@ func (h *Handler) Speech(c *gin.Context) {
 
 	// The input is text, so the organization's guardrail policy screens it
 	// like any prompt (a block answers here; mask and cloak edit it).
-	screenable, _ := json.Marshal(map[string]string{"model": name, "input": req.Input})
+	// The instructions go to the model too, so they are screened with it.
+	text := map[string]string{"model": name, "input": req.Input}
+	if req.Instructions != "" {
+		text["instructions"] = req.Instructions
+	}
+	screenable, _ := json.Marshal(text)
 	guard := guardrailhook.Screen(c, capturehook.OrgOf(c, m.orgID), screenable, "/audio/speech", model.key)
 	if guard.Handled {
 		return
 	}
 	if string(guard.Body) != string(screenable) {
 		var screened struct {
-			Input string `json:"input"`
+			Input        string `json:"input"`
+			Instructions string `json:"instructions"`
 		}
 		if err := json.Unmarshal(guard.Body, &screened); err != nil {
 			writeError(c, http.StatusInternalServerError, "the screened input could not be read", "server_error")
 			return
 		}
-		req.Input = screened.Input
+		req.Input, req.Instructions = screened.Input, screened.Instructions
 	}
 	sentences := splitSentences(req.Input)
 	if len(sentences) == 0 {
@@ -293,6 +300,10 @@ type speechConn struct {
 // errSpeechUnverified is a sentence no attempt read back verbatim.
 var errSpeechUnverified = errors.New("speech: a sentence was not read back verbatim")
 
+// errSpeechBilling is a turn billing could not admit or record: an outage,
+// neither a refusal nor a provider failure.
+var errSpeechBilling = errors.New("speech: billing could not answer")
+
 func (sp *speaker) attach(ctx context.Context, model pricedModel) error {
 	sc, err := sp.dial(ctx, model)
 	if err != nil {
@@ -393,6 +404,9 @@ func (sp *speaker) turn(ctx context.Context, sc *speechConn, sentence string, li
 	capTokens := speechOutputCap(sentence, limit)
 	tk, err := sp.m.openBoundedTurn(ctx, sc.model, speechInputBound(sp.instructions, sentence), capTokens, sourceSpeech)
 	if err != nil {
+		if !creditgate.IsAdmissionRefusal(err) {
+			err = fmt.Errorf("%w: %w", errSpeechBilling, err)
+		}
 		return nil, false, err
 	}
 	create := mustJSON(map[string]any{"type": "response.create", "response": map[string]any{
@@ -400,12 +414,18 @@ func (sp *speaker) turn(ctx context.Context, sc *speechConn, sentence string, li
 		"input": []any{map[string]any{"type": "message", "role": "user",
 			"content": []any{map[string]any{"type": "input_text", "text": "<read>" + sentence + "</read>"}}}},
 	}})
+	sent := false
 	if err := tk.dispatch(ctx, func() error {
+		sent = true
 		wctx, cancel := context.WithTimeout(ctx, writeTimeout)
 		defer cancel()
 		return sc.conn.Write(wctx, websocket.MessageText, create)
 	}); err != nil {
 		tk.settle(ctx, settledUsage{outcome: billingsettle.OutcomeProviderRejectedBeforeWork, reason: "speech_send_failed"})
+		if !sent && !creditgate.IsAdmissionRefusal(err) {
+			// The gate could not record the dispatch; the provider was not asked.
+			err = fmt.Errorf("%w: %w", errSpeechBilling, err)
+		}
 		return nil, false, err
 	}
 	if id := tk.t.UsageExecutionID(); id != nil {
@@ -560,6 +580,7 @@ func (w *speechWriter) done(totals speechTotals, ids []string) {
 // fail answers an error: as the response when nothing was sent yet, or by
 // ending the stream (an SSE error event) when audio already went out.
 func (w *speechWriter) fail(err error, ids []string) {
+	log.Warn().Err(err).Strs("execution_ids", ids).Bool("started", w.started).Msg("[speech] the request ended in an error")
 	var refusal *upstreamRefusal
 	if !w.started {
 		if len(ids) > 0 {
@@ -570,6 +591,8 @@ func (w *speechWriter) fail(err error, ids []string) {
 			writeError(w.c, http.StatusBadGateway, "a sentence could not be read back verbatim; retry, or shorten it", "speech_unverified")
 		case creditgate.IsAdmissionRefusal(err):
 			creditgate.WriteAdmissionRefusal(w.c, err)
+		case errors.Is(err, errSpeechBilling):
+			writeError(w.c, http.StatusServiceUnavailable, "billing could not admit the request; retry shortly", "billing_unavailable")
 		case errors.As(err, &refusal):
 			writeUpstreamRefusal(w.c, err)
 		default:
@@ -578,14 +601,19 @@ func (w *speechWriter) fail(err error, ids []string) {
 		return
 	}
 	if w.stream == "sse" {
-		code := "upstream_error"
-		if errors.Is(err, errSpeechUnverified) {
-			code = "speech_unverified"
-		} else if creditgate.IsAdmissionRefusal(err) {
-			code = "insufficient_quota"
+		// Fixed text for each code: err can carry internal detail, which is
+		// logged above and not sent.
+		code, message := "upstream_error", "the speech provider did not answer; retry"
+		switch {
+		case errors.Is(err, errSpeechUnverified):
+			code, message = "speech_unverified", "a sentence could not be read back verbatim; retry, or shorten it"
+		case creditgate.IsAdmissionRefusal(err):
+			code, message = "insufficient_quota", "the organization's credit or usage limit does not cover the rest of the text"
+		case errors.Is(err, errSpeechBilling):
+			code, message = "billing_unavailable", "billing could not admit the next sentence; retry shortly"
 		}
 		_, _ = fmt.Fprintf(w.c.Writer, "data: %s\n\n", mustJSON(map[string]any{"type": "error",
-			"error": map[string]any{"code": code, "message": err.Error()}, "execution_ids": ids}))
+			"error": map[string]any{"code": code, "message": message}, "execution_ids": ids}))
 		w.c.Writer.Flush()
 	}
 	// Chunked audio has no way to say why: the body ends short.

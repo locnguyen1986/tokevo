@@ -196,3 +196,30 @@ func assertIngestFailure(t *testing.T, response *httptest.ResponseRecorder, logs
 		t.Fatal("sensitive input/cause leaked")
 	}
 }
+
+type unreadableRepository struct {
+	scopedRepository
+	err error
+}
+
+func (r *unreadableRepository) GetByID(context.Context, domainmedia.Scope, string) (*domainmedia.MediaObject, error) {
+	return nil, r.err
+}
+
+// Only an object that is not there is a 404; an outage must not look like
+// deleted media.
+func TestAFailedMediaReadIsNotReportedAsMissing(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want int
+	}{{errors.New("connection refused " + sensitiveMediaMarker), http.StatusServiceUnavailable}, {nil, http.StatusNotFound}} {
+		engine := ingestErrorEngine(&unreadableRepository{err: tc.err}, failingMediaStorage{}, nil, io.Discard)
+		for _, path := range []string{"/v1/media/m1", "/v1/media/m1/metadata", "/v1/files/m1"} {
+			rec := httptest.NewRecorder()
+			engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+			if rec.Code != tc.want || strings.Contains(rec.Body.String(), sensitiveMediaMarker) {
+				t.Errorf("%s: %d %s, want %d", path, rec.Code, rec.Body.String(), tc.want)
+			}
+		}
+	}
+}

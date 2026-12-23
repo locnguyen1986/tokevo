@@ -88,18 +88,15 @@ func (repo *ProviderGormRepository) Update(ctx context.Context, provider *domain
 	defer domainmodel.NoteCatalogWrite()
 	model := dbschema.NewSchemaProvider(provider)
 	query := repo.db.GetQuery(ctx)
-	sql := query.Provider.WithContext(ctx).Where(query.Provider.ID.Eq(model.ID))
-	if _, err := sql.Updates(model); err != nil {
-		return err
-	}
-	// Updates skips a zero value, so clearing the upstream headers (an empty
-	// set is a NULL column) needs its own write.
-	if len(model.UpstreamHeaders) == 0 {
-		_, err := query.Provider.WithContext(ctx).Where(query.Provider.ID.Eq(model.ID)).
-			Update(query.Provider.UpstreamHeaders, gorm.Expr("NULL"))
-		return err
-	}
-	return nil
+	p := query.Provider
+	// Updates skips zero values unless the column is selected, and an empty key,
+	// hint, metadata or header set is how each of them is cleared.
+	// last_synced_at is left out: model sync owns it (provider_sync_stamps.go).
+	_, err := p.WithContext(ctx).Where(p.ID.Eq(model.ID)).
+		Select(p.OrganizationID, p.PublicID, p.DisplayName, p.Kind, p.Category, p.BaseURL, p.Endpoints,
+			p.EncryptedAPIKey, p.APIKeyHint, p.IsModerated, p.Active, p.Metadata, p.UpstreamHeaders).
+		Updates(model)
+	return err
 }
 
 func (repo *ProviderGormRepository) DeleteByID(ctx context.Context, id uint) error {

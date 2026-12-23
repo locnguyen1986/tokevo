@@ -15,6 +15,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"tokevo/contract/billingcontract"
 	"tokevo/core/internal/config"
 	"tokevo/core/internal/domain/orgprovisioning"
 )
@@ -398,7 +399,7 @@ func TestDriverStopsWhenAuthRejectsTheTransition(t *testing.T) {
 	if final.State != "FAILED" {
 		t.Fatalf("state = %q, want FAILED", final.State)
 	}
-	if final.Reason != string(orgprovisioning.ReasonAuthPermanent) {
+	if final.Reason != string(billingcontract.ReasonAuthPermanent) {
 		t.Errorf("reason = %q, want auth_permanent", final.Reason)
 	}
 	// And the loop actually stops.
@@ -436,7 +437,7 @@ func TestDriverStopsOnSubjectDivergence(t *testing.T) {
 	if final.State != "FAILED" {
 		t.Fatalf("state = %q, want FAILED", final.State)
 	}
-	if final.Reason != string(orgprovisioning.ReasonPublicIDDivergence) {
+	if final.Reason != string(billingcontract.ReasonPublicIDDivergence) {
 		t.Errorf("reason = %q, want public_id_divergence", final.Reason)
 	}
 }
@@ -459,7 +460,7 @@ func TestDriverClosesAnExpiredIntentAsTimeout(t *testing.T) {
 	if final.State != "FAILED" {
 		t.Fatalf("state = %q, want FAILED", final.State)
 	}
-	if final.Reason != string(orgprovisioning.ReasonTimeout) {
+	if final.Reason != string(billingcontract.ReasonTimeout) {
 		t.Errorf("reason = %q, want timeout", final.Reason)
 	}
 	if orgs.creates != 0 {
@@ -468,7 +469,7 @@ func TestDriverClosesAnExpiredIntentAsTimeout(t *testing.T) {
 	if stats.Failed != 1 {
 		t.Errorf("stats.Failed = %d, want 1", stats.Failed)
 	}
-	if !orgprovisioning.RevokesKey(orgprovisioning.StateFailed, orgprovisioning.ReasonTimeout) {
+	if !billingcontract.ProvisioningRevokesKey(billingcontract.ProvisioningFailed, billingcontract.ReasonTimeout) {
 		t.Error("FAILED(timeout) must revoke the key")
 	}
 }
@@ -499,7 +500,7 @@ func TestListSkipsIntentsItCannotInterpret(t *testing.T) {
 	srv := auth.start(t)
 
 	client := NewOrgProvisioningClient(&config.Config{AuthServiceURL: srv.URL, AuthServiceToken: "svc_test"})
-	intents, err := client.List(t.Context(), orgprovisioning.StateRequested, 10)
+	intents, err := client.List(t.Context(), billingcontract.ProvisioningRequested, 10)
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -581,10 +582,10 @@ func TestUnconfiguredProvisioningClientRefusesToCall(t *testing.T) {
 	if client.Configured() {
 		t.Fatal("a client with no URL or token must not report configured")
 	}
-	if _, err := client.List(t.Context(), orgprovisioning.StateRequested, 10); err == nil {
+	if _, err := client.List(t.Context(), billingcontract.ProvisioningRequested, 10); err == nil {
 		t.Error("List should refuse when unconfigured")
 	}
-	if _, err := client.Transition(t.Context(), "intent-1", orgprovisioning.TransitionRequest{State: orgprovisioning.StateActive}); err == nil {
+	if _, err := client.Transition(t.Context(), "intent-1", orgprovisioning.TransitionRequest{State: billingcontract.ProvisioningActive}); err == nil {
 		t.Error("Transition should refuse when unconfigured")
 	}
 }

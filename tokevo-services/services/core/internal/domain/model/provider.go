@@ -202,34 +202,6 @@ func (p *Provider) GetFileAttachmentCapability() (*FileAttachmentCapability, err
 	return &cap, nil
 }
 
-// SupportsImageInput returns true if the provider supports image input
-func (p *Provider) SupportsImageInput() bool {
-	cap, _ := p.GetImageInputCapability()
-	return cap != nil && cap.Supported
-}
-
-// SupportsFileAttachment returns true if the provider supports file attachments
-func (p *Provider) SupportsFileAttachment() bool {
-	cap, _ := p.GetFileAttachmentCapability()
-	return cap != nil && cap.Supported
-}
-
-// GetDescription returns the provider description from metadata
-func (p *Provider) GetDescription() string {
-	if p.Metadata == nil {
-		return ""
-	}
-	return p.Metadata[MetadataKeyDescription]
-}
-
-// GetEnvironment returns the environment from metadata (e.g., "production", "staging")
-func (p *Provider) GetEnvironment() string {
-	if p.Metadata == nil {
-		return ""
-	}
-	return p.Metadata[MetadataKeyEnvironment]
-}
-
 // GetProviderTier returns the provider's pricing tier from metadata, defaulting
 // to ProviderTierStandard when unset or unrecognized.
 func (p *Provider) GetProviderTier() ProviderTier {

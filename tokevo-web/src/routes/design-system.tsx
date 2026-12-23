@@ -515,7 +515,7 @@ function DesignSystemPage() {
         <Section title="Overlay & Disclosure">
           <div className="flex flex-wrap items-start gap-8">
             <div>
-              <p className="text-sm text-muted-foreground mb-3">Dropdown RiMenuLine</p>
+              <p className="text-sm text-muted-foreground mb-3">Dropdown menu</p>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="outline">

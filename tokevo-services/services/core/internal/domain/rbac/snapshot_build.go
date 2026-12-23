@@ -4,13 +4,11 @@ import "time"
 
 // Exported snapshot constructors for callers that source permission data
 // from OUTSIDE the core rbac engine (the auth service's permission
-// snapshot). They mirror the private emptySnapshot / apiKeySnapshot
-// builders in service.go exactly, so swapping the snapshot SOURCE never
-// changes the snapshot SHAPE downstream helpers operate on.
+// snapshot), so every source yields the same snapshot shape.
 
 // NewEmptySnapshot returns the snapshot served to anonymous / pre-auth
 // callers and used as the availability-over-consistency fallback when
-// the snapshot source errors. Same shape as service.go's emptySnapshot.
+// the snapshot source errors.
 func NewEmptySnapshot(userID uint, isAPIKey bool) *Snapshot {
 	return &Snapshot{
 		UserID:      userID,
@@ -21,9 +19,8 @@ func NewEmptySnapshot(userID uint, isAPIKey bool) *Snapshot {
 	}
 }
 
-// NewAPIKeySnapshot mirrors the legacy "API keys collapse to Member"
-// guarantee — the exact permission set of service.go's apiKeySnapshot.
-// It deliberately grants the platform-scope Member permission set and
+// NewAPIKeySnapshot collapses an API key to a platform member: it
+// deliberately grants the platform-scope Member permission set and
 // nothing else. It is the answer for a key with no organization to act as;
 // a bound key gets NewAPIKeySnapshotForOrg, which keeps this platform set
 // and adds the owner's standing in that one organization.
@@ -34,8 +31,7 @@ func NewAPIKeySnapshot(userID uint) *Snapshot {
 		Assignments: []Assignment{},
 		Permissions: map[string]map[string]bool{
 			(Scope{Kind: ScopePlatform}).Key(): {
-				"platform.organization.view":      true,
-				"platform.projects.view_assigned": true,
+				"platform.organization.view": true,
 			},
 		},
 		LoadedAt: time.Now(),

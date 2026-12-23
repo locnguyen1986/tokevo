@@ -162,7 +162,7 @@ func Run(mode Mode) {
 		Str("dispatcher", "routing.InProcessProxy").
 		Msg("core dispatcher initialized")
 
-	// Plan §4.6: core's only inbound auth is AcceptGatewayJWT verifying
+	// Core's only inbound auth is AcceptGatewayJWT verifying
 	// gateway-minted delegation tokens. The middleware mounts FIRST on
 	// the public engine so the upstream auth chain sees ar already
 	// populated when the token is valid. JWKS is fetched from the
@@ -186,7 +186,7 @@ func Run(mode Mode) {
 			}
 			// Surface the JWKS client to the metrics surface so
 			// tokevo_gateway_jwks_last_refresh_seconds_ago can be
-			// scraped. Plan §7 / Phase 4.2.
+			// scraped.
 			setJWKSClient(client)
 			mw := coremw.AcceptGatewayJWT(coremw.AcceptGatewayJWTConfig{
 				AcceptedAudience: audience,
@@ -195,11 +195,8 @@ func Run(mode Mode) {
 					contract.PurposeResponsesToolCall,
 				},
 				PublicKeys: client,
-				// No revocation checker in core today; the dispatcher's
-				// 60s TTL caps blast radius. The verifier's
-				// RevocationUnavailable fail-closed would block all
-				// traffic, so we plug a permissive checker until the
-				// shared Redis revocation set (plan §2.4) is wired.
+				// Core does not check for revoked tokens; see
+				// permissiveRevocation.
 				Revocation: permissiveRevocation{},
 			}, nil)
 			application.HTTPServer.MountGatewayInboundMiddleware(mw)
@@ -212,7 +209,7 @@ func Run(mode Mode) {
 		}
 	}
 
-	// Plan §7 / Phase 4.2: mount mode-specific health probes and start
+	// Mount mode-specific health probes and start
 	// the dedicated metrics listener on cfg.MetricsPort. Liveness never
 	// depends on the peer; readiness does.
 	wireRuntimeMetrics(application)
@@ -263,11 +260,8 @@ func newDataInitializer(ctx context.Context, cfg *config.Config, create func() (
 	return create()
 }
 
-// migrationsReadyFunc returns a closure that reports whether goose's
-// max applied version equals or exceeds the highest version on disk.
-// We trust live binaries because AUTO_MIGRATE runs at boot — the
-// callback exists primarily so a future cmd/core can plumb a strict
-// comparison without touching the probe handler signature.
+// migrationsReadyFunc reports whether the database handle is open. It does not
+// compare migration versions: with AUTO_MIGRATE on, boot has applied them.
 func migrationsReadyFunc() func(context.Context) (bool, string) {
 	return func(ctx context.Context) (bool, string) {
 		if database.DB == nil {
@@ -277,10 +271,9 @@ func migrationsReadyFunc() func(context.Context) (bool, string) {
 	}
 }
 
-// permissiveRevocation always answers "not revoked". Used in core mode
-// today because the shared Redis revocation set (plan §2.4) isn't
-// wired yet; the dispatcher's 60s token TTL bounds blast radius until
-// it is.
+// permissiveRevocation always answers "not revoked". Nothing writes
+// delegation_revocations, so there is no revocation to check for: a gateway
+// token is valid until it expires, 60 seconds after it was minted.
 type permissiveRevocation struct{}
 
 func (permissiveRevocation) IsRevoked(string) (bool, error) { return false, nil }
@@ -339,7 +332,7 @@ func jobIsAbsent(j startable) bool {
 }
 
 // runJob conditionally fires a Start/Stop pair, logging the placement
-// decision so misdeployed binaries surface at boot. Plan §4.7.
+// decision so misdeployed binaries surface at boot.
 func runJob(mode Mode, owner jobOwner, name string, j startable) func() {
 	log := logger.GetLogger()
 	if jobIsAbsent(j) {
@@ -381,8 +374,7 @@ func (application *Application) Start(parent context.Context, mode Mode) {
 			pprofAddr = "127.0.0.1:6060"
 		}
 		eg.Go(func() error {
-			pprofSrv := &http.Server{Addr: pprofAddr, ReadHeaderTimeout: 10 * time.Second}
-			err := pprofSrv.ListenAndServe()
+			err := servePprof(ctx, pprofAddr)
 			if err != nil {
 				cancel()
 			}
@@ -509,6 +501,18 @@ func (application *Application) Start(parent context.Context, mode Mode) {
 		log.Error().Err(err).Msg("runtime exited with error")
 		os.Exit(1)
 	}
+}
+
+// servePprof serves the profiler until ctx ends. It closes at once: a profile
+// still being taken must not hold up the shutdown.
+func servePprof(ctx context.Context, addr string) error {
+	srv := &http.Server{Addr: addr, ReadHeaderTimeout: 10 * time.Second}
+	stop := context.AfterFunc(ctx, func() { _ = srv.Close() })
+	defer stop()
+	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
 }
 
 func nextOutcomeReconcileDelay(current time.Duration, failed bool) time.Duration {

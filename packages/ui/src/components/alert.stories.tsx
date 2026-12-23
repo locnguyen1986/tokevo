@@ -32,8 +32,9 @@ export const Destructive: Story = {
       <AlertCircle />
       <AlertTitle>Build failed</AlertTitle>
       <AlertDescription>
-        The build failed because of a TypeScript error in <code>tokens.ts</code>
-        .
+        <p>
+          The build failed because of a TypeScript error in <code>tokens.ts</code>.
+        </p>
       </AlertDescription>
     </Alert>
   ),

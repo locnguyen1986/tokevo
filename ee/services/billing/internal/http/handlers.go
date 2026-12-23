@@ -259,8 +259,7 @@ func (a *API) PostStrand(c *gin.Context) {
 
 // writeOperation renders a truthful-state answer, refusal or not.
 func (a *API) writeOperation(c *gin.Context, res billing.OperationResult) {
-	logProblem(res.Code, res.Problem)
-	logAlert(res.Alert, res.Code, res.Problem, "authorization operation "+res.Code)
+	logRefusal(res.Alert, res.Code, res.Problem)
 	if res.NoStore {
 		c.Header("Cache-Control", "no-store")
 	}
@@ -268,9 +267,9 @@ func (a *API) writeOperation(c *gin.Context, res billing.OperationResult) {
 		// A refusal still reports the ACTUAL state, so the caller can see what
 		// billing holds without a second round trip. AZ-6b guarantees the state
 		// is unchanged by the refusal itself.
-		rule, detail := splitRule(res.Problem)
+		rule, _ := splitRule(res.Problem)
 		c.AbortWithStatusJSON(res.HTTPStatus, gin.H{
-			"error": errorBody{Code: res.Code, Message: detail, Rule: rule},
+			"error": errorBody{Code: res.Code, Message: refusedMessage, Rule: rule},
 			"state": string(res.State),
 			// The obligations survive a refusal on purpose (AZ-29a / AT-28f): a
 			// capped capture that fails validation still owes its breaker trip,
@@ -337,10 +336,10 @@ func (a *API) PostLateEvidence(c *gin.Context) {
 	}
 
 	logProblem(out.Outcome.Code, out.Outcome.Problem)
-	logAlert(out.Outcome.Alert, out.Outcome.Code, "AT-37", out.Outcome.Problem)
+	logAlert(out.Outcome.Alert, out.Outcome.Code, "AT-37", "late evidence "+out.Outcome.Code)
 	if out.Outcome.HTTPStatus >= 400 {
 		c.AbortWithStatusJSON(out.Outcome.HTTPStatus, errorEnvelope{Error: errorBody{
-			Code: out.Outcome.Code, Message: out.Outcome.Problem, Rule: "AT-37",
+			Code: out.Outcome.Code, Message: refusedMessage, Rule: "AT-37",
 		}})
 		return
 	}
@@ -373,7 +372,7 @@ func (a *API) PostLateEvidence(c *gin.Context) {
 
 // GetCredits is GET /v1/billing/credits — the gateway-facing parity surface.
 //
-// It answers the plan §4.6 field list, with `available` COMPUTED (LG-4) rather
+// It answers the field list, with `available` COMPUTED (LG-4) rather
 // than read from a column. The wallet is resolved from the delegation JWT's
 // identity, never from a caller-supplied org: PB-5 rejects request-time org
 // selection outright, because a caller-selectable payer is spoofable and is not
@@ -444,12 +443,12 @@ func (a *API) GetCredits(c *gin.Context) {
 // GetSubjectStatus is GET /internal/v1/subjects/{billingSubjectId}/status.
 //
 // It is the CORE-facing pre-flight read, and it answers three facts in one round
-// trip because plan §4.3 budgets core's admission pre-flight at exactly one
-// billing RTT: the plan §4.8 activation entry with its authority-issued
+// trip because the design budgets core's admission pre-flight at exactly one
+// billing RTT: the activation entry with its authority-issued
 // `valid_until` and epoch, the ADR-0001 §10 status lease that lets a free model
 // be admitted as FREE_STATUS_APPROVED instead of refused 503 (AT-5), and the
 // balance projection that turns a free-model refusal under debt into the 402 the
-// plan §4.7 debt row requires.
+// debt row requires.
 //
 // It is a READ. It provisions nothing: an unprovisioned subject is 503, not a
 // wallet created as a side effect of somebody asking about it — provisioning on

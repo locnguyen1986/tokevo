@@ -315,11 +315,11 @@ Examples:
                     Arg::new("worker-turns")
                         .long("worker-turns")
                         .value_name("n")
-                        .value_parser(clap::value_parser!(u32))
-                        .help("Worker turns per phase"),
+                        .help("No effect; accepted for older scripts")
+                        .hide(true),
                 )
-                .arg(flag("no-validators", "Disable validators (worker-only mode)"))
-                .arg(flag("no-setup", "Skip the setup/planning phase"))
+                .arg(flag("no-validators", "Run no validator agents; shell checks still run"))
+                .arg(flag("no-setup", "Run no planning agents (the session needs a CHECKLIST.json)"))
                 .arg(
                     Arg::new("max-hours")
                         .long("max-hours")
@@ -333,7 +333,8 @@ Examples:
                         .short('v')
                         .long("verbose")
                         .action(ArgAction::SetTrue)
-                        .help("Verbose output"),
+                        .help("No effect; accepted for older scripts")
+                        .hide(true),
                 )
                 .arg(flag(
                     "default-claude",
@@ -507,13 +508,17 @@ Settings:
         .subcommand(admin_command())
         .subcommand(
             Command::new("disable-log")
-                .about("Disable API request logging for privacy (requests still work, just not logged)")
-                .arg(flag("session", "Disable only for this shell session"))
-                .arg(flag("permanent", "Disable permanently (default)")),
+                .about("Send X-Tokevo-No-Log with the CLI's own calls (the server records requests anyway)")
+                .long_about(format!(
+                    "Send X-Tokevo-No-Log: true with the CLI's own calls to Tokevo.\n\n{}",
+                    crate::commands::log_toggle::NO_EFFECT
+                ))
+                .arg(flag("session", "Has no effect").hide(true))
+                .arg(flag("permanent", "Save the choice (default)")),
         )
         .subcommand(
             Command::new("enable-log")
-                .about("Enable API request logging (re-enables after disable-log)"),
+                .about("Stop sending X-Tokevo-No-Log (undoes disable-log)"),
         )
         .subcommand(
             Command::new("completion")
@@ -834,19 +839,29 @@ pub fn run(argv: Vec<String>) -> ! {
             Some(("status", status)) => crate::commands::orchestrate::run_orchestrate_status(
                 status.get_one::<String>("session").map(String::as_str),
             ),
-            _ => crate::commands::orchestrate::run_orchestrate(
-                crate::commands::orchestrate::OrchestrateOptions {
-                    plan: sub.get_one::<String>("plan").cloned(),
-                    config_path: sub.get_one::<String>("config").cloned(),
-                    worker_turns: sub.get_one::<u32>("worker-turns").copied(),
-                    no_validators: sub.get_flag("no-validators"),
-                    no_setup: sub.get_flag("no-setup"),
-                    max_hours: sub.get_one::<f64>("max-hours").copied(),
-                    session: sub.get_one::<String>("session").cloned(),
-                    verbose: sub.get_flag("verbose"),
-                    default_claude: sub.get_flag("default-claude"),
-                },
-            ),
+            _ => {
+                for (id, used) in [
+                    ("worker-turns", sub.contains_id("worker-turns")),
+                    ("verbose", sub.get_flag("verbose")),
+                ] {
+                    if used {
+                        crate::ui::logger::log_warning(&format!(
+                            "--{id} has no effect and will be removed"
+                        ));
+                    }
+                }
+                crate::commands::orchestrate::run_orchestrate(
+                    crate::commands::orchestrate::OrchestrateOptions {
+                        plan: sub.get_one::<String>("plan").cloned(),
+                        config_path: sub.get_one::<String>("config").cloned(),
+                        no_validators: sub.get_flag("no-validators"),
+                        no_setup: sub.get_flag("no-setup"),
+                        max_hours: sub.get_one::<f64>("max-hours").copied(),
+                        session: sub.get_one::<String>("session").cloned(),
+                        default_claude: sub.get_flag("default-claude"),
+                    },
+                )
+            }
         },
         Some(("outcome" | "run", sub)) => {
             if let Err(err) = crate::commands::economics::command(sub) {

@@ -30,7 +30,7 @@ import (
 const Issuer = "tokevo-gateway"
 
 // MaxTTLSeconds caps `exp - iat`. Verifiers MUST reject tokens whose lifetime
-// exceeds this, regardless of issuer claims. Plan §5.4.
+// exceeds this, regardless of issuer claims.
 const MaxTTLSeconds = 300
 
 // PrincipalType mirrors contract.PrincipalType. The two constants live in
@@ -44,8 +44,7 @@ const (
 )
 
 // Claims is the structured projection of the JWS payload. Fields beginning
-// with `Tokevo` correspond to the namespaced custom claims listed in
-// plan §5.4.
+// with `Tokevo` are the namespaced custom claims.
 type Claims struct {
 	jwt.RegisteredClaims
 	TokevoMCPGrant *insightsaccess.Grant `json:"tokevo.mcp.grant,omitempty"`
@@ -176,7 +175,7 @@ type VerifyOptions struct {
 	AcceptedAudience string
 
 	// AllowedPurposes is the closed set of tokevo.delegation.purpose values
-	// this consumer accepts. Plan §5.4: each verifier must check the
+	// this consumer accepts. Each verifier must check the
 	// purpose against an allowlist.
 	AllowedPurposes []string
 
@@ -187,9 +186,8 @@ type VerifyOptions struct {
 
 	// Revocation is consulted with the token's jti. If nil, the verifier
 	// fails closed: any presented token is rejected with ErrRevocationUnavailable.
-	// Plan §5.4: "If the checker is unavailable, protected consumers fail
-	// closed with 401 rather than accepting a token whose revocation status
-	// cannot be established."
+	// A checker that is unavailable is a 401 too: a token whose revocation
+	// status cannot be established is never accepted.
 	Revocation RevocationChecker
 
 	// Now returns the current time, injected so tests can pin clock skew.
@@ -198,7 +196,7 @@ type VerifyOptions struct {
 }
 
 // KeyResolver maps a JWS `kid` to its public key. Implementations typically
-// cache the JWKS document and refresh on rotation (24h overlap per plan §5.4).
+// cache the JWKS document and refresh on rotation.
 type KeyResolver interface {
 	PublicKey(kid string) (ed25519.PublicKey, error)
 }
@@ -213,8 +211,7 @@ type RevocationChecker interface {
 // math obvious next to exp/nbf/iat.
 type NowFunc func() int64
 
-// Sentinel errors. Verifiers MUST translate these to HTTP 401, never 500
-// (plan §5.4 closing paragraph).
+// Sentinel errors. Verifiers MUST translate these to HTTP 401, never 500.
 var (
 	ErrMalformed             = errors.New("delegation: malformed token")
 	ErrSignatureInvalid      = errors.New("delegation: signature invalid")

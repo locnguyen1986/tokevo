@@ -481,7 +481,20 @@ func (x *Exporter) run(ctx context.Context, e *Export) error {
 	w := newExportWriter(ctx, store, e)
 	seenTask := map[string]bool{}
 	cache := newBlockCache()
+	// A record is read from the bucket it was written to, which is not the
+	// export's when the organization's destination changed in between.
+	sources := svc.newStoreCache()
 	var lastSkip error
+	skip := func(r Row, cause error, msg string) {
+		// Counted and logged, never silent: a dataset missing content must
+		// say so on the export row.
+		e.Skipped++
+		lastSkip = cause
+		if e.Skipped <= skipLogLimit {
+			x.log.Warn().Err(cause).Str("export", e.ID).Str("execution_id", r.ExecutionID).
+				Str("object_key", r.ObjectKey).Msg(msg)
+		}
+	}
 	read := 0 // records loaded from the bucket, whether or not a filter later kept their session
 	subject := e.Request.SubjectUserID
 	shared := map[string]bool{}
@@ -512,22 +525,25 @@ func (x *Exporter) run(ctx context.Context, e *Export) error {
 			return err
 		}
 		var envs []map[string]any
+		media := mediaSources{}
 		for _, r := range recs {
 			if r.ContentOmitted {
 				continue
 			}
-			env, err := svc.loadEnvelope(ctx, store, e.OrganizationID, r.ObjectKey, cache)
+			source, err := sources.get(ctx, e.OrganizationID, r.StorageProvider)
 			if err != nil {
-				// Counted and logged, never silent: a dataset missing steps
-				// must say so on the export row.
-				e.Skipped++
-				lastSkip = err
-				if e.Skipped <= skipLogLimit {
-					x.log.Warn().Err(err).Str("export", e.ID).Str("execution_id", r.ExecutionID).
-						Str("object_key", r.ObjectKey).Msg("capture export skipped a record it could not read")
-				}
+				skip(r, err, "capture export skipped a record whose bucket is unavailable")
 				continue
 			}
+			env, missing, err := svc.loadEnvelope(ctx, source.store, e.OrganizationID, r.ObjectKey, cache)
+			if err != nil {
+				skip(r, err, "capture export skipped a record it could not read")
+				continue
+			}
+			if missing > 0 {
+				skip(r, fmt.Errorf("%d prompt blocks could not be read", missing), "capture export wrote a record with prompt blocks missing")
+			}
+			media.collect(env, source.store)
 			envs = append(envs, env)
 			read++
 		}
@@ -538,8 +554,8 @@ func (x *Exporter) run(ctx context.Context, e *Export) error {
 		if !keep(tr, e.Request.Filters, seenTask) {
 			continue
 		}
-		if e.Request.Media != "ref" {
-			resolveMedia(ctx, store, e.OrganizationID, &tr, e.Request.Media)
+		if e.Format != FormatNative {
+			resolveMedia(ctx, media, e.OrganizationID, &tr, e.Request.Media)
 		}
 		if e.Request.Annotations && subject == "" {
 			if src, ok := svc.repo.(AnnotationSource); ok {
@@ -621,23 +637,70 @@ func exitReason(s Step) string {
 	return s.StopReason
 }
 
-// resolveMedia rewrites blob references in a trajectory's messages to data
-// URIs (inline) or an omission marker (omit).
-func resolveMedia(ctx context.Context, store ObjectStore, orgID uint, tr *Trajectory, mode string) {
+// mediaSource is where a hoisted blob is stored and what it holds.
+type mediaSource struct {
+	store     ObjectStore
+	mediaType string
+}
+
+// mediaSources are the blobs a session's envelopes reference, by hash.
+type mediaSources map[string]mediaSource
+
+func (m mediaSources) collect(v any, store ObjectStore) {
+	switch t := v.(type) {
+	case []any:
+		for _, e := range t {
+			m.collect(e, store)
+		}
+	case map[string]any:
+		if sha := str(t["$tokevo_blob"]); sha != "" {
+			m[sha] = mediaSource{store: store, mediaType: str(t["media_type"])}
+			return
+		}
+		for _, e := range t {
+			m.collect(e, store)
+		}
+	}
+}
+
+const omittedMedia = "[OMITTED:image]"
+
+// resolveMedia rewrites blob references in a trajectory's messages to typed
+// references (ref), data URIs (inline) or an omission marker (omit). A blob
+// that cannot be read stays a reference. An image is either a typed reference
+// already (mediaRef) or, in an OpenAI chat body, the object HoistMedia left in
+// place of its URL.
+func resolveMedia(ctx context.Context, media mediaSources, orgID uint, tr *Trajectory, mode string) {
 	fix := func(v any) any {
+		if m, ok := v.(map[string]any); ok {
+			if _, blob := m["$tokevo_blob"]; !blob {
+				return v
+			}
+			if v = mediaRef(m); v == "" {
+				return omittedMedia // dropped at capture
+			}
+		}
 		s, ok := v.(string)
-		if !ok || !strings.HasPrefix(s, "tokevo-blob:") {
+		if !ok || !strings.HasPrefix(s, "tokevo-blob:") || mode == "ref" {
 			return v
 		}
 		if mode == "omit" {
-			return "[OMITTED:image]"
+			return omittedMedia
 		}
 		sha := strings.TrimPrefix(s, "tokevo-blob:")
-		b, err := store.Get(ctx, BlobKey(store.Prefix(), orgID, sha))
+		src, ok := media[sha]
+		if !ok {
+			return s
+		}
+		b, err := src.store.Get(ctx, BlobKey(src.store.Prefix(), orgID, sha))
 		if err != nil {
 			return s
 		}
-		return "data:application/octet-stream;base64," + encodeB64(b)
+		mediaType := src.mediaType
+		if mediaType == "" {
+			mediaType = "application/octet-stream"
+		}
+		return "data:" + mediaType + ";base64," + encodeB64(b)
 	}
 	for i := range tr.Steps {
 		for j := range tr.Steps[i].NewInput {

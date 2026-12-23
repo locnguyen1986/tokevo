@@ -44,7 +44,7 @@ The gateway is the public backend listener; frontends have separate origins or p
 | `JWT_ACCESS_TOKEN_TTL` | `1h` | Access token lifetime |
 | `JWT_REFRESH_TOKEN_TTL` | `168h` | Refresh token lifetime |
 | `TOKEVO_AUTH_JWT_AUDIENCE` | — | Required audience claim, when set |
-| `SYSTEM_ADMIN_EMAIL` | — | Comma-separated emails seeded a `platform/owner` assignment on startup |
+| `SYSTEM_ADMIN_EMAIL` | — | Comma-separated emails seeded a `platform/owner` assignment on startup. The address must be verified |
 
 Auth runs its own migrations on boot regardless of `AUTO_MIGRATE`.
 
@@ -152,8 +152,8 @@ Redis is optional. Core uses it only to share Claude Pool credential affinity ac
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `REDIS_URL` | — | Comma-separated `host:port` list — not a `redis://` URL |
-| `REDIS_MODE` | `single` | `single`, `sentinel`, or `cluster` |
+| `REDIS_URL` | — | Comma-separated `host:port` list, or one `redis://` or `rediss://` URL. Sentinel mode needs the list |
+| `REDIS_MODE` | `single` | `single`, `sentinel`, or `cluster`. A cluster needs only one address |
 | `REDIS_PASSWORD` | — | Password |
 | `REDIS_DB` | `0` | Database index |
 | `REDIS_SENTINEL_MASTER_NAME` | — | Required when `REDIS_MODE=sentinel` |
@@ -169,8 +169,9 @@ Redis is optional. Core uses it only to share Claude Pool credential affinity ac
 | `TOKEVO_AUTH_SERVICE_TOKEN` | `svc_tokevo_auth_service_token_dev` | Service token for core → auth calls. Change this in production. |
 | `TOKEVO_DELEGATION_JWKS_URL` | — | The gateway's JWKS endpoint, used to verify delegation tokens |
 | `TOKEVO_DELEGATION_AUDIENCE` | `tokevo-core` | Expected audience on delegation tokens |
-| `SYSTEM_ADMIN_EMAIL` | — | Comma-separated platform-owner emails |
+| `SYSTEM_ADMIN_EMAIL` | — | Comma-separated platform-owner emails; each address must be verified |
 | `ADMIN_IMPERSONATION_ENABLED` | `false` | Allow admin impersonation |
+| `TOKEVO_CORE_IMPERSONATION_SIGNING_SECRET` | - | Required with impersonation on; the same value as `JWT_SIGNING_SECRET` |
 
 Core refuses to start if `JWT_SIGNING_SECRET` or `KEYCLOAK_BASE_URL` is set, since token validation belongs to the auth service. Set them on auth instead.
 
@@ -180,7 +181,6 @@ Core refuses to start if `JWT_SIGNING_SECRET` or `KEYCLOAK_BASE_URL` is set, sin
 |----------|---------|-------------|
 | `API_KEY_DEFAULT_TTL` | `2160h` | Default API key lifetime (90 days) |
 | `API_KEY_MAX_TTL` | `2160h` | Maximum API key lifetime |
-| `API_KEY_MAX_PER_USER` | `100` | Maximum keys per user |
 | `API_KEY_PREFIX` | `sk_live` | Prefix on issued keys |
 
 ### Providers and model catalog
@@ -191,9 +191,9 @@ Core refuses to start if `JWT_SIGNING_SECRET` or `KEYCLOAK_BASE_URL` is set, sin
 | `MODEL_SYNC_INTERVAL_MINUTES` | `60` | Sync interval |
 | `REFERENCE_PRICES_URL` | `https://openrouter.ai/api/v1/models` | Public price list used to suggest prices while an administrator adds a provider that reports none. HTTPS, or HTTP on loopback. `off` turns suggestions off |
 | `MODEL_PROVIDER_SECRET` | `dev-only-model-provider-secret` | Encryption secret for stored provider credentials. Change this in production. |
-| `REMOTE_LLM_ENABLED` | `false` | Register a provider from environment variables at boot |
+| `REMOTE_LLM_ENABLED` | `false` | Create a provider from environment variables at boot, when no provider is active and it does not exist yet. After that the console settings win |
 | `REMOTE_LLM_PROVIDER_URL` | — | Base URL for that provider |
-| `REMOTE_API_KEY` | — | Credential for that provider |
+| `REMOTE_API_KEY` | — | Credential for that provider, stored when it is created |
 
 ### Organization provider keys (bring your own key)
 

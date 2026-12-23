@@ -8,7 +8,7 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// ActivationState is the plan §4.8 per-org activation state machine. Billing is
+// ActivationState is the per-org activation state machine. Billing is
 // authoritative; core caches with versioned pushes and a `valid_until` on every
 // entry.
 type ActivationState string
@@ -57,6 +57,15 @@ type Wallet struct {
 	OutstandingDebt        money.Amount
 	ReservedAuthorizations money.Amount
 	ReservedRefunds        money.Amount
+
+	// LapsedCredit is the value in lots whose term has elapsed and whose expiry
+	// is not written yet, less what live holds name on them. It is DERIVED from
+	// the lots at the instant of the read and has no column. It is still part of
+	// LedgerBalance (nothing has left the ledger) but admission will not spend it.
+	//
+	// A wallet a store method returns always carries it. Inside a transaction,
+	// before the final flush, it is zero until the store loads it.
+	LapsedCredit money.Amount
 
 	// PurchasedPrincipal and LifetimeSettledSpend are DECIMAL STRINGS, not
 	// money.Amount, and that is deliberate.
@@ -112,7 +121,8 @@ func (w Wallet) Reserved() (money.Amount, error) {
 	return money.Add(w.ReservedAuthorizations, w.ReservedRefunds)
 }
 
-// Available is LG-4: max(0, ledger_balance - reserved), computed on read.
+// Available is LG-4: max(0, ledger_balance - reserved - lapsed), computed on
+// read.
 func (w Wallet) Available() (money.Amount, error) {
 	reserved, err := w.Reserved()
 	if err != nil {
@@ -120,6 +130,9 @@ func (w Wallet) Available() (money.Amount, error) {
 	}
 	net, err := money.Sub(w.LedgerBalance, reserved)
 	if err != nil {
+		return 0, err
+	}
+	if net, err = money.Sub(net, w.LapsedCredit); err != nil {
 		return 0, err
 	}
 	return money.Max(0, net), nil

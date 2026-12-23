@@ -152,9 +152,8 @@ func detectPII(text, lower string, enabled map[string]bool) []hit {
 	}
 	if enabled["iban"] {
 		for _, p := range ibanAnchors(text) {
-			end := minInt(len(text), p+46)
-			if m := reIBANPrefix.FindStringIndex(text[p:end]); m != nil && validIBAN(text[p+m[0]:p+m[1]]) {
-				add(p+m[0], p+m[1], "iban", 0.95)
+			if end := ibanEnd(text, p); end > 0 && validIBAN(text[p:end]) {
+				add(p, end, "iban", 0.95)
 			}
 		}
 	}
@@ -168,23 +167,25 @@ func detectPII(text, lower string, enabled map[string]bool) []hit {
 	digitEntities := anyEnabled(enabled, digitEntityKeys...)
 	wantIP := enabled["ip_address"]
 	if digitEntities || wantIP {
-		scanDigitRuns(text, func(s, e int, dotted bool) {
+		scanDigitRuns(text, func(s, e int, part, dotted bool) bool {
 			cand := text[s:e]
 			if wantIP && dotted {
 				if m := reIPv4Exact.FindStringIndex(cand); m != nil {
 					if ipv4Acceptable(text, lower, s+m[0], s+m[1]) {
 						add(s+m[0], s+m[1], "ip_address", 0.75)
 					}
-					return
+					return true
 				}
 			}
 			if !digitEntities {
-				return
+				return false
 			}
 			ctx := func(entity string) bool { return hasContext(lower, s, entity) }
-			if entity, score, ok := classifyDigits(cand, enabled, ctx); ok {
+			entity, score, ok := classifyDigits(cand, part, enabled, ctx)
+			if ok {
 				add(s, e, entity, score)
 			}
+			return ok
 		})
 	}
 	if wantIP || enabled["mac_address"] {
@@ -212,7 +213,6 @@ func detectPII(text, lower string, enabled map[string]bool) []hit {
 }
 
 var (
-	reIBANPrefix = regexp.MustCompile(`^[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){11,30}\b`)
 	reIPv4Exact  = regexp.MustCompile(`^(?:\d{1,3}\.){3}\d{1,3}$`)
 	reVersionCue = regexp.MustCompile(`(?i)(?:\bversion|\bver|\bbuild|\brelease|\bv)[\s:=@]*$`)
 )
@@ -258,7 +258,7 @@ func emailCandidates(text string) [][2]int {
 			r--
 		}
 		// URL credentials (scheme://user:pass@host) are not an address.
-		if l > 0 && (text[l-1] == ':' || text[l-1] == '/') {
+		if l > 0 && (text[l-1] == ':' || text[l-1] == '/') && insideURL(text, l) {
 			continue
 		}
 		if l < p && r > p+3 {
@@ -266,6 +266,18 @@ func emailCandidates(text string) [][2]int {
 		}
 	}
 	return out
+}
+
+const urlLookback = 1024
+
+// insideURL reports whether a scheme:// stands before p in the same unbroken
+// piece of text (of at most urlLookback bytes).
+func insideURL(text string, p int) bool {
+	from := p
+	for from > 0 && p-from < urlLookback && !strings.ContainsRune(" \t\r\n\"'<>", rune(text[from-1])) {
+		from--
+	}
+	return strings.Contains(text[from:p], "://")
 }
 
 func isHexOrColon(c byte) bool {
@@ -332,6 +344,28 @@ func ibanAnchors(text string) []int {
 	return out
 }
 
+// ibanEnd is where an IBAN that starts at p ends: after as many characters as
+// its country uses, optionally grouped by single spaces, and at a word boundary.
+// 0 means there is none.
+func ibanEnd(text string, p int) int {
+	want := ibanLengths[text[p:p+2]]
+	n, i := 0, p
+	for ; n < want && i < len(text); i++ {
+		c := text[i]
+		switch {
+		case c >= 'A' && c <= 'Z' || c >= '0' && c <= '9':
+			n++
+		case c == ' ' && n >= 4 && text[i-1] != ' ':
+		default:
+			return 0
+		}
+	}
+	if want == 0 || n < want || (i < len(text) && isASCIIWord(text[i])) {
+		return 0
+	}
+	return i
+}
+
 func btcAnchors(text string) []int {
 	var out []int
 	for i := 0; i < len(text); i++ {
@@ -388,8 +422,15 @@ func windowedFind(re *regexp.Regexp, text string, anchors []int, before, after i
 // (space - . ( )) and an optional leading +, of at least 7 digits, without a
 // regular expression. dotted reports a run containing '.' (IPv4 candidate,
 // which may be shorter).
-func scanDigitRuns(text string, fn func(start, end int, dotted bool)) {
+//
+// Spaces also stand between unrelated numbers (a card and its expiry date), so
+// when fn does not take a run (returns false), its beginnings up to each space
+// are tried, longest first, and then the same from the next number on. part
+// marks those: a piece of a longer run needs a stricter shape.
+func scanDigitRuns(text string, fn func(start, end int, part, dotted bool) bool) {
 	n := len(text)
+	runEnd := 0 // the furthest end of a run that was already looked at
+	var ends [40]int
 	for i := 0; i < n; i++ {
 		c := text[i]
 		startOK := c >= '0' && c <= '9' ||
@@ -397,7 +438,7 @@ func scanDigitRuns(text string, fn func(start, end int, dotted bool)) {
 		if !startOK || (i > 0 && (isWordByte(text[i-1]) || text[i-1] == '.')) {
 			continue
 		}
-		j, digits, lastDigit, dotted := i, 0, -1, false
+		j, lastDigit, count := i, -1, 0
 		if c == '+' || c == '(' {
 			j++
 		}
@@ -405,14 +446,16 @@ func scanDigitRuns(text string, fn func(start, end int, dotted bool)) {
 			ch := text[j]
 			switch {
 			case ch >= '0' && ch <= '9':
-				digits++
 				lastDigit = j
 			case ch == ' ' || ch == '-' || ch == '(' || ch == ')':
 				if j+1 < n && (text[j+1] == ' ' || text[j+1] == '\n') {
 					goto end
 				}
+				if ch == ' ' && lastDigit >= 0 && (count == 0 || ends[count-1] != lastDigit+1) { //nolint:gosec // G602: count > 0 here, and one candidate has at most 21 ends
+					ends[count] = lastDigit + 1
+					count++
+				}
 			case ch == '.':
-				dotted = true
 			default:
 				goto end
 			}
@@ -423,18 +466,37 @@ func scanDigitRuns(text string, fn func(start, end int, dotted bool)) {
 			continue
 		}
 		end := lastDigit + 1
-		if end < n && isWordByte(text[end]) {
-			i = end
-			continue
+		if count == 0 || ends[count-1] != end { //nolint:gosec // G602: count > 0 here, and one candidate has at most 21 ends
+			ends[count] = end
+			count++
 		}
-		start := i
-		if c == '(' && strings.IndexByte(text[i:end], ')') < 0 {
-			start = i + 1 // an unpaired "(" is punctuation around the number, not part of it
+		next := ends[0] // where to go on: the next number, unless one is taken
+		for k := count - 1; k >= 0; k-- {
+			e := ends[k]
+			if e < n && isWordByte(text[e]) {
+				continue
+			}
+			start := i
+			if c == '(' && strings.IndexByte(text[i:e], ')') < 0 {
+				start = i + 1 // an unpaired "(" is punctuation around the number, not part of it
+			}
+			digits, dotted := 0, false
+			for _, b := range []byte(text[start:e]) {
+				if b >= '0' && b <= '9' {
+					digits++
+				}
+				dotted = dotted || b == '.'
+			}
+			if digits < 7 && (!dotted || digits < 4) {
+				break // the shorter ones have fewer still
+			}
+			if fn(start, e, k < count-1 || i < runEnd, dotted) {
+				next = e
+				break
+			}
 		}
-		if digits >= 7 || (dotted && digits >= 4) {
-			fn(start, end, dotted)
-		}
-		i = end
+		runEnd = maxInt(runEnd, end)
+		i = next
 	}
 }
 
@@ -448,8 +510,9 @@ func anyEnabled(enabled map[string]bool, keys ...string) bool {
 }
 
 // classifyDigits decides which digit entity a candidate run is, if any. Each
-// candidate maps to at most one entity, tried from most to least specific.
-func classifyDigits(cand string, enabled map[string]bool, ctx func(entity string) bool) (string, float64, bool) {
+// candidate maps to at most one entity, tried from most to least specific. part
+// says that other numbers stand right beside the candidate.
+func classifyDigits(cand string, part bool, enabled map[string]bool, ctx func(entity string) bool) (string, float64, bool) {
 	digits := onlyDigits(cand)
 	n := len(digits)
 	plus := strings.HasPrefix(cand, "+")
@@ -461,7 +524,7 @@ func classifyDigits(cand string, enabled map[string]bool, ctx func(entity string
 	}, cand)
 	// card: 13-19 digits, separators only spaces or dashes
 	if enabled["credit_card"] && n >= 13 && n <= 19 && !plus && strings.Trim(seps, " -") == "" &&
-		luhnValid(digits) && knownIIN(digits) {
+		luhnValid(digits) && knownIIN(digits) && (!part || cardGroups(cand, digits)) {
 		return "credit_card", 0.95, true
 	}
 	if enabled["us_ssn"] {
@@ -472,7 +535,7 @@ func classifyDigits(cand string, enabled map[string]bool, ctx func(entity string
 			return "us_ssn", 0.3, true // + context boost
 		}
 	}
-	if entity, score, ok := classifyNationalDigits(cand, digits, plus, enabled, ctx); ok {
+	if entity, score, ok := classifyNationalDigits(cand, digits, plus, part, enabled, ctx); ok {
 		return entity, score, true
 	}
 	if enabled["us_phone"] && reUSPhone.MatchString(cand) {
@@ -482,6 +545,32 @@ func classifyDigits(cand string, enabled map[string]bool, ctx func(entity string
 		return "phone", 0.75, true
 	}
 	return "", 0, false
+}
+
+// cardGroups reports whether a number is written the way its network prints
+// it. One in ten random numbers passes the Luhn check, so a piece of a longer
+// row of numbers has to look like a card as well.
+func cardGroups(cand, digits string) bool {
+	var lens [5]int
+	n, last := 0, -1
+	for i := 0; i <= len(cand); i++ {
+		if i < len(cand) && cand[i] != ' ' && cand[i] != '-' {
+			continue
+		}
+		if n == len(lens) || i == last+1 {
+			return false
+		}
+		lens[n], last = i-last-1, i
+		n++
+	}
+	p2, p3 := atoi(digits[:2]), atoi(digits[:3])
+	switch {
+	case p2 == 34 || p2 == 37: // Amex: 4-6-5
+		return len(digits) == 15 && (n == 1 || lens == [5]int{4, 6, 5})
+	case p3 >= 300 && p3 <= 305, p2 == 36, p2 == 38, p2 == 39: // Diners: 4-6-4
+		return len(digits) == 14 && (n == 1 || lens == [5]int{4, 6, 4})
+	}
+	return len(digits) >= 16 && (n == 1 || lens[0] == 4 && lens[1] == 4 && lens[2] == 4 && lens[3] == 4)
 }
 
 func onlyDigits(s string) string {

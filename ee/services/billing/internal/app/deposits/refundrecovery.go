@@ -12,7 +12,7 @@ import (
 )
 
 // The refund saga's crash recovery: we asked, and we never learned the answer
-// (plan §5 row B4b).
+//.
 //
 // Split from refundorders.go on the seam the saga itself draws. That file is the
 // happy path plus the state machine; this one is the single question "what does the

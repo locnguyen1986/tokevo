@@ -509,3 +509,32 @@ func TestUsageScannerRecoversAfterMalformedSSEWithoutBlankLine(t *testing.T) {
 		}
 	}
 }
+
+// An OpenAI-style stream reports a failure as an `error` member, with no event
+// type. A null, empty or nested one is not a failure of the stream.
+func TestUsageScanner_SSETopLevelErrorIsAFailure(t *testing.T) {
+	long := strings.Repeat("x", 4096)
+	for _, test := range []struct {
+		event  string
+		failed bool
+	}{
+		{`{"error":{"message":"overloaded","type":"server_error","code":503}}`, true},
+		{`{"id":"c1","error": {"message":"` + long + `"},"choices":[]}`, true},
+		{`{"error":"upstream closed"}`, true},
+		{`{"error":"` + long + `"}`, true},
+		{`{"error":null,"choices":[{"delta":{"content":"hi"}}]}`, false},
+		{`{"error":{},"choices":[]}`, false},
+		{`{"error":"","choices":[]}`, false},
+		{`{"error":false,"choices":[]}`, false},
+		{`{"choices":[{"delta":{"content":"{\"error\":{\"a\":1}}"},"error":{"code":1}}]}`, false},
+	} {
+		s := newUsageScanner("text/event-stream")
+		stream := "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: " + test.event + "\n\ndata: [DONE]\n\n"
+		for _, b := range []byte(stream) { // split at every byte
+			s.Write([]byte{b})
+		}
+		if got := s.Usage().ErrorClass != ""; got != test.failed {
+			t.Errorf("%.60s: failed = %v, want %v", test.event, got, test.failed)
+		}
+	}
+}

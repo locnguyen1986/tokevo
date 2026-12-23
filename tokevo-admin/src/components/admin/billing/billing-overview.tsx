@@ -18,7 +18,7 @@ import {
   TableRow,
 } from "@tokevo/ui";
 import { billingAdminService, type StateCount } from "@/services/billing-admin-service";
-import { Gate, StateBadge, minor, money, useBillingResource, when } from "./shared";
+import { Gate, StateBadge, minor, money, useBillingResource, utcDay, when } from "./shared";
 
 // The book at a glance. Totals are all-time; the daily series is bounded by
 // the day picker. Every figure is billing's own aggregate, relayed by core.
@@ -194,7 +194,7 @@ export function BillingOverview() {
                     ) : (
                       [...state.data.deposits.credited_daily].reverse().map((row) => (
                         <TableRow key={row.day}>
-                          <TableCell className="tabular-nums">{new Date(row.day).toLocaleDateString()}</TableCell>
+                          <TableCell className="tabular-nums">{utcDay(row.day)}</TableCell>
                           <TableCell className="text-right tabular-nums">{row.count}</TableCell>
                           <TableCell className="text-right tabular-nums">{money(row.credited_principal)}</TableCell>
                           <TableCell className="text-right tabular-nums">{minor(row.fee_minor)}</TableCell>

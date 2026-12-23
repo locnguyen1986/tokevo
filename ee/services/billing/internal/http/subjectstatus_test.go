@@ -46,7 +46,7 @@ const statusTestDBEnv = "TOKEVO_BILLING_TEST_DB_DSN"
 var canonicalAmount = regexp.MustCompile(`^-?[0-9]+\.[0-9]{12}$`)
 
 // peerActivationModes is a LITERAL COPY of the mode set core's decoder accepts
-// (billingattempt.Mode, plan §4.8), not a call into this service's own
+// (billingattempt.Mode), not a call into this service's own
 // ActivationState.Valid().
 //
 // Checking the wire against the producer's own predicate proves only that the

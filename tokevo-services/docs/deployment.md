@@ -51,7 +51,7 @@ The short names below are Compose inputs. A service run on its own reads `TOKEVO
 |---|---|
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DB_POSTGRESQL_WRITE_DSN` | Auth uses the shared DSN when `TOKEVO_AUTH_DB_DSN` is unset |
 | `MODEL_PROVIDER_SECRET` | Encrypts stored provider credentials. Keep it stable, or rotate it with the previous key set |
-| `SYSTEM_ADMIN_EMAIL` | Comma-separated platform owners, granted when auth starts |
+| `SYSTEM_ADMIN_EMAIL` | Comma-separated platform owners, granted when auth starts. The account's address must be verified |
 | `TOKEVO_CORE_URL`, `TOKEVO_AUTH_URL` | Service addresses |
 | `TOKEVO_DELEGATION_JWKS_URL` | The gateway's `/.well-known/tokevo-authz-jwks.json`. **If it is unset, core does not authenticate inbound requests**; it only logs a warning |
 
@@ -59,7 +59,7 @@ The short names below are Compose inputs. A service run on its own reads `TOKEVO
 
 | Setting | Notes |
 |---|---|
-| `AUTHZ_DELEGATION_PRIVATE_KEY` | A persistent Ed25519 key: `openssl genpkey -algorithm ED25519 \| openssl base64 -A`. Without it the gateway makes a new key on every start |
+| `AUTHZ_DELEGATION_PRIVATE_KEY` | A persistent Ed25519 key: base64 of the raw 64 bytes, not a PEM file. The commands are under [401 after a restart](#401-after-a-restart). Without it the gateway makes a new key on every start |
 | `KEYCLOAK_ENABLED`, `KEYCLOAK_BASE_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID` | Sign-in; see [auth.md](architecture/auth.md#obtaining-a-user-session) |
 | `CORS_ALLOWED_ORIGINS` | The exact browser origins |
 | `MEDIA_STORAGE_BACKEND=s3` and `MEDIA_S3_*` | Media storage |
@@ -75,7 +75,7 @@ docker compose \
   up -d
 ```
 
-This sets dev logging and build arguments. It does **not** add a `host.docker.internal` mapping, so add your own `extra_hosts` entry if a container must reach a host process. Stop the container you want to replace and run it natively:
+This sets dev logging and build arguments and lets the API containers reach the host as `host.docker.internal`. Stop the container you want to replace and run it natively:
 
 ```bash
 docker compose -f ee/infra/docker/compose.yml stop tokevo-core
@@ -140,7 +140,8 @@ unset POSTGRES_USER POSTGRES_PASSWORD DB_DSN DATABASE_URL DB_POSTGRESQL_WRITE_DS
 In dev, `AUTHZ_DELEGATION_PRIVATE_KEY` is unset, so the gateway generates a new ephemeral keypair on every boot and core's cached JWKS no longer verifies the tokens.
 
 ```bash
-openssl genpkey -algorithm ED25519 | openssl base64 -A
+openssl genpkey -algorithm ED25519 -outform DER -out key.der
+{ tail -c 32 key.der; openssl pkey -in key.der -inform DER -pubout -outform DER | tail -c 32; } | openssl base64 -A; rm key.der
 # add the output to .env as AUTHZ_DELEGATION_PRIVATE_KEY=
 ```
 
@@ -181,7 +182,9 @@ docker compose -f ee/infra/docker/compose.yml logs tokevo-core | grep -i migrat
 docker compose -f ee/infra/docker/compose.yml logs tokevo-auth | grep -i migrat
 ```
 
-A `dirty` row in `schema_migrations` means a migration aborted mid-way; resolve it manually before restarting.
+A `dirty` row in `schema_migrations` means a migration did not finish. Each core migration is one transaction, so core sets the record back to the previous version and applies the migration again at the next start.
+
+The first migration has no previous version. Core applies it again only when its schema holds nothing but the `schema_migrations` table. With any other object there, core stops and its error gives the exact statements for the two repairs: start over, or record the right version. Check what the database holds before you choose one.
 
 ### Web app shows "Invalid configuration"
 

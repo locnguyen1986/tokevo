@@ -3,7 +3,6 @@ package delegation
 import (
 	"crypto/ed25519"
 	"crypto/rand"
-	"slices"
 	"testing"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -46,7 +45,7 @@ func baseReq() MintRequest {
 	}
 }
 
-func TestMint_SingleAudienceByDefault(t *testing.T) {
+func TestMint_SingleAudience(t *testing.T) {
 	m := newTestMinter(t)
 	req := baseReq()
 	req.Audience = "tokevo-ads"
@@ -60,39 +59,22 @@ func TestMint_SingleAudienceByDefault(t *testing.T) {
 	}
 }
 
-func TestMint_AdditionalAudiencesUnioned(t *testing.T) {
-	m := newTestMinter(t)
+// Core and billing read the principal's organization as authenticated, so a
+// scope the caller may have named must never fill it in.
+func TestMint_ScopeNeverBecomesThePrincipalOrganization(t *testing.T) {
 	req := baseReq()
-	req.Audience = "tokevo-ads"
-	req.AdditionalAudiences = []string{"tokevo-core"}
-	signed, err := m.Mint(req)
+	req.ScopeKind = "org"
+	req.ScopeID = 42
+	req.ScopeOrganizationID = 42
+	signed, err := newTestMinter(t).Mint(req)
 	if err != nil {
 		t.Fatalf("Mint: %v", err)
 	}
-	aud := parseUnsignedAudience(t, signed)
-	if !slices.Contains(aud, "tokevo-ads") {
-		t.Fatalf("aud missing primary: %v", aud)
+	claims := &pkgdelegation.Claims{}
+	if _, _, err := jwt.NewParser(jwt.WithoutClaimsValidation()).ParseUnverified(signed, claims); err != nil {
+		t.Fatalf("parse unverified: %v", err)
 	}
-	if !slices.Contains(aud, "tokevo-core") {
-		t.Fatalf("aud missing additional: %v", aud)
-	}
-	if len(aud) != 2 {
-		t.Fatalf("aud has %d entries (%v), want 2", len(aud), aud)
-	}
-}
-
-func TestMint_AdditionalAudiencesDedupesPrimary(t *testing.T) {
-	m := newTestMinter(t)
-	req := baseReq()
-	req.Audience = "tokevo-ads"
-	// Primary is duplicated; empty string is ignored.
-	req.AdditionalAudiences = []string{"tokevo-ads", "", "tokevo-core"}
-	signed, err := m.Mint(req)
-	if err != nil {
-		t.Fatalf("Mint: %v", err)
-	}
-	aud := parseUnsignedAudience(t, signed)
-	if len(aud) != 2 {
-		t.Fatalf("aud = %v (len=%d), want exactly [tokevo-ads tokevo-core]", aud, len(aud))
+	if got := claims.PrincipalOrganizationID(); got != 0 {
+		t.Fatalf("principal organization = %d, want none", got)
 	}
 }

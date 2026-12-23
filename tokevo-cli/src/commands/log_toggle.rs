@@ -1,40 +1,35 @@
-// Port of commands/log-toggle.ts — `tokevo disable-log` / `tokevo enable-log`.
+// `tokevo disable-log` / `tokevo enable-log`: whether the CLI's own calls carry
+// `X-Tokevo-No-Log: true`. The Tokevo server does not act on that header, so
+// the commands say so instead of promising privacy.
 
-use crate::config::{load_saved_tokevo_config, save_tokevo_config};
-use crate::ui::logger::{log_error, log_info, log_success};
+use crate::ui::logger::{log_error, log_info, log_success, log_warning};
+
+/// What the header does not do, and what does it.
+pub const NO_EFFECT: &str = "The Tokevo server does not act on this header: it still records \
+requests for usage and activity, and launched agents never send it. To keep a run out of \
+organization data capture, use `tokevo launch <tool> --no-capture`.";
 
 fn set_logging_enabled(enabled: bool) {
-    // Mutate the saved file only: the env-aware loader can hand back a
-    // synthetic config (TOKEVO_API_KEY/TOKEVO_BASE_URL bypass) and writing
-    // that back would destroy the user's real saved credentials.
-    match load_saved_tokevo_config() {
-        Ok(mut config) => {
-            config.logging_enabled = enabled;
-            if let Err(err) = save_tokevo_config(&config) {
-                log_error(&err);
-                std::process::exit(1);
-            }
-        }
-        Err(err) => {
-            log_error(&err);
-            std::process::exit(1);
-        }
+    if let Err(err) = crate::config::update_saved(|config| config.logging_enabled = enabled) {
+        log_error(&err);
+        std::process::exit(1);
     }
 }
 
 pub fn run_disable_log(session: bool) {
     if session {
-        std::env::set_var("TOKEVO_LOGGING_DISABLED", "1");
-        log_success("API logging disabled for this session");
-        log_info("This only affects commands run in this shell session.");
-    } else {
-        set_logging_enabled(false);
-        log_success("API logging permanently disabled");
-        log_info("Re-enable with: tokevo enable-log");
+        log_warning(
+            "--session has no effect: a command cannot change the shell it was started from. Nothing was changed.",
+        );
+        return;
     }
+    set_logging_enabled(false);
+    log_success("The CLI's own calls to Tokevo now send X-Tokevo-No-Log: true");
+    log_warning(NO_EFFECT);
+    log_info("Stop sending it with: tokevo enable-log");
 }
 
 pub fn run_enable_log() {
     set_logging_enabled(true);
-    log_success("API logging enabled");
+    log_success("The CLI no longer sends X-Tokevo-No-Log");
 }

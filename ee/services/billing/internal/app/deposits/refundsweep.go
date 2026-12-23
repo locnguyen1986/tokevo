@@ -9,7 +9,7 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// The refund resume sweep, and the webhook's claim pass (plan §5 row B4b).
+// The refund resume sweep, and the webhook's claim pass.
 //
 // Both exist for the same reason and share the one driver: an order that has left
 // RESERVE has possibly moved money at the provider, so the only safe way forward

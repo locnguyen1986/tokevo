@@ -142,6 +142,9 @@ GET /v1/admin/active-org/usage/analytics/value?start_date=2026-09-01&end_date=20
 }
 ```
 
+- `recent` lists single outcomes, so it follows the rule for single requests: it
+  is filled on your own and the organization admin's surface, and an empty list
+  on the member, team and platform surfaces.
 - `spend_per_outcome` and `spend_per_kloc` divide the window's **whole** spend
   (the same figure as the summary tile), not only the attributed part: the
   question is "what did the month buy", and unattributed spend is still part of

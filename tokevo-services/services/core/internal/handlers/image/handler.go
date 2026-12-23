@@ -46,6 +46,7 @@ import (
 	"tokevo/core/internal/handlers/usagelimitguard"
 	"tokevo/core/internal/infra/inference"
 	middlewares "tokevo/core/internal/middleware"
+	"tokevo/core/internal/responses"
 )
 
 // usageSource is the token_usage `source` of an Images API row. Distinct from
@@ -231,8 +232,8 @@ func (h *ImageHandler) serve(c *gin.Context, upstreamPath string, producer billi
 	h.finish(c, handled, err)
 }
 
-// estimateTextTokens is usagelimits.EstimateTextTokens's figure (four
-// characters per token, rounded up, at least one) computed from a byte count,
+// estimateTextTokens is four characters per token, rounded up and at least one,
+// the ratio usagelimits.EstimateJSONStringTokens uses, computed from a byte count,
 // so a 32 MiB body is not copied three times to be counted. Bytes are at
 // least as many as characters, so the estimate is the same or higher.
 func estimateTextTokens(textBytes int64) int64 {
@@ -304,7 +305,8 @@ func (h *ImageHandler) finish(c *gin.Context, handled bool, err error) {
 	case platformerrors.IsErrorType(err, platformerrors.ErrorTypeForbidden):
 		status = http.StatusForbidden
 	}
-	writeError(c, status, err.Error(), "")
+	log.Warn().Err(err).Int("status", status).Msg("[image] request refused before it was forwarded")
+	writeError(c, status, responses.ErrorText(err), "")
 }
 
 // ErrorResponse is the OpenAI error envelope this handler writes for its own

@@ -36,3 +36,28 @@ func TestBuildOptionsAcceptsARedisURL(t *testing.T) {
 		t.Fatalf("host:port form: %+v %v", opts, err)
 	}
 }
+
+// The mode decides the topology in both address forms. One address is enough for
+// a cluster: a managed cluster has one configuration endpoint.
+func TestBuildOptionsHonoursTheMode(t *testing.T) {
+	for _, url := range []string{"cfg.cache.internal:6379", "rediss://cfg.cache.internal:6379/4"} {
+		opts, err := buildOptions(&config.Config{RedisMode: "cluster", RedisDB: 4}, url)
+		if err != nil || !opts.IsClusterMode || opts.DB != 0 {
+			t.Fatalf("cluster at %s: %+v %v", url, opts, err)
+		}
+		opts, err = buildOptions(&config.Config{}, url)
+		if err != nil || opts.IsClusterMode {
+			t.Fatalf("single at %s: %+v %v", url, opts, err)
+		}
+		if _, err := buildOptions(&config.Config{RedisMode: "clustre"}, url); err == nil {
+			t.Fatalf("an unknown mode is accepted for %s", url)
+		}
+	}
+	sentinel := &config.Config{RedisMode: "sentinel", RedisSentinelMasterName: "main"}
+	if opts, err := buildOptions(sentinel, "a:26379,b:26379"); err != nil || opts.MasterName != "main" || len(opts.Addrs) != 2 {
+		t.Fatalf("sentinel: %+v %v", opts, err)
+	}
+	if _, err := buildOptions(sentinel, "redis://a:26379/0"); err == nil {
+		t.Fatal("a sentinel address given as a URL would be used as the server itself")
+	}
+}

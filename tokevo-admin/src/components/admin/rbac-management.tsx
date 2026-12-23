@@ -1,10 +1,8 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertCircle,
   Check,
   ChevronDown,
   CheckCircle2,
-  Copy,
   Download,
   GitBranch,
   Info,
@@ -12,7 +10,6 @@ import {
   Network,
   Loader2,
   Lock,
-  MoreHorizontal,
   Pencil,
   Plus,
   RefreshCw,
@@ -47,12 +44,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@tokevo/ui";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@tokevo/ui";
+
+
 import {
   Collapsible,
   CollapsibleContent,
@@ -93,18 +86,14 @@ import {
   type RBACSnapshot,
   type ScopeKind,
 } from "@/services/rbac-service";
-import { apiKeyService, userManagementService } from "@/services/admin-service";
-// trustPlaneService imports retired with the override scope pickers.
+import { userManagementService } from "@/services/admin-service";
 import { useAuth } from "@/stores/auth-store";
 import { cn } from "@/lib/utils";
 import {
   SCOPE_LABEL,
   buildRoleTree,
-  cloneRoleMachineName,
-  descendantRoleIDs,
-  findRoleNameCollision,
   groupBy,
-  roleCollisionMessage,
+  refLabel,
   rolePermissionChips,
   rolePermissionCounts,
   viaLabel,
@@ -121,17 +110,8 @@ import {
 } from "./rbac-shared";
 import { RBAC_COPY, RBAC_LOCAL_STORAGE_KEYS } from "./rbac-copy";
 import { ScopeRoleGrantsPanel } from "./scope-role-grants-panel";
-import {
-  isOverrideScope,
-  overrideScopes,
-  primaryScopes,
-} from "./rbac-scope-tree";
+import { SCOPE_KINDS } from "./rbac-scope-tree";
 import { ScopeSelect } from "./scope-select";
-import { CreateRoleWizard } from "./create-role-wizard";
-import {
-  ROLE_MODEL_FROZEN,
-  ROLE_MODEL_FROZEN_NOTICE,
-} from "./role-model-frozen";
 
 // Lazy-loaded so the reactflow + elkjs bundle is fetched only when the user
 // opens Diagram view. List/Tree modes (default) are unaffected.
@@ -144,47 +124,10 @@ function PermissionsScopeSections({
   groupedByScopeResource: Map<ScopeKind, Map<string, RBACPermission[]>>;
   renderScopeCard: (s: ScopeKind) => React.ReactNode;
 }) {
-  const visiblePrimary = primaryScopes()
-    .map((n) => n.kind)
-    .filter((k) => groupedByScopeResource.has(k));
-  const visibleOverrides = overrideScopes()
-    .map((n) => n.kind)
-    .filter((k) => groupedByScopeResource.has(k));
-
   return (
-    <div className="space-y-6">
-      {visiblePrimary.length > 0 && (
-        <div className="space-y-5">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {RBAC_COPY.permissionsTab.primaryHeading}
-          </h3>
-          {visiblePrimary.map((s) => renderScopeCard(s))}
-        </div>
-      )}
-      {visibleOverrides.length > 0 && (
-        <div className="space-y-5">
-          <div className="flex items-center gap-3 pt-2">
-            <div className="h-px flex-1 bg-border" />
-            <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              {RBAC_COPY.permissionsTab.overrideDivider}
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span
-                    className="inline-flex cursor-help text-muted-foreground/70"
-                    aria-label="About per-entity overrides"
-                  >
-                    <Info className="size-3.5" />
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-xs">
-                  {RBAC_COPY.permissionsTab.overrideDividerHelper}
-                </TooltipContent>
-              </Tooltip>
-            </span>
-            <div className="h-px flex-1 bg-border" />
-          </div>
-          {visibleOverrides.map((s) => renderScopeCard(s))}
-        </div>
+    <div className="space-y-5">
+      {SCOPE_KINDS.filter((k) => groupedByScopeResource.has(k)).map((s) =>
+        renderScopeCard(s),
       )}
     </div>
   );
@@ -239,10 +182,8 @@ export function RBACManagement() {
           </h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
             Centralized roles, permissions, and assignments. System roles are
-            seeded and read-only;{" "}
-            {ROLE_MODEL_FROZEN
-              ? "existing roles are assigned to principals per organization and scope."
-              : "custom roles can be authored per organization for any scope."}
+            seeded and read-only; assign them to people per organization or for
+            the whole platform.
           </p>
         </div>
       </header>
@@ -410,13 +351,6 @@ function readRolesViewMode(): RolesViewMode {
   return "diagram";
 }
 
-function readShowAllScopes(): boolean {
-  if (typeof window === "undefined") return false;
-  return (
-    window.localStorage.getItem(RBAC_LOCAL_STORAGE_KEYS.showAllScopes) === "1"
-  );
-}
-
 function readHowRbacDismissed(): boolean {
   if (typeof window === "undefined") return false;
   return (
@@ -445,9 +379,7 @@ function HowRbacWorksPanel() {
           {RBAC_COPY.rolesTab.helpPanelTitle}
         </p>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          {ROLE_MODEL_FROZEN
-            ? RBAC_COPY.rolesTab.helpPanelBodyFrozen
-            : RBAC_COPY.rolesTab.helpPanelBody}
+          {RBAC_COPY.rolesTab.helpPanelBody}
         </p>
       </div>
       <Button
@@ -484,27 +416,9 @@ function RolesTab({ focusedRoleID }: { focusedRoleID: number | null }) {
       );
     }
   };
-  const [showAllScopes, setShowAllScopesState] = useState<boolean>(
-    readShowAllScopes,
-  );
-  const setShowAllScopes = (next: boolean) => {
-    setShowAllScopesState(next);
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(
-        RBAC_LOCAL_STORAGE_KEYS.showAllScopes,
-        next ? "1" : "0",
-      );
-    }
-  };
-  const [overridesExpanded, setOverridesExpanded] = useState<boolean>(false);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState<RBACRole | null>(null);
-  const [cloning, setCloning] = useState<RBACRole | null>(null);
-  const [creating, setCreating] = useState(false);
-  const [creatingDefaultScope, setCreatingDefaultScope] =
-    useState<ScopeKind | null>(null);
-  const [wizardOpen, setWizardOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const reload = async (signal?: AbortSignal) => {
@@ -563,9 +477,6 @@ function RolesTab({ focusedRoleID }: { focusedRoleID: number | null }) {
 
     setScope(role.ScopeKind);
     setQuery("");
-    if (isOverrideScope(role.ScopeKind)) {
-      setOverridesExpanded(true);
-    }
     const timeout = window.setTimeout(() => {
       document
         .getElementById(`rbac-role-${focusedRoleID}`)
@@ -588,30 +499,6 @@ function RolesTab({ focusedRoleID }: { focusedRoleID: number | null }) {
   }, [roles, scope, query]);
 
   const grouped = useMemo(() => groupBy(visible, (r) => r.ScopeKind), [visible]);
-
-  const overrideCustomCount = useMemo(
-    () =>
-      roles.filter((r) => isOverrideScope(r.ScopeKind) && !r.IsSystem).length,
-    [roles],
-  );
-
-  const primaryKinds = useMemo(
-    () => primaryScopes().map((n) => n.kind),
-    [],
-  );
-  const overrideKinds = useMemo(
-    () => overrideScopes().map((n) => n.kind),
-    [],
-  );
-  const visiblePrimary = useMemo(
-    () => primaryKinds.filter((k) => grouped.has(k)),
-    [grouped, primaryKinds],
-  );
-  const visibleOverrides = useMemo(
-    () => overrideKinds.filter((k) => grouped.has(k)),
-    [grouped, overrideKinds],
-  );
-  const overridesOpen = showAllScopes || overridesExpanded;
 
   const stats = useMemo(() => {
     const system = roles.filter((r) => r.IsSystem).length;
@@ -684,54 +571,6 @@ function RolesTab({ focusedRoleID }: { focusedRoleID: number | null }) {
                 <Network className="size-3.5" />
               </Button>
             </div>
-            <Button
-              type="button"
-              variant={showAllScopes ? "secondary" : "outline"}
-              size="sm"
-              className="h-8"
-              onClick={() => setShowAllScopes(!showAllScopes)}
-              aria-pressed={showAllScopes}
-            >
-              {showAllScopes
-                ? RBAC_COPY.rolesTab.showAllToggleHide
-                : RBAC_COPY.rolesTab.showAllToggle}
-            </Button>
-            <div className="inline-flex" hidden={ROLE_MODEL_FROZEN}>
-              <Button
-                size="sm"
-                className="rounded-r-none"
-                disabled={ROLE_MODEL_FROZEN}
-                title={ROLE_MODEL_FROZEN ? ROLE_MODEL_FROZEN_NOTICE : undefined}
-                onClick={() => setWizardOpen(true)}
-              >
-                <Plus className="mr-1.5 size-4" />{" "}
-                {RBAC_COPY.rolesTab.newRoleWizard}
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    size="sm"
-                    variant="default"
-                    className="rounded-l-none border-l border-primary-foreground/20 px-1.5"
-                    aria-label="More create options"
-                  >
-                    <ChevronDown className="size-3.5" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    disabled={ROLE_MODEL_FROZEN}
-                    onSelect={(e) => {
-                      e.preventDefault();
-                      if (ROLE_MODEL_FROZEN) return;
-                      setCreating(true);
-                    }}
-                  >
-                    {RBAC_COPY.rolesTab.newRoleQuick}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
           </div>
         }
       />
@@ -740,48 +579,17 @@ function RolesTab({ focusedRoleID }: { focusedRoleID: number | null }) {
 
       {loading ? (
         <LoadingBlock />
-      ) : viewMode === "diagram" ? (
-        <Suspense
-          fallback={
-            <div className="flex h-[640px] items-center justify-center rounded-lg border bg-muted/10 text-sm text-muted-foreground">
-              <Loader2 className="mr-2 size-4 animate-spin" />
-              {RBAC_COPY.diagram.loading}
-            </div>
-          }
-        >
-          <RBACDiagram
-            roles={roles}
-            roleDetails={roleDetails}
-            permissions={permissions}
-            onOpenRole={(role) => setEditing(role)}
-            onCreateRoleAtScope={
-              ROLE_MODEL_FROZEN
-                ? undefined
-                : (s) => {
-                    setCreatingDefaultScope(s);
-                    setCreating(true);
-                  }
-            }
-          />
-        </Suspense>
       ) : visible.length === 0 ? (
         <EmptyState
           icon={Shield}
           title={roles.length === 0 ? "No roles available" : "No roles match"}
           message={
             roles.length === 0
-              ? ROLE_MODEL_FROZEN
-                ? "Seeded roles are not visible yet. Refresh after migrations finish."
-                : "Seeded roles are not visible yet. Refresh after migrations finish, or create the first custom role."
+              ? "Seeded roles are not visible yet. Refresh after migrations finish."
               : "No role matches the current search and scope filter."
           }
           action={
-            roles.length === 0 && !ROLE_MODEL_FROZEN ? (
-              <Button size="sm" onClick={() => setWizardOpen(true)}>
-                <Plus className="mr-1.5 size-4" />{" "}
-                {RBAC_COPY.rolesTab.newRole}
-              </Button>
-            ) : (
+            roles.length > 0 ? (
               <Button
                 variant="outline"
                 size="sm"
@@ -792,157 +600,63 @@ function RolesTab({ focusedRoleID }: { focusedRoleID: number | null }) {
               >
                 Clear filters
               </Button>
-            )
+            ) : undefined
           }
         />
-      ) : (
-        <div className="space-y-6">
-          {visiblePrimary.length > 0 && (
-            <div className="space-y-5">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                {RBAC_COPY.rolesTab.primarySectionLabel}
-              </h3>
-              {visiblePrimary.map((s) => (
-                <RoleScopeGroup
-                  key={s}
-                  scope={s}
-                  roles={grouped.get(s) ?? []}
-                  permissions={permissions}
-                  roleDetails={roleDetails}
-                  focusedRoleID={focusedRoleID}
-                  viewMode={viewMode}
-                  onEdit={setEditing}
-                  onClone={setCloning}
-                  onDelete={async (r) => {
-                    if (
-                      !window.confirm(
-                        `Delete role "${r.DisplayName}" (${r.Name})? This cannot be undone.`,
-                      )
-                    )
-                      return;
-                    try {
-                      await rbacService.deleteRole(r.ID);
-                      await reload();
-                    } catch (e) {
-                      setError(
-                        e instanceof Error ? e.message : "Failed to delete",
-                      );
-                    }
-                  }}
-                />
-              ))}
+      ) : viewMode === "diagram" ? (
+        <Suspense
+          fallback={
+            <div className="flex h-[640px] items-center justify-center rounded-lg border bg-muted/10 text-sm text-muted-foreground">
+              <Loader2 className="mr-2 size-4 animate-spin" />
+              {RBAC_COPY.diagram.loading}
             </div>
-          )}
-          {visibleOverrides.length > 0 && (
-            <Collapsible
-              open={overridesOpen}
-              onOpenChange={(next) => {
-                setOverridesExpanded(next);
-                if (!next && showAllScopes) {
-                  setShowAllScopes(false);
+          }
+        >
+          <RBACDiagram
+            roles={visible}
+            roleDetails={roleDetails}
+            onOpenRole={setEditing}
+          />
+        </Suspense>
+      ) : (
+        <div className="space-y-5">
+          {SCOPE_KINDS.filter((k) => grouped.has(k)).map((s) => (
+            <RoleScopeGroup
+              key={s}
+              scope={s}
+              roles={grouped.get(s) ?? []}
+              permissions={permissions}
+              roleDetails={roleDetails}
+              focusedRoleID={focusedRoleID}
+              viewMode={viewMode}
+              onEdit={setEditing}
+              onDelete={async (r) => {
+                if (
+                  !window.confirm(
+                    `Delete role "${r.DisplayName}" (${r.Name})? This cannot be undone.`,
+                  )
+                )
+                  return;
+                try {
+                  await rbacService.deleteRole(r.ID);
+                  await reload();
+                } catch (e) {
+                  setError(e instanceof Error ? e.message : "Failed to delete");
                 }
               }}
-            >
-              <CollapsibleTrigger
-                className="flex w-full items-center gap-2 rounded-md border border-dashed bg-muted/20 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground transition hover:bg-muted/40"
-                aria-expanded={overridesOpen}
-              >
-                <ChevronDown
-                  className={cn(
-                    "size-3.5 shrink-0 transition-transform",
-                    overridesOpen ? "rotate-0" : "-rotate-90",
-                  )}
-                />
-                <span className="flex-1">
-                  {RBAC_COPY.rolesTab.overrideSectionLabel(
-                    overrideCustomCount,
-                  )}
-                </span>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span
-                      className="inline-flex cursor-help text-muted-foreground/70"
-                      onClick={(e) => e.stopPropagation()}
-                      aria-label="About per-entity overrides"
-                    >
-                      <Info className="size-3.5" />
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent className="max-w-xs">
-                    {RBAC_COPY.scopeGroupTooltips.override}
-                  </TooltipContent>
-                </Tooltip>
-              </CollapsibleTrigger>
-              <CollapsibleContent className="space-y-5 pt-4">
-                {visibleOverrides.map((s) => (
-                  <RoleScopeGroup
-                    key={s}
-                    scope={s}
-                    roles={grouped.get(s) ?? []}
-                    permissions={permissions}
-                    roleDetails={roleDetails}
-                    focusedRoleID={focusedRoleID}
-                    viewMode={viewMode}
-                    onEdit={setEditing}
-                    onClone={setCloning}
-                    onDelete={async (r) => {
-                      if (
-                        !window.confirm(
-                          `Delete role "${r.DisplayName}" (${r.Name})? This cannot be undone.`,
-                        )
-                      )
-                        return;
-                      try {
-                        await rbacService.deleteRole(r.ID);
-                        await reload();
-                      } catch (e) {
-                        setError(
-                          e instanceof Error
-                            ? e.message
-                            : "Failed to delete",
-                        );
-                      }
-                    }}
-                  />
-                ))}
-              </CollapsibleContent>
-            </Collapsible>
-          )}
+            />
+          ))}
         </div>
       )}
 
-      {(creating || editing || cloning) && (
+      {editing && (
         <RoleEditor
           role={editing}
-          cloneFrom={cloning}
-          defaultScope={creating ? creatingDefaultScope : null}
           roles={roles}
           roleDetails={roleDetails}
-          defaultOrganizationID={resolvedOrganizationID}
-          onClose={() => {
-            setCreating(false);
-            setCreatingDefaultScope(null);
-            setEditing(null);
-            setCloning(null);
-          }}
+          onClose={() => setEditing(null)}
           onSaved={async () => {
-            setCreating(false);
-            setCreatingDefaultScope(null);
             setEditing(null);
-            setCloning(null);
-            await reload();
-          }}
-        />
-      )}
-
-      {wizardOpen && (
-        <CreateRoleWizard
-          roles={roles}
-          permissions={permissions}
-          defaultOrganizationID={resolvedOrganizationID}
-          onClose={() => setWizardOpen(false)}
-          onSaved={async () => {
-            setWizardOpen(false);
             await reload();
           }}
         />
@@ -959,7 +673,6 @@ function RoleScopeGroup({
   focusedRoleID,
   viewMode,
   onEdit,
-  onClone,
   onDelete,
 }: {
   scope: ScopeKind;
@@ -969,7 +682,6 @@ function RoleScopeGroup({
   focusedRoleID: number | null;
   viewMode: "list" | "tree";
   onEdit: (r: RBACRole) => void;
-  onClone: (r: RBACRole) => void;
   onDelete: (r: RBACRole) => void;
 }) {
   const treeRoots = useMemo(
@@ -998,7 +710,6 @@ function RoleScopeGroup({
               roleDetails={roleDetails}
               focusedRoleID={focusedRoleID}
               onEdit={onEdit}
-              onClone={onClone}
               onDelete={onDelete}
             />
           ))}
@@ -1013,7 +724,6 @@ function RoleScopeGroup({
               permissions={permissions}
               focusedRoleID={focusedRoleID}
               onEdit={onEdit}
-              onClone={onClone}
               onDelete={onDelete}
             />
           ))}
@@ -1029,7 +739,6 @@ function RoleRow({
   permissions,
   focusedRoleID,
   onEdit,
-  onClone,
   onDelete,
   depth = 0,
 }: {
@@ -1038,7 +747,6 @@ function RoleRow({
   permissions: RBACPermission[];
   focusedRoleID: number | null;
   onEdit: (r: RBACRole) => void;
-  onClone: (r: RBACRole) => void;
   onDelete: (r: RBACRole) => void;
   depth?: number;
 }) {
@@ -1132,44 +840,6 @@ function RoleRow({
           >
             <Trash2 className="size-3.5" />
           </Button>
-          {/*
-            Duplicate is this menu's only item and it ends in CreateRole, which
-            the freeze refuses — so the whole menu goes, rather than leaving an
-            overflow button that opens onto nothing.
-
-            Edit and Delete above deliberately STAY. The freeze refuses three
-            writers (CreateRole, AddRoleHierarchy, AttachScopeRole); editing and
-            deleting a custom role that already exists is not among them, and it
-            is the only way off those roles before Phase 7 drops the table.
-          */}
-          <div className="inline-flex" hidden={ROLE_MODEL_FROZEN}>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={ROLE_MODEL_FROZEN}
-                  title={ROLE_MODEL_FROZEN ? ROLE_MODEL_FROZEN_NOTICE : undefined}
-                  className="h-8 w-8 px-0"
-                >
-                  <MoreHorizontal className="size-3.5" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  disabled={ROLE_MODEL_FROZEN}
-                  onSelect={() => {
-                    if (ROLE_MODEL_FROZEN) return;
-                    onClone(role);
-                  }}
-                >
-                  <Copy className="size-3.5" />
-                  Duplicate
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
         </div>
       )}
     </li>
@@ -1182,7 +852,6 @@ function RoleTreeNode({
   roleDetails,
   focusedRoleID,
   onEdit,
-  onClone,
   onDelete,
 }: {
   node: RoleTreeNodeData;
@@ -1190,7 +859,6 @@ function RoleTreeNode({
   roleDetails: Map<number, RBACRoleDetail>;
   focusedRoleID: number | null;
   onEdit: (r: RBACRole) => void;
-  onClone: (r: RBACRole) => void;
   onDelete: (r: RBACRole) => void;
 }) {
   return (
@@ -1201,7 +869,6 @@ function RoleTreeNode({
         permissions={permissions}
         focusedRoleID={focusedRoleID}
         onEdit={onEdit}
-        onClone={onClone}
         onDelete={onDelete}
         depth={node.depth}
       />
@@ -1213,7 +880,6 @@ function RoleTreeNode({
           roleDetails={roleDetails}
           focusedRoleID={focusedRoleID}
           onEdit={onEdit}
-          onClone={onClone}
           onDelete={onDelete}
         />
       ))}
@@ -1221,62 +887,32 @@ function RoleTreeNode({
   );
 }
 
-export function RoleEditor({
+/**
+ * Changes a custom role that already exists. The server refuses new roles and
+ * new inheritance, so a parent can only be removed here.
+ */
+function RoleEditor({
   role,
-  cloneFrom,
-  defaultScope,
   roles,
   roleDetails,
-  defaultOrganizationID,
   onClose,
   onSaved,
 }: {
-  role: RBACRole | null;
-  cloneFrom?: RBACRole | null;
-  defaultScope?: ScopeKind | null;
+  role: RBACRole;
   roles: RBACRole[];
   roleDetails: Map<number, RBACRoleDetail>;
-  defaultOrganizationID: number | null;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
-  const isEdit = role != null;
-  const isClone = !isEdit && cloneFrom != null;
-  const sourceRole = role ?? cloneFrom ?? null;
-  const initialDetail = sourceRole
-    ? (roleDetails.get(sourceRole.ID) ?? null)
-    : null;
-  const callerOrganizationID = useAuth((state) => state.user?.organization_id);
-  const [name, setName] = useState(() =>
-    isClone && cloneFrom
-      ? cloneRoleMachineName(cloneFrom, roles)
-      : role?.Name ?? "",
-  );
-  const [display, setDisplay] = useState(() =>
-    isClone && cloneFrom
-      ? `Copy of ${cloneFrom.DisplayName || String(cloneFrom.Name)}`
-      : role?.DisplayName ?? "",
-  );
-  const [description, setDescription] = useState(sourceRole?.Description ?? "");
-  const [scope, setScope] = useState<ScopeKind>(
-    sourceRole?.ScopeKind ?? defaultScope ?? "org",
-  );
-  const [orgID] = useState<string>(
-    sourceRole?.OrganizationID != null
-      ? String(sourceRole.OrganizationID)
-      : sourceRole != null
-        ? ""
-      : defaultOrganizationID != null
-        ? String(defaultOrganizationID)
-      : callerOrganizationID != null
-        ? String(callerOrganizationID)
-        : "",
-  );
+  const initialDetail = roleDetails.get(role.ID) ?? null;
+  const [display, setDisplay] = useState(role.DisplayName);
+  const [description, setDescription] = useState(role.Description ?? "");
+  const scope = role.ScopeKind;
   const [perms, setPerms] = useState<RBACPermission[]>([]);
   const [selected, setSelected] = useState<Set<number>>(
     () =>
       new Set(
-        initialDetail?.direct_permission_ids ?? sourceRole?.PermissionIDs ?? [],
+        initialDetail?.direct_permission_ids ?? role.PermissionIDs ?? [],
       ),
   );
   const [inheritIDs, setInheritIDs] = useState<Set<number>>(
@@ -1288,17 +924,9 @@ export function RoleEditor({
     useState<Map<number, RBACRoleDetail>>(roleDetails);
   const [permSearch, setPermSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [nameCollision, setNameCollision] = useState<RBACRole | null>(null);
-  const [collisionLoading, setCollisionLoading] = useState(false);
-  const [collisionError, setCollisionError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [permsLoading, setPermsLoading] = useState(true);
   const [detailsLoading, setDetailsLoading] = useState(false);
-  const trimmedName = name.trim();
-  const parsedOrgID = parseInt(orgID, 10);
-  const createOrganizationID =
-    Number.isFinite(parsedOrgID) && parsedOrgID > 0 ? parsedOrgID : undefined;
-
   useEffect(() => {
     setPermsLoading(true);
     rbacService
@@ -1318,9 +946,7 @@ export function RoleEditor({
     for (const candidate of sameScopeRoles) {
       if (!roleDetails.has(candidate.ID)) missing.set(candidate.ID, candidate);
     }
-    if (sourceRole != null && !roleDetails.has(sourceRole.ID)) {
-      missing.set(sourceRole.ID, sourceRole);
-    }
+    if (!roleDetails.has(role.ID)) missing.set(role.ID, role);
     Promise.all(
       [...missing.values()].map((r) =>
         rbacService.getRole(r.ID).catch(() => null),
@@ -1333,7 +959,7 @@ export function RoleEditor({
           if (d) next.set(d.ID, d);
         }
         setEditorDetails(next);
-        const current = sourceRole ? next.get(sourceRole.ID) ?? null : null;
+        const current = next.get(role.ID) ?? null;
         setDetail(current);
         if (current) {
           setSelected(new Set(current.direct_permission_ids ?? []));
@@ -1348,42 +974,7 @@ export function RoleEditor({
     return () => {
       cancelled = true;
     };
-  }, [roleDetails, roles, scope, sourceRole]);
-
-  useEffect(() => {
-    if (isEdit) {
-      setNameCollision(null);
-      setCollisionError(null);
-      setCollisionLoading(false);
-      return;
-    }
-    if (trimmedName.length < 2) {
-      setNameCollision(null);
-      setCollisionError(null);
-      setCollisionLoading(false);
-      return;
-    }
-
-    let cancelled = false;
-    setCollisionLoading(true);
-    setCollisionError(null);
-    findRoleNameCollision(scope, createOrganizationID, trimmedName)
-      .then((collision) => {
-        if (!cancelled) setNameCollision(collision);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setNameCollision(null);
-          setCollisionError("Could not check whether this role name exists.");
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setCollisionLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [createOrganizationID, isEdit, scope, trimmedName]);
+  }, [role, roleDetails, roles, scope]);
 
   const groupedPerms = useMemo(() => {
     const filtered = perms.filter((p) => p.ScopeKind === scope);
@@ -1398,23 +989,7 @@ export function RoleEditor({
     return groupBy(matched, (p) => p.Resource);
   }, [perms, scope, permSearch]);
 
-  const sameScopeRoles = useMemo(
-    () => roles.filter((r) => r.ScopeKind === scope),
-    [roles, scope],
-  );
-
-  const blockedDescendants = useMemo(() => {
-    if (!role) return new Set<number>();
-    return descendantRoleIDs(role.ID, sameScopeRoles, editorDetails);
-  }, [role, sameScopeRoles, editorDetails]);
-
-  const parentOptions = useMemo(() => {
-    return sameScopeRoles.filter((candidate) => {
-      if (role && candidate.ID === role.ID) return false;
-      if (blockedDescendants.has(candidate.ID)) return false;
-      return true;
-    });
-  }, [sameScopeRoles, role, blockedDescendants]);
+  const parents = detail?.inherits_from ?? [];
 
   const inheritedPermissionIDs = useMemo(() => {
     const out = new Set<number>();
@@ -1445,51 +1020,16 @@ export function RoleEditor({
     setError(null);
     setSaving(true);
     try {
-      const permission_ids = Array.from(selected);
-      if (isEdit && role) {
-        await rbacService.updateRole(role.ID, {
-          display_name: display,
-          description: description || null,
-          permission_ids,
-        });
-        const original = new Set(
-          detail?.inherits_from?.map((ref) => ref.role_id) ?? [],
-        );
-        const next = inheritIDs;
-        await Promise.all([
-          ...[...next]
-            .filter((id) => !original.has(id))
-            .map((id) => rbacService.addRoleInheritance(role.ID, id)),
-          ...[...original]
-            .filter((id) => !next.has(id))
-            .map((id) => rbacService.deleteRoleInheritance(role.ID, id)),
-        ]);
-      } else {
-        if (!trimmedName) throw new Error("Machine name is required");
-        if (!display.trim()) throw new Error("Display name is required");
-        const collision = await findRoleNameCollision(
-          scope,
-          createOrganizationID,
-          trimmedName,
-        );
-        if (collision) {
-          setNameCollision(collision);
-          throw new Error(roleCollisionMessage(collision, trimmedName));
-        }
-        const created = await rbacService.createRole({
-          name: trimmedName,
-          display_name: display.trim(),
-          description: description || undefined,
-          scope_kind: scope,
-          organization_id: createOrganizationID,
-          permission_ids,
-        });
-        await Promise.all(
-          [...inheritIDs].map((id) =>
-            rbacService.addRoleInheritance(created.ID, id),
-          ),
-        );
-      }
+      await rbacService.updateRole(role.ID, {
+        display_name: display,
+        description: description || null,
+        permission_ids: Array.from(selected),
+      });
+      await Promise.all(
+        parents
+          .filter((ref) => !inheritIDs.has(ref.role_id))
+          .map((ref) => rbacService.deleteRoleInheritance(role.ID, ref.role_id)),
+      );
       await onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Save failed");
@@ -1508,81 +1048,25 @@ export function RoleEditor({
       <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle>
-            {isEdit
-              ? `Edit role - ${role.DisplayName}`
-              : isClone && cloneFrom
-                ? `Duplicate role - ${cloneFrom.DisplayName || String(cloneFrom.Name)}`
-                : "New custom role"}
+            {role.IsSystem ? "Role" : "Edit role"} - {role.DisplayName}
           </DialogTitle>
           <DialogDescription>
-            {isEdit
-              ? "Update the role's display, description, and permission set."
-              : isClone
-                ? "Review the copied permissions and inheritance before creating the new role."
-                : "Roles bundle permissions for a single scope and organization."}
+            {role.IsSystem
+              ? "System roles are read-only."
+              : "Update the role's display, description, and permission set."}
           </DialogDescription>
         </DialogHeader>
 
         {error && <ErrorBanner message={error} />}
 
         <div className="grid gap-4">
-          {!isEdit && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Machine name" hint="lowercase, e.g. qa_reviewer">
-                <Input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="qa_reviewer"
-                />
-              </Field>
-              <Field label="Scope">
-                <ScopeSelect
-                  value={scope}
-                  onValueChange={setScope}
-                  excludePlatform
-                  disabled={isClone}
-                />
-              </Field>
-              {/* TODO: show an organization picker when multi-tenant installs are configurable. */}
-              <Field label="Display name">
-                <Input
-                  value={display}
-                  onChange={(e) => setDisplay(e.target.value)}
-                  placeholder="QA Reviewer"
-                />
-              </Field>
-              {(collisionLoading || nameCollision || collisionError) && (
-                <div className="sm:col-span-2">
-                  {collisionLoading ? (
-                    <p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <Loader2 className="size-3 animate-spin" />
-                      Checking role name
-                    </p>
-                  ) : nameCollision ? (
-                    <div className="flex gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
-                      <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
-                      <span>
-                        {roleCollisionMessage(nameCollision, trimmedName)}
-                      </span>
-                    </div>
-                  ) : collisionError ? (
-                    <p className="text-xs text-muted-foreground">
-                      {collisionError}
-                    </p>
-                  ) : null}
-                </div>
-              )}
-            </div>
-          )}
-          {isEdit && (
-            <Field label="Display name">
-              <Input
-                value={display}
-                onChange={(e) => setDisplay(e.target.value)}
-                disabled={role?.IsSystem}
-              />
-            </Field>
-          )}
+          <Field label="Display name">
+            <Input
+              value={display}
+              onChange={(e) => setDisplay(e.target.value)}
+              disabled={role.IsSystem}
+            />
+          </Field>
 
           <Field label="Description">
             <Textarea
@@ -1590,7 +1074,7 @@ export function RoleEditor({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="What does this role allow?"
-              disabled={role?.IsSystem}
+              disabled={role.IsSystem}
             />
           </Field>
 
@@ -1609,67 +1093,37 @@ export function RoleEditor({
               )}
             </div>
             <div className="max-h-32 overflow-auto rounded border bg-muted/20 p-2">
-              {role?.IsSystem ? (
+              {parents.length === 0 ? (
                 <p className="px-2 py-4 text-center text-xs text-muted-foreground">
-                  System role hierarchy is managed by seed migrations.
-                </p>
-              ) : parentOptions.length === 0 ? (
-                <p className="px-2 py-4 text-center text-xs text-muted-foreground">
-                  No same-scope parent roles are available.
+                  This role does not inherit from another role.
                 </p>
               ) : (
                 <div className="grid gap-1 sm:grid-cols-2">
-                  {parentOptions.map((candidate) => {
-                    const ownerBlocked =
-                      candidate.IsSystem && candidate.Name === "owner";
-                    const checked = inheritIDs.has(candidate.ID);
-                    const row = (
-                      <label
-                        className={cn(
-                          "flex items-center gap-2 rounded px-2 py-1.5 text-xs",
-                          ownerBlocked
-                            ? "cursor-not-allowed opacity-50"
-                            : "cursor-pointer hover:bg-background",
-                          checked && !ownerBlocked && "bg-background",
-                        )}
-                      >
-                        <Checkbox
-                          checked={checked}
-                          disabled={ownerBlocked}
-                          onCheckedChange={(value) => {
-                            const next = new Set(inheritIDs);
-                            if (value === true) next.add(candidate.ID);
-                            else next.delete(candidate.ID);
-                            setInheritIDs(next);
-                          }}
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate font-medium">
-                            {candidate.DisplayName || candidate.Name}
-                          </span>
-                          <code className="block truncate font-mono text-[10px] text-muted-foreground">
-                            {candidate.Name}
-                          </code>
+                  {parents.map((parent) => (
+                    <label
+                      key={parent.role_id}
+                      className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs hover:bg-background"
+                    >
+                      <Checkbox
+                        checked={inheritIDs.has(parent.role_id)}
+                        disabled={role.IsSystem}
+                        onCheckedChange={(value) => {
+                          const next = new Set(inheritIDs);
+                          if (value === true) next.add(parent.role_id);
+                          else next.delete(parent.role_id);
+                          setInheritIDs(next);
+                        }}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium">
+                          {refLabel(parent)}
                         </span>
-                        {candidate.IsSystem && (
-                          <Badge variant="secondary" className="text-[10px]">
-                            System
-                          </Badge>
-                        )}
-                      </label>
-                    );
-                    if (!ownerBlocked) {
-                      return <div key={candidate.ID}>{row}</div>;
-                    }
-                    return (
-                      <Tooltip key={candidate.ID}>
-                        <TooltipTrigger asChild>{row}</TooltipTrigger>
-                        <TooltipContent>
-                          owner is a lifecycle role (see plan §6.10)
-                        </TooltipContent>
-                      </Tooltip>
-                    );
-                  })}
+                        <code className="block truncate font-mono text-[10px] text-muted-foreground">
+                          {parent.role_name}
+                        </code>
+                      </span>
+                    </label>
+                  ))}
                 </div>
               )}
             </div>
@@ -1731,7 +1185,7 @@ export function RoleEditor({
                             >
                               <Checkbox
                                 checked={isDirect || isInherited}
-                                disabled={locked || role?.IsSystem}
+                                disabled={locked || role.IsSystem}
                                 onCheckedChange={(value) => {
                                   const next = new Set(selected);
                                   if (value === true) next.add(p.ID);
@@ -1788,16 +1242,14 @@ export function RoleEditor({
           </Button>
           <Button
             onClick={submit}
-            disabled={saving || role?.IsSystem || (!isEdit && !!nameCollision)}
+            disabled={saving || role.IsSystem}
           >
             {saving ? (
               <>
                 <Loader2 className="mr-1.5 size-4 animate-spin" /> Saving…
               </>
-            ) : isEdit ? (
-              "Save changes"
             ) : (
-              "Create role"
+              "Save changes"
             )}
           </Button>
         </DialogFooter>
@@ -2512,7 +1964,12 @@ function AssignmentsTab() {
                       size="sm"
                       className="h-7 text-destructive hover:text-destructive"
                       onClick={async () => {
-                        if (!window.confirm("Revoke this assignment?")) return;
+                        const principal =
+                          a.PrincipalKind === "user"
+                            ? (principalUsersRef.current.get(a.PrincipalID)
+                                ?.displayName ?? `User #${a.PrincipalID}`)
+                            : `API key #${a.PrincipalID}`;
+                        if (!window.confirm(revokeQuestion(a, principal))) return;
                         try {
                           await rbacService.revoke(a.ID, {
                             principal_kind: a.PrincipalKind,
@@ -2882,6 +2339,7 @@ function PeopleTab() {
   const [searchLoading, setSearchLoading] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const accessRequest = useRef(0);
 
   useEffect(() => {
     const handle = window.setTimeout(() => {
@@ -2919,9 +2377,15 @@ function PeopleTab() {
     };
   }, [debouncedQuery]);
 
+  // Rows are only ever shown for the person they were loaded for: they are
+  // dropped before each load, and an answer that a later load overtook is ignored.
   const loadUserAccess = async (user: UserProfile) => {
+    const request = ++accessRequest.current;
+    setAssignments([]);
+    setEffectivePermissions([]);
     const id = Number(user.id);
     if (!Number.isFinite(id) || id <= 0) {
+      setDetailLoading(false);
       setError("Selected user does not have a numeric ID");
       return;
     }
@@ -2932,12 +2396,14 @@ function PeopleTab() {
         rbacService.listPrincipalAssignments("user", id),
         rbacService.listPrincipalEffectivePermissions("user", id),
       ]);
+      if (request !== accessRequest.current) return;
       setAssignments(nextAssignments);
       setEffectivePermissions(nextPermissions);
     } catch (e) {
+      if (request !== accessRequest.current) return;
       setError(e instanceof Error ? e.message : "Failed to load access");
     } finally {
-      setDetailLoading(false);
+      if (request === accessRequest.current) setDetailLoading(false);
     }
   };
 
@@ -3133,7 +2599,17 @@ function PeopleTab() {
                               size="sm"
                               className="ml-auto h-7 text-destructive hover:text-destructive"
                               onClick={async () => {
-                                if (!window.confirm("Revoke this assignment?")) {
+                                if (
+                                  !window.confirm(
+                                    revokeQuestion(
+                                      assignment,
+                                      formatUserDisplayName(
+                                        selectedUser,
+                                        Number(selectedUser.id),
+                                      ),
+                                    ),
+                                  )
+                                ) {
                                   return;
                                 }
                                 try {
@@ -3263,6 +2739,10 @@ function formatUserDisplayName(user: UserProfile, id: number) {
   );
 }
 
+function revokeQuestion(assignment: RBACAssignment, principal: string) {
+  return `Revoke ${assignment.RoleName} (${assignmentScopeLabel(assignment)}) from ${principal}?`;
+}
+
 function assignmentScopeKey(assignment: RBACAssignment) {
   return `${assignment.ScopeKind}:${assignment.ScopeID ?? ""}`;
 }
@@ -3344,7 +2824,6 @@ type PrincipalOption = {
   label: string;
   secondary?: string;
   picture?: string;
-  hint?: string;
 };
 
 function userToPrincipalOption(u: UserProfile): PrincipalOption | null {
@@ -3355,27 +2834,15 @@ function userToPrincipalOption(u: UserProfile): PrincipalOption | null {
   return { id, label, secondary, picture: u.picture };
 }
 
-function apiKeyToPrincipalOption(k: ApiKey): PrincipalOption | null {
-  const id = parseInt(k.id, 10);
-  if (!Number.isFinite(id) || id <= 0) return null;
-  const prefix = k.prefix ?? "";
-  const suffix = k.suffix ?? "";
-  const secondary = prefix || suffix ? `${prefix}…${suffix}` : undefined;
-  return { id, label: k.name, secondary, hint: k.is_system ? "System" : undefined };
-}
-
 function PrincipalCommandItem({
   option,
-  kind,
   selected,
   onSelect,
 }: {
   option: PrincipalOption;
-  kind: "user" | "api_key";
   selected: boolean;
   onSelect: () => void;
 }) {
-  const Icon = kind === "user" ? UserRound : Lock;
   return (
     <CommandItem
       value={`${option.id} ${option.label} ${option.secondary ?? ""}`}
@@ -3393,17 +2860,12 @@ function PrincipalCommandItem({
         />
       ) : (
         <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted">
-          <Icon className="size-3.5" />
+          <UserRound className="size-3.5" />
         </span>
       )}
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="truncate">{option.label}</span>
-          {option.hint && (
-            <Badge variant="secondary" className="text-[10px]">
-              {option.hint}
-            </Badge>
-          )}
         </div>
         {option.secondary && (
           <div className="truncate text-xs text-muted-foreground">
@@ -3415,12 +2877,10 @@ function PrincipalCommandItem({
   );
 }
 
-function PrincipalPicker({
-  principalKind,
+function PersonPicker({
   value,
   onChange,
 }: {
-  principalKind: "user" | "api_key";
   value: PrincipalOption | null;
   onChange: (option: PrincipalOption | null) => void;
 }) {
@@ -3444,32 +2904,16 @@ function PrincipalPicker({
     setError(null);
     (async () => {
       try {
-        if (principalKind === "user") {
-          const res = await userManagementService.listUsers({
-            search: debouncedQuery || undefined,
-            limit: 20,
-          });
-          if (my !== reqRef.current) return;
-          const opts = (res.data ?? [])
+        const res = await userManagementService.listUsers({
+          search: debouncedQuery || undefined,
+          limit: 20,
+        });
+        if (my !== reqRef.current) return;
+        setResults(
+          (res.data ?? [])
             .map(userToPrincipalOption)
-            .filter((o): o is PrincipalOption => o !== null);
-          setResults(opts);
-        } else {
-          const res = await apiKeyService.listApiKeys();
-          if (my !== reqRef.current) return;
-          const q = debouncedQuery.toLowerCase();
-          const opts = (res.items ?? [])
-            .filter((k: ApiKey) => k.status !== "revoked")
-            .filter(
-              (k: ApiKey) =>
-                !q ||
-                k.name.toLowerCase().includes(q) ||
-                (k.prefix ?? "").toLowerCase().includes(q),
-            )
-            .map(apiKeyToPrincipalOption)
-            .filter((o: PrincipalOption | null): o is PrincipalOption => o !== null);
-          setResults(opts);
-        }
+            .filter((o): o is PrincipalOption => o !== null),
+        );
       } catch (e) {
         if (my !== reqRef.current) return;
         setError(e instanceof Error ? e.message : "Failed to load");
@@ -3478,10 +2922,7 @@ function PrincipalPicker({
         if (my === reqRef.current) setLoading(false);
       }
     })();
-  }, [open, principalKind, debouncedQuery]);
-
-  const triggerIcon = principalKind === "user" ? UserRound : Lock;
-  const TriggerIcon = triggerIcon;
+  }, [open, debouncedQuery]);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -3494,7 +2935,7 @@ function PrincipalPicker({
           className="h-9 w-full justify-between px-3 font-normal"
         >
           <span className="flex min-w-0 items-center gap-2">
-            <TriggerIcon className="size-4 shrink-0 opacity-60" />
+            <UserRound className="size-4 shrink-0 opacity-60" />
             {value ? (
               <span className="flex min-w-0 items-center gap-1.5">
                 <span className="truncate">{value.label}</span>
@@ -3506,9 +2947,7 @@ function PrincipalPicker({
               </span>
             ) : (
               <span className="text-muted-foreground">
-                {principalKind === "user"
-                  ? "Search by name or email…"
-                  : "Pick an API key…"}
+                Search by name or email…
               </span>
             )}
           </span>
@@ -3523,11 +2962,7 @@ function PrincipalPicker({
           <CommandInput
             value={query}
             onValueChange={setQuery}
-            placeholder={
-              principalKind === "user"
-                ? "Search users by name or email…"
-                : "Filter API keys…"
-            }
+            placeholder="Search users by name or email…"
           />
           <CommandList>
             {loading && results.length === 0 && (
@@ -3539,21 +2974,16 @@ function PrincipalPicker({
                 <CommandEmpty>
                   {error ??
                     (debouncedQuery
-                      ? `No ${principalKind === "user" ? "users" : "API keys"} match.`
-                      : principalKind === "user"
-                        ? "Type to search users."
-                        : "No API keys available.")}
+                      ? "No users match."
+                      : "Type to search users.")}
                 </CommandEmpty>
               )}
             {results.length > 0 && (
-              <CommandGroup
-                heading={principalKind === "user" ? "Users" : "API keys"}
-              >
+              <CommandGroup heading="Users">
                 {results.map((opt) => (
                   <PrincipalCommandItem
                     key={`res-${opt.id}`}
                     option={opt}
-                    kind={principalKind}
                     selected={value?.id === opt.id}
                     onSelect={() => {
                       onChange(opt);
@@ -3581,7 +3011,6 @@ function AssignmentEditor({
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
-  const [principalKind, setPrincipalKind] = useState<"user" | "api_key">("user");
   const [principal, setPrincipal] = useState<PrincipalOption | null>(null);
   const [roles, setRoles] = useState<RBACRole[]>([]);
   const [roleID, setRoleID] = useState<string>("");
@@ -3590,10 +3019,7 @@ function AssignmentEditor({
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [overrideAcknowledged, setOverrideAcknowledged] = useState(false);
 
-  const showOverrideWarning =
-    isOverrideScope(defaultScope) && !overrideAcknowledged;
   useEffect(() => {
     rbacService
       .listRoles({ scope_kind: defaultScope })
@@ -3603,22 +3029,16 @@ function AssignmentEditor({
       );
   }, [defaultScope]);
 
-  // Different principal kinds use disjoint id namespaces — clear when the
-  // user toggles so a stale users.id doesn't get submitted as an api_key id.
-  useEffect(() => {
-    setPrincipal(null);
-  }, [principalKind]);
-
   const submit = async () => {
     setError(null);
     setSaving(true);
     try {
-      if (!principal) throw new Error("Pick a principal");
+      if (!principal) throw new Error("Pick a person");
       const rid = parseInt(roleID, 10);
       if (!Number.isFinite(rid)) throw new Error("Pick a role");
       const trimmedReason = reason.trim();
       await rbacService.assign({
-        principal_kind: principalKind,
+        principal_kind: "user",
         principal_id: principal.id,
         role_id: rid,
         scope_kind: defaultScope,
@@ -3648,61 +3068,16 @@ function AssignmentEditor({
             {defaultScopeID != null ? ` #${defaultScopeID}` : ""}
           </DialogTitle>
           <DialogDescription>
-            The principal will gain every permission bundled into the chosen
+            The person will gain every permission bundled into the chosen
             role at this scope.
           </DialogDescription>
         </DialogHeader>
 
         {error && <ErrorBanner message={error} />}
 
-        {showOverrideWarning && (
-          <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-100">
-            <div className="flex items-start gap-2">
-              <AlertCircle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300" />
-              <div className="space-y-1">
-                <p className="font-semibold">
-                  {RBAC_COPY.grantDialog.overrideWarningTitle}
-                </p>
-                <p className="text-xs leading-relaxed">
-                  {RBAC_COPY.grantDialog.overrideWarningBody(
-                    SCOPE_LABEL[defaultScope],
-                  )}
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2 pl-6">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setOverrideAcknowledged(true)}
-              >
-                {RBAC_COPY.grantDialog.continueOverride}
-              </Button>
-            </div>
-          </div>
-        )}
-
         <div className="grid gap-3">
-          <Field label="Principal kind">
-            <Select
-              value={principalKind}
-              onValueChange={(v) => setPrincipalKind(v as "user" | "api_key")}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="user">User</SelectItem>
-                <SelectItem value="api_key">API key</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="Principal">
-            <PrincipalPicker
-              principalKind={principalKind}
-              value={principal}
-              onChange={setPrincipal}
-            />
+          <Field label="Person">
+            <PersonPicker value={principal} onChange={setPrincipal} />
           </Field>
           <Field label="Role">
             <Select value={roleID} onValueChange={setRoleID}>
@@ -3778,5 +3153,3 @@ function AssignmentEditor({
     </Dialog>
   );
 }
-
-

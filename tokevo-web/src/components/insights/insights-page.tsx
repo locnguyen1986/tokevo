@@ -148,8 +148,7 @@ export function InsightsPage({ rawSearch, view = "overview" }: { rawSearch: Anal
   const orgMembers = useOrgMembers(authority.canViewDirectory ? activeOrg?.id : null, authority.canViewDirectory);
   const roster = useMemo(() => {
     if (!authority.canViewDirectory || !orgMembers.data) return undefined;
-    const teamOf = new Map<number, string>();
-    return orgMembers.data.map((m) => ({ user_id: m.user_id, name: m.name ?? "", email: m.email ?? "", team_name: teamOf.get(m.user_id) }));
+    return orgMembers.data.map((m) => ({ user_id: m.user_id, name: m.name ?? "", email: m.email ?? "" }));
   }, [authority.canViewDirectory, orgMembers.data]);
 
   const scope: Scope = SCOPES.includes(search.scope as Scope) ? (search.scope as Scope) : "org";
@@ -241,7 +240,7 @@ export function InsightsPage({ rawSearch, view = "overview" }: { rawSearch: Anal
         <p role="status" className="text-sm text-muted-foreground">Checking access…</p>
       ) : !authority.canViewInsights ? (
         <EmptyState title={`${view === "activities" ? "Activities" : "Insights"} is an administrator view`} description="Coding-tool sessions, summaries and activity heat maps are available to this organization's owners and administrators." />
-      ) : !insightsOn ? (
+      ) : !featuresKnown ? null : !insightsOn ? (
         <EmptyState title="Insights is switched off for this organization" description="A platform administrator can enable it under the organization's features in the platform console. Nothing is lost while it is off." />
       ) : scope === "team" ? (
         <EmptyState title="No team to show" description="This organization has no teams yet." />

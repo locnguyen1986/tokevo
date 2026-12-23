@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useState } from "react";
-import { activeMembersOnly } from "@/components/admin/people-model";
+import { activeMembersOnly, peopleActor } from "@/components/admin/people-model";
 import { Link, useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { ArrowLeft, Plus, Settings } from "lucide-react";
 import { Button, PageHeader, ToggleGroup, ToggleGroupItem } from "@tokevo/ui";
@@ -38,7 +38,10 @@ import { TeamBudgetsPanel } from "./team-budgets-panel";
 export function TeamDetailPage() {
   const userId = useAuth((s) => s.user?.id);
   const orgId = useOrganizationStore((s) => s.activeOrganizationId);
-  return <ScopedTeamDetail key={`${userId}:${orgId}`} />;
+  const { teamId } = useParams({ strict: false }) as { teamId?: string };
+  // Remount per team too: no roster, budget or open dialog of one team may
+  // show under another.
+  return <ScopedTeamDetail key={`${userId}:${orgId}:${teamId}`} />;
 }
 
 type RosterView = "subtree" | "direct";
@@ -184,7 +187,7 @@ function ScopedTeamDetail() {
             />
           </div>
           {canManage && org && adding ? (
-            <NewTeamDialog open onOpenChange={(o) => { if (!o) setAdding(false); }} tree={tree} kinds={kinds.data ?? []} orgName={org.name} initialParentId={team.internal_id} members={activeMembersOnly(orgMembers.data ?? [])} currentUserId={user?.id ? Number(user.id) : undefined} onCreated={() => teams.reload()} />
+            <NewTeamDialog open onOpenChange={(o) => { if (!o) setAdding(false); }} tree={tree} kinds={kinds.data ?? []} orgName={org.name} initialParentId={team.internal_id} members={activeMembersOnly(orgMembers.data ?? [])} currentUserId={peopleActor(orgMembers.data).userId ?? undefined} onCreated={() => teams.reload()} />
           ) : null}
           {canManage && org && moving ? (
             <MoveTeamDialog open onOpenChange={(o) => { if (!o) setMoving(false); }} tree={tree} kinds={kinds.data ?? []} team={team} orgName={org.name} onMoved={() => teams.reload()} />

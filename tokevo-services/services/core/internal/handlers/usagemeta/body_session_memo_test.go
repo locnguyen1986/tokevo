@@ -20,7 +20,4 @@ func TestBodySessionReusesARememberedSession(t *testing.T) {
 	if _, set := c.Get(ClientSessionKey); set {
 		t.Fatal("remembering must not set ClientSessionKey")
 	}
-	if s, ok := RememberedBodySession(c); !ok || s != "from-the-shape-walk" {
-		t.Fatalf("RememberedBodySession = %q %v", s, ok)
-	}
 }

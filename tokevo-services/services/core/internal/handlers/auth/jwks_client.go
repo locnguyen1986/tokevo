@@ -1,12 +1,5 @@
-// Package auth contains the verifier-side authentication used by
-// internal/core/middleware/accept_gateway_jwt.go. Plan §4.6 makes
-// AcceptGatewayJWT the only auth code that runs on the core gin
-// engine — depguard restricts services/pkg/authz/delegation imports
-// inside internal/core/ to this package + accept_gateway_jwt.go.
-//
-// The JWKS client lives here because it needs to call HTTP (to fetch
-// the gateway's published JWKS document). Keeping it in a separate
-// file from the middleware keeps the unit-test surface narrow.
+// Package auth resolves the gateway's signing keys for the middleware that
+// accepts gateway-minted tokens (handlers/middleware).
 package auth
 
 import (
@@ -21,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rs/zerolog/log"
+
 	pkgdelegation "tokevo/contract/authz/delegation"
 )
 
@@ -29,22 +24,36 @@ import (
 // caching the result for refreshInterval. Implements
 // pkgdelegation.KeyResolver.
 //
-// The client is fail-closed: on fetch failure with no cached snapshot
-// it returns ErrUnknownKey so the verifier rejects the token with 401.
-// If a cached snapshot exists, the client keeps serving it past the
-// refresh interval (best-effort) until the next successful fetch —
-// briefly accepting tokens signed with a kid the gateway has not yet
-// retired is preferred over a hard 401 storm during a transient JWKS
-// outage.
+// The client is fail-closed: with no cached key for a kid it returns
+// ErrUnknownKey and the verifier answers 401. A cached key is served past the
+// refresh interval while the gateway cannot be reached, because briefly
+// accepting a retired key is better than refusing every request during a
+// JWKS outage.
+//
+// Only one fetch runs at a time. While it runs, and for failureBackoff after
+// it fails, requests with a cached key use that key without waiting.
 type JWKSClient struct {
 	url             string
 	httpClient      *http.Client
 	refreshInterval time.Duration
 
-	mu       sync.RWMutex
-	keys     map[string]ed25519.PublicKey
-	lastSync time.Time
+	// refreshMu admits one fetch at a time. It is never held together with mu
+	// across a network call.
+	refreshMu sync.Mutex
+
+	mu          sync.RWMutex
+	keys        map[string]ed25519.PublicKey
+	lastSync    time.Time // last successful fetch
+	lastAttempt time.Time // end of the last fetch, successful or not
 }
+
+const (
+	// failureBackoff is how long a stale key is served after a failed fetch
+	// before another request tries again.
+	failureBackoff = 30 * time.Second
+	// unknownKeyInterval bounds how often unknown kids cause a fetch.
+	unknownKeyInterval = time.Second
+)
 
 // jwksDocument matches the RFC 7517 JWKS shape served by
 // internal/gateway/delegation/jwks.go.
@@ -61,12 +70,9 @@ type jwksKey struct {
 	Alg string `json:"alg"`
 }
 
-// NewJWKSClient builds a fetcher against jwksURL. refreshInterval is
-// how long a cached snapshot stays "fresh" before the next inbound
-// lookup triggers a background refresh; pass 0 to use the default
-// (5 minutes). httpClient is optional; nil uses a sensible default.
-//
-// Plan §4.6: the URL is sourced from TOKEVO_DELEGATION_JWKS_URL.
+// NewJWKSClient builds a fetcher against jwksURL. refreshInterval is how long
+// a cached snapshot stays fresh; the first lookup after that fetches again.
+// 0 means 5 minutes. A nil httpClient uses one with a 5 second timeout.
 func NewJWKSClient(jwksURL string, refreshInterval time.Duration, httpClient *http.Client) (*JWKSClient, error) {
 	if jwksURL == "" {
 		return nil, errors.New("auth.NewJWKSClient: jwksURL required")
@@ -85,26 +91,59 @@ func NewJWKSClient(jwksURL string, refreshInterval time.Duration, httpClient *ht
 	}, nil
 }
 
-// PublicKey resolves a kid. Triggers a refresh if the cache is empty
-// or older than refreshInterval. Returns ErrUnknownKey on miss.
+// PublicKey resolves a kid, or returns ErrUnknownKey.
 func (c *JWKSClient) PublicKey(kid string) (ed25519.PublicKey, error) {
-	c.mu.RLock()
-	if k, ok := c.keys[kid]; ok && time.Since(c.lastSync) < c.refreshInterval {
-		c.mu.RUnlock()
-		return k, nil
+	key, known, sinceSync, sinceAttempt := c.lookup(kid)
+	if known {
+		if sinceSync < c.refreshInterval || sinceAttempt < min(failureBackoff, c.refreshInterval) {
+			return key, nil
+		}
+		if !c.refreshMu.TryLock() {
+			return key, nil
+		}
+	} else {
+		arrived := time.Now()
+		c.refreshMu.Lock()
+		// Another request may have fetched while this one waited.
+		if key, known, _, _ = c.lookup(kid); known {
+			c.refreshMu.Unlock()
+			return key, nil
+		}
+		if c.tooSoon(arrived) {
+			c.refreshMu.Unlock()
+			return nil, pkgdelegation.ErrUnknownKey
+		}
 	}
-	c.mu.RUnlock()
+	err := c.Refresh(context.Background())
+	c.refreshMu.Unlock()
+	if err != nil {
+		log.Warn().Err(err).Msg("could not refresh the gateway's signing keys")
+	}
 
-	// Either cache miss or stale — try to refresh. On error keep
-	// whatever we already had cached.
-	_ = c.Refresh(context.Background())
-
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	if k, ok := c.keys[kid]; ok {
-		return k, nil
+	if key, known, _, _ = c.lookup(kid); known {
+		return key, nil
 	}
 	return nil, pkgdelegation.ErrUnknownKey
+}
+
+// tooSoon reports that a kid that is still unknown must not cause a fetch yet.
+// Before the first successful fetch the interval does not apply: a service that
+// starts ahead of the gateway would refuse the first requests for no reason.
+// Requests that waited for a fetch then share its result.
+func (c *JWKSClient) tooSoon(arrived time.Time) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.lastSync.IsZero() {
+		return c.lastAttempt.After(arrived)
+	}
+	return time.Since(c.lastAttempt) < unknownKeyInterval
+}
+
+func (c *JWKSClient) lookup(kid string) (key ed25519.PublicKey, known bool, sinceSync, sinceAttempt time.Duration) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	key, known = c.keys[kid]
+	return key, known, time.Since(c.lastSync), time.Since(c.lastAttempt)
 }
 
 // Refresh fetches and parses the JWKS, replacing the in-memory cache
@@ -112,6 +151,11 @@ func (c *JWKSClient) PublicKey(kid string) (ed25519.PublicKey, error) {
 // before serving requests (so the very first inbound is not penalised
 // by the network round-trip).
 func (c *JWKSClient) Refresh(ctx context.Context) error {
+	defer func() {
+		c.mu.Lock()
+		c.lastAttempt = time.Now()
+		c.mu.Unlock()
+	}()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url, nil)
 	if err != nil {
 		return err
@@ -155,7 +199,7 @@ func (c *JWKSClient) Refresh(ctx context.Context) error {
 
 // LastRefreshAge returns the wall-clock age of the most recent
 // successful JWKS fetch. Used by the metrics exporter to surface
-// tokevo_gateway_jwks_last_refresh_seconds_ago (plan §7 / Phase 4.2).
+// tokevo_gateway_jwks_last_refresh_seconds_ago.
 // Returns -1 if no refresh has happened yet.
 func (c *JWKSClient) LastRefreshAge() time.Duration {
 	c.mu.RLock()

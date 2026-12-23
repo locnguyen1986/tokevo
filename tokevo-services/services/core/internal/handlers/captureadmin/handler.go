@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/rs/zerolog/log"
 
 	"tokevo/contract"
 	"tokevo/core/internal/application/audit"
@@ -89,7 +90,10 @@ func fail(c *gin.Context, err error) {
 		_ = c.Error(err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "the stored object is incomplete or damaged", "code": "storage_integrity"})
 	default:
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		// Database and object storage errors carry hosts, buckets and queries.
+		_ = c.Error(err)
+		log.Error().Err(err).Str("path", c.FullPath()).Msg("[capture] request failed")
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "data capture request failed"})
 	}
 }
 

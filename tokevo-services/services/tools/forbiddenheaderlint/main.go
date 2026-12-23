@@ -1,22 +1,17 @@
-// Command forbiddenheaderlint enforces plan §5.4 / §5.6: no handler
-// inside what will become internal/core/... may read raw auth-bearing
+// Command forbiddenheaderlint checks that no core handler reads raw auth-bearing
 // headers (Authorization, X-API-Key, X-Auth-Method, X-Principal-*,
 // X-User-*, X-Scopes). Those reads belong on the gateway side, where
-// the Composite Validator and minted delegated tokens live.
-//
-// Today the boundary is "everything under
-// internal/interfaces/httpserver/handlers and routes that is NOT the
-// gateway-owned subtree per plan §4.1". Once the Phase 2 directory
-// move (internal/core/) lands, the scanner switches to that path.
+// credentials are validated. scanRoots and gatewayOwnedPrefixes below draw the
+// line.
 //
 // Usage:
 //
-//	go run ./cmd/forbiddenheaderlint [-root <dir>] [-check]
+//	go run ./forbiddenheaderlint [-root <dir>] [-check]
 //
 //	-root  path to services/ (default: ".")
-//	-check exit non-zero on findings (Phase 1 graduation gate)
+//	-check exit non-zero on findings
 //
-// Findings tolerated by services/forbidden_header_reads_grandfather.txt
+// Findings tolerated by core/grandfather/forbidden_header_reads.txt
 // (one path per line, relative to services/) do not fail -check. The
 // list is monotone-shrinking; adding requires reviewer approval.
 package main
@@ -36,7 +31,7 @@ import (
 )
 
 // forbiddenHeaderNames lists the auth-bearing header names that core
-// handlers must not read. Plan §5.4 / §5.6.
+// handlers must not read.
 var forbiddenHeaderNames = []string{
 	"Authorization",
 	"X-API-Key",
@@ -52,8 +47,8 @@ var forbiddenHeaderNames = []string{
 	"X-Scopes",
 }
 
-// gatewayOwnedPrefixes lists path prefixes that today serve the
-// gateway side per plan §4.1. Files under these are exempt — the
+// gatewayOwnedPrefixes lists path prefixes that serve the
+// gateway side. Files under these are exempt — the
 // gateway legitimately reads Authorization and similar headers.
 var gatewayOwnedPrefixes = []string{
 	"core/internal/gateway/",
@@ -61,7 +56,7 @@ var gatewayOwnedPrefixes = []string{
 	"core/internal/infra/router/",
 	"core/internal/domain/apikey/",
 	// AcceptGatewayJWT middleware reads the gateway-minted delegation
-	// JWT off the Authorization header. Plan §4.6 — this is the one
+	// JWT off the Authorization header. This is the one
 	// place inside core handlers that legitimately reads it.
 	"core/internal/handlers/middleware/accept_gateway_jwt",
 }
@@ -127,7 +122,7 @@ func main() {
 	fmt.Printf("  - %d total reads of forbidden headers\n", len(all))
 	fmt.Printf("  - %d in gateway-owned prefixes (allowed)\n", gateway)
 	fmt.Printf("  - %d in files on the grandfather list (tolerated)\n", grandfathered)
-	fmt.Printf("  - %d violations (must be zero before Phase 1 graduation)\n", len(violations))
+	fmt.Printf("  - %d violations\n", len(violations))
 
 	if len(violations) > 0 {
 		fmt.Println("\nForbidden header reads in core-bound files:")

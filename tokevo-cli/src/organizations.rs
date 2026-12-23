@@ -203,12 +203,18 @@ pub fn activate_cached(config: &mut TokevoConfig, org: i64) -> Result<bool, Stri
     {
         return Ok(false);
     }
-    // Resolve the key's identity on the server before touching the active file.
-    // A revoked key or removed membership fails here, preserving the old payer.
-    let identity = api_get_raw(
+    // Resolve the key's identity on the server before touching the active file,
+    // so a failure here preserves the old payer.
+    // A key the server refuses is no credential at all, so the caller asks for
+    // a new one; any other failure says nothing about the key and is fatal.
+    let refused = |err: &str| err.starts_with("HTTP 401") || err.starts_with("HTTP 403");
+    let identity = match api_get_raw(
         &format!("{}/v1/me/identity", profile.endpoint),
         &profile.api_key,
-    )?;
+    ) {
+        Err(err) if refused(&err) => return Ok(false),
+        identity => identity?,
+    };
     if identity
         .get("id")
         .map(|v| {
@@ -381,6 +387,25 @@ mod tests {
             None => std::env::remove_var("TOKEVO_API_KEY"),
         }
     }
+    #[test]
+    fn a_refused_saved_key_is_unusable_and_an_outage_is_an_error() {
+        use crate::testutil::{json as reply, serve};
+        let activate = |status: u16| {
+            let server = serve(move |_| reply(status, r#"{"error":"no"}"#));
+            let mut config = TokevoConfig {
+                api_endpoint: server.url.clone(),
+                api_key: "saved-fixture".into(),
+                user_id: Some("7".into()),
+                ..Default::default()
+            };
+            config.extra.insert("organization_id".into(), json!(2));
+            activate_cached(&mut config, 2)
+        };
+        assert_eq!(activate(401), Ok(false));
+        assert_eq!(activate(403), Ok(false));
+        assert!(activate(503).is_err());
+    }
+
     #[test]
     fn selection_requires_explicit_payer_and_rejects_ambiguous_names() {
         let orgs = vec![

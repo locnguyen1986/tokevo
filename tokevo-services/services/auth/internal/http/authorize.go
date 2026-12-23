@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -97,7 +98,7 @@ type identityResponse struct {
 	// on this field being populated.
 	IsAdmin bool `json:"is_admin"`
 	// HasInternalAccess gates the internal-only usage dashboards
-	// (/v1/admin/usage, e.g. the usage leaderboard). It is true for
+	// (/v1/usage, e.g. the usage leaderboard). It is true for
 	// platform admins OR any caller whose email is in an internal domain
 	// (INTERNAL_EMAIL, empty by default), matching tokevo-core's
 	// RequireInternalEmail. Deliberately broader than IsAdmin: non-admin
@@ -168,7 +169,11 @@ func (a *authorizer) handle(c *gin.Context) {
 		c.JSON(status, gin.H{"error": "identity validation failed"})
 		return
 	}
-	identity = a.withDefaultActiveOrg(c.Request.Context(), identity)
+	identity, err = a.withDefaultActiveOrg(c.Request.Context(), identity)
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "identity unavailable"})
+		return
+	}
 
 	// Org-scoped routes with no resolved scope id must authorize against the
 	// caller's ACTIVE organization, which is the org Core will act on
@@ -219,7 +224,7 @@ func (a *authorizer) handle(c *gin.Context) {
 	// its holder into an organization's own surfaces would reopen the wall
 	// through the back: an org's members, roles and settings answer to that
 	// org's admins, and a platform operator enters by impersonating its owner.
-	if a.isAdminEmail(identity.Email) && adminEmailAllowsScope(req.Scope.Kind) {
+	if a.isAllowlistedAdmin(identity) && adminEmailAllowsScope(req.Scope.Kind) {
 		c.JSON(http.StatusOK, contract.AuthorizationCheckResponse{
 			Allowed:         true,
 			Permissions:     permissions,
@@ -359,17 +364,22 @@ func (i identityResponse) organizationID() int64 {
 // Single-org deployments are unaffected: the only membership is the only org,
 // so the resolved scope is identical to the previous fail-open. The membership
 // lookup only runs when no org is set, so it adds no cost to the common path.
-func (a *authorizer) withDefaultActiveOrg(ctx context.Context, identity identityResponse) identityResponse {
+// A failed lookup is an error: answering "no organization" would misreport a
+// member as having none.
+func (a *authorizer) withDefaultActiveOrg(ctx context.Context, identity identityResponse) (identityResponse, error) {
 	if identity.organizationID() != 0 || a.orgs == nil || identity.ID == "" {
-		return identity
+		return identity, nil
 	}
 	userID, err := strconv.ParseInt(identity.ID, 10, 64)
 	if err != nil || userID <= 0 {
-		return identity
+		return identity, nil
 	}
 	orgs, err := a.orgs.ListUserOrganizations(ctx, userID)
-	if err != nil || len(orgs) == 0 {
-		return identity
+	if err != nil {
+		return identity, fmt.Errorf("resolve default organization: %w", err)
+	}
+	if len(orgs) == 0 {
+		return identity, nil
 	}
 	identity.ActiveOrganizationID = resolveActiveOrgID(orgs)
 	if (identity.AuthMethod == "jwt" || identity.AuthMethod == "oidc") && identity.BillingSubjectID == "" {
@@ -380,7 +390,7 @@ func (a *authorizer) withDefaultActiveOrg(ctx context.Context, identity identity
 			}
 		}
 	}
-	return identity
+	return identity, nil
 }
 
 // resolveActiveOrgID picks the organization a caller is acting in when
@@ -424,7 +434,7 @@ func hasCallerCredential(r *http.Request) bool {
 // help. Contract PP-2 requires the two distinguishable answers instead:
 //
 //   - 503 + Retry-After while provisioning is in progress. Deliberately not
-//     402 — per plan §4.3 the "buy more credits" response is reserved for
+//     402 — the "buy more credits" response is reserved for
 //     confirmed insufficiency, and this is a platform-side delay.
 //   - 403 once provisioning cannot succeed (BLOCKED / FAILED / ABANDONED).
 //
@@ -466,13 +476,17 @@ func (a *authorizer) handleIdentity(c *gin.Context) bool {
 		return true
 	}
 	if err != nil && fatalStoreError(err) {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credential"})
+		writeIdentityFailure(c, err, "invalid credential")
 		return true
 	}
 	if !ok {
 		return false
 	}
-	identity = a.withDefaultActiveOrg(c.Request.Context(), identity)
+	identity, err = a.withDefaultActiveOrg(c.Request.Context(), identity)
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "identity unavailable"})
+		return true
+	}
 	identity = a.populateAdminFlags(c.Request.Context(), identity)
 	identity, err = withOnboardingEligibility(c.Request.Context(), identity, c.Query("include_onboarding") == "true", a.store.OnboardingEligible)
 	if err != nil {
@@ -522,13 +536,21 @@ func (a *authorizer) isAdminEmail(email string) bool {
 	return ok
 }
 
+// isAllowlistedAdmin is isAdminEmail for a resolved caller. The address must be
+// verified, as it must be to accept an invitation or link an account: an
+// identity provider that lets people type an address, or that sends no
+// email_verified claim, vouches for nothing.
+func (a *authorizer) isAllowlistedAdmin(identity identityResponse) bool {
+	return identity.EmailVerified && a.isAdminEmail(identity.Email)
+}
+
 // populateAdminFlags resolves the caller's admin status against the
 // SYSTEM_ADMIN_EMAIL env allowlist and (when the store is wired) the
 // RBAC platform-admin permission grants. Either signal makes the
 // caller an admin. Frontend's checkAdminStatus reads `is_admin`, so
 // without this populated the /admin/* route guard always redirects.
 func (a *authorizer) populateAdminFlags(ctx context.Context, identity identityResponse) identityResponse {
-	isAdmin := a.isAdminEmail(identity.Email)
+	isAdmin := a.isAllowlistedAdmin(identity)
 	if !isAdmin && a.store != nil && identity.ID != "" {
 		userID, err := strconv.ParseInt(identity.ID, 10, 64)
 		if err == nil && userID > 0 {
@@ -602,11 +624,7 @@ func (a *authorizer) callerUserID(c *gin.Context) (int64, bool) {
 		return 0, false
 	}
 	if err != nil {
-		status := http.StatusBadGateway
-		if credentialRejected(err) || fatalStoreError(err) {
-			status = http.StatusUnauthorized
-		}
-		c.JSON(status, gin.H{"error": "identity validation failed"})
+		writeIdentityFailure(c, err, "identity validation failed")
 		return 0, false
 	}
 	userID, err := strconv.ParseInt(ident.ID, 10, 64)
@@ -715,7 +733,7 @@ func (a *authorizer) handleValidateAPIKey(c *gin.Context) bool {
 		return true
 	}
 	if err != nil && fatalStoreError(err) {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid api key"})
+		writeIdentityFailure(c, err, "invalid api key")
 		return true
 	}
 	if !ok {
@@ -739,7 +757,7 @@ func identityFromStore(identity authpostgres.Identity) identityResponse {
 		// Canonical key id + class: the store resolves both when the
 		// credential is an API key, and the gateway needs them to mint the
 		// api_key_id claim and to enforce class routing. Dropping them here
-		// (the pre-A2a behavior) made /api/auth/identity report an API-key
+		// would make /api/auth/identity report an API-key
 		// caller as indistinguishable from a session caller.
 		APIKeyID: identity.APIKeyID,
 		TeamID:   identity.TeamID,
@@ -775,6 +793,24 @@ func bearerToken(header string) string {
 	}
 	return ""
 }
+
+// writeIdentityFailure answers a credential that did not resolve: 401 with
+// message when the credential itself was refused, 503 when auth could not
+// check it. The two must stay apart, because the gateway counts a 401 against
+// the caller's address and the web apps end the session on one.
+func writeIdentityFailure(c *gin.Context, err error, message string) {
+	if err == nil || credentialRejected(err) {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": message})
+		return
+	}
+	log.Error().Err(err).Str("path", c.Request.URL.Path).Msg("identity could not be checked")
+	c.Header("Retry-After", identityRetryAfterSeconds)
+	c.JSON(http.StatusServiceUnavailable, gin.H{"error": "identity unavailable", "code": "identity_unavailable"})
+}
+
+// identityRetryAfterSeconds is short: an identity outage is usually a database
+// failover or a restart.
+const identityRetryAfterSeconds = "5"
 
 func fatalStoreError(err error) bool {
 	if err == nil {

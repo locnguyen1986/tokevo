@@ -71,6 +71,9 @@ function Loader({ access, policyId, preset }: { access: GuardrailAccess; policyI
   if (isNew && preset && !meta.data) {
     return meta.error ? <ErrorBanner message={`Could not load presets: ${meta.error}`} onRetry={meta.reload} /> : <p role="status" className="text-sm text-muted-foreground">Loading preset…</p>;
   }
+  // Whether a new policy starts as the default depends on the overview, and the
+  // form takes its first values only once.
+  if (isNew && !overview.data && !overview.error) return <p role="status" className="text-sm text-muted-foreground">Loading guardrails…</p>;
   if (!isNew && !loaded.data) return <p role="status" className="text-sm text-muted-foreground">Loading guardrail…</p>;
 
   const fromPreset = isNew && preset ? meta.data?.presets.find((p) => p.key === preset)?.policy : undefined;

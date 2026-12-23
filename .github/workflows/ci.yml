@@ -62,6 +62,8 @@ jobs:
           - tokevo-services/services/core
           - tokevo-services/services/auth
           - tokevo-services/services/lite
+          - tokevo-services/services/tools
+          - tokevo-services/tests
           - ee/services/billing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -113,11 +115,28 @@ jobs:
           TOKEVO_TEST_DATABASE_URL: postgres://tokevo:tokevo@localhost:5432/tokevo?sslmode=disable
           TOKEVO_CORE_DB_SCHEMA: migtest_ci
         run: go test -count=1 -timeout 25m ./internal/infra/database/migrationtest/...
+      # Every core package whose tests read a database setting, one at a time: they share a
+      # database. The opt-in fixtures accept only a database with this name.
+      - name: Core repository and service suites
+        working-directory: tokevo-services/services/core
+        env:
+          PGPASSWORD: tokevo
+          TOKEVO_CORE_TEST_DB_DSN: postgres://tokevo:tokevo@localhost:5432/tokevo_perf531_tests?sslmode=disable
+          TOKEVO_TEST_DATABASE_URL: postgres://tokevo:tokevo@localhost:5432/tokevo_perf531_tests?sslmode=disable
+          CONFIGURATION_TEST_DATABASE_URL: postgres://tokevo:tokevo@localhost:5432/tokevo_perf531_tests?sslmode=disable
+          TOKEVO_CORE_DB_SCHEMA: migtest_ci
+          TOKEVO_TEST_ALLOW_CAPTURE_FIXTURES: "1"
+          TOKEVO_TEST_ALLOW_PIPELINE_FIXTURES: "1"
+        run: |
+          createdb -h localhost -U tokevo tokevo_perf531_tests
+          grep -rlE 'TOKEVO_CORE_TEST_DB_DSN|CONFIGURATION_TEST_DATABASE_URL|migrationtest\.New' \
+            --include='*_test.go' cmd internal | xargs -n1 dirname | sort -u | sed 's|^|./|' |
+            xargs go test -count=1 -p 1 -timeout 25m
       - name: Auth database suite
         working-directory: tokevo-services/services/auth
         env:
           TOKEVO_AUTH_TEST_DB_DSN: postgres://tokevo:tokevo@localhost:5432/tokevo?sslmode=disable
-        run: go test -count=1 -timeout 10m ./internal/infrastructure/database/...
+        run: go test -count=1 -timeout 15m ./...
       - name: Billing database suite
         working-directory: ee/services/billing
         env:

@@ -27,13 +27,16 @@ func handleCreateCLIKey(c *gin.Context, authz *authorizer, svc *application.CLIL
 		return
 	}
 	identity, ok, err := authz.storeIdentity(c.Request.Context(), c.Request.Header)
+	if err != nil && !credentialRejected(err) {
+		writeIdentityFailure(c, err, "")
+		return
+	}
 	if err != nil || !ok || (identity.AuthMethod != "jwt" && identity.AuthMethod != "oidc") {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "account login required to create a CLI key"})
 		return
 	}
 	user, ok := currentUser(c, authz)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
 		return
 	}
 	var req createCLIKeyRequest

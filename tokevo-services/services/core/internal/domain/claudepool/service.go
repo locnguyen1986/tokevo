@@ -362,10 +362,13 @@ func (s *Service) Rekey(ctx context.Context, limit int) (int, error) {
 		if eerr != nil {
 			return done, eerr
 		}
-		if uerr := s.repo.UpdateCiphertext(ctx, r.ID, ct, kid); uerr != nil {
+		changed, uerr := s.repo.UpdateCiphertext(ctx, r, ct, kid)
+		if uerr != nil {
 			return done, uerr
 		}
-		done++
+		if changed {
+			done++
+		}
 	}
 	return done, nil
 }

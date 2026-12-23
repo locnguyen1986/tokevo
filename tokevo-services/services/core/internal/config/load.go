@@ -61,14 +61,13 @@ func Load() (*Config, error) {
 		cfg.LogFormat = llmLogFormat
 	}
 
-	// Build provider entry from env vars
-	cfg.providerEntry = BuildProviderEntryFromEnv()
+	cfg.providerEntry = cfg.remoteProviderEntry()
 
 	// Dormant legacy constructors receive an ephemeral key when impersonation
 	// is disabled. Enabling impersonation requires explicit stable material.
 	if cfg.JWTSigningSecret == "" {
 		if cfg.AdminImpersonationEnabled {
-			return nil, errors.New("TOKEVO_CORE_IMPERSONATION_SIGNING_SECRET is required when ADMIN_IMPERSONATION_ENABLED=true")
+			return nil, errors.New("TOKEVO_CORE_IMPERSONATION_SIGNING_SECRET is required when ADMIN_IMPERSONATION_ENABLED=true: set it to the JWT_SIGNING_SECRET auth verifies sessions with")
 		}
 		key := make([]byte, 32)
 		if _, err := rand.Read(key); err != nil {
@@ -92,9 +91,6 @@ func Load() (*Config, error) {
 	}
 	if cfg.APIKeyMaxTTL < cfg.APIKeyDefaultTTL {
 		return nil, errors.New("API_KEY_MAX_TTL must be >= API_KEY_DEFAULT_TTL")
-	}
-	if cfg.APIKeyMaxPerUser <= 0 {
-		cfg.APIKeyMaxPerUser = 100
 	}
 	cfg.APIKeyPrefix = strings.TrimSpace(cfg.APIKeyPrefix)
 	if cfg.APIKeyPrefix == "" {
@@ -179,7 +175,7 @@ func Load() (*Config, error) {
 	case "ENFORCING", "ENFORCED", "PAUSED_CLOSED":
 		return nil, fmt.Errorf(
 			"TOKEVO_BILLING_MODE=%s is a per-organization activation state reached through the "+
-				"two-phase cutover (billing plan §4.8) and cannot be set process-wide; a blanket "+
+				"two-phase cutover and cannot be set process-wide; a blanket "+
 				"%s would enrol every org at once, including ones with no wallet. Set "+
 				"TOKEVO_BILLING_MODE=%s to act on the per-org states billing publishes",
 			cfg.BillingMode, cfg.BillingMode, BillingModeAuthority)

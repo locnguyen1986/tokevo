@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 describe("browser-bound OAuth transactions", () => {
-  it.each(["//attacker.example", "/\\attacker.example", "https://attacker.example"])("rejects unsafe redirect %s", (redirectUrl) => {
+  it.each(["//attacker.example", "/\\attacker.example", "https://attacker.example", "http://localhost:19999"])("rejects unsafe redirect %s", (redirectUrl) => {
     storeOAuthState({ state, codeVerifier, redirectUrl });
     expect(retrieveOAuthState(state)?.redirectUrl).toBeUndefined();
   });
