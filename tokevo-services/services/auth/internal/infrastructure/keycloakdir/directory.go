@@ -9,9 +9,11 @@
 //     /v1/auth/oidc/token proxy, which only ever sends that client's id. The
 //     client needs "Direct access grants" enabled.
 //   - The SERVICE client is a confidential client with a service account
-//     holding realm-management's manage-users and view-users roles. It is
-//     used only for account administration (create, verify, reset) and its
-//     secret never leaves this service.
+//     holding realm-management's manage-users and view-users roles for
+//     account administration (create, verify, reset). Organization single
+//     sign-on (identity_providers.go) also manages identity providers, the
+//     login client's claims and realm settings, and needs the matching roles.
+//     Its secret never leaves this service.
 package keycloakdir
 
 import (

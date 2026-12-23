@@ -21,8 +21,8 @@ func bindingService(repo *fakeAPIKeyRepo) *APIKeyService {
 	return NewAPIKeyService(repo, APIKeyConfig{DefaultTTL: time.Hour, MaxTTL: time.Hour, KeyPrefix: "sk_test"})
 }
 
-// provisioningService enables the personal-org path, as a deployment does once
-// core's driver ships.
+// provisioningService enables the personal-org path, as a deployment that runs
+// core's provisioning driver does.
 func provisioningService(repo *fakeAPIKeyRepo) *APIKeyService {
 	return NewAPIKeyService(repo, APIKeyConfig{
 		DefaultTTL: time.Hour, MaxTTL: time.Hour, KeyPrefix: "sk_test",
@@ -32,8 +32,8 @@ func provisioningService(repo *fakeAPIKeyRepo) *APIKeyService {
 
 // TestZeroOrgMintIsRefusedWhenProvisioningIsNotWired is the deploy gate.
 //
-// Auth can create a provisioning intent but only core can advance one, and
-// core's driver does not exist yet. With the gate off — the default — a
+// Auth can create a provisioning intent but only core's driver can advance
+// one. With the gate off — the default — a
 // zero-org caller is refused up front. With it on but core absent, the mint
 // would succeed and hand back a credential that 503s on every request until
 // the reaper revokes it 15 minutes later; one clear refusal is the honest

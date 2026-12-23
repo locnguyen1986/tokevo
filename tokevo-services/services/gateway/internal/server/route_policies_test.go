@@ -41,7 +41,7 @@ func TestMatchRoutePolicy(t *testing.T) {
 		{"active-org usage analytics requests", http.MethodGet, "/v1/admin/active-org/usage/analytics/requests", contract.ServiceCore, "org.usage_limits.manage", false, false},
 		// Team usage routes are still AUTH-ONLY at the gateway — core's
 		// RequireTeamPermission(team.usage_limits.manage) / roster check enforces —
-		// but they are no longer UNMATCHED. The /v1/usage row (plan §3 C2) covers
+		// but they are no longer UNMATCHED. The /v1/usage row covers
 		// the whole prefix with no permission and a STATIC org scope, and the
 		// difference between "no entry" and "an entry with no permission" is the
 		// point of adding it: an unmatched route keeps the REQUEST-DERIVED scope,

@@ -666,24 +666,6 @@ var bootstrapFailpoint func(step string) error
 // exactly that session (for example terminate its own backend).
 var bootstrapTxFailpoint func(step string, tx *sql.Tx) error
 
-// LocalBootstrapCompleted reports whether the first-administrator bootstrap
-// has completed, and for which address. It takes no lock: callers use it only
-// to skip work early; BootstrapLocalAdmin rechecks under its lock.
-func (s *Store) LocalBootstrapCompleted(ctx context.Context) (string, bool, error) {
-	if s == nil {
-		return "", false, ErrNoCredential
-	}
-	var email string
-	err := s.db.QueryRowContext(ctx, `SELECT email FROM local_bootstrap WHERE id = 1 AND state = 'complete'`).Scan(&email)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, fmt.Errorf("read local bootstrap record: %w", err)
-	}
-	return email, true, nil
-}
-
 // BootstrapLocalAdmin performs the installer's one-time first-administrator
 // bootstrap, tracked by the single local_bootstrap row:
 //

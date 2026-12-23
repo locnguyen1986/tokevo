@@ -140,9 +140,9 @@ func internalOrgInvitePath(path string) (string, bool) {
 }
 
 // handleInternalCreateOrgInvite issues an invitation. The response carries the
-// token: the caller is Core acting for an authenticated org admin, and there
-// is no mail sender in this deployment, so the admin shares the link
-// out-of-band. Listings deliberately omit it (see handleInternalListOrgInvites).
+// token: the caller is Core acting for an authenticated org admin, and the
+// admin may have to share the link themselves, because invitation mail is
+// optional. Listings deliberately omit it (see handleInternalListOrgInvites).
 func handleInternalCreateOrgInvite(c *gin.Context, svc *application.InviteService, serviceTokens *application.ServiceTokenService) {
 	if _, ok := requireServiceToken(c, serviceTokens, internalInviteAudience); !ok {
 		return

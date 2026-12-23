@@ -89,9 +89,6 @@ func NewHasher(secret string) (*Hasher, error) {
 	return &Hasher{key: mac.Sum(nil), now: time.Now}, nil
 }
 
-// Now is the hasher's clock, overridable in tests.
-func (h *Hasher) Now() time.Time { return h.now() }
-
 // Issue creates a challenge for an already-normalized address.
 func (h *Hasher) Issue(email string, ttl time.Duration) (Issued, error) {
 	if ttl <= 0 {
