@@ -5,12 +5,12 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog"
 
 	"tokevo/contract"
+	"tokevo/contract/utils/platformerrors"
 	"tokevo/core/internal/application/audit"
 	"tokevo/core/internal/config"
 	"tokevo/core/internal/domain"
@@ -32,8 +32,8 @@ type ImpersonateHandler struct {
 // NewImpersonateHandler creates a new impersonation handler.
 //
 // The contract.ImpersonationTokenIssuer dependency keeps the handler off
-// the gateway/auth + infra/auth imports (depguard fence — plan §6.2);
-// wire binds the gateway-side adapter at the composition root.
+// the gateway/auth + infra/auth imports (depguard fence); wire binds the
+// adapter at the composition root.
 func NewImpersonateHandler(
 	cfg *config.Config,
 	tokenIssuer contract.ImpersonationTokenIssuer,
@@ -57,11 +57,10 @@ type impersonateRequest struct {
 }
 
 type impersonateResponse struct {
-	AccessToken  string           `json:"access_token"`
-	RefreshToken string           `json:"refresh_token"`
-	ExpiresIn    int              `json:"expires_in"`
-	TokenType    string           `json:"token_type"`
-	User         impersonatedUser `json:"user"`
+	AccessToken string           `json:"access_token"`
+	ExpiresIn   int              `json:"expires_in"`
+	TokenType   string           `json:"token_type"`
+	User        impersonatedUser `json:"user"`
 	// OrganizationID is the organization this session was opened to act on.
 	//
 	// Impersonation mints a session for the target USER, and that user's
@@ -84,7 +83,7 @@ type impersonatedUser struct {
 	Picture  *string `json:"picture,omitempty"`
 }
 
-// Impersonate generates a token pair for the target user, allowing the admin
+// Impersonate opens a session as the target user, allowing the admin
 // to act as that user. Gated by ADMIN_IMPERSONATION_ENABLED config.
 func (h *ImpersonateHandler) Impersonate(c *gin.Context) {
 	if !h.impersonationEnabled(c) {
@@ -119,16 +118,8 @@ func (h *ImpersonateHandler) Impersonate(c *gin.Context) {
 
 	// Look up target user by email
 	targetUser, err := h.userService.FindByEmail(c.Request.Context(), targetEmail)
-	if err != nil {
-		h.logger.Error().
-			Err(err).
-			Str("admin_id", principal.ID).
-			Str("target_email", targetEmail).
-			Msg("Failed to look up target user by email")
-		c.JSON(http.StatusNotFound, gin.H{
-			"error":   "not_found",
-			"message": fmt.Sprintf("User with email %q not found", targetEmail),
-		})
+	if err != nil && !platformerrors.IsErrorType(err, platformerrors.ErrorTypeNotFound) {
+		h.lookupFailed(c, err, "Failed to look up target user by email")
 		return
 	}
 	if targetUser == nil {
@@ -197,9 +188,13 @@ func (h *ImpersonateHandler) ImpersonateOrganizationOwner(c *gin.Context) {
 	}
 
 	org, err := h.orgService.GetOrganizationByID(c.Request.Context(), orgID)
-	if err != nil {
+	if err != nil && !platformerrors.IsErrorType(err, platformerrors.ErrorTypeNotFound) {
+		h.lookupFailed(c, err, "Owner impersonation failed: organization lookup failed")
+		return
+	}
+	if err != nil || org == nil {
 		h.logger.Warn().Err(err).Uint("org_id", orgID).Str("admin_id", principal.ID).
-			Msg("Owner impersonation failed: organization lookup failed")
+			Msg("Owner impersonation failed: organization not found")
 		c.JSON(http.StatusNotFound, gin.H{
 			"error":   "not_found",
 			"message": "Organization not found",
@@ -217,6 +212,10 @@ func (h *ImpersonateHandler) ImpersonateOrganizationOwner(c *gin.Context) {
 	}
 
 	targetUser, err := h.userService.GetByID(c.Request.Context(), *org.OwnerID)
+	if err != nil && !platformerrors.IsErrorType(err, platformerrors.ErrorTypeNotFound) {
+		h.lookupFailed(c, err, "Owner impersonation failed: owner lookup failed")
+		return
+	}
 	if err != nil || targetUser == nil {
 		h.logger.Error().Err(err).Uint("org_id", orgID).Uint("owner_id", *org.OwnerID).
 			Msg("Owner impersonation failed: owner account not found")
@@ -247,6 +246,16 @@ func (h *ImpersonateHandler) ImpersonateOrganizationOwner(c *gin.Context) {
 		"target_org": orgID,
 		"via":        "organization_owner",
 	}, &enteredOrg)
+}
+
+// lookupFailed answers a lookup that failed for a reason other than "no such
+// row": saying "not found" would send the operator to fix data that is fine.
+func (h *ImpersonateHandler) lookupFailed(c *gin.Context, err error, what string) {
+	h.logger.Error().Err(err).Msg(what)
+	c.JSON(http.StatusInternalServerError, gin.H{
+		"error":   "internal_error",
+		"message": "The lookup failed; try again",
+	})
 }
 
 // impersonationEnabled writes the 403 and returns false when impersonation is
@@ -292,9 +301,9 @@ func parsePrincipalUserID(id string) (uint, bool) {
 	return uint(parsed), true
 }
 
-// issueImpersonation mints the access + refresh pair for targetUser, stores the
-// refresh hash, audits the act, and writes the session response. Shared by both
-// doors (email-targeted and organization-owner) so they cannot drift in what
+// issueImpersonation mints the access token for targetUser, audits the act, and
+// writes the session response. There is no refresh token: the session ends when
+// the access token does. Shared by both doors (email-targeted and organization-owner) so they cannot drift in what
 // they issue or what they record.
 // enteredOrgID is the organization the session was opened to act on, or nil
 // for email impersonation which targets a user rather than an org.
@@ -324,32 +333,6 @@ func (h *ImpersonateHandler) issueImpersonation(c *gin.Context, principal domain
 		return
 	}
 
-	refreshToken, err := h.tokenIssuer.IssueRefreshToken(targetAppUser)
-	if err != nil {
-		h.logger.Error().Err(err).
-			Str("admin_id", principal.ID).
-			Str("target_id", targetID).
-			Msg("Failed to issue impersonation refresh token")
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "internal_error",
-			"message": "Failed to issue refresh token",
-		})
-		return
-	}
-
-	// Store the refresh token (issuer hashes server-side).
-	if err := h.tokenIssuer.StoreRefreshToken(c.Request.Context(), targetUser.ID, refreshToken, time.Now().Add(h.tokenIssuer.RefreshTTL())); err != nil {
-		h.logger.Error().Err(err).
-			Str("admin_id", principal.ID).
-			Str("target_id", targetID).
-			Msg("Failed to store impersonation refresh token hash")
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "internal_error",
-			"message": "Failed to store refresh token",
-		})
-		return
-	}
-
 	h.logAudit(c, "impersonate_user", "user", targetID, auditPayload, http.StatusOK, nil)
 
 	h.logger.Info().
@@ -359,10 +342,9 @@ func (h *ImpersonateHandler) issueImpersonation(c *gin.Context, principal domain
 		Msg("Admin impersonation successful")
 
 	c.JSON(http.StatusOK, impersonateResponse{
-		AccessToken:  accessToken,
-		RefreshToken: refreshToken,
-		ExpiresIn:    int(h.tokenIssuer.AccessTTL().Seconds()),
-		TokenType:    "Bearer",
+		AccessToken: accessToken,
+		ExpiresIn:   int(h.tokenIssuer.AccessTTL().Seconds()),
+		TokenType:   "Bearer",
 		User: impersonatedUser{
 			ID:       targetID,
 			Email:    targetUser.Email,

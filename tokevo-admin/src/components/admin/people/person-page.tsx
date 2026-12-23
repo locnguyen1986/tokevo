@@ -209,7 +209,6 @@ export function PersonPage({ userId }: { userId: string }) {
       startImpersonation(
         {
           access_token: result.access_token,
-          refresh_token: result.refresh_token,
         },
         {
           id: result.user.id,

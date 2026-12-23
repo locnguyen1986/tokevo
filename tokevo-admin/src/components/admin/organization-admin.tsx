@@ -257,7 +257,7 @@ export function OrganizationAdmin({
     try {
       const session = await platformOrganizationsService.impersonateOwner(o.id);
       startImpersonation(
-        { access_token: session.access_token, refresh_token: session.refresh_token },
+        { access_token: session.access_token },
         { id: session.user.id, email: session.user.email, name: session.user.name, picture: session.user.picture },
       );
       // No active-organization switch here, unlike the customer app: every

@@ -67,6 +67,6 @@ Team budgets govern attributed traffic, not every call by every person in the ro
 
 Platform authority does not confer authority inside each organization. Cross-tenant lifecycle, provider/model administration and deployment settings belong in the separate platform console. Tenant member/settings/budget actions require tenant-scoped authority.
 
-Where configured, an authorized operator can use the audited organization-owner impersonation workflow to act through an owner's session. It requires `ADMIN_IMPERSONATION_ENABLED` and an available owner; it is not a general platform-to-tenant permission fallback.
+Where configured, an authorized operator can use the audited organization-owner impersonation workflow to act through an owner's session. It requires `ADMIN_IMPERSONATION_ENABLED` and an available owner. The session ends when its access token expires and cannot be renewed; it is not a general platform-to-tenant permission fallback.
 
 The customer app has no organization Access control page and no account Sessions page. Model/provider access policies do not restrict direct inference; only the `tokevo/auto` router filters its candidates through them.

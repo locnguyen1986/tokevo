@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { decodeJWT, extractUserFromTokens, isSelfIssuedSession, refreshKeycloakToken, refreshLocalToken } from "@/lib/oauth";
-import { fetchJsonWithAuth } from "@/lib/api-client";
+import { fetchJsonWithAuth, ImpersonationEndedError } from "@/lib/api-client";
 import { getAuthConfig } from "@/services/auth-config-service";
 import { resetIdentityScopedStores } from "@/stores/identity-reset";
 
@@ -51,7 +51,7 @@ interface AuthState {
   loginWithOAuth: (tokens: OAuthTokenResponse) => void;
   logout: () => Promise<void>;
   refreshAccessToken: () => Promise<void>;
-  startImpersonation: (tokens: { access_token: string; refresh_token: string }, targetUser: { id: string; email?: string; name?: string; picture?: string }) => void;
+  startImpersonation: (tokens: { access_token: string }, targetUser: { id: string; email?: string; name?: string; picture?: string }) => void;
   stopImpersonation: () => void;
 }
 
@@ -119,6 +119,12 @@ export const useAuth = create<AuthState>()(
         });
       },
       refreshAccessToken: async () => {
+        // An impersonation session has no refresh token: when it runs out, the
+        // operator returns to their own session.
+        if (get().isImpersonating && get().originalAdmin) {
+          get().stopImpersonation();
+          throw new ImpersonationEndedError();
+        }
         try {
           const currentRefreshToken = useAuth.getState().refreshToken;
           if (!currentRefreshToken) {
@@ -172,9 +178,10 @@ export const useAuth = create<AuthState>()(
             pro: false,
           },
           accessToken: tokens.access_token,
-          refreshToken: tokens.refresh_token,
+          refreshToken: null,
           isImpersonating: true,
         });
+        scheduleProactiveRefresh(tokens.access_token);
         // Identity changed without a page load: drop every cache keyed to the
         // previous one. Otherwise the org switcher lists the impersonator's
         // organizations and the Members page derives "can I edit this" from
@@ -195,6 +202,7 @@ export const useAuth = create<AuthState>()(
           isImpersonating: false,
           originalAdmin: null,
         });
+        scheduleProactiveRefresh(state.originalAdmin.accessToken);
         // Same reason as startImpersonation, in the other direction: the
         // operator must not come back holding the impersonated org's caches.
         void resetIdentityScopedStores();

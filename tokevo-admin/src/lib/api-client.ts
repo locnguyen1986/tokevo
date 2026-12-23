@@ -28,6 +28,18 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * An impersonation session cannot be renewed. When it runs out the store puts
+ * the operator back in their own session and throws this, so the request made as
+ * the impersonated person fails instead of being repeated as the operator.
+ */
+export class ImpersonationEndedError extends ApiError {
+  constructor() {
+    super(401, "The impersonation session has ended. You are back in your own session.");
+    this.name = "ImpersonationEndedError";
+  }
+}
+
 async function refreshAccessToken(): Promise<string> {
   const { useAuth } = await import("@/stores/auth-store");
   await useAuth.getState().refreshAccessToken();
@@ -47,6 +59,8 @@ export async function fetchWithAuth(
   // Get auth store dynamically to avoid circular dependencies
   const { useAuth } = await import("@/stores/auth-store");
 
+  const impersonating = useAuth.getState().isImpersonating;
+
   // Add authorization header
   const headers = {
     "Content-Type": "application/json",
@@ -62,6 +76,10 @@ export async function fetchWithAuth(
 
   // Handle 401 - Unauthorized
   if (response.status === 401 && !skipAuthRefresh) {
+    // The answer belongs to an identity this console no longer holds.
+    if (impersonating && !useAuth.getState().isImpersonating) {
+      throw new ImpersonationEndedError();
+    }
     // If already refreshing, wait for that to complete
     if (isRefreshing && refreshPromise) {
       try {
@@ -75,6 +93,7 @@ export async function fetchWithAuth(
           },
         });
       } catch (error) {
+        if (error instanceof ImpersonationEndedError) throw error;
         // Refresh failed — save current path for redirect after re-login
         try { localStorage.setItem("auth-redirect", window.location.pathname + window.location.search); } catch { /* ignore */ }
         const { logout } = useAuth.getState();
@@ -90,6 +109,7 @@ export async function fetchWithAuth(
         const newAccessToken = await refreshAccessToken();
         return newAccessToken;
       } catch (error) {
+        if (error instanceof ImpersonationEndedError) throw error;
         // Refresh failed — save current path for redirect after re-login
         try { localStorage.setItem("auth-redirect", window.location.pathname + window.location.search); } catch { /* ignore */ }
         const { logout } = useAuth.getState();
@@ -113,6 +133,7 @@ export async function fetchWithAuth(
         },
       });
     } catch (error) {
+      if (error instanceof ImpersonationEndedError) throw error;
       throw new ApiError(401, "Session expired. Please login again.");
     }
   }
