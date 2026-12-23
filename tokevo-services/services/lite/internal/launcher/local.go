@@ -385,12 +385,18 @@ func (l *Local) Stop() {
 	}
 	if l.postgres != nil {
 		_ = l.postgres.Process.Signal(os.Interrupt)
+		stopped := make(chan struct{})
+		go func() {
+			for range l.pgDone { // any exit is the stop we asked for
+			}
+			close(stopped)
+		}()
 		select {
-		case <-l.pgDone: // any exit is the stop we asked for
+		case <-stopped:
 		case <-time.After(20 * time.Second):
 			l.logger.Printf("PostgreSQL did not stop within 20s; killing it (it recovers on the next start)")
 			_ = l.postgres.Process.Kill()
-			<-l.pgDone
+			<-stopped
 		}
 	}
 	if l.noOrphans {
