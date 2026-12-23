@@ -53,10 +53,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/httpapi.SwaggerAPIKey"
-                            }
+                            "$ref": "#/definitions/httpapi.SwaggerAPIKeyList"
                         }
                     },
                     "400": {
@@ -630,7 +627,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Settles a pending session on behalf of the authenticated browser user. Approval lets the CLI's next poll mint a floating sk_live_* API key for that user.",
+                "description": "Settles a pending session on behalf of the authenticated browser user. Approval lets the CLI's next poll mint an sk_live_* API key for that user.",
                 "consumes": [
                     "application/json"
                 ],
@@ -872,7 +869,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Owner-floor protected — if the assignment would orphan a scope, returns 409.",
+                "description": "Platform scope only: an org or team assignment is refused with 403 platform_scope_only. Manage those through /v1/admin/rbac/assignments.",
                 "consumes": [
                     "application/json"
                 ],
@@ -912,7 +909,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Refuses to drop the last Owner at any scope (409).",
+                "description": "Platform scope only: an org or team assignment is refused with 403 platform_scope_only. Refuses to drop the last platform Owner (409).",
                 "tags": [
                     "rbac"
                 ],
@@ -941,7 +938,7 @@ const docTemplate = `{
         },
         "/api/auth/refresh-token": {
             "post": {
-                "description": "Exchange a refresh token for a fresh access + refresh pair. Rotates the refresh token (one-time-use).",
+                "description": "Exchange a refresh token for a fresh access + refresh pair. Rotates the refresh token (one-time-use). A token in the body is used before the refresh cookie, and the cookie before the Authorization header. A request that carries the cookie must also carry an allowed Origin.",
                 "consumes": [
                     "application/json"
                 ],
@@ -986,7 +983,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Mints an svc_* token for a specific downstream audience. Platform-admin only. Used by RCS providers and other server-to-server callers.",
+                "description": "Mints an svc_* token for a specific downstream audience. Platform-admin only. Used by server-to-server callers.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1015,7 +1012,7 @@ const docTemplate = `{
         },
         "/api/auth/service-tokens/validate": {
             "post": {
-                "description": "Inbound service-token verification used by RCS-monitoring and other peer services to check svc_* credentials they receive at the network edge.",
+                "description": "Inbound service-token verification used by peer services to check svc_* credentials they receive at the network edge.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1145,6 +1142,28 @@ const docTemplate = `{
         "httpapi.SwaggerAPIKey": {
             "type": "object",
             "properties": {
+                "agent_assigned_at": {
+                    "type": "string"
+                },
+                "agent_id": {
+                    "type": "string"
+                },
+                "agent_label": {
+                    "type": "string"
+                },
+                "agent_revision": {
+                    "type": "integer"
+                },
+                "agent_type": {
+                    "description": "AgentType is the manual classification; absent when unassigned.\nAgentRevision is always present, because an edit must send it back.",
+                    "type": "string",
+                    "enum": [
+                        "claude_code",
+                        "codex",
+                        "opencode",
+                        "custom"
+                    ]
+                },
                 "attributed_team_id": {
                     "description": "AttributedTeamID is the team this key's requests attribute to right now,\ncomputed on every read: default_team_id when set, else the team derived\nfrom the owner's live membership for a key minted before the team\nquestion (before the attribution cutoff), else absent. Equal to default_team_id\nmeans fixed; present while default_team_id is absent means derived and\nfollowing membership changes.",
                     "type": "integer",
@@ -1168,6 +1187,9 @@ const docTemplate = `{
                         "legacy_unbound"
                     ]
                 },
+                "client_name": {
+                    "type": "string"
+                },
                 "created_at": {
                     "type": "string"
                 },
@@ -1185,6 +1207,12 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "string"
+                },
+                "installation_id": {
+                    "type": "string"
+                },
+                "is_system": {
+                    "type": "boolean"
                 },
                 "kind": {
                     "description": "Kind is the key CLASS. inference keys may call the LLM dialects;\nmanagement keys are control-plane only and are refused with 403 on\n/v1/chat/completions, /v1/messages, /v1/responses and /v1/images/*.",
@@ -1229,6 +1257,11 @@ const docTemplate = `{
                 "revoked_at": {
                     "type": "string"
                 },
+                "source": {
+                    "description": "Source is how the key was created.",
+                    "type": "string",
+                    "example": "manual"
+                },
                 "status": {
                     "type": "string",
                     "enum": [
@@ -1238,9 +1271,25 @@ const docTemplate = `{
                         "revoked"
                     ]
                 },
+                "suffix": {
+                    "description": "Suffix is the last four characters of the secret.",
+                    "type": "string",
+                    "example": "wxyz"
+                },
                 "unbound": {
                     "description": "Unbound is true when the key has no payer.",
                     "type": "boolean"
+                }
+            }
+        },
+        "httpapi.SwaggerAPIKeyList": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/httpapi.SwaggerAPIKey"
+                    }
                 }
             }
         },
@@ -1545,13 +1594,148 @@ const docTemplate = `{
         "httpapi.SwaggerCreateAPIKey": {
             "type": "object",
             "properties": {
-                "key": {
-                    "$ref": "#/definitions/httpapi.SwaggerAPIKey"
+                "agent_assigned_at": {
+                    "type": "string"
                 },
-                "token": {
-                    "description": "Token is returned exactly once; the caller must persist it.",
+                "agent_id": {
+                    "type": "string"
+                },
+                "agent_label": {
+                    "type": "string"
+                },
+                "agent_revision": {
+                    "type": "integer"
+                },
+                "agent_type": {
+                    "description": "AgentType is the manual classification; absent when unassigned.\nAgentRevision is always present, because an edit must send it back.",
+                    "type": "string",
+                    "enum": [
+                        "claude_code",
+                        "codex",
+                        "opencode",
+                        "custom"
+                    ]
+                },
+                "attributed_team_id": {
+                    "description": "AttributedTeamID is the team this key's requests attribute to right now,\ncomputed on every read: default_team_id when set, else the team derived\nfrom the owner's live membership for a key minted before the team\nquestion (before the attribution cutoff), else absent. Equal to default_team_id\nmeans fixed; present while default_team_id is absent means derived and\nfollowing membership changes.",
+                    "type": "integer",
+                    "example": 7
+                },
+                "billing_subject_id": {
+                    "description": "BillingSubjectID is the payer this key spends against (` + "`" + `org_…` + "`" + `).\nImmutable once set; absent means unbound.",
+                    "type": "string",
+                    "example": "org_0123456789abcdef"
+                },
+                "binding_required_after": {
+                    "description": "BindingRequiredAfter is the configured API_KEY_BINDING_DEADLINE,\nreported on unbound keys only and only when a deadline is configured.",
+                    "type": "string"
+                },
+                "binding_state": {
+                    "description": "BindingState distinguishes \"not yet\" from \"never, by grandfather\".\npending_org keys cannot serve inference AT ALL (not even free models);\nlegacy_unbound keys are free-models-only.",
+                    "type": "string",
+                    "enum": [
+                        "bound",
+                        "pending_org",
+                        "legacy_unbound"
+                    ]
+                },
+                "client_name": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "default_team_id": {
+                    "description": "DefaultTeamID is the team chosen at creation, immutable (000025); absent\nwhen none was chosen.",
+                    "type": "integer",
+                    "example": 7
+                },
+                "disabled_at": {
+                    "description": "DisabledAt is the reversible-disable instant; absent means enabled.\nDistinct from revoked_at, which is terminal.",
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "installation_id": {
+                    "type": "string"
+                },
+                "is_system": {
+                    "type": "boolean"
+                },
+                "key": {
+                    "description": "Key is the secret, returned exactly once; the caller must persist it.",
                     "type": "string",
                     "example": "sk_live_..."
+                },
+                "kind": {
+                    "description": "Kind is the key CLASS. inference keys may call the LLM dialects;\nmanagement keys are control-plane only and are refused with 403 on\n/v1/chat/completions, /v1/messages, /v1/responses and /v1/images/*.",
+                    "type": "string",
+                    "enum": [
+                        "inference",
+                        "management"
+                    ]
+                },
+                "last_used_at": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "ci-key"
+                },
+                "organization_id": {
+                    "description": "OrganizationID is the numeric RBAC/analytics scope the key is bound to\n(0/absent when unbound). Not the payer — see billing_subject_id.",
+                    "type": "integer"
+                },
+                "prefix": {
+                    "type": "string",
+                    "example": "sk_live_abcd"
+                },
+                "provisioning_intent_id": {
+                    "description": "ProvisioningIntentID identifies the intent, for support lookups.",
+                    "type": "string"
+                },
+                "provisioning_state": {
+                    "description": "ProvisioningState is the personal-org provisioning state this key waits\non; absent when it is not waiting on one.",
+                    "type": "string",
+                    "enum": [
+                        "REQUESTED",
+                        "PROVISIONED_CORE",
+                        "PROVISIONED_BOTH",
+                        "ACTIVE",
+                        "BLOCKED",
+                        "FAILED",
+                        "ABANDONED"
+                    ]
+                },
+                "revoked_at": {
+                    "type": "string"
+                },
+                "source": {
+                    "description": "Source is how the key was created.",
+                    "type": "string",
+                    "example": "manual"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "active",
+                        "disabled",
+                        "expired",
+                        "revoked"
+                    ]
+                },
+                "suffix": {
+                    "description": "Suffix is the last four characters of the secret.",
+                    "type": "string",
+                    "example": "wxyz"
+                },
+                "unbound": {
+                    "description": "Unbound is true when the key has no payer.",
+                    "type": "boolean"
                 }
             }
         },
@@ -1577,9 +1761,10 @@ const docTemplate = `{
                     "type": "integer",
                     "example": 7
                 },
-                "expires_in": {
-                    "type": "string",
-                    "example": "720h"
+                "expires_in_seconds": {
+                    "description": "ExpiresInSeconds is the lifetime, capped at the deployment's maximum.\nOmitted means the deployment's default.",
+                    "type": "integer",
+                    "example": 2592000
                 },
                 "kind": {
                     "description": "Kind is the key class. Omitted defaults to \"inference\".",

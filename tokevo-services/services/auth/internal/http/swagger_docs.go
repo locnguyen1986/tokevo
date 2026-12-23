@@ -84,6 +84,13 @@ type SwaggerAPIKey struct {
 	ID     string `json:"id"`
 	Name   string `json:"name" example:"ci-key"`
 	Prefix string `json:"prefix" example:"sk_live_abcd"`
+	// Suffix is the last four characters of the secret.
+	Suffix string `json:"suffix" example:"wxyz"`
+	// Source is how the key was created.
+	Source         string `json:"source" example:"manual"`
+	IsSystem       bool   `json:"is_system"`
+	InstallationID string `json:"installation_id,omitempty"`
+	ClientName     string `json:"client_name,omitempty"`
 	// Kind is the key CLASS. inference keys may call the LLM dialects;
 	// management keys are control-plane only and are refused with 403 on
 	// /v1/chat/completions, /v1/messages, /v1/responses and /v1/images/*.
@@ -128,6 +135,19 @@ type SwaggerAPIKey struct {
 	// means fixed; present while default_team_id is absent means derived and
 	// following membership changes.
 	AttributedTeamID int64 `json:"attributed_team_id,omitempty" example:"7"`
+
+	// AgentType is the manual classification; absent when unassigned.
+	// AgentRevision is always present, because an edit must send it back.
+	AgentType       string `json:"agent_type,omitempty" enums:"claude_code,codex,opencode,custom"`
+	AgentLabel      string `json:"agent_label,omitempty"`
+	AgentID         string `json:"agent_id,omitempty"`
+	AgentRevision   int64  `json:"agent_revision"`
+	AgentAssignedAt string `json:"agent_assigned_at,omitempty"`
+}
+
+// SwaggerAPIKeyList documents the list-API-keys response.
+type SwaggerAPIKeyList struct {
+	Items []SwaggerAPIKey `json:"items"`
 }
 
 // SwaggerSetAPIKeyAgentRequest documents PUT /api/auth/api-keys/{id}/agent —
@@ -219,17 +239,20 @@ type SwaggerBindAPIKeyRequest struct {
 	OrganizationID int64 `json:"organization_id" example:"42"`
 }
 
-// SwaggerCreateAPIKey documents the create-API-key response.
+// SwaggerCreateAPIKey documents the create-API-key response: the key resource
+// with its secret beside the other fields.
 type SwaggerCreateAPIKey struct {
-	Key SwaggerAPIKey `json:"key"`
-	// Token is returned exactly once; the caller must persist it.
-	Token string `json:"token" example:"sk_live_..."`
+	SwaggerAPIKey
+	// Key is the secret, returned exactly once; the caller must persist it.
+	Key string `json:"key" example:"sk_live_..."`
 }
 
 // SwaggerCreateAPIKeyRequest documents the create-API-key request.
 type SwaggerCreateAPIKeyRequest struct {
-	Name      string `json:"name" example:"ci-key"`
-	ExpiresIn string `json:"expires_in,omitempty" example:"720h"`
+	Name string `json:"name" example:"ci-key"`
+	// ExpiresInSeconds is the lifetime, capped at the deployment's maximum.
+	// Omitted means the deployment's default.
+	ExpiresInSeconds int64 `json:"expires_in_seconds,omitempty" example:"2592000"`
 	// Kind is the key class. Omitted defaults to "inference".
 	Kind string `json:"kind,omitempty" enums:"inference,management"`
 	// OrganizationID names the org to bind the key to. Omit it and the binding
@@ -283,7 +306,7 @@ func docsLogin() {}
 // RefreshToken godoc
 //
 //	@Summary		Refresh access token
-//	@Description	Exchange a refresh token for a fresh access + refresh pair. Rotates the refresh token (one-time-use).
+//	@Description	Exchange a refresh token for a fresh access + refresh pair. Rotates the refresh token (one-time-use). A token in the body is used before the refresh cookie, and the cookie before the Authorization header. A request that carries the cookie must also carry an allowed Origin.
 //	@Tags			auth
 //	@Accept			json
 //	@Produce		json
@@ -365,7 +388,7 @@ func docsCreateAPIKey() {}
 //	@Produce		json
 //	@Param			include_system	query		bool	false	"include system keys in the inventory listing"
 //	@Param			ids	query		string	false	"comma-separated key ids to return by name (max 200; system keys included)"
-//	@Success		200	{array}		SwaggerAPIKey
+//	@Success		200	{object}	SwaggerAPIKeyList
 //	@Failure		400	{object}	SwaggerError	"ids malformed or more than 200"
 //	@Failure		401	{object}	SwaggerError
 //	@Router			/api/auth/api-keys [get]
@@ -488,7 +511,7 @@ func docsListAgentAssignments() {}
 // IssueServiceToken godoc
 //
 //	@Summary		Issue a service token
-//	@Description	Mints an svc_* token for a specific downstream audience. Platform-admin only. Used by RCS providers and other server-to-server callers.
+//	@Description	Mints an svc_* token for a specific downstream audience. Platform-admin only. Used by server-to-server callers.
 //	@Tags			auth
 //	@Accept			json
 //	@Produce		json
@@ -501,7 +524,7 @@ func docsIssueServiceToken() {}
 // ValidateServiceToken godoc
 //
 //	@Summary		Validate a service token
-//	@Description	Inbound service-token verification used by RCS-monitoring and other peer services to check svc_* credentials they receive at the network edge.
+//	@Description	Inbound service-token verification used by peer services to check svc_* credentials they receive at the network edge.
 //	@Tags			auth
 //	@Accept			json
 //	@Produce		json
@@ -524,7 +547,7 @@ func docsListRBACAssignments() {}
 // AssignRBAC godoc
 //
 //	@Summary		Assign a role at a scope
-//	@Description	Owner-floor protected — if the assignment would orphan a scope, returns 409.
+//	@Description	Platform scope only: an org or team assignment is refused with 403 platform_scope_only. Manage those through /v1/admin/rbac/assignments.
 //	@Tags			rbac
 //	@Accept			json
 //	@Produce		json
@@ -538,7 +561,7 @@ func docsAssignRBAC() {}
 // RevokeRBAC godoc
 //
 //	@Summary		Revoke an RBAC assignment
-//	@Description	Refuses to drop the last Owner at any scope (409).
+//	@Description	Platform scope only: an org or team assignment is refused with 403 platform_scope_only. Refuses to drop the last platform Owner (409).
 //	@Tags			rbac
 //	@Param			id	path	string	true	"assignment id"
 //	@Success		204
@@ -631,7 +654,7 @@ func docsLookupCLILoginSession() {}
 // ApproveCLILoginSession godoc
 //
 //	@Summary		Approve or deny a CLI login request
-//	@Description	Settles a pending session on behalf of the authenticated browser user. Approval lets the CLI's next poll mint a floating sk_live_* API key for that user.
+//	@Description	Settles a pending session on behalf of the authenticated browser user. Approval lets the CLI's next poll mint an sk_live_* API key for that user.
 //	@Tags			auth
 //	@Accept			json
 //	@Produce		json
