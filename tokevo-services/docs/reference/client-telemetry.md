@@ -166,7 +166,9 @@ query: only organizations that opted in contribute, so an organization that
 switched Insights off is absent from the platform picture too. The
 `organization_id=none` sentinel is admitted and answers an empty picture
 (`client_sessions.organization_id` is NOT NULL). A query narrowed to one team
-adds that team's roster so coverage and "no telemetry" rows are exact. `provider` and `agent_id` filters
+adds that team's roster so coverage and "no telemetry" rows are exact; a model,
+key, client or person filter on top drops the roster, because someone outside the
+filter did not go silent. `provider` and `agent_id` filters
 are refused with 400 (telemetry carries neither), windows are at most 92 days,
 a future end clamps to now, and a session outside the caller's scope is a 404.
 

@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"tokevo/core/internal/domain/clientsessions"
+	"tokevo/core/internal/domain/team"
 	"tokevo/core/internal/domain/tokenusage"
 )
 
@@ -241,5 +242,43 @@ func TestClientFilterIsForSessionsOnly(t *testing.T) {
 	h.SessionsSummary(h.OrgAdminAnalyticsSurface())(c)
 	if w.Code != http.StatusOK || f.q.Scope.Client != "claude-code" {
 		t.Fatalf("sessions with a client filter: %d %+v", w.Code, f.q.Scope)
+	}
+}
+
+type rosterTeamStore struct{ *fakeTeamStore }
+
+func (rosterTeamStore) ListTeamMembers(context.Context, uint) ([]team.MemberView, error) {
+	return []team.MemberView{{Member: team.Member{UserID: 9}}, {Member: team.Member{UserID: 10}}}, nil
+}
+
+// A team's members are the roster for the whole team only: under a filter the
+// others are missing from the answer, not silent.
+func TestSessionsRosterIsForTheWholeTeamOnly(t *testing.T) {
+	store := rosterTeamStore{&fakeTeamStore{teams: map[uint]*team.Team{3: {ID: 3, OrganizationID: 5}}}}
+	f := &fakeSessionReader{}
+	h := NewUsageHandler(tokenusage.NewService(stubTokenUsageRepo{}), nil, nil, stubOrgDirectory{defaultID: 1}, team.NewService(store, nil), nil, nil, f, nil, nil)
+	org := h.OrgAdminAnalyticsSurface()
+	read := map[string]gin.HandlerFunc{"summary": h.SessionsSummary(org), "heatmap": h.SessionsHeatmap(org)}
+	for _, tc := range []struct {
+		filter string
+		want   int
+	}{
+		{"", 2},
+		{"&model=m", 0},
+		{"&api_key_id=0b7c2c52-6d0e-4a5e-9a3f-3b8f6f1f2a10", 0},
+		{"&user_id=9", 0},
+		{"&client=claude-code", 0},
+	} {
+		for name, handler := range read {
+			f.roster = clientsessions.Roster{{UserID: 1}}
+			c, w := analyticsContext("/x?grain=member_hour&team_id=3"+tc.filter, 9, 5, nil)
+			handler(c)
+			if w.Code != http.StatusOK {
+				t.Fatalf("%s%s: %d %s", name, tc.filter, w.Code, w.Body.String())
+			}
+			if len(f.roster) != tc.want || (tc.want == 0 && f.roster != nil) {
+				t.Errorf("%s%s: roster = %v, want %d members", name, tc.filter, f.roster, tc.want)
+			}
+		}
 	}
 }
