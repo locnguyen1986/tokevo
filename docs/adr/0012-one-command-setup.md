@@ -23,7 +23,7 @@ A router is useful only after a server, a database, an account, a provider, a pr
 
 ## Consequences
 
-- The first start needs one download of about 100 MB.
+- The first start needs one download of about 90 MB.
 - Demo answers are synthetic and must be described that way.
 - Releases must publish the program and the bundles together.
 

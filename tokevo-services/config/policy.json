@@ -36,6 +36,8 @@
     ]
   },
   "exclude": [
+    "auth/TOKEVO_LOCAL_SERVICE_TOKEN",
+    "auth/TOKEVO_LOCAL_USER_PASSWORD",
     "core/JWT_SIGNING_SECRET",
     "core/KEYCLOAK_BASE_URL",
     "core/TOKEVO_CORE_ACCEPT_LEGACY_AUTH",

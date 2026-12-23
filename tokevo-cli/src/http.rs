@@ -175,23 +175,7 @@ pub fn http_request(
     body: Option<&str>,
     timeout: Option<Duration>,
 ) -> Result<HttpResponse, String> {
-    let mut builder = ureq::http::Request::builder().method(method).uri(url);
-    for (key, value) in with_tokevo_client_headers(headers) {
-        builder = builder.header(key, value);
-    }
-    let request = builder
-        .body(body.unwrap_or("").to_string())
-        .map_err(|err| err.to_string())?;
-
-    let agent = agent(url);
-    let mut configured = agent.configure_request(request);
-    if let Some(t) = timeout {
-        configured = configured.timeout_global(Some(t));
-    }
-    let response = agent
-        .run(configured.build())
-        .map_err(|err| err.to_string())?;
-
+    let response = run(method, url, headers, body, timeout)?;
     let status = response.status().as_u16();
     let headers = response
         .headers()
@@ -214,6 +198,40 @@ pub fn http_request(
         headers,
         body,
     })
+}
+
+/// The body of a successful GET, read as it arrives: for a download too large
+/// to hold in memory.
+pub fn http_download(url: &str, timeout: Duration) -> Result<impl Read, String> {
+    let response = run("GET", url, vec![], None, Some(timeout))?;
+    let status = response.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(format!("Failed to download {url}: HTTP {status}"));
+    }
+    Ok(response.into_body().into_reader())
+}
+
+fn run(
+    method: &str,
+    url: &str,
+    headers: Vec<(String, String)>,
+    body: Option<&str>,
+    timeout: Option<Duration>,
+) -> Result<ureq::http::Response<ureq::Body>, String> {
+    let mut builder = ureq::http::Request::builder().method(method).uri(url);
+    for (key, value) in with_tokevo_client_headers(headers) {
+        builder = builder.header(key, value);
+    }
+    let request = builder
+        .body(body.unwrap_or("").to_string())
+        .map_err(|err| err.to_string())?;
+
+    let agent = agent(url);
+    let mut configured = agent.configure_request(request);
+    if let Some(t) = timeout {
+        configured = configured.timeout_global(Some(t));
+    }
+    agent.run(configured.build()).map_err(|err| err.to_string())
 }
 
 pub fn http_get(

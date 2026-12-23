@@ -28,7 +28,7 @@ const MANIFEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10)
 /// The binary download. The shared agent's connect and per-read limits
 /// (`http::CONNECT_TIMEOUT`, `http::IO_TIMEOUT`) catch a dead or stalled
 /// server; this caps a download that trickles in below them.
-const DOWNLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+pub const DOWNLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CliDownloadPlan {

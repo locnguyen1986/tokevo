@@ -49,6 +49,10 @@ tokevo admin apply tokevo.yaml
 tokevo up --file tokevo.yaml --json        # or at the first start
 ```
 
+## Many short-lived sandboxes
+
+Run `tokevo up --json && tokevo down` once while the image is built. Each container then starts in about a third of a second. See "Ready-made images" in [the deployment guide](../../../docs/deployment.md); such an image holds working keys, so keep it private.
+
 ## Anything else
 
 - Another key: `tokevo admin key create <name>`

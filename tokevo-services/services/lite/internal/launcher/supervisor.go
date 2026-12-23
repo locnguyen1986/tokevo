@@ -69,7 +69,7 @@ func (s *Supervisor) Bootstrap(parent context.Context) error {
 		}
 		return nil
 	}
-	// Migration and the keyring claim are one auth-local-user process under
+	// Migration and the keyring claim are one auth local-user process under
 	// one database advisory lock: a database already claimed by another
 	// keyring answers `mismatch` before anything is migrated, and an
 	// unclaimed one is migrated and claimed for this keyring (a SHA-256
@@ -100,7 +100,7 @@ func (s *Supervisor) Bootstrap(parent context.Context) error {
 	case "mismatch":
 		return fmt.Errorf("the database belongs to a different set of secrets than %s (and any TOKEVO_LITE_* secrets) provide: another Tokevo Lite install uses this database, or its secrets were lost or changed. Nothing was migrated. Restore the lite.env (and external secrets) that belong to this database, or point this install at its own database", s.cfg.SecretsPath())
 	default:
-		return fmt.Errorf("migrate and claim the database: unexpected answer %q from auth-local-user migrate-and-claim", status)
+		return fmt.Errorf("migrate and claim the database: unexpected answer %q from auth local-user migrate-and-claim", status)
 	}
 	if err := s.localUser(ctx, map[string]string{"TOKEVO_LOCAL_SERVICE_TOKEN": s.sec.ServiceToken}, nil,
 		"seed-service-token", "--name", "tokevo-core", "--audience", "tokevo-auth",
@@ -132,7 +132,7 @@ func (s *Supervisor) Bootstrap(parent context.Context) error {
 		}
 	}
 	if s.cfg.AdminEmail != "" {
-		// The first administrator is created once. auth-local-user records
+		// The first administrator is created once. auth local-user records
 		// completion in the auth database with the account, and every later
 		// boot is a no-op, even if all local accounts were deleted since, so
 		// credentials left in the environment never recreate a retired
@@ -160,7 +160,7 @@ func (s *Supervisor) Bootstrap(parent context.Context) error {
 	return nil
 }
 
-// commandError is a failed auth-local-user run, keeping its output apart.
+// commandError is a failed auth local-user run, keeping its output apart.
 type commandError struct {
 	err            error
 	stdout, stderr string
@@ -172,14 +172,14 @@ func (e *commandError) Error() string {
 
 func (e *commandError) Unwrap() error { return e.err }
 
-// localUser runs the auth-local-user command with the auth database settings.
+// localUser runs the auth local-user command with the auth database settings.
 // ctx bounds it: on expiry the process is killed.
 func (s *Supervisor) localUser(ctx context.Context, extra map[string]string, stdin io.Reader, args ...string) error {
 	_, err := s.runLocalUser(ctx, extra, stdin, true, args...)
 	return err
 }
 
-// localUserOutput runs auth-local-user and returns its standard output.
+// localUserOutput runs auth local-user and returns its standard output.
 func (s *Supervisor) localUserOutput(ctx context.Context, extra map[string]string, args ...string) (string, error) {
 	return s.runLocalUser(ctx, extra, nil, false, args...)
 }
@@ -192,10 +192,10 @@ func (s *Supervisor) runLocalUser(ctx context.Context, extra map[string]string, 
 	return runAuthLocalUser(ctx, s.cfg.BinDir, LocalUserEnviron(s.cfg, s.sec, os.Environ(), extra), stdin, logger, args...)
 }
 
-// runAuthLocalUser runs auth-local-user with env and returns its standard
+// runAuthLocalUser runs auth local-user with env and returns its standard
 // output. A non-nil logger receives its output lines on success.
 func runAuthLocalUser(ctx context.Context, binDir string, env []string, stdin io.Reader, logger *log.Logger, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, filepath.Join(binDir, "auth-local-user"), args...) //nolint:gosec // G204: the launcher's own bundled binary with launcher-built arguments
+	cmd := exec.CommandContext(ctx, filepath.Join(binDir, string(Auth)), append([]string{"local-user"}, args...)...) //nolint:gosec // G204: the launcher's own bundled binary with launcher-built arguments
 	cmd.Env = env
 	cmd.Stdin = stdin
 	// Return even if a stray descendant keeps the output pipe open.
@@ -213,7 +213,7 @@ func runAuthLocalUser(ctx context.Context, binDir string, env []string, stdin io
 		for _, b := range [][]byte{stdout.Bytes(), stderr.Bytes()} {
 			for _, line := range bytes.Split(bytes.TrimSpace(b), []byte("\n")) {
 				if len(line) > 0 {
-					logger.Printf("auth-local-user: %s", line)
+					logger.Printf("auth local-user: %s", line)
 				}
 			}
 		}
@@ -222,7 +222,7 @@ func runAuthLocalUser(ctx context.Context, binDir string, env []string, stdin io
 }
 
 // VerifyKeyring checks, without claiming anything, that the database
-// belongs to sec: `auth-local-user check-keyring --fingerprint F` prints
+// belongs to sec: `auth local-user check-keyring --fingerprint F` prints
 // `match`, `mismatch`, `none` (no claim yet) or `absent` (no claim table
 // yet). Only `match` passes.
 func VerifyKeyring(ctx context.Context, cfg Config, sec Secrets) error {
@@ -240,11 +240,11 @@ func VerifyKeyring(ctx context.Context, cfg Config, sec Secrets) error {
 		// none: migrated but unclaimed; absent: no claim table yet.
 		return errors.New("the database has not been claimed by a Tokevo Lite install yet; start Tokevo Lite once, then retry")
 	default:
-		return fmt.Errorf("check that the database belongs to this install: unexpected answer %q from auth-local-user check-keyring", status)
+		return fmt.Errorf("check that the database belongs to this install: unexpected answer %q from auth local-user check-keyring", status)
 	}
 }
 
-// RunUserCommand forwards a `tokevo-lite user` command to auth-local-user,
+// RunUserCommand forwards a `tokevo-lite user` command to auth local-user,
 // only after VerifyKeyring confirms the database belongs to these secrets.
 // password, when set, is passed as TOKEVO_LOCAL_USER_PASSWORD.
 func RunUserCommand(ctx context.Context, cfg Config, sec Secrets, args []string, password string, stdin io.Reader, stdout, stderr io.Writer) error {
@@ -255,7 +255,7 @@ func RunUserCommand(ctx context.Context, cfg Config, sec Secrets, args []string,
 	if password != "" {
 		extra["TOKEVO_LOCAL_USER_PASSWORD"] = password
 	}
-	cmd := exec.CommandContext(ctx, filepath.Join(cfg.BinDir, "auth-local-user"), args...) //nolint:gosec // G204: the launcher's own bundled binary
+	cmd := exec.CommandContext(ctx, filepath.Join(cfg.BinDir, string(Auth)), append([]string{"local-user"}, args...)...) //nolint:gosec // G204: the launcher's own bundled binary
 	cmd.Env = LocalUserEnviron(cfg, sec, os.Environ(), extra)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
 	return cmd.Run()
@@ -269,7 +269,7 @@ var dbRetryInterval = 2 * time.Second
 // it would generate secrets (no lite.env and at least one secret not
 // supplied externally). It asks auth,
 // with the database settings only, whether this database already belongs to
-// an install: `auth-local-user install-status` prints `fresh` or
+// an install: `auth local-user install-status` prints `fresh` or
 // `initialized`. Generating new keys for an initialized database would make
 // everything encrypted with the lost keys unreadable, so that is refused.
 // The database may still be starting: attempts repeat until
@@ -292,7 +292,7 @@ func RequireFreshInstall(parent context.Context, cfg Config, logger *log.Logger)
 			case "initialized":
 				return fmt.Errorf("%s is missing, but the database already belongs to a Tokevo Lite install: refusing to generate new keys, which would make its stored credentials unreadable. Restore lite.env from your backup of the data volume, or supply every secret as its TOKEVO_LITE_* variable, then start again", cfg.SecretsPath())
 			default:
-				return fmt.Errorf("check whether the database is new: unexpected answer %q from auth-local-user install-status", status)
+				return fmt.Errorf("check whether the database is new: unexpected answer %q from auth local-user install-status", status)
 			}
 		}
 		if parent.Err() != nil {

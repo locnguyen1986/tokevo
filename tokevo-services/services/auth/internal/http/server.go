@@ -118,7 +118,7 @@ type Config struct {
 	// the realm holds the hash) or "local", where Tokevo stores an argon2id
 	// hash itself and issues its own sessions (Tokevo Lite). "local" has no
 	// self-service sign-up, verification or reset email; an operator sets
-	// passwords with the auth-local-user command.
+	// passwords with the auth local-user command.
 	PasswordDirectory     string
 	GoogleClientID        string
 	GoogleClientSecret    string

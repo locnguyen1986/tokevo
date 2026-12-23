@@ -1,4 +1,4 @@
-package main
+package localuser
 
 import (
 	"context"
@@ -192,7 +192,7 @@ func claimKeyring(ctx context.Context, dsn, schema, fingerprint string) (string,
 			return fmt.Errorf("check local_install: %w", err)
 		}
 		if !exists {
-			return errors.New("the auth schema is not migrated (no local_install table); run `auth-local-user migrate` first")
+			return errors.New("the auth schema is not migrated (no local_install table); run `auth local-user migrate` first")
 		}
 		var err error
 		result, err = claimOn(ctx, conn, quoted, fingerprint)

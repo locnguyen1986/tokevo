@@ -82,7 +82,7 @@ them, so keep them in a secret manager or a mode-0600 `.env` file rather than ty
 command line. Compose hands each service's login to the launcher as separate components
 (`TOKEVO_LITE_DB_HOST`, `_PORT`, `_NAME`, `_SSLMODE`, and `TOKEVO_LITE_DB_AUTH_USER` /
 `_AUTH_PASSWORD`, `TOKEVO_LITE_DB_CORE_USER` / `_CORE_PASSWORD`), so a password may contain any
-character. The launcher gives auth and `auth-local-user` the auth login and core the core login.
+character. The launcher gives auth and `auth local-user` the auth login and core the core login.
 Outside Compose, a single shared `TOKEVO_LITE_DB_USER` / `TOKEVO_LITE_DB_PASSWORD` (or
 `TOKEVO_LITE_DATABASE_URL`) still works for both, without that separation, and
 `TOKEVO_LITE_AUTH_DATABASE_URL` / `TOKEVO_LITE_CORE_DATABASE_URL` set either service's URL directly.
@@ -154,6 +154,20 @@ limits:                       # USD per calendar month (UTC); requests stop ther
   also take the public list price. A model with no price is refused.
 - Keys never go in the file. The limits apply to the oldest shared organization of the administrator.
 
+#### Ready-made images
+
+A container that has already started Tokevo Lite once starts it again in about a third of a second, with the demo
+provider, a model and a key in place. For agent sandboxes, dev containers and CI images, do the first start while the
+image is built:
+
+```dockerfile
+RUN curl -fsSL https://raw.githubusercontent.com/locnguyen1986/tokevo/main/tokevo-web/public/install.sh | TOKEVO_SKIP_AUTH=1 bash \
+ && export PATH="$HOME/.local/bin:$PATH" && tokevo up --json && tokevo down
+```
+
+`tokevo up --json` then starts it in each container. Every copy has the same administrator password, API key and
+encryption keys, so keep such an image private and add real provider keys only at run time.
+
 To run a build of your own, build the web apps and the bundle as `.github/workflows/lite-bundle.yml`
 does, then `tokevo up --bundle dist/tokevo-lite-linux-x64.tar.gz`. An archive replaces a running Lite. With an
 unpacked directory a running Lite is left as it is and the command says that a restart is needed
@@ -165,7 +179,7 @@ unpacked directory a running Lite is left as it is and the command says that a r
 |---|---|
 | Billing | Not shipped. Core runs with `TOKEVO_BILLING_MODE=DISABLED`, the gateway does not mount `/v1/billing/*`, and `GET /v1/auth-config` reports `billing_enabled: false` so both apps hide wallets, deposits and credit messaging. Usage is still metered and costed on `token_usage`. |
 | Sign-in | Auth checks passwords locally (`TOKEVO_AUTH_PASSWORD_DIRECTORY=local`) with Argon2id and a 10-failure / 15-minute lockout. Direct Google Workspace sign-in is optional. Both methods issue Tokevo sessions. Lite does not offer password self-sign-up, emailed codes or password reset email. |
-| Accounts | The first administrator is created once, from `TOKEVO_LITE_ADMIN_EMAIL` / `TOKEVO_LITE_ADMIN_PASSWORD`, and granted platform Owner (`auth-local-user bootstrap-admin`, which records its completion in the auth database). Later boots never recreate it, even if accounts are deleted, so credentials left in the environment cannot bring back a retired owner. Password resets use `tokevo-lite user set-password --email a@b.c`; new accounts add `--create`. A new local account gets the platform Member role, the baseline every account has, in the same step. An additional platform Owner, for example a replacement for the first administrator, also needs `--platform-owner`, which additionally grants the platform Owner role to that one account. See the commands below. The command needs a container that has started once (it never generates the install's secrets) and does not read the bootstrap variables. Setting a password records an approved invite for the address (the operator's approval), clears any lockout and ends the account's sessions. Approved people get a personal organization at first sign-in; anyone signed in can create a shared organization from the web app, and the administrator turns on its features (data capture, guardrails, insights) in the console. |
+| Accounts | The first administrator is created once, from `TOKEVO_LITE_ADMIN_EMAIL` / `TOKEVO_LITE_ADMIN_PASSWORD`, and granted platform Owner (`auth local-user bootstrap-admin`, which records its completion in the auth database). Later boots never recreate it, even if accounts are deleted, so credentials left in the environment cannot bring back a retired owner. Password resets use `tokevo-lite user set-password --email a@b.c`; new accounts add `--create`. A new local account gets the platform Member role, the baseline every account has, in the same step. An additional platform Owner, for example a replacement for the first administrator, also needs `--platform-owner`, which additionally grants the platform Owner role to that one account. See the commands below. The command needs a container that has started once (it never generates the install's secrets) and does not read the bootstrap variables. Setting a password records an approved invite for the address (the operator's approval), clears any lockout and ends the account's sessions. Approved people get a personal organization at first sign-in; anyone signed in can create a shared organization from the web app, and the administrator turns on its features (data capture, guardrails, insights) in the console. |
 | Data capture | Bodies are stored on the container's `/data` volume (`TOKEVO_CORE_CAPTURE_LOCAL_STORAGE_PATH`) instead of S3; exports and raw records download through the API with the caller's session. One core instance only. |
 | Insights summaries | Off until `TOKEVO_CORE_INSIGHTS_SUMMARY_*` names a model endpoint; other insights work without it. |
 
@@ -319,12 +333,12 @@ the deployment), Lite refuses to start, names the missing keys and leaves the fi
 them from backup or set them as `TOKEVO_LITE_*` variables; new keys would make data encrypted with
 the old ones unreadable. A missing `lite.env` alone does not prove a new install either: before
 generating any key, Lite waits for the database (up to `TOKEVO_LITE_START_TIMEOUT`) and asks auth
-(`auth-local-user install-status`). If the database already belongs to an install, Lite refuses to
+(`auth local-user install-status`). If the database already belongs to an install, Lite refuses to
 start and asks you to restore `lite.env` or supply every secret as its `TOKEVO_LITE_*` variable.
 
 On every start Lite also binds the database to its secret set, identified by a SHA-256
 fingerprint of the secrets (never the secrets themselves). The auth migrations and that claim are
-one step, `auth-local-user migrate-and-claim`, run in a single process under one PostgreSQL
+one step, `auth local-user migrate-and-claim`, run in a single process under one PostgreSQL
 advisory lock: a database already claimed by different secrets answers `mismatch` before any
 migration runs and is left untouched; otherwise the migrations run and the claim is written, with
 no window for another install in between. Only a failed run (the database not up yet, a lost
@@ -335,7 +349,7 @@ characters (no spaces or control characters), and the service token must also be
 (letters, digits and `- . _ ~ + /`, optionally ending in `=`). Only an empty variable counts as not
 supplied; any other value, whitespace included, is validated as given. Invalid values are refused
 before `lite.env` is written or the database is claimed. The `tokevo-lite user` commands check the claim
-read-only (`auth-local-user check-keyring`) and change accounts only on `match`, refusing a database that is
+read-only (`auth local-user check-keyring`) and change accounts only on `match`, refusing a database that is
 unclaimed (`none`), not yet migrated (`absent`) or claimed by other secrets (`mismatch`).
 
 #### First administrator
@@ -344,7 +358,7 @@ The first-administrator bootstrap runs whenever `TOKEVO_LITE_ADMIN_EMAIL` is set
 start the password may be removed: auth's completion record lets the bootstrap succeed without it.
 On a fresh install an empty password is refused and Lite does not start, so it never runs without
 an owner. For `TOKEVO_LITE_ADMIN_PASSWORD` without `TOKEVO_LITE_ADMIN_EMAIL`, Lite asks auth
-(`auth-local-user bootstrap-status`) on every start: once the first administrator exists
+(`auth local-user bootstrap-status`) on every start: once the first administrator exists
 (`complete`) the leftover password is ignored with a warning; until then (`none` or `pending`) Lite
 refuses to start, including on automatic restarts. It never blocks the account commands.
 

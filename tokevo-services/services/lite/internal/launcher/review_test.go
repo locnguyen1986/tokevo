@@ -24,10 +24,11 @@ import (
 	"time"
 )
 
-// TestMain doubles as a fake auth-local-user (when the test binary is copied
-// under that name) and as a child that writes one oversized log line.
+// TestMain doubles as a fake auth local-user (when the test binary is copied
+// as auth) and as a child that writes one oversized log line.
 func TestMain(m *testing.M) {
-	if strings.HasPrefix(filepath.Base(os.Args[0]), "auth-local-user") {
+	if len(os.Args) > 1 && os.Args[1] == "local-user" {
+		os.Args = append(os.Args[:1], os.Args[2:]...)
 		dir := filepath.Dir(os.Args[0])
 		if _, err := os.Stat(filepath.Join(dir, "record")); err == nil {
 			// Record the invocation and succeed, mimicking bootstrap-admin:
@@ -70,7 +71,7 @@ func TestMain(m *testing.M) {
 					calls, _ := os.ReadFile(filepath.Join(dir, "calls.log"))
 					limit, _ := strconv.Atoi(strings.TrimSpace(string(n)))
 					if strings.Count(string(calls), "migrate-and-claim") <= limit {
-						_, _ = os.Stderr.WriteString("auth-local-user: connection refused" + string(rune(10)))
+						_, _ = os.Stderr.WriteString("auth local-user: connection refused" + string(rune(10)))
 						os.Exit(1)
 					}
 				}
@@ -277,7 +278,7 @@ func TestCoupledSettingsAreLauncherOwned(t *testing.T) {
 	local := asMap(LocalUserEnviron(cfg, sec, parent, nil))
 	for _, k := range localUserKeys {
 		if local[k] == "" || local[k] != authEnv[k] {
-			t.Errorf("%s: auth-local-user %q, auth %q", k, local[k], authEnv[k])
+			t.Errorf("%s: auth local-user %q, auth %q", k, local[k], authEnv[k])
 		}
 	}
 	if Defaults(Core, cfg, sec)["TOKEVO_CORE_AUTH_SERVICE_TOKEN"] != sec.ServiceToken {
@@ -506,7 +507,7 @@ func TestBootstrapHonorsTheStartTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := "auth-local-user"
+	name := "auth"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
@@ -526,7 +527,7 @@ func TestBootstrapHonorsTheStartTimeout(t *testing.T) {
 }
 
 // fakeAuthLocalUser copies the test binary into a bin directory as an
-// auth-local-user that records its arguments and succeeds.
+// auth local-user that records its arguments and succeeds.
 func fakeAuthLocalUser(t *testing.T) string {
 	t.Helper()
 	bin := t.TempDir()
@@ -534,7 +535,7 @@ func fakeAuthLocalUser(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := "auth-local-user"
+	name := "auth"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
@@ -1525,7 +1526,7 @@ func TestAuthAndCoreGetTheirOwnDatabaseLogins(t *testing.T) {
 	}
 	for _, kv := range LocalUserEnviron(cfg, sec, nil, nil) {
 		if strings.HasPrefix(kv, "TOKEVO_AUTH_DB_DSN=") && kv != "TOKEVO_AUTH_DB_DSN="+cfg.AuthDatabaseURL {
-			t.Fatal("auth-local-user must use auth's login")
+			t.Fatal("auth local-user must use auth's login")
 		}
 	}
 	// Per-service URLs override; a service with no login is refused.
