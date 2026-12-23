@@ -26,13 +26,8 @@ func main() {
 		root = os.Args[1]
 	}
 
-	constants, err := organizationPermissionConstants(root)
+	constants, err := rbacPermissionConstants(root)
 	must(err)
-	rbacConstants, err := rbacPermissionConstants(root)
-	must(err)
-	for k, v := range rbacConstants {
-		constants[k] = v
-	}
 
 	sites, err := scanCallSites(root, constants)
 	must(err)
@@ -59,12 +54,6 @@ func rbacPermissionConstants(root string) (map[string]string, error) {
 	return parsePermissionConstants(
 		filepath.Join(root, "core", "internal", "domain", "rbac", "permissions.go"),
 		"rbac.")
-}
-
-func organizationPermissionConstants(root string) (map[string]string, error) {
-	return parsePermissionConstants(
-		filepath.Join(root, "core", "internal", "domain", "organization", "permissions.go"),
-		"organization.")
 }
 
 func parsePermissionConstants(path, prefix string) (map[string]string, error) {

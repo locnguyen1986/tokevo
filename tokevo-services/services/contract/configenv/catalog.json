@@ -6182,21 +6182,6 @@
     },
     {
       "service": "core",
-      "key": "TOKEVO_CORE_URL",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/gateway/routing/http_dispatcher.go"
-      ],
-      "runtime": "TOKEVO_CORE_URL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_URL"
-    },
-    {
-      "service": "core",
       "key": "USAGE_JOURNAL_DIR",
       "type": "string",
       "default": null,

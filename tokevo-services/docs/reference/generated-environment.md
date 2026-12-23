@@ -422,7 +422,6 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_STREAM_TIMEOUT` | `STREAM_TIMEOUT` | duration | no | 3600s | no |
 | `TOKEVO_CORE_SWAGGER_ASSETS_DIR` | `SWAGGER_ASSETS_DIR` | string | no | service default / unset | no |
 | `TOKEVO_CORE_UNKNOWN_MODEL_REJECT_TTL` | `UNKNOWN_MODEL_REJECT_TTL` | duration | no | 30s | no |
-| `TOKEVO_CORE_URL` | `TOKEVO_CORE_URL` | string | no | service default / unset | no |
 | `TOKEVO_CORE_USAGE_JOURNAL_DIR` | `USAGE_JOURNAL_DIR` | string | no | service default / unset | no |
 | `TOKEVO_CORE_USAGE_JOURNAL_MODE` | `USAGE_JOURNAL_MODE` | string | no | db | no |
 | `TOKEVO_CORE_USAGE_RETENTION_DAYS` | `USAGE_RETENTION_DAYS` | int | no | 0 | no |

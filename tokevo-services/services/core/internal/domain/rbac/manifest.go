@@ -9,25 +9,25 @@ type PermissionCallSite struct {
 }
 
 var permissionCallSiteManifest = []PermissionCallSite{
-	{Permission: "admin.models.manage", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 234},
-	{Permission: "admin.settings.manage", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 717},
-	{Permission: "admin.workspace.manage", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 641},
-	{Permission: "org.admin", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 383},
-	{Permission: "org.admin", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 537},
+	{Permission: "admin.models.manage", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 221},
+	{Permission: "admin.settings.manage", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 681},
+	{Permission: "admin.workspace.manage", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 619},
+	{Permission: "org.admin", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 370},
+	{Permission: "org.admin", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 524},
 	{Permission: "org.admin", File: "core/internal/handlers/insightsmcp/activity.go", Line: 53},
 	{Permission: "org.admin", File: "core/internal/handlers/insightsmcp/activity.go", Line: 75},
 	{Permission: "org.admin", File: "core/internal/handlers/outcomes/route.go", Line: 58},
 	{Permission: "org.admin", File: "core/internal/handlers/rbac/authority.go", Line: 66},
-	{Permission: "org.admin", File: "core/internal/handlers/rbac/handler.go", Line: 678},
-	{Permission: "org.admin", File: "core/internal/handlers/rbac/route.go", Line: 60},
-	{Permission: "org.billing.view", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 295},
-	{Permission: "org.members.view", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 347},
-	{Permission: "org.models.manage", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 291},
+	{Permission: "org.admin", File: "core/internal/handlers/rbac/handler.go", Line: 675},
+	{Permission: "org.admin", File: "core/internal/handlers/rbac/route.go", Line: 52},
+	{Permission: "org.billing.view", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 282},
+	{Permission: "org.members.view", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 334},
+	{Permission: "org.models.manage", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 278},
 	{Permission: "org.outcomes.report", File: "core/internal/handlers/outcomes/route.go", Line: 39},
 	{Permission: "org.outcomes.verify", File: "core/internal/handlers/outcomes/route.go", Line: 48},
-	{Permission: "org.providers.manage", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 287},
-	{Permission: "org.usage_limits.manage", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 249},
-	{Permission: "org.usage_limits.manage", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 319},
+	{Permission: "org.providers.manage", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 274},
+	{Permission: "org.usage_limits.manage", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 236},
+	{Permission: "org.usage_limits.manage", File: "core/internal/bootstrap/httpserver/routes/v1/admin/admin_route.go", Line: 306},
 }
 
 func PermissionCallSites() []PermissionCallSite {

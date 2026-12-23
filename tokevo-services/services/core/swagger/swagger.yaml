@@ -165,16 +165,6 @@ definitions:
       sessions:
         type: integer
     type: object
-  clientsessions.Grain:
-    enum:
-    - hour_weekday
-    - member_hour
-    - day
-    type: string
-    x-enum-varnames:
-    - GrainHourWeekday
-    - GrainMemberHour
-    - GrainDay
   clientsessions.Heatmap:
     properties:
       cells:
@@ -183,7 +173,7 @@ definitions:
           $ref: '#/definitions/clientsessions.Cell'
         type: array
       grain:
-        $ref: '#/definitions/clientsessions.Grain'
+        type: string
       max_active_minutes:
         type: integer
       members:
@@ -4002,16 +3992,6 @@ definitions:
       slug:
         type: string
     type: object
-  tokenusage.ActivityGranularity:
-    enum:
-    - 5min
-    - hour
-    - day
-    type: string
-    x-enum-varnames:
-    - Activity5Min
-    - ActivityHour
-    - ActivityDay
   tokenusage.ActivityPoint:
     properties:
       bucket_time:
@@ -4116,9 +4096,9 @@ definitions:
   tokenusage.AnalyticsSeries:
     properties:
       granularity:
-        $ref: '#/definitions/tokenusage.ActivityGranularity'
+        type: string
       group_by:
-        $ref: '#/definitions/tokenusage.BreakdownDimension'
+        type: string
       groups:
         items:
           $ref: '#/definitions/tokenusage.GroupedSeriesPoint'
@@ -4165,32 +4145,10 @@ definitions:
       total_tokens:
         type: integer
     type: object
-  tokenusage.BreakdownDimension:
-    enum:
-    - model
-    - provider
-    - api_key
-    - user
-    - team
-    - organization
-    - workload_class
-    - agent
-    - tag
-    type: string
-    x-enum-varnames:
-    - BreakdownModel
-    - BreakdownProvider
-    - BreakdownAPIKey
-    - BreakdownUser
-    - BreakdownTeam
-    - BreakdownOrganization
-    - BreakdownWorkloadClass
-    - BreakdownAgent
-    - BreakdownTag
   tokenusage.BreakdownPage:
     properties:
       dimension:
-        $ref: '#/definitions/tokenusage.BreakdownDimension'
+        type: string
       limit:
         type: integer
       offset:
@@ -4510,7 +4468,7 @@ definitions:
   tokenusage.ReliabilitySeries:
     properties:
       granularity:
-        $ref: '#/definitions/tokenusage.ActivityGranularity'
+        type: string
       points:
         items:
           $ref: '#/definitions/tokenusage.ReliabilityPoint'

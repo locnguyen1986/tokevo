@@ -10331,19 +10331,6 @@ const docTemplate = `{
                 }
             }
         },
-        "clientsessions.Grain": {
-            "type": "string",
-            "enum": [
-                "hour_weekday",
-                "member_hour",
-                "day"
-            ],
-            "x-enum-varnames": [
-                "GrainHourWeekday",
-                "GrainMemberHour",
-                "GrainDay"
-            ]
-        },
         "clientsessions.Heatmap": {
             "type": "object",
             "properties": {
@@ -10355,7 +10342,7 @@ const docTemplate = `{
                     }
                 },
                 "grain": {
-                    "$ref": "#/definitions/clientsessions.Grain"
+                    "type": "string"
                 },
                 "max_active_minutes": {
                     "type": "integer"
@@ -15612,19 +15599,6 @@ const docTemplate = `{
                 }
             }
         },
-        "tokenusage.ActivityGranularity": {
-            "type": "string",
-            "enum": [
-                "5min",
-                "hour",
-                "day"
-            ],
-            "x-enum-varnames": [
-                "Activity5Min",
-                "ActivityHour",
-                "ActivityDay"
-            ]
-        },
         "tokenusage.ActivityPoint": {
             "type": "object",
             "properties": {
@@ -15762,10 +15736,10 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "granularity": {
-                    "$ref": "#/definitions/tokenusage.ActivityGranularity"
+                    "type": "string"
                 },
                 "group_by": {
-                    "$ref": "#/definitions/tokenusage.BreakdownDimension"
+                    "type": "string"
                 },
                 "groups": {
                     "type": "array",
@@ -15831,36 +15805,11 @@ const docTemplate = `{
                 }
             }
         },
-        "tokenusage.BreakdownDimension": {
-            "type": "string",
-            "enum": [
-                "model",
-                "provider",
-                "api_key",
-                "user",
-                "team",
-                "organization",
-                "workload_class",
-                "agent",
-                "tag"
-            ],
-            "x-enum-varnames": [
-                "BreakdownModel",
-                "BreakdownProvider",
-                "BreakdownAPIKey",
-                "BreakdownUser",
-                "BreakdownTeam",
-                "BreakdownOrganization",
-                "BreakdownWorkloadClass",
-                "BreakdownAgent",
-                "BreakdownTag"
-            ]
-        },
         "tokenusage.BreakdownPage": {
             "type": "object",
             "properties": {
                 "dimension": {
-                    "$ref": "#/definitions/tokenusage.BreakdownDimension"
+                    "type": "string"
                 },
                 "limit": {
                     "type": "integer"
@@ -16299,7 +16248,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "granularity": {
-                    "$ref": "#/definitions/tokenusage.ActivityGranularity"
+                    "type": "string"
                 },
                 "points": {
                     "type": "array",
