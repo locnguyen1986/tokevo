@@ -68,6 +68,9 @@ type AnalyticsQuery struct {
 	Scope     AnalyticsScope
 	StartDate time.Time
 	EndDate   time.Time
+	// ExportByOrganization sums an export over teams and API keys, which its
+	// rows then leave empty.
+	ExportByOrganization bool
 }
 
 // AnalyticsTotals is the rollup-grade aggregate over one window.

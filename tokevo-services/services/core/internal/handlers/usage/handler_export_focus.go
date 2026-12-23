@@ -16,8 +16,10 @@ import (
 // for the window as a FOCUS 1.2 dataset, CSV by default or JSON with
 // ?format=json. Same scope resolution and window rules as the surface's other
 // analytics routes, so what a caller may export is exactly what they may view.
+// The platform export has one row per organization, model and provider a day,
+// with no team or key.
 // @Summary Export usage rollups in FOCUS 1.2 shape
-// @Description Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope.
+// @Description Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.
 // @Tags Usage
 // @Produce text/csv,json
 // @Security BearerAuth
@@ -43,11 +45,15 @@ func (h *UsageHandler) AnalyticsExportFocus(s analyticsSurface) gin.HandlerFunc 
 		if !ok {
 			return
 		}
+		// A surface that offers no key breakdown is an aggregate per
+		// organization, so its export names no team or key either.
+		q.ExportByOrganization = !s.dimensions[tokenusage.BreakdownAPIKey]
 		rows, err := h.usageService.GetDailyExportRows(c.Request.Context(), q)
 		if err != nil {
 			responses.HandleError(c, err, "failed to read usage for export")
 			return
 		}
+		truncated := len(rows) >= tokenusage.MaxExportRows
 		inputs := h.focusInputs(c, rows)
 		out := focus.Build(inputs)
 
@@ -60,6 +66,10 @@ func (h *UsageHandler) AnalyticsExportFocus(s analyticsSurface) gin.HandlerFunc 
 			c.Header("Content-Type", "text/csv; charset=utf-8")
 			c.Header("Content-Disposition", `attachment; filename="`+focus.Filename(q.StartDate, q.EndDate, "csv")+`"`)
 			c.Header("X-Focus-Version", "1.2")
+			if truncated {
+				// A CSV has no envelope to say that its last days are missing.
+				c.Header("X-Focus-Truncated", "true")
+			}
 			c.Status(http.StatusOK)
 			if err := focus.WriteCSV(c.Writer, out); err != nil {
 				_ = c.Error(err)
@@ -67,7 +77,7 @@ func (h *UsageHandler) AnalyticsExportFocus(s analyticsSurface) gin.HandlerFunc 
 		case "json":
 			c.Header("X-Focus-Version", "1.2")
 			c.JSON(http.StatusOK, gin.H{
-				"rows": out, "count": len(out), "truncated": len(rows) >= tokenusage.MaxExportRows,
+				"rows": out, "count": len(out), "truncated": truncated,
 				"generated_at": time.Now().UTC(), "period": tokenusage.Period{StartDate: q.StartDate, EndDate: q.EndDate},
 			})
 		default:

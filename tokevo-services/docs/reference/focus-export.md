@@ -23,14 +23,18 @@ Accept: text/csv                                                    (default) | 
 
 The same `start_date`/`end_date` and filters as every other analytics route on
 that surface. CSV is RFC 4180 with a header row; JSON is `{"rows":[…],
-"count":n,"generated_at":…}` with the spec's column names as keys. The console
+"count":n,"truncated":bool,"generated_at":…}` with the spec's column names as
+keys. An export stops at 100,000 rows, oldest day first; a CSV cut there carries
+the header `X-Focus-Truncated: true`, so ask for a shorter window. The console
 offers the download as **Export FOCUS** on the analytics toolbar of the customer
 app and the admin console.
 
 ## The mapping
 
 One row per (charge day, organization, team, API key, model, provider), read
-from the daily rollups.
+from the daily rollups. The platform export is an aggregate per organization:
+its rows are summed over teams and API keys, and `SubAccount*`, `x_ApiKeyId` and
+the `team_id` and `api_key_id` tags are empty.
 
 | FOCUS column | Value |
 |---|---|
@@ -54,6 +58,10 @@ from the daily rollups.
 | `Tags` | JSON object: `provider`, `team_id`, `api_key_id`, `source` when present |
 | `x_PromptTokens`, `x_CompletionTokens`, `x_RequestCount`, `x_ApiKeyId`, `x_Source` | Tokevo detail in the spec's extension-column convention |
 | `x_ProviderCost` | empty in the current rollup adapter; exposing provider estimates requires a separate fact-table export |
+
+In the CSV, a name or model id that starts with `=`, `+`, `-`, `@`, a tab or a
+carriage return is prefixed with `'`, so a spreadsheet does not run it as a
+formula. JSON values are not changed.
 
 Amounts are decimal strings, never floats. Times are RFC 3339 in UTC. Rows are
 sorted by charge period, account, sub-account, resource, key, so two exports of
