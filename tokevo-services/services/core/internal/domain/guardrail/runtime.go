@@ -89,18 +89,30 @@ type InputResult struct {
 	Header   string
 	Count    int
 	Elapsed  time.Duration
+	// Unscreenable: the body is valid JSON that the forward accepts but the
+	// screen cannot read. The caller applies the organization's fail mode.
+	Unscreenable bool
 }
 
 // Blocked reports a block.
 func (r *InputResult) Blocked() bool { return r != nil && r.Decision != nil && r.Decision.Block != nil }
 
 // Input screens a request body. A body that is not a JSON object is returned
-// unchanged with no decision (the forward refuses those itself).
+// unchanged with no decision (the forward refuses those itself). One the
+// forward would accept but the screen cannot read is recorded and marked
+// Unscreenable.
 func (rt *Runtime) Input(raw []byte, path string, meta EventMeta) *InputResult {
 	started := time.Now()
 	dialect := DialectForPath(path)
 	res := &InputResult{Body: raw, Dialect: dialect, Header: "none"}
 	root, err := parseJSON(raw)
+	if err != nil && json.Valid(raw) {
+		res.Unscreenable = true
+		res.Header, res.Count = "flagged", 1
+		res.Output = rt.outputPlan(dialect, nil, meta)
+		rt.emitUnscreened(entityUnscreenable, StageInput, meta)
+		return res
+	}
 	if err != nil || root.kind != 'o' {
 		return res
 	}
@@ -185,12 +197,26 @@ func (rt *Runtime) emit(ms []Match, stage Stage, meta EventMeta, truncated bool)
 		rt.sink(ev)
 	}
 	if truncated {
-		rt.sink(Event{OrganizationID: rt.OrgID, PolicyID: rt.Policy.Policy.ID, PolicyName: rt.Policy.Policy.Name,
-			PolicyVersion: rt.Policy.Policy.Version, RulesetVersion: RulesetVersion, RuleID: "scan-budget",
-			RuleType: string(RuleMaxChars), Entity: "scan_truncated", Stage: string(stage), Action: string(ActionFlag),
-			MatchCount: 1, Route: meta.Route, Model: meta.Model, ExecutionID: meta.ExecutionID, APIKeyID: meta.APIKeyID,
-			UserID: meta.UserID, TeamID: meta.TeamID, CreatedAt: now})
+		rt.emitUnscreened(entityTruncated, stage, meta)
 	}
+}
+
+// Entities of the events that record content no rule could read.
+const (
+	entityTruncated    = "scan_truncated"
+	entityUnscreenable = "unscreenable_body"
+)
+
+// emitUnscreened records content that was not (fully) screened.
+func (rt *Runtime) emitUnscreened(entity string, stage Stage, meta EventMeta) {
+	if rt.sink == nil {
+		return
+	}
+	rt.sink(Event{OrganizationID: rt.OrgID, PolicyID: rt.Policy.Policy.ID, PolicyName: rt.Policy.Policy.Name,
+		PolicyVersion: rt.Policy.Policy.Version, RulesetVersion: RulesetVersion, RuleID: "scan-budget",
+		RuleType: string(RuleMaxChars), Entity: entity, Stage: string(stage), Action: string(ActionFlag),
+		MatchCount: 1, Route: meta.Route, Model: meta.Model, ExecutionID: meta.ExecutionID, APIKeyID: meta.APIKeyID,
+		UserID: meta.UserID, TeamID: meta.TeamID, CreatedAt: time.Now().UTC()})
 }
 
 // sampleOf is a matched value safe to store: secrets are never kept, other

@@ -651,3 +651,47 @@ func TestPIIBesideOtherNumbers(t *testing.T) {
 		}
 	}
 }
+
+// Text that begins with "data:" is not a data URL.
+func TestOnlyDataURLsAreSkipped(t *testing.T) {
+	rt := runtimeFor(t, secretsPolicy(ActionMask))
+	text := "data: " + strings.Repeat("some text ", 30) + fakeAnthropic
+	res := rt.Input([]byte(`{"messages":[{"role":"user","content":"`+text+`"}]}`), "/chat/completions", EventMeta{})
+	if strings.Contains(string(res.Body), "sk-ant") {
+		t.Fatalf("not screened: %s", res.Body)
+	}
+	if !isDataURL("data:image/png;base64," + strings.Repeat("iVBORw0KGgo", 40)) {
+		t.Fatal("a data URL must be skipped")
+	}
+}
+
+func deepJSON(depth int) string { return strings.Repeat("[", depth) + strings.Repeat("]", depth) }
+
+// The forward accepts any body encoding/json does, so the screen has to read
+// it or say that it cannot.
+func TestInputReadsWhatTheForwardAccepts(t *testing.T) {
+	body := func(extra string) []byte {
+		return []byte(`{"model":"m",` + extra + `"messages":[{"role":"user","content":"` + fakeAnthropic + `"}]}`)
+	}
+	for name, extra := range map[string]string{"plain": "", "invalid UTF-8": "\"user\":\"\xff\",", "number out of range": `"x":1e999,`} {
+		rt := runtimeFor(t, secretsPolicy(ActionBlock))
+		b := body(extra)
+		if res := rt.Input(b, "/chat/completions", EventMeta{}); !json.Valid(b) || !res.Blocked() || res.Unscreenable {
+			t.Errorf("%s: not screened: %+v", name, res)
+		}
+	}
+	rt := runtimeFor(t, secretsPolicy(ActionBlock))
+	var events []Event
+	rt.sink = func(e Event) { events = append(events, e) }
+	b := body(`"metadata":` + deepJSON(600) + `,`)
+	res := rt.Input(b, "/chat/completions", EventMeta{})
+	if !res.Unscreenable || res.Header != "flagged" || res.Output == nil || string(res.Body) != string(b) {
+		t.Fatalf("deep body: %+v", res)
+	}
+	if len(events) != 1 || events[0].Entity != "unscreenable_body" || events[0].Action != "flag" || events[0].Stage != "input" {
+		t.Fatalf("events: %+v", events)
+	}
+	if res := rt.Input([]byte(`{"model":`), "/chat/completions", EventMeta{}); res.Unscreenable || len(events) != 1 {
+		t.Fatal("malformed JSON is the forward's to refuse")
+	}
+}

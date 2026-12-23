@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -24,6 +25,8 @@ type node struct {
 	str   string
 }
 
+// maxJSONDepth bounds nesting: a span's path grows with its depth. The forward
+// accepts deeper documents, so a body beyond it is one that cannot be screened.
 const maxJSONDepth = 512
 
 var errJSONSyntax = errors.New("guardrail: malformed JSON")
@@ -172,10 +175,12 @@ func (p *jsonParser) string() (*node, error) {
 			n := &node{kind: 's', start: start, end: p.i}
 			body := p.b[start+1 : p.i-1]
 			if !escaped {
-				if !utf8.Valid(body) {
-					return nil, errJSONSyntax
-				}
+				// invalid UTF-8 is valid JSON to encoding/json, so the forward
+				// accepts it: read it the way that decoder does
 				n.str = string(body)
+				if !utf8.Valid(body) {
+					n.str = strings.ToValidUTF8(n.str, "\uFFFD")
+				}
 				return n, nil
 			}
 			var s string
@@ -209,7 +214,8 @@ done:
 	switch string(tok) {
 	case "true", "false", "null":
 	default:
-		if _, err := strconv.ParseFloat(string(tok), 64); err != nil {
+		// a number out of range (1e999) is still a number
+		if _, err := strconv.ParseFloat(string(tok), 64); err != nil && !errors.Is(err, strconv.ErrRange) {
 			return nil, errJSONSyntax
 		}
 	}

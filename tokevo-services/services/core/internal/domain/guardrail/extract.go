@@ -65,6 +65,13 @@ var skipTypes = map[string]bool{
 	"input_image": true, "input_file": true, "input_audio": true, "file": true,
 }
 
+// isDataURL reports whether s is nothing but a large base64 data URL. Text that
+// merely begins with "data:" (a YAML document) is screened like any other.
+func isDataURL(s string) bool {
+	return len(s) > 256 && strings.HasPrefix(s, "data:") && strings.Contains(s[:256], ";base64,") &&
+		!strings.ContainsAny(s, " \t\r\n")
+}
+
 type walker struct {
 	spans []Span
 }
@@ -75,7 +82,7 @@ func (w *walker) walk(n *node, path, trust string, latest bool) {
 	}
 	switch n.kind {
 	case 's':
-		if n.str == "" || (strings.HasPrefix(n.str, "data:") && len(n.str) > 256) {
+		if n.str == "" || isDataURL(n.str) {
 			return
 		}
 		w.spans = append(w.spans, Span{Path: path, Text: n.str, Trust: trust, Latest: latest, node: n})
