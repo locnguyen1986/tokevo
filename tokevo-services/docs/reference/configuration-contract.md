@@ -46,7 +46,7 @@ cache, expiry and POST-only logout behavior.
 ## Validation
 
 ```bash
-python3 scripts/configuration/catalog.py --check --base-ref origin/main
+python3 scripts/configuration/catalog.py --check
 python3 -m unittest discover -s scripts/configuration -p 'test_*.py'
 python3 scripts/configuration/check_compose.py --validator <path to a built contract/cmd/configcheck>
 ```

@@ -4,7 +4,6 @@
 #
 # Usage:
 #   ./run-tests.sh                  # Run all suites
-#   ./run-tests.sh --suite build    # Run only build suite
 #   ./run-tests.sh --suite install  # Run only install suite
 #   ./run-tests.sh --suite commands # Run only command tests
 #   ./run-tests.sh --suite setup    # Run only setup flow

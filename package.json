@@ -12,12 +12,5 @@
   "engines": {
     "node": ">=22",
     "pnpm": ">=10"
-  },
-  "workspaces": {
-    "packages": [
-      "tokevo-web",
-      "tokevo-docs",
-      "packages/*"
-    ]
   }
 }

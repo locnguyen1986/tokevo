@@ -40,7 +40,7 @@ jobs:
       - name: Generated catalog and safe mapping tests
         run: |
           python3 -m pip install -r scripts/configuration/requirements.txt
-          python3 scripts/configuration/catalog.py --check --base-ref origin/main
+          python3 scripts/configuration/catalog.py --check
           python3 -m unittest discover -s scripts/configuration -p 'test_*.py'
       - name: Render local Compose with synthetic settings
         run: |
