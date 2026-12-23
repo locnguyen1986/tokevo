@@ -206,6 +206,7 @@ const docTemplate = `{
         },
         "/v1/admin/active-org/guardrails/events/export": {
             "get": {
+                "description": "The newest 10,000 matches of the filter. X-Tokevo-Export-Truncated: true says older ones were left out.",
                 "produces": [
                     "text/csv"
                 ],
@@ -4379,7 +4380,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Enables or disables provider models with flexible patterns: enable all, disable all, enable all except, or disable all except. Optionally filter by provider.",
+                "description": "Changes nothing. Answers 200 when every selected row already has the requested state and 409 when one would change, because activation is changed in the Models area.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10330,6 +10331,19 @@ const docTemplate = `{
                 }
             }
         },
+        "clientsessions.Grain": {
+            "type": "string",
+            "enum": [
+                "hour_weekday",
+                "member_hour",
+                "day"
+            ],
+            "x-enum-varnames": [
+                "GrainHourWeekday",
+                "GrainMemberHour",
+                "GrainDay"
+            ]
+        },
         "clientsessions.Heatmap": {
             "type": "object",
             "properties": {
@@ -10341,7 +10355,7 @@ const docTemplate = `{
                     }
                 },
                 "grain": {
-                    "type": "string"
+                    "$ref": "#/definitions/clientsessions.Grain"
                 },
                 "max_active_minutes": {
                     "type": "integer"
@@ -11520,24 +11534,6 @@ const docTemplate = `{
                 }
             }
         },
-        "model.ModelCatalogStatus": {
-            "type": "string",
-            "enum": [
-                "init",
-                "filled",
-                "updated"
-            ],
-            "x-enum-comments": {
-                "ModelCatalogStatusFilled": "may update from Provider like OpenRouter",
-                "ModelCatalogStatusInit": "default status when creating entry",
-                "ModelCatalogStatusUpdated": "manually updated by admin (cannot be auto-updated anymore"
-            },
-            "x-enum-varnames": [
-                "ModelCatalogStatusInit",
-                "ModelCatalogStatusFilled",
-                "ModelCatalogStatusUpdated"
-            ]
-        },
         "model.PriceLine": {
             "type": "object",
             "properties": {
@@ -11550,46 +11546,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "unit": {
-                    "$ref": "#/definitions/model.PriceUnit"
+                    "type": "string"
                 }
             }
-        },
-        "model.PriceUnit": {
-            "type": "string",
-            "enum": [
-                "per_1k_prompt_tokens",
-                "per_1k_completion_tokens",
-                "per_1k_cache_creation_tokens",
-                "per_1k_cache_creation_1h_tokens",
-                "per_1k_cache_read_tokens",
-                "per_request",
-                "per_image",
-                "per_web_search",
-                "per_internal_reasoning",
-                "per_1k_audio_input_tokens",
-                "per_1k_audio_output_tokens",
-                "per_1k_audio_cache_read_tokens",
-                "per_1k_image_input_tokens",
-                "per_1k_image_cache_read_tokens",
-                "per_1k_audio_input_seconds"
-            ],
-            "x-enum-varnames": [
-                "Per1KPromptTokens",
-                "Per1KCompletionTokens",
-                "Per1KCacheCreationTokens",
-                "Per1KCacheCreation1hTokens",
-                "Per1KCacheReadTokens",
-                "PerRequest",
-                "PerImage",
-                "PerWebSearch",
-                "PerInternalReasoning",
-                "Per1KAudioInputTokens",
-                "Per1KAudioOutputTokens",
-                "Per1KAudioCacheReadTokens",
-                "Per1KImageInputTokens",
-                "Per1KImageCacheReadTokens",
-                "Per1KAudioInputSeconds"
-            ]
         },
         "model.Pricing": {
             "type": "object",
@@ -12144,7 +12103,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "status": {
-                    "$ref": "#/definitions/model.ModelCatalogStatus"
+                    "type": "string"
                 },
                 "supported_parameters": {
                     "$ref": "#/definitions/model.SupportedParameters"
@@ -12499,7 +12458,7 @@ const docTemplate = `{
                     "description": "UnratedUnits are priced units stored usage cannot reconstruct; the\ntotals leave out what they cost.",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/model.PriceUnit"
+                        "type": "string"
                     }
                 },
                 "unreported_rows": {
@@ -14153,6 +14112,7 @@ const docTemplate = `{
                     }
                 },
                 "upstream_headers": {
+                    "description": "UpstreamHeaders are extra headers sent with this provider's key on every\nupstream call, e.g. {\"anthropic-workspace-id\": \"wrkspc_...\"}.",
                     "type": "object",
                     "additionalProperties": {
                         "type": "string"
@@ -14750,6 +14710,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "upstream_headers": {
+                    "description": "UpstreamHeaders replaces the whole set when present; {} clears it.",
                     "type": "object",
                     "additionalProperties": {
                         "type": "string"

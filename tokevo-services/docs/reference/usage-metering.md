@@ -1043,12 +1043,6 @@ platform admins.
 
 Auth mirrors the same logic in `services/auth/internal/http/internal_email.go`.
 
-### Deprecated aliases
-
-`/v1/admin/usage/*` still 308-redirects to `/v1/usage/*`, with
-`Sunset: Tue, 01 Dec 2026 00:00:00 GMT` and
-`Link: </v1/usage>; rel="successor-version"`.
-
 ## Related
 
 - Endpoints and auth shapes: [api.md](./api.md)

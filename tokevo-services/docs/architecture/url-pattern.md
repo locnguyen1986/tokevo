@@ -38,7 +38,6 @@ How the route is authorized.
 | `AuthzInternalEmail` | Internal-email gate (the platform `/v1/usage/*` surface) |
 | `AuthzAPIKeyOrJWT` | FROZEN public-API surface, do not change: `/v1/chat/completions`, `/v1/messages*`, `/v1/responses*` |
 | `AuthzOTLPAPIKey` | OTLP API key verified inside core (telemetry ingest) |
-| `AuthzWebhookHMAC`, `AuthzSlackSignature`, `AuthzWebhookToken`, `AuthzQueryToken`, `AuthzPublicID` | Unused. No registered route has these kinds; do not introduce new users |
 
 `TargetAuthzKind` must equal `AuthzKind` on every route, because `nonstandard_auth.txt` has no entries.
 
@@ -260,7 +259,7 @@ c.Header("Location", "/v1/usage/stats")
 c.Redirect(http.StatusPermanentRedirect, "/v1/usage/stats")
 ```
 
-Live examples of this pattern: `/v1/admin/usage/*` → `/v1/usage/*`, and `POST /v1/internal/api-keys` → `POST /v1/admin/internal-keys`.
+Live example of this pattern: `POST /v1/internal/api-keys` → `POST /v1/admin/internal-keys`.
 
 ## Grandfather Files
 

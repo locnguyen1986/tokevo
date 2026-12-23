@@ -302,9 +302,7 @@ func (v1Route *V1Route) RegisterPublicRouter(router gin.IRouter) {
 	// Internal API key routes (Keycloak auth, handled in handler)
 	v1Route.internalKey.RegisterPublicRouter(v1Router)
 
-	// Deprecated /v1/admin/usage/* + /v1/admin/pm/usage/* 308 redirects to
-	// the new internal-gated /v1/usage/* surface (plan §4.2). Public so the
-	// redirect fires before auth/admin gates for stale clients.
+	// The anonymous status summary.
 	v1Route.adminRoute.RegisterPublicRouter(v1Router)
 
 	// OTLP telemetry ingestion (API key auth handled in handler)

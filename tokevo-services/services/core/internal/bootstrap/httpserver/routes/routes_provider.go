@@ -78,7 +78,6 @@ var RouteProvider = wire.NewSet(
 	modelhandler.NewCatalogAdminHandler,
 	adminhandler.NewAdminUserHandler,
 	adminhandler.NewPersonHandler,
-	adminhandler.NewAdminGroupHandler,
 	adminhandler.NewAdminOrganizationHandler,
 	adminhandler.NewFeatureFlagHandler,
 	adminhandler.NewImpersonateHandler,

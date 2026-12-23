@@ -44,35 +44,9 @@ export const userManagementService = {
     );
   },
 
-  createUser: async (data: {
-    email: string;
-    username: string;
-    first_name?: string;
-    last_name?: string;
-    enabled?: boolean;
-  }): Promise<UserProfile> => {
-    return fetchJsonWithAuth<UserProfile>(`${TOKEVO_API_BASE_URL}v1/admin/users`, {
-      method: "POST",
-      body: JSON.stringify(data),
-    });
-  },
-
   getUser: async (userId: string): Promise<UserProfile> => {
     return fetchJsonWithAuth<UserProfile>(
       `${TOKEVO_API_BASE_URL}v1/admin/users/${userId}`,
-    );
-  },
-
-  updateUser: async (
-    userId: string,
-    data: Partial<UserProfile>,
-  ): Promise<UserProfile> => {
-    return fetchJsonWithAuth<UserProfile>(
-      `${TOKEVO_API_BASE_URL}v1/admin/users/${userId}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify(data),
-      },
     );
   },
 

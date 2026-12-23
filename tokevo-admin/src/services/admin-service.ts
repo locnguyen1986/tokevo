@@ -49,35 +49,9 @@ export const userManagementService = {
     );
   },
 
-  createUser: async (data: {
-    email: string;
-    username: string;
-    first_name?: string;
-    last_name?: string;
-    enabled?: boolean;
-  }): Promise<UserProfile> => {
-    return fetchJsonWithAuth<UserProfile>(`${TOKEVO_API_BASE_URL}v1/admin/users`, {
-      method: "POST",
-      body: JSON.stringify(data),
-    });
-  },
-
   getUser: async (userId: string): Promise<UserProfile> => {
     return fetchJsonWithAuth<UserProfile>(
       `${TOKEVO_API_BASE_URL}v1/admin/users/${userId}`,
-    );
-  },
-
-  updateUser: async (
-    userId: string,
-    data: Partial<UserProfile>,
-  ): Promise<UserProfile> => {
-    return fetchJsonWithAuth<UserProfile>(
-      `${TOKEVO_API_BASE_URL}v1/admin/users/${userId}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify(data),
-      },
     );
   },
 
@@ -182,7 +156,6 @@ export const userManagementService = {
     email: string,
   ): Promise<{
     access_token: string;
-    refresh_token: string;
     expires_in: number;
     token_type: string;
     user: {
@@ -1206,7 +1179,6 @@ export interface PlatformOrganization {
 // (email-targeted and organization-owner).
 export interface ImpersonationSession {
   access_token: string;
-  refresh_token: string;
   expires_in: number;
   token_type: string;
   user: {

@@ -379,7 +379,7 @@ public URL. See [media.md](./media.md).
 | GET | `/v1/me/captures/summary`, `/exports`, `/exports/preview`, `/exports/:exportId`, `/exports/:exportId/files/*fileName` | auth-only, own data ([data-capture.md](data-capture.md)) |
 | POST | `/v1/me/captures/exports` | auth-only, own data |
 | GET | `/v1/agent-pool/launch-auth` | auth-only |
-| GET | `/v1/me/org-features` | auth-only — registered only when the org-features handler is wired |
+| GET | `/v1/me/org-features` | auth-only — registered only when the org-features handler is wired. `?organization_id=` names an organization the person belongs to; any other is `403` |
 | GET | `/v1/me/permissions` | auth-only |
 
 ## `/v1` — self-serve organizations
@@ -505,24 +505,6 @@ email domain is listed in `INTERNAL_EMAIL` gets in. Scope: platform (static).
 | GET | `/v1/usage/users/:userId` |
 | GET | `/v1/usage/users/:userId/enhanced` |
 
-### Deprecated aliases
-
-Public 308 redirects (`Deprecation: true`, `Sunset: Tue, 01 Dec 2026 00:00:00
-GMT`, `Link: </v1/usage>; rel="successor-version"`), mounted before auth so any
-stale client learns the new path. Redirect targets keep the internal-email gate. The sunset date has passed,
-but the redirects are still registered.
-
-| Method | Path | → |
-|---|---|---|
-| GET | `/v1/admin/usage` | `/v1/usage` |
-| GET | `/v1/admin/usage/stats` | `/v1/usage/stats` |
-| GET | `/v1/admin/usage/statistics` | `/v1/usage/statistics` |
-| GET | `/v1/admin/usage/trends/daily` | `/v1/usage/trends/daily` |
-| GET | `/v1/admin/usage/leaderboard` | `/v1/usage/leaderboard` |
-| GET | `/v1/admin/usage/users` | `/v1/usage/users` |
-| GET | `/v1/admin/usage/users/:userId` | `/v1/usage/users/:userId` |
-| GET | `/v1/admin/usage/users/:userId/enhanced` | `/v1/usage/users/:userId/enhanced` |
-
 ## `/v1` — OTLP telemetry ingest
 
 Public paths; the API key is validated inside core by
@@ -553,11 +535,7 @@ carry `purpose=core-access`. The gateway matches the `/v1/internal/` prefix as
 
 | Method | Path |
 |---|---|
-| POST | `/v1/internal/principals/api-key` |
-| GET | `/v1/internal/principals/by-subject/:sub` |
-| POST | `/v1/internal/sessions/rotate` |
 | POST | `/v1/internal/sessions/sweep` |
-| GET | `/v1/internal/domain-mappings/:domain` |
 | GET | `/v1/internal/runtime-config/:service` |
 | POST | `/v1/internal/environment-report` |
 
@@ -640,15 +618,12 @@ wildcard so the wildcard cannot swallow them.
 
 | Method | Path |
 |---|---|
-| GET / POST | `/v1/admin/users` |
-| GET / PATCH / DELETE | `/v1/admin/users/:id` |
+| GET | `/v1/admin/users` |
+| GET | `/v1/admin/users/:id` |
 | POST | `/v1/admin/users/:id/activate` |
 | POST | `/v1/admin/users/:id/deactivate` |
 | POST / DELETE | `/v1/admin/users/:id/roles/:role` |
 | POST | `/v1/admin/users/impersonate` |
-| GET | `/v1/admin/users/legacy-duplicates` |
-| POST | `/v1/admin/users/merge-legacy` |
-| POST / DELETE | `/v1/admin/users/:id/groups/:groupId` |
 
 ### People directory
 
@@ -661,7 +636,8 @@ Additional parameters: `activity` (`active_today`, `idle_14d`,
 `never_logged_in`, `never_requested`, `errors_24h`), `org_id`,
 `personal_only`, `sort` (`last_active`, `requests`, `created`, `name`), and
 `window` (`7d` / `30d` / `90d`, capped at 92 days) or explicit `start_date` /
-`end_date`.
+`end_date`, under the same cap. A bare `end_date` includes that day. A value of
+`ids`, `window` or a date that cannot be read is `400`.
 
 Each activity filter is answerable from core's own tables before pagination.
 There is deliberately no "has no API key" filter: keys live in auth, so such a
@@ -753,7 +729,8 @@ organization (re-enable first), and auth's transfer refuses the same
 (`member_disabled`). `:id/impersonate-owner` mints a session as the
 organization's owner — the one sanctioned path from platform scope into an
 organization. It requires `ADMIN_IMPERSONATION_ENABLED`, writes an audit row
-(`impersonate_user`, `via: organization_owner`), and answers `400 no_owner` when
+(`impersonate_user`, `via: organization_owner`), carries no refresh token, so it
+ends when the access token expires, and answers `400 no_owner` when
 the organization has no owner to become.
 
 ## Active org (org scope — no `RequireAdmin`)
@@ -867,24 +844,14 @@ themselves (their original `disabled_at` is kept); nothing re-enables it, not
 even a re-invite. Keys bound to the member's personal or other organizations
 are untouched.
 
-## Groups (platform)
-
-| Method | Path |
-|---|---|
-| GET / POST | `/v1/admin/groups` |
-| GET / PATCH / DELETE | `/v1/admin/groups/:id` |
-| GET | `/v1/admin/groups/:id/members` |
-| GET / PATCH | `/v1/admin/groups/:id/feature-flags` |
-| POST / DELETE | `/v1/admin/groups/:id/feature-flags/:flagKey` |
-
-Group membership is written through `/v1/admin/users/:id/groups/:groupId`.
-
 ## Feature flags (platform)
 
 | Method | Path |
 |---|---|
 | GET / POST | `/v1/admin/feature-flags` |
 | PATCH / DELETE | `/v1/admin/feature-flags/:id` |
+
+The table and its console page store flags; no request path reads them. A model catalog that names a flag is served like any other.
 
 ## Invites (platform)
 
@@ -932,6 +899,8 @@ The `config`, `status`, `traffic-policy` and `sign-in-methods` routes carry the 
 | GET | `/v1/admin/archives` |
 | GET | `/v1/admin/archives/:request_id` |
 | GET | `/v1/admin/archives/:request_id/payload` |
+
+Every read writes an audit row naming the operator. `start_date` and `end_date` are RFC 3339 times; anything else is `400`.
 
 ## Billing operations (platform, `admin.workspace.manage`)
 
