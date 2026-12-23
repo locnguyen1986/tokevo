@@ -391,6 +391,10 @@ export const modelCatalogService = {
     );
   },
 
+  getModelCatalog: async (publicId: string): Promise<ModelCatalog> => {
+    return fetchJsonWithAuth<ModelCatalog>(`${TOKEVO_API_BASE_URL}v1/admin/models/catalogs/${publicId}`);
+  },
+
   // Activation moved to the model lifecycle in catalogAdminService;
   // the old PATCH refuses a change to active with 409.
   updateModelCatalog: async (

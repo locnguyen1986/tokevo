@@ -65,6 +65,7 @@ import {
   type LifecycleAction,
 } from "./catalog-model";
 import { CatalogAccessGate } from "./catalog-access";
+import { ClientDetailsCard } from "./client-details";
 import { CostHistoryDialog } from "./cost-history";
 import { MapOfferingDialog } from "./map-offering-dialog";
 import { LifecycleBadge } from "./models-list";
@@ -509,6 +510,8 @@ function ModelDetailBody({ modelId, mapDiscoveredId }: { modelId: number; mapDis
           </Table>
         </div>
       </section>
+
+      <ClientDetailsCard key={model.id} publicId={model.public_id} />
 
       <SellPriceHistory history={history} offerings={offerings} />
 

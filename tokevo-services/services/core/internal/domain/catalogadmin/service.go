@@ -856,6 +856,12 @@ func (s *Service) UpdateModel(ctx context.Context, actorID string, modelID uint,
 		if err := r.Catalogs.UpdateEditableColumns(ctx, m, cols); err != nil {
 			return platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "failed to update the model")
 		}
+		// Clients are shown the name stored on the offering.
+		if slices.Contains(cols, domainmodel.ModelCatalogColumnDisplayName) {
+			if _, err := r.Offerings.BatchUpdateModelDisplayName(ctx, domainmodel.ProviderModelFilter{ModelCatalogID: &m.ID}, m.ModelDisplayName); err != nil {
+				return platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "failed to rename the model's offerings")
+			}
+		}
 		updated = m
 		return nil
 	})
