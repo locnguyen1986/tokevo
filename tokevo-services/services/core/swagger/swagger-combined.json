@@ -11022,7 +11022,7 @@
     },
     "/v1/admin/active-org/usage/analytics/export/focus": {
       "get": {
-        "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope.",
+        "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
         "parameters": [
           {
             "description": "Start (YYYY-MM-DD or RFC3339), default 7 days ago",
@@ -11699,7 +11699,7 @@
     },
     "/v1/admin/analytics/export/focus": {
       "get": {
-        "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope.",
+        "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
         "parameters": [
           {
             "description": "Start (YYYY-MM-DD or RFC3339), default 7 days ago",
@@ -15187,7 +15187,7 @@
     },
     "/v1/admin/rbac/principals/{kind}/{id}/effective-permissions": {
       "get": {
-        "description": "Flattens active assignments x direct role permissions. Phase C will add inherited scope resolution.",
+        "description": "Flattens active assignments x direct role permissions. Permissions inherited from a parent scope are not included.",
         "parameters": [
           {
             "description": "Principal kind",
@@ -15464,6 +15464,12 @@
             "schema": {
               "$ref": "#/definitions/realtime.ErrorResponse"
             }
+          },
+          "503": {
+            "description": "Billing could not admit the request",
+            "schema": {
+              "$ref": "#/definitions/realtime.ErrorResponse"
+            }
           }
         },
         "security": [
@@ -15693,10 +15699,10 @@
     },
     "/v1/generation": {
       "get": {
-        "description": "Returns the caller's own generation (request-grade usage detail) for a request id",
+        "description": "Returns the billing and metering record for one generation, keyed on the canonical execution id returned in every inference response (`execution_id`, and the `X-Tokevo-Execution-Id` response header).",
         "parameters": [
           {
-            "description": "Request id of the generation",
+            "description": "Execution id (UUID)",
             "in": "query",
             "name": "id",
             "required": true,
@@ -15710,45 +15716,25 @@
           "200": {
             "description": "OK",
             "schema": {
-              "$ref": "#/definitions/tokenusage.Generation"
+              "$ref": "#/definitions/generation.envelope"
             }
           },
           "400": {
-            "description": "Bad Request",
+            "description": "id is missing or is not a UUID",
             "schema": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "schema": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
+              "$ref": "#/definitions/responses.ErrorResponse"
             }
           },
           "404": {
-            "description": "Not Found",
+            "description": "no such generation for the caller's organization",
             "schema": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
+              "$ref": "#/definitions/responses.ErrorResponse"
             }
           }
         },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "summary": "Get one generation by request id",
+        "summary": "Look up one generation",
         "tags": [
-          "Usage"
+          "Billing"
         ]
       }
     },
@@ -16483,6 +16469,12 @@
             "schema": {
               "$ref": "#/definitions/realtime.ErrorResponse"
             }
+          },
+          "503": {
+            "description": "The call could not be looked up",
+            "schema": {
+              "$ref": "#/definitions/realtime.ErrorResponse"
+            }
           }
         },
         "security": [
@@ -16921,7 +16913,7 @@
     },
     "/v1/usage/active-org/analytics/export/focus": {
       "get": {
-        "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope.",
+        "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
         "parameters": [
           {
             "description": "Start (YYYY-MM-DD or RFC3339), default 7 days ago",
@@ -17658,7 +17650,7 @@
     },
     "/v1/usage/me/analytics/export/focus": {
       "get": {
-        "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope.",
+        "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
         "parameters": [
           {
             "description": "Start (YYYY-MM-DD or RFC3339), default 7 days ago",
@@ -18291,6 +18283,15 @@
               "type": "array"
             }
           },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            }
+          },
           "401": {
             "description": "Unauthorized",
             "schema": {
@@ -18663,7 +18664,7 @@
     },
     "/v1/usage/teams/{teamId}/analytics/export/focus": {
       "get": {
-        "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope.",
+        "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
         "parameters": [
           {
             "description": "Start (YYYY-MM-DD or RFC3339), default 7 days ago",
@@ -19454,7 +19455,7 @@
             }
           },
           "503": {
-            "description": "No web fetch provider is configured",
+            "description": "No web fetch provider is configured, or billing could not admit or record the call",
             "schema": {
               "$ref": "#/definitions/websearch.ErrorResponse"
             }
@@ -19529,7 +19530,7 @@
             }
           },
           "503": {
-            "description": "No web search provider is configured",
+            "description": "No web search provider is configured, or billing could not admit or record the call",
             "schema": {
               "$ref": "#/definitions/websearch.ErrorResponse"
             }
@@ -19566,8 +19567,8 @@
           "application/json"
         ],
         "responses": {
-          "200": {
-            "description": "OK",
+          "201": {
+            "description": "Created",
             "schema": {
               "$ref": "#/definitions/outcome.Experiment"
             }
@@ -19691,8 +19692,8 @@
           "application/json"
         ],
         "responses": {
-          "200": {
-            "description": "OK",
+          "201": {
+            "description": "Created",
             "schema": {
               "$ref": "#/definitions/outcome.Run"
             }

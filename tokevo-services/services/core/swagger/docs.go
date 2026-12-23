@@ -1369,7 +1369,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope.",
+                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
                 "produces": [
                     "text/csv",
                     "application/json"
@@ -2046,7 +2046,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope.",
+                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
                 "produces": [
                     "text/csv",
                     "application/json"
@@ -5529,7 +5529,7 @@ const docTemplate = `{
         },
         "/v1/admin/rbac/principals/{kind}/{id}/effective-permissions": {
             "get": {
-                "description": "Flattens active assignments x direct role permissions. Phase C will add inherited scope resolution.",
+                "description": "Flattens active assignments x direct role permissions. Permissions inherited from a parent scope are not included.",
                 "produces": [
                     "application/json"
                 ],
@@ -5815,6 +5815,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/realtime.ErrorResponse"
                         }
+                    },
+                    "503": {
+                        "description": "Billing could not admit the request",
+                        "schema": {
+                            "$ref": "#/definitions/realtime.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -6035,23 +6041,18 @@ const docTemplate = `{
         },
         "/v1/generation": {
             "get": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "Returns the caller's own generation (request-grade usage detail) for a request id",
+                "description": "Returns the billing and metering record for one generation, keyed on the canonical execution id returned in every inference response (` + "`" + `execution_id` + "`" + `, and the ` + "`" + `X-Tokevo-Execution-Id` + "`" + ` response header).",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
-                    "Usage"
+                    "Billing"
                 ],
-                "summary": "Get one generation by request id",
+                "summary": "Look up one generation",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Request id of the generation",
+                        "description": "Execution id (UUID)",
                         "name": "id",
                         "in": "query",
                         "required": true
@@ -6061,34 +6062,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/tokenusage.Generation"
+                            "$ref": "#/definitions/generation.envelope"
                         }
                     },
                     "400": {
-                        "description": "Bad Request",
+                        "description": "id is missing or is not a UUID",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/responses.ErrorResponse"
                         }
                     },
                     "404": {
-                        "description": "Not Found",
+                        "description": "no such generation for the caller's organization",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/responses.ErrorResponse"
                         }
                     }
                 }
@@ -6803,6 +6789,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/realtime.ErrorResponse"
                         }
+                    },
+                    "503": {
+                        "description": "The call could not be looked up",
+                        "schema": {
+                            "$ref": "#/definitions/realtime.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -7237,7 +7229,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope.",
+                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
                 "produces": [
                     "text/csv",
                     "application/json"
@@ -7974,7 +7966,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope.",
+                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
                 "produces": [
                     "text/csv",
                     "application/json"
@@ -8611,6 +8603,15 @@ const docTemplate = `{
                             }
                         }
                     },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
@@ -8979,7 +8980,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope.",
+                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
                 "produces": [
                     "text/csv",
                     "application/json"
@@ -9774,7 +9775,7 @@ const docTemplate = `{
                         }
                     },
                     "503": {
-                        "description": "No web fetch provider is configured",
+                        "description": "No web fetch provider is configured, or billing could not admit or record the call",
                         "schema": {
                             "$ref": "#/definitions/websearch.ErrorResponse"
                         }
@@ -9849,7 +9850,7 @@ const docTemplate = `{
                         }
                     },
                     "503": {
-                        "description": "No web search provider is configured",
+                        "description": "No web search provider is configured, or billing could not admit or record the call",
                         "schema": {
                             "$ref": "#/definitions/websearch.ErrorResponse"
                         }
@@ -9881,8 +9882,8 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "OK",
+                    "201": {
+                        "description": "Created",
                         "schema": {
                             "$ref": "#/definitions/outcome.Experiment"
                         }
@@ -10006,8 +10007,8 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "OK",
+                    "201": {
+                        "description": "Created",
                         "schema": {
                             "$ref": "#/definitions/outcome.Run"
                         }

@@ -6476,7 +6476,8 @@ paths:
     get:
       description: 'Source-level export contract; deployment availability requires
         separate verification. CSV is the default; format=json or Accept: application/json
-        selects a JSON envelope.'
+        selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated:
+        true marks a CSV cut at the row limit.'
       parameters:
       - description: Start (YYYY-MM-DD or RFC3339), default 7 days ago
         in: query
@@ -6920,7 +6921,8 @@ paths:
     get:
       description: 'Source-level export contract; deployment availability requires
         separate verification. CSV is the default; format=json or Accept: application/json
-        selects a JSON envelope.'
+        selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated:
+        true marks a CSV cut at the row limit.'
       parameters:
       - description: Start (YYYY-MM-DD or RFC3339), default 7 days ago
         in: query
@@ -8677,10 +8679,9 @@ paths:
     put:
       consumes:
       - application/json
-      description: 'Creates or replaces the default policy for `tokevo/auto`: it
-        governs every organization without an override. The classifier must be a Jev
-        (TypeSafe) model and every candidate a catalog model; tiers are ordered cheapest
-        first.'
+      description: 'Creates or replaces the default policy for `tokevo/auto`: it governs
+        every organization without an override. The classifier must be a Jev (TypeSafe)
+        model and every candidate a catalog model; tiers are ordered cheapest first.'
       parameters:
       - description: Policy
         in: body
@@ -9230,8 +9231,8 @@ paths:
       - admin-rbac
   /v1/admin/rbac/principals/{kind}/{id}/effective-permissions:
     get:
-      description: Flattens active assignments x direct role permissions. Phase C
-        will add inherited scope resolution.
+      description: Flattens active assignments x direct role permissions. Permissions
+        inherited from a parent scope are not included.
       parameters:
       - description: Principal kind
         enum:
@@ -9430,6 +9431,10 @@ paths:
           description: A sentence was not read back verbatim
           schema:
             $ref: '#/definitions/realtime.ErrorResponse'
+        "503":
+          description: Billing could not admit the request
+          schema:
+            $ref: '#/definitions/realtime.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Read text aloud
@@ -9590,10 +9595,11 @@ paths:
       - Chat Completions API
   /v1/generation:
     get:
-      description: Returns the caller's own generation (request-grade usage detail)
-        for a request id
+      description: Returns the billing and metering record for one generation, keyed
+        on the canonical execution id returned in every inference response (`execution_id`,
+        and the `X-Tokevo-Execution-Id` response header).
       parameters:
-      - description: Request id of the generation
+      - description: Execution id (UUID)
         in: query
         name: id
         required: true
@@ -9604,30 +9610,18 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/tokenusage.Generation'
+            $ref: '#/definitions/generation.envelope'
         "400":
-          description: Bad Request
+          description: id is missing or is not a UUID
           schema:
-            additionalProperties:
-              type: string
-            type: object
-        "401":
-          description: Unauthorized
-          schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/responses.ErrorResponse'
         "404":
-          description: Not Found
+          description: no such generation for the caller's organization
           schema:
-            additionalProperties:
-              type: string
-            type: object
-      security:
-      - BearerAuth: []
-      summary: Get one generation by request id
+            $ref: '#/definitions/responses.ErrorResponse'
+      summary: Look up one generation
       tags:
-      - Usage
+      - Billing
   /v1/generations:
     get:
       description: Returns every generation the caller's organization correlated under
@@ -10119,6 +10113,10 @@ paths:
           description: No such call
           schema:
             $ref: '#/definitions/realtime.ErrorResponse'
+        "503":
+          description: The call could not be looked up
+          schema:
+            $ref: '#/definitions/realtime.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Hang up a realtime WebRTC call
@@ -10417,7 +10415,8 @@ paths:
     get:
       description: 'Source-level export contract; deployment availability requires
         separate verification. CSV is the default; format=json or Accept: application/json
-        selects a JSON envelope.'
+        selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated:
+        true marks a CSV cut at the row limit.'
       parameters:
       - description: Start (YYYY-MM-DD or RFC3339), default 7 days ago
         in: query
@@ -10737,8 +10736,9 @@ paths:
         in: query
         name: offset
         type: integer
-      - description: Filter to internal users only (INTERNAL_EMAIL domains or approved invites). Defaults to false
-          — leaderboard shows all users unless explicitly opted in.
+      - description: Filter to internal users only (INTERNAL_EMAIL domains or approved
+          invites). Defaults to false — leaderboard shows all users unless explicitly
+          opted in.
         in: query
         name: internal_only
         type: boolean
@@ -10904,7 +10904,8 @@ paths:
     get:
       description: 'Source-level export contract; deployment availability requires
         separate verification. CSV is the default; format=json or Accept: application/json
-        selects a JSON envelope.'
+        selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated:
+        true marks a CSV cut at the row limit.'
       parameters:
       - description: Start (YYYY-MM-DD or RFC3339), default 7 days ago
         in: query
@@ -11319,6 +11320,12 @@ paths:
             items:
               $ref: '#/definitions/tokenusage.KeyUsageSummary'
             type: array
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
         "401":
           description: Unauthorized
           schema:
@@ -11565,7 +11572,8 @@ paths:
     get:
       description: 'Source-level export contract; deployment availability requires
         separate verification. CSV is the default; format=json or Accept: application/json
-        selects a JSON envelope.'
+        selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated:
+        true marks a CSV cut at the row limit.'
       parameters:
       - description: Start (YYYY-MM-DD or RFC3339), default 7 days ago
         in: query
@@ -12096,7 +12104,8 @@ paths:
           schema:
             $ref: '#/definitions/websearch.ErrorResponse'
         "503":
-          description: No web fetch provider is configured
+          description: No web fetch provider is configured, or billing could not admit
+            or record the call
           schema:
             $ref: '#/definitions/websearch.ErrorResponse'
       security:
@@ -12150,7 +12159,8 @@ paths:
           schema:
             $ref: '#/definitions/websearch.ErrorResponse'
         "503":
-          description: No web search provider is configured
+          description: No web search provider is configured, or billing could not
+            admit or record the call
           schema:
             $ref: '#/definitions/websearch.ErrorResponse'
       security:
@@ -12172,8 +12182,8 @@ paths:
       produces:
       - application/json
       responses:
-        "200":
-          description: OK
+        "201":
+          description: Created
           schema:
             $ref: '#/definitions/outcome.Experiment'
         "400":
@@ -12253,8 +12263,8 @@ paths:
       produces:
       - application/json
       responses:
-        "200":
-          description: OK
+        "201":
+          description: Created
           schema:
             $ref: '#/definitions/outcome.Run'
         "400":
