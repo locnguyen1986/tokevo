@@ -67,7 +67,7 @@ func Load() (*Config, error) {
 	// is disabled. Enabling impersonation requires explicit stable material.
 	if cfg.JWTSigningSecret == "" {
 		if cfg.AdminImpersonationEnabled {
-			return nil, errors.New("TOKEVO_CORE_IMPERSONATION_SIGNING_SECRET is required when ADMIN_IMPERSONATION_ENABLED=true")
+			return nil, errors.New("TOKEVO_CORE_IMPERSONATION_SIGNING_SECRET is required when ADMIN_IMPERSONATION_ENABLED=true: set it to the JWT_SIGNING_SECRET auth verifies sessions with")
 		}
 		key := make([]byte, 32)
 		if _, err := rand.Read(key); err != nil {

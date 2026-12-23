@@ -171,6 +171,7 @@ Redis is optional. Core uses it only to share Claude Pool credential affinity ac
 | `TOKEVO_DELEGATION_AUDIENCE` | `tokevo-core` | Expected audience on delegation tokens |
 | `SYSTEM_ADMIN_EMAIL` | — | Comma-separated platform-owner emails; each address must be verified |
 | `ADMIN_IMPERSONATION_ENABLED` | `false` | Allow admin impersonation |
+| `TOKEVO_CORE_IMPERSONATION_SIGNING_SECRET` | - | Required with impersonation on; the same value as `JWT_SIGNING_SECRET` |
 
 Core refuses to start if `JWT_SIGNING_SECRET` or `KEYCLOAK_BASE_URL` is set, since token validation belongs to the auth service. Set them on auth instead.
 
