@@ -236,8 +236,9 @@ func TestStreamMatchesWholeAnswerAtEveryBoundary(t *testing.T) {
 	}
 	for _, tc := range equivalenceCases() {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+			// Cases share rules and normalizing writes to them, so it comes first.
 			rt := runtimeFor(t, tc.policy)
+			t.Parallel()
 			for _, sf := range streamFormats {
 				check := func(label, text, want string, chunks []string) {
 					t.Helper()
