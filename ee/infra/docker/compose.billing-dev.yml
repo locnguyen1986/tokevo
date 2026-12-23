@@ -121,7 +121,7 @@ services:
     restart: unless-stopped
     command: ["-addr", ":9876"]
     ports:
-      - "${USAGESTUB_PORT:-9876}:9876"
+      - "127.0.0.1:${USAGESTUB_PORT:-9876}:9876"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:9876/v1/models"]
       interval: 5s
@@ -152,8 +152,8 @@ services:
 
   tokevo-billing:
     ports:
-      - "${TOKEVO_BILLING_HTTP_PORT:-${BILLING_HTTP_PORT:-8093}}:${TOKEVO_BILLING_HTTP_PORT:-${BILLING_HTTP_PORT:-8093}}"
-      - "${TOKEVO_BILLING_METRICS_PORT:-${BILLING_METRICS_PORT:-9094}}:${TOKEVO_BILLING_METRICS_PORT:-${BILLING_METRICS_PORT:-9094}}"
+      - "127.0.0.1:${TOKEVO_BILLING_HTTP_PORT:-${BILLING_HTTP_PORT:-8093}}:${TOKEVO_BILLING_HTTP_PORT:-${BILLING_HTTP_PORT:-8093}}"
+      - "127.0.0.1:${TOKEVO_BILLING_METRICS_PORT:-${BILLING_METRICS_PORT:-9094}}:${TOKEVO_BILLING_METRICS_PORT:-${BILLING_METRICS_PORT:-9094}}"
     environment:
       TOKEVO_ENVIRONMENT: ${TOKEVO_ENVIRONMENT:-dev}
       TOKEVO_BILLING_STRIPE_SECRET_KEY: ${TOKEVO_BILLING_STRIPE_SECRET_KEY:-sk_test_fakestripe_dev_only_key_0000000000000000}

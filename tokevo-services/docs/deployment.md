@@ -75,7 +75,7 @@ docker compose \
   up -d
 ```
 
-This sets dev logging and build arguments. It does **not** add a `host.docker.internal` mapping, so add your own `extra_hosts` entry if a container must reach a host process. Stop the container you want to replace and run it natively:
+This sets dev logging and build arguments and lets the API containers reach the host as `host.docker.internal`. Stop the container you want to replace and run it natively:
 
 ```bash
 docker compose -f ee/infra/docker/compose.yml stop tokevo-core

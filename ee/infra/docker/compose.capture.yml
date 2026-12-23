@@ -20,8 +20,8 @@ services:
       MINIO_ROOT_USER: tokevo
       MINIO_ROOT_PASSWORD: tokevo-capture-dev
     ports:
-      - "19000:9000"
-      - "19001:9001"
+      - "127.0.0.1:19000:9000"
+      - "127.0.0.1:19001:9001"
     volumes:
       - capture-minio-data:/data
     healthcheck:

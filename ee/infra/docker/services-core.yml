@@ -1,10 +1,7 @@
-# Tokevo Core service. Plan §5.2.
+# Tokevo Core service.
 #
-# Cluster-private business-logic service. Today shares the same wire-
-# resolved Application as tokevo-gateway (Phase 1.1) — the gateway/core
-# split is expressed at the deployment level via separate containers +
-# ports + OTel service names. Owns the Postgres schema and runs
-# migrations on boot via AUTO_MIGRATE=true (plan §2.1).
+# Cluster-private business-logic service behind tokevo-gateway. Owns the llm_api
+# schema and runs its migrations on boot when AUTO_MIGRATE=true.
 #
 # Port 8090 is the internal listener. There is no host port mapping —
 # only gateway pods reach it (NetworkPolicy in K8s; docker network in

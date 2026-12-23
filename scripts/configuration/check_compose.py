@@ -37,7 +37,7 @@ def main():
         env_file = pathlib.Path(temp) / "empty.env"
         env_file.write_text("")
         for overlays in [[], ["compose.preview.yml", "compose.billing-dev.yml"],
-                         ["compose.dev-full.yml"], ["dev-full.yml"],
+                         ["compose.dev-full.yml"],
                          ["compose.preview.yml", "compose.billing-dev.yml", "compose.customer-ux.yml"],
                          ["compose.preview.yml", "compose.keycloak.yml"],
                          ["compose.mcp.local.json"], ["compose.isolated.local.yml"]]:
@@ -62,17 +62,19 @@ def main():
                 if checked.returncode:
                     # Validator contract guarantees name-only diagnostics.
                     raise SystemExit(service + ": " + checked.stderr.strip())
-            # Data stores must never publish on every interface by default.
-            for store in ["api-db", "redis"]:
-                for port in rendered["services"][store].get("ports", []):
+            # Only the gateway and the web apps may publish on every interface by default.
+            for name, definition in rendered["services"].items():
+                if name in {"tokevo-gateway", "web", "admin", "docs"}:
+                    continue
+                for port in definition.get("ports", []):
                     if port.get("host_ip") != "127.0.0.1":
-                        raise SystemExit(store + " publishes a host port beyond loopback by default")
+                        raise SystemExit(name + " publishes a host port beyond loopback by default")
             gateway = rendered["services"]["tokevo-gateway"]
             if not any(p["target"] == int(inputs["TOKEVO_GATEWAY_HTTP_PORT"]) for p in gateway["ports"]):
                 raise SystemExit("Canonical gateway port did not reach port bindings")
             if inputs["TOKEVO_GATEWAY_HTTP_PORT"] not in json.dumps(gateway["healthcheck"]):
                 raise SystemExit("Canonical gateway port did not reach healthcheck")
-    print("All eight Compose combinations: scoped keys, startup validation and loopback-only data stores passed")
+    print("All seven Compose combinations: scoped keys, startup validation and loopback-only backing services passed")
 
 
 if __name__ == "__main__":

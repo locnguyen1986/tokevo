@@ -27,7 +27,7 @@ services:
     restart: unless-stopped
     command: ["-addr", ":9877"]
     ports:
-      - "${BYOKSTUB_PORT:-9877}:9877"
+      - "127.0.0.1:${BYOKSTUB_PORT:-9877}:9877"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:9877/healthz"]
       interval: 5s
