@@ -17,7 +17,6 @@ func TestCoreCatalogClassificationIsPinned(t *testing.T) {
 		"TOKEVO_MCP_ALLOWED_ORIGINS":                               "hidden",
 		"ADMIN_BYPASS":                                             "hidden",
 		"API_KEY_DEFAULT_TTL":                                      "editable-restart",
-		"API_KEY_MAX_PER_USER":                                     "editable-restart",
 		"API_KEY_MAX_TTL":                                          "editable-restart",
 		"API_KEY_PREFIX":                                           "editable-restart",
 		"ARCHIVE_BUFFER_SIZE":                                      "editable-restart",

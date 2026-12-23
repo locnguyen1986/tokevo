@@ -47,10 +47,7 @@ var ServiceProvider = wire.NewSet(
 	// where the classifier and resolver live).
 	modelrouter.NewService,
 
-	// User domain — wired through ProvideUserServiceWithHooks so the
-	// pm_team_members denormalization sync runs after every EnsureUser.
-	// Bypassing user.NewService directly would skip the hook on every
-	// `wire` regeneration. See user_hooks.go.
+	// User domain, built by ProvideUserServiceWithHooks (user_hooks.go).
 	ProvideUserServiceWithHooks,
 	userbootstrap.NewService,
 
@@ -117,7 +114,6 @@ func ProvideAPIKeyConfig(cfg *config.Config) apikey.Config {
 	return apikey.Config{
 		DefaultTTL: cfg.APIKeyDefaultTTL,
 		MaxTTL:     cfg.APIKeyMaxTTL,
-		MaxPerUser: cfg.APIKeyMaxPerUser,
 		KeyPrefix:  cfg.APIKeyPrefix,
 	}
 }

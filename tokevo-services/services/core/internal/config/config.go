@@ -490,7 +490,6 @@ type Config struct {
 	// API Keys
 	APIKeyDefaultTTL time.Duration `env:"API_KEY_DEFAULT_TTL" envDefault:"2160h"` // 90 days
 	APIKeyMaxTTL     time.Duration `env:"API_KEY_MAX_TTL" envDefault:"2160h"`
-	APIKeyMaxPerUser int           `env:"API_KEY_MAX_PER_USER" envDefault:"100"`
 	APIKeyPrefix     string        `env:"API_KEY_PREFIX" envDefault:"sk_live"`
 
 	// Model Provider
@@ -727,8 +726,9 @@ type Config struct {
 	// persistent storage per replica). Anything else fails boot.
 	UsageJournalMode string `env:"USAGE_JOURNAL_MODE" envDefault:"db"`
 
-	// Usage rows are never deleted. A value above 0 only makes the partition
-	// maintenance job log usage_retention_blocked.
+	// UsageRetentionDays is not applied: token_usage rows are kept forever,
+	// because usage reports and settlement checks read the raw rows. A value
+	// above 0 only makes the partition job log usage_retention_blocked.
 	UsageRetentionDays int `env:"USAGE_RETENTION_DAYS" envDefault:"0"`
 
 	// OTLP Telemetry Debugging

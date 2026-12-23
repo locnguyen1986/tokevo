@@ -146,9 +146,6 @@ type APIKeyConfig struct {
 
 	// Maximum TTL for API keys
 	MaxTTL time.Duration `yaml:"max_ttl" json:"max_ttl" env:"API_KEY_MAX_TTL" envDefault:"2160h" description:"Maximum API key TTL"`
-
-	// Maximum API keys per user
-	MaxPerUser int `yaml:"max_per_user" json:"max_per_user" env:"API_KEY_MAX_PER_USER" envDefault:"100" jsonschema:"minimum=1" description:"Maximum API keys per user"`
 }
 
 // S3Config contains S3/object storage settings

@@ -44,7 +44,6 @@ services:
       prefix: sk_live
       default_ttl: 2160h0m0s
       max_ttl: 2160h0m0s
-      max_per_user: 5
     model_provider_secret: dev-only-model-provider-secret
     model_sync_enabled: true
     model_sync_interval_minutes: 60

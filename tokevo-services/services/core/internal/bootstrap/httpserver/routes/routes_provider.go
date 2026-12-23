@@ -67,7 +67,6 @@ var RouteProvider = wire.NewSet(
 
 	// Handlers
 	authhandler.ProvideAuthHandler,
-	authhandler.NewHandler,
 	chathandler.NewChatHandler,
 	modelhandler.NewProviderHandler,
 	// Resolves a generation's model before traffic-guard.

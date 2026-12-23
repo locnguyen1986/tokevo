@@ -92,7 +92,6 @@ func buildDefaultConfig() *config.Config {
 					Prefix:     "sk_live",
 					DefaultTTL: 2160 * time.Hour,
 					MaxTTL:     2160 * time.Hour,
-					MaxPerUser: 100,
 				},
 				ModelProviderSecret:      "dev-only-model-provider-secret",
 				ModelSyncEnabled:         true,

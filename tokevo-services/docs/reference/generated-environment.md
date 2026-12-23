@@ -193,7 +193,6 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_ADMIN_BYPASS` | `ADMIN_BYPASS` | string | no | service default / unset | no |
 | `TOKEVO_CORE_ADMIN_IMPERSONATION_ENABLED` | `ADMIN_IMPERSONATION_ENABLED` | bool | no | false | no |
 | `TOKEVO_CORE_API_KEY_DEFAULT_TTL` | `API_KEY_DEFAULT_TTL` | duration | no | 2160h | no |
-| `TOKEVO_CORE_API_KEY_MAX_PER_USER` | `API_KEY_MAX_PER_USER` | int | no | 100 | no |
 | `TOKEVO_CORE_API_KEY_MAX_TTL` | `API_KEY_MAX_TTL` | duration | no | 2160h | no |
 | `TOKEVO_CORE_API_KEY_PREFIX` | `API_KEY_PREFIX` | string | no | sk_live | no |
 | `TOKEVO_CORE_ARCHIVE_BUFFER_SIZE` | `ARCHIVE_BUFFER_SIZE` | int | no | 100 | no |

@@ -2716,21 +2716,6 @@
     },
     {
       "service": "core",
-      "key": "API_KEY_MAX_PER_USER",
-      "type": "int",
-      "default": "100",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_API_KEY_MAX_PER_USER",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_API_KEY_MAX_PER_USER"
-    },
-    {
-      "service": "core",
       "key": "API_KEY_MAX_TTL",
       "type": "duration",
       "default": "2160h",

@@ -12,10 +12,6 @@
         },
         "max_ttl": {
           "type": "integer"
-        },
-        "max_per_user": {
-          "type": "integer",
-          "minimum": 1
         }
       },
       "additionalProperties": false,
@@ -23,8 +19,7 @@
       "required": [
         "prefix",
         "default_ttl",
-        "max_ttl",
-        "max_per_user"
+        "max_ttl"
       ]
     },
     "AuthConfig": {

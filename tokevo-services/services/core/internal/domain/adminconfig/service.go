@@ -207,9 +207,23 @@ func (s *Service) decorate(e *AdminConfigEntry, reg RegistryEntry) {
 		applied = e.ConfigValue
 	}
 	e.AppliedValue = applied
-	e.PendingRestart = reg.Service == "core" && reg.Reload == ReloadRestart &&
-		e.Source == SourceAdmin && e.ConfigValue != "" &&
-		!valuesEquivalent(reg.ValueType, e.ConfigValue, applied)
+	e.PendingRestart = pendingRestart(*e, reg, applied)
+}
+
+// pendingRestart reports whether the next boot would run a restart-class core
+// setting with a different value: the stored override or, once that is reset,
+// the environment value.
+func pendingRestart(e AdminConfigEntry, reg RegistryEntry, applied string) bool {
+	if reg.Service != "core" || reg.Reload != ReloadRestart {
+		return false
+	}
+	next := e.EnvValue
+	if e.Source == SourceAdmin {
+		if next = e.ConfigValue; next == "" {
+			return false
+		}
+	}
+	return next != applied && !valuesEquivalent(reg.ValueType, next, applied)
 }
 
 // valuesEquivalent compares a stored override with an applied value under the

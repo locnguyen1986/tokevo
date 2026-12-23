@@ -93,9 +93,6 @@ func Load() (*Config, error) {
 	if cfg.APIKeyMaxTTL < cfg.APIKeyDefaultTTL {
 		return nil, errors.New("API_KEY_MAX_TTL must be >= API_KEY_DEFAULT_TTL")
 	}
-	if cfg.APIKeyMaxPerUser <= 0 {
-		cfg.APIKeyMaxPerUser = 100
-	}
 	cfg.APIKeyPrefix = strings.TrimSpace(cfg.APIKeyPrefix)
 	if cfg.APIKeyPrefix == "" {
 		cfg.APIKeyPrefix = "sk_live"
