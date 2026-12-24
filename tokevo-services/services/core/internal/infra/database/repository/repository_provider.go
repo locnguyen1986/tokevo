@@ -67,6 +67,7 @@ var RepositoryProvider = wire.NewSet(
 	tokenusagerepo.NewTokenUsageGormRepository,
 	tokenusagerepo.NewToolInsightsRepository,
 	tokenusagerepo.NewRoutingInsightsRepository,
+	tokenusagerepo.NewEscalationSpendReader,
 	outcomerepo.NewRepository,
 	wire.Bind(new(outcome.Repository), new(*outcomerepo.Repository)),
 	usagelimitsrepo.NewRepository,

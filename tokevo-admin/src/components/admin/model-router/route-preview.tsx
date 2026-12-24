@@ -33,7 +33,14 @@ const REASON_LABEL: Record<ModelRouterDecision["reason"], string> = {
   classifier_skipped: "Not classified (token count) — fallback tier",
   continuation: "Continues a conversation — same model",
   correction_escalated: "Corrects the previous answer — escalated",
+  tool_failures_escalated: "Tools keep failing — escalated",
   rule: "A rule decided",
+};
+
+const HELD_LABEL: Record<string, string> = {
+  max_turns: "the conversation used its turns",
+  max_spend_share: "moved-up requests reached their share of the spend",
+  spend_unknown: "the spend could not be read",
 };
 
 const REJECTION_LABEL: Record<string, string> = {
@@ -57,6 +64,7 @@ export function RoutePreview({ organizations }: RoutePreviewProps) {
   const [contextText, setContextText] = useState("");
   const [tagText, setTagText] = useState("");
   const [tools, setTools] = useState(false);
+  const [failureText, setFailureText] = useState("");
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<ModelRouterPreview | null>(null);
 
@@ -82,6 +90,7 @@ export function RoutePreview({ organizations }: RoutePreviewProps) {
         context_tokens: contextTokens,
         tags: tagText.trim() ? parseWords(tagText) : undefined,
         tools: tools || undefined,
+        tool_failures: Number(failureText) || undefined,
       });
       setResult(res);
     } catch (err) {
@@ -184,7 +193,19 @@ export function RoutePreview({ organizations }: RoutePreviewProps) {
                 placeholder="48000"
               />
             </div>
-            <div className="flex items-center gap-2 sm:col-span-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="router-preview-failures">Failed tool steps (optional)</Label>
+              <Input
+                id="router-preview-failures"
+                type="number"
+                min="0"
+                max="100"
+                value={failureText}
+                onChange={(e) => setFailureText(e.target.value)}
+                placeholder="3"
+              />
+            </div>
+            <div className="flex items-center gap-2 sm:self-end sm:pb-2">
               <Switch id="router-preview-tools" checked={tools} onCheckedChange={setTools} />
               <Label htmlFor="router-preview-tools">The request offers tools</Label>
             </div>
@@ -250,6 +271,11 @@ export function RoutePreview({ organizations }: RoutePreviewProps) {
                   <span className="font-mono">{t.model ?? "no available model"}</span>; it is only recorded.
                 </p>
               ))}
+              {d.escalation_held && (
+                <p className="text-xs" data-testid="preview-held">
+                  {d.tool_failures} tool steps failed, but the turn stays: {HELD_LABEL[d.escalation_held]}.
+                </p>
+              )}
               {d.previous_model && (
                 <p className="text-xs" data-testid="preview-previous">
                   Previous answer from <span className="font-mono">{d.previous_model}</span>

@@ -132,6 +132,17 @@ describe("RoutingPanel", () => {
     expect(screen.queryByTestId("routing-rules")).toBeNull();
   });
 
+  it("says what failing tools moved up, and stays silent without any", () => {
+    const report = sampleRoutingReport();
+    const { rerender } = render(<RoutingPanel report={report} window={window} />);
+    expect(screen.queryByTestId("routing-tool-failures")).toBeNull();
+    report.totals.tool_failures = { escalated: 6, escalated_spend_usd: "1.50", spend_share: 0.12, held: 2 };
+    rerender(<RoutingPanel report={{ ...report }} window={window} />);
+    expect(screen.getByTestId("routing-tool-failures").textContent).toBe(
+      "Failing tools moved 6 requests up a tier: $1.50, 12.0% of the auto-routed spend. A limit held back 2 more.",
+    );
+  });
+
   it("reads the report: savings, share, classifier health, tiers cheapest first", () => {
     render(<RoutingPanel report={sampleRoutingReport()} window={window} />);
     expect(screen.getByTestId("routing-kpi-requests").textContent).toContain("40.0% of 100 requests");

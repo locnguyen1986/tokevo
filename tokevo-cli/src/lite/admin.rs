@@ -848,9 +848,13 @@ impl Client {
                 &format!("{base}/platform"),
                 Some(&policy),
             )?;
-            if saved["rules"].is_null() && policy["rules"] != json!([]) {
+            let ignored = routing::ignored(&policy, &saved);
+            if !ignored.is_empty() {
                 return Err(Failure::new(
-                    "this server is too old for routing rules: the tiers were saved without them",
+                    format!(
+                        "this server is too old for {}: the policy was saved without it",
+                        ignored.join(", ")
+                    ),
                     "Upgrade the server (tokevo up --upgrade), then apply the file again",
                 ));
             }

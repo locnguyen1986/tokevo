@@ -2186,6 +2186,8 @@ definitions:
         type: boolean
       correction_probability:
         type: number
+      escalation_held:
+        type: string
       fallback_from:
         description: |-
           FallbackFrom: the models of this same request that were tried before
@@ -2262,6 +2264,13 @@ definitions:
         description: |-
           TierRank is Tier's position in the policy, 0 = the cheapest. Tier names
           are the administrator's; the rank is what orders them in a report.
+        type: integer
+      tool_failures:
+        description: |-
+          ToolFailures: the failed tool steps of this turn, when enough failed in a
+          row to move it up. EscalationHeld: it was not moved, because a cap was
+          reached (max_turns, max_spend_share) or the spend could not be read
+          (spend_unknown).
         type: integer
     type: object
   modelrouter.Rejection:
@@ -2365,6 +2374,23 @@ definitions:
         description: Tools is whether the request offers the model tools.
         type: boolean
     type: object
+  modelrouter.ToolFailureEscalation:
+    properties:
+      failures:
+        example: 3
+        type: integer
+      max_spend_share:
+        description: |-
+          MaxSpendShare caps the share of the organization's tokevo/auto spend of
+          the last 24 hours that moved-up requests may take; 0 is no cap.
+        example: 0.25
+        type: number
+      max_turns:
+        description: MaxTurns caps the turns of one conversation that move up; 0 is
+          no cap.
+        example: 5
+        type: integer
+    type: object
   modelrouteradmin.PolicyDefaults:
     properties:
       classifier_model:
@@ -2373,9 +2399,11 @@ definitions:
         type: integer
       escalate_on_correction:
         description: |-
-          EscalateOnCorrection and StickyMinContextTokens are what a new policy is
-          offered; a stored policy without them has both off.
+          EscalateOnCorrection, EscalateOnToolFailures and StickyMinContextTokens are
+          what a new policy is offered; a stored policy without them has them off.
         type: boolean
+      escalate_on_tool_failures:
+        $ref: '#/definitions/modelrouter.ToolFailureEscalation'
       min_confidence:
         type: number
       sticky_min_context_tokens:
@@ -2420,6 +2448,12 @@ definitions:
           EscalateOnCorrection starts a follow-up that corrects the previous answer
           one tier above that answer's.
         type: boolean
+      escalate_on_tool_failures:
+        allOf:
+        - $ref: '#/definitions/modelrouter.ToolFailureEscalation'
+        description: |-
+          EscalateOnToolFailures moves a turn up a tier when tool steps keep failing
+          in it; absent is off.
       fallback_tier:
         type: string
       min_confidence:
@@ -2466,6 +2500,8 @@ definitions:
         type: boolean
       escalate_on_correction:
         type: boolean
+      escalate_on_tool_failures:
+        $ref: '#/definitions/modelrouter.ToolFailureEscalation'
       fallback_tier:
         type: string
       min_confidence:
@@ -2548,6 +2584,12 @@ definitions:
         description: |-
           TeamID, Tags and Tools are what the policy's rules match the sample by.
           A canary rule that matches is shown as applied.
+        type: integer
+      tool_failures:
+        description: |-
+          ToolFailures is how many tool steps in a row to assume have failed in the
+          turn the prompt started.
+        example: 3
         type: integer
       tools:
         type: boolean
@@ -4079,6 +4121,17 @@ definitions:
       truncation_rate:
         type: number
     type: object
+  routinginsights.ToolFailureMetrics:
+    properties:
+      escalated:
+        type: integer
+      escalated_spend_usd:
+        type: number
+      held:
+        type: integer
+      spend_share:
+        type: number
+    type: object
   routinginsights.Totals:
     properties:
       all_requests:
@@ -4141,6 +4194,10 @@ definitions:
         type: integer
       tokens:
         type: integer
+      tool_failures:
+        allOf:
+        - $ref: '#/definitions/routinginsights.ToolFailureMetrics'
+        description: 'ToolFailures: turns moved up because their tool steps kept failing.'
       truncated:
         type: integer
       truncation_rate:
@@ -4657,6 +4714,8 @@ definitions:
           PreviousModel / PreviousTier gave. Sticky: it stayed on the previous
           turn's model for its prompt cache.
         type: boolean
+      escalation_held:
+        type: string
       fallback_from:
         description: |-
           FallbackFrom: the models tried before this one in the same request,
@@ -4694,6 +4753,11 @@ definitions:
         type: string
       tier:
         type: string
+      tool_failures:
+        description: |-
+          ToolFailures: the failed tool steps that moved the turn up, or would have
+          without the cap EscalationHeld names.
+        type: integer
     type: object
   tokenusage.OrgUsageSummary:
     properties:
@@ -6812,7 +6876,7 @@ paths:
         type: string
       - description: Only auto-routed requests with this decision reason (classified,
           low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped,
-          continuation, correction_escalated, rule)
+          continuation, correction_escalated, tool_failures_escalated, rule)
         in: query
         name: route_reason
         type: string
@@ -7257,7 +7321,7 @@ paths:
         type: string
       - description: Only auto-routed requests with this decision reason (classified,
           low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped,
-          continuation, correction_escalated, rule)
+          continuation, correction_escalated, tool_failures_escalated, rule)
         in: query
         name: route_reason
         type: string
@@ -11240,7 +11304,7 @@ paths:
         type: string
       - description: Only auto-routed requests with this decision reason (classified,
           low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped,
-          continuation, correction_escalated, rule)
+          continuation, correction_escalated, tool_failures_escalated, rule)
         in: query
         name: route_reason
         type: string

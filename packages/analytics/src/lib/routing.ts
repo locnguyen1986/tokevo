@@ -6,6 +6,7 @@ export const ROUTE_REASON_LABEL: Record<string, string> = {
   classifier_skipped: "not classified (token count), fallback tier",
   continuation: "continues a conversation, same model",
   correction_escalated: "corrects the previous answer, escalated",
+  tool_failures_escalated: "tools kept failing, escalated",
   rule: "a rule decided",
 };
 
@@ -17,6 +18,7 @@ export const ROUTE_REASON_SHORT: Record<string, string> = {
   classifier_skipped: "Not classified",
   continuation: "Continuation",
   correction_escalated: "Correction",
+  tool_failures_escalated: "Tool failures",
   rule: "Rule",
 };
 

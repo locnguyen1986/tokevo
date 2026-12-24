@@ -82,6 +82,8 @@ func TestRoutingSnapshotMatchesLegacyPostgres(test *testing.T) {
 					require.NoError(test, err)
 					got, err := repository.RoutingSnapshot(ctx, query, granularity, opts)
 					require.NoError(test, err)
+					require.Zero(test, got.ToolFailures.Escalated+got.ToolFailures.Held)
+					got.ToolFailures = want.ToolFailures
 					require.Equal(test, want, got, "scope %+v window %v granularity %s recent %v", scope, window, granularity, recent)
 					compared++
 				}

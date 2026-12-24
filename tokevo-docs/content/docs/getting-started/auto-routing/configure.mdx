@@ -96,7 +96,17 @@ It matters when a tier mixes vendors, so that each client meets the family it wa
 - At around 20,000 tokens that is almost always true, which is why new policies start there.
 - A turn that needs a stronger tier still moves up, and a correction never stays put.
 
-**Either setting also turns on the correction question.** On every follow-up the classifier then judges whether it corrects the previous answer, which costs about 90 more input tokens. The report starts counting corrections against the route that gave the answer. With both settings off, which is how every policy created before these settings existed stays, the classifier call is exactly what it was. Both depend on the router knowing the conversation's previous turn; see [Conversations and sessions](/getting-started/auto-routing/how-it-works#conversations-and-sessions).
+**Escalate when tools keep failing.** An agent whose tool calls fail several times in a row is stuck. The rest of its turn then goes one tier up, and one more for each further run of failures. The next turn starts from its own tier again. Three settings limit it:
+
+| Setting | Range | Suggested |
+| --- | --- | --- |
+| Failed steps in a row | 2 to 20 | 3 |
+| Turns per conversation that may move up | 0 (no limit) to 100 | 5 |
+| Share of the organization's auto-routed spend, last 24 hours | 0 (no limit) to 100% | 25% |
+
+It reads the tool results in the request, stores nothing and needs no classifier call. Claude Code marks failed results. For other clients Tokevo looks for an error or a non-zero exit code in the output.
+
+**Escalating on corrections or keeping long conversations on their model also turns on the correction question.** On every follow-up the classifier then judges whether it corrects the previous answer, which costs about 90 more input tokens. The report starts counting corrections against the route that gave the answer. With both off, which is how every policy created before these settings existed stays, the classifier call is exactly what it was. They depend on the router knowing the conversation's previous turn; see [Conversations and sessions](/getting-started/auto-routing/how-it-works#conversations-and-sessions).
 
 ## 7. Rules
 
@@ -132,6 +142,7 @@ A request a rule decided is not escalated for a correction and does not stay on 
 | Earlier prompts answered by | The model that answered them, as a conversation would remember it: shows a correction's escalation |
 | Tags, and the tools switch | What the rules see. A canary rule that matches is shown as applied |
 | Size | Input tokens to assume: shows size rules, stickiness and the context-window check |
+| Failed tool steps | How many in a row to assume: shows the escalation for failing tools |
 | Prompt | The message to route |
 
 The result shows:
@@ -175,6 +186,7 @@ The "If omitted" column is also what a policy saved before a field existed has. 
 | `task_min_confidence` | Kind-of-work floor | 0–1 | 0.5 | 0.5 |
 | `prefer_native_api` | API-family preference | on/off | off | on |
 | `escalate_on_correction` | Escalate a correction | on/off | off | on |
+| `escalate_on_tool_failures` | `failures`, `max_turns`, `max_spend_share` | 2–20; 0–100; 0–1 | off | 3; 5; 0.25 |
 | `rules[]` | `name`, `mode`, `percent`, `when`, `use` | 0–20 rules | none | none |
 | `sticky_min_context_tokens` | Stickiness threshold; 0 is off | 0–2,000,000 | 0 | 20,000 |
 
@@ -197,7 +209,7 @@ The console uses these endpoints on the gateway. They need a platform session wi
 | `PUT /v1/admin/models/router/platform` | Create or replace the platform default |
 | `PUT /v1/admin/models/router/organizations/{organizationId}` | Create or replace one organization's override |
 | `DELETE /v1/admin/models/router/organizations/{organizationId}` | Remove an override |
-| `POST /v1/admin/models/router/preview` | Try a prompt. Send `policy` to preview an unsaved draft; also accepts `earlier_prompts`, `dialect`, `previous_model`, `context_tokens`, `team_id`, `tags` and `tools` |
+| `POST /v1/admin/models/router/preview` | Try a prompt. Send `policy` to preview an unsaved draft; also accepts `earlier_prompts`, `dialect`, `previous_model`, `context_tokens`, `team_id`, `tags`, `tools` and `tool_failures` |
 
 ```json
 {

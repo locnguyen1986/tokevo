@@ -54,6 +54,7 @@ SELECT r.created_at, r.model::text AS model, r.estimated_cost_usd, r.total_token
   COALESCE(mr->>'previous_model', '') AS previous_model,
   COALESCE(mr->>'previous_tier', '') AS previous_tier,
   CASE WHEN jsonb_typeof(mr->'previous_tier_rank') = 'number' THEN (mr->>'previous_tier_rank')::int END AS previous_tier_rank,
+  COALESCE(mr->>'escalation_held', '') AS escalation_held,
   mr->'rejected' AS rejected, mr->'rule_trials' AS rule_trials,
   COALESCE(mr->>'rule', '') AS rule, COALESCE(mr->>'rule_mode', '') AS rule_mode
 FROM (SELECT r.created_at, r.model, r.estimated_cost_usd, r.total_tokens, r.duration_ms, r.time_to_first_token_ms, r.status,
@@ -117,6 +118,9 @@ var routingMetrics = []routingMetric{
 	{"corrections", "bigint", `COUNT(*) FILTER (WHERE correction AND NOT cached)`, true},
 	{"remembered", "bigint", `COUNT(*) FILTER (WHERE correction_p IS NOT NULL AND NOT cached AND previous_model <> '')`, false},
 	{"correction_escalated", "bigint", `COUNT(*) FILTER (WHERE reason = 'correction_escalated' AND NOT cached)`, false},
+	{"tool_escalated", "bigint", `COUNT(*) FILTER (WHERE reason = 'tool_failures_escalated')`, false},
+	{"tool_escalated_usd", "numeric", `COALESCE(SUM(estimated_cost_usd) FILTER (WHERE reason = 'tool_failures_escalated'), 0)`, false},
+	{"tool_held", "bigint", `COUNT(*) FILTER (WHERE escalation_held <> '')`, false},
 	{"sticky", "bigint", `COUNT(*) FILTER (WHERE sticky)`, false},
 	{"p50_latency_ms", "float8", `PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY duration_ms)`, false},
 	{"p95_latency_ms", "float8", `PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY duration_ms)`, false},
@@ -275,6 +279,9 @@ type routingGroupRow struct {
 	Corrections      int64           `gorm:"column:corrections"`
 	Remembered       int64           `gorm:"column:remembered"`
 	CorrEscalated    int64           `gorm:"column:correction_escalated"`
+	ToolEscalated    int64           `gorm:"column:tool_escalated"`
+	ToolEscalatedUSD decimal.Decimal `gorm:"column:tool_escalated_usd"`
+	ToolHeld         int64           `gorm:"column:tool_held"`
 	Sticky           int64           `gorm:"column:sticky"`
 	P50LatencyMS     *float64        `gorm:"column:p50_latency_ms"`
 	P95LatencyMS     *float64        `gorm:"column:p95_latency_ms"`
@@ -378,6 +385,7 @@ func addRoutingGroup(out *routinginsights.Snapshot, row routingGroupRow) {
 			FollowUps: row.FollowUps, Corrections: row.Corrections, Remembered: row.Remembered,
 			Escalated: row.CorrEscalated, Sticky: row.Sticky,
 		}
+		out.ToolFailures = routinginsights.ToolFailureMetrics{Escalated: row.ToolEscalated, EscalatedSpendUSD: row.ToolEscalatedUSD, Held: row.ToolHeld}
 		out.Classifier = routinginsights.ClassifierMetrics{
 			Calls: row.ClassifierCalls, InputTokens: row.ClassifierInputTokens,
 			P50MS: row.ClassifierP50MS, P95MS: row.ClassifierP95MS,

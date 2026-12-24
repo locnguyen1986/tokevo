@@ -92,12 +92,16 @@ With either follow-up setting on, the classifier judges on every follow-up wheth
 - classified;
 - escalated for low confidence;
 - escalated on a correction;
+- decided by a rule;
+- escalated because tools kept failing;
 - fallback after the classifier failed;
 - no request text;
 - not classified, for a token count;
 - continuation.
 
 Click a reason to list its requests. Reason codes are defined in [How it works](/getting-started/auto-routing/how-it-works#3-choose-the-tier).
+
+When failing tools moved requests up a tier, a line under the reasons gives how many, what they cost, their share of the auto-routed spend, and how many more a limit held back.
 
 **Classifier confidence** is a histogram of how sure the classifier was of its tier. A lot of mass just below the confidence floor means many requests are paying for the next tier up. Below the histogram:
 - the number of classifier calls and their input tokens;

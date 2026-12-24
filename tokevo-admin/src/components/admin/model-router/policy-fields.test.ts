@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { parseBounded, parseModels, parseWords, pruneStrengths, renameRuleTask, renameRuleTier, renameTask, strengthHint, toggleStrength } from "./policy-fields";
+import {
+  failureFields,
+  parseBounded,
+  parseFailureFields,
+  parseModels,
+  parseWords,
+  pruneStrengths,
+  renameRuleTask,
+  renameRuleTier,
+  renameTask,
+  strengthHint,
+  toggleStrength,
+} from "./policy-fields";
 
 describe("parseBounded", () => {
   it("reads values inside the range, bounds included", () => {
@@ -65,5 +77,27 @@ describe("rule fields", () => {
       { name: "a", mode: "on", when: { tier: ["small"], task: ["coding"] }, use: { tier: "small" } },
     ]);
     expect(renameRuleTask(rules, "coding", "code")?.[0].when.task).toEqual(["code"]);
+  });
+});
+
+describe("tool failure fields", () => {
+  it("reads what it writes, with the share as a percentage", () => {
+    const stored = { failures: 4, max_turns: 0, max_spend_share: 0.125 };
+    const fields = failureFields(stored);
+    expect(fields).toEqual({ on: true, failures: "4", turns: "0", share: "12.5" });
+    expect(parseFailureFields(fields)).toEqual(stored);
+  });
+
+  it("is off without a stored value and starts from the defaults when switched on", () => {
+    const fields = failureFields(null);
+    expect(parseFailureFields(fields)).toBeNull();
+    expect(parseFailureFields({ ...fields, on: true })).toEqual({ failures: 3, max_turns: 5, max_spend_share: 0.25 });
+  });
+
+  it("refuses values the server would refuse", () => {
+    const on = { ...failureFields(null), on: true };
+    for (const bad of [{ failures: "1" }, { failures: "2.5" }, { turns: "" }, { share: "101" }]) {
+      expect(parseFailureFields({ ...on, ...bad })).toBeUndefined();
+    }
   });
 });

@@ -151,6 +151,7 @@ routing:                      # what tokevo/auto may choose, cheapest first
   tiers:
     fast: [openai/gpt-5.4-mini]
     frontier: {models: [openai/gpt-5.4], description: Hard reasoning and design}
+  escalate_on_tool_failures: {failures: 3, max_turns: 5, max_spend_share: 0.25}
   rules:                      # the first live rule that matches decides
     - name: nightly
       when: {tag: ['job:nightly']}
@@ -162,7 +163,8 @@ routing:                      # what tokevo/auto may choose, cheapest first
 - Every provider is asked for its models before the first one is saved. `--dry-run` stops there and prints the changes.
 - A model written without a price keeps its current one, or takes the provider's own. With `suggested: true` it can
   also take the public list price. A model with no price is refused.
-- `routing` sets the platform policy. It can also hold `enabled`, `classifier` and `fallback_tier`. Tiers and rules each
+- `routing` sets the platform policy. It can also hold `enabled`, `classifier` and `fallback_tier`. `escalate_on_tool_failures`
+  also takes `true` (the suggested limits) or `false`. Tiers and rules each
   replace the saved list when they are present; the other settings of a saved policy stay. A tier that is already
   saved, or is called `fast`, `balanced` or `frontier`, needs no description. Teams are written by name. The classifier must already be in
   the catalog. The [routing reference](../tokevo-services/docs/reference/models.md#rules) lists the conditions.

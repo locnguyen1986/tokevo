@@ -748,6 +748,7 @@ differs. What the file does not mention stays as it is, and nothing is removed.
     tiers:
       fast: [openai/gpt-5.4-mini]
       frontier: [openai/gpt-5.4]
+    escalate_on_tool_failures: true  # or {failures: 3, max_turns: 5, max_spend_share: 0.25}
     rules:                         # the first live rule that matches decides
       - name: nightly
         when: {tag: ['job:nightly']}

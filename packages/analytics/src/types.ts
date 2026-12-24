@@ -184,6 +184,7 @@ export interface ModelRouteSummary {
     | "classifier_skipped"
     | "continuation"
     | "correction_escalated"
+    | "tool_failures_escalated"
     | "rule"
     | string;
   confidence?: number;
@@ -196,6 +197,8 @@ export interface ModelRouteSummary {
   previous_model?: string;
   previous_tier?: string;
   sticky?: boolean;
+  tool_failures?: number;
+  escalation_held?: "max_turns" | "max_spend_share" | "spend_unknown" | string;
   fallback_from?: string[];
   rule?: string;
   rule_mode?: "canary" | "on" | string;
@@ -458,6 +461,14 @@ export interface RoutingTotals extends RoutingMetrics {
   routed_share: number | null;
   classifier: RoutingClassifier;
   sessions: RoutingSessions;
+  tool_failures?: RoutingToolFailures;
+}
+
+export interface RoutingToolFailures {
+  escalated: number;
+  escalated_spend_usd: string | number;
+  spend_share: number | null;
+  held: number;
 }
 
 export interface RoutingSessions {

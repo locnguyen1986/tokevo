@@ -33,6 +33,12 @@ export interface ModelRouterRule {
   use: { tier?: string; models?: string[] };
 }
 
+export interface ToolFailureEscalation {
+  failures: number;
+  max_turns: number;
+  max_spend_share: number;
+}
+
 export interface ModelRouterPolicyInput {
   enabled: boolean;
   classifier_model: string;
@@ -44,6 +50,7 @@ export interface ModelRouterPolicyInput {
   task_min_confidence?: number;
   prefer_native_api?: boolean;
   escalate_on_correction?: boolean;
+  escalate_on_tool_failures?: ToolFailureEscalation | null;
   sticky_min_context_tokens?: number;
   rules?: ModelRouterRule[];
 }
@@ -52,13 +59,14 @@ export interface ModelRouterPolicy
   extends Required<
     Omit<
       ModelRouterPolicyInput,
-      "fallback_tier" | "tasks" | "task_min_confidence" | "prefer_native_api" | "escalate_on_correction" | "sticky_min_context_tokens" | "rules"
+      "fallback_tier" | "tasks" | "task_min_confidence" | "prefer_native_api" | "escalate_on_correction" | "escalate_on_tool_failures" | "sticky_min_context_tokens" | "rules"
     >
   > {
   tasks: ModelRouterTask[];
   task_min_confidence: number;
   prefer_native_api: boolean;
   escalate_on_correction: boolean;
+  escalate_on_tool_failures?: ToolFailureEscalation | null;
   sticky_min_context_tokens: number;
   rules: ModelRouterRule[];
   scope: "platform" | "organization";
@@ -80,6 +88,7 @@ export interface ModelRouterDefaults {
   tasks: ModelRouterTask[];
   task_min_confidence: number;
   escalate_on_correction: boolean;
+  escalate_on_tool_failures?: ToolFailureEscalation | null;
   sticky_min_context_tokens: number;
 }
 
@@ -109,6 +118,7 @@ export interface ModelRouterDecision {
     | "classifier_skipped"
     | "continuation"
     | "correction_escalated"
+    | "tool_failures_escalated"
     | "rule";
   confidence?: number;
   probabilities?: Record<string, number>;
@@ -122,6 +132,8 @@ export interface ModelRouterDecision {
   previous_tier?: string;
   previous_tier_rank?: number;
   sticky?: boolean;
+  tool_failures?: number;
+  escalation_held?: "max_turns" | "max_spend_share" | "spend_unknown";
   classifier: string;
   classifier_version?: string;
   classifier_latency_ms?: number;
@@ -179,6 +191,7 @@ export const modelRouterService = {
     context_tokens?: number;
     tags?: string[];
     tools?: boolean;
+    tool_failures?: number;
   }): Promise<ModelRouterPreview> =>
     fetchJsonWithAuth<ModelRouterPreview>(`${BASE()}/preview`, {
       method: "POST",
@@ -198,6 +211,7 @@ export function policyInput(p: ModelRouterPolicy): ModelRouterPolicyInput {
     task_min_confidence: p.task_min_confidence,
     prefer_native_api: p.prefer_native_api,
     escalate_on_correction: p.escalate_on_correction ?? false,
+    escalate_on_tool_failures: p.escalate_on_tool_failures ?? null,
     sticky_min_context_tokens: p.sticky_min_context_tokens ?? 0,
     rules: structuredClone(p.rules ?? []),
   };
@@ -221,6 +235,7 @@ export function draftFromDefaults(d: ModelRouterDefaults): ModelRouterPolicyInpu
     task_min_confidence: d.task_min_confidence,
     prefer_native_api: true,
     escalate_on_correction: d.escalate_on_correction ?? true,
+    escalate_on_tool_failures: d.escalate_on_tool_failures ?? null,
     sticky_min_context_tokens: d.sticky_min_context_tokens ?? 20000,
     rules: [],
   };
