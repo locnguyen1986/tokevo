@@ -26,6 +26,7 @@ One record per decision that later work must respect. The [architecture document
 | [0020](0020-connected-computers.md) | A computer lends its model by calling out, and an administrator lets it in | IMPLEMENTED |
 | [0021](0021-routing-suggestions.md) | The router suggests changes to its policy, and an administrator makes them | IMPLEMENTED |
 | [0022](0022-fusion-models.md) | A fusion model is several ordinary requests and a judge | IMPLEMENTED |
+| [0023](0023-prompt-registry.md) | An application fetches its prompt by name, and Tokevo does not insert it | IMPLEMENTED |
 
 Billing decisions live in [`ee/docs/adr/`](../../ee/docs/adr); numbers are shared. The billing code is checked against ADR-0001 to
 ADR-0003 through [`services/contract/billingcontract/`](../../tokevo-services/services/contract/billingcontract/).

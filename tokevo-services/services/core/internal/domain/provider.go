@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/google/wire"
 	"github.com/rs/zerolog"
+	"tokevo/core/internal/domain/content/promptregistry"
 
 	"tokevo/core/internal/config"
 	"tokevo/core/internal/domain/catalog/model"
@@ -40,6 +41,7 @@ var ServiceProvider = wire.NewSet(
 	model.NewProviderServiceWithSync,
 	computer.NewRelay,
 	computer.NewService,
+	promptregistry.NewService,
 	modelrouter.NewService,
 
 	ProvideUserServiceWithHooks,

@@ -1,0 +1,78 @@
+---
+title: Prompts
+description: Keep prompts in Tokevo under a name, change the live version without a release, roll back, and see what each version costs.
+---
+
+Your application can read its prompt from Tokevo by name. You then change the wording in **Prompts**, without a new release, and go back to an older version in one click.
+
+Everyone in the organization can read prompts. Organization administrators change them.
+
+## Create a prompt
+
+1. Open **Prompts** and choose **New prompt**.
+2. Give it a name such as `support-agent`. Your application asks for this name, and it cannot be changed later.
+3. Write the text. Put `{{name}}` where your application fills something in.
+
+The text becomes version 1 and is live at once.
+
+## Use it in your application
+
+Any API key of the organization can read the live version:
+
+```bash
+curl https://<gateway>/v1/prompts/support-agent \
+  -H "Authorization: Bearer $TOKEVO_API_KEY"
+```
+
+```json
+{
+  "name": "support-agent",
+  "version": 3,
+  "live": true,
+  "text": "You help the customers of {{company}}.",
+  "variables": ["company"],
+  "tag": "prompt:support-agent@3"
+}
+```
+
+Fill in the variables and send the text in your own request. Tokevo never adds a prompt to a request.
+
+```python
+import os, requests
+from openai import OpenAI
+
+BASE, KEY = "https://<gateway>/v1", os.environ["TOKEVO_API_KEY"]
+
+prompt = requests.get(f"{BASE}/prompts/support-agent", headers={"Authorization": f"Bearer {KEY}"}, timeout=5).json()
+text = prompt["text"].replace("{{company}}", "Acme")
+
+answer = OpenAI(base_url=BASE, api_key=KEY).chat.completions.create(
+    model="tokevo/auto",
+    messages=[{"role": "system", "content": text}, {"role": "user", "content": "Where is my parcel?"}],
+    extra_headers={"X-Tokevo-Tag": prompt["tag"]},
+)
+```
+
+Keep the answer for up to a minute instead of asking before every request, and keep the last one you got for when Tokevo cannot be reached. Add `?version=2` to always get one version.
+
+## Change it and roll back
+
+Choose **New version**, edit the text and save. A saved version never changes. It is live only if you say so, so you can test it first by its number.
+
+To go back, choose the older version and then **Roll back**. **Compare** shows what differs from the live version. Applications see the change within the minute they may keep a prompt.
+
+## What each version costs
+
+Send the `tag` of the answer in the `X-Tokevo-Tag` header, as above. Administrators then see the requests and the cost of the last 30 days beside each version, and Analytics can [group by tag](/getting-started/tags). Requests without the tag are not counted.
+
+## From a pipeline
+
+If your prompts live in a repository, send them on each merge with a management key:
+
+```bash
+jq -n --rawfile text prompts/support-agent.txt '{text: $text, live: true}' |
+  curl https://<gateway>/v1/admin/active-org/prompts/support-agent/versions \
+    -H "Authorization: Bearer $TOKEVO_MANAGEMENT_KEY" -H "Content-Type: application/json" --data @-
+```
+
+Text that did not change adds no version.

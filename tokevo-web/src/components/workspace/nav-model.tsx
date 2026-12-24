@@ -6,6 +6,7 @@ import {
   Bot,
   CreditCard,
   DatabaseZap,
+  FileText,
   Gauge,
   KeyRound,
   LayoutGrid,
@@ -55,6 +56,7 @@ export function visibleSettingsTabs(
 }
 export const PEOPLE_HREF = "/people";
 export const AGENTS_HREF = "/agents";
+const PROMPTS_HREF = "/prompts";
 export const PROVIDERS_HREF = "/admin/organization/providers";
 
 interface NavItem {
@@ -81,6 +83,7 @@ const navSections: NavSection[] = [{
     { id: "activities", title: "Activities", href: "/activities", icon: ListChecks, hint: "Every coding session in range, newest first", keywords: ["sessions", "activity", "timeline", "claude code", "codex", "history"], permissions: [PlatformPermissions.OrgAdmin], feature: "insights" },
     { id: "people", title: "People", href: PEOPLE_HREF, icon: Users, hint: "Members, invitations, roles and teams", keywords: ["team", "member", "roster", "invite", "role", "access"], permissions: [PlatformPermissions.OrgMembersView] },
     { id: "agents", title: "Agents", href: AGENTS_HREF, icon: Bot, hint: "Agents your organization owns: their keys, owner and usage", keywords: ["claude code", "codex", "opencode", "api key", "attribution", "service account", "bot", "ci"] },
+    { id: "prompts", title: "Prompts", href: PROMPTS_HREF, icon: FileText, hint: "Prompts your applications read by name, with versions and rollback", keywords: ["prompt", "system prompt", "template", "version", "rollback"] },
   ],
 }, {
   id: "organization", label: "Organization", items: [
@@ -200,6 +203,9 @@ export function breadcrumbsFor(pathname: string, orgName: string | null | undefi
     if (scope) crumbs.push({ label: INSIGHTS_SCOPES[scope] ?? "Organization" });
   } else if (item.id === "agents" && pathname.replace(/\/+$/, "").split("/").length > 2) {
     crumbs.push({ label: "Agent" });
+  } else if (item.id === "prompts") {
+    const name = pathname.split("/")[2];
+    if (name) crumbs.push({ label: decodeURIComponent(name) });
   }
   const last = crumbs[crumbs.length - 1];
   crumbs[crumbs.length - 1] = { label: last.label };

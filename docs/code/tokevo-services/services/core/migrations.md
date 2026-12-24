@@ -100,3 +100,11 @@ Seed data a fresh install needs
 ## 000011_virtual_model_judge.up.sql
 
 - `SET LOCAL lock_timeout = '5s';`: 000011: a virtual model with a judge is a fusion model (ADR-0022). Empty means a fallback chain, so every existing row keeps its meaning. A constant default does not rewrite the table.
+
+## 000012_prompts.down.sql
+
+- `SET LOCAL lock_timeout = '5s';`: Development only: production never relies on a down-migration (R6).
+
+## 000012_prompts.up.sql
+
+- `SET LOCAL lock_timeout = '5s';`: 000012: prompts and their versions (ADR-0023). Both tables are new, and every statement is idempotent, so a failed boot simply reruns it. The check keeps the live version among those that exist, because numbers only grow and a version is never deleted on its own.

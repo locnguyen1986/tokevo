@@ -63,6 +63,7 @@ What each part of the backend does and how to configure it. For the reasons behi
 | [organization-domains.md](organization-domains.md) | Verified domains |
 | [session-security.md](session-security.md) | Browser sign-in state and local sessions |
 | [guardrails.md](guardrails.md) | Screening and masking policies |
+| [prompts.md](prompts.md) | Versioned prompts that applications read by name |
 | [data-capture.md](data-capture.md) | Recording and exporting requests |
 
 ## Billing

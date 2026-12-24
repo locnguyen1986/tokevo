@@ -102,6 +102,8 @@ var gatewayRoutePolicies = []gatewayRoutePolicy{
 		ScopeKind: contract.ScopeOrg, ScopeSource: contract.ScopeStatic, KeyClass: contract.KeyClassManagement},
 	{Service: contract.ServiceCore, PathPrefix: "/v1/admin/active-org/usage-report", Permission: "org.admin",
 		ScopeKind: contract.ScopeOrg, ScopeSource: contract.ScopeStatic, KeyClass: contract.KeyClassManagement},
+	{Service: contract.ServiceCore, PathPrefix: "/v1/admin/active-org/prompts", Permission: "org.admin",
+		ScopeKind: contract.ScopeOrg, ScopeSource: contract.ScopeStatic, KeyClass: contract.KeyClassManagement},
 	{Service: contract.ServiceCore, PathPrefix: "/v1/admin/active-org/guardrail", Permission: "org.admin",
 		ScopeKind: contract.ScopeOrg, ScopeSource: contract.ScopeStatic, KeyClass: contract.KeyClassManagement},
 	{Service: contract.ServiceCore, Method: http.MethodPost, PathPrefix: "/v1/admin/active-org/members/", Permission: "org.admin",
@@ -144,6 +146,9 @@ var gatewayRoutePolicies = []gatewayRoutePolicy{
 	{Service: contract.ServiceCore, Method: http.MethodPost, PathPrefix: "/v1/connect/computers/", Class: classUpload,
 		ScopeKind: contract.ScopeOrg, ScopeSource: contract.ScopeStatic},
 	{Service: contract.ServiceCore, PathPrefix: "/v1/connect/",
+		ScopeKind: contract.ScopeOrg, ScopeSource: contract.ScopeStatic},
+
+	{Service: contract.ServiceCore, Method: http.MethodGet, PathPrefix: "/v1/prompts",
 		ScopeKind: contract.ScopeOrg, ScopeSource: contract.ScopeStatic},
 
 	{Service: contract.ServiceCore, Method: http.MethodGet, ExactPath: "/v1/generation",

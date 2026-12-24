@@ -14,6 +14,7 @@ import (
 	adminmodel "tokevo/core/internal/handlers/catalog/models"
 	"tokevo/core/internal/handlers/content/captureadmin"
 	"tokevo/core/internal/handlers/content/guardrailadmin"
+	"tokevo/core/internal/handlers/content/prompts"
 	adminhandler "tokevo/core/internal/handlers/people/adminusers"
 	"tokevo/core/internal/handlers/people/orgdomains"
 	"tokevo/core/internal/handlers/people/orgsso"
@@ -47,6 +48,7 @@ type AdminRoute struct {
 	modelRouterHandler   *modelrouteradmin.Handler
 	evalHandler          *evaladmin.Handler
 	computerHandler      *computers.Handler
+	promptHandler        *prompts.Handler
 	byokHandler          *orgcredentials.Handler
 	captureHandler       *captureadmin.Handler
 	usageReportsHandler  *usagereports.Handler
@@ -79,6 +81,7 @@ func NewAdminRoute(
 	modelRouterHandler *modelrouteradmin.Handler,
 	evalHandler *evaladmin.Handler,
 	computerHandler *computers.Handler,
+	promptHandler *prompts.Handler,
 	byokHandler *orgcredentials.Handler,
 	captureHandler *captureadmin.Handler,
 	usageReportsHandler *usagereports.Handler,
@@ -109,6 +112,7 @@ func NewAdminRoute(
 		modelRouterHandler:   modelRouterHandler,
 		evalHandler:          evalHandler,
 		computerHandler:      computerHandler,
+		promptHandler:        promptHandler,
 		byokHandler:          byokHandler,
 		captureHandler:       captureHandler,
 		usageReportsHandler:  usageReportsHandler,
@@ -416,6 +420,13 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 		coreOrg.Register(http.MethodGet, "/active-org/guardrail-settings", grPolicy, gh.GetSettings, orgAdminRead)
 		coreOrg.Register(http.MethodPut, "/active-org/guardrail-settings", grPolicy, gh.UpdateSettings, orgAdminRead)
 		coreOrg.Register(http.MethodPost, "/active-org/guardrail-settings/rotate-cloak-key", grPolicy, gh.RotateCloakKey, orgAdminRead)
+	}
+
+	if r.promptHandler != nil {
+		promptPolicy := orgPolicy
+		promptPolicy.AuthzKind = contract.AuthzPermission
+		promptPolicy.Permission = rbac.PermOrgAdmin
+		r.promptHandler.RegisterAdminRouter(coreOrg, promptPolicy, orgAdminRead)
 	}
 
 	if r.orgInviteHandler != nil {
