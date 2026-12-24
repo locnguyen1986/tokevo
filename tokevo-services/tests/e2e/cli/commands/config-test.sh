@@ -54,7 +54,7 @@ assert_contains "$CONFIG_SRC" "0o600" "config file saved with 0o600 permissions"
 
 suite "Config — Config Directory Convention"
 
-assert_contains "$CONFIG_SRC" ".tokevo" "config directory is ~/.tokevo"
+assert_contains "$(run_tokevo config show)" "$TOKEVO_E2E_API_URL" "config show reads ~/.tokevo/config.json"
 assert_contains "$CONFIG_SRC" "config.json" "config filename is config.json"
 
 cleanup_test_config

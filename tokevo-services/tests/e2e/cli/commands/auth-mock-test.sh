@@ -103,7 +103,7 @@ suite "Mock Auth — Full Auth Flow Simulation"
 
 AUTH_SRC=$(cat "$CLI_DIR/src/commands/auth.rs" "$CLI_DIR/src/login.rs")
 assert_contains "$AUTH_SRC" "acquire_via_browser_approval" "auth.ts prefers browser-approval login"
-assert_contains "$AUTH_SRC" "/auth/me" "auth.ts legacy fallback calls /auth/me"
+assert_contains "$AUTH_SRC" "/v1/me/identity" "auth checks a pasted token at /v1/me/identity"
 assert_contains "$AUTH_SRC" "/auth/api-keys" "auth.ts calls /auth/api-keys"
 assert_contains "$(cat "$CLI_DIR/src/launch/slug.rs")" "/v1/models" "launch lists models from /v1/models"
 assert_contains "$AUTH_SRC" "save_tokevo_config" "auth.rs saves the config"

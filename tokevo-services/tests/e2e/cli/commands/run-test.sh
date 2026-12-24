@@ -60,8 +60,21 @@ assert_contains "$LAUNCH_SRC" "Haiku" "model selection includes Haiku tier"
 suite "Launch — Passthrough Arguments"
 
 assert_contains "$LAUNCH_SRC" "passthrough_args" "launch collects passthrough args"
-assert_contains "$LAUNCH_SRC" "passThroughOptions" "launch uses commander passThroughOptions"
-assert_contains "$LAUNCH_SRC" "allowUnknownOption" "launch allows unknown options"
+if command -v node &>/dev/null; then
+  STUB_HOME=$(mktemp -d)
+  mkdir "$STUB_HOME/bin"
+  printf '#!/bin/sh\nfor arg in "$@"; do echo "arg:$arg"; done\n' >"$STUB_HOME/bin/opencode"
+  chmod +x "$STUB_HOME/bin/opencode"
+  start_mock_api_server
+  setup_mock_auth_config "$STUB_HOME/.tokevo" >/dev/null
+  STUB_OUT=$(HOME="$STUB_HOME" PATH="$STUB_HOME/bin:$PATH" "$TOKEVO_BIN" launch opencode run --flag-tokevo-does-not-know value 2>&1 </dev/null) || true
+  assert_contains "$STUB_OUT" "arg:--flag-tokevo-does-not-know" "launch passes unknown options to the tool"
+  assert_contains "$STUB_OUT" "arg:value" "launch passes their values too"
+  stop_mock_api_server
+  rm -rf "$STUB_HOME"
+else
+  skip "launch passes unknown options to the tool" "node.js required for mock server"
+fi
 
 suite "Launch — Agent Installation Check"
 
