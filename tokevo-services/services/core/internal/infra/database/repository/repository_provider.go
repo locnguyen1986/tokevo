@@ -7,6 +7,7 @@ import (
 	"tokevo/core/internal/domain/billing/billingoutbox"
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 	"tokevo/core/internal/domain/content/media"
+	"tokevo/core/internal/domain/content/promptregistry"
 	"tokevo/core/internal/domain/insights/insightsaccess"
 	"tokevo/core/internal/domain/insights/mcpactivity"
 	"tokevo/core/internal/domain/insights/outcome"
@@ -25,6 +26,7 @@ import (
 	"tokevo/core/internal/infra/database/repository/billing/billingoutboxrepo"
 	"tokevo/core/internal/infra/database/repository/catalog/modelrepo"
 	"tokevo/core/internal/infra/database/repository/content/mediarepo"
+	"tokevo/core/internal/infra/database/repository/content/promptrepo"
 	"tokevo/core/internal/infra/database/repository/insights/clientsessionsrepo"
 	"tokevo/core/internal/infra/database/repository/insights/clienttelemetryrepo"
 	"tokevo/core/internal/infra/database/repository/insights/insightsaccessrepo"
@@ -88,6 +90,8 @@ var RepositoryProvider = wire.NewSet(
 	claudepoolrepo.NewPostgresRepository,
 	wire.Bind(new(claudepool.Repository), new(*claudepoolrepo.PostgresRepository)),
 
+	promptrepo.NewPostgresRepository,
+	wire.Bind(new(promptregistry.Repository), new(*promptrepo.PostgresRepository)),
 	computerrepo.NewPostgresRepository,
 	wire.Bind(new(computer.Repository), new(*computerrepo.PostgresRepository)),
 	evalrunrepo.NewPostgresRepository,

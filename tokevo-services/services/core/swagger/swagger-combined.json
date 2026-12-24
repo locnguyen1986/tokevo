@@ -5330,6 +5330,146 @@
       },
       "type": "object"
     },
+    "promptregistry.Prompt": {
+      "properties": {
+        "created_at": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "latest_version": {
+          "example": 4,
+          "type": "integer"
+        },
+        "live_version": {
+          "example": 3,
+          "type": "integer"
+        },
+        "name": {
+          "example": "support-agent",
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "promptregistry.Version": {
+      "properties": {
+        "created_at": {
+          "type": "string"
+        },
+        "created_by": {
+          "type": "string"
+        },
+        "live": {
+          "description": "Live says whether this is the version that a request without a version number gets.",
+          "type": "boolean"
+        },
+        "name": {
+          "example": "support-agent",
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "tag": {
+          "description": "Tag goes in the X-Tokevo-Tag header of a model request, so that Analytics shows the cost of this version.",
+          "example": "prompt:support-agent@3",
+          "type": "string"
+        },
+        "text": {
+          "example": "You help the customers of {{company}}.",
+          "type": "string"
+        },
+        "variables": {
+          "description": "Variables are the names in double braces, in order of appearance. The caller fills them in.",
+          "example": [
+            "company"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "version": {
+          "example": 3,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "prompts.CreateRequest": {
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "name": {
+          "example": "support-agent",
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "text": {
+          "example": "You help the customers of {{company}}.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "prompts.ListResponse": {
+      "properties": {
+        "data": {
+          "items": {
+            "$ref": "#/definitions/promptregistry.Prompt"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "prompts.LiveRequest": {
+      "properties": {
+        "version": {
+          "example": 2,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "prompts.VersionRequest": {
+      "properties": {
+        "live": {
+          "description": "Live makes the new version live at once.",
+          "type": "boolean"
+        },
+        "note": {
+          "type": "string"
+        },
+        "text": {
+          "example": "You help the customers of {{company}}.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "prompts.VersionsResponse": {
+      "properties": {
+        "data": {
+          "items": {
+            "$ref": "#/definitions/promptregistry.Version"
+          },
+          "type": "array"
+        },
+        "prompt": {
+          "$ref": "#/definitions/promptregistry.Prompt"
+        }
+      },
+      "type": "object"
+    },
     "realtime.ClientSecretResponse": {
       "properties": {
         "expires_at": {
@@ -10980,6 +11120,200 @@
         "summary": "Re-enable a member in the active organization",
         "tags": [
           "Admin Organization"
+        ]
+      }
+    },
+    "/v1/admin/active-org/prompts": {
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "description": "Its text becomes version 1, which is live.",
+        "parameters": [
+          {
+            "description": "Prompt",
+            "in": "body",
+            "name": "payload",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/prompts.CreateRequest"
+            }
+          }
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "schema": {
+              "$ref": "#/definitions/promptregistry.Prompt"
+            }
+          },
+          "400": {
+            "description": "Invalid name or text",
+            "schema": {
+              "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+            }
+          },
+          "409": {
+            "description": "The name is taken",
+            "schema": {
+              "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Create a prompt",
+        "tags": [
+          "Prompts API"
+        ]
+      }
+    },
+    "/v1/admin/active-org/prompts/{name}": {
+      "delete": {
+        "parameters": [
+          {
+            "description": "Prompt name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "No such prompt",
+            "schema": {
+              "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Delete a prompt and all its versions",
+        "tags": [
+          "Prompts API"
+        ]
+      }
+    },
+    "/v1/admin/active-org/prompts/{name}/live": {
+      "put": {
+        "consumes": [
+          "application/json"
+        ],
+        "description": "An older number is a rollback. Callers that keep a prompt for the advised minute see the change after it.",
+        "parameters": [
+          {
+            "description": "Prompt name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "description": "Version",
+            "in": "body",
+            "name": "payload",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/prompts.LiveRequest"
+            }
+          }
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "responses": {
+          "200": {
+            "description": "The prompt after the change",
+            "schema": {
+              "$ref": "#/definitions/promptregistry.Prompt"
+            }
+          },
+          "404": {
+            "description": "No such prompt or version",
+            "schema": {
+              "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Choose the live version of a prompt",
+        "tags": [
+          "Prompts API"
+        ]
+      }
+    },
+    "/v1/admin/active-org/prompts/{name}/versions": {
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "description": "A version never changes after it is saved. Text equal to the latest version adds nothing, so a pipeline can send the same prompt again.",
+        "parameters": [
+          {
+            "description": "Prompt name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "description": "Version",
+            "in": "body",
+            "name": "payload",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/prompts.VersionRequest"
+            }
+          }
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "responses": {
+          "200": {
+            "description": "The prompt after the change",
+            "schema": {
+              "$ref": "#/definitions/promptregistry.Prompt"
+            }
+          },
+          "400": {
+            "description": "Invalid text",
+            "schema": {
+              "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+            }
+          },
+          "404": {
+            "description": "No such prompt",
+            "schema": {
+              "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Add a version to a prompt",
+        "tags": [
+          "Prompts API"
         ]
       }
     },
@@ -17453,6 +17787,117 @@
         "summary": "Verify outcome acceptance",
         "tags": [
           "Outcomes"
+        ]
+      }
+    },
+    "/v1/prompts": {
+      "get": {
+        "description": "The prompts of the active organization, with their live and latest version numbers.",
+        "produces": [
+          "application/json"
+        ],
+        "responses": {
+          "200": {
+            "description": "Prompts",
+            "schema": {
+              "$ref": "#/definitions/prompts.ListResponse"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "List prompts",
+        "tags": [
+          "Prompts API"
+        ]
+      }
+    },
+    "/v1/prompts/{name}": {
+      "get": {
+        "description": "Answers the live version, or the one in `version`. The caller fills in the variables and sends the text with its own model request; `tag` in `X-Tokevo-Tag` lets Analytics show the cost of each version.",
+        "parameters": [
+          {
+            "description": "Prompt name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "description": "A version number instead of the live version",
+            "in": "query",
+            "name": "version",
+            "type": "integer"
+          }
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "responses": {
+          "200": {
+            "description": "The prompt",
+            "schema": {
+              "$ref": "#/definitions/promptregistry.Version"
+            }
+          },
+          "404": {
+            "description": "No such prompt or version",
+            "schema": {
+              "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Get a prompt",
+        "tags": [
+          "Prompts API"
+        ]
+      }
+    },
+    "/v1/prompts/{name}/versions": {
+      "get": {
+        "description": "The newest 200 versions, newest first.",
+        "parameters": [
+          {
+            "description": "Prompt name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "responses": {
+          "200": {
+            "description": "Versions",
+            "schema": {
+              "$ref": "#/definitions/prompts.VersionsResponse"
+            }
+          },
+          "404": {
+            "description": "No such prompt",
+            "schema": {
+              "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "List the versions of a prompt",
+        "tags": [
+          "Prompts API"
         ]
       }
     },

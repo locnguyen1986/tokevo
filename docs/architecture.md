@@ -147,6 +147,9 @@ A **fusion model** is a virtual model with a judge. Two to four models answer th
 reply from their answers. Each of these is an ordinary request inside core, with its own admission, price, limits and usage
 record, and a shared id adds them up ([ADR-0022](adr/0022-fusion-models.md)).
 
+**Prompts.** An organization keeps versioned prompts under a name, with one live version. An application reads the prompt and sends it in
+its own request; Tokevo never inserts it ([ADR-0023](adr/0023-prompt-registry.md)).
+
 **Connected computers.** `tokevo connect` shares a model that runs on a computer Tokevo cannot reach. The computer calls out and waits
 for work; core relays requests to it as to any provider, once an administrator adds it ([ADR-0020](adr/0020-connected-computers.md)).
 
@@ -185,6 +188,7 @@ The [decision records](adr/README.md) say what was decided, why, and what was re
 | A test set covers only what someone thought of | A better score can still be worse for people | Scores advise and a person decides; start a rule in shadow, then a canary ([ADR-0019](adr/0019-evals-are-ordinary-requests.md)) |
 | A routing suggestion rests on few cases, or on models that answered different questions | A change that does not help | Strict tests, the numbers beside each suggestion, and a person who decides ([ADR-0021](adr/0021-routing-suggestions.md)) |
 | A fusion answer is three to five requests | A bill several times that of one answer, and more requests against each limit | An administrator defines it, a caller names it, and Usage shows the sum ([ADR-0022](adr/0022-fusion-models.md)) |
+| An application that reads its prompt from Tokevo depends on one more call | It cannot start a request while Tokevo is away | The guide says to keep the last answer ([ADR-0023](adr/0023-prompt-registry.md)) |
 | Fallback happens only before an answer starts | A failure inside a started stream reaches the client | [ADR-0015](adr/0015-fallback-for-any-request.md) |
 | A connected computer is reached through one core process, and its owner can read the prompts it serves | No sharing across several core processes; a trust decision | Only an administrator adds one, and both the command and the console say what it means ([ADR-0020](adr/0020-connected-computers.md)) |
 | Tool-call rules match patterns | A command written another way passes | Allow a short list and block the rest; keep the agent's own machine locked down ([ADR-0018](adr/0018-tool-call-rules.md)) |

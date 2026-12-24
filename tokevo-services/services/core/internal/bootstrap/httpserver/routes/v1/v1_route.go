@@ -14,6 +14,7 @@ import (
 	"tokevo/core/internal/domain/insights/requestprompt"
 	"tokevo/core/internal/domain/limits/trafficlimit"
 	model "tokevo/core/internal/handlers/catalog/models"
+	"tokevo/core/internal/handlers/content/prompts"
 	"tokevo/core/internal/handlers/inference/audio"
 	"tokevo/core/internal/handlers/inference/capturehook"
 	"tokevo/core/internal/handlers/inference/chat"
@@ -84,6 +85,7 @@ type V1Route struct {
 	internalAPI *internalapi.Route
 	insightsMCP *insightsmcp.Route
 	computers   *computers.Handler
+	registry    *prompts.Handler
 	fusionSet   *domainmodel.VirtualModelService
 	cfg         *config.Config
 }
@@ -109,6 +111,7 @@ func NewV1Route(
 	internalAPIRoute *internalapi.Route,
 	insightsMCPRoute *insightsmcp.Route,
 	computerHandler *computers.Handler,
+	promptHandler *prompts.Handler,
 	cfg *config.Config,
 	capacity *trafficlimit.Service,
 	modelGate *modelgate.Gate,
@@ -146,6 +149,7 @@ func NewV1Route(
 		internalAPI: internalAPIRoute,
 		insightsMCP: insightsMCPRoute,
 		computers:   computerHandler,
+		registry:    promptHandler,
 		fusionSet:   virtualModels,
 		cfg:         cfg,
 	}
@@ -199,6 +203,9 @@ func (v1Route *V1Route) RegisterRouter(router gin.IRouter) {
 	}
 	if v1Route.computers != nil {
 		v1Route.computers.RegisterRouter(v1Router)
+	}
+	if v1Route.registry != nil {
+		v1Route.registry.RegisterRouter(v1Router)
 	}
 	v1Route.generation.RegisterRouter(v1Router)
 	v1Route.outcomes.RegisterRouter(v1Router)
