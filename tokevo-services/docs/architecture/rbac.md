@@ -196,9 +196,9 @@ Both roles must exist and share a `scope_kind`, and the child must be a custom r
 
 Sources of truth: `services/auth/migrations/000001_baseline.up.sql` (catalog, system roles, grants), `services/core/internal/domain/people/rbac/permissions.go` (Go constants) and `manifest.go` beside it (generated call sites, `make rbac-manifest`).
 
-**28 permissions: 10 at platform scope, 13 at org scope, 5 at team scope.** Names follow `<scope>.<resource>.<action>`; `admin.*` is also platform scope. Gate with a typed constant, never a raw string.
+**27 permissions: 9 at platform scope, 13 at org scope, 5 at team scope.** Names follow `<scope>.<resource>.<action>`; `admin.*` is also platform scope. Gate with a typed constant, never a raw string.
 
-### Platform scope (10)
+### Platform scope (9)
 
 | Constant | Permission | Used when |
 | --- | --- | --- |
@@ -211,7 +211,6 @@ Sources of truth: `services/auth/migrations/000001_baseline.up.sql` (catalog, sy
 | `PermAdminSettingsManage` | `admin.settings.manage` | Global settings. |
 | `PermAdminUsersManage` | `admin.users.manage` | Users (`/v1/admin/users`); satisfies `IsCentralPlatformAdmin`. |
 | `PermAdminWorkspaceManage` | `admin.workspace.manage` | Organization administration (`/v1/admin`, `/v1/admin/organizations`); satisfies `IsCentralPlatformAdmin`. |
-| *(none)* | `admin.feature_flags.manage` | Seeded; no route is gated on it. |
 
 ### Organization scope (13)
 
@@ -358,7 +357,7 @@ SELECT DISTINCT scope_kind FROM tokevo_auth.rbac_role_definitions   ORDER BY 1;
 SELECT DISTINCT scope_kind FROM tokevo_auth.rbac_assignments        ORDER BY 1;
 ```
 
-Catalog size — expect **28 permissions**: 10 `platform`, 13 `org`, 5 `team`.
+Catalog size — expect **27 permissions**: 9 `platform`, 13 `org`, 5 `team`.
 System roles: `owner`/`admin`/`member` at three scopes, plus `billing_admin` at `org` — so
 **10**.
 

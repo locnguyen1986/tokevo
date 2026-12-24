@@ -7,11 +7,14 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"io/fs"
 	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"tokevo/auth/migrations"
 )
 
 // migrateAndClaimSchema prepares a throwaway schema name and the env the CLI
@@ -68,9 +71,13 @@ func TestMigrateAndClaimFresh(t *testing.T) {
 			t.Fatalf("run %d: %q %v", i, got, err)
 		}
 	}
+	files, err := fs.Glob(migrations.FS, "*.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
 	var applied int
-	if err := db.QueryRow(fmt.Sprintf(`SELECT count(*) FROM %q.schema_migrations`, schema)).Scan(&applied); err != nil || applied != 3 {
-		t.Fatalf("all migrations applied: %d %v", applied, err)
+	if err := db.QueryRow(fmt.Sprintf(`SELECT count(*) FROM %q.schema_migrations`, schema)).Scan(&applied); err != nil || applied != len(files) {
+		t.Fatalf("migrations applied: %d of %d: %v", applied, len(files), err)
 	}
 	if got, _ := runOut("check-keyring", "--fingerprint", "kr-1"); got != "match\n" {
 		t.Fatalf("check after claim: %q", got)

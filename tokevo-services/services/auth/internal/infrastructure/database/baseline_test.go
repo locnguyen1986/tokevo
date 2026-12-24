@@ -103,9 +103,9 @@ func TestFreshInstall(t *testing.T) {
 		t.Errorf("functions = %d, want 19", got)
 	}
 	for table, want := range map[string]int64{
-		"rbac_permission_catalog": 28,
+		"rbac_permission_catalog": 27,
 		"rbac_role_definitions":   10,
-		"rbac_role_grants":        62,
+		"rbac_role_grants":        60,
 		"rbac_meta":               1,
 		"api_key_binding_policy":  1,
 		"identity_event_floor":    1,
@@ -119,7 +119,7 @@ func TestFreshInstall(t *testing.T) {
 			t.Errorf("%s rows = %d, want %d", table, got, want)
 		}
 	}
-	wantVersions := []string{baselineUp, localCredentialsUp, googleLinksUp}
+	wantVersions := []string{baselineUp, localCredentialsUp, googleLinksUp, flagsPermissionUp}
 	if got := mustStrings(t, db, q, `SELECT version FROM {{S}}.schema_migrations ORDER BY version`); !slices.Equal(got, wantVersions) {
 		t.Errorf("schema_migrations = %v, want %v", got, wantVersions)
 	}
@@ -136,7 +136,7 @@ func TestFreshInstall(t *testing.T) {
 	if n := mustInt(t, db, q, `SELECT count(*) FROM {{S}}.schema_migrations`); n != int64(len(wantVersions)) {
 		t.Errorf("schema_migrations rows after rerun = %d, want %d", n, len(wantVersions))
 	}
-	if n := mustInt(t, db, q, `SELECT count(*) FROM {{S}}.rbac_permission_catalog`); n != 28 {
+	if n := mustInt(t, db, q, `SELECT count(*) FROM {{S}}.rbac_permission_catalog`); n != 27 {
 		t.Errorf("rerun changed the permission catalog: %d", n)
 	}
 }
@@ -250,7 +250,7 @@ WHERE r.scope_kind = $1 AND r.name = $2`, scope, role), ",")
 		t.Errorf("team.transfer_ownership grants are wrong")
 	}
 	// Public ids are generated per install and unique.
-	if n := mustInt(t, db, q, `SELECT count(DISTINCT public_id) FROM {{S}}.rbac_permission_catalog`); n != 28 {
+	if n := mustInt(t, db, q, `SELECT count(DISTINCT public_id) FROM {{S}}.rbac_permission_catalog`); n != 27 {
 		t.Errorf("distinct permission public ids = %d", n)
 	}
 	// The scope vocabulary is closed: platform, org and team only.

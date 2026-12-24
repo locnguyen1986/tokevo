@@ -33,15 +33,15 @@ func TestCatalogSeedMigration(t *testing.T) {
 	if counts["roles"] != 10 {
 		t.Errorf("system roles = %d, want 10", counts["roles"])
 	}
-	// The fixed-role catalog contains 28 permissions and 62
+	// The fixed-role catalog contains 27 permissions and 60
 	// grants, including org.providers.manage for owner and admin (bring your own
 	// key) and org.agents.manage for owner and admin; the platform and organization
 	// prompt template permissions are absent.
-	if counts["perms"] != 28 {
-		t.Errorf("permissions = %d, want 28", counts["perms"])
+	if counts["perms"] != 27 {
+		t.Errorf("permissions = %d, want 27", counts["perms"])
 	}
-	if counts["grants"] != 62 {
-		t.Errorf("role grants = %d, want 62", counts["grants"])
+	if counts["grants"] != 60 {
+		t.Errorf("role grants = %d, want 60", counts["grants"])
 	}
 
 	// The seed must be resolvable by the primitives the store relies on.
