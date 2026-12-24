@@ -35,6 +35,29 @@ Budget alerts are recorded without any configuration. To email them, set `TOKEVO
 
 Do not downgrade by replacing an image and assuming the schema follows. Some down migrations deliberately refuse destructive loss of live bindings or governance. Preserve billing evidence and restore from a backup instead.
 
+## From 2.7 to 3.0
+
+**Tokevo Lite:** run `tokevo update`, then `tokevo up --upgrade`. Keys, providers, prices and usage stay. Back up the home directory first, while Tokevo is stopped. The settings people change are now in `settings.env` there.
+
+**Before you upgrade**
+
+- **There is no quick way back.** The first start changes the database (core 000006, auth 000004, billing 000002), and 2.7 cannot read the result. To return, restore the backup.
+- **Several containers:** upgrade auth and the gateway before core. Core does not start without the address of the gateway's keys: the bundled setups provide it, any other sets `TOKEVO_CORE_DELEGATION_JWKS_URL`.
+- **Billing:** upgrade the customer app and the console together with the billing service.
+- **Email addresses:** an internal domain or an approved invitation now counts only for a verified address. If people get `403`, mark their address as verified in your identity provider and let them sign in once more.
+
+**What was removed**
+
+| Gone | Instead |
+|---|---|
+| About 125 internal settings ([below](#settings-that-no-longer-exist)) | Fixed values |
+| The Compose overlays, and the targets `start-preview`, `dev-full` and `up-byok-dev` | `make ee-start`, or `make -C ee/infra/docker up-billing-dev` for development |
+| Request archives (`/v1/admin/archives`, `ARCHIVE_ENABLED`) | Data capture, switched on for each organization. Existing archives stay where they are |
+| `stripe_payment_method_id`, `stripe_charge_id`, `stripe_customer_id` in billing's API | `provider_payment_method_id`, `provider_charge_id`, `provider_customers.stripe` |
+| `fix` in the JSON of `make start` | `hint` |
+
+**Billing on Lite** is now a switch, `tokevo up --billing`, and it charges nobody until an administrator turns enforcement on for a wallet. If the install still has `TOKEVO_CORE_PRICE_SOURCE=legacy`, give every published model a price first.
+
 ## Settings that no longer exist
 
 Batch sizes, intervals, leases and timeouts inside the services are now fixed. A name an earlier version read, such as `TOKEVO_BILLING_FINALIZER_INTERVAL` or `CAPTURE_QUEUE_SIZE`, is ignored and the service logs it as not used, so you can delete it. If you had shortened `TOKEVO_BILLING_CLOCK_SKEW` or `TOKEVO_BILLING_EVIDENCE_WINDOW`, note that they are 1 minute and 24 hours again.
