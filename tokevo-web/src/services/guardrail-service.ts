@@ -6,19 +6,24 @@ const ADMIN = `${TOKEVO_API_BASE_URL}v1/admin/active-org`;
 const GUARDRAILS = `${ADMIN}/guardrails`;
 const SETTINGS = `${ADMIN}/guardrail-settings`;
 
-export type GuardrailAction = "flag" | "mask" | "cloak" | "block";
+export type GuardrailAction = "allow" | "flag" | "mask" | "cloak" | "block";
 export type GuardrailStage = "input" | "output" | "both";
-export type GuardrailRuleType = "secrets" | "pii" | "keyword" | "regex" | "max_chars" | "prompt_injection";
+export type GuardrailRuleType = "secrets" | "pii" | "keyword" | "regex" | "max_chars" | "prompt_injection" | "tool_call";
 export type GuardrailEnforcement = "enforce" | "flag_only" | "off";
 export type GuardrailBlockScope = "whole_request" | "latest_turn";
 export type GuardrailSegments = "untrusted" | "all";
-export type GuardrailTestFormat = "text" | "chat" | "messages" | "responses";
+export type GuardrailTestFormat = "text" | "chat" | "messages" | "responses" | "tool_call";
 
 export interface GuardrailCustomEntity {
   name: string;
   pattern: string;
   checksum?: "" | "luhn";
   mask_with?: string;
+}
+
+export interface GuardrailToolArgument {
+  name?: string;
+  pattern: string;
 }
 
 export interface GuardrailRule {
@@ -40,6 +45,8 @@ export interface GuardrailRule {
   limit?: number;
   segments?: GuardrailSegments;
   block_scope?: GuardrailBlockScope;
+  tools?: string[];
+  arguments?: GuardrailToolArgument[];
 }
 
 export interface GuardrailPolicy {

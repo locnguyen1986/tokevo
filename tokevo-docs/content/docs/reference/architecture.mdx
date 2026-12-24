@@ -21,7 +21,7 @@ The base Compose topology publishes the gateway while keeping core/auth/billing 
 1. A client supplies an inference credential, model and supported dialect.
 2. The gateway asks auth to resolve identity and authorize the route, then delegates the request to its owning service using signed claims.
 3. Core resolves the model/provider, checks traffic limits (concurrency and request/token rates per scope, and any upstream-429 cooldown), evaluates applicable budgets and coordinates credit admission when billing is authoritative for the payer.
-4. Core forwards the provider-native request. It substitutes the upstream model ID and requests usage inclusion for streaming Chat Completions, and replaces text that an organization's guardrail policy masks or cloaks; it does not implement a client tool loop.
+4. Core forwards the provider-native request. It substitutes the upstream model ID and requests usage inclusion for streaming Chat Completions, and replaces text that an organization's guardrail policy masks or cloaks. A policy can also stop an answer that asks for a forbidden tool. Core does not implement a client tool loop.
 5. Usage is recorded and reservations are finalized through the budget and billing systems. Settlement is idempotent; usage cost and actual wallet effects remain separate facts.
 
 Gateway routes have explicit service ownership; billing requests do not fall through to core by default. Core uses separate authenticated internal billing operations for admission, settlement and organization lifecycle.

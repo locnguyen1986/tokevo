@@ -23,15 +23,16 @@ export const GUARDRAIL_TAB_LABEL: Record<GuardrailTab, string> = {
   settings: "Settings",
 };
 
-export const ACTIONS: GuardrailAction[] = ["flag", "mask", "cloak", "block"];
+export const ACTIONS: Exclude<GuardrailAction, "allow">[] = ["flag", "mask", "cloak", "block"];
 const STAGES: GuardrailStage[] = ["input", "output", "both"];
 
-export const ACTION_LABEL: Record<GuardrailAction, string> = { flag: "Flag", mask: "Mask", cloak: "Cloak", block: "Block" };
+export const ACTION_LABEL: Record<GuardrailAction, string> = { allow: "Allow", flag: "Flag", mask: "Mask", cloak: "Cloak", block: "Block" };
 export const ACTION_CLASS: Record<GuardrailAction, string> = {
   block: "border-destructive/30 bg-destructive/10 text-destructive",
   mask: "border-warning/30 bg-warning/10 text-warning",
   cloak: "border-chart-7/30 bg-chart-7/10 text-chart-7",
   flag: "border-info/30 bg-info/10 text-info",
+  allow: "border-success/30 bg-success/10 text-success",
 };
 
 export const STAGE_LABEL: Record<GuardrailStage, string> = { input: "Requests", output: "Responses", both: "Requests and responses" };
@@ -44,15 +45,17 @@ export const RULE_TYPE_LABEL: Record<GuardrailRuleType, string> = {
   regex: "Regex",
   max_chars: "Size cap",
   prompt_injection: "Prompt injection",
+  tool_call: "Tool calls",
 };
 
-export const RULE_TYPES: GuardrailRuleType[] = ["secrets", "pii", "keyword", "regex", "max_chars", "prompt_injection"];
+export const RULE_TYPES: GuardrailRuleType[] = ["secrets", "pii", "keyword", "regex", "max_chars", "prompt_injection", "tool_call"];
 
 export const FORMAT_LABEL: Record<GuardrailTestFormat, string> = {
   text: "Plain text",
   chat: "Chat Completions",
   messages: "Anthropic Messages",
   responses: "Responses",
+  tool_call: "Tool call",
 };
 
 export const ENFORCEMENT_NOTICE: Record<Exclude<GuardrailEnforcement, "enforce">, string> = {
@@ -67,12 +70,14 @@ export function actionsFor(type: GuardrailRuleType, meta?: GuardrailRuleTypeMeta
   if (type === "secrets") return ["flag", "mask", "block"];
   if (type === "prompt_injection") return ["flag", "block"];
   if (type === "max_chars") return ["block"];
+  if (type === "tool_call") return ["allow", "flag", "block"];
   return ACTIONS;
 }
 
 export function stagesFor(type: GuardrailRuleType, meta?: GuardrailRuleTypeMeta[]): GuardrailStage[] {
   const known = meta?.find((m) => m.type === type)?.stages;
   if (known?.length) return known;
+  if (type === "tool_call") return ["output"];
   return type === "max_chars" ? ["input"] : STAGES;
 }
 
@@ -98,7 +103,14 @@ export function newRule(type: GuardrailRuleType, rules: Pick<GuardrailRule, "id"
       return { ...base, action: "block", limit: 2_000_000 };
     case "prompt_injection":
       return { ...base, segments: "untrusted" };
+    case "tool_call":
+      return { ...base, stage: "output", tools: [], arguments: [] };
   }
+}
+
+function toolNames(tools: string[], shown: number): string {
+  if (tools.includes("*")) return "Every tool";
+  return `${tools.slice(0, shown).join(", ")}${tools.length > shown ? ` +${tools.length - shown}` : ""}`;
 }
 
 export function ruleDetail(rule: GuardrailRule, secretRules?: number): string {
@@ -123,6 +135,11 @@ export function ruleDetail(rule: GuardrailRule, secretRules?: number): string {
       return `${(rule.limit ?? 0).toLocaleString("en-US")} characters`;
     case "prompt_injection":
       return rule.segments === "all" ? "Every message" : "Tool results and documents only";
+    case "tool_call": {
+      const tools = rule.tools ?? [];
+      const conditions = (rule.arguments ?? []).map((a) => a.name || "any argument");
+      return tools.length ? `${toolNames(tools, 3)}${conditions.length ? ` when ${conditions.join(" and ")} matches` : ""}` : "No tools yet";
+    }
   }
 }
 
@@ -140,7 +157,7 @@ export function ruleChips(rules: GuardrailRule[]): RuleChip[] {
   const chips: RuleChip[] = [];
   for (const r of rules) {
     if (!r.enabled) continue;
-    const label = r.type === "max_chars" ? `Size cap ${compactChars(r.limit ?? 0)}` : RULE_TYPE_LABEL[r.type];
+    const label = r.type === "max_chars" ? `Size cap ${compactChars(r.limit ?? 0)}` : r.type === "tool_call" ? toolNames(r.tools ?? [], 1) : RULE_TYPE_LABEL[r.type];
     chips.push({ key: r.id, label: r.type === "max_chars" ? label : `${label} · ${r.action}`, action: r.action });
     if (r.type === "pii") {
       const byAction = new Map<GuardrailAction, string[]>();
@@ -203,6 +220,12 @@ export function cleanRule(r: GuardrailRule): GuardrailRule {
       return { ...base, limit: r.limit ?? 0 };
     case "prompt_injection":
       return { ...base, segments: r.segments ?? "untrusted" };
+    case "tool_call": {
+      const conditions = (r.arguments ?? [])
+        .filter((a) => a.name?.trim() || a.pattern.trim())
+        .map((a) => ({ ...(a.name?.trim() ? { name: a.name.trim() } : {}), pattern: a.pattern }));
+      return { ...base, stage: "output", tools: r.tools ?? [], ...(conditions.length ? { arguments: conditions } : {}) };
+    }
   }
 }
 
@@ -218,13 +241,14 @@ export function countByAction(matches: Pick<GuardrailTestMatch, "action">[]): Pa
 
 export const DECISION_LABEL: Record<"none" | GuardrailAction, string> = {
   none: "Decision: forward unchanged",
+  allow: "Decision: allowed by a rule",
   flag: "Decision: forward and record",
   mask: "Decision: forward with changes",
   cloak: "Decision: forward with changes",
-  block: "Decision: block the request",
+  block: "Decision: block",
 };
 
-export const ACTION_PAST: Record<GuardrailAction, string> = { flag: "flagged", mask: "masked", cloak: "cloaked", block: "blocked" };
+export const ACTION_PAST: Record<GuardrailAction, string> = { allow: "allowed", flag: "flagged", mask: "masked", cloak: "cloaked", block: "blocked" };
 
 const SAMPLE_USER = "Fix the failing invoice test. The customer is Jane Doe, jane.doe@acme.com, 0912 345 678.";
 const SAMPLE_ENV = [
@@ -237,6 +261,8 @@ const SAMPLE_CSV = "id,name,email,iban\nEMP-004211,Jane Doe,jane.doe@acme.com,DE
 export function sampleInput(format: GuardrailTestFormat): string {
   const text = `${SAMPLE_USER}\n\n# tool_result · Read .env\n${SAMPLE_ENV}\n\n# tool_result · Read fixtures/customers.csv\n${SAMPLE_CSV}`;
   switch (format) {
+    case "tool_call":
+      return JSON.stringify({ name: "Bash", arguments: { command: "cat .env && rm -rf /srv/data" } }, null, 2);
     case "text":
       return text;
     case "chat":
@@ -349,6 +375,11 @@ export function validateRule(rule: GuardrailRule, takenIds: string[]): string | 
       return rule.patterns?.length ? null : "Add at least one pattern.";
     case "max_chars":
       return rule.limit && rule.limit > 0 ? null : "The cap is a positive number of characters.";
+    case "tool_call":
+      if (!rule.tools?.length) return "Add at least one tool name, or * for every tool.";
+      if ((rule.arguments ?? []).some((a) => a.name?.trim() && !a.pattern.trim())) return "Each argument condition needs a pattern.";
+      if (rule.action === "allow" && (rule.arguments ?? []).some((a) => a.pattern.trim() && !a.name?.trim())) return "An allow rule names the argument each pattern tests.";
+      return null;
     default:
       return null;
   }

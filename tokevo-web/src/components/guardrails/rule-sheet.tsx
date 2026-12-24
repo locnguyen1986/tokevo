@@ -29,6 +29,7 @@ import type {
   GuardrailMeta,
   GuardrailRule,
   GuardrailStage,
+  GuardrailToolArgument,
 } from "@/services/guardrail-service";
 import { ACTION_LABEL, CUSTOM_NAME, MIN_THRESHOLD, RULE_ID, RULE_TYPE_LABEL, STAGE_LABEL, actionsFor, linesOf, stagesFor, validateRule } from "./guardrail-model";
 import { Callout, Field } from "./guardrail-ui";
@@ -63,6 +64,7 @@ function RuleForm({ rule, meta, cloakAvailable, takenIds, onApply, onClose }: {
   const [draft, setDraft] = useState<GuardrailRule>(rule);
   const [wordsText, setWordsText] = useState((rule.words ?? []).join("\n"));
   const [patternsText, setPatternsText] = useState((rule.patterns ?? []).join("\n"));
+  const [toolsText, setToolsText] = useState((rule.tools ?? []).join("\n"));
   const [excludeText, setExcludeText] = useState((rule.exclude ?? []).join("\n"));
   const [error, setError] = useState<string | null>(null);
   const patch = (p: Partial<GuardrailRule>) => setDraft((d) => ({ ...d, ...p }));
@@ -75,6 +77,7 @@ function RuleForm({ rule, meta, cloakAvailable, takenIds, onApply, onClose }: {
       id: draft.id.trim(),
       ...(draft.type === "keyword" ? { words: linesOf(wordsText) } : {}),
       ...(draft.type === "regex" ? { patterns: linesOf(patternsText) } : {}),
+      ...(draft.type === "tool_call" ? { tools: linesOf(toolsText) } : {}),
       ...(draft.type === "secrets" ? { exclude: linesOf(excludeText) } : {}),
     };
     const problem = validateRule(next, takenIds);
@@ -111,10 +114,10 @@ function RuleForm({ rule, meta, cloakAvailable, takenIds, onApply, onClose }: {
             </ToggleGroup>
           </Field>
         ) : (
-          <p className="text-xs text-muted-foreground">Applies to requests only.</p>
+          <p className="text-xs text-muted-foreground">{stages[0] === "output" ? "Applies to the calls a model makes in its answer." : "Applies to requests only."}</p>
         )}
         {actions.length > 1 ? (
-          <Field label={draft.type === "pii" ? "Default action" : "Action"} hint={actionHint(draft.action, cloakAvailable)}>
+          <Field label={draft.type === "pii" ? "Default action" : "Action"} hint={draft.type === "tool_call" ? TOOL_ACTION_HINT[draft.action] : actionHint(draft.action, cloakAvailable)}>
             <ToggleGroup type="single" variant="segmented" size="sm" value={draft.action} onValueChange={(v) => v && patch({ action: v as GuardrailAction })} aria-label="Action">
               {actions.map((a) => <ToggleGroupItem key={a} value={a}>{ACTION_LABEL[a]}</ToggleGroupItem>)}
             </ToggleGroup>
@@ -177,6 +180,16 @@ function RuleForm({ rule, meta, cloakAvailable, takenIds, onApply, onClose }: {
           </Field>
         ) : null}
 
+        {draft.type === "tool_call" ? (
+          <>
+            <Field label="Tools" hint="One name per line. * stands for any text and ? for one character. A tool on an MCP server is mcp__server__tool.">
+              <Textarea rows={4} value={toolsText} placeholder={"Bash\nmcp__github__delete_*"} onChange={(e) => setToolsText(e.target.value)} className="font-mono text-xs" aria-label="Tools" />
+            </Field>
+            <ToolArguments conditions={draft.arguments ?? []} named={draft.action === "allow"} onChange={(next) => patch({ arguments: next })} />
+            <Callout tone="muted">Rules are tried from top to bottom. The first Allow or Block that matches decides; a Flag records and goes on. A call that no rule decides is allowed.</Callout>
+          </>
+        ) : null}
+
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       </div>
       <SheetFooter className="flex-row justify-end gap-2">
@@ -187,8 +200,38 @@ function RuleForm({ rule, meta, cloakAvailable, takenIds, onApply, onClose }: {
   );
 }
 
+const TOOL_ACTION_HINT: Partial<Record<GuardrailAction, string>> = {
+  allow: "Lets the call through and skips the rules below.",
+  flag: "Records the call; the client receives it unchanged.",
+  block: "Ends the answer before the client receives the call. The tokens already produced are charged.",
+};
+
+function ToolArguments({ conditions, named, onChange }: { conditions: GuardrailToolArgument[]; named: boolean; onChange: (next: GuardrailToolArgument[]) => void }) {
+  const set = (i: number, p: Partial<GuardrailToolArgument>) => onChange(conditions.map((c, j) => (j === i ? { ...c, ...p } : c)));
+  return (
+    <Field label="Only when (optional)" hint="RE2 patterns the call's arguments must match, all of them. A pattern matches anywhere in the value; use ^ and $ for the whole value.">
+      <div className="space-y-2">
+        {conditions.map((c, i) => (
+          <div key={i} className="grid grid-cols-[8rem_1fr_auto] gap-2">
+            <Input value={c.name ?? ""} placeholder={named ? "command" : "any argument"} onChange={(e) => set(i, { name: e.target.value })} className="font-mono text-xs" aria-label="Argument name" />
+            <Input value={c.pattern} placeholder="rm -rf" onChange={(e) => set(i, { pattern: e.target.value })} className="font-mono text-xs" aria-label="Argument pattern" />
+            <Button variant="ghost" size="icon-sm" aria-label={`Remove condition ${i + 1}`} onClick={() => onChange(conditions.filter((_, j) => j !== i))}>
+              <Trash2 aria-hidden />
+            </Button>
+          </div>
+        ))}
+        <Button variant="outline" size="xs" onClick={() => onChange([...conditions, { name: "", pattern: "" }])}>
+          <Plus aria-hidden /> Add condition
+        </Button>
+      </div>
+    </Field>
+  );
+}
+
 function actionHint(action: GuardrailAction, cloakAvailable: boolean): string {
   switch (action) {
+    case "allow":
+      return "Lets it through.";
     case "flag":
       return "Records the match; the request goes through unchanged.";
     case "mask":

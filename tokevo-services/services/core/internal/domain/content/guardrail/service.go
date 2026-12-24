@@ -638,6 +638,9 @@ func (s *Service) Test(ctx context.Context, orgID uint, p Policy, format string,
 	if len(s.cloakSecret) > 0 {
 		cloaker = NewCloaker(s.cloakSecret, orgID, st.CloakKeyVersion)
 	}
+	if format == "tool_call" {
+		return testToolCall(c, p.Name, input)
+	}
 	opt := EvalOptions{Stage: StageInput, Cloaker: cloaker, MaxScanBytes: st.MaxScanBytes}
 	started := time.Now()
 	var spans []Span
@@ -655,7 +658,7 @@ func (s *Service) Test(ctx context.Context, orgID uint, p Policy, format string,
 		rawBody = []byte(input)
 		spans = extractRequest(root)
 	default:
-		return nil, invalid("format must be text, chat, messages or responses")
+		return nil, invalid("format must be text, chat, messages, responses or tool_call")
 	}
 	d := c.Evaluate(spans, opt)
 	res := &TestResult{Action: d.Action, Truncated: d.Truncated, Matches: []TestMatch{}}
@@ -674,6 +677,32 @@ func (s *Service) Test(ctx context.Context, orgID uint, p Policy, format string,
 		res.Output = string(d.applyToJSON(rawBody))
 	default:
 		res.Output = d.RewrittenText(0)
+	}
+	res.ElapsedUS = time.Since(started).Microseconds()
+	return res, nil
+}
+
+func testToolCall(c *Compiled, policy, input string) (*TestResult, error) {
+	root, err := parseJSON([]byte(input))
+	if err != nil || root.strOf("name") == "" {
+		return nil, invalid(`the sample must be a tool call such as {"name": "Bash", "arguments": {"command": "ls"}}`)
+	}
+	call := toolCall{name: root.strOf("name"), args: "{}"}
+	if args := root.get("arguments"); args != nil {
+		call.args = string(raw([]byte(input), args))
+		if args.kind == 's' {
+			call.args, call.text = args.str, true
+		}
+	}
+	started := time.Now()
+	res := &TestResult{Action: "none", Matches: []TestMatch{}}
+	for _, m := range c.evaluateTool(call, EvalOptions{Stage: StageOutput}) {
+		res.Action = m.Action
+		res.Matches = append(res.Matches, TestMatch{Match: m, Value: m.value})
+		if m.Action == ActionBlock {
+			_, body := RefusalBody(DialectChat, policy, &m, StageOutput)
+			res.Refusal = string(body)
+		}
 	}
 	res.ElapsedUS = time.Since(started).Microseconds()
 	return res, nil

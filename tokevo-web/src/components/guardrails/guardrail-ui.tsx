@@ -62,8 +62,8 @@ export function DailyBars({ days, height = 36 }: { days: { day: string; block: n
   if (!days.length) return null;
   const totals = days.map((d) => d.block + d.mask + d.cloak + d.flag);
   const max = Math.max(...totals, 1);
-  const order: GuardrailAction[] = ["block", "mask", "cloak", "flag"];
-  const fill: Record<GuardrailAction, string> = { block: "bg-destructive/70", mask: "bg-warning/70", cloak: "bg-chart-7/70", flag: "bg-info/70" };
+  const order = ["block", "mask", "cloak", "flag"] as const;
+  const fill: Record<(typeof order)[number], string> = { block: "bg-destructive/70", mask: "bg-warning/70", cloak: "bg-chart-7/70", flag: "bg-info/70" };
   return (
     <div className="flex items-end gap-1" style={{ height }} aria-hidden>
       {days.map((d, i) => (

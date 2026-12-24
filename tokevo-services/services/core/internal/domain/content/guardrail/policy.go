@@ -13,6 +13,7 @@ import (
 type Action string
 
 const (
+	ActionAllow Action = "allow"
 	ActionFlag  Action = "flag"
 	ActionMask  Action = "mask"
 	ActionCloak Action = "cloak"
@@ -61,6 +62,7 @@ const (
 	RuleRegex           RuleType = "regex"
 	RuleMaxChars        RuleType = "max_chars"
 	RulePromptInjection RuleType = "prompt_injection"
+	RuleToolCall        RuleType = "tool_call"
 )
 
 const (
@@ -110,6 +112,8 @@ type Rule struct {
 	Limit         int               `json:"limit,omitempty"`
 	Segments      string            `json:"segments,omitempty"`
 	BlockScope    string            `json:"block_scope,omitempty"`
+	Tools         []string          `json:"tools,omitempty"`
+	Arguments     []ToolArgument    `json:"arguments,omitempty"`
 }
 
 type Policy struct {
@@ -193,7 +197,7 @@ func (r *Rule) normalize() error {
 	if r.Action == "" {
 		r.Action = ActionFlag
 	}
-	if !r.Action.valid() {
+	if !r.Action.valid() && (r.Action != ActionAllow || r.Type != RuleToolCall) {
 		return invalid("action must be flag, mask, cloak or block")
 	}
 	if r.BlockScope == "" {
@@ -298,6 +302,8 @@ func (r *Rule) normalize() error {
 		if r.Action == ActionMask || r.Action == ActionCloak {
 			return invalid("prompt injection is flagged or blocked")
 		}
+	case RuleToolCall:
+		return normalizeToolRule(r)
 	default:
 		return invalid("unknown rule type %q", r.Type)
 	}
