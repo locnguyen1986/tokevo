@@ -37,6 +37,7 @@ import (
 	rbacadmin "tokevo/core/internal/handlers/people/rbac"
 	"tokevo/core/internal/handlers/platform/internalapi"
 	"tokevo/core/internal/handlers/routing/claudepooladmin"
+	"tokevo/core/internal/handlers/routing/computers"
 	"tokevo/core/internal/handlers/usage/usage"
 	"tokevo/core/internal/middleware"
 
@@ -80,6 +81,7 @@ type V1Route struct {
 	rbacAdmin   *rbacadmin.Route
 	internalAPI *internalapi.Route
 	insightsMCP *insightsmcp.Route
+	computers   *computers.Handler
 	cfg         *config.Config
 }
 
@@ -103,6 +105,7 @@ func NewV1Route(
 	rbacAdminRoute *rbacadmin.Route,
 	internalAPIRoute *internalapi.Route,
 	insightsMCPRoute *insightsmcp.Route,
+	computerHandler *computers.Handler,
 	cfg *config.Config,
 	capacity *trafficlimit.Service,
 	modelGate *modelgate.Gate,
@@ -138,6 +141,7 @@ func NewV1Route(
 		rbacAdmin:   rbacAdminRoute,
 		internalAPI: internalAPIRoute,
 		insightsMCP: insightsMCPRoute,
+		computers:   computerHandler,
 		cfg:         cfg,
 	}
 }
@@ -192,6 +196,9 @@ func (v1Route *V1Route) RegisterRouter(router gin.IRouter) {
 	v1Route.usage.RegisterRouter(v1Router)
 	if v1Route.insightsMCP != nil {
 		v1Route.insightsMCP.RegisterRouter(v1Router)
+	}
+	if v1Route.computers != nil {
+		v1Route.computers.RegisterRouter(v1Router)
 	}
 	v1Route.generation.RegisterRouter(v1Router)
 	v1Route.outcomes.RegisterRouter(v1Router)

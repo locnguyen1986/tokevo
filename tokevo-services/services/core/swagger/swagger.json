@@ -3197,6 +3197,71 @@
                 }
             }
         },
+        "/v1/admin/models/computers": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Every computer that registered with `tokevo connect`, with whether it is connected now. A computer gets no traffic until a provider with its `base_url` exists.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Model API"
+                ],
+                "summary": "List connected computers",
+                "responses": {
+                    "200": {
+                        "description": "Computers",
+                        "schema": {
+                            "$ref": "#/definitions/computers.ListResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/models/computers/{computerId}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The computer is disconnected and has to register again. Its provider, if any, stays and answers 503 until it is removed.",
+                "tags": [
+                    "Admin Model API"
+                ],
+                "summary": "Remove a connected computer",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Computer id",
+                        "name": "computerId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Removed"
+                    },
+                    "404": {
+                        "description": "No such computer",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/admin/models/evals": {
             "get": {
                 "security": [
@@ -6202,6 +6267,161 @@
                         "description": "The provider could not be reached",
                         "schema": {
                             "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/connect/computers": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Used by `tokevo connect`. A new name registers the computer and answers its secret once; the same name with that secret updates its models. Nothing is routed to a computer until a platform administrator adds a provider with its `base_url`.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Connect API"
+                ],
+                "summary": "Register a computer that serves local models",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "The secret from the first registration",
+                        "name": "X-Tokevo-Computer-Secret",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Computer",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/computers.RegisterRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Registered",
+                        "schema": {
+                            "$ref": "#/definitions/computers.RegisterResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid name or models",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Another computer has this name",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/connect/computers/{computerId}/jobs/{jobId}": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The body is sent as it is produced: any number of empty lines while the model starts, one line of JSON with `status` and `headers`, then the answer itself. The call ends when the answer ends. It answers 404 when nobody waits for the answer any more.",
+                "consumes": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "Connect API"
+                ],
+                "summary": "Send a computer's answer",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Computer id",
+                        "name": "computerId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Id of the request being answered",
+                        "name": "jobId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The computer's secret",
+                        "name": "X-Tokevo-Computer-Secret",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Delivered"
+                    },
+                    "404": {
+                        "description": "The computer is not registered, or nobody waits any more",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/connect/computers/{computerId}/next": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Waits up to 20 seconds. A request comes back as its raw body, with its id, method, path and headers in `X-Tokevo-Job*` response headers.",
+                "tags": [
+                    "Connect API"
+                ],
+                "summary": "Wait for the next request for a computer",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Computer id",
+                        "name": "computerId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The computer's secret",
+                        "name": "X-Tokevo-Computer-Secret",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "A request to run",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "204": {
+                        "description": "Nothing to do; ask again"
+                    },
+                    "404": {
+                        "description": "The computer is not registered",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -11207,6 +11427,118 @@
                     "type": "integer"
                 },
                 "tool_results": {
+                    "type": "integer"
+                }
+            }
+        },
+        "computer.Computer": {
+            "type": "object",
+            "properties": {
+                "base_url": {
+                    "description": "BaseURL is the provider address that reaches the computer.",
+                    "type": "string",
+                    "example": "http://cmp-4f1c09ab72de.connect.tokevo.internal/v1"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "cmp-4f1c09ab72de"
+                },
+                "last_seen_at": {
+                    "type": "string"
+                },
+                "models": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string",
+                    "example": "studio-mac"
+                },
+                "online": {
+                    "type": "boolean"
+                },
+                "organization_id": {
+                    "type": "integer"
+                },
+                "user_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "computers.ListResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/computer.Computer"
+                    }
+                }
+            }
+        },
+        "computers.RegisterRequest": {
+            "type": "object",
+            "properties": {
+                "models": {
+                    "description": "Models are the ids the computer is willing to serve.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "qwen3:8b"
+                    ]
+                },
+                "name": {
+                    "type": "string",
+                    "example": "studio-mac"
+                }
+            }
+        },
+        "computers.RegisterResponse": {
+            "type": "object",
+            "properties": {
+                "base_url": {
+                    "description": "BaseURL is the provider address that reaches the computer.",
+                    "type": "string",
+                    "example": "http://cmp-4f1c09ab72de.connect.tokevo.internal/v1"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "cmp-4f1c09ab72de"
+                },
+                "last_seen_at": {
+                    "type": "string"
+                },
+                "models": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string",
+                    "example": "studio-mac"
+                },
+                "online": {
+                    "type": "boolean"
+                },
+                "organization_id": {
+                    "type": "integer"
+                },
+                "secret": {
+                    "description": "Secret proves later that a call comes from this computer. It is shown once, on the first registration.",
+                    "type": "string"
+                },
+                "user_id": {
                     "type": "integer"
                 }
             }

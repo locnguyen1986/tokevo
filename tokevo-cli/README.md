@@ -32,6 +32,7 @@ No deployment yet? `tokevo up` runs Tokevo Lite on Linux or macOS and prints a w
 | `tokevo mcp login / serve / forget` | Read-only analytics for MCP clients |
 | `tokevo orchestrate` | Run a plan through several Claude Code agents |
 | `tokevo up / down / doctor / admin` | Tokevo Lite on this machine; `doctor --fix` repairs it |
+| `tokevo connect` | Share a model that runs on this computer through Tokevo, without opening a port |
 
 `tokevo --help` has every command. [SKILL.md](SKILL.md) is the full reference with options and workflows.
 

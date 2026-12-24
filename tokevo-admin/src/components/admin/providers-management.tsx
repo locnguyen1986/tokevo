@@ -34,6 +34,7 @@ import {
   DropDrawerTrigger,
 } from "@interfaces/ui/dropdrawer";
 import { providerManagementService, providerModelService } from "@/services/admin-service";
+import { ConnectedComputers } from "./connected-computers";
 import { UpstreamHeadersEditor } from "./upstream-headers-editor";
 import {
   headersFromRows,
@@ -898,6 +899,21 @@ export function ProvidersManagement() {
             Add Provider
           </Button>
         }
+      />
+
+      <ConnectedComputers
+        providerAddresses={providers.map((provider) => provider.base_url ?? "")}
+        onAdd={(computer) => {
+          resetPreviewState();
+          setFormData({
+            ...defaultFormData,
+            name: computer.name,
+            vendor: "custom",
+            base_url: computer.base_url,
+            description: `Shared from ${computer.name} with tokevo connect`,
+          });
+          setCreateDialogOpen(true);
+        }}
       />
 
       <div className="flex flex-wrap items-center gap-4">

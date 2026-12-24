@@ -1,0 +1,52 @@
+---
+title: Share a local model
+description: Let a computer behind a router serve its own models through Tokevo, without opening a port.
+---
+
+A computer that runs Ollama, vLLM, LM Studio or another server with an OpenAI-compatible API can serve its models to your team through Tokevo. It calls Tokevo and waits for work, so it needs no open port, VPN or public address.
+
+<Callout type="warn">
+Everyone who uses the model sends their prompts to that computer, and whoever runs it can read them. Share only a computer your team trusts.
+</Callout>
+
+## 1. Connect the computer
+
+On the computer with the model, sign in with the [CLI](/integrations/bring-your-own-client) and start sharing:
+
+```bash
+tokevo auth
+```
+
+```bash
+tokevo connect --target http://localhost:11434/v1 --model qwen3:8b
+```
+
+`--target` is the address of the local server; Ollama's is the default. Without `--model` it shares every model the server lists. Leave the command running: when it ends, the computer stops serving.
+
+| Option | Use |
+| --- | --- |
+| `--name` | A name for the computer. The default is its host name |
+| `--parallel` | Requests at the same time, 1 to 16. The default is 2 |
+| `--target-key-env` | The environment variable that holds the local server's key, when it has one |
+
+## 2. Let it in
+
+Nobody can use the computer yet. A platform administrator opens **Models › Providers** in the admin console, finds it under **Connected computers** and chooses **Add as provider**, then picks its models and sets their prices.
+
+If you are the administrator yourself, do both at once. The models are published at no cost unless you pass `--price-in` and `--price-out`:
+
+```bash
+tokevo connect --model qwen3:8b --approve
+```
+
+## 3. Use it
+
+The model works like any other: in requests, access rules, [auto routing](/getting-started/auto-routing), limits and usage.
+
+A computer goes to sleep more often than a data center. When it is away, a request to it ends with `503` at once. Name a second choice in the [fallback header](/developers/api-reference/fallback), or make a virtual model, and Tokevo answers with that one instead.
+
+## Limits
+
+- It works for chat, completions, embeddings, messages and responses, not for images, audio or files.
+- It needs a Tokevo with one core process, as in Tokevo Lite.
+- A reverse proxy in front of Tokevo must not buffer request bodies. With nginx, set `proxy_request_buffering off`. Otherwise answers arrive in one piece at the end.

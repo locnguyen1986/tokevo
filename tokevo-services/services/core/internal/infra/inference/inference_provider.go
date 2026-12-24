@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -30,6 +31,7 @@ type InferenceProvider struct {
 	idleTimeout          func() time.Duration
 	earlyCommit          func() time.Duration
 	nativePool           *claudepool.Service
+	upstream             *http.Client
 	streamTimeout        time.Duration
 	router               domainmodel.EndpointRouter
 	providerAPIKeyClient *auth.ProviderAPIKeyClient
@@ -52,6 +54,7 @@ func NewInferenceProvider(cfg *config.Config) *InferenceProvider {
 	}
 
 	return &InferenceProvider{
+		upstream:             newUpstreamClient(nil),
 		streamTimeout:        timeout,
 		cooldownMax:          runtimeCooldownMax,
 		keepAlive:            runtimeStreamKeepAlive,
@@ -160,6 +163,9 @@ func (ip *InferenceProvider) createRestyClientWithKey(ctx context.Context, provi
 
 	client := httpclients.NewClient(clientName)
 	client.SetBaseURL(selectedURL)
+	if transport, ok := ip.upstream.Transport.(computerTransport); ok && transport.serves(selectedURL) {
+		client.SetTransport(transport)
+	}
 
 	var apiKey string
 	scheme := credentialsource.SchemeAPIKey

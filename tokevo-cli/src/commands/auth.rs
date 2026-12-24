@@ -182,7 +182,7 @@ fn acquire_via_browser_approval(
     }))
 }
 
-fn hostname() -> String {
+pub fn hostname() -> String {
     std::env::var("HOSTNAME")
         .ok()
         .filter(|name| !name.is_empty())

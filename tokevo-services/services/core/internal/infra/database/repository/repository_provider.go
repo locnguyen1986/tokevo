@@ -15,6 +15,7 @@ import (
 	"tokevo/core/internal/domain/people/organization"
 	"tokevo/core/internal/domain/people/team"
 	"tokevo/core/internal/domain/routing/claudepool"
+	"tokevo/core/internal/domain/routing/computer"
 	"tokevo/core/internal/domain/routing/evalrun"
 	"tokevo/core/internal/domain/routing/modelrouter"
 	"tokevo/core/internal/domain/routing/responseroute"
@@ -40,6 +41,7 @@ import (
 	"tokevo/core/internal/infra/database/repository/platform/adminconfigrepo"
 	"tokevo/core/internal/infra/database/repository/routing/accesspolicyrepo"
 	"tokevo/core/internal/infra/database/repository/routing/claudepoolrepo"
+	"tokevo/core/internal/infra/database/repository/routing/computerrepo"
 	"tokevo/core/internal/infra/database/repository/routing/evalrunrepo"
 	"tokevo/core/internal/infra/database/repository/routing/modelrouterrepo"
 	"tokevo/core/internal/infra/database/repository/routing/responserouterepo"
@@ -86,6 +88,8 @@ var RepositoryProvider = wire.NewSet(
 	claudepoolrepo.NewPostgresRepository,
 	wire.Bind(new(claudepool.Repository), new(*claudepoolrepo.PostgresRepository)),
 
+	computerrepo.NewPostgresRepository,
+	wire.Bind(new(computer.Repository), new(*computerrepo.PostgresRepository)),
 	evalrunrepo.NewPostgresRepository,
 	wire.Bind(new(evalrun.Repository), new(*evalrunrepo.PostgresRepository)),
 	modelrouterrepo.NewPostgresRepository,

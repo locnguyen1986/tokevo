@@ -112,6 +112,10 @@ The Claude Pool, per organization. This is the ONLY surface the pool has: a plat
 
 Mirrors services/core/internal/handlers/routing/claudepooladmin.
 
+## connected-computers.tsx
+
+Shows nothing until a computer has connected once. A failed refresh keeps the list and marks every computer offline, because an old "online" would be a claim nobody checked.
+
 ## guardrails-overview.tsx
 
 Platform → Guardrails: the one platform-wide lever for incidents (Enforce / Flag only / Off, confirmed before it applies), the detection ruleset this deployment runs, and every organization using the feature — counts only. A row opens that organization's side panel on its Guardrails tab.

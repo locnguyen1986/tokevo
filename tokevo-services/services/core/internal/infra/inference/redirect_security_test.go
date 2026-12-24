@@ -187,7 +187,7 @@ func TestUpstreamClientDoesNotForwardCredentialsOrBodyOnRedirect(t *testing.T) {
 					t.Fatal(err)
 				}
 				request.Header.Set(header, "fixture-key")
-				response, err := upstreamClient.Do(request)
+				response, err := newUpstreamClient(nil).Do(request)
 				if err != nil {
 					t.Fatal(err)
 				}

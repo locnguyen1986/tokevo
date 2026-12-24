@@ -3,6 +3,7 @@ mod claude;
 mod cli;
 mod commands;
 mod config;
+mod connect;
 mod fmt;
 mod http;
 mod launch;

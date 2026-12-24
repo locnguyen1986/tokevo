@@ -30,7 +30,10 @@ const llm: Provider = {
 };
 
 async function openEdit(provider: Provider): Promise<SentRequest[]> {
-  const sent = fakeBackend(({ method }) => (method === "GET" ? { data: [provider] } : provider));
+  const sent = fakeBackend(({ method, path }) => {
+    if (path.endsWith("/models/computers")) return { data: [] };
+    return method === "GET" ? { data: [provider] } : provider;
+  });
   render(<ProvidersManagement />);
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: `Actions for ${provider.name}` }));

@@ -24,6 +24,7 @@ import (
 	"tokevo/core/internal/domain/people/userbootstrap"
 	"tokevo/core/internal/domain/platform/adminconfig"
 	"tokevo/core/internal/domain/routing/claudepool"
+	"tokevo/core/internal/domain/routing/computer"
 	"tokevo/core/internal/domain/routing/modelrouter"
 	"tokevo/core/internal/domain/usage/tokenusage"
 	"tokevo/core/internal/domain/usage/usagetracking"
@@ -36,6 +37,8 @@ var ServiceProvider = wire.NewSet(
 	model.NewVirtualModelService,
 	model.NewModelCatalogService,
 	model.NewProviderServiceWithSync,
+	computer.NewRelay,
+	computer.NewService,
 	modelrouter.NewService,
 
 	ProvideUserServiceWithHooks,

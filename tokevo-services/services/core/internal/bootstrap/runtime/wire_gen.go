@@ -33,6 +33,7 @@ import (
 	"tokevo/core/internal/domain/people/userbootstrap"
 	"tokevo/core/internal/domain/platform/adminconfig"
 	"tokevo/core/internal/domain/routing/claudepool"
+	"tokevo/core/internal/domain/routing/computer"
 	"tokevo/core/internal/domain/routing/modelrouter"
 	"tokevo/core/internal/domain/usage/tokenusage"
 	"tokevo/core/internal/domain/usage/usagetracking"
@@ -60,6 +61,7 @@ import (
 	adminconfig2 "tokevo/core/internal/handlers/platform/adminconfig"
 	"tokevo/core/internal/handlers/platform/internalapi"
 	"tokevo/core/internal/handlers/routing/claudepooladmin"
+	"tokevo/core/internal/handlers/routing/computers"
 	"tokevo/core/internal/handlers/routing/evaladmin"
 	"tokevo/core/internal/handlers/routing/modelrouteradmin"
 	"tokevo/core/internal/handlers/routing/orgcredentials"
@@ -93,6 +95,7 @@ import (
 	"tokevo/core/internal/infra/database/repository/platform/adminconfigrepo"
 	"tokevo/core/internal/infra/database/repository/routing/accesspolicyrepo"
 	"tokevo/core/internal/infra/database/repository/routing/claudepoolrepo"
+	"tokevo/core/internal/infra/database/repository/routing/computerrepo"
 	"tokevo/core/internal/infra/database/repository/routing/evalrunrepo"
 	"tokevo/core/internal/infra/database/repository/routing/modelrouterrepo"
 	"tokevo/core/internal/infra/database/repository/routing/responserouterepo"
@@ -162,7 +165,8 @@ func CreateApplication() (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
-	inferenceProvider := inference.NewInferenceProviderWithPool(config, claudepoolService, trafficlimitService)
+	relay := computer.NewRelay()
+	inferenceProvider := inference.NewInferenceProviderWithPool(config, claudepoolService, trafficlimitService, relay)
 	providerHandler := models.NewProviderHandler(providerService, providerModelService, modelAliasService, inferenceProvider)
 	modelrouterCatalog := infrastructure.ProvideModelRouterCatalog(providerHandler)
 	modelrouterService := modelrouter.NewService(postgresRepository, modelrouterCatalog)
@@ -284,6 +288,9 @@ func CreateApplication() (*Application, error) {
 	modelrouteradminHandler := modelrouteradmin.NewHandler(modelrouterService, router, organizationService)
 	evalrunrepoPostgresRepository := evalrunrepo.NewPostgresRepository(db)
 	evaladminHandler := evaladmin.NewHandler(evalrunrepoPostgresRepository)
+	computerrepoPostgresRepository := computerrepo.NewPostgresRepository(db)
+	computerService := computer.NewService(computerrepoPostgresRepository, relay)
+	computersHandler := computers.NewHandler(computerService, authHandler)
 	orgcredentialsHandler := orgcredentials.NewHandler(orgcredentialService, adminAuditLogger)
 	captureadminHandler := captureadmin.NewHandler(captureService, adminAuditLogger, config)
 	usagereportrepoRepository := usagereportrepo.NewRepository(database)
@@ -304,7 +311,7 @@ func CreateApplication() (*Application, error) {
 	breakerHandler := infrastructure.ProvidePricingBreakerHandler(breaker, adminAuditLogger, logger)
 	opsClient := infrastructure.ProvideBillingOpsClient(config)
 	billingadminHandler := infrastructure.ProvideBillingAdminHandler(opsClient, logger)
-	adminRoute := admin.NewAdminRoute(config, adminModelRoute, adminProviderRoute, adminUserHandler, personHandler, adminOrganizationHandler, impersonateHandler, orgInviteHandler, teamsHandler, usageHandler, inviteHandler, adminconfigHandler, adminusersHandler, claudepooladminHandler, modelrouteradminHandler, evaladminHandler, orgcredentialsHandler, captureadminHandler, usagereportsHandler, guardrailadminHandler, orgdomainsHandler, orgssoHandler, platformstatusHandler, rbacMiddlewares, billingopsHandler, breakerHandler, billingadminHandler, authHandler)
+	adminRoute := admin.NewAdminRoute(config, adminModelRoute, adminProviderRoute, adminUserHandler, personHandler, adminOrganizationHandler, impersonateHandler, orgInviteHandler, teamsHandler, usageHandler, inviteHandler, adminconfigHandler, adminusersHandler, claudepooladminHandler, modelrouteradminHandler, evaladminHandler, computersHandler, orgcredentialsHandler, captureadminHandler, usagereportsHandler, guardrailadminHandler, orgdomainsHandler, orgssoHandler, platformstatusHandler, rbacMiddlewares, billingopsHandler, breakerHandler, billingadminHandler, authHandler)
 	messagesHandler := messages.NewMessagesHandler(inferenceProvider, providerHandler, usagetrackingService, usagelimitsService, gate, claudepoolService, router, orgcredentialService, virtualModelService)
 	messagesRoute := messages.NewMessagesRoute(messagesHandler, authHandler, logger)
 	systemoneHandler := systemone.NewHandler(inferenceProvider, providerHandler, usagetrackingService, usagelimitsService, gate)
@@ -349,7 +356,7 @@ func CreateApplication() (*Application, error) {
 	insightsmcpRoute := insightsmcp.NewRoute(config, service, clientsessionsService, insightsummaryService, toolinsightsService, organizationService, insightsaccessrepoRepository, mcpactivityrepoRepository, authHandler, rbacMiddlewares)
 	modelgateGate := modelgate.NewGate(providerHandler, orgcredentialService, virtualModelService)
 	requestpromptService := infrastructure.ProvideRequestPromptService(db, organizationService, logger)
-	v1Route := v1.NewV1Route(modelRoute, chatRoute, imageRoute, route, realtimeRoute, websearchRoute, adminRoute, messagesRoute, systemoneRoute, usageRoute, generationRoute, outcomesRoute, responseRoute, mediaRoute, otlpIngestRoute, mebootstrapRoute, rbacadminRoute, internalapiRoute, insightsmcpRoute, config, trafficlimitService, modelgateGate, captureService, guardrailService, requestpromptService)
+	v1Route := v1.NewV1Route(modelRoute, chatRoute, imageRoute, route, realtimeRoute, websearchRoute, adminRoute, messagesRoute, systemoneRoute, usageRoute, generationRoute, outcomesRoute, responseRoute, mediaRoute, otlpIngestRoute, mebootstrapRoute, rbacadminRoute, internalapiRoute, insightsmcpRoute, computersHandler, config, trafficlimitService, modelgateGate, captureService, guardrailService, requestpromptService)
 	infrastructureInfrastructure := infrastructure.NewInfrastructure(db, logger)
 	dispatcher := infrastructure.ProvideAuthSyncDispatcher(authsyncoutboxrepoPostgresRepository, config)
 	memberFactSync := infrastructure.ProvideMemberFactSync(authsyncoutboxrepoPostgresRepository, dispatcher)
@@ -472,7 +479,8 @@ func CreateDataInitializer() (*DataInitializer, error) {
 	if err != nil {
 		return nil, err
 	}
-	inferenceProvider := inference.NewInferenceProviderWithPool(config, service, trafficlimitService)
+	relay := computer.NewRelay()
+	inferenceProvider := inference.NewInferenceProviderWithPool(config, service, trafficlimitService, relay)
 	repository := adminconfigrepo.NewGormRepository(db)
 	adminconfigService := adminconfig.NewService(repository)
 	adminAuditLogger := infrastructure.ProvideAdminAuditLogger(db, logger)
