@@ -18,7 +18,7 @@ import (
 // settingsTemplate lists the settings an install usually changes, all
 // commented out. scripts/setup.sh appends the same file to Docker's .env.
 //
-//go:embed settings.env
+//go:embed settings.env.example
 var settingsTemplate []byte
 
 var settingName = regexp.MustCompile(`^TOKEVO_[A-Z0-9_]+$`)
