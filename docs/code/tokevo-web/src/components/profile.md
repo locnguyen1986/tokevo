@@ -22,6 +22,12 @@ Whether the deployment reports agent classification at all. An auth service that
 
 Whether the owner may (re)classify this key: live, bound, inference class.
 
+## allowed-ips-dialog.tsx
+
+### `AllowedIpsDialog`
+
+Used for personal keys and for agent keys. It shows the address Tokevo sees for the reader, because behind an undeclared proxy that address is the proxy's, and a list would then refuse everyone or nobody.
+
 ## api-key-binding.ts
 
 The A2b org-binding affordance on an API key, as pure functions.

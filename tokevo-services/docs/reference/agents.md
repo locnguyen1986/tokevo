@@ -122,7 +122,7 @@ See [api.md → Agents](./api.md#agents-service-accounts) for the full table. Su
 
 - `GET|POST /api/auth/service-accounts`, `GET|PATCH|DELETE /api/auth/service-accounts/{id}`
 - `POST /api/auth/service-accounts/{id}/disable|enable`
-- `GET|POST /api/auth/service-accounts/{id}/keys`, `DELETE …/keys/{keyId}`
+- `GET|POST /api/auth/service-accounts/{id}/keys`, `PATCH|DELETE …/keys/{keyId}`
 - `GET /api/auth/service-accounts/{id}/activity`
 
 Secrets are returned once, by the create calls, with `Cache-Control: no-store`. Key expiry is

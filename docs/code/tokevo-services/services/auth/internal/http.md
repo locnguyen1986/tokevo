@@ -94,6 +94,20 @@ Every key is COUNTED in its status class (active / expired / disabled / revoked)
 
 - `hist := make([]agentIdentityProjection, 0)`: Historical identities: ever assigned in the organization but with no current key — a retired agent whose usage rows still exist.
 
+## api_key_allowed_ips_handlers.go
+
+### `rememberCallerIP`
+
+`c.ClientIP()` is the first address in `X-Forwarded-For`. The gateway overwrites that header, so the first address is the one the gateway worked out. Auth is not published on its own.
+
+### `bindAllowedIPs`
+
+A missing field is an error, so a misspelled one does not clear the list.
+
+### `refuseInferenceKeyIPChange`
+
+Inference keys sit in the applications that leak them. Such a key must not lift the limit of another.
+
 ## api_key_handlers.go
 
 ### `createAPIKeyRequest.OrganizationID`

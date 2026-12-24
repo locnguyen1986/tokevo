@@ -129,7 +129,7 @@ func mcpBrowserUser(c *gin.Context, authz *authorizer) (int64, bool) {
 	}
 	actor, valid, err := authz.storeIdentity(c.Request.Context(), c.Request.Header)
 	if err != nil && !credentialRejected(err) {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "identity unavailable"})
+		writeIdentityFailure(c, err, "")
 		return 0, false
 	}
 	userID, parseErr := strconv.ParseInt(actor.ID, 10, 64)

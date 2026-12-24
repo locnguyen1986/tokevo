@@ -76,6 +76,10 @@ func (f *fakeServiceAccountRepo) CreateServiceAccountKey(_ context.Context, k ap
 	f.writes++
 	return k, nil
 }
+func (f *fakeServiceAccountRepo) SetServiceAccountKeyAllowedIPs(_ context.Context, _ int64, keyID string, allowed []string, _ int64) (apikey.Key, error) {
+	f.writes++
+	return apikey.Key{ID: keyID, AllowedIPs: allowed}, nil
+}
 func (f *fakeServiceAccountRepo) RevokeServiceAccountKey(context.Context, int64, string, int64) error {
 	f.writes++
 	return nil
@@ -207,7 +211,7 @@ func TestServiceAccountManageFollowsOwner(t *testing.T) {
 			return err
 		},
 		"create key": func(id string, a serviceaccount.Authority) error {
-			_, _, err := svc.CreateKey(ctx, 1, id, 7, a, "k", 0)
+			_, _, err := svc.CreateKey(ctx, 1, id, 7, a, "k", 0, nil)
 			return err
 		},
 		"revoke key": func(id string, a serviceaccount.Authority) error { return svc.RevokeKey(ctx, 1, id, "key", 7, a) },

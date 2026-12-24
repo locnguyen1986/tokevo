@@ -131,6 +131,9 @@ outbox tables, never through each other's tables.
 
 **Secrets.** Provider keys are encrypted at rest and never returned by an API. API keys are stored as SHA-256 hashes and passwords as argon2id.
 
+**Addresses.** An API key can carry a list of the addresses it may be used from. The gateway tells auth where a request comes from, and auth
+refuses the key anywhere else ([ADR-0024](adr/0024-api-keys-limited-by-address.md)).
+
 **Evidence.** Captured content, request tags, guardrail events and client telemetry never grant access and never set a price
 ([ADR-0013](adr/0013-labels-are-not-evidence.md)).
 
@@ -149,6 +152,9 @@ record, and a shared id adds them up ([ADR-0022](adr/0022-fusion-models.md)).
 
 **Prompts.** An organization keeps versioned prompts under a name, with one live version. An application reads the prompt and sends it in
 its own request; Tokevo never inserts it ([ADR-0023](adr/0023-prompt-registry.md)).
+
+**Metrics.** An organization can scrape its own usage in the Prometheus format. The answer comes from the records behind Analytics and names no
+person ([ADR-0025](adr/0025-metrics-per-organization.md)).
 
 **Connected computers.** `tokevo connect` shares a model that runs on a computer Tokevo cannot reach. The computer calls out and waits
 for work; core relays requests to it as to any provider, once an administrator adds it ([ADR-0020](adr/0020-connected-computers.md)).
@@ -189,6 +195,7 @@ The [decision records](adr/README.md) say what was decided, why, and what was re
 | A routing suggestion rests on few cases, or on models that answered different questions | A change that does not help | Strict tests, the numbers beside each suggestion, and a person who decides ([ADR-0021](adr/0021-routing-suggestions.md)) |
 | A fusion answer is three to five requests | A bill several times that of one answer, and more requests against each limit | An administrator defines it, a caller names it, and Usage shows the sum ([ADR-0022](adr/0022-fusion-models.md)) |
 | An application that reads its prompt from Tokevo depends on one more call | It cannot start a request while Tokevo is away | The guide says to keep the last answer ([ADR-0023](adr/0023-prompt-registry.md)) |
+| Behind a proxy that Tokevo was not told about, every caller has the proxy's address | A key limited by address refuses everyone, or accepts everyone | Name the proxy in `TOKEVO_LITE_TRUSTED_PROXIES` or `TOKEVO_GATEWAY_TRUSTED_PROXIES`; the page shows the address Tokevo sees ([ADR-0024](adr/0024-api-keys-limited-by-address.md)) |
 | Fallback happens only before an answer starts | A failure inside a started stream reaches the client | [ADR-0015](adr/0015-fallback-for-any-request.md) |
 | A connected computer is reached through one core process, and its owner can read the prompts it serves | No sharing across several core processes; a trust decision | Only an administrator adds one, and both the command and the console say what it means ([ADR-0020](adr/0020-connected-computers.md)) |
 | Tool-call rules match patterns | A command written another way passes | Allow a short list and block the rest; keep the agent's own machine locked down ([ADR-0018](adr/0018-tool-call-rules.md)) |

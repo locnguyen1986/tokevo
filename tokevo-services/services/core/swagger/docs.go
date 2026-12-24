@@ -2102,6 +2102,57 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/admin/active-org/usage/metrics": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Text in the Prometheus or OpenMetrics format. Requests, tokens and cost count from the start of the UTC month, errors from the start of the UTC day; a counter that goes back to zero is a reset, which rate() and increase() handle. Latency covers the last five minutes. Answers are kept for 30 seconds.",
+                "produces": [
+                    "text/plain"
+                ],
+                "tags": [
+                    "Usage"
+                ],
+                "summary": "Usage of the active organization for Prometheus and Grafana",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Split requests, tokens and cost by model (default), provider, team or api_key",
+                        "name": "by",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "metrics",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/v1/admin/analytics/breakdown": {
             "get": {
                 "security": [

@@ -11,5 +11,5 @@ type Identity struct {
 }
 
 type Validator interface {
-	ValidateAPIKey(ctx context.Context, rawKey string) (*Identity, bool, error)
+	ValidateAPIKey(ctx context.Context, rawKey, callerIP string) (*Identity, bool, error)
 }

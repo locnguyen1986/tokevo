@@ -652,18 +652,18 @@ func insertAPIKey(ctx context.Context, q rowQuerier, key apikey.Key) (apikey.Key
 INSERT INTO api_keys (user_id, organization_id, name, prefix, suffix, hash, source, kind, is_system, expires_at,
                       billing_subject_id, provisioning_intent_id, default_team_id, installation_id, client_name,
                       agent_type, agent_label, agent_key, agent_revision, agent_assigned_at, agent_assigned_by,
-                      service_account_id, team_id)
+                      service_account_id, team_id, allowed_ips)
 VALUES (NULLIF($1::bigint, 0), NULLIF($2, 0), $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''), NULLIF($12, '')::uuid, NULLIF($13,0),NULLIF($14,'')::uuid,NULLIF($15,''),
         NULLIF($16::text, ''), NULLIF($17::text, ''), NULLIF($18::text, ''),
         CASE WHEN $16::text <> '' THEN 1 ELSE 0 END,
         CASE WHEN $16::text <> '' THEN now() END,
         CASE WHEN $16::text <> '' THEN NULLIF($1::bigint, 0) END,
-        NULLIF($19::bigint, 0), NULLIF($20::bigint, 0))
+        NULLIF($19::bigint, 0), NULLIF($20::bigint, 0), $21)
 RETURNING `+apiKeyColumns,
 		key.UserID, key.OrganizationID, key.Name, key.Prefix, key.Suffix, key.Hash, key.Source,
 		string(kind), key.IsSystem, key.ExpiresAt.UTC(),
 		strings.TrimSpace(key.BillingSubjectID), strings.TrimSpace(key.ProvisioningIntentID), key.DefaultTeamID, key.InstallationID, key.ClientName,
-		key.AgentType, key.AgentLabel, key.AgentID, key.ServiceAccountID, key.TeamID)
+		key.AgentType, key.AgentLabel, key.AgentID, key.ServiceAccountID, key.TeamID, allowedIPsValue(key.AllowedIPs))
 	created, err := scanAPIKey(row)
 	if err != nil {
 		return apikey.Key{}, fmt.Errorf("create auth api key: %w", err)
@@ -950,11 +950,11 @@ var apiKeyColumns = `id::text, COALESCE(user_id, 0), COALESCE(organization_id, 0
        COALESCE((SELECT i.state FROM org_provisioning_intents i WHERE i.id = api_keys.provisioning_intent_id), ''), COALESCE(default_team_id,0),
        ` + attributedTeamSQL("api_keys") + `, COALESCE(installation_id::text,''), COALESCE(client_name,''),
        COALESCE(agent_type, ''), COALESCE(agent_label, ''), COALESCE(agent_key, ''), COALESCE(agent_revision, 0), agent_assigned_at,
-       COALESCE(service_account_id, 0), COALESCE(team_id, 0), COALESCE(disabled_reason, '')`
+       COALESCE(service_account_id, 0), COALESCE(team_id, 0), COALESCE(disabled_reason, ''), array_to_string(allowed_ips, ',')`
 
 func scanAPIKey(scanner apiKeyScanner) (apikey.Key, error) {
 	var key apikey.Key
-	var kind string
+	var kind, allowedIPs string
 	err := scanner.Scan(
 		&key.ID,
 		&key.UserID,
@@ -987,11 +987,13 @@ func scanAPIKey(scanner apiKeyScanner) (apikey.Key, error) {
 		&key.ServiceAccountID,
 		&key.TeamID,
 		&key.DisabledReason,
+		&allowedIPs,
 	)
 	if err != nil {
 		return apikey.Key{}, err
 	}
 	key.Kind = apikey.Kind(kind)
+	key.AllowedIPs = splitAllowedIPs(allowedIPs)
 	return key, nil
 }
 
@@ -1223,7 +1225,8 @@ SELECT
   COALESCE(sa.public_id, ''),
   -- The agent's capture ceiling, live: a change applies to the next request.
   COALESCE(sa.capture_mode, ''),
-  u.principal_kind
+  u.principal_kind,
+  array_to_string(k.allowed_ips, ',')
 FROM api_keys k
 LEFT JOIN service_accounts sa ON sa.id = k.service_account_id
 JOIN users u ON u.id = COALESCE(k.user_id, sa.principal_user_id)
@@ -1251,7 +1254,7 @@ WHERE k.hash = $1
       AND dm.disabled_at IS NOT NULL)
 LIMIT 1`, hash, s.workspaceOrgID)
 	var out Identity
-	var intentID, intentState string
+	var intentID, intentState, allowedIPs string
 	var defaultTeamAllowed bool
 	if err := row.Scan(
 		&out.ID,
@@ -1278,11 +1281,15 @@ LIMIT 1`, hash, s.workspaceOrgID)
 		&out.ServiceAccountID,
 		&out.CaptureCap,
 		&out.PrincipalKind,
+		&allowedIPs,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Identity{}, false, ErrIdentityNotFound
 		}
 		return Identity{}, false, fmt.Errorf("validate auth api key: %w", err)
+	}
+	if err := apikey.CheckAllowedIP(splitAllowedIPs(allowedIPs), apikey.CallerIP(ctx)); err != nil {
+		return Identity{}, false, err
 	}
 	probe := apikey.Key{
 		BillingSubjectID:     out.BillingSubjectID,

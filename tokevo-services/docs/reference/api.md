@@ -118,7 +118,7 @@ Scopes are static. "Management" means a session or a management-class key only.
 | `/v1/admin/analytics`, `/organizations`, and `/v1/admin` as the fallback | `admin.workspace.manage` |
 | **Org scope** | |
 | `/v1/admin/rbac`, `/v1/admin/active-org` (fallback) | `org.admin` |
-| `/v1/admin/active-org/usage` | `org.usage_limits.manage` |
+| `/v1/admin/active-org/usage`, with [`/usage/metrics`](usage-metrics.md) for Prometheus | `org.usage_limits.manage` |
 | `/v1/admin/active-org/usage/analytics/activity`, `/sessions` (Insights) | `org.admin` |
 | `/v1/admin/active-org/usage-limits/webhook` | `org.usage_limits.manage`, management |
 | `/v1/admin/active-org/usage-report*`, `/capture-*`, `/captures*`, `/guardrail*` | `org.admin`, management |
@@ -647,7 +647,8 @@ The credential is the caller, who must own the key.
 
 | Method | Path under `/api/auth` | Notes |
 |---|---|---|
-| GET / POST | `/api-keys` | GET takes `include_system=true`, or `ids=a,b` (at most 200) for just those keys |
+| GET / POST | `/api-keys` | GET takes `include_system=true`, or `ids=a,b` (at most 200) for just those keys, and returns `caller_ip`, the address Tokevo sees. POST takes `allowed_ips` |
+| PATCH | `/api-keys/{id}` | `allowed_ips`: see [Allowed addresses](#allowed-addresses) |
 | GET / DELETE | `/api-keys/{id}` | `DELETE ?permanent=true` removes a revoked key |
 | POST | `/api-keys/{id}/disable`, `/enable`, `/bind` | |
 | PUT | `/api-keys/{id}/agent` | `agent_type`, `agent_label`, `expected_revision`; 409 `agent_revision_stale`, 400 `agent_not_applicable` on management keys |
@@ -670,6 +671,17 @@ and `API_KEY_MAX_TTL` (both 90 days).
 `tokevo.principal.api_key_id` claim. An identity without a class is refused with `api_key_class_unverified`,
 which means mismatched versions: deploy auth before the gateway
 ([url-pattern.md](../architecture/url-pattern.md)).
+
+### Allowed addresses
+
+`allowed_ips` holds at most 20 IPv4 or IPv6 addresses and CIDR ranges ([ADR-0024](../../../docs/adr/0024-api-keys-limited-by-address.md)).
+Empty accepts any address. Any other caller gets **403** `ip_not_allowed` on every route, with the address Tokevo saw; an
+unknown address is refused too. Telemetry upload answers 401 and may use an answer that is up to a minute old.
+
+- `PATCH` replaces the list; `[]` clears it. A bad entry, or a range of every address, is **400** `invalid_allowed_ips`.
+- It needs a session or a management key. An inference key gets **403** `inference_key_cannot_change_allowed_ips`.
+- The address is the direct peer's, or the forwarded one when the peer is in `TOKEVO_GATEWAY_TRUSTED_PROXIES`
+  (`TOKEVO_LITE_TRUSTED_PROXIES` on Lite).
 
 ### Reversible disable vs. revoke
 
@@ -735,7 +747,8 @@ See [Agents on service accounts](./agents.md).
 | PATCH | `/{id}` | Manage | `expected_revision` required, `409 revision_stale`. Edits `name`, `description`, `capture_mode` ([ceiling](./data-capture.md#an-agents-ceiling)); the owner is fixed |
 | DELETE | `/{id}` | Manage | Revokes every key; usage history stays |
 | POST | `/{id}/disable`, `/enable` | Manage | Disable refuses every key at once |
-| GET / POST | `/{id}/keys` | Manage | `expires_in_days` 1 to 365, clamped to `API_KEY_MAX_TTL`. `409 agent_unavailable` / `key_limit` (10 active), `429 issuance_rate` |
+| GET / POST | `/{id}/keys` | Manage | `expires_in_days` 1 to 365, clamped to `API_KEY_MAX_TTL`. `409 agent_unavailable` / `key_limit` (10 active), `429 issuance_rate`. POST takes `allowed_ips`; GET returns `caller_ip` |
+| PATCH | `/{id}/keys/{keyId}` | Manage | `allowed_ips` ([rules](#allowed-addresses)). `404 key_not_found` |
 | DELETE | `/{id}/keys/{keyId}` | Manage | `404 key_not_found` |
 | GET | `/{id}/activity` | Manage | The agent's `rbac_audit_log` rows |
 

@@ -303,6 +303,27 @@ digestRequest maps the surface's resolved query onto a digest scope: a user_id f
 
 - `if q.Scope.UserID != "" && q.Scope.TeamID != nil {`: One scope per digest: a member digest inside a team is not a shape this answers, and silently preferring one filter would report the other as applied (R3, the same rule as the ignored-filter 400 above).
 
+## handler_metrics.go
+
+One organization's usage for Prometheus ([ADR-0025](../../../../../../../adr/0025-metrics-per-organization.md)).
+
+### `metricsLabels`
+
+The splits a caller may ask for. People and tags are left out on purpose, and agents because that split reads the request table for the whole month on each scrape.
+
+### `usageMetrics`
+
+What one scrape shows, read once and kept for 30 seconds. It is a collector of constant metrics in a registry of its own, so nothing from the service's own registry can reach a customer.
+
+### `usageMetrics.Collect`
+
+- `strings.ToValidUTF8`: a model id comes from a client, and one invalid byte would make the whole answer fail.
+- `"other"`: errors without a class. It is sent as zero when there are no errors at all, so an alert on the series has something to read.
+
+### `UsageHandler.loadUsageMetrics`
+
+The month ends tomorrow at midnight, because a window of whole days reads the small daily tables.
+
 ## handler_routing.go
 
 ### `RoutingReader`

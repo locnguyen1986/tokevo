@@ -1,0 +1,57 @@
+---
+title: Metrics in Prometheus and Grafana
+description: Put your organization's requests, tokens, cost, errors and latency beside the rest of your dashboards, and alert on them.
+---
+
+Tokevo serves your organization's usage in the Prometheus format. Prometheus reads it on a schedule, and Grafana draws it. Tools that read the same format, such as the Datadog agent or Grafana Alloy, can use the address too.
+
+You need permission to see the organization's usage. Owners, admins and billing admins have it.
+
+## 1. Create a key for Prometheus
+
+Use a management key. It can read usage but cannot call models. The administrator of the install creates one from the command line, for the organization they are in:
+
+```bash
+tokevo admin api POST /api/auth/api-keys --data '{"name": "prometheus", "kind": "management", "allowed_ips": ["203.0.113.20"]}'
+```
+
+Put your Prometheus server's address in `allowed_ips`, so the key is of no use anywhere else. Copy `key` from the answer into a file on that server. It is shown once.
+
+The key ends with the lifetime your deployment sets. Create the next one before `expires_at`.
+
+## 2. Add the scrape
+
+```yaml
+scrape_configs:
+  - job_name: tokevo
+    scheme: https
+    metrics_path: /v1/admin/active-org/usage/metrics
+    params:
+      by: [model]
+    scrape_interval: 60s
+    authorization:
+      credentials_file: /etc/prometheus/tokevo.key
+    static_configs:
+      - targets: [tokevo.example.com]
+```
+
+`by` splits requests, tokens and cost by `model`, `provider`, `team` or `api_key`. For two splits, add two jobs with different names. Answers are kept for 30 seconds, so a shorter interval brings nothing new.
+
+## 3. Draw and alert
+
+| Question | Query |
+|---|---|
+| Requests per minute, by model | `sum by (model) (rate(tokevo_usage_requests_total[5m])) * 60` |
+| Cost in the last 24 hours | `sum(increase(tokevo_usage_cost_usd_total[24h]))` |
+| Cost this month | `sum(tokevo_usage_cost_usd_total)` |
+| Errors in the last hour, by kind | `sum by (error_class) (increase(tokevo_usage_errors_total[1h]))` |
+| Slowest 5% of requests, in seconds | `tokevo_usage_request_duration_seconds{quantile="0.95"}` |
+
+When you have one job per split, name the job in the query, as in `{job="tokevo"}`. Otherwise the splits are added together.
+
+## What to know
+
+- **Counters start again** on the first of each month, and errors each day, in UTC. `rate()` and `increase()` handle that.
+- **Cost is usage cost**, as in [Analytics](/getting-started/usage-and-spending). It is not what your wallet was charged.
+- **People and tags are not in the metrics.** Analytics has both.
+- **At most 500 rows** are listed, highest cost first. `tokevo_usage_series_omitted` says how many are missing.

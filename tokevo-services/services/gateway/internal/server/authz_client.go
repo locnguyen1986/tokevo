@@ -71,6 +71,7 @@ func (c *authorizationClient) Check(ctx context.Context, headers http.Header, re
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	copyCredentialHeaders(httpReq.Header, headers)
+	forwardCallerIP(ctx, httpReq.Header)
 	resp, err := c.client.Do(httpReq)
 	if err != nil {
 		recordAuthzDecision("unavailable", req)

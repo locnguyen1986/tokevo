@@ -24,6 +24,7 @@ type ServiceAccountRepository interface {
 	DeleteServiceAccount(ctx context.Context, orgID int64, publicID string, actorID int64) error
 	ListServiceAccountKeys(ctx context.Context, accountID int64) ([]apikey.Key, error)
 	CreateServiceAccountKey(ctx context.Context, key apikey.Key) (apikey.Key, error)
+	SetServiceAccountKeyAllowedIPs(ctx context.Context, accountID int64, keyID string, allowed []string, actorID int64) (apikey.Key, error)
 	RevokeServiceAccountKey(ctx context.Context, accountID int64, keyID string, actorID int64) error
 	ListServiceAccountActivity(ctx context.Context, accountID int64) ([]authpostgres.ServiceAccountEvent, error)
 }
@@ -234,7 +235,11 @@ func (s *ServiceAccountService) ListKeys(ctx context.Context, orgID int64, publi
 	return s.repo.ListServiceAccountKeys(ctx, acct.ID)
 }
 
-func (s *ServiceAccountService) CreateKey(ctx context.Context, orgID int64, publicID string, actorID int64, authority serviceaccount.Authority, name string, ttl time.Duration) (apikey.Key, string, error) {
+func (s *ServiceAccountService) CreateKey(ctx context.Context, orgID int64, publicID string, actorID int64, authority serviceaccount.Authority, name string, ttl time.Duration, allowedIPs []string) (apikey.Key, string, error) {
+	allowedIPs, err := apikey.NormalizeAllowedIPs(allowedIPs)
+	if err != nil {
+		return apikey.Key{}, "", err
+	}
 	acct, err := s.managed(ctx, orgID, publicID, authority)
 	if err != nil {
 		return apikey.Key{}, "", err
@@ -256,6 +261,7 @@ func (s *ServiceAccountService) CreateKey(ctx context.Context, orgID int64, publ
 	}
 	key.ServiceAccountID, key.PrincipalUserID = acct.ID, acct.PrincipalUserID
 	key.OrganizationID, key.TeamID = acct.OrganizationID, acct.TeamID
+	key.AllowedIPs = allowedIPs
 	created, err := s.repo.CreateServiceAccountKey(ctx, key)
 	if err != nil {
 		return apikey.Key{}, "", err

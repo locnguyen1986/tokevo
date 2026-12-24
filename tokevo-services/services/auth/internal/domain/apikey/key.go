@@ -106,6 +106,8 @@ type Key struct {
 	AgentID         string
 	AgentRevision   int64
 	AgentAssignedAt *time.Time
+
+	AllowedIPs []string
 }
 
 func (k Key) AgentAssigned() bool {

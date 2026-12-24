@@ -132,11 +132,24 @@ type SwaggerAPIKey struct {
 	AgentID         string `json:"agent_id,omitempty"`
 	AgentRevision   int64  `json:"agent_revision"`
 	AgentAssignedAt string `json:"agent_assigned_at,omitempty"`
+
+	// AllowedIPs lists the addresses and ranges the key accepts; absent when it
+	// accepts any address.
+	AllowedIPs []string `json:"allowed_ips,omitempty" example:"203.0.113.0/24"`
 }
 
 // SwaggerAPIKeyList documents the list-API-keys response.
 type SwaggerAPIKeyList struct {
 	Items []SwaggerAPIKey `json:"items"`
+	// CallerIP is the address this request came from, as Tokevo sees it.
+	CallerIP string `json:"caller_ip,omitempty" example:"203.0.113.9"`
+}
+
+// SwaggerUpdateAPIKeyRequest documents PATCH /api/auth/api-keys/{id}.
+type SwaggerUpdateAPIKeyRequest struct {
+	// AllowedIPs replaces the addresses and ranges the key accepts, at most
+	// 20. An empty list accepts any address.
+	AllowedIPs []string `json:"allowed_ips" example:"203.0.113.0/24"`
 }
 
 // SwaggerSetAPIKeyAgentRequest documents PUT /api/auth/api-keys/{id}/agent —
@@ -258,6 +271,9 @@ type SwaggerCreateAPIKeyRequest struct {
 	// accompanies only "custom"). It grants nothing and can be changed later.
 	AgentType  string `json:"agent_type,omitempty" enums:"claude_code,codex,opencode,custom"`
 	AgentLabel string `json:"agent_label,omitempty" example:"Support assistant"`
+	// AllowedIPs limits the key to these addresses and ranges. Omit it to
+	// accept requests from any address.
+	AllowedIPs []string `json:"allowed_ips,omitempty" example:"203.0.113.0/24"`
 }
 
 // SwaggerServiceToken documents the service token resource.
@@ -462,6 +478,25 @@ func docsEnableAPIKey() {}
 //	@Router			/api/auth/api-keys/{id}/bind [post]
 //	@Security		BearerAuth
 func docsBindAPIKey() {}
+
+// UpdateAPIKey godoc
+//
+//	@Summary		Change the addresses an API key accepts
+//	@Description	Owner only, with a signed-in session or a management key. Replaces the list of addresses and CIDR ranges the key may be used from; a request from anywhere else is refused with 403 ip_not_allowed. An empty list accepts any address. The change applies to the next request.
+//	@Tags			auth
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string						true	"api key id"
+//	@Param			request	body		SwaggerUpdateAPIKeyRequest	true	"addresses"
+//	@Success		200		{object}	SwaggerAPIKey
+//	@Failure		400		{object}	SwaggerError	"invalid_allowed_ips"
+//	@Failure		401		{object}	SwaggerError
+//	@Failure		403		{object}	SwaggerError	"inference_key_cannot_change_allowed_ips"
+//	@Failure		404		{object}	SwaggerError
+//	@Failure		409		{object}	SwaggerError	"key is revoked"
+//	@Router			/api/auth/api-keys/{id} [patch]
+//	@Security		BearerAuth
+func docsUpdateAPIKey() {}
 
 // SetAPIKeyAgent godoc
 //

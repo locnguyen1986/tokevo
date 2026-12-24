@@ -276,6 +276,7 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 	coreOrg.Register(http.MethodGet, "/active-org/usage", orgPolicy, r.usageHandler.GetOrgUsage)
 	coreOrg.Register(http.MethodGet, "/active-org/usage/trends/daily", orgPolicy, r.usageHandler.GetOrgUsageTrends)
 	coreOrg.Register(http.MethodGet, "/active-org/usage/members", orgPolicy, r.usageHandler.GetOrgUsageMembers)
+	coreOrg.Register(http.MethodGet, "/active-org/usage/metrics", orgPolicy, r.usageHandler.OrgUsageMetrics)
 	usage.RegisterAnalyticsSurface(coreOrg, "/active-org/usage/analytics", orgPolicy, r.usageHandler, r.usageHandler.OrgAdminAnalyticsSurface())
 
 	peopleReadPolicy := orgPolicy

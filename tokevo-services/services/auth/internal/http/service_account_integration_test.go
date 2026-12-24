@@ -206,6 +206,7 @@ FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organ
 			{http.MethodGet, "/auth/service-accounts/" + id + "/keys", ""},
 			{http.MethodPost, "/auth/service-accounts/" + id + "/keys", `{"name":"sneaky","expires_in_days":1}`},
 			{http.MethodDelete, "/auth/service-accounts/" + id + "/keys/00000000-0000-0000-0000-000000000000", ""},
+			{http.MethodPatch, "/auth/service-accounts/" + id + "/keys/00000000-0000-0000-0000-000000000000", `{"allowed_ips":[]}`},
 			{http.MethodGet, "/auth/service-accounts/" + id + "/activity", ""},
 			{http.MethodDelete, "/auth/service-accounts/" + id, ""},
 		}
@@ -319,6 +320,22 @@ FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organ
 	}
 
 	rotation := cred{apiKey: minted["secret"].(string)}
+	rotationPath := "/auth/service-accounts/" + agentID + "/keys/" + minted["key"].(map[string]any)["id"].(string)
+	for _, step := range []struct {
+		allowed string
+		want    int
+	}{{`["203.0.113.0/24"]`, 403}, {`["192.0.2.1"]`, 200}, {`[]`, 200}} {
+		if code, body := call(asOwner, http.MethodPatch, rotationPath, `{"allowed_ips":`+step.allowed+`}`); code != 200 {
+			t.Fatalf("limit agent key to %s = %d %v", step.allowed, code, body)
+		}
+		code, body := call(rotation, http.MethodGet, "/api/auth/identity", "")
+		if code != step.want || (code == 403 && body["code"] != "ip_not_allowed") {
+			t.Fatalf("agent key limited to %s = %d %v, want %d", step.allowed, code, body, step.want)
+		}
+	}
+	if code, body := call(asOwner, http.MethodPatch, rotationPath, `{"allowed_ips":["office"]}`); code != 400 || body["code"] != "invalid_allowed_ips" {
+		t.Fatalf("bad address = %d %v", code, body)
+	}
 	if code, _ := call(asOwner, http.MethodDelete, "/auth/service-accounts/"+agentID, ""); code != 204 {
 		t.Fatalf("delete = %d", code)
 	}

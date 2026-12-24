@@ -7601,6 +7601,42 @@ paths:
       summary: Outcome value and attributed usage costs
       tags:
       - Usage
+  /v1/admin/active-org/usage/metrics:
+    get:
+      description: Text in the Prometheus or OpenMetrics format. Requests, tokens
+        and cost count from the start of the UTC month, errors from the start of the
+        UTC day; a counter that goes back to zero is a reset, which rate() and increase()
+        handle. Latency covers the last five minutes. Answers are kept for 30 seconds.
+      parameters:
+      - description: Split requests, tokens and cost by model (default), provider,
+          team or api_key
+        in: query
+        name: by
+        type: string
+      produces:
+      - text/plain
+      responses:
+        "200":
+          description: metrics
+          schema:
+            type: string
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Usage of the active organization for Prometheus and Grafana
+      tags:
+      - Usage
   /v1/admin/analytics/breakdown:
     get:
       parameters:

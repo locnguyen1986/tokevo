@@ -31,6 +31,7 @@ type createAPIKeyRequest struct {
 	Kind             string         `json:"kind,omitempty"`
 	AgentType        string         `json:"agent_type,omitempty"`
 	AgentLabel       string         `json:"agent_label,omitempty"`
+	AllowedIPs       []string       `json:"allowed_ips,omitempty"`
 }
 
 type systemAPIKeyRequest struct {
@@ -82,6 +83,8 @@ type apiKeyResponse struct {
 	AgentID         string     `json:"agent_id,omitempty"`
 	AgentRevision   int64      `json:"agent_revision"`
 	AgentAssignedAt *time.Time `json:"agent_assigned_at,omitempty"`
+
+	AllowedIPs []string `json:"allowed_ips,omitempty"`
 }
 
 const (
@@ -122,6 +125,9 @@ func handleAPIKeyRoutes(c *gin.Context, authz *authorizer, svc *application.APIK
 		case !shaped:
 		case c.Request.Method == http.MethodPut && action == apiKeyActionAgent:
 			handleSetAPIKeyAgent(c, authz, svc, keyID)
+			return true
+		case c.Request.Method == http.MethodPatch && action == "":
+			handleUpdateAPIKey(c, authz, svc, keyID)
 			return true
 		case c.Request.Method == http.MethodDelete && action == "":
 			handleDeleteAPIKey(c, authz, svc, keyID)
@@ -213,7 +219,7 @@ func handleCreateAPIKey(c *gin.Context, authz *authorizer, svc *application.APIK
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if kind == apikey.KindManagement && mintedByAPIKey(caller) && caller.KeyClass != string(apikey.KindManagement) {
+	if kind == apikey.KindManagement && byInferenceKey(caller) {
 		c.JSON(http.StatusForbidden, gin.H{
 			"error": "an inference API key cannot mint a management key; use a signed-in session or a management key",
 			"code":  "inference_key_cannot_mint_management",
@@ -231,6 +237,7 @@ func handleCreateAPIKey(c *gin.Context, authz *authorizer, svc *application.APIK
 		DefaultTeamID:  req.DefaultTeamID,
 		AgentType:      req.AgentType,
 		AgentLabel:     req.AgentLabel,
+		AllowedIPs:     req.AllowedIPs,
 	})
 	if err != nil {
 		writeAPIKeyError(c, err)
@@ -322,7 +329,7 @@ func listAPIKeysFor(c *gin.Context, svc *application.APIKeyService, userID int64
 	for _, item := range items {
 		resp = append(resp, apiKeyResponseFromKey(item, "", deadline))
 	}
-	c.JSON(http.StatusOK, gin.H{"items": resp})
+	c.JSON(http.StatusOK, gin.H{"items": resp, "caller_ip": apikey.CallerIP(c.Request.Context())})
 }
 
 func handleDeleteAPIKey(c *gin.Context, authz *authorizer, svc *application.APIKeyService, keyID string) {
@@ -419,6 +426,8 @@ func writeAPIKeyError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, apikey.ErrInvalidRequest):
 		c.JSON(http.StatusBadRequest, gin.H{"error": apikey.ErrInvalidRequest.Error()})
+	case errors.Is(err, apikey.ErrInvalidAllowedIPs):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": "invalid_allowed_ips"})
 	case errors.Is(err, apikey.ErrDefaultTeamUnavailable):
 		c.JSON(http.StatusForbidden, gin.H{"error": apikey.ErrDefaultTeamUnavailable.Error(), "code": "default_team_unavailable"})
 	case errors.Is(err, apikey.ErrNotFound):
@@ -534,9 +543,7 @@ func currentUser(c *gin.Context, authz *authorizer) (identity.User, bool) {
 
 func currentUserIdentity(c *gin.Context, authz *authorizer) (identity.User, identityResponse, bool) {
 	refuse := func(err error) {
-		if !writeProvisioningRefusal(c, err) {
-			writeIdentityFailure(c, err, "authentication required")
-		}
+		writeIdentityFailure(c, err, "authentication required")
 	}
 	if authz == nil {
 		refuse(nil)
@@ -666,6 +673,7 @@ func apiKeyResponseFromKey(key apikey.Key, secret string, deadline *time.Time) a
 		AgentID:              key.AgentID,
 		AgentRevision:        key.AgentRevision,
 		AgentAssignedAt:      key.AgentAssignedAt,
+		AllowedIPs:           key.AllowedIPs,
 	}
 	if unbound && deadline != nil {
 		stamp := *deadline

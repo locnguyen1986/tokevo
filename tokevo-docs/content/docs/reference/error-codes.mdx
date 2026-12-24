@@ -218,6 +218,7 @@ Note that validation failures return `400`. A `422` from Tokevo means it would n
 | No credential header | `401` |
 | Access token expired | `401` |
 | API key revoked or expired | `401` |
+| API key used from an address outside its list | `403`, with error code `ip_not_allowed` |
 | Caller lacks the route's required permission | `403` |
 | Unknown media or model ID | `404` |
 | Removing the last Owner of a scope | `409`, with error code `owner_floor` |

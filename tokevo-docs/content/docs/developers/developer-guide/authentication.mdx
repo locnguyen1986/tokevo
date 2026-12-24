@@ -52,6 +52,16 @@ To rotate a key, create a replacement in the same organization, update the appli
 
 A key stays bound to its organization when you switch organizations in the browser. Management keys are for management operations and cannot be used for model requests.
 
+### Limit where a key works
+
+A key can accept requests from chosen addresses only, so a copy of it is of no use elsewhere. This suits servers and CI runners, whose addresses do not change.
+
+1. Open **API keys** in your account menu, or an agent's **Keys**.
+2. Choose **Limit addresses** and enter addresses or ranges, one per line, such as `203.0.113.9` or `10.0.0.0/8`.
+3. Save. The next request from anywhere else gets `403` with the code `ip_not_allowed`.
+
+The form shows the address you are at, as Tokevo sees it. If that is not yours, Tokevo is behind a proxy it has not been told about: ask whoever runs it to set [`TOKEVO_LITE_TRUSTED_PROXIES`](/self-hosting/lite) before you limit a key.
+
 ## If authentication fails
 
 Check the API hostname, credential header, key expiry and whether the key has been disabled or revoked. If authentication succeeds but inference is refused, check that it is an inference key with a valid organization binding, available credit and applicable usage limits.

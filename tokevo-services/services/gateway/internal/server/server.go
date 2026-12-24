@@ -407,6 +407,7 @@ func (p *coreProxy) handler(stripPrefix string) gin.HandlerFunc {
 			if !ingestRateLimit(c, p.settings, p.limiter) {
 				return
 			}
+			c.Request.Header.Set("X-Forwarded-For", callerIP(c))
 			c.Request = withRouteClass(c.Request, classIngest)
 			p.proxy.ServeHTTP(c.Writer, c.Request)
 			return
@@ -693,6 +694,7 @@ func (p *coreProxy) resolveIdentity(r *http.Request) (identityResponse, bool, er
 		return identityResponse{}, false, identityError{Message: fmt.Sprintf("build auth identity request: %v", err)}
 	}
 	copyCredentialHeaders(req.Header, r.Header)
+	forwardCallerIP(ctx, req.Header)
 	if r.URL.Path == insightsaccess.Endpoint {
 		if values, present := r.Header[http.CanonicalHeaderKey(insightsaccess.EmailHeader)]; present {
 			req.Header[http.CanonicalHeaderKey(insightsaccess.EmailHeader)] = append([]string(nil), values...)
@@ -793,6 +795,7 @@ var passthroughIdentityCodes = map[string]bool{
 	"email_actor_disabled":                     true,
 	"actor_conflict":                           true,
 	"default_team_unavailable":                 true,
+	"ip_not_allowed":                           true,
 	billingcontract.CodeOrgProvisioningPending: true,
 	billingcontract.CodeOrgProvisioningFailed:  true,
 }

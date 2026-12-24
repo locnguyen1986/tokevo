@@ -223,6 +223,7 @@ func NewRouter(ctx context.Context, cfg Config) (*gin.Engine, error) {
 	router := serviceruntime.NewRouter(ServiceName)
 	serviceruntime.RegisterMetrics(mcpMonitoring.Collectors()...)
 	router.Use(mcpMonitoring.HTTP())
+	router.Use(rememberCallerIP())
 	serviceruntime.MountOpenAPI(router, "./swagger/swagger.json")
 	serviceruntime.MountHealth(router, ServiceName, func(ctx context.Context) error {
 		if cfg.DBDSN != "" {

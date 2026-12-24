@@ -14,6 +14,7 @@ func TestIdentityRefusalsReachTheCallerUnchanged(t *testing.T) {
 		retryAfter string
 	}{
 		{"sso_required", http.StatusForbidden, ""},
+		{"ip_not_allowed", http.StatusForbidden, ""},
 		{"sso_domain_mismatch", http.StatusForbidden, ""},
 		{"org_provisioning_pending", http.StatusServiceUnavailable, "5"},
 	} {
@@ -44,5 +45,49 @@ func TestIdentityRefusalsReachTheCallerUnchanged(t *testing.T) {
 		}
 		upstream.Close()
 		auth.Close()
+	}
+}
+
+func TestTheCallersAddressReachesAuth(t *testing.T) {
+	seen := map[string]string{}
+	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen[r.URL.Path] = r.Header.Get("X-Forwarded-For")
+		_, _ = w.Write([]byte(`{"id":"7","auth_method":"api_key","allowed":true,"organization_id":42}`))
+	}))
+	defer auth.Close()
+	ingested := ""
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/v1/logs") {
+			ingested = r.Header.Get("X-Forwarded-For")
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer upstream.Close()
+	router, _ := testGatewayRouterWithBilling(t, auth.URL, upstream.URL, upstream.URL)
+	gateway := httptest.NewServer(router)
+	defer gateway.Close()
+	for _, target := range []struct{ method, path string }{
+		{http.MethodGet, "/v1/admin/active-org/usage/analytics/summary"},
+		{http.MethodPost, "/v1/metrics/task-1/v1/logs"},
+	} {
+		req, err := http.NewRequest(target.method, gateway.URL+target.path, http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer sk_live_x")
+		req.Header.Set("X-Forwarded-For", "203.0.113.9")
+		response, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+	}
+	for _, path := range []string{"/api/auth/identity", "/api/auth/authorize"} {
+		if seen[path] != "127.0.0.1" {
+			t.Errorf("%s was told %q, want the caller's address", path, seen[path])
+		}
+	}
+	if first, _, _ := strings.Cut(ingested, ","); first != "127.0.0.1" {
+		t.Errorf("telemetry was told %q, want the caller's address first", ingested)
 	}
 }

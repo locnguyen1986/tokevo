@@ -55,6 +55,7 @@ type serviceAccountKeyResponse struct {
 	ExpiresAt  time.Time  `json:"expires_at"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
+	AllowedIPs []string   `json:"allowed_ips,omitempty"`
 }
 
 type createServiceAccountRequest struct {
@@ -76,8 +77,9 @@ type updateServiceAccountRequest struct {
 }
 
 type createServiceAccountKeyRequest struct {
-	Name          string `json:"name"`
-	ExpiresInDays int    `json:"expires_in_days"`
+	Name          string   `json:"name"`
+	ExpiresInDays int      `json:"expires_in_days"`
+	AllowedIPs    []string `json:"allowed_ips"`
 }
 
 func toServiceAccountResponse(a serviceaccount.Account, authority serviceaccount.Authority) serviceAccountResponse {
@@ -105,6 +107,7 @@ func toServiceAccountKeyResponse(k apikey.Key, now time.Time) serviceAccountKeyR
 	return serviceAccountKeyResponse{
 		ID: k.ID, Name: k.Name, Prefix: k.Prefix, Suffix: k.Suffix, Kind: string(k.Kind), Status: status,
 		CreatedAt: k.CreatedAt, ExpiresAt: k.ExpiresAt, LastUsedAt: k.LastUsedAt, RevokedAt: k.RevokedAt,
+		AllowedIPs: k.AllowedIPs,
 	}
 }
 
@@ -163,6 +166,8 @@ func handleServiceAccountRoutes(c *gin.Context, authz *authorizer, svc *applicat
 		withAgentCaller(c, authz, svc, func(cl agentCaller) { listServiceAccountKeys(c, svc, cl, id) })
 	case action == "keys" && keyID == "" && m == http.MethodPost:
 		withAgentCaller(c, authz, svc, func(cl agentCaller) { createServiceAccountKey(c, svc, cl, id) })
+	case action == "keys" && keyID != "" && m == http.MethodPatch:
+		withAgentCaller(c, authz, svc, func(cl agentCaller) { updateServiceAccountKey(c, svc, cl, id, keyID) })
 	case action == "keys" && keyID != "" && m == http.MethodDelete:
 		withAgentCaller(c, authz, svc, func(cl agentCaller) { revokeServiceAccountKey(c, svc, cl, id, keyID) })
 	case action == "activity" && m == http.MethodGet:
@@ -178,10 +183,11 @@ type agentCaller struct {
 	OrgID       int64
 	Authority   serviceaccount.Authority
 	Permissions []string
+	ByInference bool
 }
 
 func withAgentCaller(c *gin.Context, authz *authorizer, svc *application.ServiceAccountService, next func(agentCaller)) {
-	user, ok := currentUser(c, authz)
+	user, caller, ok := currentUserIdentity(c, authz)
 	if !ok {
 		return
 	}
@@ -231,7 +237,7 @@ func withAgentCaller(c *gin.Context, authz *authorizer, svc *application.Service
 			permissions = append(permissions, permission)
 		}
 	}
-	next(agentCaller{UserID: user.ID, OrgID: orgID, Authority: authority, Permissions: permissions})
+	next(agentCaller{UserID: user.ID, OrgID: orgID, Authority: authority, Permissions: permissions, ByInference: byInferenceKey(caller)})
 }
 
 func teamAdminIDs(snapshot authrbac.Snapshot) []int64 {
@@ -372,7 +378,7 @@ func listServiceAccountKeys(c *gin.Context, svc *application.ServiceAccountServi
 	for _, k := range keys {
 		out = append(out, toServiceAccountKeyResponse(k, now))
 	}
-	c.JSON(http.StatusOK, gin.H{"keys": out})
+	c.JSON(http.StatusOK, gin.H{"keys": out, "caller_ip": apikey.CallerIP(c.Request.Context())})
 }
 
 func createServiceAccountKey(c *gin.Context, svc *application.ServiceAccountService, cl agentCaller, id string) {
@@ -386,13 +392,29 @@ func createServiceAccountKey(c *gin.Context, svc *application.ServiceAccountServ
 		return
 	}
 	key, secret, err := svc.CreateKey(c.Request.Context(), cl.OrgID, id, cl.UserID, cl.Authority, req.Name,
-		time.Duration(req.ExpiresInDays)*24*time.Hour)
+		time.Duration(req.ExpiresInDays)*24*time.Hour, req.AllowedIPs)
 	if err != nil {
 		writeServiceAccountError(c, err)
 		return
 	}
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusCreated, gin.H{"key": toServiceAccountKeyResponse(key, time.Now()), "secret": secret})
+}
+
+func updateServiceAccountKey(c *gin.Context, svc *application.ServiceAccountService, cl agentCaller, id, keyID string) {
+	if refuseInferenceKeyIPChange(c, cl.ByInference) {
+		return
+	}
+	allowed, ok := bindAllowedIPs(c)
+	if !ok {
+		return
+	}
+	key, err := svc.SetKeyAllowedIPs(c.Request.Context(), cl.OrgID, id, keyID, allowed, cl.UserID, cl.Authority)
+	if err != nil {
+		writeServiceAccountError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"key": toServiceAccountKeyResponse(key, time.Now())})
 }
 
 func revokeServiceAccountKey(c *gin.Context, svc *application.ServiceAccountService, cl agentCaller, id, keyID string) {
@@ -438,6 +460,7 @@ func writeServiceAccountError(c *gin.Context, err error) {
 		{serviceaccount.ErrKeyLimit, mapped{http.StatusConflict, "key_limit"}},
 		{serviceaccount.ErrOrgAgentNotPermitted, mapped{http.StatusForbidden, "permission_denied"}},
 		{serviceaccount.ErrTeamAgentNotPermitted, mapped{http.StatusForbidden, "permission_denied"}},
+		{apikey.ErrInvalidAllowedIPs, mapped{http.StatusBadRequest, "invalid_allowed_ips"}},
 		{apikey.ErrIssuanceRate, mapped{http.StatusTooManyRequests, "issuance_rate"}},
 		{apikey.ErrInvalidRequest, mapped{http.StatusBadRequest, "invalid_request"}},
 		{application.ErrAuthDisabled, mapped{http.StatusServiceUnavailable, "auth_disabled"}},

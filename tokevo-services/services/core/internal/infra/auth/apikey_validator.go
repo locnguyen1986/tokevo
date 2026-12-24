@@ -46,7 +46,7 @@ func NewAPIKeyValidator(authBaseURL string) *APIKeyValidator {
 	}
 }
 
-func (v *APIKeyValidator) ValidateAPIKey(ctx context.Context, rawKey string) (*apikey.Identity, bool, error) {
+func (v *APIKeyValidator) ValidateAPIKey(ctx context.Context, rawKey, callerIP string) (*apikey.Identity, bool, error) {
 	if v == nil || v.authBaseURL == "" {
 		return nil, false, fmt.Errorf("api key validator not configured")
 	}
@@ -54,7 +54,7 @@ func (v *APIKeyValidator) ValidateAPIKey(ctx context.Context, rawKey string) (*a
 	if rawKey == "" {
 		return nil, false, nil
 	}
-	sum := sha256.Sum256([]byte(rawKey))
+	sum := sha256.Sum256([]byte(rawKey + "\n" + callerIP))
 	cacheKey := hex.EncodeToString(sum[:])
 
 	if verdict, hit := v.cachedVerdict(cacheKey); hit {
@@ -71,6 +71,9 @@ func (v *APIKeyValidator) ValidateAPIKey(ctx context.Context, rawKey string) (*a
 		return nil, false, fmt.Errorf("build validate-api-key request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if callerIP != "" {
+		req.Header.Set("X-Forwarded-For", callerIP)
+	}
 
 	resp, err := v.httpClient.Do(req)
 	if err != nil {
