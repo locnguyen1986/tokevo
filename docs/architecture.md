@@ -137,6 +137,9 @@ outbox tables, never through each other's tables.
 **Agent tools.** A client runs the tools a model asks for; Tokevo never does. An organization's guardrail policy can record or stop
 such a call in the answer ([ADR-0018](adr/0018-tool-call-rules.md)).
 
+**Evaluations.** `tokevo admin eval` scores models and unsaved routing policies on a test set. It is a client: its requests are metered,
+limited and charged like any other, and a saved score never changes a policy ([ADR-0019](adr/0019-evals-are-ordinary-requests.md)).
+
 **Errors.** Backend errors carry a unique id made where they happen, so a report leads to one line of code. A credit refusal is `402`;
 an outage is `503`. They are never swapped.
 
@@ -169,6 +172,7 @@ The [decision records](adr/README.md) say what was decided, why, and what was re
 | Realtime voice reads legacy prices only | It does not follow a switch to `offerings` | Documented in [voice](../tokevo-services/docs/reference/voice.md) |
 | A routing rule can send work to a model that does it badly | Worse answers, or a higher cost | Rules start in shadow, then a canary with a control group; they only choose among the policy's models ([ADR-0016](adr/0016-routing-rules.md)) |
 | A turn whose tools keep failing moves to a dearer model | Higher cost | Capped by turns per conversation and by share of spend; a usage limit still applies ([ADR-0017](adr/0017-escalate-on-tool-failures.md)) |
+| A test set covers only what someone thought of | A better score can still be worse for people | Scores advise and a person decides; start a rule in shadow, then a canary ([ADR-0019](adr/0019-evals-are-ordinary-requests.md)) |
 | Fallback happens only before an answer starts | A failure inside a started stream reaches the client | [ADR-0015](adr/0015-fallback-for-any-request.md) |
 | Tool-call rules match patterns | A command written another way passes | Allow a short list and block the rest; keep the agent's own machine locked down ([ADR-0018](adr/0018-tool-call-rules.md)) |
 | Lite runs on one machine | No failover | Back up the database and data volume; use the multi-container stack to scale |

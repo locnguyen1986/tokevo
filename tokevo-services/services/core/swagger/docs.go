@@ -3206,6 +3206,182 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/admin/models/evals": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The newest saved runs of test sets, with each candidate's score and cost and without the results of single cases.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Model API"
+                ],
+                "summary": "List evaluations",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Only runs of this test set",
+                        "name": "name",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "How many (default 50, at most 200)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Runs",
+                        "schema": {
+                            "$ref": "#/definitions/evaladmin.RunListResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Saves the results of a test set that was run through the inference API, as ` + "`" + `tokevo admin eval --save` + "`" + ` does. Scores and costs are added up from the results; totals in the request are ignored. Prompts and answers are not part of a run.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Model API"
+                ],
+                "summary": "Save an evaluation",
+                "parameters": [
+                    {
+                        "description": "Run",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/evalrun.Run"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Saved run",
+                        "schema": {
+                            "$ref": "#/definitions/evalrun.Run"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid run",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/models/evals/{evalId}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Model API"
+                ],
+                "summary": "Read one evaluation",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Run id",
+                        "name": "evalId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Run with the result of every case",
+                        "schema": {
+                            "$ref": "#/definitions/evalrun.Run"
+                        }
+                    },
+                    "404": {
+                        "description": "No such run",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "Admin Model API"
+                ],
+                "summary": "Delete an evaluation",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Run id",
+                        "name": "evalId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Deleted"
+                    },
+                    "404": {
+                        "description": "No such run",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/admin/models/manage/discovery": {
             "get": {
                 "security": [
@@ -11063,6 +11239,148 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "evaladmin.RunListResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/evalrun.Run"
+                    }
+                }
+            }
+        },
+        "evalrun.Candidate": {
+            "type": "object",
+            "properties": {
+                "cost_usd": {
+                    "description": "CostUSD is what the answers cost; answers without a known cost are counted in unpriced.",
+                    "type": "string",
+                    "example": "0.0412"
+                },
+                "draft": {
+                    "description": "Draft says the model was chosen by a routing policy that was not saved.",
+                    "type": "boolean"
+                },
+                "errors": {
+                    "type": "integer"
+                },
+                "failed": {
+                    "type": "integer"
+                },
+                "median_ms": {
+                    "type": "integer"
+                },
+                "model": {
+                    "type": "string",
+                    "example": "tokevo/auto"
+                },
+                "passed": {
+                    "type": "integer"
+                },
+                "unpriced": {
+                    "type": "integer"
+                }
+            }
+        },
+        "evalrun.CaseResult": {
+            "type": "object",
+            "properties": {
+                "case": {
+                    "type": "string",
+                    "example": "refund-policy"
+                },
+                "outcomes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/evalrun.Outcome"
+                    }
+                },
+                "task": {
+                    "type": "string",
+                    "example": "writing"
+                },
+                "tier": {
+                    "description": "Tier and Task are what the router's classifier said about the case.",
+                    "type": "string",
+                    "example": "fast"
+                }
+            }
+        },
+        "evalrun.Outcome": {
+            "type": "object",
+            "properties": {
+                "cost_usd": {
+                    "type": "string"
+                },
+                "duration_ms": {
+                    "type": "integer"
+                },
+                "model": {
+                    "description": "Model is the model that served, when a router chose it.",
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "pass",
+                        "fail",
+                        "error"
+                    ]
+                }
+            }
+        },
+        "evalrun.Run": {
+            "type": "object",
+            "properties": {
+                "candidates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/evalrun.Candidate"
+                    }
+                },
+                "cases": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "evl_9f2c"
+                },
+                "judge_cost_usd": {
+                    "type": "string"
+                },
+                "judge_model": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "support-answers"
+                },
+                "policy_version": {
+                    "description": "PolicyVersion is the version of the platform routing policy at the time.",
+                    "type": "integer"
+                },
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/evalrun.CaseResult"
+                    }
+                },
+                "set_digest": {
+                    "description": "SetDigest identifies the content of the test set: runs with the same digest can be compared.",
                     "type": "string"
                 }
             }

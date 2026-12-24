@@ -380,7 +380,9 @@ checks the permission on the `router` routes.
 
 | Method | Path |
 |---|---|
-| GET | `/catalogs`, `/provider-models`, `/aliases`, `/router` |
+| GET | `/catalogs`, `/provider-models`, `/aliases`, `/router`, `/evals`, `/evals/:evalId` |
+| POST | `/evals` |
+| DELETE | `/evals/:evalId` |
 | GET / PATCH | `/catalogs/*modelPublicId`, `/provider-models/:providerModelPublicId` |
 | POST | `/catalogs/bulk-toggle`, `/provider-models/bulk-toggle` |
 | PUT / DELETE | `/aliases/*modelPublicId` |

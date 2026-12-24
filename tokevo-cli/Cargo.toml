@@ -26,6 +26,7 @@ indexmap = { version = "2", features = ["serde"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 sha2 = "0.10"
 rand = "0.8"
+regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-perl"] }
 fs2 = "0.4"
 keyring = { version = "3.6.3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
 url = "2.5"

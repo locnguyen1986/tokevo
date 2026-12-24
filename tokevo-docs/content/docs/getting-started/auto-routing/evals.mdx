@@ -1,0 +1,85 @@
+---
+title: Test a model or policy
+description: Score models and routing policies on your own test set before you change anything, with the cost beside the score.
+---
+
+Before you move work to a cheaper model or change a routing policy, find out what it does to the answers. Write down a few prompts with what a good answer must contain, and let `tokevo admin eval` ask every candidate.
+
+It needs a platform administrator's sign-in. Each request is an ordinary request of that account: it is metered, limited and charged.
+
+## 1. Write a test set
+
+```yaml title="evals.yaml"
+name: support
+models: [openai/gpt-5.4-mini, tokevo/auto]
+system: You answer for Acme support.
+parameters: { max_tokens: 400 }
+judge: openai/gpt-5.4
+cases:
+  - id: refund
+    prompt: How long does a refund take?
+    expect:
+      contains: [refund, 14 days]
+      judge: Says who to contact
+  - id: order
+    prompt: Extract the order number from "order 1234 is late" as JSON.
+    expect:
+      json_schema:
+        type: object
+        required: [order]
+        properties: { order: { type: integer } }
+```
+
+A case has a `prompt`, or `messages` for a longer conversation. Every check under `expect` has to hold:
+
+| Check | Holds when |
+| --- | --- |
+| `exact` | The answer is this text, apart from space around it |
+| `contains`, `not_contains` | The answer has, or does not have, this text. Give one or a list |
+| `regex` | The pattern matches somewhere in the answer |
+| `json_schema` | The answer is JSON of this shape. It knows types, `required`, `properties`, `additionalProperties`, `items`, `enum`, `const`, `pattern` and the size and range limits, and refuses other keywords |
+| `judge` | The model named under `judge` says the answer meets this description |
+
+Start with real questions that went wrong once. Twenty good cases say more than two hundred invented ones.
+
+## 2. Run it
+
+```bash
+tokevo admin eval evals.yaml
+```
+
+```text
+support: 2 cases on 2 candidates
+openai/gpt-5.4-mini: 1/2 passed, $0.0004, 640 ms
+tokevo/auto: 2/2 passed, $0.0031, 910 ms
+```
+
+The full result is printed as JSON, with the answer of every case that failed. Use `--model` to test other models than the file lists.
+
+## 3. Try a policy before you save it
+
+Put the policy in the `routing` section of a [setup file](/self-hosting/lite) and pass it with `--draft`. The file is not applied.
+
+```bash
+tokevo admin eval evals.yaml --model tokevo/auto --draft tokevo.yaml
+```
+
+This compares today's policy with the new one, case by case. Each case is routed on its own, so what depends on a longer session, such as staying on one model, is not part of the result. When the score is good, apply the file, and start new [rules](/getting-started/auto-routing/configure#7-rules) in shadow.
+
+## Keep the scores
+
+With `--save` the run appears in the admin console under **Models › Evals**: each candidate's score beside its cost, the change since the last run of the same test set, and every case. Tokevo keeps case names, results and costs there, never prompts or answers.
+
+A saved score changes nothing by itself. You decide what to do with it.
+
+## In CI
+
+```bash
+tokevo admin eval evals.yaml --min-score 0.9
+```
+
+The command ends with exit code 1 when a candidate passes less than 90% of the cases. Set `TOKEVO_ADMIN_TOKEN` to an administrator's token and pass `--url`.
+
+<Callout type="warn">
+A judge is a model too. It can be wrong, and it costs money. Prefer the other checks, and read some of its verdicts before you rely on them.
+</Callout>

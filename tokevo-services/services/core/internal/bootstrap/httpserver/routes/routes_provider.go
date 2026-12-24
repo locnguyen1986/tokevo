@@ -45,6 +45,7 @@ import (
 	adminconfighandler "tokevo/core/internal/handlers/platform/adminconfig"
 	internalapihandler "tokevo/core/internal/handlers/platform/internalapi"
 	claudepooladmin "tokevo/core/internal/handlers/routing/claudepooladmin"
+	"tokevo/core/internal/handlers/routing/evaladmin"
 	"tokevo/core/internal/handlers/routing/modelrouteradmin"
 	orgcredentials "tokevo/core/internal/handlers/routing/orgcredentials"
 	"tokevo/core/internal/handlers/usage/usage"
@@ -92,6 +93,7 @@ var RouteProvider = wire.NewSet(
 	ProvideOrgDomainsHandler,
 	ProvideOrgSSOHandler,
 	ProvidePlatformStatusHandler,
+	evaladmin.NewHandler,
 	modelrouteradmin.NewHandler,
 
 	adminconfighandler.NewHandler,

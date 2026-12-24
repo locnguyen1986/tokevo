@@ -86,6 +86,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
           { id: "pricing", label: "Pricing", to: "/models/pricing", hint: "Current prices; price and activate offerings with no model" },
           { id: "router", label: "Auto router", to: "/models/router", hint: "tokevo/auto: classifier-routed tiers" },
           { id: "virtual", label: "Virtual models", to: "/models/virtual", hint: "Stable ids like acme/high: a model chain with fallback" },
+          { id: "evals", label: "Evals", to: "/models/evals", hint: "Models and routing policies scored on your test sets, beside their cost" },
         ],
       },
     ],
