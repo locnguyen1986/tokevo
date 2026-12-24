@@ -19,11 +19,13 @@ func NewRoutingInsightsRepository(db *gorm.DB) routinginsights.Repository {
 	return &TokenUsageGormRepository{db: db}
 }
 
+const answeredRow = `r.error_class IS DISTINCT FROM 'fallback'`
+
 const scannedRows = `
 SELECT COUNT(*) FILTER (WHERE r.source IN ('proxy', 'passthrough', 'image')) AS all_requests,
        COALESCE(array_agg(r.id) FILTER (WHERE r.routing_decision->'model_route' IS NOT NULL), '{}') AS routed_ids
 FROM token_usage r
-WHERE r.created_at >= ? AND r.created_at < ?%s`
+WHERE r.created_at >= ? AND r.created_at < ? AND ` + answeredRow + `%s`
 
 const routedRows = `
 SELECT r.created_at, r.model::text AS model, r.estimated_cost_usd, r.total_tokens, r.duration_ms, r.time_to_first_token_ms,

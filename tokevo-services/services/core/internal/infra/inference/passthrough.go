@@ -130,6 +130,7 @@ var tokevoClientHeaders = []string{
 	"X-Tokevo-Tag",
 	"Tokevo-Tag",
 	"X-Tokevo-Capture",
+	"X-Tokevo-Fallback-Models",
 }
 
 const internalHeaderPrefix = "X-Tokevo-Authz-"

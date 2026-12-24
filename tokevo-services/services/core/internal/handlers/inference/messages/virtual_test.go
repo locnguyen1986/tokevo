@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -196,5 +197,19 @@ func TestVirtualModel_TheLastCandidatesUsageLimitIsTheRoutes429(t *testing.T) {
 	}
 	if !creditgate.WriteAdmissionRefusal(c, err) || rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("route rendered %d, want 429", rec.Code)
+	}
+}
+
+func TestCreateMessage_FallsBackToTheModelsTheRequestNames(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	fwd := &scriptedForwarder{status: map[string]int{"claude-opus-5-5": 529}}
+	h := virtualHandler(fwd, highChain())
+	c, rec := newCtx(`{"model":"anthropic/claude-opus-5-5","max_tokens":64,"messages":[{"role":"user","content":"hi"}]}`)
+	c.Request.Header.Set(modelroute.HeaderFallbackModels, "anthropic/claude-haiku-5-5")
+	if err := h.CreateMessage(context.Background(), c, 7); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(fwd.tried, ","); got != "claude-opus-5-5,claude-haiku-5-5" || rec.Code != http.StatusOK {
+		t.Fatalf("tried %s, status %d", got, rec.Code)
 	}
 }

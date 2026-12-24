@@ -2181,6 +2181,13 @@ definitions:
         type: boolean
       correction_probability:
         type: number
+      fallback_from:
+        description: |-
+          FallbackFrom: the models of this same request that were tried before
+          this one and could not answer, in order. Absent on the first attempt.
+        items:
+          type: string
+        type: array
       model:
         type: string
       picked_by:
@@ -4454,6 +4461,13 @@ definitions:
           PreviousModel / PreviousTier gave. Sticky: it stayed on the previous
           turn's model for its prompt cache.
         type: boolean
+      fallback_from:
+        description: |-
+          FallbackFrom: the models tried before this one in the same request,
+          which could not answer.
+        items:
+          type: string
+        type: array
       picked_by:
         type: string
       previous_model:

@@ -98,3 +98,15 @@ it("clears a failed page's error when loading more is retried", async () => {
   expect(result.current.rows).toHaveLength(2);
   expect(result.current.error).toBeNull();
 });
+
+describe("fallback", () => {
+  it("shows an abandoned attempt as a fallback, not as a failure", () => {
+    render(<RequestsTable feed={feed({ ...row, status: 529, error_class: "fallback" })} />);
+    expect(screen.getByText("fell back · 529")).toBeTruthy();
+  });
+  it("names the models an auto-routed answer replaced", () => {
+    render(<RequestsTable feed={feed({ ...row, model_route: { requested: "tokevo/auto", tier: "fast", reason: "classified", fallback_from: ["acme/large"] } })} />);
+    fireEvent.click(screen.getByText("test-model"));
+    expect(screen.getByText(/after acme\/large could not answer/)).toBeTruthy();
+  });
+});

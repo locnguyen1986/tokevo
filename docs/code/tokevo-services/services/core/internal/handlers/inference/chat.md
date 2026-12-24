@@ -28,7 +28,7 @@ byok is the organization's own provider keys (domain/routing/orgcredential), tri
 
 ### `ChatHandler.virtual`
 
-virtual serves virtual models by their first servable candidate (ADR-0005); nil means none exist.
+virtual serves virtual models (ADR-0005); nil means none exist.
 
 ### `ChatHandler.forward`
 
@@ -48,8 +48,12 @@ Forward resolves the requested model and forwards the captured raw body to its p
 
 - `if !passthrough.IsJSONObjectRequest(c, raw) {`: The body must be one JSON object before anything is read from it: a malformed body is the caller's mistake (400) even when the model it names would not resolve, so resolution never turns "malformed" into "not found".
 - `ctx = routingcost.WithRequest(ctx, raw)`: `model` is required. There is no server default: a router that picks a model the caller did not ask for is answering a different question.
-- `model, _ = modelroute.FirstVirtualCandidate(ctx, c, h.virtual, h.resolver, model)`: A virtual model is served by its first servable candidate here; the fallback loop is Messages-only for now (ADR-0005).
-- `resolveStart := time.Now()`: `tokevo/auto` becomes the catalog model the router chose; from here on the request is exactly one that named it.
+The models it may be served by come from modelroute.Plan, and Run tries them in order.
+
+### `ChatHandler.serve`
+
+serve forwards the request to one model. From here on it is exactly a request that named that model.
+
 - `providerModel, provider, err := h.resolver.SelectProviderModelForModelPublicID(ctx, model)`: Only active models are served, whatever the principal: an inactive model is off for API keys as well as sessions.
 - `platformRoutable := err == nil && providerModel != nil && provider != nil`: Bring your own key: the organization's own key for this model is tried before the platform route (domain/routing/orgcredential); see byokroute.
 - `case byokroute.Unavailable:`: run the platform path below

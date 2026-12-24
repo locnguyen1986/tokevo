@@ -32,7 +32,7 @@ byok is the organization's own provider keys (domain/routing/orgcredential), tri
 
 ### `MessagesHandler.virtual`
 
-virtual serves virtual models (ADR-0005): a chain of catalog models with fallback before the first byte (virtual.go). Nil means none exist.
+virtual serves virtual models (ADR-0005). Nil means none exist.
 
 ### `NewMessagesHandler`
 
@@ -49,8 +49,25 @@ CountTokens forwards POST /v1/messages/count_tokens. It is not a generation, so 
 ### `MessagesHandler.forward`
 
 - `var req messagesrequests.AnthropicMessagesRequest`: Two facts are read from the body, and nothing is decoded for any other reason: the model, to route; the first system block, so the Claude Pool can tell a Claude Code request from any other.
-- `if h.virtual != nil {`: A virtual model is a chain of catalog models served with fallback (virtual.go); everything below is the single-model path each attempt takes.
-- `resolveStart := time.Now()`: `tokevo/auto` becomes the catalog model the router chose; from here on the request is exactly one that named it — including the Claude Pool, whose affinity and Haiku rules read the model. count_tokens generates nothing, so it reuses a classification of the same turns but never pays for one.
+
+The models it may be served by come from modelroute.Plan, and Run tries them in order. count_tokens generates nothing, so it gets one model and never pays for a classification.
+
+### `forwardAttempt`
+
+forwardAttempt is the seam one attempt goes through; tests replace it to stand in for an admission the concrete billing gate would make.
+
+### `answeredError`
+
+answeredError carries what the forward returned once the response was written, so the chain stops there.
+
+### `MessagesHandler.serveCandidate`
+
+serveCandidate serves one candidate of a virtual model on Tokevo's own capacity: the organization's own keys are not consulted for a virtual model here.
+
+### `MessagesHandler.serve`
+
+serve forwards the request to one model, including the Claude Pool, whose affinity and Haiku rules read that model.
+
 - `var discoveryErr error`: A Claude model not yet discovered is refreshed before the BYOK lookup, so that lookup knows whether Tokevo can serve it (platform_first, and fallback when the key fails). The refresh is throttled to once a minute. Its failure answers only after BYOK has had its turn: a model the organization's key serves needs no discovery.
 - `dialect := orgcredential.DialectMessages`: Bring your own key: the organization's own key for this model is tried before the platform route (domain/routing/orgcredential). A key that cannot serve hands the request back before anything is written, and the platform path below then serves it as an ordinary, charged request.
 - `case byokroute.Unavailable:`: run the platform path below
@@ -59,7 +76,7 @@ CountTokens forwards POST /v1/messages/count_tokens. It is not a generation, so 
 
 ### `attemptOptions`
 
-attemptOptions are what a virtual model's fallback loop adds to one platform forward; the zero value is a plain request.
+attemptOptions are what the fallback loop adds to one platform forward; the zero value is a plain request.
 
 ### `attemptOptions.abandon`
 
@@ -160,33 +177,3 @@ Manifest entries carry Frozen=true + AuthzAPIKeyOrJWT. Auth chain (WithAppUserAu
 
 - `middlewares.CaptureRawBody(reqCtx)`: The raw bytes ARE the request: nothing is bound into a struct, so nothing the caller sent can be lost on the way to the provider.
 - `creditgate.WriteAdmissionRefusal(reqCtx, err)`: Admission refusals render their own envelope; every other error was already written by the handler in the Anthropic error shape.
-
-## virtual.go
-
-### `virtualModels`
-
-virtualModels is what the handler needs from domainmodel.VirtualModelService.
-
-### `forwardAttempt`
-
-forwardAttempt is the seam one candidate's attempt goes through; tests replace it to stand in for an admission the concrete billing gate would make.
-
-### `virtualCandidate`
-
-virtualCandidate is one servable link of a virtual model's chain.
-
-### `MessagesHandler.forwardVirtual`
-
-forwardVirtual serves a request that named a virtual model (ADR-0005).
-
-The chain's candidates are resolved first; one with no active offering is skipped without an attempt (VM-8). Each servable candidate is then forwarded as its own request — its own admission at its own price, the Claude Pool's rotation first (VM-5) — and handed back, recorded as a failed request, when its upstream answers a status in the chain's fallback_on before anything reached the client (VM-3, VM-4, VM-6). A candidate a usage limit refuses at admission is skipped the same way, with nothing forwarded or recorded (VM-6). The last candidate's answer always reaches the client as sent. The organization's own keys (BYOK) are not consulted: a virtual model is served on Tokevo capacity.
-
-- `if !billable {`: count_tokens generates nothing and is not admitted: the first servable candidate counts, with no fallback.
-- `header := c.Writer.Header()`: Set before each attempt: an abandoned attempt wrote nothing, so the attempt that answers is the one these headers describe (VM-7).
-- `return vm.FallsBackOn(status) && c.Request.Context().Err() == nil`: A client that went away is not served again by anyone.
-- `var breach *usagelimits.LimitExceededError`: A usage limit that caps this candidate (a per-member budget on one model, say) refuses it at admission, before anything is forwarded or written, so the next candidate is free to answer. The last candidate's breach is the route's 429, as for a plain request.
-- `return h.writeErrorResponse(c, http.StatusServiceUnavailable, "api_error",`: Only reachable if the last candidate was abandoned, which opts forbids.
-
-### `MessagesHandler.virtualCandidates`
-
-virtualCandidates resolves the chain in order, keeping the servable candidates, at most MaxAttempts of them.

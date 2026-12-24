@@ -3761,6 +3761,13 @@
         "correction_probability": {
           "type": "number"
         },
+        "fallback_from": {
+          "description": "FallbackFrom: the models of this same request that were tried before\nthis one and could not answer, in order. Absent on the first attempt.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "model": {
           "type": "string"
         },
@@ -6901,6 +6908,13 @@
         "correction": {
           "description": "Correction: the request corrected the previous turn's answer, which\nPreviousModel / PreviousTier gave. Sticky: it stayed on the previous\nturn's model for its prompt cache.",
           "type": "boolean"
+        },
+        "fallback_from": {
+          "description": "FallbackFrom: the models tried before this one in the same request,\nwhich could not answer.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "picked_by": {
           "type": "string"

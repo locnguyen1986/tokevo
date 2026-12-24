@@ -13062,6 +13062,13 @@ const docTemplate = `{
                 "correction_probability": {
                     "type": "number"
                 },
+                "fallback_from": {
+                    "description": "FallbackFrom: the models of this same request that were tried before\nthis one and could not answer, in order. Absent on the first attempt.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "model": {
                     "type": "string"
                 },
@@ -16202,6 +16209,13 @@ const docTemplate = `{
                 "correction": {
                     "description": "Correction: the request corrected the previous turn's answer, which\nPreviousModel / PreviousTier gave. Sticky: it stayed on the previous\nturn's model for its prompt cache.",
                     "type": "boolean"
+                },
+                "fallback_from": {
+                    "description": "FallbackFrom: the models tried before this one in the same request,\nwhich could not answer.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "picked_by": {
                     "type": "string"

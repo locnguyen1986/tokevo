@@ -195,6 +195,7 @@ export interface ModelRouteSummary {
   previous_model?: string;
   previous_tier?: string;
   sticky?: boolean;
+  fallback_from?: string[];
 }
 
 export interface GenerationPage {

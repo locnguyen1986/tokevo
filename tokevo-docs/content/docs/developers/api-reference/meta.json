@@ -5,6 +5,7 @@
     "models",
     "messages",
     "auto-routing",
+    "fallback",
     "systemone",
     "images",
     "audio",

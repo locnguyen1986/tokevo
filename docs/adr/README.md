@@ -8,7 +8,7 @@ One record per decision that later work must respect. The [architecture document
 | [0002](../../ee/docs/adr/0002-attempt-admission-settlement.md) | How an attempt is admitted, tracked and settled | IMPLEMENTED, frozen |
 | [0003](../../ee/docs/adr/0003-ledger-grants-debt.md) | Ledger, grants, debt and refund equations | IMPLEMENTED except two operations, frozen |
 | [0004](0004-github-economic-evidence.md) | Read GitHub evidence to relate cost to accepted work | IMPLEMENTED, off by default |
-| [0005](0005-virtual-models-fallback.md) | Virtual models that fall back inside one request | IMPLEMENTED for Messages |
+| [0005](0005-virtual-models-fallback.md) | Virtual models that fall back inside one request | IMPLEMENTED, extended by 0015 |
 | [0006](../../ee/docs/adr/0006-multi-provider-billing.md) | More than one payment provider | ACCEPTED, implemented |
 | [0007](0007-two-editions-one-codebase.md) | Two editions, one codebase | SUPERSEDED by 0014 |
 | [0008](0008-separate-services-by-trust.md) | Separate services by trust and ownership | IMPLEMENTED |
@@ -18,6 +18,7 @@ One record per decision that later work must respect. The [architecture document
 | [0012](0012-one-command-setup.md) | One command to a working system, for people and agents | IMPLEMENTED |
 | [0013](0013-labels-are-not-evidence.md) | Labels and captured content are never evidence for money or access | IMPLEMENTED |
 | [0014](0014-billing-is-a-switch.md) | One product; billing is a switch on it, and the multi-container stack is for large installs | IMPLEMENTED |
+| [0015](0015-fallback-for-any-request.md) | Any request can fall back to another model, on all three text APIs | IMPLEMENTED |
 
 Billing decisions live in [`ee/docs/adr/`](../../ee/docs/adr); numbers are shared. The billing code is checked against ADR-0001 to
 ADR-0003 through [`services/contract/billingcontract/`](../../tokevo-services/services/contract/billingcontract/).

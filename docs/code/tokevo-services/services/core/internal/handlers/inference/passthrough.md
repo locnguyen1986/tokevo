@@ -162,6 +162,10 @@ orgKeyFallbackKey marks a request whose org key failed and which is being served
 
 MarkOrgKeyFallback tags the rest of the request as a fallback from a failed organization key: the platform-served row it writes carries credential_source org_key_fallback, and is charged as any platform row is.
 
+### `ResetOrgKeyFallback`
+
+ResetOrgKeyFallback forgets a failed organization key before the next model of a fallback chain is tried: the failure was about the previous model.
+
 ### `upstreamModelOf`
 
 upstreamModelOf is the model id the UPSTREAM sees, which is what a 429 from that upstream is about.

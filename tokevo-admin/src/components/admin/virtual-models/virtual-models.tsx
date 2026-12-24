@@ -305,10 +305,10 @@ export function VirtualModels() {
         <GitBranch className="h-4 w-4" />
         <AlertDescription>
           <p>
-            On <code className="font-mono">/v1/messages</code>, a candidate that answers a chosen status before the
-            response starts is skipped for the next one, in the same request. Each attempt is admitted and priced as its
-            own model; a skipped one is recorded as a failed request and never charged. Chat Completions and Responses use
-            the first servable candidate, without fallback. Responses carry{" "}
+            A candidate that answers a chosen status before the response starts is skipped for the next one, in the same
+            request, on Messages, Chat Completions and Responses. Each attempt is admitted and priced as its own model; a
+            skipped one is recorded as a failed request and never charged. A Responses request that continues a stored
+            conversation stays on the first servable candidate. Answers carry{" "}
             <code className="font-mono">X-Tokevo-Routed-Model</code> and{" "}
             <code className="font-mono">X-Tokevo-Fallback-Attempts</code>.
           </p>

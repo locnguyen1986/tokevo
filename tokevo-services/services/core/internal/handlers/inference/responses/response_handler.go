@@ -168,24 +168,58 @@ func (h *ResponseHandler) CreateResponse(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, "model is required", "invalid_request")
 		return
 	}
-	model, _ = modelroute.FirstVirtualCandidate(ctx, c, h.virtual, h.resolver, model)
 	resolveStart := time.Now()
-	model, routeErr := modelroute.Resolve(ctx, c, h.modelRouter, model, modelrouter.DialectResponses, user.ID,
-		modelroute.Options{Continuation: h.continuationOf(ctx, c, raw, model, user.ID)})
-	if routeErr != nil {
+	chain, planErr := modelroute.Plan(ctx, c, modelroute.ChainRequest{
+		Requested: model, Dialect: modelrouter.DialectResponses, UserID: user.ID, Generates: true,
+		Stateful:     continuesProviderState(raw),
+		Continuation: h.continuationOf(ctx, c, raw, model, user.ID),
+		Virtual:      h.virtual, Router: h.modelRouter, Resolve: h.resolver.SelectProviderModelForModelPublicID,
+	})
+	if planErr != nil {
 		passthrough.ObserveModelResolution(c, resolveStart, inferencemetrics.OutcomeRejected)
 		inferencemetrics.ObserveReject(inferencemetrics.StageModel, inferencemetrics.CodeModelRoutingFailed)
-		var re *modelroute.Error
-		if errors.As(routeErr, &re) {
-			writeError(c, re.Status, re.Message, "model_routing_failed")
-		} else {
-			writeError(c, http.StatusServiceUnavailable, routeErr.Error(), "model_routing_failed")
-		}
+		writeRouteError(c, planErr)
 		return
 	}
+	handled := true
+	err := chain.Run(ctx, c, func(a modelroute.Attempt) error {
+		var serveErr error
+		handled, serveErr = h.serve(ctx, c, raw, user.ID, a, resolveStart)
+		return serveErr
+	})
+	if errors.Is(err, errAnswered) {
+		return
+	}
+	h.finish(c, handled, err)
+}
 
+var errAnswered = errors.New("the handler already wrote the answer")
+
+func writeRouteError(c *gin.Context, err error) {
+	var re *modelroute.Error
+	if errors.As(err, &re) {
+		writeError(c, re.Status, re.Message, "model_routing_failed")
+		return
+	}
+	writeError(c, http.StatusServiceUnavailable, err.Error(), "model_routing_failed")
+}
+
+func continuesProviderState(raw []byte) bool {
+	var body struct {
+		PreviousResponseID json.RawMessage `json:"previous_response_id"`
+		Conversation       json.RawMessage `json:"conversation"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		return false
+	}
+	set := func(v json.RawMessage) bool { return len(v) > 0 && string(v) != "null" && string(v) != `""` }
+	return set(body.PreviousResponseID) || set(body.Conversation)
+}
+
+func (h *ResponseHandler) serve(ctx context.Context, c *gin.Context, raw []byte, userID uint, attempt modelroute.Attempt, resolveStart time.Time) (bool, error) {
+	model := attempt.Model
 	providerModel, provider, err := h.resolver.SelectProviderModelForModelPublicID(ctx, model)
-	limitSubject := usagelimitguard.ResolveSubject(ctx, c, h.usageLimitSvc, user.ID)
+	limitSubject := usagelimitguard.ResolveSubject(ctx, c, h.usageLimitSvc, userID)
 
 	platformRoutable := err == nil && providerModel != nil && provider != nil
 	passthrough.ObserveModelResolution(c, resolveStart, passthrough.ModelResolutionOutcome(err, platformRoutable))
@@ -193,45 +227,44 @@ func (h *ResponseHandler) CreateResponse(c *gin.Context) {
 	if platformRoutable {
 		byokModel = passthrough.CanonicalModelKey(model, providerModel)
 	}
-	if prev := h.previousRoute(ctx, c, raw, user.ID); prev != nil && prev.OrgCredentialID != nil {
+	if prev := h.previousRoute(ctx, c, raw, userID); prev != nil && prev.OrgCredentialID != nil {
 		byokroute.PreferCredential(c, *prev.OrgCredentialID)
 	}
 	route, keyUnavailable := byokroute.Lookup(ctx, h.byok, c, limitSubject, byokModel, orgcredential.DialectResponses, platformRoutable)
 	if keyUnavailable {
 		writeError(c, http.StatusServiceUnavailable, byokroute.UnavailableMessage, byokroute.ErrorType)
-		return
+		return true, errAnswered
 	}
 	if route != nil {
-		handled, ferr := h.forwardOrgKey(ctx, c, user.ID, byokModel, route, limitSubject)
+		handled, ferr := h.forwardOrgKey(ctx, c, userID, byokModel, route, limitSubject)
 		switch byokroute.After(c, route, ferr) {
 		case byokroute.Served:
-			h.finish(c, handled, ferr)
-			return
+			return handled, ferr
 		case byokroute.FallBack:
 		case byokroute.Unavailable:
 			writeError(c, http.StatusServiceUnavailable, byokroute.UnavailableMessage, byokroute.ErrorType)
-			return
+			return true, errAnswered
 		}
 	}
 
 	if err != nil && !platformerrors.IsErrorType(err, platformerrors.ErrorTypeNotFound) {
 		log.Error().Err(err).Str("model", model).Msg("[responses] model resolution failed")
 		writeError(c, http.StatusInternalServerError, "could not resolve the model", "internal_error")
-		return
+		return true, errAnswered
 	}
 	if err != nil || providerModel == nil || provider == nil {
 		unknownmodel.Note(c, model)
 		writeError(c, http.StatusNotFound, fmt.Sprintf("model not found: %s", model), "model_not_found")
-		return
+		return true, errAnswered
 	}
 	model = passthrough.CanonicalModelKey(model, providerModel)
 	upstream := domainmodel.UpstreamModelID(providerModel)
 
 	classification := billingroute.MustLookup("POST", "/v1/responses")
-	handled, err := h.forwardPassthrough()(ctx, c, h.forwarder, provider, "/responses",
+	return h.forwardPassthrough()(ctx, c, h.forwarder, provider, "/responses",
 		func(status int, usage *inference.PassthroughUsage, ids passthrough.UsageIdentity) bool {
-			h.remember(ctx, usage, provider, providerModel.ModelPublicID, user.ID, limitSubject.OrganizationID)
-			return passthrough.RecordUsage(c, h.usageTrackingSvc, h.usageLimitSvc, user.ID, model,
+			h.remember(ctx, usage, provider, providerModel.ModelPublicID, userID, limitSubject.OrganizationID)
+			return passthrough.RecordUsage(c, h.usageTrackingSvc, h.usageLimitSvc, userID, model,
 				provider.DisplayName, status, usage, ids)
 		},
 		passthrough.Admission{
@@ -240,14 +273,15 @@ func (h *ResponseHandler) CreateResponse(c *gin.Context) {
 			Source:               "proxy",
 			Gate:                 h.creditGate,
 			Limits:               h.usageLimitSvc,
-			UserID:               user.ID,
+			UserID:               userID,
 			OrganizationID:       limitSubject.OrganizationID,
 			ModelKey:             model,
 			ProviderModel:        providerModel,
 			Provider:             provider,
 			EstimatedInputTokens: passthrough.EstimateBodyTokens(c),
+			AbandonOnRejection:   attempt.Abandon,
+			RecordAbandoned:      attempt.Abandon != nil,
 		})
-	h.finish(c, handled, err)
 }
 
 func (h *ResponseHandler) forwardOrgKey(ctx context.Context, c *gin.Context, userID uint, model string,
@@ -505,6 +539,11 @@ func (h *ResponseHandler) forwardByIDOrgKey(c *gin.Context, route *responseroute
 }
 
 func (h *ResponseHandler) finish(c *gin.Context, handled bool, err error) {
+	var routeErr *modelroute.Error
+	if errors.As(err, &routeErr) {
+		writeRouteError(c, err)
+		return
+	}
 	if !handled {
 		writeError(c, http.StatusInternalServerError, "request was not forwarded", "internal_error")
 		return

@@ -338,6 +338,18 @@ Model is the catalog model that produced the previous response; empty when unkno
 
 ProviderID is the provider that holds the conversation; 0 when unknown.
 
+### `Decision.FallbackFrom`
+
+FallbackFrom is the models tried before the one that answered, in the same request.
+
+### `Decision.Alternates`
+
+Alternates are the next models to try when the chosen one cannot answer: the rest of its tier, then stronger tiers, then weaker ones, at most two. Each passed the same access policy, window and availability checks. A preview, a token count and a continuation have none.
+
+### `Decision.UseAlternate`
+
+UseAlternate is the decision as served by an alternate. It returns a copy, so the abandoned attempt's own record keeps the model it tried, and it makes the session remember the model that answered. The classifier's cost stays on it: reports skip abandoned rows, so each call is counted once.
+
 ### `Reason`
 
 Reason says how the tier was chosen.

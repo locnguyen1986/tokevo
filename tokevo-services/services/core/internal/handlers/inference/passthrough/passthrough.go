@@ -87,6 +87,12 @@ func MarkOrgKeyFallback(c *gin.Context) {
 	}
 }
 
+func ResetOrgKeyFallback(c *gin.Context) {
+	if c != nil {
+		c.Set(orgKeyFallbackKey, false)
+	}
+}
+
 func servedSource(c *gin.Context, cred *credentialsource.Credential) string {
 	src := credentialsource.SourceOf(cred)
 	if src == credentialsource.SourceProviderKey && c != nil && c.GetBool(orgKeyFallbackKey) {
