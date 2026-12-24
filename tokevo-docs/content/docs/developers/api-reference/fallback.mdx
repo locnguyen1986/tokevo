@@ -1,0 +1,40 @@
+---
+title: Fallback models
+description: Name backup models for a request, so one overloaded provider does not stop your application.
+---
+
+Name backup models in a header. If the model in the request is overloaded, rate limited or down, Tokevo sends the same request to the next one. Your client gets one answer.
+
+```bash
+curl -sS https://gateway.example.com/v1/chat/completions \
+  -H "Authorization: Bearer $TOKEVO_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "X-Tokevo-Fallback-Models: anthropic/claude-sonnet-5, openai/gpt-5.4-mini" \
+  -D - \
+  -d '{"model": "openai/gpt-6-astra", "messages": [{"role": "user", "content": "Hello"}]}'
+```
+
+The response says which model answered and how many failed before it:
+
+```http
+X-Tokevo-Routed-Model: anthropic/claude-sonnet-5
+X-Tokevo-Fallback-Attempts: 1
+```
+
+It works on `/v1/chat/completions`, `/v1/messages` and `/v1/responses`, with and without streaming.
+
+## Rules
+
+- **At most four backups**, tried in order. A model you cannot use, or that is switched off, is skipped.
+- **Only failures move on:** `429`, `500`, `502`, `503`, `504`, `529`, a lost connection, or a usage limit on that model. A `400` comes back to you, because the same request would fail elsewhere too.
+- **Only before the answer starts.** An error in the middle of a stream reaches your client.
+- **You pay for the answer.** A failed attempt costs nothing. The request is priced as the model that answered, which can cost more or less than the first one.
+- **Stored conversations stay put.** A Responses request with `previous_response_id` or `conversation` is never moved: another provider does not have that conversation.
+- **Same API.** The request is not translated, so each backup must work with the API you call.
+
+## Without a header
+
+Two model names fall back by themselves, and ignore the header:
+
+- **`tokevo/auto`** tries up to two more candidates. See [Auto routing](/developers/api-reference/auto-routing).
+- **A virtual model**, such as `acme/high`, follows the list your administrator set for it.

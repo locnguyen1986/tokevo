@@ -59,6 +59,10 @@ conf_bucket: width_bucket puts 1.0 in an 11th bucket, so LEAST closes the top on
 
 NewRoutingInsightsRepository reads the routing quality report from the fact table.
 
+### `answeredRow`
+
+answeredRow leaves out attempts a fallback abandoned. A request then counts once, under the model that answered it, and a failure the next model recovered is not an error in the report.
+
 ### `scannedRows`
 
 scannedRows is the statement's one pass over the window's requests in scope: the request count the routed share is taken of, and the ids of the auto-routed ones. Testing a routing record for model_route is cheap; the rest of the record is parsed only for the routed rows (routedRows), which are re-read by primary key under the same predicates, so they are exactly the requests of the window and scope that carry a model_route.

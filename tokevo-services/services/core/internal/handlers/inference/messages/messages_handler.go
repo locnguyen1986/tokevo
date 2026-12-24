@@ -51,7 +51,7 @@ type MessagesHandler struct {
 	claudePool  *claudepool.Service
 	modelRouter modelroute.Router
 	byok        byokroute.Router
-	virtual     virtualModels
+	virtual     modelroute.VirtualModels
 }
 
 func NewMessagesHandler(
@@ -111,27 +111,69 @@ func (h *MessagesHandler) forward(ctx context.Context, c *gin.Context, userID ui
 	if model == "" {
 		return h.writeErrorResponse(c, http.StatusBadRequest, "invalid_request_error", "model is required", "")
 	}
-	if h.virtual != nil {
-		if vm, ok := h.virtual.Lookup(ctx, model); ok {
-			return h.forwardVirtual(ctx, c, userID, path, billable, vm, req)
-		}
-	}
 	resolveStart := time.Now()
-	routed, err := modelroute.Resolve(ctx, c, h.modelRouter, model, modelrouter.DialectMessages, userID,
-		modelroute.Options{CacheOnly: !billable})
+	chain, err := modelroute.Plan(ctx, c, modelroute.ChainRequest{
+		Requested: model, Dialect: modelrouter.DialectMessages, UserID: userID, Generates: billable,
+		Virtual: h.virtual, Router: h.modelRouter,
+		Resolve: func(ctx context.Context, id string) (*domainmodel.ProviderModel, *domainmodel.Provider, error) {
+			return h.resolve(ctx, c, id)
+		},
+	})
 	if err != nil {
 		passthrough.ObserveModelResolution(c, resolveStart, inferencemetrics.OutcomeRejected)
 		inferencemetrics.ObserveReject(inferencemetrics.StageModel, inferencemetrics.CodeModelRoutingFailed)
-		var routeErr *modelroute.Error
-		if errors.As(err, &routeErr) {
-			return h.writeErrorResponse(c, routeErr.Status, anthropicErrorType(routeErr.Status), routeErr.Message, model)
+		return h.writeRouteError(c, err, model)
+	}
+	served := model
+	handled := true
+	err = chain.Run(ctx, c, func(a modelroute.Attempt) error {
+		attemptReq := req
+		attemptReq.Model = a.Model
+		var attemptErr error
+		if chain.Virtual != nil {
+			served = a.Model
+			handled, attemptErr = h.serveCandidate(ctx, c, userID, path, billable, attemptReq, a)
+			return attemptErr
 		}
-		return h.writeErrorResponse(c, http.StatusServiceUnavailable, "api_error", err.Error(), model)
+		served, handled, attemptErr = h.serve(ctx, c, userID, path, billable, attemptReq, a, resolveStart)
+		return attemptErr
+	})
+	var answered *answeredError
+	if errors.As(err, &answered) {
+		return answered.err
 	}
-	if routed != model {
-		model, req.Model = routed, routed
+	var routeErr *modelroute.Error
+	if errors.As(err, &routeErr) {
+		return h.writeRouteError(c, err, model)
 	}
+	return h.forwardResult(c, handled, err, served)
+}
 
+type answeredError struct{ err error }
+
+func (e *answeredError) Error() string { return e.err.Error() }
+
+func (h *MessagesHandler) writeRouteError(c *gin.Context, err error, model string) error {
+	var routeErr *modelroute.Error
+	if errors.As(err, &routeErr) {
+		return h.writeErrorResponse(c, routeErr.Status, anthropicErrorType(routeErr.Status), routeErr.Message, model)
+	}
+	return h.writeErrorResponse(c, http.StatusServiceUnavailable, "api_error", err.Error(), model)
+}
+
+func (h *MessagesHandler) serveCandidate(ctx context.Context, c *gin.Context, userID uint, path string, billable bool,
+	req messagesrequests.AnthropicMessagesRequest, attempt modelroute.Attempt) (bool, error) {
+	providerModel, provider, err := h.resolve(ctx, c, attempt.Model)
+	if err != nil || providerModel == nil || provider == nil {
+		return true, &modelroute.Error{Status: http.StatusServiceUnavailable, Message: attempt.Model + ": the model is not available", Err: err}
+	}
+	return forwardAttempt(h, ctx, c, userID, path, billable, attempt.Model, req, providerModel, provider,
+		usagelimitguard.ResolveSubject(ctx, c, h.usageLimitSvc, userID), attemptOptions{abandon: attempt.Abandon})
+}
+
+func (h *MessagesHandler) serve(ctx context.Context, c *gin.Context, userID uint, path string, billable bool,
+	req messagesrequests.AnthropicMessagesRequest, attempt modelroute.Attempt, resolveStart time.Time) (string, bool, error) {
+	model := attempt.Model
 	providerModel, provider, err := h.resolve(ctx, c, model)
 	limitSubject := usagelimitguard.ResolveSubject(ctx, c, h.usageLimitSvc, userID)
 	var discoveryErr error
@@ -155,42 +197,45 @@ func (h *MessagesHandler) forward(ctx context.Context, c *gin.Context, userID ui
 	}
 	route, keyUnavailable := byokroute.Lookup(ctx, h.byok, c, limitSubject, byokModel, dialect, platformRoutable)
 	if keyUnavailable {
-		return h.writeErrorResponse(c, http.StatusServiceUnavailable, byokroute.ErrorType, byokroute.UnavailableMessage, byokModel)
+		return byokModel, true, &answeredError{h.writeErrorResponse(c, http.StatusServiceUnavailable, byokroute.ErrorType, byokroute.UnavailableMessage, byokModel)}
 	}
 	if route != nil {
 		handled, ferr := h.forwardOrgKey(ctx, c, userID, path, billable, byokModel, route, limitSubject)
 		switch byokroute.After(c, route, ferr) {
 		case byokroute.Served:
-			return h.forwardResult(c, handled, ferr, byokModel)
+			return byokModel, handled, ferr
 		case byokroute.FallBack:
 		case byokroute.Unavailable:
-			return h.writeErrorResponse(c, http.StatusServiceUnavailable, byokroute.ErrorType, byokroute.UnavailableMessage, byokModel)
+			return byokModel, true, &answeredError{h.writeErrorResponse(c, http.StatusServiceUnavailable, byokroute.ErrorType, byokroute.UnavailableMessage, byokModel)}
 		}
 	}
 
 	if (providerModel == nil || provider == nil) && discoveryErr != nil {
-		return h.writeErrorResponse(c, http.StatusServiceUnavailable, "api_error",
-			"Claude model discovery is temporarily unavailable; existing configured models remain usable", model)
+		return model, true, &answeredError{h.writeErrorResponse(c, http.StatusServiceUnavailable, "api_error",
+			"Claude model discovery is temporarily unavailable; existing configured models remain usable", model)}
 	}
 	if err != nil && !platformerrors.IsErrorType(err, platformerrors.ErrorTypeNotFound) {
 		log.Error().Err(err).Str("model", model).Msg("[messages] model resolution failed")
-		return h.writeErrorResponse(c, http.StatusInternalServerError, "api_error", "Could not resolve the model", model)
+		return model, true, &answeredError{h.writeErrorResponse(c, http.StatusInternalServerError, "api_error", "Could not resolve the model", model)}
 	}
 	if err != nil || providerModel == nil || provider == nil {
 		unknownmodel.Note(c, model)
-		return h.writeErrorResponse(c, http.StatusNotFound, "not_found_error", fmt.Sprintf("Model not found: %s", model), model)
+		return model, true, &answeredError{h.writeErrorResponse(c, http.StatusNotFound, "not_found_error", fmt.Sprintf("Model not found: %s", model), model)}
 	}
 	if providerModel.ModelPublicID != "" {
 		model = providerModel.ModelPublicID
 	}
 
-	handled, err := h.forwardPlatform(ctx, c, userID, path, billable, model, req, providerModel, provider, limitSubject, attemptOptions{})
-	return h.forwardResult(c, handled, err, model)
+	handled, err := forwardAttempt(h, ctx, c, userID, path, billable, model, req, providerModel, provider, limitSubject,
+		attemptOptions{abandon: attempt.Abandon})
+	return model, handled, err
 }
 
 type attemptOptions struct {
 	abandon func(status int) bool
 }
+
+var forwardAttempt = (*MessagesHandler).forwardPlatform
 
 var errNativeRouteMismatch = errors.New("Native Claude route points at a different model; correct the provider configuration") //nolint:staticcheck // ST1005: this is the client's message
 

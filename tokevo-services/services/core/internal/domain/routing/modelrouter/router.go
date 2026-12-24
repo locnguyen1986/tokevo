@@ -179,6 +179,49 @@ type Decision struct {
 	// how a report shows what routing saved. Empty when there is no such
 	// candidate.
 	BaselineModel string `json:"baseline_model,omitempty"`
+	// FallbackFrom: the models of this same request that were tried before
+	// this one and could not answer, in order. Absent on the first attempt.
+	FallbackFrom []string `json:"fallback_from,omitempty"`
+
+	alternates []Alternate
+	remember   func(Alternate)
+}
+
+type Alternate struct {
+	Model    string
+	Tier     string
+	TierRank int
+	Observed bool
+}
+
+const maxAlternates = 2
+
+func (d *Decision) Alternates() []Alternate {
+	if d == nil {
+		return nil
+	}
+	return d.alternates
+}
+
+func (d *Decision) WithAlternates(alternates ...Alternate) *Decision {
+	d.alternates = alternates
+	return d
+}
+
+func (d *Decision) UseAlternate(i int) *Decision {
+	next := *d
+	alt := d.alternates[i]
+	next.FallbackFrom = append(next.FallbackFrom, d.Model)
+	for _, tried := range d.alternates[:i] {
+		next.FallbackFrom = append(next.FallbackFrom, tried.Model)
+	}
+	next.Model, next.Tier, next.TierRank = alt.Model, alt.Tier, alt.TierRank
+	next.AccessPolicyObserved = alt.Observed
+	next.PickedBy, next.Sticky, next.ContextWindowIgnored = "", false, false
+	if d.remember != nil {
+		d.remember(alt)
+	}
+	return &next
 }
 
 func (d *Decision) JSON() json.RawMessage {
@@ -366,6 +409,9 @@ func (r *Router) route(ctx context.Context, policy *Policy, req Request, live bo
 		return d, err
 	}
 	r.stick(ctx, policy, req, set, pin, prevRank, d)
+	if live && !req.CacheOnly && req.Continuation == nil {
+		d.alternates = r.alternates(ctx, policy, set, req.EstimatedInputTokens, prefs, d)
+	}
 	return r.decided(ctx, policy, req, set, session, d), nil
 }
 
@@ -412,12 +458,52 @@ func (r *Router) previousTurn(policy *Policy, req Request, session sessionRef, d
 func (r *Router) decided(ctx context.Context, policy *Policy, req Request, set accesspolicy.Set, session sessionRef, d *Decision) *Decision {
 	d.BaselineModel = r.baselineModel(ctx, policy, set, req.EstimatedInputTokens, d)
 	if !req.CacheOnly {
-		r.sessions.record(session, sessionTurn{
-			model: d.Model, tier: d.Tier, rank: d.TierRank,
-			policyScope: policy.Scope(), policyVersion: policy.Version,
-		})
+		d.remember = func(served Alternate) {
+			r.sessions.record(session, sessionTurn{
+				model: served.Model, tier: served.Tier, rank: served.TierRank,
+				policyScope: policy.Scope(), policyVersion: policy.Version,
+			})
+		}
+		d.remember(Alternate{Model: d.Model, Tier: d.Tier, TierRank: d.TierRank})
 	}
 	return d
+}
+
+func (r *Router) alternates(ctx context.Context, policy *Policy, set accesspolicy.Set, estimated int, prefs preference, d *Decision) []Alternate {
+	passed := map[string]bool{d.Model: true}
+	for _, rj := range d.Rejected {
+		passed[rj.Model] = true
+	}
+	var out []Alternate
+	for _, ti := range walkFrom(d.TierRank, len(policy.Tiers)) {
+		tier := policy.Tiers[ti]
+		for _, m := range prefs.order(tier) {
+			if passed[m] {
+				continue
+			}
+			passed[m] = true
+			reason, observed := r.check(ctx, m, set, estimated, 0)
+			if reason != "" {
+				continue
+			}
+			out = append(out, Alternate{Model: m, Tier: tier.Name, TierRank: ti, Observed: observed})
+			if len(out) == maxAlternates {
+				return out
+			}
+		}
+	}
+	return out
+}
+
+func walkFrom(start, tiers int) []int {
+	order := make([]int, 0, tiers)
+	for i := start; i < tiers; i++ {
+		order = append(order, i)
+	}
+	for i := start - 1; i >= 0; i-- {
+		order = append(order, i)
+	}
+	return order
 }
 
 func (r *Router) baselineModel(ctx context.Context, policy *Policy, set accesspolicy.Set, estimated int, d *Decision) string {
@@ -488,13 +574,7 @@ func (r *Router) accessPolicies(ctx context.Context, s Subject) (accesspolicy.Se
 }
 
 func (r *Router) pick(ctx context.Context, policy *Policy, start int, set accesspolicy.Set, estimated int, pin uint, prefs preference, d *Decision) error {
-	order := make([]int, 0, len(policy.Tiers))
-	for i := start; i < len(policy.Tiers); i++ {
-		order = append(order, i)
-	}
-	for i := start - 1; i >= 0; i-- {
-		order = append(order, i)
-	}
+	order := walkFrom(start, len(policy.Tiers))
 
 	var rejected []Rejection
 	denied, considered := 0, 0

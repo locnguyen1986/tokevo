@@ -99,6 +99,16 @@ export function useRequestsFeed(
 }
 
 function OutcomeBadge({ row }: { row: Generation }) {
+  if (row.error_class === "fallback") {
+    return (
+      <span
+        className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
+        title={`Upstream answered ${row.status ?? "an error"}; the next model was tried. Not charged.`}
+      >
+        fell back · {row.status ?? "error"}
+      </span>
+    );
+  }
   if (row.error_class || (row.status != null && row.status >= 400)) {
     return (
       <span
@@ -123,6 +133,7 @@ function modelRouteLabel(route: ModelRouteSummary): string {
   if (route.picked_by === "strength") parts.push("strong model");
   if (route.picked_by === "native_api") parts.push("native API");
   if (route.correction && route.reason !== "correction_escalated") parts.push("corrects the previous answer");
+  if (route.fallback_from?.length) parts.push(`after ${route.fallback_from.join(", ")} could not answer`);
   if (route.sticky) parts.push("kept on the previous model for its cache");
   if (route.confidence !== undefined) parts.push(`confidence ${route.confidence.toFixed(2)}`);
   if (route.cached) parts.push("same turn as an earlier request");

@@ -208,7 +208,7 @@ networkHeaders describe the path the caller's request took to Tokevo: the caller
 
 ### `tokevoClientHeaders`
 
-tokevoClientHeaders are Tokevo's own request metadata: the launch and run ids `tokevo launch` and the outcome API mint, the workload class, the client name the launchers declare, the request tags and the member's data capture choice (docs/reference/tags.md). Core reads them for usage attribution (handlers/inference/usagemeta, outcomes) and no upstream does, so a forward drops them rather than leak internal identifiers to a third party.
+tokevoClientHeaders are Tokevo's own request metadata: the launch and run ids `tokevo launch` and the outcome API mint, the workload class, the client name the launchers declare, the request tags, the member's data capture choice (docs/reference/tags.md) and the fallback models a request names. Core reads them for usage attribution (handlers/inference/usagemeta, outcomes) and fallback (handlers/inference/modelroute) and no upstream does, so a forward drops them rather than leak internal identifiers to a third party.
 
 Deliberately NOT here: X-Claude-Code-Session-Id (an upstream model relay uses it for session affinity), the anthropic-\* family (part of the Messages API), and x-codex-turn-metadata (the relay reads it, optionally scrubs it, and forwards it upstream; stripping it here would change what the relay sends upstream).
 

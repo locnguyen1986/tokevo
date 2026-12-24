@@ -1,6 +1,6 @@
 # ADR-0005 — Virtual models with in-request fallback
 
-> **Status:** IMPLEMENTED for `POST /v1/messages`
+> **Status:** IMPLEMENTED, on all three text APIs since [ADR-0015](0015-fallback-for-any-request.md)
 > **Date:** 2026-12-15
 > **Supersedes / Superseded by:** —
 > **Related:** [models.md](../../tokevo-services/docs/reference/models.md) (direct requests, "no silent retry", `tokevo/auto`) · [remote-llm-provider.md](../../tokevo-services/docs/reference/remote-llm-provider.md) (byte-for-byte forwarding) · [byok.md](../../tokevo-services/docs/reference/byok.md) (org-key fallback) · [ADR-0002](../../ee/docs/adr/0002-attempt-admission-settlement.md) (attempt lifecycle)
@@ -24,7 +24,7 @@ An administrator may define **virtual models**: a platform-wide id (for example 
 
 **VM-1 (identity).** A virtual model id MUST NOT equal a catalog model id, a model alias or `tokevo/auto`. Its candidates MUST be catalog model ids, at most 8, without duplicates, and MUST NOT name a virtual model.
 
-**VM-2 (opt-in).** Fallback happens only for a request that names a virtual model. A request naming a catalog model or an alias keeps the single-provider rule unchanged.
+**VM-2 (opt-in).** Fallback happens only for a request that names a virtual model, or that asks for it in the ways [ADR-0015](0015-fallback-for-any-request.md) adds. A request naming a catalog model or an alias keeps the single-provider rule unchanged.
 
 **VM-3 (before the first byte).** A candidate is abandoned only while nothing has been written to the client: an upstream rejection received before core commits the response, a transport failure, or Tokevo's own capacity refusal. Once the response has started, every later failure reaches the client as it does today. Core MUST NOT replay a request after it committed a response.
 
@@ -44,7 +44,7 @@ An administrator may define **virtual models**: a platform-wide id (for example 
 
 ### Scope of this decision
 
-The first delivery covers the Anthropic Messages dialect (`POST /v1/messages`), which Claude Code uses. Chat Completions and Responses requests that name a virtual model are served by its first servable candidate, without fallback, until they adopt the same loop.
+The first delivery covered the Anthropic Messages dialect. Chat Completions and Responses use the same loop since [ADR-0015](0015-fallback-for-any-request.md).
 
 ## Invariants
 
@@ -62,5 +62,5 @@ The first delivery covers the Anthropic Messages dialect (`POST /v1/messages`), 
 ## Alternatives considered
 
 - **Extend model aliases to lists.** Rejected: aliases are a presentation rename recorded under the target id, and a list would change what every alias means.
-- **Make `tokevo/auto` fall back.** Deferred, not rejected: its candidate walk could reuse this loop later, but its tier choice is a classifier decision, and fixed chains are what customers asked for.
+- **Make `tokevo/auto` fall back.** Deferred here and done in [ADR-0015](0015-fallback-for-any-request.md): its candidate walk could reuse this loop later, but its tier choice is a classifier decision, and fixed chains are what customers asked for.
 - **Retry inside the forwarder across providers.** Rejected: the forwarder holds one provider, one admission and one usage record. Crossing models there would mix prices and records. The handler already knows how to run a fresh admission.

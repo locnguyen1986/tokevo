@@ -187,6 +187,9 @@ All `apikey-or-jwt`, scope `none`, `Frozen: true`.
 names the chosen model in `X-Tokevo-Routed-Model`. No available candidate answers 503, or 403 when
 access policies refused every one. See [models.md](./models.md#auto-routing-tokevoauto).
 
+`X-Tokevo-Fallback-Models: a, b` names up to four models to try when the requested one is overloaded, limited or
+failing. The answer names the one that served in `X-Tokevo-Routed-Model`. See [fallback](./models.md#fallback).
+
 ## `/v1` — System One (TypeSafe Jev)
 
 `POST /v1/systemone` (`{state, model, questions}`) is `apikey-or-jwt` and **not frozen**. It goes only to

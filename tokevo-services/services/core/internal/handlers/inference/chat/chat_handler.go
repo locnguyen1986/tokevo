@@ -104,15 +104,23 @@ func (h *ChatHandler) Forward(ctx context.Context, c *gin.Context, userID uint) 
 		return platformerrors.NewError(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeValidation,
 			"model is required", nil, "7a2b9c4d-1e3f-4a5b-8c6d-9e0f1a2b3c4d")
 	}
-	model, _ = modelroute.FirstVirtualCandidate(ctx, c, h.virtual, h.resolver, model)
 	resolveStart := time.Now()
-	model, err := modelroute.Resolve(ctx, c, h.modelRouter, model, modelrouter.DialectChat, userID, modelroute.Options{})
+	chain, err := modelroute.Plan(ctx, c, modelroute.ChainRequest{
+		Requested: model, Dialect: modelrouter.DialectChat, UserID: userID, Generates: true,
+		Virtual: h.virtual, Router: h.modelRouter, Resolve: h.resolver.SelectProviderModelForModelPublicID,
+	})
 	if err != nil {
 		passthrough.ObserveModelResolution(c, resolveStart, inferencemetrics.OutcomeRejected)
 		inferencemetrics.ObserveReject(inferencemetrics.StageModel, inferencemetrics.CodeModelRoutingFailed)
 		return err
 	}
+	return chain.Run(ctx, c, func(a modelroute.Attempt) error {
+		return h.serve(ctx, c, userID, a, resolveStart)
+	})
+}
 
+func (h *ChatHandler) serve(ctx context.Context, c *gin.Context, userID uint, attempt modelroute.Attempt, resolveStart time.Time) error {
+	model := attempt.Model
 	providerModel, provider, err := h.resolver.SelectProviderModelForModelPublicID(ctx, model)
 	limitSubject := usagelimitguard.ResolveSubject(ctx, c, h.usageLimitSvc, userID)
 
@@ -179,6 +187,8 @@ func (h *ChatHandler) Forward(ctx context.Context, c *gin.Context, userID uint) 
 			ProviderModel:        providerModel,
 			Provider:             provider,
 			EstimatedInputTokens: passthrough.EstimateBodyTokens(c),
+			AbandonOnRejection:   attempt.Abandon,
+			RecordAbandoned:      attempt.Abandon != nil,
 		})
 	if !handled {
 		return platformerrors.NewError(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeInternal,

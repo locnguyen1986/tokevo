@@ -1,12 +1,64 @@
 # tokevo-services/services/core/internal/handlers/inference/modelroute
 
+## chain.go
+
+### `HeaderFallbackModels`
+
+HeaderFallbackModels lets one request name the models to try after the one in its body. It is a header, not a body field, because a body reaches the provider unchanged (ADR-0009). Core reads it and the forward drops it (inference.tokevoClientHeaders).
+
+### `ModelResolver`
+
+ModelResolver resolves a catalog model to its servable offering.
+
+### `Chain`
+
+Chain is the models one request may be served by, in order. `fallsBackOn` says which upstream statuses move on, `decision` is set for `tokevo/auto`, and `announce` says whether the response names the model that served.
+
+### `ChainRequest`
+
+ChainRequest is what a handler knows about the request. Generates is false for count_tokens. Stateful means the provider holds the conversation, so another model cannot continue it (ADR-0005 VM-10).
+
+### `Plan`
+
+Plan names every model a request may be served by, before anything is forwarded: a virtual model's chain, the router's choice and its alternates for `tokevo/auto`, or the requested model and the ones its header names. The header is ignored for the first two: the administrator's chain decides there.
+
+### `virtualChain`
+
+virtualChain keeps the servable candidates, at most max_attempts of them. A candidate with no active offering is skipped without counting as an attempt (ADR-0005 VM-8).
+
+### `requestedChain`
+
+requestedChain keeps the requested model first even when it does not resolve, so a wrong model id is still a 404 rather than a silent answer from another model. Fallbacks that cannot serve are skipped, and one that repeats a model already in the chain is dropped.
+
+### `defaultFallsBackOn`
+
+defaultFallsBackOn is the statuses a virtual model falls back on by default. A 400 or 413 is not one: the same request would fail the same way elsewhere.
+
+### `Attempt`
+
+Attempt is one forward. Abandon is nil for the last model, whose answer always reaches the client as sent.
+
+### `Chain.Run`
+
+Run forwards to each model in turn until one answers. It moves on only when the handler reports an abandoned attempt or a usage limit that refused this model at admission, and only while nothing has been written to the client.
+
+- `return ch.fallsBackOn(status) && c.Request.Context().Err() == nil`: A client that went away is not served again by anyone.
+
+### `abandonReason`
+
+abandonReason is empty for an error the next model must not hide: a malformed request, an unknown model, a credit refusal.
+
+### `Chain.begin`
+
+begin prepares the response headers and the routing record for one attempt. An abandoned attempt wrote nothing, so the headers describe the attempt that answers. The organization key state of the previous attempt is dropped: it was about another model.
+
 ## modelroute.go
 
 Package modelroute is the seam the dialect handlers call between reading the requested model and resolving it: when the request names `tokevo/auto`, the router's chosen catalog id is resolved instead, and everything after that — admission, limits, pricing, the forward, the usage row — is exactly what naming that model would have done.
 
 ### `HeaderRoutedModel`
 
-HeaderRoutedModel names the catalog model that served an auto-routed request or a virtual model's request. It is added only when the request named `tokevo/auto` or a virtual model; the provider's response is otherwise unchanged (its own `model` field already says which upstream model answered).
+HeaderRoutedModel names the catalog model that served an auto-routed request, a virtual model's request or a request that named its own fallbacks. It is added only for those; the provider's response is otherwise unchanged (its own `model` field already says which upstream model answered).
 
 ### `HeaderVirtualModel`
 
@@ -14,7 +66,7 @@ HeaderVirtualModel names the virtual model a request asked for, on a response th
 
 ### `HeaderFallbackAttempts`
 
-HeaderFallbackAttempts is how many candidates of a virtual model were abandoned before the one that answered (ADR-0005 VM-7).
+HeaderFallbackAttempts is how many models were abandoned before the one that answered (ADR-0005 VM-7, ADR-0015).
 
 ### `Router`
 
@@ -55,13 +107,3 @@ Of adapts the concrete router for a handler field: a nil router stays a nil inte
 ### `VirtualModels`
 
 VirtualModels is what a handler needs from domainmodel.VirtualModelService.
-
-### `CandidateResolver`
-
-CandidateResolver resolves a catalog model to its servable offering.
-
-### `FirstVirtualCandidate`
-
-FirstVirtualCandidate is the dialects without a fallback loop yet (Chat Completions, Responses; ADR-0005 scope): a request naming a virtual model is served by its first servable candidate, exactly as a request naming that model would be, and the response says so. It returns the id to resolve and whether the request named a virtual model; a virtual model with no servable candidate returns its own id, which then answers the ordinary 404.
-
-- `for _, candidate := range vm.Candidates {`: A candidate that cannot be served is skipped without counting as an attempt, and this makes only one attempt, so max_attempts never ends the search (ADR-0005 VM-8).

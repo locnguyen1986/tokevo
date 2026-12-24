@@ -30,7 +30,7 @@ byok is the organization's own provider keys (domain/routing/orgcredential), tri
 
 ### `ResponseHandler.virtual`
 
-virtual serves virtual models by their first servable candidate (ADR-0005); nil means none exist.
+virtual serves virtual models (ADR-0005); nil means none exist.
 
 ### `ResponseHandler.forward`
 
@@ -46,8 +46,20 @@ NewResponseHandler creates the handler.
 
 ### `ResponseHandler.CreateResponse`
 
-- `model, _ = modelroute.FirstVirtualCandidate(ctx, c, h.virtual, h.resolver, model)`: A virtual model is served by its first servable candidate, never with a fallback: a continuation must stay with its provider (ADR-0005 VM-10).
-- `resolveStart := time.Now()`: `tokevo/auto` becomes the catalog model the router chose; from here on the request is exactly one that named it.
+CreateResponse plans the models that may serve the request and tries them in order (modelroute.Chain).
+
+### `errAnswered`
+
+errAnswered says the response was already written, so the chain stops and the route adds nothing.
+
+### `continuesProviderState`
+
+continuesProviderState reports a request that names a previous response or a conversation. Another provider does not hold it, so it never falls back (ADR-0005 VM-10).
+
+### `ResponseHandler.serve`
+
+serve forwards the create to one model.
+
 - `providerModel, provider, err := h.resolver.SelectProviderModelForModelPublicID(ctx, model)`: Only active models are served, whatever the principal.
 - `limitSubject := usagelimitguard.ResolveSubject(ctx, c, h.usageLimitSvc, user.ID)`: Only an unknown model is a 404. Any other resolver error (the alias table unreachable, a database failure) is ours, and must not read as a caller asking for a model that does not exist.
 - `platformRoutable := err == nil && providerModel != nil && provider != nil`: Bring your own key: the organization's own key for this model is tried before the platform route (domain/routing/orgcredential); see byokroute. The response it mints lives in the org's upstream account: it is remembered with that key, so follow-ups and continuations reach the same account.

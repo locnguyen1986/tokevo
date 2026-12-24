@@ -50,6 +50,8 @@ tokevo launch claude --model tokevo/auto
 - **Corrections.** A follow-up that says the previous answer was wrong ("that didn't work", "try again") can start one tier above the tier that answered (`reason: "correction_escalated"`).
 - **Recognizing a conversation.** Tokevo uses the session ID your client sends: `X-Session-Id` and similar headers, Claude Code's `metadata.user_id`, or Codex's `prompt_cache_key`. Failing that, it uses the conversation's first message, when that is at least 24 characters.
 
+- **A model that fails.** If the chosen model is overloaded, limited or down before it answers, up to two other candidates are tried in the same request. `X-Tokevo-Fallback-Attempts` counts the ones that failed. See [Fallback models](/developers/api-reference/fallback).
+
 Candidate models are chosen by your administrator. Make sure they can serve the API your client uses: a Claude Code session (`/v1/messages`) needs candidates served through the Messages API. A request routed to a model that cannot serve that API fails the same way as naming that model directly.
 
 ## Availability
@@ -94,6 +96,7 @@ Request listings under `/v1/usage/*/requests` show the model that served each re
 | `picked_by` | `strength` or `native_api` when a strength or the API-family preference put this model ahead of the tier's first servable one; absent when the tier's order decided |
 | `correction` | The request corrects the previous turn's answer |
 | `previous_model`, `previous_tier` | The route of the conversation's previous turn, when the router remembered it |
+| `fallback_from` | The models that failed before this one answered |
 | `sticky` | The conversation stayed on its previous model for its prompt cache, rather than moving to another model of the same or a cheaper tier |
 | `baseline_model`, `baseline_cost_usd` | The strongest tier's model this request could have used (its own model when the strongest tier served it), and the same tokens priced at it. `baseline_cost_usd` is present when the baseline has a catalog price and the request's own cost is a real price: a catalog price, or on a billed request its full charge. A request your organization's own provider key served has no `baseline_cost_usd` |
 

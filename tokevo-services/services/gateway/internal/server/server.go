@@ -1307,7 +1307,7 @@ func corsMiddlewareWithMode(allowedOrigins []string, strict bool) gin.HandlerFun
 		} else {
 			h.Add("Vary", "Origin")
 		}
-		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-API-Key, Idempotency-Key, X-Request-Id, X-Requested-With, Mcp-Session-Id, mcp-protocol-version, X-Tokevo-User-Email, X-Tool-Call-ID, X-Conversation-ID, X-PROVIDER-DATA, X-Tokevo-Run-Id, X-Tokevo-Workload-Class, X-Tokevo-Tag, Tokevo-Tag, X-Tokevo-Capture")
+		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-API-Key, Idempotency-Key, X-Request-Id, X-Requested-With, Mcp-Session-Id, mcp-protocol-version, X-Tokevo-User-Email, X-Tool-Call-ID, X-Conversation-ID, X-PROVIDER-DATA, X-Tokevo-Run-Id, X-Tokevo-Workload-Class, X-Tokevo-Tag, Tokevo-Tag, X-Tokevo-Capture, X-Tokevo-Fallback-Models")
 		h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		h.Set("Access-Control-Expose-Headers", "WWW-Authenticate, X-Request-Id, X-Tokevo-Execution-Id, Content-Length, Mcp-Session-Id, Mcp-Protocol-Version, "+
 			"RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, RateLimit-Policy, Retry-After, "+

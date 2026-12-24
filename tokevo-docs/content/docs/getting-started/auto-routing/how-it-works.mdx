@@ -97,6 +97,8 @@ The chosen model's ID replaces `tokevo/auto` before the request is resolved. Eve
 - pricing and the provider forward;
 - the usage record, whose model is the chosen one.
 
+If the chosen model is overloaded, limited or down before it answers, Tokevo tries up to two more candidates in the same request: the rest of the tier, then stronger tiers, then cheaper ones. A failed attempt is listed in **Requests** as *fell back* and is not charged.
+
 Nothing is recorded under `tokevo/auto`. The provider's response reaches you unchanged, plus one header:
 
 ```http

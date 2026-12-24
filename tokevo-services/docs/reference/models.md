@@ -514,8 +514,8 @@ before anything is produced:
 
 - The Claude Pool rotates across its **own** credentials on a 401, 403 or 429 (`domain/routing/claudepool`).
   The provider and model do not change.
-- A [virtual model](#virtual-models) falls back down its chain
-  ([ADR-0005](../../../docs/adr/0005-virtual-models-fallback.md)).
+- A virtual model, `tokevo/auto` and a request that names its own backups move to another model: see
+  [fallback](#fallback).
 
 ## Model visibility
 
@@ -787,7 +787,7 @@ The decision is `token_usage.routing_decision.model_route`:
 
 | Group | Fields |
 |---|---|
-| Choice | `requested`, `model`, `tier`, `tier_rank` (0 = cheapest), `classified_tier`, `reason`, `confidence`, `probabilities`, `rejected` (at most 16), `picked_by` (`strength` or `native_api`, when a preference changed the order) |
+| Choice | `requested`, `model`, `fallback_from`, `tier`, `tier_rank` (0 = cheapest), `classified_tier`, `reason`, `confidence`, `probabilities`, `rejected` (at most 16), `picked_by` (`strength` or `native_api`, when a preference changed the order) |
 | Classifier | `classifier`, `classifier_version`, `classifier_latency_ms`, `classifier_input_tokens`, `classifier_error`, `cached`, `coalesced` |
 | Policy | `policy_scope`, `policy_version` |
 | Task and follow-up | `task`, `task_confidence`, `task_applied`, `correction`, `correction_probability`, `previous_model`, `previous_tier`, `previous_tier_rank`, `sticky` (set only where it changed the model) |
@@ -796,6 +796,9 @@ The decision is `token_usage.routing_decision.model_route`:
 `baseline_cost_usd` prices the request's own tokens at the baseline when it has a catalog price
 (`tokenusage/route_baseline.go`, `billingsettle/route_baseline.go`). It is left out for a
 `byok_internal` row, a shadow observation, a release and a capture capped at its ceiling.
+
+When the chosen model fails before it answers, up to two alternates from the same walk are tried
+([fallback](#fallback)). The row of the model that answered names the others in `fallback_from`.
 
 `/v1/usage/*/requests` rows carry a `model_route` summary and accept `routed=true`, `route_tier` and
 `route_reason` filters. The response carries `X-Tokevo-Routed-Model: <chosen id>`.
@@ -808,7 +811,7 @@ with windows up to 92 days and `granularity=hour|day` (`tokenusagerepo/routing_i
 
 | Section | What it says |
 |---|---|
-| `totals`, `series` | Routed requests, spend, savings (`baseline_cost_usd − baseline_spend_usd` over the `baseline_requests` with both prices), errors, escalations and fallbacks |
+| `totals`, `series` | Routed requests (an attempt a fallback abandoned is not one), spend, savings (`baseline_cost_usd − baseline_spend_usd` over the `baseline_requests` with both prices), errors, escalations and fallbacks |
 | `totals.classifier` | Calls, input tokens, latency, cost (null when unpriced), and fallback, reused and escalated shares |
 | `by_tier`, `by_model` | The same metrics per tier and served model (top 25; the rest in `model_remainder`) |
 | `reasons`, `confidence`, `rejections`, `policies`, `picked_by` | Why models were chosen or passed over, and under which policy revision |
@@ -834,29 +837,44 @@ models ([ADR-0005](../../../docs/adr/0005-virtual-models-fallback.md)). A platfo
 | `max_attempts` | Candidates one request tries, 1 to 8. Default: the chain length |
 | `enabled` | Off answers 404, like an unknown model |
 
-**On `/v1/messages`** (`messages/virtual.go`):
+A request that names it is served by the first candidate that answers: see [fallback](#fallback).
 
-1. The chain is resolved in order. A candidate with no active offering is skipped without an attempt.
-2. Each candidate is forwarded as its own request, with its own admission, price, limit reservation,
-   capacity lease and Claude Pool session. Only the `model` value differs.
-3. An upstream status in `fallback_on`, received before core commits the response, abandons the
-   candidate (`passthrough.Admission.AbandonOnRejection`). A transport failure counts as 502. The Claude
-   Pool rotates its accounts first.
-4. An abandoned attempt is recorded as a failed request (its status, no tokens,
-   `error_class = fallback`), its hold is released and nothing is charged (`RecordAbandoned`).
-5. The last candidate's answer reaches the client as sent. Nothing is retried once the response has
-   started.
-
-`count_tokens`, `/v1/chat/completions` and `/v1/responses` use the first servable candidate, without
-fallback. Organization keys (BYOK) are not consulted.
-
-- The response carries `X-Tokevo-Virtual-Model`, `X-Tokevo-Routed-Model` and
-  `X-Tokevo-Fallback-Attempts`. Usage, price and limits are the serving model's.
 - `/v1/models` lists an enabled virtual model when a candidate is listed for the caller, with the
   smallest context window and completion cap among its candidates.
 - Each replica refreshes its snapshot every 30 seconds and after its own writes. A failed refresh keeps
   the last one.
-- Dialects are not translated, so every candidate must accept the request's API. A fallback misses the
+
+## Fallback
+
+One loop serves `/v1/messages`, `/v1/chat/completions` and `/v1/responses`
+(`handlers/inference/modelroute/chain.go`, [ADR-0015](../../../docs/adr/0015-fallback-for-any-request.md)).
+
+| The request names | Models tried | Statuses that move on |
+|---|---|---|
+| A [virtual model](#virtual-models) | Its servable candidates, up to `max_attempts` | Its `fallback_on` |
+| `tokevo/auto` | The routed model and up to two alternates | 429, 500, 502, 503, 504, 529 |
+| A model, with `X-Tokevo-Fallback-Models: a, b` | That model, then the header's (at most 4, 1024 characters; more answers 400) | The same |
+| A model, without the header | That model only | None |
+
+1. A model with no active offering is skipped without an attempt. The model a request names itself is not
+   skipped: an unknown one answers 404.
+2. Each attempt is its own request, with its own admission, price, limit reservation, capacity lease and
+   Claude Pool session. Only the `model` value differs.
+3. A status that moves on, received before core commits the response, abandons the attempt
+   (`passthrough.Admission.AbandonOnRejection`). A transport failure counts as 502. The Claude Pool rotates
+   its accounts first. A usage limit that refuses the model at admission moves on too.
+4. An abandoned attempt is recorded as a failed request (its status, no tokens,
+   `error_class = fallback`), its hold is released and nothing is charged (`RecordAbandoned`).
+5. The last model's answer reaches the client as sent. Nothing is retried once the response has started.
+
+- The response carries `X-Tokevo-Routed-Model` and `X-Tokevo-Fallback-Attempts`, and
+  `X-Tokevo-Virtual-Model` for a virtual model. Usage, price and limits are the serving model's.
+- The header is ignored for a virtual model and for `tokevo/auto`, and is never sent to a provider.
+- `count_tokens` and a Responses request that continues a stored conversation (`previous_response_id`,
+  `conversation`) use one model.
+- An organization's own key is tried for each model as for a direct request, except for a virtual model on
+  `/v1/messages`, which uses Tokevo's providers only.
+- Dialects are not translated, so every model must accept the request's API. A fallback misses the
   provider's prompt cache for that turn.
 
 ## Public endpoints
@@ -959,7 +977,7 @@ length and multimodal markers are checked again on the body sent.
 | Caller credentials | `Authorization`, `X-Api-Key`, `Cookie`, `X-Auth-Method` |
 | Caller identity (set by core) | `X-Principal-Id`, `X-User-ID`, `X-User-Subject`, `X-User-Username`, `X-User-Email`, `X-Scopes`, `X-Tokevo-Authz-*` |
 | Network path | `Forwarded`, `Via`, `X-Forwarded-*`, `X-Real-Ip`, `Cf-*`, and other proxies' client-address headers |
-| Tokevo client metadata | `X-Tokevo-Launch-Id`, `X-Tokevo-Run-Id`, `X-Tokevo-Workload-Class`, `X-Client-Name`, `X-Tokevo-Tag`, `Tokevo-Tag`, `X-Tokevo-Capture` |
+| Tokevo client metadata | `X-Tokevo-Launch-Id`, `X-Tokevo-Run-Id`, `X-Tokevo-Workload-Class`, `X-Client-Name`, `X-Tokevo-Tag`, `Tokevo-Tag`, `X-Tokevo-Capture`, `X-Tokevo-Fallback-Models` |
 | Recomputed | `Content-Length` |
 
 **Everything else is forwarded verbatim**, including `anthropic-version`, `anthropic-beta`, `Accept` and

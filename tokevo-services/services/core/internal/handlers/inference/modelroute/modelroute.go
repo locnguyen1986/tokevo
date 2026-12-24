@@ -35,8 +35,13 @@ type Options struct {
 }
 
 func Resolve(ctx context.Context, c *gin.Context, router Router, requested string, dialect modelrouter.Dialect, userID uint, opts Options) (string, error) {
+	model, _, err := resolve(ctx, c, router, requested, dialect, userID, opts)
+	return model, err
+}
+
+func resolve(ctx context.Context, c *gin.Context, router Router, requested string, dialect modelrouter.Dialect, userID uint, opts Options) (string, *modelrouter.Decision, error) {
 	if router == nil || !modelrouter.IsVirtualModel(requested) {
-		return requested, nil
+		return requested, nil, nil
 	}
 	middlewares.MarkAdmissionAutoRoute(c)
 	raw, _ := middlewares.RawBody(c)
@@ -60,10 +65,10 @@ func Resolve(ctx context.Context, c *gin.Context, router Router, requested strin
 	if err != nil {
 		log.Warn().Err(err).Uint("organization_id", subject.OrganizationID).Str("dialect", string(dialect)).
 			Msg("[model-router] tokevo/auto could not be routed")
-		return "", routeError(err)
+		return "", nil, routeError(err)
 	}
 	if decision == nil {
-		return requested, nil
+		return requested, nil, nil
 	}
 	if record := routingcost.FromContext(ctx); record != nil {
 		record.ModelRoute = decision.JSON()
@@ -74,7 +79,7 @@ func Resolve(ctx context.Context, c *gin.Context, router Router, requested strin
 		Bool("cached", decision.Cached).Bool("correction", decision.Correction).Bool("sticky", decision.Sticky).
 		Int64("classifier_ms", decision.ClassifierLatencyMS).
 		Msg("[model-router] routed tokevo/auto")
-	return decision.Model, nil
+	return decision.Model, decision, nil
 }
 
 func OrganizationOf(c *gin.Context) uint {
@@ -118,30 +123,4 @@ func Of(r *modelrouter.Router) Router {
 
 type VirtualModels interface {
 	Lookup(ctx context.Context, requested string) (*domainmodel.VirtualModel, bool)
-}
-
-type CandidateResolver interface {
-	SelectProviderModelForModelPublicID(ctx context.Context, modelPublicID string) (*domainmodel.ProviderModel, *domainmodel.Provider, error)
-}
-
-func FirstVirtualCandidate(ctx context.Context, c *gin.Context, vms VirtualModels, resolver CandidateResolver, requested string) (string, bool) {
-	if vms == nil || resolver == nil {
-		return requested, false
-	}
-	vm, ok := vms.Lookup(ctx, requested)
-	if !ok {
-		return requested, false
-	}
-	for _, candidate := range vm.Candidates {
-		providerModel, provider, err := resolver.SelectProviderModelForModelPublicID(ctx, candidate)
-		if err != nil || providerModel == nil || provider == nil {
-			continue
-		}
-		c.Header(HeaderVirtualModel, vm.PublicID)
-		c.Header(HeaderRoutedModel, candidate)
-		c.Header(HeaderFallbackAttempts, "0")
-		return candidate, true
-	}
-	log.Info().Str("virtual_model", vm.PublicID).Msg("[virtual-model] no candidate is servable")
-	return requested, true
 }

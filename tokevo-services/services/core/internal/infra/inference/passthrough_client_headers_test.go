@@ -11,10 +11,11 @@ func TestCopyForwardableHeadersDropsTokevoClientLabels(t *testing.T) {
 	src.Add("X-Tokevo-Tag", "exp-42")
 	src.Set("Tokevo-Tag", "alias")
 	src.Set("X-Tokevo-Capture", "off")
+	src.Set("X-Tokevo-Fallback-Models", "acme/small")
 	src.Set("Anthropic-Beta", "tools-2024")
 	dst := http.Header{}
 	copyForwardableHeaders(src, dst)
-	for _, h := range []string{"X-Tokevo-Launch-Id", "X-Tokevo-Tag", "Tokevo-Tag", "X-Tokevo-Capture"} {
+	for _, h := range []string{"X-Tokevo-Launch-Id", "X-Tokevo-Tag", "Tokevo-Tag", "X-Tokevo-Capture", "X-Tokevo-Fallback-Models"} {
 		if dst.Get(h) != "" {
 			t.Fatalf("%s forwarded upstream: %q", h, dst.Get(h))
 		}
