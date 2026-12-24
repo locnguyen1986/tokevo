@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
 // A routing name can hold 128 characters, a model's public id 64; the

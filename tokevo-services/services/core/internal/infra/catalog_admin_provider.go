@@ -3,13 +3,13 @@ package infrastructure
 import (
 	"github.com/google/wire"
 
-	"tokevo/core/internal/domain/analytics/pricing"
-	"tokevo/core/internal/domain/catalogadmin"
-	"tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/offeringprice"
-	"tokevo/core/internal/domain/pricesource"
+	"tokevo/core/internal/domain/catalog/catalogadmin"
+	"tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/catalog/offeringprice"
+	"tokevo/core/internal/domain/catalog/pricesource"
+	"tokevo/core/internal/domain/usage/analytics/pricing"
 	"tokevo/core/internal/infra/catalog"
-	"tokevo/core/internal/infra/database/repository/tokenusagerepo"
+	"tokevo/core/internal/infra/database/repository/usage/tokenusagerepo"
 )
 
 // CatalogAdminProvider wires the catalog admin area: the offering

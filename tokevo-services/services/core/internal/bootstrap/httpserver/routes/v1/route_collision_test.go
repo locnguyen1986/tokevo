@@ -15,7 +15,7 @@ import (
 // stopped booting.
 //
 // Analytics A6 registered GET /v1/generation through the usage handler, and
-// billing C3a added a dedicated handlers/generation package that registers the
+// billing C3a added a dedicated handlers/inference/generation package that registers the
 // same path plus its plural. Both merged. gin does not tolerate a second
 // registration of a path — it panics inside mountRoutes:
 //

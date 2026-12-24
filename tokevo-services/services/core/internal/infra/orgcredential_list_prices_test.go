@@ -6,10 +6,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/offeringprice"
-	"tokevo/core/internal/domain/orgcredential"
-	"tokevo/core/internal/domain/pricesource"
+	"tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/catalog/offeringprice"
+	"tokevo/core/internal/domain/catalog/pricesource"
+	"tokevo/core/internal/domain/routing/orgcredential"
 )
 
 type legacyListPrices struct {

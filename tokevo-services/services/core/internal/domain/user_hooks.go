@@ -1,7 +1,7 @@
 package domain
 
 import (
-	"tokevo/core/internal/domain/user"
+	"tokevo/core/internal/domain/people/user"
 )
 
 // ProvideUserServiceWithHooks constructs the user.Service and registers any

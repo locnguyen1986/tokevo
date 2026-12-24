@@ -13,6 +13,9 @@
 //     core/internal/gateway/..., core/internal/bootstrap/...,
 //     or core/internal/infra/...
 //
+// The packages of core's domain, handlers and repositories each sit in one of the
+// areas listed in coreAreas; a package anywhere else is a violation.
+//
 // And three billing fences (MP-1 / MP-6 / R1):
 //
 //   - billing/...                must NOT import github.com/stripe/stripe-go,
@@ -41,6 +44,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -91,11 +95,11 @@ var rules = []rule{
 		// authenticated principal via contract.AuthorizedRequest.
 		files:  "core/internal/handlers/",
 		deny:   []string{"tokevo/contract/authz/delegation"},
-		reason: "only core/internal/handlers/middleware/accept_gateway_jwt.go and core/internal/handlers/auth/ may import tokevo/contract/authz/delegation. Read contract.AuthorizedRequest instead.",
+		reason: "only core/internal/handlers/platform/middleware/accept_gateway_jwt.go and core/internal/handlers/platform/auth/ may import tokevo/contract/authz/delegation. Read contract.AuthorizedRequest instead.",
 		allowFiles: []string{
-			"core/internal/handlers/middleware/accept_gateway_jwt.go",
-			"core/internal/handlers/middleware/accept_gateway_jwt_test.go",
-			"core/internal/handlers/auth/",
+			"core/internal/handlers/platform/middleware/accept_gateway_jwt.go",
+			"core/internal/handlers/platform/middleware/accept_gateway_jwt_test.go",
+			"core/internal/handlers/platform/auth/",
 		},
 	},
 	{
@@ -201,6 +205,38 @@ var rules = []rule{
 	},
 }
 
+// coreAreas are the parts core is divided into. See
+// docs/architecture/overview.md for what belongs in each.
+var coreAreas = []string{
+	"billing", "catalog", "content", "inference", "insights",
+	"limits", "people", "platform", "routing", "usage",
+}
+
+// coreLayers are the trees whose packages sit in an area.
+var coreLayers = []string{
+	"core/internal/domain/",
+	"core/internal/handlers/",
+	"core/internal/infra/database/repository/",
+}
+
+// misplaced says why the file at rel, whose package sits in one of coreLayers,
+// is not at <layer>/<area>/<package>/, or "" when it is. A file directly in a
+// layer belongs to the layer itself.
+func misplaced(rel string) string {
+	for _, layer := range coreLayers {
+		rest, ok := strings.CutPrefix(rel, layer)
+		if !ok {
+			continue
+		}
+		parts := strings.Split(rest, "/")
+		if len(parts) == 1 || len(parts) > 2 && slices.Contains(coreAreas, parts[0]) {
+			return ""
+		}
+		return "core packages sit at " + layer + "<area>/<package>/, where the area is one of " + strings.Join(coreAreas, ", ")
+	}
+	return ""
+}
+
 type finding struct {
 	File   string
 	Line   int
@@ -232,6 +268,10 @@ func main() {
 
 	fmt.Printf("depguard: %d violation(s)\n", len(findings))
 	for _, f := range findings {
+		if f.Import == "" {
+			fmt.Printf("  %s  %s\n", f.File, f.Reason)
+			continue
+		}
 		fmt.Printf("  %s:%d  imports %s  — %s\n", f.File, f.Line, f.Import, f.Reason)
 	}
 
@@ -268,6 +308,10 @@ func scan(rootAbs string) []finding {
 		// Skip vendor / swagger / cmd themselves
 		if strings.HasPrefix(rel, "vendor/") || strings.HasPrefix(rel, "core/swagger/") {
 			return nil
+		}
+
+		if reason := misplaced(rel); reason != "" {
+			findings = append(findings, finding{File: rel, Line: 1, Reason: reason})
 		}
 
 		var matchedRules []rule

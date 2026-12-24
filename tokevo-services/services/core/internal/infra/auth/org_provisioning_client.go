@@ -29,7 +29,7 @@ import (
 
 	"tokevo/contract/billingcontract"
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/orgprovisioning"
+	"tokevo/core/internal/domain/people/orgprovisioning"
 )
 
 const (

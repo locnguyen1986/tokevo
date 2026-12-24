@@ -8,7 +8,7 @@ import (
 
 	"tokevo/contract"
 	coredomain "tokevo/core/internal/domain"
-	"tokevo/core/internal/domain/user"
+	"tokevo/core/internal/domain/people/user"
 )
 
 // An agent key reaches core as its agent's backing principal,

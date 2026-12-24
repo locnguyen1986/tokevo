@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/authsync"
+	"tokevo/core/internal/domain/people/authsync"
 )
 
 // SyncSender delivers outbox events to the auth service's internal

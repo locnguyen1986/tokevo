@@ -7,7 +7,7 @@ import (
 	"github.com/rs/zerolog"
 	"gorm.io/gorm"
 
-	"tokevo/core/internal/domain/usageretention"
+	"tokevo/core/internal/domain/usage/usageretention"
 )
 
 // UsagePartitionJob maintains monthly raw-usage partitions. Automatic deletion

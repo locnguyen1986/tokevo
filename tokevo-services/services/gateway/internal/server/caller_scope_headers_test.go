@@ -18,7 +18,7 @@ import (
 // credential beside the delegation JWT, but it forwarded X-Tokevo-Team-ID and
 // X-Tokevo-Organization-ID untouched. Nothing upstream authenticates those —
 // the gateway never sets them — and core used to read both
-// (handlers/usage/limits.go), so a caller could nominate another tenant's usage
+// (handlers/usage/usage/limits.go), so a caller could nominate another tenant's usage
 // subject and budget simply by setting a header. Core reads neither any more;
 // the strip stays as defence in depth, because a direct cluster-internal caller
 // bypasses the gateway and a future reader would be forgeable again the day it
@@ -61,7 +61,7 @@ func TestStripCallerScopeHeaders(t *testing.T) {
 // would silently pass. It therefore FAILS LOUDLY when the tree is missing.
 //
 // ZERO READERS IS THE EXPECTED RESULT NOW. Core's last two X-Tokevo-*-ID reads
-// (handlers/usage/limits.go) were deleted along with this change, so "found
+// (handlers/usage/usage/limits.go) were deleted along with this change, so "found
 // nothing" is the healthy state rather than the rotted one — and that is exactly
 // the state in which a guard keyed on "found at least one" would have to be
 // weakened into silence. Instead the pattern proves ITSELF on the way in: a

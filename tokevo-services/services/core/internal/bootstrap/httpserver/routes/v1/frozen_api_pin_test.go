@@ -46,7 +46,7 @@ func TestFrozenPublicAPI_WireContract(t *testing.T) {
 	// /v1/responses
 	root.POST("/responses", stub)
 	// The real router registers GET /responses only to answer a WebSocket
-	// upgrade with 426 (B8); handlers/responses/websocket_upgrade_test.go
+	// upgrade with 426 (B8); handlers/inference/responses/websocket_upgrade_test.go
 	// tests that registration, which this stub tree cannot see.
 	root.GET("/responses", stub)
 	root.GET("/responses/:response_id", stub)

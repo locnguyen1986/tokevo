@@ -15,7 +15,7 @@ import (
 	"gorm.io/gorm"
 
 	"tokevo/contract/dbutil"
-	"tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/catalog/model"
 	"tokevo/core/internal/infra/database"
 	"tokevo/core/internal/infra/database/transaction"
 )

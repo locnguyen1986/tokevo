@@ -5,8 +5,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/offeringprice"
+	"tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/catalog/offeringprice"
 )
 
 // countingPrices serves no versions and counts the reads. The embedded

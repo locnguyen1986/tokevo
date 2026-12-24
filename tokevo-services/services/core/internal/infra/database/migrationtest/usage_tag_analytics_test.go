@@ -11,8 +11,8 @@ import (
 	gormpostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
-	"tokevo/core/internal/domain/tokenusage"
-	"tokevo/core/internal/infra/database/repository/tokenusagerepo"
+	"tokevo/core/internal/domain/usage/tokenusage"
+	"tokevo/core/internal/infra/database/repository/usage/tokenusagerepo"
 )
 
 // TestTagBreakdownCountsEachTagAndKeepsUntagged drives the tag dimension

@@ -9,7 +9,7 @@ import (
 
 	goredis "github.com/redis/go-redis/v9"
 
-	"tokevo/core/internal/domain/sessionrouting"
+	"tokevo/core/internal/domain/routing/sessionrouting"
 )
 
 // Against a real Redis (TOKEVO_CORE_TEST_REDIS_ADDR=host:port): two

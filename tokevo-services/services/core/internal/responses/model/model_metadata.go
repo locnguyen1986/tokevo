@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
 // The metadata a caller choosing a model needs, on the list they already

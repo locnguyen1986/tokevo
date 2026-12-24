@@ -5,7 +5,7 @@ The HTTP middleware of the gateway and core.
 | Where | Path |
 |---|---|
 | Gateway | `services/gateway/internal/server/server.go` — the chain is built inline in `NewRouter` / `coreProxy.handler` |
-| Core | `services/core/internal/middleware/` (the bulk) and `services/core/internal/handlers/middleware/accept_gateway_jwt.go` |
+| Core | `services/core/internal/middleware/` (the bulk) and `services/core/internal/handlers/platform/middleware/accept_gateway_jwt.go` |
 | Shared helpers | `services/contract/serviceruntime/router.go` — `NewRouter`, `MountHealth`, `MountProxy`, trace-context and request-ID middleware used by gateway and auth |
 
 ---
@@ -54,7 +54,7 @@ Built in `services/core/internal/bootstrap/httpserver/http_server.go`. One gin e
 
 ### AcceptGatewayJWT
 
-**File:** `services/core/internal/handlers/middleware/accept_gateway_jwt.go`
+**File:** `services/core/internal/handlers/platform/middleware/accept_gateway_jwt.go`
 
 Core's inbound authentication for everything except telemetry ingest. Verifies the gateway-minted Ed25519 delegation token: signature against the JWKS the gateway publishes, accepted audience (`TOKEVO_DELEGATION_AUDIENCE`, default `tokevo-core`), allowed purposes (`core-access`, `responses.tool-call`), and expiry. Verified claims are projected onto `contract.AuthorizedRequest`; the outcome is recorded on the span.
 
@@ -144,7 +144,7 @@ Configured via `INTERNAL_EMAIL` (comma-separated domains). There is no built-in 
 
 **File:** `middleware/raw_body.go`
 
-`CaptureRawBody` reads the request body, stashes it on the context, and restores a re-readable body. **Required on the chat completions, messages and responses routes** — `handlers/passthrough.Forward` fails closed (returns `handled=false`, and the caller renders its own error) when the raw body was never captured, because forwarding an uncaptured body would send an empty request upstream.
+`CaptureRawBody` reads the request body, stashes it on the context, and restores a re-readable body. **Required on the chat completions, messages and responses routes** — `handlers/inference/passthrough.Forward` fails closed (returns `handled=false`, and the caller renders its own error) when the raw body was never captured, because forwarding an uncaptured body would send an empty request upstream.
 
 Bounded by `MaxRawBodyBytes` (32 MiB); a larger body answers `413`. Accessors: `RawBody(c)` and `RawBodyTooLarge(c)`.
 

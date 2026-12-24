@@ -18,7 +18,7 @@ import (
 	"github.com/rs/zerolog"
 	"gorm.io/gorm"
 
-	"tokevo/core/internal/domain/usagetracking"
+	"tokevo/core/internal/domain/usage/usagetracking"
 	"tokevo/core/internal/infra/database/transaction"
 )
 

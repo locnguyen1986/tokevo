@@ -11,9 +11,9 @@ import (
 	gormpostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
-	"tokevo/core/internal/domain/routinginsights"
-	"tokevo/core/internal/domain/tokenusage"
-	"tokevo/core/internal/infra/database/repository/tokenusagerepo"
+	"tokevo/core/internal/domain/insights/routinginsights"
+	"tokevo/core/internal/domain/usage/tokenusage"
+	"tokevo/core/internal/infra/database/repository/usage/tokenusagerepo"
 )
 
 // TestRoutingReport_ReadsTheRoutingRecord runs the routing report's

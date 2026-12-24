@@ -9,7 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog"
 
-	"tokevo/core/internal/domain/capture"
+	"tokevo/core/internal/domain/content/capture"
 )
 
 // debugBodyCap bounds every body the DEBUG logger keeps. A full-body log line

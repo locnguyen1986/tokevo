@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	"tokevo/core/internal/domain/adminconfig"
+	"tokevo/core/internal/domain/platform/adminconfig"
 )
 
 type stubRebuilder struct {

@@ -14,8 +14,8 @@ import (
 	"github.com/shopspring/decimal"
 
 	"tokevo/contract/billingcontract"
-	"tokevo/core/internal/domain/billingadmission"
-	"tokevo/core/internal/domain/billingattempt"
+	"tokevo/core/internal/domain/billing/billingadmission"
+	"tokevo/core/internal/domain/billing/billingattempt"
 )
 
 // ── The internal subject-status contract ────────────────────────────────────

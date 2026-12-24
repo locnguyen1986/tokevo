@@ -9,8 +9,8 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"tokevo/core/internal/domain/billingcharge"
-	"tokevo/core/internal/domain/billingsettle"
+	"tokevo/core/internal/domain/billing/billingcharge"
+	"tokevo/core/internal/domain/billing/billingsettle"
 )
 
 // ── The three settlement jobs ───────────────────────────────────────────────

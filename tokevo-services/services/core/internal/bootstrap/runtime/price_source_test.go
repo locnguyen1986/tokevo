@@ -6,10 +6,10 @@ import (
 	"testing"
 
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/analytics/pricing"
-	"tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/offeringprice"
-	"tokevo/core/internal/domain/pricesource"
+	"tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/catalog/offeringprice"
+	"tokevo/core/internal/domain/catalog/pricesource"
+	"tokevo/core/internal/domain/usage/analytics/pricing"
 )
 
 // versionRepo serves the two reads the preflight and the resolver make.

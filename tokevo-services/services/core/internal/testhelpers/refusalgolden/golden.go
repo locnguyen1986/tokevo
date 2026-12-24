@@ -31,8 +31,8 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"tokevo/core/internal/domain/billingadmission"
-	"tokevo/core/internal/handlers/creditgate"
+	"tokevo/core/internal/domain/billing/billingadmission"
+	"tokevo/core/internal/handlers/inference/creditgate"
 )
 
 // UpdateEnv names the environment variable that rewrites the golden files

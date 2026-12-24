@@ -11,7 +11,7 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/require"
 
-	"tokevo/core/internal/domain/usagetracking"
+	"tokevo/core/internal/domain/usage/usagetracking"
 )
 
 // TestPGJournalMeasure reports intake latency and drain throughput of the

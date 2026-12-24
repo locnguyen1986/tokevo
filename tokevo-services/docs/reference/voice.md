@@ -11,9 +11,9 @@ Every audio setting is edited on the platform console's **Audio** page
 
 | Route | Handler | Producer (`billingroute`) | `token_usage.source` |
 |---|---|---|---|
-| `POST /v1/audio/transcriptions` | `handlers/audio` | `audio.transcriptions` | `transcription` |
-| `POST /v1/audio/speech` | `handlers/realtime` `Speech` | `audio.speech` | `speech` |
-| `GET /v1/realtime` (WebSocket upgrade, `?model=` or `?intent=transcription`) | `handlers/realtime` `Connect` | `realtime.turn` | `realtime` (turn), `realtime_transcribe` (input transcription) |
+| `POST /v1/audio/transcriptions` | `handlers/inference/audio` | `audio.transcriptions` | `transcription` |
+| `POST /v1/audio/speech` | `handlers/inference/realtime` `Speech` | `audio.speech` | `speech` |
+| `GET /v1/realtime` (WebSocket upgrade, `?model=` or `?intent=transcription`) | `handlers/inference/realtime` `Connect` | `realtime.turn` | `realtime` (turn), `realtime_transcribe` (input transcription) |
 | `POST /v1/realtime/client_secrets` | `ClientSecrets` | none (mints a token, never bills) | — |
 | `POST /v1/realtime/calls` (WebRTC SDP offer, `application/sdp` or multipart) | `Calls` | `realtime.call_turn` | as WebSocket |
 | `POST /v1/realtime/calls/:call_id/hangup` | `Hangup` | none | — |
@@ -40,10 +40,10 @@ the same rule (`AdmissionBillable`) and accepts it as priced.
 
 ## Transcription
 
-`handlers/audio` parses the multipart body, rewrites `model` to the provider's
+`handlers/inference/audio` parses the multipart body, rewrites `model` to the provider's
 id (`passthrough.RewriteMultipartField`), and forwards it. The admission bound
 is `Admission.AudioSeconds`: the duration the file's container states
-(`handlers/audio/duration.go`), rounded up, plus one second. It reads every
+(`handlers/inference/audio/duration.go`), rounded up, plus one second. It reads every
 container OpenAI accepts, and where a header states a duration it takes the
 larger of that and the duration of the audio actually present, since a header
 can state less than the file carries and the provider bills what it decodes:
@@ -62,7 +62,7 @@ compresses to 0.5–3 kbit/s, so a size-derived bound under-admits long, quiet
 recordings and their settlement would trip the over-ceiling breaker. A file
 whose duration cannot be read is **unboundable** (`Admission.AudioUnbounded`):
 a charged organization gets 422, an uncharged one is served. The fixtures in
-`handlers/audio/testdata` carry the seconds `gpt-transcribe` billed for each.
+`handlers/inference/audio/testdata` carry the seconds `gpt-transcribe` billed for each.
 Settlement reads `usage.type = "duration"` / `usage.seconds` (rounded up) from
 the JSON answer or the final `transcript.text.done` SSE event and rates it on
 the seconds line; the row carries the explicit cost because it has no tokens.
@@ -245,7 +245,7 @@ refuses the Realtime-only ones (`gpt-live-*`, `gpt-realtime*`) with 400
 
 ## Speech
 
-`handlers/realtime/speech.go`, on the Realtime machinery rather than
+`handlers/inference/realtime/speech.go`, on the Realtime machinery rather than
 OpenAI's speech endpoint, whose TTS models shut down on 2027-01-06.
 
 1. The request is OpenAI's (`model`, `input`, `voice`, `instructions`,
@@ -294,7 +294,7 @@ OpenAI's speech endpoint, whose TTS models shut down on 2027-01-06.
 
 ## Settings
 
-All thirteen audio settings are **hot**: `handlers/realtime` reads them from
+All thirteen audio settings are **hot**: `handlers/inference/realtime` reads them from
 `config.Runtime()` per request (`Handler.conf`; a number outside
 `adminconfig.AudioIntBounds` is held at the nearer bound and logged once, except
 that a negative per-org cap takes the default 20 rather than 0, which is no cap), so a change applies on the writing replica at
@@ -302,7 +302,7 @@ once and on the others within the 30 s admin-config poll. A Realtime
 session keeps the limits it opened with. The platform console's **Audio**
 page edits them as one form through `GET/PUT /v1/admin/audio-settings` and
 `DELETE /v1/admin/audio-settings/override` (`admin.settings.manage`,
-`handlers/adminconfig/audio.go`): a save is validated whole before any key is
+`handlers/platform/adminconfig/audio.go`): a save is validated whole before any key is
 written, through the same override store, audit record and validators as
 Platform settings, where the same keys appear under the Audio category. The
 model dropdowns list the active catalog models priced on audio output

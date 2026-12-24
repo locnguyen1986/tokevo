@@ -7,7 +7,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/rs/zerolog/log"
 
-	"tokevo/core/internal/domain/capture"
+	"tokevo/core/internal/domain/content/capture"
 	"tokevo/core/internal/infra/database"
 )
 

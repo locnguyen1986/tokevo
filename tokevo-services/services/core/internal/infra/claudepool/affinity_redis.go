@@ -9,7 +9,7 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog/log"
 
-	"tokevo/core/internal/domain/claudepool"
+	"tokevo/core/internal/domain/routing/claudepool"
 )
 
 // RedisAffinityStore shares the Claude Pool's credential affinity across core
@@ -20,7 +20,7 @@ import (
 // Redis cannot answer falls back to this process's own copy, and every write
 // lands in that copy too, so a Redis outage degrades to the per-process
 // affinity core had before, not to an error. Keys are the hex HMAC the pool
-// already derived (domain/sessionrouting); no raw session id or user id is
+// already derived (domain/routing/sessionrouting); no raw session id or user id is
 // stored.
 type RedisAffinityStore struct {
 	client  goredis.UniversalClient

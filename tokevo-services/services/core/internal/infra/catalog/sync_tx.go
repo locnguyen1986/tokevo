@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 
-	"tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/catalog/model"
 	"tokevo/core/internal/infra/database/transaction"
 )
 

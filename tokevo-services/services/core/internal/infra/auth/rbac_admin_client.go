@@ -48,11 +48,11 @@ import (
 
 	"tokevo/contract/utils/platformerrors"
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/rbac"
+	"tokevo/core/internal/domain/people/rbac"
 )
 
 // RBACAdminClient forwards core's RBAC admin surface to tokevo-auth.
-// It implements the consumer-side ports declared by handlers/rbac
+// It implements the consumer-side ports declared by handlers/people/rbac
 // (rbacadmin.RBACAdmin) and handlers/pm (RBACAssignmentReader).
 type RBACAdminClient struct {
 	authServiceURL   string

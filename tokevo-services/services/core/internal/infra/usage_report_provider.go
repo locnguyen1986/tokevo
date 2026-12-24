@@ -6,12 +6,12 @@ import (
 	"github.com/rs/zerolog"
 
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/budgetalerts"
-	"tokevo/core/internal/domain/organization"
-	"tokevo/core/internal/domain/routinginsights"
-	"tokevo/core/internal/domain/tokenusage"
-	"tokevo/core/internal/domain/usagereport"
-	"tokevo/core/internal/infra/database/repository/usagereportrepo"
+	"tokevo/core/internal/domain/insights/routinginsights"
+	"tokevo/core/internal/domain/limits/budgetalerts"
+	"tokevo/core/internal/domain/people/organization"
+	"tokevo/core/internal/domain/usage/tokenusage"
+	"tokevo/core/internal/domain/usage/usagereport"
+	"tokevo/core/internal/infra/database/repository/usage/usagereportrepo"
 	"tokevo/core/internal/infra/notifymail"
 )
 
@@ -22,7 +22,7 @@ func (m reportMailer) Notify(ctx context.Context, to, subject, body string) erro
 	return m.sender.Send(ctx, budgetalerts.Message{To: to, Subject: subject, Body: body})
 }
 
-// ProvideUsageReportService wires the monthly usage report (domain/usagereport). It reads usage through its own repository, reliability through
+// ProvideUsageReportService wires the monthly usage report (domain/usage/usagereport). It reads usage through its own repository, reliability through
 // the token-usage service and the tokevo/auto figures through the routing
 // report, and announces scheduled reports over the same SMTP settings as
 // budget alerts — when none are configured, reports are still generated and

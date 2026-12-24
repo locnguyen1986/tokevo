@@ -11,8 +11,8 @@ import (
 	"gorm.io/gorm"
 
 	"tokevo/contract/dbutil"
-	"tokevo/core/internal/domain/tokenusage"
-	"tokevo/core/internal/infra/database/repository/tokenusagerepo"
+	"tokevo/core/internal/domain/usage/tokenusage"
+	"tokevo/core/internal/infra/database/repository/usage/tokenusagerepo"
 )
 
 // TestTheBatchWriterCanStillFillTheRollupBuckets is the merge hazard between C2

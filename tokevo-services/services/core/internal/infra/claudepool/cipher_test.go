@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	legacycrypto "tokevo/contract/utils/crypto"
-	domain "tokevo/core/internal/domain/claudepool"
+	domain "tokevo/core/internal/domain/routing/claudepool"
 )
 
 func TestCipher_RoundTripAndAAD(t *testing.T) {

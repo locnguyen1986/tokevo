@@ -4,8 +4,8 @@ import (
 	"context"
 	"github.com/shopspring/decimal"
 	"testing"
-	"tokevo/core/internal/domain/billingadmission"
-	"tokevo/core/internal/domain/usagelimits"
+	"tokevo/core/internal/domain/billing/billingadmission"
+	"tokevo/core/internal/domain/limits/usagelimits"
 )
 
 type budgetCaptureRepository struct {

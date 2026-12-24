@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tokevo/contract/utils/platformerrors"
-	domainmodel "tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/modelrouter"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/routing/modelrouter"
 	"tokevo/core/internal/infra/inference"
 )
 

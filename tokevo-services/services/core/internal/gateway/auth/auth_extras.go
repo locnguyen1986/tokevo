@@ -5,7 +5,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"tokevo/contract"
-	"tokevo/core/internal/domain/user"
+	"tokevo/core/internal/domain/people/user"
 )
 
 // appUserContextKey aliases contract.AppUserContextKey so the

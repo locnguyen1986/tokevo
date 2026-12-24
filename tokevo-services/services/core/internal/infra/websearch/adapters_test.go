@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	domainmodel "tokevo/core/internal/domain/model"
-	domain "tokevo/core/internal/domain/websearch"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	domain "tokevo/core/internal/domain/content/websearch"
 )
 
 // recorder is a fake provider: it records the last request and answers with
@@ -65,7 +65,7 @@ func TestDeepSeekSearch(t *testing.T) {
 	srv := rec.server(t, "Authorization")
 	out, err := (&DeepSeek{http: srv.Client()}).Search(context.Background(),
 		domain.Endpoint{BaseURL: srv.URL + "/v1", APIKey: "k"},
-		domain.SearchRequest{Query: "deepseek v4", MaxResults: 5, IncludeDomains: []string{"github.com"},
+		domain.SearchQuery{Query: "deepseek v4", MaxResults: 5, IncludeDomains: []string{"github.com"},
 			ExcludeDomains: []string{"x.com"}, PublishedAfter: day("2026-01-01"), IncludeContent: true,
 			ProviderOptions: map[string]any{"ori_question": "what is new in deepseek"}})
 	if err != nil {
@@ -89,7 +89,7 @@ func TestDeepSeekSearch(t *testing.T) {
 
 func TestDeepSeekSearch_QueryTooLong(t *testing.T) {
 	_, err := (&DeepSeek{http: http.DefaultClient}).Search(context.Background(), domain.Endpoint{BaseURL: "http://unused"},
-		domain.SearchRequest{Query: strings.Repeat("a", 129), MaxResults: 1})
+		domain.SearchQuery{Query: strings.Repeat("a", 129), MaxResults: 1})
 	if kindOf(t, err) != domain.KindInvalidRequest {
 		t.Fatalf("a query over 128 characters is the caller's to fix: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestDeepSeekSearch_QueryTooLong(t *testing.T) {
 
 func TestDeepSeekSearch_UnknownOption(t *testing.T) {
 	_, err := (&DeepSeek{http: http.DefaultClient}).Search(context.Background(), domain.Endpoint{BaseURL: "http://unused"},
-		domain.SearchRequest{Query: "q", MaxResults: 1, ProviderOptions: map[string]any{"localization": "1.2.3.4"}})
+		domain.SearchQuery{Query: "q", MaxResults: 1, ProviderOptions: map[string]any{"localization": "1.2.3.4"}})
 	if kindOf(t, err) != domain.KindInvalidRequest {
 		t.Fatalf("an option the adapter does not accept is refused: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestDeepSeekFetch(t *testing.T) {
 	rec := &recorder{status: 200, answer: `{"title":"Example article","content":"# Example article\n\nArticle content."}`}
 	srv := rec.server(t, "Authorization")
 	out, err := (&DeepSeek{http: srv.Client()}).Fetch(context.Background(), domain.Endpoint{BaseURL: srv.URL, APIKey: "k"},
-		domain.FetchRequest{URL: "https://example.com/article", MaxCharacters: 10})
+		domain.FetchQuery{URL: "https://example.com/article", MaxCharacters: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestDeepSeekFetch_Errors(t *testing.T) {
 		rec := &recorder{status: status, answer: `{"error":{"message":"nope","type":"invalid_request_error","param":null,"code":"x"}}`}
 		srv := rec.server(t, "Authorization")
 		_, err := (&DeepSeek{http: srv.Client()}).Fetch(context.Background(), domain.Endpoint{BaseURL: srv.URL, APIKey: "k"},
-			domain.FetchRequest{URL: "https://example.com", MaxCharacters: 100})
+			domain.FetchQuery{URL: "https://example.com", MaxCharacters: 100})
 		if got := kindOf(t, err); got != want {
 			t.Errorf("status %d: got %s want %s", status, got, want)
 		}
@@ -150,7 +150,7 @@ func TestExaSearch(t *testing.T) {
 	rec := &recorder{status: 200, answer: exaSearchAnswer}
 	srv := rec.server(t, "x-api-key")
 	out, err := (&Exa{http: srv.Client()}).Search(context.Background(), domain.Endpoint{BaseURL: srv.URL, APIKey: "k"},
-		domain.SearchRequest{Query: "llm router", MaxResults: 3, Mode: "deep", IncludeDomains: []string{"github.com"},
+		domain.SearchQuery{Query: "llm router", MaxResults: 3, Mode: "deep", IncludeDomains: []string{"github.com"},
 			PublishedAfter: day("2026-01-01"), PublishedBefore: day("2026-06-01"), IncludeContent: true,
 			ProviderOptions: map[string]any{"category": "company"}})
 	if err != nil {
@@ -180,7 +180,7 @@ func TestExaFetch_StatusErrorInside200(t *testing.T) {
 "error":{"tag":"CRAWL_NOT_FOUND","httpStatusCode":404}}]}`}
 	srv := rec.server(t, "x-api-key")
 	_, err := (&Exa{http: srv.Client()}).Fetch(context.Background(), domain.Endpoint{BaseURL: srv.URL, APIKey: "k"},
-		domain.FetchRequest{URL: "https://bad.example", MaxCharacters: 1000})
+		domain.FetchQuery{URL: "https://bad.example", MaxCharacters: 1000})
 	if kindOf(t, err) != domain.KindFetchFailed || !strings.Contains(err.Error(), "CRAWL_NOT_FOUND") {
 		t.Fatalf("a failed page inside a 200 is a fetch failure: %v", err)
 	}
@@ -196,7 +196,7 @@ func TestExaFetch(t *testing.T) {
 "statuses":[{"id":"https://example.com","status":"success","source":"cached"}]}`}
 	srv := rec.server(t, "x-api-key")
 	out, err := (&Exa{http: srv.Client()}).Fetch(context.Background(), domain.Endpoint{BaseURL: srv.URL, APIKey: "k"},
-		domain.FetchRequest{URL: "https://example.com", MaxCharacters: 1000})
+		domain.FetchQuery{URL: "https://example.com", MaxCharacters: 1000})
 	if err != nil || out.Title != "Example Domain" || out.Truncated || !strings.Contains(out.Content, "documentation examples") {
 		t.Fatalf("fetch: %+v %v", out, err)
 	}
@@ -212,7 +212,7 @@ func TestSerperSearch(t *testing.T) {
 	rec := &recorder{status: 200, answer: serperSearchAnswer}
 	srv := rec.server(t, "X-API-KEY")
 	out, err := (&Serper{http: srv.Client()}).Search(context.Background(), domain.Endpoint{BaseURL: srv.URL, APIKey: "k"},
-		domain.SearchRequest{Query: "llm router", MaxResults: 2, IncludeDomains: []string{"a.com", "b.com"},
+		domain.SearchQuery{Query: "llm router", MaxResults: 2, IncludeDomains: []string{"a.com", "b.com"},
 			PublishedAfter: day("2026-01-02"), ProviderOptions: map[string]any{"gl": "vn", "page": float64(2)}})
 	if err != nil {
 		t.Fatal(err)
@@ -232,7 +232,7 @@ func TestSerperSearch(t *testing.T) {
 
 func TestSerperSearch_RefusesContent(t *testing.T) {
 	_, err := (&Serper{http: http.DefaultClient}).Search(context.Background(), domain.Endpoint{BaseURL: "http://unused"},
-		domain.SearchRequest{Query: "q", MaxResults: 1, IncludeContent: true})
+		domain.SearchQuery{Query: "q", MaxResults: 1, IncludeContent: true})
 	if kindOf(t, err) != domain.KindInvalidRequest {
 		t.Fatalf("include_content is refused, not ignored: %v", err)
 	}
@@ -243,7 +243,7 @@ func TestSerper_OutOfCreditsIsOurs(t *testing.T) {
 	rec := &recorder{status: 400, answer: `{"message":"Not enough credits","statusCode":400}`}
 	srv := rec.server(t, "X-API-KEY")
 	_, err := (&Serper{http: srv.Client()}).Search(context.Background(), domain.Endpoint{BaseURL: srv.URL, APIKey: "k"},
-		domain.SearchRequest{Query: "q", MaxResults: 1})
+		domain.SearchQuery{Query: "q", MaxResults: 1})
 	if kindOf(t, err) != domain.KindUpstream {
 		t.Fatalf("an exhausted provider balance is a provider failure, not the caller's 400: %v", err)
 	}
@@ -253,7 +253,7 @@ func TestSerperFetch(t *testing.T) {
 	rec := &recorder{status: 200, answer: `{"text":"plain","markdown":"# Title\nBody","metadata":{"title":"Title"},"credits":2}`}
 	srv := rec.server(t, "X-API-KEY")
 	out, err := (&Serper{http: srv.Client()}).Fetch(context.Background(), domain.Endpoint{BaseURL: srv.URL, APIKey: "k"},
-		domain.FetchRequest{URL: "https://example.com", MaxCharacters: 1000})
+		domain.FetchQuery{URL: "https://example.com", MaxCharacters: 1000})
 	if err != nil || out.Content != "# Title\nBody" || out.Title != "Title" {
 		t.Fatalf("Markdown is preferred over text: %+v %v", out, err)
 	}
@@ -271,7 +271,7 @@ func TestTransportFailureIsUpstream(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	srv.Close()
 	_, err := (&DeepSeek{http: http.DefaultClient}).Search(context.Background(), domain.Endpoint{BaseURL: srv.URL, APIKey: "k"},
-		domain.SearchRequest{Query: "q", MaxResults: 1})
+		domain.SearchQuery{Query: "q", MaxResults: 1})
 	if kindOf(t, err) != domain.KindUpstream {
 		t.Fatalf("an unreachable provider is upstream: %v", err)
 	}
@@ -313,7 +313,7 @@ func TestClientsDoNotFollowARedirectWithTheKey(t *testing.T) {
 		if !ok {
 			t.Fatalf("no client for %s", kind)
 		}
-		_, err := client.Search(context.Background(), domain.Endpoint{BaseURL: srv.URL, APIKey: "k"}, domain.SearchRequest{Query: "q", MaxResults: 1})
+		_, err := client.Search(context.Background(), domain.Endpoint{BaseURL: srv.URL, APIKey: "k"}, domain.SearchQuery{Query: "q", MaxResults: 1})
 		if err == nil || reached {
 			t.Fatalf("%s: error %v, followed the redirect: %v", kind, err, reached)
 		}

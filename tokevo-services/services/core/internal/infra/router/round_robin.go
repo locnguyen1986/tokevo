@@ -6,7 +6,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/catalog/model"
 )
 
 // RoundRobinRouter implements simple round-robin endpoint selection.

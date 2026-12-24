@@ -3,9 +3,9 @@ package modelresponses
 import (
 	"time"
 
-	"tokevo/core/internal/domain/catalogadmin"
-	domainmodel "tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/offeringprice"
+	"tokevo/core/internal/domain/catalog/catalogadmin"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/catalog/offeringprice"
 )
 
 // The responses of the catalog admin area, /v1/admin/models/manage.

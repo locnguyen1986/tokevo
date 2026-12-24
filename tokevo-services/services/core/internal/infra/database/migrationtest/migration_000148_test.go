@@ -9,8 +9,8 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
-	"tokevo/core/internal/domain/usagelimits"
-	"tokevo/core/internal/infra/database/repository/usagelimitsrepo"
+	"tokevo/core/internal/domain/limits/usagelimits"
+	"tokevo/core/internal/infra/database/repository/limits/usagelimitsrepo"
 	"tokevo/core/internal/infra/database/transaction"
 )
 

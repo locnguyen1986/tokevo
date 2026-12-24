@@ -9,8 +9,8 @@ import (
 
 	"tokevo/contract"
 	"tokevo/contract/authz/headers"
-	"tokevo/core/internal/domain/apikey"
-	"tokevo/core/internal/domain/clientidentity"
+	"tokevo/core/internal/domain/insights/clientidentity"
+	"tokevo/core/internal/domain/people/apikey"
 )
 
 const otlpPrincipalIDKey = "otlp_principal_id"

@@ -9,7 +9,7 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"tokevo/core/internal/domain/orgprovisioning"
+	"tokevo/core/internal/domain/people/orgprovisioning"
 )
 
 // OrgProvisioningDriverJob polls auth's provisioning-intent API and drives each

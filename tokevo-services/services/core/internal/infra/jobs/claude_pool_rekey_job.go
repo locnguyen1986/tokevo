@@ -6,7 +6,7 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"tokevo/core/internal/domain/claudepool"
+	"tokevo/core/internal/domain/routing/claudepool"
 )
 
 // ClaudePoolRekeyJob re-encrypts pool credentials that are not under the

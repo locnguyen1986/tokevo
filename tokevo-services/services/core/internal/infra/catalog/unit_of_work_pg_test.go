@@ -11,7 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/core/internal/domain/catalogadmin"
+	"tokevo/core/internal/domain/catalog/catalogadmin"
 	"tokevo/core/internal/infra/database/transaction"
 )
 

@@ -8,7 +8,7 @@ import (
 	"gorm.io/datatypes"
 
 	"tokevo/contract/billingcontract"
-	"tokevo/core/internal/domain/billingsettle"
+	"tokevo/core/internal/domain/billing/billingsettle"
 )
 
 // The settlement tables are deliberately NOT registered with

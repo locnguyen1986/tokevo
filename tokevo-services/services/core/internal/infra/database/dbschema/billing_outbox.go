@@ -7,7 +7,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
 
-	"tokevo/core/internal/domain/billingoutbox"
+	"tokevo/core/internal/domain/billing/billingoutbox"
 )
 
 // BillingOutbox maps billing_outbox (org lifecycle facts).

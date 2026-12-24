@@ -8,36 +8,36 @@ import (
 	"tokevo/contract"
 	"tokevo/core/internal/bootstrap/httpserver/routes/v1/admin"
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/capture"
-	"tokevo/core/internal/domain/guardrail"
-	"tokevo/core/internal/domain/requestprompt"
-	"tokevo/core/internal/domain/trafficlimit"
-	"tokevo/core/internal/handlers/audio"
-	"tokevo/core/internal/handlers/capturehook"
-	"tokevo/core/internal/handlers/chat"
-	"tokevo/core/internal/handlers/claudepooladmin"
-	"tokevo/core/internal/handlers/generation"
-	"tokevo/core/internal/handlers/guardrailhook"
-	"tokevo/core/internal/handlers/image"
-	"tokevo/core/internal/handlers/insightsmcp"
-	"tokevo/core/internal/handlers/internalapi"
-	"tokevo/core/internal/handlers/mebootstrap"
-	mediaroute "tokevo/core/internal/handlers/media"
-	"tokevo/core/internal/handlers/messages"
-	"tokevo/core/internal/handlers/modelgate"
-	model "tokevo/core/internal/handlers/models"
-	otlpingestroute "tokevo/core/internal/handlers/otlpingest"
-	"tokevo/core/internal/handlers/outcomes"
-	rbacadmin "tokevo/core/internal/handlers/rbac"
-	"tokevo/core/internal/handlers/realtime"
-	"tokevo/core/internal/handlers/refusaldialect"
-	"tokevo/core/internal/handlers/requestprompthook"
-	response "tokevo/core/internal/handlers/responses"
-	"tokevo/core/internal/handlers/sessionroute"
-	"tokevo/core/internal/handlers/systemone"
-	"tokevo/core/internal/handlers/trafficguard"
-	"tokevo/core/internal/handlers/usage"
-	"tokevo/core/internal/handlers/websearch"
+	"tokevo/core/internal/domain/content/capture"
+	"tokevo/core/internal/domain/content/guardrail"
+	"tokevo/core/internal/domain/insights/requestprompt"
+	"tokevo/core/internal/domain/limits/trafficlimit"
+	model "tokevo/core/internal/handlers/catalog/models"
+	"tokevo/core/internal/handlers/inference/audio"
+	"tokevo/core/internal/handlers/inference/capturehook"
+	"tokevo/core/internal/handlers/inference/chat"
+	"tokevo/core/internal/handlers/inference/generation"
+	"tokevo/core/internal/handlers/inference/guardrailhook"
+	"tokevo/core/internal/handlers/inference/image"
+	mediaroute "tokevo/core/internal/handlers/inference/media"
+	"tokevo/core/internal/handlers/inference/messages"
+	"tokevo/core/internal/handlers/inference/modelgate"
+	"tokevo/core/internal/handlers/inference/realtime"
+	"tokevo/core/internal/handlers/inference/refusaldialect"
+	"tokevo/core/internal/handlers/inference/requestprompthook"
+	response "tokevo/core/internal/handlers/inference/responses"
+	"tokevo/core/internal/handlers/inference/sessionroute"
+	"tokevo/core/internal/handlers/inference/systemone"
+	"tokevo/core/internal/handlers/inference/trafficguard"
+	"tokevo/core/internal/handlers/inference/websearch"
+	"tokevo/core/internal/handlers/insights/insightsmcp"
+	otlpingestroute "tokevo/core/internal/handlers/insights/otlpingest"
+	"tokevo/core/internal/handlers/insights/outcomes"
+	"tokevo/core/internal/handlers/people/mebootstrap"
+	rbacadmin "tokevo/core/internal/handlers/people/rbac"
+	"tokevo/core/internal/handlers/platform/internalapi"
+	"tokevo/core/internal/handlers/routing/claudepooladmin"
+	"tokevo/core/internal/handlers/usage/usage"
 	"tokevo/core/internal/middleware"
 
 	"github.com/gin-gonic/gin"
@@ -50,7 +50,7 @@ func (v1Route *V1Route) StartMCPActivityCleanup(ctx context.Context) {
 }
 
 // StartRealtime runs the realtime call sweeper until ctx ends, then drains
-// this replica's realtime sessions (handlers/realtime).
+// this replica's realtime sessions (handlers/inference/realtime).
 func (v1Route *V1Route) StartRealtime(ctx context.Context) {
 	if v1Route.realtime != nil {
 		go v1Route.realtime.Handler().Sweep(ctx)
@@ -165,17 +165,17 @@ func (v1Route *V1Route) RegisterRouter(router gin.IRouter) {
 	v1Router.Use(refusaldialect.Middleware(v1Route.refusalRoutes()))
 	// Model first, then capacity: a request for a model nothing can serve is
 	// marked by the gate and answered 404 by its handler without a
-	// traffic-guard transaction (handlers/modelgate).
+	// traffic-guard transaction (handlers/inference/modelgate).
 	v1Router.Use(generationGuards(v1Route.modelGate, v1Route.capacity)...)
 	// Data capture rides the context so every inference path (passthrough
 	// forwards and the image routes) finds it; per-request decisions happen
 	// in capturehook.Begin and cost nothing for organizations with it off.
 	v1Router.Use(capturehook.Middleware(v1Route.capture))
-	// Guardrails ride the context the same way (domain/guardrail): the input
+	// Guardrails ride the context the same way (domain/content/guardrail): the input
 	// stage runs inside passthrough.Forward, once per request, and costs one
 	// cached lookup for organizations with the feature off or no policy.
 	v1Router.Use(guardrailhook.Middleware(v1Route.guardrail))
-	// Request prompts ride the context the same way (domain/requestprompt):
+	// Request prompts ride the context the same way (domain/insights/requestprompt):
 	// staged inside passthrough.Forward for organizations with prompt
 	// summaries on, one cached switch lookup for the rest.
 	v1Router.Use(requestprompthook.Middleware(v1Route.prompts))
@@ -215,7 +215,7 @@ func (v1Route *V1Route) RegisterRouter(router gin.IRouter) {
 		v1Route.realtime.RegisterRouter(v1Router)
 	}
 	// POST /v1/web_search and /v1/web_fetch: one call to a web search
-	// provider configured in the console (handlers/websearch).
+	// provider configured in the console (handlers/inference/websearch).
 	if v1Route.webSearch != nil {
 		v1Route.webSearch.RegisterRouter(v1Router)
 	}

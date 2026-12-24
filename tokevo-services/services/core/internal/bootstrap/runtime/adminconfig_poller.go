@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"tokevo/core/internal/domain/adminconfig"
+	"tokevo/core/internal/domain/platform/adminconfig"
 	"tokevo/core/internal/infra/logger"
 )
 

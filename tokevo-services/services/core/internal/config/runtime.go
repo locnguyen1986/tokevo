@@ -3,7 +3,7 @@ package config
 import "sync/atomic"
 
 // This file implements the runtime configuration snapshot used by hot-reloadable
-// admin settings (domain/adminconfig).
+// admin settings (domain/platform/adminconfig).
 //
 // The shared boot Config (Shared / GetGlobal) is mutated in place exactly once,
 // before wiring, by adminconfig.ApplyOverrides. It is NOT safe to mutate after

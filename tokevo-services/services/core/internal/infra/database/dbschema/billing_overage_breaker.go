@@ -5,8 +5,8 @@ import (
 
 	"github.com/shopspring/decimal"
 
-	"tokevo/core/internal/domain/billingbreaker"
-	"tokevo/core/internal/domain/billingroute"
+	"tokevo/core/internal/domain/billing/billingbreaker"
+	"tokevo/core/internal/domain/billing/billingroute"
 )
 
 // BillingOverageBreaker maps billing_overage_breakers (ADR-0001 AZ-29).

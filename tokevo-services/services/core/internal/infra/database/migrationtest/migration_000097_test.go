@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tokevo/contract/billingcontract"
-	"tokevo/core/internal/domain/billingsettle"
-	"tokevo/core/internal/domain/tokenusage"
-	"tokevo/core/internal/infra/database/repository/tokenusagerepo"
+	"tokevo/core/internal/domain/billing/billingsettle"
+	"tokevo/core/internal/domain/usage/tokenusage"
+	"tokevo/core/internal/infra/database/repository/usage/tokenusagerepo"
 )
 
 func Test000097SettlementEvidenceSurvivesFailureAndFinalizerReplaysOnce(t *testing.T) {

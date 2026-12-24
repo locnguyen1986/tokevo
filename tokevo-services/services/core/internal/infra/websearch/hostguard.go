@@ -6,7 +6,7 @@ import (
 	"net"
 	"time"
 
-	domain "tokevo/core/internal/domain/websearch"
+	domain "tokevo/core/internal/domain/content/websearch"
 )
 
 // DNSHostGuard implements domain.HostGuard by resolving the host and

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/catalog/model"
 	"tokevo/core/internal/infra/inference"
 	"tokevo/core/internal/infra/logger"
 )

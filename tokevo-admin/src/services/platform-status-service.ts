@@ -2,7 +2,7 @@ import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 
 declare const TOKEVO_API_BASE_URL: string;
 
-// Mirrors core's domain/platformstatus JSON.
+// Mirrors core's domain/platform/platformstatus JSON.
 
 export type FeatureStatus =
   | "operational"

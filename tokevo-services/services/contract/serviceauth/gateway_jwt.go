@@ -38,7 +38,7 @@ type AcceptGatewayJWTConfig struct {
 
 // AcceptGatewayJWT returns a gin middleware that verifies inbound
 // gateway-minted delegation JWTs. Mirrors the core-side middleware
-// (services/core/internal/handlers/middleware/accept_gateway_jwt.go)
+// (services/core/internal/handlers/platform/middleware/accept_gateway_jwt.go)
 // so peer services accept the same envelope.
 //
 // Behaviour:

@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"strings"
 
-	"tokevo/core/internal/domain/user"
+	"tokevo/core/internal/domain/people/user"
 )
 
 func derefString(s *string) string {

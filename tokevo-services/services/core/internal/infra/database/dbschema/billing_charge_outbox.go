@@ -7,7 +7,7 @@ import (
 	"gorm.io/datatypes"
 
 	"tokevo/contract/billingcontract"
-	"tokevo/core/internal/domain/billingcharge"
+	"tokevo/core/internal/domain/billing/billingcharge"
 )
 
 // BillingChargeOutbox maps billing_charge_outbox (ADR-0002 AT-19).

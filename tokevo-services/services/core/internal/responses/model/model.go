@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"tokevo/contract/utils/ptr"
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
 // getModelDisplayName returns ModelDisplayName if set, otherwise falls back to ModelPublicID

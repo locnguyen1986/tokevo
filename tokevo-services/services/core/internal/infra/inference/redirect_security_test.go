@@ -13,7 +13,7 @@ import (
 
 	"tokevo/contract/utils/crypto"
 	"tokevo/core/internal/config"
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 	"tokevo/core/internal/utils/httpclients"
 	chatclient "tokevo/core/internal/utils/httpclients/chat"
 )

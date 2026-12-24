@@ -5,7 +5,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"tokevo/core/internal/domain/invite"
+	"tokevo/core/internal/domain/people/invite"
 )
 
 // InviteRequest represents the database schema for invite requests

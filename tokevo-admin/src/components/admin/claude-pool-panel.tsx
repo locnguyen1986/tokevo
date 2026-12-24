@@ -12,7 +12,7 @@ import {
 // setup-tokens. Members never see any of it — their `tokevo launch claude`
 // simply gets served on the pool.
 //
-// Mirrors services/core/internal/handlers/claudepooladmin.
+// Mirrors services/core/internal/handlers/routing/claudepooladmin.
 
 const btn =
   "inline-flex items-center justify-center rounded-md border border-border px-3 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50";

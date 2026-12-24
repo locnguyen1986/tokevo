@@ -8,7 +8,7 @@ inference traffic. Core enforces media ownership after gateway authentication.
 
 ## Media objects
 
-`domain/media/` — `model.go`, `service.go` and typed ingest errors in `errors.go`.
+`domain/content/media/` — `model.go`, `service.go` and typed ingest errors in `errors.go`.
 
 ### The entity
 
@@ -28,7 +28,7 @@ inference traffic. Core enforces media ownership after gateway authentication.
 | `CreatedAt`, `UpdatedAt` | time.Time | — |
 
 Table `media_objects` (`infra/database/dbschema/media_object.go`), repository
-`infra/database/repository/mediarepo/`.
+`infra/database/repository/content/mediarepo/`.
 
 **There are no statuses.** No state machine, no soft delete. (Statuses exist
 only on documents — see below.)
@@ -117,7 +117,7 @@ published object URLs or external one-year caches.
 
 ## Media endpoints
 
-`handlers/media/` — `handler.go`, `route.go`.
+`handlers/inference/media/` — `handler.go`, `route.go`.
 
 | Method | Path | Handler | Auth |
 |---|---|---|---|
@@ -256,7 +256,7 @@ with completely broken media.
 
 ### Object keys
 
-One construction site, `domain/media/service.go`:
+One construction site, `domain/content/media/service.go`:
 
 ```go
 key := fmt.Sprintf("files/%s.%s", id, ext)
@@ -275,7 +275,7 @@ handler, never the raw storage endpoint.
 
 ## Images API
 
-`handlers/image/` — `route.go`, `handler.go`, `multipart.go`.
+`handlers/inference/image/` — `route.go`, `handler.go`, `multipart.go`.
 
 | Method | Path | Handler |
 |---|---|---|
@@ -297,7 +297,7 @@ requested model, exactly as `/v1/chat/completions`, `/v1/messages` and
    `multipart/form-data` form for edits, recognised by its boundary line) and
    resolved with `SelectProviderModelForModelPublicID`. Aliases resolve; an
    unknown or inactive model is 404 `model_not_found`, and the model gate
-   (`handlers/modelgate`) answers it without a traffic-guard transaction.
+   (`handlers/inference/modelgate`) answers it without a traffic-guard transaction.
 2. The body goes out unchanged except for `model`, which becomes the
    provider's own id (`provider_original_model_id`, e.g. `gpt-image-2` for
    `openai/gpt-image-2`). For the multipart form the `model` field's value is

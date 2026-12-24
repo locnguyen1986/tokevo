@@ -1,5 +1,5 @@
 // Package websearch holds one adapter per web search provider kind (Serper,
-// Exa, DeepSeek) behind domain/websearch.Client, and the DNS half of the fetch
+// Exa, DeepSeek) behind domain/content/websearch.Client, and the DNS half of the fetch
 // URL check.
 package websearch
 
@@ -14,8 +14,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	domainmodel "tokevo/core/internal/domain/model"
-	domain "tokevo/core/internal/domain/websearch"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	domain "tokevo/core/internal/domain/content/websearch"
 )
 
 const (

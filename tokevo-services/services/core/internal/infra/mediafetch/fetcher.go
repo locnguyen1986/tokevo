@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/core/internal/domain/capture"
+	"tokevo/core/internal/domain/content/capture"
 )
 
 type Fetcher struct{ client *http.Client }

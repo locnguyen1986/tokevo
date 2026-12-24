@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"tokevo/core/internal/domain/billingoutbox"
-	"tokevo/core/internal/domain/organization"
+	"tokevo/core/internal/domain/billing/billingoutbox"
+	"tokevo/core/internal/domain/people/organization"
 )
 
 // OrgLifecycleAdapter is the seam through which the organization service reports

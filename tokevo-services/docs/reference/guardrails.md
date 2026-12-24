@@ -12,9 +12,9 @@ Guardrail events are **never billing evidence** and **never authorization**:
 cost stays on `token_usage`, and no header or request tag (`X-Tokevo-Tag`)
 can select, skip or weaken a policy.
 
-Code: `services/core/internal/domain/guardrail` (engine, policies, service),
-`handlers/guardrailhook` (request path), `handlers/guardrailadmin` (HTTP),
-`infra/database/repository/guardrailrepo`, `infra/inference/passthrough.go`
+Code: `services/core/internal/domain/content/guardrail` (engine, policies, service),
+`handlers/inference/guardrailhook` (request path), `handlers/content/guardrailadmin` (HTTP),
+`infra/database/repository/content/guardrailrepo`, `infra/inference/passthrough.go`
 (`PassthroughRequest.Output`). The guardrail tables are in the core schema.
 
 ## Switching it on

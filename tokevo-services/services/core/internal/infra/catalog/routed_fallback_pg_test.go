@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tokevo/contract/utils/platformerrors"
-	domainmodel "tokevo/core/internal/domain/model"
-	"tokevo/core/internal/infra/database/repository/modelrepo"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/infra/database/repository/catalog/modelrepo"
 	"tokevo/core/internal/infra/database/transaction"
 )
 

@@ -7,9 +7,9 @@ person who signs in with a verified address on a domain an organization has
 verified, with auto-join on, becomes a `member` of that organization alongside
 their personal account.
 
-Source: [domain](../../services/core/internal/domain/orgdomain/),
-[repository](../../services/core/internal/infra/database/repository/organizationrepo/domains.go),
-[HTTP](../../services/core/internal/handlers/orgdomains/handler.go),
+Source: [domain](../../services/core/internal/domain/people/orgdomain/),
+[repository](../../services/core/internal/infra/database/repository/people/organizationrepo/domains.go),
+[HTTP](../../services/core/internal/handlers/people/orgdomains/handler.go),
 [re-check job](../../services/core/internal/infra/jobs/org_domain_recheck_job.go).
 
 ## Lifecycle

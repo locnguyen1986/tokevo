@@ -45,14 +45,14 @@ func main() {
 	out, err := renderManifest(sites)
 	must(err)
 
-	target := filepath.Join(root, "core", "internal", "domain", "rbac", "manifest.go")
+	target := filepath.Join(root, "core", "internal", "domain", "people", "rbac", "manifest.go")
 	must(os.WriteFile(target, out, 0o644)) //nolint:gosec // G306: generated manifest is a committed, world-readable artifact
 	fmt.Printf("wrote %s with %d call sites\n", target, len(sites))
 }
 
 func rbacPermissionConstants(root string) (map[string]string, error) {
 	return parsePermissionConstants(
-		filepath.Join(root, "core", "internal", "domain", "rbac", "permissions.go"),
+		filepath.Join(root, "core", "internal", "domain", "people", "rbac", "permissions.go"),
 		"rbac.")
 }
 
@@ -106,7 +106,7 @@ func scanCallSites(root string, constants map[string]string) ([]callSite, error)
 			return nil
 		}
 		rel := filepath.ToSlash(mustRel(root, path))
-		if rel == "core/internal/domain/rbac/manifest.go" {
+		if rel == "core/internal/domain/people/rbac/manifest.go" {
 			return nil
 		}
 		file, err := parser.ParseFile(fset, path, nil, 0)

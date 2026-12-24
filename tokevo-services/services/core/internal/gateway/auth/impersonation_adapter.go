@@ -4,12 +4,12 @@ import (
 	"time"
 
 	"tokevo/contract"
-	"tokevo/core/internal/domain/user"
+	"tokevo/core/internal/domain/people/user"
 	infraauth "tokevo/core/internal/infra/auth"
 )
 
 // ImpersonationAdapter wraps the TokenIssuer to satisfy contract.ImpersonationTokenIssuer. The admin-impersonation
-// handler (core/internal/handlers/adminusers/) depends on the contract
+// handler (core/internal/handlers/people/adminusers/) depends on the contract
 // interface so the cross-fence import of internal/infra/auth lives in
 // gateway-owned code, not in the handler.
 //

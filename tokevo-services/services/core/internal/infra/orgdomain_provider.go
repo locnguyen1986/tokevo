@@ -6,14 +6,14 @@ import (
 	"github.com/rs/zerolog"
 
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/orgdomain"
+	"tokevo/core/internal/domain/people/orgdomain"
 	"tokevo/core/internal/infra/auth"
-	"tokevo/core/internal/infra/database/repository/organizationrepo"
+	"tokevo/core/internal/infra/database/repository/people/organizationrepo"
 	"tokevo/core/internal/infra/jobs"
 )
 
 // ProvideOrgDomainService wires verified organization domains
-// (domain/orgdomain). The organization repository is both the
+// (domain/people/orgdomain). The organization repository is both the
 // claim store and the eligibility reader.
 //
 // A domain is released from the organization's SSO connection (in auth)

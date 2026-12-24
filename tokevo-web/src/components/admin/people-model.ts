@@ -27,7 +27,7 @@ export function invitationDelivery(invite: OrgInvite): string {
 // ── Organization settings › People ────────────────────────────────
 //
 // Who may act on whom. The same table core enforces in
-// authorizeMemberMutation (tokevo-services core domain/organization/
+// authorizeMemberMutation (tokevo-services core domain/people/organization/
 // member_admin.go); the UI greys rows out from it so nobody is offered a
 // control the backend refuses.
 //

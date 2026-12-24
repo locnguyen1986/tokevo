@@ -9,17 +9,17 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"tokevo/core/internal/domain/claudepool"
-	"tokevo/core/internal/domain/credentialsource"
-	"tokevo/core/internal/domain/insightsummary"
-	domainmodel "tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/trafficlimit"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/insights/insightsummary"
+	"tokevo/core/internal/domain/limits/trafficlimit"
+	"tokevo/core/internal/domain/routing/claudepool"
+	"tokevo/core/internal/domain/routing/credentialsource"
 	"tokevo/core/internal/infra/inference"
 )
 
 // ModelResolver picks the provider row that serves a catalog model id — the
 // same selection /v1/chat/completions makes (active provider models, live
-// providers, routing cost). handlers/models.ProviderHandler is the one
+// providers, routing cost). handlers/catalog/models.ProviderHandler is the one
 // production implementation.
 type ModelResolver interface {
 	SelectProviderModelForModelPublicID(ctx context.Context, modelPublicID string) (*domainmodel.ProviderModel, *domainmodel.Provider, error)
@@ -287,7 +287,7 @@ func (r *Routed) forward(ctx context.Context, req inference.PassthroughRequest) 
 // providerEndpointURLs lists EVERY URL the provider row could route to — the
 // endpoints list and base_url — because the forward falls back to base_url
 // when the endpoint list is unhealthy, and the pool releases a secret only
-// when all of them pass its host allowlist. Mirrors handlers/messages.
+// when all of them pass its host allowlist. Mirrors handlers/inference/messages.
 func providerEndpointURLs(p *domainmodel.Provider) []string {
 	out := []string{}
 	for _, ep := range p.GetEndpoints() {

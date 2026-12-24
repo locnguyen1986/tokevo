@@ -7,7 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	domain "tokevo/core/internal/domain/websearch"
+	domain "tokevo/core/internal/domain/content/websearch"
 )
 
 // DeepSeek is the adapter for DeepSeek's Search and Fetch APIs
@@ -50,7 +50,7 @@ func deepSeekBase(base string) string {
 }
 
 // Search implements domain.Client.
-func (d *DeepSeek) Search(ctx context.Context, ep domain.Endpoint, req domain.SearchRequest) (*domain.SearchResponse, error) {
+func (d *DeepSeek) Search(ctx context.Context, ep domain.Endpoint, req domain.SearchQuery) (*domain.SearchResults, error) {
 	if err := options(req.ProviderOptions, "ori_question"); err != nil {
 		return nil, err
 	}
@@ -85,7 +85,7 @@ func (d *DeepSeek) Search(ctx context.Context, ep domain.Endpoint, req domain.Se
 	if err := decode(raw, &answer, "DeepSeek"); err != nil {
 		return nil, err
 	}
-	out := &domain.SearchResponse{Results: make([]domain.Result, 0, len(answer.Results))}
+	out := &domain.SearchResults{Results: make([]domain.Result, 0, len(answer.Results))}
 	for _, r := range answer.Results {
 		if r.URL == "" {
 			continue
@@ -113,7 +113,7 @@ func (d *DeepSeek) Search(ctx context.Context, ep domain.Endpoint, req domain.Se
 }
 
 // Fetch implements domain.Client.
-func (d *DeepSeek) Fetch(ctx context.Context, ep domain.Endpoint, req domain.FetchRequest) (*domain.FetchResponse, error) {
+func (d *DeepSeek) Fetch(ctx context.Context, ep domain.Endpoint, req domain.FetchQuery) (*domain.FetchedPage, error) {
 	status, raw, err := postJSON(ctx, d.http, fetchTimeout, endpoint(deepSeekBase(ep.BaseURL), "/v1/tools/fetch"),
 		map[string]string{"Authorization": "Bearer " + ep.APIKey}, map[string]string{"url": req.URL})
 	if err != nil {
@@ -133,5 +133,5 @@ func (d *DeepSeek) Fetch(ctx context.Context, ep domain.Endpoint, req domain.Fet
 		return nil, domain.Errorf(domain.KindFetchFailed, status, "the page had no readable content")
 	}
 	content, truncated := clip(answer.Content, req.MaxCharacters)
-	return &domain.FetchResponse{URL: req.URL, Title: answer.Title, Content: content, Truncated: truncated}, nil
+	return &domain.FetchedPage{URL: req.URL, Title: answer.Title, Content: content, Truncated: truncated}, nil
 }

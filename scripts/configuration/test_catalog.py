@@ -33,7 +33,7 @@ class CatalogTest(unittest.TestCase):
 
     def test_retirement_manifest_and_core_credentials_generate_runtime_list(self):
         contract = catalog.build()
-        generated = catalog.artifacts(contract)[catalog.SERVICES / "core/internal/domain/adminconfig/retired.go"]
+        generated = catalog.artifacts(contract)[catalog.SERVICES / "core/internal/domain/platform/adminconfig/retired.go"]
         manifest = json.loads((catalog.ROOT / "tokevo-services/config/retired-keys.json").read_text())
         expected = set(manifest["core"] + manifest["admin"] + contract["forbidden"]["core"])
         for entry in contract["entries"]:

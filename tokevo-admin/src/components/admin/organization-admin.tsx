@@ -80,7 +80,7 @@ import { platformOrgUsageService } from "@/services/usage-limits-service";
 import { useAuth } from "@/stores/auth-store";
 
 // Per-org feature catalog, mirroring the backend
-// (services/core/internal/domain/organization/features.go). The always-on
+// (services/core/internal/domain/people/organization/features.go). The always-on
 // surfaces (Model API, API keys, usage) are intentionally absent. The backend
 // resolves every known key to its default — on — before it answers, so the
 // checkbox reads the resolved value and an organization narrows what it wants

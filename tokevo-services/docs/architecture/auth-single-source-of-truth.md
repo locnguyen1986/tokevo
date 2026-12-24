@@ -22,7 +22,7 @@ For the full RBAC data model and developer workflows, see [rbac.md](./rbac.md). 
 
 ## The Three Consumption Paths (core)
 
-Documented in `services/core/internal/domain/authz/access.go`:
+Documented in `services/core/internal/domain/people/authz/access.go`:
 
 1. **Delegation JWT** — the gateway authorizes the route (calling auth for permission routes) and mints a 60s Ed25519 token carrying the verified permissions, scope, principal, and `tokevo.snapshot.version` (the auth RBAC version). `AcceptGatewayJWT` verifies it; handlers read `contract.AuthorizedRequest`. Covers "may this request perform this action".
 2. **Bulk reads from auth** — `authz.AccessReader`, implemented by `infra/auth.AccessClient`:
@@ -42,7 +42,7 @@ business write → authsync.Recorder.Enqueue (auth_sync_outbox)
    → infra/auth.SyncSender → auth internal sync API (core service token)
 ```
 
-Event kinds → auth endpoints (`domain/authsync/event.go`):
+Event kinds → auth endpoints (`domain/people/authsync/event.go`):
 
 | Kind | Endpoint | Sent by |
 |---|---|---|
@@ -88,8 +88,8 @@ services/auth/internal/http/internal_rbac_handlers.go     — internal RBAC admi
 services/auth/internal/http/principal_scopes_handlers.go  — bulk scope read
 services/auth/internal/http/bootstrap_seed.go             — SYSTEM_ADMIN_EMAIL seed + expiry sweeper
 services/auth/internal/repository/postgres/membership_sync.go — replace-at-scope, owner floor
-services/core/internal/domain/authz/access.go             — AccessReader port (three paths doc)
-services/core/internal/domain/authsync/                   — outbox events, dispatcher, recorder
+services/core/internal/domain/people/authz/access.go             — AccessReader port (three paths doc)
+services/core/internal/domain/people/authsync/                   — outbox events, dispatcher, recorder
 services/core/internal/infra/auth/access_client.go        — version-keyed snapshot/scope cache
 services/core/internal/infra/auth/auth_sync_sender.go     — outbox → auth transport
 services/core/internal/infra/auth/outbox_sync_adapter.go  — business ports → outbox events

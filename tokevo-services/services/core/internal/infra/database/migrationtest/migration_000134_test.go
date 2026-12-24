@@ -9,8 +9,8 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
-	"tokevo/core/internal/domain/guardrail"
-	"tokevo/core/internal/infra/database/repository/guardrailrepo"
+	"tokevo/core/internal/domain/content/guardrail"
+	"tokevo/core/internal/infra/database/repository/content/guardrailrepo"
 	"tokevo/core/internal/infra/database/transaction"
 )
 

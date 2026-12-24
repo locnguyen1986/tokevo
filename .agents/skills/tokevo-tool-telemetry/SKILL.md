@@ -8,7 +8,7 @@ description: Maintain Tokevo client attribution, tool adoption analytics and non
 Read root and backend AGENTS.md, then
 `tokevo-services/docs/reference/client-telemetry.md`. Trace a change through
 client headers/exporters, `clientidentity`, `usagemeta`,
-`domain/clienttelemetry`, `domain/toolinsights`, repositories, usage
+`domain/insights/clienttelemetry`, `domain/insights/toolinsights`, repositories, usage
 routes/gateway policies and shared `packages/analytics`. The two apps consume
 the shared source; do not fork logic.
 
@@ -63,7 +63,7 @@ change. Reassess official OTel, FinOps, OWASP and NIST sources for new
 governance decisions; distinguish recommendations from implemented controls and
 from deployment validation.
 
-Insights (`domain/clientsessions`, `domain/insightlink`, `domain/insightsummary`, `packages/analytics/src/insights`; formulas in `tokevo-services/docs/reference/insights-data-model.md`)
+Insights (`domain/insights/clientsessions`, `domain/insights/insightlink`, `domain/insights/insightsummary`, `packages/analytics/src/insights`; formulas in `tokevo-services/docs/reference/insights-data-model.md`)
 is a projection over the same telemetry: keep the ingest fold on ACCEPTED rows
 only (the insert's RETURNING), never sum cumulative metric exports, keep the
 attribute allowlist in `clienttelemetry.AllowedAttributes` short and

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"tokevo/core/internal/domain/pricesource"
+	"tokevo/core/internal/domain/catalog/pricesource"
 )
 
 // priceSourceFromEnv is the deployment's PRICE_SOURCE as core reads it.

@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	domainmodel "tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/sessionrouting"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/routing/sessionrouting"
 )
 
 // A self-hosted provider with three replicas: a forward carrying a session

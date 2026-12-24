@@ -14,12 +14,12 @@ import (
 
 	"tokevo/contract"
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/inferencemetrics"
-	domainmodel "tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/trafficlimit"
-	"tokevo/core/internal/handlers/chat"
-	"tokevo/core/internal/handlers/modelgate"
-	model "tokevo/core/internal/handlers/models"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/limits/trafficlimit"
+	"tokevo/core/internal/domain/routing/inferencemetrics"
+	model "tokevo/core/internal/handlers/catalog/models"
+	"tokevo/core/internal/handlers/inference/chat"
+	"tokevo/core/internal/handlers/inference/modelgate"
 	"tokevo/core/internal/infra/inference"
 )
 

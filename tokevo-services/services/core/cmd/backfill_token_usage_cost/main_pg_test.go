@@ -12,7 +12,7 @@ import (
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 
-	"tokevo/core/internal/domain/analytics/pricing"
+	"tokevo/core/internal/domain/usage/analytics/pricing"
 )
 
 // The two columns that decide what the backfill may touch: a settled row is

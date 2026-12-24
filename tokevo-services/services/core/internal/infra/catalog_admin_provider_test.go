@@ -6,11 +6,11 @@ import (
 	"testing"
 
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/core/internal/domain/catalogadmin"
-	"tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/offeringprice"
-	"tokevo/core/internal/domain/pricesource"
-	"tokevo/core/internal/domain/query"
+	"tokevo/core/internal/domain/catalog/catalogadmin"
+	"tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/catalog/offeringprice"
+	"tokevo/core/internal/domain/catalog/pricesource"
+	"tokevo/core/internal/domain/platform/query"
 )
 
 // oneOffering serves offering 10 to the service's pre-transaction read; any

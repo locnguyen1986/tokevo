@@ -7,24 +7,24 @@ import (
 
 	"tokevo/contract"
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/rbac"
+	"tokevo/core/internal/domain/people/rbac"
 	authhandler "tokevo/core/internal/gateway/auth"
-	adminconfighandler "tokevo/core/internal/handlers/adminconfig"
-	adminhandler "tokevo/core/internal/handlers/adminusers"
-	billingadminhandler "tokevo/core/internal/handlers/billingadmin"
-	billingopshandler "tokevo/core/internal/handlers/billingops"
-	"tokevo/core/internal/handlers/captureadmin"
-	claudepooladmin "tokevo/core/internal/handlers/claudepooladmin"
-	"tokevo/core/internal/handlers/guardrailadmin"
-	"tokevo/core/internal/handlers/modelrouteradmin"
-	adminmodel "tokevo/core/internal/handlers/models"
-	"tokevo/core/internal/handlers/orgcredentials"
-	"tokevo/core/internal/handlers/orgdomains"
-	"tokevo/core/internal/handlers/orgsso"
-	platformstatushandler "tokevo/core/internal/handlers/platformstatus"
-	teamshandler "tokevo/core/internal/handlers/teams"
-	"tokevo/core/internal/handlers/usage"
-	"tokevo/core/internal/handlers/usagereports"
+	billingadminhandler "tokevo/core/internal/handlers/billing/billingadmin"
+	billingopshandler "tokevo/core/internal/handlers/billing/billingops"
+	adminmodel "tokevo/core/internal/handlers/catalog/models"
+	"tokevo/core/internal/handlers/content/captureadmin"
+	"tokevo/core/internal/handlers/content/guardrailadmin"
+	adminhandler "tokevo/core/internal/handlers/people/adminusers"
+	"tokevo/core/internal/handlers/people/orgdomains"
+	"tokevo/core/internal/handlers/people/orgsso"
+	teamshandler "tokevo/core/internal/handlers/people/teams"
+	adminconfighandler "tokevo/core/internal/handlers/platform/adminconfig"
+	platformstatushandler "tokevo/core/internal/handlers/platform/platformstatus"
+	claudepooladmin "tokevo/core/internal/handlers/routing/claudepooladmin"
+	"tokevo/core/internal/handlers/routing/modelrouteradmin"
+	"tokevo/core/internal/handlers/routing/orgcredentials"
+	"tokevo/core/internal/handlers/usage/usage"
+	"tokevo/core/internal/handlers/usage/usagereports"
 	middleware "tokevo/core/internal/middleware"
 )
 
@@ -245,7 +245,7 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 	coreOrg.Register(http.MethodGet, "/active-org/usage-limits/policies/:policyId/breakdown", budgetPolicy, r.usageHandler.GetOrgBudgetBreakdown, budgetAdmin)
 	coreOrg.Register(http.MethodGet, "/active-org/usage-limits/policies/:policyId/adjustments", budgetPolicy, r.usageHandler.ListOrgBudgetAdjustments, budgetAdmin)
 
-	// Bring your own key (domain/orgcredential). Provider keys are
+	// Bring your own key (domain/routing/orgcredential). Provider keys are
 	// third-party secrets: the TYPED org.providers.manage permission, checked
 	// here as well as by the gateway row, which also requires a management-class
 	// credential. Internal prices use org.models.manage; the usage split is a
@@ -312,7 +312,7 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 	coreOrg.Register(http.MethodGet, "/active-org/usage/members", orgPolicy, r.usageHandler.GetOrgUsageMembers)
 	// Usage analytics (A10) for the active org — same gateway gate, with
 	// team / member / key drilldowns as conjuncts on the active org. See
-	// handlers/usage/handler_analytics.go for the family.
+	// handlers/usage/usage/handler_analytics.go for the family.
 	usage.RegisterAnalyticsSurface(coreOrg, "/active-org/usage/analytics", orgPolicy, r.usageHandler, r.usageHandler.OrgAdminAnalyticsSurface())
 
 	// People reads require org.members.view; writes require org.admin.
@@ -377,7 +377,7 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 	coreOrg.Register(http.MethodPut, "/active-org/settings", orgPolicy, r.organizationHandler.UpdateActiveOrgSettings)
 	coreOrg.Register(http.MethodPost, "/active-org/backfill", orgPolicy, r.organizationHandler.BackfillActiveOrgMembers)
 
-	// Data capture controls (domain/capture). What an organization records and
+	// Data capture controls (domain/content/capture). What an organization records and
 	// where it goes is an administrator's decision: org.admin, the gateway's
 	// capture rows (management key class) re-checked here. The feature switch
 	// itself stays on the platform console.
@@ -427,7 +427,7 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 		self.Register(http.MethodGet, "/exports/:exportId/files/*fileName", selfPolicy, ch.SelfExportFile, authMW)
 	}
 
-	// Monthly usage reports (domain/usagereport). They name every
+	// Monthly usage reports (domain/usage/usagereport). They name every
 	// member's spend and, with Insights on, their coding sessions, so they are
 	// an organization-administrator surface: org.admin, re-checked here (R7),
 	// and a management-class key at the gateway. The /usage-report prefix row
@@ -448,7 +448,7 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 		coreOrg.Register(http.MethodPut, "/active-org/usage-report-settings", reportPolicy, uh.UpdateSettings, orgAdminRead)
 	}
 
-	// Verified domains (domain/orgdomain): proof of control by DNS
+	// Verified domains (domain/people/orgdomain): proof of control by DNS
 	// TXT before email auto-join trusts a domain. org.admin, re-checked here
 	// (R7); the gateway's /v1/admin/active-org row gates the same.
 	if r.orgDomainsHandler != nil {
@@ -471,7 +471,7 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 		}
 	}
 
-	// Guardrails (domain/guardrail): an organization's own content
+	// Guardrails (domain/content/guardrail): an organization's own content
 	// policies, key bindings, settings and matches. org.admin, re-checked here
 	// (R7), management-class at the gateway. The feature switch is checked in
 	// the handler so the overview can say it is off rather than fail.
@@ -593,7 +593,7 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 	gw.Register(http.MethodPatch, "/organizations/:id/features", authPolicy, r.organizationHandler.UpdateOrganizationFeatures)
 	gw.Register(http.MethodGet, "/organizations/:id/internal-model", authPolicy, r.organizationHandler.GetOrganizationInternalModel)
 	gw.Register(http.MethodPatch, "/organizations/:id/internal-model", authPolicy, r.organizationHandler.UpdateOrganizationInternalModel)
-	// Claude Pool (domain/claudepool): per-org on/off + policy, and the
+	// Claude Pool (domain/routing/claudepool): per-org on/off + policy, and the
 	// credentials only admins may register. These write third-party secrets, so
 	// unlike the surrounding :id family they carry the TYPED permission (R7):
 	// admin.workspace.manage at platform scope, enforced here by the RBAC
@@ -723,7 +723,7 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 	//
 	// It is mounted under /admin — RequireAdmin, rate limited — because it moves
 	// money, and every call writes an audit row naming the verified principal in the
-	// same transaction as the change (see handlers/billingops).
+	// same transaction as the change (see handlers/billing/billingops).
 	settlements := core.Group("/billing/settlements")
 	settlements.Register(http.MethodGet, "/:execution_id", authPolicy, r.billingOpsHandler.Get)
 	settlements.Register(http.MethodPost, "/:execution_id/repair", authPolicy, r.billingOpsHandler.Repair)
@@ -737,7 +737,7 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 	// behind a service token the gateway cannot mint, so this is the only way an
 	// administrator reaches it from a browser. Reads pass the query through;
 	// every mutation requires a reason and names the verified administrator as
-	// billing's on_behalf_of (handlers/billingadmin). Same policy as the
+	// billing's on_behalf_of (handlers/billing/billingadmin). Same policy as the
 	// settlement verbs above: RequireAdmin, rate limited, platform scope.
 	billingOps := core.Group("/billing/ops")
 	billingOps.Register(http.MethodGet, "/report", authPolicy, r.billingAdminHandler.Report)

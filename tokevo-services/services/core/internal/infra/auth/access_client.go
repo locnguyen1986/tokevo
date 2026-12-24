@@ -15,7 +15,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/authz"
+	"tokevo/core/internal/domain/people/authz"
 )
 
 // errAuthRejected marks definitive auth-service rejections — HTTP 4xx other

@@ -17,8 +17,8 @@ import (
 	gormpostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
-	"tokevo/core/internal/domain/capture"
-	"tokevo/core/internal/infra/database/repository/capturerepo"
+	"tokevo/core/internal/domain/content/capture"
+	"tokevo/core/internal/infra/database/repository/content/capturerepo"
 )
 
 // anthropicTurn builds one request of a growing Claude-style conversation and

@@ -26,12 +26,12 @@ A client calls these routes itself.
 
 | Piece | Path |
 |---|---|
-| Routes and handler | `services/core/internal/handlers/websearch/` |
-| Request/response types, provider selection, URL rules | `services/core/internal/domain/websearch/` |
-| Provider settings (metadata keys, parsing, default flags) | `services/core/internal/domain/model/web_search_provider.go` |
+| Routes and handler | `services/core/internal/handlers/inference/websearch/` |
+| Request/response types, provider selection, URL rules | `services/core/internal/domain/content/websearch/` |
+| Provider settings (metadata keys, parsing, default flags) | `services/core/internal/domain/catalog/model/web_search_provider.go` |
 | Adapters (Serper, Exa, DeepSeek) and the DNS host guard | `services/core/internal/infra/websearch/` |
-| Ceiling dialect | `services/core/internal/domain/billingceiling/webtools.go` |
-| Billing producers `web.search`, `web.fetch` | `services/core/internal/domain/billingroute/` |
+| Ceiling dialect | `services/core/internal/domain/billing/billingceiling/webtools.go` |
+| Billing producers `web.search`, `web.fetch` | `services/core/internal/domain/billing/billingroute/` |
 | Gateway key-class rows | `services/gateway/internal/server/route_policies.go` |
 | Console form | `tokevo-admin/src/components/admin/providers-management.tsx`, `web-search-provider.ts` |
 
@@ -80,7 +80,7 @@ Nothing about web search is read from the environment.
 
 ## Selecting the provider
 
-`domain/websearch.Service.Select(capability, provider)`:
+`domain/content/websearch.Service.Select(capability, provider)`:
 
 1. Lists active `web_search` providers whose settings parse and that support the
    capability. A row whose settings do not parse (edited outside the console) is
@@ -120,7 +120,7 @@ The response's `provider` is always the answering provider's public id.
 - Each call is admitted, dispatched and settled through the credit gate under
   producer `web.search` or `web.fetch` (`AdmissionCreditOrStatus`,
   `ChargePerSettlementResolution`). The billing conformance test treats an import
-  of `domain/websearch` as provider-reaching, like `infra/inference`.
+  of `domain/content/websearch` as provider-reaching, like `infra/inference`.
 - The catalog is built from the provider's settings, not looked up:
   `per_web_search` for a search, `per_request` for a fetch
   (`WebSearchSettings.PriceLines`). The ceiling dialect `tokevo.web_tools` prices

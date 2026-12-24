@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	domain "tokevo/core/internal/domain/websearch"
+	domain "tokevo/core/internal/domain/content/websearch"
 )
 
 // Serper is the adapter for Serper's Google results (https://serper.dev):
@@ -46,7 +46,7 @@ func serperStatus(status int, raw []byte, fetch bool) *domain.Error {
 }
 
 // Search implements domain.Client.
-func (s *Serper) Search(ctx context.Context, ep domain.Endpoint, req domain.SearchRequest) (*domain.SearchResponse, error) {
+func (s *Serper) Search(ctx context.Context, ep domain.Endpoint, req domain.SearchQuery) (*domain.SearchResults, error) {
 	if req.IncludeContent {
 		return nil, domain.Errorf(domain.KindInvalidRequest, 0, "include_content is not supported by Serper; fetch the pages with /v1/web_fetch")
 	}
@@ -107,7 +107,7 @@ func (s *Serper) Search(ctx context.Context, ep domain.Endpoint, req domain.Sear
 	if err := decode(raw, &answer, "Serper"); err != nil {
 		return nil, err
 	}
-	out := &domain.SearchResponse{Results: make([]domain.Result, 0, len(answer.Organic))}
+	out := &domain.SearchResults{Results: make([]domain.Result, 0, len(answer.Organic))}
 	for _, r := range answer.Organic {
 		if r.Link == "" {
 			continue
@@ -137,7 +137,7 @@ func parseSerperDate(v string) (time.Time, bool) {
 }
 
 // Fetch implements domain.Client.
-func (s *Serper) Fetch(ctx context.Context, ep domain.Endpoint, req domain.FetchRequest) (*domain.FetchResponse, error) {
+func (s *Serper) Fetch(ctx context.Context, ep domain.Endpoint, req domain.FetchQuery) (*domain.FetchedPage, error) {
 	status, raw, err := postJSON(ctx, s.http, fetchTimeout, serperScrapeEndpoint(ep.BaseURL), serperHeaders(ep.APIKey),
 		map[string]any{"url": req.URL, "includeMarkdown": true})
 	if err != nil {
@@ -162,7 +162,7 @@ func (s *Serper) Fetch(ctx context.Context, ep domain.Endpoint, req domain.Fetch
 		return nil, domain.Errorf(domain.KindFetchFailed, status, "the page had no readable content")
 	}
 	content, truncated := clip(page, req.MaxCharacters)
-	out := &domain.FetchResponse{URL: req.URL, Content: content, Truncated: truncated}
+	out := &domain.FetchedPage{URL: req.URL, Content: content, Truncated: truncated}
 	for _, k := range []string{"title", "og:title"} {
 		if t, ok := answer.Metadata[k].(string); ok && t != "" {
 			out.Title = t

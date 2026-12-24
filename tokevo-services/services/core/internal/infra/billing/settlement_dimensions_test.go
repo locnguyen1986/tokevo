@@ -9,8 +9,8 @@ import (
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 
-	"tokevo/core/internal/domain/billingsettle"
-	"tokevo/core/internal/domain/tokenusage"
+	"tokevo/core/internal/domain/billing/billingsettle"
+	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
 type dimensionUsageRepo struct {

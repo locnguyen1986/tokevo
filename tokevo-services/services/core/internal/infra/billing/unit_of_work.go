@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"tokevo/core/internal/domain/billingattempt"
+	"tokevo/core/internal/domain/billing/billingattempt"
 	"tokevo/core/internal/infra/database/transaction"
 )
 

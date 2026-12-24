@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"tokevo/core/internal/domain/budgetalerts"
+	"tokevo/core/internal/domain/limits/budgetalerts"
 )
 
 type Config struct {

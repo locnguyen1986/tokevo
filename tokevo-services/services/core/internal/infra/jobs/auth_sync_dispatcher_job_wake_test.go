@@ -7,7 +7,7 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"tokevo/core/internal/domain/authsync"
+	"tokevo/core/internal/domain/people/authsync"
 )
 
 // drainCounter is an empty outbox that reports every drain on a channel.

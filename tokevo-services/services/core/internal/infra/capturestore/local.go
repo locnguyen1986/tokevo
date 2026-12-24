@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"tokevo/core/internal/domain/capture"
+	"tokevo/core/internal/domain/content/capture"
 )
 
 // ErrPresignUnsupported is Presign's answer on a local store: there is no

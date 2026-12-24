@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"testing"
 	"time"
-	"tokevo/core/internal/domain/usagetracking"
+	"tokevo/core/internal/domain/usage/usagetracking"
 )
 
 func TestRestartRetainsEvidenceAndPoisonDoesNotStarve(t *testing.T) {

@@ -163,7 +163,7 @@ func orgLifecycleKindFromPath(path string) (string, bool) {
 }
 
 // orgLifecycleRequest is the wire shape core's authsync payloads produce. The
-// field names are the contract with core/internal/domain/authsync — change
+// field names are the contract with core/internal/domain/people/authsync — change
 // them only together.
 type orgLifecycleRequest struct {
 	OrgID            int64  `json:"org_id"`

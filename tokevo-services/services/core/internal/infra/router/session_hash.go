@@ -8,8 +8,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/sessionrouting"
+	"tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/routing/sessionrouting"
 )
 
 // Session-aware endpoint choice.

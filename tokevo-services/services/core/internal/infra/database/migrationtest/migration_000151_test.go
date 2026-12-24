@@ -9,7 +9,7 @@ import (
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 
-	"tokevo/core/internal/domain/usagelimits"
+	"tokevo/core/internal/domain/limits/usagelimits"
 )
 
 // A member who ran out of a per-member budget is let through again by an

@@ -10,7 +10,7 @@ import (
 	"github.com/rs/zerolog"
 
 	coredomain "tokevo/core/internal/domain"
-	"tokevo/core/internal/domain/user"
+	"tokevo/core/internal/domain/people/user"
 )
 
 // fakeProvisionRepo is a user.Repository that only exercises the FindByID /

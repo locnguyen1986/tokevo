@@ -7,8 +7,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"tokevo/core/internal/domain/billingsettle"
-	"tokevo/core/internal/domain/tokenusage"
+	"tokevo/core/internal/domain/billing/billingsettle"
+	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
 // The SETTLED write path carries the agent classification exactly

@@ -13,10 +13,10 @@ import (
 	"gorm.io/gorm"
 
 	"tokevo/contract/billingcontract"
-	"tokevo/core/internal/domain/billingattempt"
-	"tokevo/core/internal/domain/billingroute"
+	"tokevo/core/internal/domain/billing/billingattempt"
+	"tokevo/core/internal/domain/billing/billingroute"
 	"tokevo/core/internal/infra/billing"
-	"tokevo/core/internal/infra/database/repository/billingattemptrepo"
+	"tokevo/core/internal/infra/database/repository/billing/billingattemptrepo"
 	"tokevo/core/internal/infra/database/transaction"
 )
 

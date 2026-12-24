@@ -1,4 +1,4 @@
-// Package orgcredential holds the infrastructure behind domain/orgcredential:
+// Package orgcredential holds the infrastructure behind domain/routing/orgcredential:
 // the side-effect-free HTTP probe that tests an organization's provider key.
 package orgcredential
 
@@ -15,15 +15,15 @@ import (
 	"time"
 
 	"tokevo/contract/dbutil"
-	"tokevo/core/internal/domain/credentialsource"
-	domain "tokevo/core/internal/domain/orgcredential"
+	"tokevo/core/internal/domain/routing/credentialsource"
+	domain "tokevo/core/internal/domain/routing/orgcredential"
 )
 
 // anthropicVersion is the API version the probe speaks; the request path
 // forwards whatever the caller sent.
 const anthropicVersion = "2023-06-01"
 
-// Prober implements domain/orgcredential.Prober over HTTP.
+// Prober implements domain/routing/orgcredential.Prober over HTTP.
 //
 // Every call it makes is free and generates nothing: GET /models to list, and
 // for Anthropic POST /messages/count_tokens (which counts, it does not

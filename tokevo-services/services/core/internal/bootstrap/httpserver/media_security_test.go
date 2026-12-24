@@ -25,12 +25,12 @@ import (
 	"tokevo/contract"
 	"tokevo/contract/authz/delegation"
 	"tokevo/core/internal/config"
-	domainmedia "tokevo/core/internal/domain/media"
-	"tokevo/core/internal/domain/user"
+	domainmedia "tokevo/core/internal/domain/content/media"
+	"tokevo/core/internal/domain/people/user"
 	gatewayauth "tokevo/core/internal/gateway/auth"
-	coreauth "tokevo/core/internal/handlers/auth"
-	mediaroute "tokevo/core/internal/handlers/media"
-	delegationmiddleware "tokevo/core/internal/handlers/middleware"
+	mediaroute "tokevo/core/internal/handlers/inference/media"
+	coreauth "tokevo/core/internal/handlers/platform/auth"
+	delegationmiddleware "tokevo/core/internal/handlers/platform/middleware"
 	"tokevo/core/internal/middleware"
 )
 

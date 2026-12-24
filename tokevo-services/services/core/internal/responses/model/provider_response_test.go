@@ -3,7 +3,7 @@ package modelresponses
 import (
 	"testing"
 
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
 func TestProviderWithModelsNamesEachModel(t *testing.T) {

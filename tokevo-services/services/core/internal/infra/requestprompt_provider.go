@@ -4,9 +4,9 @@ import (
 	"github.com/rs/zerolog"
 	"gorm.io/gorm"
 
-	"tokevo/core/internal/domain/organization"
-	"tokevo/core/internal/domain/requestprompt"
-	"tokevo/core/internal/infra/database/repository/requestpromptrepo"
+	"tokevo/core/internal/domain/insights/requestprompt"
+	"tokevo/core/internal/domain/people/organization"
+	"tokevo/core/internal/infra/database/repository/insights/requestpromptrepo"
 )
 
 // ProvideRequestPromptService builds request prompt staging on the

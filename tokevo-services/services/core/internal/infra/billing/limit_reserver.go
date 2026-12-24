@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	"tokevo/core/internal/domain/billingadmission"
-	"tokevo/core/internal/domain/usagelimits"
-	"tokevo/core/internal/domain/usagetracking"
+	"tokevo/core/internal/domain/billing/billingadmission"
+	"tokevo/core/internal/domain/limits/usagelimits"
+	"tokevo/core/internal/domain/usage/usagetracking"
 )
 
 // LimitReserver adapts the existing usage-limit machinery to the admission

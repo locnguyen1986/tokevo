@@ -11,7 +11,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"tokevo/contract"
-	"tokevo/core/internal/domain/apikey"
+	"tokevo/core/internal/domain/people/apikey"
 )
 
 // Core takes the caller from the gateway's signed token and from nowhere else:

@@ -5756,7 +5756,7 @@
       "default": "1000",
       "required": false,
       "sources": [
-        "tokevo-services/services/core/internal/domain/routingcost/decision.go"
+        "tokevo-services/services/core/internal/domain/catalog/routingcost/decision.go"
       ],
       "runtime": "TOKEVO_CORE_ROUTING_EXPECTED_OUTPUT_TOKENS",
       "sensitive": false,
@@ -6104,7 +6104,7 @@
       "default": "",
       "required": false,
       "sources": [
-        "tokevo-services/services/core/internal/handlers/adminusers/organization.go"
+        "tokevo-services/services/core/internal/handlers/people/adminusers/organization.go"
       ],
       "runtime": "TOKEVO_CORE_WORKSPACE_ORGANIZATION",
       "sensitive": false,

@@ -80,8 +80,8 @@ the agreed backup recovery horizon.
 
 ## Implementation evidence
 
-- [selection and rejection handling](../../services/core/internal/domain/claudepool/session.go)
-- [administration and rekey](../../services/core/internal/domain/claudepool/service.go)
+- [selection and rejection handling](../../services/core/internal/domain/routing/claudepool/session.go)
+- [administration and rekey](../../services/core/internal/domain/routing/claudepool/service.go)
 - [cipher validation](../../services/core/internal/infra/claudepool/cipher.go)
 - [rekey schedule](../../services/core/internal/infra/jobs/claude_pool_rekey_job.go)
 - [configuration](../../services/core/internal/config/config.go)

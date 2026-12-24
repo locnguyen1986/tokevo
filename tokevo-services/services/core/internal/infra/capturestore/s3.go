@@ -1,4 +1,4 @@
-// Package capturestore is domain/capture's object storage: the platform
+// Package capturestore is domain/content/capture's object storage: the platform
 // bucket (ARCHIVE_S3_* settings) and per-organization S3-compatible buckets
 // built from a decrypted destination, cached by organization and update time.
 //
@@ -28,7 +28,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
-	"tokevo/core/internal/domain/capture"
+	"tokevo/core/internal/domain/content/capture"
 )
 
 // Config is one bucket.

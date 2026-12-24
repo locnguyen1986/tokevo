@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	domain "tokevo/core/internal/domain/websearch"
+	domain "tokevo/core/internal/domain/content/websearch"
 )
 
 // Exa is the adapter for Exa (https://docs.exa.ai/reference/search,
@@ -68,7 +68,7 @@ type exaStatus struct {
 func exaHeaders(key string) map[string]string { return map[string]string{"x-api-key": key} }
 
 // Search implements domain.Client.
-func (e *Exa) Search(ctx context.Context, ep domain.Endpoint, req domain.SearchRequest) (*domain.SearchResponse, error) {
+func (e *Exa) Search(ctx context.Context, ep domain.Endpoint, req domain.SearchQuery) (*domain.SearchResults, error) {
 	if err := options(req.ProviderOptions, "category"); err != nil {
 		return nil, err
 	}
@@ -107,7 +107,7 @@ func (e *Exa) Search(ctx context.Context, ep domain.Endpoint, req domain.SearchR
 	if err := decode(raw, &answer, "Exa"); err != nil {
 		return nil, err
 	}
-	out := &domain.SearchResponse{Results: make([]domain.Result, 0, len(answer.Results))}
+	out := &domain.SearchResults{Results: make([]domain.Result, 0, len(answer.Results))}
 	for _, r := range answer.Results {
 		if r.URL == "" {
 			continue
@@ -140,7 +140,7 @@ func (e *Exa) Search(ctx context.Context, ep domain.Endpoint, req domain.SearchR
 }
 
 // Fetch implements domain.Client.
-func (e *Exa) Fetch(ctx context.Context, ep domain.Endpoint, req domain.FetchRequest) (*domain.FetchResponse, error) {
+func (e *Exa) Fetch(ctx context.Context, ep domain.Endpoint, req domain.FetchQuery) (*domain.FetchedPage, error) {
 	body := map[string]any{
 		"urls": []string{req.URL},
 		// One character past the limit, so a page that was cut is reported
@@ -182,7 +182,7 @@ func (e *Exa) Fetch(ctx context.Context, ep domain.Endpoint, req domain.FetchReq
 	}
 	r := answer.Results[0]
 	content, truncated := clip(r.Text, req.MaxCharacters)
-	out := &domain.FetchResponse{URL: req.URL, Content: content, Truncated: truncated}
+	out := &domain.FetchedPage{URL: req.URL, Content: content, Truncated: truncated}
 	if r.Title != nil {
 		out.Title = *r.Title
 	}

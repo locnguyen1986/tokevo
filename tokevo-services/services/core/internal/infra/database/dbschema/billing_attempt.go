@@ -8,8 +8,8 @@ import (
 	"gorm.io/datatypes"
 
 	"tokevo/contract/billingcontract"
-	"tokevo/core/internal/domain/billingattempt"
-	"tokevo/core/internal/domain/billingroute"
+	"tokevo/core/internal/domain/billing/billingattempt"
+	"tokevo/core/internal/domain/billing/billingroute"
 )
 
 // The billing tables are deliberately NOT registered with

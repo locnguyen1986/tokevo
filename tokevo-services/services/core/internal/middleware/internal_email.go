@@ -12,7 +12,7 @@ import (
 	"tokevo/contract"
 	"tokevo/contract/insightsaccess"
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/invite"
+	"tokevo/core/internal/domain/people/invite"
 )
 
 // RequireInternalEmail ensures the authenticated principal has a verified email from one of the allowed internal domains.

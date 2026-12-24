@@ -11,10 +11,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tokevo/contract/billingcontract"
-	"tokevo/core/internal/domain/billingsettle"
-	"tokevo/core/internal/domain/tokenusage"
+	"tokevo/core/internal/domain/billing/billingsettle"
+	"tokevo/core/internal/domain/usage/tokenusage"
 	billinginfra "tokevo/core/internal/infra/billing"
-	"tokevo/core/internal/infra/database/repository/tokenusagerepo"
+	"tokevo/core/internal/infra/database/repository/usage/tokenusagerepo"
 )
 
 func TestSettledRequestDimensionsReachAnalytics(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
 // TestProvider_RoundTrip_PreservesOrgAndFields round-trips a fully populated

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
 func catalogModel() *domainmodel.ProviderModel {

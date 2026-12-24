@@ -15,9 +15,9 @@ Provider (prov_…)  ──<  ProviderModel (pmdl_…)  ──>  ModelCatalog (v
 
 | Entity | Package | Table | Public id |
 |---|---|---|---|
-| `Provider` | `domain/model/provider.go` | `providers` | `prov_` + 16 lowercase alnum |
-| `ProviderModel` | `domain/model/provider_model.go` | `provider_models` | `pmdl_` + 16 lowercase alnum |
-| `ModelCatalog` | `domain/model/model_catalog.go` | `model_catalogs` | no prefix: the canonical `vendor/model` key |
+| `Provider` | `domain/catalog/model/provider.go` | `providers` | `prov_` + 16 lowercase alnum |
+| `ProviderModel` | `domain/catalog/model/provider_model.go` | `provider_models` | `pmdl_` + 16 lowercase alnum |
+| `ModelCatalog` | `domain/catalog/model/model_catalog.go` | `model_catalogs` | no prefix: the canonical `vendor/model` key |
 
 The GORM schemas are in `infra/database/dbschema/{provider,provider_model,model_catalog}.go`.
 `ProviderModel.ModelCatalogID` is the foreign key. `ProviderModel.ModelPublicID` copies the catalog's
@@ -41,7 +41,7 @@ public id, and routing matches on it. `(provider_id, model_public_id)` is unique
 answers typed `questions` (`noul`, `choice`, `score`) about a `state`. Its models are served only on
 `POST /v1/systemone` ([API dialects](#api-dialects)); on a chat dialect the upstream answers 404.
 Register it with `base_url` `https://api.typesafe.ai/v1` and a `Bearer` key. The constants and
-defaults are in `domain/model/jev.go`.
+defaults are in `domain/catalog/model/jev.go`.
 
 **Categories**: `llm` (default), `ocr`, `docling` (legacy), `embedding`, `web_search`. Only `llm`
 providers are probed for models.
@@ -132,9 +132,9 @@ are ignored. For every dialect the endpoint is:
 Self-hosted upstreams (vLLM, SGLang) cache prompt prefixes per replica, so a request with a session is
 placed by rendezvous hashing with bounded load (`infra/router/session_hash.go`).
 
-- **Key**: `HMAC(server secret, org ‖ session)` (`domain/sessionrouting`). Two organizations never
+- **Key**: `HMAC(server secret, org ‖ session)` (`domain/routing/sessionrouting`). Two organizations never
   share a placement, and every core replica ranks the endpoints the same way.
-- **Session** (`handlers/sessionroute`), first match: the body session (`session_id` in Claude Code's
+- **Session** (`handlers/inference/sessionroute`), first match: the body session (`session_id` in Claude Code's
   `metadata.user_id`, else `prompt_cache_key`); the session headers (`Session-Id` and the other
   usage-metadata spellings, then `X-Claude-Code-Session-Id`); `X-Tokevo-Launch-Id`, for routing only.
   The raw id is never logged, used as a metric label or sent upstream, and a launch id never becomes
@@ -262,7 +262,7 @@ for OpenAI, Anthropic, Google, Mistral, Cohere and Perplexity). No key or model 
 list. A suggestion is never saved and never bills until an administrator confirms it as a price.
 
 `suggested` marks the models to start with: every chat model of a list with at most four, otherwise the
-newest priced model of up to four families that coding tools use (`domain/model/suggested_models.go`).
+newest priced model of up to four families that coding tools use (`domain/catalog/model/suggested_models.go`).
 
 The customer app's `/setup` page and `tokevo admin provider add` use these calls, for callers with `admin.models.manage` in the
 platform scope.
@@ -336,7 +336,7 @@ after which a selected offering that was billable would be missing or unbillable
   retirement and a draft's rename. Pausing a cheap offering can be refused because the next-cheapest
   is incomplete, even when a complete dearer one exists.
 - The candidates are the eligible rows (active, not paused, on an active provider) of every live model
-  serving the key, plus rows with no model (`KeyRouting`, `domain/model/key_routing.go`). A draft or
+  serving the key, plus rows with no model (`KeyRouting`, `domain/catalog/model/key_routing.go`). A draft or
   retired model's offerings are not candidates, but an active one still counts in the model-wide rate.
 - Go-live applies the same rule to every key the model's offerings serve. The message names the
   offering, its key and the missing units.
@@ -406,7 +406,7 @@ activating: the guard protects only a key that was already billable.
 
 ### Price source (`PRICE_SOURCE`)
 
-`TOKEVO_CORE_PRICE_SOURCE` sets where inference reads a price from (`domain/pricesource`). It is read
+`TOKEVO_CORE_PRICE_SOURCE` sets where inference reads a price from (`domain/catalog/pricesource`). It is read
 at startup, so a change needs a restart. The console shows it read-only.
 
 | Mode | Routing | Hold | Charge | `provider_cost_usd` |
@@ -487,15 +487,15 @@ Then:
 
 ## API dialects
 
-Every dialect is forwarded [byte-for-byte](#byte-for-byte-forwarding) through `handlers/passthrough`
+Every dialect is forwarded [byte-for-byte](#byte-for-byte-forwarding) through `handlers/inference/passthrough`
 and `infra/inference.ForwardPassthrough`. The first three are frozen (see [api.md](./api.md)).
 
 | Inbound | Handler | Upstream path |
 |---|---|---|
-| `POST /v1/chat/completions` | `handlers/chat` | `{base}/chat/completions` |
-| `POST /v1/messages` | `handlers/messages` | `{base}/messages` |
-| `POST /v1/responses` | `handlers/responses` | `{base}/responses` |
-| `POST /v1/systemone` (not frozen) | `handlers/systemone` | `{base}/systemone` |
+| `POST /v1/chat/completions` | `handlers/inference/chat` | `{base}/chat/completions` |
+| `POST /v1/messages` | `handlers/inference/messages` | `{base}/messages` |
+| `POST /v1/responses` | `handlers/inference/responses` | `{base}/responses` |
+| `POST /v1/systemone` (not frozen) | `handlers/inference/systemone` | `{base}/systemone` |
 
 No dialect is translated into another. Thinking blocks, `cache_control`, citations and tool
 definitions reach the provider as declared.
@@ -512,7 +512,7 @@ question. Under a token policy, a body without a non-empty `questions` object is
 An upstream 429 reaches the caller as sent, with no retry on another provider. Two features retry
 before anything is produced:
 
-- The Claude Pool rotates across its **own** credentials on a 401, 403 or 429 (`domain/claudepool`).
+- The Claude Pool rotates across its **own** credentials on a 401, 403 or 429 (`domain/routing/claudepool`).
   The provider and model do not change.
 - A [virtual model](#virtual-models) falls back down its chain
   ([ADR-0005](../../../docs/adr/0005-virtual-models-fallback.md)).
@@ -544,7 +544,7 @@ An inactive model answers 404 like an unknown one, for every principal. Two vari
 provider model on an active provider; only the router's policy check (`jevclassifier.Catalog`) uses it,
 so a policy may name a paused model.
 
-The billing boot check (`CheckReadiness`, `domain/analytics/pricing/readiness.go`) counts the same rows
+The billing boot check (`CheckReadiness`, `domain/usage/analytics/pricing/readiness.go`) counts the same rows
 and requires each to carry a [billable price](#billable-prices), its own or the model-wide rate
 ([billing.md](../../../ee/docs/billing.md)). A draft's offering is hidden and never fails it.
 
@@ -620,7 +620,7 @@ records the resolved `model_public_id`.
   catalog checks judge (`RoutedOffering`).
 - A bare `claude-…` id counts only `anthropic/claude-…`, and a bare `jev-…` id only `jev/jev-…`. When
   Anthropic's row is missing, the Messages handler discovers Anthropic's models.
-  `handlers/modelgate/bare_id_families_test.go` pins the lists together.
+  `handlers/inference/modelgate/bare_id_families_test.go` pins the lists together.
 - The exact step matches case; the alias and bare steps do not. `GPT-6-Astra` is served and
   `OpenAI/GPT-6-Astra` is not. A case variant of a catalog id without a namespace
   (`Tokevo-1-Preview`) answers 404.
@@ -639,7 +639,7 @@ process-wide catalog version (`domainmodel.NoteCatalogWrite`), so the writing re
 at once. **Other replicas keep theirs until the TTL ends**, so an admin change can take up to 30 s to
 show elsewhere.
 
-`handlers/modelgate` runs this resolution for chat, messages, responses and systemone **before**
+`handlers/inference/modelgate` runs this resolution for chat, messages, responses and systemone **before**
 traffic-guard (`routes/v1/v1_route.go`, `generationGuards`), and the handler reuses its answer. When
 nothing can serve the model (no platform candidate and, on the BYOK dialects, no stored organization
 key, `orgcredential.Service.OrgHasNoKeys`), traffic-guard skips its capacity transaction and the
@@ -657,7 +657,7 @@ without an organization.
 
 The gate records the handler's 404 by route, organization and model, and answers the next such request
 from that record, before the user load and before the body is validated
-(`handlers/modelgate/replay.go`).
+(`handlers/inference/modelgate/replay.go`).
 
 - Only an authenticated principal with an organization is replayed, never from another organization's
   record, and only while the model still does not resolve and the organization has no key.
@@ -679,9 +679,9 @@ answers the gateway's own 429, which is not in the route's dialect.
 
 ## Auto routing: `tokevo/auto`
 
-`tokevo/auto` is a virtual model (`domain/modelrouter`). Each request naming it is served by a real
+`tokevo/auto` is a virtual model (`domain/routing/modelrouter`). Each request naming it is served by a real
 catalog model, and the chosen id replaces the requested one before the handler resolves it
-(`handlers/modelroute.Resolve`; chat, messages, `count_tokens`, responses). Admission, limits, pricing,
+(`handlers/inference/modelroute.Resolve`; chat, messages, `count_tokens`, responses). Admission, limits, pricing,
 the Claude Pool, the forward and the usage row are those of a request that named the chosen model.
 Nothing is recorded under `tokevo/auto`.
 
@@ -937,7 +937,7 @@ organization's guardrail mask or cloak, which replaces whole JSON string values
 - A metered Chat Completions body whose `stream` is neither a boolean nor `null` is refused with 400,
   because its usage might not be reported.
 
-The code is `handlers/passthrough/passthrough.go` (decision and metering) and
+The code is `handlers/inference/passthrough/passthrough.go` (decision and metering) and
 `infra/inference/passthrough.go` + `passthrough_usage.go` (forward and scanner).
 
 ### The body is parsed once

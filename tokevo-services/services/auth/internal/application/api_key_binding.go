@@ -157,7 +157,7 @@ func (s *APIKeyService) bindTo(ctx context.Context, repo OrgBindingRepository, o
 
 func (s *APIKeyService) requestPersonalOrg(ctx context.Context, repo OrgBindingRepository, userID int64) (binding, error) {
 	// THE DEPLOY GATE. Auth can create an intent, but only core's driver
-	// (core/internal/domain/orgprovisioning, gated by the same-named
+	// (core/internal/domain/people/orgprovisioning, gated by the same-named
 	// ORG_PROVISIONING_ENABLED on core) can advance it. Without this gate,
 	// shipping auth with the flag on and core with it off turns a zero-org
 	// user's first key into a guaranteed failure: the mint succeeds, every

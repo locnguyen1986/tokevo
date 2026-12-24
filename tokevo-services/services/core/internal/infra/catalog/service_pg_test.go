@@ -17,10 +17,10 @@ import (
 
 	"tokevo/contract/dbutil"
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/core/internal/domain/catalogadmin"
-	domainmodel "tokevo/core/internal/domain/model"
+	"tokevo/core/internal/domain/catalog/catalogadmin"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 	"tokevo/core/internal/infra/database"
-	"tokevo/core/internal/infra/database/repository/modelrepo"
+	"tokevo/core/internal/infra/database/repository/catalog/modelrepo"
 	"tokevo/core/internal/infra/database/transaction"
 )
 

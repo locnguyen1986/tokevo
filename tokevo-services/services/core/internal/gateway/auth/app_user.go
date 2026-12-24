@@ -12,8 +12,8 @@ import (
 	"tokevo/contract/utils/platformerrors"
 	"tokevo/contract/utils/ptr"
 	coredomain "tokevo/core/internal/domain"
-	"tokevo/core/internal/domain/inferencemetrics"
-	"tokevo/core/internal/domain/user"
+	"tokevo/core/internal/domain/people/user"
+	"tokevo/core/internal/domain/routing/inferencemetrics"
 	middleware "tokevo/core/internal/middleware"
 	"tokevo/core/internal/responses"
 )
@@ -22,7 +22,7 @@ import (
 // that crosses the gateway → core boundary. The two structs are
 // field-for-field aligned by design; the duplication is the explicit
 // trade contract makes for module independence from the domain tree
-// (contract cannot import internal/domain/user once it becomes its own
+// (contract cannot import internal/domain/people/user once it becomes its own
 // Go module).
 func toContractAppUser(usr *user.User) *contract.AppUser {
 	if usr == nil {

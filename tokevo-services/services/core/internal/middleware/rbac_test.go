@@ -8,7 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
-	"tokevo/core/internal/domain/rbac"
+	"tokevo/core/internal/domain/people/rbac"
 )
 
 func init() {

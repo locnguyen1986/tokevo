@@ -9,8 +9,8 @@ import (
 
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/require"
-	"tokevo/core/internal/domain/tokenusage"
-	"tokevo/core/internal/domain/usagetracking"
+	"tokevo/core/internal/domain/usage/tokenusage"
+	"tokevo/core/internal/domain/usage/usagetracking"
 )
 
 type replayRepo struct {

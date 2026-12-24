@@ -24,9 +24,9 @@ import (
 // by a parent id (child/junction table whose parent is already org-scoped) must
 // carry an `// orgscope:exempt <reason>` comment inside the method body.
 var orgOwnedRepoFiles = []string{
-	"../repository/modelrepo/provider_repository.go",
-	"../repository/modelrepo/provider_model_repository.go",
-	"../repository/modelrepo/model_catalog_repository.go",
+	"../repository/catalog/modelrepo/provider_repository.go",
+	"../repository/catalog/modelrepo/provider_model_repository.go",
+	"../repository/catalog/modelrepo/model_catalog_repository.go",
 }
 
 // exemptMarker opts a method out of the check (with a reason) when it reads

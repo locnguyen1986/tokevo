@@ -14,11 +14,11 @@ import (
 const AppUserContextKey = "app_user"
 
 // AppUser carries the fields of the application user that cross the
-// gateway → core boundary. It mirrors internal/domain/user.User by
+// gateway → core boundary. It mirrors internal/domain/people/user.User by
 // design so the conversion is a field-for-field copy at the gateway
 // (see gateway/auth.toContractAppUser).
 //
-// Contract intentionally does NOT import internal/domain/user — that
+// Contract intentionally does NOT import internal/domain/people/user — that
 // would create an inward dependency on a domain package that lives on
 // the core side once contract becomes its own Go module. Duplicating
 // the field set here is the explicit duplication the split plan

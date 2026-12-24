@@ -17,9 +17,9 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
-	"tokevo/core/internal/domain/tokenusage"
-	"tokevo/core/internal/domain/usagelimits"
-	"tokevo/core/internal/domain/usagetracking"
+	"tokevo/core/internal/domain/limits/usagelimits"
+	"tokevo/core/internal/domain/usage/tokenusage"
+	"tokevo/core/internal/domain/usage/usagetracking"
 )
 
 // p5Finalizer settles each reservation group at most once, as the

@@ -194,7 +194,7 @@ Both roles must exist and share a `scope_kind`, and the child must be a custom r
 
 ## Permission catalog
 
-Sources of truth: `services/auth/migrations/000001_baseline.up.sql` (catalog, system roles, grants), `services/core/internal/domain/rbac/permissions.go` (Go constants) and `manifest.go` beside it (generated call sites, `make rbac-manifest`).
+Sources of truth: `services/auth/migrations/000001_baseline.up.sql` (catalog, system roles, grants), `services/core/internal/domain/people/rbac/permissions.go` (Go constants) and `manifest.go` beside it (generated call sites, `make rbac-manifest`).
 
 **28 permissions: 10 at platform scope, 13 at org scope, 5 at team scope.** Names follow `<scope>.<resource>.<action>`; `admin.*` is also platform scope. Gate with a typed constant, never a raw string.
 
@@ -292,13 +292,13 @@ Cross-tenant administration stays in `tokevo-admin`. `/v1/admin/organizations/:i
 | `services/auth/internal/http/org_sync_handlers.go` | Internal org membership sync (owner floor → 409) |
 | `services/auth/internal/http/bootstrap_seed.go` | `SYSTEM_ADMIN_EMAIL` platform-owner seed, expiry sweeper |
 | `services/auth/migrations/000001_baseline.up.sql` | Tables, catalog seed, system roles and grants |
-| `services/core/internal/domain/rbac/` | Types only: `Scope`, `Snapshot`, `RoleName`, permission constants, manifest (no engine) |
-| `services/core/internal/domain/authz/access.go` | `AccessReader` port — core's read-side contract with auth |
+| `services/core/internal/domain/people/rbac/` | Types only: `Scope`, `Snapshot`, `RoleName`, permission constants, manifest (no engine) |
+| `services/core/internal/domain/people/authz/access.go` | `AccessReader` port — core's read-side contract with auth |
 | `services/core/internal/infra/auth/access_client.go` | Version-keyed snapshot/scope cache |
 | `services/core/internal/infra/auth/rbac_admin_client.go` | `/v1/admin/rbac/*` → auth internal API forwarding client |
 | `services/core/internal/middleware/rbac.go` | `LoadAccessIntoContext`, `RequirePermission`, `RequireOrgPermission`, `RequireScopePermission`, snapshot helpers |
-| `services/core/internal/handlers/rbac/` | Thin forwarding handlers behind the `RBACAdmin` port |
-| `services/core/internal/domain/authsync/` + `services/core/internal/infra/jobs/auth_sync_dispatcher_job.go` | Membership outbox + dispatcher |
+| `services/core/internal/handlers/people/rbac/` | Thin forwarding handlers behind the `RBACAdmin` port |
+| `services/core/internal/domain/people/authsync/` + `services/core/internal/infra/jobs/auth_sync_dispatcher_job.go` | Membership outbox + dispatcher |
 | `services/gateway/internal/server/route_policies.go` | Route → required permission + scope, at the edge |
 | `services/contract/principal.go` | `ScopeKind` enum (public contract types) |
 
@@ -306,7 +306,7 @@ Cross-tenant administration stays in `tokevo-admin`. `/v1/admin/organizations/:i
 
 ## Adding a New Permission
 
-1. Add the Go constant to `services/core/internal/domain/rbac/permissions.go`:
+1. Add the Go constant to `services/core/internal/domain/people/rbac/permissions.go`:
 
    ```go
    const PermOrgExampleRead = "org.example.read"
@@ -334,7 +334,7 @@ Cross-tenant administration stays in `tokevo-admin`. `/v1/admin/organizations/:i
 
 1. Extend the CHECK constraints on `rbac_role_definitions.scope_kind`, `rbac_permission_catalog.scope_kind`, `rbac_assignments.scope_kind` and `rbac_scope_role_grants.scope_kind` in an **auth** migration.
 2. Accept the new kind in auth's domain validation (`services/auth/internal/domain/rbac/admin.go` → `validScopeKinds`).
-3. Add `ScopeXxx` to `services/core/internal/domain/rbac/entity.go` and to `services/contract/principal.go`.
+3. Add `ScopeXxx` to `services/core/internal/domain/people/rbac/entity.go` and to `services/contract/principal.go`.
 4. Seed the system roles and permissions in the auth migration; bump `rbac_meta.schema_version`.
 5. Teach `resolveRequestScope` in `services/gateway/internal/server/server.go` how to read the new scope id, and give the routes a `ScopeKind` in `gatewayRoutePolicies`.
 6. If entities of the new kind can be deleted, emit `scope.purge` outbox events from the owning core service.
@@ -430,8 +430,8 @@ Focused backend verification:
 go -C tokevo-services/services/auth test ./internal/repository/postgres ./internal/http
 
 # Core consumers (forwarders, outbox, access client, middleware)
-go -C tokevo-services/services/core test ./internal/domain/authsync ./internal/infra/auth \
-  ./internal/handlers/rbac ./internal/middleware
+go -C tokevo-services/services/core test ./internal/domain/people/authsync ./internal/infra/auth \
+  ./internal/handlers/people/rbac ./internal/middleware
 ```
 
 ---

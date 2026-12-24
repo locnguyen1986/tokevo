@@ -12,7 +12,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
-	"tokevo/core/internal/domain/inferencemetrics"
+	"tokevo/core/internal/domain/routing/inferencemetrics"
 )
 
 // Upstream timing and the provider-attempt span.

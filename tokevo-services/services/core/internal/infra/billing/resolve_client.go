@@ -6,7 +6,7 @@ import (
 	"net/url"
 
 	"tokevo/contract/billingcontract"
-	"tokevo/core/internal/domain/billingcharge"
+	"tokevo/core/internal/domain/billing/billingcharge"
 )
 
 // ── The resolution dispatcher's transport (ADR-0001 §2 Capture/Release) ──────

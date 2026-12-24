@@ -24,7 +24,7 @@ import (
 	"strconv"
 	"strings"
 
-	"tokevo/core/internal/domain/persondirectory"
+	"tokevo/core/internal/domain/people/persondirectory"
 )
 
 // UserAPIKeys lists the keys a user owns.

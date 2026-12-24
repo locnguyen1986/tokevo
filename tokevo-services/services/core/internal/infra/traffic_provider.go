@@ -7,8 +7,8 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/trafficlimit"
-	"tokevo/core/internal/infra/database/repository/trafficlimitrepo"
+	"tokevo/core/internal/domain/limits/trafficlimit"
+	"tokevo/core/internal/infra/database/repository/limits/trafficlimitrepo"
 )
 
 // livePolicy resolves INFERENCE_TRAFFIC_POLICY from the runtime snapshot on

@@ -51,10 +51,10 @@ Coding Agents contains guides for all 11 launch integrations, plus shared instal
 The API Reference opens at `/docs/developers` with Overview, API Guides and Endpoints. Review Tokevo claims against the source, especially:
 
 - [Gateway credential-class checks](../tokevo-services/services/gateway/internal/server/key_class.go).
-- [Native forwarding](../tokevo-services/services/core/internal/handlers/passthrough/passthrough.go) and [Responses routes](../tokevo-services/services/core/internal/handlers/responses/route.go).
-- [Model routes](../tokevo-services/services/core/internal/handlers/models/route.go).
-- [Generation fields](../tokevo-services/services/core/internal/handlers/generation/dto.go) and [usage routes](../tokevo-services/services/core/internal/handlers/usage/route.go).
-- [Media handlers](../tokevo-services/services/core/internal/handlers/media/handler.go).
+- [Native forwarding](../tokevo-services/services/core/internal/handlers/inference/passthrough/passthrough.go) and [Responses routes](../tokevo-services/services/core/internal/handlers/inference/responses/route.go).
+- [Model routes](../tokevo-services/services/core/internal/handlers/catalog/models/route.go).
+- [Generation fields](../tokevo-services/services/core/internal/handlers/inference/generation/dto.go) and [usage routes](../tokevo-services/services/core/internal/handlers/usage/usage/route.go).
+- [Media handlers](../tokevo-services/services/core/internal/handlers/inference/media/handler.go).
 
 Other providers' features, model aliases and request extensions are not Tokevo contracts.
 

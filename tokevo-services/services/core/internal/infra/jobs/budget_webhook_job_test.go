@@ -9,8 +9,8 @@ import (
 
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/require"
-	"tokevo/core/internal/domain/budgetalerts"
-	"tokevo/core/internal/domain/notificationwebhook"
+	"tokevo/core/internal/domain/limits/budgetalerts"
+	"tokevo/core/internal/domain/platform/notificationwebhook"
 )
 
 type emailSweepProbe struct {

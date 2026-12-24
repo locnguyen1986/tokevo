@@ -6,7 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"tokevo/core/internal/domain/inferencemetrics"
+	"tokevo/core/internal/domain/routing/inferencemetrics"
 )
 
 // admissionClockKey holds the per-request admission clock of an inference

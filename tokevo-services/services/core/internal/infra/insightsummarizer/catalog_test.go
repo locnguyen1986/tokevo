@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"tokevo/core/internal/domain/claudepool"
-	"tokevo/core/internal/domain/credentialsource"
-	"tokevo/core/internal/domain/insightsummary"
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/insights/insightsummary"
+	"tokevo/core/internal/domain/routing/claudepool"
+	"tokevo/core/internal/domain/routing/credentialsource"
 	"tokevo/core/internal/infra/inference"
 )
 

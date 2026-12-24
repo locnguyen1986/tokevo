@@ -282,7 +282,7 @@ also shows persisted activity: organization admins see all members in that org;
 other members see only their own calls. Logging does not change tool authorization or billing.
 
 The tools and the filters each accepts are the `toolSpecs` table in
-`services/core/internal/handlers/insightsmcp/handler.go`.
+`services/core/internal/handlers/insights/insightsmcp/handler.go`.
 The implementation uses the official Go MCP SDK, JSON Streamable HTTP, and
 negotiated versions `2025-11-25` / `2025-06-18`. No SSE GET or resumable sessions:
 authenticated GET/DELETE return 405; notifications return 202.

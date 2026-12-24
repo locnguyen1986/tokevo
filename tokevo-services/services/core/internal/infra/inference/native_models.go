@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"tokevo/core/internal/config"
-	"tokevo/core/internal/domain/claudepool"
-	domainmodel "tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/trafficlimit"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/limits/trafficlimit"
+	"tokevo/core/internal/domain/routing/claudepool"
 	"tokevo/core/internal/utils/httpclients/chat"
 )
 

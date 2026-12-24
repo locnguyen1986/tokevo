@@ -2,7 +2,7 @@ import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 
 declare const TOKEVO_API_BASE_URL: string;
 
-// The `tokevo/auto` routing policies (core domain/modelrouter): a request
+// The `tokevo/auto` routing policies (core domain/routing/modelrouter): a request
 // that names the virtual model is classified by a Jev (TypeSafe) System One
 // model into one of the policy's tiers, cheapest first, and served by the
 // first available model of that tier. Platform scope, admin.models.manage.

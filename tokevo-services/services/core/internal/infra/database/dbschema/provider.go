@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
-	domainmodel "tokevo/core/internal/domain/model"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 	"tokevo/core/internal/infra/database"
 	"tokevo/core/internal/infra/logger"
 

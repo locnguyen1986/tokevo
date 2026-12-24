@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"tokevo/core/internal/domain/authsync"
-	"tokevo/core/internal/domain/organization"
+	"tokevo/core/internal/domain/people/authsync"
+	"tokevo/core/internal/domain/people/organization"
 )
 
 type recordingOutbox struct {

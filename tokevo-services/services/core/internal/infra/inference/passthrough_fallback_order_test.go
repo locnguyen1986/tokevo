@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"tokevo/core/internal/domain/credentialsource"
+	"tokevo/core/internal/domain/routing/credentialsource"
 )
 
 // ADR-0005 VM-5: a 429 first moves to the credential source's next account of

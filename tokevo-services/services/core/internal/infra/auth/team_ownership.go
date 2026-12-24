@@ -3,7 +3,7 @@ package auth
 import (
 	"context"
 
-	"tokevo/core/internal/domain/rbac"
+	"tokevo/core/internal/domain/people/rbac"
 )
 
 // TeamOwnershipTransferrer adapts the RBAC admin client to the team domain's

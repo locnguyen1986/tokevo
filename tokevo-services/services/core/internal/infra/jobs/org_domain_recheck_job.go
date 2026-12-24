@@ -8,12 +8,12 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"tokevo/core/internal/domain/orgdomain"
+	"tokevo/core/internal/domain/people/orgdomain"
 )
 
 // OrgDomainRecheckJob re-verifies DNS-proven organization domains. A record
 // that stays missing past ORG_DOMAIN_RECHECK_GRACE returns its domain to
-// pending, which stops email auto-join for it (domain/orgdomain).
+// pending, which stops email auto-join for it (domain/people/orgdomain).
 //
 // The tick is a fraction of the interval so a domain falls due close to its
 // interval; each pass looks up at most batch domains, oldest check first.

@@ -5,7 +5,7 @@ import (
 
 	"github.com/lib/pq"
 
-	"tokevo/core/internal/domain/team"
+	"tokevo/core/internal/domain/people/team"
 )
 
 // Team mirrors {{SCHEMA}}.teams.

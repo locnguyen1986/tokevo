@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"tokevo/core/internal/config"
-	domain "tokevo/core/internal/domain/platformstatus"
+	domain "tokevo/core/internal/domain/platform/platformstatus"
 )
 
 func TestProbesAndCache(t *testing.T) {

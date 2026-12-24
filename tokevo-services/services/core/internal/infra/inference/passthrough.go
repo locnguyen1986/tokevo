@@ -13,11 +13,11 @@ import (
 	"time"
 
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/core/internal/domain/credentialsource"
-	"tokevo/core/internal/domain/inferencemetrics"
-	domainmodel "tokevo/core/internal/domain/model"
-	"tokevo/core/internal/domain/sessionrouting"
-	"tokevo/core/internal/domain/trafficlimit"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/limits/trafficlimit"
+	"tokevo/core/internal/domain/routing/credentialsource"
+	"tokevo/core/internal/domain/routing/inferencemetrics"
+	"tokevo/core/internal/domain/routing/sessionrouting"
 
 	"github.com/rs/zerolog/log"
 	"go.opentelemetry.io/otel/trace"
@@ -236,7 +236,7 @@ var networkHeaderPrefixes = []string{"X-Forwarded-", "Cf-"}
 // ids `tokevo launch` and the outcome API mint, the workload class, the
 // client name the launchers declare, the request tags and the member's data
 // capture choice (docs/reference/tags.md). Core reads them for usage attribution
-// (handlers/usagemeta, outcomes) and no upstream does, so a forward drops them
+// (handlers/inference/usagemeta, outcomes) and no upstream does, so a forward drops them
 // rather than leak internal identifiers to a third party.
 //
 // Deliberately NOT here: X-Claude-Code-Session-Id (an upstream model relay
@@ -307,7 +307,7 @@ type PassthroughRequest struct {
 	// capacity. Nothing reaches the client on that path.
 	AbandonOnRejection func(status int) bool
 	// SessionKey is the request's routing-only session key
-	// (domain/sessionrouting Endpoint: HMAC over the organization and the
+	// (domain/routing/sessionrouting Endpoint: HMAC over the organization and the
 	// client's session). When set, the endpoint is chosen by rendezvous
 	// hashing with bounded load instead of round-robin, so a session's turns
 	// stay on the replica holding its prefix cache. Zero keeps round-robin.

@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"tokevo/core/internal/domain/authsync"
-	"tokevo/core/internal/domain/organization"
+	"tokevo/core/internal/domain/people/authsync"
+	"tokevo/core/internal/domain/people/organization"
 )
 
 // OutboxSyncAdapter satisfies the membership-sync ports the business

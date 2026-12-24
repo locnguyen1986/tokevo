@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"tokevo/core/internal/domain/organization"
+	"tokevo/core/internal/domain/people/organization"
 	"tokevo/core/internal/infra/database"
 )
 

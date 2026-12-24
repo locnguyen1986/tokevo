@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"tokevo/contract/billingcontract"
-	"tokevo/core/internal/domain/billingattempt"
-	"tokevo/core/internal/domain/billingsettle"
-	"tokevo/core/internal/infra/database/repository/billingsettlerepo"
+	"tokevo/core/internal/domain/billing/billingattempt"
+	"tokevo/core/internal/domain/billing/billingsettle"
+	"tokevo/core/internal/infra/database/repository/billing/billingsettlerepo"
 	"tokevo/core/internal/infra/database/transaction"
 
 	"github.com/stretchr/testify/require"

@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"strings"
 
-	domain "tokevo/core/internal/domain/claudepool"
+	domain "tokevo/core/internal/domain/routing/claudepool"
 )
 
 // ListModels handles Anthropic cursor pagination atomically. No partial result

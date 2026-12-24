@@ -9,7 +9,7 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
-	"tokevo/core/internal/infra/database/repository/organizationrepo"
+	"tokevo/core/internal/infra/database/repository/people/organizationrepo"
 	"tokevo/core/internal/infra/database/transaction"
 )
 

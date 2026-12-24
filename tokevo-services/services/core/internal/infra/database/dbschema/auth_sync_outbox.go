@@ -6,7 +6,7 @@ import (
 
 	"gorm.io/datatypes"
 
-	"tokevo/core/internal/domain/authsync"
+	"tokevo/core/internal/domain/people/authsync"
 	"tokevo/core/internal/infra/database"
 )
 

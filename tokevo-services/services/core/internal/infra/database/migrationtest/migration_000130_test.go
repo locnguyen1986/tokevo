@@ -14,8 +14,8 @@ import (
 	gormpostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
-	"tokevo/core/internal/domain/capture"
-	"tokevo/core/internal/infra/database/repository/capturerepo"
+	"tokevo/core/internal/domain/content/capture"
+	"tokevo/core/internal/infra/database/repository/content/capturerepo"
 )
 
 // proxiedStore behaves like an S3-compatible bucket behind Cloudflare: it keeps

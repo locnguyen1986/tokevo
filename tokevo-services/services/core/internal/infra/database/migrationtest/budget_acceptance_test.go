@@ -13,9 +13,9 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
-	"tokevo/core/internal/domain/budgetalerts"
-	"tokevo/core/internal/domain/usagelimits"
-	"tokevo/core/internal/infra/database/repository/budgetalertrepo"
+	"tokevo/core/internal/domain/limits/budgetalerts"
+	"tokevo/core/internal/domain/limits/usagelimits"
+	"tokevo/core/internal/infra/database/repository/limits/budgetalertrepo"
 	"tokevo/core/internal/infra/database/transaction"
 	"tokevo/core/internal/infra/notifymail"
 )
