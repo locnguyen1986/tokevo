@@ -27,9 +27,9 @@ CORS echoes an allowlisted `Origin` with `Access-Control-Allow-Credentials: true
 7. **Principal rate limits** and the per-key not-found budget.
 8. **Key class** ([url-pattern.md](./url-pattern.md#key-class-keyclass)).
 9. **Authorization** for the matched policy's permission and scope. A required scope that is missing answers `400`, a refusal `403`, an outage `502`.
-10. **Mint and strip.** The delegation token replaces `Authorization`; `X-API-Key`, `Cookie` and caller scope headers are removed.
+10. **Mint and strip.** The delegation token replaces `Authorization`; `X-API-Key`, `Cookie` and caller scope headers are removed. When the token carries an organization, the response names it in `X-Tokevo-Organization-Id`. Platform routes, and errors raised before this step, do not have the header.
 
-On the response, `stripUpstreamHeaders` removes the upstream's `Access-Control-*` headers, because browsers reject a duplicate `Access-Control-Allow-Origin`. The proxy flushes immediately, as SSE requires, and waits 5 minutes for response headers by default (`GATEWAY_RESPONSE_HEADER_TIMEOUT`).
+On the response, `stripUpstreamHeaders` removes any `X-Tokevo-Organization-Id` the upstream sent, so only the gateway writes it. It also removes the upstream's `Access-Control-*` headers, because browsers reject a duplicate `Access-Control-Allow-Origin`. The proxy flushes immediately, as SSE requires, and waits 5 minutes for response headers by default (`GATEWAY_RESPONSE_HEADER_TIMEOUT`).
 
 ---
 
