@@ -23,7 +23,27 @@ type Decision struct {
 	Reason              string          `json:"reason"`
 	Candidates          []Candidate     `json:"candidates"`
 	ModelRoute          json.RawMessage `json:"model_route,omitempty"`
+	Fusion              *FusionPart     `json:"fusion,omitempty"`
 }
+
+const (
+	FusionPanel = "panel"
+	FusionJudge = "judge"
+)
+
+type FusionPart struct {
+	ID    string `json:"id"`
+	Model string `json:"model"`
+	Part  string `json:"part"`
+	Of    int    `json:"of"`
+}
+
+type fusionKey struct{}
+
+func WithFusionPart(ctx context.Context, part FusionPart) context.Context {
+	return context.WithValue(ctx, fusionKey{}, &part)
+}
+
 type decisionKey struct{}
 type approvalKey struct{}
 
@@ -38,6 +58,7 @@ func WithApprovedModels(ctx context.Context, models []string) context.Context {
 func WithRequest(ctx context.Context, raw []byte) context.Context {
 	const output = int64(1000)
 	d := &Decision{Policy: "request-quote-v1", Assumptions: "input JSON bytes / 4; expected output 1000 tokens; no cache assumed", Units: Units{model.Per1KPromptTokens: int64((len(raw) + 3) / 4), model.Per1KCompletionTokens: output}}
+	d.Fusion, _ = ctx.Value(fusionKey{}).(*FusionPart)
 	return context.WithValue(ctx, decisionKey{}, d)
 }
 func FromContext(ctx context.Context) *Decision {

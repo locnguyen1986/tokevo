@@ -908,6 +908,7 @@ models ([ADR-0005](../../../docs/adr/0005-virtual-models-fallback.md)). A platfo
 | `candidates` | 1 to 8 catalog model ids in fallback order, never another virtual model |
 | `fallback_on` | Upstream statuses that move to the next candidate. Allowed: 401, 403, 404, 429, 500, 502, 503, 504, 529. Default: 429, 500, 502, 503, 504, 529 |
 | `max_attempts` | Candidates one request tries, 1 to 8. Default: the chain length |
+| `judge` | A catalog model id. Set, it makes this a [fusion model](#fusion) with 2 to 4 `candidates`; `fallback_on` and `max_attempts` are then unused |
 | `enabled` | Off answers 404, like an unknown model |
 
 A request that names it is served by the first candidate that answers: see [fallback](#fallback).
@@ -916,6 +917,27 @@ A request that names it is served by the first candidate that answers: see [fall
   smallest context window and completion cap among its candidates.
 - Each replica refreshes its snapshot every 30 seconds and after its own writes. A failed refresh keeps
   the last one.
+
+### Fusion
+
+With a `judge`, every candidate answers and the judge writes the reply ([ADR-0022](../../../docs/adr/0022-fusion-models.md),
+`handlers/inference/fusion`).
+
+1. Each candidate gets the request at the same time, with its own `model` and without `stream`, `stream_options` and `n`.
+2. The judge gets the request with its own `model` and one more user message: the answers, numbered, each cut at 64 KiB. A tool
+   call in an answer is written out as text. The judge's reply goes to the client as it comes, streamed when asked.
+3. Each of these passes admission, limits, guardrails, capture and usage recording as a request of its own. The usage row holds
+   `routing_decision.fusion`: `id`, `model`, `part` (`panel` or `judge`) and `of`, the number of requests. The request lists return
+   it as `fusion`. With no `X-Client-Request-Id` of the caller's own, the parts carry the fusion id there, so
+   `GET /v1/generations?client_request_id=` lists their charges.
+
+- The response carries `X-Tokevo-Fusion-Id`, `X-Tokevo-Fusion-Answers` (such as `2/3`), `X-Tokevo-Virtual-Model` and
+  `X-Tokevo-Routed-Model`, the judge. `X-Tokevo-Execution-Id` is the judge's request.
+- A candidate that fails, answers nothing or takes more than 4 minutes is left out. With no answer at all the client gets the first
+  failure, and the judge is not asked.
+- `X-Tokevo-Fallback-Models` and `Idempotency-Key` are not passed on to the parts.
+- 400: `previous_response_id`, `conversation`, `background: true`, or a conversation that ends with an assistant message.
+- `count_tokens` counts for the judge. `/v1/models` lists the model when the judge and a candidate are listed.
 
 ## Fallback
 

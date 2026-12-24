@@ -51,7 +51,13 @@ func Plan(ctx context.Context, c *gin.Context, req ChainRequest) (*Chain, error)
 	mayFallBack := req.Generates && !req.Stateful
 	if req.Virtual != nil && req.Resolve != nil {
 		if vm, ok := req.Virtual.Lookup(ctx, req.Requested); ok {
-			return virtualChain(ctx, vm, req.Resolve, mayFallBack)
+			if !vm.Fuses() {
+				return virtualChain(ctx, vm, req.Resolve, mayFallBack)
+			}
+			if req.Generates {
+				return nil, &Error{Status: http.StatusBadRequest, Message: vm.PublicID + " is a fusion model; it answers only generation requests with a JSON body"}
+			}
+			return &Chain{Models: []string{vm.Judge}, fallsBackOn: defaultFallsBackOn}, nil
 		}
 	}
 	if modelrouter.IsVirtualModel(req.Requested) {

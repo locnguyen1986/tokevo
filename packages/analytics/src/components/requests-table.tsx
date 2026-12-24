@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import { Button } from "@tokevo/ui";
-import type { AnalyticsQuery, AnalyticsSource, Generation, ModelRouteSummary, OutcomeFilter, RouteFilter } from "../types";
+import type { AnalyticsQuery, AnalyticsSource, FusionSummary, Generation, ModelRouteSummary, OutcomeFilter, RouteFilter } from "../types";
 import { cn } from "../lib/cn";
 import { agentIdentityLabel, formatCurrency, formatDateTime, formatDuration, formatInt, shortId } from "../lib/format";
 import { routeReasonLabel } from "../lib/routing";
@@ -143,6 +143,15 @@ function modelRouteLabel(route: ModelRouteSummary): string {
   return parts.join(" · ");
 }
 
+const BADGE = "ml-1.5 rounded bg-muted px-1 py-0.5 text-[10px] font-normal uppercase tracking-wide text-muted-foreground";
+
+function fusionCostLabel(fusion: FusionSummary, rows: Generation[]): string {
+  const parts = rows.filter((r) => r.fusion?.id === fusion.id);
+  const total = parts.reduce((sum, r) => sum + Number(r.estimated_cost_usd), 0);
+  const cost = `${formatCurrency(total)} for ${parts.length} ${parts.length === 1 ? "request" : "requests"}`;
+  return parts.length < fusion.of ? `${cost}; ${fusion.of - parts.length} more not loaded or not recorded` : cost;
+}
+
 function Field({ label, value, className }: { label: string; value: string; className?: string }) {
   return (
     <div className={cn("min-w-0", className)}>
@@ -166,7 +175,7 @@ export function RequestsTable({ feed, keyLabel, showOrganization, renderEvidence
   const [expanded, setExpanded] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const term = search.trim().toLowerCase();
-  const matching = term ? feed.rows.filter((row) => [row.model, row.provider, row.api_key_id, row.execution_id, row.request_id, row.error_class, ...(row.tags ?? [])].some((value) => value?.toLowerCase().includes(term))) : feed.rows;
+  const matching = term ? feed.rows.filter((row) => [row.model, row.provider, row.api_key_id, row.execution_id, row.request_id, row.fusion?.id, row.fusion?.model, row.error_class, ...(row.tags ?? [])].some((value) => value?.toLowerCase().includes(term))) : feed.rows;
 
   if (feed.error && feed.rows.length === 0) {
     return <ErrorBanner message="Could not load requests." onRetry={feed.reload} className={className} />;
@@ -225,7 +234,8 @@ export function RequestsTable({ feed, keyLabel, showOrganization, renderEvidence
                     <td className="whitespace-nowrap p-2.5 text-muted-foreground">{formatDateTime(row.created_at)}</td>
                     <td className="max-w-[240px] truncate p-2.5 font-medium" title={row.model_route ? `${row.model_route.requested} → ${row.model}` : row.model}>
                       {row.model}
-                      {row.model_route && <span className="ml-1.5 rounded bg-muted px-1 py-0.5 text-[10px] font-normal uppercase tracking-wide text-muted-foreground">auto</span>}
+                      {row.model_route && <span className={BADGE}>auto</span>}
+                      {row.fusion && <span className={BADGE}>{row.fusion.part === "judge" ? "fusion judge" : "fusion"}</span>}
                     </td>
                     <td className="max-w-[140px] truncate p-2.5 text-muted-foreground">{row.provider}</td>
                     <td className="max-w-[160px] truncate p-2.5 text-muted-foreground" title={row.api_key_id || undefined}>{row.api_key_id ? keyLabel?.(row.api_key_id) ?? shortId(row.api_key_id) : "Unattributed"}</td>
@@ -259,6 +269,12 @@ export function RequestsTable({ feed, keyLabel, showOrganization, renderEvidence
                           <Field label="Settlement status" value={row.billing_status || "Unknown"} />
                           <Field label="Source" value={row.source} />
                           <Field label="Routing target" value={row.routing_target || row.model} />
+                          {row.fusion && (
+                            <>
+                              <Field label="Part of" value={`${row.fusion.model} · ${row.fusion.part === "judge" ? "wrote the reply" : "gave one of the answers"}`} />
+                              <Field label="Whole fusion answer" value={fusionCostLabel(row.fusion, feed.rows)} className="col-span-2" />
+                            </>
+                          )}
                           {row.model_route && <Field label="Auto routing" value={modelRouteLabel(row.model_route)} className="col-span-2" />}
                           {row.model_route?.baseline_model && row.model_route.baseline_model !== row.model && row.model_route.baseline_cost_usd != null && (
                             <Field label="On the strongest tier" value={`${row.model_route.baseline_model} · ${formatCurrency(row.model_route.baseline_cost_usd)}`} />

@@ -5096,7 +5096,7 @@ const docTemplate = `{
                     "500": {
                         "description": "Internal server error",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -5107,7 +5107,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Creates a virtual model. Candidates are catalog model ids in fallback order; fallback_on defaults to 429, 500, 502, 503, 504 and 529; max_attempts defaults to the chain length.",
+                "description": "Creates a virtual model. Candidates are catalog model ids in fallback order; fallback_on defaults to 429, 500, 502, 503, 504 and 529; max_attempts defaults to the chain length. With a judge, every candidate answers and the judge writes the reply.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5139,19 +5139,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid virtual model",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "The id collides with a model, an alias or another virtual model",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal server error",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -13696,6 +13696,9 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "judge": {
+                    "type": "string"
+                },
                 "max_attempts": {
                     "type": "integer"
                 },
@@ -15777,6 +15780,10 @@ const docTemplate = `{
                     "description": "ID is the client-facing model id, for example acme/high. On update\nit may be omitted; it cannot change.",
                     "type": "string"
                 },
+                "judge": {
+                    "description": "Judge is a catalog model id. When it is set, every candidate (2 to 4)\nanswers and the judge writes the reply from their answers (ADR-0022);\neach of these requests is priced and charged.",
+                    "type": "string"
+                },
                 "max_attempts": {
                     "description": "MaxAttempts bounds the candidates one request tries; 0 means all.",
                     "type": "integer"
@@ -17072,6 +17079,23 @@ const docTemplate = `{
                 }
             }
         },
+        "tokenusage.FusionSummary": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "of": {
+                    "type": "integer"
+                },
+                "part": {
+                    "type": "string"
+                }
+            }
+        },
         "tokenusage.Generation": {
             "type": "object",
             "properties": {
@@ -17119,6 +17143,14 @@ const docTemplate = `{
                 },
                 "finish_reason": {
                     "type": "string"
+                },
+                "fusion": {
+                    "description": "Fusion is present when the request is one part of an answer that a fusion\nmodel gave: a panel model's answer, or the judge's reply.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/tokenusage.FusionSummary"
+                        }
+                    ]
                 },
                 "id": {
                     "type": "integer"

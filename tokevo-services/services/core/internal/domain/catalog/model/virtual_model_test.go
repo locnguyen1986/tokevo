@@ -205,3 +205,28 @@ func TestUpdateKeepsTheIDAndDeleteStopsServing(t *testing.T) {
 		t.Fatal("a deleted virtual model is not served")
 	}
 }
+
+func TestAJudgeNeedsAPanelOfCatalogModels(t *testing.T) {
+	ctx := context.Background()
+	s, _ := newTestVirtualService()
+	opus, sonnet, gemini := "anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5", "google/gemini-x"
+	vm, err := s.Create(ctx, VirtualModelInput{PublicID: "acme/fused", Candidates: []string{sonnet, gemini}, Judge: " " + opus + " "})
+	if err != nil || !vm.Fuses() || vm.Judge != opus {
+		t.Fatalf("%+v %v", vm, err)
+	}
+	if _, err := s.Create(ctx, VirtualModelInput{PublicID: "acme/self", Candidates: []string{sonnet, gemini}, Judge: gemini}); err != nil {
+		t.Errorf("a panel model may judge: %v", err)
+	}
+	for name, in := range map[string]VirtualModelInput{
+		"one candidate": {Candidates: []string{sonnet}, Judge: opus},
+		"five":          {Candidates: []string{sonnet, gemini, opus, "a/b", "c/d"}, Judge: opus},
+		"unknown judge": {Candidates: []string{sonnet, gemini}, Judge: "acme/none"},
+		"virtual judge": {Candidates: []string{sonnet, gemini}, Judge: "acme/fused"},
+		"auto judge":    {Candidates: []string{sonnet, gemini}, Judge: VirtualAutoModelID},
+	} {
+		in.PublicID = "acme/other"
+		if _, err := s.Create(ctx, in); !isType(err, platformerrors.ErrorTypeValidation) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

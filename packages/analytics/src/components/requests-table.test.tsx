@@ -46,6 +46,26 @@ describe("request usage presence", () => {
   });
 });
 
+describe("fusion answers", () => {
+  const part = (id: number, part: string, cost: string): Generation => ({
+    ...row, id, model: `${part}-${id}`, usage_reported: true, estimated_cost_usd: cost, fusion: { id: "f1", model: "acme/fused", part, of: 3 },
+  });
+  const show = (rows: Generation[]) => render(<RequestsTable feed={{ ...feed(row), rows }} />);
+
+  it("adds up what the whole answer cost", () => {
+    show([part(3, "judge", "0.5"), part(2, "panel", "0.25"), part(1, "panel", "0.25"), { ...row, id: 9, estimated_cost_usd: "7" }]);
+    expect(screen.getByText("fusion judge")).toBeTruthy();
+    fireEvent.click(screen.getByText("judge-3"));
+    expect(screen.getByText("acme/fused · wrote the reply")).toBeTruthy();
+    expect(screen.getByText("$1.00 for 3 requests")).toBeTruthy();
+  });
+  it("says when some of its requests are missing", () => {
+    show([part(1, "panel", "0.25")]);
+    fireEvent.click(screen.getByText("panel-1"));
+    expect(screen.getByText(/for 1 request; 2 more not loaded or not recorded/)).toBeTruthy();
+  });
+});
+
 describe("request investigation", () => {
   it.each([undefined, 0, 302])("does not invent success for status %s", (status) => {
     render(<RequestsTable feed={feed({ ...row, status, usage_reported: true })} />);

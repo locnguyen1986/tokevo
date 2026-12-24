@@ -92,3 +92,11 @@ Seed data a fresh install needs
 ## 000005_drop_request_archives.up.sql
 
 - `SET LOCAL lock_timeout = '5s';`: 000005: data capture replaced the request archives. The table goes when nothing was ever archived. Rows that exist stay as the index of the objects in the bucket; docs/reference/data-capture.md says how to remove both.
+
+## 000011_virtual_model_judge.down.sql
+
+- `SET LOCAL lock_timeout = '5s';`: Development only: production never relies on a down-migration (R6). It removes the fusion models first: without a judge they would come back as fallback chains.
+
+## 000011_virtual_model_judge.up.sql
+
+- `SET LOCAL lock_timeout = '5s';`: 000011: a virtual model with a judge is a fusion model (ADR-0022). Empty means a fallback chain, so every existing row keeps its meaning. A constant default does not rewrite the table.

@@ -34,7 +34,7 @@ import { ApiError } from "@tokevo/session/api-client";
 import { fetchAllPages } from "@/lib/fetch-all-pages";
 import { providerModelService } from "@/services/admin-service";
 import { virtualModelsService, type VirtualModel, type VirtualModelInput } from "@/services/virtual-models-service";
-import { ALLOWED_FALLBACK_ON, MAX_CANDIDATES, draftError, draftOf, emptyDraft, moveCandidate } from "./virtual-model-form";
+import { ALLOWED_FALLBACK_ON, MAX_CANDIDATES, MAX_PANEL, draftError, draftOf, emptyDraft, moveCandidate } from "./virtual-model-form";
 
 function errorMessage(err: unknown, fallback: string): string {
   if (err instanceof ApiError && err.message && err.message !== "Unknown error") return err.message;
@@ -58,18 +58,30 @@ function ChainSummary({ vm }: { vm: VirtualModel }) {
     <div className="space-y-2 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         {vm.enabled ? <Badge>Serving</Badge> : <Badge variant="secondary">Off</Badge>}
-        <Badge variant="outline">
-          {vm.max_attempts} of {vm.candidates.length} {vm.candidates.length === 1 ? "candidate" : "candidates"} per request
-        </Badge>
-        <Badge variant="outline">falls back on {vm.fallback_on.join(", ")}</Badge>
+        {vm.judge ? (
+          <Badge variant="outline">fusion: {vm.candidates.length} answers and a judge, {vm.candidates.length + 1} priced requests</Badge>
+        ) : (
+          <>
+            <Badge variant="outline">
+              {vm.max_attempts} of {vm.candidates.length} {vm.candidates.length === 1 ? "candidate" : "candidates"} per request
+            </Badge>
+            <Badge variant="outline">falls back on {vm.fallback_on.join(", ")}</Badge>
+          </>
+        )}
       </div>
       <ol className="flex flex-wrap items-center gap-1.5 font-mono text-xs">
         {vm.candidates.map((c, i) => (
           <li key={c} className="flex items-center gap-1.5">
-            {i > 0 && <span className="text-muted-foreground">→</span>}
+            {i > 0 && <span className="text-muted-foreground">{vm.judge ? "+" : "→"}</span>}
             <span className="rounded border px-1.5 py-0.5">{c}</span>
           </li>
         ))}
+        {vm.judge && (
+          <li className="flex items-center gap-1.5">
+            <span className="text-muted-foreground">→ judge</span>
+            <span className="rounded border border-primary px-1.5 py-0.5">{vm.judge}</span>
+          </li>
+        )}
       </ol>
       {vm.description && <p className="text-xs text-muted-foreground">{vm.description}</p>}
     </div>
@@ -89,11 +101,13 @@ function VirtualModelEditor({ open, creating, initial, modelIds, onClose, onSave
   const [draft, setDraft] = useState<VirtualModelInput>(initial);
   const [picked, setPicked] = useState("");
   const [saving, setSaving] = useState(false);
+  const [fuses, setFuses] = useState(initial.judge !== "");
 
-  const error = draftError(draft, creating);
+  const most = fuses ? MAX_PANEL : MAX_CANDIDATES;
+  const error = draftError(draft, creating, fuses);
   const addCandidate = (id: string) => {
     const value = id.trim();
-    if (!value || draft.candidates.includes(value) || draft.candidates.length >= MAX_CANDIDATES) return;
+    if (!value || draft.candidates.includes(value) || draft.candidates.length >= most) return;
     setDraft({ ...draft, candidates: [...draft.candidates, value] });
     setPicked("");
   };
@@ -126,8 +140,9 @@ function VirtualModelEditor({ open, creating, initial, modelIds, onClose, onSave
         <DialogHeader>
           <DialogTitle>{creating ? "New virtual model" : `Edit ${initial.id}`}</DialogTitle>
           <DialogDescription>
-            Clients call the id. Candidates are tried in order; one that answers a chosen status before the response
-            starts is skipped for the next.
+            {fuses
+              ? "Clients call the id. Every model below answers; the judge compares the answers and writes the reply."
+              : "Clients call the id. Candidates are tried in order; one that answers a chosen status before the response starts is skipped for the next."}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 max-h-[65vh] overflow-y-auto pr-1">
@@ -148,12 +163,12 @@ function VirtualModelEditor({ open, creating, initial, modelIds, onClose, onSave
               <Input id="vm-name" value={draft.display_name} placeholder="Acme High"
                 onChange={(e) => setDraft({ ...draft, display_name: e.target.value })} />
             </div>
-            <div className="grid gap-2">
+            {!fuses && <div className="grid gap-2">
               <label className="text-sm font-medium" htmlFor="vm-max">Max attempts</label>
               <Input id="vm-max" type="number" min={0} max={MAX_CANDIDATES} value={draft.max_attempts}
                 onChange={(e) => setDraft({ ...draft, max_attempts: Number(e.target.value) || 0 })} />
               <p className="text-xs text-muted-foreground">0 tries every servable candidate.</p>
-            </div>
+            </div>}
           </div>
           <div className="grid gap-2">
             <label className="text-sm font-medium" htmlFor="vm-desc">Description</label>
@@ -161,22 +176,36 @@ function VirtualModelEditor({ open, creating, initial, modelIds, onClose, onSave
               onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
           </div>
 
+          <div className="grid gap-1">
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <Checkbox checked={fuses} onCheckedChange={(v: boolean | "indeterminate") => {
+                setFuses(v === true);
+                if (v !== true) setDraft({ ...draft, judge: "" });
+              }} />
+              Fusion: every model answers, a judge writes the reply
+            </label>
+            <p className="text-xs text-muted-foreground">
+              For hard questions where a better answer is worth more money and time. Each answer and the judge&apos;s reply
+              is its own priced request.
+            </p>
+          </div>
+
           <div className="grid gap-2">
-            <span className="text-sm font-medium">Candidates, in fallback order</span>
+            <span className="text-sm font-medium">{fuses ? "Models that answer" : "Candidates, in fallback order"}</span>
             <ol className="space-y-1.5">
               {draft.candidates.map((c, i) => (
                 <li key={c} className="flex items-center gap-2 rounded-md border px-2 py-1">
                   <span className="w-5 text-xs text-muted-foreground">{i + 1}</span>
                   <span className="flex-1 truncate font-mono text-xs">{c}</span>
-                  <Button type="button" size="icon" variant="ghost" aria-label={`Move ${c} up`} disabled={i === 0}
+                  {!fuses && <Button type="button" size="icon" variant="ghost" aria-label={`Move ${c} up`} disabled={i === 0}
                     onClick={() => setDraft({ ...draft, candidates: moveCandidate(draft.candidates, i, -1) })}>
                     <ArrowUp className="h-4 w-4" />
-                  </Button>
-                  <Button type="button" size="icon" variant="ghost" aria-label={`Move ${c} down`}
+                  </Button>}
+                  {!fuses && <Button type="button" size="icon" variant="ghost" aria-label={`Move ${c} down`}
                     disabled={i === draft.candidates.length - 1}
                     onClick={() => setDraft({ ...draft, candidates: moveCandidate(draft.candidates, i, 1) })}>
                     <ArrowDown className="h-4 w-4" />
-                  </Button>
+                  </Button>}
                   <Button type="button" size="icon" variant="ghost" aria-label={`Remove ${c}`}
                     onClick={() => setDraft({ ...draft, candidates: draft.candidates.filter((x) => x !== c) })}>
                     <X className="h-4 w-4" />
@@ -184,7 +213,7 @@ function VirtualModelEditor({ open, creating, initial, modelIds, onClose, onSave
                 </li>
               ))}
             </ol>
-            {draft.candidates.length < MAX_CANDIDATES && (
+            {draft.candidates.length < most && (
               <div className="flex gap-2">
                 {available.length > 0 ? (
                   <Select value={picked} onValueChange={setPicked}>
@@ -212,7 +241,32 @@ function VirtualModelEditor({ open, creating, initial, modelIds, onClose, onSave
             </p>
           </div>
 
-          <div className="grid gap-2">
+          {fuses && (
+            <div className="grid gap-2">
+              <label className="text-sm font-medium" htmlFor="vm-judge">Judge</label>
+              {modelIds.length > 0 ? (
+                <Select value={draft.judge} onValueChange={(judge: string) => setDraft({ ...draft, judge })}>
+                  <SelectTrigger id="vm-judge" className="font-mono text-xs">
+                    <SelectValue placeholder="Choose the model that writes the reply" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {modelIds.map((m) => (
+                      <SelectItem key={m} value={m} className="font-mono text-xs">{m}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <Input id="vm-judge" value={draft.judge} className="font-mono text-xs"
+                  onChange={(e) => setDraft({ ...draft, judge: e.target.value.trim() })} />
+              )}
+              <p className="text-xs text-muted-foreground">
+                It reads the conversation and all answers, so it needs the largest context window. It may be one of the
+                models above.
+              </p>
+            </div>
+          )}
+
+          {!fuses && <div className="grid gap-2">
             <span className="text-sm font-medium">Fall back when the upstream answers</span>
             <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
               {ALLOWED_FALLBACK_ON.map(({ status, label }) => (
@@ -227,7 +281,7 @@ function VirtualModelEditor({ open, creating, initial, modelIds, onClose, onSave
               A 400 is never retried: the same request would fail on any model. Pooled Claude accounts rotate before a
               candidate is skipped.
             </p>
-          </div>
+          </div>}
 
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={draft.enabled} onCheckedChange={(v: boolean | "indeterminate") => setDraft({ ...draft, enabled: v === true })} />
@@ -289,7 +343,7 @@ export function VirtualModels() {
     <div className="space-y-6">
       <PageHeader
         title="Virtual models"
-        description="A stable model id, such as acme/high, that names an ordered chain of catalog models. Change the chain without changing what clients call."
+        description="A stable model id, such as acme/high, that names a chain of catalog models, or several that answer together. Change it without changing what clients call."
         actions={
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => void load()}>
@@ -311,6 +365,10 @@ export function VirtualModels() {
             conversation stays on the first servable candidate. Answers carry{" "}
             <code className="font-mono">X-Tokevo-Routed-Model</code> and{" "}
             <code className="font-mono">X-Tokevo-Fallback-Attempts</code>.
+          </p>
+          <p>
+            With fusion, every model answers and a judge writes the reply. One answer costs several requests; Usage shows
+            each of them and their sum.
           </p>
         </AlertDescription>
       </Alert>

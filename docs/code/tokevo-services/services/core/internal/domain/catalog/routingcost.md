@@ -2,6 +2,10 @@
 
 ## decision.go
 
+### `FusionPart`
+
+FusionPart says which fusion answer a request belongs to (ADR-0022). It travels in the request's context to WithRequest, so every handler records it without knowing about fusion. Of is the number of requests that were planned, so a report can tell when some are missing.
+
 ### `Decision.ModelRoute`
 
 ModelRoute is the `tokevo/auto` decision (domain/routing/modelrouter) when the request named the virtual model: which catalog model served it and why. Absent on every other request.

@@ -358,7 +358,7 @@ func CreateApplication() (*Application, error) {
 	insightsmcpRoute := insightsmcp.NewRoute(config, service, clientsessionsService, insightsummaryService, toolinsightsService, organizationService, insightsaccessrepoRepository, mcpactivityrepoRepository, authHandler, rbacMiddlewares)
 	modelgateGate := modelgate.NewGate(providerHandler, orgcredentialService, virtualModelService)
 	requestpromptService := infrastructure.ProvideRequestPromptService(db, organizationService, logger)
-	v1Route := v1.NewV1Route(modelRoute, chatRoute, imageRoute, route, realtimeRoute, websearchRoute, adminRoute, messagesRoute, systemoneRoute, usageRoute, generationRoute, outcomesRoute, responseRoute, mediaRoute, otlpIngestRoute, mebootstrapRoute, rbacadminRoute, internalapiRoute, insightsmcpRoute, computersHandler, config, trafficlimitService, modelgateGate, captureService, guardrailService, requestpromptService)
+	v1Route := v1.NewV1Route(modelRoute, chatRoute, imageRoute, route, realtimeRoute, websearchRoute, adminRoute, messagesRoute, systemoneRoute, usageRoute, generationRoute, outcomesRoute, responseRoute, mediaRoute, otlpIngestRoute, mebootstrapRoute, rbacadminRoute, internalapiRoute, insightsmcpRoute, computersHandler, config, trafficlimitService, modelgateGate, captureService, guardrailService, requestpromptService, virtualModelService)
 	infrastructureInfrastructure := infrastructure.NewInfrastructure(db, logger)
 	dispatcher := infrastructure.ProvideAuthSyncDispatcher(authsyncoutboxrepoPostgresRepository, config)
 	memberFactSync := infrastructure.ProvideMemberFactSync(authsyncoutboxrepoPostgresRepository, dispatcher)

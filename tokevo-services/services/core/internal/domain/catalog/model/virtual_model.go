@@ -24,12 +24,17 @@ type VirtualModel struct {
 	Candidates  []string  `json:"candidates"`
 	FallbackOn  []int     `json:"fallback_on"`
 	MaxAttempts int       `json:"max_attempts"`
+	Judge       string    `json:"judge,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
+func (vm *VirtualModel) Fuses() bool { return vm != nil && vm.Judge != "" }
+
 const (
 	MaxVirtualModelCandidates = 8
+	MinFusionCandidates       = 2
+	MaxFusionCandidates       = 4
 	MaxVirtualModelIDLength   = 128
 	MaxVirtualModelNameLength = 160
 	MaxVirtualModelDescLength = 1000
@@ -56,6 +61,7 @@ type VirtualModelInput struct {
 	Candidates  []string
 	FallbackOn  []int
 	MaxAttempts int
+	Judge       string
 }
 
 type VirtualModelRepository interface {
@@ -252,6 +258,10 @@ func (s *VirtualModelService) validate(ctx context.Context, in VirtualModelInput
 	if len(in.Candidates) > MaxVirtualModelCandidates {
 		return fail(fmt.Sprintf("at most %d candidate models are allowed", MaxVirtualModelCandidates), "3c1f0a6e-8d24-4b7a-9e51-7a0d2c4b9e10")
 	}
+	judge := strings.TrimSpace(in.Judge)
+	if judge != "" && (len(in.Candidates) < MinFusionCandidates || len(in.Candidates) > MaxFusionCandidates) {
+		return fail(fmt.Sprintf("with a judge, %d to %d candidate models are needed", MinFusionCandidates, MaxFusionCandidates), "3c1f0a6e-8d24-4b7a-9e51-7a0d2c4b9e20")
+	}
 	candidates := make([]string, 0, len(in.Candidates))
 	seen := map[string]bool{}
 	for _, raw := range in.Candidates {
@@ -263,24 +273,15 @@ func (s *VirtualModelService) validate(ctx context.Context, in VirtualModelInput
 			return fail("candidate "+c+" is listed twice", "3c1f0a6e-8d24-4b7a-9e51-7a0d2c4b9e12")
 		}
 		seen[c] = true
-		if NormalizeVirtualModelID(c) == id || c == VirtualAutoModelID {
-			return fail("candidate "+c+" is a virtual model; candidates must be catalog models", "3c1f0a6e-8d24-4b7a-9e51-7a0d2c4b9e13")
-		}
-		if virtual, err := s.isVirtualID(ctx, NormalizeVirtualModelID(c)); err != nil {
-			return nil, platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "failed to check candidate "+c)
-		} else if virtual {
-			return fail("candidate "+c+" is a virtual model; candidates must be catalog models", "3c1f0a6e-8d24-4b7a-9e51-7a0d2c4b9e15")
-		}
-		if s.models != nil {
-			n, err := s.models.Count(ctx, ProviderModelFilter{ModelPublicID: &c})
-			if err != nil {
-				return nil, platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "failed to look up candidate "+c)
-			}
-			if n == 0 {
-				return fail("candidate "+c+" is not a catalog model", "3c1f0a6e-8d24-4b7a-9e51-7a0d2c4b9e14")
-			}
+		if err := s.requireCatalogModel(ctx, id, "candidate", c); err != nil {
+			return nil, err
 		}
 		candidates = append(candidates, c)
+	}
+	if judge != "" && !seen[judge] {
+		if err := s.requireCatalogModel(ctx, id, "judge", judge); err != nil {
+			return nil, err
+		}
 	}
 
 	fallbackOn := in.FallbackOn
@@ -339,6 +340,7 @@ func (s *VirtualModelService) validate(ctx context.Context, in VirtualModelInput
 		Candidates:  candidates,
 		FallbackOn:  statuses,
 		MaxAttempts: maxAttempts,
+		Judge:       judge,
 	}, nil
 }
 
@@ -352,4 +354,32 @@ func (vm *VirtualModel) FallsBackOn(status int) bool {
 		}
 	}
 	return false
+}
+
+func (s *VirtualModelService) requireCatalogModel(ctx context.Context, self, part, modelID string) error {
+	invalid := func(msg, uuid string) error {
+		return platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation, part+" "+modelID+msg, nil, uuid)
+	}
+	key := NormalizeVirtualModelID(modelID)
+	if key == self || modelID == VirtualAutoModelID {
+		return invalid(" is a virtual model; only catalog models can be named", "3c1f0a6e-8d24-4b7a-9e51-7a0d2c4b9e13")
+	}
+	virtual, err := s.isVirtualID(ctx, key)
+	if err != nil {
+		return platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "failed to check "+part+" "+modelID)
+	}
+	if virtual {
+		return invalid(" is a virtual model; only catalog models can be named", "3c1f0a6e-8d24-4b7a-9e51-7a0d2c4b9e15")
+	}
+	if s.models == nil {
+		return nil
+	}
+	n, err := s.models.Count(ctx, ProviderModelFilter{ModelPublicID: &modelID})
+	if err != nil {
+		return platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "failed to look up "+part+" "+modelID)
+	}
+	if n == 0 {
+		return invalid(" is not a catalog model", "3c1f0a6e-8d24-4b7a-9e51-7a0d2c4b9e14")
+	}
+	return nil
 }

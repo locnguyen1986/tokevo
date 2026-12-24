@@ -143,6 +143,10 @@ limited and charged like any other, and a saved score never changes a policy ([A
 **Routing suggestions.** Core reads saved evaluations and routed traffic and proposes single changes to a routing policy, with the numbers
 behind each. It never applies one: an administrator reviews it and saves the policy ([ADR-0021](adr/0021-routing-suggestions.md)).
 
+A **fusion model** is a virtual model with a judge. Two to four models answer the same request, and the judge writes the
+reply from their answers. Each of these is an ordinary request inside core, with its own admission, price, limits and usage
+record, and a shared id adds them up ([ADR-0022](adr/0022-fusion-models.md)).
+
 **Connected computers.** `tokevo connect` shares a model that runs on a computer Tokevo cannot reach. The computer calls out and waits
 for work; core relays requests to it as to any provider, once an administrator adds it ([ADR-0020](adr/0020-connected-computers.md)).
 
@@ -180,6 +184,7 @@ The [decision records](adr/README.md) say what was decided, why, and what was re
 | A turn whose tools keep failing moves to a dearer model | Higher cost | Capped by turns per conversation and by share of spend; a usage limit still applies ([ADR-0017](adr/0017-escalate-on-tool-failures.md)) |
 | A test set covers only what someone thought of | A better score can still be worse for people | Scores advise and a person decides; start a rule in shadow, then a canary ([ADR-0019](adr/0019-evals-are-ordinary-requests.md)) |
 | A routing suggestion rests on few cases, or on models that answered different questions | A change that does not help | Strict tests, the numbers beside each suggestion, and a person who decides ([ADR-0021](adr/0021-routing-suggestions.md)) |
+| A fusion answer is three to five requests | A bill several times that of one answer, and more requests against each limit | An administrator defines it, a caller names it, and Usage shows the sum ([ADR-0022](adr/0022-fusion-models.md)) |
 | Fallback happens only before an answer starts | A failure inside a started stream reaches the client | [ADR-0015](adr/0015-fallback-for-any-request.md) |
 | A connected computer is reached through one core process, and its owner can read the prompts it serves | No sharing across several core processes; a trust decision | Only an administrator adds one, and both the command and the console say what it means ([ADR-0020](adr/0020-connected-computers.md)) |
 | Tool-call rules match patterns | A command written another way passes | Allow a short list and block the rest; keep the agent's own machine locked down ([ADR-0018](adr/0018-tool-call-rules.md)) |
@@ -193,7 +198,7 @@ The [decision records](adr/README.md) say what was decided, why, and what was re
 | Provider | A service that runs models, such as OpenAI, or your own server |
 | Offering | One model at one provider, with its own cost and price |
 | Model id | The name a client sends |
-| Virtual model | A name that stands for an ordered list of models |
+| Virtual model | A name that stands for an ordered list of models, or for several that answer together with a judge (fusion) |
 | Usage limit | A budget that stops requests |
 | Wallet | An organization's prepaid credit, when billing is on |
 | Delegation token | The gateway's signed, 60-second statement of who is asking and what is allowed |

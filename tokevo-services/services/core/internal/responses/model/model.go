@@ -636,6 +636,7 @@ type VirtualModelResponse struct {
 	Candidates  []string  `json:"candidates"`
 	FallbackOn  []int     `json:"fallback_on"`
 	MaxAttempts int       `json:"max_attempts"`
+	Judge       string    `json:"judge,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
@@ -660,7 +661,7 @@ func BuildVirtualModelResponse(vm *domainmodel.VirtualModel) VirtualModelRespons
 	}
 	return VirtualModelResponse{
 		ID: vm.PublicID, DisplayName: vm.DisplayName, Description: vm.Description, Enabled: vm.Enabled,
-		Candidates: candidates, FallbackOn: fallbackOn, MaxAttempts: vm.MaxAttempts,
+		Candidates: candidates, FallbackOn: fallbackOn, MaxAttempts: vm.MaxAttempts, Judge: vm.Judge,
 		CreatedAt: vm.CreatedAt, UpdatedAt: vm.UpdatedAt,
 	}
 }

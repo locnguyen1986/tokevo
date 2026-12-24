@@ -10,6 +10,7 @@ export interface VirtualModel {
   candidates: string[];
   fallback_on: number[];
   max_attempts: number;
+  judge?: string;
   created_at: string;
   updated_at: string;
 }
@@ -22,6 +23,7 @@ export interface VirtualModelInput {
   candidates: string[];
   fallback_on: number[];
   max_attempts: number;
+  judge: string;
 }
 
 const BASE = () => `${TOKEVO_API_BASE_URL}v1/admin/models/virtual`;
