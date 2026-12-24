@@ -46,8 +46,8 @@ func TestStreamEndReasonPrecedence(t *testing.T) {
 }
 
 func TestUpstreamTransportIsBoundedAndDoesNotTimeOutStreams(t *testing.T) {
-	transport := upstreamClient.Transport.(*http.Transport)
-	if upstreamClient.Timeout != 0 || !transport.ForceAttemptHTTP2 || transport.MaxIdleConnsPerHost < 64 || transport.MaxIdleConns < 1024 || transport.TLSHandshakeTimeout <= 0 || transport.DialContext == nil {
+	transport := upstreamTransport
+	if newUpstreamClient(nil).Timeout != 0 || !transport.ForceAttemptHTTP2 || transport.MaxIdleConnsPerHost < 64 || transport.MaxIdleConns < 1024 || transport.TLSHandshakeTimeout <= 0 || transport.DialContext == nil {
 		t.Fatal("upstream transport lost its pooling or lifetime contract")
 	}
 }
@@ -59,7 +59,7 @@ func TestUpstreamTransportNegotiatesHTTP2(t *testing.T) {
 	server.EnableHTTP2 = true
 	server.StartTLS()
 	defer server.Close()
-	transport := upstreamClient.Transport.(*http.Transport).Clone()
+	transport := upstreamTransport.Clone()
 	transport.TLSClientConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: time.Second}

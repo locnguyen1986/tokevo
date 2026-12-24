@@ -21,6 +21,7 @@ import (
 	adminconfighandler "tokevo/core/internal/handlers/platform/adminconfig"
 	platformstatushandler "tokevo/core/internal/handlers/platform/platformstatus"
 	claudepooladmin "tokevo/core/internal/handlers/routing/claudepooladmin"
+	"tokevo/core/internal/handlers/routing/computers"
 	"tokevo/core/internal/handlers/routing/evaladmin"
 	"tokevo/core/internal/handlers/routing/modelrouteradmin"
 	"tokevo/core/internal/handlers/routing/orgcredentials"
@@ -45,6 +46,7 @@ type AdminRoute struct {
 	claudePoolHandler    *claudepooladmin.Handler
 	modelRouterHandler   *modelrouteradmin.Handler
 	evalHandler          *evaladmin.Handler
+	computerHandler      *computers.Handler
 	byokHandler          *orgcredentials.Handler
 	captureHandler       *captureadmin.Handler
 	usageReportsHandler  *usagereports.Handler
@@ -76,6 +78,7 @@ func NewAdminRoute(
 	claudePoolHandler *claudepooladmin.Handler,
 	modelRouterHandler *modelrouteradmin.Handler,
 	evalHandler *evaladmin.Handler,
+	computerHandler *computers.Handler,
 	byokHandler *orgcredentials.Handler,
 	captureHandler *captureadmin.Handler,
 	usageReportsHandler *usagereports.Handler,
@@ -105,6 +108,7 @@ func NewAdminRoute(
 		claudePoolHandler:    claudePoolHandler,
 		modelRouterHandler:   modelRouterHandler,
 		evalHandler:          evalHandler,
+		computerHandler:      computerHandler,
 		byokHandler:          byokHandler,
 		captureHandler:       captureHandler,
 		usageReportsHandler:  usageReportsHandler,
@@ -176,6 +180,10 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 		}
 		r.modelRouterHandler.RegisterRouter(core, routerPolicy,
 			authMW, r.rbacMW.LoadAccessIntoContext(), r.rbacMW.RequirePermission(rbac.PermAdminModelsManage))
+		if r.computerHandler != nil {
+			r.computerHandler.RegisterAdminRouter(core, routerPolicy,
+				authMW, r.rbacMW.LoadAccessIntoContext(), r.rbacMW.RequirePermission(rbac.PermAdminModelsManage))
+		}
 		if r.evalHandler != nil {
 			r.evalHandler.RegisterRouter(core, routerPolicy,
 				authMW, r.rbacMW.LoadAccessIntoContext(), r.rbacMW.RequirePermission(rbac.PermAdminModelsManage))

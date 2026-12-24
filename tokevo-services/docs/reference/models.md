@@ -996,6 +996,7 @@ The path list is in [api.md](./api.md). Behaviour worth knowing:
 | `POST /v1/admin/models/router/preview` | `{prompt, earlier_prompts?, organization_id?, policy?, dialect?, previous_model?, context_tokens?}` returns the decision, classifier call included, without forwarding, caching or session memory. `policy` previews a draft |
 | `GET` / `POST /v1/admin/models/evals` | Newest saved [evaluations](#evaluations) without case results (`?name=`, `?limit=` up to 200), or save one |
 | `GET` / `DELETE /v1/admin/models/evals/:evalId` | One run with every case; 404 for an unknown run |
+| `GET /v1/admin/models/computers`, `DELETE /v1/admin/models/computers/:computerId` | The [connected computers](connected-computers.md), or disconnect one |
 
 ## Evaluations
 

@@ -21,6 +21,7 @@ What each part of the backend does and how to configure it. For the reasons behi
 |---|---|
 | [models.md](models.md) | Providers, models, offerings, prices, sync, routing and forwarding |
 | [remote-llm-provider.md](remote-llm-provider.md) | Self-hosted inference as a provider, and running the stack against one |
+| [connected-computers.md](connected-computers.md) | A computer that Tokevo cannot reach serves its local models |
 | [claude-native-models.md](claude-native-models.md) | Letting Claude Code choose its own model |
 | [claude-pool-operations.md](claude-pool-operations.md) | Operating the shared Claude credential pool |
 | [byok.md](byok.md) | Organizations that bring their own provider key |

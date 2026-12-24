@@ -141,6 +141,11 @@ var gatewayRoutePolicies = []gatewayRoutePolicy{
 	{Service: contract.ServiceCore, PathPrefix: "/v1/admin", Permission: "admin.workspace.manage",
 		ScopeKind: contract.ScopePlatform, ScopeSource: contract.ScopeStatic},
 
+	{Service: contract.ServiceCore, Method: http.MethodPost, PathPrefix: "/v1/connect/computers/", Class: classUpload,
+		ScopeKind: contract.ScopeOrg, ScopeSource: contract.ScopeStatic},
+	{Service: contract.ServiceCore, PathPrefix: "/v1/connect/",
+		ScopeKind: contract.ScopeOrg, ScopeSource: contract.ScopeStatic},
+
 	{Service: contract.ServiceCore, Method: http.MethodGet, ExactPath: "/v1/generation",
 		ScopeKind: contract.ScopeOrg, ScopeSource: contract.ScopeStatic},
 	{Service: contract.ServiceCore, Method: http.MethodGet, ExactPath: "/v1/generations",

@@ -148,6 +148,8 @@ organization the server pinned; on personal and platform endpoints it may echo t
 |---|---|
 | GET | `/v1/models` |
 | GET | `/v1/generation`, `/v1/generations` |
+| POST | `/v1/connect/computers`, `/v1/connect/computers/:id/jobs/:jobId` ([connected computers](connected-computers.md)) |
+| GET | `/v1/connect/computers/:id/next` |
 | GET | `/v1/outcomes`, `/v1/workload-runs/`, `/v1/workload-experiments` (management-class) |
 
 Core filters rows by the caller's active organization. The generation reads do not need
@@ -380,9 +382,9 @@ checks the permission on the `router` routes.
 
 | Method | Path |
 |---|---|
-| GET | `/catalogs`, `/provider-models`, `/aliases`, `/router`, `/evals`, `/evals/:evalId` |
+| GET | `/catalogs`, `/provider-models`, `/aliases`, `/router`, `/evals`, `/evals/:evalId`, `/computers` |
 | POST | `/evals` |
-| DELETE | `/evals/:evalId` |
+| DELETE | `/evals/:evalId`, `/computers/:computerId` |
 | GET / PATCH | `/catalogs/*modelPublicId`, `/provider-models/:providerModelPublicId` |
 | POST | `/catalogs/bulk-toggle`, `/provider-models/bulk-toggle` |
 | PUT / DELETE | `/aliases/*modelPublicId` |

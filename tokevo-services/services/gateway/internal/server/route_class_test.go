@@ -179,6 +179,8 @@ func TestClassForRequest_MediaAndFilesAreUploads(t *testing.T) {
 		{http.MethodPost, "/v1/files"},
 		{http.MethodGet, "/v1/files/abc123"},
 		{http.MethodPost, "/api/core/media/upload"},
+		{http.MethodPost, "/v1/connect/computers/cmp-1/jobs/1"},
+		{http.MethodPost, "/api/core/media/upload"},
 	} {
 		if got := classForRequest(c.method, c.path); got != classUpload {
 			t.Fatalf("%s %s: got %q want upload", c.method, c.path, got)

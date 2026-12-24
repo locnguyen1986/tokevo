@@ -47,6 +47,7 @@ func TestMatchRoutePolicy(t *testing.T) {
 		{"admin organizations is platform-scoped", http.MethodGet, "/v1/admin/organizations", contract.ServiceCore, "admin.workspace.manage", false, false},
 		{"admin organizations add-admin is platform-scoped", http.MethodPost, "/v1/admin/organizations/9/admins", contract.ServiceCore, "admin.workspace.manage", false, false},
 		{"admin fallback", http.MethodGet, "/v1/admin/random-route", contract.ServiceCore, "admin.workspace.manage", false, false},
+		{"a computer waits for work with only a sign-in", http.MethodGet, "/v1/connect/computers/cmp-1/next", contract.ServiceCore, "", false, false},
 		{"unknown path returns no policy", http.MethodGet, "/totally/unknown", "", "", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

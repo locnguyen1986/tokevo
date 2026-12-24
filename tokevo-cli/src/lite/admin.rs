@@ -1392,6 +1392,12 @@ pub fn onboard(
     Ok(result)
 }
 
+pub fn serve_computer(base: &str, options: &ProviderOptions) -> Result<(), Failure> {
+    let plan = plan(options, &|_| None)?;
+    let client = Client::connect(Some(base), &Install::open(super::default_home())?)?;
+    client.add_provider(&plan).map(|_| ())
+}
+
 pub enum AdminCommand {
     ProviderList,
     ProviderAdd(ProviderOptions),

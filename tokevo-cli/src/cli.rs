@@ -510,6 +510,7 @@ For everything else it prints what to do. Exits with 1 while something fails.",
                 .arg(flag("fix", "Repair what can be repaired safely"))
                 .arg(flag("json", "Print one JSON object; progress goes to stderr")),
         )
+        .subcommand(connect_command())
         .subcommand(admin_command())
         .subcommand(
             Command::new("disable-log")
@@ -682,6 +683,92 @@ it. TOKEVO_LITE_WEB_PORT and TOKEVO_LITE_ADMIN_PORT change ports 8080 and 8081."
         "json",
         "Print one JSON object; progress goes to stderr",
     ))
+}
+
+fn connect_command() -> Command {
+    Command::new("connect")
+        .about("Share a model that runs on this computer through Tokevo, without opening a port")
+        .after_help(
+            "
+The computer calls Tokevo and waits for requests, so it can sit behind a router
+or firewall. It serves only the models it names, and only while this runs.
+Nobody can use them until a platform administrator adds the computer once.
+
+Everyone who may use the model sends their prompts to this computer.
+
+Examples:
+  tokevo connect                             # Ollama on this computer
+  tokevo connect --target http://localhost:1234/v1 --model qwen3-8b
+  tokevo connect --approve                   # when you are the administrator",
+        )
+        .arg(
+            value_arg(
+                "target",
+                "url",
+                "The local model server, with an OpenAI-compatible API (default: Ollama)",
+            )
+            .default_value("http://localhost:11434/v1"),
+        )
+        .arg(value_arg(
+            "target-key-env",
+            "variable",
+            "Environment variable with the local server's key, when it has one",
+        ))
+        .arg(value_arg(
+            "name",
+            "name",
+            "Name of this computer (default: its host name)",
+        ))
+        .arg(
+            value_arg("model", "id", "Share only this model; repeat it for more")
+                .action(clap::ArgAction::Append),
+        )
+        .arg(
+            value_arg("parallel", "n", "Requests at the same time, 1 to 16")
+                .value_parser(clap::value_parser!(u8).range(1..=16))
+                .default_value("2"),
+        )
+        .arg(flag(
+            "approve",
+            "Also add this computer as a provider, with your administrator sign-in",
+        ))
+        .arg(
+            value_arg(
+                "price-in",
+                "usd",
+                "With --approve: USD per 1M input tokens (default 0)",
+            )
+            .requires("approve")
+            .requires("price-out"),
+        )
+        .arg(
+            value_arg(
+                "price-out",
+                "usd",
+                "With --approve: USD per 1M output tokens (default 0)",
+            )
+            .requires("approve")
+            .requires("price-in"),
+        )
+        .arg(flag("json", "Print one line of JSON when connected"))
+}
+
+fn run_connect(matches: &clap::ArgMatches) -> ! {
+    let text = |name: &str| matches.get_one::<String>(name).cloned();
+    crate::connect::run(&crate::connect::ConnectOptions {
+        target: text("target").unwrap_or_default(),
+        target_key_env: text("target-key-env"),
+        name: text("name"),
+        models: matches
+            .get_many::<String>("model")
+            .map(|models| models.cloned().collect())
+            .unwrap_or_default(),
+        parallel: usize::from(*matches.get_one::<u8>("parallel").unwrap_or(&2)),
+        approve: matches.get_flag("approve"),
+        price_in: text("price-in"),
+        price_out: text("price-out"),
+        json: matches.get_flag("json"),
+    })
 }
 
 fn eval_command() -> Command {
@@ -1106,6 +1193,7 @@ pub fn run(argv: Vec<String>) -> ! {
             }
         },
         Some(("update", sub)) => crate::commands::update::run_update(sub.get_flag("force")),
+        Some(("connect", sub)) => run_connect(sub),
         Some(("up", sub)) => crate::lite::run_up(&crate::lite::UpOptions {
             bundle: sub.get_one::<String>("bundle").cloned(),
             upgrade: sub.get_flag("upgrade"),
@@ -1164,6 +1252,7 @@ mod tests {
             "completion",
             "uninstall",
             "up",
+            "connect",
             "down",
             "doctor",
             "admin",

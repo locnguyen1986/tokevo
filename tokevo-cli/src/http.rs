@@ -172,6 +172,27 @@ pub fn http_download(url: &str, timeout: Duration) -> Result<impl Read, String> 
     Ok(response.into_body().into_reader())
 }
 
+pub fn stream_request(
+    method: &str,
+    url: &str,
+    headers: Vec<(String, String)>,
+    body: ureq::SendBody<'static>,
+) -> Result<ureq::http::Response<ureq::Body>, String> {
+    let mut builder = ureq::http::Request::builder().method(method).uri(url);
+    for (key, value) in with_tokevo_client_headers(headers) {
+        builder = builder.header(key, value);
+    }
+    let request = builder.body(body).map_err(|err| err.to_string())?;
+    let config = connection_config(url)
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .build();
+    ureq::Agent::new_with_config(config)
+        .run(request)
+        .map_err(|err| err.to_string())
+}
+
 fn run(
     method: &str,
     url: &str,

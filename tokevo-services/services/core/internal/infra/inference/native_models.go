@@ -13,13 +13,15 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 	"tokevo/core/internal/domain/limits/trafficlimit"
 	"tokevo/core/internal/domain/routing/claudepool"
+	"tokevo/core/internal/domain/routing/computer"
 	"tokevo/core/internal/utils/httpclients/chat"
 )
 
-func NewInferenceProviderWithPool(cfg *config.Config, pool *claudepool.Service, capacity *trafficlimit.Service) *InferenceProvider {
+func NewInferenceProviderWithPool(cfg *config.Config, pool *claudepool.Service, capacity *trafficlimit.Service, computers *computer.Relay) *InferenceProvider {
 	ip := NewInferenceProvider(cfg)
 	ip.nativePool = pool
 	ip.capacity = capacity
+	ip.upstream = newUpstreamClient(computers)
 	return ip
 }
 

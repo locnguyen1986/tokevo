@@ -250,6 +250,30 @@ The TS original matched with a bare startsWith, so a custom endpoint that merely
 - `let _home = isolated_home();`: And end to end through the migration: a lookalike host survives.
 - `write_config(`: While the real deprecated host is still healed.
 
+## connect.rs
+
+`tokevo connect`: a computer that calls Tokevo and serves its local models. The protocol is in [connected-computers.md](../../../tokevo-services/docs/reference/connected-computers.md).
+
+### `serve`
+
+The workers start before `--approve` adds the provider, because adding it asks the computer for its models.
+
+### `Local::refusal`
+
+The computer decides itself what it serves. A provider that was changed on the server cannot reach another model or path of the local server.
+
+### `Local::answer`
+
+`Content-Length` is set by hand: some local servers do not read a chunked request.
+
+### `Upload`
+
+The body of the answer while it is made. An empty line opens it, so that Tokevo sees the upload at once, and another follows every ten seconds until the local server answers. An error or a lost worker breaks the upload off instead of ending it.
+
+### `secrets`
+
+`computers.json` holds the secret of each computer by server and name, with the same file mode as the login. Losing it means registering under another name, or asking an administrator to remove the old entry.
+
 ## fmt.rs
 
 Port of lib/formatting.ts.

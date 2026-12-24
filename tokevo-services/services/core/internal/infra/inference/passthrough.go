@@ -249,7 +249,7 @@ func (ip *InferenceProvider) ForwardPassthrough(
 		method = http.MethodPost
 	}
 
-	client := upstreamClient
+	client := ip.upstream
 	idleTimeout := ip.idleTimeoutNow()
 	endpoint := inferencemetrics.EndpointFamily(req.Path)
 	var (

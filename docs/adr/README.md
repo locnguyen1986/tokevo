@@ -23,6 +23,7 @@ One record per decision that later work must respect. The [architecture document
 | [0017](0017-escalate-on-tool-failures.md) | A stuck turn moves up a tier, within limits | IMPLEMENTED |
 | [0018](0018-tool-call-rules.md) | Tool calls are screened in the answer, never run or rewritten | IMPLEMENTED |
 | [0019](0019-evals-are-ordinary-requests.md) | Evaluations are ordinary requests, and their scores only advise | IMPLEMENTED |
+| [0020](0020-connected-computers.md) | A computer lends its model by calling out, and an administrator lets it in | IMPLEMENTED |
 
 Billing decisions live in [`ee/docs/adr/`](../../ee/docs/adr); numbers are shared. The billing code is checked against ADR-0001 to
 ADR-0003 through [`services/contract/billingcontract/`](../../tokevo-services/services/contract/billingcontract/).

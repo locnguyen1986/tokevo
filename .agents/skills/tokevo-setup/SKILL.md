@@ -41,6 +41,14 @@ tokevo admin provider add --base-url http://localhost:11434/v1 --models <id> --p
 
 Presets: `openai`, `anthropic`, `openrouter`, `compatible`. `--suggested` adds a few current models at the provider's own or public list prices. Report the `models` it prints, with `price_source`, so the user can compare them with what they pay; without the flag the command names them and changes nothing. `--api-key-env <VAR>` without `--preset` recognises OpenAI, Anthropic and OpenRouter from the key. Otherwise take prices from the provider's pricing page. Never guess a price: it becomes the cost the user sees. The command also publishes the models; a provider added in the console leaves them in Models > Discovery until someone does.
 
+## A model on a computer Tokevo cannot reach
+
+Run this on that computer, signed in as a platform administrator, and leave it running. Whoever runs it can read the prompts of everyone who uses the model, so ask the user first.
+
+```bash
+tokevo connect --target http://localhost:11434/v1 --model qwen3:8b --approve
+```
+
 ## Everything from one file
 
 For a setup you want to repeat, write the providers, models, prices, monthly limits and `tokevo/auto` routing rules to a file and apply it as often as you like. `tokevo admin apply --help` shows the format.

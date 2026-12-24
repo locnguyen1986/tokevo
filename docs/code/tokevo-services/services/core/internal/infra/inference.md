@@ -100,7 +100,7 @@ Bytes is what was kept.
 
 ### `NewInferenceProviderWithPool`
 
-NewInferenceProviderWithPool is the production constructor.
+NewInferenceProviderWithPool is the production constructor. It is the only one that reaches connected computers.
 
 ### `InferenceProvider.listNativeModels`
 
@@ -1028,3 +1028,9 @@ countImage counts a value that starts as a direct member of the top-level `data`
 ### `usageProjection.continuable`
 
 continuable distinguishes truncated JSON from a malformed completed prefix. SSE data lines may split an object, but cannot split a JSON string literal across their inserted newline. The projection and pending token are bounded.
+
+## transport.go
+
+### `computerTransport`
+
+Hosts under `.connect.tokevo.internal` go to the relay and every other host to the shared pool. The suffix is decided here, so such a name is never looked up in DNS.
