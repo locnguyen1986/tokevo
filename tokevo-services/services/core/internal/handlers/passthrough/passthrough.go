@@ -281,12 +281,6 @@ type Admission struct {
 	// because for a generation an empty body means the capture never happened.
 	AllowEmptyBody bool
 
-	// Archive, when set, receives the request bytes as sent and what came back,
-	// once the forward has completed. It is how request archival observes a
-	// forward without the forward buffering anything for it beyond
-	// ArchiveCaptureBytes of the response.
-	Archive func(usage *inference.PassthroughUsage, requestBody []byte)
-
 	// UpstreamModel, when set, replaces the body's `model` with the provider's own
 	// model id (RewriteBody). Empty means the public id IS the provider's id and
 	// the bytes go out untouched. It is also what the usage row records as
@@ -490,7 +484,7 @@ func Forward(
 
 	// Guardrails (domain/guardrail), screened once per request BEFORE the body is
 	// rewritten, reserved or admitted, so a block costs nothing. A mask or
-	// cloak replaces raw: the rewrite, the archive and data capture all see the
+	// cloak replaces raw: the rewrite and data capture both see the
 	// protected bytes, never the caller's originals. This is the one documented
 	// edit beyond the two below, and only when the organization configured it.
 	screenInput, applyScreen := raw, func(screened []byte) ([]byte, error) { return screened, nil }
@@ -671,13 +665,6 @@ func Forward(
 			middlewares.ObserveAdmissionDispatch(c)
 		}
 		var callErr error
-		capture := 0
-		if adm.Archive != nil {
-			capture = ArchiveCaptureBytes
-		}
-		if n := pending.CaptureBytes(); n > capture {
-			capture = n
-		}
 		status, usage, callErr = fwd.ForwardPassthrough(ctx, c.Writer, inference.PassthroughRequest{
 			Provider:        provider,
 			CapacityLease:   capacityLease,
@@ -690,7 +677,7 @@ func Forward(
 			Model:           upstreamModelOf(adm),
 			ResponseHeader:  executionHeader(ticket),
 			RetryCredential: adm.RetryCredential,
-			CaptureBody:     capture,
+			CaptureBody:     pending.CaptureBytes(),
 			Stream:          shape.Stream,
 			// The routing-only session key: the endpoint is hashed
 			// from it with bounded load, so a session's turns stay on the
@@ -912,14 +899,7 @@ func Forward(
 			Source:        adm.Source,
 		})
 	}
-	// Archival LAST, and never able to take the usage row down with it: the row
-	// is the fact that matters and has just been written; the archive is a copy.
-	// Only forwards that obtained a status line are archived — a transport
-	// failure has no response to file, and its 502 is already on the usage row.
-	if adm.Archive != nil && status > 0 {
-		archiveSafely(adm.Archive, usage, body)
-	}
-	// Capture after that, for EVERY forward — a transport failure, a
+	// Capture LAST, for EVERY forward — a transport failure, a
 	// synthesised 502 and a cancelled stream are records too. Finish is one
 	// non-blocking channel send; the response is already with the client.
 	pending.Finish(c, capturehook.Forward{
@@ -949,17 +929,6 @@ func captureUsage(u *inference.PassthroughUsage) *capturehook.Usage {
 		ResponseHeader: u.ResponseHeader, BodyHead: u.BodyHead}
 }
 
-// archiveSafely runs an Archive hook without letting a panic in it reach the
-// request path.
-func archiveSafely(hook func(*inference.PassthroughUsage, []byte), usage *inference.PassthroughUsage, body []byte) {
-	defer func() {
-		if r := recover(); r != nil {
-			log.Error().Interface("panic", r).Msg("[passthrough] archive hook panicked; the forward is unaffected")
-		}
-	}()
-	hook(usage, body)
-}
-
 // executionHeader is the one header a forward adds to the provider's response:
 // the canonical generation id (A0 EX-1), so a caller can look the settled charge
 // up on GET /v1/generation without the body having been touched. Nil when no gate
@@ -974,11 +943,6 @@ func executionHeader(ticket creditgate.Ticket) http.Header {
 
 // ExecutionIDHeader carries the generation id on every forwarded response.
 const ExecutionIDHeader = "X-Tokevo-Execution-Id"
-
-// ArchiveCaptureBytes bounds the response head kept for an Archive hook. The
-// forward never buffers the response for its own sake; this is the one place a
-// bounded copy is retained, and only when archival asked for it.
-const ArchiveCaptureBytes = 256 << 10
 
 // GateRequest is the credit-gate request a forward made with adm would admit
 // through: the translation from an Admission (and the body's cost fields) into

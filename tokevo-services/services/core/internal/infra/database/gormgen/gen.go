@@ -33,7 +33,6 @@ var (
 	ProviderDiscoveredModel *providerDiscoveredModel
 	ProviderModel           *providerModel
 	RefreshToken            *refreshToken
-	RequestArchive          *requestArchive
 	User                    *user
 )
 
@@ -55,7 +54,6 @@ func SetDefault(db *gorm.DB, opts ...gen.DOOption) {
 	ProviderDiscoveredModel = &Q.ProviderDiscoveredModel
 	ProviderModel = &Q.ProviderModel
 	RefreshToken = &Q.RefreshToken
-	RequestArchive = &Q.RequestArchive
 	User = &Q.User
 }
 
@@ -78,7 +76,6 @@ func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 		ProviderDiscoveredModel: newProviderDiscoveredModel(db, opts...),
 		ProviderModel:           newProviderModel(db, opts...),
 		RefreshToken:            newRefreshToken(db, opts...),
-		RequestArchive:          newRequestArchive(db, opts...),
 		User:                    newUser(db, opts...),
 	}
 }
@@ -102,7 +99,6 @@ type Query struct {
 	ProviderDiscoveredModel providerDiscoveredModel
 	ProviderModel           providerModel
 	RefreshToken            refreshToken
-	RequestArchive          requestArchive
 	User                    user
 }
 
@@ -127,7 +123,6 @@ func (q *Query) clone(db *gorm.DB) *Query {
 		ProviderDiscoveredModel: q.ProviderDiscoveredModel.clone(db),
 		ProviderModel:           q.ProviderModel.clone(db),
 		RefreshToken:            q.RefreshToken.clone(db),
-		RequestArchive:          q.RequestArchive.clone(db),
 		User:                    q.User.clone(db),
 	}
 }
@@ -159,7 +154,6 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 		ProviderDiscoveredModel: q.ProviderDiscoveredModel.replaceDB(db),
 		ProviderModel:           q.ProviderModel.replaceDB(db),
 		RefreshToken:            q.RefreshToken.replaceDB(db),
-		RequestArchive:          q.RequestArchive.replaceDB(db),
 		User:                    q.User.replaceDB(db),
 	}
 }
@@ -181,7 +175,6 @@ type queryCtx struct {
 	ProviderDiscoveredModel IProviderDiscoveredModelDo
 	ProviderModel           IProviderModelDo
 	RefreshToken            IRefreshTokenDo
-	RequestArchive          IRequestArchiveDo
 	User                    IUserDo
 }
 
@@ -203,7 +196,6 @@ func (q *Query) WithContext(ctx context.Context) *queryCtx {
 		ProviderDiscoveredModel: q.ProviderDiscoveredModel.WithContext(ctx),
 		ProviderModel:           q.ProviderModel.WithContext(ctx),
 		RefreshToken:            q.RefreshToken.WithContext(ctx),
-		RequestArchive:          q.RequestArchive.WithContext(ctx),
 		User:                    q.User.WithContext(ctx),
 	}
 }

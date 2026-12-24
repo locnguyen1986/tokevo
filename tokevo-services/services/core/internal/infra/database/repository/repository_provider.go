@@ -21,7 +21,6 @@ import (
 	"tokevo/core/internal/infra/database/repository/accesspolicyrepo"
 	"tokevo/core/internal/infra/database/repository/adminconfigrepo"
 	"tokevo/core/internal/infra/database/repository/apikeyrepo"
-	"tokevo/core/internal/infra/database/repository/archiverepo"
 	"tokevo/core/internal/infra/database/repository/authsyncoutboxrepo"
 	"tokevo/core/internal/infra/database/repository/billingattemptrepo"
 	"tokevo/core/internal/infra/database/repository/billinggenerationrepo"
@@ -85,7 +84,6 @@ var RepositoryProvider = wire.NewSet(
 	wire.Bind(new(media.Repository), new(*mediarepo.MediaRepository)),
 
 	// Archive repository
-	archiverepo.NewPostgresRepository,
 
 	// Singleton organization repository
 	organizationrepo.NewPostgresRepository,

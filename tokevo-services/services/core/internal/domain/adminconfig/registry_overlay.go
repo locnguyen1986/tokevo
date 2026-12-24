@@ -367,7 +367,6 @@ var categoryPrefixes = []struct {
 	category string
 }{
 	{"API_KEY_", "API keys"},
-	{"ARCHIVE_", "Archive"},
 	{"MEDIA_", "Media"},
 	{"MODEL_SYNC_", "Models"},
 	{"ORG_PROVISIONING_", "Organizations"},

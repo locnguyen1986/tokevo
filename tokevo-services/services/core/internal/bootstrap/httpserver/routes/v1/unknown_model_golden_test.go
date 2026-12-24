@@ -167,13 +167,13 @@ func newGoldenStack(t testing.TB, withGate bool, policy trafficlimit.Policy, pri
 	v1Router.Use(generationGuards(gate, capacity)...)
 
 	auth := appUserGate{loads: &atomic.Int64{}}
-	chatHandler := chat.NewChatHandler(nil, resolver, nil, nil, nil, nil, nil, nil, nil)
+	chatHandler := chat.NewChatHandler(nil, resolver, nil, nil, nil, nil, nil, nil)
 	chat.NewChatRoute(chat.NewChatCompletionRoute(chatHandler, auth)).RegisterRouter(v1Router)
-	messagesHandler := messages.NewMessagesHandler(nil, resolver, nil, nil, nil, nil, nil, nil, nil, nil)
+	messagesHandler := messages.NewMessagesHandler(nil, resolver, nil, nil, nil, nil, nil, nil, nil)
 	messages.NewMessagesRoute(messagesHandler, auth, zerolog.Nop()).RegisterRouter(v1Router)
-	responseHandler := response.NewResponseHandler(nil, resolver, providerService, nil, nil, nil, nil, nil, nil, nil, nil)
+	responseHandler := response.NewResponseHandler(nil, resolver, providerService, nil, nil, nil, nil, nil, nil, nil)
 	response.NewResponseRoute(responseHandler, auth).RegisterRouter(v1Router)
-	systemone.NewRoute(systemone.NewHandler(nil, resolver, nil, nil, nil, nil), auth, zerolog.Nop()).RegisterRouter(v1Router)
+	systemone.NewRoute(systemone.NewHandler(nil, resolver, nil, nil, nil), auth, zerolog.Nop()).RegisterRouter(v1Router)
 	return &goldenStack{engine: engine, store: store, catalog: catalog, userLoads: auth.loads}
 }
 

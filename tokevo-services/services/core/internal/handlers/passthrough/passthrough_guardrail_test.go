@@ -54,7 +54,7 @@ type httptestRecorder struct {
 const fakeGitHubPAT = "ghp_aB3dE5gH7jK9mN1pQ3sT5vW7yZ0bC2eF4hJ6"
 
 // A mask rewrites only the matched value; the forwarder (and so the provider,
-// the archive and data capture) receives the protected bytes.
+// data capture) receives the protected bytes.
 func TestGuardrailMaskReachesTheForwarder(t *testing.T) {
 	body := `{"model":"m","messages":[{"role":"user","content":"token ` + fakeGitHubPAT + ` please"}],"extra":{"k":[1,2]}}`
 	c, _ := guardedCtx(t, body, "/v1/chat/completions", "",

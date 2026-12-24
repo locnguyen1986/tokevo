@@ -336,6 +336,18 @@ MinIO with a platform bucket and an organization bucket; set
 `CAPTURE_DESTINATION_ALLOW_PRIVATE_ENDPOINTS=true` to point an organization
 destination at `http://capture-minio:9000`.
 
+### From request archives
+
+Versions up to v2.7.0 also had request archives (`ARCHIVE_ENABLED`): every request of every organization, written to
+the same bucket without redaction or retention. Data capture replaced them. The `ARCHIVE_S3_*` connection settings
+keep their names and are the platform bucket of data capture; the other `ARCHIVE_*` settings are ignored, with a
+warning at startup. To keep recording, turn on the `data_capture` feature for each organization and choose the mode
+`full`.
+
+Existing archives stay in the bucket under `ARCHIVE_S3_KEY_PREFIX` (default `archives`), one JSON file per request
+in `<prefix>/<year>/<month>/<day>/<user id>/`. The upgrade drops the `request_archives` table only when it is empty.
+Once you no longer need the old archives, delete the objects and then drop the table.
+
 ## Sessions, search and labels
 
 A trajectory is a **session**: `session_key` = the client's session id, else

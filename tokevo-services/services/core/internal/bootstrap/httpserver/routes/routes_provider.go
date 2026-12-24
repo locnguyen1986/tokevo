@@ -26,7 +26,6 @@ import (
 	internalkeyhandler "tokevo/core/internal/gateway/identity"
 	adminconfighandler "tokevo/core/internal/handlers/adminconfig"
 	adminhandler "tokevo/core/internal/handlers/adminusers"
-	archivehandler "tokevo/core/internal/handlers/archive"
 	"tokevo/core/internal/handlers/audio"
 	"tokevo/core/internal/handlers/captureadmin"
 	chathandler "tokevo/core/internal/handlers/chat"
@@ -104,7 +103,6 @@ var RouteProvider = wire.NewSet(
 	generationhandler.NewHandler,
 	adminhandler.NewInviteHandler,
 	responsehandler.NewResponseHandler,
-	archivehandler.NewArchiveHandler,
 	claudepooladmin.NewHandler,
 	orgcredentials.NewHandler,
 	captureadmin.NewHandler,

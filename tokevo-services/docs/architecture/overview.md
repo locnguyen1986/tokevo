@@ -13,7 +13,7 @@ Tokevo is an AI API router. It sits between clients (coding agents, SDKs, the we
 3. **Routes** each request to a provider and model from a database catalog, with provider credentials encrypted at rest.
 4. **Meters** every call: tokens, cost, analytics and usage limits.
 5. **Charges** for it in the full version: prepaid credit, credit authorizations, a ledger, deposits, saved cards, auto top-up, receipts, refunds and disputes. The process mode and each organization's activation decide whether it is enforced.
-6. **Keeps little request state**: which provider produced a Responses id, media, and, when enabled, request archives and captured bodies.
+6. **Keeps little request state**: which provider produced a Responses id, media, and, when enabled, captured bodies.
 
 It is not a project-management or agent-orchestration platform, and it never runs a tool that a model asks for. A client that wants Tokevo to search the web calls `POST /v1/web_search` or `/v1/web_fetch` itself ([web search](../reference/web-search.md)).
 
@@ -184,7 +184,7 @@ Google Wire connects them (`bootstrap/runtime/wire.go`). Regenerate with `make -
 |---|---|
 | Usage | `usage-batch-writer`, `usage-partition-maintainer`, `budget-alerts`, `usage-reports` |
 | Credentials and routing | `claude-pool-rekey`, `byok-maintenance`, `apikey-reaper`, `response-route-reaper` |
-| Captured content | `archive-worker`, `capture-writer`, `capture-uploader`, `capture-retention`, `capture-manifest`, `capture-export`, `guardrail-events`, `insights-summary`, `insights-link` |
+| Captured content | `capture-writer`, `capture-uploader`, `capture-retention`, `capture-manifest`, `capture-export`, `guardrail-events`, `insights-summary`, `insights-link` |
 | Identity and organizations | `auth-sync-dispatcher`, `service-principal-names`, `org-provisioning-driver`, `org-domain-recheck` |
 | Billing | `billing-admission-reaper`, `billing-lifecycle-dispatcher`, `billing-charge-dispatcher`, `billing-settlement-finalizer`, `billing-settlement-reconciler` ([settlement](./microservices.md#billing-settlement-core-owned)) |
 

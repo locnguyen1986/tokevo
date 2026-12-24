@@ -11534,24 +11534,6 @@ const docTemplate = `{
                 }
             }
         },
-        "model.ModelCatalogStatus": {
-            "type": "string",
-            "enum": [
-                "init",
-                "filled",
-                "updated"
-            ],
-            "x-enum-comments": {
-                "ModelCatalogStatusFilled": "may update from Provider like OpenRouter",
-                "ModelCatalogStatusInit": "default status when creating entry",
-                "ModelCatalogStatusUpdated": "manually updated by admin (cannot be auto-updated anymore"
-            },
-            "x-enum-varnames": [
-                "ModelCatalogStatusInit",
-                "ModelCatalogStatusFilled",
-                "ModelCatalogStatusUpdated"
-            ]
-        },
         "model.PriceLine": {
             "type": "object",
             "properties": {
@@ -11564,58 +11546,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "unit": {
-                    "$ref": "#/definitions/model.PriceUnit"
+                    "type": "string"
                 }
             }
-        },
-        "model.PriceUnit": {
-            "type": "string",
-            "enum": [
-                "per_1k_prompt_tokens",
-                "per_1k_completion_tokens",
-                "per_1k_cache_creation_tokens",
-                "per_1k_cache_creation_1h_tokens",
-                "per_1k_cache_read_tokens",
-                "per_request",
-                "per_image",
-                "per_web_search",
-                "per_internal_reasoning",
-                "per_1k_audio_input_tokens",
-                "per_1k_audio_output_tokens",
-                "per_1k_audio_cache_read_tokens",
-                "per_1k_image_input_tokens",
-                "per_1k_image_cache_read_tokens",
-                "per_1k_audio_input_seconds"
-            ],
-            "x-enum-comments": {
-                "Per1KAudioCacheReadTokens": "nolint:gosec // G101: price unit identifier, not a credential",
-                "Per1KAudioInputTokens": "nolint:gosec // G101: price unit identifier, not a credential",
-                "Per1KAudioOutputTokens": "nolint:gosec // G101: price unit identifier, not a credential",
-                "Per1KCacheCreation1hTokens": "nolint:gosec // G101: price unit identifier, not a credential",
-                "Per1KCacheCreationTokens": "nolint:gosec // G101: price unit identifier, not a credential",
-                "Per1KCacheReadTokens": "nolint:gosec // G101: price unit identifier, not a credential",
-                "Per1KCompletionTokens": "nolint:gosec // G101: price unit identifier, not a credential",
-                "Per1KImageCacheReadTokens": "nolint:gosec // G101: price unit identifier, not a credential",
-                "Per1KImageInputTokens": "nolint:gosec // G101: price unit identifier, not a credential",
-                "Per1KPromptTokens": "nolint:gosec // G101: price unit identifier, not a credential"
-            },
-            "x-enum-varnames": [
-                "Per1KPromptTokens",
-                "Per1KCompletionTokens",
-                "Per1KCacheCreationTokens",
-                "Per1KCacheCreation1hTokens",
-                "Per1KCacheReadTokens",
-                "PerRequest",
-                "PerImage",
-                "PerWebSearch",
-                "PerInternalReasoning",
-                "Per1KAudioInputTokens",
-                "Per1KAudioOutputTokens",
-                "Per1KAudioCacheReadTokens",
-                "Per1KImageInputTokens",
-                "Per1KImageCacheReadTokens",
-                "Per1KAudioInputSeconds"
-            ]
         },
         "model.Pricing": {
             "type": "object",
@@ -12164,7 +12097,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "status": {
-                    "$ref": "#/definitions/model.ModelCatalogStatus"
+                    "type": "string"
                 },
                 "supported_parameters": {
                     "$ref": "#/definitions/model.SupportedParameters"
@@ -12519,7 +12452,7 @@ const docTemplate = `{
                     "description": "UnratedUnits are priced units stored usage cannot reconstruct; the\ntotals leave out what they cost.",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/model.PriceUnit"
+                        "type": "string"
                     }
                 },
                 "unreported_rows": {
@@ -15666,19 +15599,6 @@ const docTemplate = `{
                 }
             }
         },
-        "tokenusage.ActivityGranularity": {
-            "type": "string",
-            "enum": [
-                "5min",
-                "hour",
-                "day"
-            ],
-            "x-enum-varnames": [
-                "Activity5Min",
-                "ActivityHour",
-                "ActivityDay"
-            ]
-        },
         "tokenusage.ActivityPoint": {
             "type": "object",
             "properties": {
@@ -15816,10 +15736,10 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "granularity": {
-                    "$ref": "#/definitions/tokenusage.ActivityGranularity"
+                    "type": "string"
                 },
                 "group_by": {
-                    "$ref": "#/definitions/tokenusage.BreakdownDimension"
+                    "type": "string"
                 },
                 "groups": {
                     "type": "array",
@@ -15885,36 +15805,11 @@ const docTemplate = `{
                 }
             }
         },
-        "tokenusage.BreakdownDimension": {
-            "type": "string",
-            "enum": [
-                "model",
-                "provider",
-                "api_key",
-                "user",
-                "team",
-                "organization",
-                "workload_class",
-                "agent",
-                "tag"
-            ],
-            "x-enum-varnames": [
-                "BreakdownModel",
-                "BreakdownProvider",
-                "BreakdownAPIKey",
-                "BreakdownUser",
-                "BreakdownTeam",
-                "BreakdownOrganization",
-                "BreakdownWorkloadClass",
-                "BreakdownAgent",
-                "BreakdownTag"
-            ]
-        },
         "tokenusage.BreakdownPage": {
             "type": "object",
             "properties": {
                 "dimension": {
-                    "$ref": "#/definitions/tokenusage.BreakdownDimension"
+                    "type": "string"
                 },
                 "limit": {
                     "type": "integer"
@@ -16353,7 +16248,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "granularity": {
-                    "$ref": "#/definitions/tokenusage.ActivityGranularity"
+                    "type": "string"
                 },
                 "points": {
                     "type": "array",

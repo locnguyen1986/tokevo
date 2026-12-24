@@ -456,7 +456,6 @@ func (application *Application) Start(parent context.Context, mode Mode) {
 	defer runJob(mode, ownerCore, "claude-pool-rekey", application.ClaudePoolRekeyJob)()
 	defer runJob(mode, ownerCore, "byok-maintenance", application.BYOKMaintenanceJob)()
 	defer runJob(mode, ownerCore, "service-principal-names", application.ServicePrincipalNamesJob)()
-	defer runJob(mode, ownerCore, "archive-worker", application.ArchiveService)()
 	defer runJob(mode, ownerCore, "apikey-reaper", application.APIKeyReaperJob)()
 	defer runJob(mode, ownerCore, "response-route-reaper", application.ResponseRouteReaperJob)()
 	defer runJob(mode, ownerCore, "budget-alerts", application.BudgetAlertJob)()

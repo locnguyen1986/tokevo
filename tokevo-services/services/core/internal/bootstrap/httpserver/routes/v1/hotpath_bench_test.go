@@ -107,7 +107,7 @@ func newHotPathStack(tb testing.TB) *hotPathStack {
 	v1Router := protected.Group("/v1")
 	v1Router.Use(generationGuards(modelgate.NewGate(resolver, nil, nil), capacity)...)
 	forwarder := inference.NewInferenceProvider(&config.Config{})
-	chatHandler := chat.NewChatHandler(forwarder, resolver, nil, nil, nil, nil, nil, nil, nil)
+	chatHandler := chat.NewChatHandler(forwarder, resolver, nil, nil, nil, nil, nil, nil)
 	chat.NewChatRoute(chat.NewChatCompletionRoute(chatHandler, appUserGate{})).RegisterRouter(v1Router)
 	return &hotPathStack{engine: engine, upstream: upstream, store: store}
 }

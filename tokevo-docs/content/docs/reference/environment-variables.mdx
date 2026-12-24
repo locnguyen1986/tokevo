@@ -235,24 +235,19 @@ See [Guardrails (platform)](/admin/guardrails).
 | `RESPONSE_ROUTE_RETENTION_DAYS` | `30` | Days a `/v1/responses` id is remembered for retrieve/delete/cancel routing; older rows are pruned daily |
 | `MEDIA_REMOTE_FETCH_TIMEOUT` | `15s` | Timeout when ingesting media by URL |
 
-### Request archives
+### Data capture
 
-The Compose file forwards only the `ARCHIVE_S3_*` connection settings. Set the others with their `TOKEVO_CORE_` prefix, for example `TOKEVO_CORE_ARCHIVE_ENABLED`.
+The platform bucket for captured requests. Organizations can use their own bucket instead.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `ARCHIVE_ENABLED` | `false` | Archive request/response payloads to S3 |
 | `ARCHIVE_S3_BUCKET` | — | Bucket name |
 | `ARCHIVE_S3_REGION` | `us-west-2` | Region |
 | `ARCHIVE_S3_ENDPOINT` | — | S3-compatible endpoint |
 | `ARCHIVE_S3_ACCESS_KEY_ID` | — | Access key |
 | `ARCHIVE_S3_SECRET_ACCESS_KEY` | — | Secret key |
 | `ARCHIVE_S3_USE_PATH_STYLE` | `false` | Use path-style URLs |
-| `ARCHIVE_S3_KEY_PREFIX` | `archives` | Key prefix |
-| `ARCHIVE_COMPRESSION` | `true` | Compress archived payloads |
-| `ARCHIVE_BUFFER_SIZE` | `100` | Write buffer size |
-| `ARCHIVE_WORKERS` | `4` | Archive worker count |
-| `ARCHIVE_PRESIGN_TTL` | `1h` | Presigned URL lifetime |
+| `CAPTURE_S3_KEY_PREFIX` | `captures` | Key prefix |
 
 ---
 

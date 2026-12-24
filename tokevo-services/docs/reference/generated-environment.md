@@ -195,18 +195,12 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_API_KEY_DEFAULT_TTL` | `API_KEY_DEFAULT_TTL` | duration | no | 2160h | no |
 | `TOKEVO_CORE_API_KEY_MAX_TTL` | `API_KEY_MAX_TTL` | duration | no | 2160h | no |
 | `TOKEVO_CORE_API_KEY_PREFIX` | `API_KEY_PREFIX` | string | no | sk_live | no |
-| `TOKEVO_CORE_ARCHIVE_BUFFER_SIZE` | `ARCHIVE_BUFFER_SIZE` | int | no | 100 | no |
-| `TOKEVO_CORE_ARCHIVE_COMPRESSION` | `ARCHIVE_COMPRESSION` | bool | no | true | no |
-| `TOKEVO_CORE_ARCHIVE_ENABLED` | `ARCHIVE_ENABLED` | bool | no | false | no |
-| `TOKEVO_CORE_ARCHIVE_PRESIGN_TTL` | `ARCHIVE_PRESIGN_TTL` | duration | no | 1h | no |
 | `TOKEVO_CORE_ARCHIVE_S3_ACCESS_KEY_ID` | `ARCHIVE_S3_ACCESS_KEY_ID` | string | yes | service default / unset | no |
 | `TOKEVO_CORE_ARCHIVE_S3_BUCKET` | `ARCHIVE_S3_BUCKET` | string | no | service default / unset | no |
 | `TOKEVO_CORE_ARCHIVE_S3_ENDPOINT` | `ARCHIVE_S3_ENDPOINT` | string | no | service default / unset | no |
-| `TOKEVO_CORE_ARCHIVE_S3_KEY_PREFIX` | `ARCHIVE_S3_KEY_PREFIX` | string | no | archives | no |
 | `TOKEVO_CORE_ARCHIVE_S3_REGION` | `ARCHIVE_S3_REGION` | string | no | us-west-2 | no |
 | `TOKEVO_CORE_ARCHIVE_S3_SECRET_ACCESS_KEY` | `ARCHIVE_S3_SECRET_ACCESS_KEY` | string | yes | service default / unset | no |
 | `TOKEVO_CORE_ARCHIVE_S3_USE_PATH_STYLE` | `ARCHIVE_S3_USE_PATH_STYLE` | bool | no | false | no |
-| `TOKEVO_CORE_ARCHIVE_WORKERS` | `ARCHIVE_WORKERS` | int | no | 4 | no |
 | `TOKEVO_CORE_AUTH_CLOCK_SKEW` | `AUTH_CLOCK_SKEW` | duration | no | 60s | no |
 | `TOKEVO_CORE_AUTH_SERVICE_TOKEN` | `TOKEVO_AUTH_SERVICE_TOKEN` | string | yes | service default / unset | no |
 | `TOKEVO_CORE_AUTH_URL` | `TOKEVO_AUTH_URL` | string | no | http://tokevo-auth:8092 | no |

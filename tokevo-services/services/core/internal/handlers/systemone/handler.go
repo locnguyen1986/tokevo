@@ -11,7 +11,6 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/core/internal/domain/archive"
 	"tokevo/core/internal/domain/billingroute"
 	domainmodel "tokevo/core/internal/domain/model"
 	"tokevo/core/internal/domain/routingcost"
@@ -52,7 +51,6 @@ type Handler struct {
 	resolver         providerResolver
 	usageTrackingSvc *usagetracking.Service
 	usageLimitSvc    *usagelimits.Service
-	archiveService   *archive.Service
 	// creditGate is the billing admission seam. Nil means the pre-billing
 	// behaviour — see the note on chat.ChatHandler.
 	creditGate *creditgate.Gate
@@ -64,7 +62,6 @@ func NewHandler(
 	providerHandler *modelhandler.ProviderHandler,
 	usageTrackingSvc *usagetracking.Service,
 	usageLimitSvc *usagelimits.Service,
-	archiveService *archive.Service,
 	creditGate *creditgate.Gate,
 ) *Handler {
 	return &Handler{
@@ -72,7 +69,6 @@ func NewHandler(
 		resolver:         providerHandler,
 		usageTrackingSvc: usageTrackingSvc,
 		usageLimitSvc:    usageLimitSvc,
-		archiveService:   archiveService,
 		creditGate:       creditGate,
 	}
 }
@@ -139,7 +135,6 @@ func (h *Handler) Evaluate(ctx context.Context, c *gin.Context, userID uint) err
 		Classification:       &classification,
 		Gate:                 h.creditGate,
 		Limits:               h.usageLimitSvc,
-		Archive:              passthrough.ArchiveHook(h.archiveService, c, userID, model, provider.DisplayName, "systemone"),
 	}
 	record := func(status int, usage *inference.PassthroughUsage, ids passthrough.UsageIdentity) bool {
 		return passthrough.RecordUsage(c, h.usageTrackingSvc, h.usageLimitSvc, userID, model,

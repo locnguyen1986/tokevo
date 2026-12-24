@@ -8,7 +8,6 @@ import (
 	"tokevo/core/internal/config"
 	"tokevo/core/internal/domain/adminconfig"
 	"tokevo/core/internal/domain/apikey"
-	"tokevo/core/internal/domain/archive"
 	"tokevo/core/internal/domain/claudepool"
 	"tokevo/core/internal/domain/clientsessions"
 	"tokevo/core/internal/domain/clienttelemetry"
@@ -100,9 +99,6 @@ var ServiceProvider = wire.NewSet(
 	domainmapping.NewService,
 
 	// System settings
-
-	// Archive service
-	archive.NewService,
 
 	// OTLP ingest service
 	ProvideOTLPIngestService,

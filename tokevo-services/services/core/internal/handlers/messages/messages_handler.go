@@ -15,7 +15,6 @@ import (
 
 	"tokevo/contract"
 	"tokevo/contract/utils/platformerrors"
-	"tokevo/core/internal/domain/archive"
 	"tokevo/core/internal/domain/billingroute"
 	"tokevo/core/internal/domain/claudepool"
 	"tokevo/core/internal/domain/credentialsource"
@@ -69,7 +68,6 @@ type MessagesHandler struct {
 	resolver         providerResolver
 	usageTrackingSvc *usagetracking.Service
 	usageLimitSvc    *usagelimits.Service
-	archiveService   *archive.Service
 
 	// creditGate is the billing admission seam. Nil is supported and means the
 	// pre-billing behaviour — see the note on chat.ChatHandler.
@@ -94,7 +92,6 @@ func NewMessagesHandler(
 	providerHandler *modelhandler.ProviderHandler,
 	usageTrackingSvc *usagetracking.Service,
 	usageLimitSvc *usagelimits.Service,
-	archiveService *archive.Service,
 	creditGate *creditgate.Gate,
 	claudePool *claudepool.Service,
 	modelRouter *modelrouter.Router,
@@ -106,7 +103,6 @@ func NewMessagesHandler(
 		resolver:         providerHandler,
 		usageTrackingSvc: usageTrackingSvc,
 		usageLimitSvc:    usageLimitSvc,
-		archiveService:   archiveService,
 		creditGate:       creditGate,
 		claudePool:       claudePool,
 		modelRouter:      modelroute.Of(modelRouter),
@@ -328,7 +324,6 @@ func (h *MessagesHandler) forwardPlatform(ctx context.Context, c *gin.Context, u
 		adm.Classification = &classification
 		adm.Gate = h.creditGate
 		adm.Limits = h.usageLimitSvc
-		adm.Archive = passthrough.ArchiveHook(h.archiveService, c, userID, model, provider.DisplayName, "messages")
 		record = func(status int, usage *inference.PassthroughUsage, ids passthrough.UsageIdentity) bool {
 			return passthrough.RecordUsage(c, h.usageTrackingSvc, h.usageLimitSvc, userID, model,
 				provider.DisplayName, status, usage, ids)
@@ -362,7 +357,6 @@ func (h *MessagesHandler) forwardOrgKey(ctx context.Context, c *gin.Context, use
 		adm.Classification = &classification
 		adm.Gate = h.creditGate
 		adm.Limits = h.usageLimitSvc
-		adm.Archive = passthrough.ArchiveHook(h.archiveService, c, userID, model, route.Alias, "messages")
 		record = func(status int, usage *inference.PassthroughUsage, ids passthrough.UsageIdentity) bool {
 			return passthrough.RecordUsage(c, h.usageTrackingSvc, h.usageLimitSvc, userID, model,
 				route.Alias, status, usage, ids)

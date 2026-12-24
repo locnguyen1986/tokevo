@@ -74,7 +74,7 @@ and only pricing reads the seeded rate.
 
 The remote provider is forwarded to byte-for-byte like every other provider: see
 [models.md](models.md#byte-for-byte-forwarding). Its rows in `token_usage` have
-`source = "proxy"`, and spend caps and request archives apply as usual.
+`source = "proxy"`, and spend caps and data capture apply as usual.
 
 ### Who can point a provider somewhere
 

@@ -11,7 +11,6 @@ import (
 	authhandler "tokevo/core/internal/gateway/auth"
 	adminconfighandler "tokevo/core/internal/handlers/adminconfig"
 	adminhandler "tokevo/core/internal/handlers/adminusers"
-	archivehandler "tokevo/core/internal/handlers/archive"
 	billingadminhandler "tokevo/core/internal/handlers/billingadmin"
 	billingopshandler "tokevo/core/internal/handlers/billingops"
 	"tokevo/core/internal/handlers/captureadmin"
@@ -41,7 +40,6 @@ type AdminRoute struct {
 	teamsHandler         *teamshandler.Handler
 	usageHandler         *usage.UsageHandler
 	inviteHandler        *adminhandler.InviteHandler
-	archiveHandler       *archivehandler.ArchiveHandler
 	adminConfigHandler   *adminconfighandler.Handler
 	domainMappingHandler *adminhandler.Handler
 	claudePoolHandler    *claudepooladmin.Handler
@@ -73,7 +71,6 @@ func NewAdminRoute(
 	teamsHandler *teamshandler.Handler,
 	usageHandler *usage.UsageHandler,
 	inviteHandler *adminhandler.InviteHandler,
-	archiveHandler *archivehandler.ArchiveHandler,
 	adminConfigHandler *adminconfighandler.Handler,
 	domainMappingHandler *adminhandler.Handler,
 	claudePoolHandler *claudepooladmin.Handler,
@@ -102,7 +99,6 @@ func NewAdminRoute(
 		teamsHandler:         teamsHandler,
 		usageHandler:         usageHandler,
 		inviteHandler:        inviteHandler,
-		archiveHandler:       archiveHandler,
 		adminConfigHandler:   adminConfigHandler,
 		domainMappingHandler: domainMappingHandler,
 		claudePoolHandler:    claudePoolHandler,
@@ -761,12 +757,6 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 	billingOps.Register(http.MethodGet, "/disputes", authPolicy, r.billingAdminHandler.Disputes)
 	billingOps.Register(http.MethodPost, "/disputes/:id/close", authPolicy, r.billingAdminHandler.DisputeClose)
 	billingOps.Register(http.MethodPost, "/disputes/:id/write-off", authPolicy, r.billingAdminHandler.DisputeWriteOff)
-
-	// Request/response archives (core)
-	archives := core.Group("/archives")
-	archives.Register(http.MethodGet, "", authPolicy, r.archiveHandler.List)
-	archives.Register(http.MethodGet, "/:request_id", authPolicy, r.archiveHandler.Get)
-	archives.Register(http.MethodGet, "/:request_id/payload", authPolicy, r.archiveHandler.GetPayloadURL)
 
 	// Usage analytics — restricted to internal email domains (not admin-only).
 	// Mounted at /v1/usage (off the

@@ -9,7 +9,6 @@ import (
 	interfaces "tokevo/core/internal/bootstrap"
 	"tokevo/core/internal/bootstrap/httpserver/routes"
 	"tokevo/core/internal/domain"
-	"tokevo/core/internal/domain/archive"
 	"tokevo/core/internal/domain/clientsessions"
 	"tokevo/core/internal/domain/domainmapping"
 	"tokevo/core/internal/domain/insightsummary"
@@ -26,8 +25,6 @@ import (
 	usagehandler "tokevo/core/internal/handlers/usage"
 	infrastructure "tokevo/core/internal/infra"
 	authinfra "tokevo/core/internal/infra/auth"
-	"tokevo/core/internal/infra/database/repository/archiverepo"
-	"tokevo/core/internal/infra/storage"
 	middleware "tokevo/core/internal/middleware"
 )
 
@@ -52,8 +49,6 @@ var AllProviders = wire.NewSet(
 	wire.Bind(new(domainmappinghandler.DomainMappingService), new(*domainmapping.Service)),
 
 	// Archive domain interfaces.
-	wire.Bind(new(archive.Repository), new(*archiverepo.PostgresRepository)),
-	wire.Bind(new(archive.Storage), new(*storage.ArchiveS3Storage)),
 
 	// Usage tracking finalizes preflight usage-limit reservations after
 	// actual token/cost accounting is persisted, and reuses the limit

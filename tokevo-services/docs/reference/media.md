@@ -215,14 +215,13 @@ same policy, same middleware.
 
 ## Storage backends
 
-`infra/storage/` — three files. Two implement `media.Storage`
-(`Upload`, `Download`); the third belongs to the archive subsystem.
+`infra/storage/` — two files, both `media.Storage`
+(`Upload`, `Download`).
 
 | File | Role |
 |---|---|
 | `s3_storage.go` | `S3Storage` — media backend |
 | `local_storage.go` | `LocalStorage` — media backend |
-| `archive_s3_storage.go` | Request/response archives, **not** media |
 
 **`S3Storage`** uses AWS SDK v2 and works against any S3-compatible endpoint
 (custom `EndpointResolverWithOptions` plus `UsePathStyle`). OTEL-instrumented
@@ -339,7 +338,7 @@ shapes; the image parts of an edit count no text.
   (OpenAI's largest published per-image output counts: low 408, medium 1584,
   high/auto 6240). Traffic-guard admits the multipart edits form on this
   estimator; every other non-JSON generation stays unbounded.
-- **Guardrails, capture, archive.** The same hooks every forward gets. A JSON
+- **Guardrails, capture.** The same hooks every forward gets. A JSON
   generation's `prompt` is screened as a user span. The multipart form is not
   JSON, so the handler shows guardrails a projection — `{"model","prompt"}`
   built from the form (`passthrough.Admission.Screen`, `multipartScreen`) —

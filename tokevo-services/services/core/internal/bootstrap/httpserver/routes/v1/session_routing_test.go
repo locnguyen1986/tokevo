@@ -103,7 +103,7 @@ func selfHostedStack(t *testing.T, eps domainmodel.EndpointList) *gin.Engine {
 	v1Router := protected.Group("/v1")
 	v1Router.Use(generationGuards(modelgate.NewGate(resolver, nil, nil), capacity)...)
 	forwarder := inference.NewInferenceProvider(&config.Config{})
-	chat.NewChatRoute(chat.NewChatCompletionRoute(chat.NewChatHandler(forwarder, resolver, nil, nil, nil, nil, nil, nil, nil), appUserGate{})).RegisterRouter(v1Router)
+	chat.NewChatRoute(chat.NewChatCompletionRoute(chat.NewChatHandler(forwarder, resolver, nil, nil, nil, nil, nil, nil), appUserGate{})).RegisterRouter(v1Router)
 	return engine
 }
 
