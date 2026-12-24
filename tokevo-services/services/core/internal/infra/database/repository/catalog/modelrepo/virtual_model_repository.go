@@ -34,6 +34,7 @@ type virtualModelRow struct {
 	Candidates  datatypes.JSON `gorm:"column:candidates"`
 	FallbackOn  datatypes.JSON `gorm:"column:fallback_on"`
 	MaxAttempts int            `gorm:"column:max_attempts"`
+	Judge       string         `gorm:"column:judge"`
 	CreatedAt   time.Time      `gorm:"column:created_at"`
 	UpdatedAt   time.Time      `gorm:"column:updated_at"`
 }
@@ -43,7 +44,7 @@ func (virtualModelRow) TableName() string { return "virtual_models" }
 func (r virtualModelRow) toDomain() *domainmodel.VirtualModel {
 	vm := &domainmodel.VirtualModel{
 		ID: r.ID, PublicID: r.PublicID, DisplayName: r.DisplayName, Description: r.Description,
-		Enabled: r.Enabled, MaxAttempts: r.MaxAttempts, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		Enabled: r.Enabled, MaxAttempts: r.MaxAttempts, Judge: r.Judge, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
 	_ = json.Unmarshal(r.Candidates, &vm.Candidates)
 	_ = json.Unmarshal(r.FallbackOn, &vm.FallbackOn)
@@ -61,7 +62,7 @@ func rowOfVirtualModel(vm *domainmodel.VirtualModel) (virtualModelRow, error) {
 	}
 	return virtualModelRow{
 		ID: vm.ID, PublicID: vm.PublicID, DisplayName: vm.DisplayName, Description: vm.Description,
-		Enabled: vm.Enabled, Candidates: candidates, FallbackOn: fallbackOn, MaxAttempts: vm.MaxAttempts,
+		Enabled: vm.Enabled, Candidates: candidates, FallbackOn: fallbackOn, MaxAttempts: vm.MaxAttempts, Judge: vm.Judge,
 		CreatedAt: vm.CreatedAt, UpdatedAt: vm.UpdatedAt,
 	}, nil
 }
@@ -117,6 +118,7 @@ func (repo *VirtualModelGormRepository) Update(ctx context.Context, vm *domainmo
 	result := repo.db.GetTx(ctx).Model(&virtualModelRow{}).Where("public_id = ?", vm.PublicID).Updates(map[string]any{
 		"display_name": row.DisplayName, "description": row.Description, "enabled": row.Enabled,
 		"candidates": row.Candidates, "fallback_on": row.FallbackOn, "max_attempts": row.MaxAttempts,
+		"judge":      row.Judge,
 		"updated_at": row.UpdatedAt,
 	})
 	if result.Error != nil {

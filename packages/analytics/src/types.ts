@@ -169,7 +169,15 @@ export interface Generation {
   agent_revision?: number;
   tags?: string[];
   model_route?: ModelRouteSummary;
+  fusion?: FusionSummary;
   created_at: string;
+}
+
+export interface FusionSummary {
+  id: string;
+  model: string;
+  part: "panel" | "judge" | string;
+  of: number;
 }
 
 export interface ModelRouteSummary {

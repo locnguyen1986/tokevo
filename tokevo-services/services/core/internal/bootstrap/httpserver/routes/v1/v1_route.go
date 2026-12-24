@@ -8,6 +8,7 @@ import (
 	"tokevo/contract"
 	"tokevo/core/internal/bootstrap/httpserver/routes/v1/admin"
 	"tokevo/core/internal/config"
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 	"tokevo/core/internal/domain/content/capture"
 	"tokevo/core/internal/domain/content/guardrail"
 	"tokevo/core/internal/domain/insights/requestprompt"
@@ -16,6 +17,7 @@ import (
 	"tokevo/core/internal/handlers/inference/audio"
 	"tokevo/core/internal/handlers/inference/capturehook"
 	"tokevo/core/internal/handlers/inference/chat"
+	"tokevo/core/internal/handlers/inference/fusion"
 	"tokevo/core/internal/handlers/inference/generation"
 	"tokevo/core/internal/handlers/inference/guardrailhook"
 	"tokevo/core/internal/handlers/inference/image"
@@ -82,6 +84,7 @@ type V1Route struct {
 	internalAPI *internalapi.Route
 	insightsMCP *insightsmcp.Route
 	computers   *computers.Handler
+	fusionSet   *domainmodel.VirtualModelService
 	cfg         *config.Config
 }
 
@@ -112,6 +115,7 @@ func NewV1Route(
 	captureService *capture.Service,
 	guardrailService *guardrail.Service,
 	requestPromptService *requestprompt.Service,
+	virtualModels *domainmodel.VirtualModelService,
 ) *V1Route {
 	if cfg != nil {
 		modelGate = modelGate.WithRejectTTL(cfg.UnknownModelRejectTTL)
@@ -142,6 +146,7 @@ func NewV1Route(
 		internalAPI: internalAPIRoute,
 		insightsMCP: insightsMCPRoute,
 		computers:   computerHandler,
+		fusionSet:   virtualModels,
 		cfg:         cfg,
 	}
 }
@@ -157,13 +162,8 @@ func (v1Route *V1Route) RegisterRouter(router gin.IRouter) {
 	v1Router := router.Group("/v1")
 	v1Router.Use(middlewares.AdmissionIdentityMark())
 	v1Router.Use(refusaldialect.Middleware(v1Route.refusalRoutes()))
-	v1Router.Use(generationGuards(v1Route.modelGate, v1Route.capacity)...)
-	v1Router.Use(capturehook.Middleware(v1Route.capture))
-	v1Router.Use(guardrailhook.Middleware(v1Route.guardrail))
-	v1Router.Use(requestprompthook.Middleware(v1Route.prompts))
-	if v1Route.outcomes != nil {
-		v1Router.Use(v1Route.outcomes.ValidateRun())
-	}
+	v1Router.Use(fusion.New(v1Route.fusionSet, v1Route.textEngine()).Middleware())
+	v1Route.useGuards(v1Router)
 
 	v1Reg := contract.NewRegistrar(v1Router, nil, contract.ServiceCore, nil)
 	metadataPolicy := contract.RoutePolicy{
@@ -213,6 +213,35 @@ func (v1Route *V1Route) RegisterRouter(router gin.IRouter) {
 		v1Route.rbacAdmin.RegisterAdminRouter(v1Router)
 	}
 
+}
+
+func (v1Route *V1Route) useGuards(v1Router *gin.RouterGroup) {
+	v1Router.Use(generationGuards(v1Route.modelGate, v1Route.capacity)...)
+	v1Router.Use(capturehook.Middleware(v1Route.capture))
+	v1Router.Use(guardrailhook.Middleware(v1Route.guardrail))
+	v1Router.Use(requestprompthook.Middleware(v1Route.prompts))
+	if v1Route.outcomes != nil {
+		v1Router.Use(v1Route.outcomes.ValidateRun())
+	}
+}
+
+func (v1Route *V1Route) textEngine() http.Handler {
+	engine := gin.New()
+	engine.Use(gin.Recovery(), middlewares.RequestID(), middlewares.RequireGatewayPrincipal(v1Route.issuer()))
+	v1Router := engine.Group("/v1")
+	v1Router.Use(refusaldialect.Middleware(v1Route.refusalRoutes()))
+	v1Route.useGuards(v1Router)
+	v1Route.chat.RegisterRouter(v1Router)
+	v1Route.messages.RegisterRouter(v1Router)
+	v1Route.response.RegisterRouter(v1Router)
+	return engine
+}
+
+func (v1Route *V1Route) issuer() string {
+	if v1Route.cfg == nil {
+		return ""
+	}
+	return v1Route.cfg.JWTIssuer
 }
 
 func generationGuards(gate *modelgate.Gate, capacity *trafficlimit.Service) []gin.HandlerFunc {

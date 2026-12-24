@@ -60,7 +60,10 @@ type Generation struct {
 	// model: Model is then the catalog model the router chose, and this says
 	// what was asked for and why that model served it.
 	ModelRoute *ModelRouteSummary `json:"model_route,omitempty"`
-	CreatedAt  time.Time          `json:"created_at"`
+	// Fusion is present when the request is one part of an answer that a fusion
+	// model gave: a panel model's answer, or the judge's reply.
+	Fusion    *FusionSummary `json:"fusion,omitempty"`
+	CreatedAt time.Time      `json:"created_at"`
 }
 
 // ModelRouteSummary is the part of an auto-routing decision
@@ -114,19 +117,43 @@ type RuleTrialSummary struct {
 	CostUSD *decimal.Decimal `json:"cost_usd,omitempty"`
 }
 
-func modelRouteOf(routingDecision *string) *ModelRouteSummary {
-	if routingDecision == nil || !strings.Contains(*routingDecision, "model_route") {
+// FusionSummary says which fusion answer a request belongs to. The requests
+// with one ID add up to what that answer cost; Of is how many there are.
+type FusionSummary struct {
+	ID    string `json:"id"`
+	Model string `json:"model"`
+	Part  string `json:"part"`
+	Of    int    `json:"of"`
+}
+
+func fusionOf(routingDecision *string) *FusionSummary {
+	var doc struct {
+		Fusion *FusionSummary `json:"fusion"`
+	}
+	if routingDecision == nil || !strings.Contains(*routingDecision, `fusion`) || !readDecision(*routingDecision, &doc) ||
+		doc.Fusion == nil || doc.Fusion.ID == "" {
 		return nil
 	}
-	raw := []byte(*routingDecision)
+	return doc.Fusion
+}
+
+func readDecision(decision string, into any) bool {
+	raw := []byte(decision)
 	var wrapped string
 	if err := json.Unmarshal(raw, &wrapped); err == nil {
 		raw = []byte(wrapped)
 	}
+	return json.Unmarshal(raw, into) == nil
+}
+
+func modelRouteOf(routingDecision *string) *ModelRouteSummary {
+	if routingDecision == nil || !strings.Contains(*routingDecision, "model_route") {
+		return nil
+	}
 	var doc struct {
 		ModelRoute *ModelRouteSummary `json:"model_route"`
 	}
-	if err := json.Unmarshal(raw, &doc); err != nil || doc.ModelRoute == nil || doc.ModelRoute.Requested == "" {
+	if !readDecision(*routingDecision, &doc) || doc.ModelRoute == nil || doc.ModelRoute.Requested == "" {
 		return nil
 	}
 	return doc.ModelRoute
@@ -166,6 +193,7 @@ func GenerationFromRow(row *TokenUsage) *Generation {
 		AgentRevision:       row.AgentRevision,
 		Tags:                []string(row.Tags),
 		ModelRoute:          modelRouteOf(row.RoutingDecision),
+		Fusion:              fusionOf(row.RoutingDecision),
 		CreatedAt:           row.CreatedAt,
 	}
 }

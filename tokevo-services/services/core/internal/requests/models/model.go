@@ -273,4 +273,8 @@ type VirtualModelRequest struct {
 	FallbackOn []int `json:"fallback_on"`
 	// MaxAttempts bounds the candidates one request tries; 0 means all.
 	MaxAttempts int `json:"max_attempts"`
+	// Judge is a catalog model id. When it is set, every candidate (2 to 4)
+	// answers and the judge writes the reply from their answers (ADR-0022);
+	// each of these requests is priced and charged.
+	Judge string `json:"judge"`
 }

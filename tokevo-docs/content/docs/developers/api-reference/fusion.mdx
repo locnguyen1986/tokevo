@@ -1,0 +1,44 @@
+---
+title: Fusion models
+description: Let several models answer a hard question and one judge write the reply.
+---
+
+A fusion model is a name, such as `acme/fused`, that your administrator sets up. When you call it, two to four models answer your request at the same time. Then a judge reads all the answers, compares them and writes the one reply you get.
+
+```bash
+curl -sS https://gateway.example.com/v1/chat/completions \
+  -H "Authorization: Bearer $TOKEVO_API_KEY" \
+  -H "Content-Type: application/json" \
+  -D - \
+  -d '{"model": "acme/fused", "messages": [{"role": "user", "content": "Find the flaw in this proof: ..."}]}'
+```
+
+It works on `/v1/chat/completions`, `/v1/messages` and `/v1/responses`, with and without streaming, and with tools and JSON output.
+
+## When to use it
+
+Use it for questions where a better answer is worth more money and time, such as a review, a plan or a hard bug. For everyday work, use one model or [Auto routing](/developers/api-reference/auto-routing).
+
+## What it costs
+
+**You pay for every answer and for the judge.** With three models, one call is four priced requests, and the judge also reads the three answers. They count against your limits one by one.
+
+The response names the group:
+
+```http
+X-Tokevo-Fusion-Id: 179bd475-3b09-4797-9ea6-36ea5abfd5da
+X-Tokevo-Fusion-Answers: 3/3
+```
+
+In **Analytics › Requests**, each part has a `fusion` label. Open one to see what the whole answer cost.
+
+## Good to know
+
+- **Nothing arrives until all models have answered**, or four minutes have passed. Then the judge's reply starts.
+- **One failing model does not stop the answer.** The judge works with the others, and the header says how many answered, such as `2/3`. If all fail, you get the error.
+- **Send the whole conversation.** `previous_response_id`, `conversation` and `background` are not supported.
+- **End with a user or tool message**, not with the start of an answer.
+
+## For administrators
+
+Open **Models › Virtual models**, choose **New virtual model** and turn on **Fusion**. Add two to four models that answer, and choose the judge. The judge reads the conversation and all the answers, so give it a large context window. Models from different makers tend to make different mistakes, which gives the judge more to work with.

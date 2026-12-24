@@ -23,3 +23,7 @@ draftError is the first problem with a draft, or null.
 ### `loadModelIds`
 
 The candidate picker lists catalog ids; its failure degrades to typing ids.
+
+### `VirtualModelEditor`
+
+- `const [fuses, setFuses] = useState(initial.judge !== "");`: The switch is its own state, because a draft that has no judge yet must still show the fusion fields.

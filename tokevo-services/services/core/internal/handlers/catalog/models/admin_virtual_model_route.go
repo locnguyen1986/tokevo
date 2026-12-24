@@ -44,6 +44,7 @@ func virtualModelInputOf(req requestmodels.VirtualModelRequest) domainmodel.Virt
 		Candidates:  req.Candidates,
 		FallbackOn:  req.FallbackOn,
 		MaxAttempts: req.MaxAttempts,
+		Judge:       req.Judge,
 	}
 }
 
@@ -81,7 +82,7 @@ func (route *AdminModelRoute) ListVirtualModels(reqCtx *gin.Context) {
 
 // CreateVirtualModel
 // @Summary Create a virtual model
-// @Description Creates a virtual model. Candidates are catalog model ids in fallback order; fallback_on defaults to 429, 500, 502, 503, 504 and 529; max_attempts defaults to the chain length.
+// @Description Creates a virtual model. Candidates are catalog model ids in fallback order; fallback_on defaults to 429, 500, 502, 503, 504 and 529; max_attempts defaults to the chain length. With a judge, every candidate answers and the judge writes the reply.
 // @Tags Admin Model API
 // @Security BearerAuth
 // @Accept json

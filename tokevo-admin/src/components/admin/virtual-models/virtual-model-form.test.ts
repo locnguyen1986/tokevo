@@ -22,6 +22,15 @@ describe("virtual model form", () => {
     expect(draftError({ ...ok, id: "" }, false)).toBeNull();
   });
 
+  it("wants a judge and two to four models for fusion", () => {
+    const one = { ...emptyDraft(), id: "acme/fused", candidates: ["a/x"] };
+    expect(draftError(one, true, true)).toContain("2 to 4");
+    const two = { ...one, candidates: ["a/x", "a/y"] };
+    expect(draftError(two, true, true)).toContain("judge");
+    expect(draftError({ ...two, judge: "a/x" }, true)).toBeNull();
+    expect(draftError({ ...two, judge: "a/x", candidates: ["a", "b", "c", "d", "e"] }, true)).toContain("2 to 4");
+  });
+
   it("shows a full-chain limit as 0", () => {
     const draft = draftOf({
       id: "acme/high", display_name: "", description: "", enabled: true,

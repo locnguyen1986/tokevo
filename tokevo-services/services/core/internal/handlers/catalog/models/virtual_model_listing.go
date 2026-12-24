@@ -25,6 +25,9 @@ func listedVirtualModels(ctx context.Context, src virtualModelSource, providerMo
 	}
 	var out []*domainmodel.VirtualModel
 	for _, vm := range src.Enabled(ctx) {
+		if vm.Fuses() && !listed[vm.Judge] {
+			continue
+		}
 		for _, c := range vm.Candidates {
 			if listed[c] {
 				out = append(out, vm)
@@ -39,6 +42,9 @@ func virtualModelMetadata(vm *domainmodel.VirtualModel, providerModels []*domain
 	candidates := map[string]bool{}
 	for _, c := range vm.Candidates {
 		candidates[c] = true
+	}
+	if vm.Fuses() {
+		candidates[vm.Judge] = true
 	}
 	var md modelresponses.ModelMetadata
 	for _, pm := range providerModels {

@@ -1,6 +1,8 @@
 import type { VirtualModel, VirtualModelInput } from "@/services/virtual-models-service";
 
 export const MAX_CANDIDATES = 8;
+export const MIN_PANEL = 2;
+export const MAX_PANEL = 4;
 export const DEFAULT_FALLBACK_ON = [429, 500, 502, 503, 504, 529];
 export const ALLOWED_FALLBACK_ON: { status: number; label: string }[] = [
   { status: 429, label: "429 rate limited" },
@@ -16,7 +18,7 @@ export const ALLOWED_FALLBACK_ON: { status: number; label: string }[] = [
 const ID_PATTERN = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._/-]*$/;
 
 export function emptyDraft(): VirtualModelInput {
-  return { id: "", display_name: "", description: "", enabled: true, candidates: [], fallback_on: [...DEFAULT_FALLBACK_ON], max_attempts: 0 };
+  return { id: "", display_name: "", description: "", enabled: true, candidates: [], fallback_on: [...DEFAULT_FALLBACK_ON], max_attempts: 0, judge: "" };
 }
 
 export function draftOf(vm: VirtualModel): VirtualModelInput {
@@ -28,6 +30,7 @@ export function draftOf(vm: VirtualModel): VirtualModelInput {
     candidates: [...vm.candidates],
     fallback_on: [...vm.fallback_on],
     max_attempts: vm.max_attempts === vm.candidates.length ? 0 : vm.max_attempts,
+    judge: vm.judge ?? "",
   };
 }
 
@@ -39,12 +42,16 @@ export function moveCandidate(list: string[], index: number, delta: -1 | 1): str
   return next;
 }
 
-export function draftError(draft: VirtualModelInput, creating: boolean): string | null {
+export function draftError(draft: VirtualModelInput, creating: boolean, fuses = draft.judge !== ""): string | null {
   const id = (draft.id ?? "").trim().toLowerCase();
   if (creating) {
     if (!id) return "An id is required.";
     if (!ID_PATTERN.test(id)) return "The id needs a namespace, for example acme/high: lowercase letters, digits, . _ - and /.";
     if (id === "tokevo/auto") return "tokevo/auto is the auto router's id.";
+  }
+  if (fuses) {
+    if (draft.candidates.length < MIN_PANEL || draft.candidates.length > MAX_PANEL) return `Choose ${MIN_PANEL} to ${MAX_PANEL} models that answer.`;
+    if (!draft.judge) return "Choose the judge that writes the reply.";
   }
   if (draft.candidates.length === 0) return "Add at least one candidate model.";
   if (draft.candidates.length > MAX_CANDIDATES) return `At most ${MAX_CANDIDATES} candidate models.`;

@@ -37,7 +37,7 @@ The [setup skill](.agents/skills/tokevo-setup/SKILL.md) has the whole procedure.
 - Permissions, usage limits and prepaid credit are three different systems. Do not use one to stand in for another.
 - A platform role gives no access inside an organization. The active organization and the organization an API key is bound to are different things.
 - Personal and shared organizations use the same billing. `is_personal` changes presentation and provisioning only.
-- Request bodies are forwarded unchanged except for the model id, stream usage and an organization's own masking policy. Never run a model's tool calls on the server. `/v1/web_search` and `/v1/web_fetch` are separate calls that clients make.
+- Request bodies are forwarded unchanged except for the model id, stream usage and an organization's own masking policy; the judge of a fusion model also gets the answers to compare ([ADR-0022](docs/adr/0022-fusion-models.md)). Never run a model's tool calls on the server. `/v1/web_search` and `/v1/web_fetch` are separate calls that clients make.
 - Provider secrets, pooled or an organization's own, are never returned to a client. An organization's own key goes only to its template's official address, and its use is metered but never charged.
 - Tags, telemetry, captured content and guardrail events never grant access and never decide a price. The only exception is a tag budget on an agent's own key, which can only reduce what that agent may spend.
 

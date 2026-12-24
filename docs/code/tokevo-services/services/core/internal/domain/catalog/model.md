@@ -2276,6 +2276,10 @@ VirtualModel is a platform-wide model id that names an ordered chain of catalog 
 
 Unlike a ModelAlias, which renames one model, a virtual model is its own id: usage is still recorded under the catalog model that served the request, and the response says which one (X-Tokevo-Routed-Model).
 
+### `VirtualModel.Fuses`
+
+A virtual model with a Judge is a fusion model (ADR-0022): the candidates all answer, and FallbackOn and MaxAttempts are kept but not used, so an administrator can turn it back into a chain.
+
 ### `MaxVirtualModelCandidates`
 
 Limits on a virtual model.

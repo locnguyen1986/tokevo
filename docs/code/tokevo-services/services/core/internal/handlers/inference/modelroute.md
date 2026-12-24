@@ -20,7 +20,7 @@ ChainRequest is what a handler knows about the request. Generates is false for c
 
 ### `Plan`
 
-Plan names every model a request may be served by, before anything is forwarded: a virtual model's chain, the router's choice and its alternates for `tokevo/auto`, or the requested model and the ones its header names. The header is ignored for the first two: the administrator's chain decides there.
+Plan names every model a request may be served by, before anything is forwarded: a virtual model's chain, the router's choice and its alternates for `tokevo/auto`, or the requested model and the ones its header names. The header is ignored for the first two: the administrator's chain decides there. A fusion model is answered before this point (ADR-0022); what still arrives is count_tokens, which its judge counts.
 
 ### `virtualChain`
 

@@ -146,6 +146,10 @@ Outcomes, latency percentiles, cache traffic and the error classes seen.
 
 ## requests-table.tsx
 
+### `fusionCostLabel`
+
+The parts of a fusion answer are recorded within seconds of each other, so they are nearly always among the loaded rows. When some are not, or were refused before anything was recorded, the label says how many.
+
 ### `useRequestsFeed`
 
 Cursor-paginated feed of raw generations. The first page reloads whenever the query changes; "load more" appends the next cursor. Kept outside the shared cache on purpose — a feed of the newest rows should be fresh.
